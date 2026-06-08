@@ -67,7 +67,7 @@ from rclpy.node import Node
 from std_msgs.msg import String, UInt32, Float32
 from std_srvs.srv import Trigger, Empty as EmptySrv
 
-from my_robot_controller_v2_interfaces.msg import ControllerState, ControlStatus
+from nema_bench_interfaces.msg import ControllerState, ControlStatus
 
 
 # Link ping

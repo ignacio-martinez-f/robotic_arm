@@ -2,7 +2,7 @@
 """
 xephyr_resize.py — Gestor de layout para el display Xephyr (V2).
 
-[V2] Versión de refactor (pkg my_robot_controller_v2). Funcionalidad idéntica
+[V2] Versión de refactor (pkg nema_bench). Funcionalidad idéntica
 al original; copiado para mantener todas las piezas del sistema en el árbol
 nema_digital_twin_v2/.
 

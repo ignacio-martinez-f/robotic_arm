@@ -56,12 +56,12 @@ from std_msgs.msg import Float32, String
 from std_srvs.srv import Empty as EmptySrv, Trigger, SetBool
 
 import json
-from my_robot_controller_v2_interfaces.msg import ControllerState, ConfigChange, ControlStatus
-from my_robot_controller_v2_interfaces.srv import (
+from nema_bench_interfaces.msg import ControllerState, ConfigChange, ControlStatus
+from nema_bench_interfaces.srv import (
     SafetyAction, PositionIncrement, GetControllerState,
     Esp32SetPositionTarget, GetConfig, SetConfig,
 )
-from my_robot_controller_v2_interfaces.action import MoveToPosition
+from nema_bench_interfaces.action import MoveToPosition
 
 # Modos del motor (qué tipo de comando se ejecuta)
 MODE_IDLE     = 'idle'

@@ -54,8 +54,8 @@ from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 from std_srvs.srv import Trigger
 
-from my_robot_controller_v2_interfaces.msg import ConfigChange
-from my_robot_controller_v2_interfaces.srv import (
+from nema_bench_interfaces.msg import ConfigChange
+from nema_bench_interfaces.srv import (
     GetConfig,
     ListConfigKeys,
     SetConfig,

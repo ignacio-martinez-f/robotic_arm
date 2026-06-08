@@ -17,8 +17,8 @@
 #include <std_srvs/srv/trigger.h>
 #include <std_srvs/srv/set_bool.h>
 #include <sensor_msgs/msg/joint_state.h>
-#include <my_robot_controller_v2_interfaces/srv/esp32_set_position_target.h>
-#include <my_robot_controller_v2_interfaces/msg/control_status.h>
+#include <nema_bench_interfaces/srv/esp32_set_position_target.h>
+#include <nema_bench_interfaces/msg/control_status.h>
 
 #include "motor.h"
 #include "uros.h"
@@ -54,8 +54,8 @@ static rcl_service_t      s_srv_soft_reset;  // /esp32/soft_reset (Trigger)
 
 static std_msgs__msg__Float32       s_msg_vel;
 static sensor_msgs__msg__JointState s_msg_joint;
-static my_robot_controller_v2_interfaces__msg__ControlStatus s_msg_ctrl;
-static my_robot_controller_v2_interfaces__msg__ControlStatus s_msg_ctrl_prev;
+static nema_bench_interfaces__msg__ControlStatus s_msg_ctrl;
+static nema_bench_interfaces__msg__ControlStatus s_msg_ctrl_prev;
 static std_msgs__msg__UInt32        s_msg_ping;   // echoed-back link-ping counter
 
 // req/resp buffers for each service
@@ -70,8 +70,8 @@ static std_srvs__srv__SetBool_Request  s_req_estop;
 static std_srvs__srv__SetBool_Response s_resp_estop;
 static char                            s_estop_msg_buf[64];
 
-static my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Request  s_req_setpos;
-static my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Response s_resp_setpos;
+static nema_bench_interfaces__srv__Esp32SetPositionTarget_Request  s_req_setpos;
+static nema_bench_interfaces__srv__Esp32SetPositionTarget_Response s_resp_setpos;
 static char                            s_setpos_msg_buf[64];
 
 static std_srvs__srv__Trigger_Request  s_req_soft_reset;
@@ -172,10 +172,10 @@ static void cb_srv_estop(const void *req_in, void *resp_out) {
 // If force=true, it also resets g_vel_target_rpm and requests home priority
 // (the HOME behavior for target=0).
 static void cb_srv_set_pos(const void *req_in, void *resp_out) {
-    const my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Request *req =
-        (const my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Request *)req_in;
-    my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Response *resp =
-        (my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Response *)resp_out;
+    const nema_bench_interfaces__srv__Esp32SetPositionTarget_Request *req =
+        (const nema_bench_interfaces__srv__Esp32SetPositionTarget_Request *)req_in;
+    nema_bench_interfaces__srv__Esp32SetPositionTarget_Response *resp =
+        (nema_bench_interfaces__srv__Esp32SetPositionTarget_Response *)resp_out;
 
     int32_t steps = (int32_t)(req->target_rad * (float)STEPS_PER_REV / (2.0f * (float)M_PI));
     bool clamped = false;
@@ -266,7 +266,7 @@ static void uros_create_entities(void) {
     ctrl_qos.durability = RMW_QOS_POLICY_DURABILITY_TRANSIENT_LOCAL;
     ctrl_qos.depth      = 1;
     rclc_publisher_init(&s_pub_ctrl, &s_node,
-        ROSIDL_GET_MSG_TYPE_SUPPORT(my_robot_controller_v2_interfaces, msg, ControlStatus),
+        ROSIDL_GET_MSG_TYPE_SUPPORT(nema_bench_interfaces, msg, ControlStatus),
         "control_status", &ctrl_qos);
 
     rclc_publisher_init_default(&s_pub_ping_resp, &s_node,
@@ -280,7 +280,7 @@ static void uros_create_entities(void) {
     rclc_service_init_default(&s_srv_estop, &s_node,
         ROSIDL_GET_SRV_TYPE_SUPPORT(std_srvs, srv, SetBool), "esp32/set_estop");
     rclc_service_init_default(&s_srv_set_pos, &s_node,
-        ROSIDL_GET_SRV_TYPE_SUPPORT(my_robot_controller_v2_interfaces, srv, Esp32SetPositionTarget),
+        ROSIDL_GET_SRV_TYPE_SUPPORT(nema_bench_interfaces, srv, Esp32SetPositionTarget),
         "esp32/set_position_target");
     rclc_service_init_default(&s_srv_soft_reset, &s_node,
         ROSIDL_GET_SRV_TYPE_SUPPORT(std_srvs, srv, Trigger), "esp32/soft_reset");

@@ -2,4 +2,4 @@
 # latched /input_router/active_profile — usar para forzar fresh read en
 # scripts de test, recovery o debugging interactivo.
 ---
-my_robot_controller_v2_interfaces/RouterProfile profile
+nema_bench_interfaces/RouterProfile profile

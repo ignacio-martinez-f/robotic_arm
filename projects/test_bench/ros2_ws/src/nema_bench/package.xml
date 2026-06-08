@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>my_robot_controller_v2</name>
+  <name>nema_bench</name>
   <version>0.0.0</version>
   <description>TODO: Package description</description>
   <maintainer email="you@example.com">ignacio-martinez</maintainer>
@@ -11,7 +11,7 @@
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
   <depend>joy</depend>
-  <depend>my_robot_controller_v2_interfaces</depend>
+  <depend>nema_bench_interfaces</depend>
   <depend>std_srvs</depend>
   <depend>python3-yaml</depend>
 

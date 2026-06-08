@@ -47,11 +47,11 @@ from std_msgs.msg import Float32, String
 from std_srvs.srv import Trigger
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 
-from my_robot_controller_v2_interfaces.msg import ControllerState, RouterProfile, ControlStatus
-from my_robot_controller_v2_interfaces.srv import (
+from nema_bench_interfaces.msg import ControllerState, RouterProfile, ControlStatus
+from nema_bench_interfaces.srv import (
     SafetyAction, PositionIncrement,
 )
-from my_robot_controller_v2_interfaces.action import MoveToPosition
+from nema_bench_interfaces.action import MoveToPosition
 
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,

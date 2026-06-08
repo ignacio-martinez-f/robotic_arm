@@ -81,7 +81,7 @@ source /home/ignacio-martinez/pruebas/nema_digital_twin_v2/ros2_ws/install/setup
 
 # 6. Launch del proyecto (transport propagado al watchdog para auto-recovery)
 echo "[3/4] Lanzando NEMA digital twin V2 (transport=$TRANSPORT)..."
-ros2 launch my_robot_controller_v2 nema_twin.launch.py transport:=$TRANSPORT
+ros2 launch nema_bench nema_twin.launch.py transport:=$TRANSPORT
 
 # 7. Cleanup al cerrar
 echo "[4/4] Cerrando agente micro-ROS..."

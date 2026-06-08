@@ -6,7 +6,7 @@ input_router_node.py — Adaptador hardware → semántica para el NEMA twin V2.
 a intents semánticas. Soporta múltiples perfiles de mando — la elección del
 perfil activo se hace al arrancar vía parámetro ROS:
 
-    ros2 run my_robot_controller_v2 input_router \\
+    ros2 run nema_bench input_router \\
          --ros-args -p mando_profile:=xbox_arthos
 
 Si quieres usar un mando distinto, añade un nuevo MandoProfile a
@@ -39,12 +39,12 @@ from std_msgs.msg import Float32
 from std_srvs.srv import Trigger
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
 
-from my_robot_controller_v2_interfaces.msg import ControllerState, RouterProfile
-from my_robot_controller_v2_interfaces.srv import GetRouterProfile as GetRouterProfileSrv
-from my_robot_controller_v2_interfaces.srv import (
+from nema_bench_interfaces.msg import ControllerState, RouterProfile
+from nema_bench_interfaces.srv import GetRouterProfile as GetRouterProfileSrv
+from nema_bench_interfaces.srv import (
     SafetyAction, PositionIncrement,
 )
-from my_robot_controller_v2_interfaces.action import MoveToPosition
+from nema_bench_interfaces.action import MoveToPosition
 
 TICK_HZ = 100.0
 

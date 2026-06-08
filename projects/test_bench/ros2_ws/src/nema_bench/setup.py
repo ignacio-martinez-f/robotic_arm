@@ -1,7 +1,7 @@
 from setuptools import find_packages, setup
 from glob import glob
 
-package_name = 'my_robot_controller_v2'
+package_name = 'nema_bench'
 
 setup(
     name=package_name,
@@ -26,12 +26,12 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'nema_gui     = my_robot_controller_v2.nema_gui_node:main',
-            'xephyr_resize = my_robot_controller_v2.xephyr_resize:main',
-            'motion_controller = my_robot_controller_v2.motion_controller_node:main',
-            'input_router     = my_robot_controller_v2.input_router_node:main',
-            'system_watchdog  = my_robot_controller_v2.system_watchdog_node:main',
-            'system_config    = my_robot_controller_v2.system_config_node:main',
+            'nema_gui     = nema_bench.nema_gui_node:main',
+            'xephyr_resize = nema_bench.xephyr_resize:main',
+            'motion_controller = nema_bench.motion_controller_node:main',
+            'input_router     = nema_bench.input_router_node:main',
+            'system_watchdog  = nema_bench.system_watchdog_node:main',
+            'system_config    = nema_bench.system_config_node:main',
         ],
     },
 )

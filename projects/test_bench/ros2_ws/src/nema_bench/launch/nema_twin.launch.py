@@ -14,7 +14,7 @@ GUI_W          = 420
 
 
 def generate_launch_description():
-    package_name = 'my_robot_controller_v2'
+    package_name = 'nema_bench'
 
     # ── Argumento: transporte micro-ROS activo (lo setea lanzar_nema_v2.sh) ──
     # Se propaga al system_watchdog como parámetro para que sepa qué modo

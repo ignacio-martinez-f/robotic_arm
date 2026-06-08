@@ -2,4 +2,4 @@
 # /controller_state — usar en tests automaticos, recovery tras timeout o
 # debugging interactivo via 'ros2 service call'.
 ---
-my_robot_controller_v2_interfaces/ControllerState state
+nema_bench_interfaces/ControllerState state
