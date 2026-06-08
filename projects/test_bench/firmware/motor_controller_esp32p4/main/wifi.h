@@ -2,11 +2,11 @@
 
 #include <stdbool.h>
 
-/* Levanta un SoftAP con SSID/password/canal de menuconfig
+/* Bring up a SoftAP using the SSID/password/channel from menuconfig
  * (CONFIG_ESP_WIFI_SSID / CONFIG_ESP_WIFI_PASSWORD / CONFIG_ESP_WIFI_CHANNEL).
- * Bloquea hasta WIFI_EVENT_AP_START (típicamente <500 ms) con timeout de 5 s.
- * Devuelve true si el AP arrancó, false en timeout.
+ * Blocks until WIFI_EVENT_AP_START (typically <500 ms) with a 5 s timeout.
+ * Returns true if the AP started, false on timeout.
  *
- * El P4 queda en 192.168.4.1 (default esp_netif AP). El servidor DHCP
- * entrega leases a partir de .2. */
+ * The P4 sits at 192.168.4.1 (esp_netif AP default). The DHCP server hands
+ * out leases starting at .2. */
 bool wifi_init_ap(void);

@@ -1,7 +1,7 @@
 /*
- * wifi_reset_listener.c — UDP magic-packet listener para reset remoto.
+ * wifi_reset_listener.c — UDP magic-packet listener for remote reset.
  *
- * Ver wifi_reset_listener.h para descripción y uso.
+ * See wifi_reset_listener.h for the description and usage.
  */
 #include <string.h>
 
@@ -54,12 +54,12 @@ static void reset_listener_task(void *arg) {
         }
         buf[len] = '\0';
         if (strncmp(buf, MAGIC, sizeof(MAGIC) - 1) == 0) {
-            ESP_LOGW(TAG, "MAGIC recibido desde %s — esp_restart en %dms",
+            ESP_LOGW(TAG, "MAGIC received from %s — esp_restart in %d ms",
                      inet_ntoa(src.sin_addr), RESET_DELAY_MS);
             vTaskDelay(pdMS_TO_TICKS(RESET_DELAY_MS));
-            esp_restart();  /* no retorna */
+            esp_restart();  /* does not return */
         } else {
-            ESP_LOGD(TAG, "datagrama ignorado (%d bytes, no magic)", len);
+            ESP_LOGD(TAG, "datagram ignored (%d bytes, no magic)", len);
         }
     }
 }

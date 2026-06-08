@@ -1,13 +1,13 @@
 /*
- * pico_encoder.h — Interfaz del módulo de lectura de encoder Pico
+ * pico_encoder.h — Pico encoder-reader module interface
  *
- * Gestiona la comunicación con los nodos Pico (protocolo Fase 4 CAN-like)
- * dentro del firmware del digital twin ESP32.
+ * Handles communication with the Pico nodes over the CAN bus, inside the
+ * ESP32 digital-twin firmware.
  *
- * El Pico es la autoridad de posición:
- *   - Al conectar   → se adopta g_encoder_steps como posición actual
- *   - Al desconectar → uros.c cae a g_current_steps (open loop / dead-reckoning)
- *   - EVT_ZERO_BTN  → se sincroniza g_current_steps = g_target_steps = 0
+ * The Pico is the position authority:
+ *   - On connect    → g_encoder_steps is adopted as the current position
+ *   - On disconnect → uros.c falls back to g_current_steps (open loop / dead-reckoning)
+ *   - EVT_ZERO_BTN  → g_current_steps = g_target_steps = 0 are synced
  */
 
 #pragma once
@@ -15,76 +15,76 @@
 #include <stdatomic.h>
 
 /*
- * Posición angular del encoder en steps (misma escala que g_current_steps).
- * Escrita por pico_encoder_task (Core 0). Leída por uros_task (Core 0).
+ * Encoder angular position in steps (same scale as g_current_steps).
+ * Written by pico_encoder_task (Core 0). Read by uros_task (Core 0).
  */
 extern _Atomic int32_t g_encoder_steps;
 
 /*
- * 1 = nodo Pico conectado y enviando datos válidos.
- * 0 = sin conexión (timeout > 500ms o nunca conectado).
- * Escrita por pico_encoder_task. Leída por uros_task.
+ * 1 = Pico node connected and sending valid data.
+ * 0 = no connection (timeout > 500 ms or never connected).
+ * Written by pico_encoder_task. Read by uros_task.
  */
 extern _Atomic int g_encoder_connected;
 
 /*
- * Último diagnóstico del sensor AS5600 recibido via MSG_STATUS.
- * Actualizados por pico_encoder_task al recibir STATUS del Pico.
- * Leídos por uros_task para publicar /control_status.
- *   g_encoder_agc   — 0-255 (alto=imán lejos, bajo=cerca). 0 si no recibido.
- *   g_encoder_mag   — 0-4095, campo magnético. 0 si no recibido.
- *   g_encoder_flags — (MD<<2)|(MH<<1)|ML del registro STATUS del AS5600.
+ * Latest AS5600 diagnostics received via MSG_STATUS.
+ * Updated by pico_encoder_task when STATUS arrives from the Pico.
+ * Read by uros_task to publish /control_status.
+ *   g_encoder_agc   — 0-255 (high = magnet far, low = near). 0 if not received.
+ *   g_encoder_mag   — 0-4095, magnetic field. 0 if not received.
+ *   g_encoder_flags — (MD<<2)|(MH<<1)|ML from the AS5600 STATUS register.
  */
 extern _Atomic int g_encoder_agc;
 extern _Atomic int g_encoder_mag;
 extern _Atomic int g_encoder_flags;
 
 /*
- * Calibración maestra (raw_zero del AS5600 + source) recibida via MSG_CALIB.
- * El Pico es autoritativo: persiste en su flash y notifica al ESP32 al boot,
- * tras cada do_zero, y bajo demanda (REQ_CALIB).
- *   g_encoder_raw_zero      — 0-4095, raw del AS5600 que define el cero. 0 default.
- *   g_encoder_calib_source  — 0=BTN, 1=SER, 0xFF=NONE (sin calibrar).
- *   g_encoder_calib_valid   — 1 si se recibió MSG_CALIB al menos una vez. 0 default.
+ * Master calibration (AS5600 raw_zero + source) received via MSG_CALIB.
+ * The Pico is authoritative: it persists this in its flash and reports it at
+ * boot, after each do_zero, and on demand (REQ_CALIB).
+ *   g_encoder_raw_zero      — 0-4095, AS5600 raw that defines zero. 0 default.
+ *   g_encoder_calib_source  — 0=BTN, 1=SER, 0xFF=NONE (uncalibrated).
+ *   g_encoder_calib_valid   — 1 once MSG_CALIB was received at least once. 0 default.
  */
 extern _Atomic int g_encoder_raw_zero;
 extern _Atomic int g_encoder_calib_source;
 extern _Atomic int g_encoder_calib_valid;
 
 /*
- * Inicializa los UART definidos en NODE_CONFIG para los nodos activos.
- * Llamar una vez en app_main() antes de lanzar pico_encoder_task.
+ * Initialize the bus for the active nodes in NODE_CONFIG.
+ * Call once in app_main() before launching pico_encoder_task.
  */
 void pico_encoder_init(void);
 
 /*
- * Tarea FreeRTOS: leer frames del Pico, actualizar g_encoder_steps
- * y g_encoder_connected, y enviar configuración al detectar conexión.
- * Pinear a Core 0 (junto con uros_task).
+ * FreeRTOS task: read frames from the Pico, update g_encoder_steps and
+ * g_encoder_connected, and send the configuration on connect.
+ * Pin to Core 0 (alongside uros_task).
  *   xTaskCreatePinnedToCore(pico_encoder_task, "PicoEncTask",
  *                           4096, NULL, 5, NULL, 0);
  */
 void pico_encoder_task(void *pvParameters);
 
 /*
- * Flag de zeroing pendiente. Activo (=1) desde que se emite CMD_ZERO serial
- * hasta que el Pico responde con EVT_ZERO_SER. Mientras esté activo,
- * pico_encoder_task ignora los frames POS para que g_encoder_steps quede a 0.
- * Escrito por uros.c (cb_request CMD_SYNC). Leído/limpiado por pico_encoder_task.
+ * Pending-zeroing flag. Active (=1) from when a serial CMD_ZERO is issued until
+ * the Pico replies with EVT_ZERO_SER. While active, pico_encoder_task ignores
+ * POS frames so that g_encoder_steps settles at 0.
+ * Written by uros.c (cb_request CMD_SYNC). Read/cleared by pico_encoder_task.
  */
 extern _Atomic int g_zeroing_pending;
 
 /*
- * Envía CMD_ZERO a todos los nodos activos.
- * Llamar desde cb_sync() cuando se declara un nuevo origen del sistema.
- * El Pico responde con EVT_ZERO_SER confirmando el zero virtual.
+ * Send CMD_ZERO to all active nodes.
+ * Call from cb_sync() when a new system origin is declared.
+ * The Pico replies with EVT_ZERO_SER confirming the virtual zero.
  */
 void pico_encoder_send_zero(void);
 
 /*
- * Solicita al Pico una lectura fresca del AS5600 (envía MSG_REQ_STATUS).
- * El Pico responde con MSG_STATUS que actualiza g_encoder_agc/mag/flags.
- * Llamado por cb_srv_refresh para asegurar que el operario reciba siempre
- * el estado actual del imán al pedir STATUS, no valores cacheados.
+ * Ask the Pico for a fresh AS5600 read (sends MSG_REQ_STATUS).
+ * The Pico replies with MSG_STATUS, updating g_encoder_agc/mag/flags.
+ * Called by cb_srv_refresh so the operator always gets the current magnet
+ * status when requesting STATUS, not cached values.
  */
 void pico_encoder_send_req_status(void);

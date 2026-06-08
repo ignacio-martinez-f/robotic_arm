@@ -1,31 +1,32 @@
 // ═══════════════════════════════════════════════════════════════════════════════
-// uros.h — Comunicación micro-ROS via serial USB (UART0)
+// uros.h — micro-ROS communication (UDP transport)
 // ═══════════════════════════════════════════════════════════════════════════════
 //
-// Suscriptores:
-//   /cmd_pos_target (Float32, rad)  → g_target_steps; bloqueado si g_motor_moving=1
-//   /cmd_vel_target (Float32, RPM)  → g_vel_target_rpm con signo (+ CW, - CCW)
-//   /cmd_request    (Int32)         → acciones internas:
-//       3 = REQ_STATUS       — fuerza re-publicación de /control_status
-//       4 = CMD_ZERO         — CMD_ZERO al Pico (resetea acumulador físico)
-//       5 = CMD_HOME         — ir a posición 0 con prioridad (bypass mutual exclusión)
-//       6 = CMD_ESTOP        — freno de seguridad: para en seco y bloquea g_estop=1
-//       7 = CMD_ESTOP_RELEASE— libera bloqueo ESTOP (requiere 2.ª pulsación del operario)
+// Subscriptions:
+//   /cmd_vel_target      (Float32, RPM)  → signed g_vel_target_rpm (+ CW, - CCW, 0 stop)
+//   /esp32/link_ping_req (UInt32)        → echoed back on /esp32/link_ping_resp
 //
-// Publicadores:
-//   /joint_states   (JointState)    → posición actual a 100 Hz
-//   /control_status (String, TL)    → estado encoder/imán (transient_local)
+// Publishers:
+//   /joint_states         (JointState)   → current joint position
+//   /control_status       (ControlStatus, transient_local) → encoder/magnet status
+//   /esp32/link_ping_resp (UInt32)       → link-ping echo
 //
-// Transporte: custom transport UART0 (esp32_serial_transport.c)
-// El agente micro-ROS corre en el host (Arthos-IX) sobre /dev/ttyUSB0.
+// Services:
+//   /esp32/refresh_status      (Empty)    → fresh AS5600 read + republish status
+//   /esp32/zero_encoder        (Trigger)  → CMD_ZERO to the Pico
+//   /esp32/set_estop           (SetBool)  → engage/release the safety brake
+//   /esp32/set_position_target (Esp32SetPositionTarget) → set position with feedback
+//   /esp32/soft_reset          (Trigger)  → deferred esp_restart()
+//
+// Transport: micro-ROS over UDP (agent IP/port from CONFIG_UROS_AGENT_IP/PORT).
+// The micro-ROS agent runs on the host.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #pragma once
 
-// Configura el transporte serial (UART0 / USB) para micro-ROS.
-// Llamar desde app_main antes de crear la tarea.
+// Set up the micro-ROS transport. Call from app_main before creating the task.
 void uros_init_transport(void);
 
-// Tarea micro-ROS (Core 0): espera al agente, crea nodo y topics,
-// publica /joint_states a 100 Hz y procesa callbacks entrantes.
+// micro-ROS task (Core 0): waits for the agent, creates the node and topics,
+// publishes /joint_states periodically and processes incoming callbacks.
 void uros_task(void *pvParameters);

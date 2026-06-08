@@ -4,7 +4,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
-#include "esp_system.h"  /* esp_restart() para /esp32/soft_reset */
+#include "esp_system.h"  /* esp_restart() for /esp32/soft_reset */
 
 #include <rmw_microros/rmw_microros.h>
 #include <rcl/rcl.h>
@@ -25,26 +25,27 @@
 #include "pico_encoder.h"
 
 #define TAG         "UROS"
-#define PUBLISH_HZ  25      /* Bajado de 100Hz: WiFi 2.4GHz se satura con pkt/s alto.
-                                25 Hz = 40 ms refresh, suficiente para visualizacion fluida. */
+#define PUBLISH_HZ  25      /* 25 Hz keeps the 2.4 GHz WiFi from saturating at a
+                               high packet rate; 40 ms refresh is enough for
+                               smooth visualization. */
 #define PUBLISH_MS  (1000 / PUBLISH_HZ)
 
-// ─── Objetos micro-ROS ────────────────────────────────────────────────────────
+// ─── micro-ROS objects ────────────────────────────────────────────────────────
 static rcl_allocator_t    s_alloc;
 static rclc_support_t     s_support;
 static rcl_node_t         s_node;
 static rclc_executor_t    s_executor;
 
-// Subscriptions: velocidad + echo del ping
+// Subscriptions: velocity + ping echo
 static rcl_subscription_t s_sub_vel;        // /cmd_vel_target
-static rcl_subscription_t s_sub_ping_req;   // /esp32/link_ping_req — counter watchdog→P4
+static rcl_subscription_t s_sub_ping_req;   // /esp32/link_ping_req — watchdog→P4 counter
 
 // Publishers
 static rcl_publisher_t    s_pub_joint;      // /joint_states
 static rcl_publisher_t    s_pub_ctrl;       // /control_status
-static rcl_publisher_t    s_pub_ping_resp;  // /esp32/link_ping_resp — echo del counter
+static rcl_publisher_t    s_pub_ping_resp;  // /esp32/link_ping_resp — counter echo
 
-// 4 services que reemplazan /cmd_request (Int32 multiplexado) y /cmd_pos_target.
+// Services exposed to the host.
 static rcl_service_t      s_srv_refresh;     // /esp32/refresh_status   (Empty)
 static rcl_service_t      s_srv_zero;        // /esp32/zero_encoder     (Trigger)
 static rcl_service_t      s_srv_estop;       // /esp32/set_estop        (SetBool)
@@ -55,9 +56,9 @@ static std_msgs__msg__Float32       s_msg_vel;
 static sensor_msgs__msg__JointState s_msg_joint;
 static my_robot_controller_v2_interfaces__msg__ControlStatus s_msg_ctrl;
 static my_robot_controller_v2_interfaces__msg__ControlStatus s_msg_ctrl_prev;
-static std_msgs__msg__UInt32        s_msg_ping;   // contador echo-back link ping
+static std_msgs__msg__UInt32        s_msg_ping;   // echoed-back link-ping counter
 
-// Buffers req/resp para cada service
+// req/resp buffers for each service
 static std_srvs__srv__Empty_Request    s_req_refresh;
 static std_srvs__srv__Empty_Response   s_resp_refresh;
 
@@ -77,8 +78,8 @@ static std_srvs__srv__Trigger_Request  s_req_soft_reset;
 static std_srvs__srv__Trigger_Response s_resp_soft_reset;
 static char                            s_soft_reset_msg_buf[64];
 
-/* Buffers estáticos — sin malloc, seguros en reconexión */
-static bool                        s_ctrl_force     = true;  /* fuerza republish de control_status (refresh) */
+/* Static buffers — no malloc, safe across reconnects */
+static bool                        s_ctrl_force     = true;  /* force republish of control_status (refresh) */
 static char                        s_frame_id[]     = "base_link";
 static char                        s_joint_name[]   = "nema_joint";
 static rosidl_runtime_c__String    s_joint_name_str;
@@ -95,9 +96,9 @@ static void set_string(rosidl_runtime_c__String *s, char *buf, size_t cap, const
     s->capacity = cap;
 }
 
-// ─── Callbacks de subscriptions ──────────────────────────────────────────────
+// ─── Subscription callbacks ──────────────────────────────────────────────────
 
-// /cmd_vel_target: velocidad en RPM con signo (+ = CW, - = CCW, 0 = parar)
+// /cmd_vel_target: signed velocity in RPM (+ = CW, - = CCW, 0 = stop)
 static void cb_vel_target(const void *msgin) {
     const std_msgs__msg__Float32 *msg = (const std_msgs__msg__Float32 *)msgin;
     int32_t rpm = (int32_t)msg->data;
@@ -106,48 +107,48 @@ static void cb_vel_target(const void *msgin) {
     atomic_store(&g_vel_target_rpm, rpm);
 }
 
-// /esp32/link_ping_req: echo del contador. El watchdog mide round-trip.
+// /esp32/link_ping_req: echo the counter. The watchdog measures round-trip.
 static void cb_ping_req(const void *msgin) {
     const std_msgs__msg__UInt32 *msg = (const std_msgs__msg__UInt32 *)msgin;
     s_msg_ping.data = msg->data;
     rcl_publish(&s_pub_ping_resp, &s_msg_ping, NULL);
 }
 
-// ─── Callbacks de services ───────────────────────────────────────────────────
+// ─── Service callbacks ───────────────────────────────────────────────────────
 
-// /esp32/refresh_status — pide lectura fresca al Pico + republica /control_status
-// (Empty/Empty).
+// /esp32/refresh_status — request a fresh read from the Pico + republish
+// /control_status (Empty/Empty).
 //
 // Pipeline:
-//   cliente llama → ESP32 envía MSG_REQ_STATUS al Pico (CAN)
-//   → Pico hace I2C read del AS5600 → envía MSG_STATUS con valores frescos
-//   → ESP32 actualiza atomics g_encoder_agc/mag/flags
-//   → siguiente tick de uros_task publica /control_status fresco
-//     (s_ctrl_force=true lo fuerza aunque los campos no cambien)
+//   client calls → ESP32 sends MSG_REQ_STATUS to the Pico (CAN)
+//   → Pico reads the AS5600 over I2C → sends MSG_STATUS with fresh values
+//   → ESP32 updates the g_encoder_agc/mag/flags atomics
+//   → the next uros_task tick publishes a fresh /control_status
+//     (s_ctrl_force=true forces it even if the fields did not change)
 //
-// Sin la llamada a pico_encoder_send_req_status, el republish usaría valores
-// CACHEADOS (potencialmente segundos/minutos de antigüedad si no hubo
-// EVT_MAG_LOST/OK). El operario vería un STATUS desactualizado al pedirlo.
+// Without the pico_encoder_send_req_status call, the republish would use CACHED
+// values (possibly seconds/minutes old if there was no EVT_MAG_LOST/OK). The
+// operator would see a stale STATUS when asking for it.
 static void cb_srv_refresh(const void *req_in, void *resp_out) {
     (void)req_in;
     (void)resp_out;
-    pico_encoder_send_req_status();   // pedir lectura fresca al Pico
-    s_ctrl_force = true;              // forzar republish cuando lleguen valores nuevos
-    ESP_LOGI(TAG, "SRV refresh_status — REQ_STATUS al Pico + republish /control_status");
+    pico_encoder_send_req_status();   // request a fresh read from the Pico
+    s_ctrl_force = true;              // force a republish when new values arrive
+    ESP_LOGI(TAG, "SRV refresh_status — REQ_STATUS to the Pico + republish /control_status");
 }
 
-// /esp32/zero_encoder — CMD_ZERO al Pico (Trigger: empty req → bool ok + msg)
+// /esp32/zero_encoder — CMD_ZERO to the Pico (Trigger: empty req → bool ok + msg)
 static void cb_srv_zero(const void *req_in, void *resp_out) {
     (void)req_in;
     std_srvs__srv__Trigger_Response *resp = (std_srvs__srv__Trigger_Response *)resp_out;
     atomic_store(&g_zeroing_pending, 1);
     pico_encoder_send_zero();
-    ESP_LOGI(TAG, "SRV zero_encoder — CMD_ZERO al Pico");
+    ESP_LOGI(TAG, "SRV zero_encoder — CMD_ZERO to the Pico");
     resp->success = true;
     set_string(&resp->message, s_zero_msg_buf, sizeof(s_zero_msg_buf), "zero requested");
 }
 
-// /esp32/set_estop — engage/release del freno (SetBool: bool data → bool success + msg)
+// /esp32/set_estop — engage/release the brake (SetBool: bool data → bool success + msg)
 static void cb_srv_estop(const void *req_in, void *resp_out) {
     const std_srvs__srv__SetBool_Request *req = (const std_srvs__srv__SetBool_Request *)req_in;
     std_srvs__srv__SetBool_Response *resp = (std_srvs__srv__SetBool_Response *)resp_out;
@@ -155,21 +156,21 @@ static void cb_srv_estop(const void *req_in, void *resp_out) {
         atomic_store(&g_estop,           1);
         atomic_store(&g_vel_target_rpm,  0);
         atomic_store(&g_home_requested,  0);
-        ESP_LOGW(TAG, "SRV set_estop(true) — ESTOP ACTIVADO");
+        ESP_LOGW(TAG, "SRV set_estop(true) — ESTOP ENGAGED");
         resp->success = true;
         set_string(&resp->message, s_estop_msg_buf, sizeof(s_estop_msg_buf), "engaged");
     } else {
         atomic_store(&g_estop, 0);
-        ESP_LOGI(TAG, "SRV set_estop(false) — ESTOP liberado");
+        ESP_LOGI(TAG, "SRV set_estop(false) — ESTOP released");
         resp->success = true;
         set_string(&resp->message, s_estop_msg_buf, sizeof(s_estop_msg_buf), "released");
     }
 }
 
-// /esp32/set_position_target — fija pos target con feedback de aceptación.
-// Si el motor está en modo velocidad y force=false, rechaza.
-// Si force=true, además resetea g_vel_target_rpm y solicita home priority
-// (replica el comportamiento del antiguo CMD_HOME para target=0).
+// /esp32/set_position_target — set the position target with acceptance feedback.
+// If the motor is in velocity mode and force=false, it is rejected.
+// If force=true, it also resets g_vel_target_rpm and requests home priority
+// (the HOME behavior for target=0).
 static void cb_srv_set_pos(const void *req_in, void *resp_out) {
     const my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Request *req =
         (const my_robot_controller_v2_interfaces__srv__Esp32SetPositionTarget_Request *)req_in;
@@ -185,13 +186,13 @@ static void cb_srv_set_pos(const void *req_in, void *resp_out) {
         resp->accepted = false;
         set_string(&resp->reason, s_setpos_msg_buf, sizeof(s_setpos_msg_buf),
                    "rejected_velocity_mode");
-        ESP_LOGW(TAG, "SRV set_pos rechazado: motor en modo velocidad (no force)");
-        resp->effective_target_rad = 0.0f;  // no aplicado
+        ESP_LOGW(TAG, "SRV set_pos rejected: motor in velocity mode (no force)");
+        resp->effective_target_rad = 0.0f;  // not applied
         return;
     }
 
     if (req->force) {
-        // Comportamiento HOME-like: cancelar velocidad y solicitar prioridad
+        // HOME-like behavior: cancel velocity and request priority
         atomic_store(&g_vel_target_rpm, 0);
         atomic_store(&g_home_requested, 1);
     }
@@ -205,13 +206,13 @@ static void cb_srv_set_pos(const void *req_in, void *resp_out) {
              (long)steps, req->force);
 }
 
-// /esp32/soft_reset — esp_restart() diferido para permitir que la respuesta
-// del service llegue al cliente antes de morir. Transport-agnostic: cubre WiFi
-// (donde el toggle DTR/RTS no existe) y también funciona en USB.
+// /esp32/soft_reset — deferred esp_restart() so the service response reaches the
+// client before the chip resets. Transport-agnostic: covers WiFi (where the
+// DTR/RTS toggle does not exist) and also works over USB.
 static void soft_reset_task(void *arg) {
-    ESP_LOGW(TAG, "soft_reset: esp_restart en 500ms...");
+    ESP_LOGW(TAG, "soft_reset: esp_restart in 500 ms...");
     vTaskDelay(pdMS_TO_TICKS(500));
-    esp_restart();  /* no retorna */
+    esp_restart();  /* does not return */
 }
 
 static void cb_srv_soft_reset(const void *req_in, void *resp_out) {
@@ -220,24 +221,24 @@ static void cb_srv_soft_reset(const void *req_in, void *resp_out) {
         (std_srvs__srv__Trigger_Response *)resp_out;
     resp->success = true;
     set_string(&resp->message, s_soft_reset_msg_buf,
-               sizeof(s_soft_reset_msg_buf), "esp_restart en 500ms");
-    /* spawn one-shot que aguarda 500ms y resetea, para no morir antes de que
-     * la respuesta del service salga por el transporte. */
+               sizeof(s_soft_reset_msg_buf), "esp_restart in 500 ms");
+    /* Spawn a one-shot that waits 500 ms then resets, so we do not die before
+     * the service response leaves over the transport. */
     xTaskCreate(soft_reset_task, "SoftReset", 2048, NULL, 10, NULL);
-    ESP_LOGW(TAG, "SRV soft_reset: aceptado, reset diferido");
+    ESP_LOGW(TAG, "SRV soft_reset: accepted, deferred reset");
 }
 
-// ─── Transporte UDP ───────────────────────────────────────────────────────────
-// El socket UDP se abre dentro de rclc_support_init_with_options() en
-// uros_create_entities(). uros_init_transport() queda como no-op para
-// mantener la firma compartida con la variante USB del firmware.
+// ─── UDP transport ─────────────────────────────────────────────────────────────
+// The UDP socket is opened inside rclc_support_init_with_options() in
+// uros_create_entities(). uros_init_transport() is a no-op, kept to share the
+// signature with the USB variant of the firmware.
 
 void uros_init_transport(void) {
-    ESP_LOGI(TAG, "transport: UDP %s:%s (socket abierto al create_entities)",
+    ESP_LOGI(TAG, "transport: UDP %s:%s (socket opened in create_entities)",
              CONFIG_UROS_AGENT_IP, CONFIG_UROS_AGENT_PORT);
 }
 
-// ─── Gestión de entidades ─────────────────────────────────────────────────────
+// ─── Entity management ─────────────────────────────────────────────────────────
 
 static void uros_create_entities(void) {
     s_alloc = rcl_get_default_allocator();
@@ -284,10 +285,10 @@ static void uros_create_entities(void) {
     rclc_service_init_default(&s_srv_soft_reset, &s_node,
         ROSIDL_GET_SRV_TYPE_SUPPORT(std_srvs, srv, Trigger), "esp32/soft_reset");
 
-    // ── ControlStatus / JointState (sin malloc — POD: escalares + arrays fijos) ──
-    // Esquema multi-eje congelado; el banco single-axis llena solo el indice 0.
-    // memset deja arrays/globals en 0 (indices 1..5 = ausentes hasta el refactor
-    // multi-eje) y fija padding determinista para el memcmp del change-detect.
+    // ── ControlStatus / JointState (no malloc — POD: scalars + fixed arrays) ──
+    // Frozen multi-axis schema; the single-axis bench fills only index 0.
+    // memset zeroes the arrays/globals (indices 1..5 = absent) and sets
+    // deterministic padding for the change-detect memcmp.
     memset(&s_msg_ctrl,      0, sizeof(s_msg_ctrl));
     memset(&s_msg_ctrl_prev, 0, sizeof(s_msg_ctrl_prev));
 
@@ -320,7 +321,7 @@ static void uros_create_entities(void) {
 
     s_ctrl_force = true;
 
-    ESP_LOGI(TAG, "Entidades creadas — /joint_states @ %d Hz, 5 services activos", PUBLISH_HZ);
+    ESP_LOGI(TAG, "Entities created — /joint_states @ %d Hz, 5 services active", PUBLISH_HZ);
 }
 
 static void uros_destroy_entities(void) {
@@ -337,33 +338,33 @@ static void uros_destroy_entities(void) {
     rcl_publisher_fini(&s_pub_joint, &s_node);
     rcl_node_fini(&s_node);
     rclc_support_fini(&s_support);
-    ESP_LOGW(TAG, "Entidades destruidas");
+    ESP_LOGW(TAG, "Entities destroyed");
 }
 
-// ─── Tarea micro-ROS — Core 0 ─────────────────────────────────────────────────
+// ─── micro-ROS task — Core 0 ──────────────────────────────────────────────────
 
 void uros_task(void *pvParameters) {
-    /* En modo UDP el socket se abre con support_init; no se puede ping_agent
-     * antes de eso. Vamos directo a create_entities y si falla destruimos +
-     * reintentamos. */
+    /* In UDP mode the socket is opened by support_init; we cannot ping_agent
+     * before that. Go straight to create_entities and, if it fails, destroy +
+     * retry. */
     for (;;) {
-        ESP_LOGI(TAG, "uros: creando entidades + abriendo socket UDP al agente...");
+        ESP_LOGI(TAG, "uros: creating entities + opening the UDP socket to the agent...");
         uros_create_entities();
 
-        /* Settling: tras create_entities el agente todavia esta procesando
-           los CREATE_PUBLISHER/SUBSCRIBER/SERVICE acks. Si publicamos en el
-           mismo ms rcl_publish devuelve rc=300 y se dispara un teardown
-           innecesario en loop. Esperar a que el handshake estabilice. */
+        /* Settling: after create_entities the agent is still processing the
+           CREATE_PUBLISHER/SUBSCRIBER/SERVICE acks. Publishing in the same ms
+           makes rcl_publish return rc=300 and triggers an unnecessary teardown
+           loop. Wait for the handshake to settle. */
         vTaskDelay(pdMS_TO_TICKS(500));
 
-        /* Verificar handshake antes de empezar a publicar. */
+        /* Verify the handshake before publishing. */
         if (RMW_RET_OK != rmw_uros_ping_agent(500, 3)) {
-            ESP_LOGW(TAG, "Agente no responde tras create_entities, reintentando...");
+            ESP_LOGW(TAG, "Agent not responding after create_entities, retrying...");
             uros_destroy_entities();
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
-        ESP_LOGI(TAG, "Handshake OK — entrando al loop de publish");
+        ESP_LOGI(TAG, "Handshake OK — entering the publish loop");
 
         TickType_t       xLastWakeTime = xTaskGetTickCount();
         const TickType_t xPeriod       = pdMS_TO_TICKS(PUBLISH_MS);
@@ -381,27 +382,27 @@ void uros_task(void *pvParameters) {
             s_msg_joint.position.data[0] = (double)steps * 2.0 * M_PI / STEPS_PER_REV;
             rcl_ret_t pub_rc = rcl_publish(&s_pub_joint, &s_msg_joint, NULL);
 
-            /* ── ControlStatus (esquema multi-eje congelado) — banco llena indice 0 ── */
+            /* ── ControlStatus (frozen multi-axis schema) — bench fills index 0 ── */
             s_msg_ctrl.encoder_connected[0] = atomic_load(&g_encoder_connected) != 0;
             s_msg_ctrl.agc[0]               = (uint8_t) atomic_load(&g_encoder_agc);
             s_msg_ctrl.mag[0]               = (uint16_t)atomic_load(&g_encoder_mag);
             s_msg_ctrl.mag_flags[0]         = (uint8_t) atomic_load(&g_encoder_flags);
             s_msg_ctrl.raw_zero[0]          = (int32_t) atomic_load(&g_encoder_raw_zero);
             s_msg_ctrl.calib_source[0]      = (uint8_t) atomic_load(&g_encoder_calib_source);
-            s_msg_ctrl.fault_flags[0]       = 0;   /* Fase 7+: encoder_lost/stall/driver_alm */
-            /* Globales — placeholder hasta MPU6050 (etapa 4) + boton E-stop HW.
-             * NOTA: al integrar tilt, tilt_deg cambia cada ciclo → cuantizar o
-             * excluirlo del change-detect para no romper el publish-on-change. */
+            s_msg_ctrl.fault_flags[0]       = 0;   /* placeholder: encoder_lost/stall/driver_alm */
+            /* Globals — placeholder until the MPU6050 + hardware E-stop button.
+             * NOTE: once tilt is added, tilt_deg changes every cycle → quantize
+             * it or exclude it from the change-detect so publish-on-change works. */
             s_msg_ctrl.alarm          = false;
             s_msg_ctrl.alarm_source   = 0;
             s_msg_ctrl.estop_physical = false;
             s_msg_ctrl.tilt_deg       = 0.0f;
-            /* Tool — presencia/identidad generica (placeholder hasta tool_driver) */
+            /* Tool — generic presence/identity (placeholder until the tool driver) */
             s_msg_ctrl.tool_present   = false;
             s_msg_ctrl.tool_type      = 0;
 
-            /* publish-on-change: el msg es POD (escalares + arrays fijos, sin punteros)
-             * → memcmp es fiable; el memset inicial fija padding determinista. */
+            /* publish-on-change: the msg is POD (scalars + fixed arrays, no
+             * pointers) → memcmp is reliable; the initial memset fixes the padding. */
             bool ctrl_changed = s_ctrl_force ||
                 memcmp(&s_msg_ctrl, &s_msg_ctrl_prev, sizeof(s_msg_ctrl)) != 0;
             if (ctrl_changed) {
@@ -415,16 +416,16 @@ void uros_task(void *pvParameters) {
 
             if (pub_rc != RCL_RET_OK) {
                 consec_fails++;
-                ESP_LOGW(TAG, "Publish falló (rc=%d, consec=%d)", (int)pub_rc, consec_fails);
-                /* Solo verificamos el agente tras varios fallos seguidos,
-                   y solo declaramos perdido si responde mal. Esto evita
-                   teardowns por glitches de paquete UDP unico. */
+                ESP_LOGW(TAG, "Publish failed (rc=%d, consec=%d)", (int)pub_rc, consec_fails);
+                /* Only check the agent after several failures in a row, and only
+                   declare it lost if it answers badly. Avoids teardowns from a
+                   single dropped UDP packet. */
                 if (consec_fails >= 5) {
                     if (RMW_RET_OK != rmw_uros_ping_agent(200, 3)) {
-                        ESP_LOGE(TAG, "Agente perdido tras %d fallos — reiniciando sesión", consec_fails);
+                        ESP_LOGE(TAG, "Agent lost after %d failures — restarting session", consec_fails);
                         break;
                     }
-                    ESP_LOGW(TAG, "Agente responde, fallos transitorios — continuando");
+                    ESP_LOGW(TAG, "Agent responding, transient failures — continuing");
                     consec_fails = 0;
                 }
             } else {

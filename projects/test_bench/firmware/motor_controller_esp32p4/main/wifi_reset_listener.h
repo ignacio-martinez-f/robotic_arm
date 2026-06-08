@@ -1,22 +1,21 @@
 #pragma once
 
-/* UDP magic-packet listener para reset remoto del firmware.
+/* UDP magic-packet listener for remote firmware reset.
  *
- * Levanta una task FreeRTOS independiente de micro-ROS que escucha UDP en
- * RESET_LISTENER_PORT. Si recibe un datagrama cuyo payload empieza con
- * MAGIC ("RESET_NEMA_P4"), llama esp_restart() con un delay de 200ms.
+ * Starts a FreeRTOS task, independent of micro-ROS, that listens on UDP
+ * RESET_LISTENER_PORT. If it receives a datagram whose payload starts with
+ * MAGIC ("RESET_NEMA_P4"), it calls esp_restart() after a 200 ms delay.
  *
- * Independencia: no depende del agente XRCE ni de la sesión micro-ROS.
- * Sigue funcionando aunque uros esté en reconnect loop o haya perdido el
- * agente — única condición es que WiFi + lwip estén up.
+ * Independence: it does not depend on the XRCE agent or the micro-ROS session.
+ * It keeps working even if uros is in a reconnect loop or lost the agent — the
+ * only requirement is that WiFi + lwIP are up.
  *
- * Llamar wifi_reset_listener_start() en app_main DESPUÉS de wifi_init_ap()
- * (cuando el SoftAP está activo).
+ * Call wifi_reset_listener_start() in app_main AFTER wifi_init_ap()
+ * (once the SoftAP is active).
  *
- * Disparador externo (CLI o desde el system_watchdog vía reset_p4.sh):
+ * External trigger (CLI or the system_watchdog via reset_p4.sh):
  *   echo -n "RESET_NEMA_P4" | nc -u -w1 192.168.4.1 9999
  *
- * En modo SoftAP el IP del P4 es fijo en 192.168.4.1 (default esp_netif AP),
- * a diferencia de la variante STA donde dependía del DHCP del AP externo.
+ * In SoftAP mode the P4 IP is fixed at 192.168.4.1 (esp_netif AP default).
  */
 void wifi_reset_listener_start(void);

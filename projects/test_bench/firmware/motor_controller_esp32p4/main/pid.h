@@ -1,39 +1,38 @@
 /*
- * pid.h — Controlador PID discreto genérico (Backward Euler + anti-windup)
+ * pid.h — Generic discrete PID controller (Backward Euler + anti-windup)
  *
- * Módulo sin estado global: cada junta instancia su propio pid_state_t.
- * La salida es RPM (float con signo); la entrada es error en pasos (float).
+ * Stateless module: each joint instantiates its own pid_state_t.
+ * Output is RPM (signed float); input is the position error in steps (float).
  *
- * Integración:   Backward Euler  → ∫[k] = ∫[k-1] + e[k]·dt
- * Anti-windup:   condicional     → solo acumula si la salida no está saturada
- * Derivada:      diferencia      → u_d = Kd·(e[k]−e[k-1])/dt  (Kd=0 por defecto)
+ * Integration: Backward Euler  -> I[k] = I[k-1] + e[k]*dt
+ * Anti-windup: conditional      -> integrate only while the output is not saturated
+ * Derivative:  difference       -> u_d = Kd*(e[k]-e[k-1])/dt  (Kd = 0 by default)
  *
- * dt: duración real del chunk RMT anterior [s].
- *     Usar estimación proporcional cuando Ki=Kd=0 (diferencia negligible).
+ * dt: actual duration of the previous RMT chunk [s].
  */
 
 #pragma once
 #include <stdint.h>
 
 typedef struct {
-    float kp;          /* ganancia proporcional [RPM/paso]    */
-    float ki;          /* ganancia integral     [RPM/(paso·s)]*/
-    float kd;          /* ganancia derivativa   [RPM·s/paso]  */
-    float output_max;  /* límite de saturación  [RPM]         */
-    float integral;    /* acumulador integral   [paso·s]      */
-    float prev_error;  /* error en k-1          [pasos]       */
+    float kp;          /* proportional gain [RPM/step]       */
+    float ki;          /* integral gain     [RPM/(step*s)]   */
+    float kd;          /* derivative gain   [RPM*s/step]     */
+    float output_max;  /* saturation limit  [RPM]            */
+    float integral;    /* integral accumulator [step*s]      */
+    float prev_error;  /* error at k-1         [steps]       */
 } pid_state_t;
 
-/* Inicializa la instancia y resetea el estado interno.
- * output_max: velocidad máxima de salida [RPM], típicamente VEL_MAX_RPM. */
+/* Initialize the instance and clear the internal state.
+ * output_max: maximum output speed [RPM], typically VEL_MAX_RPM. */
 void  pid_init  (pid_state_t *s, float kp, float ki, float kd, float output_max);
 
-/* Resetea integral y error previo sin modificar ganancias.
- * Llamar al entrar en zona muerta o al cambiar de modo. */
+/* Clear the integral and previous error without changing the gains.
+ * Call when entering the deadband or switching mode. */
 void  pid_reset (pid_state_t *s);
 
-/* Calcula la salida PID y actualiza el estado interno.
- * error [pasos] = target_steps − actual_steps
- * dt    [s]     = duración real del chunk anterior (>0)
- * Devuelve RPM con signo: positivo = DIR_CW, negativo = DIR_CCW. */
+/* Compute the PID output and update the internal state.
+ * error [steps] = target_steps - actual_steps
+ * dt    [s]     = actual duration of the previous chunk (>0)
+ * Returns signed RPM: positive = DIR_CW, negative = DIR_CCW. */
 float pid_update(pid_state_t *s, float error, float dt);

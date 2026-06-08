@@ -1,28 +1,24 @@
 // =============================================================================
-// main.c — NEMA Digital Twin, Firmware ESP32-P4 + WiFi SoftAP
-// (firmware_espidf_p4_softap/)
+// main.c — NEMA digital twin, ESP32-P4 firmware with WiFi SoftAP
 // =============================================================================
 //
-// Variante SoftAP del firmware del DT V2. Misma arquitectura que la STA
-// (firmware_espidf_p4_wifi) — solo cambia el rol del WiFi: en lugar de
-// asociarse a un AP externo (XIAO C6 standalone), el P4 levanta su propio
-// SoftAP y arthos-ix se conecta como STA cliente.
+// The P4 runs its own SoftAP; the host (arthos-ix) connects as a STA client,
+// so there is a single radio hop to the controller.
 //
-// Topología:
-//   arthos-ix (wlo1 STA) ─aire─► C6 integrado (SoftAP) ─SDIO─► P4
-//   1 salto de radio, sin AP intermedio. Subnet 192.168.4.0/24,
-//   P4 = 192.168.4.1, arthos-ix = 192.168.4.2 (DHCP del P4).
+// Topology:
+//   arthos-ix (wlo1 STA) ─air─► C6 radio (SoftAP) ─SDIO─► P4
+//   Subnet 192.168.4.0/24, P4 = 192.168.4.1, arthos-ix = 192.168.4.2 (P4 DHCP).
 //
 // Boot:
-//   1. pico_encoder_init    (TWAI 250 kbps en GPIO20/21)
-//   2. motor_init           (RMT/PID en GPIO22/23)
-//   3. dir_invert + PID gains de NODE_CONFIG
-//   4. wifi_init_ap         (esp-hosted SDIO → C6 → SoftAP, espera AP_START)
-//   5. wifi_reset_listener  (UDP :9999 reset remoto, ahora en .4.1)
-//   6. tasks (motor en Core1, uros + pico_encoder en Core0)
+//   1. pico_encoder_init    (TWAI 250 kbps on GPIO20/21)
+//   2. motor_init           (RMT/PID on GPIO22/23)
+//   3. dir_invert + PID gains from NODE_CONFIG
+//   4. wifi_init_ap         (esp-hosted SDIO → C6 → SoftAP, waits for AP_START)
+//   5. wifi_reset_listener  (UDP :9999 remote reset, at .4.1)
+//   6. tasks (motor on Core 1, uros + pico_encoder on Core 0)
 //
-// Transporte: micro-ROS UDP, IP del agente desde CONFIG_UROS_AGENT_IP/PORT.
-// El agente corre en arthos-ix; el P4 le envía UDP al .4.2.
+// Transport: micro-ROS UDP, agent IP from CONFIG_UROS_AGENT_IP/PORT.
+// The agent runs on arthos-ix; the P4 sends UDP to .4.2.
 // =============================================================================
 
 #include "freertos/FreeRTOS.h"
@@ -59,9 +55,9 @@ void app_main(void) {
         return;
     }
 
-    /* Listener UDP de reset remoto. Independiente de micro-ROS — funciona
-     * incluso si la sesión XRCE queda colgada. Disparable desde el host vía
-     * reset_p4.sh wifi (magic packet a 192.168.4.1:9999). */
+    /* Remote-reset UDP listener. Independent of micro-ROS — works even if the
+     * XRCE session is stuck. Triggered from the host via reset_p4.sh wifi
+     * (magic packet to 192.168.4.1:9999). */
     esp_rom_printf("APP step 5: wifi_reset_listener\n");
     wifi_reset_listener_start();
 

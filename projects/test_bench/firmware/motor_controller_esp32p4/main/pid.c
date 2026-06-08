@@ -1,7 +1,7 @@
 /*
- * pid.c — Controlador PID discreto genérico
+ * pid.c — Generic discrete PID controller
  *
- * Ver pid.h para descripción del algoritmo y convenciones.
+ * See pid.h for the algorithm and conventions.
  */
 
 #include "pid.h"
@@ -22,27 +22,27 @@ void pid_reset(pid_state_t *s) {
 }
 
 float pid_update(pid_state_t *s, float error, float dt) {
-    /* Término proporcional */
+    /* Proportional term */
     float u_p = s->kp * error;
 
-    /* Término integral (Backward Euler) */
+    /* Integral term (Backward Euler) */
     float u_i = s->ki * s->integral;
 
-    /* Término derivativo — cero si dt=0 o Kd=0 (evita división por cero) */
+    /* Derivative term — zero if dt=0 or Kd=0 (avoids division by zero) */
     float u_d = (dt > 0.0f) ? s->kd * (error - s->prev_error) / dt : 0.0f;
 
     float u_unsat = u_p + u_i + u_d;
 
-    /* Anti-windup condicional: acumular integral solo si la salida NO está
-     * saturada. Evita que el integral crezca durante movimientos largos y
-     * cause sobreoscilación al aproximarse al target. */
+    /* Conditional anti-windup: accumulate the integral only while the output is
+     * NOT saturated. Prevents the integral from growing during long moves and
+     * causing overshoot when approaching the target. */
     if (fabsf(u_unsat) < s->output_max) {
         s->integral += error * dt;
     }
 
     s->prev_error = error;
 
-    /* Saturar salida a ±output_max */
+    /* Saturate the output to +/-output_max */
     if (u_unsat >  s->output_max) return  s->output_max;
     if (u_unsat < -s->output_max) return -s->output_max;
     return u_unsat;

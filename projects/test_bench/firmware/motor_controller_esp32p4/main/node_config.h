@@ -1,15 +1,14 @@
 /*
- * node_config.h — Configuración de nodos Pico por junta (Fase 5 CAN bus)
+ * node_config.h — Per-joint Pico node configuration (shared CAN bus)
  *
- * Migrado de UART (fase_4) a CAN bus compartido. Los pines del bus son
- * globales (CAN_TX_GPIO, CAN_RX_GPIO) — todos los nodos comparten el bus.
- * Cada nodo se identifica por node_id en el can_id de cada frame.
+ * All nodes share a single CAN bus; the bus pins are global (CAN_TX_GPIO,
+ * CAN_RX_GPIO). Each node is identified by its node_id inside the can_id.
  *
- * Esquema can_id (11 bits): (NODE_ID << 7) | MSG_TYPE
- *   NODE_ID es siempre el del emisor:
- *     0x00 = controller (este ESP32)
+ * can_id (11-bit): (NODE_ID << 7) | MSG_TYPE
+ *   NODE_ID is always the sender:
+ *     0x00 = controller (this ESP32)
  *     0x01..0x06 = J1..J6
- *     0x07 = TOOL (futuro)
+ *     0x07 = TOOL (future)
  */
 
 #pragma once
@@ -17,44 +16,42 @@
 #include <stdbool.h>
 #include "driver/twai.h"
 
-/* ── Bus CAN global ───────────────────────────────────────────────────── */
-/* Pinout TWAI nativo del ESP32-S3.
- * NOTA: GPIO19/20 NO se pueden usar en este firmware porque están reservados
- * por USB_SERIAL_JTAG_ENABLED (ver sdkconfig). Se usan GPIO17/18 que estaban
- * libres del UART antiguo del encoder. */
+/* ── Global CAN bus ───────────────────────────────────────────────────── */
+/* Native TWAI pins. */
 #define CAN_TX_GPIO   GPIO_NUM_20
 #define CAN_RX_GPIO   GPIO_NUM_21
-#define CAN_TIMING    TWAI_TIMING_CONFIG_250KBITS()  /* 250 kbps (validado en fase_5_can_test) */
+#define CAN_TIMING    TWAI_TIMING_CONFIG_250KBITS()  /* 250 kbps */
 
-/* ID del controller en el bus (este ESP32) */
+/* Controller id on the bus (this ESP32). */
 #define NODE_CTR      0x00
 
-/* Calcula steps_per_joint_rev desde la configuración del nodo */
+/* Compute steps_per_joint_rev from the node configuration. */
 #define NODE_SPR(cfg) \
     ((uint32_t)((cfg).steps_base * (cfg).microsteps * (cfg).gear_ratio))
 
 typedef struct {
-    /* Identificación en bus */
-    uint8_t     node_id;       /* ID del nodo Pico (1..15) */
-    bool        active;        /* false = ignorado por pico_encoder_task */
+    /* Bus identification */
+    uint8_t     node_id;       /* Pico node id (1..15) */
+    bool        active;        /* false = ignored by pico_encoder_task */
 
-    /* Configuración mecánica — enviada al Pico como CFG_MOTOR + CFG_GEAR */
-    uint16_t    steps_base;    /* Pasos/rev del motor (200 para NEMA23) */
-    uint8_t     microsteps;    /* Factor microstepping del driver (8 = 1/8) */
-    float       gear_ratio;    /* Relación de transmisión (1.0 = directa) */
-    bool        dir_invert;    /* true = invertir CW↔CCW. Aplica al motor (ESP32). */
-    bool        encoder_dir_invert; /* true = encoder y motor giran en sentidos opuestos.
-                                      Solo afecta cómo el ESP32 interpreta MSG_POS. */
+    /* Mechanical config — sent to the Pico as CFG_MOTOR + CFG_GEAR */
+    uint16_t    steps_base;    /* motor steps/rev (200 for NEMA23) */
+    uint8_t     microsteps;    /* driver microstepping factor (8 = 1/8) */
+    float       gear_ratio;    /* gear ratio (1.0 = direct) */
+    bool        dir_invert;    /* true = swap CW<->CCW. Applied on the motor (ESP32). */
+    bool        encoder_dir_invert; /* true = encoder and motor turn in opposite
+                                       directions. Only affects how the ESP32
+                                       interprets MSG_POS. */
 
-    /* PID modo posición cerrado — usados por motor_set_pid_gains() en main.c */
+    /* Closed-loop position PID — used by motor_set_pid_gains() in main.c */
     float       pid_kp;
     float       pid_ki;
     float       pid_kd;
 } node_config_t;
 
 /*
- * J1: NEMA23 + TB6600 1/8 microstepping → 1600 steps/rev
- * J2-J6: inactivos hasta tener hardware adicional
+ * J1: NEMA23 + TB6600 1/8 microstepping -> 1600 steps/rev
+ * J2-J6: inactive until additional hardware exists
  */
 static const node_config_t NODE_CONFIG[6] = {
     /* J1 */ {

@@ -1,24 +1,23 @@
-menu "WiFi SoftAP (este proyecto)"
+menu "WiFi SoftAP"
 
 config ESP_WIFI_SSID
     string "SoftAP SSID"
     default "BrazoNet_P4"
     help
-        SSID del SoftAP que levanta el P4. arthos-ix se conecta aquí.
+        SSID of the SoftAP the P4 brings up. arthos-ix connects here.
 
 config ESP_WIFI_PASSWORD
     string "SoftAP Password"
     default "brazo12345678"
     help
-        Password WPA2 del SoftAP (mínimo 8 caracteres). Vacío = red abierta.
+        WPA2 password for the SoftAP (minimum 8 characters). Empty = open network.
 
 config ESP_WIFI_CHANNEL
     int "SoftAP WiFi channel"
     default 11
     range 1 13
     help
-        Canal 2.4 GHz del SoftAP. 11 para evitar saturación del 6
-        (mismo criterio que el XIAO C6 standalone que reemplaza).
+        2.4 GHz channel of the SoftAP. Channel 11 avoids the congestion on 6.
 
 endmenu
 
@@ -28,14 +27,14 @@ config UROS_AGENT_IP
     string "Agent IP"
     default "192.168.4.2"
     help
-        IP del host que corre micro_ros_agent udp4. En modo SoftAP el P4
-        es 192.168.4.1; arthos-ix toma .2 como primer cliente DHCP, o
-        fijar estática en el perfil NetworkManager para garantizarlo.
+        IP of the host running micro_ros_agent udp4. In SoftAP mode the P4 is
+        192.168.4.1; arthos-ix takes .2 as the first DHCP client, or set a
+        static address in the NetworkManager profile to guarantee it.
 
 config UROS_AGENT_PORT
     string "Agent UDP Port"
     default "8888"
     help
-        Puerto UDP del agente. Coincide con `--port 8888`.
+        Agent UDP port. Matches `--port 8888`.
 
 endmenu
