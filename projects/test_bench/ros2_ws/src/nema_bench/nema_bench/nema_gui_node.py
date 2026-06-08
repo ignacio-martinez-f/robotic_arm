@@ -1,39 +1,38 @@
 #!/usr/bin/env python3
 """
-nema_gui_node.py — Panel de control PyQt5 para el NEMA digital twin V2.
+nema_gui_node.py — PyQt5 control panel for the NEMA digital twin.
 
-[V2] Versión de refactor — descomposición en múltiples nodos. Esta GUI es
-ahora una **View pura**:
-  - No procesa joystick para tomar decisiones (eso es trabajo de input_router)
-  - No tiene state machine (eso es trabajo de motion_controller)
-  - Solo subscribe estado y emite intents de los widgets propios (slider,
-    botones de pantalla, "Go grados", botones CW/CCW screen)
+This GUI is a **pure View**:
+  - It does not process the joystick to make decisions (that is input_router's job)
+  - It has no state machine (that is motion_controller's job)
+  - It only subscribes to state and emits intents from its own widgets (slider,
+    on-screen buttons, "Go degrees", on-screen CW/CCW buttons)
 
-ARQUITECTURA:
-  NemaNode  — nodo ROS2:
+ARCHITECTURE:
+  NemaNode  — ROS2 node:
     Subs:
-      /joy                        (sensor_msgs/Joy)       — solo display (passive)
-      /ui/intent/velocity         (Float32)               — solo display (RPM)
-      /joint_states               (sensor_msgs/JointState)— posición real del motor
-      /control_status             (std_msgs/String, TL)   — estado encoder
+      /joy                        (sensor_msgs/Joy)       — display only (passive)
+      /ui/intent/velocity         (Float32)               — display only (RPM)
+      /joint_states               (sensor_msgs/JointState)— real motor position
+      /control_status             (std_msgs/String, TL)   — encoder state
       /controller_state           (ControllerState)       — ESTOP/PAUSED/MODE/target
-      /input_router/active_profile(RouterProfile, TL)     — perfil mando (zonas/deadzone)
-      /ui/event_log               (std_msgs/String)       — bus de eventos: drenado al
-                                                            log widget cada tick
-    Service clients (botones de pantalla):
+      /input_router/active_profile(RouterProfile, TL)     — gamepad profile (zones/deadzone)
+      /ui/event_log               (std_msgs/String)       — event bus: drained to
+                                                            the log widget each tick
+    Service clients (on-screen buttons):
       /ui/intent/safety   (SafetyAction)        — ESTOP, PLAY, ZERO, STATUS
-      /ui/intent/pos_incr (PositionIncrement)   — botones CW/CCW screen ±15°
+      /ui/intent/pos_incr (PositionIncrement)   — on-screen CW/CCW buttons ±15°
     Action client:
-      /ui/intent/move_to_position (MoveToPosition) — slider, "Go grados", HOME
+      /ui/intent/move_to_position (MoveToPosition) — slider, "Go degrees", HOME
 
-CONTROL DEL MOTOR DESDE LA GUI:
-  Slider (al soltar) y "Go grados"   → action MoveToPosition
-  HOME (botón pantalla)              → action MoveToPosition(0)
-  CW/CCW screen (con hold/repeat)    → service pos_incr ±15°
-  ESTOP / PLAY / ZERO / STATUS       → service safety
+MOTOR CONTROL FROM THE GUI:
+  Slider (on release) and "Go degrees" → MoveToPosition action
+  HOME (on-screen button)              → MoveToPosition(0)
+  CW/CCW on-screen (with hold/repeat)  → pos_incr service ±15°
+  ESTOP / PLAY / ZERO / STATUS         → safety service
 
-  El joystick NO se procesa aquí — input_router lo hace y emite los mismos
-  intents independientemente.
+  The joystick is NOT processed here — input_router does it and emits the same
+  intents independently.
 """
 
 import sys
@@ -63,19 +62,19 @@ from PyQt5.QtGui import QFont
 
 MAX_POS_RAD = math.pi   # ±π rad
 
-# Indices de ejes del Joy (no varian entre mandos para el display)
+# Joy axis indices (they do not vary between gamepads for the display)
 EJE_X      = 0
 EJE_DPAD_X = 6
 
-# Defaults usados solo si /input_router/active_profile aun no llego.
-# Una vez recibido el primer mensaje, se usan los valores del router.
+# Defaults used only until /input_router/active_profile arrives.
+# Once the first message is received, the router values are used.
 FALLBACK_DEADZONE   = 0.30
 FALLBACK_ZONES      = [
     (0.42, 10), (0.53, 20), (0.65, 35),
     (0.77, 45), (0.88, 53), (1.01, 60),
 ]
 
-# Botones CW/CCW de pantalla (no del mando)
+# On-screen CW/CCW buttons (not the gamepad)
 FINE_STEP_DEG  = 15.0
 FINE_HOLD_S    = 0.40
 FINE_REPEAT_S  = 0.30
@@ -84,32 +83,32 @@ MOTOR_TIMEOUT = 2.0
 JOY_TIMEOUT   = 1.0
 
 
-# ── Nodo ROS2 ─────────────────────────────────────────────────────────────────
+# ── ROS2 node ───────────────────────────────────────────────────────────────
 
 class NemaNode(Node):
-    """Caché de subs + clients/publishers. Sin lógica."""
+    """Cache of subs + clients/publishers. No logic."""
 
     def __init__(self):
         super().__init__('nema_gui')
 
-        # Estado mando (display only)
+        # Gamepad state (display only)
         self.joy_x           = 0.0
         self.dpad_x          = 0.0
         self.joy_connected   = False
         self.joy_last_seen   = 0.0
 
-        # Estado motor
+        # Motor state
         self.motor_pos_rad   = 0.0
         self.motor_connected = False
         self.motor_last_seen = 0.0
 
-        # Estado encoder
+        # Encoder state
         self.encoder_connected = False
         self.encoder_agc       = 0
         self.encoder_mag       = 0
         self.encoder_flags     = 0
 
-        # Estado controller
+        # Controller state
         self.ctrl_estop_active     = False
         self.ctrl_paused           = False
         self.ctrl_mode             = 'idle'
@@ -118,13 +117,13 @@ class NemaNode(Node):
         self.ctrl_connected        = False
         self.ctrl_last_seen        = 0.0
 
-        # Vel intent (solo display — viene del router o de quien sea)
+        # Velocity intent (display only — comes from the router or whoever)
         self.last_vel_rpm = 0.0
 
-        # Perfil activo del input_router (RouterProfile latched).
-        # Se inicializa con los fallbacks; al llegar el primer mensaje, se reemplaza.
-        self.profile_name        = '(sin router)'
-        self.profile_description = 'esperando /input_router/active_profile'
+        # Active input_router profile (RouterProfile latched).
+        # Initialized with the fallbacks; replaced when the first message arrives.
+        self.profile_name        = '(no router)'
+        self.profile_description = 'waiting for /input_router/active_profile'
         self.profile_deadzone    = FALLBACK_DEADZONE
         self.profile_zones       = list(FALLBACK_ZONES)
 
@@ -141,35 +140,35 @@ class NemaNode(Node):
         self.create_subscription(JointState, 'joint_states', self._joint_cb, 10)
         self.create_subscription(ControllerState, 'controller_state',
                                  self._ctrl_cb, 10)
-        # Passive viewer del intent de velocidad
+        # Passive viewer of the velocity intent
         self.create_subscription(Float32, 'ui/intent/velocity', self._vel_cb, 10)
 
-        # Link health (ms round-trip al P4, publicado por el watchdog).
-        # -1.0 = DOWN (timeout). El widget muestra valor + color.
+        # Link health (ms round-trip to the P4, published by the watchdog).
+        # -1.0 = DOWN (timeout). The widget shows value + color.
         self.last_link_ms = None
         self.create_subscription(Float32, 'esp32/link_ping_ms',
                                  self._link_cb, 10)
 
-        # Bus de eventos user-friendly: cualquier nodo (router/controller) puede
-        # publicar; aqui los recibimos y los pusheamos a una cola que la GUI
-        # consume desde su _tick para escribirlos en el log widget.
-        self.event_queue = []  # list[str], drenada por la GUI cada tick
+        # User-friendly event bus: any node (router/controller) can publish;
+        # here we receive them and push them to a queue that the GUI drains from
+        # its _tick to write into the log widget.
+        self.event_queue = []  # list[str], drained by the GUI each tick
         self.create_subscription(String, 'ui/event_log', self._event_cb, 50)
 
-        # Perfil activo del router (TRANSIENT_LOCAL: recibe el ultimo aunque
-        # arranquemos despues que el router lo publique).
+        # Active router profile (TRANSIENT_LOCAL: receives the last one even if
+        # we start after the router published it).
         qos_latched = QoSProfile(depth=1,
                                  durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                  reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(RouterProfile, 'input_router/active_profile',
                                  self._profile_cb, qos_latched)
 
-        # Service clients (botones de pantalla)
+        # Service clients (on-screen buttons)
         self.cli_safety   = self.create_client(SafetyAction,      'ui/intent/safety')
         self.cli_pos_incr = self.create_client(PositionIncrement, 'ui/intent/pos_incr')
         self.cli_refresh  = self.create_client(Trigger,           'ui/intent/refresh_status')
 
-        # Action client (slider, HOME, "Go grados")
+        # Action client (slider, HOME, "Go degrees")
         self.cli_move = ActionClient(self, MoveToPosition, 'ui/intent/move_to_position')
 
     def _joy_cb(self, msg: Joy):
@@ -189,13 +188,13 @@ class NemaNode(Node):
                 self.motor_pos_rad = msg.position[idx]
 
     def _enc_cb(self, msg: ControlStatus):
-        # Esquema multi-eje: indice 0 = J1 (banco single-axis)
-        # cast a tipos nativos (los arrays rosidl son numpy: bool_/uint8/uint16)
+        # Multi-axis schema: index 0 = J1 (single-axis bench)
+        # cast to native types (the rosidl arrays are numpy: bool_/uint8/uint16)
         self.encoder_connected = bool(msg.encoder_connected[0])
         self.encoder_agc       = int(msg.agc[0])
         self.encoder_mag       = int(msg.mag[0])
         self.encoder_flags     = int(msg.mag_flags[0])
-        # Fase 7 (placeholder): msg.alarm, msg.alarm_source, msg.estop_physical, msg.tilt_deg
+        # Inertial-safety placeholder: msg.alarm, msg.alarm_source, msg.estop_physical, msg.tilt_deg
 
     def _ctrl_cb(self, msg: ControllerState):
         self.ctrl_connected        = True
@@ -214,7 +213,7 @@ class NemaNode(Node):
         self.last_link_ms = float(msg.data)
 
     def _event_cb(self, msg: String):
-        # Encolamos para que el GUI lo escriba en su log widget desde el hilo Qt.
+        # Enqueue so the GUI writes it to its log widget from the Qt thread.
         self.event_queue.append(str(msg.data))
 
     def _profile_cb(self, msg: RouterProfile):
@@ -226,7 +225,7 @@ class NemaNode(Node):
             [float(r) for r in msg.zone_rpms],
         ))
 
-    # ── Emisores ──────────────────────────────────────────────────────────────
+    # ── Emitters ────────────────────────────────────────────────────────────
 
     def call_safety(self, action: int, on_done=None):
         if not self.cli_safety.service_is_ready():
@@ -300,7 +299,7 @@ class NemaNode(Node):
             on_done(False, f'exception:{e}')
 
 
-# ── Ventana PyQt5 ─────────────────────────────────────────────────────────────
+# ── PyQt5 window ──────────────────────────────────────────────────────────────
 
 class NemaGui(QMainWindow):
 
@@ -312,7 +311,7 @@ class NemaGui(QMainWindow):
         self._ctrl_log_sent  = False
         self._joy_log_sent   = False
 
-        # Solo CW/CCW de pantalla siguen aquí (D-pad del mando vive en input_router)
+        # Only the on-screen CW/CCW buttons stay here (the gamepad D-pad lives in input_router)
         self._fine: dict[str, dict] = {
             'cw':  {'prev': False, 'press_t': 0.0, 'last_t': 0.0, 'held': False},
             'ccw': {'prev': False, 'press_t': 0.0, 'last_t': 0.0, 'held': False},
@@ -323,7 +322,7 @@ class NemaGui(QMainWindow):
         self.ros_timer.timeout.connect(self._tick)
         self.ros_timer.start(10)  # 100 Hz
 
-    # ── Helpers UI ────────────────────────────────────────────────────────────
+    # ── UI helpers ────────────────────────────────────────────────────────────
 
     def _sep(self):
         f = QFrame(); f.setFrameShape(QFrame.HLine); f.setFrameShadow(QFrame.Sunken)
@@ -344,7 +343,7 @@ class NemaGui(QMainWindow):
     @staticmethod
     def _status_html(label: str, connected: bool) -> str:
         color = '#00cc00' if connected else '#cc0000'
-        text  = 'OK' if connected else 'Desconectado'
+        text  = 'OK' if connected else 'Disconnected'
         return f'{label}:&nbsp;<font color="{color}">●</font>&nbsp;{text}'
 
     @staticmethod
@@ -352,11 +351,11 @@ class NemaGui(QMainWindow):
         return f'{math.degrees(rad):+7.1f}°&nbsp;({rad:+.3f} rad)'
 
     def _zone_html(self, joy_x: float) -> str:
-        """Renderiza la zona del stick usando deadzone+zones del perfil activo."""
+        """Render the stick zone using the active profile's deadzone+zones."""
         n = self.node
         abs_x = abs(joy_x)
         if abs_x < n.profile_deadzone:
-            return '<font color="#888">— zona muerta</font>'
+            return '<font color="#888">— deadzone</font>'
         colors = ['#aacc00', '#ffcc00', '#ff9900', '#ff6600', '#ff3300', '#cc0000']
         arrows = ['▸', '▸▸', '▸▸▸', '▸▸▸▸', '▸▸▸▸▸', '▸▸▸▸▸▸']
         zones = n.profile_zones if n.profile_zones else FALLBACK_ZONES
@@ -372,23 +371,23 @@ class NemaGui(QMainWindow):
     # ── UI ────────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
-        self.setWindowTitle('Panel de Control')
+        self.setWindowTitle('Control Panel')
         central = QWidget()
         self.setCentralWidget(central)
         lay = QVBoxLayout(central)
         lay.setSpacing(5)
         lay.setContentsMargins(8, 8, 8, 8)
 
-        title = QLabel('NEMA Digital Twin V2')
+        title = QLabel('NEMA Digital Twin')
         title.setFont(QFont('Monospace', 10, QFont.Bold))
         title.setAlignment(Qt.AlignCenter)
         lay.addWidget(title)
         lay.addWidget(self._sep())
 
-        # ── SEGURIDAD ─────────────────────────────────────────────────────────
-        lay.addWidget(self._header('SEGURIDAD'))
+        # ── SAFETY ─────────────────────────────────────────────────────────────
+        lay.addWidget(self._header('SAFETY'))
 
-        self.lbl_estop_banner = QLabel('  SISTEMA OPERATIVO')
+        self.lbl_estop_banner = QLabel('  SYSTEM OPERATIONAL')
         self.lbl_estop_banner.setFont(QFont('Monospace', 9, QFont.Bold))
         self.lbl_estop_banner.setAlignment(Qt.AlignCenter)
         self.lbl_estop_banner.setFixedHeight(26)
@@ -414,10 +413,10 @@ class NemaGui(QMainWindow):
         lay.addLayout(safety_row)
         lay.addWidget(self._sep())
 
-        # ── ESTADO ────────────────────────────────────────────────────────────
-        # Header con indicador de link a la derecha: "ESTADO    ping: ● 44 ms"
+        # ── STATUS ──────────────────────────────────────────────────────────────
+        # Header with a link indicator on the right: "STATUS    ping: ● 44 ms"
         estado_row = QHBoxLayout()
-        estado_row.addWidget(self._header('ESTADO'))
+        estado_row.addWidget(self._header('STATUS'))
         self.lbl_link = QLabel('ping: <font color="#888">●</font> --')
         self.lbl_link.setTextFormat(Qt.RichText)
         self.lbl_link.setFont(QFont('Monospace', 8))
@@ -460,8 +459,8 @@ class NemaGui(QMainWindow):
         lay.addWidget(self.move_progress)
         lay.addWidget(self._sep())
 
-        # ── MANDO (display passive) ──────────────────────────────────────────
-        lay.addWidget(self._header('MANDO'))
+        # ── GAMEPAD (passive display) ────────────────────────────────────────
+        lay.addWidget(self._header('GAMEPAD'))
         self.lbl_profile = QLabel()
         self.lbl_profile.setFont(QFont('Monospace', 7))
         self.lbl_profile.setStyleSheet('color: #888;')
@@ -507,8 +506,8 @@ class NemaGui(QMainWindow):
         lay.addLayout(bar_labels)
         lay.addWidget(self._sep())
 
-        # ── CONTROL MANUAL ────────────────────────────────────────────────────
-        lay.addWidget(self._header('CONTROL MANUAL'))
+        # ── MANUAL CONTROL ──────────────────────────────────────────────────────
+        lay.addWidget(self._header('MANUAL CONTROL'))
 
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(-100, 100)
@@ -525,9 +524,9 @@ class NemaGui(QMainWindow):
         lay.addWidget(self.lbl_slider)
 
         angle_row = QHBoxLayout()
-        angle_row.addWidget(QLabel('  Ángulo:'))
+        angle_row.addWidget(QLabel('  Angle:'))
         self.angle_input = QLineEdit()
-        self.angle_input.setPlaceholderText('grados')
+        self.angle_input.setPlaceholderText('degrees')
         self.angle_input.setFixedWidth(70)
         self.angle_input.returnPressed.connect(self._on_angle_input)
         btn_go = QPushButton('Go')
@@ -578,13 +577,13 @@ class NemaGui(QMainWindow):
         self.log.setReadOnly(True)
         self.log.setFont(QFont('Monospace', 8))
         lay.addWidget(self.log)
-        self._log('Sistema iniciado (V2 — GUI 100% View, joystick lo procesa input_router).')
+        self._log('System started (GUI is a pure View; the joystick is handled by input_router).')
 
     # ── Service calls ─────────────────────────────────────────────────────────
 
     def _on_estop_clicked(self):
-        # Solo dispara el service. El motion_controller publica el evento
-        # user-friendly al /ui/event_log que la GUI muestra en su widget.
+        # Only fires the service. The motion_controller publishes the
+        # user-friendly event to /ui/event_log that the GUI shows in its widget.
         self.node.call_safety(SafetyAction.Request.ESTOP_TOGGLE)
 
     def _on_play_clicked(self):
@@ -594,8 +593,8 @@ class NemaGui(QMainWindow):
         self.node.call_safety(SafetyAction.Request.ZERO)
 
     def _on_req_status(self):
-        # El watchdog compone la linea STATUS y la publica al /ui/event_log.
-        # Identico flujo para boton de pantalla y boton A del mando.
+        # The watchdog composes the STATUS line and publishes it to /ui/event_log.
+        # Identical flow for the on-screen button and the gamepad's A button.
         if self.node.cli_refresh.service_is_ready():
             self.node.cli_refresh.call_async(Trigger.Request())
 
@@ -616,18 +615,18 @@ class NemaGui(QMainWindow):
         try:
             deg = float(self.angle_input.text())
         except ValueError:
-            self._log('Entrada inválida — ingresa un número en grados.')
+            self._log('Invalid input — enter a number in degrees.')
             return
         deg = max(-180.0, min(180.0, deg))
         self._send_move(math.radians(deg))
         self.angle_input.clear()
 
     def _send_move(self, target_rad: float):
-        # El motion_controller publica los eventos del action goal a
-        # /ui/event_log (Movimiento iniciado, Movimiento completado, etc).
+        # The motion_controller publishes the action goal events to
+        # /ui/event_log (Move started, Move completed, etc).
         self.node.send_move_goal(target_rad)
 
-    # ── CW/CCW screen buttons (con hold/repeat) ──────────────────────────────
+    # ── On-screen CW/CCW buttons (with hold/repeat) ──────────────────────────
 
     def _on_fine_press(self, key: str):
         self._fine[key]['held'] = True
@@ -636,8 +635,8 @@ class NemaGui(QMainWindow):
         self._fine[key]['held'] = False
 
     def _send_increment(self, sign: float):
-        # El motion_controller publica el evento "Incremento ±X° → target Y°"
-        # al /ui/event_log que la GUI muestra. Aqui no logueamos local.
+        # The motion_controller publishes the "Increment ±X° → target Y°" event
+        # to /ui/event_log that the GUI shows. We do not log locally here.
         self.node.call_pos_incr(sign * math.radians(FINE_STEP_DEG))
 
     def _tick_fine_gui(self, key: str, direction_sign: float):
@@ -653,14 +652,14 @@ class NemaGui(QMainWindow):
                 f['last_t'] = now
         f['prev'] = f['held']
 
-    # ── Loop principal 100Hz (puro spin + render) ────────────────────────────
+    # ── Main loop 100Hz (pure spin + render) ─────────────────────────────────
 
     def _tick(self):
         for _ in range(5):
             rclpy.spin_once(self.node, timeout_sec=0)
 
-        # Drenar eventos pendientes del bus /ui/event_log al log widget.
-        # Se hacen aqui porque _log() toca widgets Qt y debe correr en main thread.
+        # Drain pending events from the /ui/event_log bus into the log widget.
+        # Done here because _log() touches Qt widgets and must run on the main thread.
         n_events = len(self.node.event_queue)
         if n_events:
             for evt in self.node.event_queue[:n_events]:
@@ -670,7 +669,7 @@ class NemaGui(QMainWindow):
         n   = self.node
         now = time.monotonic()
 
-        # Timeouts (display only — no acción)
+        # Timeouts (display only — no action)
         if n.joy_connected and (now - n.joy_last_seen > JOY_TIMEOUT):
             n.joy_connected = False
             n.joy_x = n.dpad_x = 0.0
@@ -679,25 +678,25 @@ class NemaGui(QMainWindow):
         if n.motor_connected and (now - n.motor_last_seen > MOTOR_TIMEOUT):
             n.motor_connected    = False
             self._motor_log_sent = False
-            self._log('Motor / ESP32 desconectado.')
+            self._log('Motor / ESP32 disconnected.')
 
         if n.ctrl_connected and (now - n.ctrl_last_seen > 1.0):
             n.ctrl_connected   = False
             self._ctrl_log_sent = False
-            self._log('motion_controller desconectado.')
+            self._log('motion_controller disconnected.')
 
-        # Logs de conexión
+        # Connection logs
         if n.joy_connected and not self._joy_log_sent:
-            self._log('Mando conectado.')
+            self._log('Gamepad connected.')
             self._joy_log_sent = True
         if n.motor_connected and not self._motor_log_sent:
-            self._log('Motor / ESP32 conectado.')
+            self._log('Motor / ESP32 connected.')
             self._motor_log_sent = True
         if n.ctrl_connected and not self._ctrl_log_sent:
-            self._log('motion_controller conectado.')
+            self._log('motion_controller connected.')
             self._ctrl_log_sent = True
 
-        # CW/CCW screen buttons (la única lógica de control que sigue en GUI)
+        # On-screen CW/CCW buttons (the only control logic still in the GUI)
         if not n.ctrl_estop_active and not n.ctrl_paused:
             self._tick_fine_gui('cw',  +1.0)
             self._tick_fine_gui('ccw', -1.0)
@@ -713,7 +712,7 @@ class NemaGui(QMainWindow):
 
     def _render_safety(self, n):
         if n.ctrl_estop_active:
-            self.lbl_estop_banner.setText('  ■ ESTOP ACTIVO — PRESIONAR PARA LIBERAR')
+            self.lbl_estop_banner.setText('  ■ ESTOP ACTIVE — PRESS TO RELEASE')
             self.lbl_estop_banner.setStyleSheet(
                 'background: #550000; color: #ff4444; '
                 'border: 2px solid #cc0000; border-radius: 3px;')
@@ -725,7 +724,7 @@ class NemaGui(QMainWindow):
                 'QPushButton { background: #1a1a1a; color: #555; '
                 'border: 2px solid #333; border-radius: 4px; }')
         elif n.ctrl_paused:
-            self.lbl_estop_banner.setText('  ⏸ EN PAUSA — PLAY PARA REANUDAR')
+            self.lbl_estop_banner.setText('  ⏸ PAUSED — PLAY TO RESUME')
             self.lbl_estop_banner.setStyleSheet(
                 'background: #332200; color: #ffaa00; '
                 'border: 1px solid #ff8800; border-radius: 3px;')
@@ -738,7 +737,7 @@ class NemaGui(QMainWindow):
                 'border: 2px solid #00aa00; border-radius: 4px; }'
                 'QPushButton:hover { background: #004400; }')
         else:
-            self.lbl_estop_banner.setText('  ● SISTEMA OPERATIVO')
+            self.lbl_estop_banner.setText('  ● SYSTEM OPERATIONAL')
             self.lbl_estop_banner.setStyleSheet(
                 'background: #003300; color: #00cc00; '
                 'border: 1px solid #00aa00; border-radius: 3px;')
@@ -751,11 +750,11 @@ class NemaGui(QMainWindow):
                 'border: 2px solid #444; border-radius: 4px; }')
 
     def _render_link(self, link_ms):
-        """Indicador de link (consistente con _status_html: dot + valor).
+        """Link indicator (consistent with _status_html: dot + value).
 
-        link_ms  None = aún sin medición (boot)
+        link_ms  None = no measurement yet (boot)
         link_ms  -1.0 = DOWN (timeout)
-        link_ms  >0   = round-trip ms; dot verde/amarillo/naranja/rojo segun rango.
+        link_ms  >0   = round-trip ms; green/yellow/orange/red dot by range.
         """
         if link_ms is None:
             color, value = '#888', '--'
@@ -773,7 +772,7 @@ class NemaGui(QMainWindow):
             f'ping:&nbsp;<font color="{color}">●</font>&nbsp;{value}')
 
     def _render_status(self, n):
-        self.lbl_joy.setText(    self._status_html('Mando',   n.joy_connected))
+        self.lbl_joy.setText(    self._status_html('Gamepad', n.joy_connected))
         self.lbl_motor.setText(  self._status_html('Motor',   n.motor_connected))
         self.lbl_encoder.setText(self._status_html('Encoder', n.encoder_connected))
         self._render_link(n.last_link_ms)
@@ -783,39 +782,39 @@ class NemaGui(QMainWindow):
         if not n.encoder_connected:
             mag_html = '<font color="#888">—</font>'
         elif md and not ml and not mh:
-            mag_html = f'<font color="#00cc00">Imán OK</font> AGC={n.encoder_agc}'
+            mag_html = f'<font color="#00cc00">Magnet OK</font> AGC={n.encoder_agc}'
         elif ml:
-            mag_html = f'<font color="#ff4400">Débil</font> AGC={n.encoder_agc}'
+            mag_html = f'<font color="#ff4400">Weak</font> AGC={n.encoder_agc}'
         elif mh:
-            mag_html = f'<font color="#ff8800">Fuerte</font> AGC={n.encoder_agc}'
+            mag_html = f'<font color="#ff8800">Strong</font> AGC={n.encoder_agc}'
         else:
-            mag_html = '<font color="#cc0000">Sin imán</font>'
+            mag_html = '<font color="#cc0000">No magnet</font>'
         self.lbl_mag.setText(mag_html)
 
         ctrl_color = '#00cc00' if n.ctrl_connected else '#cc0000'
         self.lbl_ctrl_mode.setText(
             f'Controller:&nbsp;<font color="{ctrl_color}">●</font>'
-            f'&nbsp;modo&nbsp;<b>{n.ctrl_mode}</b>')
+            f'&nbsp;mode&nbsp;<b>{n.ctrl_mode}</b>')
 
-        self.lbl_profile.setText(f'  Perfil: {n.profile_name}')
+        self.lbl_profile.setText(f'  Profile: {n.profile_name}')
 
-        # Display passive del joystick (no se actúa, solo se muestra)
+        # Passive display of the joystick (not acted on, only shown)
         dz = n.profile_deadzone
         dir_str = 'CW►' if n.joy_x > dz else ('◄CCW' if n.joy_x < -dz else '—')
         self.lbl_joy_x.setText(   f'  Stick: {n.joy_x:+.2f}  {dir_str}')
         self.lbl_joy_zone.setText(f'  {self._zone_html(n.joy_x)}')
         dpad_str = '◄CCW' if n.dpad_x < -0.5 else ('CW►' if n.dpad_x > 0.5 else '—')
         self.lbl_dpad.setText(    f'  D-Pad: {dpad_str}')
-        # Vel intent recibido (publicado por el router; eco para el operario)
+        # Received velocity intent (published by the router; echoed for the operator)
         vel_sign = '+' if n.last_vel_rpm >= 0 else ''
         self.lbl_vel_cmd.setText( f'  Vel:   {vel_sign}{n.last_vel_rpm:.0f} RPM')
 
     def _render_motor(self, n):
         target_rad = n.ctrl_target_rad if n.ctrl_connected else 0.0
         error_deg = math.degrees(target_rad - n.motor_pos_rad)
-        self.lbl_pos_actual.setText(f'  Actual: {self._fmt_pos(n.motor_pos_rad)}')
-        self.lbl_pos_target.setText(f'  Obj:    {self._fmt_pos(target_rad)}')
-        self.lbl_pos_error.setText( f'  Error:  {error_deg:+.1f}°')
+        self.lbl_pos_actual.setText(f'  Current: {self._fmt_pos(n.motor_pos_rad)}')
+        self.lbl_pos_target.setText(f'  Target:  {self._fmt_pos(target_rad)}')
+        self.lbl_pos_error.setText( f'  Error:   {error_deg:+.1f}°')
 
         bar_val   = max(-100, min(100, int(n.motor_pos_rad / MAX_POS_RAD * 100)))
         abs_pct   = abs(bar_val)
@@ -834,7 +833,7 @@ class NemaGui(QMainWindow):
             self.lbl_slider.setText(
                 f'  {math.degrees(t):+.1f}°  ({t:+.3f} rad)')
 
-    # ── Ciclo de vida ─────────────────────────────────────────────────────────
+    # ── Lifecycle ─────────────────────────────────────────────────────────────
 
     def closeEvent(self, event):
         self.ros_timer.stop()
@@ -843,7 +842,7 @@ class NemaGui(QMainWindow):
         event.accept()
 
 
-# ── Entrada principal ─────────────────────────────────────────────────────────
+# ── Main entry point ──────────────────────────────────────────────────────────
 
 def main(args=None):
     import os

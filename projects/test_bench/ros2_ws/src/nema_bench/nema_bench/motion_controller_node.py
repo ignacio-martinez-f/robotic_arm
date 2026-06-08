@@ -1,46 +1,45 @@
 #!/usr/bin/env python3
 """
-motion_controller_node.py — Cerebro de alto nivel del NEMA digital twin V2.
+motion_controller_node.py — High-level brain of the NEMA digital twin.
 
-[V2] Único nodo con autoridad sobre el firmware ESP32. Mantiene la state
-machine (ESTOP latch, PLAY pause, mutex vel/pos), valida intents recibidos
-de la GUI o de futuros clientes (input_router, scripts), y traduce a
-comandos simples para el firmware.
+The only node with authority over the ESP32 firmware. It holds the state
+machine (ESTOP latch, PLAY pause, velocity/position mutex), validates intents
+received from the GUI or future clients (input_router, scripts), and
+translates them into simple commands for the firmware.
 
-ARQUITECTURA:
-  Subs (entrada):
-    /joint_states        (sensor_msgs/JointState)  — pos actual desde firmware
-    /control_status      (std_msgs/String, TL)     — estado encoder/AGC/MAG
-    /ui/intent/velocity  (std_msgs/Float32)        — RPM con signo, stream ~50Hz
+ARCHITECTURE:
+  Subs (input):
+    /joint_states        (sensor_msgs/JointState)  — current pos from firmware
+    /control_status      (std_msgs/String, TL)     — encoder/AGC/MAG state
+    /ui/intent/velocity  (std_msgs/Float32)        — signed RPM, ~50Hz stream
 
   Services (server):
     /ui/intent/safety    (SafetyAction)            — ESTOP/RELEASE/PLAY/ZERO/STATUS
-    /ui/intent/pos_incr  (PositionIncrement)       — delta rad sobre target actual
+    /ui/intent/pos_incr  (PositionIncrement)       — delta rad over current target
 
   Action server:
-    /ui/intent/move_to_position (MoveToPosition)   — movimiento absoluto rad
-                                                     con feedback (% progreso)
-                                                     y soporte de cancel/preempt.
-                                                     Reemplaza pos_abs y HOME.
+    /ui/intent/move_to_position (MoveToPosition)   — absolute move in rad
+                                                     with feedback (% progress)
+                                                     and cancel/preempt support.
 
-  Pub (salida hacia firmware):
-    /cmd_vel_target      (std_msgs/Float32)        — RPM hacia firmware (stream)
+  Pub (output to firmware):
+    /cmd_vel_target      (std_msgs/Float32)        — RPM to firmware (stream)
 
-  Service clients del firmware (reemplazan /cmd_pos_target y /cmd_request):
+  Firmware service clients (replace /cmd_pos_target and /cmd_request):
     /esp32/set_position_target (Esp32SetPositionTarget)  — target rad, accepted/rejected
     /esp32/set_estop           (std_srvs/SetBool)         — engage/release latch
-    /esp32/zero_encoder        (std_srvs/Trigger)         — re-cero del encoder Pico
-    /esp32/refresh_status      (std_srvs/Empty)           — fuerza re-pub /control_status
+    /esp32/zero_encoder        (std_srvs/Trigger)         — re-zero the Pico encoder
+    /esp32/refresh_status      (std_srvs/Empty)           — force re-pub of /control_status
 
-  Pubs (salida hacia GUI / log del operario):
-    /controller_state    (ControllerState)         — estado replicado, ~20Hz
-    /ui/event_log        (std_msgs/String)         — eventos user-friendly publicados
-                                                     en cada handler operacional
-                                                     (única fuente de mensajes
-                                                     visibles al operario)
+  Pubs (output to GUI / operator log):
+    /controller_state    (ControllerState)         — replicated state, ~20Hz
+    /ui/event_log        (std_msgs/String)         — user-friendly events published
+                                                     in each operational handler
+                                                     (single source of
+                                                     operator-visible messages)
 
   Pull-on-demand:
-    /motion_controller/get_state (GetControllerState)  — snapshot atómico del estado
+    /motion_controller/get_state (GetControllerState)  — atomic state snapshot
 """
 import math
 import threading
@@ -63,23 +62,23 @@ from nema_bench_interfaces.srv import (
 )
 from nema_bench_interfaces.action import MoveToPosition
 
-# Modos del motor (qué tipo de comando se ejecuta)
+# Motor modes (what kind of command is being executed)
 MODE_IDLE     = 'idle'
 MODE_VELOCITY = 'velocity'
 MODE_POSITION = 'position'
 
-# Estados del sistema (state machine ESTOP/PAUSE).
-# 3 estados explicitos. ESTOP_RELEASE siempre va a PAUSED — el operario decide
-# si reanuda con PLAY (saved_target) o sobreescribe con nuevo comando.
-ST_OPERATIVO = 'operativo'   # listo, sin restricciones
-ST_PAUSED    = 'paused'      # frenado; saved_target listo. PLAY resume; nuevo cmd sobreescribe
-ST_ESTOP     = 'estop'       # bloqueo total; rechaza vel/pos/incr. ESTOP toggle libera a PAUSED
+# System states (ESTOP/PAUSE state machine).
+# 3 explicit states. ESTOP_RELEASE always goes to PAUSED — the operator decides
+# whether to resume with PLAY (saved_target) or override with a new command.
+ST_OPERATIVO = 'operativo'   # ready, no restrictions
+ST_PAUSED    = 'paused'      # braked; saved_target ready. PLAY resumes; a new cmd overrides
+ST_ESTOP     = 'estop'       # full lockout; rejects vel/pos/incr. ESTOP toggle releases to PAUSED
 
-# Defaults de fallback si el config_server no responde al boot.
-# Internamente trabajamos en rad. El config_server expone los valores en
-# grados (campos *_deg en YAML) y este nodo hace la conversion al leer.
-# Schema actual (post A.4): tunables per-junta viven en joints.<J>; y
-# system_tuning tiene los globales (feedback_period_s, state_pub_period_s).
+# Fallback defaults if the config_server does not respond at boot.
+# Internally we work in rad. The config_server exposes the values in degrees
+# (the *_deg fields in YAML) and this node converts on read.
+# Schema: per-joint tunables live under joints.<J>; system_tuning holds the
+# globals (feedback_period_s, state_pub_period_s).
 DEFAULT_TUNABLES = {
     'goal_tolerance_rad':      0.02,    # ~1.15 deg
     'goal_timeout_s':          15.0,
@@ -87,10 +86,10 @@ DEFAULT_TUNABLES = {
     'feedback_period_s':       0.1,
     'state_pub_period_s':      0.05,
 }
-# Limites del rango de movimiento de J1 (defaults si config_server no responde).
-# limit_neg_rad = lado negativo del rango desde el cero (siempre <= 0).
-# limit_pos_rad = lado positivo (siempre >= 0). Asimetricos a proposito:
-# las juntas del brazo no son simetricas respecto al cero (e.g. J2: -45 a +90).
+# Movement-range limits for J1 (defaults if config_server does not respond).
+# limit_neg_rad = negative side of the range from zero (always <= 0).
+# limit_pos_rad = positive side (always >= 0). Asymmetric on purpose:
+# the arm joints are not symmetric about zero (e.g. J2: -45 to +90).
 DEFAULT_LIMIT_NEG_RAD = -math.pi
 DEFAULT_LIMIT_POS_RAD =  math.pi
 
@@ -100,51 +99,51 @@ class MotionController(Node):
     def __init__(self):
         super().__init__('motion_controller')
 
-        # Tunables y limites — defaults; sobrescritos al boot desde config_server
-        # via /system_config/get. Hot-reload soft: cambios via /system_config/changes
-        # actualizan estas variables, pero el goal en curso usa el snapshot que
-        # tomó al iniciar _execute_move.
+        # Tunables and limits — defaults; overwritten at boot from config_server
+        # via /system_config/get. Soft hot-reload: changes via
+        # /system_config/changes update these variables, but a goal in flight
+        # uses the snapshot it took when _execute_move started.
         self._tunables      = dict(DEFAULT_TUNABLES)
         self._limit_neg_rad = DEFAULT_LIMIT_NEG_RAD
         self._limit_pos_rad = DEFAULT_LIMIT_POS_RAD
 
-        # Estado del sistema (single source of truth — state machine 3 estados)
+        # System state (single source of truth — 3-state state machine)
         self._state              = ST_OPERATIVO
         self._mode               = MODE_IDLE
         self._current_target_rad = 0.0
         self._saved_target_rad   = 0.0
         self._motor_pos_rad      = 0.0
 
-        # Link health — venido del watchdog vía /esp32/link_ping_ms.
-        # last_link_ms: None=sin medición, -1.0=DOWN, >0=round-trip ms.
-        # last_link_ms_t: monotonic del último mensaje (para detectar staleness
-        # si el watchdog está caído, no si el firmware está caído).
+        # Link health — comes from the watchdog via /esp32/link_ping_ms.
+        # last_link_ms: None=no measurement, -1.0=DOWN, >0=round-trip ms.
+        # last_link_ms_t: monotonic of the last message (to detect staleness
+        # if the watchdog is down, not if the firmware is down).
         self._last_link_ms   = None
         self._last_link_ms_t = 0.0
 
-        # Cache MÍNIMO de /control_status — solo lo que necesita el sync de
-        # calibración Fase D al config_server. El resto (agc/mag/flags/enc) y
-        # la composición + emisión de STATUS al operario viven en el watchdog.
-        # Fase D — calibracion espejada del Pico. None = sin valor recibido aun.
-        # Cuando cambia, se sincroniza a calibration.J1 del config_server.
+        # MINIMAL cache of /control_status — only what the calibration sync to
+        # the config_server needs. The rest (agc/mag/flags/enc) and the
+        # composition + emission of STATUS to the operator live in the watchdog.
+        # Mirrored Pico calibration. None = no value received yet. When it
+        # changes, it is synced to calibration.J1 in the config_server.
         self._enc_zero      = None
         self._enc_zsrc      = None
 
-        # Cache del ultimo evento publicado a /ui/event_log para suprimir
-        # repeticiones identicas (evita spam de N STATUS iguales durante el
-        # warming up de la conexion XRCE en el arranque)
+        # Cache of the last event published to /ui/event_log, to suppress
+        # identical repetitions (avoids spamming N identical STATUS lines while
+        # the XRCE connection is warming up at startup)
         self._last_event_text = None
 
-        # Coordinación de goals de la action
+        # Action goal coordination
         self._goal_lock           = threading.Lock()
-        self._current_goal_handle = None  # tipo: ServerGoalHandle | None
+        self._current_goal_handle = None  # type: ServerGoalHandle | None
 
-        # Callback groups: services y subs en MUTUALLY_EXCLUSIVE para evitar
-        # race del MultiThreadedExecutor que invocaba el handler dos veces por
-        # un solo request. Action server mantiene su Reentrant aparte abajo.
+        # Callback groups: services and subs in MUTUALLY_EXCLUSIVE to avoid a
+        # MultiThreadedExecutor race that invoked the handler twice for a single
+        # request. The action server keeps its own Reentrant group below.
         self._cg_main = MutuallyExclusiveCallbackGroup()
 
-        # Subs firmware
+        # Firmware subs
         self.create_subscription(JointState, 'joint_states',
                                  self._on_joint_state, 10,
                                  callback_group=self._cg_main)
@@ -154,35 +153,35 @@ class MotionController(Node):
         self.create_subscription(ControlStatus, 'control_status',
                                  self._on_status, qos_tl,
                                  callback_group=self._cg_main)
-        # Link health desde el watchdog — fuente única para _motor_is_connected.
+        # Link health from the watchdog — single source for _motor_is_connected.
         self.create_subscription(Float32, 'esp32/link_ping_ms',
                                  self._on_link_ping_ms, 10,
                                  callback_group=self._cg_main)
 
-        # Sub intent velocidad (topic, alta frecuencia)
+        # Velocity intent sub (topic, high frequency)
         self.create_subscription(Float32, 'ui/intent/velocity',
                                  self._on_velocity_intent, 10,
                                  callback_group=self._cg_main)
 
-        # Pub firmware: solo /cmd_vel_target sigue siendo topic (stream continuo).
+        # Firmware pub: only /cmd_vel_target stays a topic (continuous stream).
         self.pub_vel = self.create_publisher(Float32, 'cmd_vel_target', 10)
 
-        # Clients firmware: 4 services reemplazan /cmd_pos_target y /cmd_request.
+        # Firmware clients: 4 services replace /cmd_pos_target and /cmd_request.
         self.cli_esp32_set_pos = self.create_client(Esp32SetPositionTarget,
                                                     'esp32/set_position_target')
         self.cli_esp32_estop   = self.create_client(SetBool, 'esp32/set_estop')
         self.cli_esp32_zero    = self.create_client(Trigger, 'esp32/zero_encoder')
-        # /esp32/refresh_status ya no se invoca desde acá — vive en el watchdog
-        # como parte del pipeline /ui/intent/refresh_status.
+        # /esp32/refresh_status is no longer called from here — it lives in the
+        # watchdog as part of the /ui/intent/refresh_status pipeline.
 
-        # Pub estado para la GUI
+        # State pub for the GUI
         self.pub_state = self.create_publisher(ControllerState,
                                                'controller_state', 10)
 
-        # Pub eventos user-friendly para que la GUI los muestre en su log widget
+        # Pub user-friendly events so the GUI shows them in its log widget
         self.pub_event_log = self.create_publisher(String, 'ui/event_log', 10)
 
-        # Services — todos en MutuallyExclusiveCallbackGroup para serializar.
+        # Services — all in MutuallyExclusiveCallbackGroup to serialize them.
         self.create_service(SafetyAction,
                             'ui/intent/safety',  self._srv_safety,
                             callback_group=self._cg_main)
@@ -194,8 +193,8 @@ class MotionController(Node):
                             self._srv_get_state,
                             callback_group=self._cg_main)
 
-        # Action server (callback group reentrante para que feedback/timer no
-        # se bloqueen mientras execute_callback está en su loop)
+        # Action server (reentrant callback group so feedback/timer do not block
+        # while execute_callback is in its loop)
         cb_group = ReentrantCallbackGroup()
         self._action_server = ActionServer(
             self,
@@ -208,19 +207,19 @@ class MotionController(Node):
             cancel_callback=self._cancel_callback,
         )
 
-        # Cliente del config_server — bloqueo corto al boot, fallback a defaults
-        # si no responde (system_config puede no haber arrancado todavía).
+        # config_server client — short blocking wait at boot, falls back to
+        # defaults if it does not respond (system_config may not have started).
         self._cfg_client = self.create_client(
             GetConfig, '/system_config/get', callback_group=self._cg_main)
-        # Cliente de write — Fase D usa esto para espejar raw_zero del Pico.
+        # Write client — used to mirror the Pico's raw_zero into the config.
         self._cfg_set_client = self.create_client(
             SetConfig, '/system_config/set', callback_group=self._cg_main)
         self._load_initial_config()
 
-        # Suscripcion a cambios del config_server — hot-reload soft de tunables.
-        # Los cambios se reflejan en self._tunables / self._limit_neg_rad /
-        # self._limit_pos_rad inmediatamente, pero un goal MoveToPosition en curso
-        # ya tomo snapshot al inicio y no se ve afectado.
+        # Subscription to config_server changes — soft hot-reload of tunables.
+        # Changes are reflected in self._tunables / self._limit_neg_rad /
+        # self._limit_pos_rad immediately, but a MoveToPosition goal in flight
+        # already took a snapshot at start and is unaffected.
         qos_changes = QoSProfile(depth=10,
                                  durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                  reliability=ReliabilityPolicy.RELIABLE)
@@ -229,34 +228,34 @@ class MotionController(Node):
                                  self._on_config_change, qos_changes,
                                  callback_group=self._cg_main)
 
-        # Publicación de estado — periodo viene del config_server (default 0.05s = 20Hz)
+        # State publication — period comes from config_server (default 0.05s = 20Hz)
         self.create_timer(self._tunables['state_pub_period_s'],
                           self._publish_state, callback_group=self._cg_main)
 
         self.get_logger().info(
-            f'motion_controller listo — estado inicial: {self._state}')
+            f'motion_controller ready — initial state: {self._state}')
 
-    # ── Config server: lectura inicial + hot-reload soft ──────────────────────
+    # ── Config server: initial read + soft hot-reload ─────────────────────────
 
     def _load_initial_config(self):
-        """Lee del config_server al boot. Si no esta disponible, usa defaults
-        en silencio (con un warning). El sistema funciona aunque config_server
-        no haya arrancado: solo no se aprovechan los tunables persistidos.
+        """Read from the config_server at boot. If unavailable, use defaults
+        silently (with a warning). The system works even if config_server has
+        not started: it just does not benefit from the persisted tunables.
 
-        Schema esperado (post A.4):
+        Expected schema:
           - joints.J1.{limit_neg_deg, limit_pos_deg, goal_tolerance_deg,
                        goal_timeout_s, encoder_alive_timeout_s, ...}
           - system_tuning.{feedback_period_s, state_pub_period_s}
-        Convierte grados -> rad en el boundary del cliente."""
-        # 5 s para tolerar el discovery de DDS cuando ambos nodos arrancan
-        # en paralelo desde el launch (hace falta más que la latencia natural
-        # de _load_or_init_config + create_service del system_config)
+        Converts degrees -> rad at the client boundary."""
+        # 5 s to tolerate DDS discovery when both nodes start in parallel from
+        # the launch file (needs more than the natural latency of
+        # _load_or_init_config + create_service in system_config)
         if not self._cfg_client.wait_for_service(timeout_sec=5.0):
             self.get_logger().warning(
-                'config_server no respondio en 5s — usando defaults')
+                'config_server did not respond in 5s — using defaults')
             return
 
-        # Globales del sistema
+        # System globals
         st = self._fetch_value('system_tuning', 'feedback_period_s')
         if isinstance(st, (int, float)):
             self._tunables['feedback_period_s'] = float(st)
@@ -264,18 +263,17 @@ class MotionController(Node):
         if isinstance(st, (int, float)):
             self._tunables['state_pub_period_s'] = float(st)
 
-        # Per-junta J1 (limites + tunables) — conversion deg->rad
+        # Per-joint J1 (limits + tunables) — deg->rad conversion
         self._apply_joint_config('J1', self._fetch_value('joints', 'J1'))
 
         self.get_logger().info(
-            f'config cargada: tunables={self._tunables} '
-            f'limites=[{math.degrees(self._limit_neg_rad):+.1f}°, '
+            f'config loaded: tunables={self._tunables} '
+            f'limits=[{math.degrees(self._limit_neg_rad):+.1f}°, '
             f'{math.degrees(self._limit_pos_rad):+.1f}°]')
 
     def _apply_joint_config(self, joint_key: str, v):
-        """Aplica el dict de un joint a las variables internas, haciendo
-        conversion deg->rad en los campos angulares. joint_key es informativo
-        (hoy solo J1)."""
+        """Apply a joint's dict to the internal variables, converting deg->rad
+        on the angular fields. joint_key is informational (today only J1)."""
         if not isinstance(v, dict):
             return
         if 'limit_neg_deg' in v:
@@ -292,38 +290,39 @@ class MotionController(Node):
                 v['encoder_alive_timeout_s'])
 
     def _fetch_value(self, category: str, key: str):
-        """Helper bloqueante para leer una clave. Retorna el valor (deserializado
-        de JSON) o None si fallo."""
+        """Blocking helper to read one key. Returns the value (deserialized from
+        JSON) or None on failure."""
         req = GetConfig.Request()
         req.category = category
         req.key = key
         future = self._cfg_client.call_async(req)
         rclpy.spin_until_future_complete(self, future, timeout_sec=1.0)
         if not future.done():
-            self.get_logger().warning(f'timeout leyendo {category}.{key}')
+            self.get_logger().warning(f'timeout reading {category}.{key}')
             return None
         resp = future.result()
         if not resp.success:
             self.get_logger().warning(
-                f'config_server: {resp.error or "sin valor"} ({category}.{key})')
+                f'config_server: {resp.error or "no value"} ({category}.{key})')
             return None
         try:
             return json.loads(resp.value_json)
         except json.JSONDecodeError:
             self.get_logger().warning(
-                f'config_server retorno JSON invalido en {category}.{key}')
+                f'config_server returned invalid JSON for {category}.{key}')
             return None
 
     def _fetch_tunable(self, category: str, key: str, into: dict):
-        """Lee un escalar desde config_server y lo guarda en into[key].
-        Si falla, into[key] mantiene su valor actual (default)."""
+        """Read a scalar from config_server and store it in into[key].
+        On failure, into[key] keeps its current value (default)."""
         v = self._fetch_value(category, key)
         if v is not None:
             into[key] = v
 
     def _on_config_change(self, msg: ConfigChange):
-        """Callback del topic /system_config/changes. Aplica updates de tunables
-        del motion_controller. NO afecta goals en curso (toman snapshot)."""
+        """Callback for the /system_config/changes topic. Applies tunable
+        updates for the motion_controller. Does NOT affect goals in flight
+        (they take a snapshot)."""
         try:
             value = json.loads(msg.value_json)
         except json.JSONDecodeError:
@@ -334,22 +333,22 @@ class MotionController(Node):
                 if isinstance(value, (int, float)) and value > 0:
                     self._tunables[msg.key] = float(value)
                     self.get_logger().info(
-                        f'tunable global actualizado: {msg.key}={value} '
-                        f'(aplica al proximo goal/ciclo)')
+                        f'global tunable updated: {msg.key}={value} '
+                        f'(applies to next goal/cycle)')
 
         elif msg.category == 'joints' and msg.key == 'J1':
             if isinstance(value, dict):
                 old_neg, old_pos = self._limit_neg_rad, self._limit_pos_rad
                 self._apply_joint_config('J1', value)
                 self.get_logger().info(
-                    f'config J1 actualizada: '
-                    f'limites=[{math.degrees(self._limit_neg_rad):+.1f}°, '
+                    f'J1 config updated: '
+                    f'limits=[{math.degrees(self._limit_neg_rad):+.1f}°, '
                     f'{math.degrees(self._limit_pos_rad):+.1f}°] '
                     f'(prev=[{math.degrees(old_neg):+.1f}°, '
                     f'{math.degrees(old_pos):+.1f}°]) '
-                    f'(aplica al proximo goal)')
+                    f'(applies to next goal)')
 
-    # ── Derivaciones del state (interfaz publica estable) ─────────────────────
+    # ── State derivations (stable public interface) ───────────────────────────
     @property
     def _estop_active(self) -> bool:
         return self._state == ST_ESTOP
@@ -366,31 +365,31 @@ class MotionController(Node):
             self._state = new_state
 
     def _publish_event(self, text: str, force: bool = False):
-        """Publica un evento user-friendly al bus /ui/event_log para la GUI.
+        """Publish a user-friendly event to the /ui/event_log bus for the GUI.
 
-        De-dup por texto (default): suprime publicaciones consecutivas con el
-        mismo texto. Evita spam durante warming-up XRCE o polling — la GUI
-        solo ve los cambios reales de estado.
+        De-dup by text (default): suppresses consecutive publications with the
+        same text. Avoids spam during XRCE warm-up or polling — the GUI only
+        sees the real state changes.
 
-        force=True: bypass del de-dup. Usar para eventos que SON feedback
-        explícito de una acción del operario (típicamente STATUS, donde el
-        usuario espera ver una línea en el log cada vez que presiona el
-        botón, aunque el contenido sea idéntico al anterior)."""
+        force=True: bypass the de-dup. Use for events that ARE explicit feedback
+        of an operator action (typically STATUS, where the user expects to see a
+        line in the log every time the button is pressed, even if the content is
+        identical to the previous one)."""
         if not force and text == self._last_event_text:
             return
         self._last_event_text = text
         self.pub_event_log.publish(String(data=text))
 
     def _motor_is_connected(self) -> bool:
-        """True si el watchdog reportó link OK recientemente.
+        """True if the watchdog reported link OK recently.
 
-        Fuente única de verdad: /esp32/link_ping_ms publicado por el
-        system_watchdog. -1.0 = DOWN (watchdog detectó timeout). Si no
-        recibimos updates del watchdog en >encoder_alive_timeout_s,
-        asumimos que el watchdog murió y reportamos desconectado.
+        Single source of truth: /esp32/link_ping_ms published by the
+        system_watchdog. -1.0 = DOWN (watchdog detected a timeout). If we do
+        not receive updates from the watchdog in >encoder_alive_timeout_s, we
+        assume the watchdog died and report disconnected.
         """
         if self._last_link_ms_t == 0.0:
-            return False  # boot, sin medición todavía
+            return False  # boot, no measurement yet
         stale = (time.monotonic() - self._last_link_ms_t
                  > self._tunables['encoder_alive_timeout_s'])
         if stale:
@@ -398,9 +397,9 @@ class MotionController(Node):
         return self._last_link_ms is not None and self._last_link_ms > 0
 
     def _call_esp32(self, client, request, label: str):
-        """Llamada async fire-and-forget a un service del firmware con log de fallos."""
+        """Fire-and-forget async call to a firmware service, logging failures."""
         if not client.service_is_ready():
-            self.get_logger().warn(f'service {label} no disponible — comando perdido')
+            self.get_logger().warn(f'service {label} unavailable — command lost')
             return
         future = client.call_async(request)
         future.add_done_callback(lambda f: self._log_esp32_response(f, label))
@@ -413,9 +412,9 @@ class MotionController(Node):
                 ok = getattr(resp, 'success', True)
             if not ok:
                 msg = getattr(resp, 'reason', None) or getattr(resp, 'message', '?')
-                self.get_logger().warn(f'firmware {label} rechazó: {msg}')
+                self.get_logger().warn(f'firmware {label} rejected: {msg}')
         except Exception as e:
-            self.get_logger().error(f'firmware {label} excepción: {e}')
+            self.get_logger().error(f'firmware {label} exception: {e}')
 
     # ── Subs ──────────────────────────────────────────────────────────────────
 
@@ -430,13 +429,15 @@ class MotionController(Node):
         self._last_link_ms_t = time.monotonic()
 
     def _on_status(self, msg: ControlStatus):
-        """Usa SOLO los campos de calibración Fase D (raw_zero/calib_source) para
-        espejarlos al config_server. El resto del estado del encoder
-        (agc/mag/flags/connected) lo consume el watchdog para componer el STATUS.
-        Fase 7: msg.alarm/alarm_source/estop_physical/tilt_deg disponibles (placeholder).
-        Esquema multi-eje: indice 0 = J1 (banco single-axis)."""
-        # int() obligatorio: los arrays de rosidl deserializan a numpy (int32/uint8)
-        # y json.dumps no serializa tipos numpy (rompia _sync_calibration_to_config).
+        """Uses ONLY the calibration fields (raw_zero/calib_source) to mirror
+        them to the config_server. The rest of the encoder state
+        (agc/mag/flags/connected) is consumed by the watchdog to compose STATUS.
+        Inertial-safety fields (alarm/alarm_source/estop_physical/tilt_deg) are
+        available but not yet consumed.
+        Multi-axis schema: index 0 = J1 (single-axis bench)."""
+        # int() is mandatory: the rosidl arrays deserialize to numpy (int32/uint8)
+        # and json.dumps cannot serialize numpy types (it broke
+        # _sync_calibration_to_config).
         zero = int(msg.raw_zero[0])
         zsrc = int(msg.calib_source[0])
         if zero != self._enc_zero or zsrc != self._enc_zsrc:
@@ -445,14 +446,15 @@ class MotionController(Node):
             self._sync_calibration_to_config('J1', zero, zsrc)
 
     def _sync_calibration_to_config(self, joint_key: str, raw_zero: int, source_int: int):
-        """Espeja al config_server el raw_zero+source recibido del Pico via MSG_CALIB.
-        El Pico es autoritativo; este sync mantiene el YAML legible para el operario
-        y para herramientas externas (backup, diff git, wizards futuros)."""
+        """Mirror to the config_server the raw_zero+source received from the Pico
+        via MSG_CALIB. The Pico is authoritative; this sync keeps the YAML
+        readable for the operator and for external tools (backup, git diff,
+        future wizards)."""
         from datetime import datetime, timezone
         src_str = {0: 'btn', 1: 'ser', 0xFF: 'none'}.get(source_int, f'unknown({source_int})')
         if not self._cfg_set_client.service_is_ready():
             self.get_logger().debug(
-                f'sync calibration {joint_key}: config_server no listo, salteando')
+                f'sync calibration {joint_key}: config_server not ready, skipping')
             return
         req = SetConfig.Request()
         req.category   = 'calibration'
@@ -472,15 +474,15 @@ class MotionController(Node):
         try:
             resp = future.result()
         except Exception as e:
-            self.get_logger().warning(f'sync calibration {jk} fallo: {e}')
+            self.get_logger().warning(f'sync calibration {jk} failed: {e}')
             return
         if getattr(resp, 'success', False):
             self.get_logger().info(
-                f'calibration.{jk} sincronizada: raw_zero={rz} source={ss}')
+                f'calibration.{jk} synced: raw_zero={rz} source={ss}')
         else:
-            err = getattr(resp, 'error', 'sin detalle')
+            err = getattr(resp, 'error', 'no detail')
             self.get_logger().warning(
-                f'calibration.{jk} sync rechazada por config_server: {err}')
+                f'calibration.{jk} sync rejected by config_server: {err}')
 
     def _on_velocity_intent(self, msg: Float32):
         if self._estop_active:
@@ -491,8 +493,8 @@ class MotionController(Node):
             if self._mode == MODE_VELOCITY:
                 self._mode = MODE_IDLE
             return
-        # Velocidad activa cancela cualquier goal de posición en curso —
-        # el operario tomó control manual.
+        # An active velocity cancels any position goal in flight — the operator
+        # took manual control.
         self._abort_active_goal()
         if self._state == ST_PAUSED:
             self._set_state(ST_OPERATIVO, 'velocity intent')
@@ -513,9 +515,9 @@ class MotionController(Node):
         if a == Req.PLAY_TOGGLE:    return self._do_play_toggle(response)
         if a == Req.ZERO:           return self._do_zero(response)
         if a == Req.REQ_STATUS:
-            # REQ_STATUS migró a /ui/intent/refresh_status (watchdog).
-            # Mantener este reject explícito durante un período de transición
-            # ayuda a detectar callers viejos. Eliminar cuando todos migren.
+            # Status refresh is owned by /ui/intent/refresh_status (watchdog).
+            # This server rejects REQ_STATUS explicitly so any stale caller is
+            # caught instead of silently ignored.
             response.accepted = False
             response.reason = 'deprecated_use_/ui/intent/refresh_status'
             return response
@@ -535,52 +537,52 @@ class MotionController(Node):
         delta = float(request.delta_rad)
         delta_deg = math.degrees(delta)
 
-        # Safety post-overshoot: si el motor quedó fuera del rango operacional
-        # (por inercia del freno o cualquier bug residual), solo permitir delta
-        # que apunte hacia el límite más cercano. Rechazar deltas "hacia afuera"
-        # con evento explicativo. Una vez de vuelta en rango, todo normal.
+        # Post-overshoot safety: if the motor ended up outside the operational
+        # range (brake inertia or any residual bug), only allow a delta that
+        # points toward the nearest limit. Reject "outward" deltas with an
+        # explanatory event. Once back in range, everything is normal.
         if cur > self._limit_pos_rad and delta > 0.0:
             response.accepted = False
             response.reason = 'over_pos_limit_no_outward'
             response.effective_target_rad = self._current_target_rad
             self._publish_event(
-                f'Incremento {delta_deg:+.1f}° rechazado: motor fuera del límite '
+                f'Increment {delta_deg:+.1f}° rejected: motor past the limit '
                 f'+{math.degrees(self._limit_pos_rad):.1f}° (cur={math.degrees(cur):+.1f}°), '
-                f'solo se permite volver al rango')
+                f'only returning to range is allowed')
             return response
         if cur < self._limit_neg_rad and delta < 0.0:
             response.accepted = False
             response.reason = 'over_neg_limit_no_outward'
             response.effective_target_rad = self._current_target_rad
             self._publish_event(
-                f'Incremento {delta_deg:+.1f}° rechazado: motor fuera del límite '
+                f'Increment {delta_deg:+.1f}° rejected: motor past the limit '
                 f'{math.degrees(self._limit_neg_rad):.1f}° (cur={math.degrees(cur):+.1f}°), '
-                f'solo se permite volver al rango')
+                f'only returning to range is allowed')
             return response
 
         target = self._current_target_rad + delta
         target = max(self._limit_neg_rad, min(self._limit_pos_rad, target))
-        # force=True: mismo criterio que la action MoveToPosition — el D-pad es
-        # un comando explícito del operario y debe poder priorizar sobre velocity
-        # activo o sobre el frenado post-overshoot que puede dejar g_motor_moving=1
-        # por unos pocos ticks (ver feedback_uros_setup memoria).
+        # force=True: same criterion as the MoveToPosition action — the D-pad is
+        # an explicit operator command and must be able to override an active
+        # velocity or the post-overshoot braking that can leave g_motor_moving=1
+        # for a few ticks.
         self._set_position_target(target, force=True)
         self._publish_event(
-            f'Incremento {delta_deg:+.1f}° → target {math.degrees(target):+.1f}°')
+            f'Increment {delta_deg:+.1f}° → target {math.degrees(target):+.1f}°')
         response.accepted = True
         response.reason = 'ok'
         response.effective_target_rad = target
         return response
 
-    # ── Acciones internas (state machine) ─────────────────────────────────────
+    # ── Internal actions (state machine) ──────────────────────────────────────
 
     def _do_estop_engage(self, response):
         if self._estop_active:
             response.accepted = False
             response.reason = 'already_engaged'
             return response
-        # Si veniamos de OPERATIVO, capturamos el target actual como saved.
-        # Si veniamos de PAUSED, el saved_target ya estaba seteado por el PLAY anterior.
+        # If we came from OPERATIVO, capture the current target as saved.
+        # If we came from PAUSED, saved_target was already set by the prior PLAY.
         if self._state == ST_OPERATIVO:
             self._saved_target_rad = self._current_target_rad
         self._set_state(ST_ESTOP, 'engage')
@@ -589,7 +591,7 @@ class MotionController(Node):
         self.pub_vel.publish(Float32(data=0.0))
         self._abort_active_goal()
         self.get_logger().warn('ESTOP engaged')
-        self._publish_event('ESTOP activado')
+        self._publish_event('ESTOP engaged')
         response.accepted = True
         response.reason = 'engaged'
         return response
@@ -599,13 +601,13 @@ class MotionController(Node):
             response.accepted = False
             response.reason = 'not_engaged'
             return response
-        # Por diseño, ESTOP siempre suelta a PAUSED — el operario decide
-        # explicitamente con PLAY (resume saved_target) o nuevo comando (sobreescribe).
+        # By design, ESTOP always releases to PAUSED — the operator decides
+        # explicitly with PLAY (resume saved_target) or a new command (override).
         self._set_state(ST_PAUSED, 'release → paused')
         self._call_esp32(self.cli_esp32_estop, SetBool.Request(data=False),
                          'set_estop(false)')
-        self.get_logger().info('ESTOP released (now PAUSED — PLAY o nuevo cmd para reanudar)')
-        self._publish_event('ESTOP liberado — ahora PAUSED (PLAY o nuevo cmd para reanudar)')
+        self.get_logger().info('ESTOP released (now PAUSED — PLAY or new cmd to resume)')
+        self._publish_event('ESTOP released — now PAUSED (PLAY or new cmd to resume)')
         response.accepted = True
         response.reason = 'released_to_paused'
         return response
@@ -621,9 +623,9 @@ class MotionController(Node):
             if abs(target - self._motor_pos_rad) > 0.01:
                 self._set_position_target(target)
                 self._publish_event(
-                    f'PLAY — reanudando a {math.degrees(target):+.1f}°')
+                    f'PLAY — resuming to {math.degrees(target):+.1f}°')
             else:
-                self._publish_event('PLAY — ya en destino')
+                self._publish_event('PLAY — already at target')
             response.accepted = True
             response.reason = 'resumed'
         else:
@@ -637,8 +639,8 @@ class MotionController(Node):
             self._call_esp32(self.cli_esp32_set_pos, req, 'set_pos(pause_anchor)')
             self._mode = MODE_IDLE
             self._publish_event(
-                f'PAUSA — anclado en {math.degrees(self._motor_pos_rad):+.1f}° '
-                f'(target previo {math.degrees(self._saved_target_rad):+.1f}°)')
+                f'PAUSE — anchored at {math.degrees(self._motor_pos_rad):+.1f}° '
+                f'(previous target {math.degrees(self._saved_target_rad):+.1f}°)')
             response.accepted = True
             response.reason = 'paused'
         return response
@@ -653,7 +655,7 @@ class MotionController(Node):
         self._call_esp32(self.cli_esp32_zero, Trigger.Request(), 'zero_encoder')
         self._current_target_rad = 0.0
         self._mode = MODE_IDLE
-        self._publish_event('ZERO — encoder reseteado a 0°')
+        self._publish_event('ZERO — encoder reset to 0°')
         response.accepted = True
         response.reason = 'ok'
         return response
@@ -668,24 +670,24 @@ class MotionController(Node):
         return GoalResponse.ACCEPT
 
     def _handle_accepted(self, goal_handle):
-        # Preempción: si hay un goal activo, abortarlo antes de empezar el nuevo.
+        # Preemption: if there is an active goal, abort it before starting the new one.
         with self._goal_lock:
             prev = self._current_goal_handle
             if prev is not None and prev.is_active:
                 self.get_logger().info('Preempting previous MoveToPosition goal')
                 prev.abort()
             self._current_goal_handle = goal_handle
-        # execute() lanza _execute_move en otro hilo (gracias a ReentrantCBGroup
-        # + MultiThreadedExecutor en main()).
+        # execute() runs _execute_move in another thread (thanks to the
+        # ReentrantCBGroup + MultiThreadedExecutor in main()).
         goal_handle.execute()
 
     def _cancel_callback(self, goal_handle):
         return CancelResponse.ACCEPT
 
     def _execute_move(self, goal_handle):
-        # Snapshot al inicio: este goal usa los tunables y limites vigentes en
-        # este momento. Cambios via /system_config/changes durante la ejecucion
-        # NO afectan a este goal — se aplicaran al proximo. Hot-reload soft.
+        # Snapshot at start: this goal uses the tunables and limits in effect at
+        # this moment. Changes via /system_config/changes during execution do
+        # NOT affect this goal — they apply to the next one. Soft hot-reload.
         snap_lim_neg   = self._limit_neg_rad
         snap_lim_pos   = self._limit_pos_rad
         snap_tolerance = self._tunables['goal_tolerance_rad']
@@ -697,17 +699,18 @@ class MotionController(Node):
         initial_pos = self._motor_pos_rad
         total_distance = abs(target - initial_pos)
 
-        # Empuja al firmware con force=True: la action MoveToPosition es una orden
-        # explicita del operario (HOME, slider, Go grados) que debe tener prioridad
-        # sobre cualquier joystick activo o velocity en curso. Sin force=True, el
-        # firmware rechaza el set_pos si g_motor_moving=1 (ej. tras pasar el limite
-        # en MODE_VELOCITY) y el goal queda esperando hasta timeout.
+        # Push to the firmware with force=True: the MoveToPosition action is an
+        # explicit operator command (HOME, slider, Go degrees) that must take
+        # priority over any active joystick or velocity in flight. Without
+        # force=True, the firmware rejects the set_pos when g_motor_moving=1
+        # (e.g. after passing the limit in MODE_VELOCITY) and the goal waits
+        # until timeout.
         self._set_position_target(target, force=True)
         self.get_logger().info(
             f'Goal accepted: target={math.degrees(target):+.1f}° '
             f'(dist {math.degrees(total_distance):.1f}°)')
         self._publish_event(
-            f'Movimiento iniciado: target {math.degrees(target):+.1f}° '
+            f'Move started: target {math.degrees(target):+.1f}° '
             f'(dist {math.degrees(total_distance):.1f}°)')
 
         feedback = MoveToPosition.Feedback()
@@ -716,21 +719,21 @@ class MotionController(Node):
         reason = 'unknown'
 
         while True:
-            # Salidas anticipadas, en orden de prioridad
+            # Early exits, in priority order
             if self._estop_active:
                 reason = 'estop'
                 self._stop_at_current()
                 break
             if self._paused:
                 reason = 'paused'
-                # _do_play_toggle ya frenó el motor — no re-stoppear
+                # _do_play_toggle already braked the motor — do not re-stop
                 break
             if goal_handle.is_cancel_requested:
                 reason = 'canceled'
                 self._stop_at_current()
                 break
             if not goal_handle.is_active:
-                # Externamente abortado (preempción por nuevo goal)
+                # Externally aborted (preemption by a new goal)
                 reason = 'preempted'
                 break
             if time.monotonic() - start_t > snap_timeout:
@@ -761,8 +764,8 @@ class MotionController(Node):
         result.final_pos_rad = self._motor_pos_rad
         result.elapsed_s     = time.monotonic() - start_t
 
-        # Marcar el goal con el estado correcto. Solo si sigue activo —
-        # si ya fue abortado externamente, no podemos volver a transicionar.
+        # Mark the goal with the correct state. Only if it is still active —
+        # if it was already aborted externally, we cannot transition again.
         if goal_handle.is_active:
             if success:
                 goal_handle.succeed()
@@ -775,19 +778,19 @@ class MotionController(Node):
             f'Goal {reason}: pos={math.degrees(result.final_pos_rad):+.1f}° '
             f'in {result.elapsed_s:.2f}s')
         self._publish_event(
-            f'Movimiento {reason}: pos {math.degrees(result.final_pos_rad):+.1f}° '
-            f'en {result.elapsed_s:.2f}s')
+            f'Move {reason}: pos {math.degrees(result.final_pos_rad):+.1f}° '
+            f'in {result.elapsed_s:.2f}s')
         return result
 
     def _abort_active_goal(self):
-        """Aborta el goal MoveToPosition activo si lo hay (sin esperar)."""
+        """Abort the active MoveToPosition goal if there is one (no waiting)."""
         with self._goal_lock:
             gh = self._current_goal_handle
             if gh is not None and gh.is_active:
                 gh.abort()
 
     def _stop_at_current(self):
-        """Frenado suave: vel=0 + pos_target=pos_actual. No toca state machine."""
+        """Soft brake: vel=0 + pos_target=current_pos. Does not touch the state machine."""
         cur = self._motor_pos_rad
         self.pub_vel.publish(Float32(data=0.0))
         req = Esp32SetPositionTarget.Request()
@@ -799,19 +802,21 @@ class MotionController(Node):
     # ── Helpers ───────────────────────────────────────────────────────────────
 
     def _set_position_target(self, target_rad: float, force: bool = False):
-        """Envia set_position_target al firmware.
+        """Send set_position_target to the firmware.
 
-        force=True: el firmware resetea velocity y entra en MODO POSICION inmediato,
-        sobreescribiendo cualquier joystick activo. Usar para acciones explicitas del
-        operario (HOME, slider, Go grados via action MoveToPosition).
+        force=True: the firmware resets velocity and enters POSITION MODE
+        immediately, overriding any active joystick. Use for explicit operator
+        actions (HOME, slider, Go degrees via the MoveToPosition action).
 
-        force=False (default): el firmware rechaza si g_motor_moving=1. Usar para
-        incrementos finos via D-pad (_srv_pos_incr) que asumen motor parado.
+        force=False (default): the firmware rejects when g_motor_moving=1. Use
+        for fine increments via the D-pad (_srv_pos_incr) that assume the motor
+        is stopped.
 
-        Why: si el operario se pasa del limite en MODE_VELOCITY, motor.c hace
-        s_vel_rpm=0; continue sin pasar a MODE_POSICION (g_motor_moving sigue 1).
-        Una accion HOME subsecuente con force=False seria rechazada → la action
-        queda esperando target que nunca aplica → timeout. force=True lo evita.
+        Why: if the operator overshoots the limit in MODE_VELOCITY, motor.c does
+        s_vel_rpm=0; continue without switching to POSITION MODE (g_motor_moving
+        stays 1). A subsequent HOME action with force=False would be rejected →
+        the action waits for a target that never applies → timeout. force=True
+        avoids this.
         """
         if self._state == ST_PAUSED:
             self._set_state(ST_OPERATIVO, 'new pos target')
@@ -823,7 +828,7 @@ class MotionController(Node):
         self._mode = MODE_POSITION
 
     def _build_state_msg(self) -> ControllerState:
-        """Construye un snapshot ControllerState con el estado actual."""
+        """Build a ControllerState snapshot with the current state."""
         msg = ControllerState()
         msg.estop_active = self._estop_active
         msg.paused = self._paused
@@ -844,8 +849,8 @@ class MotionController(Node):
 def main(args=None):
     rclpy.init(args=args)
     node = MotionController()
-    # MultiThreadedExecutor permite que execute_callback de la action no
-    # bloquee otros callbacks (services, timer de /controller_state, subs).
+    # MultiThreadedExecutor lets the action's execute_callback avoid blocking
+    # other callbacks (services, the /controller_state timer, subs).
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:
