@@ -1,0 +1,20 @@
+NOTICE
+======
+
+This repository includes third-party and derived components. Each retains its
+own copyright and license, listed below. This file is informational; the
+binding terms are in each referenced LICENSE.
+
+--------------------------------------------------------------------------------
+Component : MCP2515 CAN driver
+Path      : projects/test_bench/firmware/sensor_node_rp2040/mcp2515_lib/
+Source    : Derived from autowp/arduino-mcp2515
+            https://github.com/autowp/arduino-mcp2515
+License   : MIT
+            Copyright (c) 2013 Seeed Technology Inc.
+            Copyright (c) 2016 Dmitry
+            See: projects/test_bench/firmware/sensor_node_rp2040/mcp2515_lib/LICENSE
+Notes     : Ported from Arduino to the Raspberry Pi Pico SDK (Arduino SPI /
+            digitalWrite / delay replaced by Pico SDK equivalents); protocol
+            logic and bit timing unchanged.
+--------------------------------------------------------------------------------
