@@ -2,7 +2,7 @@
 <package format="3">
   <name>nema_bench_interfaces</name>
   <version>0.0.0</version>
-  <description>Interfaces (msg/srv/action) para nema_bench — refactor con services</description>
+  <description>Custom interfaces (msg/srv/action) shared by nema_bench and the firmware</description>
   <maintainer email="nachomartinez.f@gmail.com">ignacio-martinez</maintainer>
   <license>TODO</license>
 

@@ -19,7 +19,7 @@ setup(
     zip_safe=True,
     maintainer='ignacio-martinez',
     maintainer_email='you@example.com',
-    description='NEMA23 digital twin V2 — refactor con services/actions',
+    description='NEMA23 single-motor test bench: ROS2 control nodes for the digital twin',
     license='TODO: License declaration',
     extras_require={
         'test': ['pytest'],

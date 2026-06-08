@@ -6,7 +6,7 @@ from launch.actions import ExecuteProcess, TimerAction, Shutdown, DeclareLaunchA
 from launch.substitutions import LaunchConfiguration
 
 
-# ── Geometría del display Xephyr ──────────────────────────────────────────────
+# ── Xephyr display geometry ───────────────────────────────────────────────────
 XEPHYR_DISPLAY = ':10'
 XEPHYR_W       = 1920
 XEPHYR_H       = 1080
@@ -16,16 +16,16 @@ GUI_W          = 420
 def generate_launch_description():
     package_name = 'nema_bench'
 
-    # ── Argumento: transporte micro-ROS activo (lo setea lanzar_nema_v2.sh) ──
-    # Se propaga al system_watchdog como parámetro para que sepa qué modo
-    # pasarle a ~/ros2_scripts/reset_p4.sh cuando dispare el reset (boot
-    # inicial y auto-recovery por link DOWN).
+    # ── Argument: active micro-ROS transport (set by the launcher) ───────────
+    # Forwarded to the system_watchdog as a parameter so it knows which mode to
+    # pass to reset_p4.sh when it triggers a reset (initial boot and
+    # auto-recovery on link DOWN).
     transport_arg = DeclareLaunchArgument(
         'transport',
         default_value='usb',
         choices=['usb', 'wifi'],
-        description='Transporte micro-ROS activo. Determina cómo el watchdog '
-                    'resetea el firmware (DTR/RTS USB o UDP magic WiFi).')
+        description='Active micro-ROS transport. Determines how the watchdog '
+                    'resets the firmware (USB DTR/RTS or WiFi UDP magic).')
     transport = LaunchConfiguration('transport')
 
     urdf_file = os.path.join(
@@ -39,14 +39,15 @@ def generate_launch_description():
 
     gui_ratio = GUI_W / XEPHYR_W
 
-    # QT_QPA_PLATFORM=xcb fuerza el backend X11 aunque el escritorio host use
-    # Wayland (Ubuntu 24.04+). Sin esto Qt ignora DISPLAY=:10 y no aparece en Xephyr.
+    # QT_QPA_PLATFORM=xcb forces the X11 backend even when the host desktop uses
+    # Wayland (Ubuntu 24.04+). Without it Qt ignores DISPLAY=:10 and does not
+    # appear in Xephyr.
     xephyr_env = {
         'DISPLAY':         XEPHYR_DISPLAY,
         'QT_QPA_PLATFORM': 'xcb',
     }
 
-    # ── 1. Display anidado Xephyr ─────────────────────────────────────────────
+    # ── 1. Nested Xephyr display ──────────────────────────────────────────────
     xephyr = ExecuteProcess(
         cmd=['Xephyr', XEPHYR_DISPLAY,
              '-screen', f'{XEPHYR_W}x{XEPHYR_H}',
@@ -55,10 +56,10 @@ def generate_launch_description():
         output='log'
     )
 
-    # ── 2. Mando ──────────────────────────────────────────────────────────────
-    # autorepeat_rate=20: publica cada 50ms aunque el stick no se mueva.
-    # Necesario para que el check de frescura (JOY_STALE_S) en nema_gui_node
-    # distinga "stick quieto sostenido" de "Bluetooth congelado".
+    # ── 2. Gamepad ────────────────────────────────────────────────────────────
+    # autorepeat_rate=20: publishes every 50 ms even if the stick does not move.
+    # Needed so the freshness check (joy_stale_s) in input_router can tell a
+    # "held still stick" apart from a "frozen Bluetooth" link.
     joy_node = Node(
         package='joy', executable='joy_node',
         name='joy_node', output='log',
@@ -73,7 +74,7 @@ def generate_launch_description():
         output='log'
     )
 
-    # ── 4. Panel de control (nema_gui) ────────────────────────────────────────
+    # ── 4. Control panel (nema_gui) ───────────────────────────────────────────
     nema_gui = Node(
         package=package_name, executable='nema_gui',
         name='nema_gui', output='screen',
@@ -89,52 +90,53 @@ def generate_launch_description():
 
 
     # ── 4a. System config (single source of truth) ───────────────────────────
-    # Backend que sirve configs del sistema (joints, tools, system_tuning,
-    # feature_flags) desde ~/.nema_v2/config.yaml. Servicios /system_config/get,
-    # set, list, save y topic latched /system_config/changes para hot-reload.
-    # Arranca PRIMERO porque motion_controller lo consulta al boot.
+    # Backend that serves the system configuration (joints, tools,
+    # system_tuning, feature_flags) from ~/.nema_v2/config.yaml. Services
+    # /system_config/get, set, list, save and the latched topic
+    # /system_config/changes for hot-reload. Starts FIRST because the
+    # motion_controller queries it at boot.
     system_config = Node(
         package=package_name, executable='system_config',
         name='system_config', output='log',
     )
 
-    # ── 4b. Motion controller (cerebro) ───────────────────────────────────────
-    # Nodo que centraliza state machine (ESTOP latch, PLAY pause, mutex vel/pos),
-    # sirve los services (/ui/intent/safety, pos_abs, pos_incr) y publica el
-    # estado consolidado en /controller_state. Sin él, la GUI no puede operar.
-    # Cliente del config_server: lee tunables y limites al boot (timeout 2s,
-    # cae a defaults si config_server no responde).
+    # ── 4b. Motion controller (brain) ─────────────────────────────────────────
+    # Node that centralizes the state machine (ESTOP latch, PLAY pause, vel/pos
+    # mutex), serves the services (/ui/intent/safety, pos_abs, pos_incr) and
+    # publishes the consolidated state on /controller_state. Without it the GUI
+    # cannot operate. Client of the config server: reads tunables and limits at
+    # boot (2 s timeout, falls back to defaults if the config server is silent).
     motion_controller = Node(
         package=package_name, executable='motion_controller',
         name='motion_controller', output='log',
     )
 
 
-    # ── 4c. Input router (joystick → intents) ────────────────────────────────
-    # Adaptador hardware/semantica. Subscribe /joy y emite intents al controller
-    # (mismos topics/services/action que la GUI usa para el slider y botones).
-    # Sin este nodo el mando no controla el motor; con la GUI sola el motor
-    # solo se opera via slider/botones de pantalla.
+    # ── 4c. Input router (joystick -> intents) ───────────────────────────────
+    # Hardware/semantics adapter. Subscribes to /joy and emits intents to the
+    # controller (the same topics/services/action the GUI uses for the slider
+    # and buttons). Without this node the gamepad does not control the motor;
+    # with the GUI alone the motor is operated only via the on-screen controls.
     input_router = Node(
         package=package_name, executable='input_router',
         name='input_router', output='log',
     )
 
-    # ── 4d. System watchdog (supervisión + recovery) ─────────────────────────
-    # Sync inicial, medición de convergencia, link ping, STATUS pipeline, y
-    # auto-recovery de link DOWN >5s vía ~/ros2_scripts/reset_p4.sh.
-    # El parámetro 'transport' indica qué modo del script invocar.
+    # ── 4d. System watchdog (supervision + recovery) ─────────────────────────
+    # Initial sync, convergence timing, link ping, STATUS pipeline, and
+    # auto-recovery on sustained link DOWN via reset_p4.sh.
+    # The 'transport' parameter tells it which mode of the script to invoke.
     system_watchdog = Node(
         package=package_name, executable='system_watchdog',
         name='system_watchdog', output='log',
         parameters=[{'transport': transport}],
     )
 
-    # ── 5. Visualizador 3D (RViz2) ────────────────────────────────────────────
-    # La posición inicial viene del config nema.rviz (X: 380, Width: 1540).
-    # on_exit=Shutdown desactivado intencionalmente: si rviz2 falla cargando
-    # el plugin xcb sobre Xephyr (problema observado intermitentemente), el
-    # resto del sistema sigue operativo con la GUI 2D solamente.
+    # ── 5. 3D visualizer (RViz2) ──────────────────────────────────────────────
+    # The initial position comes from the nema.rviz config (X: 380, Width: 1540).
+    # on_exit=Shutdown is intentionally disabled: if rviz2 fails loading the xcb
+    # plugin over Xephyr (observed intermittently), the rest of the system stays
+    # operational with the 2D GUI only.
     rviz2 = Node(
         package='rviz2', executable='rviz2',
         name='rviz2',
@@ -143,10 +145,10 @@ def generate_launch_description():
         output='log',
     )
 
-    # ── 6. Gestor de layout (xephyr_resize) ───────────────────────────────────
-    # Mantiene el ratio GUI/RViz al redimensionar Xephyr y hace snap-back
-    # si alguien intenta mover las ventanas. Se lanza 5s después de la UI
-    # para dar tiempo a que GUI y RViz abran y registren sus títulos en X11.
+    # ── 6. Layout manager (xephyr_resize) ─────────────────────────────────────
+    # Keeps the GUI/RViz ratio when Xephyr is resized and snaps the windows back
+    # if anyone tries to move them. Launched 5 s after the UI so GUI and RViz
+    # have time to open and register their titles in X11.
     xephyr_resize = Node(
         package=package_name, executable='xephyr_resize',
         name='xephyr_resize',
@@ -161,12 +163,12 @@ def generate_launch_description():
     delayed_resize = TimerAction(period=1.5, actions=[xephyr_resize])
 
     return LaunchDescription([
-        transport_arg,        # Argumento configurable, lo setea el launcher
+        transport_arg,        # Configurable argument, set by the launcher
         xephyr,
         joy_node,
         robot_state_publisher,
-        system_config,        # Primero: backend de configs
-        motion_controller,    # Luego clientes
+        system_config,        # First: config backend
+        motion_controller,    # Then clients
         input_router,
         system_watchdog,
         delayed_ui,

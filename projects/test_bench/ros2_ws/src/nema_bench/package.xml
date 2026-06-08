@@ -3,7 +3,7 @@
 <package format="3">
   <name>nema_bench</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>NEMA23 single-motor test bench: ROS2 control nodes for the digital twin</description>
   <maintainer email="you@example.com">ignacio-martinez</maintainer>
   <license>TODO: License declaration</license>
 
