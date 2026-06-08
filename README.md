@@ -1,20 +1,20 @@
-# Brazo Robótico
+# Robotic Arm
 
-Repositorio del proyecto de brazo robótico (tesis de Ingeniería Civil Mecánica).
-Monorepo que agrupa los subproyectos del sistema.
+Repository for the robotic arm project (Mechanical Engineering thesis).
+Monorepo grouping the subprojects of the system.
 
-## Estructura
+## Structure
 
-- `comun/` — código compartido entre subproyectos (p. ej. el modelo URDF del brazo).
-- `proyectos/`
-  - `banco_pruebas/` — banco de 1 motor (NEMA digital twin): firmware + control ROS2.
-  - `simulador/` — simulador para identificación de parámetros (en desarrollo).
-  - `control_brazo/` — control del brazo completo (futuro).
-- `scripts/` — scripts de lanzamiento compartidos.
-- `dependencias/` — declaración de dependencias externas (NO se versiona código de terceros).
-- `docs/` — documentación de respaldo (BOM, PCB, diagramas).
+- `common/` — code shared across subprojects (e.g. the arm URDF model).
+- `projects/`
+  - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
+  - `simulator/` — simulator for parameter identification (in progress).
+  - `arm_control/` — full arm control (future).
+- `scripts/` — shared launch scripts.
+- `dependencies/` — external dependency declarations (third-party code is NOT vendored).
+- `docs/` — supporting documentation (BOM, PCB, diagrams).
 
-## Dependencias externas
+## External dependencies
 
-Este repo no incluye código de terceros (p. ej. el agente micro-ROS).
-Ver `dependencias/README.md` para su instalación.
+This repo does not include third-party code (e.g. the micro-ROS agent).
+See `dependencies/README.md` for installation.

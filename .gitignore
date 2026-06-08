@@ -1,4 +1,4 @@
-# ==================== Generados por ROS2 (colcon) ====================
+# ==================== ROS2 generated (colcon) ====================
 build/
 install/
 log/
@@ -10,25 +10,25 @@ __pycache__/
 .venv/
 venv/
 
-# ==================== ESP-IDF (terceros / generados) ====================
+# ==================== ESP-IDF (third-party / generated) ====================
 managed_components/
 dependencies.lock
 sdkconfig.old
 
-# ==================== Pico SDK / binarios de firmware ====================
+# ==================== Pico SDK / firmware binaries ====================
 *.elf
 *.bin
 *.uf2
 *.hex
 *.map
 
-# ==================== Editor / Sistema operativo ====================
+# ==================== Editor / OS ====================
 .vscode/
 *.swp
 *~
 .DS_Store
 
-# ==================== Componente micro-ROS para ESP-IDF ====================
-# Es codigo de terceros enlazado por symlink a una ruta local de la maquina.
-# No se versiona: se obtiene/enlaza aparte (ver dependencias/README.md).
+# ==================== micro-ROS component for ESP-IDF ====================
+# Third-party code linked via symlink to a local machine path.
+# Not vendored: obtained/linked separately (see dependencies/README.md).
 micro_ros_espidf_component
