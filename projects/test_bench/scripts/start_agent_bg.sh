@@ -1,13 +1,13 @@
 #!/bin/bash
-# start_agent_bg.sh — Levanta micro_ros_agent en background, sobrevive a SSH.
-# Uso: ~/ros2_scripts/start_agent_bg.sh [verbose_level]
-# Default verbose=4. Log en /tmp/agente.log. PID en /tmp/agente.pid.
+# start_agent_bg.sh — Brings up micro_ros_agent in the background, surviving SSH.
+# Usage: ~/ros2_scripts/start_agent_bg.sh [verbose_level]
+# Default verbose=4. Log in /tmp/agent.log. PID in /tmp/agent.pid.
 
 VERB=${1:-4}
 
-# Matar instancia previa si existe
-if [ -f /tmp/agente.pid ]; then
-    OLD=$(cat /tmp/agente.pid 2>/dev/null)
+# Kill the previous instance if it exists
+if [ -f /tmp/agent.pid ]; then
+    OLD=$(cat /tmp/agent.pid 2>/dev/null)
     if [ -n "$OLD" ] && kill -0 "$OLD" 2>/dev/null; then
         kill -9 "$OLD" 2>/dev/null
         sleep 0.3
@@ -16,27 +16,27 @@ fi
 pkill -9 -f 'micro_ros_agent udp4' 2>/dev/null
 sleep 0.3
 
-rm -f /tmp/agente.log
+rm -f /tmp/agent.log
 
 setsid bash -c "
     source /opt/ros/jazzy/setup.bash
     source ~/microros_ws/install/setup.bash
     exec ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888 -v$VERB
-" < /dev/null > /tmp/agente.log 2>&1 &
+" < /dev/null > /tmp/agent.log 2>&1 &
 
 AGENT_LAUNCHER_PID=$!
-echo "$AGENT_LAUNCHER_PID" > /tmp/agente.pid
+echo "$AGENT_LAUNCHER_PID" > /tmp/agent.pid
 disown
 
-# Pequeña espera para que el agente bindee el socket
+# Short wait so the agent binds the socket
 sleep 2
 
-# Confirmar
+# Confirm
 if pgrep -fa 'micro_ros_agent udp4' >/dev/null 2>&1; then
-    echo "agente OK (launcher PID $AGENT_LAUNCHER_PID, log /tmp/agente.log)"
+    echo "agent OK (launcher PID $AGENT_LAUNCHER_PID, log /tmp/agent.log)"
     pgrep -fa 'micro_ros_agent udp4' | grep -v pgrep
 else
-    echo "ERROR: agente no arrancó. Ver /tmp/agente.log"
-    tail -5 /tmp/agente.log
+    echo "ERROR: agent did not start. See /tmp/agent.log"
+    tail -5 /tmp/agent.log
     exit 1
 fi

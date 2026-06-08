@@ -1,0 +1,90 @@
+#!/bin/bash
+# launch_nema_v2.sh — Starts the full system: micro-ROS agent + NEMA digital twin V2.
+# Asks for the transport mode before starting.
+#
+# Firmware reset at boot: ~/ros2_scripts/reset_p4.sh BEFORE the agent, using the
+# mode matching the chosen transport. This guarantees a clean state on every
+# launch — uniform across USB and WiFi, and robust to firmware XRCE state left
+# hanging from previous runs.
+#
+# Opt-out: if the P4 is already running fine and you only want to connect the
+# agent and the nodes without losing ~5-15s to a reboot, export NO_RESET=1:
+#     NO_RESET=1 ~/ros2_scripts/launch_nema_v2.sh
+#
+# The system_watchdog receives the transport as a parameter and also uses it for
+# auto-recovery (reset_p4.sh $transport when the link is DOWN >5s).
+
+# 1. Base ROS2 environment
+source /opt/ros/jazzy/setup.bash
+source /home/ignacio-martinez/microros_ws/install/local_setup.bash
+
+# 2. Transport selection
+echo ""
+echo "Select the micro-ROS transport:"
+echo "  1) Serial USB S3   (/dev/ttyUSB0 @ 921600 — CP210x)"
+echo "  2) WiFi UDP        (port 8888)"
+echo "  3) Serial USB P4   (/dev/ttyACM1 @ 115200 — CH343P, with stty -hupcl)"
+echo ""
+read -rp "Option [1/2/3]: " option
+
+case "$option" in
+    1)
+        TRANSPORT=usb
+        AGENT_CMD="ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 921600"
+        ;;
+    2)
+        TRANSPORT=wifi
+        AGENT_CMD="ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888"
+        ;;
+    3)
+        if [ ! -e /dev/ttyACM1 ]; then
+            echo "ERROR: /dev/ttyACM1 does not exist. Is the P4 connected?"
+            exit 1
+        fi
+        TRANSPORT=usb
+        # stty -hupcl is MANDATORY on the CH343P (otherwise opening the port
+        # resets the P4 and the XRCE handshake never completes).
+        echo "[0/3] Configuring CH343P termios (stty -hupcl)..."
+        stty -F /dev/ttyACM1 115200 cs8 -cstopb -parenb -crtscts -ixon -ixoff -hupcl raw -echo
+        AGENT_CMD="ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyACM1 -b 115200"
+        ;;
+    *)
+        echo "Invalid option. Exiting."
+        exit 1
+        ;;
+esac
+
+# 3. Reset firmware BEFORE bringing up the agent (skippable with NO_RESET=1)
+if [ "${NO_RESET:-0}" = "1" ]; then
+    echo "[1/4] Firmware reset SKIP (NO_RESET=1)"
+else
+    echo "[1/4] Firmware reset (~/ros2_scripts/reset_p4.sh $TRANSPORT)..."
+    ~/ros2_scripts/reset_p4.sh "$TRANSPORT" || {
+        echo "WARNING: reset_p4.sh failed — continuing anyway"
+    }
+fi
+
+# 4. micro-ROS agent — first clear any previous instance to avoid EADDRINUSE
+# (errno 98) when binding :8888/udp or the serial port. Covers: background
+# agents (start_agent_bg.sh), previous runs not closed, or processes left
+# hanging from an earlier session.
+pkill -f 'micro_ros_agent ' 2>/dev/null
+rm -f /tmp/agent.pid
+sleep 0.3
+
+echo "[2/4] Starting micro-ROS agent ($TRANSPORT)..."
+$AGENT_CMD &
+AGENT_PID=$!
+sleep 0.5
+
+# 5. Project workspace
+source /home/ignacio-martinez/pruebas/nema_digital_twin_v2/ros2_ws/install/setup.bash
+
+# 6. Project launch (transport propagated to the watchdog for auto-recovery)
+echo "[3/4] Launching NEMA digital twin V2 (transport=$TRANSPORT)..."
+ros2 launch nema_bench nema_twin.launch.py transport:=$TRANSPORT
+
+# 7. Cleanup on exit
+echo "[4/4] Stopping micro-ROS agent..."
+kill $AGENT_PID 2>/dev/null
+echo "System shut down."
