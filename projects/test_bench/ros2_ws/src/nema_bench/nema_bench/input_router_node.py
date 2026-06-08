@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
 """
-input_router_node.py — Adaptador hardware → semántica para el NEMA twin V2.
+input_router_node.py — Hardware -> semantics adapter for the bench.
 
-[V2] Único nodo encargado de decodificar el mando físico (/joy) y traducirlo
-a intents semánticas. Soporta múltiples perfiles de mando — la elección del
-perfil activo se hace al arrancar vía parámetro ROS:
+Decodes the physical gamepad (/joy) and translates it into semantic intents.
+Supports multiple gamepad profiles — the active profile is chosen at startup
+via a ROS parameter:
 
     ros2 run nema_bench input_router \\
-         --ros-args -p mando_profile:=xbox_arthos
+         --ros-args -p gamepad_profile:=xbox_arthos
 
-Si quieres usar un mando distinto, añade un nuevo MandoProfile a
-MANDO_PROFILES más abajo y selecciónalo con el parámetro.
+To use a different gamepad, add a new GamepadProfile to GAMEPAD_PROFILES below
+and select it with the parameter.
 
-ARQUITECTURA:
+ARCHITECTURE:
   Subs:
-    /joy              (sensor_msgs/Joy)              entrada física
-    /controller_state (ControllerState)              feedback de estado
+    /joy              (sensor_msgs/Joy)              physical input
+    /controller_state (ControllerState)              state feedback
   Pubs:
-    /ui/intent/velocity (Float32, RPM con signo)     stream del eje X
+    /ui/intent/velocity (Float32, signed RPM)        X-axis stream
   Service clients:
     /ui/intent/safety         (SafetyAction)         ESTOP/PLAY/ZERO
-    /ui/intent/pos_incr       (PositionIncrement)    D-pad horizontal ±15°
-    /ui/intent/refresh_status (Trigger)              Btn A → pedir STATUS al watchdog
+    /ui/intent/pos_incr       (PositionIncrement)    horizontal D-pad +/-15 deg
+    /ui/intent/refresh_status (Trigger)              Btn A -> ask the watchdog for STATUS
   Action clients:
-    /ui/intent/move_to_position (MoveToPosition)     botón HOME → target=0
+    /ui/intent/move_to_position (MoveToPosition)     HOME button -> target=0
 """
 
 import math
@@ -48,66 +48,66 @@ from nema_bench_interfaces.action import MoveToPosition
 
 TICK_HZ = 100.0
 
-# Debounce software por boton — bloquea ediciones repetidas en ventana corta.
-# Soluciona dobles disparos por bounce hardware o eventos duplicados de BT.
-# 250 ms es suficiente para humanos y bloquea cualquier rebote tipico (<50 ms).
+# Per-button software debounce — blocks repeated firing within a short window.
+# Fixes double triggers from hardware bounce or duplicated BT events.
+# 250 ms is enough for humans and blocks any typical bounce (<50 ms).
 BTN_DEBOUNCE_S = 0.25
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# PERFIL DE MANDO
+# GAMEPAD PROFILE
 # ═════════════════════════════════════════════════════════════════════════════
 
 @dataclass(frozen=True)
-class MandoProfile:
-    """Mapeo y tuning de un mando concreto.
+class GamepadProfile:
+    """Mapping and tuning for a specific gamepad.
 
-    Para añadir un mando nuevo:
-      1. Lanza joy_node y mira los índices con `ros2 topic echo /joy`.
-      2. Copia el bloque de xbox_arthos en MANDO_PROFILES, renombra y ajusta.
-      3. Lanza el router con `-p mando_profile:=tu_perfil`.
+    To add a new gamepad:
+      1. Launch joy_node and check the indices with `ros2 topic echo /joy`.
+      2. Copy the xbox_arthos block in GAMEPAD_PROFILES, rename and adjust.
+      3. Launch the router with `-p gamepad_profile:=your_profile`.
     """
     name: str
     description: str
 
-    # ── Mapeo de ejes ────────────────────────────────────────────────────────
-    axis_vel_x: int            # eje principal: stick que mueve velocidad
-    axis_vel_x_invert: bool    # True si "derecha física" = axes[i] negativo
-    axis_fine_x: int           # eje secundario: D-pad o gatillo para incrementos
+    # ── Axis mapping ─────────────────────────────────────────────────────────
+    axis_vel_x: int            # main axis: stick that drives velocity
+    axis_vel_x_invert: bool    # True if "physical right" = negative axes[i]
+    axis_fine_x: int           # secondary axis: D-pad or trigger for increments
     axis_fine_x_invert: bool
 
-    # ── Mapeo de botones ─────────────────────────────────────────────────────
-    btn_estop:  int            # toggle ESTOP (mayor prioridad, no se bloquea)
+    # ── Button mapping ───────────────────────────────────────────────────────
+    btn_estop:  int            # toggle ESTOP (highest priority, never blocked)
     btn_home:   int            # action MoveToPosition(target=0)
     btn_play:   int            # toggle PLAY/PAUSE
-    btn_zero:   int            # service ZERO (re-cero del encoder)
+    btn_zero:   int            # service ZERO (re-zero the encoder)
     btn_status: int            # service REQ_STATUS
 
-    # ── Tuning velocidad ─────────────────────────────────────────────────────
-    deadzone: float            # |joy_x| ≤ esto → no se publica vel
+    # ── Velocity tuning ──────────────────────────────────────────────────────
+    deadzone: float            # |joy_x| <= this → no velocity published
     velocity_zones: Tuple[Tuple[float, float], ...]
-                              # ((threshold_abs, rpm), ...) ordenado ascendente
+                              # ((threshold_abs, rpm), ...) ascending order
 
-    # ── Tuning control fino (D-pad) ─────────────────────────────────────────
-    fine_step_deg: float       # grados por pulso del D-pad
-    fine_hold_s:   float       # tiempo sostenido antes de auto-repeat
-    fine_repeat_s: float       # intervalo entre auto-repeats
+    # ── Fine-control tuning (D-pad) ──────────────────────────────────────────
+    fine_step_deg: float       # degrees per D-pad press
+    fine_hold_s:   float       # hold time before auto-repeat
+    fine_repeat_s: float       # interval between auto-repeats
 
-    # ── Conexión ─────────────────────────────────────────────────────────────
-    joy_timeout_s: float       # sin /joy más de esto → "mando desconectado"
-    joy_stale_s:   float       # frame más viejo que esto → stick tratado como centro
+    # ── Connection ───────────────────────────────────────────────────────────
+    joy_timeout_s: float       # no /joy for longer than this → "gamepad disconnected"
+    joy_stale_s:   float       # frame older than this → stick treated as centered
 
 
-MANDO_PROFILES: Dict[str, MandoProfile] = {
+GAMEPAD_PROFILES: Dict[str, GamepadProfile] = {
     # ─────────────────────────────────────────────────────────────────────────
-    # Mando Xbox/8BitDo bluetooth — el que se usa actualmente en Arthos-VI/IX.
-    # Validado contra el mando físico del proyecto. Ver memoria reference_mando.
+    # Xbox/8BitDo bluetooth gamepad — the one currently used on Arthos-VI/IX.
+    # Validated against the project's physical gamepad.
     # ─────────────────────────────────────────────────────────────────────────
-    'xbox_arthos': MandoProfile(
+    'xbox_arthos': GamepadProfile(
         name='xbox_arthos',
-        description='Mando Xbox/8BitDo BT del proyecto (mapping validado)',
+        description='Project Xbox/8BitDo BT gamepad (validated mapping)',
         axis_vel_x=0,
-        axis_vel_x_invert=True,    # stick derecha → axes[0] negativo
+        axis_vel_x_invert=True,    # stick right → axes[0] negative
         axis_fine_x=6,
         axis_fine_x_invert=True,
         btn_estop=1,    # B
@@ -117,12 +117,12 @@ MANDO_PROFILES: Dict[str, MandoProfile] = {
         btn_status=0,   # A
         deadzone=0.30,
         velocity_zones=(
-            (0.42, 10),   # Z1 — mínima
+            (0.42, 10),   # Z1 — min
             (0.53, 20),   # Z2
             (0.65, 35),   # Z3
             (0.77, 45),   # Z4
             (0.88, 53),   # Z5
-            (1.01, 60),   # Z6 — máxima
+            (1.01, 60),   # Z6 — max
         ),
         fine_step_deg=15.0,
         fine_hold_s=0.40,
@@ -132,13 +132,13 @@ MANDO_PROFILES: Dict[str, MandoProfile] = {
     ),
 
     # ─────────────────────────────────────────────────────────────────────────
-    # Plantilla — descomentar y ajustar cuando se conecte un mando nuevo.
-    # Los índices son ejemplos típicos para Logitech F710 en modo XInput; NO
-    # validados aún en Arthos. Capturar con `ros2 topic echo /joy` antes de fiar.
+    # Template — uncomment and adjust when connecting a new gamepad.
+    # The indices are typical examples for a Logitech F710 in XInput mode; NOT
+    # validated yet on Arthos. Capture with `ros2 topic echo /joy` before trusting.
     # ─────────────────────────────────────────────────────────────────────────
-    # 'logitech_f710_xinput': MandoProfile(
+    # 'logitech_f710_xinput': GamepadProfile(
     #     name='logitech_f710_xinput',
-    #     description='Logitech F710 (XInput, switch en X) — INDICES POR VALIDAR',
+    #     description='Logitech F710 (XInput, switch on X) — INDICES TO VALIDATE',
     #     axis_vel_x=0, axis_vel_x_invert=False,
     #     axis_fine_x=4, axis_fine_x_invert=False,
     #     btn_estop=1, btn_home=8, btn_play=9, btn_zero=3, btn_status=0,
@@ -154,7 +154,7 @@ MANDO_PROFILES: Dict[str, MandoProfile] = {
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-# Nodo
+# Node
 # ═════════════════════════════════════════════════════════════════════════════
 
 class InputRouter(Node):
@@ -162,18 +162,18 @@ class InputRouter(Node):
     def __init__(self):
         super().__init__('input_router')
 
-        # ── Selección de perfil vía parámetro ROS ────────────────────────────
-        # Cambiar en runtime no soportado — reiniciar el nodo con otro -p mando_profile:=...
-        profile_name = self.declare_parameter('mando_profile', 'xbox_arthos').value
-        if profile_name not in MANDO_PROFILES:
+        # ── Profile selection via ROS parameter ──────────────────────────────
+        # Runtime change unsupported — restart the node with another -p gamepad_profile:=...
+        profile_name = self.declare_parameter('gamepad_profile', 'xbox_arthos').value
+        if profile_name not in GAMEPAD_PROFILES:
             self.get_logger().error(
-                f'Perfil "{profile_name}" no existe. '
-                f'Disponibles: {list(MANDO_PROFILES.keys())}. '
-                f'Usando xbox_arthos por defecto.')
+                f'Profile "{profile_name}" does not exist. '
+                f'Available: {list(GAMEPAD_PROFILES.keys())}. '
+                f'Using xbox_arthos by default.')
             profile_name = 'xbox_arthos'
-        self.p = MANDO_PROFILES[profile_name]
+        self.p = GAMEPAD_PROFILES[profile_name]
 
-        # ── Estado mando (cache de /joy) ─────────────────────────────────────
+        # ── Gamepad state (/joy cache) ───────────────────────────────────────
         self.joy_x         = 0.0
         self.dpad_x        = 0.0
         self.home_btn      = 0
@@ -184,12 +184,12 @@ class InputRouter(Node):
         self.joy_connected = False
         self.joy_last_seen = 0.0
 
-        # ── Estado controller (cache) ────────────────────────────────────────
+        # ── Controller state (cache) ─────────────────────────────────────────
         self.ctrl_estop_active = False
         self.ctrl_paused       = False
         self.ctrl_connected    = False
 
-        # ── Estado interno del router ────────────────────────────────────────
+        # ── Router internal state ────────────────────────────────────────────
         self._joy_armed      = False
         self._was_joy_active = False
 
@@ -201,7 +201,7 @@ class InputRouter(Node):
 
         self._fine_dpad = {'prev': 0.0, 'press_t': 0.0, 'last_t': 0.0}
 
-        # Cooldown por boton — last fire timestamp, para debounce
+        # Per-button cooldown — last fire timestamp, for debounce
         self._btn_last_fire = {'b': 0.0, 'home': 0.0, 'play': 0.0, 'y': 0.0, 'a': 0.0}
 
         # ── Subs ─────────────────────────────────────────────────────────────
@@ -214,10 +214,10 @@ class InputRouter(Node):
                                                      'ui/intent/velocity', 10)
 
 
-        # Publicacion latched del perfil activo — permite que la GUI sepa qué
-        # zonas / deadzone usar para sus indicadores aunque arranque despues
-        # del router. TRANSIENT_LOCAL + RELIABLE = el ultimo sample se entrega
-        # a subscriptores nuevos.
+        # Latched publication of the active profile — lets the GUI know which
+        # zones / deadzone to use for its indicators even if it starts after the
+        # router. TRANSIENT_LOCAL + RELIABLE = the last sample is delivered to
+        # new subscribers.
         qos_latched = QoSProfile(depth=1,
                                  durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                  reliability=ReliabilityPolicy.RELIABLE)
@@ -229,19 +229,19 @@ class InputRouter(Node):
         self.cli_refresh  = self.create_client(Trigger,           'ui/intent/refresh_status')
         self.cli_move     = ActionClient(self, MoveToPosition,    'ui/intent/move_to_position')
 
-        # ── Service complementario: pull-on-demand del perfil activo ─────────
-        # Sirve fundamentalmente para debug y scripts; el topic latched
-        # /input_router/active_profile sigue siendo la via primaria.
+        # ── Complementary service: pull-on-demand of the active profile ──────
+        # Mainly for debugging and scripts; the latched topic
+        # /input_router/active_profile remains the primary path.
         self.create_service(GetRouterProfileSrv,
                             'input_router/get_profile',
                             self._srv_get_profile)
 
-        # ── Loop 100Hz ───────────────────────────────────────────────────────
+        # ── 100 Hz loop ──────────────────────────────────────────────────────
         self.create_timer(1.0 / TICK_HZ, self._tick)
 
         self._publish_active_profile()
         self.get_logger().info(
-            f'input_router listo — perfil "{self.p.name}" ({self.p.description})')
+            f'input_router ready — profile "{self.p.name}" ({self.p.description})')
 
     # ── Callbacks ─────────────────────────────────────────────────────────────
 
@@ -268,7 +268,7 @@ class InputRouter(Node):
         self.ctrl_estop_active = msg.estop_active
         self.ctrl_paused       = msg.paused
 
-    # ── Helpers de decodificación (usan el perfil) ───────────────────────────
+    # ── Decoding helpers (use the profile) ───────────────────────────────────
 
     def _joy_to_vel(self, joy_x: float) -> float:
         abs_x = abs(joy_x)
@@ -278,7 +278,7 @@ class InputRouter(Node):
                 return sign * vel
         return sign * self.p.velocity_zones[-1][1]
 
-    # ── Emisores de intents ───────────────────────────────────────────────────
+    # ── Intent emitters ────────────────────────────────────────────────────────
 
     def _publish_velocity(self, rpm: float):
         self.vel_intent_pub.publish(Float32(data=float(rpm)))
@@ -298,11 +298,11 @@ class InputRouter(Node):
     def _log_safety_response(self, future, action_code):
         try:
             resp = future.result()
-            tag = 'OK' if resp.accepted else 'RECHAZADA'
+            tag = 'OK' if resp.accepted else 'REJECTED'
             self.get_logger().info(
-                f'  ↳ safety action={action_code} {tag}: {resp.reason}')
+                f'  -> safety action={action_code} {tag}: {resp.reason}')
         except Exception as e:
-            self.get_logger().error(f'safety action={action_code} excepción: {e}')
+            self.get_logger().error(f'safety action={action_code} exception: {e}')
 
     def _send_increment(self, sign: float):
         if not self.cli_pos_incr.service_is_ready():
@@ -315,15 +315,15 @@ class InputRouter(Node):
     def _log_incr_response(self, future, sign):
         try:
             resp = future.result()
-            tag = 'OK' if resp.accepted else 'RECHAZADO'
+            tag = 'OK' if resp.accepted else 'REJECTED'
             self.get_logger().info(
-                f'  ↳ pos_incr (sign={sign:+.0f}) {tag}: {resp.reason}')
+                f'  -> pos_incr (sign={sign:+.0f}) {tag}: {resp.reason}')
         except Exception as e:
-            self.get_logger().error(f'pos_incr excepción: {e}')
+            self.get_logger().error(f'pos_incr exception: {e}')
 
     def _send_home(self):
         if not self.cli_move.server_is_ready():
-            self.get_logger().warn('action server no disponible — HOME ignorado')
+            self.get_logger().warn('action server unavailable — HOME ignored')
             return
         goal = MoveToPosition.Goal(target_rad=0.0)
         send_future = self.cli_move.send_goal_async(goal)
@@ -333,13 +333,13 @@ class InputRouter(Node):
         try:
             gh = send_future.result()
         except Exception as e:
-            self.get_logger().error(f'HOME send_goal excepción: {e}')
+            self.get_logger().error(f'HOME send_goal exception: {e}')
             return
         if not gh.accepted:
-            self.get_logger().warn('HOME goal rechazado por el controller')
+            self.get_logger().warn('HOME goal rejected by the controller')
 
     def _btn_can_fire(self, key: str, now: float) -> bool:
-        """True si han pasado >= BTN_DEBOUNCE_S desde el ultimo disparo de este boton."""
+        """True if >= BTN_DEBOUNCE_S has passed since this button last fired."""
         if now - self._btn_last_fire[key] < BTN_DEBOUNCE_S:
             return False
         self._btn_last_fire[key] = now
@@ -351,49 +351,49 @@ class InputRouter(Node):
         self._fine_dpad['press_t'] = 0.0
         self._fine_dpad['last_t']  = 0.0
 
-    # ── Tick principal 100Hz ─────────────────────────────────────────────────
+    # ── Main 100 Hz tick ─────────────────────────────────────────────────────
 
     def _tick(self):
         p = self.p
         now = time.monotonic()
 
-        # Timeout joystick
+        # Joystick timeout
         if self.joy_connected and (now - self.joy_last_seen > p.joy_timeout_s):
             self.joy_connected = False
             self.joy_x = self.dpad_x = 0.0
             self._joy_armed = False
             if not self.ctrl_estop_active:
                 self._publish_velocity(0.0)
-            self.get_logger().info('Mando desconectado — vel=0 enviado')
+            self.get_logger().info('Gamepad disconnected — vel=0 sent')
 
-        # Armar joystick (centrar antes de operar)
+        # Arm the joystick (must be centered before operating)
         if self.joy_connected and not self._joy_armed and not self.ctrl_estop_active:
             if abs(self.joy_x) <= p.deadzone:
                 self._joy_armed = True
-                self.get_logger().info('Joystick armado')
+                self.get_logger().info('Joystick armed')
 
-        # ── Botón ESTOP — máxima prioridad ───────────────────────────────────
-        # Los eventos visibles al usuario los publica el motion_controller cuando
-        # ejecuta la accion correspondiente — asi GUI y mando son indistinguibles.
-        # Aqui solo logueamos a consola para depuracion.
+        # ── ESTOP button — highest priority ──────────────────────────────────
+        # The operator-visible events are published by the motion_controller
+        # when it runs the corresponding action — so GUI and gamepad are
+        # indistinguishable. Here we only log to console for debugging.
         if self.b_btn and not self._prev_b_btn and self._btn_can_fire('b', now):
-            self.get_logger().info('Btn B → ESTOP_TOGGLE')
+            self.get_logger().info('Btn B -> ESTOP_TOGGLE')
             self._call_safety(SafetyAction.Request.ESTOP_TOGGLE)
         self._prev_b_btn = self.b_btn
 
         if not self.ctrl_estop_active:
             if self.home_btn and not self._prev_home_btn and self._btn_can_fire('home', now):
-                self.get_logger().info('Btn HOME → MoveToPosition(0)')
+                self.get_logger().info('Btn HOME -> MoveToPosition(0)')
                 self._send_home()
                 self._disarm_joystick()
             if self.play_btn and not self._prev_play_btn and self._btn_can_fire('play', now):
-                self.get_logger().info('Btn PLAY → PLAY_TOGGLE')
+                self.get_logger().info('Btn PLAY -> PLAY_TOGGLE')
                 self._call_safety(SafetyAction.Request.PLAY_TOGGLE)
             if self.y_btn and not self._prev_y_btn and self._btn_can_fire('y', now):
-                self.get_logger().info('Btn Y → ZERO')
+                self.get_logger().info('Btn Y -> ZERO')
                 self._call_safety(SafetyAction.Request.ZERO)
             if self.a_btn and not self._prev_a_btn and self._btn_can_fire('a', now):
-                self.get_logger().info('Btn A → refresh_status (watchdog)')
+                self.get_logger().info('Btn A -> refresh_status (watchdog)')
                 self._call_refresh_status()
             self._prev_home_btn = self.home_btn
             self._prev_play_btn = self.play_btn
@@ -410,7 +410,7 @@ class InputRouter(Node):
                 self._publish_velocity(0.0)
             self._was_joy_active = joy_active
 
-            # ── D-Pad → /ui/intent/pos_incr (solo si stick suelto) ───────────
+            # ── D-Pad → /ui/intent/pos_incr (only if stick released) ─────────
             if not joy_active and not self.ctrl_paused:
                 self._tick_fine_dpad(now)
         else:
@@ -436,7 +436,7 @@ class InputRouter(Node):
 
 
     def _build_profile_msg(self) -> RouterProfile:
-        """Construye un RouterProfile a partir del perfil activo."""
+        """Build a RouterProfile from the active profile."""
         msg = RouterProfile()
         msg.name             = self.p.name
         msg.description      = self.p.description
@@ -446,7 +446,7 @@ class InputRouter(Node):
         return msg
 
     def _publish_active_profile(self):
-        """Publica el perfil activo en topic latched. Llamar al inicio y tras reload."""
+        """Publish the active profile on the latched topic. Call at startup and after reload."""
         self.profile_pub.publish(self._build_profile_msg())
 
     def _srv_get_profile(self, request, response):

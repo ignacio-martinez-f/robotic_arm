@@ -1,48 +1,48 @@
 """
-system_config — single source of truth de configs del sistema nema V2.
+system_config — single source of truth for the bench configuration.
 
-Backing store: YAML en ~/.nema_v2/config.yaml. Si no existe al boot, se crea
-con defaults. Si existe pero usa schema viejo (anterior a A.4), se migra
-automaticamente con backup .bak.
+Backing store: YAML at ~/.nema_v2/config.yaml. If it does not exist at boot it
+is created with defaults. If it exists but uses an old schema, it is migrated
+automatically with a .bak backup.
 
-Schema (post A.4):
+Schema:
 
-  joints:                       # configs por junta. Todos los tunables
-    J1:                         # per-junta viven aqui (NO en system_tuning).
+  joints:                       # per-joint configs. All per-joint tunables
+    J1:                         # live here (NOT in system_tuning).
       node_id, active, steps_base, microsteps, gear_ratio, dir_invert
-      limit_neg_deg: <= 0       # lado negativo desde el cero (grados)
-      limit_pos_deg: >= 0       # lado positivo (grados)
+      limit_neg_deg: <= 0       # negative side from zero (degrees)
+      limit_pos_deg: >= 0       # positive side (degrees)
       goal_tolerance_deg
       goal_timeout_s
       encoder_alive_timeout_s
       pid: {kp, ki, kd}
 
-  tools:                        # NO va en joints — la herramienta puede no
-    active: <profile_key | null>  # ser un motor rotatorio (servo, neumatica,
-    profiles:                     # digital, etc). Cada perfil declara su 'type'
-      <name>:                     # y los demas campos dependen del type.
+  tools:                        # NOT in joints — the tool may not be a
+    active: <profile_key | null>  # rotary motor (servo, pneumatic, digital,
+    profiles:                     # etc). Each profile declares its 'type'
+      <name>:                     # and the remaining fields depend on the type.
         type: servo | pneumatic | digital_output
-        node_id, ... (segun type)
+        node_id, ... (per type)
 
-  system_tuning:                # globales del sistema (no per-junta)
+  system_tuning:                # system-wide (not per-joint)
     feedback_period_s
     state_pub_period_s
 
   feature_flags:
     debug_usb, motion_log_verbose, ...
 
-Convencion de unidades: el YAML guarda grados (user-facing) en campos *_deg.
-Los nodos clientes (motion_controller, etc) hacen la conversion deg->rad al
-leer. El config_server NO sabe ni le importa la unidad — solo serializa.
+Unit convention: the YAML stores degrees (user-facing) in *_deg fields. Client
+nodes (motion_controller, etc) do the deg->rad conversion on read. The config
+server neither knows nor cares about the unit — it only serializes.
 
-Servicios:
+Services:
   /system_config/get         (GetConfig)
   /system_config/set         (SetConfig)
   /system_config/list        (ListConfigKeys)
-  /system_config/save        (Trigger) — persiste todo a disco
+  /system_config/save        (Trigger) — persist everything to disk
 
-Topic latched:
-  /system_config/changes     (ConfigChange) — cambios en runtime
+Latched topic:
+  /system_config/changes     (ConfigChange) — runtime changes
 """
 import json
 import shutil
@@ -66,7 +66,7 @@ CONFIG_DIR = Path.home() / ".nema_v2"
 CONFIG_FILE = CONFIG_DIR / "config.yaml"
 BACKUP_FILE = CONFIG_DIR / "config.yaml.bak"
 
-# Defaults Fase A.4 — schema reorganizado.
+# Default configuration.
 DEFAULT_CONFIG = {
     "joints": {
         "J1": {
@@ -76,26 +76,26 @@ DEFAULT_CONFIG = {
             "microsteps": 8,
             "gear_ratio": 1.0,
             "dir_invert": False,
-            # Limites del rango desde el cero del motor (grados).
-            # neg <= 0, pos >= 0; un cero indica "sin lado en esa direccion".
+            # Range limits from the motor zero (degrees).
+            # neg <= 0, pos >= 0; a zero means "no side in that direction".
             "limit_neg_deg": -180.0,
             "limit_pos_deg":  180.0,
-            # Tunables per-junta del control loop
+            # Per-joint control-loop tunables
             "goal_tolerance_deg": 1.15,    # ~0.02 rad
             "goal_timeout_s": 15.0,
             "encoder_alive_timeout_s": 2.0,
-            # PID closed-loop (futuro)
+            # Closed-loop PID (future)
             "pid": {"kp": 0.0, "ki": 0.0, "kd": 0.0},
         },
     },
     "tools": {
-        # active = clave de profiles, o None si no hay herramienta montada
+        # active = a profiles key, or None if no tool is mounted
         "active": None,
         "profiles": {},
     },
-    # Fase D — espejo del raw_zero que cada nodo Pico tiene en su flash.
-    # El Pico (flash) es autoritativo; este YAML refleja el ultimo valor
-    # reportado via MSG_CALIB. source: "btn" | "ser" | "none".
+    # Mirror of the raw_zero each Pico node holds in its flash. The Pico (flash)
+    # is authoritative; this YAML reflects the last value reported via MSG_CALIB.
+    # source: "btn" | "ser" | "none".
     "calibration": {
         "J1":   {"raw_zero": 0, "source": "none", "timestamp": ""},
         "J2":   {"raw_zero": 0, "source": "none", "timestamp": ""},
@@ -106,9 +106,9 @@ DEFAULT_CONFIG = {
         "TOOL": {"raw_zero": 0, "source": "none", "timestamp": ""},
     },
     "system_tuning": {
-        # Globales (NO per-junta): frecuencias del control loop
+        # System-wide (NOT per-joint): control-loop rates
         "feedback_period_s": 0.1,    # 10 Hz feedback action
-        "state_pub_period_s": 0.05,  # 20 Hz pub /controller_state
+        "state_pub_period_s": 0.05,  # 20 Hz /controller_state publish
     },
     "feature_flags": {
         "debug_usb": False,
@@ -116,7 +116,7 @@ DEFAULT_CONFIG = {
     },
 }
 
-# Tipos de herramienta soportados y campos requeridos para cada uno.
+# Supported tool types and the required fields for each.
 TOOL_TYPES = {
     "servo": {
         "required": ["node_id", "limit_neg_deg", "limit_pos_deg"],
@@ -139,8 +139,8 @@ class SystemConfigNode(Node):
 
         self._config = self._load_or_init_config()
         self.get_logger().info(
-            f"Config cargada desde {CONFIG_FILE} "
-            f"(categorias: {list(self._config.keys())})"
+            f"Config loaded from {CONFIG_FILE} "
+            f"(categories: {list(self._config.keys())})"
         )
 
         latched_qos = QoSProfile(
@@ -159,7 +159,7 @@ class SystemConfigNode(Node):
         )
         self.create_service(Trigger, "/system_config/save", self._handle_save)
 
-        self.get_logger().info("system_config listo")
+        self.get_logger().info("system_config ready")
 
     # ---- Backing store ---------------------------------------------------
 
@@ -169,25 +169,25 @@ class SystemConfigNode(Node):
             with open(CONFIG_FILE, "w") as f:
                 yaml.safe_dump(DEFAULT_CONFIG, f, sort_keys=False)
             self.get_logger().warning(
-                f"Sin config previa; creado {CONFIG_FILE} con defaults"
+                f"No previous config; created {CONFIG_FILE} with defaults"
             )
             return self._deep_copy(DEFAULT_CONFIG)
 
         with open(CONFIG_FILE, "r") as f:
             loaded = yaml.safe_load(f) or {}
 
-        # Migracion automatica de schema viejo (A.1-A.3) -> nuevo (A.4)
+        # Automatic migration from the old schema to the current one
         if self._needs_migration(loaded):
             shutil.copy(CONFIG_FILE, BACKUP_FILE)
             self.get_logger().warning(
-                f"Schema viejo detectado; migrando. Backup: {BACKUP_FILE}"
+                f"Old schema detected; migrating. Backup: {BACKUP_FILE}"
             )
             loaded = self._migrate_schema(loaded)
             with open(CONFIG_FILE, "w") as f:
                 yaml.safe_dump(loaded, f, sort_keys=False)
 
-        # Merge: agregar categorias que falten (e.g. tools en yaml viejo
-        # que solo tenia joints+system_tuning+feature_flags)
+        # Merge: add any missing categories (e.g. tools in an old yaml that
+        # only had joints+system_tuning+feature_flags)
         added = []
         for cat, defaults in DEFAULT_CONFIG.items():
             if cat not in loaded:
@@ -197,7 +197,7 @@ class SystemConfigNode(Node):
             with open(CONFIG_FILE, "w") as f:
                 yaml.safe_dump(loaded, f, sort_keys=False)
             self.get_logger().warning(
-                f"Categorias agregadas al YAML existente: {added}"
+                f"Categories added to the existing YAML: {added}"
             )
         return loaded
 
@@ -206,37 +206,37 @@ class SystemConfigNode(Node):
         return json.loads(json.dumps(obj))
 
     def _needs_migration(self, loaded: dict) -> bool:
-        """True si el YAML cargado es del schema viejo (tiene 'node_configs'
-        o 'motion_tuning') y debe migrarse al nuevo schema."""
+        """True if the loaded YAML is the old schema (has 'node_configs' or
+        'motion_tuning') and must be migrated to the current schema."""
         return ("node_configs" in loaded) or ("motion_tuning" in loaded)
 
     def _migrate_schema(self, old: dict) -> dict:
-        """Migracion one-shot del schema viejo al nuevo:
-          - node_configs -> joints, con campos angulares rad -> deg
-          - motion_tuning per-junta (goal_tolerance, goal_timeout,
+        """One-shot migration from the old schema to the current one:
+          - node_configs -> joints, with angular fields rad -> deg
+          - per-joint motion_tuning (goal_tolerance, goal_timeout,
             motor_alive_timeout) -> joints.<J>.{...}
-          - motion_tuning globales (feedback_period, state_pub_period)
+          - global motion_tuning (feedback_period, state_pub_period)
             -> system_tuning
-          - tools queda en defaults (categoria nueva)
+          - tools stays at defaults (new category)
         """
         import math
 
         new = {}
 
-        # joints (de node_configs)
+        # joints (from node_configs)
         new["joints"] = {}
         for joint_key, joint_cfg in (old.get("node_configs", {}) or {}).items():
             mig = dict(joint_cfg)
-            # rad -> deg para los campos de angulo
+            # rad -> deg for the angle fields
             for old_key, new_key in [
                 ("limit_neg_rad", "limit_neg_deg"),
                 ("limit_pos_rad", "limit_pos_deg"),
-                ("min_pos_rad",   "limit_neg_deg"),  # alias mas viejo
-                ("max_pos_rad",   "limit_pos_deg"),  # alias mas viejo
+                ("min_pos_rad",   "limit_neg_deg"),  # older alias
+                ("max_pos_rad",   "limit_pos_deg"),  # older alias
             ]:
                 if old_key in mig:
                     mig[new_key] = math.degrees(float(mig.pop(old_key)))
-            # tunables que vivian en motion_tuning -> per-junta
+            # tunables that used to live in motion_tuning -> per-joint
             old_mt = old.get("motion_tuning", {}) or {}
             if "goal_tolerance_rad" in old_mt:
                 mig["goal_tolerance_deg"] = math.degrees(
@@ -248,17 +248,17 @@ class SystemConfigNode(Node):
                     old_mt["motor_alive_timeout_s"])
             new["joints"][joint_key] = mig
 
-        # system_tuning (globales del antiguo motion_tuning)
+        # system_tuning (globals from the old motion_tuning)
         new["system_tuning"] = {}
         old_mt = old.get("motion_tuning", {}) or {}
         for key in ("feedback_period_s", "state_pub_period_s"):
             if key in old_mt:
                 new["system_tuning"][key] = float(old_mt[key])
 
-        # tools (categoria nueva, defaults vacios)
+        # tools (new category, empty defaults)
         new["tools"] = self._deep_copy(DEFAULT_CONFIG["tools"])
 
-        # feature_flags se preserva tal cual
+        # feature_flags is preserved as-is
         if "feature_flags" in old:
             new["feature_flags"] = old["feature_flags"]
 
@@ -268,10 +268,10 @@ class SystemConfigNode(Node):
         with open(CONFIG_FILE, "w") as f:
             yaml.safe_dump(self._config, f, sort_keys=False)
 
-    # ---- Validacion ------------------------------------------------------
+    # ---- Validation ------------------------------------------------------
 
     def _validate(self, category: str, key: str, value):
-        """Retorna None si OK, o un string de error."""
+        """Return None if OK, or an error string."""
         if category == "joints":
             return self._validate_joint(key, value)
         if category == "tools":
@@ -279,115 +279,115 @@ class SystemConfigNode(Node):
         if category == "system_tuning":
             return self._validate_system_tuning(key, value)
         if category == "feature_flags":
-            return None  # bools/strings simples
-        # Categorias desconocidas se permiten (extensibilidad futura)
+            return None  # simple bools/strings
+        # Unknown categories are allowed (future extensibility)
         return None
 
     def _validate_joint(self, key: str, value):
-        """Reglas para una junta (todo en grados):
-          - value debe ser dict
-          - limit_neg_deg <= 0 (lado negativo; 0 = sin lado negativo)
-          - limit_pos_deg >= 0 (lado positivo; 0 = sin lado positivo)
-          - limit_neg_deg <= limit_pos_deg (no cruzados)
+        """Rules for a joint (everything in degrees):
+          - value must be a dict
+          - limit_neg_deg <= 0 (negative side; 0 = no negative side)
+          - limit_pos_deg >= 0 (positive side; 0 = no positive side)
+          - limit_neg_deg <= limit_pos_deg (not crossed)
           - goal_tolerance_deg >= 0
           - goal_timeout_s > 0
           - encoder_alive_timeout_s > 0
         """
         if not isinstance(value, dict):
-            return f"joints.{key} debe ser dict"
+            return f"joints.{key} must be a dict"
 
         if "limit_neg_deg" in value:
             ln = value["limit_neg_deg"]
             if not isinstance(ln, (int, float)):
-                return (f"limit_neg_deg debe ser numero "
-                        f"(es {type(ln).__name__})")
+                return (f"limit_neg_deg must be a number "
+                        f"(it is {type(ln).__name__})")
             if ln > 0:
-                return (f"limit_neg_deg debe ser <= 0 (lado negativo desde "
-                        f"el cero); recibido {ln}")
+                return (f"limit_neg_deg must be <= 0 (negative side from "
+                        f"zero); got {ln}")
 
         if "limit_pos_deg" in value:
             lp = value["limit_pos_deg"]
             if not isinstance(lp, (int, float)):
-                return (f"limit_pos_deg debe ser numero "
-                        f"(es {type(lp).__name__})")
+                return (f"limit_pos_deg must be a number "
+                        f"(it is {type(lp).__name__})")
             if lp < 0:
-                return (f"limit_pos_deg debe ser >= 0 (lado positivo desde "
-                        f"el cero); recibido {lp}")
+                return (f"limit_pos_deg must be >= 0 (positive side from "
+                        f"zero); got {lp}")
 
         if "limit_neg_deg" in value and "limit_pos_deg" in value:
             if value["limit_neg_deg"] > value["limit_pos_deg"]:
                 return (f"limit_neg_deg ({value['limit_neg_deg']}) > "
                         f"limit_pos_deg ({value['limit_pos_deg']}) "
-                        f"— limites cruzados")
+                        f"— crossed limits")
 
         if "goal_tolerance_deg" in value:
             gt = value["goal_tolerance_deg"]
             if not isinstance(gt, (int, float)) or gt < 0:
-                return f"goal_tolerance_deg debe ser numero >= 0; {gt}"
+                return f"goal_tolerance_deg must be a number >= 0; {gt}"
 
         for k in ("goal_timeout_s", "encoder_alive_timeout_s"):
             if k in value:
                 v = value[k]
                 if not isinstance(v, (int, float)) or v <= 0:
-                    return f"{k} debe ser numero > 0; recibido {v}"
+                    return f"{k} must be a number > 0; got {v}"
 
         return None
 
     def _validate_tools(self, key: str, value):
-        """Reglas para tools:
-          - tools.active = string (clave de profile existente) o None
-          - tools.profiles = dict de profiles, cada uno con 'type' valido
-          - cada profile valida sus campos segun type
+        """Rules for tools:
+          - tools.active = string (existing profile key) or None
+          - tools.profiles = dict of profiles, each with a valid 'type'
+          - each profile validates its fields per type
         """
         if key == "active":
             if value is None:
                 return None
             if not isinstance(value, str):
-                return f"tools.active debe ser string o null; {value}"
-            # Validar que el profile existe (si profiles ya esta en config)
+                return f"tools.active must be a string or null; {value}"
+            # Validate the profile exists (if profiles is already in config)
             profs = self._config.get("tools", {}).get("profiles", {})
             if value not in profs and value != "":
-                return (f"tools.active = '{value}' pero ese perfil no existe "
-                        f"en tools.profiles (disponibles: {list(profs.keys())})")
+                return (f"tools.active = '{value}' but that profile does not "
+                        f"exist in tools.profiles (available: {list(profs.keys())})")
             return None
 
         if key == "profiles":
             if not isinstance(value, dict):
-                return "tools.profiles debe ser dict"
+                return "tools.profiles must be a dict"
             for prof_name, prof in value.items():
                 err = self._validate_tool_profile(prof_name, prof)
                 if err is not None:
                     return err
             return None
 
-        return f"tools tiene solo claves 'active' y 'profiles'; recibido '{key}'"
+        return f"tools only has the keys 'active' and 'profiles'; got '{key}'"
 
     def _validate_tool_profile(self, name: str, prof):
         if not isinstance(prof, dict):
-            return f"tools.profiles.{name} debe ser dict"
+            return f"tools.profiles.{name} must be a dict"
         t = prof.get("type")
         if t is None:
-            return f"tools.profiles.{name} requiere campo 'type'"
+            return f"tools.profiles.{name} requires a 'type' field"
         if t not in TOOL_TYPES:
-            return (f"tools.profiles.{name}.type='{t}' invalido; "
-                    f"validos: {list(TOOL_TYPES.keys())}")
+            return (f"tools.profiles.{name}.type='{t}' invalid; "
+                    f"valid: {list(TOOL_TYPES.keys())}")
         spec = TOOL_TYPES[t]
         for req in spec["required"]:
             if req not in prof:
-                return (f"tools.profiles.{name} (type={t}) requiere '{req}'")
-        # Validar limit_*_deg si aplican
+                return (f"tools.profiles.{name} (type={t}) requires '{req}'")
+        # Validate limit_*_deg if present
         if "limit_neg_deg" in prof and prof["limit_neg_deg"] > 0:
-            return (f"tools.profiles.{name}.limit_neg_deg debe ser <= 0; "
+            return (f"tools.profiles.{name}.limit_neg_deg must be <= 0; "
                     f"{prof['limit_neg_deg']}")
         if "limit_pos_deg" in prof and prof["limit_pos_deg"] < 0:
-            return (f"tools.profiles.{name}.limit_pos_deg debe ser >= 0; "
+            return (f"tools.profiles.{name}.limit_pos_deg must be >= 0; "
                     f"{prof['limit_pos_deg']}")
         return None
 
     def _validate_system_tuning(self, key: str, value):
-        """system_tuning: todos sus tunables son periodos en segundos > 0."""
+        """system_tuning: all its tunables are periods in seconds > 0."""
         if not isinstance(value, (int, float)) or value <= 0:
-            return f"system_tuning.{key} debe ser numero > 0; recibido {value}"
+            return f"system_tuning.{key} must be a number > 0; got {value}"
         return None
 
     # ---- Service handlers ------------------------------------------------
@@ -396,11 +396,11 @@ class SystemConfigNode(Node):
         cat = self._config.get(req.category)
         if cat is None:
             resp.success = False
-            resp.error = f"Categoria desconocida: '{req.category}'"
+            resp.error = f"Unknown category: '{req.category}'"
             return resp
         if req.key not in cat:
             resp.success = False
-            resp.error = f"Clave '{req.key}' no existe en '{req.category}'"
+            resp.error = f"Key '{req.key}' does not exist in '{req.category}'"
             return resp
         resp.success = True
         resp.value_json = json.dumps(cat[req.key])
@@ -411,7 +411,7 @@ class SystemConfigNode(Node):
             value = json.loads(req.value_json)
         except json.JSONDecodeError as e:
             resp.success = False
-            resp.error = f"value_json no es JSON valido: {e}"
+            resp.error = f"value_json is not valid JSON: {e}"
             return resp
 
         err = self._validate(req.category, req.key, value)
@@ -429,7 +429,7 @@ class SystemConfigNode(Node):
                 self._persist_to_disk()
             except Exception as e:
                 resp.success = False
-                resp.error = f"Persistencia fallo: {e}"
+                resp.error = f"Persist failed: {e}"
                 return resp
 
         change = ConfigChange()
@@ -440,7 +440,7 @@ class SystemConfigNode(Node):
 
         self.get_logger().info(
             f"set {req.category}.{req.key} = {req.value_json[:60]}"
-            f"{' (persistido)' if req.persist else ''}"
+            f"{' (persisted)' if req.persist else ''}"
         )
         resp.success = True
         return resp
@@ -449,7 +449,7 @@ class SystemConfigNode(Node):
         cat = self._config.get(req.category)
         if cat is None:
             resp.success = False
-            resp.error = f"Categoria desconocida: '{req.category}'"
+            resp.error = f"Unknown category: '{req.category}'"
             return resp
         resp.success = True
         resp.keys = list(cat.keys())
@@ -459,10 +459,10 @@ class SystemConfigNode(Node):
         try:
             self._persist_to_disk()
             resp.success = True
-            resp.message = f"Guardado en {CONFIG_FILE}"
+            resp.message = f"Saved to {CONFIG_FILE}"
         except Exception as e:
             resp.success = False
-            resp.message = f"Fallo al guardar: {e}"
+            resp.message = f"Save failed: {e}"
         return resp
 
 
