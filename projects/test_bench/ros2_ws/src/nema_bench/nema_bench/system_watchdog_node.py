@@ -79,8 +79,9 @@ STATUS_FRESH_TIMEOUT_S = 1.0
 LINK_DOWN_THRESHOLD_S = 2.0    # tolerance before triggering a reset
 RESET_COOLDOWN_S      = 15.0   # max time waiting for recovery after a reset
 
-# Reset script path (the single authorized firmware-reset path)
-RESET_SCRIPT = os.path.expanduser('~/ros2_scripts/reset_p4.sh')
+# Fallback firmware-reset script, used when the 'reset_script' parameter is
+# empty (i.e. launched standalone, not from the repo launcher).
+DEFAULT_RESET_SCRIPT = os.path.expanduser('~/ros2_scripts/reset_p4.sh')
 
 
 class SystemWatchdog(Node):
@@ -97,6 +98,14 @@ class SystemWatchdog(Node):
             self.get_logger().warn(
                 f"invalid transport '{self._transport}' — using 'usb'")
             self._transport = 'usb'
+
+        # Parameter: firmware-reset script path (set by the repo launcher to its
+        # own reset_p4.sh, so auto-recovery stays self-contained). Empty -> fall
+        # back to the external script, preserving standalone-launch behavior.
+        self.declare_parameter('reset_script', '')
+        rs = self.get_parameter(
+            'reset_script').get_parameter_value().string_value
+        self._reset_script = os.path.expanduser(rs) if rs else DEFAULT_RESET_SCRIPT
 
         # Observation subscriptions
         self.create_subscription(ControllerState, 'controller_state',
@@ -146,7 +155,7 @@ class SystemWatchdog(Node):
 
         self.get_logger().info(
             f'system_watchdog ready — transport={self._transport}, '
-            f'reset script={RESET_SCRIPT}')
+            f'reset script={self._reset_script}')
 
     def _publish_event(self, text: str):
         self.pub_event_log.publish(String(data=text))
@@ -271,14 +280,14 @@ class SystemWatchdog(Node):
             f'(reset_p4.sh {self._transport})')
         self.get_logger().warn(
             f'Auto-recovery #{self._reset_attempt}: '
-            f'invoking {RESET_SCRIPT} {self._transport}')
+            f'invoking {self._reset_script} {self._transport}')
         try:
-            subprocess.Popen([RESET_SCRIPT, self._transport],
+            subprocess.Popen([self._reset_script, self._transport],
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
         except FileNotFoundError:
             self.get_logger().error(
-                f'reset_p4.sh not found at {RESET_SCRIPT}')
+                f'reset_p4.sh not found at {self._reset_script}')
             self._publish_event(
                 f'ERROR: reset_p4.sh not found — aborting reconnect')
             self._reset_in_progress = False

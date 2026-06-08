@@ -3,7 +3,7 @@
 # Asks for the transport mode: Serial S3 (CP210x), Serial P4 (CH343P), or WiFi (UDP).
 
 source /opt/ros/jazzy/setup.bash
-source /home/ignacio-martinez/microros_ws/install/local_setup.bash
+source "$HOME/microros_ws/install/local_setup.bash"
 
 echo ""
 echo "Select the micro-ROS transport:"

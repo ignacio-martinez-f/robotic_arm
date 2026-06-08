@@ -1,6 +1,6 @@
 #!/bin/bash
 # start_agent_bg.sh — Brings up micro_ros_agent in the background, surviving SSH.
-# Usage: ~/ros2_scripts/start_agent_bg.sh [verbose_level]
+# Usage: ./start_agent_bg.sh [verbose_level]
 # Default verbose=4. Log in /tmp/agent.log. PID in /tmp/agent.pid.
 
 VERB=${1:-4}

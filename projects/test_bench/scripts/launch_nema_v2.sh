@@ -2,21 +2,27 @@
 # launch_nema_v2.sh — Starts the full system: micro-ROS agent + NEMA digital twin V2.
 # Asks for the transport mode before starting.
 #
-# Firmware reset at boot: ~/ros2_scripts/reset_p4.sh BEFORE the agent, using the
-# mode matching the chosen transport. This guarantees a clean state on every
-# launch — uniform across USB and WiFi, and robust to firmware XRCE state left
-# hanging from previous runs.
+# Firmware reset at boot: reset_p4.sh (next to this script) runs BEFORE the
+# agent, using the mode matching the chosen transport. This guarantees a clean
+# state on every launch — uniform across USB and WiFi, and robust to firmware
+# XRCE state left hanging from previous runs.
 #
 # Opt-out: if the P4 is already running fine and you only want to connect the
 # agent and the nodes without losing ~5-15s to a reboot, export NO_RESET=1:
-#     NO_RESET=1 ~/ros2_scripts/launch_nema_v2.sh
+#     NO_RESET=1 ./launch_nema_v2.sh
 #
-# The system_watchdog receives the transport as a parameter and also uses it for
-# auto-recovery (reset_p4.sh $transport when the link is DOWN >5s).
+# The system_watchdog receives the transport and the reset-script path as
+# parameters and uses them for auto-recovery (reset_p4.sh $transport when the
+# link is DOWN >5s).
 
-# 1. Base ROS2 environment
+# Resolve this script's own directory so the launcher is self-contained: it uses
+# the repo's reset_p4.sh and the repo's built ros2_ws regardless of the cwd.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_WS="$SCRIPT_DIR/../ros2_ws"
+
+# 1. Base ROS2 environment (system ROS + external micro-ROS agent workspace)
 source /opt/ros/jazzy/setup.bash
-source /home/ignacio-martinez/microros_ws/install/local_setup.bash
+source "$HOME/microros_ws/install/local_setup.bash"
 
 # 2. Transport selection
 echo ""
@@ -58,8 +64,8 @@ esac
 if [ "${NO_RESET:-0}" = "1" ]; then
     echo "[1/4] Firmware reset SKIP (NO_RESET=1)"
 else
-    echo "[1/4] Firmware reset (~/ros2_scripts/reset_p4.sh $TRANSPORT)..."
-    ~/ros2_scripts/reset_p4.sh "$TRANSPORT" || {
+    echo "[1/4] Firmware reset ($SCRIPT_DIR/reset_p4.sh $TRANSPORT)..."
+    "$SCRIPT_DIR/reset_p4.sh" "$TRANSPORT" || {
         echo "WARNING: reset_p4.sh failed — continuing anyway"
     }
 fi
@@ -77,12 +83,20 @@ $AGENT_CMD &
 AGENT_PID=$!
 sleep 0.5
 
-# 5. Project workspace
-source /home/ignacio-martinez/pruebas/nema_digital_twin_v2/ros2_ws/install/setup.bash
+# 5. Project workspace (the repo's own built ros2_ws)
+if [ ! -f "$REPO_WS/install/setup.bash" ]; then
+    echo "ERROR: workspace not built. Run: (cd \"$REPO_WS\" && colcon build)"
+    kill $AGENT_PID 2>/dev/null
+    exit 1
+fi
+source "$REPO_WS/install/setup.bash"
 
-# 6. Project launch (transport propagated to the watchdog for auto-recovery)
+# 6. Project launch (transport + repo reset script propagated to the watchdog
+# for self-contained auto-recovery)
 echo "[3/4] Launching NEMA digital twin V2 (transport=$TRANSPORT)..."
-ros2 launch nema_bench nema_twin.launch.py transport:=$TRANSPORT
+ros2 launch nema_bench nema_twin.launch.py \
+    transport:=$TRANSPORT \
+    reset_script:="$SCRIPT_DIR/reset_p4.sh"
 
 # 7. Cleanup on exit
 echo "[4/4] Stopping micro-ROS agent..."

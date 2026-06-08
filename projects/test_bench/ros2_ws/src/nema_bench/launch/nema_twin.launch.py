@@ -28,6 +28,17 @@ def generate_launch_description():
                     'resets the firmware (USB DTR/RTS or WiFi UDP magic).')
     transport = LaunchConfiguration('transport')
 
+    # ── Argument: firmware-reset script path (set by the repo launcher) ──────
+    # Forwarded to the system_watchdog so auto-recovery can call the repo's own
+    # reset_p4.sh. Empty (the default) makes the watchdog fall back to the
+    # external script, so a standalone 'ros2 launch' keeps working.
+    reset_script_arg = DeclareLaunchArgument(
+        'reset_script',
+        default_value='',
+        description='Path to reset_p4.sh for watchdog auto-recovery. Empty '
+                    'falls back to ~/ros2_scripts/reset_p4.sh.')
+    reset_script = LaunchConfiguration('reset_script')
+
     urdf_file = os.path.join(
         get_package_share_directory(package_name), 'urdf', 'nema.urdf'
     )
@@ -129,7 +140,7 @@ def generate_launch_description():
     system_watchdog = Node(
         package=package_name, executable='system_watchdog',
         name='system_watchdog', output='log',
-        parameters=[{'transport': transport}],
+        parameters=[{'transport': transport, 'reset_script': reset_script}],
     )
 
     # ── 5. 3D visualizer (RViz2) ──────────────────────────────────────────────
@@ -164,6 +175,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         transport_arg,        # Configurable argument, set by the launcher
+        reset_script_arg,     # Configurable argument, set by the launcher
         xephyr,
         joy_node,
         robot_state_publisher,
