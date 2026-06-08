@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
 """
-xephyr_resize.py — Gestor de layout para el display Xephyr (V2).
+xephyr_resize.py — Layout manager for the Xephyr display.
 
-[V2] Versión de refactor (pkg nema_bench). Funcionalidad idéntica
-al original; copiado para mantener todas las piezas del sistema en el árbol
-nema_digital_twin_v2/.
+Keeps nema_gui and rviz2 tiled inside the Xephyr window:
 
-  1. RESIZE: cuando el usuario redimensiona la ventana Xephyr, reposiciona
-     nema_gui y rviz2 manteniendo la proporción izquierda/derecha.
+  1. RESIZE: when the Xephyr window is resized, re-tile nema_gui and rviz2
+     keeping the left/right ratio.
 
-  2. SNAP-BACK: devuelve las ventanas a su posición si alguien las mueve.
+  2. SNAP-BACK: return the windows to their place if they get moved.
 
-Usa libX11 via ctypes. Busca ventanas por _NET_WM_NAME (UTF-8, Qt5/6 moderno)
-con fallback a WM_NAME (legacy), buscando tanto hijos directos de root como
-nietos (Qt puede interponer una ventana interna entre root y la app).
+Uses libX11 via ctypes. Finds windows by _NET_WM_NAME (UTF-8, modern Qt5/6)
+with a fallback to WM_NAME (legacy), scanning both direct children of root and
+grandchildren (Qt may insert an internal window between root and the app).
 """
 
 import ctypes
@@ -107,7 +105,7 @@ ConfigureNotify        = 22
 
 
 def _get_title(dpy, wid, atom_net_wm_name, atom_utf8):
-    """Lee el título de una ventana: _NET_WM_NAME (UTF-8) con fallback a WM_NAME."""
+    """Read a window title: _NET_WM_NAME (UTF-8) with a WM_NAME fallback."""
     actual_type   = Atom()
     actual_format = ctypes.c_int()
     n_items       = ctypes.c_ulong()
@@ -137,7 +135,7 @@ def _get_title(dpy, wid, atom_net_wm_name, atom_utf8):
 
 
 def _search_tree(dpy, window, atom_net_wm_name, atom_utf8, found, depth=0):
-    """Busca recursivamente ventanas por título (hasta profundidad 3)."""
+    """Recursively search windows by title (up to depth 3)."""
     if depth > 3:
         return
 
@@ -155,13 +153,13 @@ def _search_tree(dpy, window, atom_net_wm_name, atom_utf8, found, depth=0):
         wid   = children[i]
         title = _get_title(dpy, wid, atom_net_wm_name, atom_utf8)
         if title:
-            if 'Panel de Control' in title and 'gui' not in found:
+            if 'Control Panel' in title and 'gui' not in found:
                 found['gui'] = wid
-                print(f'  → GUI encontrado: "{title}" (wid={wid})')
+                print(f'  -> GUI found: "{title}" (wid={wid})')
             elif ('RViz' in title or 'rviz' in title) and 'rviz' not in found:
                 found['rviz'] = wid
-                print(f'  → RViz encontrado: "{title}" (wid={wid})')
-        # Seguir buscando en hijos aunque no haya título (ventanas internas Qt)
+                print(f'  -> RViz found: "{title}" (wid={wid})')
+        # Keep searching children even without a title (Qt internal windows)
         if len(found) < 2:
             _search_tree(dpy, wid, atom_net_wm_name, atom_utf8, found, depth + 1)
 
@@ -195,7 +193,7 @@ def main():
     display_name = os.environ.get('DISPLAY', ':10').encode()
     dpy = _x11.XOpenDisplay(display_name)
     if not dpy:
-        print(f'ERROR: No se pudo abrir el display {display_name.decode()}')
+        print(f'ERROR: could not open display {display_name.decode()}')
         return
 
     root = _x11.XDefaultRootWindow(dpy)
@@ -211,7 +209,7 @@ def main():
     total_w, total_h = attrs.width, attrs.height
     ratio = GUI_RATIO
 
-    print(f'xephyr_resize: buscando ventanas en {display_name.decode()} ({total_w}x{total_h})...')
+    print(f'xephyr_resize: searching windows on {display_name.decode()} ({total_w}x{total_h})...')
     windows = {}
     for attempt in range(60):
         windows = find_windows(dpy, root, atom_net_wm_name, atom_utf8)
@@ -220,9 +218,9 @@ def main():
         time.sleep(0.5)
 
     if len(windows) < 2:
-        print(f'xephyr_resize: WARN — solo encontradas: {list(windows.keys())}')
+        print(f'xephyr_resize: WARN — only found: {list(windows.keys())}')
     else:
-        print(f'xephyr_resize: listo — aplicando layout {total_w}x{total_h}, ratio={ratio:.1%}')
+        print(f'xephyr_resize: ready — applying layout {total_w}x{total_h}, ratio={ratio:.1%}')
         apply_layout(dpy, windows, ratio, total_w, total_h)
 
     gx, gy, gw, gh, rx, ry, rw, rh = compute_layout(ratio, total_w, total_h)
@@ -241,7 +239,7 @@ def main():
             windows = find_windows(dpy, root, atom_net_wm_name, atom_utf8)
             apply_layout(dpy, windows, ratio, total_w, total_h)
             gx, gy, gw, gh, rx, ry, rw, rh = compute_layout(ratio, total_w, total_h)
-            print(f'xephyr_resize: resize → {total_w}x{total_h}')
+            print(f'xephyr_resize: resize -> {total_w}x{total_h}')
 
         elif 'gui' in windows and cfg.window == windows['gui']:
             if cfg.x != gx or cfg.y != gy or cfg.width != gw or cfg.height != gh:
