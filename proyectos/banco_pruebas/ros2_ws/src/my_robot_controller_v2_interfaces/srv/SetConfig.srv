@@ -1,0 +1,11 @@
+# Modificacion en runtime de un valor.
+# Si persist=true, persiste a disco inmediatamente (config.yaml).
+# Si persist=false, queda solo en memoria hasta proximo /system_config/save.
+# El cambio se publica en /system_config/changes (latched) para auto-propagar.
+string category
+string key
+string value_json   # JSON string del nuevo valor
+bool persist
+---
+bool success
+string error

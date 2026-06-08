@@ -1,0 +1,6 @@
+# Introspeccion: lista las claves disponibles en una categoria.
+string category
+---
+bool success
+string[] keys
+string error

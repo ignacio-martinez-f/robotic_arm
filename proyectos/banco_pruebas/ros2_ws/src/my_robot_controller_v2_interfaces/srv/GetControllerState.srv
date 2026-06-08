@@ -1,0 +1,5 @@
+# Pull-on-demand del estado actual del motion_controller. Complementa el topic
+# /controller_state — usar en tests automaticos, recovery tras timeout o
+# debugging interactivo via 'ros2 service call'.
+---
+my_robot_controller_v2_interfaces/ControllerState state

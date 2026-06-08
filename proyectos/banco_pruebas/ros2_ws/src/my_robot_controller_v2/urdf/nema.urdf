@@ -1,0 +1,77 @@
+<?xml version="1.0"?>
+<robot name="nema_digital_twin">
+
+  <!-- ============================================================= -->
+  <!-- Materiales                                                     -->
+  <!-- ============================================================= -->
+  <material name="grey">
+    <color rgba="0.4 0.4 0.4 1.0"/>
+  </material>
+  <material name="dark_grey">
+    <color rgba="0.2 0.2 0.2 1.0"/>
+  </material>
+  <material name="orange">
+    <color rgba="0.9 0.5 0.0 1.0"/>
+  </material>
+
+  <!-- ============================================================= -->
+  <!-- Cuerpo del NEMA23 (base estatica)                             -->
+  <!-- Dimensiones reales NEMA23: 57 x 57 mm, largo ~50 mm          -->
+  <!-- ============================================================= -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.057 0.057 0.05"/>
+      </geometry>
+      <material name="grey"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.025" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.057 0.057 0.05"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="0.7"/>
+      <inertia ixx="0.002" ixy="0" ixz="0" iyy="0.002" iyz="0" izz="0.002"/>
+    </inertial>
+  </link>
+
+  <!-- ============================================================= -->
+  <!-- Eje + indicador de posicion (parte movil)                    -->
+  <!-- ============================================================= -->
+  <link name="shaft_link">
+    <!-- Eje cilindrico -->
+    <visual>
+      <origin xyz="0 0 0.02" rpy="0 0 0"/>
+      <geometry>
+        <cylinder length="0.04" radius="0.005"/>
+      </geometry>
+      <material name="dark_grey"/>
+    </visual>
+    <!-- Indicador de posicion angular (flecha) -->
+    <visual>
+      <origin xyz="0 0.02 0.042" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.008 0.04 0.008"/>
+      </geometry>
+      <material name="orange"/>
+    </visual>
+    <inertial>
+      <mass value="0.05"/>
+      <inertia ixx="0.00001" ixy="0" ixz="0" iyy="0.00001" iyz="0" izz="0.00001"/>
+    </inertial>
+  </link>
+
+  <!-- ============================================================= -->
+  <!-- Articulacion — debe llamarse "nema_joint" (coincide con ESP32)-->
+  <!-- ============================================================= -->
+  <joint name="nema_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="shaft_link"/>
+    <origin xyz="0 0 0.05" rpy="0 0 0"/>
+    <axis xyz="0 0 -1"/>
+  </joint>
+
+</robot>
