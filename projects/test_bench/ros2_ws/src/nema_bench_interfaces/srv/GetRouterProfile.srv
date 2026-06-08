@@ -1,5 +1,5 @@
-# Pull-on-demand del perfil activo del input_router. Complementa el topic
-# latched /input_router/active_profile — usar para forzar fresh read en
-# scripts de test, recovery o debugging interactivo.
+# Pull-on-demand of the active input_router profile. Complements the latched
+# /input_router/active_profile topic — use to force a fresh read in test
+# scripts, recovery, or interactive debugging.
 ---
 nema_bench_interfaces/RouterProfile profile

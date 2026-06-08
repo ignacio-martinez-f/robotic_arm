@@ -1,8 +1,8 @@
-# Estado del motion_controller publicado a ~20Hz para que la GUI pinte indicadores.
-# El controller es la fuente unica de verdad de este estado.
-bool estop_active             # Latch ESTOP activo (1.a pulsacion). 2.a libera.
-bool paused                   # Recorrido pausado (PLAY para reanudar).
+# motion_controller state published at ~20Hz so the GUI can paint indicators.
+# The controller is the single source of truth for this state.
+bool estop_active             # ESTOP latch active (1st press). 2nd press releases.
+bool paused                   # Motion paused (PLAY to resume).
 string mode                   # idle | velocity | position | homing
-float32 current_target_rad    # Target activo enviado al firmware.
-float32 saved_target_rad      # Target guardado al pausar/estopear (0.0 si no hay).
+float32 current_target_rad    # Active target sent to the firmware.
+float32 saved_target_rad      # Target saved on pause/estop (0.0 if none).
 builtin_interfaces/Time stamp

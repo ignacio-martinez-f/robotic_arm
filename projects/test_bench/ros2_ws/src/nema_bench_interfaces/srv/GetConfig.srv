@@ -1,9 +1,9 @@
-# Lectura puntual de un valor de configuración.
-# El value_json es JSON-encoded (puede ser dict, list, scalar) — el cliente
-# lo deserializa segun el contexto.
-string category    # ej. "node_configs", "feature_flags", "calibration"
-string key         # ej. "J1", "debug_usb"
+# Point read of a single config value.
+# value_json is JSON-encoded (may be a dict, list, or scalar) — the client
+# deserializes it according to context.
+string category    # e.g. "node_configs", "feature_flags", "calibration"
+string key         # e.g. "J1", "debug_usb"
 ---
 bool success
-string value_json  # JSON string del valor (vacio si !success)
-string error       # mensaje de error (vacio si success)
+string value_json  # JSON string of the value (empty if !success)
+string error       # error message (empty if success)

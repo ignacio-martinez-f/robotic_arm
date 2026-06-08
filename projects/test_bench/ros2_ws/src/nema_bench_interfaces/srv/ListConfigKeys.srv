@@ -1,4 +1,4 @@
-# Introspeccion: lista las claves disponibles en una categoria.
+# Introspection: list the keys available in a category.
 string category
 ---
 bool success

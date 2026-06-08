@@ -1,5 +1,5 @@
-# Pull-on-demand del estado actual del motion_controller. Complementa el topic
-# /controller_state — usar en tests automaticos, recovery tras timeout o
-# debugging interactivo via 'ros2 service call'.
+# Pull-on-demand of the current motion_controller state. Complements the
+# /controller_state topic — use in automated tests, recovery after a timeout, or
+# interactive debugging via 'ros2 service call'.
 ---
 nema_bench_interfaces/ControllerState state

@@ -1,6 +1,6 @@
-# Pide moverse a target_actual + delta_rad. Sujeto a clamp +-pi y mutex vel/pos.
+# Request a move to current_target + delta_rad. Subject to +-pi clamp and vel/pos mutex.
 float32 delta_rad
 ---
 bool accepted
 string reason
-float32 effective_target_rad   # Target tras suma + clamp.
+float32 effective_target_rad   # Target after sum + clamp.

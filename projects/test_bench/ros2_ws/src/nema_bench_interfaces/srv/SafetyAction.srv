@@ -1,4 +1,4 @@
-# Comandos discretos de control y seguridad. Multiplexa varias acciones del operario.
+# Discrete control and safety commands. Multiplexes several operator actions.
 uint8 ESTOP_ENGAGE   = 1
 uint8 ESTOP_RELEASE  = 2
 uint8 ESTOP_TOGGLE   = 3
@@ -8,5 +8,5 @@ uint8 REQ_STATUS     = 7
 
 uint8 action
 ---
-bool accepted              # true si el controller aplico la accion.
-string reason              # ok o motivo del rechazo (e.g. estop_active).
+bool accepted              # true if the controller applied the action.
+string reason              # ok or the rejection cause (e.g. estop_active).

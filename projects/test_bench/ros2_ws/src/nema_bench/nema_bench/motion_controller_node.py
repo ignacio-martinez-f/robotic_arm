@@ -70,9 +70,9 @@ MODE_POSITION = 'position'
 # System states (ESTOP/PAUSE state machine).
 # 3 explicit states. ESTOP_RELEASE always goes to PAUSED — the operator decides
 # whether to resume with PLAY (saved_target) or override with a new command.
-ST_OPERATIVO = 'operativo'   # ready, no restrictions
-ST_PAUSED    = 'paused'      # braked; saved_target ready. PLAY resumes; a new cmd overrides
-ST_ESTOP     = 'estop'       # full lockout; rejects vel/pos/incr. ESTOP toggle releases to PAUSED
+ST_OPERATIONAL = 'operational'  # ready, no restrictions
+ST_PAUSED      = 'paused'       # braked; saved_target ready. PLAY resumes; a new cmd overrides
+ST_ESTOP       = 'estop'        # full lockout; rejects vel/pos/incr. ESTOP toggle releases to PAUSED
 
 # Fallback defaults if the config_server does not respond at boot.
 # Internally we work in rad. The config_server exposes the values in degrees
@@ -108,7 +108,7 @@ class MotionController(Node):
         self._limit_pos_rad = DEFAULT_LIMIT_POS_RAD
 
         # System state (single source of truth — 3-state state machine)
-        self._state              = ST_OPERATIVO
+        self._state              = ST_OPERATIONAL
         self._mode               = MODE_IDLE
         self._current_target_rad = 0.0
         self._saved_target_rad   = 0.0
@@ -497,7 +497,7 @@ class MotionController(Node):
         # took manual control.
         self._abort_active_goal()
         if self._state == ST_PAUSED:
-            self._set_state(ST_OPERATIVO, 'velocity intent')
+            self._set_state(ST_OPERATIONAL, 'velocity intent')
         self.pub_vel.publish(Float32(data=rpm))
         self._current_target_rad = self._motor_pos_rad
         self._mode = MODE_VELOCITY
@@ -581,9 +581,9 @@ class MotionController(Node):
             response.accepted = False
             response.reason = 'already_engaged'
             return response
-        # If we came from OPERATIVO, capture the current target as saved.
+        # If we came from OPERATIONAL, capture the current target as saved.
         # If we came from PAUSED, saved_target was already set by the prior PLAY.
-        if self._state == ST_OPERATIVO:
+        if self._state == ST_OPERATIONAL:
             self._saved_target_rad = self._current_target_rad
         self._set_state(ST_ESTOP, 'engage')
         self._call_esp32(self.cli_esp32_estop, SetBool.Request(data=True),
@@ -618,7 +618,7 @@ class MotionController(Node):
             response.reason = 'estop_active'
             return response
         if self._state == ST_PAUSED:
-            self._set_state(ST_OPERATIVO, 'PLAY resume')
+            self._set_state(ST_OPERATIONAL, 'PLAY resume')
             target = self._saved_target_rad
             if abs(target - self._motor_pos_rad) > 0.01:
                 self._set_position_target(target)
@@ -819,7 +819,7 @@ class MotionController(Node):
         avoids this.
         """
         if self._state == ST_PAUSED:
-            self._set_state(ST_OPERATIVO, 'new pos target')
+            self._set_state(ST_OPERATIONAL, 'new pos target')
         self._current_target_rad = target_rad
         req = Esp32SetPositionTarget.Request()
         req.target_rad = float(target_rad)

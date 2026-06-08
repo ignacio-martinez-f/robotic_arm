@@ -1,9 +1,9 @@
-# Perfil activo del input_router. Publicado con QoS TRANSIENT_LOCAL + RELIABLE
-# para que cualquier nodo (e.g. la GUI) pueda consumirlo aunque arranque
-# despues. Republicado cuando cambia el perfil (via reload service futuro).
+# Active input_router profile. Published with QoS TRANSIENT_LOCAL + RELIABLE so
+# any node (e.g. the GUI) can consume it even if it starts later. Republished
+# whenever the profile changes (via a future reload service).
 
-string  name             # identificador del perfil activo (e.g. xbox_arthos)
-string  description      # texto humano-readable
-float32 deadzone         # |joy_x| <= esto se considera centro (no vel)
-float32[] zone_thresholds  # umbrales superiores |joy_x| de cada zona, ascendentes
-float32[] zone_rpms        # RPM correspondiente; parallel array a thresholds
+string  name             # identifier of the active profile (e.g. xbox_arthos)
+string  description      # human-readable text
+float32 deadzone         # |joy_x| <= this is treated as center (no velocity)
+float32[] zone_thresholds  # upper |joy_x| thresholds of each zone, ascending
+float32[] zone_rpms        # corresponding RPM; parallel array to thresholds

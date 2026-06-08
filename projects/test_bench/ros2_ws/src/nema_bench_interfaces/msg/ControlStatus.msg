@@ -1,34 +1,33 @@
-# Estado de salud/calibracion del brazo + seguridad de bajo nivel + sensores de base
-# + presencia de herramienta. Publicado por el ESP32 (CAN master) on-change @25Hz,
-# QoS TransientLocal depth 1.
+# Arm health/calibration + low-level safety + base sensors + tool presence.
+# Published by the ESP32 (CAN master) on-change @25Hz, QoS TransientLocal depth 1.
 #
-# Esquema CONGELADO para multi-eje (6 juntas). El firmware single-axis llena solo
-# el indice 0; el resto del sistema (consumidores) ya no requiere cambios de interfaz.
-#   Cinematica (pos/vel)       -> /joint_states (arrays nativos)
-#   ESTOP / modo (global)      -> ControllerState (motion_controller)
-#   Estado especifico de tool  -> /tool/state (tool_driver)
-# Indice fijo: 0=J1 ... 5=J6. encoder_connected[i]=false -> junta i ausente/offline.
+# Schema FROZEN for multi-axis (6 joints). The single-axis firmware fills only
+# index 0; the rest of the system (consumers) needs no further interface changes.
+#   Kinematics (pos/vel)       -> /joint_states (native arrays)
+#   ESTOP / mode (global)      -> ControllerState (motion_controller)
+#   Tool-specific state        -> /tool/state (tool_driver)
+# Fixed index: 0=J1 ... 5=J6. encoder_connected[i]=false -> joint i absent/offline.
 
 uint8 NUM_JOINTS = 6
 
-# --- Per-eje (arrays fijos [6] -> estaticos, sin malloc) ---
-bool[6]   encoder_connected   # nodo vivo en el bus (= mascara de activos)
+# --- Per-axis (fixed [6] arrays -> static, no malloc) ---
+bool[6]   encoder_connected   # node alive on the bus (= mask of active nodes)
 uint8[6]  agc                 # AS5600 automatic gain control
-uint16[6] mag                 # AS5600 magnitud de campo
-uint8[6]  mag_flags           # AS5600 salud: bit2 md, bit1 mh, bit0 ml
-int32[6]  raw_zero            # cero crudo persistido (Fase D)
+uint16[6] mag                 # AS5600 field magnitude
+uint8[6]  mag_flags           # AS5600 health: bit2 md, bit1 mh, bit0 ml
+int32[6]  raw_zero            # persisted raw zero
 uint8[6]  calib_source        # 0 btn, 1 ser, 0xFF none
-uint8[6]  fault_flags         # fault per-eje: bit0 encoder_lost, bit1 stall,
-                              #   bit2 driver_alm (DM542 si se cablea), bits 3-7 reservados
+uint8[6]  fault_flags         # per-axis fault: bit0 encoder_lost, bit1 stall,
+                              #   bit2 driver_alm (DM542 if wired), bits 3-7 reserved
 
-# --- Global: seguridad de bajo nivel + sensores de base ---
-bool      alarm               # paro demandado por el control de bajo nivel.
-                              #   OR de fuentes: tilt | estop fisico (HW) | futuras.
-                              #   Gobierna el ESTOP de red (motion_controller engancha el latch).
-uint8     alarm_source        # causa: 0=none, 1=tilt, 2=estop_physical, ...
-bool      estop_physical      # estado del boton E-stop fisico (HW)
-float32   tilt_deg            # angulo actual vs nivel (telemetria MPU; informativo)
+# --- Global: low-level safety + base sensors ---
+bool      alarm               # stop demanded by the low-level control.
+                              #   OR of sources: tilt | physical estop (HW) | future.
+                              #   Drives the network ESTOP (motion_controller engages the latch).
+uint8     alarm_source        # cause: 0=none, 1=tilt, 2=estop_physical, ...
+bool      estop_physical      # state of the physical E-stop button (HW)
+float32   tilt_deg            # current angle vs level (MPU telemetry; informational)
 
-# --- Tool: presencia/identidad generica (informativo; especifico -> /tool/state) ---
-bool      tool_present        # hay herramienta conectada en NODE 7
-uint8     tool_type           # 0=none, 1=gripper, 2=husillo, ... (la GUI lo rotula)
+# --- Tool: generic presence/identity (informational; specifics -> /tool/state) ---
+bool      tool_present        # a tool is connected on NODE 7
+uint8     tool_type           # 0=none, 1=gripper, 2=spindle, ... (the GUI labels it)

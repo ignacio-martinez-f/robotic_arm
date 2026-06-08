@@ -63,8 +63,8 @@ from PyQt5.QtGui import QFont
 MAX_POS_RAD = math.pi   # ±π rad
 
 # Joy axis indices (they do not vary between gamepads for the display)
-EJE_X      = 0
-EJE_DPAD_X = 6
+AXIS_X      = 0
+AXIS_DPAD_X = 6
 
 # Defaults used only until /input_router/active_profile arrives.
 # Once the first message is received, the router values are used.
@@ -174,10 +174,10 @@ class NemaNode(Node):
     def _joy_cb(self, msg: Joy):
         self.joy_connected = True
         self.joy_last_seen = time.monotonic()
-        if len(msg.axes) > EJE_X:
-            self.joy_x  = -msg.axes[EJE_X]
-        if len(msg.axes) > EJE_DPAD_X:
-            self.dpad_x = -msg.axes[EJE_DPAD_X]
+        if len(msg.axes) > AXIS_X:
+            self.joy_x  = -msg.axes[AXIS_X]
+        if len(msg.axes) > AXIS_DPAD_X:
+            self.dpad_x = -msg.axes[AXIS_DPAD_X]
 
     def _joint_cb(self, msg: JointState):
         self.motor_connected = True
@@ -415,14 +415,14 @@ class NemaGui(QMainWindow):
 
         # ── STATUS ──────────────────────────────────────────────────────────────
         # Header with a link indicator on the right: "STATUS    ping: ● 44 ms"
-        estado_row = QHBoxLayout()
-        estado_row.addWidget(self._header('STATUS'))
+        status_row = QHBoxLayout()
+        status_row.addWidget(self._header('STATUS'))
         self.lbl_link = QLabel('ping: <font color="#888">●</font> --')
         self.lbl_link.setTextFormat(Qt.RichText)
         self.lbl_link.setFont(QFont('Monospace', 8))
-        estado_row.addStretch(1)
-        estado_row.addWidget(self.lbl_link)
-        lay.addLayout(estado_row)
+        status_row.addStretch(1)
+        status_row.addWidget(self.lbl_link)
+        lay.addLayout(status_row)
 
         status_row1 = QHBoxLayout()
         self.lbl_joy   = QLabel(); self.lbl_joy.setTextFormat(Qt.RichText)

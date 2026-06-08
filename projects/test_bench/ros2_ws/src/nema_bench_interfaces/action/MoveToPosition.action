@@ -1,20 +1,21 @@
-# Pide al motor moverse a una posicion absoluta (rad). El motion_controller
-# implementa este action server: acepta el goal, publica /cmd_pos_target al
-# firmware, emite feedback periodico y devuelve result al completar/cancelar.
+# Request the motor to move to an absolute position (rad). The motion_controller
+# implements this action server: it accepts the goal, publishes /cmd_pos_target
+# to the firmware, emits periodic feedback, and returns a result on
+# completion/cancellation.
 #
-# Soporta preempcion: un nuevo goal cancela el activo automaticamente.
-# ESTOP activo rechaza nuevos goals y aborta el activo si lo hubiera.
+# Supports preemption: a new goal cancels the active one automatically.
+# An active ESTOP rejects new goals and aborts the active one if any.
 
 # Goal
-float32 target_rad             # destino [rad], se clamp a +-pi
+float32 target_rad             # destination [rad], clamped to +-pi
 ---
 # Result
 bool    success
 string  reason                  # completed | canceled | estop | paused | preempted | timeout
-float32 final_pos_rad           # posicion real al finalizar (del encoder)
-float32 elapsed_s               # tiempo desde aceptacion del goal
+float32 final_pos_rad           # actual position at finish (from the encoder)
+float32 elapsed_s               # time since goal acceptance
 ---
 # Feedback
 float32 current_pos_rad
 float32 distance_remaining_rad
-float32 progress_pct            # 0.0 = empieza, 1.0 = en target
+float32 progress_pct            # 0.0 = start, 1.0 = at target
