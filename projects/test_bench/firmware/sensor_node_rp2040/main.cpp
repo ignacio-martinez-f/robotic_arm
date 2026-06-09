@@ -114,15 +114,12 @@ int main(void) {
                             / COUNTS_PER_REV);
         int32_t steps = config_dir_invert() ? -raw_steps : raw_steps;
 
-        /* With a valid magnet, stream position. Without one, keep the node
-         * visible to the controller with a periodic status frame (faster than
-         * the controller's link timeout) instead of going silent. */
+        /* Stream position only with a valid magnet. Without one the angle is
+         * unreliable, so stay silent: the controller then sees the encoder time
+         * out and falls back to open-loop instead of closing the loop on stale,
+         * invalid feedback. */
         if (!mag_alert) {
             can_send_pos(steps);
-        } else if (frame_count % STATUS_HEARTBEAT_FRAMES == 0) {
-            uint8_t st = 0;
-            as5600_read_status(&st);
-            can_send_status((st >> 5) & 1, (st >> 3) & 1, (st >> 4) & 1);
         }
         frame_count++;
 
