@@ -5,6 +5,11 @@
 
 VERB=${1:-4}
 
+# Agent workspace path and UDP port come from the central config.
+CONFIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../config" && pwd)"
+source "$CONFIG_DIR/paths.env"
+source "$CONFIG_DIR/network.env"
+
 # Kill the previous instance if it exists
 if [ -f /tmp/agent.pid ]; then
     OLD=$(cat /tmp/agent.pid 2>/dev/null)
@@ -20,8 +25,8 @@ rm -f /tmp/agent.log
 
 setsid bash -c "
     source /opt/ros/jazzy/setup.bash
-    source ~/microros_ws/install/setup.bash
-    exec ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888 -v$VERB
+    source $MICROROS_WS/install/setup.bash
+    exec ros2 run micro_ros_agent micro_ros_agent udp4 --port $AGENT_PORT -v$VERB
 " < /dev/null > /tmp/agent.log 2>&1 &
 
 AGENT_LAUNCHER_PID=$!

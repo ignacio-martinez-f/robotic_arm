@@ -1,9 +1,0 @@
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=NEMA Digital Twin V2 (repo)
-Comment=Launch the full system from the git repo: micro-ROS agent + RViz2 + gamepad
-Exec=bash -c "$HOME/robotic_arm/projects/test_bench/scripts/launch_nema_v2.sh; read -p 'Press Enter to close...'"
-Terminal=true
-Icon=utilities-terminal
-Categories=Development;

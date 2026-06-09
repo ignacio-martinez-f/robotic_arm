@@ -1,9 +1,0 @@
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=micro-ROS Agent (repo)
-Comment=Launch only the micro-ROS agent from the git repo (asks for transport)
-Exec=bash -c "$HOME/robotic_arm/scripts/launch_agent.sh; read -p 'Press Enter to close...'"
-Terminal=true
-Icon=utilities-terminal
-Categories=Development;

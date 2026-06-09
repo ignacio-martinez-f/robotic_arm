@@ -1,15 +1,15 @@
 # Target P4
 CONFIG_IDF_TARGET="esp32p4"
 
-# Transporte micro-ROS: UDP via WiFi (esp-hosted hacia C6)
+# micro-ROS transport: UDP over WiFi (esp-hosted to the C6)
 # CONFIG_MICRO_ROS_ESP_UART_TRANSPORT is not set
 CONFIG_MICRO_ROS_ESP_NETIF_WLAN=y
 
-# Watchdog deshabilitado (motor RMT bloquea CPU brevemente en ramp)
+# Watchdog disabled (the motor RMT briefly blocks the CPU during ramp)
 CONFIG_ESP_TASK_WDT_EN=n
 CONFIG_ESP_TASK_WDT_INIT=n
 
-# PSRAM: ESP32-P4NRW32 trae 32MB embedded HEX PSRAM
+# PSRAM: the ESP32-P4NRW32 ships 32MB of embedded HEX PSRAM
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_HEX=y
 CONFIG_SPIRAM_TYPE_AUTO=y
@@ -17,21 +17,22 @@ CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
-# .bss en PSRAM: libera DRAM interna para los buffers DMA de esp_hosted SDIO
+# .bss in PSRAM: frees internal DRAM for the esp_hosted SDIO DMA buffers
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
-# esp_hosted: deshabilitar mempool (alloca un bloque grande contiguo de DRAM
-# que falla con la huella estática del firmware DT — usar heap directo).
+# esp_hosted: disable the mempool (it allocates a large contiguous DRAM block
+# that fails with the firmware's static footprint — use the heap directly).
 CONFIG_ESP_HOSTED_USE_MEMPOOL=n
 
-# SoftAP activo (este firmware ES el AP, no un cliente STA)
+# SoftAP active (this firmware IS the AP, not an STA client)
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
 
-# Credenciales AP por defecto (override via menuconfig si querés)
+# Network/SoftAP values below are managed from config/network.env via
+# config/apply_config.sh — edit them there, not here.
 CONFIG_ESP_WIFI_SSID="BrazoNet_P4"
 CONFIG_ESP_WIFI_PASSWORD="brazo12345678"
 CONFIG_ESP_WIFI_CHANNEL=11
 
-# Agente micro-ROS: arthos-ix como cliente del SoftAP (DHCP -> .2)
+# micro-ROS agent: arthos-ix as the SoftAP client (DHCP -> .2)
 CONFIG_UROS_AGENT_IP="192.168.4.2"
 CONFIG_UROS_AGENT_PORT="8888"

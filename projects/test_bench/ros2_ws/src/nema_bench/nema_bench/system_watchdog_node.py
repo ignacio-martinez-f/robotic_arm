@@ -79,11 +79,6 @@ STATUS_FRESH_TIMEOUT_S = 1.0
 LINK_DOWN_THRESHOLD_S = 2.0    # tolerance before triggering a reset
 RESET_COOLDOWN_S      = 15.0   # max time waiting for recovery after a reset
 
-# Fallback firmware-reset script, used when the 'reset_script' parameter is
-# empty (i.e. launched standalone, not from the repo launcher).
-DEFAULT_RESET_SCRIPT = os.path.expanduser('~/ros2_scripts/reset_p4.sh')
-
-
 class SystemWatchdog(Node):
 
     def __init__(self):
@@ -99,13 +94,17 @@ class SystemWatchdog(Node):
                 f"invalid transport '{self._transport}' — using 'usb'")
             self._transport = 'usb'
 
-        # Parameter: firmware-reset script path (set by the repo launcher to its
-        # own reset_p4.sh, so auto-recovery stays self-contained). Empty -> fall
-        # back to the external script, preserving standalone-launch behavior.
+        # Parameter: firmware-reset script path. The repo launcher sets this to
+        # the repo's own reset_p4.sh (from config/paths.env), so auto-recovery
+        # uses exactly that one script. Empty (e.g. a bare 'ros2 launch') leaves
+        # auto-recovery reset disabled rather than calling a second copy.
         self.declare_parameter('reset_script', '')
         rs = self.get_parameter(
             'reset_script').get_parameter_value().string_value
-        self._reset_script = os.path.expanduser(rs) if rs else DEFAULT_RESET_SCRIPT
+        self._reset_script = os.path.expanduser(rs) if rs else ''
+        if not self._reset_script:
+            self.get_logger().warn(
+                "no 'reset_script' parameter — auto-recovery reset disabled")
 
         # Observation subscriptions
         self.create_subscription(ControllerState, 'controller_state',
@@ -155,7 +154,7 @@ class SystemWatchdog(Node):
 
         self.get_logger().info(
             f'system_watchdog ready — transport={self._transport}, '
-            f'reset script={self._reset_script}')
+            f'reset script={self._reset_script or "(disabled)"}')
 
     def _publish_event(self, text: str):
         self.pub_event_log.publish(String(data=text))
@@ -269,7 +268,10 @@ class SystemWatchdog(Node):
                 f'({recovery_s:.1f}s)')
 
     def _trigger_auto_reset(self):
-        """Invoke reset_p4.sh with the configured transport. Non-blocking."""
+        """Invoke reset_p4.sh with the configured transport. Non-blocking.
+        No-op if no reset_script was configured (auto-recovery reset disabled)."""
+        if not self._reset_script:
+            return
         self._reset_in_progress = True
         self._reset_attempt += 1
         self._reset_t0 = time.monotonic()

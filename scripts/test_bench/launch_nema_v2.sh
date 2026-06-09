@@ -18,11 +18,15 @@
 # Resolve this script's own directory so the launcher is self-contained: it uses
 # the repo's reset_p4.sh and the repo's built ros2_ws regardless of the cwd.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_WS="$SCRIPT_DIR/../ros2_ws"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+REPO_WS="$REPO_ROOT/projects/test_bench/ros2_ws"
+
+# External paths (micro-ROS agent ws, reset script) come from the central config.
+source "$REPO_ROOT/config/paths.env"
 
 # 1. Base ROS2 environment (system ROS + external micro-ROS agent workspace)
 source /opt/ros/jazzy/setup.bash
-source "$HOME/microros_ws/install/local_setup.bash"
+source "$MICROROS_WS/install/local_setup.bash"
 
 # 2. Transport selection
 echo ""
@@ -64,8 +68,8 @@ esac
 if [ "${NO_RESET:-0}" = "1" ]; then
     echo "[1/4] Firmware reset SKIP (NO_RESET=1)"
 else
-    echo "[1/4] Firmware reset ($SCRIPT_DIR/reset_p4.sh $TRANSPORT)..."
-    "$SCRIPT_DIR/reset_p4.sh" "$TRANSPORT" || {
+    echo "[1/4] Firmware reset ($RESET_SCRIPT $TRANSPORT)..."
+    "$RESET_SCRIPT" "$TRANSPORT" || {
         echo "WARNING: reset_p4.sh failed — continuing anyway"
     }
 fi
@@ -96,7 +100,7 @@ source "$REPO_WS/install/setup.bash"
 echo "[3/4] Launching NEMA digital twin V2 (transport=$TRANSPORT)..."
 ros2 launch nema_bench nema_twin.launch.py \
     transport:=$TRANSPORT \
-    reset_script:="$SCRIPT_DIR/reset_p4.sh"
+    reset_script:="$RESET_SCRIPT"
 
 # 7. Cleanup on exit
 echo "[4/4] Stopping micro-ROS agent..."

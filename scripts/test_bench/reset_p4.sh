@@ -23,15 +23,20 @@
 
 set -u
 
+# Network values come from the central config; an explicit env var still wins,
+# then config/network.env, then a hard-coded fallback.
+CONFIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../config" && pwd)"
+[ -f "$CONFIG_DIR/network.env" ] && source "$CONFIG_DIR/network.env"
+
 # CSV list of P4 candidate IPs. Override with: P4_IPS="1.2.3.4" reset_p4.sh wifi
-P4_IPS=${P4_IPS:-192.168.4.1,192.168.4.3}
+P4_IPS=${P4_IPS:-${P4_RESET_IPS:-192.168.4.1,192.168.4.3}}
 # Back-compat: if someone still sets P4_IP (singular), it is prepended to the list.
 if [ -n "${P4_IP:-}" ]; then
     P4_IPS="$P4_IP,$P4_IPS"
 fi
 
-P4_UDP_PORT=${P4_UDP_PORT:-9999}
-MAGIC=${MAGIC:-RESET_NEMA_P4}
+P4_UDP_PORT=${P4_UDP_PORT:-${P4_RESET_PORT:-9999}}
+MAGIC=${MAGIC:-${RESET_MAGIC:-RESET_NEMA_P4}}
 BOOT_WAIT=${BOOT_WAIT:-5}
 WIFI_RETRIES=${WIFI_RETRIES:-5}
 

@@ -29,14 +29,14 @@ def generate_launch_description():
     transport = LaunchConfiguration('transport')
 
     # ── Argument: firmware-reset script path (set by the repo launcher) ──────
-    # Forwarded to the system_watchdog so auto-recovery can call the repo's own
-    # reset_p4.sh. Empty (the default) makes the watchdog fall back to the
-    # external script, so a standalone 'ros2 launch' keeps working.
+    # Forwarded to the system_watchdog so auto-recovery calls the repo's own
+    # reset_p4.sh. The launcher sets it from config/paths.env. Empty (a bare
+    # 'ros2 launch') leaves auto-recovery reset disabled.
     reset_script_arg = DeclareLaunchArgument(
         'reset_script',
         default_value='',
-        description='Path to reset_p4.sh for watchdog auto-recovery. Empty '
-                    'falls back to ~/ros2_scripts/reset_p4.sh.')
+        description='Path to reset_p4.sh for watchdog auto-recovery. '
+                    'Empty disables the auto-recovery reset.')
     reset_script = LaunchConfiguration('reset_script')
 
     urdf_file = os.path.join(
