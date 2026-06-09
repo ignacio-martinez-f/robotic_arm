@@ -2,8 +2,8 @@
 # reset_p4.sh — Single point of reset for the P4 firmware.
 #
 # Authorized callers:
-#   1. launch_nema_v2.sh   — reset at system boot, transport per the menu
-#   2. system_watchdog     — auto-recovery when it detects link DOWN >5s
+#   1. launch_nema_bench.sh — reset at system boot, transport per the menu
+#   2. system_watchdog      — auto-recovery when it detects link DOWN >5s
 #
 # The user should NOT invoke this script manually — reconnection attempts are
 # automated. The 'usb' and 'wifi' modes are explicit (no auto-detection) because
@@ -23,20 +23,20 @@
 
 set -u
 
-# Network values come from the central config; an explicit env var still wins,
-# then config/network.env, then a hard-coded fallback.
-CONFIG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../config" && pwd)"
-[ -f "$CONFIG_DIR/network.env" ] && source "$CONFIG_DIR/network.env"
+# Generic, reusable firmware-reset utility (shared across projects). Network
+# values are read from the environment if the caller exported them — the
+# test-bench launcher does, from config/test_bench/network.env — otherwise the
+# hard-coded defaults below apply.
 
 # CSV list of P4 candidate IPs. Override with: P4_IPS="1.2.3.4" reset_p4.sh wifi
-P4_IPS=${P4_IPS:-${P4_RESET_IPS:-192.168.4.1,192.168.4.3}}
+P4_IPS=${P4_IPS:-192.168.4.1,192.168.4.3}
 # Back-compat: if someone still sets P4_IP (singular), it is prepended to the list.
 if [ -n "${P4_IP:-}" ]; then
     P4_IPS="$P4_IP,$P4_IPS"
 fi
 
-P4_UDP_PORT=${P4_UDP_PORT:-${P4_RESET_PORT:-9999}}
-MAGIC=${MAGIC:-${RESET_MAGIC:-RESET_NEMA_P4}}
+P4_UDP_PORT=${P4_UDP_PORT:-9999}
+MAGIC=${MAGIC:-RESET_NEMA_P4}
 BOOT_WAIT=${BOOT_WAIT:-5}
 WIFI_RETRIES=${WIFI_RETRIES:-5}
 

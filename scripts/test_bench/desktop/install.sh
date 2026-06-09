@@ -1,10 +1,10 @@
 #!/bin/bash
 # install.sh — Install the test-bench desktop launcher(s) into ~/Desktop,
-# substituting @REPO_ROOT@ from config/paths.env so the Exec path is centralized.
+# substituting @REPO_ROOT@ from config/common/paths.env so the Exec path is centralized.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "$HERE/../../../config/paths.env"
+source "$HERE/../../../config/common/paths.env"
 DEST="$HOME/Desktop"
 
 for tpl in "$HERE"/*.desktop.in; do

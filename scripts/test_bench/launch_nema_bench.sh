@@ -1,28 +1,32 @@
 #!/bin/bash
-# launch_nema_v2.sh — Starts the full system: micro-ROS agent + NEMA digital twin V2.
+# launch_nema_bench.sh — Starts the full NEMA bench: micro-ROS agent + control nodes.
 # Asks for the transport mode before starting.
 #
-# Firmware reset at boot: reset_p4.sh (next to this script) runs BEFORE the
-# agent, using the mode matching the chosen transport. This guarantees a clean
-# state on every launch — uniform across USB and WiFi, and robust to firmware
-# XRCE state left hanging from previous runs.
+# Firmware reset at boot: the shared reset_p4.sh runs BEFORE the agent, using the
+# mode matching the chosen transport. This guarantees a clean state on every
+# launch — uniform across USB and WiFi, and robust to firmware XRCE state left
+# hanging from previous runs.
 #
 # Opt-out: if the P4 is already running fine and you only want to connect the
 # agent and the nodes without losing ~5-15s to a reboot, export NO_RESET=1:
-#     NO_RESET=1 ./launch_nema_v2.sh
+#     NO_RESET=1 ./launch_nema_bench.sh
 #
 # The system_watchdog receives the transport and the reset-script path as
 # parameters and uses them for auto-recovery (reset_p4.sh $transport when the
 # link is DOWN >5s).
 
 # Resolve this script's own directory so the launcher is self-contained: it uses
-# the repo's reset_p4.sh and the repo's built ros2_ws regardless of the cwd.
+# the repo's built ros2_ws regardless of the cwd.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REPO_WS="$REPO_ROOT/projects/test_bench/ros2_ws"
 
-# External paths (micro-ROS agent ws, reset script) come from the central config.
-source "$REPO_ROOT/config/paths.env"
+# Central config: common paths (agent ws, reset script) + this bench's network.
+source "$REPO_ROOT/config/common/paths.env"
+source "$REPO_ROOT/config/test_bench/network.env"
+# Export the network values so the shared reset_p4.sh (called here and by the
+# watchdog as a child process) targets this bench's P4/agent.
+export P4_IPS="$P4_RESET_IPS" P4_UDP_PORT="$P4_RESET_PORT" MAGIC="$RESET_MAGIC"
 
 # 1. Base ROS2 environment (system ROS + external micro-ROS agent workspace)
 source /opt/ros/jazzy/setup.bash
@@ -32,7 +36,7 @@ source "$MICROROS_WS/install/local_setup.bash"
 echo ""
 echo "Select the micro-ROS transport:"
 echo "  1) Serial USB S3   (/dev/ttyUSB0 @ 921600 — CP210x)"
-echo "  2) WiFi UDP        (port 8888)"
+echo "  2) WiFi UDP        (port $AGENT_PORT)"
 echo "  3) Serial USB P4   (/dev/ttyACM1 @ 115200 — CH343P, with stty -hupcl)"
 echo ""
 read -rp "Option [1/2/3]: " option
@@ -44,7 +48,7 @@ case "$option" in
         ;;
     2)
         TRANSPORT=wifi
-        AGENT_CMD="ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888"
+        AGENT_CMD="ros2 run micro_ros_agent micro_ros_agent udp4 --port $AGENT_PORT"
         ;;
     3)
         if [ ! -e /dev/ttyACM1 ]; then
@@ -97,7 +101,7 @@ source "$REPO_WS/install/setup.bash"
 
 # 6. Project launch (transport + repo reset script propagated to the watchdog
 # for self-contained auto-recovery)
-echo "[3/4] Launching NEMA digital twin V2 (transport=$TRANSPORT)..."
+echo "[3/4] Launching NEMA bench (transport=$TRANSPORT)..."
 ros2 launch nema_bench nema_twin.launch.py \
     transport:=$TRANSPORT \
     reset_script:="$RESET_SCRIPT"

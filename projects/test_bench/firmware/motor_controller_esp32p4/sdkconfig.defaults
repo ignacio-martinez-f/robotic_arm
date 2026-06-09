@@ -27,7 +27,7 @@ CONFIG_ESP_HOSTED_USE_MEMPOOL=n
 # SoftAP active (this firmware IS the AP, not an STA client)
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
 
-# Network/SoftAP values below are managed from config/network.env via
+# Network/SoftAP values below are managed from config/test_bench/network.env via
 # config/apply_config.sh — edit them there, not here.
 CONFIG_ESP_WIFI_SSID="BrazoNet_P4"
 CONFIG_ESP_WIFI_PASSWORD="brazo12345678"

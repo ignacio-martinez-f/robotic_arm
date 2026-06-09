@@ -10,7 +10,9 @@ Monorepo grouping the subprojects of the system.
   - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
   - `simulator/` — simulator for parameter identification (in progress).
   - `arm_control/` — full arm control (future).
-- `scripts/` — shared launch scripts.
+- `scripts/` — launch scripts, organized per package (`common/`, `test_bench/`, …).
+- `config/` — external paths and network values, organized per package. The one
+  place to configure a clone (see `config/README.md`).
 - `dependencies/` — external dependency declarations (third-party code is NOT vendored).
 - `docs/` — supporting documentation (BOM, PCB, diagrams).
 
