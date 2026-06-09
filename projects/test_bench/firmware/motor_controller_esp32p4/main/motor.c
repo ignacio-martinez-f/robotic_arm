@@ -270,7 +270,7 @@ void motor_task(void *pvParameters) {
                 if (atomic_load(&g_home_requested)) {
                     atomic_store(&g_target_steps,   0);
                     atomic_store(&g_home_requested, 0);
-                } else if ((bool)atomic_load(&g_encoder_connected)) {
+                } else if (pico_encoder_usable()) {
                     int32_t enc = atomic_load(&g_encoder_steps);
                     atomic_store(&g_current_steps, enc);  /* always resync open-loop with encoder */
                     /* Latch the target ONLY if we are inside the operating range.
@@ -310,7 +310,7 @@ void motor_task(void *pvParameters) {
             s_vel_rpm = 0.0f;
             s_vel_dir = -1;
 
-            bool    enc_ok  = (bool)atomic_load(&g_encoder_connected);
+            bool    enc_ok  = pico_encoder_usable();
             bool    pid_ok  = enc_ok && (s_pid.kp != 0.0f);
             int32_t target  = atomic_load(&g_target_steps);
             int32_t actual  = enc_ok ? atomic_load(&g_encoder_steps)

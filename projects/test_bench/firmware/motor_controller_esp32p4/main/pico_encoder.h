@@ -21,11 +21,20 @@
 extern _Atomic int32_t g_encoder_steps;
 
 /*
- * 1 = Pico node connected and sending valid data.
- * 0 = no connection (timeout > 500 ms or never connected).
+ * Node online on the CAN bus: 1 = a frame (position OR status) arrived within
+ * the timeout, 0 = no frames (timeout > 500 ms or never connected). This proves
+ * the bus and the node work; it does NOT mean the encoder reading is valid.
  * Written by pico_encoder_task. Read by uros_task.
  */
 extern _Atomic int g_encoder_connected;
+
+/*
+ * Magnet/encoder reading is valid: 1 = the Pico is delivering trustworthy
+ * position (a position frame implies a valid magnet, since the Pico only streams
+ * position when the AS5600 is healthy), 0 = magnet missing/weak or no position.
+ * Written by pico_encoder_task. Read by uros_task and the motor control.
+ */
+extern _Atomic int g_encoder_magnet_ok;
 
 /*
  * Latest AS5600 diagnostics received via MSG_STATUS.
@@ -88,3 +97,10 @@ void pico_encoder_send_zero(void);
  * status when requesting STATUS, not cached values.
  */
 void pico_encoder_send_req_status(void);
+
+/*
+ * True only when the encoder reading is usable for closed-loop control:
+ * the node is online AND the magnet is valid. The control loop uses this (not
+ * g_encoder_connected) so it never closes the loop on stale/invalid feedback.
+ */
+bool pico_encoder_usable(void);

@@ -60,6 +60,7 @@
 /* ── Shared atomic variables ─────────────────────────────────────────────── */
 _Atomic int32_t g_encoder_steps        = 0;
 _Atomic int     g_encoder_connected    = 0;
+_Atomic int     g_encoder_magnet_ok    = 0;
 _Atomic int     g_encoder_agc          = 0;
 _Atomic int     g_encoder_mag          = 0;
 _Atomic int     g_encoder_flags        = 0;
@@ -120,6 +121,10 @@ static void process_frame(uint8_t sender_node_id, uint8_t msg, const uint8_t *pa
         int32_t steps;
         memcpy(&steps, pay, 4);
 
+        /* A position frame means the magnet is valid: the Pico only streams
+         * position when the AS5600 is healthy. */
+        atomic_store(&g_encoder_magnet_ok, 1);
+
         /* Physical-mounting correction (encoder and motor inverted). */
         if (enc_dir_invert) steps = -steps;
 
@@ -156,11 +161,13 @@ static void process_frame(uint8_t sender_node_id, uint8_t msg, const uint8_t *pa
             ESP_LOGW(TAG, "EVT  [NODE=0x%02X] Virtual zero confirmed", sender_node_id);
             break;
         case EVT_MAG_LOST:
+            atomic_store(&g_encoder_magnet_ok, 0);
             ESP_LOGE(TAG, "EVT  [NODE=0x%02X] MAGNET LOST — sustained failure",
                      sender_node_id);
             pico_encoder_send_req_status();
             break;
         case EVT_MAG_OK:
+            atomic_store(&g_encoder_magnet_ok, 1);
             ESP_LOGW(TAG, "EVT  [NODE=0x%02X] Magnet recovered", sender_node_id);
             pico_encoder_send_req_status();
             break;
@@ -186,6 +193,10 @@ static void process_frame(uint8_t sender_node_id, uint8_t msg, const uint8_t *pa
         atomic_store(&g_encoder_agc,   agc);
         atomic_store(&g_encoder_mag,   mag);
         atomic_store(&g_encoder_flags, pay[0]);
+        /* Magnet usable = detected and not too weak (matches the Pico's own
+         * streaming gate). A status heartbeat with this clear means the encoder
+         * is not trustworthy even though the node is online. */
+        atomic_store(&g_encoder_magnet_ok, (md && !ml) ? 1 : 0);
         break;
     }
 
@@ -210,6 +221,10 @@ static void process_frame(uint8_t sender_node_id, uint8_t msg, const uint8_t *pa
 }
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
+
+bool pico_encoder_usable(void) {
+    return atomic_load(&g_encoder_connected) && atomic_load(&g_encoder_magnet_ok);
+}
 
 void pico_encoder_send_zero(void) {
     /* Broadcast: all active nodes receive CMD_ZERO. In the current scheme the
@@ -281,6 +296,7 @@ void pico_encoder_task(void *pvParameters) {
             connected = false;
             first_frame = false;
             atomic_store(&g_encoder_connected, 0);
+            atomic_store(&g_encoder_magnet_ok, 0);
         }
 
         /* ── g_zeroing_pending timeout (1 s without EVT_ZERO_SER) ── */

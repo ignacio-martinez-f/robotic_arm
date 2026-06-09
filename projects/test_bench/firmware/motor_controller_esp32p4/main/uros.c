@@ -376,7 +376,7 @@ void uros_task(void *pvParameters) {
             s_msg_joint.header.stamp.sec     = ms / 1000;
             s_msg_joint.header.stamp.nanosec = (ms % 1000) * 1000000UL;
 
-            int32_t steps = atomic_load(&g_encoder_connected)
+            int32_t steps = pico_encoder_usable()
                             ? atomic_load(&g_encoder_steps)
                             : atomic_load(&g_current_steps);
             s_msg_joint.position.data[0] = (double)steps * 2.0 * M_PI / STEPS_PER_REV;
@@ -389,7 +389,12 @@ void uros_task(void *pvParameters) {
             s_msg_ctrl.mag_flags[0]         = (uint8_t) atomic_load(&g_encoder_flags);
             s_msg_ctrl.raw_zero[0]          = (int32_t) atomic_load(&g_encoder_raw_zero);
             s_msg_ctrl.calib_source[0]      = (uint8_t) atomic_load(&g_encoder_calib_source);
-            s_msg_ctrl.fault_flags[0]       = 0;   /* placeholder: encoder_lost/stall/driver_alm */
+            /* encoder_lost (bit0): the node is online but the encoder reading is
+             * not usable (magnet missing/weak). Lets the GUI show "node OK,
+             * encoder fault" — i.e. the CAN bus is fine, the sensor is not. */
+            s_msg_ctrl.fault_flags[0]       =
+                (atomic_load(&g_encoder_connected) && !atomic_load(&g_encoder_magnet_ok))
+                ? 0x01 : 0;
             /* Globals — placeholder until the MPU6050 + hardware E-stop button.
              * NOTE: once tilt is added, tilt_deg changes every cycle → quantize
              * it or exclude it from the change-detect so publish-on-change works. */

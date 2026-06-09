@@ -114,12 +114,17 @@ int main(void) {
                             / COUNTS_PER_REV);
         int32_t steps = config_dir_invert() ? -raw_steps : raw_steps;
 
-        /* Stream position only with a valid magnet. Without one the angle is
-         * unreliable, so stay silent: the controller then sees the encoder time
-         * out and falls back to open-loop instead of closing the loop on stale,
-         * invalid feedback. */
+        /* With a valid magnet, stream position. Without one the angle is
+         * unreliable, so do not send position (the controller must not close the
+         * loop on it); instead send a periodic status frame so the controller
+         * still sees the node as online-but-faulted, with live AGC/MAG for
+         * diagnosing the sensor. */
         if (!mag_alert) {
             can_send_pos(steps);
+        } else if (frame_count % STATUS_HEARTBEAT_FRAMES == 0) {
+            uint8_t st = 0;
+            as5600_read_status(&st);
+            can_send_status((st >> 5) & 1, (st >> 3) & 1, (st >> 4) & 1);
         }
         frame_count++;
 
