@@ -30,6 +30,9 @@
 /* ── Loop timing ───────────────────────────────────────── */
 #define PERIOD_US        6897 /* position rate ~145 Hz */
 #define MAG_CHECK_FRAMES 145  /* magnet status check every ~1 s */
+#define STATUS_HEARTBEAT_FRAMES 30 /* with no magnet, send a status frame every
+                                      ~0.2 s to stay under the controller's link
+                                      timeout instead of going silent */
 
 /* ── CAN protocol ──────────────────────────────────────── */
 /* can_id (11-bit standard): (NODE_ID << 7) | MSG_TYPE

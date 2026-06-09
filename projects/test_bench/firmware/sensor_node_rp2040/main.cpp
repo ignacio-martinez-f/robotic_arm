@@ -44,22 +44,11 @@ int main(void) {
     /* Report initial magnet status and the stored zero before streaming. */
     uint8_t mag_st = 0;
     as5600_read_status(&mag_st);
-    bool mag_ok = (mag_st >> 5) & 1;
-    bool mag_mh = (mag_st >> 3) & 1;
-    bool mag_ml = (mag_st >> 4) & 1;
-    can_send_status(mag_ok, mag_mh, mag_ml);
+    bool boot_md = (mag_st >> 5) & 1;
+    bool boot_mh = (mag_st >> 3) & 1;
+    bool boot_ml = (mag_st >> 4) & 1;
+    can_send_status(boot_md, boot_mh, boot_ml);
     can_send_calib();
-
-    if (!mag_ok) {
-        /* No magnet: two short blinks + long pause, repeating
-         * (distinct from the button-confirm pattern). */
-        while (true) {
-            gpio_put(LED_PIN, 1); sleep_ms(100);
-            gpio_put(LED_PIN, 0); sleep_ms(100);
-            gpio_put(LED_PIN, 1); sleep_ms(100);
-            gpio_put(LED_PIN, 0); sleep_ms(700);
-        }
-    }
 
     /* Initial position. */
     uint16_t raw_prev = 0;
@@ -81,7 +70,7 @@ int main(void) {
     uint32_t frame_count     = 0;
     uint8_t  mag_bad_count   = 0;
     uint8_t  mag_good_count  = 0;
-    bool     mag_alert       = false;
+    bool     mag_alert       = !boot_md || boot_ml;  /* current magnet-fault state */
     bool     status_resent   = false;
 
     uint64_t next = time_us_64();
@@ -102,14 +91,20 @@ int main(void) {
             gpio_put(LED_PIN, 1); sleep_ms(200); gpio_put(LED_PIN, 0);
         }
 
-        /* Read angle and accumulate the wrapped delta. */
+        uint32_t now_ms = to_ms_since_boot(get_absolute_time());
+
+        /* Read angle. A missing magnet yields meaningless angles, so accumulate
+         * the wrapped delta only while the magnet is valid; otherwise just track
+         * raw so motion resumes cleanly when the magnet returns. */
         uint16_t raw;
         if (!as5600_read_angle(&raw)) raw = raw_prev;
-
-        int16_t diff = (int16_t)raw - (int16_t)raw_prev;
-        if (diff >  2048) diff -= 4096;
-        if (diff < -2048) diff += 4096;
-        acum += diff;
+        if (!mag_alert) {
+            int16_t diff = (int16_t)raw - (int16_t)raw_prev;
+            if (diff >  2048) diff -= 4096;
+            if (diff < -2048) diff += 4096;
+            acum += diff;
+        }
+        raw_prev = raw;
 
         /* Convert to signed joint steps (rounded, direction applied). */
         int64_t acum64 = acum;
@@ -119,9 +114,26 @@ int main(void) {
                             / COUNTS_PER_REV);
         int32_t steps = config_dir_invert() ? -raw_steps : raw_steps;
 
-        can_send_pos(steps);
-        raw_prev = raw;
+        /* With a valid magnet, stream position. Without one, keep the node
+         * visible to the controller with a periodic status frame (faster than
+         * the controller's link timeout) instead of going silent. */
+        if (!mag_alert) {
+            can_send_pos(steps);
+        } else if (frame_count % STATUS_HEARTBEAT_FRAMES == 0) {
+            uint8_t st = 0;
+            as5600_read_status(&st);
+            can_send_status((st >> 5) & 1, (st >> 3) & 1, (st >> 4) & 1);
+        }
         frame_count++;
+
+        /* LED reflects the current magnet state without blocking: a missing
+         * magnet shows two short blinks + a long pause; a valid magnet stays off. */
+        if (mag_alert) {
+            uint32_t ph = now_ms % 1000;
+            gpio_put(LED_PIN, (ph < 100) || (ph >= 200 && ph < 300));
+        } else {
+            gpio_put(LED_PIN, 0);
+        }
 
         /* Periodic magnet check with debounce. */
         if (frame_count % MAG_CHECK_FRAMES == 0) {
@@ -145,7 +157,9 @@ int main(void) {
                     mag_good_count++;
                     if (mag_good_count >= 2) {
                         mag_alert = false; mag_good_count = 0;
+                        raw_prev = raw;   /* re-baseline so position resumes without a jump */
                         can_send_event(EVT_MAG_OK);
+                        can_send_status(md, mh, ml);
                     }
                 }
             }
@@ -168,8 +182,7 @@ int main(void) {
         }
 
         /* Manual zero: hold the button for BTN_HOLD_MS. */
-        bool     btn    = !gpio_get(BTN_PIN);
-        uint32_t now_ms = to_ms_since_boot(get_absolute_time());
+        bool btn = !gpio_get(BTN_PIN);
 
         if (btn && !btn_was_pressed) { btn_press_ms = now_ms; btn_saved = false; }
         if (!btn)                    { btn_press_ms = 0;      btn_saved = false; }
