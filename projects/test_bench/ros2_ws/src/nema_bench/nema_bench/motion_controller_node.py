@@ -25,7 +25,7 @@ ARCHITECTURE:
   Pub (output to firmware):
     /cmd_vel_target      (std_msgs/Float32)        — RPM to firmware (stream)
 
-  Firmware service clients (replace /cmd_pos_target and /cmd_request):
+  Firmware service clients:
     /esp32/set_position_target (Esp32SetPositionTarget)  — target rad, accepted/rejected
     /esp32/set_estop           (std_srvs/SetBool)         — engage/release latch
     /esp32/zero_encoder        (std_srvs/Trigger)         — re-zero the Pico encoder
@@ -166,13 +166,13 @@ class MotionController(Node):
         # Firmware pub: only /cmd_vel_target stays a topic (continuous stream).
         self.pub_vel = self.create_publisher(Float32, 'cmd_vel_target', 10)
 
-        # Firmware clients: 4 services replace /cmd_pos_target and /cmd_request.
+        # Firmware service clients: position target, estop, zero encoder.
         self.cli_esp32_set_pos = self.create_client(Esp32SetPositionTarget,
                                                     'esp32/set_position_target')
         self.cli_esp32_estop   = self.create_client(SetBool, 'esp32/set_estop')
         self.cli_esp32_zero    = self.create_client(Trigger, 'esp32/zero_encoder')
-        # /esp32/refresh_status is no longer called from here — it lives in the
-        # watchdog as part of the /ui/intent/refresh_status pipeline.
+        # The /esp32/refresh_status service is driven by the watchdog (the
+        # /ui/intent/refresh_status pipeline), not from here.
 
         # State pub for the GUI
         self.pub_state = self.create_publisher(ControllerState,
@@ -515,11 +515,10 @@ class MotionController(Node):
         if a == Req.PLAY_TOGGLE:    return self._do_play_toggle(response)
         if a == Req.ZERO:           return self._do_zero(response)
         if a == Req.REQ_STATUS:
-            # Status refresh is owned by /ui/intent/refresh_status (watchdog).
-            # This server rejects REQ_STATUS explicitly so any stale caller is
-            # caught instead of silently ignored.
+            # Status refresh is served by the watchdog's /ui/intent/refresh_status
+            # service. Reject it here with a reason that points the caller there.
             response.accepted = False
-            response.reason = 'deprecated_use_/ui/intent/refresh_status'
+            response.reason = 'use_/ui/intent/refresh_status'
             return response
         response.accepted = False
         response.reason = f'unknown_action_{a}'

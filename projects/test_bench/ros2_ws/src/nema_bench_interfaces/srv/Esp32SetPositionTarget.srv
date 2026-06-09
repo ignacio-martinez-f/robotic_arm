@@ -1,6 +1,6 @@
 # ESP32 firmware service to set a position target with acceptance feedback.
-# Replaces the /cmd_pos_target topic. If the motor is in velocity mode, the
-# firmware rejects unless force=true (equivalent to the legacy CMD_HOME).
+# If the motor is in velocity mode, the firmware rejects the target unless
+# force=true.
 
 float32 target_rad           # destination in rad (clamped to +-pi by the firmware)
 bool    force                # true: bypass vel/pos mutex (use for HOME and emergencies)

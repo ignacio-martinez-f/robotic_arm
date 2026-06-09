@@ -29,6 +29,5 @@ sdkconfig.old
 .DS_Store
 
 # ==================== micro-ROS component for ESP-IDF ====================
-# Third-party code linked via symlink to a local machine path.
 # Not vendored: obtained/linked separately (see dependencies/README.md).
 micro_ros_espidf_component

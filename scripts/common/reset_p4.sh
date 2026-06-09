@@ -30,10 +30,6 @@ set -u
 
 # CSV list of P4 candidate IPs. Override with: P4_IPS="1.2.3.4" reset_p4.sh wifi
 P4_IPS=${P4_IPS:-192.168.4.1,192.168.4.3}
-# Back-compat: if someone still sets P4_IP (singular), it is prepended to the list.
-if [ -n "${P4_IP:-}" ]; then
-    P4_IPS="$P4_IP,$P4_IPS"
-fi
 
 P4_UDP_PORT=${P4_UDP_PORT:-9999}
 MAGIC=${MAGIC:-RESET_NEMA_P4}

@@ -22,8 +22,7 @@ It is third-party code (micro-ROS / eProsima) and is not vendored in this repo.
 ## micro-ROS component for ESP-IDF
 
 The ESP32 firmware uses `micro_ros_espidf_component` inside `firmware/motor_controller_esp32p4/components/`.
-It is third-party code and is NOT vendored (in the original repo it was a symlink to a
-local machine path).
+It is third-party code and is NOT vendored.
 
 To build, clone the component into `components/`:
 

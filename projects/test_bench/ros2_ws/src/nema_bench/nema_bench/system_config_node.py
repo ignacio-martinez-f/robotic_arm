@@ -236,7 +236,7 @@ class SystemConfigNode(Node):
             ]:
                 if old_key in mig:
                     mig[new_key] = math.degrees(float(mig.pop(old_key)))
-            # tunables that used to live in motion_tuning -> per-joint
+            # old-schema motion_tuning.* tunables -> per-joint goal_* fields
             old_mt = old.get("motion_tuning", {}) or {}
             if "goal_tolerance_rad" in old_mt:
                 mig["goal_tolerance_deg"] = math.degrees(
