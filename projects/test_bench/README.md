@@ -13,12 +13,26 @@ launcher + desktop entry) and `scripts/common/` (micro-ROS agent, firmware reset
 
 ## How to run
 
+The bench is meant to be started from its launcher,
+`scripts/test_bench/launch_nema_bench.sh` (or the "NEMA Bench" desktop icon) —
+that is the supported entry point. The launcher picks the transport, starts the
+micro-ROS agent, resets the firmware, and runs `ros2 launch`. Calling
+`ros2 launch nema_bench nema_twin.launch.py` directly is possible for debugging
+but does NOT start the agent and leaves watchdog auto-recovery disabled.
+
 1. Configure your setup once in `config/` (see `config/README.md`):
    `config/common/paths.env` (paths) and `config/test_bench/network.env` (SoftAP),
    then `bash config/test_bench/apply_config.sh` to push the network values into
    the firmware.
 2. Build the workspace: `cd ros2_ws && colcon build`.
-3. Launch the bench: `scripts/test_bench/launch_nema_bench.sh` (or the
-   "NEMA Bench" desktop icon installed via
-   `scripts/test_bench/desktop/install.sh`). It starts the micro-ROS agent,
-   resets the firmware, and brings up the control nodes + GUI.
+3. Run `scripts/test_bench/launch_nema_bench.sh` (install the desktop icon with
+   `scripts/test_bench/desktop/install.sh`).
+
+### micro-ROS agent
+
+The agent is the ROS2 <-> microcontroller bridge. It is third-party and NOT
+vendored here — install it once into an external workspace (see
+`dependencies/README.md`). The repo only needs to know where it lives: the path
+is set in `config/common/paths.env` as `MICROROS_WS`, and the launcher sources
+`$MICROROS_WS/install/local_setup.bash` before `ros2 run micro_ros_agent`.
+Moving the agent elsewhere is a one-line edit there.
