@@ -52,6 +52,8 @@ from nema_bench_interfaces.srv import (
 )
 from nema_bench_interfaces.action import MoveToPosition
 
+from nema_bench.i18n import tr, read_language
+
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QSlider, QPushButton, QFrame, QTextEdit, QProgressBar,
@@ -307,6 +309,10 @@ class NemaGui(QMainWindow):
         super().__init__()
         self.node = node
 
+        # Operator language (ui.language from system_config, English fallback).
+        # Read once at startup; relaunch to change.
+        self._lang = read_language(self.node)
+
         self._motor_log_sent = False
         self._ctrl_log_sent  = False
         self._joy_log_sent   = False
@@ -324,6 +330,10 @@ class NemaGui(QMainWindow):
 
     # ── UI helpers ────────────────────────────────────────────────────────────
 
+    def _t(self, key):
+        """Translate a string key into the active language."""
+        return tr(self._lang, key)
+
     def _sep(self):
         f = QFrame(); f.setFrameShape(QFrame.HLine); f.setFrameShadow(QFrame.Sunken)
         return f
@@ -340,10 +350,9 @@ class NemaGui(QMainWindow):
             cur.removeSelectedText(); cur.deleteChar()
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
 
-    @staticmethod
-    def _status_html(label: str, connected: bool) -> str:
+    def _status_html(self, label: str, connected: bool) -> str:
         color = '#00cc00' if connected else '#cc0000'
-        text  = 'OK' if connected else 'Disconnected'
+        text  = self._t('st_ok') if connected else self._t('st_disconnected')
         return f'{label}:&nbsp;<font color="{color}">●</font>&nbsp;{text}'
 
     @staticmethod
@@ -355,7 +364,7 @@ class NemaGui(QMainWindow):
         n = self.node
         abs_x = abs(joy_x)
         if abs_x < n.profile_deadzone:
-            return '<font color="#888">— deadzone</font>'
+            return f'<font color="#888">{self._t("zone_deadzone")}</font>'
         colors = ['#aacc00', '#ffcc00', '#ff9900', '#ff6600', '#ff3300', '#cc0000']
         arrows = ['▸', '▸▸', '▸▸▸', '▸▸▸▸', '▸▸▸▸▸', '▸▸▸▸▸▸']
         zones = n.profile_zones if n.profile_zones else FALLBACK_ZONES
@@ -371,7 +380,7 @@ class NemaGui(QMainWindow):
     # ── UI ────────────────────────────────────────────────────────────────────
 
     def _build_ui(self):
-        self.setWindowTitle('Control Panel')
+        self.setWindowTitle(self._t('win_title'))
         central = QWidget()
         self.setCentralWidget(central)
         lay = QVBoxLayout(central)
@@ -385,9 +394,9 @@ class NemaGui(QMainWindow):
         lay.addWidget(self._sep())
 
         # ── SAFETY ─────────────────────────────────────────────────────────────
-        lay.addWidget(self._header('SAFETY'))
+        lay.addWidget(self._header(self._t('hdr_safety')))
 
-        self.lbl_estop_banner = QLabel('  SYSTEM OPERATIONAL')
+        self.lbl_estop_banner = QLabel(self._t('banner_operational'))
         self.lbl_estop_banner.setFont(QFont('Monospace', 9, QFont.Bold))
         self.lbl_estop_banner.setAlignment(Qt.AlignCenter)
         self.lbl_estop_banner.setFixedHeight(26)
@@ -398,12 +407,12 @@ class NemaGui(QMainWindow):
         lay.addWidget(self.lbl_estop_banner)
 
         safety_row = QHBoxLayout()
-        self.btn_estop = QPushButton('■  ESTOP')
+        self.btn_estop = QPushButton(self._t('btn_estop'))
         self.btn_estop.setFont(QFont('Monospace', 10, QFont.Bold))
         self.btn_estop.setFixedHeight(42)
         self.btn_estop.clicked.connect(self._on_estop_clicked)
 
-        self.btn_play = QPushButton('▶  PLAY')
+        self.btn_play = QPushButton(self._t('btn_play'))
         self.btn_play.setFont(QFont('Monospace', 10, QFont.Bold))
         self.btn_play.setFixedHeight(42)
         self.btn_play.clicked.connect(self._on_play_clicked)
@@ -416,7 +425,7 @@ class NemaGui(QMainWindow):
         # ── STATUS ──────────────────────────────────────────────────────────────
         # Header with a link indicator on the right: "STATUS    ping: ● 44 ms"
         status_row = QHBoxLayout()
-        status_row.addWidget(self._header('STATUS'))
+        status_row.addWidget(self._header(self._t('hdr_status')))
         self.lbl_link = QLabel('ping: <font color="#888">●</font> --')
         self.lbl_link.setTextFormat(Qt.RichText)
         self.lbl_link.setFont(QFont('Monospace', 8))
@@ -460,7 +469,7 @@ class NemaGui(QMainWindow):
         lay.addWidget(self._sep())
 
         # ── GAMEPAD (passive display) ────────────────────────────────────────
-        lay.addWidget(self._header('GAMEPAD'))
+        lay.addWidget(self._header(self._t('hdr_gamepad')))
         self.lbl_profile = QLabel()
         self.lbl_profile.setFont(QFont('Monospace', 7))
         self.lbl_profile.setStyleSheet('color: #888;')
@@ -476,7 +485,7 @@ class NemaGui(QMainWindow):
         lay.addWidget(self._sep())
 
         # ── MOTOR ─────────────────────────────────────────────────────────────
-        lay.addWidget(self._header('MOTOR'))
+        lay.addWidget(self._header(self._t('hdr_motor')))
         self.lbl_pos_actual = QLabel(); self.lbl_pos_actual.setTextFormat(Qt.RichText)
         self.lbl_pos_target = QLabel(); self.lbl_pos_target.setTextFormat(Qt.RichText)
         self.lbl_pos_error  = QLabel()
@@ -507,7 +516,7 @@ class NemaGui(QMainWindow):
         lay.addWidget(self._sep())
 
         # ── MANUAL CONTROL ──────────────────────────────────────────────────────
-        lay.addWidget(self._header('MANUAL CONTROL'))
+        lay.addWidget(self._header(self._t('hdr_manual')))
 
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(-100, 100)
@@ -524,12 +533,12 @@ class NemaGui(QMainWindow):
         lay.addWidget(self.lbl_slider)
 
         angle_row = QHBoxLayout()
-        angle_row.addWidget(QLabel('  Angle:'))
+        angle_row.addWidget(QLabel(self._t('lbl_angle')))
         self.angle_input = QLineEdit()
-        self.angle_input.setPlaceholderText('degrees')
+        self.angle_input.setPlaceholderText(self._t('ph_degrees'))
         self.angle_input.setFixedWidth(70)
         self.angle_input.returnPressed.connect(self._on_angle_input)
-        btn_go = QPushButton('Go')
+        btn_go = QPushButton(self._t('btn_go'))
         btn_go.setFixedWidth(38)
         btn_go.setFont(QFont('Monospace', 9, QFont.Bold))
         btn_go.clicked.connect(self._on_angle_input)
@@ -539,12 +548,12 @@ class NemaGui(QMainWindow):
         lay.addLayout(angle_row)
 
         cw_ccw_row = QHBoxLayout()
-        self.btn_ccw = QPushButton('◄  CCW')
+        self.btn_ccw = QPushButton(self._t('btn_ccw'))
         self.btn_ccw.setFont(QFont('Monospace', 10, QFont.Bold))
         self.btn_ccw.setFixedHeight(34)
         self.btn_ccw.pressed.connect( lambda: self._on_fine_press('ccw'))
         self.btn_ccw.released.connect(lambda: self._on_fine_release('ccw'))
-        self.btn_cw  = QPushButton('CW  ►')
+        self.btn_cw  = QPushButton(self._t('btn_cw'))
         self.btn_cw.setFont(QFont('Monospace', 10, QFont.Bold))
         self.btn_cw.setFixedHeight(34)
         self.btn_cw.pressed.connect( lambda: self._on_fine_press('cw'))
@@ -554,15 +563,15 @@ class NemaGui(QMainWindow):
         lay.addLayout(cw_ccw_row)
 
         action_row = QHBoxLayout()
-        btn_home = QPushButton('⌂ HOME')
+        btn_home = QPushButton(self._t('btn_home'))
         btn_home.setFont(QFont('Monospace', 9, QFont.Bold))
         btn_home.setFixedHeight(32)
         btn_home.clicked.connect(self._on_home)
-        btn_zero = QPushButton('⊙ ZERO')
+        btn_zero = QPushButton(self._t('btn_zero'))
         btn_zero.setFont(QFont('Monospace', 9, QFont.Bold))
         btn_zero.setFixedHeight(32)
         btn_zero.clicked.connect(self._on_zero)
-        btn_status = QPushButton('? STATUS')
+        btn_status = QPushButton(self._t('btn_status'))
         btn_status.setFont(QFont('Monospace', 9, QFont.Bold))
         btn_status.setFixedHeight(32)
         btn_status.clicked.connect(self._on_req_status)
@@ -572,12 +581,12 @@ class NemaGui(QMainWindow):
         lay.addLayout(action_row)
         lay.addWidget(self._sep())
 
-        lay.addWidget(self._header('LOG'))
+        lay.addWidget(self._header(self._t('hdr_log')))
         self.log = QTextEdit()
         self.log.setReadOnly(True)
         self.log.setFont(QFont('Monospace', 8))
         lay.addWidget(self.log)
-        self._log('System started (GUI is a pure View; the joystick is handled by input_router).')
+        self._log(self._t('log_started'))
 
     # ── Service calls ─────────────────────────────────────────────────────────
 
@@ -615,7 +624,7 @@ class NemaGui(QMainWindow):
         try:
             deg = float(self.angle_input.text())
         except ValueError:
-            self._log('Invalid input — enter a number in degrees.')
+            self._log(self._t('log_invalid_input'))
             return
         deg = max(-180.0, min(180.0, deg))
         self._send_move(math.radians(deg))
@@ -678,22 +687,22 @@ class NemaGui(QMainWindow):
         if n.motor_connected and (now - n.motor_last_seen > MOTOR_TIMEOUT):
             n.motor_connected    = False
             self._motor_log_sent = False
-            self._log('Motor / ESP32 disconnected.')
+            self._log(self._t('log_motor_disc'))
 
         if n.ctrl_connected and (now - n.ctrl_last_seen > 1.0):
             n.ctrl_connected   = False
             self._ctrl_log_sent = False
-            self._log('motion_controller disconnected.')
+            self._log(self._t('log_mc_disc'))
 
         # Connection logs
         if n.joy_connected and not self._joy_log_sent:
-            self._log('Gamepad connected.')
+            self._log(self._t('log_gamepad_conn'))
             self._joy_log_sent = True
         if n.motor_connected and not self._motor_log_sent:
-            self._log('Motor / ESP32 connected.')
+            self._log(self._t('log_motor_conn'))
             self._motor_log_sent = True
         if n.ctrl_connected and not self._ctrl_log_sent:
-            self._log('motion_controller connected.')
+            self._log(self._t('log_mc_conn'))
             self._ctrl_log_sent = True
 
         # On-screen CW/CCW buttons (the only control logic still in the GUI)
@@ -712,7 +721,7 @@ class NemaGui(QMainWindow):
 
     def _render_safety(self, n):
         if n.ctrl_estop_active:
-            self.lbl_estop_banner.setText('  ■ ESTOP ACTIVE — PRESS TO RELEASE')
+            self.lbl_estop_banner.setText(self._t('banner_estop'))
             self.lbl_estop_banner.setStyleSheet(
                 'background: #550000; color: #ff4444; '
                 'border: 2px solid #cc0000; border-radius: 3px;')
@@ -724,7 +733,7 @@ class NemaGui(QMainWindow):
                 'QPushButton { background: #1a1a1a; color: #555; '
                 'border: 2px solid #333; border-radius: 4px; }')
         elif n.ctrl_paused:
-            self.lbl_estop_banner.setText('  ⏸ PAUSED — PLAY TO RESUME')
+            self.lbl_estop_banner.setText(self._t('banner_paused'))
             self.lbl_estop_banner.setStyleSheet(
                 'background: #332200; color: #ffaa00; '
                 'border: 1px solid #ff8800; border-radius: 3px;')
@@ -737,7 +746,7 @@ class NemaGui(QMainWindow):
                 'border: 2px solid #00aa00; border-radius: 4px; }'
                 'QPushButton:hover { background: #004400; }')
         else:
-            self.lbl_estop_banner.setText('  ● SYSTEM OPERATIONAL')
+            self.lbl_estop_banner.setText(self._t('banner_operational'))
             self.lbl_estop_banner.setStyleSheet(
                 'background: #003300; color: #00cc00; '
                 'border: 1px solid #00aa00; border-radius: 3px;')
@@ -759,7 +768,7 @@ class NemaGui(QMainWindow):
         if link_ms is None:
             color, value = '#888', '--'
         elif link_ms < 0:
-            color, value = '#cc0000', 'DOWN'
+            color, value = '#cc0000', self._t('link_down')
         elif link_ms < 50:
             color, value = '#00cc00', f'{link_ms:.0f}&nbsp;ms'
         elif link_ms < 200:
@@ -772,9 +781,9 @@ class NemaGui(QMainWindow):
             f'ping:&nbsp;<font color="{color}">●</font>&nbsp;{value}')
 
     def _render_status(self, n):
-        self.lbl_joy.setText(    self._status_html('Gamepad', n.joy_connected))
-        self.lbl_motor.setText(  self._status_html('Motor',   n.motor_connected))
-        self.lbl_encoder.setText(self._status_html('Encoder', n.encoder_connected))
+        self.lbl_joy.setText(    self._status_html(self._t('st_gamepad'), n.joy_connected))
+        self.lbl_motor.setText(  self._status_html(self._t('st_motor'),   n.motor_connected))
+        self.lbl_encoder.setText(self._status_html(self._t('st_encoder'), n.encoder_connected))
         self._render_link(n.last_link_ms)
 
         flags = n.encoder_flags
@@ -782,39 +791,39 @@ class NemaGui(QMainWindow):
         if not n.encoder_connected:
             mag_html = '<font color="#888">—</font>'
         elif md and not ml and not mh:
-            mag_html = f'<font color="#00cc00">Magnet OK</font> AGC={n.encoder_agc}'
+            mag_html = f'<font color="#00cc00">{self._t("mag_ok")}</font> AGC={n.encoder_agc}'
         elif ml:
-            mag_html = f'<font color="#ff4400">Weak</font> AGC={n.encoder_agc}'
+            mag_html = f'<font color="#ff4400">{self._t("mag_weak")}</font> AGC={n.encoder_agc}'
         elif mh:
-            mag_html = f'<font color="#ff8800">Strong</font> AGC={n.encoder_agc}'
+            mag_html = f'<font color="#ff8800">{self._t("mag_strong")}</font> AGC={n.encoder_agc}'
         else:
-            mag_html = '<font color="#cc0000">No magnet</font>'
+            mag_html = f'<font color="#cc0000">{self._t("mag_none")}</font>'
         self.lbl_mag.setText(mag_html)
 
         ctrl_color = '#00cc00' if n.ctrl_connected else '#cc0000'
         self.lbl_ctrl_mode.setText(
-            f'Controller:&nbsp;<font color="{ctrl_color}">●</font>'
-            f'&nbsp;mode&nbsp;<b>{n.ctrl_mode}</b>')
+            f'{self._t("lbl_controller")}:&nbsp;<font color="{ctrl_color}">●</font>'
+            f'&nbsp;{self._t("lbl_mode")}&nbsp;<b>{n.ctrl_mode}</b>')
 
-        self.lbl_profile.setText(f'  Profile: {n.profile_name}')
+        self.lbl_profile.setText(f'  {self._t("lbl_profile")}: {n.profile_name}')
 
         # Passive display of the joystick (not acted on, only shown)
         dz = n.profile_deadzone
         dir_str = 'CW►' if n.joy_x > dz else ('◄CCW' if n.joy_x < -dz else '—')
-        self.lbl_joy_x.setText(   f'  Stick: {n.joy_x:+.2f}  {dir_str}')
+        self.lbl_joy_x.setText(   f'  {self._t("lbl_stick")}: {n.joy_x:+.2f}  {dir_str}')
         self.lbl_joy_zone.setText(f'  {self._zone_html(n.joy_x)}')
         dpad_str = '◄CCW' if n.dpad_x < -0.5 else ('CW►' if n.dpad_x > 0.5 else '—')
-        self.lbl_dpad.setText(    f'  D-Pad: {dpad_str}')
+        self.lbl_dpad.setText(    f'  {self._t("lbl_dpad")}: {dpad_str}')
         # Received velocity intent (published by the router; echoed for the operator)
         vel_sign = '+' if n.last_vel_rpm >= 0 else ''
-        self.lbl_vel_cmd.setText( f'  Vel:   {vel_sign}{n.last_vel_rpm:.0f} RPM')
+        self.lbl_vel_cmd.setText( f'  {self._t("lbl_vel")}:   {vel_sign}{n.last_vel_rpm:.0f} RPM')
 
     def _render_motor(self, n):
         target_rad = n.ctrl_target_rad if n.ctrl_connected else 0.0
         error_deg = math.degrees(target_rad - n.motor_pos_rad)
-        self.lbl_pos_actual.setText(f'  Current: {self._fmt_pos(n.motor_pos_rad)}')
-        self.lbl_pos_target.setText(f'  Target:  {self._fmt_pos(target_rad)}')
-        self.lbl_pos_error.setText( f'  Error:   {error_deg:+.1f}°')
+        self.lbl_pos_actual.setText(f'  {self._t("mtr_current")}: {self._fmt_pos(n.motor_pos_rad)}')
+        self.lbl_pos_target.setText(f'  {self._t("mtr_target")}:  {self._fmt_pos(target_rad)}')
+        self.lbl_pos_error.setText( f'  {self._t("mtr_error")}:   {error_deg:+.1f}°')
 
         bar_val   = max(-100, min(100, int(n.motor_pos_rad / MAX_POS_RAD * 100)))
         abs_pct   = abs(bar_val)
