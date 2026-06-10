@@ -117,6 +117,13 @@ DEFAULT_CONFIG = {
         "debug_usb": False,
         "motion_log_verbose": False,
     },
+    "ui": {
+        # GUI language: "en" (shipped default) or "es". Read at startup by the
+        # GUI and the event-emitting nodes (motion_controller, system_watchdog).
+        # Change with /system_config/set and relaunch; a future GUI menu can
+        # write it live via the same service.
+        "language": "en",
+    },
 }
 
 # Supported tool types and the required fields for each.
@@ -293,7 +300,14 @@ class SystemConfigNode(Node):
             return self._validate_system_tuning(key, value)
         if category == "feature_flags":
             return None  # simple bools/strings
+        if category == "ui":
+            return self._validate_ui(key, value)
         # Unknown categories are allowed (future extensibility)
+        return None
+
+    def _validate_ui(self, key, value):
+        if key == "language" and value not in ("en", "es"):
+            return f"ui.language must be 'en' or 'es'; got {value}"
         return None
 
     def _validate_joint(self, key: str, value):
