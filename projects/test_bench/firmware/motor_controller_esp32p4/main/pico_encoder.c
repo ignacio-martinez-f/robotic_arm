@@ -289,6 +289,24 @@ void pico_encoder_task(void *pvParameters) {
     while (1) {
         uint32_t now_ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
 
+        /* ── TWAI bus-off auto-recovery ──
+         * The legacy driver does not leave BUS_OFF on its own. Mirror the Pico's
+         * MCP2515 recovery: on BUS_OFF initiate recovery, and once it returns to
+         * STOPPED, restart it. Without this a transient bus fault would leave the
+         * encoder link dead until a full reboot. */
+        twai_status_info_t tw;
+        if (twai_get_status_info(&tw) == ESP_OK) {
+            if (tw.state == TWAI_STATE_BUS_OFF) {
+                ESP_LOGW(TAG, "TWAI BUS_OFF — initiating recovery");
+                twai_initiate_recovery();
+                atomic_store(&g_encoder_connected, 0);
+                atomic_store(&g_encoder_magnet_ok, 0);
+            } else if (tw.state == TWAI_STATE_STOPPED) {
+                ESP_LOGW(TAG, "TWAI recovered — restarting");
+                twai_start();
+            }
+        }
+
         /* ── Disconnection timeout ── */
         if (connected && last_ms > 0 && (now_ms - last_ms) > CONN_TIMEOUT_MS) {
             ESP_LOGE(TAG, "*** NODE=0x%02X DISCONNECTED (no frames >%d ms) ***",
