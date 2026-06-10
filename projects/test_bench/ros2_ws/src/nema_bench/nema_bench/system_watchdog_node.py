@@ -67,6 +67,8 @@ from std_srvs.srv import Trigger, Empty as EmptySrv
 
 from nema_bench_interfaces.msg import ControllerState, ControlStatus
 
+from nema_bench.i18n import tr, read_language
+
 
 # Link ping
 LINK_PING_PERIOD_S  = 1.0
@@ -121,6 +123,10 @@ class SystemWatchdog(Node):
         # Operator event bus
         self.pub_event_log = self.create_publisher(String, 'ui/event_log', 10)
 
+        # Operator language for the event/STATUS strings (ui.language from
+        # system_config; read once at startup, English fallback).
+        self._lang = read_language(self)
+
         # Client to force a firmware /control_status refresh
         self.cli_esp32_refresh = self.create_client(EmptySrv, 'esp32/refresh_status')
 
@@ -171,17 +177,19 @@ class SystemWatchdog(Node):
         f = self._enc_flags
         md, mh, ml = bool(f & 0x04), bool(f & 0x02), bool(f & 0x01)
         if md and not ml and not mh:
-            mag_str = 'OK'
+            mag_str = tr(self._lang, 'wd_mag_ok')
         elif ml:
-            mag_str = 'too weak'
+            mag_str = tr(self._lang, 'wd_mag_weak')
         elif mh:
-            mag_str = 'too strong'
+            mag_str = tr(self._lang, 'wd_mag_strong')
         else:
-            mag_str = 'not detected'
-        enc_str = 'OK' if self._enc_connected else 'disconnected'
-        mot_str = 'OK' if not self._reset_in_progress else 'resetting'
-        return (f'STATUS — Motor:{mot_str}  Enc:{enc_str}  '
-                f'Magnet:{mag_str}  AGC={self._enc_agc}')
+            mag_str = tr(self._lang, 'wd_mag_none')
+        enc_str = (tr(self._lang, 'wd_enc_ok') if self._enc_connected
+                   else tr(self._lang, 'wd_enc_disc'))
+        mot_str = (tr(self._lang, 'wd_mot_ok') if not self._reset_in_progress
+                   else tr(self._lang, 'wd_mot_reset'))
+        return tr(self._lang, 'wd_status').format(
+            mot=mot_str, enc=enc_str, mag=mag_str, agc=self._enc_agc)
 
     # ── Task 1: initial sync (REQ_STATUS) on the first /controller_state ─────
 
@@ -189,7 +197,7 @@ class SystemWatchdog(Node):
         if not self._sync_sent and self.cli_esp32_refresh.service_is_ready():
             self._sync_sent = True
             self._sync_t0 = time.monotonic()
-            self._publish_event('Syncing with the firmware...')
+            self._publish_event(tr(self._lang, 'wd_syncing'))
             self._do_req_status()
 
     # ── Task 2: encoder cache + convergence + pending STATUS ─────────────────
@@ -208,8 +216,7 @@ class SystemWatchdog(Node):
                 and self._enc_connected):
             self._sync_completed = True
             elapsed = time.monotonic() - self._sync_t0
-            self._publish_event(
-                f'Connection successful — {elapsed:.2f}s')
+            self._publish_event(tr(self._lang, 'wd_conn_ok').format(secs=elapsed))
 
         # STATUS pipeline: fresh caches → emit
         if self._status_event_pending:
@@ -240,9 +247,8 @@ class SystemWatchdog(Node):
                     self._link_down_since = now
                     if not self._link_down_notified:
                         self._link_down_notified = True
-                        self._publish_event(
-                            f'Link lost — waiting up to '
-                            f'{LINK_DOWN_THRESHOLD_S:.0f}s for self-recovery...')
+                        self._publish_event(tr(self._lang, 'wd_link_lost').format(
+                            secs=LINK_DOWN_THRESHOLD_S))
                 elif (now - self._link_down_since) > LINK_DOWN_THRESHOLD_S:
                     self._link_down_since = None
                     self._trigger_auto_reset()
@@ -264,16 +270,15 @@ class SystemWatchdog(Node):
             self._link_down_notified = False
             if not self._reset_in_progress:
                 # Recovered on its own (no reset was triggered)
-                self._publish_event('Link recovered')
+                self._publish_event(tr(self._lang, 'wd_link_recovered'))
         if self._reset_in_progress:
             self._reset_in_progress = False
             if self._reset_cooldown_timer is not None:
                 self._reset_cooldown_timer.cancel()
                 self._reset_cooldown_timer = None
             recovery_s = time.monotonic() - self._reset_t0
-            self._publish_event(
-                f'Link recovered after reset #{self._reset_attempt} '
-                f'({recovery_s:.1f}s)')
+            self._publish_event(tr(self._lang, 'wd_link_recov_reset').format(
+                n=self._reset_attempt, secs=recovery_s))
 
     def _trigger_auto_reset(self):
         """Last-resort recovery for a genuinely hung P4: invoke reset_p4.sh with
@@ -287,9 +292,8 @@ class SystemWatchdog(Node):
         self._reset_t0 = time.monotonic()
         self._sync_sent      = False   # re-arm the initial sync after recovery
         self._sync_completed = False
-        self._publish_event(
-            f'Automatic reconnect #{self._reset_attempt} '
-            f'(reset_p4.sh {self._transport})')
+        self._publish_event(tr(self._lang, 'wd_auto_reconnect').format(
+            n=self._reset_attempt, transport=self._transport))
         self.get_logger().warn(
             f'Auto-recovery #{self._reset_attempt}: '
             f'invoking {self._reset_script} {self._transport}')
@@ -300,8 +304,7 @@ class SystemWatchdog(Node):
         except FileNotFoundError:
             self.get_logger().error(
                 f'reset_p4.sh not found at {self._reset_script}')
-            self._publish_event(
-                f'ERROR: reset_p4.sh not found — aborting reconnect')
+            self._publish_event(tr(self._lang, 'wd_reset_notfound'))
             self._reset_in_progress = False
             return
         # Cooldown: if the link does not recover within RESET_COOLDOWN_S, allow
@@ -317,9 +320,8 @@ class SystemWatchdog(Node):
             self._reset_cooldown_timer = None
         if self._reset_in_progress:
             self._reset_in_progress = False
-            self._publish_event(
-                f'Reconnect #{self._reset_attempt} failed '
-                f'after {RESET_COOLDOWN_S:.0f}s — will retry if link stays DOWN')
+            self._publish_event(tr(self._lang, 'wd_reconnect_failed').format(
+                n=self._reset_attempt, secs=RESET_COOLDOWN_S))
 
     # ── Task 4: STATUS pipeline (operator intent) ────────────────────────────
 

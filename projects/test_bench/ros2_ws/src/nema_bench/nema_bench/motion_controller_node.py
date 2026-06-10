@@ -62,6 +62,8 @@ from nema_bench_interfaces.srv import (
 )
 from nema_bench_interfaces.action import MoveToPosition
 
+from nema_bench.i18n import tr
+
 # Motor modes (what kind of command is being executed)
 MODE_IDLE     = 'idle'
 MODE_VELOCITY = 'velocity'
@@ -98,6 +100,10 @@ class MotionController(Node):
 
     def __init__(self):
         super().__init__('motion_controller')
+
+        # Operator language for /ui/event_log messages (ui.language from
+        # system_config; read below at config load, English fallback).
+        self._lang = 'en'
 
         # Tunables and limits — defaults; overwritten at boot from config_server
         # via /system_config/get. Soft hot-reload: changes via
@@ -265,6 +271,11 @@ class MotionController(Node):
 
         # Per-joint J1 (limits + tunables) — deg->rad conversion
         self._apply_joint_config('J1', self._fetch_value('joints', 'J1'))
+
+        # Operator language for /ui/event_log (reuses the same config client)
+        lang = self._fetch_value('ui', 'language')
+        if lang in ('en', 'es'):
+            self._lang = lang
 
         self.get_logger().info(
             f'config loaded: tunables={self._tunables} '
@@ -544,19 +555,17 @@ class MotionController(Node):
             response.accepted = False
             response.reason = 'over_pos_limit_no_outward'
             response.effective_target_rad = self._current_target_rad
-            self._publish_event(
-                f'Increment {delta_deg:+.1f}° rejected: motor past the limit '
-                f'+{math.degrees(self._limit_pos_rad):.1f}° (cur={math.degrees(cur):+.1f}°), '
-                f'only returning to range is allowed')
+            self._publish_event(tr(self._lang, 'ev_incr_reject_pos').format(
+                d=delta_deg, lim=math.degrees(self._limit_pos_rad),
+                cur=math.degrees(cur)))
             return response
         if cur < self._limit_neg_rad and delta < 0.0:
             response.accepted = False
             response.reason = 'over_neg_limit_no_outward'
             response.effective_target_rad = self._current_target_rad
-            self._publish_event(
-                f'Increment {delta_deg:+.1f}° rejected: motor past the limit '
-                f'{math.degrees(self._limit_neg_rad):.1f}° (cur={math.degrees(cur):+.1f}°), '
-                f'only returning to range is allowed')
+            self._publish_event(tr(self._lang, 'ev_incr_reject_neg').format(
+                d=delta_deg, lim=math.degrees(self._limit_neg_rad),
+                cur=math.degrees(cur)))
             return response
 
         target = self._current_target_rad + delta
@@ -566,8 +575,8 @@ class MotionController(Node):
         # velocity or the post-overshoot braking that can leave g_motor_moving=1
         # for a few ticks.
         self._set_position_target(target, force=True)
-        self._publish_event(
-            f'Increment {delta_deg:+.1f}° → target {math.degrees(target):+.1f}°')
+        self._publish_event(tr(self._lang, 'ev_incr_target').format(
+            d=delta_deg, t=math.degrees(target)))
         response.accepted = True
         response.reason = 'ok'
         response.effective_target_rad = target
@@ -590,7 +599,7 @@ class MotionController(Node):
         self.pub_vel.publish(Float32(data=0.0))
         self._abort_active_goal()
         self.get_logger().warn('ESTOP engaged')
-        self._publish_event('ESTOP engaged')
+        self._publish_event(tr(self._lang, 'ev_estop_engaged'))
         response.accepted = True
         response.reason = 'engaged'
         return response
@@ -606,7 +615,7 @@ class MotionController(Node):
         self._call_esp32(self.cli_esp32_estop, SetBool.Request(data=False),
                          'set_estop(false)')
         self.get_logger().info('ESTOP released (now PAUSED — PLAY or new cmd to resume)')
-        self._publish_event('ESTOP released — now PAUSED (PLAY or new cmd to resume)')
+        self._publish_event(tr(self._lang, 'ev_estop_released'))
         response.accepted = True
         response.reason = 'released_to_paused'
         return response
@@ -621,10 +630,10 @@ class MotionController(Node):
             target = self._saved_target_rad
             if abs(target - self._motor_pos_rad) > 0.01:
                 self._set_position_target(target)
-                self._publish_event(
-                    f'PLAY — resuming to {math.degrees(target):+.1f}°')
+                self._publish_event(tr(self._lang, 'ev_play_resume').format(
+                    t=math.degrees(target)))
             else:
-                self._publish_event('PLAY — already at target')
+                self._publish_event(tr(self._lang, 'ev_play_at_target'))
             response.accepted = True
             response.reason = 'resumed'
         else:
@@ -637,9 +646,9 @@ class MotionController(Node):
             req.force      = True
             self._call_esp32(self.cli_esp32_set_pos, req, 'set_pos(pause_anchor)')
             self._mode = MODE_IDLE
-            self._publish_event(
-                f'PAUSE — anchored at {math.degrees(self._motor_pos_rad):+.1f}° '
-                f'(previous target {math.degrees(self._saved_target_rad):+.1f}°)')
+            self._publish_event(tr(self._lang, 'ev_pause_anchored').format(
+                cur=math.degrees(self._motor_pos_rad),
+                prev=math.degrees(self._saved_target_rad)))
             response.accepted = True
             response.reason = 'paused'
         return response
@@ -654,7 +663,7 @@ class MotionController(Node):
         self._call_esp32(self.cli_esp32_zero, Trigger.Request(), 'zero_encoder')
         self._current_target_rad = 0.0
         self._mode = MODE_IDLE
-        self._publish_event('ZERO — encoder reset to 0°')
+        self._publish_event(tr(self._lang, 'ev_zero'))
         response.accepted = True
         response.reason = 'ok'
         return response
@@ -708,9 +717,8 @@ class MotionController(Node):
         self.get_logger().info(
             f'Goal accepted: target={math.degrees(target):+.1f}° '
             f'(dist {math.degrees(total_distance):.1f}°)')
-        self._publish_event(
-            f'Move started: target {math.degrees(target):+.1f}° '
-            f'(dist {math.degrees(total_distance):.1f}°)')
+        self._publish_event(tr(self._lang, 'ev_move_started').format(
+            t=math.degrees(target), dist=math.degrees(total_distance)))
 
         feedback = MoveToPosition.Feedback()
         start_t = time.monotonic()
@@ -776,9 +784,9 @@ class MotionController(Node):
         self.get_logger().info(
             f'Goal {reason}: pos={math.degrees(result.final_pos_rad):+.1f}° '
             f'in {result.elapsed_s:.2f}s')
-        self._publish_event(
-            f'Move {reason}: pos {math.degrees(result.final_pos_rad):+.1f}° '
-            f'in {result.elapsed_s:.2f}s')
+        self._publish_event(tr(self._lang, 'ev_move_done').format(
+            reason=tr(self._lang, 'reason_' + reason),
+            pos=math.degrees(result.final_pos_rad), secs=result.elapsed_s))
         return result
 
     def _abort_active_goal(self):
