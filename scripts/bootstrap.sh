@@ -13,7 +13,7 @@
 # Run once after cloning. It creates the external tree, wires the firmware's
 # micro-ROS component symlink, and reports the shared third-party infra
 # (micro-ROS agent, ESP-IDF, Pico SDK) which stays system-wide and is only
-# referenced via config/*/paths.env (install it per dependencies/README.md).
+# referenced via config/*/paths.env (install it per the subproject's dependencies.md).
 # It is idempotent — safe to re-run.
 set -u
 
@@ -45,12 +45,12 @@ if [ -n "$TARGET" ]; then
     echo "[ok] firmware component symlink -> $TARGET"
 else
     echo "[--] esp_components is empty: clone the micro-ROS ESP-IDF component into"
-    echo "     $ESPC/  then re-run this script (see dependencies/README.md)."
+    echo "     $ESPC/  then re-run this script (see projects/test_bench/dependencies.md)."
 fi
 
 # 3. Report shared third-party infra (NOT installed here)
 echo
-echo "---- shared infra (referenced via config/*/paths.env; see dependencies/README.md) ----"
+echo "---- shared infra (referenced via config/*/paths.env; see projects/test_bench/dependencies.md) ----"
 source "$REPO_ROOT/config/common/paths.env"
 chk() { if [ -e "$2" ]; then echo "[ok] $1"; else echo "[--] $1 MISSING — $2"; fi; }
 chk "micro-ROS agent ws ($MICROROS_WS)" "$MICROROS_WS"

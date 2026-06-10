@@ -13,10 +13,26 @@ Monorepo grouping the subprojects of the system.
 - `scripts/` — launch scripts, organized per package (`common/`, `test_bench/`, …).
 - `config/` — external paths and network values, organized per package. The one
   place to configure a clone (see `config/README.md`).
-- `dependencies/` — external dependency declarations (third-party code is NOT vendored).
 - `docs/` — supporting documentation (BOM, PCB, diagrams).
+
+Each subproject declares its own external dependencies in
+`projects/<name>/dependencies.md`.
 
 ## External dependencies
 
-This repo does not include third-party code (e.g. the micro-ROS agent).
-See `dependencies/README.md` for installation.
+Third-party code and toolchains (the micro-ROS agent, ESP-IDF, Pico SDK) are not
+vendored. Each subproject lists what it needs and how to obtain it in its own
+`dependencies.md` — e.g. `projects/test_bench/dependencies.md`.
+
+## Using a single subproject
+
+You do not need the whole repo to work on one subproject. A sparse checkout
+materializes only the shared parts plus the one you pick:
+
+    git clone --filter=blob:none --sparse <repo-url> robotic_arm
+    cd robotic_arm
+    git sparse-checkout set common scripts config docs projects/test_bench
+
+Then run `./scripts/bootstrap.sh` and follow that subproject's
+`dependencies.md`. (`common/`, `scripts/`, and `config/` hold the shared code,
+tooling, and configuration referenced by every subproject.)

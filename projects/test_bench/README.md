@@ -32,7 +32,7 @@ but does NOT start the agent and leaves watchdog auto-recovery disabled.
 
 The agent is the ROS2 <-> microcontroller bridge. It is third-party and NOT
 vendored here — install it once into an external workspace (see
-`dependencies/README.md`). The repo only needs to know where it lives: the path
+`dependencies.md`). The repo only needs to know where it lives: the path
 is set in `config/common/paths.env` as `MICROROS_WS`, and the launcher sources
 `$MICROROS_WS/install/local_setup.bash` before `ros2 run micro_ros_agent`.
 Moving the agent elsewhere is a one-line edit there.
