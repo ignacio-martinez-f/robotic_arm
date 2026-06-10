@@ -1,6 +1,22 @@
 # External dependencies
 
-Third-party code is NOT stored here — only how to obtain it.
+Third-party code and out-of-git runtime state are NOT stored here — only how to
+obtain or create them.
+
+## Project layout & bootstrap
+
+The repo lives under a project umbrella, next to its out-of-git "external" tree:
+
+    <umbrella>/robotic_arm/            # this repo
+    <umbrella>/robotic_arm_external/   # runtime state + the ESP-IDF component
+
+After cloning, create that tree and wire the firmware symlink with one command:
+
+    ./scripts/bootstrap.sh
+
+The shared third-party infra below (agent, ESP-IDF, Pico SDK) stays system-wide
+and is only referenced via `config/*/paths.env` — bootstrap reports it but does
+not install it.
 
 ## micro-ROS agent
 
@@ -19,15 +35,29 @@ It is third-party code (micro-ROS / eProsima) and is not vendored in this repo.
     source install/local_setup.bash
     ros2 run micro_ros_agent micro_ros_agent serial --dev /dev/ttyUSB0 -b 921600
 
+Point `MICROROS_WS` in `config/common/paths.env` at the workspace you built.
+
 ## micro-ROS component for ESP-IDF
 
-The ESP32 firmware uses `micro_ros_espidf_component` inside `firmware/motor_controller_esp32p4/components/`.
-It is third-party code and is NOT vendored.
+The ESP32-P4 firmware uses `micro_ros_espidf_component`. It is third-party code,
+NOT vendored, and lives OUTSIDE the repo in the external tree:
 
-To build, clone the component into `components/`:
+    <umbrella>/robotic_arm_external/test_bench/esp_components/
 
-    cd projects/test_bench/firmware/motor_controller_esp32p4/components
+The firmware reaches it through a gitignored symlink at
+`projects/test_bench/firmware/motor_controller_esp32p4/components/micro_ros_espidf_component`,
+which `scripts/bootstrap.sh` creates.
+
+Setup:
+
+    # clone the component into the external tree
+    cd <umbrella>/robotic_arm_external/test_bench/esp_components
     git clone -b jazzy https://github.com/micro-ROS/micro_ros_espidf_component.git
 
-(The firmware's other dependencies are handled by ESP-IDF via `idf_component.yml`
- and downloaded automatically into `managed_components/`, which is also gitignored.)
+    # wire the symlink (and create the external tree if needed)
+    cd <umbrella>/robotic_arm && ./scripts/bootstrap.sh
+
+To expose the repo's custom interfaces (`nema_bench_interfaces`) to micro-ROS,
+add the package to the component's libmicroros build (`extra_packages`) and let
+`idf.py build` regenerate libmicroros. ESP-IDF downloads the firmware's other
+dependencies automatically into `managed_components/` (gitignored).
