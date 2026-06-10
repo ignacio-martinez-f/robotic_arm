@@ -370,6 +370,7 @@ void uros_task(void *pvParameters) {
         const TickType_t xPeriod       = pdMS_TO_TICKS(PUBLISH_MS);
         uint32_t         tick          = 0;
         int              consec_fails  = 0;
+        int              stale_cycles  = 0;   // publishes failing while the agent still answers pings
 
         for (;;) {
             uint32_t ms = (uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS);
@@ -422,19 +423,29 @@ void uros_task(void *pvParameters) {
             if (pub_rc != RCL_RET_OK) {
                 consec_fails++;
                 ESP_LOGW(TAG, "Publish failed (rc=%d, consec=%d)", (int)pub_rc, consec_fails);
-                /* Only check the agent after several failures in a row, and only
-                   declare it lost if it answers badly. Avoids teardowns from a
-                   single dropped UDP packet. */
+                /* Act only after several failures in a row, to ride out a single
+                   dropped UDP packet. */
                 if (consec_fails >= 5) {
+                    consec_fails = 0;
                     if (RMW_RET_OK != rmw_uros_ping_agent(200, 3)) {
-                        ESP_LOGE(TAG, "Agent lost after %d failures — restarting session", consec_fails);
+                        ESP_LOGE(TAG, "Agent unreachable — rebuilding session");
+                        break;
+                    }
+                    /* The agent answers the ping but our publishes keep failing:
+                       the session is stale — typically the agent (or the ROS 2
+                       nodes) restarted while we stayed up, leaving our client
+                       session orphaned. ping checks reachability, not session
+                       validity, so rebuild the whole session instead of
+                       publishing forever into a dead one. */
+                    if (++stale_cycles >= 3) {
+                        ESP_LOGE(TAG, "Agent reachable but session stale — rebuilding");
                         break;
                     }
                     ESP_LOGW(TAG, "Agent responding, transient failures — continuing");
-                    consec_fails = 0;
                 }
             } else {
                 consec_fails = 0;
+                stale_cycles = 0;
             }
 
             vTaskDelayUntil(&xLastWakeTime, xPeriod);
