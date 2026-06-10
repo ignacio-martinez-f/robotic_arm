@@ -1,0 +1,49 @@
+# config.example.yaml — Reference schema for the test-bench runtime config.
+#
+# This is documentation, NOT the live config. system_config auto-creates the real
+# file from its built-in DEFAULT_CONFIG on first run, at the directory given by
+# the `config_dir` parameter (the launcher sets it from paths.env NEMA_RUNTIME_DIR,
+# default ~/.nema_bench). Edit the live file via the /system_config/set service or
+# by hand; this example just shows the format so you don't have to read the code.
+#
+# Units: angles are stored in DEGREES (*_deg). Client nodes convert deg->rad on
+# read.
+
+joints:                         # per-joint configs (all per-joint tunables here)
+  J1:
+    node_id: 1                  # CAN node id of this joint
+    active: true
+    steps_base: 200             # full steps/rev of the stepper
+    microsteps: 8               # driver microstepping
+    gear_ratio: 1.0
+    dir_invert: false
+    limit_neg_deg: -180.0       # negative side from zero (<= 0; 0 = no neg side)
+    limit_pos_deg: 180.0        # positive side from zero (>= 0; 0 = no pos side)
+    goal_tolerance_deg: 1.15    # position reached when |error| < this
+    goal_timeout_s: 15.0        # abort a move that does not converge in time
+    encoder_alive_timeout_s: 2.0
+    pid: {kp: 0.0, ki: 0.0, kd: 0.0}   # closed-loop PID (future)
+
+tools:                          # the mounted tool (may not be a rotary motor)
+  active: null                  # a profiles key, or null if no tool is mounted
+  profiles: {}                  # each profile declares its 'type' (servo, etc.)
+
+# Mirror of the raw_zero each Pico node holds in its flash. The Pico flash is
+# authoritative; this YAML reflects the last value reported via MSG_CALIB.
+# source: "btn" | "ser" | "none". (Left at defaults here — it is live state.)
+calibration:
+  J1:   {raw_zero: 0, source: none, timestamp: ''}
+  J2:   {raw_zero: 0, source: none, timestamp: ''}
+  J3:   {raw_zero: 0, source: none, timestamp: ''}
+  J4:   {raw_zero: 0, source: none, timestamp: ''}
+  J5:   {raw_zero: 0, source: none, timestamp: ''}
+  J6:   {raw_zero: 0, source: none, timestamp: ''}
+  TOOL: {raw_zero: 0, source: none, timestamp: ''}
+
+system_tuning:                  # system-wide (not per-joint) control-loop rates
+  feedback_period_s: 0.1        # 10 Hz feedback action
+  state_pub_period_s: 0.05      # 20 Hz /controller_state publish
+
+feature_flags:
+  debug_usb: false
+  motion_log_verbose: false

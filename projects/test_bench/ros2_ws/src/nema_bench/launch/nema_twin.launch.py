@@ -39,6 +39,17 @@ def generate_launch_description():
                     'Empty disables the auto-recovery reset.')
     reset_script = LaunchConfiguration('reset_script')
 
+    # ── Argument: runtime config directory (set by the repo launcher) ────────
+    # Forwarded to system_config as the location of its config.yaml. The launcher
+    # sets it from config/test_bench/paths.env (NEMA_RUNTIME_DIR). Empty (a bare
+    # 'ros2 launch') lets system_config fall back to its default (~/.nema_bench).
+    config_dir_arg = DeclareLaunchArgument(
+        'config_dir',
+        default_value='',
+        description='Directory holding system_config\'s config.yaml. '
+                    'Empty uses the node default (~/.nema_bench).')
+    config_dir = LaunchConfiguration('config_dir')
+
     urdf_file = os.path.join(
         get_package_share_directory(package_name), 'urdf', 'nema.urdf'
     )
@@ -102,13 +113,14 @@ def generate_launch_description():
 
     # ── 4a. System config (single source of truth) ───────────────────────────
     # Backend that serves the system configuration (joints, tools,
-    # system_tuning, feature_flags) from ~/.nema_v2/config.yaml. Services
+    # system_tuning, feature_flags) from <config_dir>/config.yaml. Services
     # /system_config/get, set, list, save and the latched topic
     # /system_config/changes for hot-reload. Starts FIRST because the
     # motion_controller queries it at boot.
     system_config = Node(
         package=package_name, executable='system_config',
         name='system_config', output='log',
+        parameters=[{'config_dir': config_dir}],
     )
 
     # ── 4b. Motion controller (brain) ─────────────────────────────────────────
@@ -176,6 +188,7 @@ def generate_launch_description():
     return LaunchDescription([
         transport_arg,        # Configurable argument, set by the launcher
         reset_script_arg,     # Configurable argument, set by the launcher
+        config_dir_arg,       # Configurable argument, set by the launcher
         xephyr,
         joy_node,
         robot_state_publisher,

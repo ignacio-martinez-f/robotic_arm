@@ -1,9 +1,11 @@
 """
 system_config — single source of truth for the bench configuration.
 
-Backing store: YAML at ~/.nema_v2/config.yaml. If it does not exist at boot it
-is created with defaults. If it exists but uses an old schema, it is migrated
-automatically with a .bak backup.
+Backing store: YAML at <config_dir>/config.yaml, where config_dir is a ROS
+parameter (default ~/.nema_bench). The launcher sets it from
+config/test_bench/paths.env (NEMA_RUNTIME_DIR). If the file does not exist at
+boot it is created with defaults. If it exists but uses an old schema, it is
+migrated automatically with a .bak backup.
 
 Schema:
 
@@ -62,9 +64,10 @@ from nema_bench_interfaces.srv import (
 )
 
 
-CONFIG_DIR = Path.home() / ".nema_v2"
-CONFIG_FILE = CONFIG_DIR / "config.yaml"
-BACKUP_FILE = CONFIG_DIR / "config.yaml.bak"
+# Runtime config location used when the `config_dir` parameter is not provided
+# (bare `ros2 run`). The launcher sets config_dir from config/test_bench/paths.env
+# (NEMA_RUNTIME_DIR); this fallback is a project-owned home directory.
+DEFAULT_CONFIG_DIR = Path.home() / ".nema_bench"
 
 # Default configuration.
 DEFAULT_CONFIG = {
@@ -137,9 +140,19 @@ class SystemConfigNode(Node):
     def __init__(self):
         super().__init__("system_config")
 
+        # Runtime config location: a ROS parameter (the launcher sets it from
+        # config/test_bench/paths.env -> NEMA_RUNTIME_DIR). Empty -> fall back
+        # to the project-owned default home directory.
+        self.declare_parameter("config_dir", "")
+        config_dir = self.get_parameter("config_dir").value or ""
+        base = Path(config_dir).expanduser() if config_dir else DEFAULT_CONFIG_DIR
+        self._config_dir = base
+        self._config_file = base / "config.yaml"
+        self._backup_file = base / "config.yaml.bak"
+
         self._config = self._load_or_init_config()
         self.get_logger().info(
-            f"Config loaded from {CONFIG_FILE} "
+            f"Config loaded from {self._config_file} "
             f"(categories: {list(self._config.keys())})"
         )
 
@@ -164,26 +177,26 @@ class SystemConfigNode(Node):
     # ---- Backing store ---------------------------------------------------
 
     def _load_or_init_config(self) -> dict:
-        if not CONFIG_FILE.exists():
-            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            with open(CONFIG_FILE, "w") as f:
+        if not self._config_file.exists():
+            self._config_dir.mkdir(parents=True, exist_ok=True)
+            with open(self._config_file, "w") as f:
                 yaml.safe_dump(DEFAULT_CONFIG, f, sort_keys=False)
             self.get_logger().warning(
-                f"No previous config; created {CONFIG_FILE} with defaults"
+                f"No previous config; created {self._config_file} with defaults"
             )
             return self._deep_copy(DEFAULT_CONFIG)
 
-        with open(CONFIG_FILE, "r") as f:
+        with open(self._config_file, "r") as f:
             loaded = yaml.safe_load(f) or {}
 
         # Automatic migration from the old schema to the current one
         if self._needs_migration(loaded):
-            shutil.copy(CONFIG_FILE, BACKUP_FILE)
+            shutil.copy(self._config_file, self._backup_file)
             self.get_logger().warning(
-                f"Old schema detected; migrating. Backup: {BACKUP_FILE}"
+                f"Old schema detected; migrating. Backup: {self._backup_file}"
             )
             loaded = self._migrate_schema(loaded)
-            with open(CONFIG_FILE, "w") as f:
+            with open(self._config_file, "w") as f:
                 yaml.safe_dump(loaded, f, sort_keys=False)
 
         # Merge: add any missing categories (e.g. tools in an old yaml that
@@ -194,7 +207,7 @@ class SystemConfigNode(Node):
                 loaded[cat] = self._deep_copy(defaults)
                 added.append(cat)
         if added:
-            with open(CONFIG_FILE, "w") as f:
+            with open(self._config_file, "w") as f:
                 yaml.safe_dump(loaded, f, sort_keys=False)
             self.get_logger().warning(
                 f"Categories added to the existing YAML: {added}"
@@ -265,7 +278,7 @@ class SystemConfigNode(Node):
         return new
 
     def _persist_to_disk(self) -> None:
-        with open(CONFIG_FILE, "w") as f:
+        with open(self._config_file, "w") as f:
             yaml.safe_dump(self._config, f, sort_keys=False)
 
     # ---- Validation ------------------------------------------------------
@@ -459,7 +472,7 @@ class SystemConfigNode(Node):
         try:
             self._persist_to_disk()
             resp.success = True
-            resp.message = f"Saved to {CONFIG_FILE}"
+            resp.message = f"Saved to {self._config_file}"
         except Exception as e:
             resp.success = False
             resp.message = f"Save failed: {e}"

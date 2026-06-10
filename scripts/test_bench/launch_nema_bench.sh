@@ -14,8 +14,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REPO_WS="$REPO_ROOT/projects/test_bench/ros2_ws"
 
-# Central config: common paths (agent ws, reset script) + this bench's network.
+# Central config: common paths (agent ws, reset script), this bench's external
+# paths (runtime config dir, esp_components) + its network.
 source "$REPO_ROOT/config/common/paths.env"
+source "$REPO_ROOT/config/test_bench/paths.env"
 source "$REPO_ROOT/config/test_bench/network.env"
 # Export the network values so the shared reset_p4.sh — invoked by the watchdog
 # (a child process) as a last resort — targets this bench's P4.
@@ -87,7 +89,8 @@ source "$REPO_WS/install/setup.bash"
 echo "[2/3] Launching NEMA bench (transport=$TRANSPORT)..."
 ros2 launch nema_bench nema_twin.launch.py \
     transport:=$TRANSPORT \
-    reset_script:="$RESET_SCRIPT"
+    reset_script:="$RESET_SCRIPT" \
+    config_dir:="$NEMA_RUNTIME_DIR"
 
 # 6. Cleanup on exit
 echo "[3/3] Stopping micro-ROS agent..."
