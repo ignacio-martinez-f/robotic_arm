@@ -1,13 +1,15 @@
 #!/bin/bash
-# reset_p4.sh — Single point of reset for the P4 firmware.
+# reset_p4.sh — Firmware reset of last resort for the ESP32-P4.
 #
-# Authorized callers:
-#   1. launch_nema_bench.sh — reset at system boot, transport per the menu
-#   2. system_watchdog      — auto-recovery when it detects link DOWN >5s
+# The firmware self-heals the normal cases on its own: it rebuilds its micro-ROS
+# session when the agent/ROS 2 nodes restart, and re-creates the session at boot.
+# So a reset is NOT part of the normal startup path. It is needed only when the
+# P4 is genuinely hung and cannot reconnect by itself:
+#   - system_watchdog: invokes it after the link stays DOWN past its grace period
+#   - manual: run it by hand to force a reset while debugging
 #
-# The user should NOT invoke this script manually — reconnection attempts are
-# automated. The 'usb' and 'wifi' modes are explicit (no auto-detection) because
-# the active mode is set by the launcher according to the operator's choice.
+# The 'usb' and 'wifi' modes are explicit (no auto-detection); pick the one that
+# matches how the P4 is reachable.
 #
 # Modes:
 #   usb     toggle DTR/RTS on /dev/ttyACM0|ACM1 (P4 CH343P) or /dev/ttyUSB0 (S3 CP210x)

@@ -75,9 +75,15 @@ LINK_PING_TIMEOUT_S = 2.0
 # STATUS pipeline: max time waiting for a fresh /control_status after refresh
 STATUS_FRESH_TIMEOUT_S = 1.0
 
-# Auto-recovery
-LINK_DOWN_THRESHOLD_S = 2.0    # tolerance before triggering a reset
-RESET_COOLDOWN_S      = 15.0   # max time waiting for recovery after a reset
+# Auto-recovery. The firmware self-heals the common link failures on its own:
+# it rebuilds its micro-ROS session when the agent/ROS 2 nodes restart, and
+# re-creates the session at boot. So a reset is the LAST RESORT, only for a P4
+# that is genuinely hung (its task is not running, so it cannot self-heal).
+# LINK_DOWN_THRESHOLD_S is the grace period that lets the firmware reconnect on
+# its own before resorting to a reset; it must be longer than a self-heal cycle
+# (stale-session detection + rebuild + DDS rediscovery).
+LINK_DOWN_THRESHOLD_S = 10.0   # grace for firmware self-recovery before a reset
+RESET_COOLDOWN_S      = 20.0   # max patience for recovery after a reset (>= reboot+reconnect cycle)
 
 class SystemWatchdog(Node):
 
@@ -95,7 +101,7 @@ class SystemWatchdog(Node):
             self._transport = 'usb'
 
         # Parameter: firmware-reset script path. The repo launcher sets this to
-        # the repo's own reset_p4.sh (from config/common/paths.env), so auto-recovery
+        # the repo's own reset_p4.sh (from config/paths.env), so auto-recovery
         # uses exactly that one script. Empty (e.g. a bare 'ros2 launch') leaves
         # auto-recovery reset disabled rather than calling a second copy.
         self.declare_parameter('reset_script', '')
@@ -225,16 +231,18 @@ class SystemWatchdog(Node):
             for n in stale:
                 del self._ping_pending[n]
             self.pub_ping_ms.publish(Float32(data=-1.0))
-            # Auto-recovery: if we have been DOWN for >LINK_DOWN_THRESHOLD_S and
-            # are not already recovering, trigger a reset.
+            # Give the firmware time to self-heal first (it rebuilds its session
+            # on agent/node restarts). Only if the link stays DOWN past the grace
+            # period — meaning the P4 is genuinely hung and cannot self-heal — do
+            # we fall back to a reset.
             if not self._reset_in_progress:
                 if self._link_down_since is None:
                     self._link_down_since = now
                     if not self._link_down_notified:
                         self._link_down_notified = True
                         self._publish_event(
-                            f'Link lost — monitoring '
-                            f'{LINK_DOWN_THRESHOLD_S:.0f}s before reconnecting...')
+                            f'Link lost — waiting up to '
+                            f'{LINK_DOWN_THRESHOLD_S:.0f}s for self-recovery...')
                 elif (now - self._link_down_since) > LINK_DOWN_THRESHOLD_S:
                     self._link_down_since = None
                     self._trigger_auto_reset()
@@ -268,8 +276,10 @@ class SystemWatchdog(Node):
                 f'({recovery_s:.1f}s)')
 
     def _trigger_auto_reset(self):
-        """Invoke reset_p4.sh with the configured transport. Non-blocking.
-        No-op if no reset_script was configured (auto-recovery reset disabled)."""
+        """Last-resort recovery for a genuinely hung P4: invoke reset_p4.sh with
+        the configured transport (non-blocking). Reached only after the firmware
+        failed to self-heal within the grace period. No-op if no reset_script was
+        configured (then a hung P4 is reported but not reset)."""
         if not self._reset_script:
             return
         self._reset_in_progress = True
