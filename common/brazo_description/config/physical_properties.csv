@@ -1,8 +1,0 @@
-link_name,material,mass_kg,com_x_mm,com_y_mm,com_z_mm,ixx,iyy,izz,ixy,ixz,iyz,inertia_units,notes
-base_link,,,,,,,,,,,,kg*mm^2,plantilla - rellenar desde iProperties/Fusion
-link1,,,,,,,,,,,,kg*mm^2,
-link2,,,,,,,,,,,,kg*mm^2,
-link3,,,,,,,,,,,,kg*mm^2,
-link4,,,,,,,,,,,,kg*mm^2,
-link5,,,,,,,,,,,,kg*mm^2,
-link6,,,,,,,,,,,,kg*mm^2,
