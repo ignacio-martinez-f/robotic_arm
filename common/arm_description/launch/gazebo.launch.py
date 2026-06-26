@@ -10,9 +10,11 @@ Brings up:
 The controllers are loaded after the entity is spawned so the
 gz_ros2_control controller_manager is already up.
 """
+import os
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
-                            RegisterEventHandler)
+                            RegisterEventHandler, SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -31,6 +33,16 @@ def generate_launch_description():
     include_tool = LaunchConfiguration("include_tool")
     start_rviz = LaunchConfiguration("rviz")
     gz_args = LaunchConfiguration("gz_args")
+
+    # Let Gazebo resolve the package:// (model://) mesh URIs to real files.
+    # gz searches GZ_SIM_RESOURCE_PATH for "arm_description/meshes/...", so it
+    # must contain the parent of this package's share directory.
+    set_resource_path = SetEnvironmentVariable(
+        "GZ_SIM_RESOURCE_PATH",
+        os.pathsep.join([
+            os.path.dirname(get_package_share_directory("arm_description")),
+            os.environ.get("GZ_SIM_RESOURCE_PATH", ""),
+        ]))
 
     # ParameterValue(..., value_type=str) keeps the xacro output a string
     # (otherwise launch tries to parse robot_description as YAML and fails).
@@ -71,6 +83,7 @@ def generate_launch_description():
                 parameters=[{"use_sim_time": True}])
 
     return LaunchDescription([
+        set_resource_path,
         DeclareLaunchArgument("include_tool", default_value="true",
                               description="Attach the tricolor 3-axis tool marker"),
         DeclareLaunchArgument("rviz", default_value="false",
