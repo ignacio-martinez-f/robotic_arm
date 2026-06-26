@@ -1,20 +1,21 @@
 # arm_description
 
-URDF/xacro description of the 6-DOF arm (Usach prototype), shared by the
-`simulator` and `arm_control` subprojects.
+Shared, hardware-agnostic description of the 6-DOF arm (Usach prototype): the
+URDF/xacro model, meshes, inertials and real joint limits. This is the **single
+shared model** used by both the simulator (Gazebo) and the real arm
+(`projects/arm_control`, encoder-driven RViz2 visualization). It carries **no
+Gazebo or ros2_control** content — the Gazebo layer lives in
+`projects/simulator/.../sim_gazebo`.
 
 ## Contents
-- `urdf/arm.urdf.xacro` — single source of truth: links (visual + collision
-  meshes, inertials), joints with the **real drivetrain limits**, optional
-  tricolor 3-axis tool, and an optional simulation control layer.
-- `urdf/arm.ros2_control.xacro` — `ros2_control` system + `gz_ros2_control`
-  plugin. This is the only piece swapped for the real arm (Gazebo hardware →
-  ESP32-P4 micro-ROS hardware_interface).
-- `config/controllers.yaml` — `joint_state_broadcaster` + `arm_controller`
-  (`JointTrajectoryController`).
+- `urdf/arm.urdf.xacro` — the model: links (visual + collision meshes, inertials),
+  6 revolute joints with the real drivetrain limits, optional tricolor tool marker
+  (`include_tool`, default true).
+- `urdf/arm.urdf`, `urdf/arm_no_tool.urdf` — flat URDFs generated from the xacro
+  (e.g. for MATLAB `importrobot`). Regenerate with:
+  `xacro urdf/arm.urdf.xacro [include_tool:=false] > urdf/arm[_no_tool].urdf`.
 - `meshes/visual/` — STL meshes (mm, scaled 0.001 in the URDF).
-- `launch/display.launch.py` — RViz only (kinematic/visual check, no physics).
-- `launch/gazebo.launch.py` — spawn in Gazebo Harmonic with `gz_ros2_control`.
+- `rviz/arm.rviz`, `launch/display.launch.py` — RViz visualization of the model.
 
 ## Joint limits (from arm_config.m)
 `effort = motor_op_torque * reduction * efficiency`, `velocity = op_rpm / reduction`.
@@ -29,16 +30,8 @@ URDF/xacro description of the 6-DOF arm (Usach prototype), shared by the
 | joint_6 | 1     | 0.49  | 2.094 | ±π |
 
 ## Usage
-RViz (no physics):
+RViz (model check, no physics):
 ```
 ros2 launch arm_description display.launch.py
 ```
-Gazebo Harmonic + ros2_control:
-```
-ros2 launch arm_description gazebo.launch.py
-```
-Flatten to plain URDF (e.g. for MATLAB `importrobot`):
-```
-xacro urdf/arm.urdf.xacro sim_gz:=false > arm.urdf
-xacro urdf/arm.urdf.xacro sim_gz:=false include_tool:=false > arm_no_tool.urdf
-```
+For the Gazebo digital twin see `sim_gazebo` in `projects/simulator`.

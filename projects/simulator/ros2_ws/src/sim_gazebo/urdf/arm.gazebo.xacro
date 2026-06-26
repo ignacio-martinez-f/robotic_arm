@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!-- ================================================================= -->
+<!-- Simulation assembly for Gazebo Harmonic.                          -->
+<!--                                                                   -->
+<!-- Takes the shared, hardware-agnostic arm model (arm_description, in -->
+<!-- common/) and adds the Gazebo-only layer: the fixed world anchor,   -->
+<!-- the ros2_control system backed by gz_ros2_control, and the         -->
+<!-- gz_ros2_control plugin. This whole layer is exclusive to the       -->
+<!-- simulator (the real arm reuses the same common model with its own   -->
+<!-- encoder/ESP32 hardware layer and no physics engine).               -->
+<!-- ================================================================= -->
+<robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="include_tool" default="true"/>
+
+  <!-- Shared model: links, joints, meshes, inertials, real joint limits. -->
+  <xacro:include filename="$(find arm_description)/urdf/arm.urdf.xacro"/>
+
+  <!-- Gazebo physics + ros2_control layer. -->
+  <xacro:include filename="$(find sim_gazebo)/urdf/arm.ros2_control.xacro"/>
+
+</robot>

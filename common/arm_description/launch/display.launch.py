@@ -17,12 +17,11 @@ def generate_launch_description():
 
     include_tool = LaunchConfiguration("include_tool")
 
-    # Build the description from xacro; sim_gz:=false drops the ros2_control
-    # plugin (RViz does not need it and has no controller_manager running).
+    # Build the model from xacro (pure model; the Gazebo layer lives in sim_gazebo).
     # ParameterValue(..., value_type=str) keeps it a string (not parsed as YAML).
     robot_description = {
         "robot_description": ParameterValue(
-            Command(["xacro ", model, " sim_gz:=false", " include_tool:=", include_tool]),
+            Command(["xacro ", model, " include_tool:=", include_tool]),
             value_type=str)
     }
 

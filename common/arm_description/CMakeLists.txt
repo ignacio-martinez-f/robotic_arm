@@ -5,7 +5,7 @@ find_package(ament_cmake REQUIRED)
 
 # Data-only package: install the description, meshes, controllers and launch.
 install(
-  DIRECTORY urdf meshes config launch rviz
+  DIRECTORY urdf meshes launch rviz
   DESTINATION share/${PROJECT_NAME}
 )
 

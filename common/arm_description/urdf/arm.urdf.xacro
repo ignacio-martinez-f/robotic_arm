@@ -6,24 +6,21 @@
 <!--   base_link -> shoulder -> upper_arm -> elbow -> forearm ->       -->
 <!--   wrist -> end_efector -> Tool-3-axis                             -->
 <!--                                                                   -->
-<!-- Single source of truth for the model. Generates the same          -->
-<!-- kinematics/inertia validated in RViz and used by the MATLAB        -->
-<!-- studies; adds the real drivetrain limits and an optional           -->
-<!-- ros2_control + Gazebo (gz_ros2_control) layer for simulation.      -->
+<!-- Shared, hardware-agnostic model: kinematics + visual/collision      -->
+<!-- meshes + inertials + the real drivetrain limits. Used by both the    -->
+<!-- simulator (Gazebo) and the real arm (RViz2). The Gazebo/ros2_control -->
+<!-- layer lives in sim_gazebo (projects/simulator), NOT here.            -->
 <!--                                                                   -->
-<!-- Args:                                                             -->
+<!-- Arg:                                                              -->
 <!--   include_tool (true)  : attach the tricolor 3-axis marker tool   -->
-<!--   sim_gz       (true)  : add the Gazebo / ros2_control layer       -->
 <!--                                                                   -->
-<!-- Flatten to plain URDF, e.g.:                                      -->
-<!--   xacro arm.urdf.xacro sim_gz:=false > arm.urdf               -->
-<!--   xacro arm.urdf.xacro sim_gz:=false include_tool:=false \      -->
-<!--         > arm_no_tool.urdf                                     -->
+<!-- Flatten to plain URDF (e.g. for MATLAB importrobot):              -->
+<!--   xacro arm.urdf.xacro > arm.urdf                                -->
+<!--   xacro arm.urdf.xacro include_tool:=false > arm_no_tool.urdf    -->
 <!-- ================================================================= -->
 <robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:arg name="include_tool" default="true"/>
-  <xacro:arg name="sim_gz"       default="true"/>
 
   <!-- ===================== DRIVETRAIN LIMITS ===================== -->
   <!-- Real per-joint limits derived from the drivetrain (arm_config.m). -->
@@ -321,11 +318,6 @@
       <parent link="Tool-3-axis"/><child link="tool_eje_z"/>
       <origin xyz="0 0 0" rpy="0 0 0"/>
     </joint>
-  </xacro:if>
-
-  <!-- ===================== CONTROL LAYER (simulation) ===================== -->
-  <xacro:if value="$(arg sim_gz)">
-    <xacro:include filename="$(find arm_description)/urdf/arm.ros2_control.xacro"/>
   </xacro:if>
 
 </robot>

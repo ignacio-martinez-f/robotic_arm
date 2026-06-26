@@ -49,7 +49,7 @@
 
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <parameters>$(find arm_description)/config/controllers.yaml</parameters>
+      <parameters>$(find sim_gazebo)/config/controllers.yaml</parameters>
     </plugin>
   </gazebo>
 
