@@ -1,0 +1,32 @@
+# ros2_control controllers for the 6-DOF arm.
+# Loaded by the gz_ros2_control plugin inside Gazebo (and reusable on the
+# real arm with the same controller_manager).
+controller_manager:
+  ros__parameters:
+    update_rate: 1000  # [Hz] controller_manager update loop
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    arm_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+# JointTrajectoryController: receives FollowJointTrajectory (from MoveIt2 or
+# from the application layer) and drives the joint positions.
+arm_controller:
+  ros__parameters:
+    joints:
+      - joint_1
+      - joint_2
+      - joint_3
+      - joint_4
+      - joint_5
+      - joint_6
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    # Tolerances left at defaults; tighten once the trajectories are tuned.
+    allow_partial_joints_goal: false
+    open_loop_control: false
