@@ -22,11 +22,15 @@ TWO PATHS ON PURPOSE
   per stick tick would make jogging feel like wading. Steps resolve through IK
   and go straight to the controller.
 
-NOT YET HERE
-  TARGET_WAYPOINT, the ExecuteRoute action and SetPlayback all need
-  route_manager to exist first: they are about stored routes, and nothing stores
-  them yet. Waypoint goals are refused with a reason rather than silently
-  mishandled.
+ROUTES ARE SEGMENTED BY THEIR TOOL ACTIONS
+  A route is not sent as one long plan. It is cut wherever a tool action sits,
+  and each run of consecutive moves goes to Pilz as ONE MotionSequenceRequest,
+  which blends the corners so the arm does not stop at every point. The action
+  then happens with the arm already still, which it has to be to close a gripper
+  on something. The stop between segments is required, not a shortcoming.
+
+  Sending the whole segment at once is also why there is no lookahead machinery
+  here: MoveIt plans the run together, so there is nothing to overlap by hand.
 """
 
 import math
@@ -41,7 +45,8 @@ from rclpy.node import Node
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from geometry_msgs.msg import Pose, PoseStamped
-from moveit_msgs.action import MoveGroup
+from moveit_msgs.action import MoveGroup, MoveGroupSequence
+from moveit_msgs.msg import MotionSequenceItem, MotionSequenceRequest
 from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
                              RobotState)
 from moveit_msgs.srv import GetPositionIK
@@ -51,8 +56,10 @@ from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformListener, TransformException
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from sim_interfaces.action import MoveToPosition
-from sim_interfaces.msg import EventLog, JogStep, SystemState
+from sim_interfaces.action import ExecuteRoute, MoveToPosition
+from sim_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
+                                SystemState, Waypoint)
+from sim_interfaces.srv import LoadRoute, SetPlayback, ToolCommand
 
 
 def quat_to_matrix(q):
@@ -143,8 +150,17 @@ class MotionController(Node):
                                "/arm_controller/follow_joint_trajectory")
         self.declare_parameter("planning_time", 5.0)
         self.declare_parameter("planning_attempts", 5)
-        self.declare_parameter("default_velocity_scaling", 0.3)
-        self.declare_parameter("default_acceleration_scaling", 0.3)
+        # 0.2, not the 0.3 that single moves manage fine. Blending is what sets
+        # this: cutting a corner adds deceleration on top of the move itself, and
+        # J5 is the joint with the least margin in this arm. Measured against
+        # Gazebo, 0.3 makes Pilz refuse to blend ("joint deceleration limit of
+        # joint_5 violated", 2.11 against a limit of 2.0) while 0.2 goes through.
+        #
+        # The 2.0 rad/s^2 limit is not arbitrary: it is the design figure from
+        # the MATLAB sizing study, so this is the arm saying it cannot chain
+        # motions as hard as it can perform them one at a time.
+        self.declare_parameter("default_velocity_scaling", 0.2)
+        self.declare_parameter("default_acceleration_scaling", 0.2)
         self.declare_parameter("jog_step_duration", 0.12)
         # Below this radius the cylindrical/spherical angle is ill-conditioned:
         # the TCP sits almost on the waist axis, where a given d_phi moves it by
@@ -203,12 +219,40 @@ class MotionController(Node):
         self._ik_client = self.create_client(GetPositionIK, "/compute_ik",
                                              callback_group=cb)
 
+        self._seq_client = ActionClient(self, MoveGroupSequence,
+                                        "/sequence_move_group", callback_group=cb)
+        self._route_client = self.create_client(LoadRoute, "/route_manager/load_route",
+                                                callback_group=cb)
+        self._tool_client = self.create_client(ToolCommand, "/tool_manager/command",
+                                               callback_group=cb)
+
+        self._playback_pub = self.create_publisher(PlaybackState, "/playback_state", 10)
+
         self._server = ActionServer(
             self, MoveToPosition, "move_to_position",
             execute_callback=self._execute_goal,
             goal_callback=self._accept_goal,
             cancel_callback=lambda _: CancelResponse.ACCEPT,
             callback_group=cb)
+        self._route_server = ActionServer(
+            self, ExecuteRoute, "execute_route",
+            execute_callback=self._execute_route,
+            goal_callback=self._accept_route,
+            cancel_callback=lambda _: CancelResponse.ACCEPT,
+            callback_group=cb)
+        self.create_service(SetPlayback, "~/set_playback", self._srv_playback,
+                            callback_group=cb)
+
+        # Playback state, shared with whoever is watching. PAUSED still counts as
+        # motion in progress: the route is loaded and holding its place.
+        self._pb_state = PlaybackState.STATE_IDLE
+        self._pb_route = ""
+        self._pb_index = 0
+        self._pb_total = 0
+        self._pb_laps = 0
+        self._pb_stop = False
+        self._pb_paused = threading.Event()
+        self._pb_paused.set()          # set = running, clear = paused
 
         self._publish_active(False)
         self.create_timer(1.0, self._republish_active, callback_group=cb)
@@ -317,13 +361,38 @@ class MotionController(Node):
             return joints
 
         if req.target_type == MoveToPosition.Goal.TARGET_WAYPOINT:
-            result.error_code = MoveToPosition.Result.ERROR_UNKNOWN_WAYPOINT
-            result.message = ("waypoint goals need route_manager, which does not "
-                              "exist yet")
-            return None
+            joints = await self._waypoint_joints(req.waypoint_name)
+            if joints is None:
+                result.error_code = MoveToPosition.Result.ERROR_UNKNOWN_WAYPOINT
+                result.message = f"no reachable waypoint named '{req.waypoint_name}'"
+                return None
+            return joints
 
         result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
         result.message = f"unknown target type {req.target_type}"
+        return None
+
+    async def _waypoint_joints(self, name):
+        """Find a taught point by name, anywhere in the library.
+
+        Only taught points resolve this way: a programmed one is a pose against
+        a work frame, and answering it here would mean guessing which frame the
+        caller meant."""
+        if "/" in name:
+            route_name, point_name = name.split("/", 1)
+        else:
+            route_name, point_name = "", name
+        if not route_name or not self._route_client.wait_for_service(timeout_sec=2.0):
+            return None
+        req = LoadRoute.Request()
+        req.route_name = route_name
+        res = await self._route_client.call_async(req)
+        if res is None or not res.success:
+            return None
+        for s in res.steps:
+            if (s.kind == RouteStep.KIND_MOVE and s.point.name == point_name
+                    and s.point.target_kind == Waypoint.TARGET_JOINTS):
+                return list(s.point.joint_positions)
         return None
 
     def _pose_in_cartesian(self, req):
@@ -418,6 +487,341 @@ class MotionController(Node):
             return False, MoveToPosition.Result.ERROR_NO_PLAN, f"planning failed ({val})"
         return (False, MoveToPosition.Result.ERROR_EXECUTION_FAILED,
                 f"execution failed ({val})")
+
+
+    # ------------------------------------------------------------------
+    # Routes
+    # ------------------------------------------------------------------
+    def _accept_route(self, goal):
+        why = self._permitted("route")
+        if why:
+            self._log(EventLog.LEVEL_WARN, f"route refused: {why}")
+            return GoalResponse.REJECT
+        if self._pb_state != PlaybackState.STATE_IDLE:
+            self._log(EventLog.LEVEL_WARN, "a route is already loaded")
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    async def _execute_route(self, handle):
+        req = handle.request
+        result = ExecuteRoute.Result()
+        self._pb_stop = False
+        self._pb_paused.set()
+        self._publish_active(True)
+        t0 = self.get_clock().now()
+
+        try:
+            steps = await self._fetch_route(req.route_name, result)
+            if steps is None:
+                handle.abort()
+                return result
+
+            # Resolve every move to joint values BEFORE starting. A route that
+            # cannot be flown should say so up front, with all its bad points at
+            # once, instead of stopping halfway through and being discovered one
+            # failure per run.
+            resolved, bad = await self._resolve_steps(steps)
+            if bad:
+                result.success = False
+                result.error_code = ExecuteRoute.Result.ERROR_NO_PLAN
+                result.message = ("route cannot be flown: " + "; ".join(bad))
+                self._log(EventLog.LEVEL_ERROR, result.message)
+                handle.abort()
+                return result
+
+            self._pb_route = req.route_name
+            self._pb_total = sum(1 for s in steps if s.kind == RouteStep.KIND_MOVE)
+            self._pb_laps = 0
+            self._set_playback(PlaybackState.STATE_PLAYING)
+
+            laps = 0
+            while True:
+                ok, msg, idx = await self._run_once(handle, steps, resolved, req)
+                if not ok:
+                    result.success = False
+                    result.message = msg
+                    result.failed_at_index = idx
+                    result.error_code = (ExecuteRoute.Result.ERROR_CANCELLED
+                                         if self._pb_stop
+                                         else ExecuteRoute.Result.ERROR_EXECUTION_FAILED)
+                    handle.abort()
+                    return result
+                laps += 1
+                self._pb_laps = laps
+                if not req.loop or self._pb_stop:
+                    break
+
+            result.success = True
+            result.error_code = ExecuteRoute.Result.ERROR_NONE
+            result.message = f"route '{req.route_name}' finished"
+            result.points_completed = self._pb_total
+            result.laps_completed = laps
+            result.execution_time = (self.get_clock().now() - t0).nanoseconds / 1e9
+            handle.succeed()
+            self._log(EventLog.LEVEL_INFO, result.message)
+            return result
+        finally:
+            self._set_playback(PlaybackState.STATE_IDLE)
+            self._pb_route = ""
+            self._publish_active(False)
+
+    async def _fetch_route(self, name, result):
+        if not self._route_client.wait_for_service(timeout_sec=3.0):
+            result.error_code = ExecuteRoute.Result.ERROR_UNKNOWN_ROUTE
+            result.message = "route_manager is not running"
+            return None
+        req = LoadRoute.Request()
+        req.route_name = name
+        res = await self._route_client.call_async(req)
+        if res is None or not res.success:
+            result.error_code = ExecuteRoute.Result.ERROR_UNKNOWN_ROUTE
+            result.message = res.message if res else "route_manager did not answer"
+            return None
+        if res.invalid_indices:
+            result.error_code = ExecuteRoute.Result.ERROR_NO_PLAN
+            result.message = ("route holds unusable steps: "
+                              + "; ".join(res.invalid_reasons))
+            return None
+        if not res.steps:
+            result.error_code = ExecuteRoute.Result.ERROR_EMPTY_ROUTE
+            result.message = f"route '{name}' has no steps"
+            return None
+        return list(res.steps)
+
+    async def _resolve_steps(self, steps):
+        """Turn every move into joint values, carrying the inheritance forward.
+
+        A point may leave out its position or its orientation, meaning "do not
+        move" or "do not turn". The missing half comes from the PREVIOUS point
+        rather than from the planner, so the same file flies the same way twice;
+        letting the planner choose could reach a point with the tool rolled
+        differently on another run."""
+        resolved = {}
+        bad = []
+
+        pose = self._tcp_pose()          # where the arm is, for the first point
+        if pose is None:
+            return {}, ["no TF for the arm's current pose"]
+        cur_pos = np.array([pose.position.x, pose.position.y, pose.position.z])
+        cur_rot = quat_to_matrix(pose.orientation)
+
+        for i, s in enumerate(steps):
+            if s.kind != RouteStep.KIND_MOVE:
+                continue
+            w = s.point
+            label = w.name or f"step {i}"
+
+            if w.target_kind == Waypoint.TARGET_JOINTS:
+                if len(w.joint_positions) != len(self._joint_names):
+                    bad.append(f"'{label}': wrong number of joint values")
+                    continue
+                resolved[i] = list(w.joint_positions)
+                # A taught point moves the arm somewhere this loop cannot know
+                # without forward kinematics, so inheritance restarts from the
+                # next pose the route states explicitly.
+                continue
+
+            pos = cur_pos if not w.has_position else self._point_position(w)
+            rot = cur_rot if not w.has_orientation else rpy_to_matrix(
+                w.orientation_rpy.x, w.orientation_rpy.y, w.orientation_rpy.z)
+            if pos is None:
+                bad.append(f"'{label}': unknown coordinate system")
+                continue
+
+            target = PoseStamped()
+            target.header.frame_id = w.work_frame or self._base
+            target.pose.position.x, target.pose.position.y, target.pose.position.z = (
+                float(v) for v in pos)
+            qx, qy, qz, qw = matrix_to_quat(rot)
+            target.pose.orientation.x = qx
+            target.pose.orientation.y = qy
+            target.pose.orientation.z = qz
+            target.pose.orientation.w = qw
+
+            joints = await self._solve_ik(target)
+            if joints is None:
+                bad.append(f"'{label}': no IK solution")
+                continue
+            resolved[i] = joints
+            cur_pos, cur_rot = pos, rot
+
+        return resolved, bad
+
+    def _point_position(self, w):
+        """The point's position in cartesian, whatever system it was written in."""
+        p = np.array([w.position.x, w.position.y, w.position.z])
+        if w.coordinates == Waypoint.COORD_CARTESIAN:
+            return p
+        if w.coordinates == Waypoint.COORD_CYLINDRICAL:
+            return cyl_to_cart(p[0], p[1], p[2])
+        if w.coordinates == Waypoint.COORD_SPHERICAL:
+            return sph_to_cart(p[0], p[1], p[2])
+        return None
+
+    @staticmethod
+    def _segments(steps):
+        """Cut the route at every tool action.
+
+        Consecutive moves fly as one blended sequence; an action ends a segment
+        because the arm has to be still for it."""
+        out, run = [], []
+        for i, s in enumerate(steps):
+            if s.kind == RouteStep.KIND_TOOL:
+                if run:
+                    out.append(("move", run))
+                    run = []
+                out.append(("tool", [i]))
+            else:
+                run.append(i)
+        if run:
+            out.append(("move", run))
+        return out
+
+    async def _run_once(self, handle, steps, resolved, req):
+        done = 0
+        for kind, idx in self._segments(steps):
+            if self._pb_stop or handle.is_cancel_requested:
+                return False, "stopped", done
+
+            # Pausing holds BETWEEN segments, not mid-trajectory: interrupting a
+            # planned motion would leave the arm somewhere the plan never
+            # described.
+            self._pb_paused.wait()
+
+            if self._permitted("route"):
+                return False, "authority withdrawn mid-route", done
+
+            if kind == "tool":
+                s = steps[idx[0]]
+                ok, msg = await self._do_tool(s)
+                if not ok:
+                    return False, msg, done
+                continue
+
+            ok, msg = await self._do_segment(steps, resolved, idx, req)
+            if not ok:
+                return False, msg, done
+            done += len(idx)
+            self._pb_index = done
+            self._publish_playback()
+            self._publish_route_feedback(handle, steps, idx[-1], done)
+
+        return True, "", done
+
+    async def _do_segment(self, steps, resolved, idx, req):
+        if not self._seq_client.wait_for_server(timeout_sec=3.0):
+            return False, "/sequence_move_group is not available"
+
+        seq = MotionSequenceRequest()
+        for n, i in enumerate(idx):
+            s = steps[i]
+            item = MotionSequenceItem()
+            item.req.group_name = self._group
+            item.req.allowed_planning_time = self._plan_time
+            item.req.max_velocity_scaling_factor = (
+                s.point.velocity_scaling or req.velocity_scaling or self._def_vel)
+            item.req.max_acceleration_scaling_factor = (
+                s.point.acceleration_scaling or req.acceleration_scaling or self._def_acc)
+            item.req.planner_id = {RouteStep.MOTION_PTP: "PTP",
+                                   RouteStep.MOTION_LIN: "LIN",
+                                   RouteStep.MOTION_CIRC: "CIRC"}.get(s.motion_type, "PTP")
+            item.req.pipeline_id = "pilz_industrial_motion_planner"
+
+            c = Constraints()
+            for name, pos in zip(self._joint_names, resolved[i]):
+                jc = JointConstraint()
+                jc.joint_name = name
+                jc.position = float(pos)
+                jc.tolerance_above = 0.005
+                jc.tolerance_below = 0.005
+                jc.weight = 1.0
+                c.joint_constraints.append(jc)
+            item.req.goal_constraints = [c]
+
+            # The LAST item of a sequence must not blend: there is no following
+            # motion to blend into, and Pilz rejects the sequence if it does.
+            item.blend_radius = 0.0 if n == len(idx) - 1 else float(s.blend_radius)
+            seq.items.append(item)
+
+        goal = MoveGroupSequence.Goal()
+        goal.request = seq
+        gh = await self._seq_client.send_goal_async(goal)
+        if not gh.accepted:
+            return False, "sequence rejected by move_group"
+        res = await gh.get_result_async()
+        val = res.result.response.error_code.val
+        if val != MoveItErrorCodes.SUCCESS:
+            return False, f"segment failed ({val})"
+        return True, ""
+
+    async def _do_tool(self, step):
+        if not self._tool_client.wait_for_service(timeout_sec=3.0):
+            return False, "tool_manager is not running"
+        req = ToolCommand.Request()
+        req.action = step.action
+        req.value = step.value
+        req.wait_for_completion = step.wait_for_completion
+        res = await self._tool_client.call_async(req)
+        if res is None:
+            return False, "tool_manager did not answer"
+        if not res.success:
+            return False, res.message
+        self._log(EventLog.LEVEL_INFO, f"tool: {res.message}")
+        return True, ""
+
+    # ------------------------------------------------------------------
+    # Playback
+    # ------------------------------------------------------------------
+    def _srv_playback(self, req, res):
+        if self._pb_state == PlaybackState.STATE_IDLE and req.command != SetPlayback.Request.CMD_STOP:
+            res.success, res.message = False, "no route loaded"
+            res.state = self._pb_state
+            return res
+
+        if req.command == SetPlayback.Request.CMD_PAUSE:
+            self._pb_paused.clear()
+            self._set_playback(PlaybackState.STATE_PAUSED)
+            res.success, res.message = True, "paused"
+        elif req.command == SetPlayback.Request.CMD_PLAY:
+            self._pb_paused.set()
+            self._set_playback(PlaybackState.STATE_PLAYING)
+            res.success, res.message = True, "playing"
+        elif req.command == SetPlayback.Request.CMD_STOP:
+            # Stop is an operating decision, not an estop: the route is dropped
+            # and the state goes back to idle, with no latch to clear.
+            self._pb_stop = True
+            self._pb_paused.set()          # release a paused loop so it can exit
+            res.success, res.message = True, "stopping"
+        else:
+            res.success, res.message = False, f"unknown command {req.command}"
+        res.state = self._pb_state
+        return res
+
+    def _set_playback(self, state):
+        self._pb_state = state
+        self._publish_playback()
+
+    def _playback_msg(self):
+        m = PlaybackState()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.state = self._pb_state
+        m.route_name = self._pb_route
+        m.current_index = self._pb_index
+        m.total_points = self._pb_total
+        m.laps_completed = self._pb_laps
+        m.route_progress = (self._pb_index / self._pb_total) if self._pb_total else 0.0
+        return m
+
+    def _publish_playback(self):
+        self._playback_pub.publish(self._playback_msg())
+
+    def _publish_route_feedback(self, handle, steps, last_idx, done):
+        fb = ExecuteRoute.Feedback()
+        fb.playback = self._playback_msg()
+        fb.current_name = steps[last_idx].point.name
+        fb.phase = ExecuteRoute.Feedback.PHASE_EXECUTING
+        fb.leg_progress = 1.0
+        handle.publish_feedback(fb)
 
     # ------------------------------------------------------------------
     # Jog

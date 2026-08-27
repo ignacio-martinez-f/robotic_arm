@@ -26,6 +26,7 @@ WHY IT VALIDATES ON LOAD
   that into a marked row instead of a mystery.
 """
 
+import math
 import os
 import re
 import tempfile
@@ -40,7 +41,9 @@ from rclpy.node import Node
 from builtin_interfaces.msg import Time
 from sensor_msgs.msg import JointState
 
-from sim_interfaces.msg import EventLog, RouteSummary, Waypoint
+from geometry_msgs.msg import Vector3
+
+from sim_interfaces.msg import EventLog, RouteStep, RouteSummary, Waypoint
 from sim_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
                                 SetLibraryPath)
 
@@ -61,6 +64,8 @@ class Route:
         self.acceleration_scaling = acceleration_scaling
         self.recorded_at = recorded_at or datetime.now().isoformat(timespec="seconds")
         self.points = points or []          # list of dicts
+        self.mtime = 0.0                    # of the file it came from
+        self.file = ""
 
     def to_yaml(self):
         return {
@@ -84,8 +89,10 @@ class Route:
         )
 
     def index_of(self, point_name):
+        """Index of a named move step. Action steps carry no name, so they are
+        addressed by position and skipped here."""
         for i, p in enumerate(self.points):
-            if p.get("name") == point_name:
+            if not p.get("action") and p.get("name") == point_name:
                 return i
         return -1
 
@@ -167,6 +174,8 @@ class RouteManager(Node):
                     route = Route.from_yaml(data)
                     if not route.name:
                         route.name = os.path.splitext(fn)[0]
+                    route.mtime = os.path.getmtime(full)
+                    route.file = full
                     self._routes[route.name] = route
                 except Exception as exc:
                     # One unreadable file must not cost the whole library.
@@ -175,6 +184,42 @@ class RouteManager(Node):
 
     def _file_for(self, name):
         return os.path.join(self._path, f"{name}.yaml")
+
+    def _refresh(self, name=None):
+        """Re-read from disk anything that changed underneath us.
+
+        Routes are meant to be written by hand as well as taught, so the file is
+        the truth and this cache is only a copy. Without this a route edited in
+        an editor would keep serving the version loaded at startup, and the
+        operator would be debugging a file the system never read."""
+        if not os.path.isdir(self._path):
+            return
+        on_disk = {f[:-5] for f in os.listdir(self._path) if f.endswith(".yaml")}
+        known = set(self._routes)
+
+        # A file that appeared or vanished changes the catalogue.
+        if on_disk != known:
+            self._rescan()
+            return
+
+        targets = [name] if name else list(self._routes)
+        for n in targets:
+            route = self._routes.get(n)
+            if route is None:
+                continue
+            try:
+                if os.path.getmtime(route.file) <= route.mtime:
+                    continue
+                with open(route.file, encoding="utf-8") as fh:
+                    data = yaml.safe_load(fh) or {}
+                fresh = Route.from_yaml(data)
+                fresh.name = fresh.name or n
+                fresh.mtime = os.path.getmtime(route.file)
+                fresh.file = route.file
+                self._routes[fresh.name] = fresh
+                self.get_logger().info(f"'{fresh.name}' reloaded: the file changed")
+            except Exception as exc:
+                self.get_logger().error(f"cannot reload '{n}': {exc}")
 
     def _write(self, route):
         """Write a route atomically.
@@ -193,6 +238,8 @@ class RouteManager(Node):
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, target)
+            route.file = target
+            route.mtime = os.path.getmtime(target)
         except Exception:
             if os.path.exists(tmp):
                 os.unlink(tmp)
@@ -226,8 +273,23 @@ class RouteManager(Node):
     # ------------------------------------------------------------------
     # Validation
     # ------------------------------------------------------------------
-    def _check_point(self, positions):
-        """Return a reason if this point no longer fits the model, else ''."""
+    def _check_step(self, d):
+        """Return a reason this step will not work, or '' if it is fine.
+
+        Only what arithmetic can settle. Whether a PROGRAMMED pose is reachable
+        needs the kinematics, which this node does not have; motion_controller
+        checks those before it starts and reports them the same way."""
+        if d.get("action"):
+            # Whether the fitted tool supports it is tool_manager's business,
+            # and the tool may well be swapped between now and running the route.
+            return ""
+
+        positions = d.get("joint_positions")
+        if not positions:
+            if d.get("position") is None and d.get("orientation_rpy") is None:
+                return "says neither where to go nor how to turn"
+            return ""
+
         if len(positions) != len(self._joint_names):
             return (f"has {len(positions)} joint values, the model has "
                     f"{len(self._joint_names)}")
@@ -254,10 +316,15 @@ class RouteManager(Node):
             return res
 
         route = self._routes.get(req.route_name) or Route(name=req.route_name)
+        # Teaching writes the SAME format a hand-written route uses: a move step
+        # with joint values. The only difference between teaching and
+        # programming is which fields end up filled.
         point = {
             "name": req.point_name,
+            "motion": "PTP",
             "joint_positions": [float(p) for p in positions],
             "description": req.description,
+            "blend_radius": 0.0,
             "velocity_scaling": 0.0,
             "acceleration_scaling": 0.0,
             "dwell_time": 0.0,
@@ -289,40 +356,43 @@ class RouteManager(Node):
 
         res.success = True
         res.message = f"'{req.point_name}' {where} in '{route.name}'"
-        res.saved = self._to_msg(point)
+        res.saved = self._to_msg(point).point
         self._log(EventLog.LEVEL_INFO, res.message)
         return res
 
     def _srv_load(self, req, res):
+        self._refresh(req.route_name)
         route = self._routes.get(req.route_name)
         if route is None:
             res.success, res.message = False, f"no route named '{req.route_name}'"
             return res
 
         res.summary = self._summary(route)
-        res.points = [self._to_msg(p) for p in route.points]
+        res.steps = [self._to_msg(p) for p in route.points]
 
         if not req.skip_limit_check:
             bad_idx, bad_why = [], []
             for i, p in enumerate(route.points):
-                why = self._check_point(p.get("joint_positions", []))
+                why = self._check_step(p)
                 if why:
                     bad_idx.append(i)
-                    bad_why.append(f"'{p.get('name', i)}': {why}")
+                    label = p.get("name") or p.get("action") or i
+                    bad_why.append(f"'{label}': {why}")
             res.invalid_indices = bad_idx
             res.invalid_reasons = bad_why
             if bad_idx:
                 res.success = True          # it still loads, so it can be repaired
-                res.message = (f"'{route.name}' loaded with {len(bad_idx)} point(s) "
-                               "outside the current model")
+                res.message = (f"'{route.name}' loaded with {len(bad_idx)} step(s) "
+                               "that will not work")
                 self._log(EventLog.LEVEL_WARN, res.message + ": " + "; ".join(bad_why))
                 return res
 
         res.success = True
-        res.message = f"'{route.name}': {len(route.points)} point(s)"
+        res.message = f"'{route.name}': {len(route.points)} step(s)"
         return res
 
     def _srv_list(self, req, res):
+        self._refresh()
         names = sorted(self._routes)
         if req.name_filter:
             f = req.name_filter.lower()
@@ -371,6 +441,25 @@ class RouteManager(Node):
                 self._write(route)
                 res.success, res.message = True, f"route '{route.name}' cleared"
 
+            elif op == EditRoute.Request.OP_INSERT_TOOL:
+                # This is what turns a taught route into a working one: teach the
+                # positions by moving the arm, then drop the gripper actions in
+                # between. Nothing here checks the action against the fitted
+                # tool, since the tool may well be swapped before the route runs.
+                if not req.step.action:
+                    res.success, res.message = False, "no action given"
+                    return res
+                step = {
+                    "action": req.step.action,
+                    "value": float(req.step.value),
+                    "wait": bool(req.step.wait_for_completion),
+                }
+                j = min(int(req.new_index), len(route.points))
+                route.points.insert(j, step)
+                self._write(route)
+                res.success = True
+                res.message = f"action '{req.step.action}' inserted at {j}"
+
             else:
                 res = self._edit_point(req, res, route, op)
                 if not res.success:
@@ -414,9 +503,14 @@ class RouteManager(Node):
         elif op == EditRoute.Request.OP_UPDATE_POINT:
             # Timing only. Joint positions are re-taught through SaveWaypoint,
             # which reads them off the arm instead of trusting the caller.
-            route.points[i]["dwell_time"] = float(req.point.dwell_time)
-            route.points[i]["velocity_scaling"] = float(req.point.velocity_scaling)
-            route.points[i]["acceleration_scaling"] = float(req.point.acceleration_scaling)
+            route.points[i]["dwell_time"] = float(req.step.point.dwell_time)
+            route.points[i]["velocity_scaling"] = float(req.step.point.velocity_scaling)
+            route.points[i]["acceleration_scaling"] = float(req.step.point.acceleration_scaling)
+            route.points[i]["blend_radius"] = float(req.step.blend_radius)
+            if req.step.motion_type in (RouteStep.MOTION_PTP, RouteStep.MOTION_LIN,
+                                        RouteStep.MOTION_CIRC):
+                route.points[i]["motion"] = {v: k for k, v in
+                                             self.MOTION_NAMES.items()}[req.step.motion_type]
             res.success, res.message = True, f"point '{req.point_name}' updated"
 
         else:
@@ -454,14 +548,75 @@ class RouteManager(Node):
     # ------------------------------------------------------------------
     # Conversions
     # ------------------------------------------------------------------
-    def _to_msg(self, p):
-        w = Waypoint()
-        w.name = p.get("name", "")
-        w.joint_positions = [float(v) for v in p.get("joint_positions", [])]
-        w.velocity_scaling = float(p.get("velocity_scaling", 0.0) or 0.0)
-        w.acceleration_scaling = float(p.get("acceleration_scaling", 0.0) or 0.0)
-        w.dwell_time = float(p.get("dwell_time", 0.0) or 0.0)
-        return w
+    #  The YAML is written for people and the message for machines, so the two
+    #  differ where that matters: angles are degrees on disk and radians on the
+    #  wire, because nobody reasons in radians while typing a route.
+    MOTION_NAMES = {"PTP": RouteStep.MOTION_PTP,
+                    "LIN": RouteStep.MOTION_LIN,
+                    "CIRC": RouteStep.MOTION_CIRC}
+    COORD_NAMES = {"CARTESIAN": Waypoint.COORD_CARTESIAN,
+                   "CYLINDRICAL": Waypoint.COORD_CYLINDRICAL,
+                   "SPHERICAL": Waypoint.COORD_SPHERICAL}
+
+    def _to_msg(self, d):
+        """One YAML entry -> RouteStep."""
+        s = RouteStep()
+        if d.get("action"):
+            s.kind = RouteStep.KIND_TOOL
+            s.action = str(d["action"])
+            s.value = float(d.get("value", 0.0) or 0.0)
+            s.wait_for_completion = bool(d.get("wait", True))
+            return s
+
+        s.kind = RouteStep.KIND_MOVE
+        s.motion_type = self.MOTION_NAMES.get(str(d.get("motion", "PTP")).upper(),
+                                              RouteStep.MOTION_PTP)
+        s.blend_radius = float(d.get("blend_radius", 0.0) or 0.0)
+        aux = d.get("aux_position")
+        if aux:
+            s.aux_position = Vector3(x=float(aux.get("x", 0.0)),
+                                     y=float(aux.get("y", 0.0)),
+                                     z=float(aux.get("z", 0.0)))
+
+        w = s.point
+        w.name = d.get("name", "")
+        w.description = d.get("description", "")
+        w.velocity_scaling = float(d.get("velocity_scaling", 0.0) or 0.0)
+        w.acceleration_scaling = float(d.get("acceleration_scaling", 0.0) or 0.0)
+        w.dwell_time = float(d.get("dwell_time", 0.0) or 0.0)
+
+        joints = d.get("joint_positions")
+        if joints:
+            w.target_kind = Waypoint.TARGET_JOINTS
+            w.joint_positions = [float(v) for v in joints]
+            return s
+
+        w.target_kind = Waypoint.TARGET_POSE
+        w.work_frame = d.get("work_frame", "") or ""
+        w.coordinates = self.COORD_NAMES.get(str(d.get("coordinates", "CARTESIAN")).upper(),
+                                             Waypoint.COORD_CARTESIAN)
+        pos = d.get("position")
+        if pos is not None:
+            w.has_position = True
+            keys = (("x", "y", "z") if w.coordinates == Waypoint.COORD_CARTESIAN
+                    else ("rho", "phi", "z") if w.coordinates == Waypoint.COORD_CYLINDRICAL
+                    else ("r", "theta", "phi"))
+            vals = [float(pos.get(k, 0.0)) for k in keys]
+            # Angular components are degrees on disk.
+            if w.coordinates == Waypoint.COORD_CYLINDRICAL:
+                vals[1] = math.radians(vals[1])
+            elif w.coordinates == Waypoint.COORD_SPHERICAL:
+                vals[1] = math.radians(vals[1])
+                vals[2] = math.radians(vals[2])
+            w.position = Vector3(x=vals[0], y=vals[1], z=vals[2])
+        rpy = d.get("orientation_rpy")
+        if rpy is not None:
+            w.has_orientation = True
+            w.orientation_rpy = Vector3(
+                x=math.radians(float(rpy.get("roll", 0.0))),
+                y=math.radians(float(rpy.get("pitch", 0.0))),
+                z=math.radians(float(rpy.get("yaw", 0.0))))
+        return s
 
     def _summary(self, route):
         s = RouteSummary()
