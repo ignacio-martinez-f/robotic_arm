@@ -1,0 +1,11 @@
+# Fetch a route's points.
+#
+# The GUI calls it to fill the route table; motion_controller calls it when an
+# ExecuteRoute goal starts. Reading a route never moves the arm.
+
+string route_name
+---
+bool success
+string message          # already localised
+RouteSummary summary
+Waypoint[] points

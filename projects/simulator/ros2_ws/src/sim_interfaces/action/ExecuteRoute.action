@@ -1,0 +1,59 @@
+# Play back a stored route, point by point.
+#
+# Separate from MoveToPosition because a route is not a bigger goal: it runs for
+# minutes, it has to be pausable and resumable mid-way, and its feedback is
+# "which point am I on", not "how far along this trajectory". Folding it into
+# the single-goal action would have left both with fields the other ignores.
+#
+# motion_controller serves this and owns the sequencing. It plans one leg at a
+# time, with LOOKAHEAD: while leg N executes, leg N+1 is already being planned,
+# so the arm does not stall between points waiting on the planner.
+#
+# The route travels as a name, not as a list of points: route_manager is the
+# store and motion_controller fetches from it. route_manager NEVER executes
+# anything, which keeps "who moves the arm" answerable with one node.
+
+# =========================== GOAL ===========================
+string route_name
+
+bool loop                          # repeat until cancelled
+uint32 start_index                 # resume from a point other than the first
+
+float64 velocity_scaling           # overrides the route default; 0 keeps it
+float64 acceleration_scaling       # overrides the route default; 0 keeps it
+
+---
+# =========================== RESULT ===========================
+bool success
+
+uint8 ERROR_NONE=0
+uint8 ERROR_NOT_AUTHORISED=1
+uint8 ERROR_UNKNOWN_ROUTE=2
+uint8 ERROR_EMPTY_ROUTE=3
+uint8 ERROR_NO_PLAN=4              # a leg could not be planned
+uint8 ERROR_EXECUTION_FAILED=5
+uint8 ERROR_ESTOP=6
+uint8 ERROR_CANCELLED=7
+uint8 error_code
+
+string message                     # already localised
+uint32 points_completed
+uint32 laps_completed
+float64 execution_time             # [s]
+uint32 failed_at_index             # which point stopped it; only meaningful on failure
+
+---
+# =========================== FEEDBACK ===========================
+uint32 current_index               # point being travelled to
+string current_name                # its name, so the GUI can highlight the row
+uint32 total_points
+uint32 laps_completed
+
+uint8 PHASE_PLANNING=0
+uint8 PHASE_EXECUTING=1
+uint8 PHASE_DWELLING=2             # sitting out a point's dwell_time
+uint8 PHASE_PAUSED=3
+uint8 phase
+
+float64 leg_progress               # [0, 1] within the current leg
+float64 route_progress             # [0, 1] over the whole route

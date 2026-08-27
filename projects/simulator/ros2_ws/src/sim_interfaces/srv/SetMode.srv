@@ -1,0 +1,13 @@
+# Ask mode_manager to change the operating mode.
+#
+# A request, not an order: mode_manager may refuse. Dropping into MODE_AUTO
+# while the arm is mid-jog, or leaving MODE_ESTOP without a rearm, are refused
+# with a reason rather than silently ignored, so the operator learns why.
+
+uint8 mode              # SystemState.MODE_*
+bool force              # skip the "is it safe to switch now" checks.
+                        # For commissioning; the GUI should not offer it.
+---
+bool success
+string message          # already localised; on refusal, why
+uint8 current_mode       # the mode in force after the call, granted or not

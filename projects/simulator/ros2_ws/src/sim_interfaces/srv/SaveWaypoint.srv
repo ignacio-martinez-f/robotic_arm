@@ -1,0 +1,14 @@
+# Record where the arm is right now as a named point.
+#
+# route_manager reads /joint_states itself rather than taking positions in the
+# request: teaching means "save exactly where it is", and a caller that passes
+# its own numbers can pass stale ones.
+
+string route_name       # created if it does not exist
+string point_name       # replaced if it already exists in that route
+uint32 insert_index     # position within the route; 0xFFFFFFFF appends
+string description
+---
+bool success
+string message          # already localised
+Waypoint saved          # as stored, including the positions that were captured

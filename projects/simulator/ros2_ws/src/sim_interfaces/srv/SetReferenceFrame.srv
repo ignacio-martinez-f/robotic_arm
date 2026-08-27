@@ -1,0 +1,13 @@
+# Choose the frame that jog steps and cartesian goals are expressed in.
+#
+# This is what makes "absolute or relative" an operator decision instead of a
+# code change. base_link jogs along world axes; end_efector or a tool frame jogs
+# along the tool, so fitting a different tool changes how the sticks behave
+# without touching a node.
+
+string frame_id         # must exist in TF: base_link, end_efector, a tool frame
+---
+bool success
+string message          # already localised
+string active_frame     # in force after the call
+string[] available      # frames the operator may pick from, to fill a combo box

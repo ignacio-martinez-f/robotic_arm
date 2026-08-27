@@ -1,0 +1,75 @@
+# Move the arm to ONE target and report when it gets there.
+#
+# This is the "goal" channel. It is deliberately separate from JogStep: a goal
+# is a destination that is planned, executed and reported on, while a jog is a
+# throwaway increment. Their latency, their cancellation policy and their
+# failure modes are all different, so keeping them apart avoids a single
+# interface that serves neither well.
+#
+# One action with a discriminated target type, rather than three actions, so
+# that mode_manager has ONE place to authorise motion and motion_controller has
+# one queue to serialise. The three ways of naming a destination differ only in
+# how the destination is written down.
+#
+# Only motion_controller serves this action. It plans through move_group and
+# executes through the joint trajectory controller, which is the same path in
+# simulation and on the real arm.
+
+# =========================== GOAL ===========================
+uint8 TARGET_JOINTS=0     # joint_positions below. No IK, no ambiguity.
+uint8 TARGET_POSE=1       # pose below, solved by IK.
+uint8 TARGET_WAYPOINT=2   # waypoint_name below, fetched from route_manager.
+uint8 target_type
+
+float64[] joint_positions          # [rad] TARGET_JOINTS
+
+geometry_msgs/PoseStamped pose     # TARGET_POSE.
+                                   # header.frame_id selects the reference:
+                                   #   base_link   -> absolute pose
+                                   #   end_efector -> offset from where it is now
+                                   #   <tool>      -> offset along the fitted tool
+                                   # Same convention as JogStep, so "absolute vs
+                                   # relative" means one thing across the system.
+
+string waypoint_name               # TARGET_WAYPOINT
+
+# Fractions of the limits in the URDF. 0 means "use the node default", so a
+# caller that does not care about speed can leave both alone.
+float64 velocity_scaling           # (0, 1]
+float64 acceleration_scaling       # (0, 1]
+
+bool cartesian_path                # true  -> keep the TCP on a straight line
+                                   # false -> free planning, may swing wide
+                                   # Straight-line motion can fail where free
+                                   # planning succeeds; that is the trade the
+                                   # caller is making.
+
+---
+# =========================== RESULT ===========================
+bool success
+
+uint8 ERROR_NONE=0
+uint8 ERROR_NOT_AUTHORISED=1       # mode_manager did not allow it
+uint8 ERROR_NO_PLAN=2              # the planner found no path
+uint8 ERROR_IK_FAILED=3            # the pose is out of reach or unsolvable
+uint8 ERROR_EXECUTION_FAILED=4     # planned fine, the arm did not follow
+uint8 ERROR_ESTOP=5                # stopped mid-flight by an estop
+uint8 ERROR_CANCELLED=6            # cancelled by the operator
+uint8 ERROR_UNKNOWN_WAYPOINT=7     # route_manager has no point by that name
+uint8 error_code
+
+string message                     # already localised, ready for the log pane
+float64[] final_joint_positions    # [rad] where the arm actually ended up
+float64 execution_time             # [s]
+
+---
+# =========================== FEEDBACK ===========================
+uint8 PHASE_PLANNING=0
+uint8 PHASE_EXECUTING=1
+uint8 phase
+
+float64 progress                   # [0, 1] along the planned trajectory.
+                                   # Stays 0 while planning: there is nothing to
+                                   # measure progress against until a path exists.
+float64[] current_joint_positions  # [rad]
+float64 distance_remaining         # [m] TCP distance left to travel

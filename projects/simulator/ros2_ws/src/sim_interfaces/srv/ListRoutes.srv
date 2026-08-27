@@ -1,0 +1,10 @@
+# Catalogue of stored routes, without their points.
+#
+# Summaries only, so opening the route menu stays cheap no matter how many
+# points the routes hold.
+
+string name_filter      # empty for all
+---
+bool success
+string message          # already localised
+RouteSummary[] routes
