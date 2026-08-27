@@ -18,10 +18,17 @@ bool skip_limit_check    # load without checking, e.g. to repair a route whose
 bool success
 string message           # already localised
 RouteSummary summary
-Waypoint[] points
+RouteStep[] steps
 
-# Points that fall outside the current model, by index into points[]. Empty
-# when the route is fine. motion_controller refuses to play a route while this
-# is non-empty; the GUI can colour those rows so they can be re-taught.
+# Steps that will not work, by index into steps[]. Empty when the route is fine.
+#
+# route_manager checks what it can with arithmetic: joint values against the
+# limits. It cannot tell whether a PROGRAMMED pose is reachable, since that
+# needs the kinematics, so motion_controller checks those before it starts and
+# reports them the same way. Between the two, every bad point is found in one
+# pass instead of one per failed run.
+#
+# The reason names the point, not a line number: a name survives editing the
+# file and can be searched for, a line number goes stale on the first comment.
 uint32[] invalid_indices
 string[] invalid_reasons  # one per index, already localised

@@ -13,7 +13,8 @@
 uint8 OP_DELETE_POINT=0    # route_name + point_name
 uint8 OP_MOVE_POINT=1      # route_name + point_name + new_index (reorder)
 uint8 OP_RENAME_POINT=2    # route_name + point_name + new_name
-uint8 OP_UPDATE_POINT=3    # route_name + point_name + point (dwell, scalings)
+uint8 OP_UPDATE_POINT=3    # route_name + point_name + step (timing, blending)
+uint8 OP_INSERT_TOOL=7     # route_name + step (a KIND_TOOL action) + new_index
 uint8 OP_DELETE_ROUTE=4    # route_name
 uint8 OP_RENAME_ROUTE=5    # route_name + new_name
 uint8 OP_CLEAR_ROUTE=6     # route_name, keeps the route, drops its points
@@ -23,10 +24,11 @@ string route_name
 string point_name          # ignored by the route-level operations
 string new_name            # OP_RENAME_*
 uint32 new_index           # OP_MOVE_POINT
-Waypoint point             # OP_UPDATE_POINT. Joint positions are IGNORED:
-                           # re-teaching a position is what SaveWaypoint is for,
-                           # and it reads them from the arm rather than trusting
-                           # numbers that may be stale.
+RouteStep step             # OP_UPDATE_POINT and OP_INSERT_TOOL.
+                           # On update, joint positions are IGNORED: re-teaching
+                           # a position is what SaveWaypoint is for, and it reads
+                           # them from the arm rather than trusting numbers that
+                           # may be stale. Timing and blending do come from here.
 ---
 bool success
 string message             # already localised

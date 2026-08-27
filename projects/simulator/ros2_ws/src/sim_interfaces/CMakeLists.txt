@@ -14,6 +14,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Waypoint.msg"
   "msg/RouteSummary.msg"
   "msg/PlaybackState.msg"
+  "msg/RouteStep.msg"
+  "msg/ToolState.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
@@ -24,6 +26,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/ListRoutes.srv"
   "srv/EditRoute.srv"
   "srv/SetLibraryPath.srv"
+  "srv/ToolCommand.srv"
+  "srv/SetTool.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoute.action"
