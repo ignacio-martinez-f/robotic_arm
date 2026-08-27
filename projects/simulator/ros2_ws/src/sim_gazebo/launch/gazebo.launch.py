@@ -25,7 +25,6 @@ def generate_launch_description():
     ros_gz_sim = FindPackageShare("ros_gz_sim")
     model = PathJoinSubstitution([sim_pkg, "urdf", "arm.gazebo.xacro"])
 
-    include_tool = LaunchConfiguration("include_tool")
     start_rviz = LaunchConfiguration("rviz")
     gz_args = LaunchConfiguration("gz_args")
 
@@ -40,7 +39,7 @@ def generate_launch_description():
 
     robot_description = {
         "robot_description": ParameterValue(
-            Command(["xacro ", model, " include_tool:=", include_tool]),
+            Command(["xacro ", model]),
             value_type=str),
         "use_sim_time": True,
     }
@@ -68,8 +67,6 @@ def generate_launch_description():
 
     return LaunchDescription([
         set_resource_path,
-        DeclareLaunchArgument("include_tool", default_value="true",
-                              description="Attach the tricolor 3-axis tool marker"),
         DeclareLaunchArgument("rviz", default_value="false", description="Also open RViz"),
         DeclareLaunchArgument("gz_args", default_value="-r -v4 empty.sdf",
                               description="Gazebo args; use '-s -r -v1 empty.sdf' for headless"),

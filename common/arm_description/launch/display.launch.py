@@ -3,8 +3,7 @@
 Quick kinematic/visual check, equivalent to the old RViz workflow.
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import Command, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -15,20 +14,15 @@ def generate_launch_description():
     model = PathJoinSubstitution([pkg, "urdf", "arm.urdf.xacro"])
     rviz_cfg = PathJoinSubstitution([pkg, "rviz", "arm.rviz"])
 
-    include_tool = LaunchConfiguration("include_tool")
-
     # Build the model from xacro (pure model; the Gazebo layer lives in sim_gazebo).
     # ParameterValue(..., value_type=str) keeps it a string (not parsed as YAML).
     robot_description = {
         "robot_description": ParameterValue(
-            Command(["xacro ", model, " include_tool:=", include_tool]),
+            Command(["xacro ", model]),
             value_type=str)
     }
 
     return LaunchDescription([
-        DeclareLaunchArgument("include_tool", default_value="true",
-                              description="Attach the tricolor 3-axis tool marker"),
-
         Node(package="robot_state_publisher", executable="robot_state_publisher",
              output="screen", parameters=[robot_description]),
 

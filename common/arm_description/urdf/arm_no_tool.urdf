@@ -8,59 +8,51 @@
 <!--                                                                   -->
 <!-- Kinematic chain:                                                  -->
 <!--   base_link -> shoulder -> upper_arm -> elbow -> forearm ->       -->
-<!--   wrist -> end_efector -> Tool-3-axis                             -->
+<!--   wrist -> end_efector                                            -->
 <!--                                                                   -->
 <!-- Shared, hardware-agnostic model: kinematics + visual/collision      -->
 <!-- meshes + inertials + the real drivetrain limits. Used by both the    -->
 <!-- simulator (Gazebo) and the real arm (RViz2). The Gazebo/ros2_control -->
 <!-- layer lives in sim_gazebo (projects/simulator), NOT here.            -->
 <!--                                                                   -->
-<!-- Arg:                                                              -->
-<!--   include_tool (true)  : attach the tricolor 3-axis marker tool   -->
+<!-- Built from the CAD export (Ensamble_Simplificado_2) by TRANSLATION  -->
+<!-- only, so every mesh keeps its exact place in the assembly:          -->
+<!--   - the base_link origin sits ON the J1 axis, so J1 is at XY = 0,0  -->
+<!--   - every joint origin has Y = 0. The Y offsets the exporter puts   -->
+<!--     on J2/J3/J5 run along each joint own rotation axis, so dropping -->
+<!--     them changes no kinematics.                                    -->
+<!--                                                                   -->
+<!-- Joint axes follow the project convention (the exporter emits J3, J4 -->
+<!-- and J5 inverted), so the position limits keep their meaning.        -->
+<!--                                                                   -->
+<!-- Masses are the prototype ones (structure + drivetrain hardware).    -->
+<!-- Center of mass and inertia come from the CAD (structure only), the  -->
+<!-- tensor scaled by the mass ratio.                                    -->
 <!--                                                                   -->
 <!-- Flatten to plain URDF (e.g. for MATLAB importrobot):              -->
-<!--   xacro arm.urdf.xacro > arm.urdf                                -->
-<!--   xacro arm.urdf.xacro include_tool:=false > arm_no_tool.urdf    -->
+<!--   xacro arm.urdf.xacro > arm_no_tool.urdf                        -->
 <!-- ================================================================= -->
 <robot name="arm">
   <!-- ===================== MATERIALS ===================== -->
-  <material name="gray">
-    <color rgba="0.45 0.45 0.45 1.0"/>
-  </material>
-  <material name="red">
-    <color rgba="0.85 0.12 0.12 1.0"/>
-  </material>
-  <material name="orange">
-    <color rgba="0.95 0.55 0.10 1.0"/>
-  </material>
-  <material name="yellow">
-    <color rgba="0.92 0.85 0.12 1.0"/>
-  </material>
-  <material name="green">
-    <color rgba="0.20 0.70 0.25 1.0"/>
-  </material>
-  <material name="blue">
-    <color rgba="0.15 0.40 0.90 1.0"/>
-  </material>
-  <material name="cyan">
-    <color rgba="0.10 0.75 0.80 1.0"/>
+  <material name="silver">
+    <color rgba="0.75 0.75 0.75 1.0"/>
   </material>
   <!-- ===================== LINKS ===================== -->
   <link name="base_link">
     <inertial>
-      <origin rpy="0 0 0" xyz="-0.062356544 -0.001631903 0.045278903"/>
+      <origin rpy="0 0 0" xyz="-0.060447 0.000042 0.046649"/>
       <mass value="5.179"/>
-      <inertia ixx="0.0110068" ixy="0" ixz="0.00101628" iyy="0.0380322" iyz="0" izz="0.0379722"/>
+      <inertia ixx="0.0116332" ixy="1.90086e-05" ixz="0.000539843" iyy="0.0386672" iyz="-1.3306e-05" izz="0.0378803"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="0.005934 0 0"/>
+      <origin rpy="0 0 0" xyz="-0.002927 0.000089 0"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/base_link.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="gray"/>
+      <material name="silver"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0.005934 0 0"/>
+      <origin rpy="0 0 0" xyz="-0.002927 0.000089 0"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/base_link.stl" scale="0.001 0.001 0.001"/>
       </geometry>
@@ -68,19 +60,19 @@
   </link>
   <link name="shoulder">
     <inertial>
-      <origin rpy="0 0 0" xyz="-0.050588989 -0.008586037 0.036707657"/>
+      <origin rpy="0 0 0" xyz="-0.042089 0.010757 0.037898"/>
       <mass value="3.809"/>
-      <inertia ixx="0.0129246" ixy="-0.00221553" ixz="-7.21148e-05" iyy="0.00828118" iyz="-0.000184293" izz="0.0174518"/>
+      <inertia ixx="0.0164586" ixy="-0.00203099" ixz="-0.000388423" iyy="0.00808117" iyz="-0.000766971" izz="0.0206523"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="0.005934 0.001632 -0.14644"/>
+      <origin rpy="0 0 0" xyz="-0.002927 0.000089 -0.158156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/shoulder.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="red"/>
+      <material name="silver"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0.005934 0.001632 -0.14644"/>
+      <origin rpy="0 0 0" xyz="-0.002927 0.000089 -0.158156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/shoulder.stl" scale="0.001 0.001 0.001"/>
       </geometry>
@@ -88,19 +80,19 @@
   </link>
   <link name="upper_arm">
     <inertial>
-      <origin rpy="0 0 0" xyz="0.000044339 -0.009064743 0.085049842"/>
+      <origin rpy="0 0 0" xyz="-0.000037 -0.007973 0.097252"/>
       <mass value="3.326"/>
-      <inertia ixx="0.015867" ixy="-1.20159e-05" ixz="0" iyy="0.011295" iyz="-0.000516685" izz="0.00623626"/>
+      <inertia ixx="0.0154317" ixy="-5.07621e-05" ixz="-0" iyy="0.00864647" iyz="-0.00117176" izz="0.00866339"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="0.000934 0.001632 -0.20144"/>
+      <origin rpy="0 0 0" xyz="-0.008427 0.000089 -0.213156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/upper_arm.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="orange"/>
+      <material name="silver"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0.000934 0.001632 -0.20144"/>
+      <origin rpy="0 0 0" xyz="-0.008427 0.000089 -0.213156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/upper_arm.stl" scale="0.001 0.001 0.001"/>
       </geometry>
@@ -108,19 +100,19 @@
   </link>
   <link name="elbow">
     <inertial>
-      <origin rpy="0 0 0" xyz="-0.008775988 0.000170570 0.018935646"/>
+      <origin rpy="0 0 0" xyz="-0.012196 0.000204 0.018895"/>
       <mass value="1.542"/>
-      <inertia ixx="0.00131851" ixy="-2.74118e-06" ixz="6.03062e-05" iyy="0.002722" iyz="5.48237e-06" izz="0.0023026"/>
+      <inertia ixx="0.00143767" ixy="-4.85698e-06" ixz="7.77117e-05" iyy="0.00326146" iyz="4.85698e-06" izz="0.00295061"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="0.000934 0.001632 -0.39144"/>
+      <origin rpy="0 0 0" xyz="-0.008427 0.000089 -0.403156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/elbow.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="yellow"/>
+      <material name="silver"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="0.000934 0.001632 -0.39144"/>
+      <origin rpy="0 0 0" xyz="-0.008427 0.000089 -0.403156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/elbow.stl" scale="0.001 0.001 0.001"/>
       </geometry>
@@ -128,19 +120,19 @@
   </link>
   <link name="forearm">
     <inertial>
-      <origin rpy="0 0 0" xyz="0.069736053 0.003979440 -0.000115446"/>
+      <origin rpy="0 0 0" xyz="0.077914 0.013907 -0.000092"/>
       <mass value="1.579"/>
-      <inertia ixx="0.00245353" ixy="-1.00692e-05" ixz="-3.3564e-06" iyy="0.00367526" iyz="6.71281e-06" izz="0.00521921"/>
+      <inertia ixx="0.00295072" ixy="-0.000608744" ixz="-2.81826e-06" iyy="0.00423866" iyz="5.63652e-06" izz="0.00633545"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="-0.053466 0.001632 -0.41444"/>
+      <origin rpy="0 0 0" xyz="-0.062427 0.000089 -0.426156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/forearm.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="green"/>
+      <material name="silver"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="-0.053466 0.001632 -0.41444"/>
+      <origin rpy="0 0 0" xyz="-0.062427 0.000089 -0.426156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/forearm.stl" scale="0.001 0.001 0.001"/>
       </geometry>
@@ -148,19 +140,19 @@
   </link>
   <link name="wrist">
     <inertial>
-      <origin rpy="0 0 0" xyz="0.039999061 0.0 -2.3e-06"/>
+      <origin rpy="0 0 0" xyz="0.039433 0.000379 0"/>
       <mass value="1.4914"/>
-      <inertia ixx="0.00116264" ixy="0" ixz="0" iyy="0.00275477" iyz="0" izz="0.00340117"/>
+      <inertia ixx="0.0011804" ixy="2.13068e-05" ixz="0" iyy="0.00274432" iyz="-0" izz="0.00340909"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="-0.213466 0.001632 -0.41444"/>
+      <origin rpy="0 0 0" xyz="-0.222427 0.000089 -0.426156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/wrist.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="blue"/>
+      <material name="silver"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="-0.213466 0.001632 -0.41444"/>
+      <origin rpy="0 0 0" xyz="-0.222427 0.000089 -0.426156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/wrist.stl" scale="0.001 0.001 0.001"/>
       </geometry>
@@ -168,19 +160,19 @@
   </link>
   <link name="end_efector">
     <inertial>
-      <origin rpy="0 0 0" xyz="-0.004277169 0.0 -0.000318003"/>
+      <origin rpy="0 0 0" xyz="-0.00473 0 -0.000016"/>
       <mass value="0.0206"/>
-      <inertia ixx="2.69598e-06" ixy="0" ixz="0" iyy="2.69598e-06" iyz="0" izz="2.69598e-06"/>
+      <inertia ixx="2.56426e-06" ixy="-0" ixz="-0" iyy="2.56426e-06" iyz="0" izz="2.56426e-06"/>
     </inertial>
     <visual>
-      <origin rpy="0 0 0" xyz="-0.338066 0.001632 -0.41444"/>
+      <origin rpy="0 0 0" xyz="-0.347027 0.000089 -0.426156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/end_efector.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="cyan"/>
+      <material name="silver"/>
     </visual>
     <collision>
-      <origin rpy="0 0 0" xyz="-0.338066 0.001632 -0.41444"/>
+      <origin rpy="0 0 0" xyz="-0.347027 0.000089 -0.426156"/>
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/end_efector.stl" scale="0.001 0.001 0.001"/>
       </geometry>
@@ -188,42 +180,42 @@
   </link>
   <!-- ===================== JOINTS ===================== -->
   <joint name="joint_1" type="revolute">
-    <origin rpy="0 0 0" xyz="0.0 -0.001632 0.14644"/>
+    <origin rpy="0 0 0" xyz="0 0 0.158156"/>
     <parent link="base_link"/>
     <child link="shoulder"/>
     <axis xyz="0 0 1"/>
     <limit effort="5.13" lower="-3.141593" upper="3.141593" velocity="2.0944"/>
   </joint>
   <joint name="joint_2" type="revolute">
-    <origin rpy="0 0 0" xyz="0.005 0.0 0.055"/>
+    <origin rpy="0 0 0" xyz="0.0055 0 0.055"/>
     <parent link="shoulder"/>
     <child link="upper_arm"/>
     <axis xyz="0 1 0"/>
     <limit effort="28.58" lower="-0.610865" upper="1.570796" velocity="2.0944"/>
   </joint>
   <joint name="joint_3" type="revolute">
-    <origin rpy="0 0 0" xyz="0.0 0.0 0.19"/>
+    <origin rpy="0 0 0" xyz="0 0 0.19"/>
     <parent link="upper_arm"/>
     <child link="elbow"/>
     <axis xyz="0 -1 0"/>
-    <limit effort="13.4" lower="-0.506145" upper="1.22173" velocity="2.0944"/>
+    <limit effort="13.4" lower="-0.506145" upper="1.169371" velocity="2.0944"/>
   </joint>
   <joint name="joint_4" type="revolute">
-    <origin rpy="0 0 0" xyz="0.0544 0.0 0.023"/>
+    <origin rpy="0 0 0" xyz="0.054 0 0.023"/>
     <parent link="elbow"/>
     <child link="forearm"/>
     <axis xyz="1 0 0"/>
     <limit effort="6.44" lower="-3.141593" upper="3.141593" velocity="2.1061"/>
   </joint>
   <joint name="joint_5" type="revolute">
-    <origin rpy="0 0 0" xyz="0.16 0.0 0.0"/>
+    <origin rpy="0 0 0" xyz="0.16 0 0"/>
     <parent link="forearm"/>
     <child link="wrist"/>
     <axis xyz="0 -1 0"/>
     <limit effort="1.9" lower="-2.007129" upper="2.007129" velocity="2.0944"/>
   </joint>
   <joint name="joint_6" type="revolute">
-    <origin rpy="0 0 0" xyz="0.1246 0.0 0.0"/>
+    <origin rpy="0 0 0" xyz="0.1246 0 0"/>
     <parent link="wrist"/>
     <child link="end_efector"/>
     <axis xyz="1 0 0"/>

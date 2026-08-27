@@ -4,9 +4,6 @@
 Plan and execute from RViz: the planned trajectory is sent to the Gazebo
 arm_controller (FollowJointTrajectory) and the arm moves in physics.
 
-The arm is spawned WITHOUT the tool marker (include_tool:=false) so its kinematic
-model matches the one MoveIt was configured with (arm_no_tool).
-
   ros2 launch sim_gazebo sim_moveit.launch.py                       # GUI + RViz
   ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
         gz_args:="-s -r -v1 empty.sdf"                              # headless
@@ -31,11 +28,11 @@ def generate_launch_description():
         .to_moveit_configs()
     )
 
-    # 1) Gazebo + ros2_control + robot_state_publisher (no tool, to match MoveIt)
+    # 1) Gazebo + ros2_control + robot_state_publisher
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([FindPackageShare("sim_gazebo"), "launch", "gazebo.launch.py"])),
-        launch_arguments={"include_tool": "false", "gz_args": gz_args}.items(),
+        launch_arguments={"gz_args": gz_args}.items(),
     )
 
     # 2) move_group (planning); talks FollowJointTrajectory to the Gazebo arm_controller

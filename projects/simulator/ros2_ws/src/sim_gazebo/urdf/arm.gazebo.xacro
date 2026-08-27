@@ -11,8 +11,6 @@
 <!-- ================================================================= -->
 <robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <xacro:arg name="include_tool" default="true"/>
-
   <!-- Shared model: links, joints, meshes, inertials, real joint limits. -->
   <xacro:include filename="$(find arm_description)/urdf/arm.urdf.xacro"/>
 
