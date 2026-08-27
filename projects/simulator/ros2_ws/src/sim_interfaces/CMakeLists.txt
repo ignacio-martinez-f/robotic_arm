@@ -22,6 +22,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SaveWaypoint.srv"
   "srv/LoadRoute.srv"
   "srv/ListRoutes.srv"
+  "srv/EditRoute.srv"
+  "srv/SetLibraryPath.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoute.action"

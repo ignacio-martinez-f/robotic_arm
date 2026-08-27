@@ -1,0 +1,18 @@
+# Point route_manager at a different route library.
+#
+# The default lives in the project's out-of-git external tree, since taught
+# routes are runtime data rather than code. This service exists so the GUI can
+# offer a folder chooser later: different jobs, a library on a USB stick, or a
+# copy kept aside for a particular experiment.
+#
+# Switching rescans the new folder and replaces what is loaded. Nothing is moved
+# or copied: the previous library stays where it is, so pointing somewhere else
+# and back is not destructive.
+
+string path        # absolute; empty resets to the configured default
+bool create        # create the folder if it is missing, instead of failing
+---
+bool success
+string message     # already localised
+string active_path
+uint32 routes_found

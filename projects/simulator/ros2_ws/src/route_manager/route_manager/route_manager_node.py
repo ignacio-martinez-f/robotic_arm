@@ -1,0 +1,507 @@
+"""The route library. It stores, it serves, it never moves the arm.
+
+route_manager has no idea whether anything is running. That is deliberate:
+motion_controller loads a route into memory before playing it, so editing one
+mid-playback changes the NEXT run instead of corrupting the one in progress, and
+"who moved the arm" still has a single answer.
+
+WHAT IT OWNS
+  * the route library on disk, one YAML file per route
+  * teaching: SaveWaypoint reads /joint_states itself and stores where the arm
+    actually is
+  * editing: delete, reorder, rename, retime
+  * validation: points that no longer fit the model come back marked
+
+WHY ONE FILE PER ROUTE
+  A route is a unit an operator thinks about, copies and throws away. One file
+  each makes those operations ordinary file operations, keeps a corrupted write
+  from taking the whole library with it, and leaves every route readable and
+  repairable in a text editor, which matters when a route misbehaves.
+
+WHY IT VALIDATES ON LOAD
+  A route is taught against the model of the day. When the model changes, points
+  that were reachable stop being so, and nothing on disk records that. A joint
+  limit tightened by a few degrees leaves a route that looks fine and stalls
+  halfway through, months later, for no visible reason. Checking on load turns
+  that into a marked row instead of a mystery.
+"""
+
+import os
+import re
+import tempfile
+import threading
+from datetime import datetime
+
+import rclpy
+import yaml
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.node import Node
+
+from builtin_interfaces.msg import Time
+from sensor_msgs.msg import JointState
+
+from sim_interfaces.msg import EventLog, RouteSummary, Waypoint
+from sim_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
+                                SetLibraryPath)
+
+# A route name becomes a file name, so it has to survive being one. Anything
+# outside this set is refused rather than quietly mangled, which would leave the
+# operator with a route saved under a name they cannot find again.
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
+
+
+class Route:
+    """One route in memory. Mirrors the YAML on disk one to one."""
+
+    def __init__(self, name, description="", velocity_scaling=0.0,
+                 acceleration_scaling=0.0, recorded_at=None, points=None):
+        self.name = name
+        self.description = description
+        self.velocity_scaling = velocity_scaling
+        self.acceleration_scaling = acceleration_scaling
+        self.recorded_at = recorded_at or datetime.now().isoformat(timespec="seconds")
+        self.points = points or []          # list of dicts
+
+    def to_yaml(self):
+        return {
+            "name": self.name,
+            "description": self.description,
+            "velocity_scaling": float(self.velocity_scaling),
+            "acceleration_scaling": float(self.acceleration_scaling),
+            "recorded_at": self.recorded_at,
+            "points": self.points,
+        }
+
+    @staticmethod
+    def from_yaml(d):
+        return Route(
+            name=d.get("name", ""),
+            description=d.get("description", ""),
+            velocity_scaling=float(d.get("velocity_scaling", 0.0) or 0.0),
+            acceleration_scaling=float(d.get("acceleration_scaling", 0.0) or 0.0),
+            recorded_at=d.get("recorded_at", ""),
+            points=list(d.get("points", []) or []),
+        )
+
+    def index_of(self, point_name):
+        for i, p in enumerate(self.points):
+            if p.get("name") == point_name:
+                return i
+        return -1
+
+
+class RouteManager(Node):
+
+    def __init__(self):
+        super().__init__("route_manager")
+
+        self.declare_parameter("library_path", "")
+        self.declare_parameter("joint_names", [
+            "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
+        self.declare_parameter("joint_state_timeout", 2.0)
+        self.declare_parameter("joint_limits_lower", [
+            -3.141593, -0.610865, -0.506145, -3.141593, -2.007129, -3.141593])
+        self.declare_parameter("joint_limits_upper", [
+            3.141593, 1.570796, 1.169371, 3.141593, 2.007129, 3.141593])
+
+        self._joint_names = list(self.get_parameter("joint_names").value)
+        self._js_timeout = self.get_parameter("joint_state_timeout").value
+        self._lower = list(self.get_parameter("joint_limits_lower").value)
+        self._upper = list(self.get_parameter("joint_limits_upper").value)
+
+        self._default_path = self._resolve_default_path(
+            self.get_parameter("library_path").value)
+        self._path = self._default_path
+
+        self._routes = {}                   # name -> Route
+        self._joints = {}                   # name -> position
+        self._joints_stamp = None
+        self._lock = threading.Lock()
+
+        cb = ReentrantCallbackGroup()
+        self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
+                                 callback_group=cb)
+        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+
+        self.create_service(SaveWaypoint, "~/save_waypoint", self._srv_save, callback_group=cb)
+        self.create_service(LoadRoute, "~/load_route", self._srv_load, callback_group=cb)
+        self.create_service(ListRoutes, "~/list_routes", self._srv_list, callback_group=cb)
+        self.create_service(EditRoute, "~/edit_route", self._srv_edit, callback_group=cb)
+        self.create_service(SetLibraryPath, "~/set_library_path", self._srv_set_path,
+                            callback_group=cb)
+
+        n = self._rescan()
+        self._log(EventLog.LEVEL_INFO,
+                  f"route library {self._path}: {n} route(s)")
+
+    # ------------------------------------------------------------------
+    # Library location
+    # ------------------------------------------------------------------
+    def _resolve_default_path(self, param):
+        """Where the library lives when nobody says otherwise.
+
+        Taught routes are runtime data, so they belong in the project's
+        out-of-git external tree rather than beside the source. The parameter
+        wins when set, which is how a launch file points at the real one."""
+        if param:
+            return os.path.abspath(os.path.expanduser(param))
+        env = os.environ.get("ARM_ROUTES_DIR")
+        if env:
+            return os.path.abspath(os.path.expanduser(env))
+        return os.path.expanduser("~/tesis_robotic_arm/robotic_arm_external/"
+                                  "simulator/routes")
+
+    def _rescan(self):
+        """Load every route in the library. Called on start and on a path change."""
+        with self._lock:
+            self._routes.clear()
+            if not os.path.isdir(self._path):
+                return 0
+            for fn in sorted(os.listdir(self._path)):
+                if not fn.endswith(".yaml"):
+                    continue
+                full = os.path.join(self._path, fn)
+                try:
+                    with open(full, encoding="utf-8") as fh:
+                        data = yaml.safe_load(fh) or {}
+                    route = Route.from_yaml(data)
+                    if not route.name:
+                        route.name = os.path.splitext(fn)[0]
+                    self._routes[route.name] = route
+                except Exception as exc:
+                    # One unreadable file must not cost the whole library.
+                    self.get_logger().error(f"cannot read {fn}: {exc}")
+            return len(self._routes)
+
+    def _file_for(self, name):
+        return os.path.join(self._path, f"{name}.yaml")
+
+    def _write(self, route):
+        """Write a route atomically.
+
+        Straight to the file would leave a half-written route if power drops
+        mid-save, and losing a taught route to a flicker is not acceptable when
+        teaching one takes real time. Write elsewhere, then rename: the rename
+        is atomic, so the file on disk is always a whole route."""
+        os.makedirs(self._path, exist_ok=True)
+        target = self._file_for(route.name)
+        fd, tmp = tempfile.mkstemp(dir=self._path, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                yaml.safe_dump(route.to_yaml(), fh, sort_keys=False,
+                               allow_unicode=True, default_flow_style=False)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, target)
+        except Exception:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+
+    # ------------------------------------------------------------------
+    # Joint state
+    # ------------------------------------------------------------------
+    def _on_joints(self, msg: JointState):
+        with self._lock:
+            for name, pos in zip(msg.name, msg.position):
+                self._joints[name] = pos
+            self._joints_stamp = self.get_clock().now()
+
+    def _live_positions(self):
+        """Current joint values, or None with a reason.
+
+        Teaching means "save exactly where it is", so a stale reading is worse
+        than no reading: it would store a position the arm left seconds ago."""
+        with self._lock:
+            if self._joints_stamp is None:
+                return None, "no /joint_states received yet"
+            age = (self.get_clock().now() - self._joints_stamp).nanoseconds / 1e9
+            if age > self._js_timeout:
+                return None, f"/joint_states is {age:.1f} s old"
+            missing = [n for n in self._joint_names if n not in self._joints]
+            if missing:
+                return None, f"missing joints: {', '.join(missing)}"
+            return [self._joints[n] for n in self._joint_names], ""
+
+    # ------------------------------------------------------------------
+    # Validation
+    # ------------------------------------------------------------------
+    def _check_point(self, positions):
+        """Return a reason if this point no longer fits the model, else ''."""
+        if len(positions) != len(self._joint_names):
+            return (f"has {len(positions)} joint values, the model has "
+                    f"{len(self._joint_names)}")
+        for name, q, lo, hi in zip(self._joint_names, positions, self._lower, self._upper):
+            if q < lo or q > hi:
+                return (f"{name} at {q * 57.2958:.1f} deg, outside "
+                        f"[{lo * 57.2958:.1f}, {hi * 57.2958:.1f}]")
+        return ""
+
+    # ------------------------------------------------------------------
+    # Services
+    # ------------------------------------------------------------------
+    def _srv_save(self, req, res):
+        if not SAFE_NAME.match(req.route_name or ""):
+            res.success, res.message = False, f"invalid route name '{req.route_name}'"
+            return res
+        if not SAFE_NAME.match(req.point_name or ""):
+            res.success, res.message = False, f"invalid point name '{req.point_name}'"
+            return res
+
+        positions, why = self._live_positions()
+        if positions is None:
+            res.success, res.message = False, f"cannot teach: {why}"
+            return res
+
+        route = self._routes.get(req.route_name) or Route(name=req.route_name)
+        point = {
+            "name": req.point_name,
+            "joint_positions": [float(p) for p in positions],
+            "description": req.description,
+            "velocity_scaling": 0.0,
+            "acceleration_scaling": 0.0,
+            "dwell_time": 0.0,
+            "taught_at": datetime.now().isoformat(timespec="seconds"),
+        }
+
+        existing = route.index_of(req.point_name)
+        if existing >= 0:
+            # Re-teaching a point keeps its place in the route and its timing:
+            # the operator is correcting where it is, not what it is for.
+            point["velocity_scaling"] = route.points[existing].get("velocity_scaling", 0.0)
+            point["acceleration_scaling"] = route.points[existing].get("acceleration_scaling", 0.0)
+            point["dwell_time"] = route.points[existing].get("dwell_time", 0.0)
+            route.points[existing] = point
+            where = f"updated at index {existing}"
+        elif req.insert_index >= len(route.points):
+            route.points.append(point)
+            where = f"appended at index {len(route.points) - 1}"
+        else:
+            route.points.insert(req.insert_index, point)
+            where = f"inserted at index {req.insert_index}"
+
+        try:
+            self._write(route)
+        except Exception as exc:
+            res.success, res.message = False, f"cannot write route: {exc}"
+            return res
+        self._routes[route.name] = route
+
+        res.success = True
+        res.message = f"'{req.point_name}' {where} in '{route.name}'"
+        res.saved = self._to_msg(point)
+        self._log(EventLog.LEVEL_INFO, res.message)
+        return res
+
+    def _srv_load(self, req, res):
+        route = self._routes.get(req.route_name)
+        if route is None:
+            res.success, res.message = False, f"no route named '{req.route_name}'"
+            return res
+
+        res.summary = self._summary(route)
+        res.points = [self._to_msg(p) for p in route.points]
+
+        if not req.skip_limit_check:
+            bad_idx, bad_why = [], []
+            for i, p in enumerate(route.points):
+                why = self._check_point(p.get("joint_positions", []))
+                if why:
+                    bad_idx.append(i)
+                    bad_why.append(f"'{p.get('name', i)}': {why}")
+            res.invalid_indices = bad_idx
+            res.invalid_reasons = bad_why
+            if bad_idx:
+                res.success = True          # it still loads, so it can be repaired
+                res.message = (f"'{route.name}' loaded with {len(bad_idx)} point(s) "
+                               "outside the current model")
+                self._log(EventLog.LEVEL_WARN, res.message + ": " + "; ".join(bad_why))
+                return res
+
+        res.success = True
+        res.message = f"'{route.name}': {len(route.points)} point(s)"
+        return res
+
+    def _srv_list(self, req, res):
+        names = sorted(self._routes)
+        if req.name_filter:
+            f = req.name_filter.lower()
+            names = [n for n in names if f in n.lower()]
+        res.routes = [self._summary(self._routes[n]) for n in names]
+        res.success = True
+        res.message = f"{len(res.routes)} route(s)"
+        return res
+
+    def _srv_edit(self, req, res):
+        route = self._routes.get(req.route_name)
+        if route is None:
+            res.success, res.message = False, f"no route named '{req.route_name}'"
+            return res
+
+        op = req.operation
+        try:
+            if op == EditRoute.Request.OP_DELETE_ROUTE:
+                path = self._file_for(route.name)
+                if os.path.exists(path):
+                    os.unlink(path)
+                del self._routes[route.name]
+                res.success = True
+                res.message = f"route '{route.name}' deleted"
+                self._log(EventLog.LEVEL_WARN, res.message)
+                return res
+
+            if op == EditRoute.Request.OP_RENAME_ROUTE:
+                if not SAFE_NAME.match(req.new_name or ""):
+                    res.success, res.message = False, f"invalid name '{req.new_name}'"
+                    return res
+                if req.new_name in self._routes:
+                    res.success, res.message = False, f"'{req.new_name}' already exists"
+                    return res
+                old_file = self._file_for(route.name)
+                del self._routes[route.name]
+                route.name = req.new_name
+                self._write(route)
+                if os.path.exists(old_file):
+                    os.unlink(old_file)
+                self._routes[route.name] = route
+                res.success, res.message = True, f"route renamed to '{route.name}'"
+
+            elif op == EditRoute.Request.OP_CLEAR_ROUTE:
+                route.points.clear()
+                self._write(route)
+                res.success, res.message = True, f"route '{route.name}' cleared"
+
+            else:
+                res = self._edit_point(req, res, route, op)
+                if not res.success:
+                    return res
+                self._write(route)
+
+        except Exception as exc:
+            res.success, res.message = False, f"edit failed: {exc}"
+            return res
+
+        res.summary = self._summary(route) if route.name in self._routes else RouteSummary()
+        self._log(EventLog.LEVEL_INFO, res.message)
+        return res
+
+    def _edit_point(self, req, res, route, op):
+        i = route.index_of(req.point_name)
+        if i < 0:
+            res.success = False
+            res.message = f"no point '{req.point_name}' in '{route.name}'"
+            return res
+
+        if op == EditRoute.Request.OP_DELETE_POINT:
+            route.points.pop(i)
+            res.success, res.message = True, f"point '{req.point_name}' deleted"
+
+        elif op == EditRoute.Request.OP_MOVE_POINT:
+            j = min(int(req.new_index), len(route.points) - 1)
+            route.points.insert(j, route.points.pop(i))
+            res.success, res.message = True, f"point '{req.point_name}' moved to {j}"
+
+        elif op == EditRoute.Request.OP_RENAME_POINT:
+            if not SAFE_NAME.match(req.new_name or ""):
+                res.success, res.message = False, f"invalid name '{req.new_name}'"
+                return res
+            if route.index_of(req.new_name) >= 0:
+                res.success, res.message = False, f"'{req.new_name}' already in this route"
+                return res
+            route.points[i]["name"] = req.new_name
+            res.success, res.message = True, f"point renamed to '{req.new_name}'"
+
+        elif op == EditRoute.Request.OP_UPDATE_POINT:
+            # Timing only. Joint positions are re-taught through SaveWaypoint,
+            # which reads them off the arm instead of trusting the caller.
+            route.points[i]["dwell_time"] = float(req.point.dwell_time)
+            route.points[i]["velocity_scaling"] = float(req.point.velocity_scaling)
+            route.points[i]["acceleration_scaling"] = float(req.point.acceleration_scaling)
+            res.success, res.message = True, f"point '{req.point_name}' updated"
+
+        else:
+            res.success, res.message = False, f"unknown operation {op}"
+
+        return res
+
+    def _srv_set_path(self, req, res):
+        new_path = (os.path.abspath(os.path.expanduser(req.path))
+                    if req.path else self._default_path)
+
+        if not os.path.isdir(new_path):
+            if not req.create:
+                res.success = False
+                res.message = f"'{new_path}' does not exist (pass create to make it)"
+                res.active_path, res.routes_found = self._path, len(self._routes)
+                return res
+            try:
+                os.makedirs(new_path, exist_ok=True)
+            except Exception as exc:
+                res.success, res.message = False, f"cannot create '{new_path}': {exc}"
+                res.active_path, res.routes_found = self._path, len(self._routes)
+                return res
+
+        # Nothing is moved or copied: the previous library stays put, so
+        # switching away and back is not destructive.
+        self._path = new_path
+        n = self._rescan()
+        res.success = True
+        res.message = f"library at {new_path}: {n} route(s)"
+        res.active_path, res.routes_found = self._path, n
+        self._log(EventLog.LEVEL_INFO, res.message)
+        return res
+
+    # ------------------------------------------------------------------
+    # Conversions
+    # ------------------------------------------------------------------
+    def _to_msg(self, p):
+        w = Waypoint()
+        w.name = p.get("name", "")
+        w.joint_positions = [float(v) for v in p.get("joint_positions", [])]
+        w.velocity_scaling = float(p.get("velocity_scaling", 0.0) or 0.0)
+        w.acceleration_scaling = float(p.get("acceleration_scaling", 0.0) or 0.0)
+        w.dwell_time = float(p.get("dwell_time", 0.0) or 0.0)
+        return w
+
+    def _summary(self, route):
+        s = RouteSummary()
+        s.name = route.name
+        s.point_count = len(route.points)
+        s.velocity_scaling = float(route.velocity_scaling)
+        s.acceleration_scaling = float(route.acceleration_scaling)
+        s.description = route.description
+        s.recorded_at = Time()
+        return s
+
+    def _log(self, level, text):
+        msg = EventLog()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.level = level
+        msg.source = "route_manager"
+        msg.text = text
+        self._log_pub.publish(msg)
+        if level == EventLog.LEVEL_ERROR:
+            self.get_logger().error(text)
+        elif level == EventLog.LEVEL_WARN:
+            self.get_logger().warning(text)
+        else:
+            self.get_logger().info(text)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = RouteManager()
+    executor = rclpy.executors.MultiThreadedExecutor()
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

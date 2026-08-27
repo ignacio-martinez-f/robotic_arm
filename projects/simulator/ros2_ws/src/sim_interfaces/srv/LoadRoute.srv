@@ -2,10 +2,26 @@
 #
 # The GUI calls it to fill the route table; motion_controller calls it when an
 # ExecuteRoute goal starts. Reading a route never moves the arm.
+#
+# WHY IT CHECKS THE LIMITS
+#   A route is taught against the model of the day. If the model later changes,
+#   points that were reachable stop being so, and nothing on disk records that:
+#   a joint limit tightened by three degrees leaves a route that looks perfectly
+#   fine and stalls halfway through, months later, with no obvious cause.
+#   The route still loads, so it can be seen and repaired; the offending points
+#   come back marked.
 
 string route_name
+bool skip_limit_check    # load without checking, e.g. to repair a route whose
+                         # points are known to be out of range
 ---
 bool success
-string message          # already localised
+string message           # already localised
 RouteSummary summary
 Waypoint[] points
+
+# Points that fall outside the current model, by index into points[]. Empty
+# when the route is fine. motion_controller refuses to play a route while this
+# is non-empty; the GUI can colour those rows so they can be re-taught.
+uint32[] invalid_indices
+string[] invalid_reasons  # one per index, already localised
