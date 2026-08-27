@@ -5,7 +5,7 @@ find_package(ament_cmake REQUIRED)
 
 # Data-only package: simulation assembly, controllers and launch.
 install(
-  DIRECTORY urdf config launch
+  DIRECTORY urdf config launch worlds
   DESTINATION share/${PROJECT_NAME}
 )
 

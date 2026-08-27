@@ -34,6 +34,7 @@ def generate_launch_description():
         "GZ_SIM_RESOURCE_PATH",
         os.pathsep.join([
             os.path.dirname(get_package_share_directory("arm_description")),
+            os.path.join(get_package_share_directory("sim_gazebo"), "worlds"),
             os.environ.get("GZ_SIM_RESOURCE_PATH", ""),
         ]))
 
@@ -70,8 +71,15 @@ def generate_launch_description():
         # Named gz_rviz, not rviz: an included launch file inherits the parent's
         # launch configurations, and sim_moveit.launch.py has its own "rviz".
         DeclareLaunchArgument("gz_rviz", default_value="false", description="Also open RViz"),
-        DeclareLaunchArgument("gz_args", default_value="-r -v4 empty.sdf",
-                              description="Gazebo args; use '-s -r -v1 empty.sdf' for headless"),
+        # Our own world (sim_gazebo/worlds/arm_world.sdf), not the stock
+        # empty.sdf: its lighting is controlled, so model colours keep their
+        # saturation and the look does not depend on the installed Gazebo.
+        # GZ_SIM_RESOURCE_PATH below already covers this package's share dir.
+        DeclareLaunchArgument("gz_args", default_value=[
+                                  "-r -v4 --gui-config ",
+                                  PathJoinSubstitution([sim_pkg, "config", "gui.config"]),
+                                  " arm_world.sdf"],
+                              description="Gazebo args; use '-s -r -v1 arm_world.sdf' for headless"),
         gazebo, rsp, clock_bridge, spawn,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[jsb])),
         RegisterEventHandler(OnProcessExit(target_action=jsb, on_exit=[arm_ctrl])),

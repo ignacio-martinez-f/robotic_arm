@@ -15,16 +15,31 @@ Visualization Manager:
       Value: true
     - Class: moveit_rviz_plugin/MotionPlanning
       Name: MotionPlanning
+      # The plugin draws several robot states on top of each other by default:
+      # the live one, the start and goal queries, and the planned path looping
+      # forever. That reads as overlapping arms of different colours. Here the
+      # live robot is solid, the start query is off (planning starts from the
+      # current state anyway) and the path plays once. The goal query stays on:
+      # it is the marker you drag to set a target.
       Planned Path:
         Loop Animation: true
+        Show Robot Visual: true
+        Show Robot Collision: false
+        Show Trail: false
         State Display Time: 0.05 s
         Trajectory Topic: display_planned_path
+      Planning Request:
+        Query Start State: false
+        Query Goal State: true
+        Show Workspace: false
       Planning Scene Topic: monitored_planning_scene
       Robot Description: robot_description
       Scene Geometry:
         Scene Alpha: 1
       Scene Robot:
-        Robot Alpha: 0.5
+        Robot Alpha: 1
+        Show Robot Visual: true
+        Show Robot Collision: false
       Value: true
   Global Options:
     Fixed Frame: base_link

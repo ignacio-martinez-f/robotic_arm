@@ -6,7 +6,7 @@ arm_controller (FollowJointTrajectory) and the arm moves in physics.
 
   ros2 launch sim_gazebo sim_moveit.launch.py                       # GUI + RViz
   ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
-        gz_args:="-s -r -v1 empty.sdf"                              # headless
+        gz_args:="-s -r -v1 arm_world.sdf"                              # headless
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -63,7 +63,14 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("rviz", default_value="true", description="Open RViz MotionPlanning"),
-        DeclareLaunchArgument("gz_args", default_value="-r -v4 empty.sdf",
-                              description="Gazebo args; '-s -r -v1 empty.sdf' for headless"),
+        # The --gui-config must be spelled out here, not only in gazebo.launch.py:
+        # this file declares its own gz_args and passes it into the include, so
+        # its default is the one that wins.
+        DeclareLaunchArgument("gz_args", default_value=[
+                                  "-r -v4 --gui-config ",
+                                  PathJoinSubstitution([FindPackageShare("sim_gazebo"),
+                                                        "config", "gui.config"]),
+                                  " arm_world.sdf"],
+                              description="Gazebo args; '-s -r -v1 arm_world.sdf' for headless"),
         gazebo, move_group, rviz,
     ])

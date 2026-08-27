@@ -1,0 +1,79 @@
+<?xml version="1.0" ?>
+<!-- =================================================================== -->
+<!-- Simulation world for the arm.                                       -->
+<!--                                                                     -->
+<!-- Same physics and plugins as Gazebo's stock empty.sdf, but with the   -->
+<!-- lighting under our control. The stock world defines no <scene>, so   -->
+<!-- Gazebo applies a bright default ambient, and its ground plane is     -->
+<!-- white at 0.8 with a matching specular. Both wash colour out of any   -->
+<!-- model: the arm's orange came back from the renderer with 40% of its  -->
+<!-- saturation gone (material S 0.71, measured S 0.43).                  -->
+<!--                                                                     -->
+<!-- Ambient light adds white uniformly, and white added to a colour is   -->
+<!-- exactly what desaturates it, so no material can compensate: even a   -->
+<!-- fully saturated one would still read as washed. The fix belongs in   -->
+<!-- the scene.                                                          -->
+<!--                                                                     -->
+<!-- A world of our own also makes the study reproducible: the look no    -->
+<!-- longer depends on which empty.sdf the installed Gazebo happens to    -->
+<!-- ship.                                                                -->
+<!-- =================================================================== -->
+<sdf version="1.6">
+  <world name="arm">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system"           name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system"     name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system"           name="gz::sim::systems::Contact"/>
+
+    <!-- Low ambient so the directional light does the shaping and colours -->
+    <!-- keep their saturation. Cool background so the warm arm stands out. -->
+    <scene>
+      <ambient>0.22 0.22 0.24 1</ambient>
+      <background>0.38 0.42 0.47 1</background>
+      <shadows>true</shadows>
+      <grid>true</grid>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.95 0.95 0.92 1</diffuse>
+      <specular>0.10 0.10 0.10 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- Mid grey and matte: the stock plane is white at 0.8 with a 0.8 -->
+    <!-- specular, which bounces bright light back onto the model.       -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+          <material>
+            <ambient>0.30 0.30 0.32 1</ambient>
+            <diffuse>0.42 0.42 0.44 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

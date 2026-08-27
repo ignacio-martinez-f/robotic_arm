@@ -20,18 +20,32 @@
   <!-- ===================== SIM-ONLY APPEARANCE ===================== -->
   <!-- The shared model is silver; the default Gazebo ground and sky are  -->
   <!-- grey too, so the arm washes out against them. Paint it orange for  -->
+  <!-- the simulator only.                                                -->
+  <!--                                                                    -->
+  <!-- sim_rgba is in LINEAR space, which is what Gazebo expects. The      -->
+  <!-- renderer applies the sRGB curve on the way to the screen, and that  -->
+  <!-- lifts the low channels far more than the high ones: a colour typed  -->
+  <!-- straight in sRGB comes out visibly desaturated (0.294 in blue shows -->
+  <!-- up as 0.577, turning this orange into cream).                       -->
+  <!--                                                                     -->
+  <!-- So pick the colour you want ON SCREEN and raise each channel to     -->
+  <!-- 2.2 before writing it here:                                         -->
+  <!--   on screen #ff7c39 = sRGB(255, 124, 57) = HSV(20, 78, 100)         -->
+  <!--   in this file    = 1.000000 0.204710 0.037029                    -->
+  <!-- Keep the ambient a dark tint of the same linear colour and the      -->
+  <!-- specular near zero, so neither adds white on top.                   -->
   <!-- the simulator only. This lives here, not in arm_description, so    -->
   <!-- the real arm keeps the neutral colour in RViz2 and the MATLAB      -->
   <!-- copy of the model is untouched.                                    -->
-  <xacro:property name="sim_rgba" value="0.95 0.45 0.10 1"/>
+  <xacro:property name="sim_rgba" value="1.000000 0.204710 0.037029 1"/>
 
   <xacro:macro name="sim_colour" params="link">
     <gazebo reference="${link}">
       <visual>
         <material>
-          <ambient>0.30 0.14 0.03 1</ambient>
+          <ambient>0.200000 0.040942 0.007406 1</ambient>
           <diffuse>${sim_rgba}</diffuse>
-          <specular>0.20 0.20 0.20 1</specular>
+          <specular>0.05 0.05 0.05 1</specular>
         </material>
       </visual>
     </gazebo>
