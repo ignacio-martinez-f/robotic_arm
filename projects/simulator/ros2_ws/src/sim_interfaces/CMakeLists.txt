@@ -16,6 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
+  "srv/RaiseAlarm.srv"
   "srv/SaveWaypoint.srv"
   "srv/LoadRoute.srv"
   "srv/ListRoutes.srv"

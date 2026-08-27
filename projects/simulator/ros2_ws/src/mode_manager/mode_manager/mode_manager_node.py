@@ -34,22 +34,44 @@ from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
 from sim_interfaces.msg import SystemState, EventLog
-from sim_interfaces.srv import SetMode, SetReferenceFrame
+from sim_interfaces.srv import SetMode, SetReferenceFrame, RaiseAlarm
 
 
 MODE_NAMES = {
-    SystemState.MODE_IDLE:   "IDLE",
-    SystemState.MODE_MANUAL: "MANUAL",
-    SystemState.MODE_AUTO:   "AUTO",
-    SystemState.MODE_ESTOP:  "ESTOP",
+    SystemState.MODE_IDLE:  "IDLE",
+    SystemState.MODE_JOG:   "JOG",
+    SystemState.MODE_MOVE:  "MOVE",
+    SystemState.MODE_AUTO:  "AUTO",
+    SystemState.MODE_ESTOP: "ESTOP",
+    SystemState.MODE_ALARM: "ALARM",
 }
 
-SOURCE_FOR_MODE = {
-    SystemState.MODE_IDLE:   SystemState.SOURCE_NONE,
-    SystemState.MODE_MANUAL: SystemState.SOURCE_GUI,
-    SystemState.MODE_AUTO:   SystemState.SOURCE_ROUTE,
-    SystemState.MODE_ESTOP:  SystemState.SOURCE_NONE,
+ALARM_NAMES = {
+    SystemState.ALARM_NONE:             "none",
+    SystemState.ALARM_TILT:             "base tilt",
+    SystemState.ALARM_JOINT_LIMIT:      "joint outside its travel",
+    SystemState.ALARM_ENCODER_MISMATCH: "encoder mismatch",
+    SystemState.ALARM_HOMING_FAILED:    "homing failed",
+    SystemState.ALARM_OTHER:            "fault",
 }
+
+# Which source a mode hands the arm to. JOG and MOVE say GUI here; the finer
+# arbitration between the GUI and the pendant belongs to input_router, which is
+# the node that can see which one is actually being touched.
+SOURCE_FOR_MODE = {
+    SystemState.MODE_IDLE:  SystemState.SOURCE_NONE,
+    SystemState.MODE_JOG:   SystemState.SOURCE_GUI,
+    SystemState.MODE_MOVE:  SystemState.SOURCE_GUI,
+    SystemState.MODE_AUTO:  SystemState.SOURCE_ROUTE,
+    SystemState.MODE_ESTOP: SystemState.SOURCE_NONE,
+    SystemState.MODE_ALARM: SystemState.SOURCE_NONE,
+}
+
+# Modes an operator may ask for. ESTOP and ALARM are never requested through
+# set_mode: the first has its own service, the second is raised by whoever
+# detects the fault.
+REQUESTABLE = (SystemState.MODE_IDLE, SystemState.MODE_JOG,
+               SystemState.MODE_MOVE, SystemState.MODE_AUTO)
 
 
 @dataclass
@@ -62,10 +84,12 @@ class Permissions:
 
 
 PERMISSIONS = {
-    SystemState.MODE_IDLE:   Permissions(jog=False, goal=False, route=False),
-    SystemState.MODE_MANUAL: Permissions(jog=True,  goal=True,  route=False),
-    SystemState.MODE_AUTO:   Permissions(jog=False, goal=False, route=True),
-    SystemState.MODE_ESTOP:  Permissions(jog=False, goal=False, route=False),
+    SystemState.MODE_IDLE:  Permissions(jog=False, goal=False, route=False),
+    SystemState.MODE_JOG:   Permissions(jog=True,  goal=False, route=False),
+    SystemState.MODE_MOVE:  Permissions(jog=False, goal=True,  route=False),
+    SystemState.MODE_AUTO:  Permissions(jog=False, goal=False, route=True),
+    SystemState.MODE_ESTOP: Permissions(jog=False, goal=False, route=False),
+    SystemState.MODE_ALARM: Permissions(jog=False, goal=False, route=False),
 }
 
 
@@ -90,6 +114,8 @@ class ModeManager(Node):
         # wrong moment could move the arm before anyone looked at it.
         self._mode = SystemState.MODE_IDLE
         self._estop_latched = False
+        self._alarm_cause = SystemState.ALARM_NONE
+        self._alarm_detail = ""
         self._status = "waiting for a mode"
 
         # Reported by other nodes; defaults chosen so this node is useful alone.
@@ -120,6 +146,8 @@ class ModeManager(Node):
         self.create_service(SetReferenceFrame, "~/set_reference_frame", self._srv_set_frame)
         self.create_service(Trigger, "~/estop", self._srv_estop)
         self.create_service(Trigger, "~/rearm", self._srv_rearm)
+        self.create_service(RaiseAlarm, "~/raise_alarm", self._srv_raise_alarm)
+        self.create_service(Trigger, "~/clear_alarm", self._srv_clear_alarm)
 
         # Republished on a timer as well as on every change. The steady tick is
         # what lets a watchdog notice that this node died: a latched topic alone
@@ -165,16 +193,25 @@ class ModeManager(Node):
     def _srv_set_mode(self, req, res):
         requested = req.mode
 
-        if requested not in MODE_NAMES:
-            res.success, res.current_mode = False, self._mode
-            res.message = f"unknown mode {requested}"
-            return res
-
-        # Anyone may ask for ESTOP, at any time, without conditions. It is the
-        # one transition that must never be refused.
+        # ESTOP still answers here for callers that only know set_mode, but it
+        # has its own service and that is the path a stop button should take.
         if requested == SystemState.MODE_ESTOP:
             self._enter_estop("estop requested")
             res.success, res.current_mode, res.message = True, self._mode, "estop engaged"
+            return res
+
+        if requested not in REQUESTABLE:
+            res.success, res.current_mode = False, self._mode
+            name = MODE_NAMES.get(requested, str(requested))
+            res.message = f"mode {name} cannot be requested"
+            return res
+
+        # An alarm outranks an estop: it is a detected fault, not a decision,
+        # so it has to be cleared on its own terms before anything else.
+        if self._alarm_cause != SystemState.ALARM_NONE:
+            res.success, res.current_mode = False, self._mode
+            res.message = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}); "
+                           "clear it first")
             return res
 
         if self._estop_latched:
@@ -239,6 +276,15 @@ class ModeManager(Node):
         return res
 
     def _srv_rearm(self, req, res):
+        # Rearming is for estops. An alarm has its own exit, so that clearing a
+        # detected fault is never something that happens by reflex on the way
+        # out of a stop.
+        if self._alarm_cause != SystemState.ALARM_NONE:
+            res.success = False
+            res.message = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}); "
+                           "use clear_alarm")
+            return res
+
         if not self._estop_latched:
             res.success, res.message = True, "nothing to rearm"
             return res
@@ -260,13 +306,59 @@ class ModeManager(Node):
         res.success, res.message = True, "rearmed; mode IDLE"
         return res
 
+    def _srv_raise_alarm(self, req, res):
+        cause = req.cause if req.cause in ALARM_NAMES else SystemState.ALARM_OTHER
+        detail = req.detail or ALARM_NAMES[cause]
+
+        # Re-raising the same cause is normal, not an error: the detector keeps
+        # reporting while the condition holds, and that is what stops an
+        # operator from clearing their way past a fault that is still there.
+        repeated = (self._alarm_cause == cause)
+
+        self._alarm_cause = cause
+        self._alarm_detail = detail
+        self._mode = SystemState.MODE_ALARM
+        self._status = f"alarm: {detail}"
+        self._publish_state()
+
+        if not repeated:
+            self._log(EventLog.LEVEL_ERROR, f"ALARM ({ALARM_NAMES[cause]}): {detail}")
+
+        res.success = True
+        res.message = f"alarm raised: {ALARM_NAMES[cause]}"
+        return res
+
+    def _srv_clear_alarm(self, req, res):
+        if self._alarm_cause == SystemState.ALARM_NONE:
+            res.success, res.message = True, "no alarm to clear"
+            return res
+
+        # No check that the cause is gone: this node is not the one watching for
+        # it. Whatever raised the alarm will raise it again on its next check if
+        # the condition still holds, which keeps the fault authoritative without
+        # mode_manager having to know how to measure every kind of fault.
+        cleared = ALARM_NAMES.get(self._alarm_cause, "fault")
+        self._alarm_cause = SystemState.ALARM_NONE
+        self._alarm_detail = ""
+        self._mode = SystemState.MODE_IDLE
+        self._status = "alarm cleared, mode IDLE"
+        self._publish_state()
+        self._log(EventLog.LEVEL_WARN, f"alarm cleared ({cleared}); mode IDLE")
+
+        res.success = True
+        res.message = f"alarm cleared ({cleared}); mode IDLE"
+        return res
+
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
     def _enter_estop(self, reason: str):
         already = self._estop_latched
         self._estop_latched = True
-        self._mode = SystemState.MODE_ESTOP
+        # An alarm is the stronger state: latch the estop but leave the mode
+        # showing ALARM, so the operator sees the fault and not just the stop.
+        if self._alarm_cause == SystemState.ALARM_NONE:
+            self._mode = SystemState.MODE_ESTOP
         self._status = reason
         self._publish_state()
         if not already:
@@ -287,6 +379,8 @@ class ModeManager(Node):
         msg.allow_goal = perms.goal and not link_blocks
         msg.allow_route = perms.route and not link_blocks
 
+        msg.alarm_cause = self._alarm_cause
+        msg.alarm_detail = self._alarm_detail
         msg.motion_active = self._motion_active
         msg.estop_latched = self._estop_latched
         msg.link_ok = self._link_ok

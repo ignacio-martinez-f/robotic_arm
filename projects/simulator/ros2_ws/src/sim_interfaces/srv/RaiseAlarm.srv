@@ -1,0 +1,19 @@
+# Report a detected fault. mode_manager drops into MODE_ALARM and stays there
+# until the alarm is cleared.
+#
+# Called by whoever detects the condition, normally system_watchdog. It is a
+# service and not a topic because the caller needs to know the alarm was taken:
+# a fault report that quietly failed to arrive is worse than no fault detection.
+#
+# CLEARING IS SELF-CORRECTING. mode_manager does not verify that the cause is
+# gone, because it is not the node watching for it. clear_alarm lets the arm out
+# of the alarm, and if the condition is still present the detector raises it
+# again on its next check. The operator cannot talk their way past a real fault,
+# and mode_manager does not need to know how to measure every kind of fault.
+
+uint8 cause          # SystemState.ALARM_*
+string detail        # already localised; shown to the operator and logged
+---
+bool success
+string message
+

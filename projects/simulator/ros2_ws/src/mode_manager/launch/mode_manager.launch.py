@@ -1,5 +1,8 @@
 """Bring up mode_manager on its own.
 
+Modes: IDLE, JOG, MOVE, AUTO, plus ESTOP and ALARM, which are not requested
+through set_mode but through their own services.
+
 Useful before the rest of the application exists: with no motion_controller and
 no system_watchdog publishing, the node keeps its configured defaults and still
 serves modes, so the authority logic can be exercised in isolation.
