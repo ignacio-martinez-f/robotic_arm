@@ -2,6 +2,25 @@
 
 # For beginners, we downscale velocity and acceleration limits.
 # You can always specify higher scaling factors (<= 1.0) in your motion requests.  # Increase the values below to 1.0 to always move at maximum speed.
+# ACCELERATION IS NOT UNIFORM, and it is not a beginner's safety margin either.
+# These are the design figures from the MATLAB sizing study (profile B2 in
+# arm_config.m). The shoulder and elbow are deliberately held to 1.0: braking
+# them buys payload almost for free, since the torque they need is dominated by
+# gravity rather than by their own acceleration, while a cycle only costs a few
+# hundredths of a second.
+#
+# Leaving all six at 2.0, as this file did, lets the planner produce motions
+# that violate the criterion the arm was sized for: measured over 100000 poses,
+# the minimum safety factor drops from 1.147 to 1.062 and payload capacity from
+# 0.570 to 0.500 kg. The simulator would not be simulating the arm that was
+# designed.
+#
+# J5 carries 2.25 rather than 2.00 so blending has room. Cutting a corner adds
+# deceleration on top of the move, and J5 has the least margin of any joint; at
+# 2.00 Pilz refuses to blend a plain three-point route. It costs 0.31% of J5's
+# torque, with no change in the safety factor to three decimals and none in
+# capacity, because 89% of what J5 needs is gravity and acceleration does not
+# touch that.
 default_velocity_scaling_factor: 0.1
 default_acceleration_scaling_factor: 0.1
 
@@ -17,12 +36,12 @@ joint_limits:
     has_velocity_limits: true
     max_velocity: 2.0943999999999998
     has_acceleration_limits: true
-    max_acceleration: 2.0
+    max_acceleration: 1.0
   joint_3:
     has_velocity_limits: true
     max_velocity: 2.0943999999999998
     has_acceleration_limits: true
-    max_acceleration: 2.0
+    max_acceleration: 1.0
   joint_4:
     has_velocity_limits: true
     max_velocity: 2.1061000000000001
@@ -32,7 +51,7 @@ joint_limits:
     has_velocity_limits: true
     max_velocity: 2.0943999999999998
     has_acceleration_limits: true
-    max_acceleration: 2.0
+    max_acceleration: 2.25
   joint_6:
     has_velocity_limits: true
     max_velocity: 2.0943999999999998
