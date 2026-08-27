@@ -29,6 +29,10 @@ def generate_launch_description():
     )
 
     # 1) Gazebo + ros2_control + robot_state_publisher
+    #
+    # Gazebo brings up no RViz of its own: its argument is gz_rviz (default
+    # false) precisely so this file's rviz:="true" cannot leak into it through
+    # launch-configuration inheritance and open a second window.
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([FindPackageShare("sim_gazebo"), "launch", "gazebo.launch.py"])),

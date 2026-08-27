@@ -25,7 +25,7 @@ def generate_launch_description():
     ros_gz_sim = FindPackageShare("ros_gz_sim")
     model = PathJoinSubstitution([sim_pkg, "urdf", "arm.gazebo.xacro"])
 
-    start_rviz = LaunchConfiguration("rviz")
+    start_rviz = LaunchConfiguration("gz_rviz")
     gz_args = LaunchConfiguration("gz_args")
 
     # Gazebo resolves package:// (model://) mesh URIs via GZ_SIM_RESOURCE_PATH.
@@ -67,7 +67,9 @@ def generate_launch_description():
 
     return LaunchDescription([
         set_resource_path,
-        DeclareLaunchArgument("rviz", default_value="false", description="Also open RViz"),
+        # Named gz_rviz, not rviz: an included launch file inherits the parent's
+        # launch configurations, and sim_moveit.launch.py has its own "rviz".
+        DeclareLaunchArgument("gz_rviz", default_value="false", description="Also open RViz"),
         DeclareLaunchArgument("gz_args", default_value="-r -v4 empty.sdf",
                               description="Gazebo args; use '-s -r -v1 empty.sdf' for headless"),
         gazebo, rsp, clock_bridge, spawn,

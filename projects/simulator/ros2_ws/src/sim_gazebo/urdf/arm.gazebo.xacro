@@ -17,4 +17,32 @@
   <!-- Gazebo physics + ros2_control layer. -->
   <xacro:include filename="$(find sim_gazebo)/urdf/arm.ros2_control.xacro"/>
 
+  <!-- ===================== SIM-ONLY APPEARANCE ===================== -->
+  <!-- The shared model is silver; the default Gazebo ground and sky are  -->
+  <!-- grey too, so the arm washes out against them. Paint it orange for  -->
+  <!-- the simulator only. This lives here, not in arm_description, so    -->
+  <!-- the real arm keeps the neutral colour in RViz2 and the MATLAB      -->
+  <!-- copy of the model is untouched.                                    -->
+  <xacro:property name="sim_rgba" value="0.95 0.45 0.10 1"/>
+
+  <xacro:macro name="sim_colour" params="link">
+    <gazebo reference="${link}">
+      <visual>
+        <material>
+          <ambient>0.30 0.14 0.03 1</ambient>
+          <diffuse>${sim_rgba}</diffuse>
+          <specular>0.20 0.20 0.20 1</specular>
+        </material>
+      </visual>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:sim_colour link="base_link"/>
+  <xacro:sim_colour link="shoulder"/>
+  <xacro:sim_colour link="upper_arm"/>
+  <xacro:sim_colour link="elbow"/>
+  <xacro:sim_colour link="forearm"/>
+  <xacro:sim_colour link="wrist"/>
+  <xacro:sim_colour link="end_efector"/>
+
 </robot>
