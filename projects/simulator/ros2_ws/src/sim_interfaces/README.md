@@ -14,8 +14,9 @@ destination and an increment are not the same kind of request.
 |---------|---------|----------|
 | **Goals** | `MoveToPosition` action | one destination: joints, pose, or a stored waypoint |
 | **Jog** | `JogStep` topic | small increments while an operator holds a direction |
+| **Routes** | `ExecuteRoute` action + `SetPlayback` | play back a stored route, with transport controls |
 | **Commands** | services | mode, reference frame, teaching, route management |
-| **State** | `SystemState`, `EventLog` topics | what is allowed, what is happening |
+| **State** | `SystemState`, `PlaybackState`, `EventLog` | what is allowed, what is happening |
 
 A goal is planned, executed and reported on. A jog is throwaway: no plan, no
 result, and losing one is invisible. Folding them together would give both a
@@ -44,6 +45,33 @@ reference frame:
 TF does the conversion, so fitting a different tool changes how the sticks
 behave without touching a node. `SetReferenceFrame` is how an operator picks it.
 
+## Modes, and the two ways to stop
+
+```
+IDLE   nothing authorised
+JOG    incremental steps, bounded by the operator's gesture
+MOVE   single destinations, the arm travels on its own
+AUTO   a stored route is running
+
+ESTOP  a stop somebody ASKED for      -> rearm
+ALARM  a fault the system DETECTED    -> clear_alarm
+```
+
+JOG and MOVE are separate because their risk differs, not just their name. In
+jog the arm moves only while the gesture is held, so travel is bounded by the
+operator's hand; in move it is given a destination and goes there on its own.
+
+`ESTOP` and `ALARM` differ in who called it. A stop was requested, so rearming
+is the operator's decision. An alarm means something is wrong, and clearing it
+without fixing the cause would paper over the fault — so whatever detected it
+raises it again on the next check. An alarm outranks a stop: while one is
+active, mode changes are refused and `rearm` redirects to `clear_alarm`.
+
+`SetPlayback`'s **STOP is not an estop**. It is an operating decision: end this
+route, decelerate normally, go back to idle. Routing the everyday stop through
+the emergency path would have the operator rearming several times a day, and a
+rearm that happens routinely stops meaning anything.
+
 ## Authority
 
 `SystemState` is published by `mode_manager` and is the single source of truth
@@ -55,14 +83,18 @@ moved the arm" answerable with one node.
 ## Files
 
 ```
-msg/   SystemState   what is allowed and what is happening
-       JogStep       one incremental move
-       EventLog      one line for the operator's log pane
-       Waypoint      one stored position, in joint space
-       RouteSummary  route metadata, without its points
+msg/   SystemState    what is allowed and what is happening
+       PlaybackState  where the running route is, for observers that did not
+                      start it (action feedback only reaches the client)
+       JogStep        one incremental move
+       EventLog       one line for the operator's log pane
+       Waypoint       one stored position, in joint space
+       RouteSummary   route metadata, without its points
 
 srv/   SetMode              request an operating mode
        SetReferenceFrame    choose the jog/goal frame
+       RaiseAlarm           report a detected fault
+       SetPlayback          play, pause or stop the running route
        SaveWaypoint         teach the current position
        LoadRoute            fetch a route's points
        ListRoutes           catalogue, summaries only

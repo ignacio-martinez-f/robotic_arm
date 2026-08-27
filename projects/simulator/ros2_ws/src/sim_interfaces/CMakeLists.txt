@@ -13,10 +13,12 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/EventLog.msg"
   "msg/Waypoint.msg"
   "msg/RouteSummary.msg"
+  "msg/PlaybackState.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
   "srv/RaiseAlarm.srv"
+  "srv/SetPlayback.srv"
   "srv/SaveWaypoint.srv"
   "srv/LoadRoute.srv"
   "srv/ListRoutes.srv"
