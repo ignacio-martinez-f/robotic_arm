@@ -33,6 +33,17 @@ geometry_msgs/PoseStamped pose     # TARGET_POSE.
 
 string waypoint_name               # TARGET_WAYPOINT
 
+# How to read pose.position. Ignored unless target_type is TARGET_POSE.
+# A destination is a point: writing it in cylindrical or spherical coordinates
+# is a matter of which numbers are convenient to type, and it becomes the same
+# pose either way. It is kept out of target_type because it answers a different
+# question: target_type says WHAT the destination is, this says HOW it is
+# written. Orientation is always a quaternion.
+uint8 COORD_CARTESIAN=0            # position = x, y, z          [m, m, m]
+uint8 COORD_CYLINDRICAL=1          # position = rho, phi, z      [m, rad, m]
+uint8 COORD_SPHERICAL=2            # position = r, theta, phi    [m, rad, rad]
+uint8 coordinates
+
 # Fractions of the limits in the URDF. 0 means "use the node default", so a
 # caller that does not care about speed can leave both alone.
 float64 velocity_scaling           # (0, 1]

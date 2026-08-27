@@ -23,16 +23,34 @@ std_msgs/Header header    # header.frame_id is the frame the step is expressed i
                           # TF does the conversion, so changing tools changes the
                           # jog behaviour without touching any code.
 
-uint8 SPACE_CARTESIAN=0   # linear/angular below, resolved through IK
+uint8 SPACE_CARTESIAN=0   # linear = dx, dy, dz            [m, m, m]
 uint8 SPACE_JOINT=1       # joint_delta below, one joint at a time
+uint8 SPACE_CYLINDRICAL=2 # linear = d_rho, d_phi, dz       [m, rad, m]
+uint8 SPACE_SPHERICAL=3   # linear = d_r, d_theta, d_phi    [m, rad, rad]
 uint8 space
 
-# --- Cartesian jog (SPACE_CARTESIAN) ---
-geometry_msgs/Vector3 linear     # [m]   translation of the TCP
-geometry_msgs/Vector3 angular    # [rad] rotation of the TCP
+# --- Translation, read according to space ---
+geometry_msgs/Vector3 linear     # see the space constants for the units
+geometry_msgs/Vector3 angular    # [rad] rotation of the TCP, always roll/pitch/yaw
 
 # --- Joint jog (SPACE_JOINT) ---
 float64[] joint_delta            # [rad] one entry per joint, mostly zeros
+
+# WHY CURVILINEAR SPACES ARE WORTH HAVING HERE
+#   base_link sits ON the waist axis, so the cylindrical angle phi IS rotation
+#   about that axis: jogging in phi swings the arm the way the shoulder actually
+#   moves, rho extends and retracts it, and z raises it. Those three match the
+#   gestures an operator has in mind, and each is cheap for the mechanism.
+#   Spherical adds r, which approaches or backs off along the line of reach.
+#
+#   They are defined about the BASE, not the tool: a cylinder hanging off the
+#   TCP would describe nothing useful. motion_controller refuses a curvilinear
+#   step asked for in a tool frame rather than computing something meaningless.
+#
+#   Near the axis the angle degenerates: with rho small, a given d_phi moves the
+#   TCP by rho*d_phi, so jogging in phi fades out rather than misbehaving. The
+#   radius is clamped at zero, since a negative rho is the same point mirrored
+#   half a turn away and would make the arm jump.
 
 # Step size is already baked into the fields above. input_router scales it with
 # how far the stick is pushed, so a light touch gives fine steps and a full

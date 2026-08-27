@@ -99,6 +99,27 @@ def matrix_to_quat(m):
     return x, y, z, w
 
 
+def cyl_to_cart(rho, phi, z):
+    return np.array([rho * math.cos(phi), rho * math.sin(phi), z])
+
+
+def cart_to_cyl(p):
+    return math.hypot(p[0], p[1]), math.atan2(p[1], p[0]), p[2]
+
+
+def sph_to_cart(r, theta, phi):
+    st = math.sin(theta)
+    return np.array([r * st * math.cos(phi), r * st * math.sin(phi),
+                     r * math.cos(theta)])
+
+
+def cart_to_sph(p):
+    r = float(np.linalg.norm(p))
+    if r < 1e-9:
+        return 0.0, 0.0, 0.0
+    return r, math.acos(max(-1.0, min(1.0, p[2] / r))), math.atan2(p[1], p[0])
+
+
 def rpy_to_matrix(r, p, y):
     cr, sr = math.cos(r), math.sin(r)
     cp, sp = math.cos(p), math.sin(p)
@@ -125,6 +146,11 @@ class MotionController(Node):
         self.declare_parameter("default_velocity_scaling", 0.3)
         self.declare_parameter("default_acceleration_scaling", 0.3)
         self.declare_parameter("jog_step_duration", 0.12)
+        # Below this radius the cylindrical/spherical angle is ill-conditioned:
+        # the TCP sits almost on the waist axis, where a given d_phi moves it by
+        # rho*d_phi and the gesture fades to nothing. Reported once rather than
+        # silently doing very little.
+        self.declare_parameter("jog_min_radius", 0.02)
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
 
@@ -137,6 +163,7 @@ class MotionController(Node):
         self._def_vel = g("default_velocity_scaling").value
         self._def_acc = g("default_acceleration_scaling").value
         self._jog_dt = g("jog_step_duration").value
+        self._jog_min_r = g("jog_min_radius").value
         self._joint_names = list(g("joint_names").value)
 
         cb = ReentrantCallbackGroup()
@@ -277,7 +304,12 @@ class MotionController(Node):
             return list(req.joint_positions)
 
         if req.target_type == MoveToPosition.Goal.TARGET_POSE:
-            joints = await self._solve_ik(req.pose)
+            pose = self._pose_in_cartesian(req)
+            if pose is None:
+                result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
+                result.message = f"unknown coordinate system {req.coordinates}"
+                return None
+            joints = await self._solve_ik(pose)
             if joints is None:
                 result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
                 result.message = "no IK solution for that pose"
@@ -293,6 +325,34 @@ class MotionController(Node):
         result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
         result.message = f"unknown target type {req.target_type}"
         return None
+
+    def _pose_in_cartesian(self, req):
+        """Rewrite the goal pose in cartesian coordinates.
+
+        A destination is a point; the coordinate system only decides which three
+        numbers were convenient to type. Converting here means the rest of the
+        node has one kind of pose to deal with.
+
+        Curvilinear coordinates are about the base, so the frame is forced to it:
+        a radius measured from the tool would not be the radius anyone meant."""
+        if req.coordinates == MoveToPosition.Goal.COORD_CARTESIAN:
+            return req.pose
+
+        p = req.pose.position
+        if req.coordinates == MoveToPosition.Goal.COORD_CYLINDRICAL:
+            xyz = cyl_to_cart(p.x, p.y, p.z)          # rho, phi, z
+        elif req.coordinates == MoveToPosition.Goal.COORD_SPHERICAL:
+            xyz = sph_to_cart(p.x, p.y, p.z)          # r, theta, phi
+        else:
+            return None
+
+        out = PoseStamped()
+        out.header.frame_id = self._base
+        out.header.stamp = req.pose.header.stamp
+        out.pose.position.x, out.pose.position.y, out.pose.position.z = (
+            float(v) for v in xyz)
+        out.pose.orientation = req.pose.orientation
+        return out
 
     async def _solve_ik(self, pose_stamped: PoseStamped):
         if not self._ik_client.wait_for_service(timeout_sec=2.0):
@@ -412,21 +472,35 @@ class MotionController(Node):
             return None
 
         R = quat_to_matrix(cur_pose.orientation)
+        cur = np.array([cur_pose.position.x, cur_pose.position.y,
+                        cur_pose.position.z])
         d = np.array([msg.linear.x, msg.linear.y, msg.linear.z])
         dR = rpy_to_matrix(msg.angular.x, msg.angular.y, msg.angular.z)
-
-        # This is where "absolute" and "relative" actually differ. In the base
-        # frame the delta is already world-aligned. In the tool frame it has to
-        # be carried through the current orientation first, which is what makes
-        # jogging follow whatever tool is fitted.
         frame = msg.header.frame_id or self._base
-        if frame == self._base:
-            new_pos = np.array([cur_pose.position.x, cur_pose.position.y,
-                                cur_pose.position.z]) + d
+
+        if msg.space in (JogStep.SPACE_CYLINDRICAL, JogStep.SPACE_SPHERICAL):
+            # Curvilinear spaces are defined about the BASE. A cylinder hanging
+            # off the TCP describes nothing an operator would recognise, so this
+            # is refused rather than computed into something meaningless.
+            if frame != self._base:
+                self.get_logger().warning(
+                    f"curvilinear jog asked for in '{frame}'; only "
+                    f"'{self._base}' makes sense", throttle_duration_sec=5.0)
+                return None
+            new_pos = self._curvilinear_step(msg.space, cur, d)
+            if new_pos is None:
+                return None
+            # Orientation always moves in the world frame here: the position
+            # convention is what changes between spaces, not the rotation.
+            new_rot = dR @ R
+        elif frame == self._base:
+            # Absolute: the delta is already world-aligned.
+            new_pos = cur + d
             new_rot = dR @ R
         else:
-            new_pos = np.array([cur_pose.position.x, cur_pose.position.y,
-                                cur_pose.position.z]) + R @ d
+            # Relative: carry the delta through the current orientation, which
+            # is what makes jogging follow whatever tool is fitted.
+            new_pos = cur + R @ d
             new_rot = R @ dR
 
         target = PoseStamped()
@@ -448,6 +522,33 @@ class MotionController(Node):
         if not all(n in got for n in self._joint_names):
             return None
         return [got[n] for n in self._joint_names]
+
+    def _curvilinear_step(self, space, cur, d):
+        """Apply one increment in cylindrical or spherical coordinates.
+
+        The conversion runs on the CURRENT TCP position, not on the delta alone:
+        rho and phi only mean something relative to where the arm already is."""
+        if space == JogStep.SPACE_CYLINDRICAL:
+            rho, phi, z = cart_to_cyl(cur)
+            self._warn_near_axis(rho, d[1])
+            # A negative radius is the same point mirrored half a turn away, so
+            # letting it through would make the arm jump across the base.
+            rho = max(0.0, rho + d[0])
+            return cyl_to_cart(rho, phi + d[1], z + d[2])
+
+        r, theta, phi = cart_to_sph(cur)
+        self._warn_near_axis(r * math.sin(theta), d[2])
+        r = max(0.0, r + d[0])
+        # Colatitude is clamped instead of wrapped: past a pole the azimuth
+        # flips by pi, which would swing the arm around rather than nudge it.
+        theta = max(0.0, min(math.pi, theta + d[1]))
+        return sph_to_cart(r, theta, phi + d[2])
+
+    def _warn_near_axis(self, radius, d_angle):
+        if abs(d_angle) > 1e-9 and radius < self._jog_min_r:
+            self.get_logger().warning(
+                f"TCP is {radius * 1000:.0f} mm from the waist axis: angular jog "
+                "moves it very little there", throttle_duration_sec=5.0)
 
     def _ik_request(self, pose_stamped):
         seed = self._current_positions() or []
