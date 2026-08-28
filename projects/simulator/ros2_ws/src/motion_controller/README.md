@@ -4,6 +4,17 @@
 authorises, the GUI and `input_router` request, `route_manager` stores. Motion
 happens here, which is what keeps "who moved the arm" answerable with one name.
 
+It also **reports the state rather than asking for one**. `mode_manager` does
+not grant MOVE and wait for it to be used: this node publishes what it is
+executing on `/execution_state`, and the system reports the state that follows,
+the way a CNC shows `Run` because a line is running. Asking for the work selects
+the state; finishing it returns the system to IDLE.
+
+That is also why **mutual exclusion lives here**. Only this node knows the
+instant a motion starts, and a permission read from a topic is always at least
+one message out of date — two goals arriving together would both see
+`allow_goal` true. `_claim()` settles it under a lock.
+
 ## Interfaces
 
 ### Serves
@@ -11,12 +22,12 @@ happens here, which is what keeps "who moved the arm" answerable with one name.
 |------------------|------|---------|
 | `move_to_position` | `sim_interfaces/MoveToPosition` | One destination: joints, pose or stored waypoint. |
 | `execute_route` | `sim_interfaces/ExecuteRoute` | Play a stored route, actions included. |
-| `~/set_playback` | `sim_interfaces/SetPlayback` | Play, pause, stop the running route. |
+| `~/set_playback` | `sim_interfaces/SetPlayback` | Play, pause, stop whatever is running: a goal or a route. |
 
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/motion_active` | `std_msgs/Bool` | So `mode_manager` refuses mode changes while moving. |
+| `/execution_state` | `sim_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
 | `/playback_state` | `sim_interfaces/PlaybackState` | So an observer can follow a route it did not start. |
 | `/ui/event_log` | `sim_interfaces/EventLog` | |
 
@@ -51,6 +62,9 @@ used by jogging and by the inheritance chain in routes.
 | `default_velocity_scaling` | 0.2 | See below: blending, not caution, sets this. |
 | `default_acceleration_scaling` | 0.2 | |
 | `jog_step_duration` | 0.12 | Seconds given to one increment. |
+| `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. See below. |
+| `brake_deceleration` | design limits | Per joint, for pause and stop. Mirrors `joint_limits.yaml`. |
+| `brake_lead` | 0.03 | Seconds the braking ramp is anchored ahead. See below. |
 | `jog_min_radius` | 0.02 | Below this the curvilinear angle degenerates. |
 | `joint_names` | `joint_1..6` | |
 
@@ -115,15 +129,70 @@ the default on failure is no motion.
 Authority is also rechecked **between route segments**, so an estop or an alarm
 raised mid-route stops it at the next boundary rather than at the end.
 
+## Jog is a stream, so the state lingers
+
+A jog has no natural end to report: the stick emits continuously and each
+increment finishes in a tenth of a second. Publishing `NONE` after every one
+would flicker the reported state at the rate of the gesture.
+
+So the JOG activity is held for `jog_idle_timeout` after the last increment
+**completes**, and dropped when the stick goes quiet. Measured against Gazebo, a
+burst of twelve increments produces exactly `IDLE -> JOG -> IDLE`: one
+transition each way, not one per step.
+
+The timer runs on the **wall clock**, deliberately, not the node clock. It
+measures how long a hand has been off a stick, which has nothing to do with
+simulation time — under `use_sim_time` a paused Gazebo would freeze the deadline
+and leave the system reporting JOG for as long as the pause lasted.
+
 ## Stop and pause
 
-**Pause waits between segments**, never mid-trajectory: interrupting a planned
-motion would leave the arm somewhere the plan never described.
+Both act on **whatever is running**, a goal or a route. A single goal can take as
+long to cross the workspace as a short route, and an operator watching the arm
+head somewhere they did not intend should not have to know which of the two they
+started in order to stop it.
 
-**Stop takes effect immediately**, cancelling the trajectory in flight so the
-controller decelerates the arm. Waiting for the segment to end would make stop
-mean "stop eventually", and an operator pressing stop means now. A cancelled
-segment reports `"stopped"`, not a failure.
+**Stop takes effect now**, mid-trajectory, and returns the system to IDLE on its
+own — the activity ends, so the reported state follows. An operator pressing
+stop does not mean "stop at the next convenient point".
+
+**Pause differs between the two, for a reason that is not arbitrary.** A goal
+holds where it is and `play` replans from there, because a goal has no point
+along the way to stop at. A route holds at the end of the segment in flight:
+Pilz plans a blended run as **one** motion and reports no progress inside it, so
+a mid-segment pause could brake correctly but could not resume correctly —
+nothing says which of its points are done. Holding at a segment boundary also
+leaves the arm on a taught point rather than between two.
+
+## Stopping is a ramp, not a cut
+
+Cancelling a trajectory leaves the controller holding its last commanded
+position, which stops the arm as abruptly as the joints can manage. Pause and
+stop send a **braking trajectory** instead: constant deceleration to zero within
+`brake_deceleration`, so the arm stops the way it was sized to.
+
+Two things about that were found by measuring rather than by reasoning.
+
+**The ramp is anchored ahead of the arm, not at it.** Sampling the position,
+calling the service and handing the trajectory over costs tens of milliseconds,
+and at 0.25 rad/s that is real distance. Anchored at the stale position, the
+first point lands *behind* the arm and the controller obeys by braking to a halt
+and then surging forward to catch up — measured as a stop in 15 ms followed by a
+rebound to 0.17 rad/s. `brake_lead` covers that gap.
+
+**The trajectory is not also cancelled.** Sending it preempts the controller,
+which already ends what was executing; `move_group` then finds its execution
+gone and finishes on its own. Cancelling as well makes `move_group` command its
+own halt, and the two fight over the same controller.
+
+With both right, a pause from 0.256 rad/s measures as a clean monotonic ramp:
+`0.259, 0.138, 0.098, 0.044, 0.018, 0.008, 0.003, 0` over about 0.25 s.
+
+**The ramp belongs downstream in the end.** The real arm will pause by scaling
+its own playback clock, which holds the path exactly instead of braking off it.
+That is a genuine simulator-versus-firmware difference and worth stating rather
+than hiding. What does not change is the interface: the same trajectory goes to
+the same controller action either way.
 
 ## Why the default scaling is 0.2
 
@@ -146,9 +215,16 @@ there and the rest works unchanged.
 **To add a motion type**: it must be one Pilz understands (`PTP`, `LIN`,
 `CIRC`), set through `item.req.planner_id` in `_do_segment`.
 
-**To drive a different arm**: change `controller_action`, `group_name` and the
-frames. Nothing else here is specific to this robot — the real arm swaps the
-controller, not this node.
+**To drive a different arm**: change `controller_action`, `group_name`, the
+frames and `brake_deceleration`. Nothing else here is specific to this robot —
+the real arm swaps the controller, not this node.
+
+**Do not call `rclpy.spin_until_future_complete()` from a worker thread here.**
+It adds this node to the *global* executor while the `MultiThreadedExecutor` in
+`main()` already owns it, and two executors competing for one node's callbacks
+deadlock it. A single jog step spaced well apart survives that; a real stick
+burst wedges the node outright. Poll the future instead — the executor thread
+completes it either way.
 
 **Do not** publish trajectories from another node. If you need a new way to move
 the arm, add it as a request served here; that invariant is what makes the

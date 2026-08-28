@@ -9,6 +9,7 @@ find_package(std_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SystemState.msg"
+  "msg/ExecutionState.msg"
   "msg/JogStep.msg"
   "msg/EventLog.msg"
   "msg/Waypoint.msg"

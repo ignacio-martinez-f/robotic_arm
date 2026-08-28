@@ -1,6 +1,6 @@
-"""Operating mode and authority for the arm.
+"""Execution state and authority for the arm.
 
-This node decides WHAT THE SYSTEM WILL ACCEPT and publishes that decision on
+This node decides WHAT THE SYSTEM WILL ACCEPT and reports WHAT IT IS DOING, on
 /system_state. It is the only place where that policy lives, so no other node
 has to re-derive it: they read the flags and obey.
 
@@ -9,19 +9,36 @@ a jog or a goal. motion_controller is the only node that turns an authorised
 request into movement, which is what keeps "who moved the arm" answerable with
 a single node.
 
+THE STATE IS REPORTED, NOT GRANTED
+  Modelled on a CNC controller, which reports Idle / Run / Jog rather than
+  asking an operator to declare a mode before sending a G1. IDLE is the base
+  state; asking for the work is what selects the others, and they end on their
+  own.
+
+      IDLE ---- a jog step ------> JOG   ---- increment done ----> IDLE
+      IDLE ---- a goal ---------->  MOVE ---- destination reached -> IDLE
+      IDLE ---- a route --------->  AUTO ---- route finished -----> IDLE
+      IDLE <--- set_mode --------> TEACH  (the one state you ask for)
+
+  So this node does not hand out MOVE and then wait for somebody to use it. It
+  subscribes to /execution_state, which motion_controller publishes because it
+  is the only node that can know, and reports the state that follows from it.
+
+  What it still decides is whether the work may START AT ALL: an estop, an
+  alarm or a dead link refuse every request, and that refusal is the authority.
+
 WHAT IT OWNS
-  * the operating mode (idle / manual / auto / estop)
+  * the reported execution state, and the base state to return to
   * which input source may drive the arm right now
-  * the estop latch
+  * the estop latch and the alarm
   * the reference frame jog and cartesian goals are expressed in
 
 WHAT IT READS
-  * /motion_active  (std_msgs/Bool) from motion_controller: is something running
-  * /link_ok        (std_msgs/Bool) from system_watchdog: is the arm reachable
+  * /execution_state (sim_interfaces/ExecutionState) from motion_controller
+  * /link_ok         (std_msgs/Bool) from system_watchdog: is the arm reachable
 
-  Both are plain booleans on purpose. They carry one bit each, and keeping them
-  out of the interface package means this node can run before those two exist:
-  absent publishers just leave the flags at their configured defaults.
+  Absent publishers leave the flags at their configured defaults, so this node
+  is useful before either of those exists.
 """
 
 from dataclasses import dataclass
@@ -33,7 +50,7 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPo
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
-from sim_interfaces.msg import SystemState, EventLog
+from sim_interfaces.msg import ExecutionState, SystemState, EventLog
 from sim_interfaces.srv import SetMode, SetReferenceFrame, RaiseAlarm
 
 
@@ -44,6 +61,7 @@ MODE_NAMES = {
     SystemState.MODE_AUTO:  "AUTO",
     SystemState.MODE_ESTOP: "ESTOP",
     SystemState.MODE_ALARM: "ALARM",
+    SystemState.MODE_TEACH: "TEACH",
 }
 
 ALARM_NAMES = {
@@ -52,45 +70,73 @@ ALARM_NAMES = {
     SystemState.ALARM_JOINT_LIMIT:      "joint outside its travel",
     SystemState.ALARM_ENCODER_MISMATCH: "encoder mismatch",
     SystemState.ALARM_HOMING_FAILED:    "homing failed",
+    SystemState.ALARM_ROUTE_INVALID:    "route holds unreachable points",
     SystemState.ALARM_OTHER:            "fault",
 }
 
-# Which source a mode hands the arm to. JOG and MOVE say GUI here; the finer
-# arbitration between the GUI and the pendant belongs to input_router, which is
-# the node that can see which one is actually being touched.
+# What clears each alarm, when the detector does not say something more
+# specific. An alarm that reaches the operator without a way out is a machine
+# that has stopped for reasons of its own, which is the thing GRBL's numbered
+# alarms exist to avoid.
+ALARM_ACTIONS = {
+    SystemState.ALARM_TILT:
+        "levantar la base y verificar el apoyo, luego borrar la alarma",
+    SystemState.ALARM_JOINT_LIMIT:
+        "mover la junta dentro de su recorrido y borrar la alarma",
+    SystemState.ALARM_ENCODER_MISMATCH:
+        "verificar el acople del motor y rehacer el homing",
+    SystemState.ALARM_HOMING_FAILED:
+        "revisar el sensor de referencia y repetir el homing",
+    SystemState.ALARM_ROUTE_INVALID:
+        "corregir los puntos fuera de limite o volver a ensenar la ruta",
+    SystemState.ALARM_OTHER:
+        "revisar el detalle y borrar la alarma",
+}
+
+# What each activity motion_controller reports means as a state. This mapping is
+# the whole of the inversion: the arm does the work, and the state follows.
+ACTIVITY_MODE = {
+    ExecutionState.ACTIVITY_JOG:   SystemState.MODE_JOG,
+    ExecutionState.ACTIVITY_GOAL:  SystemState.MODE_MOVE,
+    ExecutionState.ACTIVITY_ROUTE: SystemState.MODE_AUTO,
+}
+
+# Which source a state hands the arm to. The finer arbitration between the GUI
+# and the pendant belongs to input_router, which is the node that can see which
+# one is actually being touched.
 SOURCE_FOR_MODE = {
     SystemState.MODE_IDLE:  SystemState.SOURCE_NONE,
     SystemState.MODE_JOG:   SystemState.SOURCE_GUI,
     SystemState.MODE_MOVE:  SystemState.SOURCE_GUI,
     SystemState.MODE_AUTO:  SystemState.SOURCE_ROUTE,
+    SystemState.MODE_TEACH: SystemState.SOURCE_GUI,
     SystemState.MODE_ESTOP: SystemState.SOURCE_NONE,
     SystemState.MODE_ALARM: SystemState.SOURCE_NONE,
 }
 
-# Modes an operator may ask for. ESTOP and ALARM are never requested through
-# set_mode: the first has its own service, the second is raised by whoever
-# detects the fault.
-REQUESTABLE = (SystemState.MODE_IDLE, SystemState.MODE_JOG,
-               SystemState.MODE_MOVE, SystemState.MODE_AUTO)
+# The only two states an operator may ASK for.
+#
+# JOG, MOVE and AUTO are absent on purpose: they are consequences of work being
+# done, and asking for one would grant a permission that nothing is using. The
+# refusal says so, so a caller written against the old model learns what to do
+# instead of failing silently. ESTOP and ALARM have their own entry points.
+REQUESTABLE = (SystemState.MODE_IDLE, SystemState.MODE_TEACH)
+
+HOW_TO_ENTER = {
+    SystemState.MODE_JOG:   "send a jog step on /jog_step",
+    SystemState.MODE_MOVE:  "send a goal to move_to_position",
+    SystemState.MODE_AUTO:  "send a route to execute_route",
+    SystemState.MODE_ESTOP: "call ~/estop",
+    SystemState.MODE_ALARM: "raised by whoever detects the fault",
+}
 
 
 @dataclass
 class Permissions:
-    """What each mode allows. One row per mode, so the policy is readable at a
-    glance instead of scattered through conditionals."""
+    """What may be STARTED right now."""
     jog: bool
     goal: bool
     route: bool
-
-
-PERMISSIONS = {
-    SystemState.MODE_IDLE:  Permissions(jog=False, goal=False, route=False),
-    SystemState.MODE_JOG:   Permissions(jog=True,  goal=False, route=False),
-    SystemState.MODE_MOVE:  Permissions(jog=False, goal=True,  route=False),
-    SystemState.MODE_AUTO:  Permissions(jog=False, goal=False, route=True),
-    SystemState.MODE_ESTOP: Permissions(jog=False, goal=False, route=False),
-    SystemState.MODE_ALARM: Permissions(jog=False, goal=False, route=False),
-}
 
 
 class ModeManager(Node):
@@ -109,17 +155,18 @@ class ModeManager(Node):
         self._frames = list(self.get_parameter("available_frames").value)
 
         # --- Authority state ---
-        # Starts in IDLE: on boot nothing is authorised until an operator asks
-        # for a mode. Coming up in MANUAL would mean a stick knocked at the
-        # wrong moment could move the arm before anyone looked at it.
-        self._mode = SystemState.MODE_IDLE
+        # The base state is what the system returns to when an activity ends. It
+        # starts IDLE: coming up in a session state would mean an operator found
+        # the system already teaching without having asked.
+        self._base = SystemState.MODE_IDLE
+        self._activity = ExecutionState.ACTIVITY_NONE
+        self._activity_detail = ""
         self._estop_latched = False
         self._alarm_cause = SystemState.ALARM_NONE
         self._alarm_detail = ""
-        self._status = "waiting for a mode"
+        self._alarm_action = ""
+        self._status = "ready"
 
-        # Reported by other nodes; defaults chosen so this node is useful alone.
-        self._motion_active = False
         self._link_ok = not self._require_link
 
         # "Nobody has reported yet" is not the same as "the link is down", and
@@ -139,7 +186,8 @@ class ModeManager(Node):
         self._state_pub = self.create_publisher(SystemState, "/system_state", latched)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
 
-        self.create_subscription(Bool, "/motion_active", self._on_motion_active, 10)
+        self.create_subscription(ExecutionState, "/execution_state",
+                                 self._on_execution, 10)
         self.create_subscription(Bool, "/link_ok", self._on_link_ok, 10)
 
         self.create_service(SetMode, "~/set_mode", self._srv_set_mode)
@@ -155,22 +203,88 @@ class ModeManager(Node):
         self.create_timer(1.0 / self._rate, self._publish_state)
 
         self._publish_state()
-        self._log(EventLog.LEVEL_INFO, "mode_manager ready, mode IDLE")
+        self._log(EventLog.LEVEL_INFO, "mode_manager ready, IDLE")
+
+    # ------------------------------------------------------------------
+    # The reported state
+    # ------------------------------------------------------------------
+    def _mode(self):
+        """The state to report, in order of precedence.
+
+        A fault outranks everything: the arm may well still be decelerating from
+        a route when the estop lands, and reporting AUTO because the activity has
+        not cleared yet would tell an operator the exact opposite of the truth.
+        """
+        if self._alarm_cause != SystemState.ALARM_NONE:
+            return SystemState.MODE_ALARM
+        if self._estop_latched:
+            return SystemState.MODE_ESTOP
+        if self._activity != ExecutionState.ACTIVITY_NONE:
+            return ACTIVITY_MODE.get(self._activity, self._base)
+        return self._base
+
+    def _permissions(self):
+        """Which KINDS of motion are authorised, not whether one may start now.
+
+        The distinction matters. motion_controller rereads its flag WHILE it
+        runs -- between the segments of a route, before every jog increment --
+        so the flag for whatever holds the arm has to stay true. Turning it off
+        because the arm is busy would make a running route withdraw its own
+        authority at the first segment boundary and abort itself.
+
+        The other two go false, so the flags still say what is on offer. Two
+        requests of the same kind arriving together are settled by the claim in
+        motion_controller, which is the only place that can: mutual exclusion
+        needs an instant, and a topic is always a message behind.
+        """
+        if self._link_blocks_motion() is not None or self._estop_latched \
+                or self._alarm_cause != SystemState.ALARM_NONE:
+            return Permissions(False, False, False)
+
+        if self._activity == ExecutionState.ACTIVITY_JOG:
+            return Permissions(jog=True, goal=False, route=False)
+        if self._activity == ExecutionState.ACTIVITY_GOAL:
+            return Permissions(jog=False, goal=True, route=False)
+        if self._activity == ExecutionState.ACTIVITY_ROUTE:
+            return Permissions(jog=False, goal=False, route=True)
+
+        if self._base == SystemState.MODE_TEACH:
+            # Jog to position the arm, goals to return to a point already taught.
+            # Routes are refused: running one while teaching would move the arm
+            # out from under the operator writing the route.
+            return Permissions(jog=True, goal=True, route=False)
+
+        return Permissions(jog=True, goal=True, route=True)
 
     # ------------------------------------------------------------------
     # Inputs from other nodes
     # ------------------------------------------------------------------
-    def _on_motion_active(self, msg: Bool):
-        self._motion_active = msg.data
+    def _on_execution(self, msg: ExecutionState):
+        if msg.activity == self._activity and msg.detail == self._activity_detail:
+            return
+        previous = self._mode()
+        self._activity = msg.activity
+        self._activity_detail = msg.detail
+
+        current = self._mode()
+        if current != previous:
+            if msg.activity == ExecutionState.ACTIVITY_NONE:
+                self._status = f"{MODE_NAMES[current]}"
+            else:
+                self._status = f"{MODE_NAMES[current]}: {msg.detail}" if msg.detail \
+                    else MODE_NAMES[current]
+            self._log(EventLog.LEVEL_INFO,
+                      f"{MODE_NAMES[previous]} -> {MODE_NAMES[current]}")
+        self._publish_state()
 
     def _on_link_ok(self, msg: Bool):
         self._link_reported = True
         if self._link_ok and not msg.data:
-            # Losing the arm mid-motion is a fault, not a mode change: latch the
+            # Losing the arm mid-motion is a fault, not a state change: latch the
             # estop so recovery goes through an explicit rearm and the operator
             # has to look at the arm before it can move again.
             self._link_ok = False
-            if self._mode in (SystemState.MODE_MANUAL, SystemState.MODE_AUTO):
+            if self._activity != ExecutionState.ACTIVITY_NONE:
                 self._enter_estop("link to the arm lost")
             else:
                 self._publish_state()
@@ -197,53 +311,62 @@ class ModeManager(Node):
         # has its own service and that is the path a stop button should take.
         if requested == SystemState.MODE_ESTOP:
             self._enter_estop("estop requested")
-            res.success, res.current_mode, res.message = True, self._mode, "estop engaged"
+            res.success, res.current_mode, res.message = True, self._mode(), "estop engaged"
             return res
 
         if requested not in REQUESTABLE:
-            res.success, res.current_mode = False, self._mode
+            res.success, res.current_mode = False, self._mode()
             name = MODE_NAMES.get(requested, str(requested))
-            res.message = f"mode {name} cannot be requested"
+            how = HOW_TO_ENTER.get(requested)
+            # Say how to get there rather than just refusing. A caller written
+            # against a model where you asked for MOVE first should be told what
+            # replaced it, not left guessing at a bare rejection.
+            res.message = (f"{name} is not requested, it is reported: {how}"
+                           if how else f"{name} cannot be requested")
             return res
 
         # An alarm outranks an estop: it is a detected fault, not a decision,
         # so it has to be cleared on its own terms before anything else.
         if self._alarm_cause != SystemState.ALARM_NONE:
-            res.success, res.current_mode = False, self._mode
+            res.success, res.current_mode = False, self._mode()
             res.message = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}); "
                            "clear it first")
             return res
 
         if self._estop_latched:
-            res.success, res.current_mode = False, self._mode
+            res.success, res.current_mode = False, self._mode()
             res.message = "estop is latched; call rearm first"
             return res
 
-        blocked = self._link_blocks_motion()
-        if blocked and requested != SystemState.MODE_IDLE:
-            res.success, res.current_mode = False, self._mode
-            res.message = blocked
+        if requested == SystemState.MODE_TEACH:
+            blocked = self._link_blocks_motion()
+            if blocked:
+                res.success, res.current_mode = False, self._mode()
+                res.message = blocked
+                return res
+
+        # Changing the base state while the arm is moving would move the ground
+        # under a running activity: it decides what the arm returns to when the
+        # activity ends, and that is not a thing to redefine mid-flight. Going to
+        # IDLE is allowed anyway, since that is how an operator winds things down.
+        if self._activity != ExecutionState.ACTIVITY_NONE \
+                and requested != SystemState.MODE_IDLE and not req.force:
+            res.success, res.current_mode = False, self._mode()
+            res.message = "motion in progress; stop it first or use force"
             return res
 
-        # Switching out of a mode while the arm is moving would strand a running
-        # goal under a mode that no longer authorises it. Going to IDLE is
-        # allowed anyway: it is how an operator asks the motion to wind down.
-        if self._motion_active and requested != SystemState.MODE_IDLE and not req.force:
-            res.success, res.current_mode = False, self._mode
-            res.message = "motion in progress; go to IDLE first or use force"
-            return res
-
-        previous = self._mode
-        self._mode = requested
-        self._status = f"mode {MODE_NAMES[requested]}"
+        previous = self._base
+        self._base = requested
+        self._status = MODE_NAMES[requested]
         self._publish_state()
 
-        note = " (forced)" if req.force else ""
-        self._log(EventLog.LEVEL_INFO,
-                  f"mode {MODE_NAMES[previous]} -> {MODE_NAMES[requested]}{note}")
+        if previous != requested:
+            note = " (forced)" if req.force else ""
+            self._log(EventLog.LEVEL_INFO,
+                      f"{MODE_NAMES[previous]} -> {MODE_NAMES[requested]}{note}")
 
-        res.success, res.current_mode = True, self._mode
-        res.message = f"mode {MODE_NAMES[requested]}"
+        res.success, res.current_mode = True, self._mode()
+        res.message = MODE_NAMES[requested]
         return res
 
     def _srv_set_frame(self, req, res):
@@ -255,7 +378,7 @@ class ModeManager(Node):
 
         # Changing the frame mid-motion would move the goalposts under a jog
         # that is already resolving against the old one.
-        if self._motion_active:
+        if self._activity != ExecutionState.ACTIVITY_NONE:
             res.success = False
             res.message = "motion in progress; cannot change the reference frame"
             res.active_frame, res.available = self._frame, self._frames
@@ -294,16 +417,15 @@ class ModeManager(Node):
             res.success, res.message = False, f"cannot rearm: {blocked}"
             return res
 
-        # Rearming clears the latch and drops to IDLE, never straight back into
-        # the mode that was running: resuming motion has to be a separate,
-        # deliberate act.
+        # Rearming clears the latch and drops the base state to IDLE, never back
+        # into a session that was open: resuming has to be a deliberate act.
         self._estop_latched = False
-        self._mode = SystemState.MODE_IDLE
-        self._status = "rearmed, mode IDLE"
+        self._base = SystemState.MODE_IDLE
+        self._status = "rearmed, IDLE"
         self._publish_state()
-        self._log(EventLog.LEVEL_WARN, "estop cleared; mode IDLE")
+        self._log(EventLog.LEVEL_WARN, "estop cleared; IDLE")
 
-        res.success, res.message = True, "rearmed; mode IDLE"
+        res.success, res.message = True, "rearmed; IDLE"
         return res
 
     def _srv_raise_alarm(self, req, res):
@@ -317,7 +439,7 @@ class ModeManager(Node):
 
         self._alarm_cause = cause
         self._alarm_detail = detail
-        self._mode = SystemState.MODE_ALARM
+        self._alarm_action = req.action or ALARM_ACTIONS.get(cause, "")
         self._status = f"alarm: {detail}"
         self._publish_state()
 
@@ -340,13 +462,14 @@ class ModeManager(Node):
         cleared = ALARM_NAMES.get(self._alarm_cause, "fault")
         self._alarm_cause = SystemState.ALARM_NONE
         self._alarm_detail = ""
-        self._mode = SystemState.MODE_IDLE
-        self._status = "alarm cleared, mode IDLE"
+        self._alarm_action = ""
+        self._base = SystemState.MODE_IDLE
+        self._status = "alarm cleared, IDLE"
         self._publish_state()
-        self._log(EventLog.LEVEL_WARN, f"alarm cleared ({cleared}); mode IDLE")
+        self._log(EventLog.LEVEL_WARN, f"alarm cleared ({cleared}); IDLE")
 
         res.success = True
-        res.message = f"alarm cleared ({cleared}); mode IDLE"
+        res.message = f"alarm cleared ({cleared}); IDLE"
         return res
 
     # ------------------------------------------------------------------
@@ -355,33 +478,32 @@ class ModeManager(Node):
     def _enter_estop(self, reason: str):
         already = self._estop_latched
         self._estop_latched = True
-        # An alarm is the stronger state: latch the estop but leave the mode
-        # showing ALARM, so the operator sees the fault and not just the stop.
-        if self._alarm_cause == SystemState.ALARM_NONE:
-            self._mode = SystemState.MODE_ESTOP
+        # Drop the base state too: whatever session was open does not survive a
+        # stop, for the same reason rearming does not resume one.
+        self._base = SystemState.MODE_IDLE
         self._status = reason
         self._publish_state()
         if not already:
             self._log(EventLog.LEVEL_ERROR, f"ESTOP: {reason}")
 
     def _publish_state(self):
-        perms = PERMISSIONS[self._mode]
-        link_blocks = self._link_blocks_motion() is not None
+        mode = self._mode()
+        perms = self._permissions()
 
         msg = SystemState()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.mode = self._mode
-        msg.authorised_source = SOURCE_FOR_MODE[self._mode]
+        msg.mode = mode
+        msg.base_mode = self._base
+        msg.authorised_source = SOURCE_FOR_MODE.get(mode, SystemState.SOURCE_NONE)
 
-        # Every permission is also gated on the link, so a node never has to
-        # combine "allowed by mode" with "reachable" itself.
-        msg.allow_jog = perms.jog and not link_blocks
-        msg.allow_goal = perms.goal and not link_blocks
-        msg.allow_route = perms.route and not link_blocks
+        msg.allow_jog = perms.jog
+        msg.allow_goal = perms.goal
+        msg.allow_route = perms.route
 
         msg.alarm_cause = self._alarm_cause
         msg.alarm_detail = self._alarm_detail
-        msg.motion_active = self._motion_active
+        msg.alarm_action = self._alarm_action
+        msg.motion_active = self._activity != ExecutionState.ACTIVITY_NONE
         msg.estop_latched = self._estop_latched
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame

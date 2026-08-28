@@ -1,5 +1,5 @@
 # Published by mode_manager. It is the single source of truth for what the
-# system will and will not accept right now.
+# system is doing and what it will accept right now.
 #
 # mode_manager AUTHORISES, it never commands motion: this message says what is
 # allowed, and motion_controller is the only node that turns an allowed command
@@ -8,19 +8,41 @@
 
 std_msgs/Header header
 
-# ---------------- Operating mode ----------------
-# JOG and MOVE are separate because their risk is different, not just their
-# name. In JOG the arm moves only while the operator holds the gesture, so the
-# travel is bounded by their hand. In MOVE the arm is given a destination and
-# goes there on its own, possibly across the workspace. Authorising one should
-# not authorise the other.
-uint8 MODE_IDLE=0        # nothing authorised; the arm holds position
-uint8 MODE_JOG=1         # incremental steps, bounded by the operator's gesture
-uint8 MODE_MOVE=2        # single destinations: joints, pose or stored waypoint
+# ---------------- Execution state ----------------
+# This is a STATE, not a mode an operator selects. It says what the arm is
+# DOING, the way a CNC controller reports Idle / Run / Jog, and IDLE is the base
+# state everything returns to.
+#
+# JOG, MOVE and AUTO are entered BY ASKING FOR THE WORK, never by asking for the
+# state: send a jog step and the arm is in JOG until the step finishes, then it
+# is IDLE again. Nobody authorises MOVE and then moves; that would make the
+# state a permission granted in advance and leave it lying around after the work
+# was done. They end on their own, and STOP ends them early.
+#
+# TEACH is the exception, and the only session state: it is entered and left
+# deliberately, because "I am teaching a route" cannot be inferred from a
+# movement. See base_mode below.
+#
+# JOG and MOVE stay separate because their RISK differs, not their name: in JOG
+# the travel is bounded by the operator's gesture, in MOVE the arm is given a
+# destination and crosses the workspace on its own.
+uint8 MODE_IDLE=0        # base state: holding position, ready to accept work
+uint8 MODE_JOG=1         # an increment is running, bounded by the gesture
+uint8 MODE_MOVE=2        # one destination is running: joints, pose or waypoint
 uint8 MODE_AUTO=3        # a stored route is running
 uint8 MODE_ESTOP=4       # stop that somebody ASKED for; rearm and carry on
 uint8 MODE_ALARM=5       # fault the system DETECTED; see alarm_cause
+uint8 MODE_TEACH=6       # teaching session: jog and save points, no route runs
 uint8 mode
+
+# The state the system RETURNS TO when the current activity ends: IDLE or TEACH.
+#
+# Read this, not `mode`, to decide which panel to show or which pendant profile
+# to load. Jogging inside a teaching session honestly reports mode JOG for as
+# long as the arm moves, and a GUI keyed on `mode` would tear its teach panel
+# down and rebuild it on every nudge of the stick. `mode` is for the header;
+# base_mode is for the interface.
+uint8 base_mode
 
 # ESTOP vs ALARM is about who called it. An estop was requested, so rearming is
 # an operator decision. An alarm means something is wrong: clearing it without
@@ -72,8 +94,19 @@ uint8 SOURCE_ROUTE=3     # motion_controller playing back a loaded route
 uint8 authorised_source
 
 # ---------------- What is allowed right now ----------------
-# Derived from mode and from system health. Kept explicit so a node never has
-# to re-derive the policy: it asks, it does not guess.
+# Derived from system HEALTH and from whether the arm is already busy, not from
+# a mode granted in advance. Kept explicit so a node never has to re-derive the
+# policy: it asks, it does not guess.
+#
+# These say which KINDS of motion are authorised, not whether one may start this
+# instant. While something runs, ITS flag stays true and the other two go false:
+# motion_controller rereads its own flag between the segments of a route, so
+# clearing it would make a running route revoke itself halfway through.
+#
+# Whether a SECOND request of the same kind may start is settled inside
+# motion_controller, which claims the arm under a lock. Mutual exclusion needs
+# an instant, and a topic is always at least one message behind. For greying out
+# a control, read motion_active.
 bool allow_jog
 bool allow_goal
 bool allow_route

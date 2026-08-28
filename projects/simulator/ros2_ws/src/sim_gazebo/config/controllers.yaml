@@ -3,7 +3,15 @@
 # real arm with the same controller_manager).
 controller_manager:
   ros__parameters:
-    update_rate: 1000  # [Hz] controller_manager update loop
+    # 200 Hz, not the 1000 this started at. The rate is not free: Gazebo
+    # publishes /clock and /joint_states at it, and every node running on
+    # simulated time subscribes to /clock. Measured on arthos-ix at 1000 Hz,
+    # route_manager and tool_manager each burned a full core doing nothing but
+    # timestamping, and mode_manager -- the one node NOT on simulated time --
+    # sat at zero. Four saturated cores is most of this laptop, and the
+    # application layer has no need of millisecond control: the real arm drives
+    # steppers over CAN nowhere near this fast.
+    update_rate: 200  # [Hz] controller_manager update loop
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster

@@ -13,6 +13,11 @@
 
 uint8 cause          # SystemState.ALARM_*
 string detail        # already localised; shown to the operator and logged
+string action        # what the operator must do before it will clear. Optional:
+                     # mode_manager fills in the default for the cause when it
+                     # is empty, so an alarm always reaches the GUI with a way
+                     # out. Set it when THIS occurrence needs something more
+                     # specific than the generic remedy.
 ---
 bool success
 string message

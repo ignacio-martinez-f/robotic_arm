@@ -13,7 +13,19 @@ WHAT IT TALKS TO
   * /move_action           - MoveIt plans destinations here (OMPL, collisions)
   * /compute_ik            - poses become joint values before planning
   * arm_controller         - FollowJointTrajectory, the same call in sim and real
-  * /motion_active         - so mode_manager knows to refuse mode changes
+  * /execution_state       - what the arm is doing, so mode_manager can report it
+
+IT REPORTS THE STATE, IT DOES NOT ASK FOR ONE
+  mode_manager does not grant MOVE and then wait for it to be used. This node
+  publishes what it is executing on /execution_state and mode_manager reports
+  the state that follows, the way a CNC shows Run because a line is running.
+  Asking for the work is what selects the state, and finishing it returns the
+  system to IDLE.
+
+  That also puts MUTUAL EXCLUSION here rather than in mode_manager. Only this
+  node knows the instant a motion starts, and a permission read from a topic is
+  always at least one message out of date: two goals arriving together would
+  both see allow_goal true. _claim() settles it under a lock.
 
 TWO PATHS ON PURPOSE
   A destination goes through MoveIt: free planning, collision aware, seconds of
@@ -35,6 +47,7 @@ ROUTES ARE SEGMENTED BY THEIR TOOL ACTIONS
 
 import math
 import threading
+import time
 
 import numpy as np
 import rclpy
@@ -52,11 +65,11 @@ from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
 from moveit_msgs.srv import GetPositionIK
 from rclpy.duration import Duration as RclDuration
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformListener, TransformException
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from sim_interfaces.action import ExecuteRoute, MoveToPosition
+from sim_interfaces.msg import ExecutionState
 from sim_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
                                 SystemState, Waypoint)
 from sim_interfaces.srv import LoadRoute, SetPlayback, ToolCommand
@@ -162,11 +175,27 @@ class MotionController(Node):
         self.declare_parameter("default_velocity_scaling", 0.2)
         self.declare_parameter("default_acceleration_scaling", 0.2)
         self.declare_parameter("jog_step_duration", 0.12)
+        # How long the JOG state survives the last increment. The stick emits at
+        # around 25 Hz, so a gap this long means the operator let go rather than
+        # that two increments happened to be spaced out. Without it the reported
+        # state would flicker IDLE<->JOG at the rate of the gesture; with it,
+        # releasing the stick is a single transition back to IDLE.
+        self.declare_parameter("jog_idle_timeout", 0.3)
         # Below this radius the cylindrical/spherical angle is ill-conditioned:
         # the TCP sits almost on the waist axis, where a given d_phi moves it by
         # rho*d_phi and the gesture fades to nothing. Reported once rather than
         # silently doing very little.
         self.declare_parameter("jog_min_radius", 0.02)
+        # Deceleration used when pause or stop brings the arm to a halt. These
+        # are the DESIGN limits from joint_limits.yaml, not the scaled figures
+        # motion runs at: a hold should be prompt, and stopping is the one thing
+        # the arm should be allowed to do as hard as it is built to.
+        self.declare_parameter("brake_deceleration", [2.0, 1.0, 1.0, 2.0, 2.25, 2.0])
+        # How far ahead the braking ramp is anchored, to cover the delay between
+        # reading the arm's speed and the controller acting on the ramp. Too
+        # small and the first point lands behind the arm; too large and the ramp
+        # starts partway down and the stop is harsher than planned.
+        self.declare_parameter("brake_lead", 0.03)
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
 
@@ -179,7 +208,10 @@ class MotionController(Node):
         self._def_vel = g("default_velocity_scaling").value
         self._def_acc = g("default_acceleration_scaling").value
         self._jog_dt = g("jog_step_duration").value
+        self._jog_linger = g("jog_idle_timeout").value
         self._jog_min_r = g("jog_min_radius").value
+        self._brake_decel = list(g("brake_deceleration").value)
+        self._brake_lead = g("brake_lead").value
         self._joint_names = list(g("joint_names").value)
 
         cb = ReentrantCallbackGroup()
@@ -187,6 +219,7 @@ class MotionController(Node):
         # --- state read from elsewhere ---
         self._state = None            # last SystemState; None until one arrives
         self._joints = {}             # name -> position, from /joint_states
+        self._vel = {}                # name -> velocity, for the braking ramp
         self._lock = threading.Lock()
 
         # A jog step in flight. Steps that arrive meanwhile are DROPPED, never
@@ -194,6 +227,19 @@ class MotionController(Node):
         # which is exactly the failure incremental jogging exists to avoid.
         self._jog_busy = False
         self._jog_dropped = 0
+        self._jog_deadline = 0.0
+
+        # What the arm is doing, and the lock that makes only one thing do it.
+        # This is the mutual exclusion the whole node hangs on: a claim decides
+        # whether a request runs at all, and it is taken here rather than read
+        # from /system_state because a topic is always a message out of date.
+        self._activity = ExecutionState.ACTIVITY_NONE
+        self._activity_detail = ""
+        self._activity_lock = threading.Lock()
+
+        # The move_group or sequence goal currently executing, so that stop can
+        # cancel the trajectory in flight instead of waiting for it to end.
+        self._inflight = None
 
         self.create_subscription(SystemState, "/system_state", self._on_state, 10,
                                  callback_group=cb)
@@ -208,7 +254,7 @@ class MotionController(Node):
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
 
-        self._active_pub = self.create_publisher(Bool, "/motion_active", 10)
+        self._exec_pub = self.create_publisher(ExecutionState, "/execution_state", 10)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
 
         self._move_client = ActionClient(self, MoveGroup, "/move_action",
@@ -232,13 +278,13 @@ class MotionController(Node):
             self, MoveToPosition, "move_to_position",
             execute_callback=self._execute_goal,
             goal_callback=self._accept_goal,
-            cancel_callback=lambda _: CancelResponse.ACCEPT,
+            cancel_callback=self._on_cancel,
             callback_group=cb)
         self._route_server = ActionServer(
             self, ExecuteRoute, "execute_route",
             execute_callback=self._execute_route,
             goal_callback=self._accept_route,
-            cancel_callback=lambda _: CancelResponse.ACCEPT,
+            cancel_callback=self._on_cancel,
             callback_group=cb)
         self.create_service(SetPlayback, "~/set_playback", self._srv_playback,
                             callback_group=cb)
@@ -254,8 +300,11 @@ class MotionController(Node):
         self._pb_paused = threading.Event()
         self._pb_paused.set()          # set = running, clear = paused
 
-        self._publish_active(False)
-        self.create_timer(1.0, self._republish_active, callback_group=cb)
+        self._publish_activity()
+        self.create_timer(1.0, self._publish_activity, callback_group=cb)
+        # Fast enough that letting go of the stick feels immediate, cheap enough
+        # to leave running: it does nothing unless a jog is expiring.
+        self.create_timer(0.1, self._expire_jog, callback_group=cb)
         self._log(EventLog.LEVEL_INFO, "motion_controller ready")
 
     # ------------------------------------------------------------------
@@ -268,12 +317,64 @@ class MotionController(Node):
         with self._lock:
             for name, pos in zip(msg.name, msg.position):
                 self._joints[name] = pos
+            # Velocities are what a braking ramp is computed from. They may be
+            # absent on some drivers, which is why _brake checks before using them.
+            for name, vel in zip(msg.name, msg.velocity):
+                self._vel[name] = vel
 
     def _current_positions(self):
         with self._lock:
             if not all(n in self._joints for n in self._joint_names):
                 return None
             return [self._joints[n] for n in self._joint_names]
+
+    # ------------------------------------------------------------------
+    # Who has the arm
+    # ------------------------------------------------------------------
+    def _claim(self, activity: int, detail: str = "") -> bool:
+        """Take the arm for this activity. False if something else has it.
+
+        Claiming and checking happen under one lock, which is the point: two
+        goals arriving in the same instant would both read allow_goal as true
+        from /system_state and both start planning. Only the node that executes
+        can settle that, and only atomically.
+        """
+        with self._activity_lock:
+            if self._activity not in (ExecutionState.ACTIVITY_NONE, activity):
+                return False
+            changed = (self._activity != activity or self._activity_detail != detail)
+            self._activity = activity
+            self._activity_detail = detail
+        if changed:
+            self._publish_activity()
+        return True
+
+    def _release(self):
+        """Hand the arm back. mode_manager returns the system to its base state."""
+        with self._activity_lock:
+            if self._activity == ExecutionState.ACTIVITY_NONE:
+                return
+            self._activity = ExecutionState.ACTIVITY_NONE
+            self._activity_detail = ""
+        self._publish_activity()
+
+    def _expire_jog(self):
+        """Drop the JOG state once the stick has been quiet long enough.
+
+        A jog is a stream of increments, not one motion, so it has no natural
+        end to report. The quiet period is what distinguishes a released stick
+        from the gap between two steps, and it is why letting go produces one
+        transition back to IDLE instead of one per increment.
+        """
+        if self._activity != ExecutionState.ACTIVITY_JOG or self._jog_busy:
+            return
+        # Wall clock, deliberately, not the node clock. This measures how long
+        # a hand has been off a stick, which has nothing to do with simulation
+        # time: under use_sim_time a paused Gazebo would freeze the deadline and
+        # leave the system reporting JOG for as long as the pause lasted.
+        if time.monotonic() < self._jog_deadline:
+            return
+        self._release()
 
     # ------------------------------------------------------------------
     # Authority
@@ -301,12 +402,16 @@ class MotionController(Node):
         if why:
             self._log(EventLog.LEVEL_WARN, f"goal refused: {why}")
             return GoalResponse.REJECT
+        if not self._claim(ExecutionState.ACTIVITY_GOAL, "goal"):
+            self._log(EventLog.LEVEL_WARN, "goal refused: the arm is already busy")
+            return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
     async def _execute_goal(self, handle):
         req = handle.request
         result = MoveToPosition.Result()
-        self._publish_active(True)
+        self._pb_stop = False
+        self._pb_paused.set()
         try:
             targets = await self._resolve_targets(req, result)
             if targets is None:
@@ -317,7 +422,28 @@ class MotionController(Node):
             fb.phase = MoveToPosition.Feedback.PHASE_PLANNING
             handle.publish_feedback(fb)
 
-            ok, code, detail = await self._plan_and_move(req, targets)
+            # A goal has no segment boundary to pause at, so pausing one cancels
+            # the trajectory and holds where the arm stopped; play replans from
+            # there to the same target. That is why this is a loop rather than a
+            # single call, and why resuming is a fresh plan and not a resumed
+            # one: the arm is no longer where the original plan assumed.
+            while True:
+                ok, code, detail = await self._plan_and_move(req, targets)
+                if ok or detail != "preempted":
+                    break
+                if self._pb_stop or handle.is_cancel_requested:
+                    ok, code, detail = False, MoveToPosition.Result.ERROR_CANCELLED, "stopped"
+                    break
+                if self._pb_paused.is_set():
+                    # Preempted by neither pause nor stop: somebody else
+                    # cancelled it, and retrying would fight them.
+                    ok, code, detail = False, MoveToPosition.Result.ERROR_CANCELLED, "cancelled"
+                    break
+                self._log(EventLog.LEVEL_INFO, "paused; play replans from here")
+                self._pb_paused.wait()
+                if self._pb_stop:
+                    ok, code, detail = False, MoveToPosition.Result.ERROR_CANCELLED, "stopped"
+                    break
 
             result.success = ok
             result.error_code = code
@@ -331,7 +457,8 @@ class MotionController(Node):
                 self._log(EventLog.LEVEL_WARN, f"goal failed: {detail}")
             return result
         finally:
-            self._publish_active(False)
+            self._pb_paused.set()
+            self._release()
 
     async def _resolve_targets(self, req, result):
         """Every target type becomes joint values before planning.
@@ -477,10 +604,25 @@ class MotionController(Node):
         if not handle.accepted:
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group rejected the goal"
 
-        res = await handle.get_result_async()
+        # Kept where pause and stop can reach it. Without this they could only
+        # take effect once the trajectory ended, which for a single goal means
+        # "stop when you arrive" and is not a stop at all.
+        self._inflight = handle
+        try:
+            res = await handle.get_result_async()
+        finally:
+            self._inflight = None
         val = res.result.error_code.val
         if val == MoveItErrorCodes.SUCCESS:
             return True, MoveToPosition.Result.ERROR_NONE, "goal reached"
+        if val == MoveItErrorCodes.PREEMPTED or (
+                val == MoveItErrorCodes.CONTROL_FAILED and self._interrupting()):
+            # Cancelled by us. The caller decides whether that was a pause to
+            # replan from or a stop to give up on. CONTROL_FAILED counts only
+            # while we are interrupting: the braking ramp preempts the
+            # controller, and move_group sees its execution fail rather than be
+            # cancelled. Outside an interruption it is a genuine failure.
+            return False, MoveToPosition.Result.ERROR_CANCELLED, "preempted"
         if val in (MoveItErrorCodes.PLANNING_FAILED,
                    MoveItErrorCodes.INVALID_MOTION_PLAN,
                    MoveItErrorCodes.NO_IK_SOLUTION):
@@ -500,6 +642,9 @@ class MotionController(Node):
         if self._pb_state != PlaybackState.STATE_IDLE:
             self._log(EventLog.LEVEL_WARN, "a route is already loaded")
             return GoalResponse.REJECT
+        if not self._claim(ExecutionState.ACTIVITY_ROUTE, goal.route_name):
+            self._log(EventLog.LEVEL_WARN, "route refused: the arm is already busy")
+            return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
     async def _execute_route(self, handle):
@@ -507,7 +652,6 @@ class MotionController(Node):
         result = ExecuteRoute.Result()
         self._pb_stop = False
         self._pb_paused.set()
-        self._publish_active(True)
         t0 = self.get_clock().now()
 
         try:
@@ -563,7 +707,8 @@ class MotionController(Node):
         finally:
             self._set_playback(PlaybackState.STATE_IDLE)
             self._pb_route = ""
-            self._publish_active(False)
+            self._pb_paused.set()
+            self._release()
 
     async def _fetch_route(self, name, result):
         if not self._route_client.wait_for_service(timeout_sec=3.0):
@@ -748,8 +893,16 @@ class MotionController(Node):
         gh = await self._seq_client.send_goal_async(goal)
         if not gh.accepted:
             return False, "sequence rejected by move_group"
-        res = await gh.get_result_async()
+
+        self._inflight = gh
+        try:
+            res = await gh.get_result_async()
+        finally:
+            self._inflight = None
         val = res.result.response.error_code.val
+        if val == MoveItErrorCodes.PREEMPTED or (
+                val == MoveItErrorCodes.CONTROL_FAILED and self._interrupting()):
+            return False, "stopped"
         if val != MoveItErrorCodes.SUCCESS:
             return False, f"segment failed ({val})"
         return True, ""
@@ -773,29 +926,163 @@ class MotionController(Node):
     # Playback
     # ------------------------------------------------------------------
     def _srv_playback(self, req, res):
-        if self._pb_state == PlaybackState.STATE_IDLE and req.command != SetPlayback.Request.CMD_STOP:
-            res.success, res.message = False, "no route loaded"
+        """Play, pause and stop, for whatever is running.
+
+        Deliberately not route-only. A single goal can take as long to cross the
+        workspace as a short route, and an operator watching the arm head
+        somewhere they did not intend should not have to know which of the two
+        they started in order to stop it.
+        """
+        route = self._activity == ExecutionState.ACTIVITY_ROUTE
+        running = route or self._activity == ExecutionState.ACTIVITY_GOAL
+
+        if not running and req.command != SetPlayback.Request.CMD_STOP:
+            res.success, res.message = False, "nothing is running"
             res.state = self._pb_state
             return res
 
         if req.command == SetPlayback.Request.CMD_PAUSE:
             self._pb_paused.clear()
-            self._set_playback(PlaybackState.STATE_PAUSED)
+            if route:
+                # A route holds at the end of the segment in flight. Pilz plans
+                # a blended run as ONE motion and reports no progress inside it,
+                # so a mid-segment pause could brake correctly but could not
+                # resume correctly: nothing says which of its points are done.
+                self._set_playback(PlaybackState.STATE_PAUSED)
+            else:
+                # A goal has no point along the way to hold at, so it holds
+                # where it is: brake to a stop, and let play replan from there.
+                self._interrupt()
             res.success, res.message = True, "paused"
         elif req.command == SetPlayback.Request.CMD_PLAY:
             self._pb_paused.set()
-            self._set_playback(PlaybackState.STATE_PLAYING)
+            if route:
+                self._set_playback(PlaybackState.STATE_PLAYING)
             res.success, res.message = True, "playing"
         elif req.command == SetPlayback.Request.CMD_STOP:
-            # Stop is an operating decision, not an estop: the route is dropped
-            # and the state goes back to idle, with no latch to clear.
+            # Stop is an operating decision, not an estop: what was loaded is
+            # dropped and the arm winds down, with no latch to clear. It takes
+            # effect NOW, mid-trajectory, because an operator pressing stop does
+            # not mean "stop at the next convenient point".
             self._pb_stop = True
             self._pb_paused.set()          # release a paused loop so it can exit
+            self._interrupt()
             res.success, res.message = True, "stopping"
         else:
             res.success, res.message = False, f"unknown command {req.command}"
         res.state = self._pb_state
         return res
+
+    def _interrupting(self):
+        """True while a pause or a stop is being applied."""
+        return self._pb_stop or not self._pb_paused.is_set()
+
+    def _on_cancel(self, handle):
+        """Accept a cancel AND act on it.
+
+        Accepting alone only lets the action report that it was cancelled; the
+        coroutine is still blocked on a motion that has no reason to end early,
+        so the arm would carry on to wherever it was going.
+        """
+        self._pb_stop = True
+        self._pb_paused.set()
+        self._interrupt()
+        return CancelResponse.ACCEPT
+
+    def _interrupt(self):
+        """Stop the arm now, along a ramp.
+
+        The braking trajectory is what stops the motion: sending it PREEMPTS the
+        controller, which is already the end of whatever was executing.
+        move_group then finds its execution gone and finishes on its own, which
+        _interrupting() reads as a cancellation rather than a fault.
+
+        It is deliberately NOT cancelled as well. Cancelling makes move_group
+        command its own halt, and the two then fight: measured against Gazebo,
+        cancel-then-brake stopped the arm dead in 15 ms and then surged it back
+        up to 0.17 rad/s as the ramp, computed from the pre-cancel velocity,
+        tried to carry a motion that had already been stopped. One authority
+        over the controller at a time, the same rule as everywhere else here.
+        """
+        q, v = self._brake_profile()
+        if q is not None:
+            self._brake(q, v)
+            return
+
+        # Nothing to ramp: the arm is already still, or the driver publishes no
+        # velocities. Cancelling is then both harmless and the only thing left.
+        gh = self._inflight
+        if gh is not None:
+            try:
+                gh.cancel_goal_async()
+            except Exception as exc:
+                self.get_logger().warning(f"could not cancel the motion: {exc}")
+
+    def _brake_profile(self):
+        """Current joint positions and velocities, or (None, None) if unusable."""
+        with self._lock:
+            if not self._joints:
+                return None, None
+            q = [self._joints.get(n, 0.0) for n in self._joint_names]
+            v = [self._vel.get(n, 0.0) for n in self._joint_names]
+        if max(abs(x) for x in v) < 1e-3:
+            return None, None            # already stopped; nothing to ramp
+        return q, v
+
+    def _brake(self, q, v):
+        """Send a ramp that decelerates the arm to a stop.
+
+        Cancelling a trajectory on its own leaves the controller holding its
+        last commanded position, which stops the arm as abruptly as the joints
+        can manage. This commands the deceleration instead, so the arm stops
+        within the limits it was sized for.
+
+        The ramp belongs downstream in the end. The real arm will pause by
+        scaling its own playback clock, which holds the path exactly instead of
+        braking off it, and that difference between the simulator and the
+        firmware is worth stating rather than hiding. What does not change is
+        this interface: the same trajectory goes to the same controller action
+        either way.
+        """
+        # One stopping time for every joint, taken from whichever needs the
+        # longest within its own limit. Braking each joint on its own clock
+        # would let the fast ones finish first and drag the arm off its path on
+        # the way down, which is the opposite of a controlled stop.
+        T = max(abs(vi) / a for vi, a in zip(v, self._brake_decel))
+        T = min(max(T, self._brake_lead + 0.05), 1.0)
+
+        # The ramp is written from where the arm WILL BE when the controller
+        # picks the trajectory up, not from where it was when the button was
+        # pressed. Those are not the same place: the sample, the service call
+        # and the handover cost tens of milliseconds, and at 0.25 rad/s that is
+        # real distance. Anchoring the first point to the stale position puts it
+        # BEHIND the arm, and the controller obeys by braking to a halt and then
+        # surging forward to catch the ramp up. Measured, that showed as a stop
+        # in 15 ms followed by a rebound to 0.17 rad/s.
+        lead = self._brake_lead
+
+        traj = JointTrajectory()
+        traj.joint_names = list(self._joint_names)
+        steps = max(2, int((T - lead) / 0.02))
+        for k in range(1, steps + 1):
+            tau = (T - lead) * k / steps      # time from the controller's start
+            t = lead + tau                    # time along the ramp itself
+            pt = JointTrajectoryPoint()
+            # Constant deceleration: velocity falls linearly to zero at T, and
+            # position is the integral of that ramp.
+            pt.positions = [qi + vi * t - vi * t * t / (2 * T)
+                            for qi, vi in zip(q, v)]
+            pt.velocities = [vi * (1.0 - t / T) for vi in v]
+            sec = int(tau)
+            pt.time_from_start = Duration(sec=sec, nanosec=int((tau - sec) * 1e9))
+            traj.points.append(pt)
+
+        if not self._traj_client.wait_for_server(timeout_sec=0.5):
+            return
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory = traj
+        self._traj_client.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO, f"braking to a stop in {T:.2f} s")
 
     def _set_playback(self, state):
         self._pb_state = state
@@ -837,6 +1124,10 @@ class MotionController(Node):
             self._jog_dropped += 1
             return
 
+        if not self._claim(ExecutionState.ACTIVITY_JOG, "jog"):
+            return                       # a goal or a route has the arm
+
+        self._jog_deadline = time.monotonic() + self._jog_linger
         self._jog_busy = True
         threading.Thread(target=self._run_jog, args=(msg,), daemon=True).start()
 
@@ -859,8 +1150,21 @@ class MotionController(Node):
             goal = FollowJointTrajectory.Goal()
             goal.trajectory = traj
             future = self._traj_client.send_goal_async(goal)
-            rclpy.spin_until_future_complete(self, future, timeout_sec=2.0)
+
+            # Polled, never spun. rclpy.spin_until_future_complete() would add
+            # this node to the GLOBAL executor while the MultiThreadedExecutor
+            # in main() already owns it, and two executors competing for one
+            # node's callbacks deadlock it. A single jog step spaced well apart
+            # can survive that; a real stick burst wedges the node outright.
+            # The executor thread completes the future either way, so waiting
+            # for it is all this thread has to do.
+            t0 = time.monotonic()
+            while not future.done() and time.monotonic() - t0 < 2.0:
+                time.sleep(0.01)
         finally:
+            # Counted from the END of the step, not its start: the operator has
+            # not let go until the arm has finished the increment they asked for.
+            self._jog_deadline = time.monotonic() + self._jog_linger
             self._jog_busy = False
 
     def _jog_targets(self, msg: JogStep):
@@ -917,7 +1221,12 @@ class MotionController(Node):
         target.pose.orientation.w = qw
 
         future = self._ik_client.call_async(self._ik_request(target))
-        rclpy.spin_until_future_complete(self, future, timeout_sec=1.5)
+        # Polled rather than spun, for the same reason as the trajectory send
+        # in _run_jog: this runs in a worker thread and the node already
+        # belongs to the executor in main().
+        t0 = time.monotonic()
+        while not future.done() and time.monotonic() - t0 < 1.5:
+            time.sleep(0.005)
         res = future.result()
         if res is None or res.error_code.val != MoveItErrorCodes.SUCCESS:
             return None
@@ -986,12 +1295,14 @@ class MotionController(Node):
     # ------------------------------------------------------------------
     # Housekeeping
     # ------------------------------------------------------------------
-    def _publish_active(self, active: bool):
-        self._active = active
-        self._active_pub.publish(Bool(data=active))
-
-    def _republish_active(self):
-        self._active_pub.publish(Bool(data=getattr(self, "_active", False)))
+    def _publish_activity(self):
+        """Say what the arm is doing. Also on a timer, so that mode_manager
+        starting late is not left reporting whatever it last heard."""
+        msg = ExecutionState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.activity = self._activity
+        msg.detail = self._activity_detail
+        self._exec_pub.publish(msg)
 
     def _log(self, level: int, text: str):
         msg = EventLog()

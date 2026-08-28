@@ -1,13 +1,39 @@
 # mode_manager
 
-Decides **what the system will accept** and publishes that decision. It is the
-only place where that policy lives, so no other node has to work it out: they
-read the flags and obey.
+Reports **what the system is doing** and decides **what it will accept**. It is
+the only place where that policy lives, so no other node has to work it out:
+they read the flags and obey.
 
 It **authorises, it never commands motion**. Nothing here publishes a
 trajectory, a jog or a goal. `motion_controller` is the only node that turns an
 authorised request into movement, and keeping those two jobs apart is what makes
 "who moved the arm" answerable with a single name.
+
+## The state is reported, not granted
+
+Modelled on a CNC controller, which shows `Idle` / `Run` / `Jog` rather than
+asking an operator to declare a mode before sending a `G1`. **IDLE is the base
+state**; asking for the work is what selects the others, and they end on their
+own.
+
+```
+IDLE  --a jog step-->  JOG    --increment done-------->  IDLE
+IDLE  --a goal------>  MOVE   --destination reached--->  IDLE
+IDLE  --a route----->  AUTO   --route finished-------->  IDLE
+IDLE  <--set_mode-->   TEACH   the one state you ask for
+```
+
+So this node does not hand out MOVE and then wait for somebody to use it. It
+subscribes to `/execution_state`, which `motion_controller` publishes because it
+is the only node that can know, and reports the state that follows.
+
+What it still decides is whether the work may **start at all**: an estop, an
+alarm or a dead link refuse every request, and that refusal is the authority.
+
+**`set_mode` accepts only IDLE and TEACH.** Asking for JOG, MOVE or AUTO is
+refused with the way to actually enter it — `"MOVE is not requested, it is
+reported: send a goal to move_to_position"` — so a caller written against the
+old model is told what replaced it instead of getting a bare rejection.
 
 ## Interfaces
 
@@ -15,7 +41,7 @@ authorised request into movement, and keeping those two jobs apart is what makes
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/system_state` | `sim_interfaces/SystemState` | **Latched** (`TRANSIENT_LOCAL`) and republished at `publish_rate`. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | Mode changes, estops, alarms. Already localised. |
+| `/ui/event_log` | `sim_interfaces/EventLog` | State changes, estops, alarms. Already localised. |
 
 `/system_state` is latched so a node or GUI starting later gets the current
 state at once instead of sitting blind until the next tick. It is *also*
@@ -25,17 +51,13 @@ for ever if this node died, and a watchdog needs to notice that.
 ### Subscribes
 | Topic | Type | Meaning if absent |
 |-------|------|-------------------|
-| `/motion_active` | `std_msgs/Bool` | Assumed false: mode changes are not blocked. |
+| `/execution_state` | `sim_interfaces/ExecutionState` | Assumed idle: the system reports its base state. |
 | `/link_ok` | `std_msgs/Bool` | See `require_link_for_motion` below. |
-
-Both are plain booleans on purpose. They carry one bit each, and keeping them
-out of the interface package lets this node run before `motion_controller` and
-`system_watchdog` exist.
 
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
-| `~/set_mode` | `sim_interfaces/SetMode` | Request IDLE, JOG, MOVE or AUTO. |
+| `~/set_mode` | `sim_interfaces/SetMode` | Request IDLE or TEACH. Nothing else. |
 | `~/set_reference_frame` | `sim_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
 | `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. |
@@ -47,32 +69,66 @@ out of the interface package lets this node run before `motion_controller` and
 | Name | Default | Notes |
 |------|---------|-------|
 | `publish_rate` | 5.0 | Hz for the state heartbeat. |
-| `require_link_for_motion` | true | Refuse motion modes until `/link_ok` is true. **Set false** while `system_watchdog` does not exist, or everything is refused. |
+| `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. **Set false** while `system_watchdog` does not exist, or everything is refused. |
 | `default_frame` | `base_link` | |
 | `available_frames` | `[base_link, end_efector]` | What `set_reference_frame` accepts. |
 
+## `mode` and `base_mode` are different questions
+
+`mode` is what the arm is doing **now**. `base_mode` is what it returns to when
+that ends: IDLE or TEACH.
+
+**A GUI or a pendant profile should key on `base_mode`.** Jogging inside a
+teaching session honestly reports `mode` JOG for as long as the arm moves, and
+an interface keyed on `mode` would tear its teach panel down and rebuild it on
+every nudge of the stick. `mode` belongs in the header; `base_mode` decides what
+is on screen.
+
+## The permission flags say what is authorised, not what may start
+
+`allow_jog` / `allow_goal` / `allow_route` answer "is this **kind** of motion
+authorised", not "may one start this instant".
+
+`motion_controller` rereads its own flag **while it runs** — between the
+segments of a route, before every jog increment — so the flag belonging to
+whatever holds the arm stays true. Clearing it because the arm is busy makes a
+running route withdraw its own authority at the first segment boundary and abort
+itself, which is exactly what happened when it was written the other way.
+
+The other two go false, so the flags still say what is on offer. **Whether a
+second request of the same kind may start is settled inside
+`motion_controller`**, which claims the arm under a lock: mutual exclusion needs
+an instant, and a topic is always at least one message behind. To grey out a
+control, read `motion_active`.
+
 ## The rules, and why
 
-**It starts in IDLE.** Coming up in a motion mode would let a stick knocked at
-the wrong moment move the arm before anyone had looked at it.
+**It starts in IDLE.** Coming up in a session state would mean an operator found
+the system already teaching without having asked.
 
 **Estop is the one transition that is never refused**, from any state, with no
-conditions.
+conditions. It also drops `base_mode` to IDLE: a session does not survive a
+stop, for the same reason rearming does not resume one.
 
-**Rearming drops to IDLE**, never back into the mode that was running. Resuming
-motion has to be a separate, deliberate act.
+**Rearming drops to IDLE**, never back into what was running. Resuming motion
+has to be a separate, deliberate act.
 
-**Losing the link mid-motion latches the estop.** That is a fault, not a mode
+**Losing the link mid-motion latches the estop.** That is a fault, not a state
 change, so recovery goes through an explicit rearm.
 
 **Permissions ship already combined with link health.** A node reads
-`allow_jog` and obeys; it never has to cross "allowed by the mode" with "is the
-arm reachable". The policy lives in one place.
+`allow_jog` and obeys; it never has to cross "authorised" with "is the arm
+reachable". The policy lives in one place.
 
-**An alarm outranks an estop.** While one is active, mode changes are refused
-and `rearm` redirects to `clear_alarm`. An estop is something somebody asked
-for; an alarm is something the system detected, and clearing it without fixing
-the cause would paper over the fault.
+**An alarm outranks an estop.** While one is active, requests are refused and
+`rearm` redirects to `clear_alarm`. An estop is something somebody asked for; an
+alarm is something the system detected, and clearing it without fixing the cause
+would paper over the fault.
+
+**Every alarm carries the way out.** `RaiseAlarm` may set `action`; when it does
+not, the default for that cause is filled in from `ALARM_ACTIONS`. An alarm that
+reaches the operator without a remedy is a machine that has stopped for reasons
+of its own, which is the thing GRBL's numbered alarms exist to avoid.
 
 **`clear_alarm` does not check that the cause is gone.** This node is not the
 one watching for it and cannot know. It lets the arm out, and whatever raised
@@ -80,34 +136,21 @@ the alarm raises it again on its next check if the condition still holds — the
 same self-correcting pattern GRBL uses for `$X`. An operator cannot talk their
 way past a real fault, and this node never has to learn how to measure one.
 
-## Modes
-
-```
-IDLE   nothing authorised
-JOG    incremental steps, bounded by the operator's gesture
-MOVE   single destinations, the arm travels on its own
-AUTO   a stored route is running
-ESTOP  a stop somebody asked for      -> rearm
-ALARM  a fault the system detected    -> clear_alarm
-```
-
-JOG and MOVE are separate because their **risk** differs, not their name: in jog
-the travel is bounded by the operator's hand, in move the arm is given a
-destination and goes there by itself.
-
-Permissions are a table with one row per mode, in `PERMISSIONS`. Adding a mode
-means adding a row, not threading another condition through the code.
-
 ## If you are extending this
 
-**To add a mode**: add the constant to `SystemState.msg`, a row to
-`PERMISSIONS`, an entry in `MODE_NAMES` and `SOURCE_FOR_MODE`, and decide
-whether it belongs in `REQUESTABLE` (ESTOP and ALARM do not: they have their own
-entry points).
+**To add a session state** (something like TEACH, entered deliberately): add the
+constant to `SystemState.msg`, a branch in `_permissions`, an entry in
+`MODE_NAMES` and `SOURCE_FOR_MODE`, and add it to `REQUESTABLE`.
 
-**To add an alarm cause**: add the constant to `SystemState.msg` and a label to
-`ALARM_NAMES`. Detection belongs in `system_watchdog`, not here — this node
-takes reports, it does not look for faults.
+**To add an execution state** (something the arm *does*): add the constant, an
+`ACTIVITY_*` to `ExecutionState.msg`, a row in `ACTIVITY_MODE`, and publish it
+from `motion_controller`. Do **not** add it to `REQUESTABLE` — that is the
+distinction this node is built around.
+
+**To add an alarm cause**: add the constant to `SystemState.msg`, a label to
+`ALARM_NAMES` and a remedy to `ALARM_ACTIONS`. Detection belongs in
+`system_watchdog`, not here — this node takes reports, it does not look for
+faults.
 
 **To read the state from a new node**: subscribe to `/system_state` with
 `TRANSIENT_LOCAL` durability, or you will miss the latched message and wait for
