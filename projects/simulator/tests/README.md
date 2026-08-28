@@ -42,6 +42,20 @@ Pausa a 0.25 rad/s a proposito: con el brazo arrancando a 0.05 rad/s el tiempo
 de frenado cae al minimo y el perfil no distingue una implementacion correcta de
 una rota.
 
+## `test_estop.py`
+
+El paro de emergencia, que sigue **ISO 13850**: dos fuentes, un enclave, y el
+enclave sobrevive a su fuente.
+
+Comprueba que un ESTOP por software detiene el brazo a media trayectoria (el
+hueco que existia: antes no surtia efecto hasta que la meta terminaba sola), que
+`rearm` se NIEGA mientras el boton fisico esta pulsado, y que soltar el boton
+**no** rearranca la maquina: hace falta rearmar aparte.
+
+El boton fisico se simula publicando en `/estop_button`, que es exactamente lo
+que hara `system_watchdog` cuando exista. Lo unico que no se prueba de verdad es
+la desenergizacion de los drivers, que vive en el firmware.
+
 ## `cpu_now.sh`
 
 Consumo **instantaneo** de los nodos de aplicacion, por delta de `/proc` sobre

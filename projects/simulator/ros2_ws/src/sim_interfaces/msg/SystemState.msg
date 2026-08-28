@@ -113,7 +113,34 @@ bool allow_route
 
 # ---------------- Live status ----------------
 bool motion_active        # a goal or route is executing
-bool estop_latched        # true until an explicit rearm
+# ---------------- The estop, and who can clear it ----------------
+# One latched state with TWO SOURCES. The task at the arm is identical either
+# way -- de-energise the drivers and stop -- and only the propagation differs:
+# the physical button reaches the firmware directly, without ROS, while a
+# virtual one travels mode_manager -> system_watchdog -> firmware. That is why
+# the fast path is never the ROS path and the ROS path never has to be fast: the
+# button is resolved in hardware, and a virtual stop is pressed by a human whose
+# reaction time dwarfs a topic hop.
+#
+# Each source is cleared ONLY by itself. `rearm` releases the software one and
+# nothing else, because releasing a physical latch from a screen would tell an
+# operator the machine is ready with the mushroom still down.
+bool estop_latched        # the OR of the two below; read this to decide
+bool estop_hw             # the physical button. Mirrored from what the arm
+                          # reports; ROS never writes it. Clears only when the
+                          # button is released.
+bool estop_sw             # asked for from the GUI or the pendant. Those two are
+                          # deliberately NOT distinguished: nothing downstream
+                          # cares which screen or which thumb it came from. The
+                          # only distinction that matters is whether clearing it
+                          # needs somebody to walk to the machine.
+
+# Note for whoever writes system_watchdog: a virtual estop is commanded by
+# watching estop_sw here, not by a service. And what the arm REPORTS is the
+# truth about the drivers -- do not assume the order arrived. Which joints
+# de-energise is firmware policy and must never travel as a ROS message: J2 and
+# J3 hold the arm against gravity, and a stale config that dropped them would
+# turn a safety stop into a fall.
 bool link_ok              # the bridge to the arm is alive (system_watchdog)
 string active_frame       # reference frame for jog and cartesian goals
 string status_message     # short human-readable reason, for the GUI header

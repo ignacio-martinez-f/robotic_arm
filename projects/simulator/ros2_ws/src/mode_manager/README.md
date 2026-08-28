@@ -53,6 +53,7 @@ for ever if this node died, and a watchdog needs to notice that.
 |-------|------|-------------------|
 | `/execution_state` | `sim_interfaces/ExecutionState` | Assumed idle: the system reports its base state. |
 | `/link_ok` | `std_msgs/Bool` | See `require_link_for_motion` below. |
+| `/estop_button` | `std_msgs/Bool` | Is the **physical** button engaged. Mirrored, never written. |
 
 ### Services
 | Service | Type | Purpose |
@@ -112,6 +113,67 @@ stop, for the same reason rearming does not resume one.
 
 **Rearming drops to IDLE**, never back into what was running. Resuming motion
 has to be a separate, deliberate act.
+
+## The estop follows ISO 13850
+
+Two sources, one latch, and the standard decides how they compose.
+
+```
+estop_latched   the stop itself. Survives its source; only rearm clears it.
+estop_hw        the physical button, mirrored from the arm. ROS never writes it.
+estop_sw        asked for from the GUI or the pendant.
+```
+
+**The latch is separate from its sources, because releasing the actuator must
+not restart the machine** (ISO 13850, 4.1.4). A mushroom is often released by
+whoever is closest rather than by whoever knows why it was hit, so untwisting it
+makes rearming *possible* and does nothing else. `estop_hw` goes false, the
+latch stays, and the arm waits for a deliberate reset.
+
+**`rearm` releases the software latch and nothing else.** With the button still
+down it refuses and says where to go: *"el paro fisico sigue activo: libera el
+boton de emergencia en el brazo"*. A screen that could clear a physical latch
+would report a ready machine with the mushroom pressed, which is the one failure
+this whole arrangement exists to prevent.
+
+**The task at the arm is identical either way** — de-energise and stop — and
+only the propagation differs:
+
+```
+fisico    boton --> firmware                    (sin ROS)
+                    firmware --> watchdog --> mode_manager: enclava
+
+virtual   intent --> mode_manager: enclava
+                     --> watchdog --> firmware
+                     firmware --> watchdog --> mode_manager: confirma
+```
+
+So **the fast path never passes through ROS, and the ROS path never has to be
+fast**: the button is resolved in hardware, and a virtual stop is pressed by a
+human whose reaction time dwarfs a topic hop. By the time `/estop_button`
+arrives here the arm has already stopped; this node is doing bookkeeping.
+
+**The GUI and the pendant are deliberately not distinguished.** Nothing
+downstream cares which screen or which thumb it came from. The only distinction
+that matters is whether clearing it needs somebody to walk to the machine.
+
+**A stop button must work whether or not the pendant is armed**, and it must be
+two services rather than one toggle: a toggle service would release the stop on
+a repeated or retried call, which is normal on a network. The *button* toggles,
+in `input_router` and the GUI; the service does not.
+
+### For whoever writes `system_watchdog`
+
+A virtual estop is commanded by **watching `estop_sw`** on `/system_state`, not
+by a service call, so the hardware and the reported state cannot disagree.
+
+**What the arm reports is the truth about the drivers.** Do not assume the order
+arrived; if the confirmation does not come back, that is an alarm.
+
+**Which joints de-energise is firmware policy and must never travel as a ROS
+message.** J2 and J3 hold the arm against gravity, and a stale config that
+dropped them would turn a safety stop into a fall. The wire carries *stop*, not
+a list of joints.
 
 **Losing the link mid-motion latches the estop.** That is a fault, not a state
 change, so recovery goes through an explicit rearm.

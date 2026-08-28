@@ -36,6 +36,9 @@ WHAT IT OWNS
 WHAT IT READS
   * /execution_state (sim_interfaces/ExecutionState) from motion_controller
   * /link_ok         (std_msgs/Bool) from system_watchdog: is the arm reachable
+  * /estop_button    (std_msgs/Bool) from system_watchdog: is the PHYSICAL
+                     emergency button engaged. Mirrored, never written: ROS
+                     cannot release a mushroom.
 
   Absent publishers leave the flags at their configured defaults, so this node
   is useful before either of those exists.
@@ -161,7 +164,17 @@ class ModeManager(Node):
         self._base = SystemState.MODE_IDLE
         self._activity = ExecutionState.ACTIVITY_NONE
         self._activity_detail = ""
-        self._estop_latched = False
+        # The LATCH and its SOURCES are separate things, and keeping them apart
+        # is what makes the two estops compose instead of clash.
+        #
+        # The sources say where the stop came from and therefore what has to
+        # happen for each to go away. The latch is the stop itself, and it
+        # survives the source: releasing the button does NOT restart the arm.
+        # That is ISO 13850, and the reason is that a mushroom is often released
+        # by whoever is closest, not by whoever knows why it was hit.
+        self._latched = False
+        self._estop_hw = False      # the physical button, mirrored from the arm
+        self._estop_sw = False      # asked for from the GUI or the pendant
         self._alarm_cause = SystemState.ALARM_NONE
         self._alarm_detail = ""
         self._alarm_action = ""
@@ -189,6 +202,7 @@ class ModeManager(Node):
         self.create_subscription(ExecutionState, "/execution_state",
                                  self._on_execution, 10)
         self.create_subscription(Bool, "/link_ok", self._on_link_ok, 10)
+        self.create_subscription(Bool, "/estop_button", self._on_estop_button, 10)
 
         self.create_service(SetMode, "~/set_mode", self._srv_set_mode)
         self.create_service(SetReferenceFrame, "~/set_reference_frame", self._srv_set_frame)
@@ -208,6 +222,9 @@ class ModeManager(Node):
     # ------------------------------------------------------------------
     # The reported state
     # ------------------------------------------------------------------
+    def _estop_latched(self):
+        return self._latched
+
     def _mode(self):
         """The state to report, in order of precedence.
 
@@ -217,7 +234,7 @@ class ModeManager(Node):
         """
         if self._alarm_cause != SystemState.ALARM_NONE:
             return SystemState.MODE_ALARM
-        if self._estop_latched:
+        if self._estop_latched():
             return SystemState.MODE_ESTOP
         if self._activity != ExecutionState.ACTIVITY_NONE:
             return ACTIVITY_MODE.get(self._activity, self._base)
@@ -237,7 +254,7 @@ class ModeManager(Node):
         motion_controller, which is the only place that can: mutual exclusion
         needs an instant, and a topic is always a message behind.
         """
-        if self._link_blocks_motion() is not None or self._estop_latched \
+        if self._link_blocks_motion() is not None or self._estop_latched() \
                 or self._alarm_cause != SystemState.ALARM_NONE:
             return Permissions(False, False, False)
 
@@ -276,6 +293,34 @@ class ModeManager(Node):
             self._log(EventLog.LEVEL_INFO,
                       f"{MODE_NAMES[previous]} -> {MODE_NAMES[current]}")
         self._publish_state()
+
+    def _on_estop_button(self, msg: Bool):
+        """Mirror the physical button. This node observes it, it never sets it.
+
+        By the time this arrives the arm has already stopped: the button is wired
+        to the firmware and resolved there, without ROS, precisely so that the
+        stop does not depend on the health of the software it is stopping. What
+        happens here is bookkeeping -- the state catches up with a machine that
+        is already safe.
+        """
+        if msg.data == self._estop_hw:
+            return
+        self._estop_hw = msg.data
+        if msg.data:
+            self._latched = True
+            self._base = SystemState.MODE_IDLE
+            self._status = "paro de emergencia fisico"
+            self._publish_state()
+            self._log(EventLog.LEVEL_ERROR,
+                      "ESTOP fisico: el boton esta pulsado")
+        else:
+            # The latch stays. Releasing the button makes rearming POSSIBLE, it
+            # does not do it: restarting an arm because somebody untwisted a
+            # mushroom is exactly what the standard forbids.
+            self._status = "boton liberado; rearma para continuar"
+            self._publish_state()
+            self._log(EventLog.LEVEL_WARN,
+                      "el boton de emergencia se libero; falta rearmar")
 
     def _on_link_ok(self, msg: Bool):
         self._link_reported = True
@@ -333,7 +378,7 @@ class ModeManager(Node):
                            "clear it first")
             return res
 
-        if self._estop_latched:
+        if self._estop_latched():
             res.success, res.current_mode = False, self._mode()
             res.message = "estop is latched; call rearm first"
             return res
@@ -394,8 +439,8 @@ class ModeManager(Node):
         return res
 
     def _srv_estop(self, req, res):
-        self._enter_estop("estop requested")
-        res.success, res.message = True, "estop engaged"
+        self._enter_estop("paro de emergencia solicitado")
+        res.success, res.message = True, "paro activado"
         return res
 
     def _srv_rearm(self, req, res):
@@ -408,24 +453,37 @@ class ModeManager(Node):
                            "use clear_alarm")
             return res
 
-        if not self._estop_latched:
-            res.success, res.message = True, "nothing to rearm"
+        if not self._estop_latched():
+            res.success, res.message = True, "no hay nada que rearmar"
+            return res
+
+        # THE asymmetry, and the reason the two sources cannot clash: this
+        # releases the software latch and nothing else. A physical button is
+        # released by hand, and a screen that claimed otherwise would report a
+        # ready machine with the mushroom still down.
+        if self._estop_hw:
+            self._estop_sw = False        # lo nuestro si se limpia
+            self._publish_state()
+            res.success = False
+            res.message = ("el paro fisico sigue activo: libera el boton de "
+                           "emergencia en el brazo")
             return res
 
         blocked = self._link_blocks_motion()
         if blocked:
-            res.success, res.message = False, f"cannot rearm: {blocked}"
+            res.success, res.message = False, f"no se puede rearmar: {blocked}"
             return res
 
         # Rearming clears the latch and drops the base state to IDLE, never back
         # into a session that was open: resuming has to be a deliberate act.
-        self._estop_latched = False
+        self._estop_sw = False
+        self._latched = False
         self._base = SystemState.MODE_IDLE
-        self._status = "rearmed, IDLE"
+        self._status = "rearmado, IDLE"
         self._publish_state()
-        self._log(EventLog.LEVEL_WARN, "estop cleared; IDLE")
+        self._log(EventLog.LEVEL_WARN, "paro liberado; IDLE")
 
-        res.success, res.message = True, "rearmed; IDLE"
+        res.success, res.message = True, "rearmado; IDLE"
         return res
 
     def _srv_raise_alarm(self, req, res):
@@ -476,8 +534,9 @@ class ModeManager(Node):
     # Internals
     # ------------------------------------------------------------------
     def _enter_estop(self, reason: str):
-        already = self._estop_latched
-        self._estop_latched = True
+        already = self._estop_latched()
+        self._estop_sw = True
+        self._latched = True
         # Drop the base state too: whatever session was open does not survive a
         # stop, for the same reason rearming does not resume one.
         self._base = SystemState.MODE_IDLE
@@ -504,7 +563,9 @@ class ModeManager(Node):
         msg.alarm_detail = self._alarm_detail
         msg.alarm_action = self._alarm_action
         msg.motion_active = self._activity != ExecutionState.ACTIVITY_NONE
-        msg.estop_latched = self._estop_latched
+        msg.estop_latched = self._estop_latched()
+        msg.estop_hw = self._estop_hw
+        msg.estop_sw = self._estop_sw
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame
         msg.status_message = self._status

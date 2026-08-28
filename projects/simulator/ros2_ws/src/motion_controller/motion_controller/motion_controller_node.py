@@ -301,7 +301,27 @@ class MotionController(Node):
     # Inputs
     # ------------------------------------------------------------------
     def _on_state(self, msg: SystemState):
+        previous = self._state
         self._state = msg
+
+        # An estop that waits for the current motion to finish is not an estop.
+        # Authority is also rechecked between route segments, but a segment can
+        # be seconds long and a goal longer, so the edge is acted on here.
+        #
+        # On a PHYSICAL estop the arm has already stopped by the time this
+        # arrives -- the button is resolved in firmware, without ROS. Sending the
+        # order anyway is harmless and keeps one path for both cases; what
+        # matters is that whatever was running is abandoned rather than resumed
+        # when the arm comes back.
+        halted = msg.estop_latched or msg.mode == SystemState.MODE_ALARM
+        was = previous is not None and (previous.estop_latched
+                                        or previous.mode == SystemState.MODE_ALARM)
+        if halted and not was and self._activity != ExecutionState.ACTIVITY_NONE:
+            self._pb_stop = True
+            self._pb_paused.set()
+            self._interrupt()
+            self._log(EventLog.LEVEL_WARN,
+                      "paro de emergencia: se abandona lo que estaba corriendo")
 
     def _on_joints(self, msg: JointState):
         with self._lock:
@@ -432,7 +452,7 @@ class MotionController(Node):
                     break
 
             result.success = ok
-            result.error_code = code
+            result.error_code = self._blame(code)
             result.message = detail
             result.final_joint_positions = self._current_positions() or []
             if ok:
@@ -445,6 +465,20 @@ class MotionController(Node):
         finally:
             self._pb_paused.set()
             self._release()
+
+    def _blame(self, code):
+        """Report an estop as an estop.
+
+        A goal killed by one fails as ERROR_CANCELLED or ERROR_EXECUTION_FAILED
+        otherwise, which reads as a fault in the motion and sends whoever is
+        debugging it to look at the planner. The constant existed from the
+        start and nothing ever set it.
+        """
+        st = self._state
+        if code != MoveToPosition.Result.ERROR_NONE and st is not None \
+                and st.estop_latched:
+            return MoveToPosition.Result.ERROR_ESTOP
+        return code
 
     async def _resolve_targets(self, req, result):
         """Every target type becomes joint values before planning.
@@ -667,9 +701,12 @@ class MotionController(Node):
                     result.success = False
                     result.message = msg
                     result.failed_at_index = idx
-                    result.error_code = (ExecuteRoute.Result.ERROR_CANCELLED
-                                         if self._pb_stop
-                                         else ExecuteRoute.Result.ERROR_EXECUTION_FAILED)
+                    st = self._state
+                    result.error_code = (
+                        ExecuteRoute.Result.ERROR_ESTOP
+                        if st is not None and st.estop_latched
+                        else ExecuteRoute.Result.ERROR_CANCELLED if self._pb_stop
+                        else ExecuteRoute.Result.ERROR_EXECUTION_FAILED)
                     handle.abort()
                     return result
                 laps += 1

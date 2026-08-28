@@ -127,6 +127,25 @@ the default on failure is no motion.
 Authority is also rechecked **between route segments**, so an estop or an alarm
 raised mid-route stops it at the next boundary rather than at the end.
 
+**An estop acts on the edge, not at the boundary.** A segment can be seconds
+long and a goal longer, and a stop that waits for the current motion to finish
+is not a stop — so `_on_state` watches for the transition into ESTOP or ALARM
+and issues the stop order immediately. Measured, the arm is still 0.018 s after
+the service returns; before this existed, a software estop mid-goal did nothing
+at all until the goal completed on its own.
+
+On a **physical** estop the arm has already stopped by the time the state
+arrives: the button is wired to the firmware and resolved there, without ROS,
+exactly so that the stop does not depend on the health of the software it is
+stopping (ISO 13850 — see `mode_manager`'s README for the protocol). Issuing the
+order anyway is harmless and keeps one path for both cases. What matters here is
+that whatever was running is **abandoned rather than resumed** when the arm
+comes back.
+
+A motion killed by an estop reports `ERROR_ESTOP`, not a generic execution
+failure. The constant existed from the start and nothing ever set it, which sent
+anyone debugging a stopped route to look at the planner.
+
 ## Jog is a stream, so the state lingers
 
 A jog has no natural end to report: the stick emits continuously and each
