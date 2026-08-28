@@ -1,0 +1,12 @@
+# Make the arm report a fault, standing in for the firmware.
+#
+# SIMULATOR ONLY, and the same seam as ~/simulate_estop_button: the whole path
+# -- fault, severity, what it does to a route in flight -- has to be
+# exercisable before there is an arm to break. On the bench this service does
+# not exist and the firmware bridge publishes /arm_fault directly.
+
+uint8 fault          # ArmFault.FAULT_*. FAULT_NONE clears.
+string joint         # which joint, when the fault is about one
+---
+bool success
+string message       # already localised

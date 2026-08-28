@@ -68,6 +68,23 @@ MODE_NAMES = {
     SystemState.MODE_TEACH: "TEACH",
 }
 
+# Severity by how much it restricts, which is NOT the order the constants are
+# numbered in: HALT is zero so that an unset field stops the arm. Compare
+# through here, never with < and >.
+SEVERITY_RANK = {
+    SystemState.SEVERITY_NOTICE: 0,
+    SystemState.SEVERITY_BLOCK: 1,
+    SystemState.SEVERITY_HALT: 2,
+    SystemState.SEVERITY_DEENERGISE: 3,
+}
+
+SEVERITY_NAMES = {
+    SystemState.SEVERITY_NOTICE: "aviso",
+    SystemState.SEVERITY_BLOCK: "bloqueante",
+    SystemState.SEVERITY_HALT: "parada",
+    SystemState.SEVERITY_DEENERGISE: "corte de potencia",
+}
+
 ALARM_NAMES = {
     SystemState.ALARM_NONE:             "none",
     SystemState.ALARM_TILT:             "base tilt",
@@ -76,6 +93,9 @@ ALARM_NAMES = {
     SystemState.ALARM_HOMING_FAILED:    "homing failed",
     SystemState.ALARM_ROUTE_INVALID:    "route holds unreachable points",
     SystemState.ALARM_OTHER:            "fault",
+    SystemState.ALARM_ENCODER_LOST:     "encoder sin lectura",
+    SystemState.ALARM_ENCODER_BUS:      "bus de encoders caido",
+    SystemState.ALARM_DRIVER_FAULT:     "driver apagado sin motivo",
 }
 
 # What clears each alarm, when the detector does not say something more
@@ -93,6 +113,12 @@ ALARM_ACTIONS = {
         "revisar el sensor de referencia y repetir el homing",
     SystemState.ALARM_ROUTE_INVALID:
         "corregir los puntos fuera de limite o volver a ensenar la ruta",
+    SystemState.ALARM_ENCODER_LOST:
+        "revisar el conector del encoder de esa junta",
+    SystemState.ALARM_ENCODER_BUS:
+        "revisar el bus de encoders y el nodo que los lee",
+    SystemState.ALARM_DRIVER_FAULT:
+        "revisar la alimentacion y el enable de ese driver",
     SystemState.ALARM_OTHER:
         "revisar el detalle y borrar la alarma",
 }
@@ -177,6 +203,7 @@ class ModeManager(Node):
         self._estop_hw = False      # the physical button, mirrored from the arm
         self._estop_sw = False      # asked for from the GUI or the pendant
         self._alarm_cause = SystemState.ALARM_NONE
+        self._alarm_severity = SystemState.SEVERITY_HALT
         self._alarm_detail = ""
         self._alarm_action = ""
         self._status = "ready"
@@ -236,13 +263,21 @@ class ModeManager(Node):
         a route when the estop lands, and reporting AUTO because the activity has
         not cleared yet would tell an operator the exact opposite of the truth.
         """
-        if self._alarm_cause != SystemState.ALARM_NONE:
+        # A NOTICE is shown, not entered. Reporting MODE_ALARM for something
+        # that blocks nothing would make the header lie, and teach an operator
+        # that the alarm state means nothing in particular.
+        if self._alarm_cause != SystemState.ALARM_NONE and self._blocking():
             return SystemState.MODE_ALARM
         if self._estop_latched():
             return SystemState.MODE_ESTOP
         if self._activity != ExecutionState.ACTIVITY_NONE:
             return ACTIVITY_MODE.get(self._activity, self._base)
         return self._base
+
+    def _blocking(self):
+        """Does the standing alarm restrict anything at all."""
+        return (self._alarm_cause != SystemState.ALARM_NONE
+                and self._alarm_severity != SystemState.SEVERITY_NOTICE)
 
     def _permissions(self):
         """Which KINDS of motion are authorised, not whether one may start now.
@@ -259,7 +294,7 @@ class ModeManager(Node):
         needs an instant, and a topic is always a message behind.
         """
         if self._link_blocks_motion() is not None or self._estop_latched() \
-                or self._alarm_cause != SystemState.ALARM_NONE:
+                or self._blocking():
             return Permissions(False, False, False)
 
         if self._activity == ExecutionState.ACTIVITY_JOG:
@@ -499,6 +534,15 @@ class ModeManager(Node):
         # operator from clearing their way past a fault that is still there.
         repeated = (self._alarm_cause == cause)
 
+        # The WORST standing alarm wins while more than one is up. A lost
+        # encoder arriving after a route-invalid notice must not be softened
+        # by it.
+        severity = (req.severity if req.severity in SEVERITY_RANK
+                    else SystemState.SEVERITY_HALT)
+        if (repeated or self._alarm_cause == SystemState.ALARM_NONE
+                or SEVERITY_RANK[severity] >= SEVERITY_RANK[self._alarm_severity]):
+            self._alarm_severity = severity
+
         self._alarm_cause = cause
         self._alarm_detail = detail
         self._alarm_action = req.action or ALARM_ACTIONS.get(cause, "")
@@ -506,7 +550,9 @@ class ModeManager(Node):
         self._publish_state()
 
         if not repeated:
-            self._log(EventLog.LEVEL_ERROR, f"ALARM ({ALARM_NAMES[cause]}): {detail}")
+            self._log(EventLog.LEVEL_ERROR,
+                      f"ALARMA {SEVERITY_NAMES.get(self._alarm_severity, '')} "
+                      f"({ALARM_NAMES[cause]}): {detail}")
 
         res.success = True
         res.message = f"alarm raised: {ALARM_NAMES[cause]}"
@@ -523,6 +569,7 @@ class ModeManager(Node):
         # mode_manager having to know how to measure every kind of fault.
         cleared = ALARM_NAMES.get(self._alarm_cause, "fault")
         self._alarm_cause = SystemState.ALARM_NONE
+        self._alarm_severity = SystemState.SEVERITY_HALT
         self._alarm_detail = ""
         self._alarm_action = ""
         self._base = SystemState.MODE_IDLE
@@ -564,6 +611,7 @@ class ModeManager(Node):
         msg.allow_route = perms.route
 
         msg.alarm_cause = self._alarm_cause
+        msg.alarm_severity = self._alarm_severity
         msg.alarm_detail = self._alarm_detail
         msg.alarm_action = self._alarm_action
         msg.motion_active = self._activity != ExecutionState.ACTIVITY_NONE

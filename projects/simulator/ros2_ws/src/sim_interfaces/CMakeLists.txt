@@ -18,6 +18,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/RouteStep.msg"
   "msg/ToolState.msg"
   "msg/Heartbeat.msg"
+  "msg/ArmFault.msg"
   "msg/ControllerBinding.msg"
   "msg/ControllerBindings.msg"
 
@@ -33,6 +34,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/ToolCommand.srv"
   "srv/SetTool.srv"
   "srv/TriggerAction.srv"
+  "srv/SimulateFault.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoute.action"

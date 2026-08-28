@@ -55,8 +55,9 @@ from std_msgs.msg import Bool
 from std_srvs.srv import SetBool
 
 from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import EventLog, Heartbeat as HeartbeatMsg, SystemState
-from sim_interfaces.srv import RaiseAlarm
+from sim_interfaces.msg import (ArmFault, EventLog, Heartbeat as HeartbeatMsg,
+                                SystemState)
+from sim_interfaces.srv import RaiseAlarm, SimulateFault
 
 
 class SystemWatchdog(Node):
@@ -89,6 +90,9 @@ class SystemWatchdog(Node):
                                [3.141593, 1.570796, 1.169371,
                                 3.141593, 2.007129, 3.141593])
         self.declare_parameter("joint_limit_margin", 0.02)
+        # Faults the arm can be simulated into reporting, for the same reason
+        # the estop button can: so the whole path is exercisable without one.
+        self.declare_parameter("simulated_arm_faults", True)
         # True here, false with real hardware. See the header.
         self.declare_parameter("simulated_estop_button", True)
 
@@ -103,6 +107,8 @@ class SystemWatchdog(Node):
         self._lower = list(g("joint_limits_lower").value)
         self._upper = list(g("joint_limits_upper").value)
         self._margin = g("joint_limit_margin").value
+        self._simulated_faults = g("simulated_arm_faults").value
+        self._arm_fault = None        # last ArmFault, or None if nobody has spoken
         self._simulated_button = g("simulated_estop_button").value
 
         cb = ReentrantCallbackGroup()
@@ -135,6 +141,8 @@ class SystemWatchdog(Node):
                                  callback_group=cb)
         self.create_subscription(SystemState, "/system_state", self._on_state, 10,
                                  callback_group=cb)
+        self.create_subscription(ArmFault, "/arm_fault", self._on_arm_fault, 10,
+                                 callback_group=cb)
 
         self._alarm_cli = self.create_client(RaiseAlarm, "/mode_manager/raise_alarm",
                                              callback_group=cb)
@@ -142,6 +150,10 @@ class SystemWatchdog(Node):
         if self._simulated_button:
             self.create_service(SetBool, "~/simulate_estop_button",
                                 self._srv_simulate_button, callback_group=cb)
+        if self._simulated_faults:
+            self._fault_pub = self.create_publisher(ArmFault, "/arm_fault", 10)
+            self.create_service(SimulateFault, "~/simulate_arm_fault",
+                                self._srv_simulate_fault, callback_group=cb)
 
         self.create_timer(1.0 / self._rate, self._check, callback_group=cb)
 
@@ -151,7 +163,8 @@ class SystemWatchdog(Node):
         self._log(EventLog.LEVEL_INFO,
                   f"system_watchdog listo; vigila {len(self._expected)} nodo(s), "
                   f"{self._grace:.0f} s de gracia al arrancar"
-                  + ("; boton de paro SIMULADO" if self._simulated_button else ""))
+                  + ("; boton de paro SIMULADO" if self._simulated_button else "")
+                  + ("; fallos del brazo SIMULABLES" if self._simulated_faults else ""))
 
     # ------------------------------------------------------------------
     # The physical button
@@ -191,6 +204,16 @@ class SystemWatchdog(Node):
         self._js_at = time.monotonic()
         for name, pos in zip(msg.name, msg.position):
             self._joints[name] = pos
+
+    def _on_arm_fault(self, msg: ArmFault):
+        """What the arm says about itself.
+
+        Stored, not judged: the mapping from fault to alarm is a table, because
+        the decision of WHICH fault this is was already made where the sensor
+        is. Re-deciding it here would be a second opinion that is wrong exactly
+        when it matters.
+        """
+        self._arm_fault = msg if msg.fault != ArmFault.FAULT_NONE else None
 
     def _on_state(self, msg: SystemState):
         self._state = msg
@@ -240,7 +263,10 @@ class SystemWatchdog(Node):
         # Worst first: the arm being outside its travel outranks a node being
         # quiet, because one is about the machine and the other about the
         # software watching it.
-        fault = self._check_joint_limits() or self._check_nodes(now)
+        # Worst first. Tipping outranks everything: it is the one fault where
+        # waiting for another check to agree costs more than being wrong.
+        fault = (self._check_arm_fault() or self._check_joint_limits()
+                 or self._check_nodes(now))
 
         if fault is None:
             self._strikes.clear()
@@ -254,12 +280,12 @@ class SystemWatchdog(Node):
             self._hb.ok()
             return
 
-        cause, detail, action = fault
+        cause, severity, detail, action = fault
         self._hb.degraded(detail)
         self._strikes[cause] = self._strikes.get(cause, 0) + 1
         if self._strikes[cause] < self._debounce:
             return
-        self._raise(cause, detail, action)
+        self._raise(cause, severity, detail, action)
 
     def _update_link(self, now):
         """/link_ok: is the arm talking.
@@ -279,6 +305,71 @@ class SystemWatchdog(Node):
                   "enlace con el brazo restablecido" if fresh
                   else "se perdio el enlace con el brazo: no llega /joint_states")
 
+    def _check_arm_fault(self):
+        """Turn what the arm reported into the alarm the system understands.
+
+        A table, not a judgement. The measurement, the threshold and the
+        decision all happened at the sensor; repeating any of that here would
+        be guessing at a number this node does not have.
+
+        FAULT_TILT_CRITICAL is the only entry that cuts power, and the only one
+        in the whole system: past the tipping point the assembly is going over
+        on gravity, holding position is a fiction, and the motors being
+        back-driven is how they break. Every other fault stops the arm and
+        leaves it holding, because a lost encoder endangers the machine and
+        nobody else.
+        """
+        f = self._arm_fault
+        if f is None:
+            return None
+        joint = f" ({f.joint})" if f.joint else ""
+        table = {
+            ArmFault.FAULT_TILT_WARN: (
+                SystemState.ALARM_TILT, SystemState.SEVERITY_HALT,
+                "la base esta desnivelada",
+                "nivela la base y borra la alarma"),
+            ArmFault.FAULT_TILT_CRITICAL: (
+                SystemState.ALARM_TILT, SystemState.SEVERITY_DEENERGISE,
+                "LA BASE ESTA VOLCANDO",
+                "apartate, endereza el brazo y rearmalo"),
+            ArmFault.FAULT_ENCODER_LOST: (
+                SystemState.ALARM_ENCODER_LOST, SystemState.SEVERITY_HALT,
+                f"sin lectura de encoder{joint}",
+                "revisa el conector del encoder de esa junta"),
+            ArmFault.FAULT_ENCODER_BUS: (
+                SystemState.ALARM_ENCODER_BUS, SystemState.SEVERITY_HALT,
+                "el bus de encoders no responde",
+                "revisa el bus y el nodo que lee los encoders"),
+            ArmFault.FAULT_DRIVER: (
+                SystemState.ALARM_DRIVER_FAULT, SystemState.SEVERITY_HALT,
+                f"driver apagado sin motivo{joint}",
+                "revisa la alimentacion y el enable de ese driver"),
+        }
+        entry = table.get(f.fault)
+        if entry is None:
+            return (SystemState.ALARM_OTHER, SystemState.SEVERITY_HALT,
+                    f.detail or f"el brazo reporta un fallo desconocido ({f.fault})",
+                    "revisa el log del firmware")
+        cause, severity, detail, action = entry
+        return (cause, severity, f.detail or detail, action)
+
+    def _srv_simulate_fault(self, req, res):
+        """Make the arm report a fault, standing in for the firmware.
+
+        The same seam as the estop button, and there for the same reason: the
+        whole path -- fault, severity, what it does to a route in flight -- has
+        to be exercisable before there is an arm to break.
+        """
+        msg = ArmFault()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.fault = req.fault
+        msg.joint = req.joint
+        self._fault_pub.publish(msg)
+        res.success = True
+        res.message = ("el brazo deja de reportar fallos" if not req.fault
+                       else f"el brazo reporta el fallo {req.fault}")
+        return res
+
     def _check_joint_limits(self):
         if not self._joints:
             return None
@@ -290,7 +381,10 @@ class SystemWatchdog(Node):
             hi = self._upper[i] + self._margin
             if q < lo or q > hi:
                 deg = q * 57.29577951308232
-                return (SystemState.ALARM_JOINT_LIMIT,
+                # HALT: where the arm is can no longer be trusted, so it stops
+                # where it is rather than carrying on to a point computed from a
+                # model that no longer matches the machine.
+                return (SystemState.ALARM_JOINT_LIMIT, SystemState.SEVERITY_HALT,
                         f"{name} fuera de recorrido: {deg:.1f} grados",
                         "mueve la junta dentro de su recorrido y borra la alarma")
         return None
@@ -313,20 +407,34 @@ class SystemWatchdog(Node):
             elif beat[1] == HeartbeatMsg.STATUS_DEGRADED:
                 degraded.append(f"{name}: {beat[2]}")
 
+        # A node going quiet is BLOCK, not HALT. Nothing about the arm has
+        # changed -- its position is still trustworthy -- so refusing new work
+        # is enough, and clamping it between two taught points because the
+        # gripper manager died would be the sort of over-reaction that teaches
+        # operators to ignore alarms. The exception is the node that MOVES the
+        # arm: with it gone, nothing is driving anything and stopping is moot,
+        # but saying HALT keeps the reported state honest.
         if silent:
-            return (SystemState.ALARM_OTHER,
+            severity = (SystemState.SEVERITY_HALT
+                        if "motion_controller" in silent
+                        else SystemState.SEVERITY_BLOCK)
+            return (SystemState.ALARM_OTHER, severity,
                     "dejo de responder: " + ", ".join(silent),
                     "reinicia la capa de aplicacion y revisa su log")
         if missing:
-            return (SystemState.ALARM_OTHER,
+            return (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
                     "no esta corriendo: " + ", ".join(missing),
                     "lanza el nodo, o quitalo de expected_nodes si no toca")
         if degraded:
-            return (SystemState.ALARM_OTHER, "; ".join(degraded),
+            # The reporting node judged its own symptom no further than saying
+            # it exists, so this is BLOCK: enough to stop new work, not enough
+            # to interrupt what is already running on a node's own say-so.
+            return (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
+                    "; ".join(degraded),
                     "revisa el detalle del nodo que reporta")
         return None
 
-    def _raise(self, cause, detail, action):
+    def _raise(self, cause, severity, detail, action):
         if self._raised == cause and self._strikes.get(cause, 0) % 20 != 0:
             # Re-raising the same cause is how the alarm stays true while the
             # condition holds, but doing it twice a second would bury the log.
@@ -340,9 +448,18 @@ class SystemWatchdog(Node):
             return
         req = RaiseAlarm.Request()
         req.cause = cause
+        req.severity = severity
         req.detail = detail
         req.action = action
         self._alarm_cli.call_async(req)
+
+        # THE ONE AUTOMATIC POWER CUT. Everything else in this node stops the
+        # arm and leaves it holding; this is the case where holding is a
+        # fiction. It goes out here rather than through estop_sw because it is
+        # a fault the system detected, not a stop anybody asked for.
+        if severity == SystemState.SEVERITY_DEENERGISE:
+            self._command_arm_estop(True)
+
         if first:
             self._log(EventLog.LEVEL_ERROR, f"ALARMA: {detail}")
 

@@ -316,9 +316,21 @@ class MotionController(Node):
         # order anyway is harmless and keeps one path for both cases; what
         # matters is that whatever was running is abandoned rather than resumed
         # when the arm comes back.
-        halted = msg.estop_latched or msg.mode == SystemState.MODE_ALARM
-        was = previous is not None and (previous.estop_latched
-                                        or previous.mode == SystemState.MODE_ALARM)
+        # Not every alarm stops what is running. A BLOCK refuses new work and
+        # lets the current segment finish -- tool_manager dying mid-route does
+        # not justify clamping the arm somewhere between two taught points --
+        # while a HALT means the position can no longer be trusted and the arm
+        # stops where it is. mode_manager already withdrew the permission
+        # either way, so the route ends at its next boundary regardless.
+        alarm_halts = (msg.mode == SystemState.MODE_ALARM
+                       and msg.alarm_severity in (SystemState.SEVERITY_HALT,
+                                                  SystemState.SEVERITY_DEENERGISE))
+        halted = msg.estop_latched or alarm_halts
+        was = previous is not None and (
+            previous.estop_latched
+            or (previous.mode == SystemState.MODE_ALARM
+                and previous.alarm_severity in (SystemState.SEVERITY_HALT,
+                                                SystemState.SEVERITY_DEENERGISE)))
         if halted and not was and self._activity != ExecutionState.ACTIVITY_NONE:
             self._pb_stop = True
             self._pb_paused.set()

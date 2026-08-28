@@ -64,6 +64,9 @@ uint8 base_mode
 #   ALARM:4  homing/SYNC failed
 #   ALARM:5  route holds unreachable points
 #   ALARM:6  other, see the detail
+#   ALARM:7  a joint's encoder reads nothing
+#   ALARM:8  the encoder bus is down
+#   ALARM:9  a driver is off when it should not be
 uint8 ALARM_NONE=0
 uint8 ALARM_TILT=1              # the base tipped past its threshold (MPU6050)
 uint8 ALARM_JOINT_LIMIT=2       # a joint is outside its designated travel.
@@ -76,7 +79,47 @@ uint8 ALARM_HOMING_FAILED=4     # homing or SYNC did not converge
 uint8 ALARM_ROUTE_INVALID=5     # a route point falls outside the current limits,
                                 # typically a route taught before the model changed
 uint8 ALARM_OTHER=6             # see alarm_detail
+uint8 ALARM_ENCODER_LOST=7      # a joint reports no reading at all. Different
+                                # from a MISMATCH, which means the reading and
+                                # the command disagree: here there is nothing to
+                                # compare. Remedy is that joint's connector.
+uint8 ALARM_ENCODER_BUS=8       # the node that reads the encoders went quiet,
+                                # so every joint is blind at once. Remedy is the
+                                # bus, not any one joint -- and telling those
+                                # two apart is most of what an alarm is for.
+uint8 ALARM_DRIVER_FAULT=9      # a driver that SHOULD be enabled is not.
+                                # Deliberately not "disabled": disabled is the
+                                # normal state under an estop, and alarming on
+                                # it would put an alarm on top of every stop.
 uint8 alarm_cause
+
+# ---------------- What the alarm DOES ----------------
+# Not every fault deserves the same response, and getting this wrong is not a
+# matter of taste. The categories are IEC 60204-1's.
+#
+# The one that is missing matters most: nothing here de-energises EXCEPT the
+# arm actually going over. De-energising a gravity-loaded joint to protect
+# somebody can create the hazard it meant to prevent -- the arm falls. A lost
+# encoder is serious for the machine and dangerous to nobody, so it stops the
+# arm and leaves it holding.
+#
+# DEENERGISE exists for exactly one situation: the base past its tipping point.
+# There, holding position is a fiction -- the assembly is going over on gravity,
+# the motors are being back-driven, and staying energised damages them without
+# helping anyone. It is also the one hazard the system can see and a person
+# cannot, which is what the estop button is for.
+#
+# If you are adding an alarm and reaching for DEENERGISE, the answer is almost
+# certainly HALT.
+# The numbering is not in order of severity, and that is deliberate: HALT is
+# ZERO so that it is what an unset field means. A uint8 defaults to 0, and a
+# caller who forgets this must end up stopping the arm, never silencing a fault.
+# Compare with SEVERITY_RANK in mode_manager, never with < and >.
+uint8 SEVERITY_HALT=0        # controlled stop NOW, power kept   (cat. 2)
+uint8 SEVERITY_NOTICE=1      # shown and logged; nothing is blocked
+uint8 SEVERITY_BLOCK=2       # start nothing new; what is running may finish
+uint8 SEVERITY_DEENERGISE=3  # power removed, rearm required     (cat. 0)
+uint8 alarm_severity
 
 string alarm_detail             # what happened THIS time: the joint and angle,
                                 # the route and point. Already localised.

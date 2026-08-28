@@ -42,11 +42,13 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `/node_heartbeat` | `sim_interfaces/Heartbeat` | Liveness and reported symptoms. |
 | `/joint_states` | `sensor_msgs/JointState` | Link health, and joint travel. |
 | `/system_state` | `sim_interfaces/SystemState` | Commanding the virtual estop. |
+| `/arm_fault` | `sim_interfaces/ArmFault` | What the arm says is wrong with itself. |
 
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
 | `~/simulate_estop_button` | `std_srvs/SetBool` | Press or release the button by hand. **Simulator only.** |
+| `~/simulate_arm_fault` | `sim_interfaces/SimulateFault` | Make the arm report a fault. **Simulator only.** |
 
 ### Calls
 `mode_manager/raise_alarm`
@@ -121,23 +123,70 @@ latch from software is exactly what the protocol exists to prevent, so on the
 real arm the service does not exist at all and the firmware drives the topic.
 Going to real hardware is flipping this parameter.
 
-## Alarms it can actually raise
+## What it works out, and what it is told
 
-Only what it can genuinely detect from here:
+Two different things, and keeping them apart is the point.
 
-| Condition | Alarm |
-|-----------|-------|
-| A joint outside its travel | `ALARM_JOINT_LIMIT` |
-| A node that stopped beating | `ALARM_OTHER`, naming it |
-| A node that never appeared | `ALARM_OTHER`, naming it |
-| A node reporting itself degraded | `ALARM_OTHER`, with its own words |
+**Worked out from ROS**, because that is what this node can see:
 
-**Stopped and never-appeared are reported differently on purpose.** The first is
-usually a node that died or wedged; the second is usually somebody who did not
-launch it. Sending an operator after the wrong one wastes the time an alarm is
-supposed to save.
+| Condition | Alarm | Severity |
+|-----------|-------|----------|
+| A joint outside its travel | `ALARM_JOINT_LIMIT` | `HALT` |
+| A node that stopped beating | `ALARM_OTHER`, naming it | `BLOCK` * |
+| A node that never appeared | `ALARM_OTHER`, naming it | `BLOCK` |
+| A node reporting itself degraded | `ALARM_OTHER`, its own words | `BLOCK` |
 
-Tilt and encoder mismatch belong to the real arm and are not detectable here.
+\* except `motion_controller`, which is `HALT`: with the node that moves the arm
+gone, stopping is moot, but saying `HALT` keeps the reported state honest.
+
+**Told by the arm** on `/arm_fault`, and only translated here:
+
+| Fault | Alarm | Severity |
+|-------|-------|----------|
+| `FAULT_TILT_WARN` | `ALARM_TILT` | `HALT` |
+| `FAULT_TILT_CRITICAL` | `ALARM_TILT` | **`DEENERGISE`** |
+| `FAULT_ENCODER_LOST` | `ALARM_ENCODER_LOST` | `HALT` |
+| `FAULT_ENCODER_BUS` | `ALARM_ENCODER_BUS` | `HALT` |
+| `FAULT_DRIVER` | `ALARM_DRIVER_FAULT` | `HALT` |
+
+**The thresholds are not here, and must not be.** The firmware holds the sensor
+and has to act on it whether or not ROS is listening, so a tilt limit living in
+a ROS parameter would be a second opinion that is wrong exactly when it matters.
+The arm names the fault; this node maps it. That mapping is a table, not a
+judgement — the deciding already happened where the sensor is.
+
+## Severity: what an alarm DOES
+
+The categories are IEC 60204-1's, and the one that is **missing** matters most.
+
+```
+NOTICE       shown and logged; nothing blocked
+BLOCK        start nothing new; what is running may finish
+HALT         controlled stop NOW, power kept          (cat. 2)
+DEENERGISE   power removed, rearm required           (cat. 0)
+```
+
+**Nothing de-energises except the arm actually going over.** De-energising a
+gravity-loaded joint to protect somebody can create the hazard it meant to
+prevent: the arm falls. A lost encoder is serious for the machine and dangerous
+to nobody, so it stops the arm and leaves it holding.
+
+`FAULT_TILT_CRITICAL` is the single exception, and it earns it. Past the tipping
+point the assembly is going over on gravity; holding position is a fiction, the
+motors are being back-driven, and staying energised damages them without helping
+anyone. It is also the one hazard the system can see and a person cannot — which
+is exactly what the estop button covers the other way round.
+
+**If you are adding an alarm and reaching for `DEENERGISE`, the answer is almost
+certainly `HALT`.**
+
+Note also that a node dying is `BLOCK`, not `HALT`: nothing about the arm has
+changed, its position is still trustworthy, and clamping it between two taught
+points because the gripper manager died is the sort of over-reaction that
+teaches operators to ignore alarms.
+
+Measured: an encoder fault announced mid-goal stops the arm 0.75 s later,
+holding, with the drivers live.
 
 **It never calls `clear_alarm`.** The condition going away is not the operator
 having seen it. They clear it, and if it is still there this node raises it again
