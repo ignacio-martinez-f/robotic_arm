@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Meta y ruta: MOVE/AUTO se reportan solos, y pause/stop frenan en rampa."""
+"""Meta y ruta: MOVE/AUTO se reportan solos, y pause/stop cortan el movimiento.
+
+El simulador para EN SECO a proposito. La rampa de desaceleracion es del driver
+-- en el brazo real, del firmware y su reloj de reproduccion -- y construirla
+aqui seria codigo que solo corre en simulacion, en el nodo cuyo proposito es ser
+el mismo en ambos. Asi que esto NO comprueba que haya rampa: comprueba que la
+orden llegue y el brazo se detenga pronto.
+"""
 import sys
 import time
 import threading
@@ -69,7 +76,9 @@ class T(Node):
         return " -> ".join(NAMES.get(m, str(m)) for m in self.seen)
 
     def ramp_after(self, t_press):
-        """Perfil de velocidad tras la pulsacion, para ver si frena en rampa."""
+        """Perfil de velocidad tras la pulsacion. Se imprime como registro de
+        COMO para el simulador, no como criterio: la forma de la caida es cosa
+        del driver."""
         return [(round(t - t_press, 3), round(v, 3))
                 for t, v in self.vel if t_press <= t <= t_press + 1.2]
 
@@ -126,12 +135,12 @@ def main():
     v_despues = n.vel[-1][1] if n.vel else 99.0
     check("el brazo quedo detenido", v_despues < 0.02, True)
     check("sigue en MOVE tras pausar", NAMES[n.st.mode], "MOVE")
-    print("         perfil de frenado (t desde pause, |v| max):")
     prof = n.ramp_after(t_press)
-    print("         " + "  ".join(f"{t}:{v}" for t, v in prof[::5][:16]))
-    # Una rampa real pasa por velocidades intermedias; un corte seco no.
-    inter = [v for t, v in prof if 0 < t < 1.0 and 0.02 < v < v_antes * 0.9]
-    check("hubo desaceleracion gradual", len(inter) >= 2, True)
+    print("         perfil tras pause (t, |v| max): "
+          + "  ".join(f"{t}:{v}" for t, v in prof[::5][:10]))
+    parado = next((t for t, v in prof if v < 0.02), None)
+    print(f"         quedo quieto a los {parado} s")
+    check("se detuvo en menos de 0.5 s", parado is not None and parado < 0.5, True)
 
     r = n.playback(SetPlayback.Request.CMD_PLAY)
     check("play aceptado", r.success if r else None, True)
@@ -169,9 +178,17 @@ def main():
     dt = time.time() - t1
     check("stop libera y vuelve a IDLE", NAMES[n.st.mode], "IDLE")
     print(f"         tardo {dt:.2f} s en volver a IDLE")
-    print("         perfil de frenado (t desde stop, |v| max):")
+    # Que acabe VOLVIENDO a IDLE no basta: una ruta que ignora el stop tambien
+    # acaba, al quedarse sin puntos. Lo que se comprueba es que pare pronto.
+    check("stop surtio efecto de inmediato (<2 s)", dt < 2.0, True)
+    prof_stop = n.ramp_after(t_press)
+    parado = next((t for t, v in prof_stop if v < 0.02), None)
+    print(f"         el brazo quedo quieto a los {parado} s")
+    check("el brazo se detuvo en menos de 0.5 s",
+          parado is not None and parado < 0.5, True)
     prof = n.ramp_after(t_press)
-    print("         " + "  ".join(f"{t}:{v}" for t, v in prof[::5][:16]))
+    print("         perfil tras stop (t, |v| max): "
+          + "  ".join(f"{t}:{v}" for t, v in prof[::5][:10]))
     print(f"         transiciones: {n.trail()}")
 
     print(f"\n=== RESUMEN: {ok_count} OK, {fail_count} fallas ===")

@@ -63,8 +63,6 @@ used by jogging and by the inheritance chain in routes.
 | `default_acceleration_scaling` | 0.2 | |
 | `jog_step_duration` | 0.12 | Seconds given to one increment. |
 | `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. See below. |
-| `brake_deceleration` | design limits | Per joint, for pause and stop. Mirrors `joint_limits.yaml`. |
-| `brake_lead` | 0.03 | Seconds the braking ramp is anchored ahead. See below. |
 | `jog_min_radius` | 0.02 | Below this the curvilinear angle degenerates. |
 | `joint_names` | `joint_1..6` | |
 
@@ -160,39 +158,50 @@ stop does not mean "stop at the next convenient point".
 holds where it is and `play` replans from there, because a goal has no point
 along the way to stop at. A route holds at the end of the segment in flight:
 Pilz plans a blended run as **one** motion and reports no progress inside it, so
-a mid-segment pause could brake correctly but could not resume correctly —
-nothing says which of its points are done. Holding at a segment boundary also
+a mid-segment pause could stop the arm correctly but could not resume correctly
+— nothing says which of its points are done. Holding at a segment boundary also
 leaves the arm on a taught point rather than between two.
 
-## Stopping is a ramp, not a cut
+**The real arm will not have that limit.** The firmware knows where it is in its
+own table, so it can hold mid-path and carry on. This is the planner's
+constraint, not the machine's, and it is one of the few places where the
+simulator is the more restricted of the two.
 
-Cancelling a trajectory leaves the controller holding its last commanded
-position, which stops the arm as abruptly as the joints can manage. Pause and
-stop send a **braking trajectory** instead: constant deceleration to zero within
-`brake_deceleration`, so the arm stops the way it was sized to.
+## Stopping issues an order, it does not shape the motion
 
-Two things about that were found by measuring rather than by reasoning.
+Bringing the arm to rest is the **driver's** job. On the real arm that is the
+firmware, which pauses by scaling its own playback clock from one to zero and so
+holds the programmed path exactly. This node only says *stop*.
 
-**The ramp is anchored ahead of the arm, not at it.** Sampling the position,
-calling the service and handing the trajectory over costs tens of milliseconds,
-and at 0.25 rad/s that is real distance. Anchored at the stale position, the
-first point lands *behind* the arm and the controller obeys by braking to a halt
-and then surging forward to catch up — measured as a stop in 15 ms followed by a
-rebound to 0.17 rad/s. `brake_lead` covers that gap.
+That means **the simulated arm stops abruptly**, and that is deliberate. An
+earlier version built a deceleration ramp here and it worked -- measured, a
+clean monotonic decay from 0.256 rad/s to zero in 0.25 s -- but it was code that
+could only ever run in simulation, in the node whose whole purpose is to be the
+same on the bench. A ramp computed here extrapolates the current joint
+velocities and therefore leaves the path, so pausing needed a replan to resume,
+while the real arm just lets its clock run again. One node, one behaviour. See
+commit `93e782f` if the ramp is ever wanted back for a demonstration.
 
-**The trajectory is not also cancelled.** Sending it preempts the controller,
-which already ends what was executing; `move_group` then finds its execution
-gone and finishes on its own. Cancelling as well makes `move_group` command its
-own halt, and the two fight over the same controller.
+**The stop order is "hold where you are"**: a single trajectory point at the
+current position. No profile, no limits, nothing about how the arm comes to
+rest.
 
-With both right, a pause from 0.256 rad/s measures as a clean monotonic ramp:
-`0.259, 0.138, 0.098, 0.044, 0.018, 0.008, 0.003, 0` over about 0.25 s.
+Two things about sending it were found by measuring, and both are easy to get
+wrong:
 
-**The ramp belongs downstream in the end.** The real arm will pause by scaling
-its own playback clock, which holds the path exactly instead of braking off it.
-That is a genuine simulator-versus-firmware difference and worth stating rather
-than hiding. What does not change is the interface: the same trajectory goes to
-the same controller action either way.
+**It has to go as an action goal.** The JTC ignores its topic interface while an
+action goal is active, so the empty trajectory that normally means "stop" is
+dropped on the floor mid-motion. Only a new goal preempts the running one.
+
+**Cancelling the planner is not enough.** Cancelling a `/move_action` goal does
+stop the arm. Cancelling a `/sequence_move_group` goal does **not**: measured
+against Gazebo, the route carried on for six seconds, accelerating, and ended
+only when it ran out of points. Pilz keeps feeding the controller regardless. So
+the order goes to the controller first, and the cancel afterwards is what lets
+the action report that it was stopped.
+
+With both right, stop takes 0.05 s to return the system to IDLE and the arm is
+still 0.027 s after the press.
 
 ## Why the default scaling is 0.2
 
@@ -215,9 +224,13 @@ there and the rest works unchanged.
 **To add a motion type**: it must be one Pilz understands (`PTP`, `LIN`,
 `CIRC`), set through `item.req.planner_id` in `_do_segment`.
 
-**To drive a different arm**: change `controller_action`, `group_name`, the
-frames and `brake_deceleration`. Nothing else here is specific to this robot —
-the real arm swaps the controller, not this node.
+**To drive a different arm**: change `controller_action`, `group_name` and the
+frames. Nothing else here is specific to this robot — the real arm swaps the
+controller, not this node.
+
+**To stop through a driver that has its own stop command**: replace the hold
+goal in `_interrupt` with that command. That one method is the whole of the
+difference between stopping here and stopping on the real arm.
 
 **Do not call `rclpy.spin_until_future_complete()` from a worker thread here.**
 It adds this node to the *global* executor while the `MultiThreadedExecutor` in

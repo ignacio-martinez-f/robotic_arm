@@ -13,6 +13,9 @@ WHAT IT TALKS TO
   * /move_action           - MoveIt plans destinations here (OMPL, collisions)
   * /compute_ik            - poses become joint values before planning
   * arm_controller         - FollowJointTrajectory, the same call in sim and real
+                             Stopping issues the order only: the deceleration
+                             ramp belongs to the driver, which on the real arm
+                             is the firmware and its playback clock.
   * /execution_state       - what the arm is doing, so mode_manager can report it
 
 IT REPORTS THE STATE, IT DOES NOT ASK FOR ONE
@@ -186,16 +189,6 @@ class MotionController(Node):
         # rho*d_phi and the gesture fades to nothing. Reported once rather than
         # silently doing very little.
         self.declare_parameter("jog_min_radius", 0.02)
-        # Deceleration used when pause or stop brings the arm to a halt. These
-        # are the DESIGN limits from joint_limits.yaml, not the scaled figures
-        # motion runs at: a hold should be prompt, and stopping is the one thing
-        # the arm should be allowed to do as hard as it is built to.
-        self.declare_parameter("brake_deceleration", [2.0, 1.0, 1.0, 2.0, 2.25, 2.0])
-        # How far ahead the braking ramp is anchored, to cover the delay between
-        # reading the arm's speed and the controller acting on the ramp. Too
-        # small and the first point lands behind the arm; too large and the ramp
-        # starts partway down and the stop is harsher than planned.
-        self.declare_parameter("brake_lead", 0.03)
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
 
@@ -210,8 +203,6 @@ class MotionController(Node):
         self._jog_dt = g("jog_step_duration").value
         self._jog_linger = g("jog_idle_timeout").value
         self._jog_min_r = g("jog_min_radius").value
-        self._brake_decel = list(g("brake_deceleration").value)
-        self._brake_lead = g("brake_lead").value
         self._joint_names = list(g("joint_names").value)
 
         cb = ReentrantCallbackGroup()
@@ -219,7 +210,6 @@ class MotionController(Node):
         # --- state read from elsewhere ---
         self._state = None            # last SystemState; None until one arrives
         self._joints = {}             # name -> position, from /joint_states
-        self._vel = {}                # name -> velocity, for the braking ramp
         self._lock = threading.Lock()
 
         # A jog step in flight. Steps that arrive meanwhile are DROPPED, never
@@ -317,10 +307,6 @@ class MotionController(Node):
         with self._lock:
             for name, pos in zip(msg.name, msg.position):
                 self._joints[name] = pos
-            # Velocities are what a braking ramp is computed from. They may be
-            # absent on some drivers, which is why _brake checks before using them.
-            for name, vel in zip(msg.name, msg.velocity):
-                self._vel[name] = vel
 
     def _current_positions(self):
         with self._lock:
@@ -615,13 +601,9 @@ class MotionController(Node):
         val = res.result.error_code.val
         if val == MoveItErrorCodes.SUCCESS:
             return True, MoveToPosition.Result.ERROR_NONE, "goal reached"
-        if val == MoveItErrorCodes.PREEMPTED or (
-                val == MoveItErrorCodes.CONTROL_FAILED and self._interrupting()):
+        if val == MoveItErrorCodes.PREEMPTED:
             # Cancelled by us. The caller decides whether that was a pause to
-            # replan from or a stop to give up on. CONTROL_FAILED counts only
-            # while we are interrupting: the braking ramp preempts the
-            # controller, and move_group sees its execution fail rather than be
-            # cancelled. Outside an interruption it is a genuine failure.
+            # replan from or a stop to give up on.
             return False, MoveToPosition.Result.ERROR_CANCELLED, "preempted"
         if val in (MoveItErrorCodes.PLANNING_FAILED,
                    MoveItErrorCodes.INVALID_MOTION_PLAN,
@@ -900,8 +882,7 @@ class MotionController(Node):
         finally:
             self._inflight = None
         val = res.result.response.error_code.val
-        if val == MoveItErrorCodes.PREEMPTED or (
-                val == MoveItErrorCodes.CONTROL_FAILED and self._interrupting()):
+        if val == MoveItErrorCodes.PREEMPTED:
             return False, "stopped"
         if val != MoveItErrorCodes.SUCCESS:
             return False, f"segment failed ({val})"
@@ -946,12 +927,14 @@ class MotionController(Node):
             if route:
                 # A route holds at the end of the segment in flight. Pilz plans
                 # a blended run as ONE motion and reports no progress inside it,
-                # so a mid-segment pause could brake correctly but could not
-                # resume correctly: nothing says which of its points are done.
+                # so stopping partway through could not be resumed correctly:
+                # nothing says which of its points are done. The real arm has no
+                # such limit -- the firmware knows where it is in its own table
+                # -- so this is the planner's constraint, not the arm's.
                 self._set_playback(PlaybackState.STATE_PAUSED)
             else:
                 # A goal has no point along the way to hold at, so it holds
-                # where it is: brake to a stop, and let play replan from there.
+                # where it is and play replans from there.
                 self._interrupt()
             res.success, res.message = True, "paused"
         elif req.command == SetPlayback.Request.CMD_PLAY:
@@ -973,10 +956,6 @@ class MotionController(Node):
         res.state = self._pb_state
         return res
 
-    def _interrupting(self):
-        """True while a pause or a stop is being applied."""
-        return self._pb_stop or not self._pb_paused.is_set()
-
     def _on_cancel(self, handle):
         """Accept a cancel AND act on it.
 
@@ -990,99 +969,64 @@ class MotionController(Node):
         return CancelResponse.ACCEPT
 
     def _interrupt(self):
-        """Stop the arm now, along a ramp.
+        """Stop what is running, now.
 
-        The braking trajectory is what stops the motion: sending it PREEMPTS the
-        controller, which is already the end of whatever was executing.
-        move_group then finds its execution gone and finishes on its own, which
-        _interrupting() reads as a cancellation rather than a fault.
+        It issues the order and no more. Bringing the arm down along a
+        deceleration ramp is the DRIVER's job, and on this arm that means the
+        firmware: it owns a playback clock it can scale from one to zero, which
+        holds the programmed path exactly instead of braking off it.
 
-        It is deliberately NOT cancelled as well. Cancelling makes move_group
-        command its own halt, and the two then fight: measured against Gazebo,
-        cancel-then-brake stopped the arm dead in 15 ms and then surged it back
-        up to 0.17 rad/s as the ramp, computed from the pre-cancel velocity,
-        tried to carry a motion that had already been stopped. One authority
-        over the controller at a time, the same rule as everywhere else here.
+        This node once built that ramp itself, as a JointTrajectory sent to the
+        controller. It worked -- measured, a clean monotonic decay from 0.256
+        rad/s to zero in 0.25 s -- and it was removed anyway, because it was
+        code that could only ever run in the simulator. A ramp computed here
+        extrapolates the current joint velocities and therefore leaves the path,
+        so pausing needed a replan to resume, while the real arm resumes by
+        letting its clock run again. Keeping it meant one behaviour in
+        simulation and a different one on the bench, in the node whose whole
+        purpose is to be the same in both.
+
+        So the simulated arm stops abruptly: the controller holds position and
+        Gazebo does the rest. That is honest about where the ramp lives rather
+        than hiding a firmware responsibility inside the application layer. See
+        commit 93e782f if the ramp is ever wanted back for a demonstration.
         """
-        q, v = self._brake_profile()
-        if q is not None:
-            self._brake(q, v)
-            return
-
-        # Nothing to ramp: the arm is already still, or the driver publishes no
-        # velocities. Cancelling is then both harmless and the only thing left.
-        gh = self._inflight
-        if gh is not None:
-            try:
-                gh.cancel_goal_async()
-            except Exception as exc:
-                self.get_logger().warning(f"could not cancel the motion: {exc}")
-
-    def _brake_profile(self):
-        """Current joint positions and velocities, or (None, None) if unusable."""
-        with self._lock:
-            if not self._joints:
-                return None, None
-            q = [self._joints.get(n, 0.0) for n in self._joint_names]
-            v = [self._vel.get(n, 0.0) for n in self._joint_names]
-        if max(abs(x) for x in v) < 1e-3:
-            return None, None            # already stopped; nothing to ramp
-        return q, v
-
-    def _brake(self, q, v):
-        """Send a ramp that decelerates the arm to a stop.
-
-        Cancelling a trajectory on its own leaves the controller holding its
-        last commanded position, which stops the arm as abruptly as the joints
-        can manage. This commands the deceleration instead, so the arm stops
-        within the limits it was sized for.
-
-        The ramp belongs downstream in the end. The real arm will pause by
-        scaling its own playback clock, which holds the path exactly instead of
-        braking off it, and that difference between the simulator and the
-        firmware is worth stating rather than hiding. What does not change is
-        this interface: the same trajectory goes to the same controller action
-        either way.
-        """
-        # One stopping time for every joint, taken from whichever needs the
-        # longest within its own limit. Braking each joint on its own clock
-        # would let the fast ones finish first and drag the arm off its path on
-        # the way down, which is the opposite of a controlled stop.
-        T = max(abs(vi) / a for vi, a in zip(v, self._brake_decel))
-        T = min(max(T, self._brake_lead + 0.05), 1.0)
-
-        # The ramp is written from where the arm WILL BE when the controller
-        # picks the trajectory up, not from where it was when the button was
-        # pressed. Those are not the same place: the sample, the service call
-        # and the handover cost tens of milliseconds, and at 0.25 rad/s that is
-        # real distance. Anchoring the first point to the stale position puts it
-        # BEHIND the arm, and the controller obeys by braking to a halt and then
-        # surging forward to catch the ramp up. Measured, that showed as a stop
-        # in 15 ms followed by a rebound to 0.17 rad/s.
-        lead = self._brake_lead
-
-        traj = JointTrajectory()
-        traj.joint_names = list(self._joint_names)
-        steps = max(2, int((T - lead) / 0.02))
-        for k in range(1, steps + 1):
-            tau = (T - lead) * k / steps      # time from the controller's start
-            t = lead + tau                    # time along the ramp itself
+        # "Hold where you are" is the stop order in the dialect this driver
+        # speaks. One point, at the position the arm is at: no deceleration
+        # profile, no limits, nothing this node has to know about how the arm
+        # comes to rest. The driver decides that -- the JTC here, the firmware
+        # and its playback clock on the real arm.
+        #
+        # It has to go as an ACTION goal, and that is not a style choice.
+        # ros2_control's JTC ignores its topic interface while an action goal is
+        # active, so the empty trajectory that normally means "stop" is dropped
+        # on the floor mid-motion; only a new goal preempts the running one.
+        #
+        # And cancelling the planner is not enough on its own. Measured against
+        # Gazebo, cancelling a /move_action goal does stop the arm, but
+        # cancelling a /sequence_move_group goal does NOT: the route carried on
+        # for six seconds, accelerating, and ended only when it ran out of
+        # points. Pilz keeps feeding the controller regardless of the cancel.
+        cur = self._current_positions()
+        if cur is not None and self._traj_client.wait_for_server(timeout_sec=0.5):
+            hold = JointTrajectory()
+            hold.joint_names = list(self._joint_names)
             pt = JointTrajectoryPoint()
-            # Constant deceleration: velocity falls linearly to zero at T, and
-            # position is the integral of that ramp.
-            pt.positions = [qi + vi * t - vi * t * t / (2 * T)
-                            for qi, vi in zip(q, v)]
-            pt.velocities = [vi * (1.0 - t / T) for vi in v]
-            sec = int(tau)
-            pt.time_from_start = Duration(sec=sec, nanosec=int((tau - sec) * 1e9))
-            traj.points.append(pt)
+            pt.positions = [float(x) for x in cur]
+            pt.velocities = [0.0] * len(cur)
+            pt.time_from_start = Duration(sec=0, nanosec=int(0.05 * 1e9))
+            hold.points = [pt]
+            goal = FollowJointTrajectory.Goal()
+            goal.trajectory = hold
+            self._traj_client.send_goal_async(goal)
 
-        if not self._traj_client.wait_for_server(timeout_sec=0.5):
+        gh = self._inflight
+        if gh is None:
             return
-        goal = FollowJointTrajectory.Goal()
-        goal.trajectory = traj
-        self._traj_client.send_goal_async(goal)
-        self._log(EventLog.LEVEL_INFO, f"braking to a stop in {T:.2f} s")
+        try:
+            gh.cancel_goal_async()
+        except Exception as exc:
+            self.get_logger().warning(f"could not cancel the motion: {exc}")
 
     def _set_playback(self, state):
         self._pb_state = state
