@@ -52,9 +52,14 @@ tools:
     actions: {}                        # read, not commanded
 ```
 
-`mass` and `com_offset` **must match `arm_config.m`** in the MATLAB study. If
-they drift apart, the simulated arm and the sized arm stop being the same
-machine.
+`mass` and `com_offset` are not decoration: the tool hangs at the end of the
+longest lever the arm has, so they are part of what the wrist has to hold. A
+tool declared lighter than it is makes every torque figure the system reports
+optimistic.
+
+They must agree with the figures the arm was sized with, which live outside this
+package in the project's sizing study. If the two drift apart, the simulated arm
+and the sized arm stop being the same machine.
 
 A tool with **no actions** is legitimate: a probe is read, not commanded, and
 its reading publishes on its own topic.

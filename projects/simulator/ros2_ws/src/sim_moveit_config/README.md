@@ -8,8 +8,8 @@ Read this before running the Setup Assistant again.
 
 ## The acceleration profile is not the Assistant's default
 
-`config/joint_limits.yaml` carries the **B2 design profile** from the MATLAB
-sizing study, not the flat 2.0 rad/s² the Assistant writes for every joint:
+`config/joint_limits.yaml` carries **the arm's design accelerations**, not the
+flat 2.0 rad/s² the Setup Assistant writes for every joint:
 
 | joint | max_acceleration | |
 |-------|------------------|---|
@@ -20,20 +20,18 @@ sizing study, not the flat 2.0 rad/s² the Assistant writes for every joint:
 | `joint_5` | 2.25 | the joint with the least margin |
 | `joint_6` | 2.0 | |
 
-These numbers are the arm's, not MoveIt's. They mirror `cfg.jointAccel` in
-`matlab_en/arm_config.m`, and **if the two drift apart the simulated arm and the
-sized arm stop being the same machine.**
+These are limits of the machine, so **MoveIt is being told what the arm can do,
+not being tuned.** Raising them does not make the arm faster; it
+makes MoveIt plan motions the arm cannot perform, and the failure lands at
+execution rather than at planning.
 
-The Assistant's flat 2.0 was in force for months and let MoveIt plan motions the
-arm was never sized for. Measured against the study, that profile costs 12 % of
-the load capacity: 0.500 kg against 0.570 kg, with J5 the limiting joint in both
-cases.
+The Assistant's flat 2.0 was in force for months and did exactly that.
 
 **`motion_controller` runs at 0.2 velocity scaling because of these limits**,
 not out of caution. Blending adds deceleration on top of the move, and at 0.3
 Pilz refuses a plain three-point route outright — `joint deceleration limit of
-joint_5 violated`. Raising the scaling there means asking the arm to chain
-motions harder than it was built to.
+joint_5 violated`. That refusal is the cheapest way to see these numbers are
+load-bearing: change one and run a blended route.
 
 ## The collision matrix was verified, not trusted
 
@@ -63,11 +61,25 @@ following motion to blend into and Pilz rejects the whole sequence otherwise.
 
 The Assistant overwrites everything here. Afterwards, restore in this order:
 
-1. **`joint_limits.yaml`** — the profile above. Check it against
-   `arm_config.m`, not against memory.
+1. **`joint_limits.yaml`** — the accelerations above, which the Assistant will
+   have flattened to 2.0.
 2. **`arm.srdf`** — diff the disabled pairs against what was there. A newly
    generated matrix is a guess from sampling; the old one was verified.
 3. Confirm `pilz_industrial_motion_planner` is still in the pipeline list.
 
 Then run a route with blending before believing any of it: the failure mode of
 getting this wrong is a plan that looks fine and is refused at execution.
+
+## Where these numbers came from
+
+Not needed to work on this package, and here so that changing them is a decision
+rather than an edit.
+
+The accelerations are an output of the arm's sizing study, which lives outside
+the simulator in the project's MATLAB work (`arm_config.m`, `cfg.jointAccel`).
+That study is the authority; this file is a copy, and **if the two drift apart
+the simulated arm and the sized arm stop being the same machine** — which is the
+one thing a digital twin cannot afford.
+
+For scale: the Assistant's flat profile was measured there as costing about 12 %
+of load capacity, 0.500 kg against 0.570 kg, with J5 limiting in both cases.

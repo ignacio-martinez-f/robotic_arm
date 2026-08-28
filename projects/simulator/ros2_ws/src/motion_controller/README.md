@@ -230,9 +230,10 @@ in this arm. Measured against Gazebo, 0.3 makes Pilz refuse a plain three-point
 route (`joint deceleration limit of joint_5 violated`, 2.11 against a limit of
 2.25); 0.2 goes through.
 
-Those limits come from `joint_limits.yaml`, which mirrors the design profile in
-`arm_config.m`. If you raise the scaling here, you are asking the arm to chain
-motions harder than it was sized for.
+Those limits live in `sim_moveit_config/config/joint_limits.yaml` and are the
+arm's, not MoveIt's — see that package's README. Raising the scaling here asks
+the arm to chain motions harder than it can perform, and the refusal arrives at
+execution rather than at planning.
 
 ## If you are extending this
 
