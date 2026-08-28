@@ -126,6 +126,24 @@ operator is correcting where it is, not what it is for.
 are re-taught from the arm rather than trusted from a caller that may hold stale
 numbers.
 
+## Known defect: it stops answering
+
+After a while under use this node **stops serving its services** — `list_routes`
+and `save_waypoint` never return — while the process stays alive and burning
+CPU. Freshly started it works.
+
+Not diagnosed. Ruled out by measurement: not the `MultiThreadedExecutor` and not
+the `ReentrantCallbackGroup` (a bare node with both sits at 0 %), and a minimal
+node with `use_sim_time` plus a `/joint_states` subscription survived 90 s with
+no symptom. `motion_controller` once wedged the same way for a different and now
+fixed reason — `rclpy.spin_until_future_complete()` called from a worker thread,
+which adds the node to the global executor while another already owns it — so
+the shape can have more than one cause.
+
+**If something downstream behaves strangely, restart the application layer
+before hunting the fault anywhere else.** A caller that fires and forgets, as
+`input_router` does, sees a service that never answers as one that succeeded.
+
 ## If you are extending this
 
 **To add a field to a step**: extend `RouteStep.msg` or `Waypoint.msg`, then
