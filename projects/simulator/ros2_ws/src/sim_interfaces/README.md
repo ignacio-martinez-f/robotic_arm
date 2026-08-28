@@ -17,10 +17,38 @@ destination and an increment are not the same kind of request.
 | **Routes** | `ExecuteRoute` action + `SetPlayback` | play back a stored route, with transport controls |
 | **Commands** | services | mode, reference frame, teaching, route management |
 | **State** | `SystemState`, `PlaybackState`, `EventLog` | what is allowed, what is happening |
+| **Health** | `Heartbeat`, `ArmFault` | who is alive, and what the arm says is wrong |
+| **Input** | `ControllerBindings` | what each control on the pendant does right now |
 
 A goal is planned, executed and reported on. A jog is throwaway: no plan, no
 result, and losing one is invisible. Folding them together would give both a
 cancellation policy and a latency budget that suits neither.
+
+## The state is reported, not granted
+
+`SystemState.mode` is what the arm is **doing**, not a permission handed out in
+advance — `Idle` / `Run` / `Jog` on a CNC, not a mode an operator selects.
+`ExecutionState` is how it gets there: `motion_controller` publishes what it is
+executing, because it is the only node that can know, and the reported state
+follows.
+
+`base_mode` is what the system returns to when that ends. **Read that, not
+`mode`, to decide what to show**: jogging inside a teaching session honestly
+reports `JOG` for as long as the arm moves, and an interface keyed on `mode`
+would tear its teach panel down on every nudge of the stick.
+
+## Health travels two ways, and they are not the same
+
+`Heartbeat` is about the SOFTWARE: it is the only way to tell an idle node from
+a wedged one, since both are alive in `ps`. It doubles as the channel by which
+nodes report symptoms — they report, `system_watchdog` judges, `mode_manager` is
+told.
+
+`ArmFault` is about the MACHINE, and it carries the name of a fault rather than
+the measurement behind it. The thresholds are firmware policy: the firmware
+holds the sensor and has to act whether or not ROS is listening, so a tilt limit
+in a ROS parameter would be a second opinion that is wrong exactly when it
+matters.
 
 ## Why jog is a topic of increments
 

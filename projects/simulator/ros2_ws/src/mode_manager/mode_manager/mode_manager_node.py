@@ -35,7 +35,10 @@ WHAT IT OWNS
 
 WHAT IT READS
   * /execution_state (sim_interfaces/ExecutionState) from motion_controller
-  * /link_ok         (std_msgs/Bool) from system_watchdog: is the arm reachable
+  * /link_ok         (std_msgs/Bool) from system_watchdog: is the arm reachable.
+                     It EXPIRES: silence is not consent, and a watchdog that
+                     died with the link green must not leave this node
+                     believing the arm is reachable for ever.
   * /estop_button    (std_msgs/Bool) from system_watchdog: is the PHYSICAL
                      emergency button engaged. Mirrored, never written: ROS
                      cannot release a mushroom.
@@ -43,6 +46,8 @@ WHAT IT READS
   Absent publishers leave the flags at their configured defaults, so this node
   is useful before either of those exists.
 """
+
+import time
 
 from dataclasses import dataclass
 
@@ -176,11 +181,16 @@ class ModeManager(Node):
 
         self.declare_parameter("publish_rate", 5.0)
         self.declare_parameter("require_link_for_motion", True)
+        # How long a /link_ok report stays believable. Longer than the
+        # watchdog's publishing period by enough to survive a hiccup, short
+        # enough that a dead watchdog stops authorising motion promptly.
+        self.declare_parameter("link_timeout", 3.0)
         self.declare_parameter("default_frame", "base_link")
         self.declare_parameter("available_frames", ["base_link", "end_efector"])
 
         self._rate = self.get_parameter("publish_rate").value
         self._require_link = self.get_parameter("require_link_for_motion").value
+        self._link_timeout = self.get_parameter("link_timeout").value
         self._frame = self.get_parameter("default_frame").value
         self._frames = list(self.get_parameter("available_frames").value)
 
@@ -215,6 +225,7 @@ class ModeManager(Node):
         # running, every request would be refused for a reason that sounds like
         # a hardware fault when it is really a missing node.
         self._link_reported = False
+        self._link_at = 0.0
 
         # /system_state is latched: a GUI or a node that starts later gets the
         # current state immediately instead of sitting blind until the next tick.
@@ -363,6 +374,7 @@ class ModeManager(Node):
 
     def _on_link_ok(self, msg: Bool):
         self._link_reported = True
+        self._link_at = time.monotonic()
         if self._link_ok and not msg.data:
             # Losing the arm mid-motion is a fault, not a state change: latch the
             # estop so recovery goes through an explicit rearm and the operator
@@ -377,8 +389,27 @@ class ModeManager(Node):
         self._publish_state()
 
     def _link_blocks_motion(self):
-        """Return a reason string if the link forbids motion, else None."""
-        if not self._require_link or self._link_ok:
+        """Return a reason string if the link forbids motion, else None.
+
+        The report EXPIRES. Without that, a watchdog that died while the link
+        was green would leave this node authorising motion for ever on the
+        strength of one old message -- and the node that would have noticed the
+        watchdog was gone is the watchdog. Silence has to mean no.
+
+        This is also what makes the watchdog safe to lose: the system stops
+        authorising work instead of collapsing, and the arm has already stopped
+        on its own, because the firmware halts when IT stops hearing ROS. Each
+        side fails safe without depending on the other.
+        """
+        if not self._require_link:
+            return None
+        if self._link_ok and self._link_reported \
+                and time.monotonic() - self._link_at > self._link_timeout:
+            self._link_ok = False
+            self._status = "sin noticias del enlace"
+            self._log(EventLog.LEVEL_ERROR,
+                      "sin noticias del enlace: se deja de autorizar movimiento")
+        if self._link_ok:
             return None
         if not self._link_reported:
             return ("no link report yet: system_watchdog is not publishing "

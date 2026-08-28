@@ -55,6 +55,17 @@ for ever if this node died, and a watchdog needs to notice that.
 | `/link_ok` | `std_msgs/Bool` | See `require_link_for_motion` below. |
 | `/estop_button` | `std_msgs/Bool` | Is the **physical** button engaged. Mirrored, never written. |
 
+`/link_ok` **expires**. Without that, a `system_watchdog` that died while the
+link was green would leave this node authorising motion for ever on the strength
+of one old message — and the node that would have noticed the watchdog was gone
+is the watchdog. Silence has to mean no.
+
+That is also what makes the watchdog safe to lose: the system stops authorising
+work instead of collapsing, and the arm has already stopped by itself, because
+the firmware halts when *it* stops hearing ROS. Each side fails safe without
+depending on the other. Measured: motion refused 3.0 s after the watchdog dies,
+authorised again 2.5 s after it comes back.
+
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
@@ -70,7 +81,8 @@ for ever if this node died, and a watchdog needs to notice that.
 | Name | Default | Notes |
 |------|---------|-------|
 | `publish_rate` | 5.0 | Hz for the state heartbeat. |
-| `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. **Set false** while `system_watchdog` does not exist, or everything is refused. |
+| `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. |
+| `link_timeout` | 3.0 | How long a `/link_ok` report stays believable. See below. |
 | `default_frame` | `base_link` | |
 | `available_frames` | `[base_link, end_efector]` | What `set_reference_frame` accepts. |
 
@@ -197,6 +209,37 @@ one watching for it and cannot know. It lets the arm out, and whatever raised
 the alarm raises it again on its next check if the condition still holds — the
 same self-correcting pattern GRBL uses for `$X`. An operator cannot talk their
 way past a real fault, and this node never has to learn how to measure one.
+
+## Alarms say what they DO
+
+An alarm carries a **severity** as well as a cause, and it is the severity that
+decides what happens. The categories are IEC 60204-1's.
+
+```
+NOTICE       shown and logged; nothing blocked, and the mode is NOT ALARM
+BLOCK        start nothing new; what is running may finish
+HALT         controlled stop NOW, power kept            (cat. 2)
+DEENERGISE   power removed, rearm required              (cat. 0)
+```
+
+**The one that is missing matters most.** De-energising a gravity-loaded joint
+to protect somebody can create the hazard it meant to prevent: the arm falls. A
+lost encoder is serious for the machine and dangerous to nobody, so it stops the
+arm and leaves it holding. Only the base going past its tipping point cuts
+power, and only because holding position there is a fiction — the assembly is
+going over on gravity and the motors are being back-driven.
+
+**`SEVERITY_HALT` is numbered zero**, which looks like a mistake and is not: a
+`uint8` defaults to 0, and a caller who forgets the field must end up stopping
+the arm rather than silencing a fault. Compare through `SEVERITY_RANK`, never
+with `<` and `>`.
+
+**The worst standing alarm wins.** A lost encoder arriving after a route-invalid
+notice must not be softened by it.
+
+A `NOTICE` does not put the system in `MODE_ALARM`. Reporting an alarm state for
+something that blocks nothing would make the header lie, and teach an operator
+that the alarm state means nothing in particular.
 
 ## If you are extending this
 

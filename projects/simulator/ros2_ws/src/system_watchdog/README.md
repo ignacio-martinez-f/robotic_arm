@@ -57,7 +57,9 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `expected_nodes` | the five app nodes | A node absent from this list is not watched. |
+| `core_nodes` | `mode_manager`, `motion_controller` | Must be there. Absent is an alarm. |
+| `optional_nodes` | the other three | May simply not have been launched. |
+| `restart_hint` | `""` | Appended to the remedy, if the deployment has one. |
 | `check_rate` | 2.0 | Hz. |
 | `heartbeat_timeout` | 3.0 | Silence before a node counts as gone. |
 | `joint_state_timeout` | 1.0 | Silence before the link counts as down. |
@@ -155,6 +157,25 @@ a ROS parameter would be a second opinion that is wrong exactly when it matters.
 The arm names the fault; this node maps it. That mapping is a table, not a
 judgement — the deciding already happened where the sensor is.
 
+### Core and optional
+
+An **optional** node may simply not have been launched, and alarming about one
+nobody asked for teaches an operator that the alarm state means nothing.
+
+But being optional buys silence about **never appearing**, not about **dying**:
+a node that was running and went quiet is still a crash, and is still reported
+whichever list it is in. That is the whole distinction — absent versus gone.
+
+Measured: an optional node that never existed raises nothing; the same node
+killed while running raises in 3.8 s, naming it.
+
+### The remedy is always "restart the layer"
+
+Never "launch that node". A node that is wedged rather than dead is still
+holding its topics, and launching another on top gives two instances fighting
+over them — which has happened here once already, with `input_router`. One
+instruction covers both cases and cannot produce that.
+
 ## Severity: what an alarm DOES
 
 The categories are IEC 60204-1's, and the one that is **missing** matters most.
@@ -201,8 +222,8 @@ movement or learn to ignore the alarms that matter.
 
 ## If you are extending this
 
-**To watch a new node**: add it to `expected_nodes`. It only needs to construct
-a `Heartbeat`; nothing else is required of it.
+**To watch a new node**: add it to `core_nodes` or `optional_nodes`. It only
+needs to construct a `Heartbeat`; nothing else is required of it.
 
 **To add a detectable fault**: add a `_check_*` returning
 `(cause, detail, action)`, and chain it in `_check` in order of severity. Give it

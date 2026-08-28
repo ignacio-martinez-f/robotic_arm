@@ -65,9 +65,24 @@ class SystemWatchdog(Node):
     def __init__(self):
         super().__init__("system_watchdog")
 
-        self.declare_parameter("expected_nodes", [
-            "mode_manager", "motion_controller", "route_manager",
-            "tool_manager", "input_router"])
+        # Core nodes must be there; optional ones may simply not have been
+        # launched, and alarming on a node nobody asked for teaches an operator
+        # that the alarm state means nothing.
+        #
+        # The distinction is about being ABSENT, not about mattering less: an
+        # optional node that WAS running and went quiet is still a crash, and is
+        # still reported. Being optional buys silence about never appearing, not
+        # about dying.
+        self.declare_parameter("core_nodes", [
+            "mode_manager", "motion_controller"])
+        self.declare_parameter("optional_nodes", [
+            "route_manager", "tool_manager", "input_router"])
+        # Shown to the operator when a node is gone. RESTARTING THE LAYER, not
+        # launching the one node: a node that is wedged rather than dead is
+        # still holding its topics, and launching another on top gives two
+        # instances fighting over them -- which has already happened once here.
+        # One instruction covers both cases and cannot produce that.
+        self.declare_parameter("restart_hint", "")
         self.declare_parameter("check_rate", 2.0)
         self.declare_parameter("heartbeat_timeout", 3.0)
         self.declare_parameter("joint_state_timeout", 1.0)
@@ -97,7 +112,10 @@ class SystemWatchdog(Node):
         self.declare_parameter("simulated_estop_button", True)
 
         g = self.get_parameter
-        self._expected = list(g("expected_nodes").value)
+        self._core = list(g("core_nodes").value)
+        self._optional = list(g("optional_nodes").value)
+        self._expected = self._core + self._optional
+        self._restart_hint = g("restart_hint").value
         self._rate = g("check_rate").value
         self._hb_timeout = g("heartbeat_timeout").value
         self._js_timeout = g("joint_state_timeout").value
@@ -161,7 +179,8 @@ class SystemWatchdog(Node):
         # heartbeat would be the one process nobody notices dying.
         self._hb = Heartbeat(self, callback_group=cb)
         self._log(EventLog.LEVEL_INFO,
-                  f"system_watchdog listo; vigila {len(self._expected)} nodo(s), "
+                  f"system_watchdog listo; vigila {len(self._core)} nodo(s) de "
+                  f"nucleo y {len(self._optional)} opcional(es), "
                   f"{self._grace:.0f} s de gracia al arrancar"
                   + ("; boton de paro SIMULADO" if self._simulated_button else "")
                   + ("; fallos del brazo SIMULABLES" if self._simulated_faults else ""))
@@ -401,7 +420,8 @@ class SystemWatchdog(Node):
         for name in self._expected:
             beat = self._beats.get(name)
             if beat is None:
-                missing.append(name)
+                if name in self._core:
+                    missing.append(name)
             elif now - beat[0] > self._hb_timeout:
                 silent.append(name)
             elif beat[1] == HeartbeatMsg.STATUS_DEGRADED:
@@ -414,17 +434,21 @@ class SystemWatchdog(Node):
         # operators to ignore alarms. The exception is the node that MOVES the
         # arm: with it gone, nothing is driving anything and stopping is moot,
         # but saying HALT keeps the reported state honest.
+        restart = "reinicia la capa de aplicacion"
+        if self._restart_hint:
+            restart += f": {self._restart_hint}"
+
         if silent:
             severity = (SystemState.SEVERITY_HALT
                         if "motion_controller" in silent
                         else SystemState.SEVERITY_BLOCK)
             return (SystemState.ALARM_OTHER, severity,
                     "dejo de responder: " + ", ".join(silent),
-                    "reinicia la capa de aplicacion y revisa su log")
+                    restart + ", y revisa su log")
         if missing:
             return (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
                     "no esta corriendo: " + ", ".join(missing),
-                    "lanza el nodo, o quitalo de expected_nodes si no toca")
+                    restart)
         if degraded:
             # The reporting node judged its own symptom no further than saying
             # it exists, so this is BLOCK: enough to stop new work, not enough
