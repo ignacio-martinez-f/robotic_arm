@@ -9,6 +9,7 @@ from rclpy.node import Node
 from rclpy.action import ActionClient
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
+from sensor_msgs.msg import JointState
 from sim_interfaces.msg import SystemState, JogStep
 from sim_interfaces.srv import SetMode
 from sim_interfaces.action import MoveToPosition
@@ -37,10 +38,15 @@ class T(Node):
                        history=HistoryPolicy.KEEP_LAST)
         self.st = None
         self.seen = []
+        self.q = None
         self.create_subscription(SystemState, "/system_state", self._on, q)
+        self.create_subscription(JointState, "/joint_states", self._on_joints, 10)
         self.jog = self.create_publisher(JogStep, "/jog_step", 10)
         self.mode = self.create_client(SetMode, "/mode_manager/set_mode")
         self.move = ActionClient(self, MoveToPosition, "/move_to_position")
+
+    def _on_joints(self, m):
+        self.q = dict(zip(m.name, m.position))
 
     def _on(self, m):
         self.st = m
@@ -139,6 +145,19 @@ def main():
     check("paso por MOVE", saw_move, True)
     check("termino en IDLE", NAMES[n.st.mode], "IDLE")
     print(f"         transiciones: {n.trail()}")
+
+    # Comprobar que el brazo LLEGO, no solo que el estado fue y volvio. Una meta
+    # que falla al instante -- por ejemplo con move_group caido -- produce
+    # exactamente la misma traza IDLE -> MOVE -> IDLE, y esta prueba daba 16/16
+    # con el planificador muerto hasta que se anadio esto.
+    err = None
+    if n.q:
+        err = max(abs(n.q.get(f"joint_{i+1}", 0.0) - t)
+                  for i, t in enumerate(g.joint_positions))
+    print(f"         error articular maximo: "
+          f"{'sin lecturas' if err is None else format(err, '.4f')} rad")
+    check("el brazo llego de verdad a la meta",
+          err is not None and err < 0.02, True)
 
     print(f"\n=== RESUMEN: {ok_count} OK, {fail_count} fallas ===")
     rclpy.shutdown()
