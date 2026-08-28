@@ -17,6 +17,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PlaybackState.msg"
   "msg/RouteStep.msg"
   "msg/ToolState.msg"
+  "msg/ControllerBinding.msg"
+  "msg/ControllerBindings.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
@@ -29,6 +31,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SetLibraryPath.srv"
   "srv/ToolCommand.srv"
   "srv/SetTool.srv"
+  "srv/TriggerAction.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoute.action"

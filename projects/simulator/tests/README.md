@@ -56,6 +56,52 @@ El boton fisico se simula publicando en `/estop_button`, que es exactamente lo
 que hara `system_watchdog` cuando exista. Lo unico que no se prueba de verdad es
 la desenergizacion de los drivers, que vive en el firmware.
 
+## `test_input.py`
+
+El mando: armado, perfiles contextuales, jog y arbitraje.
+
+**No hace falta un mando fisico**: se publica `/joy` directamente, que es lo
+mismo que hace `joy_node`. Lo unico que no se puede probar asi es la ergonomia,
+que se decide con el mando en la mano.
+
+Lanza `input_router` con `disarm_timeout:=6.0` para poder ver el desarme
+automatico sin esperar treinta segundos:
+
+```bash
+ros2 run input_router input_router --ros-args -p disarm_timeout:=6.0 &
+python3 tests/test_input.py
+```
+
+Comprueba que desarmado no mueve nada, que armar **no** cambia el estado del
+brazo, que el eje X invertido de este mando sale corregido, que un gatillo sin
+tocar no genera Z, que el perfil sigue al estado, y que el paro funciona con el
+mando **desarmado**.
+
+Fijate en la comprobacion del punto guardado: pregunta a `route_manager` si el
+punto existe, en vez de fiarse de la respuesta de `ui_action`. Esa respuesta
+solo dice que la peticion salio, y la primera version del test daba OK con la
+ruta sin crear siquiera.
+
+## Problemas conocidos
+
+**`route_manager` se traba con el tiempo.** Tras un rato de uso deja de atender
+servicios: el proceso sigue vivo y consumiendo CPU, pero `list_routes` y
+`save_waypoint` no responden nunca. Recien arrancado funciona.
+
+No esta diagnosticado. Descartado: no es el `MultiThreadedExecutor` ni el
+`ReentrantCallbackGroup` (un nodo vacio con ambos se queda a 0 %), y un nodo
+minimo con `use_sim_time` mas suscripcion a `/joint_states` aguanto 90 s sin
+sintomas. `motion_controller` se colgo del mismo modo antes, por una causa
+distinta y ya arreglada (`spin_until_future_complete` en un hilo trabajador),
+asi que el patron puede repetirse por mas de un motivo.
+
+Mientras tanto: si una prueba falla de forma rara, **reinicia la capa de
+aplicacion antes de buscar el fallo en otro sitio**.
+
+```bash
+bash ~/.arm_helpers/stopapp.sh && bash ~/.arm_helpers/app.sh &
+```
+
 ## `cpu_now.sh`
 
 Consumo **instantaneo** de los nodos de aplicacion, por delta de `/proc` sobre

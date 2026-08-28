@@ -1,0 +1,15 @@
+# Run one of the pendant's actions from somewhere that is not the pendant --
+# in practice the GUI, so that both interfaces reach the system through the same
+# door and the arbitration between them has somewhere to live.
+#
+# The action vocabulary is input_router's, not the caller's: the GUI asks for
+# "save_point", it does not call route_manager itself. That is what keeps the
+# GUI from having to know which node owns what.
+
+string action        # "estop", "save_point", "play", "pause", "stop", ...
+string argument      # optional, and action-specific. The pendant never sets it
+                     # -- it has no keyboard -- so it exists for the GUI: which
+                     # route to teach into, what to call the point it is saving.
+---
+bool success
+string message       # already localised; on refusal, why
