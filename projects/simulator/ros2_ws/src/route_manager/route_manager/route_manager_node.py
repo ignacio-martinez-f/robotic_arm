@@ -43,6 +43,7 @@ from sensor_msgs.msg import JointState
 
 from geometry_msgs.msg import Vector3
 
+from sim_common.heartbeat import Heartbeat
 from sim_interfaces.msg import EventLog, RouteStep, RouteSummary, Waypoint
 from sim_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
                                 SetLibraryPath)
@@ -126,6 +127,7 @@ class RouteManager(Node):
         self._lock = threading.Lock()
 
         cb = ReentrantCallbackGroup()
+        self._hb = Heartbeat(self, callback_group=cb)
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
                                  callback_group=cb)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)

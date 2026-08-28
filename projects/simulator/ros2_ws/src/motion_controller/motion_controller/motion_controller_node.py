@@ -71,6 +71,7 @@ from sensor_msgs.msg import JointState
 from tf2_ros import Buffer, TransformListener, TransformException
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
+from sim_common.heartbeat import Heartbeat
 from sim_interfaces.action import ExecuteRoute, MoveToPosition
 from sim_interfaces.msg import ExecutionState
 from sim_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
@@ -289,6 +290,8 @@ class MotionController(Node):
         self._pb_stop = False
         self._pb_paused = threading.Event()
         self._pb_paused.set()          # set = running, clear = paused
+
+        self._hb = Heartbeat(self, callback_group=cb)
 
         self._publish_activity()
         self.create_timer(1.0, self._publish_activity, callback_group=cb)
@@ -1277,6 +1280,13 @@ class MotionController(Node):
     # Housekeeping
     # ------------------------------------------------------------------
     def _publish_activity(self):
+        if self._state is None:
+            self._hb.degraded("sin /system_state: nadie esta autorizando")
+        elif self._activity != ExecutionState.ACTIVITY_NONE:
+            self._hb.busy(self._activity_detail or "en movimiento")
+        else:
+            self._hb.ok()
+
         """Say what the arm is doing. Also on a timer, so that mode_manager
         starting late is not left reporting whatever it last heard."""
         msg = ExecutionState()

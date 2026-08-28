@@ -49,8 +49,9 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
 from sensor_msgs.msg import Joy
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 
+from sim_common.heartbeat import Heartbeat
 from sim_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog,
                                 JogStep, SystemState)
 from sim_interfaces.srv import (ListRoutes, SaveWaypoint, SetMode, SetPlayback,
@@ -200,6 +201,7 @@ class InputRouter(Node):
         self._owner_at = 0.0
 
         cb = ReentrantCallbackGroup()
+        self._hb = Heartbeat(self, callback_group=cb)
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              history=HistoryPolicy.KEEP_LAST)
@@ -235,6 +237,9 @@ class InputRouter(Node):
                                        callback_group=cb),
             "list": self.create_client(ListRoutes, "/route_manager/list_routes",
                                        callback_group=cb),
+            "sim_button": self.create_client(
+                SetBool, "/system_watchdog/simulate_estop_button",
+                callback_group=cb),
         }
 
         self.create_timer(1.0 / self._rate, self._tick, callback_group=cb)
@@ -559,6 +564,22 @@ class InputRouter(Node):
                                "en el brazo")
             return self._call("rearm", Trigger.Request())
         return self._call("estop", Trigger.Request())
+
+    def _act_estop_button(self, source, argument=""):
+        """Press or release the PHYSICAL button, simulated.
+
+        Only exists because the simulator has no mushroom. It is what makes the
+        ISO 13850 sequence demonstrable end to end -- press, watch rearm be
+        refused, release, rearm -- and on the real arm the service behind it is
+        not there at all, because releasing a physical latch from a screen is
+        the one thing that protocol forbids.
+        """
+        st = self._state
+        down = (argument.lower() not in ("0", "false", "off", "no")
+                if argument else not (st is not None and st.estop_hw))
+        req = SetBool.Request()
+        req.data = down
+        return self._call("sim_button", req)
 
     def _act_clear_alarm(self, source, argument=""):
         return self._call("clear_alarm", Trigger.Request())

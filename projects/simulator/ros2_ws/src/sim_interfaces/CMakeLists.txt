@@ -17,6 +17,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PlaybackState.msg"
   "msg/RouteStep.msg"
   "msg/ToolState.msg"
+  "msg/Heartbeat.msg"
   "msg/ControllerBinding.msg"
   "msg/ControllerBindings.msg"
 

@@ -53,6 +53,7 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPo
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
+from sim_common.heartbeat import Heartbeat
 from sim_interfaces.msg import ExecutionState, SystemState, EventLog
 from sim_interfaces.srv import SetMode, SetReferenceFrame, RaiseAlarm
 
@@ -215,6 +216,9 @@ class ModeManager(Node):
         # what lets a watchdog notice that this node died: a latched topic alone
         # would keep serving a stale state forever.
         self.create_timer(1.0 / self._rate, self._publish_state)
+
+        # No callback group: this node runs on a single-threaded executor.
+        self._hb = Heartbeat(self)
 
         self._publish_state()
         self._log(EventLog.LEVEL_INFO, "mode_manager ready, IDLE")

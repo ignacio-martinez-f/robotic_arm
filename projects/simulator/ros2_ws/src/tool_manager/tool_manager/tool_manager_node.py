@@ -40,6 +40,7 @@ from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
                        ReliabilityPolicy)
 from tf2_ros import TransformBroadcaster
 
+from sim_common.heartbeat import Heartbeat
 from sim_interfaces.msg import EventLog, ToolState
 from sim_interfaces.srv import SetTool, ToolCommand
 
@@ -108,6 +109,7 @@ class ToolManager(Node):
         self._lock = threading.Lock()
 
         cb = ReentrantCallbackGroup()
+        self._hb = Heartbeat(self, callback_group=cb)
 
         latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                              durability=DurabilityPolicy.TRANSIENT_LOCAL,

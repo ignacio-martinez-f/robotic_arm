@@ -1,0 +1,380 @@
+"""The node that watches the others, and the bridge to the arm's own safety.
+
+It is the only node that talks to the arm about SAFETY -- the emergency stop in
+both directions -- and the only one that decides whether a symptom is a fault.
+Everything else reports; this judges; mode_manager is told.
+
+WHY THE JUDGING IS HERE AND NOT IN THE NODES
+  A node that raised its own alarms would be setting policy from inside the
+  thing being watched, and a single bad reading would stop the arm. Symptoms
+  arrive on /node_heartbeat, get debounced against a count, and only then become
+  an alarm. A false alarm is not a harmless conservative choice: it leaves an
+  operator with a machine that will not move and no fault to find.
+
+WHY IT WATCHES HEARTBEATS AT ALL
+  There is no other way to tell an idle node from a wedged one. Both are alive
+  in `ps`, both hold their topics open, and a node that has stopped servicing
+  anything looks exactly like a node with nothing to do. route_manager has done
+  precisely that -- alive, burning a core, answering nothing -- and a caller
+  that fires and forgets read the silence as success. When a node's executor
+  stops turning, the timer behind its heartbeat stops too, and the silence is
+  the signal.
+
+WHAT IT PUBLISHES, AND WHAT IT DELIBERATELY DOES NOT
+  /link_ok says the arm is reachable. In simulation the arm's stand-in is the
+  simulator, so it means /joint_states is arriving. mode_manager gates every
+  motion on it, which is why the whole system has been running with
+  require_link_for_motion:=false until this node existed.
+
+  /estop_button carries the state of the PHYSICAL button. What differs between
+  the bench and the simulator is only who drives it: the firmware bridge on the
+  real arm, and here a service, so the whole ISO 13850 sequence can be shown
+  without a mushroom to twist -- press, watch rearm be refused, release, rearm.
+
+  It is published ON CHANGE, never on a timer. A node repeating "not pressed"
+  twice a second would be asserting something it cannot know, and would fight
+  anything else driving the topic. Silence means nobody has said otherwise.
+
+  simulated_estop_button is the seam, and it is the whole difference between the
+  two: true here, false with real hardware, where the firmware drives the topic
+  and no service may fake it. Faking an ENGAGE is harmless; faking a RELEASE
+  would clear a physical latch from software, which is the one thing the
+  protocol exists to prevent. See mode_manager's README.
+"""
+
+import time
+
+import rclpy
+from rclpy.node import Node
+from rclpy.callback_groups import ReentrantCallbackGroup
+
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
+
+from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
+from std_srvs.srv import SetBool
+
+from sim_common.heartbeat import Heartbeat
+from sim_interfaces.msg import EventLog, Heartbeat as HeartbeatMsg, SystemState
+from sim_interfaces.srv import RaiseAlarm
+
+
+class SystemWatchdog(Node):
+
+    def __init__(self):
+        super().__init__("system_watchdog")
+
+        self.declare_parameter("expected_nodes", [
+            "mode_manager", "motion_controller", "route_manager",
+            "tool_manager", "input_router"])
+        self.declare_parameter("check_rate", 2.0)
+        self.declare_parameter("heartbeat_timeout", 3.0)
+        self.declare_parameter("joint_state_timeout", 1.0)
+        # Nothing is judged during startup: app.sh brings the nodes up several
+        # seconds apart, and alarming on a node that has not been launched yet
+        # would make the system unusable exactly when it is being started.
+        self.declare_parameter("startup_grace", 20.0)
+        # Consecutive bad checks before a symptom becomes an alarm. A false
+        # alarm leaves an operator with a machine that will not move and no
+        # fault to find, so a single bad reading is never enough.
+        self.declare_parameter("alarm_debounce", 3)
+        self.declare_parameter("joint_names", [
+            "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
+        # From the URDF. A joint sitting exactly on its limit is not a fault,
+        # hence the margin: without it, parking the arm against a stop alarms.
+        self.declare_parameter("joint_limits_lower",
+                               [-3.141593, -0.610865, -0.506145,
+                                -3.141593, -2.007129, -3.141593])
+        self.declare_parameter("joint_limits_upper",
+                               [3.141593, 1.570796, 1.169371,
+                                3.141593, 2.007129, 3.141593])
+        self.declare_parameter("joint_limit_margin", 0.02)
+        # True here, false with real hardware. See the header.
+        self.declare_parameter("simulated_estop_button", True)
+
+        g = self.get_parameter
+        self._expected = list(g("expected_nodes").value)
+        self._rate = g("check_rate").value
+        self._hb_timeout = g("heartbeat_timeout").value
+        self._js_timeout = g("joint_state_timeout").value
+        self._grace = g("startup_grace").value
+        self._debounce = g("alarm_debounce").value
+        self._joint_names = list(g("joint_names").value)
+        self._lower = list(g("joint_limits_lower").value)
+        self._upper = list(g("joint_limits_upper").value)
+        self._margin = g("joint_limit_margin").value
+        self._simulated_button = g("simulated_estop_button").value
+
+        cb = ReentrantCallbackGroup()
+
+        self._started = time.monotonic()
+        self._beats = {}              # node -> (monotonic, status, detail)
+        self._js_at = 0.0
+        self._joints = {}
+        self._state = None
+        self._link_ok = False
+        self._strikes = {}            # cause -> consecutive bad checks
+        self._raised = None           # the cause currently raised, or None
+        self._estop_commanded = False
+
+        self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
+        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        # Latched: a mode_manager that starts later must learn the button is
+        # down, and a topic that only speaks on change would leave it believing
+        # the arm is safe to move.
+        self._button_pub = self.create_publisher(
+            Bool, "/estop_button",
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       history=HistoryPolicy.KEEP_LAST))
+        self._button_down = False
+
+        self.create_subscription(HeartbeatMsg, "/node_heartbeat", self._on_beat, 20,
+                                 callback_group=cb)
+        self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
+                                 callback_group=cb)
+        self.create_subscription(SystemState, "/system_state", self._on_state, 10,
+                                 callback_group=cb)
+
+        self._alarm_cli = self.create_client(RaiseAlarm, "/mode_manager/raise_alarm",
+                                             callback_group=cb)
+
+        if self._simulated_button:
+            self.create_service(SetBool, "~/simulate_estop_button",
+                                self._srv_simulate_button, callback_group=cb)
+
+        self.create_timer(1.0 / self._rate, self._check, callback_group=cb)
+
+        # It watches itself like any other node: a watchdog that did not
+        # heartbeat would be the one process nobody notices dying.
+        self._hb = Heartbeat(self, callback_group=cb)
+        self._log(EventLog.LEVEL_INFO,
+                  f"system_watchdog listo; vigila {len(self._expected)} nodo(s), "
+                  f"{self._grace:.0f} s de gracia al arrancar"
+                  + ("; boton de paro SIMULADO" if self._simulated_button else ""))
+
+    # ------------------------------------------------------------------
+    # The physical button
+    # ------------------------------------------------------------------
+    def _srv_simulate_button(self, req, res):
+        """Drive /estop_button by hand, standing in for the mushroom.
+
+        The seam that makes the whole safety sequence demonstrable without
+        hardware. On the real arm this service does not exist -- the firmware
+        drives the topic -- and that is deliberate: engaging a stop from
+        software is harmless, but RELEASING one would clear a physical latch
+        from a screen, which is precisely what ISO 13850 forbids and what the
+        asymmetry in mode_manager.rearm is built to stop.
+        """
+        self._set_button(req.data)
+        res.success = True
+        res.message = ("boton de paro (simulado) PULSADO" if req.data
+                       else "boton de paro (simulado) liberado")
+        return res
+
+    def _set_button(self, down: bool):
+        if down == self._button_down:
+            return
+        self._button_down = down
+        self._button_pub.publish(Bool(data=down))
+        self._log(EventLog.LEVEL_ERROR if down else EventLog.LEVEL_WARN,
+                  "boton de paro PULSADO" if down
+                  else "boton de paro liberado; falta rearmar")
+
+    # ------------------------------------------------------------------
+    # Inputs
+    # ------------------------------------------------------------------
+    def _on_beat(self, msg: HeartbeatMsg):
+        self._beats[msg.node] = (time.monotonic(), msg.status, msg.detail)
+
+    def _on_joints(self, msg: JointState):
+        self._js_at = time.monotonic()
+        for name, pos in zip(msg.name, msg.position):
+            self._joints[name] = pos
+
+    def _on_state(self, msg: SystemState):
+        self._state = msg
+        # The other half of the estop protocol: a virtual stop is COMMANDED by
+        # watching estop_sw here, not by a service call. Going through the state
+        # topic is what keeps the hardware and the reported state from
+        # disagreeing -- if the GUI could de-energise the arm without
+        # mode_manager knowing, the two would drift apart in the one situation
+        # where they must not.
+        if msg.estop_sw != self._estop_commanded:
+            self._estop_commanded = msg.estop_sw
+            self._command_arm_estop(msg.estop_sw)
+
+    # ------------------------------------------------------------------
+    # The bridge to the arm
+    # ------------------------------------------------------------------
+    def _command_arm_estop(self, engage: bool):
+        """Tell the arm to de-energise and stop, or release it.
+
+        THE SEAM. On the real arm this sends the order over the link to the
+        firmware, which does what the physical button does in hardware: cut the
+        drivers and stop. In simulation there is nothing to send it to, so it is
+        logged and no more.
+
+        The order says STOP. It does not say which joints to de-energise -- that
+        is firmware policy and must never travel as a ROS message. J2 and J3
+        hold the arm against gravity, and a stale config that dropped them would
+        turn a safety stop into a fall.
+        """
+        what = "PARO" if engage else "liberacion del paro"
+        self._log(EventLog.LEVEL_WARN,
+                  f"[sim] se enviaria al brazo: {what} (sin firmware conectado)")
+
+    # ------------------------------------------------------------------
+    # Judging
+    # ------------------------------------------------------------------
+    def _check(self):
+        now = time.monotonic()
+        starting = (now - self._started) < self._grace
+
+        self._update_link(now)
+
+        if starting:
+            self._hb.busy("periodo de gracia al arrancar")
+            return
+
+        # Worst first: the arm being outside its travel outranks a node being
+        # quiet, because one is about the machine and the other about the
+        # software watching it.
+        fault = self._check_joint_limits() or self._check_nodes(now)
+
+        if fault is None:
+            self._strikes.clear()
+            if self._raised is not None:
+                # Deliberately NOT calling clear_alarm. The condition going away
+                # is not the operator having seen it: they clear it, and if it
+                # is still there this node raises it again on the next check.
+                self._log(EventLog.LEVEL_INFO,
+                          "la causa de la alarma ya no esta; queda por borrar")
+                self._raised = None
+            self._hb.ok()
+            return
+
+        cause, detail, action = fault
+        self._hb.degraded(detail)
+        self._strikes[cause] = self._strikes.get(cause, 0) + 1
+        if self._strikes[cause] < self._debounce:
+            return
+        self._raise(cause, detail, action)
+
+    def _update_link(self, now):
+        """/link_ok: is the arm talking.
+
+        In simulation the arm's stand-in is the simulator, so this is whether
+        /joint_states is arriving. Not debounced against a count: at 200 Hz, a
+        second of silence is already two hundred missing messages, and waiting
+        longer to admit the arm is gone is not caution.
+        """
+        fresh = self._js_at > 0 and (now - self._js_at) < self._js_timeout
+        if fresh == self._link_ok:
+            self._link_pub.publish(Bool(data=self._link_ok))
+            return
+        self._link_ok = fresh
+        self._link_pub.publish(Bool(data=fresh))
+        self._log(EventLog.LEVEL_INFO if fresh else EventLog.LEVEL_ERROR,
+                  "enlace con el brazo restablecido" if fresh
+                  else "se perdio el enlace con el brazo: no llega /joint_states")
+
+    def _check_joint_limits(self):
+        if not self._joints:
+            return None
+        for i, name in enumerate(self._joint_names):
+            if name not in self._joints:
+                continue
+            q = self._joints[name]
+            lo = self._lower[i] - self._margin
+            hi = self._upper[i] + self._margin
+            if q < lo or q > hi:
+                deg = q * 57.29577951308232
+                return (SystemState.ALARM_JOINT_LIMIT,
+                        f"{name} fuera de recorrido: {deg:.1f} grados",
+                        "mueve la junta dentro de su recorrido y borra la alarma")
+        return None
+
+    def _check_nodes(self, now):
+        """Missing or unhappy nodes.
+
+        A node that never appeared is reported differently from one that stopped:
+        the first is usually somebody who did not launch it, the second is a
+        node that died or wedged, and sending an operator looking for the wrong
+        one wastes the time an alarm is supposed to save.
+        """
+        silent, missing, degraded = [], [], []
+        for name in self._expected:
+            beat = self._beats.get(name)
+            if beat is None:
+                missing.append(name)
+            elif now - beat[0] > self._hb_timeout:
+                silent.append(name)
+            elif beat[1] == HeartbeatMsg.STATUS_DEGRADED:
+                degraded.append(f"{name}: {beat[2]}")
+
+        if silent:
+            return (SystemState.ALARM_OTHER,
+                    "dejo de responder: " + ", ".join(silent),
+                    "reinicia la capa de aplicacion y revisa su log")
+        if missing:
+            return (SystemState.ALARM_OTHER,
+                    "no esta corriendo: " + ", ".join(missing),
+                    "lanza el nodo, o quitalo de expected_nodes si no toca")
+        if degraded:
+            return (SystemState.ALARM_OTHER, "; ".join(degraded),
+                    "revisa el detalle del nodo que reporta")
+        return None
+
+    def _raise(self, cause, detail, action):
+        if self._raised == cause and self._strikes.get(cause, 0) % 20 != 0:
+            # Re-raising the same cause is how the alarm stays true while the
+            # condition holds, but doing it twice a second would bury the log.
+            return
+        first = self._raised != cause
+        self._raised = cause
+        if not self._alarm_cli.service_is_ready():
+            if first:
+                self._log(EventLog.LEVEL_ERROR,
+                          f"{detail} (mode_manager no responde para alarmar)")
+            return
+        req = RaiseAlarm.Request()
+        req.cause = cause
+        req.detail = detail
+        req.action = action
+        self._alarm_cli.call_async(req)
+        if first:
+            self._log(EventLog.LEVEL_ERROR, f"ALARMA: {detail}")
+
+    def _log(self, level: int, text: str):
+        msg = EventLog()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.level = level
+        msg.source = "system_watchdog"
+        msg.text = text
+        self._log_pub.publish(msg)
+        if level == EventLog.LEVEL_ERROR:
+            self.get_logger().error(text)
+        elif level == EventLog.LEVEL_WARN:
+            self.get_logger().warning(text)
+        else:
+            self.get_logger().info(text)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = SystemWatchdog()
+    executor = rclpy.executors.MultiThreadedExecutor()
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
