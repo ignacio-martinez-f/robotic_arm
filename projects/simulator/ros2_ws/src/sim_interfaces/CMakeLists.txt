@@ -14,6 +14,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/EventLog.msg"
   "msg/Waypoint.msg"
   "msg/RouteSummary.msg"
+  "msg/RouteCatalogue.msg"
   "msg/PlaybackState.msg"
   "msg/RouteStep.msg"
   "msg/ToolState.msg"

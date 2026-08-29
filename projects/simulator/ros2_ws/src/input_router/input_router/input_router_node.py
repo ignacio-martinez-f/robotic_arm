@@ -56,8 +56,9 @@ from sim_common.heartbeat import Heartbeat
 from sim_interfaces.action import ExecuteRoute, MoveToPosition
 from sim_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog,
                                 JogStep, SystemState)
-from sim_interfaces.srv import (ListRoutes, SaveWaypoint, SetMode, SetPlayback,
-                                SetReferenceFrame, TriggerAction)
+from sim_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryPath,
+                                SetMode, SetPlayback, SetReferenceFrame, SetTool,
+                                ToolCommand, TriggerAction)
 
 
 # Validated against this pendant with the `joy` package (NOT joy_linux: it
@@ -184,6 +185,7 @@ class InputRouter(Node):
         # from the route on entering TEACH, so a second session continues the
         # route instead of overwriting p1 onwards.
         self._point_n = 0
+        self._seed_token = 0
 
         self._profiles_file = self._resolve_profiles(g("profiles_file").value)
         self._profiles = self._load_profiles()
@@ -245,6 +247,15 @@ class InputRouter(Node):
                                        callback_group=cb),
             "list": self.create_client(ListRoutes, "/route_manager/list_routes",
                                        callback_group=cb),
+            "edit": self.create_client(EditRoute, "/route_manager/edit_route",
+                                       callback_group=cb),
+            "library": self.create_client(SetLibraryPath,
+                                          "/route_manager/set_library_path",
+                                          callback_group=cb),
+            "tool": self.create_client(ToolCommand, "/tool_manager/command",
+                                       callback_group=cb),
+            "set_tool": self.create_client(SetTool, "/tool_manager/set_tool",
+                                           callback_group=cb),
             "sim_button": self.create_client(
                 SetBool, "/system_watchdog/simulate_estop_button",
                 callback_group=cb),
@@ -611,6 +622,11 @@ class InputRouter(Node):
         req.mode = SystemState.MODE_TEACH if entering else SystemState.MODE_IDLE
         ok, why = self._call("set_mode", req)
         if ok and entering:
+            # A cero ANTES de sembrar, y por eso el contador arranca cada sesion
+            # de nuevo: dejarlo como quedo hacia que la segunda sesion siguiera
+            # numerando desde donde acabo la primera, y los puntos salian p13,
+            # p14, p15 en una ruta recien creada.
+            self._point_n = 0
             self._seed_point_counter()
         return ok, why
 
@@ -624,6 +640,8 @@ class InputRouter(Node):
         cli = self._cli["list"]
         if not cli.service_is_ready():
             return
+        self._seed_token += 1
+        token = self._seed_token
         req = ListRoutes.Request()
         req.name_filter = self._teach_route
 
@@ -631,12 +649,15 @@ class InputRouter(Node):
             res = fut.result()
             if res is None or not res.success:
                 return
-            # Solo si nadie ha guardado mientras tanto. La consulta es asincrona
-            # y un operador rapido puede guardar su primer punto antes de que
-            # vuelva: sembrando a ciegas, el contador retrocede y el segundo
-            # punto REEMPLAZA al primero. Se vio como una ruta de dos puntos
-            # cuando se habian guardado tres.
-            if self._point_n != 0:
+            # Dos condiciones, y cada una tapa un fallo distinto que ya ocurrio:
+            #
+            #   token   una sesion posterior ya pidio otra semilla, y esta
+            #           respuesta es de la anterior -- llega tarde y miente.
+            #   ==0     alguien guardo un punto mientras la consulta viajaba.
+            #           Sembrar entonces retrocede el contador y el segundo
+            #           punto REEMPLAZA al primero: se vio como una ruta de dos
+            #           puntos cuando se habian guardado tres.
+            if token != self._seed_token or self._point_n != 0:
                 return
             self._point_n = next((r.point_count for r in res.routes
                                   if r.name == self._teach_route), 0)
@@ -656,11 +677,26 @@ class InputRouter(Node):
             return False, "hace falta el nombre de la ruta"
         if not self._route_cli.server_is_ready():
             return False, "execute_route no responde"
+        # `ruta[:ciclica[:desde[:velocidad]]]`. Cyclic playback is a real mode
+        # of operation, not a debug switch: a demonstration that stops after one
+        # pass is a different thing from a cell running a task.
+        parts = argument.split(":")
         goal = ExecuteRoute.Goal()
-        goal.route_name = argument
+        goal.route_name = parts[0]
+        if len(parts) > 1:
+            goal.loop = parts[1].lower() in ("1", "true", "si", "ciclica", "loop")
+        if len(parts) > 2 and parts[2].isdigit():
+            goal.start_index = int(parts[2])
+        if len(parts) > 3:
+            try:
+                goal.velocity_scaling = float(parts[3])
+            except ValueError:
+                return False, f"'{parts[3]}' no es una velocidad"
         self._route_cli.send_goal_async(goal)
-        self._log(EventLog.LEVEL_INFO, f"ruta '{argument}' lanzada")
-        return True, f"ruta '{argument}'"
+        self._log(EventLog.LEVEL_INFO,
+                  f"ruta '{goal.route_name}' lanzada"
+                  + (" en ciclo" if goal.loop else ""))
+        return True, f"ruta '{goal.route_name}'"
 
     def _act_home(self, source, argument=""):
         """Send the arm to a known posture, clear of every joint limit.
@@ -711,6 +747,86 @@ class InputRouter(Node):
         self._log(EventLog.LEVEL_INFO, f"yendo al punto '{argument}'")
         return True, f"punto '{argument}'"
 
+    def _act_tool(self, source, argument=""):
+        """Work the fitted tool by hand. The argument is the action's name.
+
+        Without this the gripper could only ever move as part of a route, which
+        makes teaching one impossible: an operator has to be able to open the
+        jaws, place the part, and close them before saving the point.
+
+        The vocabulary belongs to the TOOL, not to this node -- `open` and
+        `close` are strings the library declares, and a tool that offers
+        something else offers it by saying so. A probe that only reads declares
+        no actions at all, and is refused here with the list of what it does
+        have rather than failing silently.
+        """
+        if not argument:
+            return False, "hace falta la accion de la herramienta"
+        req = ToolCommand.Request()
+        req.action = argument
+        req.wait_for_completion = True
+        return self._call("tool", req)
+
+    def _act_set_tool(self, source, argument=""):
+        """Fit a tool, or remove the one fitted with an empty argument.
+
+        Not cosmetic: the tool sets the working point every route was taught
+        against, so swapping one changes where every taught point IS. It also
+        changes what the wrist has to hold.
+        """
+        req = SetTool.Request()
+        req.name = argument
+        return self._call("set_tool", req)
+
+    def _act_route_edit(self, source, argument=""):
+        """Edit a stored route: `operacion:ruta[:punto[:extra]]`.
+
+        One action for the eight operations rather than eight actions, because
+        they take the same three arguments in different combinations and a GUI
+        builds the string from a form either way. Teaching without editing means
+        a single bad point costs the whole route.
+
+        Examples:
+            borrar:pick:p3          delete a point
+            mover:pick:p3:0         move it to index 0
+            renombrar:pick:p3:base  rename it
+            vaciar:pick             keep the route, drop its points
+            borrar_ruta:pick        delete the route
+        """
+        ops = {
+            "borrar": EditRoute.Request.OP_DELETE_POINT,
+            "mover": EditRoute.Request.OP_MOVE_POINT,
+            "renombrar": EditRoute.Request.OP_RENAME_POINT,
+            "vaciar": EditRoute.Request.OP_CLEAR_ROUTE,
+            "borrar_ruta": EditRoute.Request.OP_DELETE_ROUTE,
+            "renombrar_ruta": EditRoute.Request.OP_RENAME_ROUTE,
+        }
+        parts = argument.split(":")
+        if len(parts) < 2 or parts[0] not in ops:
+            return False, ("usa operacion:ruta[:punto[:extra]], con operacion en "
+                           + ", ".join(sorted(ops)))
+        req = EditRoute.Request()
+        req.operation = ops[parts[0]]
+        req.route_name = parts[1]
+        req.point_name = parts[2] if len(parts) > 2 else ""
+        extra = parts[3] if len(parts) > 3 else ""
+        if req.operation == EditRoute.Request.OP_MOVE_POINT:
+            if not extra.isdigit():
+                return False, "mover necesita el indice destino"
+            req.new_index = int(extra)
+        else:
+            req.new_name = extra
+        return self._call("edit", req)
+
+    def _act_set_library(self, source, argument=""):
+        """Point route_manager at a different route library."""
+        if not argument:
+            return False, "hace falta la ruta de la biblioteca"
+        req = SetLibraryPath.Request()
+        req.path = argument
+        req.create = True     # una carpeta nueva es un caso normal, no un error
+        return self._call("library", req)
+
     def _act_play(self, source, argument=""):
         req = SetPlayback.Request()
         req.command = SetPlayback.Request.CMD_PLAY
@@ -730,10 +846,17 @@ class InputRouter(Node):
         st = self._state
         if st is None or st.base_mode != SystemState.MODE_TEACH:
             return False, "solo se guardan puntos en modo ensenar"
-        self._point_n += 1
+        # `ruta:punto` re-ensena un punto que ya existe; solo la ruta (o nada)
+        # anade el siguiente. Corregir donde esta un punto es la mitad de
+        # ensenar, y sin nombre no habia forma de apuntar a uno concreto.
+        route, _, point = argument.partition(":")
         req = SaveWaypoint.Request()
-        req.route_name = argument or self._teach_route
-        req.point_name = f"p{self._point_n}"
+        req.route_name = route or self._teach_route
+        if point:
+            req.point_name = point
+        else:
+            self._point_n += 1
+            req.point_name = f"p{self._point_n}"
         req.insert_index = 0xFFFFFFFF          # append
         ok, why = self._call("save", req)
         if ok:
@@ -752,6 +875,37 @@ class InputRouter(Node):
         req.frame_id = ("end_efector" if st.active_frame == "base_link"
                         else "base_link")
         return self._call("set_frame", req)
+
+    def _act_set_frame(self, source, argument=""):
+        """Pick the reference frame by name.
+
+        The cycling versions suit a thumb; a dropdown wants to say which. Both
+        exist because the pendant and the GUI are different shapes of the same
+        control, not because one replaced the other.
+        """
+        if not argument:
+            return False, "hace falta el nombre del marco"
+        req = SetReferenceFrame.Request()
+        req.frame_id = argument
+        return self._call("set_frame", req)
+
+    def _act_set_space(self, source, argument=""):
+        names = {n: i for i, (_, n) in enumerate(SPACES)}
+        if argument not in names:
+            return False, "espacios: " + ", ".join(names)
+        self._space = names[argument]
+        self._publish_bindings()
+        return True, argument
+
+    def _act_set_speed(self, source, argument=""):
+        try:
+            want = float(argument)
+        except ValueError:
+            return False, "velocidades: " + ", ".join(str(x) for x in SPEEDS)
+        if want not in SPEEDS:
+            return False, "velocidades: " + ", ".join(str(x) for x in SPEEDS)
+        self._speed = SPEEDS.index(want)
+        return True, f"x{want}"
 
     def _act_space_next(self, source, argument=""):
         self._space = (self._space + 1) % len(SPACES)

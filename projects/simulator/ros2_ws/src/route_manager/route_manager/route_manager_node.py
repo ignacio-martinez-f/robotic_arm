@@ -37,6 +37,7 @@ import rclpy
 import yaml
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
 from builtin_interfaces.msg import Time
 from sensor_msgs.msg import JointState
@@ -44,7 +45,7 @@ from sensor_msgs.msg import JointState
 from geometry_msgs.msg import Vector3
 
 from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import EventLog, RouteStep, RouteSummary, Waypoint
+from sim_interfaces.msg import EventLog, RouteCatalogue, RouteStep, RouteSummary, Waypoint
 from sim_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
                                 SetLibraryPath)
 
@@ -128,6 +129,15 @@ class RouteManager(Node):
 
         cb = ReentrantCallbackGroup()
         self._hb = Heartbeat(self, callback_group=cb)
+
+        # Latched: a panel that opens later gets the list at once instead of
+        # sitting blank until something changes.
+        self._catalogue_pub = self.create_publisher(
+            RouteCatalogue, "/route_catalogue",
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       history=HistoryPolicy.KEEP_LAST))
+        self._catalogue_seen = None
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
                                  callback_group=cb)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
@@ -138,6 +148,11 @@ class RouteManager(Node):
         self.create_service(EditRoute, "~/edit_route", self._srv_edit, callback_group=cb)
         self.create_service(SetLibraryPath, "~/set_library_path", self._srv_set_path,
                             callback_group=cb)
+
+        # Cada 2 s: barato, y es lo que hace que un fichero editado a mano
+        # aparezca en la lista sin que nadie llame a nada.
+        self.create_timer(2.0, self._watch_library, callback_group=cb)
+        self._publish_catalogue(force=True)
 
         n = self._rescan()
         self._log(EventLog.LEVEL_INFO,
@@ -186,6 +201,37 @@ class RouteManager(Node):
 
     def _file_for(self, name):
         return os.path.join(self._path, f"{name}.yaml")
+
+    def _publish_catalogue(self, force=False):
+        """Publish the catalogue when it has actually changed.
+
+        Compared against what was last sent rather than published on a tick: a
+        latched topic that repeats itself teaches subscribers to ignore it, and
+        an interface redrawing a list twice a second for no reason is worse than
+        one that redraws when something happened.
+        """
+        names = sorted(self._routes)
+        fingerprint = tuple((n, len(self._routes[n].points)) for n in names)
+        if not force and fingerprint == self._catalogue_seen:
+            return
+        self._catalogue_seen = fingerprint
+
+        msg = RouteCatalogue()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.library_path = self._path
+        msg.routes = [self._summary(self._routes[n]) for n in names]
+        self._catalogue_pub.publish(msg)
+
+    def _watch_library(self):
+        """Notice files appearing, changing or vanishing on their own.
+
+        Routes are meant to be written by hand as well as taught, so a catalogue
+        that only updated when somebody used a service would be stale exactly
+        for the operator who edited a file in a text editor and went looking for
+        it in the list.
+        """
+        self._refresh()
+        self._publish_catalogue()
 
     def _refresh(self, name=None):
         """Re-read from disk anything that changed underneath us.

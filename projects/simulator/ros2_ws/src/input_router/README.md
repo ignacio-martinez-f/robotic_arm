@@ -146,15 +146,20 @@ The vocabulary:
 | action | argument | |
 |--------|----------|---|
 | `home` | | a posture clear of every joint limit |
-| `run_route` | route name | **start** one; `play` only resumes |
 | `goto` | `route/point` | a taught point. The route half is required |
+| `run_route` | `route[:cyclic[:from[:speed]]]` | **start** one; `play` only resumes |
 | `play` · `pause` · `stop` | | transport for whatever is running |
 | `teach_toggle` | route name | enter or leave a teaching session |
-| `save_point` | route name | append where the arm is |
+| `save_point` | `[route[:point]]` | append, or **re-teach** a named point |
+| `route_edit` | `op:route[:point[:extra]]` | delete, move, rename, clear, drop |
+| `tool` | action name | work the fitted tool by hand |
+| `set_tool` | tool name, or empty | fit or remove |
+| `set_library` | path | point at another route library |
 | `estop` | | engage, or rearm if latched |
 | `estop_button` | `0`/`1` | the physical button, simulated |
 | `clear_alarm` | | |
-| `frame_next` · `space_next` · `speed_up` · `speed_down` | | jog settings |
+| `set_frame` · `set_space` · `set_speed` | value | by name, for a dropdown |
+| `frame_next` · `space_next` · `speed_up` · `speed_down` | | by cycling, for a thumb |
 
 **This list is the specification for any interface built on top.** A full
 operating session -- home, teach, run, go to a point, stop, estop, recover --
@@ -163,9 +168,20 @@ the GUI a peripheral rather than a participant. Anything missing here is
 something a GUI would have to reach around this node to do, putting a second
 hand on the arm with nothing arbitrating between them.
 
-Three entries exist because a test that drove the whole flow through this door
-could not otherwise finish: `run_route` and `goto` had no way in at all, and
-`home` is the way back from a joint limit.
+Most of this list exists because a test that drove a whole operating session
+through this door could not otherwise finish, or because an inventory of what
+the nodes below actually offer found it missing. Before that audit an operator
+could not **work the gripper by hand** (so teaching a pick was impossible),
+could not **edit a route** (so one bad point cost the whole thing), could not
+**re-teach a point** (only append), and could not run a route **cyclically** --
+all of which the nodes below had supported all along.
+
+The lesson worth keeping: this table is the specification, and it is only
+complete when something has tried to use it end to end.
+
+**Settings come in two shapes on purpose.** `frame_next` suits a thumb;
+`set_frame` suits a dropdown. Neither replaced the other, because the pendant
+and the GUI are different shapes of the same control.
 
 **`home` earned its place by not existing.** An arm parked against a joint stop
 -- by a route that ends there, or by jogging into it -- cannot be jogged in
@@ -232,6 +248,13 @@ folding back into `base_mode` like JOG and MOVE.
 **Do not** publish `/jog_step` from the GUI directly. Going through `~/ui_jog`
 is what gives the arbitration somewhere to live; a second publisher is a second
 hand on the same arm with nothing deciding between them.
+
+**Do not proxy reads through here.** Commands come through one door because two
+of them could put two hands on the arm; reading cannot, and proxying every read
+would make this a bottleneck coupled to every data shape. Data travels as
+topics: `/system_state`, `/route_catalogue`, `/tool_state`, `/playback_state`,
+`/controller_bindings`, `/ui/event_log`. An interface subscribes and stays
+current instead of polling and being a little behind.
 
 ## Not built yet
 
