@@ -110,6 +110,38 @@ layout and it holds across every state.
 **A stick is a speed control, not a position one**: the increment is
 `rate × deflection × dt`, so the feel does not change if `publish_rate` does.
 
+## Two kinds of jog, because there are two kinds of gesture
+
+```
+stick    continuous    hold to move; the distance comes from how far you push
+button   incremental   press to move exactly the distance you asked for
+```
+
+A screen has arrow buttons, and a button is a **distance**, not a speed: ask for
+a millimetre and the arm moves a millimetre. A stick has no such number in it.
+Neither replaces the other, and a GUI built on the continuous model would make
+an operator hold a button and guess.
+
+**Both travel as the same `JogStep`**, and `motion_controller` cannot tell them
+apart -- it gets a delta and resolves it. All that differs is who decides the
+distance. That is why the incremental half needed no new plumbing, only a
+command to emit it.
+
+**An incremental jog is a short move, and *short* is load-bearing.** It goes the
+unplanned way: one point straight to the controller, no collision checking, and
+interpolated in JOINT space. At a millimetre that is indistinguishable from a
+straight line; at a hundred it visibly is not. Past `jog_step_warn_mm` it says
+so and still does it -- the operator is watching, and refusing would be deciding
+for them. If the tool has to travel in a straight line, that is a route with a
+`LIN` segment, not a jog.
+
+**The duration follows the distance.** `jog_step_duration` alone is a fixed
+time, which is fine while every increment is the same size and wrong the moment
+they are not: measured, a 60 mm step turns the wrist through 0.457 rad, and
+commanding that in the 0.12 s a 1 mm step gets would demand 3.8 rad/s -- nearly
+eight times `jog_max_joint_speed`. It now takes 912 ms, which is 0.457 / 0.5 to
+the millisecond.
+
 **Yaw is the odd one out** because `L1`/`R1` are buttons on this pad — there is
 no third stick — so it moves at half of a full deflection: fast enough to be
 useful, slow enough not to feel like a different kind of control.
@@ -158,6 +190,8 @@ The vocabulary:
 | `estop` | | engage, or rearm if latched |
 | `estop_button` | `0`/`1` | the physical button, simulated |
 | `clear_alarm` | | |
+| `jog` | `+x`, `-z:5`, `+rz:2` | ONE increment of a stated size |
+| `set_jog_step` | mm, or `deg:<n>` | what one press is worth |
 | `set_frame` · `set_space` · `set_speed` | value | by name, for a dropdown |
 | `frame_next` · `space_next` · `speed_up` · `speed_down` | | by cycling, for a thumb |
 

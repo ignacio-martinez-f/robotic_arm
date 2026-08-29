@@ -167,6 +167,16 @@ class InputRouter(Node):
         # deleted, while this has to exist on a machine that has never been
         # taught anything. It is a property of the arm, so it is a parameter.
         self.declare_parameter("home_position", [0.0, 0.4, 0.3, 0.0, 0.5, 0.0])
+        # How far ONE discrete press moves. The stick is a speed control and
+        # measures nothing; a button is a distance, and an operator who asks for
+        # a millimetre means a millimetre. Both exist because they are different
+        # gestures, not because one is better.
+        self.declare_parameter("jog_step_mm", 1.0)
+        self.declare_parameter("jog_step_deg", 1.0)
+        # Beyond this a discrete jog is warned about rather than refused: it
+        # still goes the unplanned way, straight in JOINT space, so the tool
+        # does not travel the straight line the operator is picturing.
+        self.declare_parameter("jog_step_warn_mm", 20.0)
 
         g = self.get_parameter
         self._joy_topic = g("joy_topic").value
@@ -181,6 +191,9 @@ class InputRouter(Node):
         self._debounce = g("button_debounce").value
         self._teach_route = g("teach_route").value
         self._home = list(g("home_position").value)
+        self._step_mm = g("jog_step_mm").value
+        self._step_deg = g("jog_step_deg").value
+        self._step_warn = g("jog_step_warn_mm").value
         # Points taught from the pendant are numbered. The counter is seeded
         # from the route on entering TEACH, so a second session continues the
         # route instead of overwriting p1 onwards.
@@ -697,6 +710,81 @@ class InputRouter(Node):
                   f"ruta '{goal.route_name}' lanzada"
                   + (" en ciclo" if goal.loop else ""))
         return True, f"ruta '{goal.route_name}'"
+
+    def _act_jog(self, source, argument=""):
+        """One discrete increment: `+x`, `-z`, `+rx`... optionally `+x:5`.
+
+        The incremental half of jogging, and the one a screen needs: an arrow
+        button is a distance, not a speed. Ask for a millimetre and the arm
+        moves a millimetre -- the IK resolves it exactly the way it resolves a
+        stick increment, because a stick increment IS this with the distance
+        computed from how far the thumb has pushed.
+
+        A jog is a SHORT move, and short is doing work in that sentence. It goes
+        the unplanned way -- one point straight to the controller, no collision
+        checking, interpolated in JOINT space -- which is indistinguishable from
+        a straight line at a millimetre and visibly not one at a hundred. Past
+        jog_step_warn_mm it says so and still does it: the operator is watching,
+        and refusing would be deciding for them. If the tool has to travel in a
+        straight line, that is a route with a LIN segment, not a jog.
+        """
+        axes = {"x": (0, 1), "y": (1, 1), "z": (2, 1),
+                "rx": (0, 0), "ry": (1, 0), "rz": (2, 0)}
+        spec, _, size = argument.strip().lower().partition(":")
+        sign = -1.0 if spec.startswith("-") else 1.0
+        name = spec.lstrip("+-")
+        if name not in axes:
+            return False, "usa +x -x +y -y +z -z +rx -rx +ry -ry +rz -rz"
+        idx, linear = axes[name]
+
+        if size:
+            try:
+                amount = float(size)
+            except ValueError:
+                return False, f"'{size}' no es una distancia"
+        else:
+            amount = self._step_mm if linear else self._step_deg
+
+        st = self._state
+        if st is None or not st.allow_jog:
+            return False, "no se permite mover ahora mismo"
+        if linear and amount > self._step_warn:
+            self._log(EventLog.LEVEL_WARN,
+                      f"paso de {amount:.0f} mm: el jog no planifica, asi que el "
+                      "TCP no ira en linea recta")
+
+        msg = JogStep()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = st.active_frame
+        msg.space = JogStep.SPACE_CARTESIAN
+        value = sign * (amount / 1000.0 if linear else amount * 0.017453292519943295)
+        target = msg.linear if linear else msg.angular
+        setattr(target, ("x", "y", "z")[idx], value)
+
+        if not self._claim("gui"):
+            return False, "el mando tiene el brazo ahora mismo"
+        self._last_input = time.monotonic()
+        self._jog_pub.publish(msg)
+        unit = "mm" if linear else "grados"
+        return True, f"{spec} {amount:g} {unit}"
+
+    def _act_set_jog_step(self, source, argument=""):
+        """Set what one press is worth, in mm (or degrees with `deg:`)."""
+        raw = argument.strip().lower()
+        angular = raw.startswith("deg:")
+        raw = raw.split(":", 1)[1] if angular else raw
+        try:
+            value = float(raw)
+        except ValueError:
+            return False, "hace falta un numero (mm, o deg:<grados>)"
+        if value <= 0:
+            return False, "el paso tiene que ser positivo"
+        if angular:
+            self._step_deg = value
+        else:
+            self._step_mm = value
+        self._publish_bindings()
+        return True, f"{value:g} {'grados' if angular else 'mm'}"
 
     def _act_home(self, source, argument=""):
         """Send the arm to a known posture, clear of every joint limit.

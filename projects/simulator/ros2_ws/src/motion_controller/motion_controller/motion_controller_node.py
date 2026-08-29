@@ -179,6 +179,12 @@ class MotionController(Node):
         self.declare_parameter("default_velocity_scaling", 0.2)
         self.declare_parameter("default_acceleration_scaling", 0.2)
         self.declare_parameter("jog_step_duration", 0.12)
+        # The speed a jog is allowed to reach. jog_step_duration alone is a
+        # FIXED time, which is fine while every increment is the same size and
+        # wrong the moment they are not: an incremental jog of 20 mm given the
+        # same 0.12 s as one of 1 mm is commanded twenty times faster. The
+        # duration now follows the distance, and this is what bounds it.
+        self.declare_parameter("jog_max_joint_speed", 0.5)   # [rad/s]
         # How long the JOG state survives the last increment. The stick emits at
         # around 25 Hz, so a gap this long means the operator let go rather than
         # that two increments happened to be spaced out. Without it the reported
@@ -203,6 +209,7 @@ class MotionController(Node):
         self._def_acc = g("default_acceleration_scaling").value
         self._jog_dt = g("jog_step_duration").value
         self._jog_linger = g("jog_idle_timeout").value
+        self._jog_max_speed = g("jog_max_joint_speed").value
         self._jog_min_r = g("jog_min_radius").value
         self._joint_names = list(g("joint_names").value)
 
@@ -1145,13 +1152,19 @@ class MotionController(Node):
                     self._log(EventLog.LEVEL_WARN,
                               f"no se pudo calcular el jog ({self._jog_why})")
                 return
+            # Long enough that no joint has to exceed jog_max_joint_speed. A
+            # small increment still takes jog_step_duration and feels immediate;
+            # a large one takes proportionally longer instead of being flung.
+            cur = self._current_positions() or targets
+            reach = max((abs(t - c) for t, c in zip(targets, cur)), default=0.0)
+            dt = max(self._jog_dt, reach / max(self._jog_max_speed, 1e-6))
+
             traj = JointTrajectory()
             traj.joint_names = list(self._joint_names)
             pt = JointTrajectoryPoint()
             pt.positions = [float(v) for v in targets]
-            sec = int(self._jog_dt)
-            pt.time_from_start = Duration(sec=sec,
-                                          nanosec=int((self._jog_dt - sec) * 1e9))
+            sec = int(dt)
+            pt.time_from_start = Duration(sec=sec, nanosec=int((dt - sec) * 1e9))
             traj.points = [pt]
 
             if not self._traj_client.wait_for_server(timeout_sec=1.0):
