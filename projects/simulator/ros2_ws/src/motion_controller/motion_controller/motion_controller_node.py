@@ -219,6 +219,8 @@ class MotionController(Node):
         self._jog_busy = False
         self._jog_dropped = 0
         self._jog_deadline = 0.0
+        self._jog_complaint = 0.0
+        self._jog_why = ""
 
         # What the arm is doing, and the lock that makes only one thing do it.
         # This is the mutual exclusion the whole node hangs on: a claim decides
@@ -535,9 +537,13 @@ class MotionController(Node):
         return None
 
     async def _waypoint_joints(self, name):
-        """Find a taught point by name, anywhere in the library.
+        """Find a taught point, named `route/point`.
 
-        Only taught points resolve this way: a programmed one is a pose against
+        The route is REQUIRED, and a bare point name resolves to nothing: two
+        routes may each have a `p1`, and picking one of them would be a guess
+        that looks like a feature until the day it picks wrong.
+
+        Only taught points resolve this way. A programmed one is a pose against
         a work frame, and answering it here would mean guessing which frame the
         caller meant."""
         if "/" in name:
@@ -1131,6 +1137,13 @@ class MotionController(Node):
         try:
             targets = self._jog_targets(msg)
             if targets is None:
+                # Throttled, because the stick emits continuously and a failing
+                # jog would otherwise fill the log faster than it can be read.
+                now = time.monotonic()
+                if now - self._jog_complaint > 2.0:
+                    self._jog_complaint = now
+                    self._log(EventLog.LEVEL_WARN,
+                              f"no se pudo calcular el jog ({self._jog_why})")
                 return
             traj = JointTrajectory()
             traj.joint_names = list(self._joint_names)
@@ -1165,9 +1178,11 @@ class MotionController(Node):
 
     def _jog_targets(self, msg: JogStep):
         """Joint values for one increment, resolved in the requested frame."""
+        self._jog_why = ""
         if msg.space == JogStep.SPACE_JOINT:
             cur = self._current_positions()
             if cur is None or len(msg.joint_delta) != len(cur):
+                self._jog_why = "sin lecturas de junta, o el delta no cuadra"
                 return None
             return [c + d for c, d in zip(cur, msg.joint_delta)]
 
@@ -1216,6 +1231,9 @@ class MotionController(Node):
         target.pose.orientation.z = qz
         target.pose.orientation.w = qw
 
+        if not self._ik_client.service_is_ready():
+            self._jog_why = "/compute_ik no responde"
+            return None
         future = self._ik_client.call_async(self._ik_request(target))
         # Polled rather than spun, for the same reason as the trajectory send
         # in _run_jog: this runs in a worker thread and the node already
@@ -1224,11 +1242,22 @@ class MotionController(Node):
         while not future.done() and time.monotonic() - t0 < 1.5:
             time.sleep(0.005)
         res = future.result()
-        if res is None or res.error_code.val != MoveItErrorCodes.SUCCESS:
+        if res is None:
+            self._jog_why = "/compute_ik no contesto a tiempo"
+            return None
+        if res.error_code.val != MoveItErrorCodes.SUCCESS:
+            t = target.pose
+            self._jog_why = (
+                f"la IK no encontro solucion ({res.error_code.val}) para "
+                f"({t.position.x:.4f}, {t.position.y:.4f}, {t.position.z:.4f}) "
+                f"q=({t.orientation.x:.3f},{t.orientation.y:.3f},"
+                f"{t.orientation.z:.3f},{t.orientation.w:.3f}) "
+                f"marco={target.header.frame_id}")
             return None
         got = dict(zip(res.solution.joint_state.name,
                        res.solution.joint_state.position))
         if not all(n in got for n in self._joint_names):
+            self._jog_why = "la IK devolvio juntas que no son las del brazo"
             return None
         return [got[n] for n in self._joint_names]
 

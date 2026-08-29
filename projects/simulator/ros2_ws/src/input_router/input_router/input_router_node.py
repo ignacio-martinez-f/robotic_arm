@@ -44,6 +44,7 @@ import time
 import yaml
 
 import rclpy
+from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
@@ -52,6 +53,7 @@ from sensor_msgs.msg import Joy
 from std_srvs.srv import SetBool, Trigger
 
 from sim_common.heartbeat import Heartbeat
+from sim_interfaces.action import ExecuteRoute, MoveToPosition
 from sim_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog,
                                 JogStep, SystemState)
 from sim_interfaces.srv import (ListRoutes, SaveWaypoint, SetMode, SetPlayback,
@@ -159,6 +161,11 @@ class InputRouter(Node):
         # The route the PENDANT teaches into. It has no keyboard, so it
         # cannot name one; the GUI passes a name through TriggerAction.
         self.declare_parameter("teach_route", "ensenada")
+        # A posture the arm can always be sent to, well clear of every limit.
+        # Not a taught point: a taught point belongs to a route and can be
+        # deleted, while this has to exist on a machine that has never been
+        # taught anything. It is a property of the arm, so it is a parameter.
+        self.declare_parameter("home_position", [0.0, 0.4, 0.3, 0.0, 0.5, 0.0])
 
         g = self.get_parameter
         self._joy_topic = g("joy_topic").value
@@ -172,6 +179,7 @@ class InputRouter(Node):
         self._owner_hold = g("owner_hold").value
         self._debounce = g("button_debounce").value
         self._teach_route = g("teach_route").value
+        self._home = list(g("home_position").value)
         # Points taught from the pendant are numbered. The counter is seeded
         # from the route on entering TEACH, so a second session continues the
         # route instead of overwriting p1 onwards.
@@ -241,6 +249,14 @@ class InputRouter(Node):
                 SetBool, "/system_watchdog/simulate_estop_button",
                 callback_group=cb),
         }
+
+        # Actions, not services: starting a route or a goal is work with a
+        # duration, and the two long-running things the arm does are the two
+        # that could not be asked for through this door until now.
+        self._route_cli = ActionClient(self, ExecuteRoute, "/execute_route",
+                                       callback_group=cb)
+        self._goal_cli = ActionClient(self, MoveToPosition, "/move_to_position",
+                                      callback_group=cb)
 
         self.create_timer(1.0 / self._rate, self._tick, callback_group=cb)
         self.create_timer(1.0, self._housekeeping, callback_group=cb)
@@ -615,10 +631,85 @@ class InputRouter(Node):
             res = fut.result()
             if res is None or not res.success:
                 return
+            # Solo si nadie ha guardado mientras tanto. La consulta es asincrona
+            # y un operador rapido puede guardar su primer punto antes de que
+            # vuelva: sembrando a ciegas, el contador retrocede y el segundo
+            # punto REEMPLAZA al primero. Se vio como una ruta de dos puntos
+            # cuando se habian guardado tres.
+            if self._point_n != 0:
+                return
             self._point_n = next((r.point_count for r in res.routes
                                   if r.name == self._teach_route), 0)
 
         cli.call_async(req).add_done_callback(done)
+
+    def _act_run_route(self, source, argument=""):
+        """Start a stored route. The argument is its name.
+
+        Distinct from `play`, which RESUMES one already loaded -- and until this
+        existed there was no way to start one through this node at all, so the
+        GUI would have had to reach past it to the action server. That would
+        have put a second hand on the arm with nothing arbitrating between them,
+        which is the one thing this node is for.
+        """
+        if not argument:
+            return False, "hace falta el nombre de la ruta"
+        if not self._route_cli.server_is_ready():
+            return False, "execute_route no responde"
+        goal = ExecuteRoute.Goal()
+        goal.route_name = argument
+        self._route_cli.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO, f"ruta '{argument}' lanzada")
+        return True, f"ruta '{argument}'"
+
+    def _act_home(self, source, argument=""):
+        """Send the arm to a known posture, clear of every joint limit.
+
+        Every machine needs one, and this one earned it by not having it. The
+        arm can be left parked against a joint stop -- by a route that ends
+        there, or by jogging into it -- and from there CARTESIAN JOG STOPS
+        WORKING: the inverse kinematics has no neighbouring solution when a
+        joint cannot move further, so every increment is refused and the arm
+        appears frozen for no visible reason.
+
+        Recovering from that needs a move in JOINT space, which nothing else in
+        this vocabulary offers: `goto` needs a taught point, and a route may not
+        exist yet. Without this, the way out was a terminal.
+        """
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position no responde"
+        goal = MoveToPosition.Goal()
+        goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
+        goal.joint_positions = [float(x) for x in self._home]
+        self._goal_cli.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO, "yendo a la postura de reposo")
+        return True, "postura de reposo"
+
+    def _act_goto(self, source, argument=""):
+        """Send the arm to a taught point, named `route/point`.
+
+        Only stored waypoints, deliberately: a name is something an operator can
+        pick from a list and a pendant can carry, while raw coordinates are not.
+        Anything needing arbitrary numbers is a jog or a route, both of which
+        already have a way in.
+
+        The route half is required and checked HERE rather than left to fail
+        downstream, because the failure there is silent: the goal is refused,
+        the arm does not move, and nothing says why.
+        """
+        if not argument:
+            return False, "hace falta el punto, en la forma ruta/punto"
+        if "/" not in argument:
+            return False, (f"'{argument}' no dice de que ruta; usa ruta/punto, "
+                           "porque dos rutas pueden tener un punto con ese nombre")
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position no responde"
+        goal = MoveToPosition.Goal()
+        goal.target_type = MoveToPosition.Goal.TARGET_WAYPOINT
+        goal.waypoint_name = argument
+        self._goal_cli.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO, f"yendo al punto '{argument}'")
+        return True, f"punto '{argument}'"
 
     def _act_play(self, source, argument=""):
         req = SetPlayback.Request()

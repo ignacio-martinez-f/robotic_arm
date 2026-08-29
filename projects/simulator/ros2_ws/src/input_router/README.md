@@ -141,8 +141,39 @@ adding a button to a profile is an edit, not a release. They also travel on
 the pendant changes meaning with the state, and a printed card on the wall would
 be wrong half the time.
 
-The vocabulary: `estop` · `clear_alarm` · `teach_toggle` · `play` · `pause` ·
-`stop` · `save_point` · `frame_next` · `space_next` · `speed_up` · `speed_down`.
+The vocabulary:
+
+| action | argument | |
+|--------|----------|---|
+| `home` | | a posture clear of every joint limit |
+| `run_route` | route name | **start** one; `play` only resumes |
+| `goto` | `route/point` | a taught point. The route half is required |
+| `play` · `pause` · `stop` | | transport for whatever is running |
+| `teach_toggle` | route name | enter or leave a teaching session |
+| `save_point` | route name | append where the arm is |
+| `estop` | | engage, or rearm if latched |
+| `estop_button` | `0`/`1` | the physical button, simulated |
+| `clear_alarm` | | |
+| `frame_next` · `space_next` · `speed_up` · `speed_down` | | jog settings |
+
+**This list is the specification for any interface built on top.** A full
+operating session -- home, teach, run, go to a point, stop, estop, recover --
+goes through `~/ui_action` and `~/ui_jog` and nothing else, which is what makes
+the GUI a peripheral rather than a participant. Anything missing here is
+something a GUI would have to reach around this node to do, putting a second
+hand on the arm with nothing arbitrating between them.
+
+Three entries exist because a test that drove the whole flow through this door
+could not otherwise finish: `run_route` and `goto` had no way in at all, and
+`home` is the way back from a joint limit.
+
+**`home` earned its place by not existing.** An arm parked against a joint stop
+-- by a route that ends there, or by jogging into it -- cannot be jogged in
+cartesian space at all: the IK has no neighbouring solution when a joint cannot
+move further, so every increment is refused and the arm looks frozen for no
+visible reason. Recovering needs a move in JOINT space, which nothing else here
+offers, since `goto` needs a taught point and a route may not exist yet. Without
+it the way out was a terminal.
 
 ## Arbitration: last active source wins
 
