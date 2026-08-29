@@ -187,3 +187,24 @@ bool estop_sw             # asked for from the GUI or the pendant. Those two are
 bool link_ok              # the bridge to the arm is alive (system_watchdog)
 string active_frame       # reference frame for jog and cartesian goals
 string status_message     # short human-readable reason, for the GUI header
+
+# THE WORK ORIGIN, the machine's equivalent of a CNC work offset.
+#
+# Where the operator pressed "set zero". Everything that shows coordinates can
+# then offer the same two readings a CNC offers: absolute, measured from the
+# base, and relative, measured from here.
+#
+# IT LIVES HERE AND NOT IN AN INTERFACE, and that is the whole point. A zero
+# that only one screen knew about would have the pendant and the screen
+# disagreeing about where the arm is, and a `goto 0,0,0` would not go to the
+# zero anybody marked. Published, every interface reads the same one.
+#
+# TRANSLATION ONLY, like GRBL's. Rotating the work frame is a different feature
+# and a heavier one: it changes what a jog along +X means, so it belongs with
+# the jog panel and not with a readout.
+#
+# Motion does NOT use this yet -- for now it only changes what is displayed.
+# Whoever wires goals to it must decide what a relative goal means while the
+# origin is unset, and must refuse rather than silently fall back to absolute.
+float64[3] work_origin    # x, y, z of the zero, in base_link            [m]
+bool work_origin_set      # false means there is no zero, not a zero at the base

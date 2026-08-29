@@ -75,6 +75,8 @@ authorised again 2.5 s after it comes back.
 | `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. |
 | `~/raise_alarm` | `sim_interfaces/RaiseAlarm` | Report a detected fault. |
 | `~/clear_alarm` | `std_srvs/Trigger` | Leave the alarm state. |
+| `~/set_zero` | `std_srvs/Trigger` | Mark the work origin **where the tip is now**. |
+| `~/clear_zero` | `std_srvs/Trigger` | Forget it. |
 
 ## Parameters
 
@@ -85,6 +87,29 @@ authorised again 2.5 s after it comes back.
 | `link_timeout` | 3.0 | How long a `/link_ok` report stays believable. See below. |
 | `default_frame` | `base_link` | |
 | `available_frames` | `[base_link, end_efector]` | What `set_reference_frame` accepts. |
+| `tcp_frame` | `end_efector` | The tip, for `set_zero`. A parameter because a gripper moves it. |
+
+## The work origin lives here, not in a screen
+
+`set_zero` reads where the tip is **from TF** and publishes it in `work_origin`
+/ `work_origin_set`. It takes no argument on purpose: the zero is where the arm
+IS, and letting it be typed would let somebody put the zero somewhere the arm
+has never been.
+
+**It is published because it must be shared.** A zero that only one interface
+knew about would have the pendant and the screen measuring from different
+places, and a `goto 0,0,0` would not go to the zero anybody marked.
+
+`work_origin_set` is a separate field and not a convention about three zeros:
+"no zero" and "zero at the base" are different answers, and a reader that only
+looked at the numbers could not tell them apart.
+
+**Translation only**, like GRBL's work offsets. Rotating the work frame changes
+what a jog along +X means, so it belongs with the jog panel, not with a readout.
+
+**Nothing moves relative to it yet.** For now it only changes what interfaces
+display. Whoever wires goals to it has to decide what a relative goal means with
+no zero set, and must refuse rather than quietly fall back to absolute.
 
 ## `mode` and `base_mode` are different questions
 

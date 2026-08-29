@@ -132,6 +132,10 @@ class InputRouter(Node):
             "rearm": self.create_client(Trigger, "/mode_manager/rearm", callback_group=cb),
             "clear_alarm": self.create_client(Trigger, "/mode_manager/clear_alarm",
                                               callback_group=cb),
+            "set_zero": self.create_client(Trigger, "/mode_manager/set_zero",
+                                           callback_group=cb),
+            "clear_zero": self.create_client(Trigger, "/mode_manager/clear_zero",
+                                             callback_group=cb),
             "set_mode": self.create_client(SetMode, "/mode_manager/set_mode",
                                            callback_group=cb),
             "set_frame": self.create_client(SetReferenceFrame,
@@ -295,6 +299,19 @@ class InputRouter(Node):
 
     def _act_clear_alarm(self, source, argument=""):
         return self._call("clear_alarm", Trigger.Request())
+
+    def _act_set_zero(self, source, argument=""):
+        """Marcar aqui el origen del espacio de trabajo.
+
+        No lleva argumento a proposito: el cero es donde ESTA la punta, y
+        dejarlo escribir a mano seria dejar poner el cero en un sitio donde el
+        brazo no ha estado. Quien lo lee es mode_manager, de la misma cadena de
+        transformadas que usa el planificador.
+        """
+        return self._call("set_zero", Trigger.Request())
+
+    def _act_clear_zero(self, source, argument=""):
+        return self._call("clear_zero", Trigger.Request())
 
     def _act_teach_toggle(self, source, argument=""):
         st = self._state

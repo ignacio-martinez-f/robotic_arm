@@ -24,17 +24,24 @@ IT REPORTS WHAT THE SYSTEM SAYS, NOT WHAT IT ASKED FOR
   so. The only thing a refusal produces is a line in the log.
 """
 
+import math
 import queue
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
 import rclpy
 from rclpy.node import Node
+from rclpy.time import Time
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
+from sensor_msgs.msg import JointState
+from tf2_ros import Buffer, TransformListener, TransformException
+
 from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import EventLog, SystemState
+from sim_interfaces.msg import (ActiveAlarms, EventLog, ExecutionState,
+                               SystemState)
+from sim_interfaces.msg import Heartbeat as HeartbeatMsg
 from sim_interfaces.srv import TriggerAction, Translate
 
 from sim_gui.textos import IDIOMA_POR_DEFECTO, IDIOMAS
@@ -64,6 +71,17 @@ class Senales(QObject):
     # puede volver a pintarse. No dice cuales -- quien pinta ya sabe de donde
     # saca su texto, y una lista obligaria a los paneles a llevar cuentas.
     translations_ready = pyqtSignal()
+    # Las lecturas numericas van por su cuenta y a su ritmo: llegan mucho mas
+    # deprisa que los cambios de estado y no tienen nada que ver con ellos.
+    joints_changed = pyqtSignal(object)
+    tcp_changed = pyqtSignal(object)
+    activity_changed = pyqtSignal(object)
+    # La salud de los nodos va aparte del estado: son cosas distintas y llegan
+    # a ritmos distintos.
+    nodes_changed = pyqtSignal(object)
+    # Todo lo que el vigilante ve mal, no solo lo que ha levantado. El estado
+    # sigue llevando una sola alarma: la que decide si el brazo se mueve.
+    alarms_changed = pyqtSignal(object)
 
 
 class Bridge(Node):
@@ -80,6 +98,11 @@ class Bridge(Node):
         self.connection_changed = self._senales.connection_changed
         self.local_logged = self._senales.local_logged
         self.translations_ready = self._senales.translations_ready
+        self.joints_changed = self._senales.joints_changed
+        self.tcp_changed = self._senales.tcp_changed
+        self.activity_changed = self._senales.activity_changed
+        self.nodes_changed = self._senales.nodes_changed
+        self.alarms_changed = self._senales.alarms_changed
 
         self.declare_parameter("action_service", "/input_router/ui_action")
         # What to run when an alarm's remedy is "restart the layer". Empty means
@@ -95,6 +118,17 @@ class Bridge(Node):
         # texto tal cual: es la misma pantalla que habria sin traductor, asi
         # que su ausencia no es un fallo y no se reporta como tal.
         self.declare_parameter("translate_service", "/sim_translator/translate")
+        # De donde a donde se mide el TCP. Parametros y no constantes: el dia
+        # que haya pinza, la punta deja de ser la brida y esto es lo unico que
+        # cambia.
+        self.declare_parameter("base_frame", "base_link")
+        self.declare_parameter("tcp_frame", "end_efector")
+        # Las juntas llegan a cientos de hercios. Repintar una etiqueta a ese
+        # ritmo no se lee y si se nota: se muestrea a esto y ya.
+        self.declare_parameter("readout_rate", 10.0)
+        # Cuanto aguanta un nodo sin latir antes de darlo por ausente. El mismo
+        # criterio que usa el vigilante; aqui solo se MUESTRA, no se alarma.
+        self.declare_parameter("heartbeat_timeout", 4.0)
         # Para documentacion: si se da, la ventana se retrata ahi y se cierra.
         self.declare_parameter("screenshot_path", "")
         self.declare_parameter("screenshot_delay", 6.0)
@@ -117,6 +151,15 @@ class Bridge(Node):
                                  self._on_state, latched, callback_group=cb)
         self.create_subscription(EventLog, "/ui/event_log",
                                  self._on_log, 50, callback_group=cb)
+        self.create_subscription(ExecutionState, "/execution_state",
+                                 self._on_activity, 10, callback_group=cb)
+        # Se escucha lo mismo que escucha el vigilante. Esto NO lo convierte en
+        # un segundo vigilante: aqui no se juzga ni se alarma, solo se ensena.
+        # Quien decide si un nodo ausente es un problema sigue siendo el otro.
+        self.create_subscription(HeartbeatMsg, "/node_heartbeat",
+                                 self._on_heartbeat, 20, callback_group=cb)
+        self.create_subscription(ActiveAlarms, "/active_alarms",
+                                 self._on_alarms, latched, callback_group=cb)
 
         self._action = self.create_client(TriggerAction,
                                           self.get_parameter("action_service").value,
@@ -133,6 +176,25 @@ class Bridge(Node):
         self._por_traducir = set()
         self._traduciendo = False
 
+        self._base_frame = self.get_parameter("base_frame").value
+        self._tcp_frame = self.get_parameter("tcp_frame").value
+
+        # SOLO POSICION. /joint_states trae tambien velocidad y esfuerzo porque
+        # Gazebo los sabe; el brazo real no tiene como reportarlos. Ensenarlos
+        # daria una pantalla que se llena en simulacion y se vacia en el banco,
+        # que es una pantalla disenada contra la maquina equivocada.
+        self._joints = None
+        self._latidos = {}
+        self._hb_timeout = self.get_parameter("heartbeat_timeout").value
+        self.create_subscription(JointState, "/joint_states",
+                                 self._on_joints, 10, callback_group=cb)
+
+        # El TCP se saca de TF, no se calcula aqui: asi el numero de la pantalla
+        # sale de la misma transformada que usa el planificador, y no pueden
+        # discrepar sobre donde esta el brazo.
+        self._tf = Buffer()
+        self._tf_listener = TransformListener(self._tf, self)
+
         self._pending = queue.Queue()
         self._connected = False
         # Distinto de _connected: separa "todavia no ha hablado nadie" de "hablo
@@ -143,6 +205,8 @@ class Bridge(Node):
 
         self.create_timer(0.05, self._drain, callback_group=cb)
         self.create_timer(0.2, self._drain_translations, callback_group=cb)
+        periodo = 1.0 / max(1.0, self.get_parameter("readout_rate").value)
+        self.create_timer(periodo, self._emit_readout, callback_group=cb)
         self.create_timer(0.5, self._watch_connection, callback_group=cb)
         self._hb = Heartbeat(self, callback_group=cb)
 
@@ -180,6 +244,80 @@ class Bridge(Node):
             self._connected = False
             self._local_log(EventLog.LEVEL_ERROR, "log_sin_estado")
             self.connection_changed.emit(False)
+
+    # ------------------------------------------------------------------
+    # Lecturas: donde esta el brazo
+    # ------------------------------------------------------------------
+    def _on_joints(self, msg):
+        self._joints = msg
+
+    def _on_activity(self, msg):
+        self.activity_changed.emit(msg)
+
+    def _on_alarms(self, msg):
+        self.alarms_changed.emit(msg)
+
+    def _on_heartbeat(self, msg):
+        self._latidos[msg.node] = (self._ahora(), msg.status, msg.detail)
+
+    def _ahora(self):
+        return self.get_clock().now().nanoseconds / 1e9
+
+    def _emit_readout(self):
+        self.joints_changed.emit(self._lectura_juntas())
+        self.tcp_changed.emit(self._lectura_tcp())
+        self.nodes_changed.emit(self._lectura_nodos())
+
+    def _lectura_nodos(self):
+        """[(nombre, estado, detalle, vivo), ...] ordenado por nombre.
+
+        Un nodo que ya latio y dejo de hacerlo se queda en la lista, marcado
+        como ausente: quitarlo lo haria desaparecer de la pantalla justo cuando
+        empieza a importar.
+        """
+        ahora = self._ahora()
+        return [(nombre, estado, detalle, ahora - visto <= self._hb_timeout)
+                for nombre, (visto, estado, detalle) in sorted(self._latidos.items())]
+
+    def _lectura_juntas(self):
+        msg = self._joints
+        if msg is None or not msg.name:
+            return None
+        # zip corta por el mas corto: si por lo que sea llegasen menos
+        # posiciones que nombres, se muestran las que hay en vez de reventar.
+        return [(nombre, math.degrees(pos))
+                for nombre, pos in zip(msg.name, msg.position)]
+
+    def _lectura_tcp(self):
+        try:
+            tr = self._tf.lookup_transform(self._base_frame, self._tcp_frame,
+                                           Time())
+        except TransformException:
+            # Normal al arrancar, mientras el buffer se llena, y normal tambien
+            # si nadie publica TF. No es un fallo que reportar: la pantalla
+            # ensena guiones y ya se ve.
+            return None
+        p = tr.transform.translation
+        r = tr.transform.rotation
+        rx, ry, rz = self._euler(r.x, r.y, r.z, r.w)
+        return (self._base_frame,
+                p.x * 1000.0, p.y * 1000.0, p.z * 1000.0,
+                math.degrees(rx), math.degrees(ry), math.degrees(rz))
+
+    @staticmethod
+    def _euler(x, y, z, w):
+        """Cuaternion a roll/pitch/yaw. A mano, para no arrastrar otra libreria."""
+        sinr = 2.0 * (w * x + y * z)
+        cosr = 1.0 - 2.0 * (x * x + y * y)
+        roll = math.atan2(sinr, cosr)
+        # Se acota antes del asin: por redondeo el seno puede salir 1.0000001,
+        # y entonces el asin no da un angulo raro, da una excepcion.
+        sinp = max(-1.0, min(1.0, 2.0 * (w * y - z * x)))
+        pitch = math.asin(sinp)
+        siny = 2.0 * (w * z + x * y)
+        cosy = 1.0 - 2.0 * (y * y + z * z)
+        yaw = math.atan2(siny, cosy)
+        return roll, pitch, yaw
 
     # ------------------------------------------------------------------
     # Traduccion de lo que dicen los demas
@@ -289,9 +427,35 @@ class Bridge(Node):
         """
         self.local_logged.emit(level, clave, fmt)
 
+    def cerrar(self):
+        """Soltar TF antes de que el nodo se destruya.
+
+        TransformListener se suscribe a /tf y /tf_static por su cuenta, y si el
+        nodo se destruye con esas suscripciones puestas, rclpy escupe tres
+        "cannot use Destroyable because destruction was requested" al salir. No
+        rompe nada -- ya se esta cerrando -- pero es ruido en cada cierre, y el
+        ruido en el cierre es donde se esconden los cierres que si fallan.
+        """
+        try:
+            self._tf_listener.unregister()
+        except Exception:
+            # Cerrando: que falle el soltar no puede impedir el cierre.
+            pass
+
     @property
     def restart_command(self):
         return self._restart_command
+
+    def segundos_sin_estado(self):
+        """Cuanto hace que no llega /system_state.
+
+        Se pregunta en vez de emitirse porque solo importa cuando NO llega
+        nada: mientras el sistema habla, la respuesta es siempre el periodo de
+        publicacion y no dice nada.
+        """
+        if not self._ever_connected:
+            return None
+        return max(0.0, self._ahora() - self._last_state)
 
     @property
     def language(self):

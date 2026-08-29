@@ -61,6 +61,7 @@ def main(args=None):
         # que es una forma fea de terminar bien.
         executor.shutdown()
         hilo.join(timeout=2.0)
+        bridge.cerrar()
         bridge.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

@@ -43,10 +43,18 @@ TEXTOS = {
     "menu_idioma":       ("&Idioma", "&Language"),
     "menu_ayuda":        ("A&yuda", "&Help"),
     "menu_acerca":       ("&Acerca de", "&About"),
-    "pestana_control":   ("Control", "Control"),
+    "pestana_estado":    ("Estado", "Status"),
 
     # -- estado ----------------------------------------------------------
-    "grupo_estado":      ("Estado", "Status"),
+    "grupo_modo":        ("Modo", "Mode"),
+    "grupo_posicion":    ("Posicion del TCP", "TCP position"),
+    "grupo_juntas":      ("Juntas", "Joints"),
+    "grupo_enlace":      ("Enlace", "Link"),
+    "sin_dato":          ("--", "--"),
+    "sin_transformada":  ("no llega la transformada", "no transform arriving"),
+    "sin_juntas":        ("no llegan lecturas de junta", "no joint readings arriving"),
+    "referido_a":        ("respecto a {f}", "relative to {f}"),
+    "marco_activo":      ("Marco de trabajo: {f}", "Working frame: {f}"),
     "sin_conexion":      ("SIN CONEXION", "NOT CONNECTED"),
     "sin_conexion_det":  ("no llega /system_state: nadie publica el estado",
                           "no /system_state arriving: nobody is publishing it"),
@@ -71,6 +79,16 @@ TEXTOS = {
     "modo_desconocido":  ("MODO {n}", "MODE {n}"),
 
     # -- alarmas ---------------------------------------------------------
+    "grupo_alarmas":     ("Alarmas", "Alarms"),
+    "alarmas_ninguna":   ("sin alarmas", "no alarms"),
+    "alarmas_hay":       ("{n} activa(s)", "{n} active"),
+    "alarmas_ver":       ("clic para el detalle", "click for the detail"),
+    "dialogo_alarmas":   ("Alarmas activas", "Active alarms"),
+    "modo_alarm_codigo": ("ALARMA:{n}", "ALARM:{n}"),
+    "sev_aviso":         ("aviso", "notice"),
+    "sev_bloqueante":    ("bloqueante", "blocking"),
+    "sev_parada":        ("parada", "halt"),
+    "sev_corte":         ("CORTE DE POTENCIA", "POWER CUT"),
     "grupo_alarma":      ("Alarma", "Alarm"),
     "alarma_cabecera":   ("ALARMA {n}", "ALARM {n}"),
     "alarma_borrar":     ("Borrar alarma", "Clear alarm"),
@@ -84,6 +102,41 @@ TEXTOS = {
     "al_enc_perdido":    ("encoder sin lectura", "encoder not reading"),
     "al_enc_bus":        ("bus de encoders caido", "encoder bus down"),
     "al_driver":         ("driver apagado", "driver de-energised"),
+
+    # -- actividad, nodos, cero de trabajo -------------------------------
+    "grupo_actividad":   ("Actividad", "Activity"),
+    "act_ninguna":       ("parado", "holding"),
+    "act_jog":           ("jog", "jog"),
+    "act_meta":          ("meta", "goal"),
+    "act_ruta":          ("ruta", "route"),
+    "grupo_nodos":       ("Nodos", "Nodes"),
+    "avanzado":          ("Avanzado", "Advanced"),
+    "nodo_ok":           ("bien", "ok"),
+    "nodo_ocupado":      ("ocupado", "busy"),
+    "nodo_degradado":    ("degradado", "degraded"),
+    "nodo_ausente":      ("sin latido", "no heartbeat"),
+    "enlace_desde":      ("ultimo estado hace {s}", "last state {s} ago"),
+    "marco_abs":         ("absoluto", "absolute"),
+    "marco_rel":         ("relativo", "relative"),
+    "sin_cero":          ("no hay cero puesto", "no zero set"),
+    "coord_cart":        ("cartesiano", "cartesian"),
+    "coord_cil":         ("cilindrico", "cylindrical"),
+    "coord_esf":         ("esferico", "spherical"),
+    "boton_home":        ("HOME", "HOME"),
+    # Sin reversa a proposito: volver al absoluto no es una operacion, el
+    # absoluto ya esta ahi y se elige. Lo que se quiere de verdad es REDEFINIR
+    # el cero, y para eso vale el mismo boton. Quitarlo sigue existiendo como
+    # orden (`clear_zero`) para quien lo escriba, que es donde tiene que estar
+    # algo que casi nunca se usa.
+    "boton_cero":        ("PONER CERO", "SET ZERO"),
+    "cero_ayuda":        ("Marca aqui el origen del espacio de trabajo. Lo lee "
+                          "el sistema de donde esta la punta, y lo ven todas "
+                          "las interfaces, no solo esta.",
+                          "Marks the work origin here. The system reads it from "
+                          "where the tip is, and every interface sees it, not "
+                          "just this one."),
+    "home_ayuda":        ("Lleva el brazo a la postura de reposo.",
+                          "Takes the arm to its rest pose."),
 
     # -- seguridad -------------------------------------------------------
     "grupo_seguridad":   ("Seguridad", "Safety"),
@@ -110,6 +163,13 @@ TEXTOS = {
 
     # -- barra de estado -------------------------------------------------
     "esperando":         ("esperando al sistema...", "waiting for the system..."),
+    "cmd_etiqueta":      ("Comando:", "Command:"),
+    "cmd_pista":         ("home   ·   goto ruta/p1   ·   jog +z:5   ·   run_route ruta",
+                          "home   ·   goto route/p1   ·   jog +z:5   ·   run_route route"),
+    "cmd_ayuda":         ("Escribe una orden y Enter. Lo que no exista lo rechaza "
+                          "input_router y el motivo sale en el registro.",
+                          "Type an order and hit Enter. Anything that does not exist "
+                          "is refused by input_router, and the reason lands in the log."),
     "sin_estado":        ("sin estado del sistema", "no system state"),
     "marco":             ("marco {f}", "frame {f}"),
     "paro_fisico":       ("paro fisico pulsado", "physical stop pressed"),

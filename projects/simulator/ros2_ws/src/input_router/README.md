@@ -48,9 +48,8 @@ and being a little behind.
 ### Subscribes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/joy` | `sensor_msgs/Joy` | From `joy_node`. |
-| `/system_state` | `sim_interfaces/SystemState` | Chooses the profile; gates the jog. |
-| `~/ui_jog` | `sim_interfaces/JogStep` | The GUI asking for an increment. |
+| `/system_state` | `sim_interfaces/SystemState` | Gates what may be asked for. |
+| every topic in `jog_sources` | `sim_interfaces/JogStep` | One per peripheral asking for an increment. |
 
 ### Services
 | Service | Type | Purpose |
@@ -59,8 +58,14 @@ and being a little behind.
 
 ### Calls
 `mode_manager`: `estop`, `rearm`, `clear_alarm`, `set_mode`,
-`set_reference_frame` · `motion_controller`: `set_playback` ·
+`set_reference_frame`, `set_zero`, `clear_zero` ·
+`motion_controller`: `set_playback` ·
 `route_manager`: `save_waypoint`, `list_routes`
+
+**`set_zero` takes no argument**, and that is the rule and not an omission: the
+work origin is where the arm IS. Accepting a typed one would accept a zero in a
+place the arm has never been. Who reads the tip, and who publishes the result
+for everyone, is `mode_manager`.
 
 ## Parameters
 

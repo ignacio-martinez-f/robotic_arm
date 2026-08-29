@@ -54,6 +54,9 @@ from dataclasses import dataclass
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
+from rclpy.time import Time
+
+from tf2_ros import Buffer, TransformListener, TransformException
 
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -187,11 +190,27 @@ class ModeManager(Node):
         self.declare_parameter("link_timeout", 3.0)
         self.declare_parameter("default_frame", "base_link")
         self.declare_parameter("available_frames", ["base_link", "end_efector"])
+        # De donde a donde se mide para poner el cero de trabajo. La punta es un
+        # parametro porque el dia que haya pinza deja de ser la brida.
+        self.declare_parameter("tcp_frame", "end_efector")
 
         self._rate = self.get_parameter("publish_rate").value
         self._require_link = self.get_parameter("require_link_for_motion").value
         self._link_timeout = self.get_parameter("link_timeout").value
         self._frame = self.get_parameter("default_frame").value
+        self._tcp_frame = self.get_parameter("tcp_frame").value
+
+        # Sin cero puesto. Los tres ceros NO son un cero en la base: eso lo dice
+        # `work_origin_set`, y quien lea uno sin mirar el otro estara midiendo
+        # desde un sitio que nadie marco.
+        self._work_origin = [0.0, 0.0, 0.0]
+        self._work_origin_set = False
+
+        # Para leer donde esta la punta cuando se pide el cero. No se guarda de
+        # /joint_states ni se calcula aqui: la cadena de transformadas es la
+        # misma que usa el planificador, y asi no pueden discrepar.
+        self._tf = Buffer()
+        self._tf_listener = TransformListener(self._tf, self)
         self._frames = list(self.get_parameter("available_frames").value)
 
         # --- Authority state ---
@@ -249,6 +268,8 @@ class ModeManager(Node):
         self.create_service(Trigger, "~/rearm", self._srv_rearm)
         self.create_service(RaiseAlarm, "~/raise_alarm", self._srv_raise_alarm)
         self.create_service(Trigger, "~/clear_alarm", self._srv_clear_alarm)
+        self.create_service(Trigger, "~/set_zero", self._srv_set_zero)
+        self.create_service(Trigger, "~/clear_zero", self._srv_clear_zero)
 
         # Republished on a timer as well as on every change. The steady tick is
         # what lets a watchdog notice that this node died: a latched topic alone
@@ -442,7 +463,14 @@ class ModeManager(Node):
 
         # An alarm outranks an estop: it is a detected fault, not a decision,
         # so it has to be cleared on its own terms before anything else.
-        if self._alarm_cause != SystemState.ALARM_NONE:
+        #
+        # A NOTICE is not that. It restricts nothing by definition, and asking
+        # `!= ALARM_NONE` here made closing a window refuse the next TEACH --
+        # the operator being told to clear an alarm about a peripheral that
+        # holds no privilege over the arm. Measured: it cost seven checks
+        # across three suites, all of them looking like TEACH was broken.
+        # `_blocking()` is the question; ask it everywhere.
+        if self._blocking():
             res.success, res.current_mode = False, self._mode()
             res.message = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}); "
                            "clear it first")
@@ -635,6 +663,52 @@ class ModeManager(Node):
         if not already:
             self._log(EventLog.LEVEL_ERROR, f"ESTOP: {reason}")
 
+    # ------------------------------------------------------------------
+    # El cero de trabajo
+    # ------------------------------------------------------------------
+    def _srv_set_zero(self, req, res):
+        """Marcar aqui el origen del espacio de trabajo.
+
+        Se lee de TF y no de un numero que mande quien pulsa: asi el cero sale
+        de la misma cadena de transformadas que usa el planificador, y no puede
+        quedar puesto en un sitio donde el brazo no estaba.
+        """
+        try:
+            tr = self._tf.lookup_transform(self._base_frame(), self._tcp_frame, Time())
+        except TransformException as e:
+            res.success = False
+            res.message = f"no se pudo leer donde esta la punta: {e}"
+            return res
+
+        p = tr.transform.translation
+        self._work_origin = [p.x, p.y, p.z]
+        self._work_origin_set = True
+        self._publish_state()
+        self._log(EventLog.LEVEL_INFO,
+                  f"cero de trabajo puesto en {p.x * 1000:.1f}, "
+                  f"{p.y * 1000:.1f}, {p.z * 1000:.1f} mm")
+        res.success, res.message = True, "cero de trabajo puesto"
+        return res
+
+    def _srv_clear_zero(self, req, res):
+        if not self._work_origin_set:
+            res.success, res.message = True, "no habia cero que quitar"
+            return res
+        self._work_origin = [0.0, 0.0, 0.0]
+        self._work_origin_set = False
+        self._publish_state()
+        self._log(EventLog.LEVEL_INFO, "cero de trabajo quitado")
+        res.success, res.message = True, "cero de trabajo quitado"
+        return res
+
+    def _base_frame(self):
+        """Desde donde se mide en absoluto: el primero de los marcos disponibles.
+
+        No se inventa un nombre: es el mismo `default_frame` con el que arranca
+        el sistema, para que no haya dos ideas distintas de que es el absoluto.
+        """
+        return self.get_parameter("default_frame").value
+
     def _publish_state(self):
         mode = self._mode()
         perms = self._permissions()
@@ -659,6 +733,8 @@ class ModeManager(Node):
         msg.estop_sw = self._estop_sw
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame
+        msg.work_origin = [float(v) for v in self._work_origin]
+        msg.work_origin_set = self._work_origin_set
         msg.status_message = self._status
 
         self._state_pub.publish(msg)

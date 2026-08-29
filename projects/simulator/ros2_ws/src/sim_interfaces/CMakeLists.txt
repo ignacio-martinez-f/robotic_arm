@@ -20,6 +20,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ToolState.msg"
   "msg/Heartbeat.msg"
   "msg/ArmFault.msg"
+  "msg/Alarm.msg"
+  "msg/ActiveAlarms.msg"
   "msg/ControllerBinding.msg"
   "msg/ControllerBindings.msg"
 

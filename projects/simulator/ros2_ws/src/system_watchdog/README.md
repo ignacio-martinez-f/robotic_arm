@@ -31,6 +31,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
+| `/active_alarms` | `sim_interfaces/ActiveAlarms` | **Latched.** Everything wrong right now, not just the worst. |
 | `/link_ok` | `std_msgs/Bool` | Is the arm reachable. |
 | `/estop_button` | `std_msgs/Bool` | **Latched.** The physical button. On change only. |
 | `/ui/event_log` | `sim_interfaces/EventLog` | |
@@ -178,6 +179,38 @@ Never "launch that node". A node that is wedged rather than dead is still
 holding its topics, and launching another on top gives two instances fighting
 over them — which has happened here once already, with `input_router`. One
 instruction covers both cases and cannot produce that.
+
+## It reports every condition, and raises one
+
+The checks used to be chained with `or`. That is a short circuit, so with the
+arm past its travel nobody ever asked whether a node had also gone quiet: the
+second condition was true, standing, and invisible to everyone. An interface
+asking "how many alarms are there" could only invent the answer.
+
+Now every check runs, and all of them are published on **`/active_alarms`**
+(`sim_interfaces/ActiveAlarms`, latched). What gets **raised** through
+`mode_manager/raise_alarm` is unchanged: still one, still the first in priority
+order — arm fault, then joint travel, then nodes — so the decision about whether
+the arm may move is made exactly as it was.
+
+```
+/active_alarms      everything wrong, for reporting        <- new
+raise_alarm         the first in priority, for deciding    <- unchanged
+```
+
+Keeping those apart is the point. A list is for a human reading a screen; a
+decision needs one answer, and the order that produces it was chosen for a
+reason — the arm being outside its travel outranks a node being quiet, because
+one is about the machine and the other about the software watching it.
+
+The topic is **latched**, so an interface that opens later still learns what is
+wrong, and an empty list is published as a real answer rather than by saying
+nothing.
+
+**The codes are not redefined in `Alarm.msg`.** `cause` and `severity` take
+`SystemState`'s `ALARM_*` and `SEVERITY_*`, which is where the state machine
+reads them. Two lists that have to agree for ever eventually do not, and a
+renumbered code would keep compiling while quietly meaning something else.
 
 ## Severity: what an alarm DOES
 

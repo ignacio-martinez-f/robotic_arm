@@ -55,7 +55,7 @@ from std_msgs.msg import Bool
 from std_srvs.srv import SetBool
 
 from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import (ArmFault, EventLog, Heartbeat as HeartbeatMsg,
+from sim_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog, Heartbeat as HeartbeatMsg,
                                 SystemState)
 from sim_interfaces.srv import RaiseAlarm, SimulateFault
 
@@ -146,6 +146,14 @@ class SystemWatchdog(Node):
 
         self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+
+        # Enclavado: una interfaz que abra mas tarde tiene que enterarse de lo
+        # que ya estaba mal, no esperar a que cambie algo.
+        self._pub_alarms = self.create_publisher(
+            ActiveAlarms, "/active_alarms",
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       history=HistoryPolicy.KEEP_LAST))
         # Latched: a mode_manager that starts later must learn the button is
         # down, and a topic that only speaks on change would leave it believing
         # the arm is safe to move.
@@ -284,11 +292,21 @@ class SystemWatchdog(Node):
 
         # Worst first: the arm being outside its travel outranks a node being
         # quiet, because one is about the machine and the other about the
-        # software watching it.
-        # Worst first. Tipping outranks everything: it is the one fault where
-        # waiting for another check to agree costs more than being wrong.
-        fault = (self._check_arm_fault() or self._check_joint_limits()
-                 or self._check_nodes(now))
+        # software watching it. Tipping outranks everything: it is the one fault
+        # where waiting for another check to agree costs more than being wrong.
+        #
+        # ALL of them are evaluated, not just up to the first hit. This used to
+        # be an `or` chain, and being a short circuit it meant that with the arm
+        # past its travel nobody ever asked whether a node had also gone quiet:
+        # the second condition was true, standing, and invisible. What gets
+        # RAISED is still the first in this order -- the decision about whether
+        # the arm may move is made exactly as before -- but what gets REPORTED
+        # is everything.
+        activas = [f for f in (self._check_arm_fault(),
+                               self._check_joint_limits(),
+                               self._check_nodes(now)) if f is not None]
+        self._publish_alarms(activas)
+        fault = activas[0] if activas else None
 
         if fault is None:
             self._strikes.clear()
@@ -473,6 +491,25 @@ class SystemWatchdog(Node):
                     "; ".join(degraded),
                     "revisa el detalle del nodo que reporta")
         return None
+
+    def _publish_alarms(self, activas):
+        """Lo que se ve mal ahora mismo, entero.
+
+        Se publica siempre, tambien cuando no hay nada: una lista vacia es una
+        respuesta -- no pasa nada -- y callarse no lo es. Enclavado, para que
+        una pantalla que abra despues se entere igual.
+        """
+        msg = ActiveAlarms()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.alarms = []
+        for cause, severity, detail, action in activas:
+            a = Alarm()
+            a.cause = cause
+            a.severity = severity
+            a.detail = detail
+            a.action = action
+            msg.alarms.append(a)
+        self._pub_alarms.publish(msg)
 
     def _raise(self, cause, severity, detail, action):
         if self._raised == cause and self._strikes.get(cause, 0) % 20 != 0:

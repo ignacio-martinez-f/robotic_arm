@@ -44,9 +44,16 @@ cuantos_activos() {   # cuantos_activos <paquete>   -> cuantas INSTANCIAS hay
     # el envoltorio `ros2 run` no lleva esa ruta. Medido con dos GUIs a la vez,
     # que es como se descubrio que hacia falta contarlas.
     #
-    # No vale para Gazebo: alli "gz sim" casa con el `sh -c` que lo lanza y con
-    # el proceso real, y son un solo Gazebo.
-    pgrep -c -f -- "/lib/$1/" 2>/dev/null || echo 0
+    # No vale para Gazebo: alli el patron casa con el sh que lo lanza y con el
+    # proceso real, y son un solo Gazebo.
+    #
+    # Sin el || echo 0 de antes: pgrep -c YA imprime un cero cuando no
+    # encuentra nada, y ademas sale con 1. El || anadia un segundo cero, la
+    # sustitucion daba dos lineas y la comparacion numerica reventaba. Solo se
+    # veia cuando faltaba un nodo, que es justo cuando tiene que funcionar.
+    local n
+    n=$(pgrep -c -f -- "/lib/$1/" 2>/dev/null)
+    echo "${n:-0}"
 }
 
 

@@ -40,6 +40,10 @@ QUIERO_RUTAS=1
 QUIERO_HERRAMIENTA=1
 SOLO_ESTADO=""
 PREGUNTAR=1
+# Con ventana por defecto. Es como se mira el brazo mientras no haya RViz
+# empotrado, y la propia GUI dice que "la ventana de Gazebo va aparte": arrancar
+# en headless hacia que esa frase fuese mentira.
+VENTANA_GZ=1
 
 ayuda() {
     echo "uso: $(basename "$0") [opciones]"
@@ -47,6 +51,7 @@ ayuda() {
     echo "  --gui | --mando | --ambos | --ninguno   que perifericos se quieren"
     echo "  --sin-rutas                            no levantar route_manager"
     echo "  --sin-herramienta                      no levantar tool_manager"
+    echo "  --sin-ventana                          Gazebo sin su ventana 3D"
     echo "  --estado                               solo decir que hay en pie"
     echo "  --ayuda"
     echo ""
@@ -66,6 +71,7 @@ while [ $# -gt 0 ]; do
         --ninguno)         PREGUNTAR="" ;;
         --sin-rutas)       QUIERO_RUTAS="" ;;
         --sin-herramienta) QUIERO_HERRAMIENTA="" ;;
+        --sin-ventana)     VENTANA_GZ="" ;;
         --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
         --ayuda|-h)        ayuda; exit 0 ;;
         *) echo "argumento no reconocido: $1  (prueba --ayuda)"; exit 1 ;;
@@ -186,7 +192,13 @@ if esta_activo_sim; then
     SALTADOS="$SALTADOS simulador"
 else
     echo "== Simulador (Gazebo + MoveIt2)"
-    ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false gz_args:="-s -r -v1 arm_world.sdf" >> "$LOG" 2>&1 &
+    # Sin gz_args se usa el del propio launch, que trae la ventana. Solo se
+    # pisa para pedir headless, que cuesta bastante menos maquina.
+    if [ -n "$VENTANA_GZ" ]; then
+        ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false >> "$LOG" 2>&1 &
+    else
+        ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false gz_args:="-s -r -v1 arm_world.sdf" >> "$LOG" 2>&1 &
+    fi
     espera=0
     until ros2 action list 2>/dev/null | grep -q move_action; do
         sleep 2; espera=$((espera + 2))

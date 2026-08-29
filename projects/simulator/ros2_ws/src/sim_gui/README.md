@@ -43,8 +43,22 @@ afternoons already.
 
 | Topic | For |
 |-------|-----|
-| `/system_state` | Everything in the header, the alarm, the permissions. |
+| `/system_state` | The mode, the alarm, the permissions, the link, the working frame. |
 | `/ui/event_log` | The log panel. Six nodes publish here. |
+| `/node_heartbeat` | Who is alive, behind the advanced toggle. **Shown, never judged.** |
+| `/execution_state` | What the arm is doing right now. |
+| `/active_alarms` | Every condition standing, for the count and the bubble. |
+| `/joint_states` | The joint readout. **Position only** — see below. |
+| TF | The TCP readout, `base_frame` to `tcp_frame`. |
+
+**Position only, never velocity or effort.** Gazebo publishes all three because
+it knows all three; the real arm can report none but the first. A panel that
+fills up in simulation and shows dashes on the bench is a panel that was
+designed against the simulator instead of against the machine.
+
+**The TCP comes from TF, not from arithmetic here.** The number on the screen
+then comes out of the same transform the planner used, so the two cannot
+disagree about where the arm is.
 
 **It can say "I do not know."** `/system_state` is republished on a heartbeat
 precisely so its absence is detectable; after `state_timeout` the header says so
@@ -62,6 +76,10 @@ arrived would be the screen inventing the safest-looking answer it has.
 | `translate_service` | `/sim_translator/translate` | Who renders what other nodes said. Absent is fine. |
 | `screenshot_path` | `""` | Photograph the window there and quit. For the docs. |
 | `screenshot_delay` | 6.0 | How long to let the system fill it in first. |
+| `base_frame` | `base_link` | What the TCP readout is measured **from**. |
+| `tcp_frame` | `end_efector` | And **to**. A parameter because the day a gripper arrives, the tip moves. |
+| `readout_rate` | 10.0 | Hz. Joints arrive far faster; a label repainted at that rate is not read, only felt. |
+| `heartbeat_timeout` | 4.0 | Silence before a node is shown as absent. Shown, not alarmed on. |
 
 **`screenshot_path` is how the figures in the documentation are made**, and how
 the layout gets checked on a machine with no capture tool — installing one to
@@ -110,17 +128,64 @@ both languages and the same placeholders in each.
 
 ## The layout, and the 3D that is not here yet
 
-Laid out like bCNC: **ribbon tabs** across the top choosing the working context,
-a **column of labelled groups** down the left with the state banner at the very
-top, the canvas filling the right, and the log along the bottom.
+Laid out like bCNC. Everything the operator touches is one column, at one width,
+and it is two pieces separated by a rule:
 
-The 3D view will be **RViz, embedded** — so that this is the *same program* on
-the bench as in simulation. **Gazebo stays a separate window on purpose**: it is
-the stand-in for looking at the real arm, and embedding it would make the
-simulator's screen differ from the one that ships.
+```
+ribbon      pestanas de contexto, y SU CONTENIDO SE DESPLAZA
+------------------------------------------------------------
+HOME  PONER CERO      permanentes: ni cambian de pestana
+PARO DE EMERGENCIA    ni se desplazan con el scroll
+registro
+comando
+```
 
-Worth knowing before designing a layout around it: RViz2 has no clean embeddable
-widget the way RViz 1 did. It is a reparented window or nothing.
+The canvas takes everything to the right.
+
+**The tab content scrolls; the window does not grow.** Without that, a panel
+appearing — an alarm, another readout — stretches the window, and the window
+ends up off the edge of the screen exactly when something has gone wrong, which
+is the worst possible moment to be chasing borders. The window decides its size;
+its content does not.
+
+**Everything below the rule is permanent**, and the stop is the reason. A stop
+you have to scroll to, or change tabs to reach, is not a stop. Once that block
+exists, HOME, the log and the command line belong in it too: they are orders to
+the machine, not to whichever context you happen to be looking at.
+
+**The command line reaches the whole vocabulary** without waiting for the panel
+that will one day wrap it: typing `goto ruta/p1` is the button that does not
+exist yet. It neither completes nor validates — the list of what exists belongs
+to `input_router`, and a second copy here would go stale in silence, offering a
+withdrawn order or hiding a new one. What you type is sent as it is, and if it
+does not exist the reason lands in the log. Up and down walk the history.
+
+## Alarms: a count that is always there, and the detail on demand
+
+The alarm box **occupies the same space whether or not there is anything to
+say**: nothing, a number, and a colour. Its background when there are none,
+yellow when everything standing is a notice, red when something is blocking, and
+darker red when a fault wants power cut — that last one is not "red like a
+refused route", and colouring it the same would say it was.
+
+Clicking opens a **non-modal** window with the code, the cause, the detail and
+the remedy for each one, scrollable, and it refreshes itself while it is open.
+
+**Non-modal is not a preference.** A modal dialog — or one with `Qt.Popup`,
+which grabs the mouse — eats the first click it is given: the operator would
+press the stop and only manage to close the alarm window. A stop that takes two
+clicks is not a stop.
+
+**The mode banner shows the code of the blocking one** (`ALARMA:7`) and opens
+the same window with just that alarm. In `ALARM` the question stops being "what
+is it doing" and becomes "which one", and the others — if there are others — are
+in their own box: "why will it not move" and "what else is going on" are
+different questions.
+
+The count comes from `/active_alarms`, which the watchdog publishes with **every
+condition it can see**, not only the one it raised. Counting what this window
+happened to have seen would make the number its own opinion, and two screens
+would disagree about how many alarms a machine has.
 
 ## Phases
 
