@@ -1,0 +1,37 @@
+"""The gamepad, and the joy_node that feeds it.
+
+They launch together because one without the other is useless, and because the
+package to use is not obvious: `joy`, never `joy_linux`. joy_linux does not
+reconnect over Bluetooth, so the pad dies silently the first time it sleeps.
+
+Nothing else depends on this launching. The system runs without a pad, and
+system_watchdog has gamepad_driver in its OPTIONAL list for that reason.
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    joy = LaunchConfiguration("joy")
+    profiles = LaunchConfiguration("profiles_file")
+
+    return LaunchDescription([
+        DeclareLaunchArgument("joy", default_value="true",
+                              description="lanzar tambien joy_node"),
+        DeclareLaunchArgument("profiles_file", default_value="",
+                              description="perfiles del mando; vacio = arbol externo"),
+        Node(
+            package="joy", executable="joy_node", name="joy_node",
+            condition=IfCondition(joy),
+            parameters=[{"autorepeat_rate": 20.0, "deadzone": 0.05}],
+        ),
+        Node(
+            package="gamepad_driver", executable="gamepad_driver",
+            name="gamepad_driver",
+            parameters=[{"profiles_file": profiles}],
+        ),
+    ])
