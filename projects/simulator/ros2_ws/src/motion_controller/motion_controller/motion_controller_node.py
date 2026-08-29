@@ -57,6 +57,7 @@ import rclpy
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
@@ -178,13 +179,22 @@ class MotionController(Node):
         # motions as hard as it can perform them one at a time.
         self.declare_parameter("default_velocity_scaling", 0.2)
         self.declare_parameter("default_acceleration_scaling", 0.2)
-        self.declare_parameter("jog_step_duration", 0.12)
-        # The speed a jog is allowed to reach. jog_step_duration alone is a
-        # FIXED time, which is fine while every increment is the same size and
-        # wrong the moment they are not: an incremental jog of 20 mm given the
-        # same 0.12 s as one of 1 mm is commanded twenty times faster. The
-        # duration now follows the distance, and this is what bounds it.
-        self.declare_parameter("jog_max_joint_speed", 0.5)   # [rad/s]
+        # THE LIMITS DECIDE HOW LONG A JOG TAKES. Nothing here prescribes a
+        # duration: the time comes out of the distance and these two bounds, so
+        # a small increment is quick because it is small and a large one takes
+        # longer because it has further to go. A fixed duration would do the
+        # opposite -- force every increment into the same time and therefore
+        # command whatever speed that implied.
+        #
+        # Deliberately below the arm's design limits, because a jog is what
+        # happens with a person standing next to the arm. A goal or a route runs
+        # against the design profile in joint_limits.yaml; this does not.
+        self.declare_parameter("jog_max_joint_speed", 0.5)    # [rad/s]
+        self.declare_parameter("jog_max_joint_accel", 1.0)    # [rad/s^2]
+        # A floor for VALIDITY, not for shaping: a trajectory point at time zero
+        # is an instantaneous jump, and the controller cannot act between its
+        # own update ticks anyway. One tick at 200 Hz.
+        self.declare_parameter("jog_min_duration", 0.005)
         # How long the JOG state survives the last increment. The stick emits at
         # around 25 Hz, so a gap this long means the operator let go rather than
         # that two increments happened to be spaced out. Without it the reported
@@ -207,9 +217,10 @@ class MotionController(Node):
         self._plan_attempts = g("planning_attempts").value
         self._def_vel = g("default_velocity_scaling").value
         self._def_acc = g("default_acceleration_scaling").value
-        self._jog_dt = g("jog_step_duration").value
+        self._jog_v = g("jog_max_joint_speed").value
+        self._jog_a = g("jog_max_joint_accel").value
+        self._jog_min_dt = g("jog_min_duration").value
         self._jog_linger = g("jog_idle_timeout").value
-        self._jog_max_speed = g("jog_max_joint_speed").value
         self._jog_min_r = g("jog_min_radius").value
         self._joint_names = list(g("joint_names").value)
 
@@ -272,7 +283,15 @@ class MotionController(Node):
         self._tool_client = self.create_client(ToolCommand, "/tool_manager/command",
                                                callback_group=cb)
 
-        self._playback_pub = self.create_publisher(PlaybackState, "/playback_state", 10)
+        # Latched, and published once at startup. It is a STATE, and a state
+        # that only speaks when it changes leaves whoever arrives later with
+        # nothing: a transport panel opened while the arm is idle was blank
+        # until somebody happened to run a route.
+        self._playback_pub = self.create_publisher(
+            PlaybackState, "/playback_state",
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       history=HistoryPolicy.KEEP_LAST))
 
         self._server = ActionServer(
             self, MoveToPosition, "move_to_position",
@@ -303,6 +322,7 @@ class MotionController(Node):
         self._hb = Heartbeat(self, callback_group=cb)
 
         self._publish_activity()
+        self._publish_playback()
         self.create_timer(1.0, self._publish_activity, callback_group=cb)
         # Fast enough that letting go of the stick feels immediate, cheap enough
         # to leave running: it does nothing unless a jog is expiring.
@@ -1152,12 +1172,9 @@ class MotionController(Node):
                     self._log(EventLog.LEVEL_WARN,
                               f"no se pudo calcular el jog ({self._jog_why})")
                 return
-            # Long enough that no joint has to exceed jog_max_joint_speed. A
-            # small increment still takes jog_step_duration and feels immediate;
-            # a large one takes proportionally longer instead of being flung.
             cur = self._current_positions() or targets
             reach = max((abs(t - c) for t, c in zip(targets, cur)), default=0.0)
-            dt = max(self._jog_dt, reach / max(self._jog_max_speed, 1e-6))
+            dt = self._jog_duration(reach)
 
             traj = JointTrajectory()
             traj.joint_names = list(self._joint_names)
@@ -1188,6 +1205,29 @@ class MotionController(Node):
             # not let go until the arm has finished the increment they asked for.
             self._jog_deadline = time.monotonic() + self._jog_linger
             self._jog_busy = False
+
+    def _jog_duration(self, reach):
+        """How long the furthest joint needs, given the speed and acceleration.
+
+        The shortest time that honours BOTH bounds, starting and ending at rest.
+        Short moves never reach the speed limit and are ruled by acceleration
+        alone; long ones cruise:
+
+            d <= v^2/a     triangular    t = 2*sqrt(d/a)
+            otherwise      trapezoidal   t = d/v + v/a
+
+        This is a TIME, not a profile. Shaping the motion inside it belongs to
+        the driver -- the controller here, the firmware on the real arm -- for
+        the same reason the braking ramp was taken out of this node. What this
+        must not do is hand the driver a deadline it can only meet by exceeding
+        the limits, which is exactly what a fixed duration does.
+        """
+        v, a = max(self._jog_v, 1e-6), max(self._jog_a, 1e-6)
+        if reach <= v * v / a:
+            t = 2.0 * math.sqrt(reach / a)
+        else:
+            t = reach / v + v / a
+        return max(t, self._jog_min_dt)
 
     def _jog_targets(self, msg: JogStep):
         """Joint values for one increment, resolved in the requested frame."""
