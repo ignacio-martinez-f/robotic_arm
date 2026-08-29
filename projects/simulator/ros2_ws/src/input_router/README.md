@@ -66,18 +66,16 @@ and being a little behind.
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `profiles_file` | external tree | Falls back to `$ARM_CONTROLLER_PROFILES`, then `~/tesis_robotic_arm/robotic_arm_external/simulator/controller_profiles.yaml`. |
-| `joy_topic` | `/joy` | |
-| `publish_rate` | 25.0 | Hz the jog is emitted at. |
-| `deadzone` | 0.15 | Rescaled, so usable travel still spans 0..1. |
-| `arm_button` | `PLAY` | The "menu" key on this pad. |
-| `disarm_timeout` | 30.0 | Seconds of quiet before it disarms itself. |
-| `linear_rate` | 0.05 | m/s at full deflection. |
-| `angular_rate` | 0.30 | rad/s at full deflection. |
-| `joint_rate` | 0.30 | rad/s at full deflection, joint space. |
+| `jog_sources` | `~/ui_jog`, `/gamepad_driver/jog` | One topic per peripheral. See below. |
 | `owner_hold` | 0.5 | How long the last source to jog keeps the arm. |
-| `button_debounce` | 0.25 | |
 | `teach_route` | `ensenada` | Route a keyboardless peripheral teaches into. |
+| `home_position` | clear of every limit | Where `home` goes. A parameter, not a taught point. |
+| `jog_step_mm` | 1.0 | What one `jog` press is worth. |
+| `jog_step_deg` | 1.0 | The same, for rotations and joints. |
+| `jog_step_warn_mm` | 20.0 | Past this a discrete jog is warned about, not refused. |
+
+Nothing here describes a device. Axis indices, button layouts, arming and
+profiles belong to the peripheral — see `gamepad_driver`.
 
 ## Two kinds of jog, because there are two kinds of gesture
 

@@ -34,7 +34,8 @@ mid-playback changes the **next** run instead of corrupting the one in progress.
 | `library_path` | external tree | Falls back to `$ARM_ROUTES_DIR`, then `~/tesis_robotic_arm/robotic_arm_external/simulator/routes`. |
 | `joint_names` | `joint_1..6` | |
 | `joint_state_timeout` | 2.0 | Seconds. Older than this and teaching is refused. |
-| `joint_limits_lower` / `_upper` | from the URDF | What `load_route` validates against. |
+| `joint_limits_lower` | from the URDF | What `load_route` validates against. |
+| `joint_limits_upper` | from the URDF | |
 
 Routes are **runtime data, not code**, so the library lives in the project's
 out-of-git external tree rather than beside the source.

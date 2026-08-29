@@ -18,7 +18,7 @@ destination and an increment are not the same kind of request.
 | **Commands** | services | mode, reference frame, teaching, route management |
 | **State** | `SystemState`, `PlaybackState`, `EventLog` | what is allowed, what is happening |
 | **Health** | `Heartbeat`, `ArmFault` | who is alive, and what the arm says is wrong |
-| **Input** | `ControllerBindings` | what each control on the pendant does right now |
+| **Input** | `ControllerBindings` | what each control on a peripheral does right now |
 
 A goal is planned, executed and reported on. A jog is throwaway: no plan, no
 result, and losing one is invisible. Folding them together would give both a

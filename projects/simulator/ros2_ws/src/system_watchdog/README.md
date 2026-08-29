@@ -57,17 +57,20 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `core_nodes` | `mode_manager`, `motion_controller` | Must be there. Absent is an alarm. |
-| `optional_nodes` | the other three | May simply not have been launched. |
+| `core_nodes` | `mode_manager`, `motion_controller`, `input_router` | Must be there. Absent is an alarm. |
+| `optional_nodes` | `route_manager`, `tool_manager`, `gamepad_driver` | May simply not have been launched. |
 | `restart_hint` | `""` | Appended to the remedy, if the deployment has one. |
 | `check_rate` | 2.0 | Hz. |
 | `heartbeat_timeout` | 3.0 | Silence before a node counts as gone. |
 | `joint_state_timeout` | 1.0 | Silence before the link counts as down. |
 | `startup_grace` | 20.0 | See below. |
 | `alarm_debounce` | 3 | Consecutive bad checks before raising. |
-| `joint_limits_lower` / `_upper` | from the URDF | What travel is checked against. |
+| `joint_limits_lower` | from the URDF | What travel is checked against. |
+| `joint_limits_upper` | from the URDF | |
+| `joint_names` | `joint_1..6` | |
 | `joint_limit_margin` | 0.02 | A joint parked on its stop is not a fault. |
 | `simulated_estop_button` | true | **The seam.** False with real hardware. |
+| `simulated_arm_faults` | true | The same seam for `/arm_fault`. |
 
 **`startup_grace` is not politeness.** `app.sh` brings the nodes up seconds
 apart, and alarming on one that has not been launched yet would make the system

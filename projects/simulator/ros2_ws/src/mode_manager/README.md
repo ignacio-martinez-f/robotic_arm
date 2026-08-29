@@ -91,7 +91,7 @@ authorised again 2.5 s after it comes back.
 `mode` is what the arm is doing **now**. `base_mode` is what it returns to when
 that ends: IDLE or TEACH.
 
-**A GUI or a pendant profile should key on `base_mode`.** Jogging inside a
+**An interface should key on `base_mode`, not `mode`.** Jogging inside a
 teaching session honestly reports `mode` JOG for as long as the arm moves, and
 an interface keyed on `mode` would tear its teach panel down and rebuild it on
 every nudge of the stick. `mode` belongs in the header; `base_mode` decides what
@@ -133,7 +133,7 @@ Two sources, one latch, and the standard decides how they compose.
 ```
 estop_latched   the stop itself. Survives its source; only rearm clears it.
 estop_hw        the physical button, mirrored from the arm. ROS never writes it.
-estop_sw        asked for from the GUI or the pendant.
+estop_sw        asked for by a peripheral: a screen, a pad, anything.
 ```
 
 **The latch is separate from its sources, because releasing the actuator must
@@ -165,11 +165,11 @@ fast**: the button is resolved in hardware, and a virtual stop is pressed by a
 human whose reaction time dwarfs a topic hop. By the time `/estop_button`
 arrives here the arm has already stopped; this node is doing bookkeeping.
 
-**The GUI and the pendant are deliberately not distinguished.** Nothing
-downstream cares which screen or which thumb it came from. The only distinction
+**Peripherals are deliberately not distinguished.** Nothing downstream cares
+which screen or which thumb it came from. The only distinction
 that matters is whether clearing it needs somebody to walk to the machine.
 
-**A stop button must work whether or not the pendant is armed**, and it must be
+**A stop button must work whether or not its peripheral is armed**, and it must be
 two services rather than one toggle: a toggle service would release the stop on
 a repeated or retried call, which is normal on a network. The *button* toggles,
 in `input_router` and the GUI; the service does not.

@@ -61,7 +61,11 @@ used by jogging and by the inheritance chain in routes.
 | `planning_time` | 5.0 | |
 | `default_velocity_scaling` | 0.2 | See below: blending, not caution, sets this. |
 | `default_acceleration_scaling` | 0.2 | |
-| `jog_step_duration` | 0.12 | Seconds given to one increment. |
+| `jog_max_joint_speed` | 0.5 | rad/s. With the next one, decides how long a jog takes. |
+| `jog_max_joint_accel` | 1.0 | rad/s². Deliberately below the design profile: a jog
+happens with somebody standing next to the arm. |
+| `jog_min_duration` | 0.005 | A floor for VALIDITY, not for shaping: one controller tick. |
+| `planning_attempts` | 5 | |
 | `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. See below. |
 | `jog_min_radius` | 0.02 | Below this the curvilinear angle degenerates. |
 | `joint_names` | `joint_1..6` | |
