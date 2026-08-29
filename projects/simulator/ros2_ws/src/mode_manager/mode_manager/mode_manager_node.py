@@ -517,7 +517,15 @@ class ModeManager(Node):
         # Rearming is for estops. An alarm has its own exit, so that clearing a
         # detected fault is never something that happens by reflex on the way
         # out of a stop.
-        if self._alarm_cause != SystemState.ALARM_NONE:
+        #
+        # A NOTICE does not count, and the difference is not academic: an
+        # optional node going away raises one, so with the old test -- any
+        # alarm at all -- closing a window and then pressing the stop left an
+        # arm that could not be rearmed until somebody cleared a notice about a
+        # window they had shut on purpose. A severity that restricts nothing
+        # must not restrict this either. `_permissions()` already reads it this
+        # way; this is the same question asked in the same words.
+        if self._blocking():
             res.success = False
             res.message = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}); "
                            "use clear_alarm")

@@ -437,17 +437,30 @@ class SystemWatchdog(Node):
         # operators to ignore alarms. The exception is the node that MOVES the
         # arm: with it gone, nothing is driving anything and stopping is moot,
         # but saying HALT keeps the reported state honest.
+        #
+        # AND LOSING AN OPTIONAL NODE ONLY WARNS. It holds no privilege over the
+        # arm: a screen or a pendant that goes away takes nothing with it, and
+        # `sim_gui` says so in its own first paragraph -- closing that window
+        # stops nothing. Blocking on it made closing the GUI leave the arm
+        # refusing every command, which is both a lie about the danger and the
+        # fastest way to teach an operator that alarms are noise. It is still
+        # reported, with the same detail, so the disappearance is never silent.
         restart = "reinicia la capa de aplicacion"
         if self._restart_hint:
             restart += f": {self._restart_hint}"
 
         if silent:
-            severity = (SystemState.SEVERITY_HALT
-                        if "motion_controller" in silent
-                        else SystemState.SEVERITY_BLOCK)
+            core_silent = [n for n in silent if n in self._core]
+            if "motion_controller" in core_silent:
+                severity = SystemState.SEVERITY_HALT
+            elif core_silent:
+                severity = SystemState.SEVERITY_BLOCK
+            else:
+                severity = SystemState.SEVERITY_NOTICE
+            accion = (restart + ", y revisa su log" if core_silent
+                      else "no bloquea nada; vuelve a lanzarlo cuando quieras")
             return (SystemState.ALARM_OTHER, severity,
-                    "dejo de responder: " + ", ".join(silent),
-                    restart + ", y revisa su log")
+                    "dejo de responder: " + ", ".join(silent), accion)
         if missing:
             return (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
                     "no esta corriendo: " + ", ".join(missing),

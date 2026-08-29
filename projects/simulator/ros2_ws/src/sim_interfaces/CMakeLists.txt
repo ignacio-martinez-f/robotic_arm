@@ -36,6 +36,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SetTool.srv"
   "srv/TriggerAction.srv"
   "srv/SimulateFault.srv"
+  "srv/Translate.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoute.action"

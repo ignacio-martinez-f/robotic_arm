@@ -1,0 +1,275 @@
+#!/bin/bash
+# launch_simulator.sh — Levanta el simulador del brazo: Gazebo + MoveIt2, la
+# capa de aplicacion, y los nodos que se elijan.
+#
+# Los perifericos SON opcionales de verdad: el sistema entero funciona sin
+# ninguno. Poder elegirlos no es un capricho de arranque, es la consecuencia de
+# que input_router sea una puerta -- una instalacion sin pantalla que reciba
+# ordenes por HTTP, o un equipo remoto por ssh, no quiere ni GUI ni mando.
+#
+# NO LEVANTA NADA QUE YA ESTE EN PIE
+# Un lanzador que arranca a ciegas deja dos GUIs hablando con el mismo brazo, o
+# dos motion_controller mandando a la vez, y el segundo no falla: se pelea con
+# el primero. Aqui cada nodo se comprueba antes, y lo que ya corre se deja como
+# esta y se dice.
+#
+# El efecto buscado es que para reiniciar algo haya que BAJARLO primero. Este
+# script no mata nada, nunca: eso es stop.sh. Asi no hay forma de relanzar
+# encima sin darse cuenta de que lo anterior seguia vivo.
+
+set -u
+
+# Rutas relativas al propio script: asi el lanzador se mueve con el repo y no
+# hay que tocar nada al llevarlo a otra maquina.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+WS="$REPO_ROOT/projects/simulator/ros2_ws"
+LOG=/tmp/arm_launch.log
+
+if [ ! -f "$WS/install/setup.bash" ]; then
+    echo "No encuentro el workspace compilado en:"
+    echo "   $WS/install"
+    echo "Compilalo antes:  cd $WS && colcon build --symlink-install"
+    exit 1
+fi
+
+# Que se quiere en pie. Los cuatro que el vigilante trata como opcionales.
+QUIERO_GUI=""
+QUIERO_MANDO=""
+QUIERO_RUTAS=1
+QUIERO_HERRAMIENTA=1
+SOLO_ESTADO=""
+PREGUNTAR=1
+
+ayuda() {
+    echo "uso: $(basename "$0") [opciones]"
+    echo ""
+    echo "  --gui | --mando | --ambos | --ninguno   que perifericos se quieren"
+    echo "  --sin-rutas                            no levantar route_manager"
+    echo "  --sin-herramienta                      no levantar tool_manager"
+    echo "  --estado                               solo decir que hay en pie"
+    echo "  --ayuda"
+    echo ""
+    echo "Sin opciones de periferico, pregunta."
+    echo ""
+    echo "Lo que ya este corriendo NO se toca ni se duplica. Para reiniciar"
+    echo "algo, bajalo primero:  $SCRIPT_DIR/stop.sh"
+    echo ""
+    echo "ARM_LANG=es|en   idioma con el que abre la interfaz (por defecto es)"
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --gui)             QUIERO_GUI=1; PREGUNTAR="" ;;
+        --mando)           QUIERO_MANDO=1; PREGUNTAR="" ;;
+        --ambos)           QUIERO_GUI=1; QUIERO_MANDO=1; PREGUNTAR="" ;;
+        --ninguno)         PREGUNTAR="" ;;
+        --sin-rutas)       QUIERO_RUTAS="" ;;
+        --sin-herramienta) QUIERO_HERRAMIENTA="" ;;
+        --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
+        --ayuda|-h)        ayuda; exit 0 ;;
+        *) echo "argumento no reconocido: $1  (prueba --ayuda)"; exit 1 ;;
+    esac
+    shift
+done
+
+if [ -n "$PREGUNTAR" ]; then
+    echo ""
+    echo "Que perifericos arranco?"
+    echo "  1) GUI y mando"
+    echo "  2) solo la GUI"
+    echo "  3) solo el mando"
+    echo "  4) ninguno   (para mandar ordenes desde otro sitio: ssh, HTTP...)"
+    echo ""
+    read -rp "Opcion [1/2/3/4]: " opcion
+    case "$opcion" in
+        1) QUIERO_GUI=1; QUIERO_MANDO=1 ;;
+        2) QUIERO_GUI=1 ;;
+        3) QUIERO_MANDO=1 ;;
+        4) ;;
+        *) echo "opcion no valida"; exit 1 ;;
+    esac
+fi
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+# El sufijo cambia en cada inicio de sesion grafica, asi que se descubre.
+XAUTH=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
+[ -n "$XAUTH" ] && export XAUTHORITY="$XAUTH"
+export DISPLAY="${DISPLAY:-:0}"
+export QT_QPA_PLATFORM=xcb
+
+# Los setup.bash de ROS leen variables sin definir, asi que `set -u` los mata
+# nada mas empezar. Se afloja solo para eso y se vuelve a apretar.
+set +u
+source /opt/ros/jazzy/setup.bash
+source "$WS/install/setup.bash"
+set -u
+
+source "$SCRIPT_DIR/nodos_comun.sh"
+
+# ---------------------------------------------------------------- estado
+NODOS_APP="mode_manager motion_controller input_router"
+NODOS_OPC="route_manager tool_manager gamepad_driver sim_gui sim_translator"
+
+estado() {
+    echo ""
+    echo "En pie ahora mismo:"
+    if esta_activo_sim; then
+        echo "   [si] simulador (Gazebo + MoveIt2)"
+    else
+        echo "   [no] simulador (Gazebo + MoveIt2)"
+    fi
+    for n in $NODOS_APP $NODOS_OPC system_watchdog; do
+        local cuantos
+        cuantos=$(cuantos_activos "$n")
+        if [ "$cuantos" -eq 0 ]; then
+            echo "   [no] $n"
+        elif [ "$cuantos" -eq 1 ]; then
+            echo "   [si] $n"
+        else
+            echo "   [!!] $n  -- $cuantos instancias, deberia haber una"
+        fi
+    done
+    echo ""
+}
+
+
+# Un nodo por tipo, o ninguno. Dos motion_controller no fallan: se pelean, y el
+# sintoma no se parece a la causa. Esto no lo arregla -- no mata nada, nunca --
+# pero lo dice antes de que alguien pase media tarde buscandolo.
+avisar_duplicados() {
+    local n cuantos hay=""
+    for n in $NODOS_APP $NODOS_OPC system_watchdog; do
+        cuantos=$(cuantos_activos "$n")
+        [ "$cuantos" -gt 1 ] && hay="$hay $n($cuantos)"
+    done
+    [ -z "$hay" ] && return 0
+    echo ""
+    echo "   AVISO: hay mas de una instancia de:$hay"
+    echo "   Deberia haber una de cada. Bajalo todo y relanza:"
+    echo "      $SCRIPT_DIR/stop.sh"
+    echo ""
+}
+
+if [ -n "$SOLO_ESTADO" ]; then
+    estado
+    avisar_duplicados
+    echo "Para bajarlo todo:  $SCRIPT_DIR/stop.sh"
+    exit 0
+fi
+
+# ---------------------------------------------------------------- arranque
+SALTADOS=""
+LEVANTADOS=""
+
+# levantar <paquete> <texto> <segundos de margen> -- <orden...>
+levantar() {
+    local paquete=$1 texto=$2 margen=$3
+    shift 4                       # descarta tambien el --
+    if esta_activo "$paquete"; then
+        echo "   ya en pie, no lo toco: $texto"
+        SALTADOS="$SALTADOS $paquete"
+        return 0
+    fi
+    echo "== $texto"
+    "$@" >> "$LOG" 2>&1 &
+    sleep "$margen"
+    LEVANTADOS="$LEVANTADOS $paquete"
+}
+
+: > "$LOG"
+avisar_duplicados
+echo ""
+
+if esta_activo_sim; then
+    echo "   ya en pie, no lo toco: simulador (Gazebo + MoveIt2)"
+    SALTADOS="$SALTADOS simulador"
+else
+    echo "== Simulador (Gazebo + MoveIt2)"
+    ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false gz_args:="-s -r -v1 arm_world.sdf" >> "$LOG" 2>&1 &
+    espera=0
+    until ros2 action list 2>/dev/null | grep -q move_action; do
+        sleep 2; espera=$((espera + 2))
+        if [ "$espera" -ge 120 ]; then
+            echo "   Gazebo/MoveIt no levantaron en 2 minutos. El log:"
+            tail -20 "$LOG"
+            exit 1
+        fi
+    done
+    LEVANTADOS="$LEVANTADOS simulador"
+fi
+
+# Orden: quien publica el estado primero, quien lo consulta despues.
+levantar mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
+
+if [ -n "$QUIERO_HERRAMIENTA" ]; then
+    levantar tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
+fi
+
+if [ -n "$QUIERO_RUTAS" ]; then
+    levantar route_manager "route_manager" 3 -- ros2 launch route_manager route_manager.launch.py
+fi
+
+levantar input_router "input_router" 3 -- ros2 run input_router input_router
+levantar motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=true
+
+if [ -n "$QUIERO_MANDO" ]; then
+    levantar gamepad_driver "mando" 3 -- ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
+fi
+
+if [ -n "$QUIERO_GUI" ]; then
+    # Va con la interfaz porque es de la interfaz: traduce lo que dicen los
+    # demas nodos para quien lo va a mostrar. Sin el, la GUI ensena el texto
+    # original y no pasa nada, asi que se lanza antes y sin esperarlo.
+    levantar sim_translator "traductor" 2 -- ros2 run sim_translator sim_translator
+
+    # El boton "reiniciar la capa" de las alarmas necesita saber como se
+    # reinicia ESTA instalacion. Se le pasa el propio script.
+    #
+    # El idioma sale del entorno y no de un fichero de ajustes escondido: quien
+    # quiera la interfaz en ingles pone ARM_LANG=en en su perfil y se acabo.
+    # Tambien se cambia en caliente desde el menu; esto solo decide con cual
+    # abre.
+    levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}"
+fi
+
+# ---------------------------------------------------------------- vigilante
+# El ultimo: juzga si los demas estan vivos, y arrancar antes seria juzgar un
+# sistema a medio levantar.
+#
+# Su lista de opcionales se construye MIRANDO lo que hay, no lo que se pidio:
+# un nodo que se quiso levantar y no arranco no debe figurar como esperado --
+# el vigilante alarmaria por su ausencia sin que nadie sepa que nunca llego.
+OPCIONALES=""
+for n in $NODOS_OPC; do
+    if esta_activo "$n"; then
+        if [ -z "$OPCIONALES" ]; then OPCIONALES="$n"; else OPCIONALES="$OPCIONALES,$n"; fi
+    fi
+done
+
+echo ""
+for n in $NODOS_APP; do
+    esta_activo "$n" || echo "   AVISO: $n no llego a arrancar. Mira $LOG"
+done
+
+if esta_activo system_watchdog; then
+    echo "   ya en pie, no lo toco: vigilante"
+    echo ""
+    echo "   OJO: conserva la lista de opcionales con la que arranco, que puede"
+    echo "   no ser la de ahora ($OPCIONALES). Si has cambiado la seleccion,"
+    echo "   bajalo todo y relanza:  $SCRIPT_DIR/stop.sh"
+    echo ""
+    echo "Levantados: ${LEVANTADOS:-nada}"
+    echo "Ya estaban:${SALTADOS:- nada}"
+    exit 0
+fi
+
+echo "Levantados: ${LEVANTADOS:-nada}"
+echo "Ya estaban:${SALTADOS:- nada}"
+echo ""
+echo "== Vigilante  (opcionales: [$OPCIONALES])"
+echo ""
+echo "Todo arriba. Ctrl+C para cerrar el vigilante; el resto sigue en marcha."
+echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
+echo ""
+ros2 run system_watchdog system_watchdog --ros-args -p optional_nodes:="[$OPCIONALES]"

@@ -1,0 +1,28 @@
+# Translate finished operator text into the language an interface is showing.
+#
+# The rest of the system does NOT take part in this. Nodes publish their
+# messages the way they always have -- already written, in whatever language
+# they were written in -- and nothing about `EventLog` or `SystemState` changes.
+# An interface that wants another language asks here; one that does not, does
+# not, and neither knows about the other.
+#
+# WHY THE INPUT IS FINISHED TEXT AND NOT A CODE
+# A code would be tidier to look up and would mean editing every message and
+# every node that fills one. This asks nothing of them: the cost lands here, as
+# a table keyed by what they already say. The price is that rewording a message
+# in its node quietly stops it matching -- so `known` says, per line, whether
+# this was recognised or passed through untouched. A miss is never an error and
+# never blocks: the caller shows the original, which is exactly what it would
+# have shown with no translator at all.
+#
+# BATCHED ON PURPOSE
+# Callers cache what they have already asked for, so the steady state costs
+# nothing: the heartbeat republishes the same handful of strings for ever. The
+# batch exists for the moment the operator switches language, when the whole
+# backlog has to be redrawn at once.
+
+string[] texts          # exactly as they arrived from the emitting node
+string language         # 'es', 'en', ... see `languages` on the translator
+---
+string[] texts          # same length and order as the request
+bool[] known            # false where the original was passed through unchanged
