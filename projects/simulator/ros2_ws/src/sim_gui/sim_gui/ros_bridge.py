@@ -25,6 +25,7 @@ IT REPORTS WHAT THE SYSTEM SAYS, NOT WHAT IT ASKED FOR
 """
 
 import math
+import os
 import queue
 
 from PyQt5.QtCore import QObject, pyqtSignal
@@ -39,8 +40,8 @@ from sensor_msgs.msg import JointState
 from tf2_ros import Buffer, TransformListener, TransformException
 
 from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import (ActiveAlarms, EventLog, ExecutionState,
-                               SystemState)
+from sim_interfaces.msg import (ActiveAlarms, ArmFault, EventLog,
+                               ExecutionState, SystemState)
 from sim_interfaces.msg import Heartbeat as HeartbeatMsg
 from sim_interfaces.srv import TriggerAction, Translate
 
@@ -118,6 +119,31 @@ class Bridge(Node):
         # texto tal cual: es la misma pantalla que habria sin traductor, asi
         # que su ausencia no es un fallo y no se reporta como tal.
         self.declare_parameter("translate_service", "/sim_translator/translate")
+        # Contra que se esta hablando. "sim" -> el programa se llama BARC Sim;
+        # vacio -> BARC, que es el nombre contra el brazo real. Es un parametro
+        # y no una constante porque este MISMO programa es el que se lleva al
+        # banco: escribir "simulador" en el codigo lo ataria a la mitad de su
+        # vida util.
+        self.declare_parameter("deployment", "")
+        # Como se llama la red del brazo, para poder decirle al operador a que
+        # conectarse. Es un parametro y no una constante porque el nombre de una
+        # red es un dato de la instalacion, no del programa.
+        self.declare_parameter("arm_network", "BrazoNet")
+        # Como se apaga esta instalacion. Vacios = no se ofrece la opcion, por
+        # lo mismo que `restart_command`: una instalacion que no ha dicho como
+        # se apaga no debe ser adivinada.
+        #
+        # Son SCRIPTS y no algo que haga un nodo. Bajar procesos es de scripts:
+        # el vigilante conoce nombres de nodo por sus latidos, no PIDs, y para
+        # matarlos tendria que hacer pkill por patron desde dentro -- que es la
+        # operacion que ya se llevo por delante una sesion ssh y a el mismo.
+        self.declare_parameter("stop_command", "")
+        self.declare_parameter("stop_gui_command", "")
+        # La vista 3D. Vacio o inexistente: la ventana funciona igual y se queda
+        # el aviso -- mirar el brazo es una comodidad, el estado y el paro no
+        # dependen de ella.
+        self.declare_parameter("rviz_config", self._config_por_defecto())
+        self.declare_parameter("embed_rviz", True)
         # De donde a donde se mide el TCP. Parametros y no constantes: el dia
         # que haya pinza, la punta deja de ser la brida y esto es lo unico que
         # cambia.
@@ -135,6 +161,12 @@ class Bridge(Node):
 
         self._restart_command = self.get_parameter("restart_command").value
         self._timeout = self.get_parameter("state_timeout").value
+        self._deployment = self.get_parameter("deployment").value
+        self._arm_network = self.get_parameter("arm_network").value
+        self._stop_command = self.get_parameter("stop_command").value
+        self._stop_gui_command = self.get_parameter("stop_gui_command").value
+        self._rviz_config = self.get_parameter("rviz_config").value
+        self._embed_rviz = self.get_parameter("embed_rviz").value
         self._language = self.get_parameter("language").value
         if self._language not in IDIOMAS:
             self.get_logger().warn(
@@ -160,6 +192,10 @@ class Bridge(Node):
                                  self._on_heartbeat, 20, callback_group=cb)
         self.create_subscription(ActiveAlarms, "/active_alarms",
                                  self._on_alarms, latched, callback_group=cb)
+        # Lo que el brazo dice de si mismo. En el simulador no habla nunca, asi
+        # que no hay fallos y las juntas salen sin nada reportado.
+        self.create_subscription(ArmFault, "/arm_fault",
+                                 self._on_arm_fault, 10, callback_group=cb)
 
         self._action = self.create_client(TriggerAction,
                                           self.get_parameter("action_service").value,
@@ -185,6 +221,12 @@ class Bridge(Node):
         # que es una pantalla disenada contra la maquina equivocada.
         self._joints = None
         self._latidos = {}
+        # EL ULTIMO fallo, no una lista: el contrato de /arm_fault lleva uno
+        # solo, y FAULT_NONE lo retira. El brazo no puede decir hoy que se
+        # hayan ido dos encoders a la vez, asi que esta pantalla tampoco lo
+        # dira. Cuando exista el firmware, la salud por junta merece un mensaje
+        # propio -- la interfaz ya la esta pidiendo.
+        self._fallo_brazo = None
         self._hb_timeout = self.get_parameter("heartbeat_timeout").value
         self.create_subscription(JointState, "/joint_states",
                                  self._on_joints, 10, callback_group=cb)
@@ -257,6 +299,9 @@ class Bridge(Node):
     def _on_alarms(self, msg):
         self.alarms_changed.emit(msg)
 
+    def _on_arm_fault(self, msg):
+        self._fallo_brazo = msg if msg.fault != ArmFault.FAULT_NONE else None
+
     def _on_heartbeat(self, msg):
         self._latidos[msg.node] = (self._ahora(), msg.status, msg.detail)
 
@@ -285,7 +330,12 @@ class Bridge(Node):
             return None
         # zip corta por el mas corto: si por lo que sea llegasen menos
         # posiciones que nombres, se muestran las que hay en vez de reventar.
-        return [(nombre, math.degrees(pos))
+        # Y con lo que el brazo haya dicho de cada una. `None` no es "buena":
+        # es "nadie ha dicho nada de ella", que es lo unico que se sabe.
+        fallo = self._fallo_brazo
+        return [(nombre, math.degrees(pos),
+                 fallo.fault if (fallo is not None and fallo.joint == nombre)
+                 else None)
                 for nombre, pos in zip(msg.name, msg.position)]
 
     def _lectura_tcp(self):
@@ -456,6 +506,40 @@ class Bridge(Node):
         if not self._ever_connected:
             return None
         return max(0.0, self._ahora() - self._last_state)
+
+    @property
+    def deployment(self):
+        return self._deployment
+
+    @property
+    def arm_network(self):
+        return self._arm_network
+
+    @staticmethod
+    def _config_por_defecto():
+        """La configuracion que se instala con el paquete, si esta."""
+        try:
+            from ament_index_python.packages import get_package_share_directory
+            return os.path.join(get_package_share_directory("sim_gui"),
+                                "config", "barc.rviz")
+        except Exception:
+            return ""
+
+    @property
+    def rviz_config(self):
+        return self._rviz_config
+
+    @property
+    def embed_rviz(self):
+        return self._embed_rviz
+
+    @property
+    def stop_command(self):
+        return self._stop_command
+
+    @property
+    def stop_gui_command(self):
+        return self._stop_gui_command
 
     @property
     def language(self):

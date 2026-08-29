@@ -29,10 +29,11 @@ simulator instead of against the machine.
 """
 
 import math
+import os
 import subprocess
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QFont, QFontMetrics
+from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QFont, QFontMetrics, QIcon
 from PyQt5.QtWidgets import (QAction, QActionGroup, QCheckBox, QComboBox,
                              QFrame, QGridLayout, QGroupBox, QHBoxLayout,
                              QLabel, QLineEdit, QMainWindow, QMessageBox,
@@ -40,7 +41,8 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QCheckBox, QComboBox,
                              QTabWidget, QTextEdit, QVBoxLayout, QWidget,
                              QDialog)
 
-from sim_interfaces.msg import EventLog, ExecutionState, Heartbeat, SystemState
+from sim_interfaces.msg import (Alarm, ArmFault, EventLog, Heartbeat,
+                                SystemState)
 
 from sim_gui.textos import IDIOMAS, NOMBRE_IDIOMA, t
 
@@ -67,11 +69,13 @@ ALARMAS = {
     SystemState.ALARM_DRIVER_FAULT: "al_driver",
 }
 
-ACTIVIDADES = {
-    ExecutionState.ACTIVITY_NONE: "act_ninguna",
-    ExecutionState.ACTIVITY_JOG: "act_jog",
-    ExecutionState.ACTIVITY_GOAL: "act_meta",
-    ExecutionState.ACTIVITY_ROUTE: "act_ruta",
+# Lo que el brazo dice del encoder de una junta. None -- nadie ha dicho nada --
+# sale como "ok" en gris, NO en verde: gris es "sin noticias", verde afirmaria
+# una comprobacion que no existe.
+ENCODER = {
+    ArmFault.FAULT_ENCODER_LOST: ("enc_perdido", "#a4161a"),
+    ArmFault.FAULT_ENCODER_BUS: ("enc_bus", "#a4161a"),
+    ArmFault.FAULT_DRIVER: ("enc_driver", "#a06000"),
 }
 
 # La severidad y su color. Los numeros NO van ordenados por gravedad -- HALT es
@@ -128,12 +132,74 @@ LOG_MAX = 500
 CMD_MAX = 100
 
 ANCHO_COLUMNA = 340
+# El icono va en la barra de menus, asi que se mide contra ella y no contra el
+# gusto de nadie: mas alto la estiraria, y una barra de menus mas alta por un
+# adorno es sitio robado a lo que si se usa.
+ALTO_ICONO_MENU = 18
 # El registro se mide en LINEAS, no en pixeles: ocho lineas siguen siendo ocho
 # en otra pantalla o con otro DPI, y un numero de pixeles no. Ocho bastan para
 # seguir lo que acaba de pasar; lo anterior no se pierde -- se desplaza, y el
 # registro entero sigue ahi. Todo lo que no ocupa esto se lo queda la pestana,
 # que es donde de verdad hace falta el sitio.
 LINEAS_REGISTRO = 8
+
+
+# Donde va la salida de lo que esta ventana le pide al sistema -- reiniciar la
+# capa, apagarlo. A un archivo y no a /dev/null: son ordenes que pueden fallar,
+# y una que falla en silencio deja al operador con la capa muerta y sin una
+# linea que explique por que.
+REGISTRO_ORDENES = "/tmp/barc_ordenes.log"
+
+
+def icono_del_programa():
+    """El icono del programa, en todos los tamanos que hay.
+
+    Se cargan TODOS y Qt elige el que le toque para cada sitio -- barra de
+    titulo, lista de ventanas, cambiador de aplicacion. Darle uno solo y dejar
+    que lo escale ensucia los bordes justo en los tamanos pequenos, que son los
+    que mas se miran.
+
+    Si falta el directorio, se devuelve un icono vacio y ya: quedarse sin icono
+    es cosmetico, y una interfaz que no arranca por eso lo seria mucho menos.
+    """
+    icono = QIcon()
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        carpeta = os.path.join(get_package_share_directory("sim_gui"), "icons")
+        for tamano in (16, 32, 48, 64, 128, 256, 512):
+            ruta = os.path.join(carpeta, "brazo6dof_%d.png" % tamano)
+            if os.path.exists(ruta):
+                icono.addFile(ruta, QSize(tamano, tamano))
+    except Exception:
+        pass
+    return icono
+
+
+class SinRueda(QComboBox):
+    """Un desplegable al que la rueda del raton no le cambia el valor.
+
+    AHORA MISMO NO LO USA NADIE, y esta aqui a proposito. Los selectores de
+    marco y sistema de coordenadas se van al menu de movimiento, que es quien
+    los va a usar; esta clase se va con ellos. Borrarla mientras tanto seria
+    tirar la leccion y volver a aprenderla con el primer QSpinBox del jog.
+
+    Dentro de un area que se desplaza, la rueda sobre un desplegable cambia SU
+    valor en vez de mover el panel. Aqui eso es cambiar de marco de referencia
+    sin querer -- y con el, el significado de todos los numeros de al lado --
+    por tener el raton encima mientras se busca otra cosa mas abajo.
+
+    No es un riesgo teorico: paso usandolo, y por eso esta esto.
+
+    El evento se IGNORA, no se consume: asi sube al area de scroll y el panel se
+    mueve, que es lo que se estaba pidiendo. Para cambiar el valor se abre el
+    desplegable y se elige, que es un gesto que nadie hace sin querer.
+
+    Lo mismo hara falta en la fase 2 para las casillas numericas del jog: un
+    QSpinBox tiene exactamente el mismo comportamiento con la rueda.
+    """
+
+    def wheelEvent(self, evento):
+        evento.ignore()
 
 
 def _mono(punto=9):
@@ -235,61 +301,82 @@ class Modo(QGroupBox):
 
 
 class Posicion(QGroupBox):
-    """Donde esta la punta, en el marco y el sistema que se elijan.
+    """Donde esta la punta. Una linea, y en coordenadas de maquina.
 
-    Compacta a proposito: aqui interesa saber donde esta, no operar con ello.
-    El detalle -- orientacion, incrementos, ir a un punto escrito -- es del menu
-    de movimiento, y meterlo aqui robaria sitio a lo que este menu si tiene que
-    decir, que es como esta el brazo.
+    Compacta a proposito: en este menu interesa saber DONDE esta, no operar con
+    ello. Elegir marco y sistema de coordenadas es del menu de movimiento, que
+    es quien va a usarlos -- tenerlos aqui invitaba a cambiarlos sin querer y
+    dejaba los numeros significando otra cosa sin que nada lo anunciase.
 
-    EL CERO DE TRABAJO NO ES SUYO. Lo pone el sistema y lo publica en
-    SystemState; esta ventana solo resta. Si fuese suyo, el mando y esta
-    pantalla estarian midiendo desde sitios distintos.
+    Se lee de TF y no se calcula aqui: el numero de la pantalla sale de la misma
+    transformada que usa el planificador, y no pueden discrepar sobre donde esta
+    el brazo.
     """
-
-    cambiada = pyqtSignal()
 
     def __init__(self):
         super().__init__()
-        self._lectura = None
+        self._referencia = ""
 
         col = QVBoxLayout(self)
-        col.setSpacing(3)
+        col.setSpacing(2)
 
-        selectores = QHBoxLayout()
-        selectores.setSpacing(4)
-        self._marco = QComboBox()
-        self._marco.addItems(["", ""])
-        self._marco.currentIndexChanged.connect(self.cambiada)
-        selectores.addWidget(self._marco, 1)
-        self._sistema = QComboBox()
-        self._sistema.addItems(["", "", ""])
-        self._sistema.currentIndexChanged.connect(self.cambiada)
-        selectores.addWidget(self._sistema, 1)
-        col.addLayout(selectores)
+        self._linea = QLabel()
+        self._linea.setFont(_mono(10))
+        col.addWidget(self._linea)
 
-        rejilla = QGridLayout()
-        rejilla.setHorizontalSpacing(6)
-        rejilla.setVerticalSpacing(1)
-        self._etiquetas, self._valores, self._unidades = [], [], []
-        for fila in range(3):
-            etiqueta = QLabel()
-            etiqueta.setStyleSheet("color: #666;")
-            etiqueta.setFont(_mono())
-            valor = QLabel()
-            valor.setFont(_mono(10))
-            valor.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            unidad = QLabel()
-            unidad.setStyleSheet("color: #666;")
-            unidad.setFont(_mono())
-            rejilla.addWidget(etiqueta, fila, 0)
-            rejilla.addWidget(valor, fila, 1)
-            rejilla.addWidget(unidad, fila, 2)
-            self._etiquetas.append(etiqueta)
-            self._valores.append(valor)
-            self._unidades.append(unidad)
-        rejilla.setColumnStretch(1, 1)
-        col.addLayout(rejilla)
+        self._nota = QLabel()
+        self._nota.setStyleSheet("color: #888; font-size: 8pt;")
+        col.addWidget(self._nota)
+
+        self.retraducir()
+
+    def mostrar(self, filas, nota):
+        """filas: [(etiqueta, valor, unidad)] o None si no hay lectura."""
+        if filas is None:
+            self._linea.setText(t("sin_dato"))
+            self._nota.setText(nota)
+            return
+        self._linea.setText("  ".join(
+            "%s %7.1f" % (nombre, numero) for nombre, numero, _ in filas)
+            + " " + filas[0][2])
+        self._nota.setText(nota)
+
+    def retraducir(self):
+        self.setTitle(t("grupo_posicion"))
+        if not self._linea.text():
+            self._linea.setText(t("sin_dato"))
+            self._nota.setText(t("sin_transformada"))
+
+
+class Juntas(QGroupBox):
+    """Donde esta cada junta, y que dice el brazo de su encoder.
+
+    POSICION, NO VELOCIDAD NI ESFUERZO. Gazebo publica las tres y el brazo real
+    solo puede reportar la primera; un panel que se llena en simulacion y se
+    vacia en el banco esta disenado contra la maquina equivocada.
+
+    Y el estado del encoder al lado, porque en el brazo real se puede
+    desconectar uno solo. En el simulador nadie reporta nada, asi que salen
+    todas iguales -- por el mismo motivo por el que el enlace no se cae si
+    Gazebo esta en pie.
+
+    «ok» SIGNIFICA QUE NADIE HA DICHO NADA. No que se haya comprobado. Y hoy el
+    brazo solo puede hablar de UNA junta a la vez: `/arm_fault` lleva un fallo,
+    no una lista. Cuando exista el firmware, la salud por junta merece un
+    mensaje propio; esta pantalla ya lo esta pidiendo.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self._filas = {}
+        self._orden = []
+
+        col = QVBoxLayout(self)
+        col.setSpacing(2)
+        self._rejilla = QGridLayout()
+        self._rejilla.setHorizontalSpacing(6)
+        self._rejilla.setVerticalSpacing(1)
+        col.addLayout(self._rejilla)
 
         self._nota = QLabel()
         self._nota.setStyleSheet("color: #888; font-size: 8pt;")
@@ -298,86 +385,52 @@ class Posicion(QGroupBox):
 
         self.retraducir()
 
-    # ---- lo que ha elegido el operador -------------------------------
-    def relativo(self):
-        return self._marco.currentIndex() == 1
+    def _fila(self, nombre, indice):
+        """Se crean segun llegan: los nombres los pone /joint_states, no esto."""
+        etiqueta = QLabel(nombre.replace("joint_", "J"))
+        etiqueta.setStyleSheet("color: #666;")
+        etiqueta.setFont(_mono())
+        valor = QLabel()
+        valor.setFont(_mono(10))
+        valor.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        grados = QLabel("°")
+        grados.setStyleSheet("color: #666;")
+        grados.setFont(_mono())
+        estado = QLabel()
+        estado.setFont(_mono(8))
+        self._rejilla.addWidget(etiqueta, indice, 0)
+        self._rejilla.addWidget(valor, indice, 1)
+        self._rejilla.addWidget(grados, indice, 2)
+        self._rejilla.addWidget(estado, indice, 3)
+        self._rejilla.setColumnStretch(1, 1)
+        self._rejilla.setColumnStretch(3, 1)
+        self._filas[nombre] = (valor, estado)
+        self._orden.append(nombre)
+        return self._filas[nombre]
 
-    def sistema(self):
-        return self._sistema.currentIndex()
-
-    # ---- pintado -----------------------------------------------------
-    def mostrar(self, filas, nota):
-        """filas: [(etiqueta, valor, unidad)] o None si no hay lectura."""
-        self._lectura = filas
-        if filas is None:
-            for etiqueta, valor, unidad in zip(self._etiquetas, self._valores,
-                                               self._unidades):
-                etiqueta.setText("")
+    def actualizar(self, lecturas):
+        """lecturas: [(nombre, grados, fallo_o_None), ...] o None."""
+        if not lecturas:
+            self._nota.setText(t("sin_juntas"))
+            for valor, estado in self._filas.values():
                 valor.setText(t("sin_dato"))
-                unidad.setText("")
-            self._nota.setText(nota)
+                estado.setText("")
             return
-        for i, (nombre, numero, unidad) in enumerate(filas):
-            self._etiquetas[i].setText(nombre)
-            self._valores[i].setText("%8.1f" % numero)
-            self._unidades[i].setText(unidad)
-        self._nota.setText(nota)
+        self._nota.setText(t("juntas_nota"))
+        for nombre, grados, fallo in lecturas:
+            fila = self._filas.get(nombre)
+            if fila is None:
+                fila = self._fila(nombre, len(self._orden))
+            valor, estado = fila
+            valor.setText("%7.2f" % grados)
+            clave, color = ENCODER.get(fallo, ("enc_ok", "#888888"))
+            estado.setText(t(clave))
+            estado.setStyleSheet("color: %s;" % color)
 
     def retraducir(self):
-        self.setTitle(t("grupo_posicion"))
-        # Cambiar los textos dispara currentIndexChanged; se bloquea para no
-        # pedir un repintado por cada item.
-        for combo, claves in ((self._marco, ("marco_abs", "marco_rel")),
-                              (self._sistema, ("coord_cart", "coord_cil",
-                                               "coord_esf"))):
-            i = combo.currentIndex()
-            combo.blockSignals(True)
-            for k, clave in enumerate(claves):
-                combo.setItemText(k, t(clave))
-            combo.setCurrentIndex(i)
-            combo.blockSignals(False)
-        self.cambiada.emit()
-
-
-class Actividad(QGroupBox):
-    """Que esta haciendo el brazo ahora mismo.
-
-    Es el dato que el banner resume en una palabra, con el detalle al lado: el
-    banner dice EJECUTANDO y esto dice cual ruta.
-    """
-
-    def __init__(self, ajeno):
-        super().__init__()
-        self._ajeno = ajeno
-        self._ultimo = None
-
-        col = QVBoxLayout(self)
-        col.setSpacing(2)
-        self._que = QLabel()
-        f = QFont()
-        f.setBold(True)
-        self._que.setFont(f)
-        col.addWidget(self._que)
-        self._detalle = QLabel()
-        self._detalle.setStyleSheet("color: #666;")
-        self._detalle.setWordWrap(True)
-        col.addWidget(self._detalle)
-
-        self.retraducir()
-
-    def actualizar(self, msg):
-        self._ultimo = msg
-        self._que.setText(t(ACTIVIDADES.get(msg.activity, "act_ninguna")))
-        self._detalle.setText(self._ajeno(msg.detail))
-        self._detalle.setVisible(bool(msg.detail))
-
-    def retraducir(self):
-        self.setTitle(t("grupo_actividad"))
-        if self._ultimo is not None:
-            self.actualizar(self._ultimo)
-        else:
-            self._que.setText(t("sin_dato"))
-            self._detalle.setVisible(False)
+        self.setTitle(t("grupo_juntas"))
+        if not self._filas:
+            self._nota.setText(t("sin_juntas"))
 
 
 class Nodos(QGroupBox):
@@ -419,80 +472,24 @@ class Nodos(QGroupBox):
         self.setTitle(t("grupo_nodos"))
 
 
-class Juntas(QGroupBox):
-    """Where each joint is, in degrees.
+class Enlace(QGroupBox):
+    """Si el brazo contesta, bajo que marco se conduce, y que hacer si no.
 
-    POSITION ONLY. Gazebo also publishes velocity and effort; the real arm
-    cannot report either, and a panel that fills up in simulation and empties on
-    the bench would be a panel designed against the wrong machine.
+    Sin enlace el sistema ya no autoriza nada -- de eso se encarga mode_manager,
+    no esta ventana -- asi que aqui no hace falta bloquear nada: hace falta
+    DECIR COMO ARREGLARLO. En el brazo real es normal empezar sin enlace, y no
+    pide mas accion que conectarse a su red y esperar.
+
+    El texto depende de contra que se este hablando. En el simulador un enlace
+    caido significa que Gazebo se fue, y mandar ahi al operador a buscar un WiFi
+    seria mandarle a por algo que no existe.
     """
 
-    def __init__(self):
-        super().__init__()
-        self._filas = {}
-        self._orden = []
-
-        col = QVBoxLayout(self)
-        col.setSpacing(2)
-        self._rejilla = QGridLayout()
-        self._rejilla.setHorizontalSpacing(6)
-        self._rejilla.setVerticalSpacing(1)
-        col.addLayout(self._rejilla)
-
-        self._nota = QLabel()
-        self._nota.setStyleSheet("color: #888; font-size: 8pt;")
-        col.addWidget(self._nota)
-
-        self.retraducir()
-
-    def _fila(self, nombre, indice):
-        """Se crean segun llegan: los nombres los pone /joint_states, no esto."""
-        etiqueta = QLabel(nombre.replace("joint_", "J"))
-        etiqueta.setStyleSheet("color: #666;")
-        etiqueta.setFont(_mono())
-        valor = QLabel()
-        valor.setFont(_mono(10))
-        valor.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        grados = QLabel("°")
-        grados.setStyleSheet("color: #666;")
-        grados.setFont(_mono())
-        # Dos columnas de tres: seis juntas en una tira vertical dejarian el
-        # panel mas alto que ancho para nada.
-        fila, columna = indice % 3, indice // 3
-        self._rejilla.addWidget(etiqueta, fila, columna * 3)
-        self._rejilla.addWidget(valor, fila, columna * 3 + 1)
-        self._rejilla.addWidget(grados, fila, columna * 3 + 2)
-        self._rejilla.setColumnStretch(columna * 3 + 1, 1)
-        self._filas[nombre] = valor
-        self._orden.append(nombre)
-        return valor
-
-    def actualizar(self, lecturas):
-        """lecturas: [(nombre, grados), ...] o None."""
-        if not lecturas:
-            self._nota.setText(t("sin_juntas"))
-            for valor in self._filas.values():
-                valor.setText(t("sin_dato"))
-            return
-        self._nota.setText("")
-        for nombre, grados in lecturas:
-            valor = self._filas.get(nombre)
-            if valor is None:
-                valor = self._fila(nombre, len(self._orden))
-            valor.setText("%7.2f" % grados)
-
-    def retraducir(self):
-        self.setTitle(t("grupo_juntas"))
-        if not self._filas:
-            self._nota.setText(t("sin_juntas"))
-
-
-class Enlace(QGroupBox):
-    """Whether the arm is answering, and under which frame it is being driven."""
-
-    def __init__(self):
+    def __init__(self, deployment, red):
         super().__init__()
         self._ultimo = None
+        self._deployment = deployment
+        self._red = red
         col = QVBoxLayout(self)
         col.setSpacing(2)
 
@@ -509,6 +506,14 @@ class Enlace(QGroupBox):
         self._edad = QLabel()
         self._edad.setStyleSheet("color: #888; font-size: 8pt;")
         col.addWidget(self._edad)
+
+        self._como = QLabel()
+        self._como.setWordWrap(True)
+        self._como.setStyleSheet(
+            "background: #fff3cd; color: #5c4400; border: 1px solid #d9a520;"
+            " border-radius: 3px; padding: 4px;")
+        self._como.setVisible(False)
+        col.addWidget(self._como)
 
         self.retraducir()
 
@@ -540,10 +545,20 @@ class Enlace(QGroupBox):
         # deja un hueco que parece que falta algo.
         self._boton.setText(t("paro_fisico"))
         self._boton.setVisible(st.estop_hw)
+        # Solo cuando falta: unas instrucciones de conexion permanentes son
+        # ruido el 99 % del tiempo y dejan de leerse para el 1 % que importa.
+        self._como.setText(self._como_conectar())
+        self._como.setVisible(not st.link_ok)
         self._marco.setText(t("marco_activo", f=st.active_frame))
+
+    def _como_conectar(self):
+        if self._deployment == "sim":
+            return t("enlace_como_sim")
+        return t("enlace_como_real", red=self._red)
 
     def retraducir(self):
         self.setTitle(t("grupo_enlace"))
+        self._como.setText(self._como_conectar())
         if self._ultimo is not None:
             self.actualizar(self._ultimo)
             return
@@ -552,6 +567,9 @@ class Enlace(QGroupBox):
         self._boton.setVisible(False)
         self._marco.setText("")
         self._edad.setVisible(False)
+        # Sin estado tampoco se sabe si hay enlace, asi que no se afirma que
+        # falte: se calla hasta que alguien lo diga.
+        self._como.setVisible(False)
 
 
 class Pulsable(QLabel):
@@ -745,6 +763,10 @@ class Paro(QPushButton):
 class Registro(QWidget):
     """What the system has been saying. Six nodes publish here.
 
+SE MUESTRA TODO, SIEMPRE. No hay filtro: ocho lineas caben de sobra en la
+    memoria de nadie, el resto se desplaza, y un selector que se queda puesto en
+    "solo errores" esconde justo la linea que explicaba el error.
+
     Two kinds of line land here and they are kept apart on purpose:
 
       de otro nodo   llega ya redactada y se guarda EL ORIGINAL, nunca lo que
@@ -763,19 +785,6 @@ class Registro(QWidget):
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(2)
-
-        barra = QHBoxLayout()
-        barra.setSpacing(4)
-        self._etiqueta = QLabel()
-        barra.addWidget(self._etiqueta)
-        self._nivel = QComboBox()
-        self._nivel.addItems(["", "", ""])
-        self._nivel.currentIndexChanged.connect(self._repintar)
-        barra.addWidget(self._nivel, 1)
-        self._limpiar = QPushButton()
-        self._limpiar.clicked.connect(self._vaciar)
-        barra.addWidget(self._limpiar)
-        col.addLayout(barra)
 
         self._vista = QTextEdit()
         self._vista.setReadOnly(True)
@@ -805,18 +814,9 @@ class Registro(QWidget):
         self._lineas.append(linea)
         if len(self._lineas) > LOG_MAX:
             del self._lineas[:len(self._lineas) - LOG_MAX]
-        if self._pasa(linea[0]):
-            self._escribir(*linea)
+        self._escribir(*linea)
 
     # ---- pintado -----------------------------------------------------
-    def _pasa(self, nivel):
-        i = self._nivel.currentIndex()
-        if i == 1:
-            return nivel in (EventLog.LEVEL_WARN, EventLog.LEVEL_ERROR)
-        if i == 2:
-            return nivel == EventLog.LEVEL_ERROR
-        return True
-
     def _escribir(self, nivel, fuente, texto, clave, fmt):
         etiqueta, color = NIVELES.get(nivel, ("niv_info", "#444444"))
         cuerpo = t(clave, **fmt) if clave else self._ajeno(texto)
@@ -839,24 +839,18 @@ class Registro(QWidget):
     def _repintar(self):
         self._vista.clear()
         for linea in self._lineas:
-            if self._pasa(linea[0]):
-                self._escribir(*linea)
+            self._escribir(*linea)
 
-    def _vaciar(self):
+    def vaciar(self):
+        """Vaciarlo es una orden de la ventana (`/clear`), no un boton.
+
+        Un boton ahi arriba se pulsa sin querer y se lleva por delante lo que
+        acababa de pasar. Escribir /clear no se hace sin querer.
+        """
         self._lineas = []
         self._vista.clear()
 
     def retraducir(self):
-        self._etiqueta.setText(t("reg_mostrar"))
-        self._limpiar.setText(t("reg_limpiar"))
-        # Cambiar los items dispara currentIndexChanged, que repinta. Se
-        # bloquea para repintar una sola vez y con el indice ya restaurado.
-        i = self._nivel.currentIndex()
-        self._nivel.blockSignals(True)
-        for k, clave in enumerate(("reg_todo", "reg_avisos", "reg_errores")):
-            self._nivel.setItemText(k, t(clave))
-        self._nivel.setCurrentIndex(i)
-        self._nivel.blockSignals(False)
         self._repintar()
 
 
@@ -900,26 +894,26 @@ class Comando(QWidget):
     escondiendo una nueva. Lo que se escribe se manda tal cual, y si no existe,
     el motivo aparece en el registro. Que input_router publique su vocabulario
     es lo que haria posible completar sin mentir.
+
+    LO QUE EMPIEZA POR / ES DE ESTA VENTANA y no sale de aqui. Son cosas de la
+    pantalla, no del brazo -- /clear vacia el registro -- y separarlas por el
+    prefijo evita la duda de si `clear` iba a borrar el log o una alarma.
     """
 
-    def __init__(self, enviar):
+    def __init__(self, enviar, local):
         super().__init__()
         self._enviar = enviar
+        self._local = local
         self._historial = []
 
         col = QVBoxLayout(self)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(2)
 
-        fila = QHBoxLayout()
-        fila.setSpacing(4)
-        self._etiqueta = QLabel()
-        fila.addWidget(self._etiqueta)
         self._linea = _Linea(self._historial)
         self._linea.setFont(_mono())
         self._linea.returnPressed.connect(self._mandar)
-        fila.addWidget(self._linea, 1)
-        col.addLayout(fila)
+        col.addWidget(self._linea)
         self.retraducir()
 
     def _mandar(self):
@@ -933,25 +927,46 @@ class Comando(QWidget):
         # ventana sabe de verdad. Si la orden se acepta se vera en el estado, y
         # si se rechaza, en el registro: aqui no se anuncia ninguna de las dos.
         self._linea.clear()
+        # La barra es de la ventana. Se mira ANTES de mandar nada, para que un
+        # /loquesea mal escrito no acabe pidiendole al brazo una orden que no
+        # existe: seria un rechazo correcto y una explicacion confusa.
+        if self._local(texto):
+            return
         accion, _, argumento = texto.partition(" ")
         self._enviar(accion, argumento.strip())
 
     def retraducir(self):
-        self._etiqueta.setText(t("cmd_etiqueta"))
         self._linea.setPlaceholderText(t("cmd_pista"))
         self._linea.setToolTip(t("cmd_ayuda"))
 
 
 class Lienzo(QFrame):
-    """Where RViz will go.
+    """El hueco de la vista 3D. En esta version, RViz va en ventana APARTE.
 
-    Empty and labelled rather than absent, so the layout is the real one from
-    the start: a 3D view that appears in phase two and shifts everything around
-    it is a layout nobody has actually looked at.
+    Empotrarlo desde Python no se puede, y esta medido: RViz2 no tiene bindings
+    -- `rviz_common` es C++ -- asi que solo quedaba reparentar su ventana X, y
+    el gestor se la lleva de vuelta a su propio marco en cuanto la sesion esta
+    sana. Parecio funcionar un rato porque mutter estaba averiado ese dia.
+
+    La otra via, un servidor X anidado (Xephyr), si empotra, pero cuesta ~150 %
+    de CPU y 20 fps contra los 12 % y 30 fps de RViz nativo: pierde la
+    aceleracion por hardware.
+
+    Lo correcto es un RenderPanel de rviz_common dentro de la ventana, y eso
+    exige C++. Probado: 8-12 % de CPU, hardware, y control sobre los displays
+    -- se puede apagar el arbol TF, cosa imposible con RViz en otro proceso.
+    Ese es el motivo de que esta GUI se este migrando y de que este modulo sea
+    temporal.
+
+    Mientras tanto: se lanza RViz al lado y se dice que va aparte, en vez de
+    fingir un empotrado que no ocurre.
     """
 
-    def __init__(self):
+    def __init__(self, config, lanzar):
         super().__init__()
+        self._config = config
+        self._proc = None
+
         self.setFrameShape(QFrame.StyledPanel)
         self.setStyleSheet("QFrame { background: #2b2b2b; }")
         col = QVBoxLayout(self)
@@ -961,8 +976,23 @@ class Lienzo(QFrame):
         col.addWidget(self._aviso)
         self.retraducir()
 
+        if lanzar and config and os.path.exists(config):
+            try:
+                self._proc = subprocess.Popen(
+                    ["rviz2", "-d", config],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                # No esta instalado. La ventana funciona igual: mirar el brazo
+                # es una comodidad, el estado y el paro no dependen de ella.
+                self._proc = None
+
+    def cerrar(self):
+        """RViz se lanzo desde aqui, asi que se va con esta ventana."""
+        if self._proc is not None and self._proc.poll() is None:
+            self._proc.terminate()
+
     def retraducir(self):
-        self._aviso.setText("%s\n\n%s" % (t("lienzo_titulo"), t("lienzo_nota")))
+        self._aviso.setText("%s\n\n%s" % (t("lienzo_titulo"), t("lienzo_aparte")))
 
 
 class Ventana(QMainWindow):
@@ -981,7 +1011,7 @@ class Ventana(QMainWindow):
 
         partido = QSplitter(Qt.Horizontal)
         partido.addWidget(self._columna())
-        self._lienzo = Lienzo()
+        self._lienzo = Lienzo(self._bridge.rviz_config, self._bridge.embed_rviz)
         partido.addWidget(self._lienzo)
         partido.setStretchFactor(1, 1)
         partido.setSizes([ANCHO_COLUMNA, 800])
@@ -1000,12 +1030,12 @@ class Ventana(QMainWindow):
         bridge.translations_ready.connect(self._repintar_ajeno)
         bridge.joints_changed.connect(self._juntas.actualizar)
         bridge.tcp_changed.connect(self._on_tcp)
-        bridge.activity_changed.connect(self._actividad.actualizar)
         bridge.nodes_changed.connect(self._on_nodes)
         bridge.alarms_changed.connect(self._on_alarms)
 
         # Se construye una vez y se esconde: crearlo en cada clic perderia el
         # sitio al que el operador lo haya movido.
+        self._condiciones = []
         self._dialogo = DialogoAlarmas(self,
                                        lambda: self._bridge.request("clear_alarm"),
                                        self._reiniciar_capa,
@@ -1017,6 +1047,16 @@ class Ventana(QMainWindow):
 
     # ------------------------------------------------------------------
     def _menus(self):
+        # El icono, a la izquierda de los menus y en su misma fila. El nombre no
+        # se repite aqui: ya lo lleva la barra de titulo, y decir dos veces lo
+        # mismo a dos centimetros gasta sitio sin anadir nada.
+        marca = QLabel()
+        marca.setContentsMargins(6, 0, 6, 0)
+        pixmap = icono_del_programa().pixmap(QSize(ALTO_ICONO_MENU, ALTO_ICONO_MENU))
+        if not pixmap.isNull():
+            marca.setPixmap(pixmap)
+        self.menuBar().setCornerWidget(marca, Qt.TopLeftCorner)
+
         self._m_archivo = self.menuBar().addMenu("")
         self._a_salir = QAction(self)
         self._a_salir.setShortcut("Ctrl+Q")
@@ -1092,7 +1132,7 @@ class Ventana(QMainWindow):
         self._registro = Registro(self._bridge.texto)
         col.addWidget(self._registro)
 
-        self._comando = Comando(self._bridge.request)
+        self._comando = Comando(self._bridge.request, self._comando_local)
         col.addWidget(self._comando)
         return w
 
@@ -1127,14 +1167,10 @@ class Ventana(QMainWindow):
 
         # El enlace y la actividad van antes que la posicion: este menu dice
         # como esta el brazo, y donde esta es secundario aqui.
-        self._enlace = Enlace()
+        self._enlace = Enlace(self._bridge.deployment, self._bridge.arm_network)
         col.addWidget(self._enlace)
 
-        self._actividad = Actividad(self._bridge.texto)
-        col.addWidget(self._actividad)
-
         self._posicion = Posicion()
-        self._posicion.cambiada.connect(self._refrescar_posicion)
         col.addWidget(self._posicion)
 
         self._juntas = Juntas()
@@ -1167,7 +1203,11 @@ class Ventana(QMainWindow):
         self.retraducir()
 
     def retraducir(self):
-        self.setWindowTitle(t("titulo"))
+        # Contra el simulador el programa se llama BARC Sim. No esta escrito
+        # aqui: lo dice `deployment`, porque este mismo programa es el que va a
+        # correr contra el brazo real.
+        clave = "titulo_sim" if self._bridge.deployment == "sim" else "titulo"
+        self.setWindowTitle(t(clave))
         self._m_archivo.setTitle(t("menu_archivo"))
         self._m_idioma.setTitle(t("menu_idioma"))
         self._a_salir.setText(t("menu_salir"))
@@ -1182,7 +1222,7 @@ class Ventana(QMainWindow):
         self._b_cero.setToolTip(t("cero_ayuda"))
         self._avanzado.setText(t("avanzado"))
 
-        for hijo in (self._modo, self._alarmas, self._enlace, self._actividad,
+        for hijo in (self._modo, self._alarmas, self._enlace,
                      self._posicion, self._juntas, self._nodos, self._paro,
                      self._registro, self._comando, self._lienzo,
                      self._dialogo):
@@ -1205,12 +1245,39 @@ class Ventana(QMainWindow):
         self._refrescar_posicion()
 
     def _on_alarms(self, msg):
-        self._activas = list(msg.alarms)
-        self._alarmas.actualizar(self._activas)
+        self._condiciones = list(msg.alarms)
+        self._refrescar_alarmas()
+
+    def _refrescar_alarmas(self):
+        """Lo que hay que atender: lo que pasa AHORA y lo que queda por borrar.
+
+        Son dos cosas distintas y hacen falta las dos. `/active_alarms` dice que
+        condiciones se ven en este instante; SystemState dice cual esta
+        LEVANTADA. Cuando una condicion se va -- se relanza el nodo que faltaba
+        -- la lista se vacia pero la alarma sigue en pie esperando un
+        clear_alarm, porque este sistema no da por visto un fallo solo porque
+        haya dejado de ocurrir.
+        
+        Alimentar el recuadro de la lista a secas hacia que dijese "sin
+        alarmas" con una alarma puesta y el brazo esperando que alguien la
+        borrase. Se muestran las dos, sin repetir la que este en ambas.
+        """
+        mostrar = list(self._condiciones)
+        st = self._ultimo
+        if st is not None and st.alarm_cause != SystemState.ALARM_NONE:
+            if not any(a.cause == st.alarm_cause for a in mostrar):
+                levantada = Alarm()
+                levantada.cause = st.alarm_cause
+                levantada.severity = st.alarm_severity
+                levantada.detail = st.alarm_detail
+                levantada.action = st.alarm_action
+                mostrar.append(levantada)
+        self._activas = mostrar
+        self._alarmas.actualizar(mostrar)
         # Si ya esta abierto, se refresca solo: una burbuja abierta que no se
         # entera de que la alarma cambio es peor que no tenerla.
         if self._dialogo.isVisible():
-            self._dialogo.mostrar(self._activas)
+            self._dialogo.mostrar(mostrar)
 
     def _ver_alarmas(self):
         self._dialogo.mostrar(self._activas)
@@ -1239,10 +1306,11 @@ class Ventana(QMainWindow):
         El panel y la esquina tienen que decir lo mismo; calcularlo dos veces
         es como acaban diciendo cosas distintas.
         """
-        relativo = self._posicion.relativo()
-        sistema = self._posicion.sistema()
-        origen = list(self._ultimo.work_origin) if self._ultimo is not None else [0, 0, 0]
-        puesto = self._ultimo is not None and self._ultimo.work_origin_set
+        # Absoluto y cartesiano, siempre. Elegir marco y sistema es del menu de
+        # movimiento, que es quien va a usarlos; aqui solo se dice donde esta.
+        # La maquinaria de convertir sigue existiendo -- `_coordenadas` -- y la
+        # usara ese menu cuando llegue.
+        relativo, sistema = False, CARTESIANO
 
         if self._tcp is None:
             self._posicion.mostrar(None, t("sin_transformada"))
@@ -1250,24 +1318,29 @@ class Ventana(QMainWindow):
             return
 
         referencia, x, y, z = self._tcp[0], self._tcp[1], self._tcp[2], self._tcp[3]
-        # El origen viaja en metros, como todo en el sistema; aqui se muestra en
-        # milimetros, como todo lo que lee el operador.
-        origen_mm = [v * 1000.0 for v in origen]
-
-        if relativo and not puesto:
-            # Relativo sin cero no es relativo a la base: es relativo a nada. Se
-            # ensena el absoluto y se dice, en vez de restar cero y dar un
-            # numero que parece de trabajo y no lo es.
-            filas = _coordenadas((x, y, z), [0, 0, 0], False, sistema)
-            nota = t("sin_cero")
-        else:
-            filas = _coordenadas((x, y, z), origen_mm, relativo, sistema)
-            nota = t("referido_a",
-                     f=t("marco_rel") if relativo else referencia)
+        filas = _coordenadas((x, y, z), [0, 0, 0], relativo, sistema)
+        nota = t("referido_a", f=referencia)
 
         self._posicion.mostrar(filas, nota)
         self._esquina.setText("  ".join(
             "%s %8.1f %s" % (nombre, numero, unidad) for nombre, numero, unidad in filas))
+
+    def _comando_local(self, texto):
+        """Las ordenes de la ventana. Devuelve True si la atendio ella.
+
+        No se reenvia lo que no reconoce: el prefijo / dice "esto es de la
+        pantalla", y mandarlo al brazo de todas formas convertiria una errata
+        en un rechazo de input_router, que explica otra cosa.
+        """
+        if not texto.startswith("/"):
+            return False
+        nombre = texto[1:].strip().lower()
+        if nombre == "clear":
+            self._registro.vaciar()
+            return True
+        self._registro.anadir_propia(EventLog.LEVEL_WARN, "cmd_local_no",
+                                     {"cmd": texto})
+        return True
 
     def _cero_pulsado(self):
         # Siempre poner, nunca quitar. Marcarlo otra vez lo redefine, que es lo
@@ -1281,6 +1354,8 @@ class Ventana(QMainWindow):
         self._paro.actualizar(st)
         # El cero puede haber cambiado, y con el lo que toca mostrar.
         self._refrescar_posicion()
+        # Y la alarma levantada es parte de lo que hay que atender.
+        self._refrescar_alarmas()
         self._barra_estado()
 
     def _on_connection(self, conectado):
@@ -1321,8 +1396,94 @@ class Ventana(QMainWindow):
         aviso.exec_()
         if aviso.clickedButton() is not si:
             return
-        subprocess.Popen(["bash", "-lc", cmd],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # A un archivo, NO a /dev/null. Esto es el remedio de una alarma: si
+        # falla, tirar su salida deja al operador con la capa muerta y sin una
+        # sola linea que diga por que. El fichero se sobreescribe en cada
+        # intento, que es el que interesa.
+        self._lanzar_desapegado(cmd)
+
+    def closeEvent(self, evento):
+        """Cerrar la ventana no es una sola cosa, asi que se pregunta.
+
+        Pasan por aqui la X y Archivo -> Salir, porque las dos acaban en
+        `close()`: una sola puerta, y no dos comportamientos segun por donde se
+        salga.
+
+        Cerrar TODO es lo normal al terminar de trabajar, asi que es la opcion
+        que arranca marcada. Pero el foco empieza en Cancelar: un Enter de mas
+        no debe apagar un sistema.
+        """
+        if not self._bridge.stop_command and not self._bridge.stop_gui_command:
+            # La instalacion no ha dicho como se apaga. Se cierra la ventana y
+            # ya: adivinar como bajar un sistema es peor que no ofrecerlo.
+            self._lienzo.cerrar()
+            evento.accept()
+            return
+
+        eleccion = self._preguntar_cierre()
+        if eleccion is None:
+            evento.ignore()
+            return
+        self._lienzo.cerrar()
+        if eleccion == "todo":
+            self._lanzar_desapegado(self._bridge.stop_command)
+        else:
+            self._lanzar_desapegado(self._bridge.stop_gui_command)
+        evento.accept()
+
+    def _preguntar_cierre(self):
+        """-> "todo", "gui", o None si se arrepiente."""
+        aviso = QMessageBox(self)
+        aviso.setWindowTitle(t("salir_titulo"))
+        aviso.setIcon(QMessageBox.Question)
+
+        texto = [t("salir_pregunta")]
+        st = self._ultimo
+        if st is not None and st.mode in (SystemState.MODE_JOG,
+                                          SystemState.MODE_MOVE,
+                                          SystemState.MODE_AUTO):
+            # Se avisa de lo que se sabe: el brazo esta haciendo algo. No se
+            # impide -- puede ser justo por eso por lo que se quiere cerrar --
+            # pero cerrar a ciegas encima de un movimiento en curso no.
+            texto.append("")
+            texto.append(t("salir_moviendo"))
+        aviso.setText("\n".join(texto))
+        aviso.setInformativeText("%s\n\n%s" % (t("salir_todo_que"),
+                                               t("salir_solo_que")))
+
+        botones = {}
+        if self._bridge.stop_command:
+            botones["todo"] = aviso.addButton(t("salir_todo"),
+                                              QMessageBox.AcceptRole)
+        if self._bridge.stop_gui_command:
+            botones["gui"] = aviso.addButton(t("salir_solo"),
+                                             QMessageBox.DestructiveRole)
+        cancelar = aviso.addButton(t("salir_cancelar"), QMessageBox.RejectRole)
+        # El foco arranca en Cancelar a proposito: la opcion por defecto es
+        # cerrar todo, pero por defecto no quiere decir que la dispare un Enter
+        # que iba a otra cosa.
+        aviso.setDefaultButton(cancelar)
+        aviso.exec_()
+
+        pulsado = aviso.clickedButton()
+        for clave, boton in botones.items():
+            if pulsado is boton:
+                return clave
+        return None
+
+    def _lanzar_desapegado(self, cmd):
+        """Arranca algo que va a matar a quien lo arranco.
+
+        `start_new_session` lo saca del grupo de procesos de esta ventana. Sin
+        eso, el script que viene a cerrar el sistema muere a la mitad cuando
+        muere su padre -- que es lo primero que el script hace.
+        """
+        try:
+            registro = open(REGISTRO_ORDENES, "w")
+        except OSError:
+            registro = subprocess.DEVNULL
+        subprocess.Popen(["bash", "-lc", cmd], stdout=registro,
+                         stderr=subprocess.STDOUT, start_new_session=True)
 
     def _acerca(self):
         # Lo mismo que arriba: `QMessageBox.about` trae un "OK" en ingles.

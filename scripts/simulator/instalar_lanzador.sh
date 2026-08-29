@@ -12,6 +12,13 @@
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+# Se apunta al icono del CODIGO FUENTE y no al instalado: `colcon build`
+# reconstruye install/ desde cero cuando le apetece, y un lanzador del
+# escritorio que se queda sin icono despues de compilar parece roto sin serlo.
+ICONO="$REPO_ROOT/projects/simulator/ros2_ws/src/sim_gui/icons/brazo6dof_256.png"
+[ -f "$ICONO" ] || ICONO=applications-engineering
 
 ESCRITORIO="$HOME/Desktop"
 [ -d "$HOME/Escritorio" ] && ESCRITORIO="$HOME/Escritorio"
@@ -21,12 +28,12 @@ cat > "$DESTINO" <<DESKTOP
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Simulador brazo
-Comment=Gazebo + MoveIt2 + capa de aplicacion; pregunta que perifericos arrancar
+Name=BARC Sim
+Comment=Bench Arm Remote Control (simulador): Gazebo + MoveIt2 y la capa de aplicacion
 Exec=bash -c "$SCRIPT_DIR/launch_simulator.sh; read -p 'Enter para cerrar...'"
 Path=$SCRIPT_DIR
 Terminal=true
-Icon=applications-engineering
+Icon=$ICONO
 Categories=Development;Engineering;
 Actions=Ambos;SoloGUI;SoloMando;Ninguno;Parar;
 

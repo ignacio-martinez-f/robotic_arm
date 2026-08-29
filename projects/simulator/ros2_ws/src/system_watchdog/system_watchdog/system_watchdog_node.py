@@ -52,7 +52,7 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPo
 
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
-from std_srvs.srv import SetBool
+from std_srvs.srv import SetBool, Trigger
 
 from sim_common.heartbeat import Heartbeat
 from sim_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog, Heartbeat as HeartbeatMsg,
@@ -87,6 +87,9 @@ class SystemWatchdog(Node):
         # One instruction covers both cases and cannot produce that.
         self.declare_parameter("restart_hint", "")
         self.declare_parameter("check_rate", 2.0)
+        # Cuanto dura la ventana de reinicio. Tiene que cubrir lo que tarda la
+        # capa en bajar y volver -- medido, unos 16 s -- con margen de sobra.
+        self.declare_parameter("restart_grace", 35.0)
         self.declare_parameter("heartbeat_timeout", 3.0)
         self.declare_parameter("joint_state_timeout", 1.0)
         # Nothing is judged during startup: app.sh brings the nodes up several
@@ -142,6 +145,8 @@ class SystemWatchdog(Node):
         self._link_ok = False
         self._strikes = {}            # cause -> consecutive bad checks
         self._raised = None           # the cause currently raised, or None
+        self._reinicio_hasta = 0.0    # hasta cuando un nodo ausente esta explicado
+        self._reinicio_empezo = False # si ya se ha visto irse a alguien
         self._estop_commanded = False
 
         self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
@@ -175,6 +180,10 @@ class SystemWatchdog(Node):
 
         self._alarm_cli = self.create_client(RaiseAlarm, "/mode_manager/raise_alarm",
                                              callback_group=cb)
+
+        # Quien va a reiniciar la capa lo dice ANTES de matar nada.
+        self.create_service(Trigger, "~/expect_restart",
+                            self._srv_expect_restart, callback_group=cb)
 
         if self._simulated_button:
             self.create_service(SetBool, "~/simulate_estop_button",
@@ -302,10 +311,48 @@ class SystemWatchdog(Node):
         # RAISED is still the first in this order -- the decision about whether
         # the arm may move is made exactly as before -- but what gets REPORTED
         # is everything.
-        activas = [f for f in (self._check_arm_fault(),
-                               self._check_joint_limits(),
-                               self._check_nodes(now)) if f is not None]
+        arm = self._check_arm_fault()
+        limites = self._check_joint_limits()
+        nodos = self._check_nodes(now)
+
+        activas = [f for f in (arm, limites, nodos) if f is not None]
+        # Se publica TODO, tambien durante un reinicio: la ventana calla la
+        # alarma, no el hecho.
         self._publish_alarms(activas)
+
+        if self._reiniciando(now):
+            if nodos is not None:
+                # Ya se fue alguien: el reinicio esta en marcha de verdad.
+                self._reinicio_empezo = True
+            elif self._reinicio_empezo:
+                # Y han vuelto todos: se acabo, y no hay por que seguir ciego el
+                # resto del plazo. El plazo es el limite de paciencia, no la
+                # duracion: dejarlo correr entero convertiria cada reinicio en
+                # medio minuto en el que un nodo puede morirse de verdad sin que
+                # nadie lo diga.
+                #
+                # Hace falta haber VISTO irse a alguien antes de dar el reinicio
+                # por terminado. Quien avisa lo hace ANTES de matar, asi que en
+                # esos primeros segundos siguen todos vivos: sin esta condicion
+                # la ventana se cerraba sola antes de que empezase lo que venia
+                # a cubrir, y la alarma volvia igual.
+                self._reinicio_hasta = 0.0
+                self._reinicio_empezo = False
+                self._log(EventLog.LEVEL_INFO,
+                          "la capa volvio; se vigila de nuevo")
+
+        if self._reiniciando(now) and nodos is not None:
+            # Alguien dijo que iba a reiniciar la capa, asi que un nodo que se
+            # calla ya esta explicado. Sin esto, el remedio de una alarma
+            # generaba otra: reiniciar mata los nodos, el vigilante los echa de
+            # menos y levanta una PARADA que bloquea el brazo justo despues de
+            # arreglarlo. Medido, no supuesto.
+            #
+            # Solo callan los nodos. Un vuelco o una junta fuera de recorrido
+            # durante un reinicio siguen siendo un vuelco y una junta fuera:
+            # que alguien reinicie software no explica que el brazo se caiga.
+            activas = [f for f in (arm, limites) if f is not None]
+
         fault = activas[0] if activas else None
 
         if fault is None:
@@ -491,6 +538,34 @@ class SystemWatchdog(Node):
                     "; ".join(degraded),
                     "revisa el detalle del nodo que reporta")
         return None
+
+    def _srv_expect_restart(self, req, res):
+        """Aviso de que la capa se va a reiniciar.
+
+        Lo llama quien esta a punto de matar nodos a proposito. No apaga la
+        vigilancia: las condiciones se siguen viendo y publicando, lo unico que
+        no pasa es que un nodo ausente se convierta en alarma mientras dure.
+
+        Es lo mismo que hara falta para distinguir cerrar una ventana de que se
+        muera: hoy este nodo no puede notar la diferencia, y por eso hay que
+        decirsela.
+
+        El plazo es un LIMITE DE PACIENCIA, no una duracion: la ventana se
+        cierra sola en cuanto todos vuelven a latir. Dejarla correr entera
+        convertiria cada reinicio en medio minuto en el que un nodo puede
+        morirse de verdad sin que nadie lo diga.
+        """
+        self._reinicio_hasta = (self.get_clock().now().nanoseconds / 1e9
+                                + self.get_parameter("restart_grace").value)
+        self._reinicio_empezo = False
+        self._log(EventLog.LEVEL_INFO,
+                  "reinicio anunciado: %.0f s sin alarmar por nodos ausentes"
+                  % self.get_parameter("restart_grace").value)
+        res.success, res.message = True, "aviso recibido"
+        return res
+
+    def _reiniciando(self, now):
+        return now < self._reinicio_hasta
 
     def _publish_alarms(self, activas):
         """Lo que se ve mal ahora mismo, entero.

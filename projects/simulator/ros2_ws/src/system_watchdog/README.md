@@ -48,6 +48,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
+| `~/expect_restart` | `std_srvs/Trigger` | "Voy a matar nodos a proposito." Ver abajo. |
 | `~/simulate_estop_button` | `std_srvs/SetBool` | Press or release the button by hand. **Simulator only.** |
 | `~/simulate_arm_fault` | `sim_interfaces/SimulateFault` | Make the arm report a fault. **Simulator only.** |
 
@@ -62,6 +63,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `optional_nodes` | `route_manager`, `tool_manager`, `gamepad_driver` | May simply not have been launched. |
 | `restart_hint` | `""` | Appended to the remedy, if the deployment has one. |
 | `check_rate` | 2.0 | Hz. |
+| `restart_grace` | 35.0 | Limite de paciencia de `expect_restart`, no su duracion. |
 | `heartbeat_timeout` | 3.0 | Silence before a node counts as gone. |
 | `joint_state_timeout` | 1.0 | Silence before the link counts as down. |
 | `startup_grace` | 20.0 | See below. |
@@ -211,6 +213,45 @@ nothing.
 `SystemState`'s `ALARM_*` and `SEVERITY_*`, which is where the state machine
 reads them. Two lists that have to agree for ever eventually do not, and a
 renumbered code would keep compiling while quietly meaning something else.
+
+## A deliberate restart is announced, because it cannot be told apart
+
+This node cannot see the difference between a node that crashed and one that
+somebody killed on purpose. Both look identical: the heartbeat stops.
+
+That turned the remedy into the disease. "Restart the application layer" is what
+almost every node alarm tells the operator to do — and doing it killed the
+nodes, this node missed them, and it raised a **HALT** that blocked the arm
+immediately after it had been fixed. Measured, not theorised: the log read
+
+```
+ALARMA parada (fault): dejo de responder:
+    motion_controller, input_router, route_manager
+```
+
+So whoever is about to kill nodes says so first, through **`~/expect_restart`**.
+`restart_app.sh` calls it before it kills anything.
+
+**It does not turn the watching off.** Conditions are still evaluated and still
+published on `/active_alarms`, so nothing is hidden. The only thing that stops
+is a missing node becoming an *alarm* while the window lasts.
+
+**Only nodes go quiet.** An arm fault or a joint outside its travel still alarms
+during a restart, and that is the point of doing it per-check instead of with a
+blanket mute: somebody restarting software does not explain the arm falling
+over.
+
+**The window closes when the layer comes back, not when the timer runs out.**
+`restart_grace` is a limit of patience, not a duration — letting it run out in
+full would turn every restart into half a minute in which a node could really
+die with nobody saying so.
+
+It closes only after it has **seen** somebody leave. The announcement arrives
+*before* the kill, so for the first seconds everything is still alive; without
+that condition the window shut itself before the thing it existed to cover had
+begun, and the alarm came back exactly as before. That bug survived one round of
+testing and was caught by the second half of the check — the half that asks
+whether an *unannounced* death still alarms.
 
 ## Severity: what an alarm DOES
 

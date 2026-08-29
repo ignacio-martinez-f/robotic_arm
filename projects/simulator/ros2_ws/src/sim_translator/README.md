@@ -54,6 +54,11 @@ string **once**, which turns "what is left to translate" into something that
 falls out of using the system rather than something you get by re-reading seven
 files.
 
+**El informe incluira nombres propios, y eso es normal.** Una ruta se llama
+`demo` y llega aqui dentro de `ExecutionState.detail`; el que pregunta no puede
+saber que es un nombre, y este nodo no puede traducirlo. Sale en la lista de
+"sin traducir" y ahi se queda: no se anaden nombres al catalogo.
+
 **A miss is never an error.** It is not a failed call, it does not block, and it
 does not warn the operator. The caller shows the original — exactly what it
 would have shown anyway.

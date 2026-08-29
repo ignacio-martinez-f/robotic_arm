@@ -1,4 +1,46 @@
-# sim_gui
+# sim_gui — EN RETIRADA, se sustituye por `barc_gui` (C++)
+
+**This package is being replaced and must not survive the port.** It stays only
+so that there is a working interface while `barc_gui` is written; when that one
+runs, this one comes out of the repository. Leaving it would ship an obsolete,
+incomplete second GUI that nobody maintains.
+
+## Why the port
+
+The 3D view cannot be embedded from Python, and it is not for want of trying:
+
+| route | CPU | fps | OpenGL | control of the displays |
+|---|---|---|---|---|
+| RViz reparented into a Qt widget | — | — | — | window manager takes it back |
+| RViz inside Xephyr | ~150 % | 19-21 | **software** | none: it is another process |
+| `rviz_common::RenderPanel`, in C++ | **8-12 %** | fluid | hardware | total |
+
+RViz2 has **no Python bindings** — `rviz_common` is C++ and there is nothing in
+`site-packages` — so the only route left from Python was reparenting its X
+window, and a healthy window manager pulls it straight back into its own frame.
+It appeared to work for an afternoon because mutter was broken that day.
+
+The nested-X-server route does embed, but loses hardware acceleration.
+
+The C++ route was measured with a throwaway probe: it compiled against Jazzy's
+installed `rviz_common` first try, ran at 8-12 %, and gives control over the
+displays themselves — the TF tree can be switched off from our own checkbox,
+which is impossible while RViz is a black box in another process.
+
+## What carries over, and what does not
+
+**The architecture is settled and does not change with the language**: it
+reports rather than echoes, it commands only through `input_router`, the stop is
+global and never disabled, alarms are counted from the system's own list, the
+name comes from `deployment`, and every visible string lives in one table.
+
+**Eleven of the twelve test suites do not care**: they drive the system over ROS
+and never import this package. Only `test_i18n.py` reaches inside, and its
+replacement belongs in Qt Test — which gains what the Python version could only
+approximate, since it can post real mouse and wheel events instead of calling
+the handlers by hand.
+
+---
 
 The operator interface. **A peripheral like any other**: it commands through
 `input_router` and reads the system's state from topics, and it holds no
@@ -46,10 +88,31 @@ afternoons already.
 | `/system_state` | The mode, the alarm, the permissions, the link, the working frame. |
 | `/ui/event_log` | The log panel. Six nodes publish here. |
 | `/node_heartbeat` | Who is alive, behind the advanced toggle. **Shown, never judged.** |
-| `/execution_state` | What the arm is doing right now. |
 | `/active_alarms` | Every condition standing, for the count and the bubble. |
 | `/joint_states` | The joint readout. **Position only** — see below. |
 | TF | The TCP readout, `base_frame` to `tcp_frame`. |
+
+**What Status shows, and what it deliberately does not.** The tab answers "how
+is the arm", not "where do I want to send it". So the TCP readout is one line in
+machine coordinates, and choosing a reference frame or a coordinate system
+belongs to the movement menu — the panel that will use them. Having the
+selectors here invited changing them by accident, and every number beside them
+then meant something else with nothing announcing it.
+
+There is no activity panel either. `mode_manager` **derives** the mode from the
+activity — `ACTIVITY_JOG` becomes `MODE_JOG`, `GOAL` becomes `MOVE`, `ROUTE`
+becomes `AUTO` — so it was the same fact written twice, and `status_message`
+already carries the detail under the banner.
+
+**The joints carry their encoder's state**, because on the real arm a single one
+can come loose. **"ok" in grey means the arm has reported nothing about that
+joint** — not that anything was verified. A green tick there would claim a check
+that does not exist.
+
+And today the arm can only speak about **one** joint at a time: `/arm_fault`
+carries one fault, not a list, cleared by `FAULT_NONE`. This screen shows
+exactly that and no more. When the firmware is written, per-joint health
+deserves a message of its own — this panel is already asking for it.
 
 **Position only, never velocity or effort.** Gazebo publishes all three because
 it knows all three; the real arm can report none but the first. A panel that
@@ -73,6 +136,12 @@ arrived would be the screen inventing the safest-looking answer it has.
 | `restart_command` | `""` | What "restart the layer" runs. Empty hides the button. |
 | `state_timeout` | 3.0 | Silence before the header admits it does not know. |
 | `language` | `es` | Which language it OPENS in. `es` or `en`. |
+| `deployment` | `""` | `sim` names the program **BARC Sim**; anything else names it **BARC**. |
+| `arm_network` | `BrazoNet` | The arm's network, so the window can say what to connect to. |
+| `stop_command` | `""` | What "close the whole system" runs. Empty offers nothing. |
+| `stop_gui_command` | `""` | What "this window only" runs. |
+| `rviz_config` | the packaged `barc.rviz` | The 3D view. Missing or empty leaves the placeholder. |
+| `embed_rviz` | true | Whether to bring RViz up at all. |
 | `translate_service` | `/sim_translator/translate` | Who renders what other nodes said. Absent is fine. |
 | `screenshot_path` | `""` | Photograph the window there and quit. For the docs. |
 | `screenshot_delay` | 6.0 | How long to let the system fill it in first. |
@@ -80,6 +149,38 @@ arrived would be the screen inventing the safest-looking answer it has.
 | `tcp_frame` | `end_efector` | And **to**. A parameter because the day a gripper arrives, the tip moves. |
 | `readout_rate` | 10.0 | Hz. Joints arrive far faster; a label repainted at that rate is not read, only felt. |
 | `heartbeat_timeout` | 4.0 | Silence before a node is shown as absent. Shown, not alarmed on. |
+
+## No link is a normal state on the bench, and it says what to do
+
+In simulation the link only drops if Gazebo dies. On the real arm, starting with
+no link is the ordinary case: the machine has not joined the arm's network yet.
+It needs no action beyond connecting and waiting.
+
+**The blocking is not this window's job and never was.** `mode_manager` stops
+authorising motion the moment `/link_ok` goes stale, so by the time the operator
+looks, nothing is permitted. What was missing was not a lock, it was an
+instruction — so the panel says how to fix it, in a box that appears only while
+the link is down. Permanent connection instructions are noise 99 % of the time
+and stop being read for the 1 % that matters.
+
+**What it says depends on `deployment`.** In the simulator a dead link means
+Gazebo went away, and sending the operator to look for a WiFi there is sending
+them after something that does not exist.
+
+`arm_network` is a parameter because the name of a network is a fact about the
+installation, not about the program. It is interpolated into a sentence that
+still translates.
+
+**One machine at a time.** The link assumes nothing else is driving the arm.
+There is no arbitration between two computers holding the same connection, and
+none is planned for the prototype: it is a fragile link that has been tested and
+works, and the assumption is that nobody starts a second one. If that ever stops
+being true, the place to fix it is the arm, not this window.
+
+**The name is a parameter, not a constant.** This same program is the one that
+goes to the bench, so writing "simulator" into the code would tie it to half its
+useful life. The launcher passes `deployment:=sim`; the bench launcher will pass
+nothing. Neither name is translated — a translated name is a different name.
 
 **`screenshot_path` is how the figures in the documentation are made**, and how
 the layout gets checked on a machine with no capture tool — installing one to
@@ -126,7 +227,7 @@ what another machine needs to clone and run. The cost of the dict is that
 nothing extracts strings automatically, so `comprobar()` checks every key has
 both languages and the same placeholders in each.
 
-## The layout, and the 3D that is not here yet
+## The layout
 
 Laid out like bCNC. Everything the operator touches is one column, at one width,
 and it is two pieces separated by a rule:
@@ -140,7 +241,7 @@ registro
 comando
 ```
 
-The canvas takes everything to the right.
+The canvas takes everything to the right: RViz lives there.
 
 **The tab content scrolls; the window does not grow.** Without that, a panel
 appearing — an alarm, another readout — stretches the window, and the window
@@ -159,6 +260,45 @@ exist yet. It neither completes nor validates — the list of what exists belong
 to `input_router`, and a second copy here would go stale in silence, offering a
 withdrawn order or hiding a new one. What you type is sent as it is, and if it
 does not exist the reason lands in the log. Up and down walk the history.
+
+## The 3D view: RViz2, inside this window
+
+**RViz2 has no Python bindings.** `rviz_common` is C++ and there is nothing in
+`site-packages`, so the ROS 1 route — embedding `librviz` as a Qt widget — does
+not exist here. What does work, measured on this machine, is reparenting its X
+window into a Qt container: `QWindow.fromWinId` plus `createWindowContainer`.
+
+**Verified against the X window tree, not a screenshot.** `widget.grab()` only
+paints what Qt paints, and an embedded window draws natively — so the container
+photographs blank whether or not the embedding worked. The check that means
+anything is:
+
+```
+Parent window id: 0xa0000d "BARC Sim"
+```
+
+**The window is found by PID, not by title.** The launcher can open an RViz of
+its own, and matching on the name would drag somebody else's window in here and
+leave it hostage inside this one.
+
+**Why RViz and not the Gazebo window.** This is the same view on the bench.
+Gazebo is the stand-in for looking at the real arm and does not exist there;
+embedding it would make the simulator's screen differ from the one that ships.
+
+**The config only looks.** `config/barc.rviz` carries Grid, RobotModel and TF,
+and its only tool is `MoveCamera`. No MotionPlanning panel, no Interact, no goal
+poses. That is not about saving space: an RViz that could command would be a
+second hand on the arm with nothing arbitrating between them, which is the one
+thing this system is built to avoid.
+
+**If RViz does not come up** — not installed, fails to start, takes too long —
+the placeholder stays and the window works exactly as before. Looking at the arm
+is a convenience; the state and the stop do not depend on it.
+
+**It is released on every exit path.** `closeEvent` covers the X and File →
+Quit, but not `app.quit()` — which is how the screenshot mode leaves — so the
+release hangs off `aboutToQuit`. Without that, an orphan RViz stayed alive with
+nowhere to draw itself.
 
 ## Alarms: a count that is always there, and the detail on demand
 
@@ -186,6 +326,59 @@ The count comes from `/active_alarms`, which the watchdog publishes with **every
 condition it can see**, not only the one it raised. Counting what this window
 happened to have seen would make the number its own opinion, and two screens
 would disagree about how many alarms a machine has.
+
+## Closing is two different things, so it asks
+
+The X and File → Quit both end in `close()`, so both meet the same question.
+One door: two behaviours depending on which way you left is how you end up with
+one path that asks and one that does not.
+
+| | |
+|---|---|
+| **The whole system** | Gazebo, MoveIt and every node. The usual thing when you have finished working. |
+| **This window only** | The arm and the rest keep running. The translator goes too — today it serves nothing else. |
+
+Closing everything is what you normally mean, so it is the option presented
+first. **The keyboard focus starts on Cancel** anyway: the usual choice being
+the usual choice does not mean an Enter aimed at something else should shut a
+system down.
+
+**If the arm is running**, the dialog says so. It does not refuse — wanting to
+close *because* something is running is a legitimate reason — but closing on top
+of a movement in progress should not happen by not noticing.
+
+**With no `stop_command` configured, nothing is asked**: the window closes and
+that is all. An installation that has not said how it shuts down should not be
+guessed at, exactly as with `restart_command`.
+
+## Why shutting down is a script and not a node
+
+The obvious idea is to ask `system_watchdog` — it already knows which nodes
+there should be. It is the wrong home, for three reasons.
+
+**It would make the observer an actor.** Today its only action is raising an
+alarm through `mode_manager`; it never touches a process. A bug in the watching
+logic currently costs a false alarm, not a dead system.
+
+**It could not do it anyway.** It knows node *names*, from heartbeats — not
+PIDs. Killing them means `pkill` by pattern from inside a node, which is the
+operation that has already taken down an SSH session and the watchdog itself
+when a pattern matched its own parameter list.
+
+**Something already does it, and it is tested.** `stop.sh` knows the exact
+patterns, kills in order (peripherals, then the application layer, then MoveIt,
+then Gazebo), checks nothing survived, and stops the daemon.
+
+**And neither "only the registered nodes" nor "everything".** Gazebo,
+`move_group`, `robot_state_publisher` and the `ros_gz` bridge do not heartbeat,
+so the registered ones are not enough; and a broad pattern on a bench that may
+be running a micro-ROS agent takes down what it should not. What `stop.sh` has
+is the right answer: **an explicit list of what this project starts.** The
+invariant worth keeping is that what the launcher brings up is what `stop.sh`
+brings down.
+
+**The script is launched detached** (`start_new_session`). Without it, a script
+whose first job is to kill its own parent dies halfway through doing it.
 
 ## Phases
 

@@ -37,7 +37,15 @@ NOMBRE_IDIOMA = {"es": "Espanol", "en": "English"}
 
 TEXTOS = {
     # -- ventana y menus -------------------------------------------------
-    "titulo":            ("Brazo robotico — simulador", "Robotic arm — simulator"),
+    # BARC: Bench Arm Remote Control. Contra el simulador se llama BARC Sim.
+    # Ninguno de los dos se traduce: son nombres, y un nombre traducido deja de
+    # ser el mismo nombre. Cual de los dos toca lo dice el parametro
+    # `deployment`, porque este MISMO programa es el que va a correr contra el
+    # brazo real -- escribir "simulador" en el codigo lo ataria a la mitad de
+    # su vida util.
+    "titulo":            ("BARC", "BARC"),
+    "titulo_sim":        ("BARC Sim", "BARC Sim"),
+    "titulo_largo":      ("Bench Arm Remote Control", "Bench Arm Remote Control"),
     "menu_archivo":      ("&Archivo", "&File"),
     "menu_salir":        ("&Salir", "&Quit"),
     "menu_idioma":       ("&Idioma", "&Language"),
@@ -53,6 +61,15 @@ TEXTOS = {
     "sin_dato":          ("--", "--"),
     "sin_transformada":  ("no llega la transformada", "no transform arriving"),
     "sin_juntas":        ("no llegan lecturas de junta", "no joint readings arriving"),
+    # "ok" en gris quiere decir QUE EL BRAZO NO HA REPORTADO NADA de esa junta,
+    # no que se haya comprobado que esta bien. Un tic verde afirmaria algo que
+    # el dato no sostiene.
+    "enc_ok":            ("ok", "ok"),
+    "enc_perdido":       ("sin lectura", "no reading"),
+    "enc_bus":           ("bus caido", "bus down"),
+    "enc_driver":        ("driver", "driver"),
+    "juntas_nota":       ("«ok» = el brazo no ha reportado nada de esa junta",
+                          "'ok' = the arm has reported nothing about that joint"),
     "referido_a":        ("respecto a {f}", "relative to {f}"),
     "marco_activo":      ("Marco de trabajo: {f}", "Working frame: {f}"),
     "sin_conexion":      ("SIN CONEXION", "NOT CONNECTED"),
@@ -60,6 +77,19 @@ TEXTOS = {
                           "no /system_state arriving: nobody is publishing it"),
     "enlace_ok":         ("Enlace con el brazo: OK", "Link to the arm: OK"),
     "enlace_no":         ("SIN ENLACE CON EL BRAZO", "NO LINK TO THE ARM"),
+    # Que hacer, y depende de contra que se hable. En el simulador un enlace
+    # caido significa que Gazebo se fue; decirle ahi al operador que conecte un
+    # WiFi seria mandarle a buscar algo que no existe.
+    "enlace_como_sim":   ("El simulador dejo de publicar las juntas. "
+                          "Revisa que Gazebo siga en pie.",
+                          "The simulator stopped publishing joint states. "
+                          "Check that Gazebo is still up."),
+    "enlace_como_real":  ("Conecta este equipo a la red del brazo ({red}) y "
+                          "espera a que enlace. Hasta entonces no se autoriza "
+                          "ningun movimiento.",
+                          "Connect this machine to the arm's network ({red}) "
+                          "and wait for the link. Until then no motion is "
+                          "authorised."),
     "permitido":         ("Permitido ahora mismo: {que}", "Allowed right now: {que}"),
     "permitido_nada":    ("nada", "nothing"),
     "permitido_scd":     ("se desconoce", "unknown"),
@@ -103,12 +133,7 @@ TEXTOS = {
     "al_enc_bus":        ("bus de encoders caido", "encoder bus down"),
     "al_driver":         ("driver apagado", "driver de-energised"),
 
-    # -- actividad, nodos, cero de trabajo -------------------------------
-    "grupo_actividad":   ("Actividad", "Activity"),
-    "act_ninguna":       ("parado", "holding"),
-    "act_jog":           ("jog", "jog"),
-    "act_meta":          ("meta", "goal"),
-    "act_ruta":          ("ruta", "route"),
+    # -- nodos, cero de trabajo ------------------------------------------
     "grupo_nodos":       ("Nodos", "Nodes"),
     "avanzado":          ("Avanzado", "Advanced"),
     "nodo_ok":           ("bien", "ok"),
@@ -145,17 +170,18 @@ TEXTOS = {
 
     # -- registro --------------------------------------------------------
     "grupo_registro":    ("Registro", "Log"),
-    "reg_mostrar":       ("Mostrar:", "Show:"),
-    "reg_todo":          ("todo", "everything"),
-    "reg_avisos":        ("avisos y errores", "warnings and errors"),
-    "reg_errores":       ("solo errores", "errors only"),
-    "reg_limpiar":       ("Limpiar", "Clear"),
     "niv_info":          ("info", "info"),
     "niv_aviso":         ("aviso", "warn"),
     "niv_error":         ("error", "error"),
 
     # -- lienzo ----------------------------------------------------------
     "lienzo_titulo":     ("Vista 3D (RViz)", "3D view (RViz)"),
+    "rviz_no_arranco":   ("RViz no arranco. El resto de la ventana funciona igual.",
+                          "RViz did not start. The rest of the window works anyway."),
+    "rviz_tardo":        ("RViz tardo demasiado en aparecer.",
+                          "RViz took too long to appear."),
+    "rviz_no_empotro":   ("RViz arranco pero no se pudo meter aqui.",
+                          "RViz started but could not be placed here."),
     "lienzo_nota":       ("la ventana de Gazebo va aparte:\n"
                           "es el equivalente a mirar el brazo real",
                           "the Gazebo window stays separate:\n"
@@ -163,13 +189,21 @@ TEXTOS = {
 
     # -- barra de estado -------------------------------------------------
     "esperando":         ("esperando al sistema...", "waiting for the system..."),
-    "cmd_etiqueta":      ("Comando:", "Command:"),
-    "cmd_pista":         ("home   ·   goto ruta/p1   ·   jog +z:5   ·   run_route ruta",
-                          "home   ·   goto route/p1   ·   jog +z:5   ·   run_route route"),
-    "cmd_ayuda":         ("Escribe una orden y Enter. Lo que no exista lo rechaza "
-                          "input_router y el motivo sale en el registro.",
-                          "Type an order and hit Enter. Anything that does not exist "
-                          "is refused by input_router, and the reason lands in the log."),
+    # Solo una palabra: es un texto de relleno, desaparece al escribir, y cuanto
+    # menos ocupe mas ancho queda para lo que se escribe.
+    "cmd_pista":         ("cmd", "cmd"),
+    "cmd_ayuda":         ("Escribe una orden y Enter: home, goto ruta/p1, "
+                          "jog +z:5, run_route ruta. "
+                          "Las que empiezan por / son de esta ventana y no "
+                          "llegan al brazo: /clear vacia el registro. "
+                          "Flechas arriba y abajo para el historial.",
+                          "Type an order and hit Enter: home, goto route/p1, "
+                          "jog +z:5, run_route route. "
+                          "Ones starting with / belong to this window and never "
+                          "reach the arm: /clear empties the log. "
+                          "Up and down walk the history."),
+    "cmd_local_no":      ("{cmd}: no es una orden de esta ventana",
+                          "{cmd}: not a command of this window"),
     "sin_estado":        ("sin estado del sistema", "no system state"),
     "marco":             ("marco {f}", "frame {f}"),
     "paro_fisico":       ("paro fisico pulsado", "physical stop pressed"),
@@ -192,15 +226,35 @@ TEXTOS = {
     "boton_si":          ("Si", "Yes"),
     "boton_no":          ("No", "No"),
     "boton_cerrar":      ("Cerrar", "Close"),
+    # -- cierre ----------------------------------------------------------
+    "salir_titulo":      ("Cerrar", "Closing"),
+    "salir_pregunta":    ("Que quieres cerrar?", "What do you want to close?"),
+    "salir_todo":        ("Todo el sistema", "The whole system"),
+    "salir_todo_que":    ("Baja Gazebo, MoveIt y todos los nodos. Es lo normal "
+                          "al terminar de trabajar.",
+                          "Brings down Gazebo, MoveIt and every node. The usual "
+                          "thing when you have finished working."),
+    "salir_solo":        ("Solo esta ventana", "This window only"),
+    "salir_solo_que":    ("El brazo y el resto del sistema siguen en marcha. "
+                          "Se cierra tambien el traductor, que hoy solo sirve "
+                          "a esta ventana.",
+                          "The arm and the rest of the system keep running. "
+                          "The translator closes too: today it serves only "
+                          "this window."),
+    "salir_cancelar":    ("Cancelar", "Cancel"),
+    "salir_moviendo":    ("EL BRAZO ESTA EN MARCHA. Cerrar ahora lo deja donde "
+                          "este, a medio movimiento.",
+                          "THE ARM IS RUNNING. Closing now leaves it wherever "
+                          "it is, mid-motion."),
     "acerca_titulo":     ("Acerca de", "About"),
-    "acerca_texto":      ("<b>Brazo robotico — simulador</b><br><br>"
+    "acerca_texto":      ("<b>BARC</b> &mdash; Bench Arm Remote Control<br><br>"
                           "Interfaz de operador. Es un periferico: manda por "
                           "<tt>input_router</tt> y lee el estado de los topics "
                           "del sistema, sin privilegio alguno sobre los "
                           "demas.<br><br>"
                           "No muestra lo que pide: muestra lo que el sistema "
                           "reporta.",
-                          "<b>Robotic arm — simulator</b><br><br>"
+                          "<b>BARC</b> &mdash; Bench Arm Remote Control<br><br>"
                           "Operator interface. It is a peripheral: it asks "
                           "through <tt>input_router</tt> and reads state from "
                           "the system's topics, with no privilege over any "

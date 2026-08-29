@@ -32,6 +32,15 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 
 LOG=/tmp/arm_launch.log
 
+# Se avisa al vigilante ANTES de matar. Sin esto, el remedio de una alarma
+# generaba otra: al reiniciar, los nodos desaparecen unos segundos, el vigilante
+# los echa de menos y levanta una PARADA que bloquea el brazo justo despues de
+# haberlo arreglado. No apaga la vigilancia -- las condiciones se siguen
+# publicando -- solo dice que un nodo ausente ya esta explicado.
+#
+# Si el vigilante no esta, esto falla y no pasa nada: no habria quien alarmase.
+timeout 10 ros2 service call /system_watchdog/expect_restart     std_srvs/srv/Trigger {} >/dev/null 2>&1 || true
+
 # Se anota ANTES de matar: es la unica forma de devolver la capa como estaba.
 HABIA_RUTAS=""; esta_activo route_manager && HABIA_RUTAS=1
 HABIA_HERRAMIENTA=""; esta_activo tool_manager && HABIA_HERRAMIENTA=1

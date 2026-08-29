@@ -12,13 +12,14 @@ from PyQt5.QtWidgets import QApplication
 
 import rclpy
 
-from sim_gui.main_window import Ventana
+from sim_gui.main_window import Ventana, icono_del_programa
 from sim_gui.ros_bridge import Bridge
 
 
 def main(args=None):
     rclpy.init(args=args)
     app = QApplication(sys.argv)
+    app.setWindowIcon(icono_del_programa())
 
     bridge = Bridge()
 
@@ -30,6 +31,12 @@ def main(args=None):
     # a estar el sistema entero en pie.
     ventana = Ventana(bridge)
     ventana.show()
+
+    # RViz se suelta salga la ventana por donde salga. `closeEvent` cubre la X y
+    # Archivo -> Salir, pero no `app.quit()` -- que es justo por donde sale el
+    # modo captura -- y ahi quedaba un RViz huerfano, vivo y sin sitio donde
+    # dibujarse.
+    app.aboutToQuit.connect(ventana._lienzo.cerrar)
 
     executor = rclpy.executors.MultiThreadedExecutor()
     executor.add_node(bridge)

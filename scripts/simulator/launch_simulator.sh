@@ -242,7 +242,7 @@ if [ -n "$QUIERO_GUI" ]; then
     # quiera la interfaz en ingles pone ARM_LANG=en en su perfil y se acabo.
     # Tambien se cambia en caliente desde el menu; esto solo decide con cual
     # abre.
-    levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}"
+    levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
 fi
 
 # ---------------------------------------------------------------- vigilante
