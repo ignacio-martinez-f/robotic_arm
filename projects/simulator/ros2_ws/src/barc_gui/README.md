@@ -268,11 +268,21 @@ grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás.
 
-El que está puesto se dibuja como una **lengüeta de carpeta** —raya negra
-arriba y a los lados, abajo nada— así que además de decir en cuál estás, dice
-hacia dónde: la pestaña se abre sobre el panel que se está viendo. Para que el
-lado que falta se note, la tira no lleva relleno inferior y el botón llega a su
-borde. Un
+El que está puesto se dibuja como una **lengüeta de carpeta**. Una raya negra
+de un píxel recorre la tira entera —es el borde de la página— y **se rompe bajo
+la pestaña activa**, que además lleva raya arriba y a los lados. El resultado es
+que la lengüeta y el panel son una superficie continua, y las demás pestañas
+quedan detrás de la línea: se ve cuál estás mirando y se ve que las otras están
+debajo.
+
+Esa raya se **dibuja a mano**, y no por gusto. Por hoja de estilos no sale:
+`border-bottom` en el `QToolBar` más `margin-bottom` negativo en el botón no
+funciona —la barra ignora el margen negativo, medido en una captura— y un
+`border-bottom` por botón deja la línea a trozos, cortada en los huecos y sin
+llegar al borde derecho. Pintarla son cuatro líneas y no depende del tema del
+escritorio.
+
+Un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás, y con las pestañas en la misma barra que Archivo o Ayuda no hay ni
 siquiera una pestaña levantada que lo insinúe.

@@ -5,8 +5,10 @@
 #include <QButtonGroup>
 #include <QDateTime>
 #include <QDialog>
+#include <QPainter>
 #include <QTabBar>
 #include <QToolBar>
+#include <QVBoxLayout>
 #include <QToolButton>
 #include <QApplication>
 #include <QCloseEvent>
@@ -44,6 +46,52 @@ constexpr int kAltoIconoMenu = 18;
  * una interfaz que no arranca por eso lo seria mucho menos.
  *
  */
+/// El borde de la pagina: una raya de un pixel que se rompe bajo la pestana
+/// puesta.
+/**
+ * Se dibuja A MANO porque por hoja de estilos no sale. Se intentaron dos vias
+ * y las dos fallan, asi que conviene no volver a gastarlas:
+ *
+ *   - `border-bottom` en el QToolBar mas `margin-bottom` negativo en el boton
+ *     marcado, para que lo tape. La barra IGNORA el margen negativo: medido en
+ *     una captura, el boton sigue acabando tres pixeles por encima de la raya.
+ *   - un `border-bottom` por boton, para que entre todos formen la raya. Deja
+ *     la linea a trozos: se corta en el hueco entre botones y no llega al
+ *     borde derecho de la ventana, donde ya no hay botones.
+ *
+ * Pintarla es cuatro lineas y no depende del estilo del escritorio.
+ */
+class LineaPagina : public QWidget
+{
+public:
+  LineaPagina(const std::vector<QToolButton *> & botones, QWidget * padre)
+  : QWidget(padre), botones_(botones)
+  {
+    setFixedHeight(1);
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override
+  {
+    QPainter pintor(this);
+    pintor.fillRect(rect(), QColor(0, 0, 0));
+    for (auto * b : botones_) {
+      if (!b->isChecked()) {
+        continue;
+      }
+      // El hueco va entre los bordes laterales de la lengueta, no encima de
+      // ellos: si se comieran, la pestana quedaria abierta por los lados y
+      // dejaria de leerse como una lengueta.
+      const int x = b->mapTo(window(), QPoint(0, 0)).x()
+        - mapTo(window(), QPoint(0, 0)).x();
+      pintor.fillRect(x + 1, 0, b->width() - 2, 1, palette().window());
+    }
+  }
+
+private:
+  std::vector<QToolButton *> botones_;
+};
+
 QIcon iconoDelPrograma()
 {
   QIcon icono;
@@ -151,27 +199,34 @@ void Ventana::construirMenus()
   barra->setFloatable(false);
   barra->setToolButtonStyle(Qt::ToolButtonTextOnly);
   barra->setStyleSheet(QStringLiteral(
-      // Sin relleno abajo, para que el boton llegue al borde de la tira: es lo
-      // que permite que a la pestana marcada le falte el lado de abajo y
-      // parezca que se abre hacia el panel, como la lengueta de una carpeta.
       "QToolBar { border: none; spacing: 2px; padding: 3px 2px 0px 2px; }"
       "QToolButton { padding: 5px 10px; border: 1px solid transparent;"
       "  border-radius: 3px; background: transparent; }"
       "QToolButton:hover { background: #e2e2e2; }"
-      // La marcada es una LENGUETA: raya negra arriba y a los lados, y abajo
-      // nada. Se probo antes con sombreado y con azul; esto dice lo mismo sin
-      // pintar nada, y ademas dice hacia donde -- la pestana se abre sobre el
-      // panel que se esta viendo.
+      // La marcada ROMPE esa raya. Su lado de abajo no falta: se pinta del
+      // color del fondo y baja un pixel de mas -- el margen negativo -- para
+      // tapar el borde de la pagina justo donde ella esta. Asi la pestana y el
+      // panel son una sola superficie continua y las demas se quedan detras,
+      // que es lo que hace una lengueta de carpeta.
+      //
+      // Pintar el fondo en vez de dejar el lado transparente importa: con
+      // transparente se veria la raya negra por debajo y la continuidad se
+      // rompe justo donde tiene que estar entera.
       "QToolButton:checked { background: palette(window);"
-      "  border: 1px solid #000000; border-bottom-color: transparent;"
+      "  border: 1px solid #000000; border-bottom-color: palette(window);"
       "  border-top-left-radius: 4px; border-top-right-radius: 4px;"
       "  border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; }"
       "QToolButton:checked:hover { background: palette(window); }"
       "QToolButton::menu-indicator { image: none; }"));
-  addToolBar(Qt::TopToolBarArea, barra);
-  // La barra de menus se esconde entera: dejarla vacia dejaria una franja gris
-  // encima de la tira sin nada dentro.
-  menuBar()->hide();
+  // La tira es la barra MAS la raya, pegadas y sin separacion, puestas donde
+  // iria la barra de menus. Asi la raya queda inmediatamente debajo de los
+  // botones y la lengueta puede romperla.
+  auto * tira = new QWidget();
+  auto * col_tira = new QVBoxLayout(tira);
+  col_tira->setContentsMargins(0, 0, 0, 0);
+  col_tira->setSpacing(0);
+  col_tira->addWidget(barra);
+  setMenuWidget(tira);
 
   // El icono, a la izquierda del todo y en la misma fila. El nombre no se
   // repite: ya lo lleva la barra de titulo.
@@ -240,6 +295,15 @@ void Ventana::construirMenus()
     contextos_.push_back(b);
   }
   contextos_[0]->setChecked(true);
+
+  // La raya va DESPUES de crear los botones: necesita saber cuales son para
+  // dejarle el hueco al que este puesto.
+  auto * linea = new LineaPagina(contextos_, tira);
+  col_tira->addWidget(linea);
+  for (auto * b : contextos_) {
+    connect(b, &QToolButton::toggled, linea,
+      [linea](bool) {linea->update();});
+  }
 
   // -------------------------------------------------------------- Extras
   // Lo que no es conducir el brazo pero se pide desde aqui. Hoy solo la
