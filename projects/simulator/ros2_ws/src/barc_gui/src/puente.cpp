@@ -49,6 +49,7 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   nodo_->declare_parameter<std::string>("stop_command", "");
   nodo_->declare_parameter<std::string>("stop_gui_command", "");
   nodo_->declare_parameter<std::string>("restart_command", "");
+  nodo_->declare_parameter<std::string>("gazebo_gui_command", "");
   nodo_->declare_parameter<std::string>("translate_service", "/sim_translator/translate");
   // De donde a donde se mide la punta. Parametros porque el banco y el
   // simulador pueden no llamar igual a sus marcos.
@@ -70,6 +71,7 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   parar_ = QString::fromStdString(nodo_->get_parameter("stop_command").as_string());
   parar_gui_ = QString::fromStdString(nodo_->get_parameter("stop_gui_command").as_string());
   reiniciar_ = QString::fromStdString(nodo_->get_parameter("restart_command").as_string());
+  gazebo_ = QString::fromStdString(nodo_->get_parameter("gazebo_gui_command").as_string());
 
   const QString codigo_idioma =
     QString::fromStdString(nodo_->get_parameter("language").as_string());

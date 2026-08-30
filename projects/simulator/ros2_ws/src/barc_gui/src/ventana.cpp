@@ -97,6 +97,15 @@ Ventana::Ventana(Puente * puente)
   esquina_->setFont(mono(9));
   statusBar()->addPermanentWidget(esquina_);
 
+  // A la derecha del todo, y en gris: es un dato de la maquina, no del brazo.
+  // Sirve para notar cuando la vista se atasca, que es justo cuando uno duda de
+  // si el brazo se ha parado o solo se ha parado el dibujo.
+  fps_ = new QLabel();
+  fps_->setFont(mono(9));
+  fps_->setStyleSheet(QStringLiteral("color: #888;"));
+  statusBar()->addPermanentWidget(fps_);
+  connect(vista_, &Vista::fpsCambio, this, &Ventana::alCambiarFps);
+
   retraducir();
 }
 
@@ -134,6 +143,15 @@ void Ventana::construirMenus()
   connect(a_salir_, &QAction::triggered, this, &Ventana::close);
   m_archivo_->addSeparator();
   m_archivo_->addAction(a_salir_);
+
+  // Extras: lo que no es conducir el brazo pero se pide desde aqui. Hoy solo
+  // la ventana de Gazebo; el sitio existe porque va a haber mas.
+  m_extras_ = menuBar()->addMenu(QString());
+  a_gazebo_ = m_extras_->addAction(QString());
+  connect(a_gazebo_, &QAction::triggered, this, &Ventana::abrirGazebo);
+  // Si la instalacion no ha dicho como se abre, no se ofrece. Igual que el
+  // apagado y el reinicio: no se adivina.
+  a_gazebo_->setEnabled(!puente_->ordenGazebo().isEmpty());
 
   m_ayuda_ = menuBar()->addMenu(QString());
   a_acerca_ = new QAction(this);
@@ -255,6 +273,10 @@ void Ventana::alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr e
   hay_estado_ = true;
   modo_->actualizar(ultimo_);
   enlace_->actualizar(ultimo_);
+  // El cero de trabajo lo pone el sistema, no esta ventana. Aqui solo se
+  // guarda para poder restarlo cuando el menu de movimiento pida relativo.
+  posicion_->ponerOrigen(ultimo_.work_origin[0] * 1000.0,
+    ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0);
   // El estado trae la alarma LEVANTADA, que puede no estar en /active_alarms.
   refrescarAlarmas();
 
@@ -373,6 +395,22 @@ void Ventana::alRecibirNodos(barc_gui::LecturaNodos nodos)
   enlace_->edad(puente_->segundosSinEstado());
 }
 
+void Ventana::alCambiarFps(double fps)
+{
+  fps_->setText(T("vista_fps").arg(fps, 0, 'f', 0));
+}
+
+void Ventana::abrirGazebo()
+{
+  // Se lanza desapegado y no se espera: es una ventana del simulador, no una
+  // orden al brazo. Cerrarla despues no para la simulacion -- el servidor sigue
+  // publicando /joint_states, que es lo unico que el vigilante mira -- asi que
+  // esto se puede abrir y cerrar tantas veces como haga falta.
+  registro_->anadirPropia(0, QStringLiteral("extras_gazebo_va"),
+    QString(), QString());
+  lanzarDesapegado(puente_->ordenGazebo());
+}
+
 void Ventana::alLlegarTraducciones()
 {
   // Solo lo que pinta texto ajeno. Repintar la ventana entera funcionaria
@@ -415,6 +453,9 @@ void Ventana::retraducir()
   m_archivo_->setTitle(T("menu_archivo"));
   m_idioma_->setTitle(T("menu_idioma"));
   a_salir_->setText(T("menu_salir"));
+  m_extras_->setTitle(T("menu_extras"));
+  a_gazebo_->setText(T("extras_gazebo"));
+  a_gazebo_->setToolTip(T("extras_gazebo_ayuda"));
   m_ayuda_->setTitle(T("menu_ayuda"));
   a_acerca_->setText(T("menu_acerca"));
   a_idioma_[static_cast<std::size_t>(t().idioma())]->setChecked(true);
@@ -439,6 +480,7 @@ void Ventana::retraducir()
   comando_->setPlaceholderText(T("cmd_pista"));
   comando_->setToolTip(T("cmd_ayuda"));
   vista_->retraducir();
+  posicion_->retraducir();
 
   avanzado_->setText(T("avanzado"));
 

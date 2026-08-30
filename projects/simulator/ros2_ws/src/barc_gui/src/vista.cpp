@@ -1,5 +1,6 @@
 #include "barc_gui/vista.hpp"
 
+#include <QDateTime>
 #include <QVBoxLayout>
 
 #include <rviz_common/display.hpp>
@@ -27,7 +28,10 @@ Vista::Vista(const std::string & marco_fijo, QWidget * padre)
   // Una tira fina y nada mas. La vista es para mirar el brazo, y cada control
   // que se le pone encima es sitio que deja de ser brazo.
   arbol_ = new QCheckBox();
-  arbol_->setChecked(true);
+  // Apagado al abrir. Con seis juntas el arbol tapa el modelo, y lo que se
+  // quiere ver nada mas abrir es el brazo: el arbol sirve para entender por que
+  // esta donde esta, que es una pregunta que se hace despues.
+  arbol_->setChecked(false);
   arbol_->setStyleSheet(QStringLiteral(
       "QCheckBox { color: #bbb; background: #2b2b2b; padding: 3px 6px; }"));
   connect(arbol_, &QCheckBox::toggled, this, &Vista::mostrarArbol);
@@ -83,7 +87,8 @@ bool Vista::arrancar()
     if (robot) {
       robot->subProp("Description Topic")->setValue("/robot_description");
     }
-    tf_ = gestor_->createDisplay("rviz_default_plugins/TF", "TF", true);
+    tf_ = gestor_->createDisplay(
+      "rviz_default_plugins/TF", "TF", arbol_->isChecked());
 
     // SIN ESTO LA VISTA ES UNA FOTO. En RViz el raton lo atiende la herramienta
     // activa; sin ToolManager los eventos del panel no van a ninguna parte y la
@@ -95,9 +100,18 @@ bool Vista::arrancar()
 
     gestor_->getViewManager()->setCurrentViewControllerType(
       "rviz_default_plugins/Orbit");
+    camaraIsometrica();
 
     montada_ = true;
     mostrarArbol(arbol_->isChecked());
+
+    // Se mide una vez por segundo. Mas a menudo daria un numero que baila y no
+    // se puede leer; menos, uno que llega tarde para notar un tiron.
+    cuadros_ = gestor_->getFrameCount();
+    medido_en_ = QDateTime::currentMSecsSinceEpoch();
+    reloj_fps_ = new QTimer(this);
+    connect(reloj_fps_, &QTimer::timeout, this, &Vista::medirFps);
+    reloj_fps_->start(1000);
     return true;
   } catch (const std::exception & e) {
     // Se pierde el dibujo, no el control: la interfaz sirve igual sin vista 3D,
@@ -108,6 +122,52 @@ bool Vista::arrancar()
     arbol_->setEnabled(false);
     return false;
   }
+}
+
+void Vista::camaraIsometrica()
+{
+  // El brazo de frente y en horizontal se ve plano: los eslabones se solapan y
+  // no se sabe cual esta delante. Desde una esquina y algo elevado se aprecia
+  // el volumen, que es para lo que sirve una vista 3D.
+  //
+  // Los angulos van en radianes. 45 grados de guinada y 35 de cabeceo son la
+  // isometrica de manual; el foco se sube 0,4 m para centrar el brazo en vez de
+  // su base.
+  auto * camara = gestor_->getViewManager()->getCurrent();
+  if (!camara) {
+    return;
+  }
+  auto poner = [camara](const char * nombre, double valor) {
+      if (auto * p = camara->subProp(nombre)) {
+        p->setValue(valor);
+      }
+    };
+  poner("Yaw", 0.785);
+  poner("Pitch", 0.615);
+  poner("Distance", 2.2);
+  // El foco es un vector, y sus componentes son propiedades hijas: ponerle una
+  // cadena "0;0;0.4" depende de como la parsee RViz, y esto no depende de nada.
+  if (auto * foco = camara->subProp("Focal Point")) {
+    if (auto * z = foco->subProp("Z")) {
+      z->setValue(0.4);
+    }
+  }
+}
+
+void Vista::medirFps()
+{
+  if (!gestor_) {
+    return;
+  }
+  const uint64_t ahora_cuadros = gestor_->getFrameCount();
+  const qint64 ahora_ms = QDateTime::currentMSecsSinceEpoch();
+  const qint64 pasado = ahora_ms - medido_en_;
+  if (pasado <= 0) {
+    return;
+  }
+  emit fpsCambio((ahora_cuadros - cuadros_) * 1000.0 / pasado);
+  cuadros_ = ahora_cuadros;
+  medido_en_ = ahora_ms;
 }
 
 void Vista::mostrarArbol(bool visible)
@@ -126,6 +186,11 @@ void Vista::soltar()
     return;
   }
   montada_ = false;
+  // El reloj primero: si sigue disparando mientras se destruye el gestor, mide
+  // cuadros de algo que ya no existe.
+  if (reloj_fps_) {
+    reloj_fps_->stop();
+  }
   // El orden importa y no es negociable: primero se para el bucle de pintado,
   // porque un frame a medio dibujar sobre un gestor ya destruido se lleva el
   // proceso por delante en el cierre -- que es una forma fea de terminar bien.
@@ -143,7 +208,7 @@ void Vista::retraducir()
   arbol_->setText(T("vista_arbol"));
   if (!montada_) {
     aviso_->setText(QStringLiteral("%1\n\n%2")
-      .arg(T("lienzo_titulo"), T("lienzo_aparte")));
+      .arg(T("lienzo_titulo"), T("vista_montando")));
   }
 }
 

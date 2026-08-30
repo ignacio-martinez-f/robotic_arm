@@ -20,6 +20,7 @@
 
 #include <QCheckBox>
 #include <QLabel>
+#include <QTimer>
 #include <QWidget>
 
 namespace rviz_common
@@ -61,8 +62,15 @@ public:
 
   void retraducir();
 
+signals:
+  /// Fotogramas por segundo, una vez por segundo. Salen del contador de
+  /// cuadros de RViz, no de una estimacion: es el numero de verdad.
+  void fpsCambio(double fps);
+
 private:
   void mostrarArbol(bool visible);
+  void medirFps();
+  void camaraIsometrica();
 
   QCheckBox * arbol_ {nullptr};
   QLabel * aviso_ {nullptr};
@@ -73,6 +81,10 @@ private:
   rviz_common::VisualizationManager * gestor_ {nullptr};
   rviz_common::Display * tf_ {nullptr};
   bool montada_ {false};
+
+  QTimer * reloj_fps_ {nullptr};
+  uint64_t cuadros_ {0};
+  qint64 medido_en_ {0};
 };
 
 }  // namespace barc_gui

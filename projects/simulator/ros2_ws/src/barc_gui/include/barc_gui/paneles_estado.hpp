@@ -33,6 +33,13 @@ namespace barc_gui
 
 class Pulsable;   // en ventana.hpp
 
+/// Los tres sistemas son los que definen JogStep y Waypoint.
+/**
+ * Si aqui se leyesen de otra manera, la pantalla y el brazo estarian hablando
+ * de puntos distintos.
+ */
+enum class Sistema {Cartesiano, Cilindrico, Esferico};
+
 /// Donde esta la punta. Una linea, y en coordenadas de maquina.
 /**
  * Compacta a proposito: en este menu interesa saber DONDE esta, no operar con
@@ -48,12 +55,28 @@ public:
   PanelPosicion();
   /// Devuelve la misma linea que pinta, para que la esquina no la recalcule.
   QString mostrar(const LecturaTcp & tcp);
+  /// Bajo que marco y en que sistema se estan leyendo los numeros.
+  /**
+   * Aqui NO se elige: se ensena. Elegir es del menu de movimiento, que es quien
+   * va a usarlos. Tenerlo como desplegable en esta pestana invitaba a cambiarlo
+   * sin querer y dejaba los numeros de al lado significando otra cosa sin que
+   * nada lo anunciase -- paso usandolo. Ensenarlo si hace falta: sin la
+   * etiqueta, tres numeros a secas no dicen respecto a que estan medidos.
+   */
+  void ponerModo(bool relativo, Sistema sistema);
+  /// El cero de trabajo, que lo pone el SISTEMA y no esta ventana: aqui se
+  /// resta y nada mas.
+  void ponerOrigen(double x, double y, double z);
   void retraducir();
 
 private:
   QLabel * linea_ {nullptr};
   QLabel * nota_ {nullptr};
+  QLabel * modo_ {nullptr};
   LecturaTcp ultima_;
+  bool relativo_ {false};
+  Sistema sistema_ {Sistema::Cartesiano};
+  double origen_[3] {0.0, 0.0, 0.0};
 };
 
 /// Donde esta cada junta, y que dice el brazo de su encoder.

@@ -1,13 +1,13 @@
 El icono del programa.
 
-Variante:  15_real_sombra  (render realista con sombra proyectada)
-Original:  CAD/CAD_Final/STL/logo/iconos/realista/15_real_sombra/
+Variante:  13_real_naranjo  (render realista, cuerpo naranja)
+Original:  CAD/CAD_Final/STL/logo/iconos/realista/13_real_naranjo/
 
 Los nombres aqui son NEUTROS a proposito: no llevan el nombre de la variante.
 Probar otra es sobreescribir estos archivos, no editar codigo ni el .desktop.
 Si se cambia, actualiza la linea "Variante" de arriba y nada mas.
 
-El fondo es transparente y la sombra son pixeles semitransparentes, asi que el
-mismo archivo vale para el lanzador y para la barra de titulo: la sombra se
-apoya en el color que haya detras. Sobre una barra oscura se desvanece y queda
-como la version sin sombra, que es una degradacion y no un fallo.
+Se cargan TODOS los tamanos y es Qt quien elige el que toca en cada sitio --
+barra de tareas, barra de titulo, cambiador de aplicacion. Darle uno solo y
+dejar que lo escale ensucia los bordes justo en los tamanos pequenos, que son
+los que mas se miran.

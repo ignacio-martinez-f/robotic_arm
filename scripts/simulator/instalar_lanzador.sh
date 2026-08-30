@@ -17,7 +17,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # Se apunta al icono del CODIGO FUENTE y no al instalado: `colcon build`
 # reconstruye install/ desde cero cuando le apetece, y un lanzador del
 # escritorio que se queda sin icono despues de compilar parece roto sin serlo.
-ICONO="$REPO_ROOT/projects/simulator/ros2_ws/src/sim_gui/icons/brazo6dof_256.png"
+ICONO="$REPO_ROOT/projects/simulator/ros2_ws/src/barc_gui/icons/brazo6dof_256.png"
 [ -f "$ICONO" ] || ICONO=applications-engineering
 
 ESCRITORIO="$HOME/Desktop"

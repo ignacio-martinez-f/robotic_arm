@@ -40,10 +40,11 @@ QUIERO_RUTAS=1
 QUIERO_HERRAMIENTA=1
 SOLO_ESTADO=""
 PREGUNTAR=1
-# Con ventana por defecto. Es como se mira el brazo mientras no haya RViz
-# empotrado, y la propia GUI dice que "la ventana de Gazebo va aparte": arrancar
-# en headless hacia que esa frase fuese mentira.
-VENTANA_GZ=1
+# SIN ventana por defecto. Con la vista 3D dentro de la interfaz y esta
+# maximizada, la ventana de Gazebo no tiene donde caber, y el servidor solo
+# cuesta bastante menos maquina. Cuando hace falta ver la escena del simulador
+# se abre desde el menu Extras de la interfaz, que llama a gazebo_gui.sh.
+VENTANA_GZ=""
 # Cual de las dos interfaces se abre. Vacio: barc_gui, la de C++, que es la que
 # empotra la vista 3D. sim_gui sigue disponible mientras siga en el arbol.
 GUI_VIEJA=""
@@ -54,7 +55,8 @@ ayuda() {
     echo "  --gui | --mando | --ambos | --ninguno   que perifericos se quieren"
     echo "  --sin-rutas                            no levantar route_manager"
     echo "  --sin-herramienta                      no levantar tool_manager"
-    echo "  --sin-ventana                          Gazebo sin su ventana 3D"
+    echo "  --sin-ventana                          Gazebo sin su ventana 3D (por defecto)"
+    echo "  --con-ventana                          Gazebo con su ventana 3D desde el arranque"
     echo "  --gui-vieja                            sim_gui (Python) en vez de barc_gui"
     echo "  --estado                               solo decir que hay en pie"
     echo "  --ayuda"
@@ -76,6 +78,7 @@ while [ $# -gt 0 ]; do
         --sin-rutas)       QUIERO_RUTAS="" ;;
         --sin-herramienta) QUIERO_HERRAMIENTA="" ;;
         --sin-ventana)     VENTANA_GZ="" ;;
+        --con-ventana)     VENTANA_GZ=1 ;;
         --gui-vieja)       GUI_VIEJA=1; QUIERO_GUI=1; PREGUNTAR="" ;;
         --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
         --ayuda|-h)        ayuda; exit 0 ;;
@@ -197,8 +200,9 @@ if esta_activo_sim; then
     SALTADOS="$SALTADOS simulador"
 else
     echo "== Simulador (Gazebo + MoveIt2)"
-    # Sin gz_args se usa el del propio launch, que trae la ventana. Solo se
-    # pisa para pedir headless, que cuesta bastante menos maquina.
+    # Sin gz_args se usa el del propio launch, que trae la ventana. Se pisa para
+    # pedir headless, que es lo normal ahora: la ventana se abre despues desde
+    # el menu Extras de la interfaz, y por eso no hace falta al arrancar.
     if [ -n "$VENTANA_GZ" ]; then
         ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false >> "$LOG" 2>&1 &
     else
@@ -251,7 +255,7 @@ if [ -n "$QUIERO_GUI" ]; then
     # barc_gui: tiene los mismos paneles y ademas la vista 3D dentro de la
     # ventana, que es lo que sim_gui no podia hacer desde Python.
     if [ -z "$GUI_VIEJA" ]; then
-        levantar barc_gui "interfaz (C++)" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
+        levantar barc_gui "interfaz (C++)" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
     else
         levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
     fi

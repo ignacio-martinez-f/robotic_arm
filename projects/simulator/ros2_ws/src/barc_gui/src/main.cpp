@@ -26,7 +26,9 @@ int main(int argc, char ** argv)
   auto * puente = new barc_gui::Puente();
 
   auto ventana = std::make_unique<barc_gui::Ventana>(puente);
-  ventana->show();
+  // Maximizada. Con la vista 3D dentro, la ventana ES el puesto de trabajo, y
+  // dejarla a media pantalla obliga a agrandarla cada vez que se abre.
+  ventana->showMaximized();
   // Despues del show(), nunca antes: el render de RViz necesita una ventana
   // nativa de verdad, y hasta que no se ensena no la hay.
   ventana->arrancarVista();

@@ -101,6 +101,8 @@ public:
   QString ordenParar() const {return parar_;}
   QString ordenPararGui() const {return parar_gui_;}
   QString ordenReiniciar() const {return reiniciar_;}
+  /// Como se abre la ventana del simulador. Vacia: no se ofrece.
+  QString ordenGazebo() const {return gazebo_;}
   Idioma idiomaInicial() const {return idioma_inicial_;}
 
   /// Si alguna vez llego estado. Distingue "aun no ha hablado nadie" de
@@ -187,6 +189,7 @@ private:
   QString parar_;
   QString parar_gui_;
   QString reiniciar_;
+  QString gazebo_;
   Idioma idioma_inicial_ {Idioma::ES};
 };
 

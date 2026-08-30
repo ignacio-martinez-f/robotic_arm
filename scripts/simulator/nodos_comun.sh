@@ -33,6 +33,17 @@
 PATRON_GAZEBO="gz sim"
 PATRON_MOVEIT="moveit_ros_move_group/move_group"
 
+# El servidor y la ventana de Gazebo, por separado. Hacen falta separados desde
+# que la ventana se abre y se cierra a mano: "gz sim" a secas casa con las dos,
+# asi que con ese patron no se puede preguntar si la ventana esta abierta sin
+# que conteste que si porque el servidor lo esta.
+#
+# Cada uno tiene dos formas segun como arrancara el simulador. Suelto sale como
+# `gz sim -s` / `gz sim -g`; cuando el propio launch trae los dos, salen como
+# procesos hijos llamados `gz sim server` / `gz sim gui`.
+PATRON_GZ_SERVIDOR="gz sim -s|gz sim server"
+PATRON_GZ_VENTANA="gz sim -g|gz sim gui"
+
 
 esta_activo() {   # esta_activo <paquete>   -> 0 si el nodo esta corriendo
     pgrep -f -- "/lib/$1/" >/dev/null 2>&1

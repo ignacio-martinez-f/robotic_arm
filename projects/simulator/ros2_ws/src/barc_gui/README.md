@@ -38,7 +38,7 @@ La de bCNC, que es la interfaz en la que este proyecto piensa:
 
 ```
 ┌──────────────────────────────────────────────────┐
-│ [icono]  Archivo  Idioma  Ayuda                  │
+│ [icono]  Archivo  Idioma  Extras  Ayuda          │
 ├────────────────────┬─────────────────────────────┤
 │ ╔═ Estado ═══════╗ │                             │
 │ ║ modo           ║ │                             │
@@ -56,7 +56,7 @@ La de bCNC, que es la interfaz en la que este proyecto piensa:
 │  registro (8 líneas)                             │
 │  > _                                             │
 ├────────────────────┴─────────────────────────────┤
-│ estado                        X  123.4  Y ... mm │
+│ estado            X  123.4  Y ... mm     28 fps  │
 └──────────────────────────────────────────────────┘
 ```
 
@@ -142,8 +142,9 @@ esperan. Un éxito significa que la petición salió.
 | `stop_command` | *(vacío)* | Cómo se apaga esta instalación. |
 | `stop_gui_command` | *(vacío)* | Cómo se cierra solo la interfaz. |
 | `restart_command` | *(vacío)* | Cómo se reinicia la capa de aplicación. |
+| `gazebo_gui_command` | *(vacío)* | Cómo se abre la ventana del simulador (menú Extras). |
 
-Los tres últimos vacíos significan **no se ofrece**: una instalación que no ha
+Los cuatro últimos vacíos significan **no se ofrece**: una instalación que no ha
 dicho cómo se apaga no debe ser adivinada.
 
 ## Decisiones que parecen detalles
@@ -229,9 +230,19 @@ ni metas, ni marcadores interactivos. Una vista desde la que se pudiera
 arrastrar el brazo sería una segunda mano sobre la máquina, saltándose el modo,
 los permisos y el paro.
 
-El árbol de TF se apaga y se enciende con el interruptor de arriba: con seis
-juntas tapa el modelo, y sirve para entender por qué el brazo está donde está,
-no para mirarlo.
+El árbol de TF **arranca apagado** y se enciende con el interruptor de arriba:
+con seis juntas tapa el modelo, y lo que se quiere ver nada más abrir es el
+brazo. Sirve para entender por qué está donde está, que es una pregunta que se
+hace después. Apagado, además, la vista cuesta menos de la mitad de CPU.
+
+La cámara arranca en **isométrica** —45° de guiñada, 35° de cabeceo, foco a
+0,4 m— y no de frente: el brazo visto en horizontal se ve plano, los eslabones
+se solapan y no se sabe cuál está delante.
+
+Los fotogramas por segundo salen en la esquina inferior derecha, del contador de
+cuadros de RViz y no de una estimación. Sirven para notar cuándo la vista se
+atasca, que es justo cuando uno duda de si se ha parado el brazo o sólo el
+dibujo.
 
 Tres cosas que hay que respetar y no se ven leyendo el código:
 
@@ -248,6 +259,19 @@ Tres cosas que hay que respetar y no se ven leyendo el código:
 El nodo de la vista es propio (`/barc_gui_vista`): RViz lo quiere envuelto en su
 `RosNodeAbstraction`, que se construye el suyo y lo gira en su propio hilo. No
 manda nada, sólo se suscribe.
+
+## El menú Extras
+
+Lo que no es conducir el brazo pero se pide desde aquí. Hoy sólo la **ventana de
+Gazebo**, porque el simulador arranca sin ella: la interfaz va maximizada y no
+deja sitio para mirar las dos, y el servidor solo cuesta bastante menos máquina.
+
+Cerrarla **no para la simulación**. Es un cliente; el servidor sigue publicando
+`/joint_states`, que es lo único por lo que el vigilante juzga si el brazo
+contesta — comprobado abriéndola y cerrándola con el sistema en marcha, sin que
+se levantase ninguna alarma. Se puede abrir y cerrar tantas veces como haga
+falta, y sólo se abre una: dos ventanas iguales una encima de la otra no dejan
+claro cuál se está mirando.
 
 ## Lo que falta
 

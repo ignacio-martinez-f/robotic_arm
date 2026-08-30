@@ -195,6 +195,7 @@ public slots:
   void alRecibirNodos(barc_gui::LecturaNodos nodos);
   /// Llego traduccion nueva de texto ajeno: se vuelve a pintar lo que la usa.
   void alLlegarTraducciones();
+  void alCambiarFps(double fps);
   void alRecibirEvento(sim_interfaces::msg::EventLog::ConstSharedPtr evento);
   void alCambiarConexion(bool conectada);
   void alRecibirLineaPropia(int nivel, QString clave, QString a1, QString a2);
@@ -220,6 +221,7 @@ private:
   void verAlarmas();
   void verAlarmaBloqueante();
   void refrescarPosicion();
+  void abrirGazebo();
 
   Puente * puente_ {nullptr};
   bool hay_estado_ {false};
@@ -227,7 +229,9 @@ private:
 
   QMenu * m_archivo_ {nullptr};
   QMenu * m_idioma_ {nullptr};
+  QMenu * m_extras_ {nullptr};
   QMenu * m_ayuda_ {nullptr};
+  QAction * a_gazebo_ {nullptr};
   QAction * a_salir_ {nullptr};
   QAction * a_acerca_ {nullptr};
   QAction * a_idioma_[kNumIdiomas] {nullptr, nullptr};
@@ -242,6 +246,7 @@ private:
   PanelNodos * nodos_ {nullptr};
   QCheckBox * avanzado_ {nullptr};
   QLabel * esquina_ {nullptr};
+  QLabel * fps_ {nullptr};
 
   // Lo que se ve AHORA y lo que hay LEVANTADO son dos listas distintas, y hace
   // falta pintar la union de las dos. Ver refrescarAlarmas().

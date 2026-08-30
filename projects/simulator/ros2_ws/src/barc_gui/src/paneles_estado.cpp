@@ -2,6 +2,7 @@
 
 #include <QCursor>
 #include <QFont>
+#include <cmath>
 #include <QHBoxLayout>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -115,6 +116,12 @@ PanelPosicion::PanelPosicion()
   linea_->setFont(mono(10));
   col->addWidget(linea_);
 
+  // Bajo que marco y en que sistema se leen los numeros de arriba. Informativo:
+  // lo elige el menu de movimiento, y aqui solo se dice cual salio elegido.
+  modo_ = new QLabel();
+  modo_->setStyleSheet(QLatin1String(kGrisChico));
+  col->addWidget(modo_);
+
   nota_ = new QLabel();
   nota_->setStyleSheet(QLatin1String(kGrisChico));
   col->addWidget(nota_);
@@ -122,18 +129,70 @@ PanelPosicion::PanelPosicion()
   retraducir();
 }
 
+void PanelPosicion::ponerModo(bool relativo, Sistema sistema)
+{
+  relativo_ = relativo;
+  sistema_ = sistema;
+  mostrar(ultima_);
+}
+
+void PanelPosicion::ponerOrigen(double x, double y, double z)
+{
+  origen_[0] = x;
+  origen_[1] = y;
+  origen_[2] = z;
+  if (relativo_) {
+    mostrar(ultima_);
+  }
+}
+
 QString PanelPosicion::mostrar(const LecturaTcp & tcp)
 {
   ultima_ = tcp;
+
+  // La etiqueta del modo se pinta SIEMPRE, haya lectura o no: dice bajo que
+  // convenio se leeran los numeros cuando lleguen, y eso no depende de que
+  // hayan llegado.
+  const QString cual = relativo_ ? T("coord_relativo") : T("coord_absoluto");
+  QString sist;
+  switch (sistema_) {
+    case Sistema::Cilindrico: sist = T("sist_cilindrico"); break;
+    case Sistema::Esferico: sist = T("sist_esferico"); break;
+    default: sist = T("sist_cartesiano"); break;
+  }
+  modo_->setText(QStringLiteral("%1 · %2").arg(cual, sist));
+
   if (!tcp.valida) {
     linea_->setText(T("sin_dato"));
     nota_->setText(T("sin_transformada"));
     return T("sin_dato");
   }
-  // Absoluto y cartesiano, siempre. Elegir marco y sistema es del menu de
-  // movimiento, que es quien va a usarlos; aqui solo se dice donde esta.
-  const QString texto = QStringLiteral("X %1  Y %2  Z %3 mm")
-    .arg(tcp.x, 7, 'f', 1).arg(tcp.y, 7, 'f', 1).arg(tcp.z, 7, 'f', 1);
+
+  double x = tcp.x, y = tcp.y, z = tcp.z;
+  if (relativo_) {
+    x -= origen_[0];
+    y -= origen_[1];
+    z -= origen_[2];
+  }
+
+  // Entra y sale en mm y grados.
+  const double grados = 180.0 / M_PI;
+  QString texto;
+  if (sistema_ == Sistema::Cilindrico) {
+    texto = QStringLiteral("rho %1  phi %2  Z %3")
+      .arg(std::hypot(x, y), 7, 'f', 1)
+      .arg(std::atan2(y, x) * grados, 7, 'f', 1)
+      .arg(z, 7, 'f', 1);
+  } else if (sistema_ == Sistema::Esferico) {
+    texto = QStringLiteral("r %1  theta %2  phi %3")
+      .arg(std::sqrt(x * x + y * y + z * z), 7, 'f', 1)
+      .arg(std::atan2(std::hypot(x, y), z) * grados, 7, 'f', 1)
+      .arg(std::atan2(y, x) * grados, 7, 'f', 1);
+  } else {
+    texto = QStringLiteral("X %1  Y %2  Z %3 mm")
+      .arg(x, 7, 'f', 1).arg(y, 7, 'f', 1).arg(z, 7, 'f', 1);
+  }
+
   linea_->setText(texto);
   nota_->setText(T("referido_a").arg(tcp.referencia));
   return texto;
