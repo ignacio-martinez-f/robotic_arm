@@ -254,6 +254,13 @@ QWidget * Ventana::construirColumna()
   ribbon_->tabBar()->hide();
   ribbon_->addTab(conScroll(construirPestanaEstado()), QString());
   movimiento_ = new PestanaMovimiento(puente_);
+  // El convenio de lectura se elige en movimiento y la pestana de estado se
+  // entera. Al reves seria elegir en un sitio donde solo se mira.
+  connect(movimiento_, &PestanaMovimiento::modoCambio, this,
+    [this](bool relativo, Sistema sistema) {
+      posicion_->ponerModo(relativo, sistema);
+      refrescarPosicion();
+    });
   ribbon_->addTab(conScroll(movimiento_), QString());
   // Vacias a proposito, y puestas ya: el sitio de cada cosa se decide una vez.
   // Una pestana que aparece a mitad de camino mueve todas las demas cuando el
@@ -313,6 +320,8 @@ void Ventana::alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr e
   // guarda para poder restarlo cuando el menu de movimiento pida relativo.
   movimiento_->actualizar(ultimo_);
   posicion_->ponerOrigen(ultimo_.work_origin[0] * 1000.0,
+    ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0);
+  movimiento_->ponerOrigen(ultimo_.work_origin[0] * 1000.0,
     ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0);
   // El estado trae la alarma LEVANTADA, que puede no estar en /active_alarms.
   refrescarAlarmas();
@@ -424,6 +433,7 @@ void Ventana::refrescarPosicion()
   // tienen que decir lo mismo; calcularlo dos veces es como acaban diciendo
   // cosas distintas.
   esquina_->setText(posicion_->mostrar(tcp_));
+  movimiento_->ponerTcp(tcp_);
 }
 
 void Ventana::alRecibirNodos(barc_gui::LecturaNodos nodos)

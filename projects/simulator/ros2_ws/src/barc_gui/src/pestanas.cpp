@@ -83,6 +83,37 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   rej->setColumnStretch(2, 1);
   col->addWidget(g_ajustes_);
 
+  // ------------------------------------------------------------ coordenadas
+  // Donde esta la punta, y bajo que convenio se lee. Aqui SI se elige: este es
+  // el menu que las va a usar para escribir una meta. En la pestana de estado
+  // las mismas dos cosas salen como etiqueta, porque alli solo se mira.
+  g_coords_ = new QGroupBox();
+  auto * cco = new QVBoxLayout(g_coords_);
+  cco->setSpacing(3);
+
+  posicion_ = new PanelPosicion();
+  posicion_->setFlat(true);
+  posicion_->setTitle(QString());
+  cco->addWidget(posicion_);
+
+  auto * sel = new QGridLayout();
+  sel->setHorizontalSpacing(6);
+  e_referencia_ = new QLabel();
+  referencia_ = new SinRueda();
+  e_sistema_ = new QLabel();
+  sistema_ = new SinRueda();
+  for (auto * c : {referencia_, sistema_}) {
+    connect(c, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+      [this](int) {anunciarModo();});
+  }
+  sel->addWidget(e_referencia_, 0, 0);
+  sel->addWidget(referencia_, 0, 1);
+  sel->addWidget(e_sistema_, 1, 0);
+  sel->addWidget(sistema_, 1, 1);
+  sel->setColumnStretch(1, 1);
+  cco->addLayout(sel);
+  col->addWidget(g_coords_);
+
   // ---------------------------------------------------------------- cruceta
   g_cruceta_ = new QGroupBox();
   auto * cc = new QVBoxLayout(g_cruceta_);
@@ -216,6 +247,24 @@ QWidget * PestanaMovimiento::construirJuntas()
   return w;
 }
 
+void PestanaMovimiento::anunciarModo()
+{
+  const bool relativo = referencia_->currentIndex() == 1;
+  const auto sistema = static_cast<Sistema>(sistema_->currentIndex());
+  posicion_->ponerModo(relativo, sistema);
+  emit modoCambio(relativo, sistema);
+}
+
+void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
+{
+  posicion_->mostrar(tcp);
+}
+
+void PestanaMovimiento::ponerOrigen(double x, double y, double z)
+{
+  posicion_->ponerOrigen(x, y, z);
+}
+
 void PestanaMovimiento::mandarPaso()
 {
   puente_->pedir(QStringLiteral("set_jog_step"),
@@ -250,6 +299,28 @@ void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & esta
 
 void PestanaMovimiento::retraducir()
 {
+  // Los desplegables se rellenan aqui y no en el constructor porque su
+  // contenido es texto traducible: al cambiar de idioma hay que reescribirlo
+  // sin perder lo que estuviera elegido.
+  const int i_ref = referencia_->currentIndex();
+  const int i_sis = sistema_->currentIndex();
+  {
+    const QSignalBlocker b1(referencia_), b2(sistema_);
+    referencia_->clear();
+    referencia_->addItem(T("coord_absoluto"));
+    referencia_->addItem(T("coord_relativo"));
+    sistema_->clear();
+    sistema_->addItem(T("sist_cartesiano"));
+    sistema_->addItem(T("sist_cilindrico"));
+    sistema_->addItem(T("sist_esferico"));
+    referencia_->setCurrentIndex(i_ref < 0 ? 0 : i_ref);
+    sistema_->setCurrentIndex(i_sis < 0 ? 0 : i_sis);
+  }
+
+  g_coords_->setTitle(T("grupo_coordenadas"));
+  e_referencia_->setText(T("mov_referencia"));
+  e_sistema_->setText(T("mov_sistema"));
+  posicion_->retraducir();
   g_ajustes_->setTitle(T("grupo_ajustes"));
   g_cruceta_->setTitle(T("grupo_jog"));
   g_juntas_->setTitle(T("grupo_jog_juntas"));

@@ -80,7 +80,13 @@ class InputRouter(Node):
         # Not a taught point: a taught point belongs to a route and can be
         # deleted, while this has to exist on a machine that has never been
         # taught anything. It is a property of the arm, so it is a parameter.
-        self.declare_parameter("home_position", [0.0, 0.4, 0.3, 0.0, 0.5, 0.0])
+        # Los CEROS de junta, no una postura escogida a ojo. Home es "vuelve al
+        # origen del modelo": el sitio desde el que se miden todas las juntas y
+        # el que un operador puede reconocer sin consultar nada. Los seis ceros
+        # caen dentro del recorrido mecanico de sus juntas -- se comprobo contra
+        # los limites del URDF -- asi que la postura es legal por construccion y
+        # no por suerte.
+        self.declare_parameter("home_position", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
         # How far ONE discrete press moves. The stick is a speed control and
         # measures nothing; a button is a distance, and an operator who asks for
         # a millimetre means a millimetre. Both exist because they are different

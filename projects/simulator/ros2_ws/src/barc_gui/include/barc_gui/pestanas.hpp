@@ -40,7 +40,15 @@ public:
 
   /// El marco que el SISTEMA dice que esta activo, no el que se pidio.
   void actualizar(const sim_interfaces::msg::SystemState & estado);
+  void ponerTcp(const LecturaTcp & tcp);
+  void ponerOrigen(double x, double y, double z);
   void retraducir();
+
+signals:
+  /// Como se estan leyendo las coordenadas. AQUI se elige, porque es el menu
+  /// que las va a usar para escribir una meta; la pestana de estado solo lo
+  /// ensena, y se entera por esto.
+  void modoCambio(bool relativo, barc_gui::Sistema sistema);
 
 private:
   QWidget * construirCruceta();
@@ -49,6 +57,7 @@ private:
   /// Un boton de jog: pide `jog <signo><eje>` y ya esta.
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
   void mandarPaso();
+  void anunciarModo();
   void escalarPaso(double factor);
 
   Puente * puente_ {nullptr};
@@ -56,7 +65,14 @@ private:
   QGroupBox * g_ajustes_ {nullptr};
   QGroupBox * g_cruceta_ {nullptr};
   QGroupBox * g_juntas_ {nullptr};
+  QGroupBox * g_coords_ {nullptr};
   QGroupBox * g_metas_ {nullptr};
+
+  PanelPosicion * posicion_ {nullptr};
+  QLabel * e_referencia_ {nullptr};
+  SinRueda * referencia_ {nullptr};
+  QLabel * e_sistema_ {nullptr};
+  SinRueda * sistema_ {nullptr};
 
   QLabel * e_marco_ {nullptr};
   SinRueda * marco_ {nullptr};
