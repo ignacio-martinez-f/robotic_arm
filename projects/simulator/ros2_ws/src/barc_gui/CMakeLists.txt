@@ -74,6 +74,14 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_textos test/test_textos.cpp)
   target_link_libraries(test_textos barc_gui_lib)
+
+  # Esta prueba LEE LAS FUENTES, asi que necesita saber donde estan. Se le pasa
+  # el directorio en vez de copiar los ficheros: una copia se queda vieja, y una
+  # prueba que mira una copia vieja pasa mientras el fallo esta en la de verdad.
+  ament_add_gtest(test_claves test/test_claves.cpp)
+  target_link_libraries(test_claves barc_gui_lib)
+  target_compile_definitions(test_claves PRIVATE
+    DIRECTORIO_FUENTE="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 ament_export_include_directories(include)

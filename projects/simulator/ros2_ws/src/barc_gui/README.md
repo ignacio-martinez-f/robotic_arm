@@ -213,10 +213,25 @@ colcon build --packages-select barc_gui --symlink-install
 colcon test --packages-select barc_gui
 ```
 
-Las pruebas de `test/` cubren la tabla de textos y lo que sólo puede fallar al
-haber cambiado de lenguaje: los huecos de las frases pasaron de llevar nombre
-(`{qué}`) a llevar posición (`%1`), y un hueco mal convertido no revienta al
-compilar — revienta al sustituir, en un idioma, delante de quien lo eligió.
+Las pruebas de `test/` cubren dos cosas distintas.
+
+`test_textos` mira que la tabla sea **coherente consigo misma**, y sobre todo lo
+que sólo puede fallar al haber cambiado de lenguaje: los huecos de las frases
+pasaron de llevar nombre (`{qué}`) a llevar posición (`%1`), y un hueco mal
+convertido no revienta al compilar — revienta al sustituir, en un idioma,
+delante de quien lo eligió.
+
+`test_claves` **lee las fuentes** y comprueba que la tabla y el código digan lo
+mismo, en las dos direcciones: que exista todo lo que se pide, y que no sobre
+nada sin declararlo. Existe por un fallo real — la ventana pintó
+`<lienzo_aparte?>` durante días, porque una clave que no está no da error al
+compilar ni al ejecutar; sólo se ve mirando. Está verificada reintroduciendo ese
+mismo fallo y comprobando que salta.
+
+Lo que sobra se puede guardar, pero hay que **decirlo**: `guardadas()` lleva las
+claves que se conservan a propósito, con el motivo. Si una deja de usarse y no
+está ahí, la prueba falla y hay que decidir. Así es como se quitaron 17 restos
+del porte desde Python.
 
 ## La vista 3D
 
