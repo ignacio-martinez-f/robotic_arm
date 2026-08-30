@@ -211,14 +211,22 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   fuera->setContentsMargins(0, 0, 0, 0);
   fuera->setSpacing(0);
 
-  // ANCLADO, fuera del scroll. Saber si el brazo acepta ordenes no puede
-  // depender de haber subido la pagina. Aqui va en compacto -- solo la franja
-  // de color -- porque la pregunta en este menu es "puedo mover", no "que
-  // pasa": el detalle y los permisos estan en la pestana de estado.
+  // ANCLADOS, fuera del scroll: el modo y las coordenadas. Son las dos cosas
+  // que hay que poder mirar MIENTRAS se mueve el brazo -- si acepta ordenes, y
+  // donde esta la punta -- y las dos dejarian de verse justo al bajar a los
+  // botones, que es cuando hacen falta.
+  //
+  // El modo va en compacto, solo la franja de color: la pregunta en este menu
+  // es "puedo mover", no "que pasa"; el detalle y los permisos estan en la
+  // pestana de estado.
   modo_ = new PanelModo([this](const QString & s) {return puente_->texto(s);},
       true);
   modo_->setContentsMargins(4, 4, 4, 2);
   fuera->addWidget(modo_);
+
+  coords_ = new PanelCoordenadas(puente_);
+  coords_->setContentsMargins(4, 0, 4, 0);
+  fuera->addWidget(coords_);
 
   auto * scroll = new QScrollArea();
   scroll->setWidgetResizable(true);
@@ -231,35 +239,22 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   scroll->setWidget(dentro);
   fuera->addWidget(scroll, 1);
 
-  // ------------------------------------------------------------ coordenadas
-  coords_ = new PanelCoordenadas(puente_);
-  col->addWidget(coords_);
-
   // ------------------------------------------------------------------- jog
-  // El marco y el paso viven AQUI, dentro del jog. Estaban en un grupo de
-  // ajustes aparte y no lo eran: los dos solo afectan a lo que hacen estos
-  // botones, y tenerlos en otro recuadro obligaba a mirar arriba para saber
-  // que iba a pasar al pulsar abajo.
+  // SIN SELECTOR DE MARCO. Estuvo aqui y sobraba: pedia elegir entre
+  // `base_link` y `end_efector` como si fueran dos sitios distintos desde los
+  // que trabajar, cuando lo unico que se mueve es la punta y la base no se
+  // mueve nunca. Al operador le quedaban dos cosas llamadas "referencia" -- el
+  // marco y el espacio de trabajo -- que significaban cosas distintas, y un
+  // selector modal que cambia lo que hacen TODOS los demas botones sin decirlo
+  // es justo lo que esta ventana lleva evitando desde el principio.
+  //
+  // Lo que si se elige es el cero desde el que se leen las coordenadas, y eso
+  // vive en el panel de coordenadas. El marco activo se sigue ENSENANDO en la
+  // pestana de estado: el mando puede cambiarlo, y algo que puede cambiar solo
+  // tiene que poder mirarse.
   g_jog_ = new QGroupBox();
   auto * cj = new QVBoxLayout(g_jog_);
   cj->setSpacing(5);
-
-  auto * rej = new QGridLayout();
-  rej->setHorizontalSpacing(6);
-  rej->setVerticalSpacing(3);
-
-  e_marco_ = new QLabel();
-  marco_ = new SinRueda();
-  marco_->addItem(QStringLiteral("base_link"));
-  marco_->addItem(QStringLiteral("end_efector"));
-  connect(marco_, &QComboBox::currentTextChanged, this,
-    [this](const QString & texto) {
-      if (!poniendo_marco_) {
-        puente_->pedir(QStringLiteral("set_frame"), texto);
-      }
-    });
-  rej->addWidget(e_marco_, 0, 0);
-  rej->addWidget(marco_, 0, 1);
 
   // El paso va en DOS casillas porque input_router lleva dos: uno lineal en mm
   // y otro angular en grados. Una sola obligaria a elegir cual se esta tocando,
@@ -291,20 +286,21 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
 
   auto * fila_paso = new QHBoxLayout();
   fila_paso->setSpacing(3);
+  fila_paso->addWidget(e_paso_);
   fila_paso->addWidget(paso_mm_, 1);
   fila_paso->addWidget(paso_deg_, 1);
   fila_paso->addWidget(por10_);
   fila_paso->addWidget(entre10_);
-  rej->addWidget(e_paso_, 1, 0);
-  rej->addLayout(fila_paso, 1, 1);
-  rej->setColumnStretch(1, 1);
-  cj->addLayout(rej);
 
-  cj->addWidget(rayaHorizontal());
+  // El paso va DEBAJO de los botones, no encima. Se toca una vez y luego se
+  // pulsa muchas: arriba se lleva la primera mirada cada vez que se vuelve a
+  // la pestana, cuando lo que se busca son las flechas.
   cj->addWidget(construirCruceta());
   cj->addWidget(construirRotaciones());
   cj->addWidget(rayaHorizontal());
   cj->addWidget(construirJuntas());
+  cj->addWidget(rayaHorizontal());
+  cj->addLayout(fila_paso);
   col->addWidget(g_jog_);
 
   // ------------------------------------------------------------------ metas
@@ -469,15 +465,6 @@ void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & esta
   modo_->actualizar(estado);
   coords_->actualizar(estado);
 
-  const QString activo = QString::fromStdString(estado.active_frame);
-  if (!activo.isEmpty() && marco_->currentText() != activo) {
-    poniendo_marco_ = true;
-    const int i = marco_->findText(activo);
-    if (i >= 0) {
-      marco_->setCurrentIndex(i);
-    }
-    poniendo_marco_ = false;
-  }
 }
 
 void PestanaMovimiento::retraducir()
@@ -486,7 +473,6 @@ void PestanaMovimiento::retraducir()
   coords_->retraducir();
   g_jog_->setTitle(T("grupo_jog"));
   g_metas_->setTitle(T("grupo_metas"));
-  e_marco_->setText(T("mov_marco"));
   e_paso_->setText(T("mov_paso"));
   metas_pendiente_->setText(T("metas_pendiente"));
   por10_->setToolTip(T("mov_paso_ayuda"));

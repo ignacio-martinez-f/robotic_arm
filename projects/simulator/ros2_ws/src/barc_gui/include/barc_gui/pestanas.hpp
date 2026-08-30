@@ -109,8 +109,6 @@ private:
   QGroupBox * g_jog_ {nullptr};
   QGroupBox * g_metas_ {nullptr};
 
-  QLabel * e_marco_ {nullptr};
-  SinRueda * marco_ {nullptr};
   QLabel * e_paso_ {nullptr};
   QDoubleSpinBox * paso_mm_ {nullptr};
   QDoubleSpinBox * paso_deg_ {nullptr};
@@ -123,9 +121,6 @@ private:
   // se pide.
   QLabel * metas_pendiente_ {nullptr};
 
-  /// Para no reenviar `set_frame` cuando el desplegable cambia porque el
-  /// sistema lo movio: eso seria pedirle que haga lo que ya hizo.
-  bool poniendo_marco_ {false};
 };
 
 /// Una pestana que todavia no existe.

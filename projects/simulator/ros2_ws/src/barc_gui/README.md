@@ -323,11 +323,14 @@ dónde estaban.
 ## Movimiento
 
 De arriba abajo: **el modo, dónde está la punta, y con qué se mueve**. Ese orden
-contesta las tres preguntas en el orden en que se hacen —¿puedo mover?, ¿dónde
-estoy?, muevo— y la primera va **anclada, fuera del área que se desplaza**:
-saber si el brazo acepta órdenes no puede depender de haber subido el scroll.
-Ahí el modo va en compacto, sólo la franja de color: la pregunta aquí es «puedo
-mover», no «qué pasa», y el detalle está en la pestaña de estado.
+contesta las tres preguntas en el orden en que se hacen: ¿puedo mover?, ¿dónde
+estoy?, muevo.
+
+Las **dos primeras van ancladas**, fuera del área que se desplaza. Son lo que
+hay que poder mirar *mientras* se mueve el brazo, y las dos dejarían de verse
+justo al bajar a los botones, que es cuando hacen falta. El modo va en compacto,
+sólo la franja de color: la pregunta aquí es «puedo mover», no «qué pasa», y el
+detalle está en la pestaña de estado.
 
 **Las coordenadas se dibujan, no se escriben.** Seis números con su eje delante,
 en dos bloques —posición y orientación— y cada letra del color con el que sale
@@ -340,10 +343,20 @@ peor: hay que contar comas para saber cuál es la Y.
 Elegirlo en otro sitio obligaría a ir y volver para comprobar que el cambio hizo
 lo que se esperaba.
 
-**El marco y el paso viven dentro del Jog.** Estuvieron en un grupo de «Ajustes»
-aparte y no lo eran: los dos sólo afectan a lo que hacen esos botones, y tenerlos
-en otro recuadro obligaba a mirar arriba para saber qué iba a pasar al pulsar
-abajo.
+**No hay selector de marco.** Estuvo, y sobraba. Pedía elegir entre `base_link`
+y `end_efector` como si fueran dos sitios desde los que trabajar, cuando lo único
+que se mueve es la punta y la base no se mueve nunca. Al operador le quedaban dos
+cosas llamadas «referencia» —el marco y el espacio de trabajo— que significaban
+cosas distintas, y un selector modal que cambia lo que hacen *todos* los demás
+botones sin decirlo es justo lo que esta ventana lleva evitando. Lo que sí se
+elige es el cero desde el que se leen las coordenadas, y eso está en su panel.
+
+El marco activo se sigue **enseñando** en la pestaña de estado: el mando puede
+cambiarlo con su botón Y, y algo que puede cambiar solo tiene que poder mirarse.
+
+**El paso vive dentro del Jog, y debajo de los botones.** Se toca una vez y luego
+se pulsa muchas: arriba se llevaba la primera mirada cada vez que se vuelve a la
+pestaña, cuando lo que se busca son las flechas.
 
 **Lo que se ofrece es lo que `input_router` sabe hacer, y ni una cosa más.** Su
 vocabulario es la especificación de esta ventana: un botón para algo que no esté
