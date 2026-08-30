@@ -151,16 +151,22 @@ void Ventana::construirMenus()
   barra->setFloatable(false);
   barra->setToolButtonStyle(Qt::ToolButtonTextOnly);
   barra->setStyleSheet(QStringLiteral(
-      "QToolBar { border: none; spacing: 1px; padding: 1px; }"
-      "QToolButton { padding: 4px 10px; border: 1px solid transparent;"
+      // Sin relleno abajo, para que el boton llegue al borde de la tira: es lo
+      // que permite que a la pestana marcada le falte el lado de abajo y
+      // parezca que se abre hacia el panel, como la lengueta de una carpeta.
+      "QToolBar { border: none; spacing: 2px; padding: 3px 2px 0px 2px; }"
+      "QToolButton { padding: 5px 10px; border: 1px solid transparent;"
       "  border-radius: 3px; background: transparent; }"
       "QToolButton:hover { background: #e2e2e2; }"
-      // Solo sombreado. El azul con marco y negrita se probo y grita
-      // demasiado para lo que es: decir en cual estas, no llamar la atencion
-      // por encima del paro. El tono es mas oscuro que el de pasar por encima
-      // para que no se confundan.
-      "QToolButton:checked { background: #c2c2c2; }"
-      "QToolButton:checked:hover { background: #b8b8b8; }"
+      // La marcada es una LENGUETA: raya negra arriba y a los lados, y abajo
+      // nada. Se probo antes con sombreado y con azul; esto dice lo mismo sin
+      // pintar nada, y ademas dice hacia donde -- la pestana se abre sobre el
+      // panel que se esta viendo.
+      "QToolButton:checked { background: palette(window);"
+      "  border: 1px solid #000000; border-bottom-color: transparent;"
+      "  border-top-left-radius: 4px; border-top-right-radius: 4px;"
+      "  border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; }"
+      "QToolButton:checked:hover { background: palette(window); }"
       "QToolButton::menu-indicator { image: none; }"));
   addToolBar(Qt::TopToolBarArea, barra);
   // La barra de menus se esconde entera: dejarla vacia dejaria una franja gris

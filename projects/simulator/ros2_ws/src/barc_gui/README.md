@@ -268,7 +268,11 @@ grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás.
 
-El que está puesto se **sombrea** mientras dure, sin más: un
+El que está puesto se dibuja como una **lengüeta de carpeta** —raya negra
+arriba y a los lados, abajo nada— así que además de decir en cuál estás, dice
+hacia dónde: la pestaña se abre sobre el panel que se está viendo. Para que el
+lado que falta se note, la tira no lleva relleno inferior y el botón llega a su
+borde. Un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás, y con las pestañas en la misma barra que Archivo o Ayuda no hay ni
 siquiera una pestaña levantada que lo insinúe.
