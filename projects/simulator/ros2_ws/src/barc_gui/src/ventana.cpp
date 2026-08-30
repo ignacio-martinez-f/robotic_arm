@@ -154,9 +154,13 @@ void Ventana::construirMenus()
       "QToolBar { border: none; spacing: 1px; padding: 1px; }"
       "QToolButton { padding: 4px 10px; border: 1px solid transparent;"
       "  border-radius: 3px; background: transparent; }"
-      "QToolButton:hover { background: #d6d6d6; }"
-      "QToolButton:checked { background: #1d4e89; color: white;"
-      "  border: 1px solid #000000; font-weight: bold; }"
+      "QToolButton:hover { background: #e2e2e2; }"
+      // Solo sombreado. El azul con marco y negrita se probo y grita
+      // demasiado para lo que es: decir en cual estas, no llamar la atencion
+      // por encima del paro. El tono es mas oscuro que el de pasar por encima
+      // para que no se confundan.
+      "QToolButton:checked { background: #c2c2c2; }"
+      "QToolButton:checked:hover { background: #b8b8b8; }"
       "QToolButton::menu-indicator { image: none; }"));
   addToolBar(Qt::TopToolBarArea, barra);
   // La barra de menus se esconde entera: dejarla vacia dejaria una franja gris

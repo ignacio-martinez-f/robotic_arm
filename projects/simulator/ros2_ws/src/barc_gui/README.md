@@ -268,16 +268,22 @@ grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás.
 
-El que está puesto se resalta **mientras dure**, con fondo y marco negro: un
+El que está puesto se **sombrea** mientras dure, sin más: un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás, y con las pestañas en la misma barra que Archivo o Ayuda no hay ni
 siquiera una pestaña levantada que lo insinúe.
 
-Son **`QToolButton` dentro de un `QWidgetAction`**, no acciones de menú, y por
-una razón concreta: la hoja de estilos de Qt **no admite `:checked` sobre
-`QMenuBar::item`** — sólo `:selected` y `:pressed`. Un `QAction` marcable en la
-barra se pinta mientras el ratón está encima y se apaga al soltar. Se probó, y
-era justo lo contrario de lo que hace falta.
+La tira entera es un **`QToolBar`**, no la barra de menús, y eso costó tres
+intentos. Lo que **no** funciona, por si alguien lo vuelve a intentar:
+
+1. Un `QAction` marcable en `QMenuBar`. La hoja de estilos de Qt no admite
+   `:checked` sobre `QMenuBar::item` — sólo `:selected` y `:pressed` — así que
+   el marcado se ve mientras el ratón está encima y se apaga al soltar.
+2. Un `QToolButton` dentro de un `QWidgetAction` añadido a `QMenuBar`. Ocupa su
+   sitio y **no se pinta**: deja un hueco en blanco en la barra.
+
+Un `QToolBar` está hecho para llevar `QToolButton`, respeta `:checked`, y los
+desplegables siguen siendo `QMenu` colgados de un botón.
 
 El orden es el del trabajo: cómo está el brazo, moverlo, lo que se le manda
 hacer solo, y con qué. Las que aún no existen están puestas y vacías a
