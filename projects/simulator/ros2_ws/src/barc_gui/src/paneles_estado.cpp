@@ -172,6 +172,17 @@ void PanelPosicion::ponerOrigen(double x, double y, double z, bool puesto)
   mostrar(ultima_);
 }
 
+void PanelPosicion::ponerCeroMaquina(double x, double y, double z)
+{
+  if (maquina_[0] == x && maquina_[1] == y && maquina_[2] == z) {
+    return;
+  }
+  maquina_[0] = x;
+  maquina_[1] = y;
+  maquina_[2] = z;
+  mostrar(ultima_);
+}
+
 QString PanelPosicion::componer(double x, double y, double z) const
 {
   // Entra y sale en mm y grados.
@@ -215,7 +226,12 @@ QString PanelPosicion::mostrar(const LecturaTcp & tcp)
     return T("sin_dato");
   }
 
-  const QString maquina = componer(tcp.x, tcp.y, tcp.z);
+  // MPos se mide desde el CERO MAQUINA, no desde el origen de base_link. En
+  // home marca tres ceros, que es lo que un operador espera de la posicion de
+  // maquina; base_link esta en el eje de la cintura y no es un sitio al que el
+  // brazo pueda ir.
+  const QString maquina = componer(tcp.x - maquina_[0], tcp.y - maquina_[1],
+    tcp.z - maquina_[2]);
   linea_->setText(maquina);
 
   if (origen_puesto_) {

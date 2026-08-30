@@ -476,6 +476,27 @@ Cuando se retome: `base_link` está **sobre** el eje de la cintura, así que el
 mecanismo se mueve de verdad, ρ extiende y retrae, y z sube. Ahí es donde esto
 gana su sitio.
 
+## El cero máquina, y por qué no es `base_link`
+
+`base_link` está en el eje de la cintura, **dentro** de la máquina: no es un
+sitio al que el brazo pueda ir, así que medir desde ahí da números que no
+corresponden a nada que se pueda alcanzar ni comprobar.
+
+El **cero máquina** sí: es donde cae la punta con las seis juntas en su cero, se
+llega pulsando HOME, y por eso es el origen del espacio absoluto — igual que en
+una fresadora. En este brazo cae en (344.1, 0.0, 426.2) mm, que sale de la
+cinemática directa con las juntas a cero, no de una lectura con ruido. Es un
+parámetro de `mode_manager`, como `home_position` lo es de `input_router`: una
+propiedad de la máquina. **Si cambia el URDF o el home, hay que volver a
+medirlo.**
+
+Consecuencia que hubo que arreglar a la vez: **`move` suma el origen del espacio
+activo**. Antes lo ignoraba —el propio mensaje lo decía, «Motion does NOT use
+this yet»— y eso significaba leer en un espacio y escribir en otro. Ahora los
+números se escriben donde se leen, y si el espacio elegido no tiene cero puesto
+se rechaza en vez de caer en absoluto sin decirlo, que es lo que el mensaje
+pedía.
+
 ## Varios espacios de trabajo
 
 Como los G54..G59 de una fresadora, más el absoluto. Una pieza se amarra donde

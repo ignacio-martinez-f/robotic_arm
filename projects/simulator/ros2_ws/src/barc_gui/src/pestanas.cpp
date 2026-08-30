@@ -345,12 +345,20 @@ QWidget * PestanaMovimiento::construirCruceta()
   // son DOS peticiones de jog, y motion_controller descarta la segunda si la
   // primera sigue corriendo. El brazo se moveria en un solo eje sin que nada lo
   // dijera, que es peor que no ofrecerlo.
+  // CENTRADA en la columna, y el eje de simetria es la fila de la X: sus dos
+  // botones son los que mandan, y el resto se cuelga de ellos. Pegada a la
+  // izquierda quedaba con todo el peso en un lado y la Z suelta al borde.
   auto * w = new QWidget();
-  auto * rej = new QGridLayout(w);
+  auto * caja = new QHBoxLayout(w);
+  caja->setContentsMargins(0, 0, 0, 0);
+  caja->addStretch(1);
+  auto * rej = new QGridLayout();
   rej->setSpacing(3);
+  caja->addLayout(rej);
+  caja->addStretch(1);
 
-  auto etiqueta = [](const char * texto, int color) {
-      auto * l = new QLabel(QString::fromLatin1(texto));
+  auto etiqueta = [](const QString & texto, int color) {
+      auto * l = new QLabel(texto);
       l->setAlignment(Qt::AlignCenter);
       QFont f;
       f.setBold(true);
@@ -359,23 +367,40 @@ QWidget * PestanaMovimiento::construirCruceta()
         .arg(QString::fromLatin1(kColorEje[color])));
       return l;
     };
+  // El signo va FUERA de los botones, en la esquina que le toca: dentro habria
+  // que elegir entre la flecha y el signo, y la flecha dice a que lado sin
+  // leerla. Asi se sabe cual es el positivo sin tener que probar.
+  auto signo = [](const QString & texto) {
+      auto * l = new QLabel(texto);
+      l->setAlignment(Qt::AlignCenter);
+      l->setStyleSheet(QStringLiteral("color: #999; font-size: 8pt;"));
+      return l;
+    };
 
-  rej->addWidget(etiqueta("Z", 2), 0, 0);
-  rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+z")), 1, 0);
-  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-z")), 3, 0);
+  // Columna 0: la Z, con su signo a la izquierda de cada boton.
+  rej->addWidget(etiqueta(QStringLiteral("Z"), 2), 0, 1);
+  rej->addWidget(signo(QStringLiteral("+")), 1, 0);
+  rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+z")), 1, 1);
+  rej->addWidget(signo(QStringLiteral("−")), 3, 0);
+  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-z")), 3, 1);
 
   auto * hueco = new QLabel();
-  hueco->setFixedWidth(10);
-  rej->addWidget(hueco, 1, 1);
+  hueco->setFixedWidth(14);
+  rej->addWidget(hueco, 2, 2);
 
-  rej->addWidget(etiqueta("Y", 1), 0, 3);
-  rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+y")), 1, 3);
-  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-y")), 3, 3);
-  rej->addWidget(botonJog(QStringLiteral("◀"), QStringLiteral("-x")), 2, 2);
-  rej->addWidget(botonJog(QStringLiteral("▶"), QStringLiteral("+x")), 2, 4);
-  rej->addWidget(etiqueta("X", 0), 2, 3);
+  // Columnas 3..5: la cruceta de X e Y, con la X como eje de simetria.
+  rej->addWidget(etiqueta(QStringLiteral("Y"), 1), 0, 4);
+  rej->addWidget(signo(QStringLiteral("+")), 1, 5);
+  rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+y")), 1, 4);
+  rej->addWidget(signo(QStringLiteral("−")), 3, 5);
+  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-y")), 3, 4);
 
-  rej->setColumnStretch(5, 1);
+  rej->addWidget(signo(QStringLiteral("−")), 2, 2);
+  rej->addWidget(botonJog(QStringLiteral("◀"), QStringLiteral("-x")), 2, 3);
+  rej->addWidget(etiqueta(QStringLiteral("X"), 0), 2, 4);
+  rej->addWidget(botonJog(QStringLiteral("▶"), QStringLiteral("+x")), 2, 5);
+  rej->addWidget(signo(QStringLiteral("+")), 2, 6);
+
   return w;
 }
 

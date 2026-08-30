@@ -213,9 +213,16 @@ uint8 WORK_SPACE_ABSOLUTE=0   # el cero de la maquina, que no se marca
 uint8 WORK_SPACES=3           # cuantos relativos hay
 uint8 active_work_space       # 0 = absoluto, 1..WORK_SPACES = relativo N
 
+# EL CERO MAQUINA: donde cae la punta con las juntas en su cero. Es el origen
+# del espacio absoluto, y no es el origen de base_link: base_link esta en el eje
+# de la cintura, dentro de la maquina, y no es un sitio al que el brazo pueda ir.
+# El cero maquina si -- se llega pulsando HOME -- y por eso es el que sirve de
+# referencia, igual que en una fresadora.
+float64[3] machine_origin      # x, y, z en base_link                       [m]
+
 # El origen del espacio ACTIVO, ya elegido, para que quien haga cuentas no
-# tenga que indexar nada ni saber cuantos hay. Con el absoluto activo son tres
-# ceros, que es lo que significa "no se resta nada".
+# tenga que indexar nada ni saber cuantos hay. Con el absoluto activo es el
+# cero maquina; con un relativo, el que se marco en el.
 float64[3] work_origin        # x, y, z del cero activo, en base_link      [m]
 bool work_origin_set          # si el espacio ACTIVO tiene cero marcado
 

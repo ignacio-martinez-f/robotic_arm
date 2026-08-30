@@ -865,6 +865,20 @@ class InputRouter(Node):
         goal.cartesian_path = recto
         goal.pose.header.stamp = self.get_clock().now().to_msg()
         goal.pose.header.frame_id = st.active_frame
+
+        # SE SUMA EL ORIGEN DEL ESPACIO ACTIVO. Los numeros se escriben en el
+        # mismo espacio en el que se leen, que es lo unico que un operador puede
+        # dar por supuesto: si la pantalla dice 100 y escribir 100 llevase a
+        # otro sitio, la pantalla estaria mintiendo.
+        #
+        # Antes esto no se hacia y el hueco estaba anotado en el propio mensaje:
+        # "Motion does NOT use this yet". La regla que pedia -- refuse rather
+        # than silently fall back to absolute -- es la de aqui abajo.
+        if not st.work_origin_set:
+            return False, ("el espacio de trabajo elegido no tiene cero "
+                           "puesto; ponlo con set_zero o cambia a absoluto")
+        valores = [v + o for v, o in zip(valores, st.work_origin)]
+
         (goal.pose.pose.position.x, goal.pose.pose.position.y,
          goal.pose.pose.position.z) = valores
 

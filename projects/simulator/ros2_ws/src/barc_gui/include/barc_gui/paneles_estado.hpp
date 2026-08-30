@@ -69,6 +69,10 @@ public:
   /// hay cero", que son cosas distintas y se leen igual si solo miras tres
   /// numeros.
   void ponerOrigen(double x, double y, double z, bool puesto);
+  /// El cero maquina: donde cae la punta con las juntas en su cero. Es lo que
+  /// MPos toma por origen, y no el origen de base_link -- ese esta dentro de
+  /// la maquina y el brazo no puede ir ahi.
+  void ponerCeroMaquina(double x, double y, double z);
   void retraducir();
 
 private:
@@ -85,6 +89,7 @@ private:
   Sistema sistema_ {Sistema::Cartesiano};
   double origen_[3] {0.0, 0.0, 0.0};
   bool origen_puesto_ {false};
+  double maquina_[3] {0.0, 0.0, 0.0};
 };
 
 /// Donde esta cada junta, y que dice el brazo de su encoder.

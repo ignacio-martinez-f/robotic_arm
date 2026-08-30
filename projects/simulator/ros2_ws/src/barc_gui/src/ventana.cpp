@@ -454,6 +454,8 @@ void Ventana::alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr e
   // El cero de trabajo lo pone el sistema, no esta ventana. Aqui solo se
   // guarda para poder restarlo cuando el menu de movimiento pida relativo.
   movimiento_->actualizar(ultimo_);
+  posicion_->ponerCeroMaquina(ultimo_.machine_origin[0] * 1000.0,
+    ultimo_.machine_origin[1] * 1000.0, ultimo_.machine_origin[2] * 1000.0);
   posicion_->ponerOrigen(ultimo_.work_origin[0] * 1000.0,
     ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0,
     ultimo_.work_origin_set);

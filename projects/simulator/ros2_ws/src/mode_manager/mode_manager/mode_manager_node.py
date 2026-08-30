@@ -212,6 +212,22 @@ class ModeManager(Node):
         self._espacio_puesto = [False] * SystemState.WORK_SPACES
         self._espacio_activo = SystemState.WORK_SPACE_ABSOLUTE
 
+        # EL CERO MAQUINA: donde cae la punta con las juntas en su cero. Es una
+        # propiedad de la maquina, como `home_position` en input_router, y por
+        # eso es un parametro y no algo que se calcule al vuelo.
+        #
+        # No es el origen de base_link. base_link esta en el eje de la cintura,
+        # DENTRO de la maquina, y no es un sitio al que el brazo pueda ir; el
+        # cero maquina si -- se llega pulsando HOME -- y por eso es el que sirve
+        # de referencia, igual que en una fresadora.
+        #
+        # SI SE CAMBIA `home_position` O EL URDF, HAY QUE VOLVER A MEDIRLO. El
+        # valor sale de la cinematica directa con las seis juntas en cero:
+        #     ros2 service call /compute_fk moveit_msgs/srv/GetPositionFK ...
+        self.declare_parameter("machine_origin", [0.3441, 0.0, 0.426156])
+        self._cero_maquina = list(
+            self.get_parameter("machine_origin").value)
+
         # Para leer donde esta la punta cuando se pide el cero. No se guarda de
         # /joint_states ni se calcula aqui: la cadena de transformadas es la
         # misma que usa el planificador, y asi no pueden discrepar.
@@ -792,9 +808,12 @@ class ModeManager(Node):
         # que indexar nada. Con el absoluto activo son tres ceros, que es
         # exactamente lo que hay que restar.
         activo = self._espacio_activo
+        msg.machine_origin = [float(v) for v in self._cero_maquina]
         if activo == SystemState.WORK_SPACE_ABSOLUTE:
-            msg.work_origin = [0.0, 0.0, 0.0]
-            msg.work_origin_set = False
+            # El absoluto SIEMPRE tiene origen: es el cero maquina, y esta
+            # donde esta lo mire quien lo mire.
+            msg.work_origin = [float(v) for v in self._cero_maquina]
+            msg.work_origin_set = True
         else:
             msg.work_origin = [float(v) for v in self._espacios[activo - 1]]
             msg.work_origin_set = self._espacio_puesto[activo - 1]
