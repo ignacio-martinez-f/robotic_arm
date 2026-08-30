@@ -223,6 +223,10 @@ private:
   void verAlarmaBloqueante();
   void refrescarPosicion();
   void abrirGazebo();
+  /// Abre el acompanamiento del reinicio y apunta a quien hay que esperar.
+  void empezarReinicio(const LecturaNodos & antes);
+  /// Va tachando nodos segun vuelven. Se cierra sola cuando estan todos.
+  void seguirReinicio(const LecturaNodos & ahora);
 
   Puente * puente_ {nullptr};
   bool hay_estado_ {false};
@@ -252,6 +256,19 @@ private:
   QCheckBox * avanzado_ {nullptr};
   QLabel * esquina_ {nullptr};
   QLabel * fps_ {nullptr};
+
+  // El acompanamiento del reinicio. Sin esto la interfaz se queda muda entre
+  // veinte y treinta segundos y no hay forma de saber si el reinicio va o si se
+  // colgo, que es cuando la gente vuelve a pulsar el boton.
+  QDialog * dlg_reinicio_ {nullptr};
+  QLabel * lbl_reinicio_ {nullptr};
+  QLabel * lista_reinicio_ {nullptr};
+  QStringList esperados_;
+  /// Si ya se ha visto irse a alguien. El mismo guardia que lleva el vigilante:
+  /// sin el, la ventana se cierra sola en el primer latido -- antes de que la
+  /// orden de matar haya llegado -- y parece que no ha hecho nada.
+  bool reinicio_empezo_ {false};
+  qint64 reinicio_desde_ {0};
 
   // Lo que se ve AHORA y lo que hay LEVANTADO son dos listas distintas, y hace
   // falta pintar la union de las dos. Ver refrescarAlarmas().

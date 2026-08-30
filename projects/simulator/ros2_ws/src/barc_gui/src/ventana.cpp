@@ -2,6 +2,8 @@
 
 #include <QActionGroup>
 #include <QCheckBox>
+#include <QDateTime>
+#include <QDialog>
 #include <QTabBar>
 #include <QApplication>
 #include <QCloseEvent>
@@ -23,7 +25,12 @@ namespace barc_gui
 
 namespace
 {
-constexpr int kAnchoColumna = 340;
+// Ancha de sobra. El area no lleva barra horizontal a proposito -- desplazarse
+// de lado para leer una coordenada es perder el sitio donde se estaba -- asi que
+// lo que no cabe no se desplaza: se recorta. La columna tiene que ser mas ancha
+// que su pestana mas ancha, y esa es la de movimiento con sus tres casillas en
+// fila. Si alguna crece, este numero crece con ella.
+constexpr int kAnchoColumna = 430;
 constexpr int kAltoIconoMenu = 18;
 
 /// Un juego de iconos del paquete, en todos los tamanos que haya.
@@ -320,9 +327,11 @@ void Ventana::alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr e
   // guarda para poder restarlo cuando el menu de movimiento pida relativo.
   movimiento_->actualizar(ultimo_);
   posicion_->ponerOrigen(ultimo_.work_origin[0] * 1000.0,
-    ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0);
+    ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0,
+    ultimo_.work_origin_set);
   movimiento_->ponerOrigen(ultimo_.work_origin[0] * 1000.0,
-    ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0);
+    ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0,
+    ultimo_.work_origin_set);
   // El estado trae la alarma LEVANTADA, que puede no estar en /active_alarms.
   refrescarAlarmas();
 
@@ -440,6 +449,7 @@ void Ventana::alRecibirNodos(barc_gui::LecturaNodos nodos)
 {
   nodos_->actualizar(nodos);
   enlace_->edad(puente_->segundosSinEstado());
+  seguirReinicio(nodos);
 }
 
 void Ventana::alCambiarFps(double fps)
@@ -625,8 +635,95 @@ void Ventana::reiniciarCapa()
   auto * si = aviso.addButton(T("boton_si"), QMessageBox::YesRole);
   aviso.addButton(T("boton_no"), QMessageBox::NoRole);
   aviso.exec();
-  if (aviso.clickedButton() == si) {
-    lanzarDesapegado(cmd);
+  if (aviso.clickedButton() != si) {
+    return;
+  }
+  lanzarDesapegado(cmd);
+  // A quien hay que esperar se decide AHORA, mirando quien esta vivo, y no con
+  // una lista escrita aqui: el guion del reinicio puede cambiar a quien baja, y
+  // una lista copiada se queda vieja en silencio.
+  empezarReinicio(nodos_->ultimos());
+}
+
+void Ventana::empezarReinicio(const LecturaNodos & antes)
+{
+  esperados_.clear();
+  for (const auto & n : antes) {
+    if (n.vivo) {
+      esperados_ << n.nombre;
+    }
+  }
+  reinicio_empezo_ = false;
+  reinicio_desde_ = QDateTime::currentMSecsSinceEpoch();
+
+  if (dlg_reinicio_ == nullptr) {
+    dlg_reinicio_ = new QDialog(this);
+    // No modal, por lo mismo que la burbuja de alarmas: un dialogo modal se
+    // come el primer clic, y el paro tiene que seguir siendo un solo clic
+    // mientras se espera.
+    dlg_reinicio_->setWindowFlags(Qt::Tool | Qt::WindowTitleHint);
+    dlg_reinicio_->setModal(false);
+    dlg_reinicio_->resize(340, 260);
+    auto * col = new QVBoxLayout(dlg_reinicio_);
+    lbl_reinicio_ = new QLabel();
+    lbl_reinicio_->setWordWrap(true);
+    col->addWidget(lbl_reinicio_);
+    lista_reinicio_ = new QLabel();
+    lista_reinicio_->setFont(mono(9));
+    lista_reinicio_->setTextFormat(Qt::RichText);
+    lista_reinicio_->setAlignment(Qt::AlignTop);
+    col->addWidget(lista_reinicio_, 1);
+  }
+  dlg_reinicio_->setWindowTitle(T("reinicio_curso_titulo"));
+  lbl_reinicio_->setText(T("reinicio_curso_texto"));
+  lista_reinicio_->setText(QString());
+  dlg_reinicio_->show();
+  dlg_reinicio_->raise();
+  seguirReinicio(nodos_->ultimos());
+}
+
+void Ventana::seguirReinicio(const LecturaNodos & ahora)
+{
+  if (dlg_reinicio_ == nullptr || !dlg_reinicio_->isVisible()) {
+    return;
+  }
+  int en_pie = 0;
+  QStringList lineas;
+  for (const QString & nombre : esperados_) {
+    bool vivo = false;
+    for (const auto & n : ahora) {
+      if (n.nombre == nombre) {
+        vivo = n.vivo;
+        break;
+      }
+    }
+    if (vivo) {
+      ++en_pie;
+    } else {
+      reinicio_empezo_ = true;   // se ha visto irse a alguien
+    }
+    lineas << QStringLiteral("%1 <span style='color:%2'>%3</span>")
+      .arg(nombre.toHtmlEscaped(),
+      vivo ? QStringLiteral("#2d6a4f") : QStringLiteral("#a06000"),
+      vivo ? T("reinicio_nodo_ok") : T("reinicio_nodo_espera"));
+  }
+
+  QString cabecera = T("reinicio_cuenta")
+    .arg(en_pie).arg(esperados_.size());
+  const qint64 llevamos = QDateTime::currentMSecsSinceEpoch() - reinicio_desde_;
+  if (llevamos > 90000 && en_pie < esperados_.size()) {
+    cabecera += QStringLiteral("\n") + T("reinicio_tarda");
+  }
+  lbl_reinicio_->setText(T("reinicio_curso_texto") + QStringLiteral("\n\n") + cabecera);
+  lista_reinicio_->setText(lineas.join(QStringLiteral("<br>")));
+
+  // Cerrar solo cuando estan TODOS y ademas se vio caer a alguno. Sin esa
+  // segunda condicion la ventana se cierra en el primer latido, antes de que la
+  // orden de matar llegue, y el operador ve un parpadeo en vez de una espera.
+  if (reinicio_empezo_ && en_pie == esperados_.size() && !esperados_.isEmpty()) {
+    registro_->anadirPropia(0, QStringLiteral("reinicio_listo"),
+      QString(), QString());
+    dlg_reinicio_->hide();
   }
 }
 

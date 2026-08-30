@@ -112,9 +112,31 @@ PanelPosicion::PanelPosicion()
   auto * col = new QVBoxLayout(this);
   col->setSpacing(2);
 
+  // DOS lineas, como en la maquina que inspira esta pantalla: donde esta
+  // respecto a la maquina, y donde esta respecto al cero de trabajo. Un
+  // selector entre las dos obligaria a recordar cual esta puesto, y el numero
+  // se lee igual de bien en los dos casos -- que es exactamente el problema.
+  // Ensenar las dos hace ademas que PONER CERO se vea: la segunda linea se
+  // pone a cero delante de quien lo pulso.
+  auto * fila_m = new QHBoxLayout();
+  fila_m->setSpacing(4);
+  e_maquina_ = new QLabel(QStringLiteral("MPos"));
+  e_maquina_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
   linea_ = new QLabel();
   linea_->setFont(mono(10));
-  col->addWidget(linea_);
+  fila_m->addWidget(e_maquina_);
+  fila_m->addWidget(linea_, 1);
+  col->addLayout(fila_m);
+
+  auto * fila_t = new QHBoxLayout();
+  fila_t->setSpacing(4);
+  e_trabajo_ = new QLabel(QStringLiteral("WPos"));
+  e_trabajo_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+  trabajo_ = new QLabel();
+  trabajo_->setFont(mono(10));
+  fila_t->addWidget(e_trabajo_);
+  fila_t->addWidget(trabajo_, 1);
+  col->addLayout(fila_t);
 
   // Bajo que marco y en que sistema se leen los numeros de arriba. Informativo:
   // lo elige el menu de movimiento, y aqui solo se dice cual salio elegido.
@@ -136,14 +158,38 @@ void PanelPosicion::ponerModo(bool relativo, Sistema sistema)
   mostrar(ultima_);
 }
 
-void PanelPosicion::ponerOrigen(double x, double y, double z)
+void PanelPosicion::ponerOrigen(double x, double y, double z, bool puesto)
 {
+  if (origen_[0] == x && origen_[1] == y && origen_[2] == z &&
+    origen_puesto_ == puesto)
+  {
+    return;
+  }
   origen_[0] = x;
   origen_[1] = y;
   origen_[2] = z;
-  if (relativo_) {
-    mostrar(ultima_);
+  origen_puesto_ = puesto;
+  mostrar(ultima_);
+}
+
+QString PanelPosicion::componer(double x, double y, double z) const
+{
+  // Entra y sale en mm y grados.
+  const double grados = 180.0 / M_PI;
+  if (sistema_ == Sistema::Cilindrico) {
+    return QStringLiteral("rho %1  phi %2  Z %3")
+           .arg(std::hypot(x, y), 7, 'f', 1)
+           .arg(std::atan2(y, x) * grados, 7, 'f', 1)
+           .arg(z, 7, 'f', 1);
   }
+  if (sistema_ == Sistema::Esferico) {
+    return QStringLiteral("r %1  theta %2  phi %3")
+           .arg(std::sqrt(x * x + y * y + z * z), 7, 'f', 1)
+           .arg(std::atan2(std::hypot(x, y), z) * grados, 7, 'f', 1)
+           .arg(std::atan2(y, x) * grados, 7, 'f', 1);
+  }
+  return QStringLiteral("X %1  Y %2  Z %3")
+         .arg(x, 7, 'f', 1).arg(y, 7, 'f', 1).arg(z, 7, 'f', 1);
 }
 
 QString PanelPosicion::mostrar(const LecturaTcp & tcp)
@@ -164,38 +210,27 @@ QString PanelPosicion::mostrar(const LecturaTcp & tcp)
 
   if (!tcp.valida) {
     linea_->setText(T("sin_dato"));
+    trabajo_->setText(T("sin_dato"));
     nota_->setText(T("sin_transformada"));
     return T("sin_dato");
   }
 
-  double x = tcp.x, y = tcp.y, z = tcp.z;
-  if (relativo_) {
-    x -= origen_[0];
-    y -= origen_[1];
-    z -= origen_[2];
-  }
+  const QString maquina = componer(tcp.x, tcp.y, tcp.z);
+  linea_->setText(maquina);
 
-  // Entra y sale en mm y grados.
-  const double grados = 180.0 / M_PI;
-  QString texto;
-  if (sistema_ == Sistema::Cilindrico) {
-    texto = QStringLiteral("rho %1  phi %2  Z %3")
-      .arg(std::hypot(x, y), 7, 'f', 1)
-      .arg(std::atan2(y, x) * grados, 7, 'f', 1)
-      .arg(z, 7, 'f', 1);
-  } else if (sistema_ == Sistema::Esferico) {
-    texto = QStringLiteral("r %1  theta %2  phi %3")
-      .arg(std::sqrt(x * x + y * y + z * z), 7, 'f', 1)
-      .arg(std::atan2(std::hypot(x, y), z) * grados, 7, 'f', 1)
-      .arg(std::atan2(y, x) * grados, 7, 'f', 1);
+  if (origen_puesto_) {
+    trabajo_->setText(componer(tcp.x - origen_[0], tcp.y - origen_[1],
+      tcp.z - origen_[2]));
+    trabajo_->setStyleSheet(QString());
+    nota_->setText(T("referido_a").arg(tcp.referencia));
   } else {
-    texto = QStringLiteral("X %1  Y %2  Z %3 mm")
-      .arg(x, 7, 'f', 1).arg(y, 7, 'f', 1).arg(z, 7, 'f', 1);
+    // Sin cero puesto no se ensenan tres ceros: se dice que no hay cero. Tres
+    // ceros son una posicion, y una posicion falsa es peor que un hueco.
+    trabajo_->setText(T("sin_cero_puesto"));
+    trabajo_->setStyleSheet(QStringLiteral("color: #888;"));
+    nota_->setText(T("referido_a").arg(tcp.referencia));
   }
-
-  linea_->setText(texto);
-  nota_->setText(T("referido_a").arg(tcp.referencia));
-  return texto;
+  return maquina;
 }
 
 void PanelPosicion::retraducir()

@@ -42,7 +42,7 @@ public:
   /// El marco que el SISTEMA dice que esta activo, no el que se pidio.
   void actualizar(const sim_interfaces::msg::SystemState & estado);
   void ponerTcp(const LecturaTcp & tcp);
-  void ponerOrigen(double x, double y, double z);
+  void ponerOrigen(double x, double y, double z, bool puesto);
   void retraducir();
 
 signals:

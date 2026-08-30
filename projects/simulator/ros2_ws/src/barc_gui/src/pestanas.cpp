@@ -429,9 +429,9 @@ void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
   }
 }
 
-void PestanaMovimiento::ponerOrigen(double x, double y, double z)
+void PestanaMovimiento::ponerOrigen(double x, double y, double z, bool puesto)
 {
-  posicion_->ponerOrigen(x, y, z);
+  posicion_->ponerOrigen(x, y, z, puesto);
 }
 
 void PestanaMovimiento::mandarPaso()

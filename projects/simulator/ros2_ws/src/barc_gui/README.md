@@ -302,6 +302,18 @@ inversa no tiene solución vecina, se rechaza cada incremento cartesiano y el
 brazo *parece congelado* sin motivo visible. Salir de ahí exige un movimiento
 articular, y ésta es la única forma de pedirlo desde la pantalla.
 
+**Dos lecturas de posición, no un selector.** `MPos` es respecto a la máquina y
+`WPos` respecto al cero de trabajo, las dos a la vez. Un selector entre ellas
+obligaría a recordar cuál está puesto, y el número se lee igual de bien en los
+dos casos — que es exactamente el problema. Enseñar las dos hace además que
+**PONER CERO se vea**: la segunda línea se pone a cero delante de quien lo pulsó.
+Sin cero puesto, ahí no salen tres ceros sino que se dice que no hay cero: tres
+ceros son una posición, y una posición falsa es peor que un hueco.
+
+**El marco no es el cero de trabajo.** El marco decide cómo se interpreta un
+*movimiento* — `base_link` absoluto, `end_efector` a lo largo de la herramienta —
+y el cero decide cómo se lee una *posición*. Poner el cero no cambia el marco.
+
 **El desplegable de marco enseña lo que el sistema dice que está activo**, no lo
 que se pidió. Si `mode_manager` rechaza el cambio, vuelve solo al que había y el
 motivo está en el registro — la misma regla que gobierna el resto de la ventana.
@@ -309,6 +321,27 @@ motivo está en el registro — la misma regla que gobierna el resto de la venta
 Los botones se repiten al mantenerlos pulsados, pero espaciados: repetir más
 rápido que un paso sólo tira peticiones al suelo, porque el controlador descarta
 las que llegan mientras otra corre.
+
+## Reiniciar la capa no es instantáneo
+
+Tarda entre veinte y treinta segundos. Medido: los cinco nodos caídos a los seis,
+todos de vuelta a los treinta y seis. Sin acompañar esa espera la interfaz se
+queda muda y no hay forma de saber si va o si se colgó, que es cuando la gente
+vuelve a pulsar el botón.
+
+Así que se abre una ventana que va tachando los nodos según vuelven. **A quién
+esperar se decide mirando quién está vivo al pulsar**, no con una lista escrita
+en el código: el guion del reinicio puede cambiar a quién baja, y una lista
+copiada se queda vieja en silencio.
+
+Se cierra sola cuando están todos **y además se ha visto caer a alguno**. Sin esa
+segunda condición se cerraría en el primer latido, antes de que la orden de matar
+llegue, y el operador vería un parpadeo en vez de una espera. Es el mismo guardia
+que lleva `system_watchdog` para no levantar una alarma por el reinicio que él
+mismo autorizó.
+
+No es modal, por lo mismo que la burbuja de alarmas: el paro tiene que seguir
+siendo un solo clic mientras se espera.
 
 ## El menú Extras
 

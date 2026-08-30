@@ -65,18 +65,26 @@ public:
    */
   void ponerModo(bool relativo, Sistema sistema);
   /// El cero de trabajo, que lo pone el SISTEMA y no esta ventana: aqui se
-  /// resta y nada mas.
-  void ponerOrigen(double x, double y, double z);
+  /// resta y nada mas. `puesto` distingue "el cero esta en el origen" de "no
+  /// hay cero", que son cosas distintas y se leen igual si solo miras tres
+  /// numeros.
+  void ponerOrigen(double x, double y, double z, bool puesto);
   void retraducir();
 
 private:
+  QString componer(double x, double y, double z) const;
+
+  QLabel * e_maquina_ {nullptr};
   QLabel * linea_ {nullptr};
+  QLabel * e_trabajo_ {nullptr};
+  QLabel * trabajo_ {nullptr};
   QLabel * nota_ {nullptr};
   QLabel * modo_ {nullptr};
   LecturaTcp ultima_;
   bool relativo_ {false};
   Sistema sistema_ {Sistema::Cartesiano};
   double origen_[3] {0.0, 0.0, 0.0};
+  bool origen_puesto_ {false};
 };
 
 /// Donde esta cada junta, y que dice el brazo de su encoder.
@@ -122,6 +130,8 @@ class PanelNodos : public QGroupBox
 public:
   PanelNodos();
   void actualizar(const LecturaNodos & nodos);
+  /// Lo ultimo que se supo, para quien necesite la lista y no otra copia.
+  const LecturaNodos & ultimos() const {return ultimos_;}
   void retraducir();
 
 private:
