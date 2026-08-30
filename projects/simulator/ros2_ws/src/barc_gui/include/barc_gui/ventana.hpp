@@ -291,6 +291,8 @@ private:
   LecturaTcp tcp_;
   QPushButton * b_home_ {nullptr};
   QPushButton * b_cero_ {nullptr};
+  /// X=0, Y=0, Z=0. El texto no se traduce -- es notacion, no idioma.
+  QPushButton * b_cero_eje_[3] {nullptr, nullptr, nullptr};
   QPushButton * paro_ {nullptr};
   bool paro_enclavado_ {false};
   PanelRegistro * registro_ {nullptr};

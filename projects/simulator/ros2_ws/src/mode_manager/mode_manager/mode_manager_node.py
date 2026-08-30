@@ -64,7 +64,7 @@ from std_srvs.srv import Trigger
 from sim_common.heartbeat import Heartbeat
 from sim_interfaces.msg import ExecutionState, SystemState, EventLog
 from sim_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
-                                SetWorkSpace)
+                                SetWorkSpace, SetZero)
 
 
 MODE_NAMES = {
@@ -298,7 +298,7 @@ class ModeManager(Node):
         self.create_service(Trigger, "~/rearm", self._srv_rearm)
         self.create_service(RaiseAlarm, "~/raise_alarm", self._srv_raise_alarm)
         self.create_service(Trigger, "~/clear_alarm", self._srv_clear_alarm)
-        self.create_service(Trigger, "~/set_zero", self._srv_set_zero)
+        self.create_service(SetZero, "~/set_zero", self._srv_set_zero)
         self.create_service(Trigger, "~/clear_zero", self._srv_clear_zero)
 
         # Republished on a timer as well as on every change. The steady tick is
@@ -750,14 +750,33 @@ class ModeManager(Node):
 
         p = tr.transform.translation
         i = self._espacio_activo - 1
-        self._espacios[i] = [p.x, p.y, p.z]
+        # Con los tres en false se entiende que se piden LOS TRES: un servicio
+        # en el que no pedir nada no hiciera nada seria una llamada que se puede
+        # escribir mal sin que nadie lo note.
+        ejes = [req.x, req.y, req.z]
+        if not any(ejes):
+            ejes = [True, True, True]
+
+        # Marcar un eje suelto sobre un espacio SIN cero deja los otros dos
+        # valiendo cero, que no es "sin marcar" sino "marcado en la base". Se
+        # rellenan con la posicion actual: el cero queda entero y en un sitio
+        # donde el brazo estaba, que es la regla de siempre.
+        actual = [p.x, p.y, p.z]
+        if not self._espacio_puesto[i]:
+            self._espacios[i] = list(actual)
+        for k in range(3):
+            if ejes[k]:
+                self._espacios[i][k] = actual[k]
         self._espacio_puesto[i] = True
         self._publish_state()
+
+        cuales = "".join(n for n, on in zip("xyz", ejes) if on)
+        o = self._espacios[i]
         self._log(EventLog.LEVEL_INFO,
-                  f"cero del espacio {self._espacio_activo} puesto en "
-                  f"{p.x * 1000:.1f}, {p.y * 1000:.1f}, {p.z * 1000:.1f} mm")
+                  f"cero {cuales} del espacio {self._espacio_activo} en "
+                  f"{o[0] * 1000:.1f}, {o[1] * 1000:.1f}, {o[2] * 1000:.1f} mm")
         res.success = True
-        res.message = f"cero puesto en el espacio {self._espacio_activo}"
+        res.message = f"cero {cuales} puesto en el espacio {self._espacio_activo}"
         return res
 
     def _srv_set_work_space(self, req, res):

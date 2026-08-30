@@ -1,0 +1,26 @@
+# Marcar el cero del espacio de trabajo activo, entero o por ejes.
+#
+# POR EJES PORQUE ASI SE AMARRA UNA PIEZA. Se toca una cara con la punta y se
+# pone a cero SOLO esa coordenada; luego otra cara, otro eje. Obligar a marcar
+# los tres a la vez pediria colocar la punta en una esquina exacta que a menudo
+# no existe o no se alcanza, y de ahi salen los ceros puestos "a ojo".
+#
+# LOS TRES A LA VEZ SIGUE SIENDO LO NORMAL, y es lo que hace el boton grande:
+# con los tres en false se entiende que se piden los tres. Un servicio en el que
+# no pedir nada no hiciera nada seria una llamada que se puede escribir mal sin
+# que nadie lo note.
+#
+# NO ES REVERSIBLE, igual que el cero entero: marcar otra vez lo redefine, que
+# es lo que se hace de verdad. Quitarlo se pide aparte, con clear_zero.
+#
+# El cero sale de TF, no de un numero que mande quien llama: asi cae en la misma
+# cadena de transformadas que usa el planificador y no puede quedar puesto en un
+# sitio donde el brazo no estaba.
+
+bool x
+bool y
+bool z
+
+---
+bool success
+string message      # ya redactado, listo para el registro

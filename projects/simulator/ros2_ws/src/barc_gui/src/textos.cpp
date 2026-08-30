@@ -237,6 +237,11 @@ const std::map<std::string, Entrada> & tabla()
     {"boton_cero",
       {QStringLiteral("PONER CERO"),
        QStringLiteral("SET ZERO")}},
+    {"cero_eje_ayuda",
+      {QStringLiteral("Pone a cero solo ese eje, donde este la punta. Los otros "
+       "dos se quedan como estaban."),
+       QStringLiteral("Zeroes that axis alone, where the tip is. The other two "
+       "stay as they were.")}},
     {"cero_ayuda",
       {QStringLiteral("Marca aqui el origen del espacio de trabajo. Lo lee el sistema de donde esta la punta, y lo ven todas las interfaces, no solo esta."),
        QStringLiteral("Marks the work origin here. The system reads it from where the tip is, and every interface sees it, not just this one.")}},

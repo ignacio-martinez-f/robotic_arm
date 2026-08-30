@@ -561,6 +561,19 @@ pieza y trabaja en números que puede medir sobre el plano. Con **uno solo** hab
 que volver a marcar cada vez que se cambia de pieza o de cara, y quien tiene que
 volver a marcar acaba no marcando.
 
+**El cero se puede marcar por ejes**: `X=0`, `Y=0`, `Z=0` debajo del botón de
+cero entero. Así se amarra una pieza de verdad —se toca una cara con la punta y
+se pone a cero sólo esa coordenada, luego otra cara y otro eje— en vez de obligar
+a colocar la punta en una esquina exacta que a menudo no existe ni se alcanza, y
+de ahí salen los ceros puestos a ojo.
+
+Hacen exactamente lo mismo que el botón grande, cada uno sobre su eje. Con una
+excepción que merece saberse: **la primera marca sobre un espacio virgen rellena
+los tres** desde la posición actual. Si sólo se pusiera el eje pedido, los otros
+dos valdrían cero, que no es «sin marcar» sino «marcado en la base» — y la base
+es un sitio al que el brazo no puede ir. A partir de ahí cada botón toca sólo el
+suyo.
+
 **Elegir no es marcar**, y por eso son dos acciones. Elegir es barato y se hace a
 menudo; marcar mueve el origen de todo lo que se lea después, así que no puede
 caer por accidente al cambiar de espacio sólo para mirar. El cero de un espacio

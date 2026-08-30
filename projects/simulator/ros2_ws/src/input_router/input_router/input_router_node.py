@@ -57,7 +57,7 @@ from sim_common.heartbeat import Heartbeat
 from sim_interfaces.action import ExecuteRoute, MoveToPosition
 from sim_interfaces.msg import EventLog, JogStep, SystemState
 from sim_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryPath,
-                                SetWorkSpace,
+                                SetWorkSpace, SetZero,
                                 SetMode, SetPlayback, SetReferenceFrame, SetTool,
                                 ToolCommand, TriggerAction)
 
@@ -187,7 +187,7 @@ class InputRouter(Node):
             "set_work_space": self.create_client(
                 SetWorkSpace, "/mode_manager/set_work_space",
                 callback_group=cb),
-            "set_zero": self.create_client(Trigger, "/mode_manager/set_zero",
+            "set_zero": self.create_client(SetZero, "/mode_manager/set_zero",
                                            callback_group=cb),
             "clear_zero": self.create_client(Trigger, "/mode_manager/clear_zero",
                                              callback_group=cb),
@@ -356,14 +356,30 @@ class InputRouter(Node):
         return self._call("clear_alarm", Trigger.Request())
 
     def _act_set_zero(self, source, argument=""):
-        """Marcar aqui el origen del espacio de trabajo.
+        """Marcar aqui el origen del espacio de trabajo: `set_zero` o `set_zero x`.
 
-        No lleva argumento a proposito: el cero es donde ESTA la punta, y
-        dejarlo escribir a mano seria dejar poner el cero en un sitio donde el
-        brazo no ha estado. Quien lo lee es mode_manager, de la misma cadena de
+        DONDE se marca no lleva argumento a proposito: el cero es donde ESTA la
+        punta, y dejarlo escribir a mano seria dejar poner el cero en un sitio
+        donde el brazo no ha estado. Lo lee mode_manager de la misma cadena de
         transformadas que usa el planificador.
+
+        QUE EJES si: `x`, `y`, `z` o cualquier combinacion, y sin argumento los
+        tres. Asi se amarra una pieza de verdad -- se toca una cara y se pone a
+        cero solo esa coordenada, luego otra cara y otro eje -- en vez de
+        obligar a colocar la punta en una esquina exacta que a menudo no existe
+        o no se alcanza, que es de donde salen los ceros puestos a ojo.
         """
-        return self._call("set_zero", Trigger.Request())
+        crudo = argument.strip().lower()
+        req = SetZero.Request()
+        if not crudo:
+            req.x = req.y = req.z = True
+        else:
+            if any(c not in "xyz" for c in crudo):
+                return False, f"'{crudo}' no son ejes; usa x, y, z o nada"
+            req.x = "x" in crudo
+            req.y = "y" in crudo
+            req.z = "z" in crudo
+        return self._call("set_zero", req)
 
     def _act_set_work_space(self, source, argument=""):
         """En que espacio de trabajo se trabaja: `abs`, o `1`..`3`.

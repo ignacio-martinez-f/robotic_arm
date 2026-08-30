@@ -432,6 +432,28 @@ QWidget * Ventana::construirColumna()
   botones->addWidget(b_cero_);
   col->addLayout(botones);
 
+  // Un cero POR EJE, debajo del cero entero y encima del paro. Asi se amarra
+  // una pieza de verdad: se toca una cara con la punta y se pone a cero solo
+  // esa coordenada, luego otra cara y otro eje. Marcar siempre los tres
+  // obligaria a colocar la punta en una esquina exacta que a menudo no existe
+  // ni se alcanza, y de ahi salen los ceros puestos a ojo.
+  //
+  // Con la nomenclatura de una fresadora -- X=0 -- porque es la que ya se tiene
+  // en la cabeza y no hace falta explicarla. Van pegados al boton de cero
+  // entero, que es lo que los contextualiza.
+  auto * ceros = new QHBoxLayout();
+  ceros->setSpacing(4);
+  static const char * const kEjeCero[3] = {"x", "y", "z"};
+  for (int i = 0; i < 3; ++i) {
+    const QString eje = QString::fromLatin1(kEjeCero[i]);
+    auto * b = new QPushButton(eje.toUpper() + QStringLiteral("=0"));
+    connect(b, &QPushButton::clicked, this,
+      [this, eje]() {puente_->pedir(QStringLiteral("set_zero"), eje);});
+    b_cero_eje_[i] = b;
+    ceros->addWidget(b);
+  }
+  col->addLayout(ceros);
+
   // Siempre visible, nunca deshabilitado. Un paro que se puede apagar no es un
   // paro, y uno al que hay que ir a buscar a una pestana, tampoco.
   paro_ = new QPushButton();
@@ -663,6 +685,9 @@ void Ventana::retraducir()
   b_home_->setToolTip(T("home_ayuda"));
   b_cero_->setText(T("boton_cero"));
   b_cero_->setToolTip(T("cero_ayuda"));
+  for (auto * b : b_cero_eje_) {
+    b->setToolTip(T("cero_eje_ayuda"));
+  }
 
   static const QString kRojo = QStringLiteral(
     "QPushButton { background: #a4161a; color: white; font-size: 14pt;"

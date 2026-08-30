@@ -28,6 +28,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
   "srv/SetWorkSpace.srv"
+  "srv/SetZero.srv"
   "srv/RaiseAlarm.srv"
   "srv/SetPlayback.srv"
   "srv/SaveWaypoint.srv"
