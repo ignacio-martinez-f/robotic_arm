@@ -530,6 +530,29 @@ números se escriben donde se leen, y si el espacio elegido no tiene cero puesto
 se rechaza en vez de caer en absoluto sin decirlo, que es lo que el mensaje
 pedía.
 
+## HOME va al origen desde el que estás midiendo
+
+Cuál sea ese origen lo decide el espacio elegido, y las dos formas son distintas
+de verdad, no una variante de la otra:
+
+| espacio | destino | cómo |
+|---|---|---|
+| absoluto | los ceros de junta | es una **postura**, va en espacio articular |
+| relativo N | el cero marcado en él | es un **punto**, va como meta cartesiana |
+
+Con un espacio relativo puesto, la postura de reposo de la máquina no es el sitio
+del que cuelgan los números que se están leyendo, y volver ahí sería irse de la
+pieza.
+
+**Ojo a lo que se pierde.** La versión articular era la única salida de un tope:
+contra un tope el jog cartesiano deja de funcionar —la IK no tiene solución
+vecina, cada incremento se rechaza y el brazo parece congelado sin motivo
+visible— y salir exige un movimiento articular. Con un espacio relativo puesto,
+HOME ya no lo es. La salida sigue existiendo: `joint jN:0` mueve una junta a un
+ángulo, en espacio articular, y está en la pantalla al lado de cada junta. Antes
+de que esa casilla existiera, este cambio habría dejado el terminal como única
+vía.
+
 ## Varios espacios de trabajo
 
 Como los G54..G59 de una fresadora, más el absoluto. Una pieza se amarra donde
@@ -594,6 +617,9 @@ de estado.
 Un botón junto a los pasos, y cambia cómo se leen **y** cómo se escriben los
 ángulos en toda la ventana. Está ahí porque es donde se teclea un ángulo por
 primera vez, que es cuando uno se pregunta en qué unidad está.
+
+Las etiquetas dicen **grad** y **rad**, no «°» y «rad»: dos cosas que hay que
+comparar de un vistazo se comparan mejor si son de la misma clase.
 
 **Por debajo siempre hay grados.** `input_router` habla en grados —`jog +rx:5`,
 `set_jog_step deg:5`, `joint j3:45`— y la unidad sólo cambia la pantalla.

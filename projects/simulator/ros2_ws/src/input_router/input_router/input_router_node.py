@@ -702,27 +702,62 @@ class InputRouter(Node):
         return True, f"{value:g} {'grados' if angular else 'mm'}"
 
     def _act_home(self, source, argument=""):
-        """Send the arm to a known posture, clear of every joint limit.
+        """Volver al origen DESDE EL QUE SE ESTA TRABAJANDO.
 
-        Every machine needs one, and this one earned it by not having it. The
-        arm can be left parked against a joint stop -- by a route that ends
-        there, or by jogging into it -- and from there CARTESIAN JOG STOPS
-        WORKING: the inverse kinematics has no neighbouring solution when a
-        joint cannot move further, so every increment is refused and the arm
-        appears frozen for no visible reason.
+        Cual sea ese origen depende del espacio elegido, y las dos formas son
+        distintas de verdad, no una variante de la otra:
 
-        Recovering from that needs a move in JOINT space, which nothing else in
-        this vocabulary offers: `goto` needs a taught point, and a route may not
-        exist yet. Without this, the way out was a terminal.
+          absoluto    los ceros de junta. Es una POSTURA, y va en espacio
+                      articular: sin cinematica inversa y sin ambiguedad.
+          relativo N  el cero que se marco en ese espacio. Es un PUNTO, y va
+                      como meta cartesiana; la herramienta se queda como esta,
+                      porque el cero de trabajo guarda traslacion y nada mas.
+
+        Tiene sentido asi porque "a casa" significa "al sitio desde el que
+        estoy midiendo". Con un espacio relativo puesto, la postura de reposo
+        de la maquina no es el sitio del que cuelgan los numeros que se estan
+        leyendo, y volver ahi seria irse de la pieza.
+
+        OJO A LO QUE SE PIERDE. La version articular era la unica salida de un
+        tope: contra un tope el jog cartesiano deja de funcionar -- la
+        cinematica inversa no tiene solucion vecina, cada incremento se rechaza
+        y el brazo parece congelado sin motivo visible -- y salir de ahi exige
+        un movimiento articular. Con un espacio relativo puesto, HOME ya no lo
+        es. La salida sigue existiendo: `joint jN:0` mueve una junta a un
+        angulo, en espacio articular, y esta en la pantalla al lado de cada
+        junta. Antes de que existiera, quitar esto habria dejado el terminal
+        como unica via.
         """
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position no responde"
+
+        st = self._state
+        relativo = (st is not None
+                    and st.active_work_space != SystemState.WORK_SPACE_ABSOLUTE)
+
         goal = MoveToPosition.Goal()
-        goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
-        goal.joint_positions = [float(x) for x in self._home]
+        if not relativo:
+            goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
+            goal.joint_positions = [float(x) for x in self._home]
+            self._goal_cli.send_goal_async(goal)
+            self._log(EventLog.LEVEL_INFO, "yendo a la postura de reposo")
+            return True, "postura de reposo"
+
+        if not st.work_origin_set:
+            return False, (f"el espacio {st.active_work_space} no tiene cero "
+                           "puesto; ponlo con set_zero o cambia a absoluto")
+        goal.target_type = MoveToPosition.Goal.TARGET_POSE
+        goal.coordinates = MoveToPosition.Goal.COORD_CARTESIAN
+        goal.has_orientation = False
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.header.frame_id = self._base_frame
+        (goal.pose.pose.position.x, goal.pose.pose.position.y,
+         goal.pose.pose.position.z) = [float(v) for v in st.work_origin]
+        goal.pose.pose.orientation.w = 1.0
         self._goal_cli.send_goal_async(goal)
-        self._log(EventLog.LEVEL_INFO, "yendo a la postura de reposo")
-        return True, "postura de reposo"
+        self._log(EventLog.LEVEL_INFO,
+                  f"yendo al cero del espacio {st.active_work_space}")
+        return True, f"cero del espacio {st.active_work_space}"
 
     def _act_goto(self, source, argument=""):
         """Send the arm to a taught point, named `route/point`.

@@ -77,7 +77,9 @@ PanelCoordenadas::PanelCoordenadas(Puente * puente)
   // error de compilacion ni de ejecucion: solo se ve en pantalla, y solo si
   // alguien mira. Se probo con letras griegas y el sintoma fue justo ese.
   static const char * const kEjes[6] = {"X", "Y", "Z", "R", "P", "Y"};
-  static const char * const kUnidad[6] = {"mm", "mm", "mm", "°", "°", "°"};
+  // Los tres angulares los reescribe retraducir() con la unidad que toque;
+  // aqui solo se deja algo para que la columna nazca con su ancho.
+  static const char * const kUnidad[6] = {"mm", "mm", "mm", "grad", "grad", "grad"};
   for (int i = 0; i < 6; ++i) {
     const int columna = (i < 3) ? 0 : 4;
     const int fila = (i % 3) + 1;
@@ -332,7 +334,8 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   // angulo por primera vez, y ahi es donde se pregunta uno en que unidad esta.
   // Cambia como se leen los angulos en TODA la ventana, no solo aqui.
   unidad_ = new QPushButton();
-  unidad_->setFixedWidth(38);
+  // Un poco mas ancho que los multiplicadores: "grad" no cabe en 38.
+  unidad_->setFixedWidth(48);
   connect(unidad_, &QPushButton::clicked, this, [this]() {
       unidades().alternar();
       emit unidadCambio();

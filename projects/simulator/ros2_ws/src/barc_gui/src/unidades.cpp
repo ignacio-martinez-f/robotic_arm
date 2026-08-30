@@ -35,16 +35,20 @@ double Unidades::aGrados(double valor) const
   return angulo_ == Angulo::Radianes ? valor / kGradoEnRad : valor;
 }
 
+// "grad" y no "°". El simbolo de grado se lee bien solo, pero al lado de "rad"
+// no contrasta: dos etiquetas que hay que comparar de un vistazo se comparan
+// mejor si son de la misma clase de cosa. Y de paso desaparece el unico sitio
+// donde un caracter no ASCII viajaba por la interfaz.
 QString Unidades::sufijo() const
 {
   return angulo_ == Angulo::Radianes
-         ? QStringLiteral(" rad") : QStringLiteral(" °");
+         ? QStringLiteral(" rad") : QStringLiteral(" grad");
 }
 
 QString Unidades::nombre() const
 {
   return angulo_ == Angulo::Radianes
-         ? QStringLiteral("rad") : QStringLiteral("°");
+         ? QStringLiteral("rad") : QStringLiteral("grad");
 }
 
 int Unidades::decimales() const
