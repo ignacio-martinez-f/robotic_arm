@@ -1,0 +1,258 @@
+// La ventana: lo que el operador ve, y solo lo que el sistema reporto.
+//
+// Con la distribucion de bCNC, que es la interfaz en la que este proyecto
+// piensa: una columna con el ribbon de contextos arriba y, bajo una raya, el
+// bloque permanente -- paro, registro, linea de comando -- que no cambia al
+// cambiar de pestana ni se desplaza con el scroll.
+//
+// NADA SE PINTA POR HABER PULSADO UN BOTON. Cada widget se llena desde un
+// topic. Pulsar manda una peticion y no cambia nada en pantalla; la pantalla
+// cambia cuando el sistema dice que algo cambio. Se siente menos reactiva, y es
+// la diferencia entre una pantalla y una en la que se puede confiar.
+
+#ifndef BARC_GUI__VENTANA_HPP_
+#define BARC_GUI__VENTANA_HPP_
+
+#include <string>
+#include <vector>
+
+#include <functional>
+
+#include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFrame>
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QMenu>
+#include <QPushButton>
+#include <QStringList>
+#include <QTabWidget>
+#include <QTextEdit>
+
+#include "barc_gui/paneles_estado.hpp"
+#include "barc_gui/puente.hpp"
+
+namespace barc_gui
+{
+
+/// La tipografia de los numeros que se leen de un vistazo.
+/**
+ * Monoespaciada para que las columnas no bailen: con una proporcional, un
+ * -100.0 y un 99.9 no acaban en la misma columna y el ojo tiene que releer
+ * cada linea en vez de barrerlas.
+ */
+QFont mono(int punto = 9);
+
+/// Una etiqueta que avisa cuando la pulsan.
+class Pulsable : public QLabel
+{
+  Q_OBJECT
+
+public:
+  using QLabel::QLabel;
+
+signals:
+  void pulsada();
+
+protected:
+  void mousePressEvent(QMouseEvent * evento) override;
+};
+
+/// Que hace el brazo y que aceptara.
+/**
+ * El banner es a proposito mas pequeno que el boton de paro. Los dos son
+ * franjas de color en la misma columna, y si compiten por la mirada pierde el
+ * que importa con prisa.
+ */
+class PanelModo : public QGroupBox
+{
+  Q_OBJECT
+
+public:
+  /// `ajeno` traduce lo que redactan otros nodos. Se recibe como funcion y no
+  /// como puntero al puente para que el panel no pueda hablar con ROS: aqui
+  /// solo se pinta.
+  explicit PanelModo(std::function<QString(const QString &)> ajeno);
+  void actualizar(const Puente::Estado & estado);
+  void desconectado();
+  void retraducir();
+
+signals:
+  /// El banner es pulsable: lleva a la alarma que esta impidiendo mover.
+  void pulsado();
+
+private:
+  std::function<QString(const QString &)> ajeno_;
+  void pintar(const QString & texto, const QString & color);
+
+  Pulsable * banner_ {nullptr};
+  QLabel * detalle_ {nullptr};
+  QLabel * permisos_ {nullptr};
+  bool hay_estado_ {false};
+  Puente::Estado ultimo_;
+};
+
+/// Un desplegable al que la rueda del raton no le cambia el valor.
+/**
+ * Dentro de un area que se desplaza, la rueda sobre un desplegable cambia SU
+ * valor en vez de mover el panel. Paso usandolo: se cambio el marco de
+ * referencia sin querer, y con el el significado de todos los numeros de al
+ * lado. Se IGNORA el evento, no se consume, para que suba al area y el panel se
+ * mueva, que es lo que se estaba pidiendo.
+ *
+ * Vale igual para las casillas numericas del jog, que tienen el mismo problema.
+ */
+class SinRueda : public QComboBox
+{
+  Q_OBJECT
+
+public:
+  using QComboBox::QComboBox;
+
+protected:
+  void wheelEvent(QWheelEvent * evento) override;
+};
+
+/// La caja de texto de las ordenes, con historial en las flechas.
+class LineaComando : public QLineEdit
+{
+  Q_OBJECT
+
+public:
+  LineaComando();
+
+protected:
+  void keyPressEvent(QKeyEvent * evento) override;
+
+private:
+  QStringList historial_;
+  int indice_ {-1};
+  friend class Ventana;
+};
+
+/// Lo que el sistema ha ido diciendo.
+/**
+ * SE MUESTRA TODO, SIEMPRE. Sin filtro: ocho lineas caben de sobra en la
+ * memoria de nadie, el resto se desplaza, y un selector que se queda puesto en
+ * "solo errores" esconde justo la linea que explicaba el error.
+ *
+ * Dos clases de linea, separadas a proposito: la de otro nodo llega redactada y
+ * se guarda EL ORIGINAL; la propia se guarda como clave y argumentos. Guardar
+ * lo mostrado dejaria medio panel en el idioma anterior al cambiar.
+ */
+class PanelRegistro : public QWidget
+{
+  Q_OBJECT
+
+public:
+  PanelRegistro();
+  void anadir(const Puente::Evento & evento);
+  void anadirPropia(int nivel, const QString & clave,
+    const QString & a1, const QString & a2);
+  void vaciar();
+  void retraducir();
+
+private:
+  struct Linea
+  {
+    int nivel;
+    QString fuente;
+    QString texto;     // de otro nodo: el original
+    QString clave;     // propia: la clave
+    QString a1, a2;
+  };
+
+  void escribir(const Linea & linea);
+  void repintar();
+
+  QTextEdit * vista_ {nullptr};
+  std::vector<Linea> lineas_;
+};
+
+class Ventana : public QMainWindow
+{
+  Q_OBJECT
+
+public:
+  explicit Ventana(Puente * puente);
+
+  /// Se llama al salir por cualquier via, tambien por `app.quit()`.
+  void soltarRecursos();
+
+public slots:
+  void alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr estado);
+  void alRecibirAlarmas(sim_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas);
+  void alRecibirJuntas(barc_gui::LecturaJuntas juntas);
+  void alRecibirTcp(barc_gui::LecturaTcp tcp);
+  void alRecibirNodos(barc_gui::LecturaNodos nodos);
+  /// Llego traduccion nueva de texto ajeno: se vuelve a pintar lo que la usa.
+  void alLlegarTraducciones();
+  void alRecibirEvento(sim_interfaces::msg::EventLog::ConstSharedPtr evento);
+  void alCambiarConexion(bool conectada);
+  void alRecibirLineaPropia(int nivel, QString clave, QString a1, QString a2);
+
+protected:
+  void closeEvent(QCloseEvent * evento) override;
+
+private:
+  QWidget * construirColumna();
+  QWidget * construirPestanaEstado();
+  static QWidget * conScroll(QWidget * contenido);
+  void construirMenus();
+  void retraducir();
+  void barraEstado();
+  void cambiarIdioma(Idioma idioma);
+  void paroPulsado();
+  bool comandoLocal(const QString & texto);
+  void mandarComando();
+  void lanzarDesapegado(const QString & orden);
+  void reiniciarCapa();
+  void acercaDe();
+  void refrescarAlarmas();
+  void verAlarmas();
+  void verAlarmaBloqueante();
+  void refrescarPosicion();
+
+  Puente * puente_ {nullptr};
+  bool hay_estado_ {false};
+  Puente::Estado ultimo_;
+
+  QMenu * m_archivo_ {nullptr};
+  QMenu * m_idioma_ {nullptr};
+  QMenu * m_ayuda_ {nullptr};
+  QAction * a_salir_ {nullptr};
+  QAction * a_acerca_ {nullptr};
+  QAction * a_idioma_[kNumIdiomas] {nullptr, nullptr};
+
+  QTabWidget * ribbon_ {nullptr};
+  PanelModo * modo_ {nullptr};
+  PanelAlarmas * alarmas_ {nullptr};
+  DialogoAlarmas * dialogo_ {nullptr};
+  PanelEnlace * enlace_ {nullptr};
+  PanelPosicion * posicion_ {nullptr};
+  PanelJuntas * juntas_ {nullptr};
+  PanelNodos * nodos_ {nullptr};
+  QCheckBox * avanzado_ {nullptr};
+  QLabel * esquina_ {nullptr};
+
+  // Lo que se ve AHORA y lo que hay LEVANTADO son dos listas distintas, y hace
+  // falta pintar la union de las dos. Ver refrescarAlarmas().
+  std::vector<sim_interfaces::msg::Alarm> condiciones_;
+  std::vector<sim_interfaces::msg::Alarm> activas_;
+  LecturaTcp tcp_;
+  QPushButton * b_home_ {nullptr};
+  QPushButton * b_cero_ {nullptr};
+  QPushButton * paro_ {nullptr};
+  bool paro_enclavado_ {false};
+  PanelRegistro * registro_ {nullptr};
+  LineaComando * comando_ {nullptr};
+  QFrame * lienzo_ {nullptr};
+  QLabel * aviso_lienzo_ {nullptr};
+};
+
+}  // namespace barc_gui
+
+#endif  // BARC_GUI__VENTANA_HPP_

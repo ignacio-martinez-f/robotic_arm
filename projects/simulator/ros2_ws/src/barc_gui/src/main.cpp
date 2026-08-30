@@ -1,0 +1,54 @@
+// Arranca Qt, arranca ROS, y los mantiene separados.
+//
+// El executor corre en su propio hilo y Qt se queda con el principal, porque Qt
+// insiste en el principal y a rclcpp le da igual. Todo lo que cruza va por el
+// puente; aqui no se hace trabajo de nadie.
+
+#include <thread>
+
+#include <QApplication>
+#include <QIcon>
+
+#include <rclcpp/rclcpp.hpp>
+
+#include "barc_gui/puente.hpp"
+#include "barc_gui/ventana.hpp"
+
+int main(int argc, char ** argv)
+{
+  // Qt pide un visual propio para preparar GLX y eso rompe empotrar un servidor
+  // X anidado. Esta ventana no dibuja con OpenGL -- son widgets -- asi que no
+  // se pierde nada y se gana compatibilidad. Tiene que estar ANTES de
+  // QApplication: el plugin lo lee al inicializarse.
+  qputenv("QT_XCB_GL_INTEGRATION", "none");
+
+  QApplication app(argc, argv);
+  rclcpp::init(argc, argv);
+
+  auto * puente = new barc_gui::Puente();
+
+  auto ventana = std::make_unique<barc_gui::Ventana>(puente);
+  ventana->show();
+
+  // Se sueltan los recursos salga la ventana por donde salga: closeEvent cubre
+  // la X y Archivo -> Salir, pero no `app.quit()`.
+  QObject::connect(&app, &QApplication::aboutToQuit,
+    [&ventana]() {ventana->soltarRecursos();});
+
+  rclcpp::executors::SingleThreadedExecutor executor;
+  executor.add_node(puente->nodo());
+  std::thread hilo([&executor]() {executor.spin();});
+
+  const int codigo = app.exec();
+
+  // Parar el executor ANTES de soltar el nodo: al reves, un callback en vuelo
+  // toca un nodo que ya no existe y el proceso muere en el cierre, que es una
+  // forma fea de terminar bien.
+  executor.cancel();
+  if (hilo.joinable()) {
+    hilo.join();
+  }
+  delete puente;
+  rclcpp::shutdown();
+  return codigo;
+}

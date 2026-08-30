@@ -1,0 +1,225 @@
+# barc_gui
+
+**BARC** — Bench Arm Remote Control. La interfaz del operador, en C++.
+
+Contra el simulador el programa se llama **BARC Sim**. No está escrito en el
+código: lo dice el parámetro `deployment`, porque este mismo programa es el que
+se lleva al banco.
+
+## Qué es, y qué no es
+
+Es **un periférico más**. Pide por `input_router` como el mando, y lee el estado
+del sistema de los topics. No decide nada: no sabe si un modo permite mover, no
+juzga si un nodo ausente es un problema, y no calcula dónde está la punta.
+
+De ahí sale la única regla que gobierna toda la ventana:
+
+> **Nada se pinta por haber pulsado un botón.**
+
+Cada widget se llena desde un topic. Pulsar manda una petición y no cambia nada
+en pantalla; la pantalla cambia cuando el sistema dice que algo cambió. Se
+siente menos reactiva, y es la diferencia entre una pantalla y una en la que se
+puede confiar. Una que se pintase sola diría `DETENIDO` por haber mandado un
+paro que no llegó.
+
+## Por qué en C++
+
+La versión de Python (`sim_gui`) no podía empotrar la vista 3D: RViz no tiene
+enlaces de Python para `RenderPanel`, así que había que lanzar un RViz aparte y
+reparentar su ventana por X. Funcionaba, y costaba un tercio de los fotogramas
+—de 30 fps a 19-21— además de dejar una ventana huérfana cuando algo salía mal.
+
+En C++ la API de empotrado es la de casa. Se midió con una sonda antes de
+migrar, no después.
+
+## La distribución
+
+La de bCNC, que es la interfaz en la que este proyecto piensa:
+
+```
+┌──────────────────────────────────────────────────┐
+│ [icono]  Archivo  Idioma  Ayuda                  │
+├────────────────────┬─────────────────────────────┤
+│ ╔═ Estado ═══════╗ │                             │
+│ ║ modo           ║ │                             │
+│ ║ alarmas        ║ │      vista 3D               │
+│ ║ enlace         ║ │                             │
+│ ║ posición       ║ │                             │
+│ ║ juntas         ║ │                             │
+│ ║ [ ] avanzado   ║ │                             │
+│ ╚════════════════╝ │                             │
+│ ──────────────────  ← la raya                    │
+│  HOME  PONER CERO  │                             │
+│  ┌──────────────┐  │                             │
+│  │     PARO     │  │                             │
+│  └──────────────┘  │                             │
+│  registro (8 líneas)                             │
+│  > _                                             │
+├────────────────────┴─────────────────────────────┤
+│ estado                        X  123.4  Y ... mm │
+└──────────────────────────────────────────────────┘
+```
+
+Todo lo que hay **bajo la raya** es permanente: no cambia al cambiar de pestaña
+y no se desplaza con el scroll. Un paro que hay que ir a buscar en una pestaña
+no es un paro, y uno que se puede desplazar fuera de la vista tampoco.
+
+## Los dos hilos
+
+Qt y `rclcpp` tienen cada uno el suyo, y ninguno puede meter la mano en el otro.
+Todo lo que cruza esa línea va por una de dos vías y ninguna más:
+
+| Sentido | Cómo |
+|---|---|
+| ROS → Qt | una señal de Qt, emitida desde el callback de ROS |
+| Qt → ROS | una petición en una cola, vaciada por un temporizador |
+
+Las señales son seguras entre hilos por construcción: Qt las encola en el hilo
+de la GUI. La cola en el otro sentido existe por lo mismo al revés: **toda**
+llamada a `rclcpp` ocurre en el hilo del executor. Llamar a `rclcpp` desde Qt
+parece funcionar, y luego atasca el nodo bajo carga.
+
+Lo que cambia respecto a Python: las señales que cruzan hilos necesitan que su
+tipo esté registrado con `qRegisterMetaType`, o Qt descarta la llamada con un
+aviso y el panel se queda quieto sin que nada explote. Se registran en el
+constructor del puente.
+
+## Los dos idiomas
+
+Son dos mecanismos distintos, y la diferencia importa:
+
+| Qué | Quién | Cómo |
+|---|---|---|
+| El texto de esta ventana | `textos.cpp` | tabla ES/EN compilada |
+| Lo que dicen los demás nodos | `sim_translator` | servicio `Translate` |
+
+Un nodo no tiene por qué saber en qué idioma está mirando alguien, así que
+redacta en el suyo y la traducción la pide quien va a mostrarlo. Se pide en
+lote, en segundo plano y con caché por `(texto, idioma)`; mientras no llega se
+enseña el original. Esperar congelaría la ventana cada vez que el sistema
+dijese algo nuevo.
+
+Sin `sim_translator` en pie, el texto ajeno sale en su idioma original y no
+pasa nada más.
+
+En el registro se guarda **el original**, no lo mostrado: guardar lo mostrado
+dejaría medio panel en el idioma anterior al cambiar.
+
+## Lo que lee y lo que pide
+
+| Topic | Para qué |
+|---|---|
+| `/system_state` (enclavado) | modo, permisos, enlace, alarma levantada |
+| `/ui/event_log` | el registro |
+| `/active_alarms` (enclavado) | qué condiciones se ven ahora |
+| `/arm_fault` | qué dice el brazo del encoder de una junta |
+| `/node_heartbeat` | quién está vivo (panel avanzado) |
+| `/joint_states` | dónde está cada junta |
+| TF | dónde está la punta, de `base_frame` a `tcp_frame` |
+
+| Servicio | Para qué |
+|---|---|
+| `/input_router/ui_action` | todo lo que se pide: paro, home, cero, borrar alarma |
+| `/sim_translator/translate` | el texto de los demás nodos |
+
+`ui_action` responde «despachado», no «hecho»: las llamadas de detrás no se
+esperan. Un éxito significa que la petición salió.
+
+## Parámetros
+
+| Parámetro | Por defecto | Qué es |
+|---|---|---|
+| `action_service` | `/input_router/ui_action` | Por dónde se pide. |
+| `translate_service` | `/sim_translator/translate` | Quién traduce lo ajeno. |
+| `language` | `es` | Con cuál abre. Se cambia en caliente por el menú. |
+| `deployment` | *(vacío)* | `sim` → BARC Sim; otra cosa → BARC. |
+| `arm_network` | `BrazoNet` | La red del brazo, para decir cómo conectarse. |
+| `base_frame` | `base_link` | Desde dónde se mide la punta. |
+| `tcp_frame` | `end_efector` | Y hasta dónde. El día que llegue una pinza, la punta se mueve. |
+| `state_timeout` | `3.0` | Sin estado durante este tiempo, se deja de afirmar que se sabe algo. |
+| `heartbeat_timeout` | `5.0` | Sin latido durante este tiempo, un nodo sale como ausente. |
+| `readout_rate` | `10.0` | Hz de lo continuo. Por encima no se aprecia. |
+| `stop_command` | *(vacío)* | Cómo se apaga esta instalación. |
+| `stop_gui_command` | *(vacío)* | Cómo se cierra solo la interfaz. |
+| `restart_command` | *(vacío)* | Cómo se reinicia la capa de aplicación. |
+
+Los tres últimos vacíos significan **no se ofrece**: una instalación que no ha
+dicho cómo se apaga no debe ser adivinada.
+
+## Decisiones que parecen detalles
+
+**El banner es más pequeño que el paro.** Los dos son franjas de color en la
+misma columna; si compiten por la mirada pierde el que importa con prisa.
+
+**La burbuja de alarmas no es modal.** Un diálogo modal —o uno con `Qt::Popup`,
+que agarra el ratón— se come el primer clic que le llegue: el operador pulsaría
+el paro y sólo conseguiría cerrar esa ventana. Un paro a dos clics no es un
+paro.
+
+**El recuadro de alarmas ocupa siempre el mismo sitio.** Uno que aparece y
+desaparece hace crecer la ventana hasta salirse de la pantalla justo cuando algo
+va mal, que es cuando menos falta hace ir persiguiendo bordes.
+
+**Se muestran a la vez las condiciones y la alarma levantada.** Son cosas
+distintas: `/active_alarms` dice qué se ve *ahora*, `SystemState` dice cuál está
+*levantada*. Cuando la condición se va, la alarma sigue en pie esperando un
+`clear_alarm`, porque este sistema no da por visto un fallo sólo porque haya
+dejado de ocurrir.
+
+**El registro no tiene filtro.** Ocho líneas caben de sobra en la memoria de
+nadie, y un selector que se queda puesto en «sólo errores» esconde justo la
+línea que explicaba el error. Se limpia con `/clear`.
+
+**Los desplegables ignoran la rueda del ratón.** Dentro de un área que se
+desplaza, la rueda sobre un desplegable cambia *su* valor en vez de mover el
+panel. Pasó usándolo: se cambió el marco de referencia sin querer, y con él el
+significado de todos los números de al lado.
+
+**«ok» en gris, no en verde.** En el panel de juntas, sin fallo reportado el
+encoder sale gris: gris es «sin noticias», y verde afirmaría una comprobación
+que no existe.
+
+**Sin enlace se dice cómo arreglarlo, no se bloquea.** De bloquear ya se encarga
+`mode_manager`. En el brazo real es normal empezar sin enlace, y no pide más
+acción que conectarse a su red y esperar. En el simulador el texto es otro:
+mandar ahí al operador a buscar un WiFi sería mandarle a por algo que no existe.
+
+**PONER CERO no es reversible.** Siempre poner, nunca quitar. Marcarlo otra vez
+lo redefine, que es lo que se hace de verdad.
+
+## Cómo se lanza
+
+Por el lanzador del simulador:
+
+```
+scripts/simulator/launch_simulator.sh --gui-nueva
+```
+
+Mientras dure la migración, `sim_gui` sigue siendo la de por defecto: a ésta le
+falta la vista 3D empotrada. El lanzador sólo admite una de cada nodo, así que
+volver a pulsarlo con todo en pie no levanta un segundo sistema.
+
+A mano:
+
+```
+ros2 run barc_gui barc_gui --ros-args -p deployment:=sim -p language:=es
+```
+
+## Cómo se compila y se prueba
+
+```
+colcon build --packages-select barc_gui --symlink-install
+colcon test --packages-select barc_gui
+```
+
+Las pruebas de `test/` cubren la tabla de textos y lo que sólo puede fallar al
+haber cambiado de lenguaje: los huecos de las frases pasaron de llevar nombre
+(`{qué}`) a llevar posición (`%1`), y un hueco mal convertido no revienta al
+compilar — revienta al sustituir, en un idioma, delante de quien lo eligió.
+
+## Lo que falta
+
+- La vista 3D empotrada (`rviz_common::RenderPanel`), con un interruptor para
+  el árbol de TF.
+- Las pestañas de movimiento (jog y metas van en el mismo menú), rutas y
+  herramienta.

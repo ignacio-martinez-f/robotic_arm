@@ -23,12 +23,13 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 
 for senal in -TERM -KILL; do
     matar_nodo "$senal" sim_gui run
+    matar_nodo "$senal" barc_gui run
     matar_nodo "$senal" sim_translator run
     sleep 2
 done
 
 QUEDAN=""
-for n in sim_gui sim_translator; do
+for n in sim_gui barc_gui sim_translator; do
     esta_activo "$n" && QUEDAN="$QUEDAN $n"
 done
 if [ -n "$QUEDAN" ]; then

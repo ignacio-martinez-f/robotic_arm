@@ -44,6 +44,8 @@ PREGUNTAR=1
 # empotrado, y la propia GUI dice que "la ventana de Gazebo va aparte": arrancar
 # en headless hacia que esa frase fuese mentira.
 VENTANA_GZ=1
+# Cual de las dos interfaces se abre. Vacio: la de Python, que es la completa.
+GUI_NUEVA=""
 
 ayuda() {
     echo "uso: $(basename "$0") [opciones]"
@@ -52,6 +54,7 @@ ayuda() {
     echo "  --sin-rutas                            no levantar route_manager"
     echo "  --sin-herramienta                      no levantar tool_manager"
     echo "  --sin-ventana                          Gazebo sin su ventana 3D"
+    echo "  --gui-nueva                            barc_gui (C++) en vez de sim_gui"
     echo "  --estado                               solo decir que hay en pie"
     echo "  --ayuda"
     echo ""
@@ -72,6 +75,7 @@ while [ $# -gt 0 ]; do
         --sin-rutas)       QUIERO_RUTAS="" ;;
         --sin-herramienta) QUIERO_HERRAMIENTA="" ;;
         --sin-ventana)     VENTANA_GZ="" ;;
+        --gui-nueva)       GUI_NUEVA=1; QUIERO_GUI=1; PREGUNTAR="" ;;
         --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
         --ayuda|-h)        ayuda; exit 0 ;;
         *) echo "argumento no reconocido: $1  (prueba --ayuda)"; exit 1 ;;
@@ -115,7 +119,7 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 
 # ---------------------------------------------------------------- estado
 NODOS_APP="mode_manager motion_controller input_router"
-NODOS_OPC="route_manager tool_manager gamepad_driver sim_gui sim_translator"
+NODOS_OPC="route_manager tool_manager gamepad_driver sim_gui barc_gui sim_translator"
 
 estado() {
     echo ""
@@ -242,7 +246,14 @@ if [ -n "$QUIERO_GUI" ]; then
     # quiera la interfaz en ingles pone ARM_LANG=en en su perfil y se acabo.
     # Tambien se cambia en caliente desde el menu; esto solo decide con cual
     # abre.
-    levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
+    # Dos interfaces mientras dure la migracion. La de Python sigue siendo la
+    # de por defecto porque a barc_gui todavia le faltan paneles, y cambiar el
+    # defecto antes de la paridad quitaria de la pantalla cosas que hoy se usan.
+    if [ -n "$GUI_NUEVA" ]; then
+        levantar barc_gui "interfaz (C++)" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
+    else
+        levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
+    fi
 fi
 
 # ---------------------------------------------------------------- vigilante

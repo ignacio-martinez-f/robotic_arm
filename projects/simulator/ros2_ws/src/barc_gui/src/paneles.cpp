@@ -1,0 +1,315 @@
+#include "barc_gui/ventana.hpp"
+
+#include <map>
+
+#include <QActionGroup>
+#include <QApplication>
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QFont>
+#include <QFontMetrics>
+#include <QGridLayout>
+#include <QScrollBar>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QKeyEvent>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QProcess>
+#include <QScrollArea>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+
+namespace barc_gui
+{
+
+namespace
+{
+
+constexpr int kAnchoColumna = 340;
+constexpr int kAltoIconoMenu = 18;
+// El registro se mide en LINEAS, no en pixeles: ocho lineas siguen siendo ocho
+// en otra pantalla o con otro DPI.
+constexpr int kLineasRegistro = 8;
+// Suficiente para seguir lo que paso, poco para que el widget siga rapido: seis
+// nodos publican ahi y algunos repiten mientras dura una condicion.
+constexpr std::size_t kMaxLineas = 500;
+constexpr int kMaxHistorial = 100;
+
+// El modo y su color. El texto sale del traductor; el color no es idioma.
+const std::map<uint8_t, std::pair<const char *, const char *>> & modos()
+{
+  using E = sim_interfaces::msg::SystemState;
+  static const std::map<uint8_t, std::pair<const char *, const char *>> M = {
+    {E::MODE_IDLE, {"modo_idle", "#2d6a4f"}},
+    {E::MODE_JOG, {"modo_jog", "#1d4e89"}},
+    {E::MODE_MOVE, {"modo_move", "#1d4e89"}},
+    {E::MODE_AUTO, {"modo_auto", "#1d4e89"}},
+    {E::MODE_TEACH, {"modo_teach", "#9c6f19"}},
+    {E::MODE_ESTOP, {"modo_estop", "#a4161a"}},
+    {E::MODE_ALARM, {"modo_alarm", "#a4161a"}},
+  };
+  return M;
+}
+
+const std::map<int, std::pair<const char *, const char *>> & niveles()
+{
+  static const std::map<int, std::pair<const char *, const char *>> N = {
+    {0, {"niv_info", "#444444"}},
+    {1, {"niv_aviso", "#a06000"}},
+    {2, {"niv_error", "#a4161a"}},
+  };
+  return N;
+}
+
+}  // namespace
+
+QFont mono(int punto)
+{
+  QFont f(QStringLiteral("monospace"), punto);
+  f.setStyleHint(QFont::TypeWriter);
+  return f;
+}
+
+// ---------------------------------------------------------------- Pulsable
+void Pulsable::mousePressEvent(QMouseEvent * evento)
+{
+  emit pulsada();
+  QLabel::mousePressEvent(evento);
+}
+
+// ---------------------------------------------------------------- SinRueda
+void SinRueda::wheelEvent(QWheelEvent * evento)
+{
+  evento->ignore();
+}
+
+// ------------------------------------------------------------ LineaComando
+LineaComando::LineaComando()
+{
+  setFont(mono());
+}
+
+void LineaComando::keyPressEvent(QKeyEvent * evento)
+{
+  if (evento->key() == Qt::Key_Up && !historial_.isEmpty()) {
+    indice_ = (indice_ < 0) ? historial_.size() - 1 : qMax(0, indice_ - 1);
+    setText(historial_.at(indice_));
+    return;
+  }
+  if (evento->key() == Qt::Key_Down && !historial_.isEmpty()) {
+    if (indice_ < 0) {
+      return;
+    }
+    ++indice_;
+    if (indice_ >= historial_.size()) {
+      indice_ = -1;
+      clear();
+    } else {
+      setText(historial_.at(indice_));
+    }
+    return;
+  }
+  indice_ = -1;
+  QLineEdit::keyPressEvent(evento);
+}
+
+// --------------------------------------------------------------- PanelModo
+PanelModo::PanelModo(std::function<QString(const QString &)> ajeno)
+: ajeno_(std::move(ajeno))
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(4);
+
+  banner_ = new Pulsable();
+  banner_->setAlignment(Qt::AlignCenter);
+  QFont f;
+  f.setPointSize(11);
+  f.setBold(true);
+  banner_->setFont(f);
+  banner_->setMinimumHeight(32);
+  col->addWidget(banner_);
+
+  detalle_ = new QLabel();
+  detalle_->setWordWrap(true);
+  col->addWidget(detalle_);
+
+  permisos_ = new QLabel();
+  permisos_->setStyleSheet(QStringLiteral("color: #666;"));
+  permisos_->setWordWrap(true);
+  col->addWidget(permisos_);
+
+  retraducir();
+}
+
+void PanelModo::pintar(const QString & texto, const QString & color)
+{
+  banner_->setText(texto);
+  banner_->setStyleSheet(
+    QStringLiteral("background: %1; color: white; border-radius: 3px;").arg(color));
+}
+
+void PanelModo::desconectado()
+{
+  hay_estado_ = false;
+  retraducir();
+}
+
+void PanelModo::actualizar(const Puente::Estado & estado)
+{
+  using E = sim_interfaces::msg::SystemState;
+  ultimo_ = estado;
+  hay_estado_ = true;
+
+  QString nombre;
+  QString color = QStringLiteral("#6c757d");
+  auto it = modos().find(estado.mode);
+  if (it != modos().end()) {
+    nombre = T(it->second.first);
+    color = QString::fromLatin1(it->second.second);
+  } else {
+    nombre = T("modo_desconocido").arg(estado.mode);
+  }
+  if (estado.mode == E::MODE_ALARM) {
+    // En ALARMA la pregunta deja de ser "que hace" y pasa a ser "cual".
+    nombre = T("modo_alarm_codigo").arg(estado.alarm_cause);
+  }
+  // TEACH sobrevive a un jog: el estado dice JOG y la sesion sigue abierta, asi
+  // que se muestran los dos en vez de esconder uno.
+  if (estado.base_mode == E::MODE_TEACH && estado.mode != E::MODE_TEACH) {
+    nombre = QStringLiteral("%1  ·  %2").arg(nombre, T("ensenando_sufijo"));
+  }
+  pintar(nombre, color);
+
+  // status_message lo redacta mode_manager, en su idioma. Lo traduce el
+  // traductor del sistema, no la tabla de textos: esa solo sabe de lo que
+  // escribe esta ventana.
+  detalle_->setText(ajeno_(QString::fromStdString(estado.status_message)));
+
+  QStringList permitido;
+  if (estado.allow_jog) {permitido << T("perm_jog");}
+  if (estado.allow_goal) {permitido << T("perm_metas");}
+  if (estado.allow_route) {permitido << T("perm_rutas");}
+  permisos_->setText(
+    T("permitido").arg(permitido.isEmpty() ? T("permitido_nada") : permitido.join(", ")));
+}
+
+void PanelModo::retraducir()
+{
+  setTitle(T("grupo_modo"));
+  if (hay_estado_) {
+    actualizar(ultimo_);
+    return;
+  }
+  pintar(T("sin_conexion"), QStringLiteral("#6c757d"));
+  detalle_->setText(T("sin_conexion_det"));
+  permisos_->setText(T("permitido").arg(T("permitido_scd")));
+}
+
+// ----------------------------------------------------------- PanelRegistro
+PanelRegistro::PanelRegistro()
+{
+  auto * col = new QVBoxLayout(this);
+  col->setContentsMargins(0, 0, 0, 0);
+  col->setSpacing(2);
+
+  vista_ = new QTextEdit();
+  vista_->setReadOnly(true);
+  // Ajusta en vez de desplazar en horizontal: en una columna estrecha, un
+  // registro que hay que arrastrar de lado no se lee.
+  vista_->setLineWrapMode(QTextEdit::WidgetWidth);
+  const QFont f = mono(8);
+  vista_->setFont(f);
+  const int marco = 2 * (vista_->frameWidth() +
+    static_cast<int>(vista_->document()->documentMargin()));
+  vista_->setFixedHeight(QFontMetrics(f).lineSpacing() * kLineasRegistro + marco);
+  col->addWidget(vista_);
+}
+
+void PanelRegistro::anadir(const Puente::Evento & evento)
+{
+  Linea l;
+  l.nivel = evento.level;
+  l.fuente = QString::fromStdString(evento.source);
+  l.texto = QString::fromStdString(evento.text);
+  lineas_.push_back(l);
+  if (lineas_.size() > kMaxLineas) {
+    lineas_.erase(lineas_.begin(), lineas_.begin() + (lineas_.size() - kMaxLineas));
+  }
+  escribir(l);
+}
+
+void PanelRegistro::anadirPropia(int nivel, const QString & clave,
+  const QString & a1, const QString & a2)
+{
+  Linea l;
+  l.nivel = nivel;
+  l.fuente = QStringLiteral("gui");
+  l.clave = clave;
+  l.a1 = a1;
+  l.a2 = a2;
+  lineas_.push_back(l);
+  if (lineas_.size() > kMaxLineas) {
+    lineas_.erase(lineas_.begin(), lineas_.begin() + (lineas_.size() - kMaxLineas));
+  }
+  escribir(l);
+}
+
+void PanelRegistro::escribir(const Linea & linea)
+{
+  auto it = niveles().find(linea.nivel);
+  const char * clave_nivel = (it != niveles().end()) ? it->second.first : "niv_info";
+  const char * color = (it != niveles().end()) ? it->second.second : "#444444";
+
+  QString cuerpo = linea.texto;
+  if (!linea.clave.isEmpty()) {
+    cuerpo = T(linea.clave.toStdString());
+    if (!linea.a1.isNull()) {cuerpo = cuerpo.arg(linea.a1);}
+    if (!linea.a2.isNull()) {cuerpo = cuerpo.arg(linea.a2);}
+  }
+
+  // El nivel solo se escribe en avisos y errores: la informativa es el caso
+  // comun y etiquetarla gasta un ancho que en esta columna no sobra; pero
+  // dejar la distincion SOLO en el color la pierde de reojo.
+  const QString marca = (linea.nivel == 0)
+    ? QString()
+    : QStringLiteral(" ") + T(clave_nivel);
+
+  auto * barra = vista_->verticalScrollBar();
+  const bool pegado = barra->value() >= barra->maximum() - 4;
+  vista_->append(
+    QStringLiteral("<span style=\"color:#888\">%1</span>"
+      "<span style=\"color:%2\"><b>%3</b>  %4</span>")
+    .arg(linea.fuente, QString::fromLatin1(color), marca, cuerpo.toHtmlEscaped()));
+  // Solo seguir el final si ya se estaba en el final: si se esta leyendo mas
+  // arriba, arrastrar es quitarle al operador lo que miraba.
+  if (pegado) {
+    barra->setValue(barra->maximum());
+  }
+}
+
+void PanelRegistro::repintar()
+{
+  vista_->clear();
+  for (const auto & l : lineas_) {
+    escribir(l);
+  }
+}
+
+void PanelRegistro::vaciar()
+{
+  // Vaciarlo es una orden (`/clear`), no un boton: un boton ahi arriba se pulsa
+  // sin querer y se lleva lo que acababa de pasar.
+  lineas_.clear();
+  vista_->clear();
+}
+
+void PanelRegistro::retraducir()
+{
+  repintar();
+}
+
+}  // namespace barc_gui

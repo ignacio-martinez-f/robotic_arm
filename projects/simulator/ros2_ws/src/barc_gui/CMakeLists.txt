@@ -1,0 +1,71 @@
+cmake_minimum_required(VERSION 3.16)
+project(barc_gui)
+
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Qt genera codigo para las senales: sin esto, cada clase con Q_OBJECT falla al
+# enlazar con un error que no menciona a Qt.
+set(CMAKE_AUTOMOC ON)
+
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(Qt5 REQUIRED COMPONENTS Widgets)
+find_package(ament_index_cpp REQUIRED)
+find_package(sim_interfaces REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+
+# --- La biblioteca: todo menos el main, para que los tests puedan enlazarla.
+# Las CABECERAS van en la lista a proposito. AUTOMOC empareja `src/x.cpp` con
+# `src/x.hpp`; las nuestras viven en include/barc_gui/, otra ruta, asi que no
+# las miraba y moc no generaba nada. El sintoma es un error de enlace que habla
+# de vtables y de senales sin definir, y no menciona a Qt por ningun lado.
+add_library(barc_gui_lib
+  src/textos.cpp
+  src/traductor.cpp
+  src/puente.cpp
+  src/paneles.cpp
+  src/paneles_estado.cpp
+  src/ventana.cpp
+  include/barc_gui/puente.hpp
+  include/barc_gui/paneles_estado.hpp
+  include/barc_gui/ventana.hpp
+)
+target_include_directories(barc_gui_lib PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(barc_gui_lib PUBLIC Qt5::Widgets)
+ament_target_dependencies(barc_gui_lib PUBLIC
+  rclcpp sim_interfaces ament_index_cpp
+  sensor_msgs geometry_msgs tf2 tf2_ros)
+
+add_executable(barc_gui src/main.cpp)
+target_link_libraries(barc_gui barc_gui_lib)
+
+install(TARGETS barc_gui DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY icons DESTINATION share/${PROJECT_NAME} OPTIONAL)
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME} OPTIONAL)
+
+install(TARGETS barc_gui_lib
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(DIRECTORY include/ DESTINATION include)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_textos test/test_textos.cpp)
+  target_link_libraries(test_textos barc_gui_lib)
+endif()
+
+ament_export_include_directories(include)
+ament_export_libraries(barc_gui_lib)
+ament_package()

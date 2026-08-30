@@ -1,0 +1,534 @@
+#include "barc_gui/paneles_estado.hpp"
+
+#include <QCursor>
+#include <QFont>
+#include <QHBoxLayout>
+#include <QStringList>
+#include <QVBoxLayout>
+
+#include "barc_gui/ventana.hpp"
+
+namespace barc_gui
+{
+
+using Estado = sim_interfaces::msg::SystemState;
+using Alarma = sim_interfaces::msg::Alarm;
+
+namespace
+{
+
+// El gris de lo que acompana, el rojo de lo que para y el verde de lo que va.
+// Estan aqui y no repartidos por el codigo para que dos paneles que dicen lo
+// mismo no lo digan de dos colores.
+const char kGris[] = "color: #888;";
+const char kGrisChico[] = "color: #888; font-size: 8pt;";
+const char kRojo[] = "color: #a4161a; font-weight: bold;";
+const char kVerde[] = "color: #2d6a4f;";
+
+/// La causa de una alarma y su clave de texto.
+QString claveAlarma(uint8_t causa)
+{
+  switch (causa) {
+    case Estado::ALARM_TILT: return QStringLiteral("al_tilt");
+    case Estado::ALARM_JOINT_LIMIT: return QStringLiteral("al_limite");
+    case Estado::ALARM_ENCODER_MISMATCH: return QStringLiteral("al_encoder");
+    case Estado::ALARM_HOMING_FAILED: return QStringLiteral("al_homing");
+    case Estado::ALARM_ROUTE_INVALID: return QStringLiteral("al_ruta");
+    case Estado::ALARM_ENCODER_LOST: return QStringLiteral("al_enc_perdido");
+    case Estado::ALARM_ENCODER_BUS: return QStringLiteral("al_enc_bus");
+    case Estado::ALARM_DRIVER_FAULT: return QStringLiteral("al_driver");
+    default: return QStringLiteral("al_otro");
+  }
+}
+
+// La severidad y su color. Los numeros NO van ordenados por gravedad -- HALT es
+// cero para que un campo sin rellenar pare el brazo -- asi que nunca se
+// comparan con < ni >: se miran por nombre.
+void severidad(uint8_t sev, QString * clave, QString * color)
+{
+  switch (sev) {
+    case Estado::SEVERITY_NOTICE:
+      *clave = QStringLiteral("sev_aviso"); *color = QStringLiteral("#d9a520"); return;
+    case Estado::SEVERITY_BLOCK:
+      *clave = QStringLiteral("sev_bloqueante"); *color = QStringLiteral("#a4161a"); return;
+    case Estado::SEVERITY_HALT:
+      *clave = QStringLiteral("sev_parada"); *color = QStringLiteral("#a4161a"); return;
+    case Estado::SEVERITY_DEENERGISE:
+      *clave = QStringLiteral("sev_corte"); *color = QStringLiteral("#6a040f"); return;
+    default:
+      *clave = QStringLiteral("sev_bloqueante"); *color = QStringLiteral("#a4161a"); return;
+  }
+}
+
+/// Lo que el brazo dice del encoder de una junta.
+/**
+ * Sin fallo sale «ok» en GRIS, no en verde: gris es "sin noticias", y verde
+ * afirmaria una comprobacion que no existe.
+ */
+void encoder(bool hay, uint8_t fallo, QString * clave, QString * color)
+{
+  using Fallo = sim_interfaces::msg::ArmFault;
+  if (hay && fallo == Fallo::FAULT_ENCODER_LOST) {
+    *clave = QStringLiteral("enc_perdido"); *color = QStringLiteral("#a4161a");
+  } else if (hay && fallo == Fallo::FAULT_ENCODER_BUS) {
+    *clave = QStringLiteral("enc_bus"); *color = QStringLiteral("#a4161a");
+  } else if (hay && fallo == Fallo::FAULT_DRIVER) {
+    *clave = QStringLiteral("enc_driver"); *color = QStringLiteral("#a06000");
+  } else {
+    *clave = QStringLiteral("enc_ok"); *color = QStringLiteral("#888888");
+  }
+}
+
+void estadoNodo(uint8_t estado, QString * clave, QString * color)
+{
+  using Latido = sim_interfaces::msg::Heartbeat;
+  switch (estado) {
+    case Latido::STATUS_BUSY:
+      *clave = QStringLiteral("nodo_ocupado"); *color = QStringLiteral("#1d4e89"); return;
+    case Latido::STATUS_DEGRADED:
+      *clave = QStringLiteral("nodo_degradado"); *color = QStringLiteral("#a06000"); return;
+    default:
+      *clave = QStringLiteral("nodo_ok"); *color = QStringLiteral("#2d6a4f"); return;
+  }
+}
+
+/// Lo mismo que hace `<b>` en HTML, pero con el texto ya escapado.
+/**
+ * El detalle de una alarma lo redacta quien la levanto, y puede traer un `<`
+ * de un limite o un `&` de cualquier sitio. Sin escapar, Qt se lo come como
+ * marcado y la linea desaparece de la pantalla.
+ */
+QString escapar(const QString & texto)
+{
+  return texto.toHtmlEscaped();
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- posicion
+PanelPosicion::PanelPosicion()
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(2);
+
+  linea_ = new QLabel();
+  linea_->setFont(mono(10));
+  col->addWidget(linea_);
+
+  nota_ = new QLabel();
+  nota_->setStyleSheet(QLatin1String(kGrisChico));
+  col->addWidget(nota_);
+
+  retraducir();
+}
+
+QString PanelPosicion::mostrar(const LecturaTcp & tcp)
+{
+  ultima_ = tcp;
+  if (!tcp.valida) {
+    linea_->setText(T("sin_dato"));
+    nota_->setText(T("sin_transformada"));
+    return T("sin_dato");
+  }
+  // Absoluto y cartesiano, siempre. Elegir marco y sistema es del menu de
+  // movimiento, que es quien va a usarlos; aqui solo se dice donde esta.
+  const QString texto = QStringLiteral("X %1  Y %2  Z %3 mm")
+    .arg(tcp.x, 7, 'f', 1).arg(tcp.y, 7, 'f', 1).arg(tcp.z, 7, 'f', 1);
+  linea_->setText(texto);
+  nota_->setText(T("referido_a").arg(tcp.referencia));
+  return texto;
+}
+
+void PanelPosicion::retraducir()
+{
+  setTitle(T("grupo_posicion"));
+  mostrar(ultima_);
+}
+
+// ------------------------------------------------------------------ juntas
+PanelJuntas::PanelJuntas()
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(2);
+
+  rejilla_ = new QGridLayout();
+  rejilla_->setHorizontalSpacing(6);
+  rejilla_->setVerticalSpacing(1);
+  col->addLayout(rejilla_);
+
+  nota_ = new QLabel();
+  nota_->setStyleSheet(QLatin1String(kGrisChico));
+  nota_->setWordWrap(true);
+  col->addWidget(nota_);
+
+  retraducir();
+}
+
+PanelJuntas::Fila & PanelJuntas::fila(const QString & nombre)
+{
+  for (size_t i = 0; i < orden_.size(); ++i) {
+    if (orden_[i] == nombre) {
+      return filas_[i];
+    }
+  }
+  // Se crean segun llegan: los nombres los pone /joint_states, no esto.
+  const int i = static_cast<int>(orden_.size());
+  QString corto = nombre;
+  corto.replace(QLatin1String("joint_"), QLatin1String("J"));
+
+  auto * etiqueta = new QLabel(corto);
+  etiqueta->setStyleSheet(QStringLiteral("color: #666;"));
+  etiqueta->setFont(mono());
+  auto * valor = new QLabel();
+  valor->setFont(mono(10));
+  valor->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  auto * grados = new QLabel(QStringLiteral("°"));
+  grados->setStyleSheet(QStringLiteral("color: #666;"));
+  grados->setFont(mono());
+  auto * estado = new QLabel();
+  estado->setFont(mono(8));
+
+  rejilla_->addWidget(etiqueta, i, 0);
+  rejilla_->addWidget(valor, i, 1);
+  rejilla_->addWidget(grados, i, 2);
+  rejilla_->addWidget(estado, i, 3);
+  rejilla_->setColumnStretch(1, 1);
+  rejilla_->setColumnStretch(3, 1);
+
+  orden_.push_back(nombre);
+  filas_.push_back(Fila{valor, estado});
+  return filas_.back();
+}
+
+void PanelJuntas::actualizar(const LecturaJuntas & juntas)
+{
+  ultimas_ = juntas;
+  if (juntas.isEmpty()) {
+    nota_->setText(T("sin_juntas"));
+    for (auto & f : filas_) {
+      f.valor->setText(T("sin_dato"));
+      f.estado->setText(QString());
+    }
+    return;
+  }
+  nota_->setText(T("juntas_nota"));
+  for (const auto & j : juntas) {
+    Fila & f = fila(j.nombre);
+    f.valor->setText(QStringLiteral("%1").arg(j.grados, 7, 'f', 2));
+    QString clave, color;
+    encoder(j.hay_fallo, j.fallo, &clave, &color);
+    f.estado->setText(T(clave));
+    f.estado->setStyleSheet(QStringLiteral("color: %1;").arg(color));
+  }
+}
+
+void PanelJuntas::retraducir()
+{
+  setTitle(T("grupo_juntas"));
+  actualizar(ultimas_);
+}
+
+// ------------------------------------------------------------------- nodos
+PanelNodos::PanelNodos()
+{
+  lineas_ = new QLabel();
+  lineas_->setFont(mono(8));
+  lineas_->setTextFormat(Qt::RichText);
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(2);
+  col->addWidget(lineas_);
+  retraducir();
+}
+
+void PanelNodos::actualizar(const LecturaNodos & nodos)
+{
+  ultimos_ = nodos;
+  pintar();
+}
+
+void PanelNodos::pintar()
+{
+  if (ultimos_.isEmpty()) {
+    lineas_->setText(T("sin_dato"));
+    return;
+  }
+  QStringList fuera;
+  for (const auto & n : ultimos_) {
+    QString clave, color;
+    if (n.vivo) {
+      estadoNodo(n.estado, &clave, &color);
+    } else {
+      clave = QStringLiteral("nodo_ausente");
+      color = QStringLiteral("#a4161a");
+    }
+    QString linea = QStringLiteral("%1 <span style='color:%2'>%3</span>")
+      .arg(escapar(n.nombre), color, T(clave));
+    if (n.vivo && !n.detalle.isEmpty()) {
+      linea += QStringLiteral(" <span style='color:#888'>%1</span>")
+        .arg(escapar(n.detalle));
+    }
+    fuera << linea;
+  }
+  lineas_->setText(fuera.join(QStringLiteral("<br>")));
+}
+
+void PanelNodos::retraducir()
+{
+  setTitle(T("grupo_nodos"));
+  pintar();
+}
+
+// ------------------------------------------------------------------ enlace
+PanelEnlace::PanelEnlace(const QString & despliegue, const QString & red)
+: despliegue_(despliegue), red_(red)
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(2);
+
+  enlace_ = new QLabel();
+  col->addWidget(enlace_);
+
+  boton_ = new QLabel();
+  boton_->setStyleSheet(QLatin1String(kRojo));
+  boton_->setVisible(false);
+  col->addWidget(boton_);
+
+  marco_ = new QLabel();
+  marco_->setStyleSheet(QStringLiteral("color: #666;"));
+  col->addWidget(marco_);
+
+  edad_ = new QLabel();
+  edad_->setStyleSheet(QLatin1String(kGrisChico));
+  col->addWidget(edad_);
+
+  como_ = new QLabel();
+  como_->setWordWrap(true);
+  como_->setStyleSheet(QStringLiteral(
+      "background: #fff3cd; color: #5c4400; border: 1px solid #d9a520;"
+      " border-radius: 3px; padding: 4px;"));
+  como_->setVisible(false);
+  col->addWidget(como_);
+
+  retraducir();
+}
+
+void PanelEnlace::actualizar(const Estado & estado)
+{
+  ultimo_ = estado;
+  hay_estado_ = true;
+
+  enlace_->setText(estado.link_ok ? T("enlace_ok") : T("enlace_no"));
+  enlace_->setStyleSheet(QLatin1String(estado.link_ok ? kVerde : kRojo));
+
+  // Se esconde, no se vacia: una etiqueta vacia sigue ocupando su linea y deja
+  // un hueco que parece que falta algo. Y solo cuando esta pulsado: una linea
+  // que dice "no pulsado" a todas horas es una linea que se deja de leer.
+  boton_->setText(T("paro_fisico"));
+  boton_->setVisible(estado.estop_hw);
+
+  // Solo cuando falta: unas instrucciones de conexion permanentes son ruido el
+  // 99 % del tiempo y dejan de leerse para el 1 % que importa.
+  como_->setText(comoConectar());
+  como_->setVisible(!estado.link_ok);
+
+  marco_->setText(T("marco_activo").arg(QString::fromStdString(estado.active_frame)));
+}
+
+void PanelEnlace::desconectado()
+{
+  hay_estado_ = false;
+  retraducir();
+}
+
+void PanelEnlace::edad(double segundos)
+{
+  // Mientras el sistema publica, esto vale siempre lo mismo -- el periodo -- y
+  // una linea que dice lo mismo a todas horas se deja de leer. Aparece cuando
+  // empieza a significar algo.
+  if (segundos < 1.5) {
+    edad_->setVisible(false);
+    return;
+  }
+  edad_->setText(T("enlace_desde").arg(QStringLiteral("%1 s").arg(segundos, 0, 'f', 0)));
+  edad_->setVisible(true);
+}
+
+QString PanelEnlace::comoConectar() const
+{
+  if (despliegue_ == QLatin1String("sim")) {
+    return T("enlace_como_sim");
+  }
+  return T("enlace_como_real").arg(red_);
+}
+
+void PanelEnlace::retraducir()
+{
+  setTitle(T("grupo_enlace"));
+  como_->setText(comoConectar());
+  if (hay_estado_) {
+    actualizar(ultimo_);
+    return;
+  }
+  enlace_->setText(T("sin_conexion"));
+  enlace_->setStyleSheet(QStringLiteral("color: #6c757d;"));
+  boton_->setVisible(false);
+  marco_->setText(QString());
+  edad_->setVisible(false);
+  // Sin estado tampoco se sabe si hay enlace, asi que no se afirma que falte:
+  // se calla hasta que alguien lo diga.
+  como_->setVisible(false);
+}
+
+// ----------------------------------------------------------------- alarmas
+PanelAlarmas::PanelAlarmas()
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(2);
+
+  cuenta_ = new Pulsable();
+  cuenta_->setAlignment(Qt::AlignCenter);
+  cuenta_->setMinimumHeight(30);
+  cuenta_->setCursor(Qt::PointingHandCursor);
+  connect(cuenta_, &Pulsable::pulsada, this, &PanelAlarmas::pulsada);
+  QFont f;
+  f.setBold(true);
+  cuenta_->setFont(f);
+  col->addWidget(cuenta_);
+
+  pista_ = new QLabel();
+  pista_->setStyleSheet(QLatin1String(kGrisChico));
+  pista_->setAlignment(Qt::AlignCenter);
+  col->addWidget(pista_);
+
+  retraducir();
+}
+
+void PanelAlarmas::actualizar(const std::vector<Alarma> & alarmas)
+{
+  alarmas_ = alarmas;
+  pintar();
+}
+
+void PanelAlarmas::pintar()
+{
+  if (alarmas_.empty()) {
+    cuenta_->setText(T("alarmas_ninguna"));
+    cuenta_->setStyleSheet(QLatin1String(kGris));
+    pista_->setText(QString());
+    return;
+  }
+  // El color lo manda la PEOR: una lista con un aviso y un bloqueo no es
+  // amarilla, porque hay algo que esta impidiendo mover el brazo.
+  bool hay_corte = false;
+  bool todo_aviso = true;
+  for (const auto & a : alarmas_) {
+    if (a.severity == Estado::SEVERITY_DEENERGISE) {
+      hay_corte = true;
+    }
+    if (a.severity != Estado::SEVERITY_NOTICE) {
+      todo_aviso = false;
+    }
+  }
+  const QString fondo = hay_corte ? QStringLiteral("#6a040f")
+    : (todo_aviso ? QStringLiteral("#d9a520") : QStringLiteral("#a4161a"));
+  const QString letra = todo_aviso && !hay_corte
+    ? QStringLiteral("#000000") : QStringLiteral("#ffffff");
+
+  cuenta_->setText(T("alarmas_hay").arg(static_cast<int>(alarmas_.size())));
+  cuenta_->setStyleSheet(
+    QStringLiteral("background: %1; color: %2; border-radius: 3px;")
+    .arg(fondo, letra));
+  pista_->setText(T("alarmas_ver"));
+}
+
+void PanelAlarmas::retraducir()
+{
+  setTitle(T("grupo_alarmas"));
+  pintar();
+}
+
+// ---------------------------------------------------------------- la burbuja
+DialogoAlarmas::DialogoAlarmas(QWidget * padre, Puente * puente, bool hay_reinicio)
+: QDialog(padre), puente_(puente)
+{
+  setWindowFlags(Qt::Tool | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
+  setModal(false);
+  resize(420, 320);
+
+  auto * col = new QVBoxLayout(this);
+
+  auto * scroll = new QScrollArea();
+  scroll->setWidgetResizable(true);
+  cuerpo_ = new QLabel();
+  cuerpo_->setWordWrap(true);
+  cuerpo_->setTextFormat(Qt::RichText);
+  cuerpo_->setAlignment(Qt::AlignTop);
+  cuerpo_->setMargin(6);
+  scroll->setWidget(cuerpo_);
+  col->addWidget(scroll, 1);
+
+  auto * fila = new QHBoxLayout();
+  borrar_ = new QPushButton();
+  connect(borrar_, &QPushButton::clicked, this, &DialogoAlarmas::borrarPedido);
+  fila->addWidget(borrar_);
+
+  reiniciar_ = new QPushButton();
+  connect(reiniciar_, &QPushButton::clicked, this, &DialogoAlarmas::reinicioPedido);
+  // Sin orden de reinicio configurada no se ofrece: una instalacion que no ha
+  // dicho como se reinicia no debe ser adivinada.
+  reiniciar_->setVisible(hay_reinicio);
+  fila->addWidget(reiniciar_);
+
+  fila->addStretch(1);
+  cerrar_ = new QPushButton();
+  connect(cerrar_, &QPushButton::clicked, this, &QDialog::hide);
+  fila->addWidget(cerrar_);
+  col->addLayout(fila);
+
+  retraducir();
+}
+
+void DialogoAlarmas::mostrar(const std::vector<Alarma> & alarmas)
+{
+  alarmas_ = alarmas;
+  pintar();
+}
+
+void DialogoAlarmas::pintar()
+{
+  if (alarmas_.empty()) {
+    cuerpo_->setText(QStringLiteral("<i>%1</i>").arg(T("alarmas_ninguna")));
+    return;
+  }
+  QStringList trozos;
+  for (const auto & a : alarmas_) {
+    QString clave_sev, color;
+    severidad(a.severity, &clave_sev, &color);
+    QStringList bloque;
+    bloque << QStringLiteral("<b>%1</b> &mdash; %2 <span style='color:%3'>[%4]</span>")
+      .arg(T("alarma_cabecera").arg(static_cast<int>(a.cause)), T(claveAlarma(a.cause)),
+      color, T(clave_sev));
+    // El detalle y la accion los redacta quien levanto la alarma; se traducen
+    // por el traductor del sistema, no por la tabla de textos.
+    if (!a.detail.empty()) {
+      bloque << escapar(puente_->texto(QString::fromStdString(a.detail)));
+    }
+    if (!a.action.empty()) {
+      bloque << QStringLiteral("<i>%1</i>")
+        .arg(escapar(puente_->texto(QString::fromStdString(a.action))));
+    }
+    trozos << bloque.join(QStringLiteral("<br>"));
+  }
+  cuerpo_->setText(trozos.join(QStringLiteral("<hr>")));
+}
+
+void DialogoAlarmas::retraducir()
+{
+  setWindowTitle(T("dialogo_alarmas"));
+  borrar_->setText(T("alarma_borrar"));
+  reiniciar_->setText(T("alarma_reiniciar"));
+  cerrar_->setText(T("boton_cerrar"));
+  pintar();
+}
+
+}  // namespace barc_gui

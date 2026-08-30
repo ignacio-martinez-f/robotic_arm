@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>barc_gui</name>
+  <version>0.1.0</version>
+  <description>
+    BARC — Bench Arm Remote Control. The operator interface: a peripheral like
+    any other, commanding through input_router and reading the system's state
+    from topics. Replaces sim_gui, which could not embed the 3D view from
+    Python.
+  </description>
+  <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>qtbase5-dev</depend>
+  <depend>sim_interfaces</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>tf2</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>std_srvs</depend>
+  <depend>tf2_ros</depend>
+  <depend>rviz_common</depend>
+  <depend>rviz_rendering</depend>
+  <depend>rviz_default_plugins</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

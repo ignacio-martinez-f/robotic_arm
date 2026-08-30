@@ -1,0 +1,108 @@
+// La tabla de textos, y lo que el cambio de lenguaje pudo romper al portarla.
+//
+// Estas comprobaciones existian en Python (test_i18n.py, seccion 1) y aqui
+// vigilan ademas lo que SOLO puede fallar en C++: la conversion de huecos por
+// nombre a huecos por posicion. Un `{que}` mal convertido no revienta al
+// compilar; revienta al sustituir, en un idioma, delante de quien lo eligio.
+
+#include <gtest/gtest.h>
+
+#include <QCoreApplication>
+
+#include "barc_gui/textos.hpp"
+
+using barc_gui::Idioma;
+using barc_gui::T;
+
+TEST(Textos, la_tabla_esta_completa)
+{
+  auto problemas = barc_gui::comprobar();
+  for (const auto & p : problemas) {
+    ADD_FAILURE() << p;
+  }
+  EXPECT_TRUE(problemas.empty());
+}
+
+TEST(Textos, no_se_perdio_ninguna_al_portar)
+{
+  // La version de Python tenia 123. Si esto baja, algo se quedo por el camino;
+  // si sube, es que se anadio a proposito y toca actualizar el numero.
+  EXPECT_EQ(barc_gui::tabla().size(), 123u);
+}
+
+TEST(Textos, cambiar_de_idioma_cambia_el_texto)
+{
+  barc_gui::t().cambiar(Idioma::ES);
+  const QString es = T("grupo_modo");
+  barc_gui::t().cambiar(Idioma::EN);
+  const QString en = T("grupo_modo");
+  EXPECT_NE(es, en);
+  EXPECT_EQ(es, QStringLiteral("Modo"));
+  EXPECT_EQ(en, QStringLiteral("Mode"));
+  barc_gui::t().cambiar(Idioma::ES);
+}
+
+TEST(Textos, un_nombre_no_se_traduce)
+{
+  // BARC es un nombre: un nombre traducido es otro nombre.
+  barc_gui::t().cambiar(Idioma::ES);
+  const QString es = T("titulo_sim");
+  barc_gui::t().cambiar(Idioma::EN);
+  EXPECT_EQ(es, T("titulo_sim"));
+  EXPECT_EQ(es, QStringLiteral("BARC Sim"));
+  barc_gui::t().cambiar(Idioma::ES);
+}
+
+TEST(Textos, una_clave_que_falta_se_ve)
+{
+  // Se pinta como <clave?> a proposito: una etiqueta vacia es un hueco que
+  // nadie nota hasta que pregunta para que sirve.
+  EXPECT_EQ(T("no_existe_esta"), QStringLiteral("<no_existe_esta?>"));
+}
+
+TEST(Textos, los_huecos_se_rellenan_por_posicion)
+{
+  // Aqui es donde muerde el cambio de lenguaje: en Python era `{que}` y aqui
+  // es %1. Si la conversion hubiera dejado el nombre, esto saldria literal.
+  barc_gui::t().cambiar(Idioma::ES);
+  const QString linea = T("permitido").arg(QStringLiteral("jog, metas"));
+  EXPECT_EQ(linea, QStringLiteral("Permitido ahora mismo: jog, metas"));
+  EXPECT_FALSE(linea.contains('{'));
+  EXPECT_FALSE(linea.contains('%'));
+}
+
+TEST(Textos, dos_huecos_van_en_su_orden)
+{
+  barc_gui::t().cambiar(Idioma::ES);
+  const QString linea = T("log_rechazo")
+    .arg(QStringLiteral("jog"))
+    .arg(QStringLiteral("no permitido"));
+  EXPECT_EQ(linea, QStringLiteral("jog: no permitido"));
+}
+
+TEST(Textos, un_idioma_inventado_no_cambia_nada)
+{
+  barc_gui::t().cambiar(Idioma::ES);
+  EXPECT_FALSE(barc_gui::t().cambiar(QStringLiteral("klingon")));
+  EXPECT_EQ(barc_gui::t().idioma(), Idioma::ES);
+}
+
+TEST(Textos, cambiar_al_mismo_idioma_no_es_un_cambio)
+{
+  // La ventana repinta cuando esto devuelve true; devolver true siempre
+  // repintaria de mas en cada pulsacion del menu.
+  barc_gui::t().cambiar(Idioma::ES);
+  EXPECT_FALSE(barc_gui::t().cambiar(QStringLiteral("es")));
+  EXPECT_TRUE(barc_gui::t().cambiar(QStringLiteral("en")));
+  barc_gui::t().cambiar(Idioma::ES);
+}
+
+int main(int argc, char ** argv)
+{
+  // QStringLiteral y las expresiones regulares de Qt no necesitan una
+  // aplicacion, pero tenerla evita sorpresas si mas adelante se prueba algo que
+  // si la necesite.
+  QCoreApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
