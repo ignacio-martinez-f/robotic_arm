@@ -118,8 +118,8 @@ void LineaComando::keyPressEvent(QKeyEvent * evento)
 }
 
 // --------------------------------------------------------------- PanelModo
-PanelModo::PanelModo(std::function<QString(const QString &)> ajeno)
-: ajeno_(std::move(ajeno))
+PanelModo::PanelModo(std::function<QString(const QString &)> ajeno, bool compacto)
+: ajeno_(std::move(ajeno)), compacto_(compacto)
 {
   auto * col = new QVBoxLayout(this);
   col->setSpacing(4);
@@ -141,6 +141,16 @@ PanelModo::PanelModo(std::function<QString(const QString &)> ajeno)
   permisos_->setStyleSheet(QStringLiteral("color: #666;"));
   permisos_->setWordWrap(true);
   col->addWidget(permisos_);
+
+  if (compacto_) {
+    // Solo la franja. Se esconden en vez de no crearse para que el resto del
+    // panel no tenga que preguntar si existen antes de escribir en ellos.
+    detalle_->hide();
+    permisos_->hide();
+    setTitle(QString());
+    setFlat(true);
+    col->setContentsMargins(0, 0, 0, 0);
+  }
 
   retraducir();
 }
@@ -199,7 +209,11 @@ void PanelModo::actualizar(const Puente::Estado & estado)
 
 void PanelModo::retraducir()
 {
-  setTitle(T("grupo_modo"));
+  // En compacto no hay titulo que poner: la franja se explica sola por el
+  // color y la palabra que lleva dentro.
+  if (!compacto_) {
+    setTitle(T("grupo_modo"));
+  }
   if (hay_estado_) {
     actualizar(ultimo_);
     return;

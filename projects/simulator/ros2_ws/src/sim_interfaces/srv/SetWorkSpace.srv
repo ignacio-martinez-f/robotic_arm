@@ -1,0 +1,24 @@
+# Elegir en que espacio de trabajo se esta trabajando.
+#
+# UNO ABSOLUTO Y VARIOS RELATIVOS, como los G54..G59 de una fresadora. Una
+# pieza se amarra donde cabe, no donde la maquina tiene su cero, asi que el
+# operador marca un cero en la pieza y trabaja en numeros que puede medir sobre
+# el plano. Con varios se pueden tener varias piezas -- o varias caras de la
+# misma -- sin volver a marcar cada vez que se cambia.
+#
+# ELEGIR NO ES MARCAR. Este servicio dice en cual se trabaja; el cero de ese
+# espacio se pone aparte, con set_zero, y se pone donde este la punta. Separado
+# a proposito: elegir es barato y se hace a menudo, marcar mueve el origen de
+# todo lo que se lea despues y no debe caer por accidente al cambiar de espacio.
+#
+# EL ABSOLUTO NO SE PUEDE MARCAR. Es el cero de la maquina, y esta donde esta.
+# Pedir set_zero con el absoluto elegido se rechaza en vez de no hacer nada, que
+# es como el operador se entera de que hay que elegir un espacio primero.
+
+uint8 SPACE_ABSOLUTE=0    # el cero de la maquina; no se marca ni se borra
+uint8 space               # 0 = absoluto, 1..N = los espacios relativos
+
+---
+bool success
+string message            # ya redactado, listo para el registro
+uint8 active_space        # en cual se quedo, haya salido bien o mal

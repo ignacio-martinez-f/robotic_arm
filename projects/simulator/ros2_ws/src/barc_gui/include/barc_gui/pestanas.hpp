@@ -1,32 +1,30 @@
 // Las pestanas que no son Estado.
 //
-// La de movimiento sigue la distribucion del panel de control de bCNC, que es
-// la interfaz en la que este proyecto piensa: ajustes arriba, la cruceta en el
-// centro, y el paso a su derecha con los multiplicadores.
+// La de movimiento, de arriba abajo: el modo, donde esta la punta, y con que
+// se mueve. Ese orden contesta las tres preguntas en el orden en que se hacen
+// -- puedo mover, donde estoy, muevo -- y la primera va ANCLADA, fuera del
+// area que se desplaza: saber si el brazo acepta ordenes no puede depender de
+// haber subido el scroll.
 //
 // LO QUE SE OFRECE ES LO QUE input_router SABE HACER, y ni una cosa mas. Su
 // vocabulario es la especificacion de esta ventana: un boton para algo que no
 // esta ahi tendria que saltarse el nodo, y entonces habria dos puertas por las
-// que mandar al brazo. Por eso aqui no hay control de velocidad -- no existe
-// `set_speed` -- y por eso el jog conoce x, y, z, rx, ry, rz y j1..j6.
+// que mandar al brazo. Por eso no hay control de velocidad -- no existe
+// `set_speed` -- y el jog conoce x, y, z, rx, ry, rz y j1..j6.
 //
-// SOLO CARTESIANAS (2026-08-30). El selector de sistema de coordenadas estuvo
-// aqui y se quito con el resto de lo curvilineo: se implemento antes de tiempo,
-// cuando el sistema no tiene ni una beta, y sostener tres sistemas en cada capa
-// multiplica el trabajo de cada cambio en la unica que se usa. El codigo no se
-// borro -- esta comentado en motion_controller y en input_router, con la nota
-// de para que era -- y `Sistema` sigue existiendo en paneles_estado.hpp porque
-// el panel de posicion lo sabe leer. Lo que no hay es por donde elegirlo.
+// SOLO CARTESIANAS (2026-08-30). Cilindricas y esfericas se congelaron: se
+// implementaron antes de tiempo, cuando el sistema no tiene ni una beta, y
+// sostener tres sistemas en cada capa multiplica el trabajo de cada cambio en
+// la unica que se usa. El codigo esta comentado en motion_controller y en
+// input_router con la nota de para que era.
 
 #ifndef BARC_GUI__PESTANAS_HPP_
 #define BARC_GUI__PESTANAS_HPP_
 
-#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
-#include <QLineEdit>
 #include <QPushButton>
 #include <QWidget>
 
@@ -37,8 +35,52 @@ namespace barc_gui
 {
 
 class SinRueda;   // en ventana.hpp
+class PanelModo;  // en ventana.hpp
 
-/// Jog, paso, marco y metas. Todo lo que mueve el brazo a mano.
+/// Donde esta la punta, dibujado en vez de escrito.
+/**
+ * Seis numeros con su eje delante, en dos bloques -- posicion y orientacion --
+ * y cada letra del color con el que sale ese eje en la vista 3D. Una linea de
+ * texto corrido cabe en menos sitio y se lee peor: hay que contar comas para
+ * saber cual es la Y, y a la orientacion no le queda hueco.
+ *
+ * Y AQUI se elige el espacio de trabajo, porque es donde se ven sus numeros.
+ * Elegirlo en otro sitio obligaria a ir y volver para comprobar que el cambio
+ * hizo lo que se esperaba.
+ */
+class PanelCoordenadas : public QGroupBox
+{
+  Q_OBJECT
+
+public:
+  explicit PanelCoordenadas(Puente * puente);
+
+  void ponerTcp(const LecturaTcp & tcp);
+  /// El espacio activo y su origen, tal como los dice el sistema.
+  void actualizar(const sim_interfaces::msg::SystemState & estado);
+  void retraducir();
+
+private:
+  void pintar();
+
+  Puente * puente_ {nullptr};
+  QLabel * e_posicion_ {nullptr};
+  QLabel * e_orientacion_ {nullptr};
+  QLabel * valor_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  QLabel * e_espacio_ {nullptr};
+  SinRueda * espacio_ {nullptr};
+  QLabel * aviso_ {nullptr};
+
+  LecturaTcp tcp_;
+  double origen_[3] {0.0, 0.0, 0.0};
+  bool origen_puesto_ {false};
+  int espacio_activo_ {0};
+  /// Para no reenviar `set_work_space` cuando el desplegable cambia porque lo
+  /// movio el sistema: seria pedirle que haga lo que ya hizo.
+  bool poniendo_espacio_ {false};
+};
+
+/// Jog, paso y marco. Todo lo que mueve el brazo a mano.
 class PestanaMovimiento : public QWidget
 {
   Q_OBJECT
@@ -46,17 +88,9 @@ class PestanaMovimiento : public QWidget
 public:
   explicit PestanaMovimiento(Puente * puente);
 
-  /// El marco que el SISTEMA dice que esta activo, no el que se pidio.
   void actualizar(const sim_interfaces::msg::SystemState & estado);
   void ponerTcp(const LecturaTcp & tcp);
-  void ponerOrigen(double x, double y, double z, bool puesto);
   void retraducir();
-
-signals:
-  /// Como se estan leyendo las coordenadas. AQUI se elige, porque es el menu
-  /// que las va a usar para escribir una meta; la pestana de estado solo lo
-  /// ensena, y se entera por esto.
-  void modoCambio(bool relativo, barc_gui::Sistema sistema);
 
 private:
   QWidget * construirCruceta();
@@ -65,23 +99,15 @@ private:
   /// Un boton de jog: pide `jog <signo><eje>` y ya esta.
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
   void mandarPaso();
-  void anunciarModo();
-  void mandarMeta();
-  /// Pone los nombres y unidades de los ejes. Hoy siempre cartesianas; se
-  /// queda como funcion porque es el sitio donde volvera a haber una eleccion.
-  void aplicarSistema();
-  Sistema sistemaElegido() const;
   void escalarPaso(double factor);
 
   Puente * puente_ {nullptr};
 
-  QGroupBox * g_ajustes_ {nullptr};
-  QGroupBox * g_cruceta_ {nullptr};
-  QGroupBox * g_juntas_ {nullptr};
-  QGroupBox * g_coords_ {nullptr};
+  /// Anclado arriba, fuera del scroll. Ver la cabecera del fichero.
+  PanelModo * modo_ {nullptr};
+  PanelCoordenadas * coords_ {nullptr};
+  QGroupBox * g_jog_ {nullptr};
   QGroupBox * g_metas_ {nullptr};
-
-  PanelPosicion * posicion_ {nullptr};
 
   QLabel * e_marco_ {nullptr};
   SinRueda * marco_ {nullptr};
@@ -91,20 +117,8 @@ private:
   QPushButton * por10_ {nullptr};
   QPushButton * entre10_ {nullptr};
 
-  // El jog y la meta se renombran juntos, porque son el mismo sistema de
-  // coordenadas visto de dos maneras: uno lo recorre y la otra lo escribe.
-  QPushButton * b_a_mas_ {nullptr};
-  QPushButton * b_a_menos_ {nullptr};
-  QPushButton * b_b_mas_ {nullptr};
-  QPushButton * b_b_menos_ {nullptr};
-  QPushButton * b_c_mas_ {nullptr};
-  QPushButton * b_c_menos_ {nullptr};
-  QLabel * e_eje_a_ {nullptr};
-  QLabel * e_eje_b_ {nullptr};
-  QLabel * e_eje_c_ {nullptr};
-
-  // El grupo de metas se retiro para rehacerlo; hoy solo dice que ira ahi.
-  // El vocabulario que va a usar (`move` y `goto`) esta hecho y probado en
+  // El grupo de metas se retiro para rehacerlo; hoy solo dice que ira ahi. El
+  // vocabulario que va a usar (`move` y `goto`) esta hecho y probado en
   // input_router, asi que lo que se rehace es la forma de pedirlo, no lo que
   // se pide.
   QLabel * metas_pendiente_ {nullptr};

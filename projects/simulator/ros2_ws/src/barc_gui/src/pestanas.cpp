@@ -2,6 +2,7 @@
 
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -16,48 +17,10 @@ namespace
 // brazo, no la pantalla, y un boton pequeno obliga a mirar donde se pincha.
 constexpr int kLadoBoton = 34;
 
-/// Como se llaman los tres ejes y con que unidad.
-/**
- * Un solo sitio para las dos cosas, porque el nombre del eje ES lo que se le
- * pide a `jog`. Tenerlos separados dejaria que la etiqueta dijese una cosa
- * mientras el boton pide otra, y esa clase de desacuerdo no da error: mueve el
- * brazo a otro sitio y parece que la maquina esta mal.
- *
- * La tabla sigue siendo una TABLA aunque hoy tenga una sola fila: es el sitio
- * donde vuelven los sistemas curvilineos cuando se descongelen, y aplanarla a
- * seis literales sueltos por la calle seria deshacer justo lo que hay que
- * rehacer entonces. Las filas que habia:
- *
- *     cilindricas {"rho", "phi", "Z",     " mm", " °", " mm"}
- *     esfericas   {"r", "theta", "phi",   " mm", " °", " °"}
- */
-struct Ejes
-{
-  const char * a;      // el par horizontal de la cruceta
-  const char * b;      // el par vertical de la cruceta
-  const char * c;      // la columna suelta
-  const char * ua;     // unidad de cada uno, para las casillas de la meta
-  const char * ub;
-  const char * uc;
-};
-
-const Ejes & ejesDe(Sistema)
-{
-  static const Ejes kCart{"X", "Y", "Z", " mm", " mm", " mm"};
-  return kCart;
-}
-
-/// El prefijo que `move` espera. Hoy solo hay uno; input_router rechaza el
-/// resto, y esta funcion es el sitio donde volveran.
-const char * prefijoDe(Sistema)
-{
-  return "cart";
-}
-
-QString enMinuscula(const char * eje)
-{
-  return QString::fromLatin1(eje).toLower();
-}
+// Los mismos colores con los que salen los ejes en la vista 3D. No es adorno:
+// el operador mira el brazo y luego el numero, y si la X es roja en un sitio y
+// negra en el otro tiene que traducir en la cabeza cada vez.
+const char * const kColorEje[3] = {"#c0392b", "#27823b", "#2b6cb0"};
 
 /// Una raya vertical para separar dos grupos de la misma fila.
 QFrame * rayaVertical()
@@ -69,28 +32,219 @@ QFrame * rayaVertical()
   return raya;
 }
 
+/// Una raya horizontal, para partir un grupo en sus dos mitades.
+QFrame * rayaHorizontal()
+{
+  auto * raya = new QFrame();
+  raya->setFrameShape(QFrame::HLine);
+  raya->setFrameShadow(QFrame::Plain);
+  raya->setStyleSheet(QStringLiteral("color: #ccc;"));
+  return raya;
+}
+
 }  // namespace
 
-PestanaMovimiento::PestanaMovimiento(Puente * puente)
+// ============================================================== coordenadas
+PanelCoordenadas::PanelCoordenadas(Puente * puente)
 : puente_(puente)
 {
   auto * col = new QVBoxLayout(this);
-  col->setContentsMargins(4, 6, 4, 4);
-  col->setSpacing(6);
+  col->setSpacing(4);
 
-  // ---------------------------------------------------------------- ajustes
-  // Marco y sistema JUNTOS y arriba del todo, porque los dos contestan a lo
-  // mismo: respecto a que se esta trabajando. Es la pregunta que hay que
-  // responder antes de tocar nada, y repartirla por la pantalla invitaba a
-  // responder solo la mitad.
-  //
-  // El marco es lo que en este sistema significa absoluto o relativo:
-  // `base_link` es una pose absoluta y `end_efector` un desplazamiento desde
-  // donde esta ahora. Lo dicen con las mismas palabras MoveToPosition y
-  // JogStep, para que la respuesta sea una sola en toda la maquina; por eso no
-  // hay un segundo selector de "referencia" al lado diciendo lo mismo.
-  g_ajustes_ = new QGroupBox();
-  auto * rej = new QGridLayout(g_ajustes_);
+  // Dos bloques en dos columnas: posicion a la izquierda, orientacion a la
+  // derecha. Uno debajo del otro haria la pestana el doble de larga por seis
+  // numeros.
+  auto * rej = new QGridLayout();
+  rej->setHorizontalSpacing(10);
+  rej->setVerticalSpacing(1);
+
+  e_posicion_ = new QLabel();
+  e_posicion_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+  e_orientacion_ = new QLabel();
+  e_orientacion_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+  rej->addWidget(e_posicion_, 0, 0, 1, 3);
+  rej->addWidget(e_orientacion_, 0, 4, 1, 3);
+
+  static const char * const kEjes[6] = {"X", "Y", "Z", "R", "P", "Y"};
+  static const char * const kUnidad[6] = {"mm", "mm", "mm", "°", "°", "°"};
+  for (int i = 0; i < 6; ++i) {
+    const int columna = (i < 3) ? 0 : 4;
+    const int fila = (i % 3) + 1;
+
+    auto * eje = new QLabel(QString::fromLatin1(kEjes[i]));
+    auto * f = new QFont();
+    f->setBold(true);
+    eje->setFont(*f);
+    eje->setStyleSheet(QStringLiteral("color: %1;")
+      .arg(QString::fromLatin1(kColorEje[i % 3])));
+    eje->setFixedWidth(14);
+
+    valor_[i] = new QLabel();
+    valor_[i]->setFont(mono(11));
+    valor_[i]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    valor_[i]->setMinimumWidth(72);
+
+    auto * unidad = new QLabel(QString::fromLatin1(kUnidad[i]));
+    unidad->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+
+    rej->addWidget(eje, fila, columna);
+    rej->addWidget(valor_[i], fila, columna + 1);
+    rej->addWidget(unidad, fila, columna + 2);
+  }
+  rej->addWidget(rayaVertical(), 0, 3, 4, 1);
+  rej->setColumnStretch(7, 1);
+  col->addLayout(rej);
+
+  col->addWidget(rayaHorizontal());
+
+  // El espacio de trabajo, aqui, porque es donde se ven sus numeros. ELEGIR NO
+  // ES MARCAR: el cero de un espacio se pone con PONER CERO, que esta en el
+  // bloque permanente de abajo, y cae donde este la punta.
+  auto * fila = new QHBoxLayout();
+  fila->setSpacing(6);
+  e_espacio_ = new QLabel();
+  espacio_ = new SinRueda();
+  connect(espacio_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int i) {
+      if (poniendo_espacio_ || i < 0) {
+        return;
+      }
+      puente_->pedir(QStringLiteral("set_work_space"),
+        i == 0 ? QStringLiteral("abs") : QString::number(i));
+    });
+  fila->addWidget(e_espacio_);
+  fila->addWidget(espacio_, 1);
+  col->addLayout(fila);
+
+  // Solo cuando el espacio elegido esta vacio. Un aviso permanente es ruido, y
+  // el hueco que deja al aparecer no mueve nada de arriba porque esta al final
+  // del grupo.
+  aviso_ = new QLabel();
+  aviso_->setWordWrap(true);
+  aviso_->setStyleSheet(QStringLiteral(
+      "background: #fff3cd; color: #5c4400; border: 1px solid #d9a520;"
+      " border-radius: 3px; padding: 3px;"));
+  aviso_->setVisible(false);
+  col->addWidget(aviso_);
+
+  retraducir();
+}
+
+void PanelCoordenadas::ponerTcp(const LecturaTcp & tcp)
+{
+  tcp_ = tcp;
+  pintar();
+}
+
+void PanelCoordenadas::actualizar(const sim_interfaces::msg::SystemState & estado)
+{
+  origen_[0] = estado.work_origin[0] * 1000.0;
+  origen_[1] = estado.work_origin[1] * 1000.0;
+  origen_[2] = estado.work_origin[2] * 1000.0;
+  origen_puesto_ = estado.work_origin_set;
+  espacio_activo_ = static_cast<int>(estado.active_work_space);
+
+  // El desplegable ensena lo que el sistema dice que esta activo, no lo que se
+  // pidio. Si mode_manager rechazo el cambio, vuelve solo al que habia y el
+  // motivo esta en el registro.
+  if (espacio_->currentIndex() != espacio_activo_) {
+    poniendo_espacio_ = true;
+    espacio_->setCurrentIndex(espacio_activo_);
+    poniendo_espacio_ = false;
+  }
+  pintar();
+}
+
+void PanelCoordenadas::pintar()
+{
+  if (!tcp_.valida) {
+    for (auto * v : valor_) {
+      v->setText(T("sin_dato"));
+    }
+    aviso_->setVisible(false);
+    return;
+  }
+
+  // Los numeros salen EN EL ESPACIO ELEGIDO. Con el absoluto, el origen que
+  // publica el sistema son tres ceros, asi que la resta no hace nada y no hay
+  // que preguntar en que espacio se esta.
+  const double v[6] = {
+    tcp_.x - origen_[0], tcp_.y - origen_[1], tcp_.z - origen_[2],
+    tcp_.rx, tcp_.ry, tcp_.rz};
+  for (int i = 0; i < 6; ++i) {
+    valor_[i]->setText(QStringLiteral("%1").arg(v[i], 0, 'f', 1));
+  }
+
+  // Un espacio relativo sin cero marcado ensena la posicion de maquina, que no
+  // es lo que el operador cree estar leyendo. Se dice.
+  const bool vacio = espacio_activo_ != 0 && !origen_puesto_;
+  aviso_->setVisible(vacio);
+}
+
+void PanelCoordenadas::retraducir()
+{
+  setTitle(T("grupo_coordenadas"));
+  e_posicion_->setText(T("coord_posicion"));
+  e_orientacion_->setText(T("coord_orientacion"));
+  e_espacio_->setText(T("espacio_trabajo"));
+  espacio_->setToolTip(T("espacio_ayuda"));
+  aviso_->setText(T("espacio_sin_cero"));
+
+  const int elegido = espacio_->currentIndex();
+  {
+    const QSignalBlocker b(espacio_);
+    espacio_->clear();
+    espacio_->addItem(T("espacio_absoluto"));
+    for (int i = 1; i <= 3; ++i) {
+      espacio_->addItem(T("espacio_relativo").arg(i));
+    }
+    espacio_->setCurrentIndex(elegido < 0 ? 0 : elegido);
+  }
+  pintar();
+}
+
+// ================================================================ movimiento
+PestanaMovimiento::PestanaMovimiento(Puente * puente)
+: puente_(puente)
+{
+  auto * fuera = new QVBoxLayout(this);
+  fuera->setContentsMargins(0, 0, 0, 0);
+  fuera->setSpacing(0);
+
+  // ANCLADO, fuera del scroll. Saber si el brazo acepta ordenes no puede
+  // depender de haber subido la pagina. Aqui va en compacto -- solo la franja
+  // de color -- porque la pregunta en este menu es "puedo mover", no "que
+  // pasa": el detalle y los permisos estan en la pestana de estado.
+  modo_ = new PanelModo([this](const QString & s) {return puente_->texto(s);},
+      true);
+  modo_->setContentsMargins(4, 4, 4, 2);
+  fuera->addWidget(modo_);
+
+  auto * scroll = new QScrollArea();
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  auto * dentro = new QWidget();
+  auto * col = new QVBoxLayout(dentro);
+  col->setContentsMargins(4, 2, 4, 4);
+  col->setSpacing(6);
+  scroll->setWidget(dentro);
+  fuera->addWidget(scroll, 1);
+
+  // ------------------------------------------------------------ coordenadas
+  coords_ = new PanelCoordenadas(puente_);
+  col->addWidget(coords_);
+
+  // ------------------------------------------------------------------- jog
+  // El marco y el paso viven AQUI, dentro del jog. Estaban en un grupo de
+  // ajustes aparte y no lo eran: los dos solo afectan a lo que hacen estos
+  // botones, y tenerlos en otro recuadro obligaba a mirar arriba para saber
+  // que iba a pasar al pulsar abajo.
+  g_jog_ = new QGroupBox();
+  auto * cj = new QVBoxLayout(g_jog_);
+  cj->setSpacing(5);
+
+  auto * rej = new QGridLayout();
   rej->setHorizontalSpacing(6);
   rej->setVerticalSpacing(3);
 
@@ -105,7 +259,7 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
       }
     });
   rej->addWidget(e_marco_, 0, 0);
-  rej->addWidget(marco_, 0, 1, 1, 3);
+  rej->addWidget(marco_, 0, 1);
 
   // El paso va en DOS casillas porque input_router lleva dos: uno lineal en mm
   // y otro angular en grados. Una sola obligaria a elegir cual se esta tocando,
@@ -123,6 +277,7 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   paso_deg_->setSuffix(QStringLiteral(" °"));
   for (auto * c : {paso_mm_, paso_deg_}) {
     c->setFocusPolicy(Qt::StrongFocus);   // la rueda no lo toca al pasar
+    c->setMaximumWidth(84);
     connect(c, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
       this, [this](double) {mandarPaso();});
   }
@@ -131,17 +286,9 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   entre10_ = new QPushButton(QStringLiteral("÷10"));
   por10_->setFixedWidth(38);
   entre10_->setFixedWidth(38);
-  // Cortas a proposito: con cuatro digitos y la unidad va sobrado, y lo que se
-  // les quita es lo que deja de sobresalir la fila.
-  paso_mm_->setMaximumWidth(84);
-  paso_deg_->setMaximumWidth(84);
   connect(por10_, &QPushButton::clicked, this, [this]() {escalarPaso(10.0);});
   connect(entre10_, &QPushButton::clicked, this, [this]() {escalarPaso(0.1);});
 
-  // Los cuatro controles del paso en UNA sola celda, la misma que ocupa el
-  // desplegable del marco. Asi la fila mide exactamente lo que mide el marco --
-  // ni sobresale del menu ni se queda corta -- y las casillas se reparten lo
-  // que dejen los multiplicadores en vez de llevarse todo el ancho ellas.
   auto * fila_paso = new QHBoxLayout();
   fila_paso->setSpacing(3);
   fila_paso->addWidget(paso_mm_, 1);
@@ -149,39 +296,21 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   fila_paso->addWidget(por10_);
   fila_paso->addWidget(entre10_);
   rej->addWidget(e_paso_, 1, 0);
-  rej->addLayout(fila_paso, 1, 1, 1, 3);
+  rej->addLayout(fila_paso, 1, 1);
   rej->setColumnStretch(1, 1);
-  col->addWidget(g_ajustes_);
+  cj->addLayout(rej);
 
-  // ------------------------------------------------------------ coordenadas
-  g_coords_ = new QGroupBox();
-  auto * cco = new QVBoxLayout(g_coords_);
-  cco->setSpacing(3);
-  posicion_ = new PanelPosicion();
-  posicion_->setFlat(true);
-  posicion_->setTitle(QString());
-  cco->addWidget(posicion_);
-  col->addWidget(g_coords_);
-
-  // ---------------------------------------------------------------- cruceta
-  g_cruceta_ = new QGroupBox();
-  auto * cc = new QVBoxLayout(g_cruceta_);
-  cc->setSpacing(4);
-  cc->addWidget(construirCruceta());
-  cc->addWidget(construirRotaciones());
-  col->addWidget(g_cruceta_);
-
-  // ----------------------------------------------------------------- juntas
-  g_juntas_ = new QGroupBox();
-  auto * cj = new QVBoxLayout(g_juntas_);
+  cj->addWidget(rayaHorizontal());
+  cj->addWidget(construirCruceta());
+  cj->addWidget(construirRotaciones());
+  cj->addWidget(rayaHorizontal());
   cj->addWidget(construirJuntas());
-  col->addWidget(g_juntas_);
+  col->addWidget(g_jog_);
 
   // ------------------------------------------------------------------ metas
-  // Retirado para rehacerlo. Queda el sitio y lo que tiene que ofrecer, que es
-  // lo que hace falta para volver a montarlo: reservar el hueco evita que al
-  // llegar mueva todo lo de arriba, y decir en voz alta que va aqui evita que
-  // alguien lo busque en otra pestana.
+  // Retirado para rehacerlo. Queda el sitio y lo que tiene que ofrecer:
+  // reservar el hueco evita que al llegar mueva todo lo de arriba, y decir en
+  // voz alta que va aqui evita que alguien lo busque en otra pestana.
   g_metas_ = new QGroupBox();
   auto * cm = new QVBoxLayout(g_metas_);
   metas_pendiente_ = new QLabel();
@@ -192,13 +321,6 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
 
   col->addStretch(1);
   retraducir();
-  aplicarSistema();
-}
-
-Sistema PestanaMovimiento::sistemaElegido() const
-{
-  // Congelado en cartesianas. Cuando vuelva el selector, esto lee su indice.
-  return Sistema::Cartesiano;
 }
 
 QPushButton * PestanaMovimiento::botonJog(const QString & etiqueta, const QString & eje)
@@ -212,12 +334,8 @@ QPushButton * PestanaMovimiento::botonJog(const QString & etiqueta, const QStrin
   // responde.
   b->setAutoRepeatDelay(400);
   b->setAutoRepeatInterval(250);
-  // El eje viaja en el propio boton y no en la lambda: cambiar de sistema lo
-  // reescribe, y una lambda con el nombre dentro habria quedado congelada en el
-  // sistema que hubiera al construirla.
-  b->setProperty("eje", eje);
-  connect(b, &QPushButton::clicked, this, [this, b]() {
-      puente_->pedir(QStringLiteral("jog"), b->property("eje").toString());
+  connect(b, &QPushButton::clicked, this, [this, eje]() {
+      puente_->pedir(QStringLiteral("jog"), eje);
     });
   return b;
 }
@@ -232,36 +350,31 @@ QWidget * PestanaMovimiento::construirCruceta()
   auto * rej = new QGridLayout(w);
   rej->setSpacing(3);
 
-  auto etiqueta = []() {
-      auto * l = new QLabel();
+  auto etiqueta = [](const char * texto, int color) {
+      auto * l = new QLabel(QString::fromLatin1(texto));
       l->setAlignment(Qt::AlignCenter);
-      l->setStyleSheet(QStringLiteral("color: #666;"));
+      QFont f;
+      f.setBold(true);
+      l->setFont(f);
+      l->setStyleSheet(QStringLiteral("color: %1;")
+        .arg(QString::fromLatin1(kColorEje[color])));
       return l;
     };
 
-  e_eje_c_ = etiqueta();
-  b_c_mas_ = botonJog(QStringLiteral("▲"), QStringLiteral("+z"));
-  b_c_menos_ = botonJog(QStringLiteral("▼"), QStringLiteral("-z"));
-  rej->addWidget(e_eje_c_, 0, 0);
-  rej->addWidget(b_c_mas_, 1, 0);
-  rej->addWidget(b_c_menos_, 3, 0);
+  rej->addWidget(etiqueta("Z", 2), 0, 0);
+  rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+z")), 1, 0);
+  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-z")), 3, 0);
 
   auto * hueco = new QLabel();
   hueco->setFixedWidth(10);
   rej->addWidget(hueco, 1, 1);
 
-  e_eje_b_ = etiqueta();
-  b_b_mas_ = botonJog(QStringLiteral("▲"), QStringLiteral("+y"));
-  b_b_menos_ = botonJog(QStringLiteral("▼"), QStringLiteral("-y"));
-  b_a_menos_ = botonJog(QStringLiteral("◀"), QStringLiteral("-x"));
-  b_a_mas_ = botonJog(QStringLiteral("▶"), QStringLiteral("+x"));
-  e_eje_a_ = etiqueta();
-  rej->addWidget(e_eje_b_, 0, 3);
-  rej->addWidget(b_b_mas_, 1, 3);
-  rej->addWidget(b_b_menos_, 3, 3);
-  rej->addWidget(b_a_menos_, 2, 2);
-  rej->addWidget(b_a_mas_, 2, 4);
-  rej->addWidget(e_eje_a_, 2, 3);
+  rej->addWidget(etiqueta("Y", 1), 0, 3);
+  rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+y")), 1, 3);
+  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-y")), 3, 3);
+  rej->addWidget(botonJog(QStringLiteral("◀"), QStringLiteral("-x")), 2, 2);
+  rej->addWidget(botonJog(QStringLiteral("▶"), QStringLiteral("+x")), 2, 4);
+  rej->addWidget(etiqueta("X", 0), 2, 3);
 
   rej->setColumnStretch(5, 1);
   return w;
@@ -271,15 +384,24 @@ QWidget * PestanaMovimiento::construirRotaciones()
 {
   auto * w = new QWidget();
   auto * fila = new QHBoxLayout(w);
+  fila->setContentsMargins(0, 0, 0, 0);
   fila->setSpacing(4);
-  for (const char * eje : {"rx", "ry", "rz"}) {
-    auto * etiqueta = new QLabel(QString::fromLatin1(eje).toUpper());
-    etiqueta->setStyleSheet(QStringLiteral("color: #666;"));
+  const char * const ejes[3] = {"rx", "ry", "rz"};
+  for (int i = 0; i < 3; ++i) {
+    if (i > 0) {
+      fila->addWidget(rayaVertical());
+    }
+    auto * etiqueta = new QLabel(QString::fromLatin1(ejes[i]).toUpper());
+    QFont f;
+    f.setBold(true);
+    etiqueta->setFont(f);
+    etiqueta->setStyleSheet(QStringLiteral("color: %1;")
+      .arg(QString::fromLatin1(kColorEje[i])));
     fila->addWidget(etiqueta);
     fila->addWidget(botonJog(QStringLiteral("−"),
-      QStringLiteral("-") + QString::fromLatin1(eje)));
+      QStringLiteral("-") + QString::fromLatin1(ejes[i])));
     fila->addWidget(botonJog(QStringLiteral("+"),
-      QStringLiteral("+") + QString::fromLatin1(eje)));
+      QStringLiteral("+") + QString::fromLatin1(ejes[i])));
   }
   fila->addStretch(1);
   return w;
@@ -291,11 +413,10 @@ QWidget * PestanaMovimiento::construirJuntas()
   // solucion vecina, se rechaza cada incremento cartesiano y el brazo parece
   // congelado sin motivo visible. Salir de ahi exige un movimiento articular, y
   // esta es la unica forma de pedirlo desde la pantalla.
-  // Una fila por terna, y dentro de cada fila los tres grupos PEGADOS a su
-  // etiqueta. El hueco muerto que habia entre la J y sus botones venia de la
-  // rejilla: sus columnas se reparten el ancho sobrante y separaban justo lo
-  // que tiene que ir junto. Aqui el sobrante se lo queda un stretch al final,
-  // que es donde no molesta.
+  //
+  // Una fila por terna, y dentro los tres grupos PEGADOS a su etiqueta: el
+  // sobrante se lo queda un stretch al final, que es donde no separa nada que
+  // deba ir junto.
   auto * w = new QWidget();
   auto * col = new QVBoxLayout(w);
   col->setContentsMargins(0, 0, 0, 0);
@@ -322,57 +443,6 @@ QWidget * PestanaMovimiento::construirJuntas()
   return w;
 }
 
-void PestanaMovimiento::aplicarSistema()
-{
-  // Cambiar de sistema cambiaba QUE se pide, no solo como se lee: el mismo
-  // boton de la derecha pedia `+x` en cartesianas y `+rho` en cilindricas. Por
-  // eso el nombre del eje y lo que manda el boton se escriben en la MISMA
-  // funcion: separarlos es como acaban diciendo cosas distintas. Hoy sale
-  // siempre lo mismo, y aun asi se llama desde un solo sitio para que al
-  // descongelar no haya que buscar donde iba.
-  const Sistema s = sistemaElegido();
-  const Ejes & e = ejesDe(s);
-
-  e_eje_a_->setText(QString::fromLatin1(e.a));
-  e_eje_b_->setText(QString::fromLatin1(e.b));
-  e_eje_c_->setText(QString::fromLatin1(e.c));
-
-  const QString a = enMinuscula(e.a), b = enMinuscula(e.b), c = enMinuscula(e.c);
-  b_a_mas_->setProperty("eje", QStringLiteral("+") + a);
-  b_a_menos_->setProperty("eje", QStringLiteral("-") + a);
-  b_b_mas_->setProperty("eje", QStringLiteral("+") + b);
-  b_b_menos_->setProperty("eje", QStringLiteral("-") + b);
-  b_c_mas_->setProperty("eje", QStringLiteral("+") + c);
-  b_c_menos_->setProperty("eje", QStringLiteral("-") + c);
-
-}
-
-void PestanaMovimiento::anunciarModo()
-{
-  // La referencia ya la dice el marco -- `base_link` absoluto, `end_efector`
-  // relativo, en toda la maquina -- asi que aqui solo viaja el sistema. Un
-  // segundo selector diciendo lo mismo con otras palabras solo daba ocasion de
-  // que los dos discrepasen.
-  const Sistema s = sistemaElegido();
-  posicion_->ponerModo(false, s);
-  emit modoCambio(false, s);
-}
-
-void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
-{
-  posicion_->mostrar(tcp);
-  // NOTA PARA CUANDO SE REHAGAN LAS METAS: las casillas de orientacion seguian
-  // a la punta mientras nadie las estuviera usando, y dejaban de moverse solas
-  // en cuanto se marcaba la casilla de orientar. Asi la casilla decia como esta
-  // la herramienta AHORA y pedir un giro era corregir un numero en vez de
-  // averiguarlo. Merece la pena conservarlo.
-}
-
-void PestanaMovimiento::ponerOrigen(double x, double y, double z, bool puesto)
-{
-  posicion_->ponerOrigen(x, y, z, puesto);
-}
-
 void PestanaMovimiento::mandarPaso()
 {
   puente_->pedir(QStringLiteral("set_jog_step"),
@@ -389,11 +459,16 @@ void PestanaMovimiento::escalarPaso(double factor)
   paso_deg_->setValue(paso_deg_->value() * factor);
 }
 
+void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
+{
+  coords_->ponerTcp(tcp);
+}
+
 void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & estado)
 {
-  // El desplegable ensena lo que el sistema dice que esta activo, no lo que se
-  // pidio. Si mode_manager rechazo el cambio, esto vuelve solo al que habia y
-  // el motivo esta en el registro.
+  modo_->actualizar(estado);
+  coords_->actualizar(estado);
+
   const QString activo = QString::fromStdString(estado.active_frame);
   if (!activo.isEmpty() && marco_->currentText() != activo) {
     poniendo_marco_ = true;
@@ -407,20 +482,15 @@ void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & esta
 
 void PestanaMovimiento::retraducir()
 {
-  // Los desplegables se rellenan aqui y no en el constructor porque su
-  // contenido es texto traducible: al cambiar de idioma hay que reescribirlo
-  // sin perder lo que estuviera elegido.
-  g_ajustes_->setTitle(T("grupo_ajustes"));
-  g_coords_->setTitle(T("grupo_coordenadas"));
-  g_cruceta_->setTitle(T("grupo_jog"));
-  g_juntas_->setTitle(T("grupo_jog_juntas"));
+  modo_->retraducir();
+  coords_->retraducir();
+  g_jog_->setTitle(T("grupo_jog"));
   g_metas_->setTitle(T("grupo_metas"));
   e_marco_->setText(T("mov_marco"));
   e_paso_->setText(T("mov_paso"));
   metas_pendiente_->setText(T("metas_pendiente"));
   por10_->setToolTip(T("mov_paso_ayuda"));
   entre10_->setToolTip(T("mov_paso_ayuda"));
-  posicion_->retraducir();
 }
 
 // ------------------------------------------------------------------ vacias

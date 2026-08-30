@@ -53,6 +53,7 @@ from sim_common.heartbeat import Heartbeat
 from sim_interfaces.action import ExecuteRoute, MoveToPosition
 from sim_interfaces.msg import EventLog, JogStep, SystemState
 from sim_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryPath,
+                                SetWorkSpace,
                                 SetMode, SetPlayback, SetReferenceFrame, SetTool,
                                 ToolCommand, TriggerAction)
 
@@ -160,6 +161,9 @@ class InputRouter(Node):
             "rearm": self.create_client(Trigger, "/mode_manager/rearm", callback_group=cb),
             "clear_alarm": self.create_client(Trigger, "/mode_manager/clear_alarm",
                                               callback_group=cb),
+            "set_work_space": self.create_client(
+                SetWorkSpace, "/mode_manager/set_work_space",
+                callback_group=cb),
             "set_zero": self.create_client(Trigger, "/mode_manager/set_zero",
                                            callback_group=cb),
             "clear_zero": self.create_client(Trigger, "/mode_manager/clear_zero",
@@ -337,6 +341,27 @@ class InputRouter(Node):
         transformadas que usa el planificador.
         """
         return self._call("set_zero", Trigger.Request())
+
+    def _act_set_work_space(self, source, argument=""):
+        """En que espacio de trabajo se trabaja: `abs`, o `1`..`3`.
+
+        ELEGIR NO ES MARCAR. Este solo dice cual; el cero de ese espacio se
+        pone con `set_zero`, y se pone donde este la punta. Separado a
+        proposito: elegir es barato y se hace a menudo, y marcar mueve el
+        origen de todo lo que se lea despues, asi que no puede caer por
+        accidente al cambiar de espacio para mirar.
+        """
+        crudo = argument.strip().lower()
+        if crudo in ("abs", "absoluto", "0", ""):
+            espacio = SystemState.WORK_SPACE_ABSOLUTE
+        else:
+            try:
+                espacio = int(crudo)
+            except ValueError:
+                return False, f"'{crudo}' no es un espacio; usa abs o 1..3"
+        req = SetWorkSpace.Request()
+        req.space = espacio
+        return self._call("set_work_space", req)
 
     def _act_clear_zero(self, source, argument=""):
         return self._call("clear_zero", Trigger.Request())

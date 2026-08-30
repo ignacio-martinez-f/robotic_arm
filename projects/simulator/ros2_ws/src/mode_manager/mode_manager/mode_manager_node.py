@@ -63,7 +63,8 @@ from std_srvs.srv import Trigger
 
 from sim_common.heartbeat import Heartbeat
 from sim_interfaces.msg import ExecutionState, SystemState, EventLog
-from sim_interfaces.srv import SetMode, SetReferenceFrame, RaiseAlarm
+from sim_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
+                                SetWorkSpace)
 
 
 MODE_NAMES = {
@@ -200,11 +201,16 @@ class ModeManager(Node):
         self._frame = self.get_parameter("default_frame").value
         self._tcp_frame = self.get_parameter("tcp_frame").value
 
-        # Sin cero puesto. Los tres ceros NO son un cero en la base: eso lo dice
-        # `work_origin_set`, y quien lea uno sin mirar el otro estara midiendo
-        # desde un sitio que nadie marco.
-        self._work_origin = [0.0, 0.0, 0.0]
-        self._work_origin_set = False
+        # Varios espacios de trabajo, como los G54..G59 de una fresadora, mas
+        # el absoluto. Se guardan TODOS y no solo el activo: cambiar de espacio
+        # tiene que ser barato, y si cambiar borrase el anterior nadie usaria
+        # mas de uno.
+        #
+        # El indice 0 de estas listas es el relativo 1. El absoluto no cabe
+        # aqui porque no se marca: es el cero de la maquina y esta donde esta.
+        self._espacios = [[0.0, 0.0, 0.0] for _ in range(SystemState.WORK_SPACES)]
+        self._espacio_puesto = [False] * SystemState.WORK_SPACES
+        self._espacio_activo = SystemState.WORK_SPACE_ABSOLUTE
 
         # Para leer donde esta la punta cuando se pide el cero. No se guarda de
         # /joint_states ni se calcula aqui: la cadena de transformadas es la
@@ -264,6 +270,7 @@ class ModeManager(Node):
 
         self.create_service(SetMode, "~/set_mode", self._srv_set_mode)
         self.create_service(SetReferenceFrame, "~/set_reference_frame", self._srv_set_frame)
+        self.create_service(SetWorkSpace, "~/set_work_space", self._srv_set_work_space)
         self.create_service(Trigger, "~/estop", self._srv_estop)
         self.create_service(Trigger, "~/rearm", self._srv_rearm)
         self.create_service(RaiseAlarm, "~/raise_alarm", self._srv_raise_alarm)
@@ -672,7 +679,16 @@ class ModeManager(Node):
         Se lee de TF y no de un numero que mande quien pulsa: asi el cero sale
         de la misma cadena de transformadas que usa el planificador, y no puede
         quedar puesto en un sitio donde el brazo no estaba.
+
+        Marca el espacio ACTIVO, el que se eligio antes. Con el absoluto puesto
+        se rechaza: el cero de la maquina esta donde esta, y no hacer nada en
+        silencio dejaria al operador creyendo que marco algo.
         """
+        if self._espacio_activo == SystemState.WORK_SPACE_ABSOLUTE:
+            res.success = False
+            res.message = ("el absoluto no se marca; elige un espacio "
+                           "relativo antes de poner el cero")
+            return res
         try:
             tr = self._tf.lookup_transform(self._base_frame(), self._tcp_frame, Time())
         except TransformException as e:
@@ -681,21 +697,60 @@ class ModeManager(Node):
             return res
 
         p = tr.transform.translation
-        self._work_origin = [p.x, p.y, p.z]
-        self._work_origin_set = True
+        i = self._espacio_activo - 1
+        self._espacios[i] = [p.x, p.y, p.z]
+        self._espacio_puesto[i] = True
         self._publish_state()
         self._log(EventLog.LEVEL_INFO,
-                  f"cero de trabajo puesto en {p.x * 1000:.1f}, "
-                  f"{p.y * 1000:.1f}, {p.z * 1000:.1f} mm")
-        res.success, res.message = True, "cero de trabajo puesto"
+                  f"cero del espacio {self._espacio_activo} puesto en "
+                  f"{p.x * 1000:.1f}, {p.y * 1000:.1f}, {p.z * 1000:.1f} mm")
+        res.success = True
+        res.message = f"cero puesto en el espacio {self._espacio_activo}"
+        return res
+
+    def _srv_set_work_space(self, req, res):
+        """En que espacio se trabaja. Elegir no es marcar.
+
+        Elegir es barato y se hace a menudo; marcar mueve el origen de todo lo
+        que se lea despues. Por eso son dos servicios y no uno con una bandera:
+        una sola llamada que hiciera las dos cosas pondria el cero cada vez que
+        alguien cambia de espacio para MIRAR.
+
+        Se puede elegir un espacio sin cero marcado. No es un error: es como se
+        llega a marcarlo. Lo que se publica dice que ese espacio esta vacio, y
+        quien lea sabra que ahi todavia no hay nada que restar.
+        """
+        if req.space > SystemState.WORK_SPACES:
+            res.success = False
+            res.message = (f"no hay espacio {req.space}; hay el absoluto y "
+                           f"del 1 al {SystemState.WORK_SPACES}")
+            res.active_space = self._espacio_activo
+            return res
+
+        self._espacio_activo = req.space
+        self._publish_state()
+        if req.space == SystemState.WORK_SPACE_ABSOLUTE:
+            texto = "trabajando en absoluto"
+        elif self._espacio_puesto[req.space - 1]:
+            texto = f"trabajando en el espacio {req.space}"
+        else:
+            texto = f"espacio {req.space}, todavia sin cero puesto"
+        self._log(EventLog.LEVEL_INFO, texto)
+        res.success, res.message = True, texto
+        res.active_space = self._espacio_activo
         return res
 
     def _srv_clear_zero(self, req, res):
-        if not self._work_origin_set:
+        if self._espacio_activo == SystemState.WORK_SPACE_ABSOLUTE:
+            res.success = False
+            res.message = "el absoluto no tiene cero que quitar"
+            return res
+        i = self._espacio_activo - 1
+        if not self._espacio_puesto[i]:
             res.success, res.message = True, "no habia cero que quitar"
             return res
-        self._work_origin = [0.0, 0.0, 0.0]
-        self._work_origin_set = False
+        self._espacios[i] = [0.0, 0.0, 0.0]
+        self._espacio_puesto[i] = False
         self._publish_state()
         self._log(EventLog.LEVEL_INFO, "cero de trabajo quitado")
         res.success, res.message = True, "cero de trabajo quitado"
@@ -733,8 +788,18 @@ class ModeManager(Node):
         msg.estop_sw = self._estop_sw
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame
-        msg.work_origin = [float(v) for v in self._work_origin]
-        msg.work_origin_set = self._work_origin_set
+        # Se publica el origen YA ELEGIDO, para que quien haga cuentas no tenga
+        # que indexar nada. Con el absoluto activo son tres ceros, que es
+        # exactamente lo que hay que restar.
+        activo = self._espacio_activo
+        if activo == SystemState.WORK_SPACE_ABSOLUTE:
+            msg.work_origin = [0.0, 0.0, 0.0]
+            msg.work_origin_set = False
+        else:
+            msg.work_origin = [float(v) for v in self._espacios[activo - 1]]
+            msg.work_origin_set = self._espacio_puesto[activo - 1]
+        msg.active_work_space = activo
+        msg.work_space_set = list(self._espacio_puesto)
         msg.status_message = self._status
 
         self._state_pub.publish(msg)

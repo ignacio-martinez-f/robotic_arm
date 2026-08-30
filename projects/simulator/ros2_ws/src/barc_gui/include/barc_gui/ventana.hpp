@@ -78,7 +78,14 @@ public:
   /// `ajeno` traduce lo que redactan otros nodos. Se recibe como funcion y no
   /// como puntero al puente para que el panel no pueda hablar con ROS: aqui
   /// solo se pinta.
-  explicit PanelModo(std::function<QString(const QString &)> ajeno);
+  /// `compacto` deja SOLO la franja de color: ni el detalle ni los permisos.
+  /**
+   * Asi es como va en el menu de movimiento, donde la pregunta no es "que
+   * pasa" sino "puedo mover ahora". Repetir alli el panel entero de la pestana
+   * de estado seria decir dos veces lo mismo y quitarle sitio al jog.
+   */
+  explicit PanelModo(std::function<QString(const QString &)> ajeno,
+    bool compacto = false);
   void actualizar(const Puente::Estado & estado);
   void desconectado();
   void retraducir();
@@ -89,6 +96,7 @@ signals:
 
 private:
   std::function<QString(const QString &)> ajeno_;
+  bool compacto_ {false};
   void pintar(const QString & texto, const QString & color);
 
   Pulsable * banner_ {nullptr};

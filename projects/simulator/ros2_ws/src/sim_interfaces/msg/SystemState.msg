@@ -206,5 +206,20 @@ string status_message     # short human-readable reason, for the GUI header
 # Motion does NOT use this yet -- for now it only changes what is displayed.
 # Whoever wires goals to it must decide what a relative goal means while the
 # origin is unset, and must refuse rather than silently fall back to absolute.
-float64[3] work_origin    # x, y, z of the zero, in base_link            [m]
-bool work_origin_set      # false means there is no zero, not a zero at the base
+# HAY VARIOS, como los G54..G59 de una fresadora, mas el absoluto. Uno solo
+# obligaba a volver a marcar cada vez que se cambia de pieza o de cara, y quien
+# tiene que volver a marcar acaba no marcando.
+uint8 WORK_SPACE_ABSOLUTE=0   # el cero de la maquina, que no se marca
+uint8 WORK_SPACES=3           # cuantos relativos hay
+uint8 active_work_space       # 0 = absoluto, 1..WORK_SPACES = relativo N
+
+# El origen del espacio ACTIVO, ya elegido, para que quien haga cuentas no
+# tenga que indexar nada ni saber cuantos hay. Con el absoluto activo son tres
+# ceros, que es lo que significa "no se resta nada".
+float64[3] work_origin        # x, y, z del cero activo, en base_link      [m]
+bool work_origin_set          # si el espacio ACTIVO tiene cero marcado
+
+# Cuales de los relativos estan marcados, para que una pantalla pueda ensenar
+# que el 2 esta vacio sin tener que elegirlo para averiguarlo. Indexado desde
+# 0 = relativo 1: el absoluto no cabe aqui porque no se marca.
+bool[3] work_space_set

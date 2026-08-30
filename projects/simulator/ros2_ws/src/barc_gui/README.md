@@ -322,8 +322,28 @@ dónde estaban.
 
 ## Movimiento
 
-La distribución del panel de control de bCNC, adaptada: ajustes arriba, la
-cruceta en el centro, el paso a su derecha con los multiplicadores.
+De arriba abajo: **el modo, dónde está la punta, y con qué se mueve**. Ese orden
+contesta las tres preguntas en el orden en que se hacen —¿puedo mover?, ¿dónde
+estoy?, muevo— y la primera va **anclada, fuera del área que se desplaza**:
+saber si el brazo acepta órdenes no puede depender de haber subido el scroll.
+Ahí el modo va en compacto, sólo la franja de color: la pregunta aquí es «puedo
+mover», no «qué pasa», y el detalle está en la pestaña de estado.
+
+**Las coordenadas se dibujan, no se escriben.** Seis números con su eje delante,
+en dos bloques —posición y orientación— y cada letra del color con el que sale
+ese eje en la vista 3D. No es adorno: el operador mira el brazo y luego el
+número, y si la X es roja en un sitio y negra en el otro tiene que traducir en
+la cabeza cada vez. Una línea de texto corrido cabe en menos sitio y se lee
+peor: hay que contar comas para saber cuál es la Y.
+
+**El espacio de trabajo se elige ahí**, porque es donde se ven sus números.
+Elegirlo en otro sitio obligaría a ir y volver para comprobar que el cambio hizo
+lo que se esperaba.
+
+**El marco y el paso viven dentro del Jog.** Estuvieron en un grupo de «Ajustes»
+aparte y no lo eran: los dos sólo afectan a lo que hacen esos botones, y tenerlos
+en otro recuadro obligaba a mirar arriba para saber qué iba a pasar al pulsar
+abajo.
 
 **Lo que se ofrece es lo que `input_router` sabe hacer, y ni una cosa más.** Su
 vocabulario es la especificación de esta ventana: un botón para algo que no esté
@@ -435,6 +455,27 @@ Cuando se retome: `base_link` está **sobre** el eje de la cintura, así que el
 ángulo cilíndrico φ *es* el giro de ese eje. Jogear en φ mueve el hombro como el
 mecanismo se mueve de verdad, ρ extiende y retrae, y z sube. Ahí es donde esto
 gana su sitio.
+
+## Varios espacios de trabajo
+
+Como los G54..G59 de una fresadora, más el absoluto. Una pieza se amarra donde
+cabe, no donde la máquina tiene su cero, así que el operador marca un cero en la
+pieza y trabaja en números que puede medir sobre el plano. Con **uno solo** había
+que volver a marcar cada vez que se cambia de pieza o de cara, y quien tiene que
+volver a marcar acaba no marcando.
+
+**Elegir no es marcar**, y por eso son dos acciones. Elegir es barato y se hace a
+menudo; marcar mueve el origen de todo lo que se lea después, así que no puede
+caer por accidente al cambiar de espacio sólo para mirar. El cero de un espacio
+se pone con PONER CERO, y cae donde esté la punta.
+
+**El absoluto no se marca ni se borra**: es el cero de la máquina y está donde
+está. Pedirlo se rechaza diciéndolo, en vez de no hacer nada — no hacer nada en
+silencio deja al operador creyendo que marcó algo.
+
+`mode_manager` guarda los tres y publica **el origen ya elegido**, para que quien
+haga cuentas no tenga que indexar nada; con el absoluto activo son tres ceros,
+que es exactamente lo que hay que restar.
 
 ## El menú Extras
 
