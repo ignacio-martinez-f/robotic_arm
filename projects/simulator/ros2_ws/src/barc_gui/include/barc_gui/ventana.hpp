@@ -238,6 +238,11 @@ private:
   QMenu * m_extras_ {nullptr};
   QMenu * m_ayuda_ {nullptr};
   QAction * a_gazebo_ {nullptr};
+  /// Los botones de la tira que abren cada desplegable. Su texto es lo que se
+  /// lee arriba; el titulo del QMenu no se ve en ningun sitio.
+  QToolButton * b_archivo_ {nullptr};
+  QToolButton * b_extras_ {nullptr};
+  QToolButton * b_ayuda_ {nullptr};
   /// Las pestanas viven en la barra de arriba, no en una fila propia, y son
   /// BOTONES y no acciones de menu. Ver construirMenus() para el por que.
   std::vector<QToolButton *> contextos_;

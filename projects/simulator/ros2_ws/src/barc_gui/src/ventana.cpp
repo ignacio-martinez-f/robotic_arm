@@ -6,8 +6,8 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QTabBar>
+#include <QToolBar>
 #include <QToolButton>
-#include <QWidgetAction>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QFrame>
@@ -129,19 +129,66 @@ Ventana::Ventana(Puente * puente)
 // ------------------------------------------------------------------ menus
 void Ventana::construirMenus()
 {
-  // El icono, a la izquierda de los menus y en su misma fila. El nombre no se
+  // UNA sola tira arriba con todo: el icono, los desplegables y las pestanas.
+  //
+  // Es un QToolBar y no la barra de menus, y eso fue a la tercera. Lo que no
+  // funciona, por si alguien lo vuelve a intentar:
+  //
+  //   1. Un QAction marcable en QMenuBar. La hoja de estilos de Qt NO admite
+  //      `:checked` sobre `QMenuBar::item` -- solo `:selected` y `:pressed` --
+  //      asi que el marcado se ve mientras el raton esta encima y se apaga al
+  //      soltar, haga uno lo que haga con el estilo.
+  //   2. Un QToolButton dentro de un QWidgetAction anadido a QMenuBar. Ocupa
+  //      su sitio y NO SE PINTA: en la barra queda un hueco en blanco entre
+  //      Archivo y Extras. Se vio en una captura de la ventana de verdad.
+  //
+  // Un QToolBar esta hecho para llevar QToolButton, respeta `:checked` y da
+  // exactamente la tira que se buscaba. Los desplegables siguen siendo QMenu;
+  // lo unico que cambia es quien los abre.
+  auto * barra = new QToolBar(this);
+  barra->setObjectName(QStringLiteral("barra_superior"));
+  barra->setMovable(false);
+  barra->setFloatable(false);
+  barra->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  barra->setStyleSheet(QStringLiteral(
+      "QToolBar { border: none; spacing: 1px; padding: 1px; }"
+      "QToolButton { padding: 4px 10px; border: 1px solid transparent;"
+      "  border-radius: 3px; background: transparent; }"
+      "QToolButton:hover { background: #d6d6d6; }"
+      "QToolButton:checked { background: #1d4e89; color: white;"
+      "  border: 1px solid #000000; font-weight: bold; }"
+      "QToolButton::menu-indicator { image: none; }"));
+  addToolBar(Qt::TopToolBarArea, barra);
+  // La barra de menus se esconde entera: dejarla vacia dejaria una franja gris
+  // encima de la tira sin nada dentro.
+  menuBar()->hide();
+
+  // El icono, a la izquierda del todo y en la misma fila. El nombre no se
   // repite: ya lo lleva la barra de titulo.
   auto * marca = new QLabel();
-  marca->setContentsMargins(6, 0, 6, 0);
+  marca->setContentsMargins(6, 0, 8, 0);
   const QPixmap pm = iconoDelPrograma().pixmap(QSize(kAltoIconoMenu, kAltoIconoMenu));
   if (!pm.isNull()) {
     marca->setPixmap(pm);
   }
-  menuBar()->setCornerWidget(marca, Qt::TopLeftCorner);
+  barra->addWidget(marca);
 
-  m_archivo_ = menuBar()->addMenu(QString());
+  // Un desplegable de la tira: por fuera se comporta como una entrada de menu.
+  auto colgar = [barra](QMenu * menu) {
+      auto * b = new QToolButton();
+      b->setMenu(menu);
+      b->setPopupMode(QToolButton::InstantPopup);
+      b->setAutoRaise(true);
+      b->setFocusPolicy(Qt::NoFocus);
+      barra->addWidget(b);
+      return b;
+    };
+
+  // ------------------------------------------------------------- Archivo
+  m_archivo_ = new QMenu(this);
+  b_archivo_ = colgar(m_archivo_);
+
   m_idioma_ = m_archivo_->addMenu(QString());
-
   auto * grupo = new QActionGroup(this);
   grupo->setExclusive(true);
   for (std::size_t i = 0; i < kNumIdiomas; ++i) {
@@ -161,29 +208,15 @@ void Ventana::construirMenus()
   m_archivo_->addSeparator();
   m_archivo_->addAction(a_salir_);
 
-  // Las pestanas, AQUI y no en una fila aparte. Son navegacion igual que
-  // Archivo o Ayuda, y tenerlas en dos alturas distintas parte la barra en dos
-  // cosas que hacen lo mismo. El orden es el del trabajo: primero como esta el
-  // brazo, luego moverlo, luego lo que se le manda hacer solo.
+  // ------------------------------------------------------------ pestanas
+  // Van AQUI y no en una fila aparte: son navegacion igual que Archivo o
+  // Ayuda, y tenerlas a dos alturas parte la barra en dos cosas que hacen lo
+  // mismo. El orden es el del trabajo: como esta el brazo, moverlo, lo que se
+  // le manda hacer solo, y con que.
   //
-  // Van en grupo exclusivo y marcables, asi que la barra ademas dice en cual se
-  // esta. Un selector que no ensena lo seleccionado obliga a mirar el contenido
-  // para saber donde estas.
-  // El que esta puesto tiene que VERSE. Un selector que no ensena lo
-  // seleccionado obliga a mirar el contenido para saber donde estas, y con las
-  // pestanas en la misma barra que Archivo o Ayuda no hay ni siquiera una
-  // pestana levantada que lo insinue. Qt no marca solo un QAction checkable en
-  // la barra de menus, asi que se dice por hoja de estilo.
-  // SON BOTONES, no acciones de menu, y por una razon concreta: la hoja de
-  // estilos de Qt NO admite `:checked` sobre `QMenuBar::item` -- solo
-  // `:selected` y `:pressed` -- asi que un QAction marcable en la barra se
-  // pinta mientras el raton esta encima y se apaga al soltar. Se probo, y era
-  // justo lo contrario de lo que hace falta: el marcado tiene que durar tanto
-  // como la pestana que se esta viendo.
-  //
-  // Un QToolButton dentro de un QWidgetAction se queda en la misma fila que
-  // Archivo o Ayuda y si respeta `:checked`. El marco negro es lo que aguanta
-  // aunque el tema del escritorio se coma el color de fondo.
+  // Marcables y en grupo exclusivo, asi que la tira dice en cual estas. Un
+  // selector que no ensena lo seleccionado obliga a mirar el contenido para
+  // saberlo.
   auto * grupo_contextos = new QButtonGroup(this);
   grupo_contextos->setExclusive(true);
   for (int i = 0; i < 4; ++i) {
@@ -191,32 +224,27 @@ void Ventana::construirMenus()
     b->setCheckable(true);
     b->setAutoRaise(true);
     b->setFocusPolicy(Qt::NoFocus);
-    b->setStyleSheet(QStringLiteral(
-        "QToolButton { padding: 3px 10px; margin: 1px;"
-        "  border: 1px solid transparent; border-radius: 3px;"
-        "  background: transparent; }"
-        "QToolButton:hover { background: #d6d6d6; }"
-        "QToolButton:checked { background: #1d4e89; color: white;"
-        "  border: 1px solid #000000; font-weight: bold; }"));
     grupo_contextos->addButton(b, i);
     connect(b, &QToolButton::clicked, this, [this, i]() {ribbon_->setCurrentIndex(i);});
-    auto * wa = new QWidgetAction(this);
-    wa->setDefaultWidget(b);
-    menuBar()->addAction(wa);
+    barra->addWidget(b);
     contextos_.push_back(b);
   }
   contextos_[0]->setChecked(true);
 
-  // Extras: lo que no es conducir el brazo pero se pide desde aqui. Hoy solo
-  // la ventana de Gazebo; el sitio existe porque va a haber mas.
-  m_extras_ = menuBar()->addMenu(QString());
+  // -------------------------------------------------------------- Extras
+  // Lo que no es conducir el brazo pero se pide desde aqui. Hoy solo la
+  // ventana de Gazebo; el sitio existe porque va a haber mas.
+  m_extras_ = new QMenu(this);
+  b_extras_ = colgar(m_extras_);
   a_gazebo_ = m_extras_->addAction(QString());
   connect(a_gazebo_, &QAction::triggered, this, &Ventana::abrirGazebo);
   // Si la instalacion no ha dicho como se abre, no se ofrece. Igual que el
   // apagado y el reinicio: no se adivina.
   a_gazebo_->setEnabled(!puente_->ordenGazebo().isEmpty());
 
-  m_ayuda_ = menuBar()->addMenu(QString());
+  // --------------------------------------------------------------- Ayuda
+  m_ayuda_ = new QMenu(this);
+  b_ayuda_ = colgar(m_ayuda_);
   a_acerca_ = new QAction(this);
   connect(a_acerca_, &QAction::triggered, this, &Ventana::acercaDe);
   m_ayuda_->addAction(a_acerca_);
@@ -538,12 +566,15 @@ void Ventana::retraducir()
   setWindowTitle(T(clave_titulo));
 
   m_archivo_->setTitle(T("menu_archivo"));
+  b_archivo_->setText(T("menu_archivo"));
   m_idioma_->setTitle(T("menu_idioma"));
   a_salir_->setText(T("menu_salir"));
   m_extras_->setTitle(T("menu_extras"));
+  b_extras_->setText(T("menu_extras"));
   a_gazebo_->setText(T("extras_gazebo"));
   a_gazebo_->setToolTip(T("extras_gazebo_ayuda"));
   m_ayuda_->setTitle(T("menu_ayuda"));
+  b_ayuda_->setText(T("menu_ayuda"));
   a_acerca_->setText(T("menu_acerca"));
   a_idioma_[static_cast<std::size_t>(t().idioma())]->setChecked(true);
 
