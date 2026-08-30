@@ -58,8 +58,6 @@ add_executable(barc_gui src/main.cpp)
 target_link_libraries(barc_gui barc_gui_lib)
 
 install(TARGETS barc_gui DESTINATION lib/${PROJECT_NAME})
-# Con su subcarpeta ventana/ dentro: son dos juegos distintos, uno para el
-# lanzador del escritorio y otro para la ventana.
 install(DIRECTORY icons DESTINATION share/${PROJECT_NAME} OPTIONAL)
 install(DIRECTORY config DESTINATION share/${PROJECT_NAME} OPTIONAL)
 

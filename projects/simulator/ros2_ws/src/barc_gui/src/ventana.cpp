@@ -32,19 +32,13 @@ constexpr int kAltoIconoMenu = 18;
  * mas se miran. Si falta, se devuelve vacio: quedarse sin icono es cosmetico, y
  * una interfaz que no arranca por eso lo seria mucho menos.
  *
- * Hay DOS juegos y son sitios distintos, pintados por quien no es:
- *
- *   icons/          el .desktop lo lee y lo pinta el escritorio
- *   icons/ventana/  se lo damos a Qt y lo pinta el gestor de ventanas
- *
- * De ahi que puedan ser variantes distintas.
  */
-QIcon iconoDe(const char * subcarpeta)
+QIcon iconoDelPrograma()
 {
   QIcon icono;
   try {
     const std::string carpeta =
-      ament_index_cpp::get_package_share_directory("barc_gui") + "/icons/" + subcarpeta;
+      ament_index_cpp::get_package_share_directory("barc_gui") + "/icons/";
     for (int tam : {16, 32, 48, 64, 128, 256, 512}) {
       const QString ruta =
         QString::fromStdString(carpeta) + QStringLiteral("brazo6dof_%1.png").arg(tam);
@@ -57,23 +51,16 @@ QIcon iconoDe(const char * subcarpeta)
   }
   return icono;
 }
-
-/// El del lanzador y la esquina de la barra de menus.
-QIcon iconoDelPrograma() {return iconoDe("");}
-
-/// El de la ventana: barra de tareas, lista de ventanas, cambiador y titulo.
-/**
- * Los cuatro son UNO SOLO desde fuera. En X11 salen de la misma propiedad
- * (_NET_WM_ICON), la que Qt rellena con setWindowIcon, asi que no se pueden
- * separar: el que se ponga en la barra de tareas sale tambien en la de titulo.
- */
-QIcon iconoDeVentana() {return iconoDe("ventana/");}
 }  // namespace
 
 Ventana::Ventana(Puente * puente)
 : puente_(puente)
 {
-  setWindowIcon(iconoDeVentana());
+  // Se pone aunque el escritorio de esta maquina no lo respete -- probado: la
+  // barra de tareas sigue ensenando el generico de Qt -- porque es la forma
+  // correcta de decir cual es el icono de la ventana, y otro escritorio si lo
+  // usara. Lo que NO se hace es perseguirlo con mas variantes de icono.
+  setWindowIcon(iconoDelPrograma());
 
   // Antes de construir nada: los widgets piden su texto al nacer.
   t().cambiar(puente_->idiomaInicial());
@@ -117,12 +104,11 @@ Ventana::Ventana(Puente * puente)
   esquina_->setFont(mono(9));
   statusBar()->addPermanentWidget(esquina_);
 
-  // A la derecha del todo, y en gris: es un dato de la maquina, no del brazo.
-  // Sirve para notar cuando la vista se atasca, que es justo cuando uno duda de
-  // si el brazo se ha parado o solo se ha parado el dibujo.
+  // A la derecha del todo, y del mismo color que las coordenadas de al lado:
+  // en gris no se leia. Sirve para notar cuando la vista se atasca, que es
+  // justo cuando uno duda de si se ha parado el brazo o solo el dibujo.
   fps_ = new QLabel();
   fps_->setFont(mono(9));
-  fps_->setStyleSheet(QStringLiteral("color: #888;"));
   statusBar()->addPermanentWidget(fps_);
   connect(vista_, &Vista::fpsCambio, this, &Ventana::alCambiarFps);
 

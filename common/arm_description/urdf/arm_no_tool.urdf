@@ -34,8 +34,16 @@
 <!-- ================================================================= -->
 <robot name="arm">
   <!-- ===================== MATERIALS ===================== -->
-  <material name="silver">
-    <color rgba="0.75 0.75 0.75 1.0"/>
+  <!-- El mismo naranja que el simulador, para que el brazo se vea igual
+       en las dos vistas. OJO: este numero NO es el de arm.gazebo.xacro.
+       Gazebo quiere el color en espacio LINEAL y aqui va en sRGB, asi
+       que son el mismo color escrito de dos maneras:
+         lineal (Gazebo) 1.000000 0.204710 0.037029
+         sRGB   (aqui)   1.000 0.490 0.212
+       Copiar uno sobre el otro da un naranja mas oscuro y parece que
+       las dos vistas discrepan. Si se cambia, se cambian LOS DOS. -->
+  <material name="arm_body">
+    <color rgba="1.000 0.490 0.212 1.0"/>
   </material>
   <!-- ===================== LINKS ===================== -->
   <link name="base_link">
@@ -49,7 +57,7 @@
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/base_link.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="silver"/>
+      <material name="arm_body"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.002927 0.000089 0"/>
@@ -69,7 +77,7 @@
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/shoulder.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="silver"/>
+      <material name="arm_body"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.002927 0.000089 -0.158156"/>
@@ -89,7 +97,7 @@
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/upper_arm.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="silver"/>
+      <material name="arm_body"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.008427 0.000089 -0.213156"/>
@@ -109,7 +117,7 @@
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/elbow.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="silver"/>
+      <material name="arm_body"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.008427 0.000089 -0.403156"/>
@@ -129,7 +137,7 @@
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/forearm.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="silver"/>
+      <material name="arm_body"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.062427 0.000089 -0.426156"/>
@@ -149,7 +157,7 @@
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/wrist.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="silver"/>
+      <material name="arm_body"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.222427 0.000089 -0.426156"/>
@@ -169,7 +177,7 @@
       <geometry>
         <mesh filename="package://arm_description/meshes/visual/end_efector.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-      <material name="silver"/>
+      <material name="arm_body"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.347027 0.000089 -0.426156"/>
