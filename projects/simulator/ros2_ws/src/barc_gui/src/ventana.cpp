@@ -171,10 +171,19 @@ void Ventana::construirMenus()
   // pestanas en la misma barra que Archivo o Ayuda no hay ni siquiera una
   // pestana levantada que lo insinue. Qt no marca solo un QAction checkable en
   // la barra de menus, asi que se dice por hoja de estilo.
+  // Hay que describir TAMBIEN el estado normal, no solo el marcado. Con una
+  // sola regla `:checked` el estilo nativo sigue pintando la barra y se lleva
+  // por delante el marcado: se veia el azul mientras el raton estaba encima y
+  // desaparecia al soltar, que es justo lo contrario de lo que hace falta. El
+  // marcado tiene que durar tanto como la pestana que se esta viendo.
   menuBar()->setStyleSheet(QStringLiteral(
-      "QMenuBar::item:checked {"
-      "  background: #1d4e89; color: white; border-radius: 3px; }"
-      "QMenuBar::item:checked:selected { background: #2a5fa0; }"));
+      "QMenuBar { background: palette(window); }"
+      "QMenuBar::item { padding: 4px 10px; margin: 1px; border-radius: 3px;"
+      "  background: transparent; }"
+      "QMenuBar::item:selected { background: #d6d6d6; }"
+      "QMenuBar::item:pressed { background: #c4c4c4; }"
+      "QMenuBar::item:checked { background: #1d4e89; color: white; }"
+      "QMenuBar::item:checked:selected { background: #2a5fa0; color: white; }"));
 
   auto * grupo_contextos = new QActionGroup(this);
   grupo_contextos->setExclusive(true);

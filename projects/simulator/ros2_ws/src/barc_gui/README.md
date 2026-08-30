@@ -268,11 +268,13 @@ grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás.
 
-El que está puesto se resalta: un selector que no enseña lo seleccionado obliga
-a mirar el contenido para saber dónde estás, y con las pestañas en la misma
-barra que Archivo o Ayuda no hay ni siquiera una pestaña levantada que lo
-insinúe. Qt no marca solo un `QAction` checkable en la barra de menús, así que
-se dice por hoja de estilo.
+El que está puesto se resalta **mientras dure**: un selector que no enseña lo
+seleccionado obliga a mirar el contenido para saber dónde estás, y con las
+pestañas en la misma barra que Archivo o Ayuda no hay ni siquiera una pestaña
+levantada que lo insinúe. Va por hoja de estilo, y hay que describir **también
+el estado normal**: con una sola regla `:checked` el estilo nativo sigue
+pintando la barra y se lleva el marcado por delante — se veía el azul mientras
+el ratón estaba encima y desaparecía al soltar.
 
 El orden es el del trabajo: cómo está el brazo, moverlo, lo que se le manda
 hacer solo, y con qué. Las que aún no existen están puestas y vacías a
@@ -301,10 +303,11 @@ mandar al brazo. De ahí tres ausencias que no son olvidos:
 Una sola obligaría a elegir cuál se está tocando, y equivocarse ahí mueve el
 brazo diez veces lo que se quería. Los multiplicadores escalan las dos a la vez.
 
-**Cada junta va en su caja.** Sueltos en una rejilla, los botones se estiraban
-con la columna y acababan lejos de la J que los nombra: con seis pares en dos
-filas, el ojo no sabe cuál pertenece a cuál. La caja los ata a su etiqueta y la
-línea los separa de la de al lado sin gastar más sitio.
+**Los botones de junta van pegados a su J**, con una raya vertical entre ternas.
+El hueco muerto que había entre la etiqueta y sus botones venía de la rejilla:
+sus columnas se reparten el ancho sobrante y separaban justo lo que tiene que ir
+junto. Ahora el sobrante se lo queda un stretch al final, que es donde no
+molesta.
 
 **El jog por junta no es un lujo.** Contra un tope articular la cinemática
 inversa no tiene solución vecina, se rechaza cada incremento cartesiano y el

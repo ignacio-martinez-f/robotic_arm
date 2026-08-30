@@ -59,21 +59,14 @@ QString enMinuscula(const char * eje)
   return QString::fromLatin1(eje).toLower();
 }
 
-/// Una junta con sus dos botones, en su propia caja.
-/**
- * Encajonada a proposito. Sueltos en una rejilla, los botones se estiraban con
- * la columna y acababan lejos de la J que los nombra: con seis pares en dos
- * filas, el ojo no sabe cual pertenece a cual. La caja los ata a su etiqueta y
- * la linea los separa de la de al lado sin gastar mas sitio.
- */
-QFrame * cajaJunta()
+/// Una raya vertical para separar dos grupos de la misma fila.
+QFrame * rayaVertical()
 {
-  auto * caja = new QFrame();
-  caja->setFrameShape(QFrame::Box);
-  caja->setFrameShadow(QFrame::Plain);
-  caja->setLineWidth(1);
-  caja->setStyleSheet(QStringLiteral("QFrame { border: 1px solid #444; }"));
-  return caja;
+  auto * raya = new QFrame();
+  raya->setFrameShape(QFrame::VLine);
+  raya->setFrameShadow(QFrame::Plain);
+  raya->setStyleSheet(QStringLiteral("color: #999;"));
+  return raya;
 }
 
 }  // namespace
@@ -136,21 +129,28 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
 
   por10_ = new QPushButton(QStringLiteral("×10"));
   entre10_ = new QPushButton(QStringLiteral("÷10"));
-  por10_->setFixedWidth(40);
-  entre10_->setFixedWidth(40);
+  por10_->setFixedWidth(38);
+  entre10_->setFixedWidth(38);
+  // Cortas a proposito: con cuatro digitos y la unidad va sobrado, y lo que se
+  // les quita es lo que deja de sobresalir la fila.
+  paso_mm_->setMaximumWidth(84);
+  paso_deg_->setMaximumWidth(84);
   connect(por10_, &QPushButton::clicked, this, [this]() {escalarPaso(10.0);});
   connect(entre10_, &QPushButton::clicked, this, [this]() {escalarPaso(0.1);});
 
+  // Los cuatro controles del paso en UNA sola celda, la misma que ocupa el
+  // desplegable del marco. Asi la fila mide exactamente lo que mide el marco --
+  // ni sobresale del menu ni se queda corta -- y las casillas se reparten lo
+  // que dejen los multiplicadores en vez de llevarse todo el ancho ellas.
+  auto * fila_paso = new QHBoxLayout();
+  fila_paso->setSpacing(3);
+  fila_paso->addWidget(paso_mm_, 1);
+  fila_paso->addWidget(paso_deg_, 1);
+  fila_paso->addWidget(por10_);
+  fila_paso->addWidget(entre10_);
   rej->addWidget(e_paso_, 1, 0);
-  rej->addWidget(paso_mm_, 1, 1);
-  rej->addWidget(paso_deg_, 1, 2);
-  auto * multi = new QHBoxLayout();
-  multi->setSpacing(2);
-  multi->addWidget(por10_);
-  multi->addWidget(entre10_);
-  rej->addLayout(multi, 1, 3);
+  rej->addLayout(fila_paso, 1, 1, 1, 3);
   rej->setColumnStretch(1, 1);
-  rej->setColumnStretch(2, 1);
   col->addWidget(g_ajustes_);
 
   // ------------------------------------------------------------ coordenadas
@@ -339,25 +339,33 @@ QWidget * PestanaMovimiento::construirJuntas()
   // solucion vecina, se rechaza cada incremento cartesiano y el brazo parece
   // congelado sin motivo visible. Salir de ahi exige un movimiento articular, y
   // esta es la unica forma de pedirlo desde la pantalla.
+  // Una fila por terna, y dentro de cada fila los tres grupos PEGADOS a su
+  // etiqueta. El hueco muerto que habia entre la J y sus botones venia de la
+  // rejilla: sus columnas se reparten el ancho sobrante y separaban justo lo
+  // que tiene que ir junto. Aqui el sobrante se lo queda un stretch al final,
+  // que es donde no molesta.
   auto * w = new QWidget();
-  auto * rej = new QGridLayout(w);
-  rej->setSpacing(4);
-  for (int i = 1; i <= 6; ++i) {
-    const QString eje = QStringLiteral("j%1").arg(i);
-    auto * caja = cajaJunta();
-    auto * fila = new QHBoxLayout(caja);
-    fila->setContentsMargins(4, 2, 4, 2);
-    fila->setSpacing(3);
+  auto * col = new QVBoxLayout(w);
+  col->setContentsMargins(0, 0, 0, 0);
+  col->setSpacing(4);
 
-    auto * etiqueta = new QLabel(QStringLiteral("J%1").arg(i));
-    etiqueta->setStyleSheet(QStringLiteral("color: #444; font-weight: bold; border: none;"));
-    fila->addWidget(etiqueta);
-    // Sin estirar: los botones se quedan pegados a su J en vez de irse a los
-    // extremos cuando la columna crece.
-    fila->addWidget(botonJog(QStringLiteral("−"), QStringLiteral("-") + eje));
-    fila->addWidget(botonJog(QStringLiteral("+"), QStringLiteral("+") + eje));
-
-    rej->addWidget(caja, (i - 1) / 3, (i - 1) % 3);
+  for (int terna = 0; terna < 2; ++terna) {
+    auto * fila = new QHBoxLayout();
+    fila->setSpacing(4);
+    for (int k = 0; k < 3; ++k) {
+      const int i = terna * 3 + k + 1;
+      const QString eje = QStringLiteral("j%1").arg(i);
+      if (k > 0) {
+        fila->addWidget(rayaVertical());
+      }
+      auto * etiqueta = new QLabel(QStringLiteral("J%1").arg(i));
+      etiqueta->setStyleSheet(QStringLiteral("color: #444; font-weight: bold;"));
+      fila->addWidget(etiqueta);
+      fila->addWidget(botonJog(QStringLiteral("−"), QStringLiteral("-") + eje));
+      fila->addWidget(botonJog(QStringLiteral("+"), QStringLiteral("+") + eje));
+    }
+    fila->addStretch(1);
+    col->addLayout(fila);
   }
   return w;
 }
