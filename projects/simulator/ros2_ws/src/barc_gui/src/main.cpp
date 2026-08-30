@@ -16,12 +16,10 @@
 
 int main(int argc, char ** argv)
 {
-  // Qt pide un visual propio para preparar GLX y eso rompe empotrar un servidor
-  // X anidado. Esta ventana no dibuja con OpenGL -- son widgets -- asi que no
-  // se pierde nada y se gana compatibilidad. Tiene que estar ANTES de
-  // QApplication: el plugin lo lee al inicializarse.
-  qputenv("QT_XCB_GL_INTEGRATION", "none");
-
+  // NO se toca QT_XCB_GL_INTEGRATION. Ponerlo en "none" hacia falta mientras se
+  // probaba a empotrar un servidor X anidado, y ahora seria justo lo contrario
+  // de lo que conviene: la vista 3D dibuja con OpenGL a traves de Ogre, y
+  // quitarle a Qt el visual de GLX la deja pintando por software.
   QApplication app(argc, argv);
   rclcpp::init(argc, argv);
 
@@ -29,6 +27,9 @@ int main(int argc, char ** argv)
 
   auto ventana = std::make_unique<barc_gui::Ventana>(puente);
   ventana->show();
+  // Despues del show(), nunca antes: el render de RViz necesita una ventana
+  // nativa de verdad, y hasta que no se ensena no la hay.
+  ventana->arrancarVista();
 
   // Se sueltan los recursos salga la ventana por donde salga: closeEvent cubre
   // la X y Archivo -> Salir, pero no `app.quit()`.

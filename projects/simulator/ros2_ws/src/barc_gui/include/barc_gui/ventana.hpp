@@ -34,6 +34,7 @@
 
 #include "barc_gui/paneles_estado.hpp"
 #include "barc_gui/puente.hpp"
+#include "barc_gui/vista.hpp"
 
 namespace barc_gui
 {
@@ -179,6 +180,10 @@ class Ventana : public QMainWindow
 public:
   explicit Ventana(Puente * puente);
 
+  /// Monta la vista 3D. Se llama DESPUES de `show()`: el render de RViz
+  /// necesita una ventana nativa que antes de ensenarla todavia no existe.
+  void arrancarVista();
+
   /// Se llama al salir por cualquier via, tambien por `app.quit()`.
   void soltarRecursos();
 
@@ -249,8 +254,7 @@ private:
   bool paro_enclavado_ {false};
   PanelRegistro * registro_ {nullptr};
   LineaComando * comando_ {nullptr};
-  QFrame * lienzo_ {nullptr};
-  QLabel * aviso_lienzo_ {nullptr};
+  Vista * vista_ {nullptr};
 };
 
 }  // namespace barc_gui

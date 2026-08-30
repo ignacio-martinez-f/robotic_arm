@@ -64,15 +64,11 @@ Ventana::Ventana(Puente * puente)
   auto * partido = new QSplitter(Qt::Horizontal);
   partido->addWidget(construirColumna());
 
-  lienzo_ = new QFrame();
-  lienzo_->setFrameShape(QFrame::StyledPanel);
-  lienzo_->setStyleSheet(QStringLiteral("QFrame { background: #2b2b2b; }"));
-  auto * col_lienzo = new QVBoxLayout(lienzo_);
-  aviso_lienzo_ = new QLabel();
-  aviso_lienzo_->setAlignment(Qt::AlignCenter);
-  aviso_lienzo_->setStyleSheet(QStringLiteral("color: #777;"));
-  col_lienzo->addWidget(aviso_lienzo_);
-  partido->addWidget(lienzo_);
+  // El marco fijo de la vista es el mismo desde el que se mide la punta: dos
+  // marcos distintos harian que el numero y el dibujo hablasen de origenes
+  // distintos sin que nada lo anunciase.
+  vista_ = new Vista(puente_->marcoBase());
+  partido->addWidget(vista_);
 
   partido->setStretchFactor(1, 1);
   partido->setSizes({kAnchoColumna, 800});
@@ -442,8 +438,7 @@ void Ventana::retraducir()
 
   comando_->setPlaceholderText(T("cmd_pista"));
   comando_->setToolTip(T("cmd_ayuda"));
-  aviso_lienzo_->setText(
-    QStringLiteral("%1\n\n%2").arg(T("lienzo_titulo"), T("lienzo_aparte")));
+  vista_->retraducir();
 
   avanzado_->setText(T("avanzado"));
 
@@ -553,10 +548,18 @@ void Ventana::acercaDe()
 }
 
 // ------------------------------------------------------------------ cierre
+void Ventana::arrancarVista()
+{
+  vista_->arrancar();
+}
+
 void Ventana::soltarRecursos()
 {
-  // Aqui ira RViz cuando se empotre. Cuelga de `aboutToQuit` para que valga
-  // tambien cuando se sale por `app.quit()`, que no pasa por closeEvent.
+  // Cuelga de `aboutToQuit` para que valga tambien cuando se sale por
+  // `app.quit()`, que no pasa por closeEvent. Soltar RViz aqui y no en el
+  // destructor es lo que evita que el proceso muera EN el cierre: cuando Qt
+  // empieza a destruir widgets, el bucle de pintado todavia esta girando.
+  vista_->soltar();
 }
 
 void Ventana::closeEvent(QCloseEvent * evento)

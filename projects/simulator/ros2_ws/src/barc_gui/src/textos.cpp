@@ -285,6 +285,17 @@ const std::map<std::string, Entrada> & tabla()
     {"lienzo_titulo",
       {QStringLiteral("Vista 3D (RViz)"),
        QStringLiteral("3D view (RViz)")}},
+    {"vista_montando",
+      {QStringLiteral("Preparando la vista..."),
+       QStringLiteral("Setting up the view...")}},
+    {"vista_no_va",
+      {QStringLiteral("No se pudo montar la vista 3D. El resto de la ventana "
+       "funciona igual."),
+       QStringLiteral("The 3D view could not be set up. The rest of the window "
+       "works anyway.")}},
+    {"vista_arbol",
+      {QStringLiteral("Arbol TF"),
+       QStringLiteral("TF tree")}},
     {"rviz_no_arranco",
       {QStringLiteral("RViz no arranco. El resto de la ventana funciona igual."),
        QStringLiteral("RViz did not start. The rest of the window works anyway.")}},

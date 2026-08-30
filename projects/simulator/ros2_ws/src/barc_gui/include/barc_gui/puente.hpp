@@ -96,6 +96,8 @@ public:
   /// Con que se esta hablando: "sim" -> BARC Sim; otra cosa -> BARC.
   QString despliegue() const {return despliegue_;}
   QString redDelBrazo() const {return red_;}
+  /// El marco desde el que se mide, que es tambien el de la vista 3D.
+  std::string marcoBase() const {return marco_base_;}
   QString ordenParar() const {return parar_;}
   QString ordenPararGui() const {return parar_gui_;}
   QString ordenReiniciar() const {return reiniciar_;}

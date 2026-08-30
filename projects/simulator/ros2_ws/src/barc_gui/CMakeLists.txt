@@ -20,6 +20,8 @@ find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(rviz_common REQUIRED)
+find_package(rviz_rendering REQUIRED)
 
 # --- La biblioteca: todo menos el main, para que los tests puedan enlazarla.
 # Las CABECERAS van en la lista a proposito. AUTOMOC empareja `src/x.cpp` con
@@ -32,19 +34,25 @@ add_library(barc_gui_lib
   src/puente.cpp
   src/paneles.cpp
   src/paneles_estado.cpp
+  src/vista.cpp
   src/ventana.cpp
   include/barc_gui/puente.hpp
   include/barc_gui/paneles_estado.hpp
+  include/barc_gui/vista.hpp
   include/barc_gui/ventana.hpp
 )
 target_include_directories(barc_gui_lib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
-target_link_libraries(barc_gui_lib PUBLIC Qt5::Widgets)
+target_link_libraries(barc_gui_lib PUBLIC
+  Qt5::Widgets
+  rviz_common::rviz_common
+  rviz_rendering::rviz_rendering)
 ament_target_dependencies(barc_gui_lib PUBLIC
   rclcpp sim_interfaces ament_index_cpp
-  sensor_msgs geometry_msgs tf2 tf2_ros)
+  sensor_msgs geometry_msgs tf2 tf2_ros
+  rviz_common rviz_rendering)
 
 add_executable(barc_gui src/main.cpp)
 target_link_libraries(barc_gui barc_gui_lib)
