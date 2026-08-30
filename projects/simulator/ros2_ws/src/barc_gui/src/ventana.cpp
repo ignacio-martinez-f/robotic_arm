@@ -396,6 +396,11 @@ QWidget * Ventana::construirColumna()
   // banner del modo va anclado fuera de el. Envolverla en otro daria dos areas
   // que se desplazan, una dentro de la otra.
   movimiento_ = new PestanaMovimiento(puente_);
+  // Cambiar de unidad es como cambiar de idioma: se repinta la ventana entera,
+  // porque hay angulos en la pestana de estado y en la de movimiento y los dos
+  // tienen que decir lo mismo.
+  connect(movimiento_, &PestanaMovimiento::unidadCambio, this,
+    [this]() {retraducir();});
   ribbon_->addTab(movimiento_, QString());
   // Vacias a proposito, y puestas ya: el sitio de cada cosa se decide una vez.
   // Una pestana que aparece a mitad de camino mueve todas las demas cuando el

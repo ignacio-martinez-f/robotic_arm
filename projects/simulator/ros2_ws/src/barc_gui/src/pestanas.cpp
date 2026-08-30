@@ -64,16 +64,23 @@ PanelCoordenadas::PanelCoordenadas(Puente * puente)
   e_orientacion_ = new QLabel();
   e_orientacion_->setAlignment(Qt::AlignCenter);
   e_orientacion_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+  // Lo que ata las griegas con los botones RX/RY/RZ es el color, y por si no
+  // basta, se dice al pasar por encima.
+  e_orientacion_->setToolTip(T("coord_orientacion_ayuda"));
   rej->addWidget(e_posicion_, 0, 0, 1, 3);
   rej->addWidget(e_orientacion_, 0, 4, 1, 3);
 
+  // fromUtf8 Y NO fromLatin1. Estos literales estan en UTF-8, donde un grado
+  // son DOS bytes; fromLatin1 pinta cada byte por separado y sale "Â°". No da
+  // error de compilacion ni de ejecucion: solo se ve en pantalla, y solo si
+  // alguien mira. Se probo con letras griegas y el sintoma fue justo ese.
   static const char * const kEjes[6] = {"X", "Y", "Z", "R", "P", "Y"};
   static const char * const kUnidad[6] = {"mm", "mm", "mm", "°", "°", "°"};
   for (int i = 0; i < 6; ++i) {
     const int columna = (i < 3) ? 0 : 4;
     const int fila = (i % 3) + 1;
 
-    auto * eje = new QLabel(QString::fromLatin1(kEjes[i]));
+    auto * eje = new QLabel(QString::fromUtf8(kEjes[i]));
     auto * f = new QFont();
     f->setBold(true);
     eje->setFont(*f);
@@ -86,8 +93,9 @@ PanelCoordenadas::PanelCoordenadas(Puente * puente)
     valor_[i]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     valor_[i]->setMinimumWidth(72);
 
-    auto * unidad = new QLabel(QString::fromLatin1(kUnidad[i]));
-    unidad->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+    unidad_[i] = new QLabel(QString::fromUtf8(kUnidad[i]));
+    unidad_[i]->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+    auto * unidad = unidad_[i];
 
     rej->addWidget(eje, fila, columna);
     rej->addWidget(valor_[i], fila, columna + 1);
@@ -176,11 +184,16 @@ void PanelCoordenadas::pintar()
   // Los numeros salen EN EL ESPACIO ELEGIDO. Con el absoluto, el origen que
   // publica el sistema son tres ceros, asi que la resta no hace nada y no hay
   // que preguntar en que espacio se esta.
+  // Los tres primeros son milimetros y no cambian; los tres ultimos son
+  // angulos y salen en la unidad que este puesta. Los decimales tambien: en
+  // radianes, un grado son 0,017 y con un decimal se veria como cero.
   const double v[6] = {
     tcp_.x - origen_[0], tcp_.y - origen_[1], tcp_.z - origen_[2],
-    tcp_.rx, tcp_.ry, tcp_.rz};
+    unidades().mostrar(tcp_.rx), unidades().mostrar(tcp_.ry),
+    unidades().mostrar(tcp_.rz)};
   for (int i = 0; i < 6; ++i) {
-    valor_[i]->setText(QStringLiteral("%1").arg(v[i], 0, 'f', 1));
+    const int dec = (i < 3) ? 1 : unidades().decimales();
+    valor_[i]->setText(QStringLiteral("%1").arg(v[i], 0, 'f', dec));
   }
 
   // Un espacio relativo sin cero marcado ensena la posicion de maquina, que no
@@ -198,6 +211,9 @@ void PanelCoordenadas::retraducir()
   e_posicion_->setText(T("coord_posicion"));
   e_orientacion_->setText(T("coord_orientacion"));
   e_espacio_->setText(T("espacio_trabajo"));
+  for (int i = 3; i < 6; ++i) {
+    unidad_[i]->setText(unidades().nombre());
+  }
   espacio_->setToolTip(T("espacio_ayuda"));
   aviso_->setText(T("espacio_sin_cero"));
 
@@ -277,19 +293,33 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   paso_mm_->setValue(1.0);
   paso_mm_->setSuffix(QStringLiteral(" mm"));
   paso_deg_ = new QDoubleSpinBox();
-  paso_deg_->setDecimals(2);
-  paso_deg_->setRange(0.01, 90.0);
+  // El rango y los decimales los pone retraducir(), que sabe en que unidad se
+  // esta. Aqui solo se deja el valor en GRADOS, que es como se guarda.
   paso_deg_->setValue(1.0);
-  paso_deg_->setSuffix(QStringLiteral(" °"));
   for (auto * c : {paso_mm_, paso_deg_}) {
     c->setFocusPolicy(Qt::StrongFocus);   // la rueda no lo toca al pasar
     c->setMaximumWidth(84);
-    connect(c, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
-      this, [this](double) {mandarPaso();});
   }
+  connect(paso_mm_, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+    this, [this](double) {mandarPaso();});
+  connect(paso_deg_, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+    this, [this](double v) {
+      paso_deg_grados_ = unidades().aGrados(v);
+      mandarPaso();
+    });
 
   por10_ = new QPushButton(QStringLiteral("×10"));
   entre10_ = new QPushButton(QStringLiteral("÷10"));
+  // El interruptor de unidad, con los multiplicadores: es donde se teclea un
+  // angulo por primera vez, y ahi es donde se pregunta uno en que unidad esta.
+  // Cambia como se leen los angulos en TODA la ventana, no solo aqui.
+  unidad_ = new QPushButton();
+  unidad_->setFixedWidth(38);
+  connect(unidad_, &QPushButton::clicked, this, [this]() {
+      unidades().alternar();
+      emit unidadCambio();
+    });
+
   por10_->setFixedWidth(38);
   entre10_->setFixedWidth(38);
   connect(por10_, &QPushButton::clicked, this, [this]() {escalarPaso(10.0);});
@@ -302,6 +332,7 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   fila_paso->addWidget(paso_deg_, 1);
   fila_paso->addWidget(por10_);
   fila_paso->addWidget(entre10_);
+  fila_paso->addWidget(unidad_);
 
   // El paso va DEBAJO de los botones, no encima. Se toca una vez y luego se
   // pulsa muchas: arriba se lleva la primera mirada cada vez que se vuelve a
@@ -496,7 +527,8 @@ QWidget * PestanaMovimiento::construirJuntas()
       auto * casilla = new QLineEdit();
       casilla->setFixedWidth(48);
       casilla->setAlignment(Qt::AlignRight);
-      casilla->setPlaceholderText(T("junta_pista"));
+      casilla->setPlaceholderText(unidades().nombre());
+      juntas_casilla_.push_back(casilla);
       casilla->setToolTip(T("junta_ayuda"));
       // Al pulsar Enter. No hay boton: uno mas por junta serian seis botones
       // que no dicen nada que la tecla no diga ya. Y se limpia despues, para
@@ -506,8 +538,13 @@ QWidget * PestanaMovimiento::construirJuntas()
           if (v.isEmpty()) {
             return;
           }
+          bool vale = false;
+          const double leido = v.toDouble(&vale);
+          if (!vale) {
+            return;
+          }
           puente_->pedir(QStringLiteral("joint"),
-            QStringLiteral("j%1:%2").arg(i).arg(v));
+            QStringLiteral("j%1:%2").arg(i).arg(unidades().aGrados(leido)));
           casilla->clear();
         });
       fila->addWidget(casilla);
@@ -523,8 +560,9 @@ void PestanaMovimiento::mandarPaso()
 {
   puente_->pedir(QStringLiteral("set_jog_step"),
     QStringLiteral("%1").arg(paso_mm_->value()));
+  // El router habla en grados, siempre. La unidad es cosa de la pantalla.
   puente_->pedir(QStringLiteral("set_jog_step"),
-    QStringLiteral("deg:%1").arg(paso_deg_->value()));
+    QStringLiteral("deg:%1").arg(paso_deg_grados_));
 }
 
 void PestanaMovimiento::escalarPaso(double factor)
@@ -551,6 +589,25 @@ void PestanaMovimiento::retraducir()
 {
   modo_->retraducir();
   coords_->retraducir();
+  // El paso angular se guarda en GRADOS y se ensena en lo que toque. Al
+  // cambiar de unidad hay que reescribir rango, decimales, sufijo y valor A LA
+  // VEZ: cambiar el rango antes que el valor recorta el numero al maximo
+  // viejo, y 90 grados en radianes son 1,57 -- se quedaria en 1,57 grados.
+  {
+    const QSignalBlocker b(paso_deg_);
+    const double grados = paso_deg_grados_;
+    paso_deg_->setDecimals(unidades().decimales());
+    paso_deg_->setRange(unidades().mostrar(0.01), unidades().mostrar(90.0));
+    paso_deg_->setSuffix(unidades().sufijo());
+    paso_deg_->setValue(unidades().mostrar(grados));
+  }
+  for (auto * c : juntas_casilla_) {
+    c->setPlaceholderText(unidades().nombre());
+    c->setToolTip(T("junta_ayuda"));
+  }
+  unidad_->setText(unidades().nombre());
+  unidad_->setToolTip(T("mov_unidad_ayuda"));
+
   g_jog_->setTitle(T("grupo_jog"));
   g_metas_->setTitle(T("grupo_metas"));
   e_paso_->setText(T("mov_paso"));

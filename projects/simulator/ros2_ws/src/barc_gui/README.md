@@ -534,6 +534,41 @@ silencio deja al operador creyendo que marcó algo.
 haga cuentas no tenga que indexar nada; con el absoluto activo son tres ceros,
 que es exactamente lo que hay que restar.
 
+## Llegar es un estado, no un cartel
+
+Al terminar una meta el sistema pasa por `MODE_ARRIVED` un segundo y medio antes
+de volver a REPOSO, y **durante ese rato no autoriza nada**: ni jog, ni metas, ni
+rutas. Por eso es un estado de `mode_manager` y no algo que pinte la ventana — si
+la pantalla dijera «llegó» mientras el sistema sigue aceptando órdenes, estaría
+mintiendo sobre lo único que hace falta saber antes de tocar un botón.
+
+Existe porque el final de un movimiento y el reposo se confundían: el brazo
+pasaba de MOVIENDO a REPOSO en un cuadro y no había forma de ver que la meta se
+había alcanzado en vez de cancelado. Y de paso impide encadenar un movimiento
+sobre otro sin haber visto terminar el primero.
+
+Sólo al terminar **una meta**. Un jog acaba constantemente —cada incremento es
+una actividad que empieza y termina— y ponerlo en cada uno lo dejaría
+parpadeando y bloquearía el paso siguiente.
+
+Los colores del banner van con eso: **ocre** mientras se mueve (cuidado) y
+**azul** al llegar. Todos oscuros a propósito, para que el texto sea siempre
+blanco: uno que obligase a pasar a negro cambiaría el peso del cartel al cambiar
+de estado.
+
+## Grados o radianes
+
+Un botón junto a los pasos, y cambia cómo se leen **y** cómo se escriben los
+ángulos en toda la ventana. Está ahí porque es donde se teclea un ángulo por
+primera vez, que es cuando uno se pregunta en qué unidad está.
+
+**Por debajo siempre hay grados.** `input_router` habla en grados —`jog +rx:5`,
+`set_jog_step deg:5`, `joint j3:45`— y la unidad sólo cambia la pantalla.
+Convertir en la frontera significa que el registro, los rechazos y lo que se
+escribiría a mano en la línea de comando siguen diciendo lo mismo pase lo que
+pase. Y el paso angular se guarda en grados, no se reconvierte desde la casilla:
+la ida y vuelta iría acumulando redondeo.
+
 ## El menú Extras
 
 Lo que no es conducir el brazo pero se pide desde aquí. Hoy sólo la **ventana de

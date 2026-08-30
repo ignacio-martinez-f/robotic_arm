@@ -113,7 +113,7 @@ public:
   void retraducir();
 
 private:
-  struct Fila {QLabel * valor; QLabel * estado;};
+  struct Fila {QLabel * valor; QLabel * estado; QLabel * unidad;};
   Fila & fila(const QString & nombre);
 
   QGridLayout * rejilla_ {nullptr};

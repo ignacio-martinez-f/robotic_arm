@@ -71,6 +71,7 @@ MODE_NAMES = {
     SystemState.MODE_IDLE:  "IDLE",
     SystemState.MODE_JOG:   "JOG",
     SystemState.MODE_MOVE:  "MOVE",
+    SystemState.MODE_ARRIVED: "ARRIVED",
     SystemState.MODE_AUTO:  "AUTO",
     SystemState.MODE_ESTOP: "ESTOP",
     SystemState.MODE_ALARM: "ALARM",
@@ -224,6 +225,12 @@ class ModeManager(Node):
         # SI SE CAMBIA `home_position` O EL URDF, HAY QUE VOLVER A MEDIRLO. El
         # valor sale de la cinematica directa con las seis juntas en cero:
         #     ros2 service call /compute_fk moveit_msgs/srv/GetPositionFK ...
+        # Cuanto se queda diciendo "META" antes de volver a REPOSO. Con menos de
+        # un segundo no se llega a leer; con mucho mas, estorba a quien ya sabe
+        # que llego y quiere seguir.
+        self.declare_parameter("arrival_hold", 1.5)
+        self._llegada_hasta = 0.0
+
         self.declare_parameter("machine_origin", [0.3441, 0.0, 0.426156])
         self._cero_maquina = list(
             self.get_parameter("machine_origin").value)
@@ -327,7 +334,22 @@ class ModeManager(Node):
             return SystemState.MODE_ESTOP
         if self._activity != ExecutionState.ACTIVITY_NONE:
             return ACTIVITY_MODE.get(self._activity, self._base)
+        # Recien llegado: un rato corto en el que el brazo esta quieto pero
+        # todavia no acepta nada. Va DESPUES de la actividad y ANTES del estado
+        # base, porque solo se llega aqui con el movimiento ya terminado.
+        if self._en_llegada():
+            return SystemState.MODE_ARRIVED
         return self._base
+
+    def _reloj(self):
+        """Segundos monotonos. time.monotonic y no el reloj de ROS: esto mide
+        cuanto lleva un cartel en pantalla, no cuanto tiempo de simulacion ha
+        pasado, y con `use_sim_time` los dos no son lo mismo."""
+        return time.monotonic()
+
+    def _en_llegada(self):
+        """Si todavia dura el rato de "acaba de llegar"."""
+        return self._reloj() < self._llegada_hasta
 
     def _blocking(self):
         """Does the standing alarm restrict anything at all."""
@@ -352,6 +374,13 @@ class ModeManager(Node):
                 or self._blocking():
             return Permissions(False, False, False)
 
+        # Recien llegado no se autoriza NADA. Es lo que hace que el cartel de
+        # META sea cierto: mientras se lee, el brazo no acepta una orden nueva,
+        # asi que nadie encadena un movimiento sobre otro sin haber visto que
+        # el primero termino.
+        if self._activity == ExecutionState.ACTIVITY_NONE and self._en_llegada():
+            return Permissions(False, False, False)
+
         if self._activity == ExecutionState.ACTIVITY_JOG:
             return Permissions(jog=True, goal=False, route=False)
         if self._activity == ExecutionState.ACTIVITY_GOAL:
@@ -374,6 +403,13 @@ class ModeManager(Node):
         if msg.activity == self._activity and msg.detail == self._activity_detail:
             return
         previous = self._mode()
+        # Solo al terminar UNA META. Un jog acaba constantemente -- cada
+        # incremento es una actividad que empieza y termina -- y poner el cartel
+        # en cada uno lo dejaria parpadeando y bloquearia el siguiente paso.
+        if (self._activity == ExecutionState.ACTIVITY_GOAL
+                and msg.activity == ExecutionState.ACTIVITY_NONE):
+            self._llegada_hasta = (self._reloj()
+                                   + self.get_parameter("arrival_hold").value)
         self._activity = msg.activity
         self._activity_detail = msg.detail
 

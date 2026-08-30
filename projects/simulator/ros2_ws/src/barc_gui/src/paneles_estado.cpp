@@ -3,6 +3,8 @@
 #include <QCursor>
 #include <QFont>
 #include <cmath>
+
+#include "barc_gui/unidades.hpp"
 #include <QHBoxLayout>
 #include <QStringList>
 #include <QVBoxLayout>
@@ -310,7 +312,7 @@ PanelJuntas::Fila & PanelJuntas::fila(const QString & nombre)
   auto * valor = new QLabel();
   valor->setFont(mono(10));
   valor->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-  auto * grados = new QLabel(QStringLiteral("°"));
+  auto * grados = new QLabel(unidades().nombre());
   grados->setStyleSheet(QStringLiteral("color: #666;"));
   grados->setFont(mono());
   auto * estado = new QLabel();
@@ -324,7 +326,7 @@ PanelJuntas::Fila & PanelJuntas::fila(const QString & nombre)
   rejilla_->setColumnStretch(3, 1);
 
   orden_.push_back(nombre);
-  filas_.push_back(Fila{valor, estado});
+  filas_.push_back(Fila{valor, estado, grados});
   return filas_.back();
 }
 
@@ -342,7 +344,9 @@ void PanelJuntas::actualizar(const LecturaJuntas & juntas)
   nota_->setText(T("juntas_nota"));
   for (const auto & j : juntas) {
     Fila & f = fila(j.nombre);
-    f.valor->setText(QStringLiteral("%1").arg(j.grados, 7, 'f', 2));
+    f.valor->setText(QStringLiteral("%1")
+      .arg(unidades().mostrar(j.grados), 7, 'f', unidades().decimales()));
+    f.unidad->setText(unidades().nombre());
     QString clave, color;
     encoder(j.hay_fallo, j.fallo, &clave, &color);
     f.estado->setText(T(clave));

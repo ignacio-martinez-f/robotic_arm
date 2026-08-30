@@ -31,6 +31,7 @@
 
 #include "barc_gui/paneles_estado.hpp"
 #include "barc_gui/puente.hpp"
+#include "barc_gui/unidades.hpp"
 
 namespace barc_gui
 {
@@ -68,6 +69,8 @@ private:
   QLabel * e_posicion_ {nullptr};
   QLabel * e_orientacion_ {nullptr};
   QLabel * valor_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  /// Las tres de los angulos cambian con la unidad; las de mm, nunca.
+  QLabel * unidad_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   QLabel * e_espacio_ {nullptr};
   SinRueda * espacio_ {nullptr};
   QLabel * aviso_ {nullptr};
@@ -93,6 +96,11 @@ public:
   void ponerTcp(const LecturaTcp & tcp);
   void retraducir();
 
+signals:
+  /// La unidad de angulo cambio. No se repinta desde aqui: manda la ventana,
+  /// que es la unica que puede llegar a todos los paneles.
+  void unidadCambio();
+
 private:
   QWidget * construirCruceta();
   QWidget * construirRotaciones();
@@ -117,6 +125,14 @@ private:
   QDoubleSpinBox * paso_deg_ {nullptr};
   QPushButton * por10_ {nullptr};
   QPushButton * entre10_ {nullptr};
+  /// Grados o radianes, para TODA la ventana. Vive con los pasos porque es
+  /// donde se teclea un angulo por primera vez.
+  QPushButton * unidad_ {nullptr};
+  /// El paso angular SIEMPRE en grados. La casilla ensena lo que toque, pero
+  /// el numero de verdad se guarda en una sola unidad: reconvertir desde la
+  /// casilla cada vez iria acumulando el redondeo de ida y vuelta.
+  double paso_deg_grados_ {1.0};
+  std::vector<QLineEdit *> juntas_casilla_;
 
   // El grupo de metas se retiro para rehacerlo; hoy solo dice que ira ahi. El
   // vocabulario que va a usar (`move` y `goto`) esta hecho y probado en

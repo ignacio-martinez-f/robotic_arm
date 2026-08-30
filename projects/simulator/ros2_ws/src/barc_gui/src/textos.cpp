@@ -126,6 +126,9 @@ const std::map<std::string, Entrada> & tabla()
     {"modo_move",
       {QStringLiteral("MOVIENDO"),
        QStringLiteral("MOVING")}},
+    {"modo_arrived",
+      {QStringLiteral("META"),
+       QStringLiteral("ARRIVED")}},
     {"modo_auto",
       {QStringLiteral("EJECUTANDO"),
        QStringLiteral("RUNNING")}},
@@ -346,6 +349,11 @@ const std::map<std::string, Entrada> & tabla()
     {"coord_orientacion",
       {QStringLiteral("orientacion"),
        QStringLiteral("orientation")}},
+    {"coord_orientacion_ayuda",
+      {QStringLiteral("α, β y γ giran alrededor de X, Y y Z: son los mismos "
+       "ejes que mueven los botones RX, RY y RZ."),
+       QStringLiteral("α, β and γ turn about X, Y and Z: the same axes the RX, "
+       "RY and RZ buttons move.")}},
     {"espacio_trabajo",
       {QStringLiteral("Espacio:"),
        QStringLiteral("Space:")}},
@@ -409,9 +417,11 @@ const std::map<std::string, Entrada> & tabla()
     {"coord_base",
       {QStringLiteral("BPos"),
        QStringLiteral("BPos")}},
-    {"junta_pista",
-      {QStringLiteral("grados"),
-       QStringLiteral("degrees")}},
+    {"mov_unidad_ayuda",
+      {QStringLiteral("Grados o radianes. Cambia como se leen y como se "
+       "escriben los angulos en toda la ventana."),
+       QStringLiteral("Degrees or radians. Changes how angles are read and "
+       "written across the whole window.")}},
     {"junta_ayuda",
       {QStringLiteral("El angulo al que llevar la junta. Enter para ir; si se "
        "sale de los limites, se dice cuales son."),

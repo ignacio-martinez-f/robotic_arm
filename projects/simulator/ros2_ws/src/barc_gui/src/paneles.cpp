@@ -46,7 +46,14 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modos()
   static const std::map<uint8_t, std::pair<const char *, const char *>> M = {
     {E::MODE_IDLE, {"modo_idle", "#2d6a4f"}},
     {E::MODE_JOG, {"modo_jog", "#1d4e89"}},
-    {E::MODE_MOVE, {"modo_move", "#1d4e89"}},
+    // OCRE mientras se mueve: dice "cuidado" sin llegar al amarillo, que
+    // obligaria a pasar el texto a negro. El banner se lee mejor si el peso
+    // del texto es el mismo pase lo que pase.
+    {E::MODE_MOVE, {"modo_move", "#a06000"}},
+    // Y AZUL al llegar, un par de segundos. No es adorno: durante ese rato el
+    // sistema no autoriza nada, asi que el cartel dice algo cierto sobre lo que
+    // se puede hacer, no solo sobre lo que paso.
+    {E::MODE_ARRIVED, {"modo_arrived", "#1d4e89"}},
     {E::MODE_AUTO, {"modo_auto", "#1d4e89"}},
     {E::MODE_TEACH, {"modo_teach", "#9c6f19"}},
     {E::MODE_ESTOP, {"modo_estop", "#a4161a"}},
@@ -157,6 +164,10 @@ PanelModo::PanelModo(std::function<QString(const QString &)> ajeno, bool compact
 
 void PanelModo::pintar(const QString & texto, const QString & color)
 {
+  // Texto SIEMPRE blanco. Los colores del banner se eligen oscuros a
+  // proposito para que asi sea: uno que obligase a pasar a negro cambiaria el
+  // peso del cartel al cambiar de estado, y el cartel tiene que verse igual de
+  // fuerte diga lo que diga.
   banner_->setText(texto);
   banner_->setStyleSheet(
     QStringLiteral("background: %1; color: white; border-radius: 3px;").arg(color));

@@ -31,6 +31,7 @@ find_package(rviz_rendering REQUIRED)
 add_library(barc_gui_lib
   src/textos.cpp
   src/traductor.cpp
+  src/unidades.cpp
   src/puente.cpp
   src/paneles.cpp
   src/paneles_estado.cpp

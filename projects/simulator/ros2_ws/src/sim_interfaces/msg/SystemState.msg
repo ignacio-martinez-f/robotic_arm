@@ -33,6 +33,19 @@ uint8 MODE_AUTO=3        # a stored route is running
 uint8 MODE_ESTOP=4       # stop that somebody ASKED for; rearm and carry on
 uint8 MODE_ALARM=5       # fault the system DETECTED; see alarm_cause
 uint8 MODE_TEACH=6       # teaching session: jog and save points, no route runs
+uint8 MODE_ARRIVED=7     # just finished a goal: a short hold before IDLE
+                         #
+                         # NO ES DECORACION. Durante este rato no se autoriza
+                         # nada -- ni jog ni metas ni rutas -- y por eso es un
+                         # estado y no un cartel que pinte la pantalla: si la
+                         # ventana dijera "llego" mientras el sistema sigue
+                         # aceptando ordenes, estaria mintiendo sobre lo unico
+                         # que importa saber antes de tocar un boton.
+                         #
+                         # Existe porque el final de un movimiento y el reposo
+                         # se confundian: el brazo pasaba de MOVIENDO a REPOSO
+                         # en un cuadro, y no habia forma de ver que la meta se
+                         # habia alcanzado en vez de cancelado.
 uint8 mode
 
 # The state the system RETURNS TO when the current activity ends: IDLE or TEACH.
