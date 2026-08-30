@@ -34,11 +34,11 @@
   <!--   in this file    = 1.000000 0.204710 0.037029                    -->
   <!-- Keep the ambient a dark tint of the same linear colour and the      -->
   <!-- specular near zero, so neither adds white on top.                   -->
-  <!-- the simulator only. arm_description now carries the SAME colour    -->
-  <!-- for RViz2, so both views agree; the two numbers differ because     -->
-  <!-- Gazebo wants linear and URDF material is sRGB. Change one, change  -->
-  <!-- the other:  linear 1.000000 0.204710 0.037029                      -->
-  <!--             sRGB   1.000 0.490 0.212                               -->
+  <!-- the simulator only, and it stays that way ON PURPOSE. RViz2 has    -->
+  <!-- its own orange in arm_description: the two views are two tools and -->
+  <!-- do not have to agree on a shade. Do NOT copy one number into the   -->
+  <!-- other file anyway. Gazebo wants LINEAR and a URDF material is      -->
+  <!-- sRGB, so the same value means two different colours.               -->
   <xacro:property name="sim_rgba" value="1.000000 0.204710 0.037029 1"/>
 
   <xacro:macro name="sim_colour" params="link">

@@ -2,6 +2,7 @@
 
 #include <QActionGroup>
 #include <QCheckBox>
+#include <QTabBar>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QFrame>
@@ -150,6 +151,25 @@ void Ventana::construirMenus()
   m_archivo_->addSeparator();
   m_archivo_->addAction(a_salir_);
 
+  // Las pestanas, AQUI y no en una fila aparte. Son navegacion igual que
+  // Archivo o Ayuda, y tenerlas en dos alturas distintas parte la barra en dos
+  // cosas que hacen lo mismo. El orden es el del trabajo: primero como esta el
+  // brazo, luego moverlo, luego lo que se le manda hacer solo.
+  //
+  // Van en grupo exclusivo y marcables, asi que la barra ademas dice en cual se
+  // esta. Un selector que no ensena lo seleccionado obliga a mirar el contenido
+  // para saber donde estas.
+  auto * grupo_contextos = new QActionGroup(this);
+  grupo_contextos->setExclusive(true);
+  for (int i = 0; i < 4; ++i) {
+    auto * a = menuBar()->addAction(QString());
+    a->setCheckable(true);
+    a->setActionGroup(grupo_contextos);
+    connect(a, &QAction::triggered, this, [this, i]() {ribbon_->setCurrentIndex(i);});
+    contextos_.push_back(a);
+  }
+  contextos_[0]->setChecked(true);
+
   // Extras: lo que no es conducir el brazo pero se pide desde aqui. Hoy solo
   // la ventana de Gazebo; el sitio existe porque va a haber mas.
   m_extras_ = menuBar()->addMenu(QString());
@@ -229,7 +249,17 @@ QWidget * Ventana::construirColumna()
 
   ribbon_ = new QTabWidget();
   ribbon_->setDocumentMode(true);
+  // Sin su fila de pestanas: quien las elige es la barra de arriba. Se queda
+  // por el apilado, que es lo unico que hacia falta de el.
+  ribbon_->tabBar()->hide();
   ribbon_->addTab(conScroll(construirPestanaEstado()), QString());
+  movimiento_ = new PestanaMovimiento(puente_);
+  ribbon_->addTab(conScroll(movimiento_), QString());
+  // Vacias a proposito, y puestas ya: el sitio de cada cosa se decide una vez.
+  // Una pestana que aparece a mitad de camino mueve todas las demas cuando el
+  // operador ya se habia aprendido donde estaban.
+  ribbon_->addTab(conScroll(new PestanaVacia("pestana_rutas")), QString());
+  ribbon_->addTab(conScroll(new PestanaVacia("pestana_herramienta")), QString());
   col->addWidget(ribbon_, 1);
 
   // Todo lo que va debajo de esta raya es permanente: no cambia al cambiar de
@@ -281,6 +311,7 @@ void Ventana::alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr e
   enlace_->actualizar(ultimo_);
   // El cero de trabajo lo pone el sistema, no esta ventana. Aqui solo se
   // guarda para poder restarlo cuando el menu de movimiento pida relativo.
+  movimiento_->actualizar(ultimo_);
   posicion_->ponerOrigen(ultimo_.work_origin[0] * 1000.0,
     ultimo_.work_origin[1] * 1000.0, ultimo_.work_origin[2] * 1000.0);
   // El estado trae la alarma LEVANTADA, que puede no estar en /active_alarms.
@@ -466,7 +497,13 @@ void Ventana::retraducir()
   a_acerca_->setText(T("menu_acerca"));
   a_idioma_[static_cast<std::size_t>(t().idioma())]->setChecked(true);
 
-  ribbon_->setTabText(0, T("pestana_estado"));
+  static const char * kContextos[] = {
+    "pestana_estado", "pestana_movimiento", "pestana_rutas", "pestana_herramienta"};
+  for (std::size_t i = 0; i < contextos_.size(); ++i) {
+    contextos_[i]->setText(T(kContextos[i]));
+    ribbon_->setTabText(static_cast<int>(i), T(kContextos[i]));
+  }
+  movimiento_->retraducir();
   b_home_->setText(T("boton_home"));
   b_home_->setToolTip(T("home_ayuda"));
   b_cero_->setText(T("boton_cero"));

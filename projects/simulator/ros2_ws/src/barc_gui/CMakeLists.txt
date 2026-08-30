@@ -34,10 +34,12 @@ add_library(barc_gui_lib
   src/puente.cpp
   src/paneles.cpp
   src/paneles_estado.cpp
+  src/pestanas.cpp
   src/vista.cpp
   src/ventana.cpp
   include/barc_gui/puente.hpp
   include/barc_gui/paneles_estado.hpp
+  include/barc_gui/pestanas.hpp
   include/barc_gui/vista.hpp
   include/barc_gui/ventana.hpp
 )

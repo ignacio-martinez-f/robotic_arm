@@ -33,6 +33,7 @@
 #include <QTextEdit>
 
 #include "barc_gui/paneles_estado.hpp"
+#include "barc_gui/pestanas.hpp"
 #include "barc_gui/puente.hpp"
 #include "barc_gui/vista.hpp"
 
@@ -232,11 +233,15 @@ private:
   QMenu * m_extras_ {nullptr};
   QMenu * m_ayuda_ {nullptr};
   QAction * a_gazebo_ {nullptr};
+  /// Las pestanas viven en la barra de arriba, no en una fila propia. Ver
+  /// construirMenus().
+  std::vector<QAction *> contextos_;
   QAction * a_salir_ {nullptr};
   QAction * a_acerca_ {nullptr};
   QAction * a_idioma_[kNumIdiomas] {nullptr, nullptr};
 
   QTabWidget * ribbon_ {nullptr};
+  PestanaMovimiento * movimiento_ {nullptr};
   PanelModo * modo_ {nullptr};
   PanelAlarmas * alarmas_ {nullptr};
   DialogoAlarmas * dialogo_ {nullptr};

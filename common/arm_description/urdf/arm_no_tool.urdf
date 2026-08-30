@@ -34,16 +34,15 @@
 <!-- ================================================================= -->
 <robot name="arm">
   <!-- ===================== MATERIALS ===================== -->
-  <!-- El mismo naranja que el simulador, para que el brazo se vea igual
-       en las dos vistas. OJO: este numero NO es el de arm.gazebo.xacro.
-       Gazebo quiere el color en espacio LINEAL y aqui va en sRGB, asi
-       que son el mismo color escrito de dos maneras:
-         lineal (Gazebo) 1.000000 0.204710 0.037029
-         sRGB   (aqui)   1.000 0.490 0.212
-       Copiar uno sobre el otro da un naranja mas oscuro y parece que
-       las dos vistas discrepan. Si se cambia, se cambian LOS DOS. -->
+  <!-- Naranja de maquina, saturado a proposito: sobre el fondo oscuro de
+       RViz un tono apagado se confunde con la rejilla, y uno mas rojo se
+       acercaria al rojo de las alarmas de la interfaz (#a4161a), que es
+       lo ultimo que se quiere confundir con el brazo estando quieto.
+       Va en sRGB, que es lo que espera el <material> de un URDF.
+       NO es el mismo numero que sim_rgba de arm.gazebo.xacro, y ahora
+       tampoco es el mismo color: Gazebo conserva el suyo a proposito. -->
   <material name="arm_body">
-    <color rgba="1.000 0.490 0.212 1.0"/>
+    <color rgba="1.000 0.420 0.000 1.0"/>
   </material>
   <!-- ===================== LINKS ===================== -->
   <link name="base_link">

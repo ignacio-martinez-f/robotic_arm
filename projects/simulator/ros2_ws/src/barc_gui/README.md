@@ -38,9 +38,9 @@ La de bCNC, que es la interfaz en la que este proyecto piensa:
 
 ```
 ┌──────────────────────────────────────────────────┐
-│ [icono]  Archivo  Idioma  Extras  Ayuda          │
+│ [ic] Archivo Estado Movimiento Rutas Herram… ⋯   │
 ├────────────────────┬─────────────────────────────┤
-│ ╔═ Estado ═══════╗ │                             │
+│ ╔════════════════╗ │                             │
 │ ║ modo           ║ │                             │
 │ ║ alarmas        ║ │      vista 3D               │
 │ ║ enlace         ║ │                             │
@@ -260,6 +260,56 @@ El nodo de la vista es propio (`/barc_gui_vista`): RViz lo quiere envuelto en su
 `RosNodeAbstraction`, que se construye el suyo y lo gira en su propio hilo. No
 manda nada, sólo se suscribe.
 
+## Las pestañas viven en la barra de arriba
+
+No en una fila propia. Son navegación igual que Archivo o Ayuda, y tenerlas en
+dos alturas distintas parte la barra en dos cosas que hacen lo mismo. Van en
+grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
+selector que no enseña lo seleccionado obliga a mirar el contenido para saber
+dónde estás.
+
+El orden es el del trabajo: cómo está el brazo, moverlo, lo que se le manda
+hacer solo, y con qué. Las que aún no existen están puestas y vacías a
+propósito — el sitio de cada cosa se decide una vez, y una pestaña que aparece a
+mitad de camino mueve todas las demás cuando el operador ya se había aprendido
+dónde estaban.
+
+## Movimiento
+
+La distribución del panel de control de bCNC, adaptada: ajustes arriba, la
+cruceta en el centro, el paso a su derecha con los multiplicadores.
+
+**Lo que se ofrece es lo que `input_router` sabe hacer, y ni una cosa más.** Su
+vocabulario es la especificación de esta ventana: un botón para algo que no esté
+ahí tendría que saltarse el nodo, y entonces habría dos puertas por las que
+mandar al brazo. De ahí tres ausencias que no son olvidos:
+
+- **No hay selector de espacio.** El jog curvilíneo existe en el mensaje
+  `JogStep` y lo usa el mando, pero `_act_jog` conoce `x y z rx ry rz j1..j6` y
+  nada más. Cilíndricas y esféricas no tienen puerta de entrada desde una
+  pantalla.
+- **No hay control de velocidad.** No existe `set_speed`.
+- **No hay diagonales en la cruceta.** Una diagonal son *dos* peticiones de jog,
+  y `motion_controller` descarta la segunda si la primera sigue corriendo: el
+  brazo se movería en un solo eje sin que nada lo dijera. Peor que no ofrecerlo.
+
+**El paso va en dos casillas**, mm y grados, porque `input_router` lleva dos.
+Una sola obligaría a elegir cuál se está tocando, y equivocarse ahí mueve el
+brazo diez veces lo que se quería. Los multiplicadores escalan las dos a la vez.
+
+**El jog por junta no es un lujo.** Contra un tope articular la cinemática
+inversa no tiene solución vecina, se rechaza cada incremento cartesiano y el
+brazo *parece congelado* sin motivo visible. Salir de ahí exige un movimiento
+articular, y ésta es la única forma de pedirlo desde la pantalla.
+
+**El desplegable de marco enseña lo que el sistema dice que está activo**, no lo
+que se pidió. Si `mode_manager` rechaza el cambio, vuelve solo al que había y el
+motivo está en el registro — la misma regla que gobierna el resto de la ventana.
+
+Los botones se repiten al mantenerlos pulsados, pero espaciados: repetir más
+rápido que un paso sólo tira peticiones al suelo, porque el controlador descarta
+las que llegan mientras otra corre.
+
 ## El menú Extras
 
 Lo que no es conducir el brazo pero se pide desde aquí. Hoy sólo la **ventana de
@@ -275,5 +325,6 @@ claro cuál se está mirando.
 
 ## Lo que falta
 
-Las pestañas de movimiento (jog y metas van en el mismo menú), rutas y
-herramienta.
+Rutas y herramienta, que hoy son marcadores. Y en movimiento, lo que primero
+tiene que existir en `input_router`: el espacio de jog curvilíneo y la
+velocidad.

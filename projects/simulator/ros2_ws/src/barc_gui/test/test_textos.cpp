@@ -28,7 +28,7 @@ TEST(Textos, no_se_perdio_ninguna_al_portar)
   // La version de Python tenia 123; la vista empotrada trajo tres suyas y los
   // ajustes de arranque otras diez. Si esto baja, algo se quedo por el camino;
   // si sube, es que se anadio a proposito y toca actualizar el numero.
-  EXPECT_EQ(barc_gui::tabla().size(), 136u);
+  EXPECT_EQ(barc_gui::tabla().size(), 150u);
 }
 
 TEST(Textos, cambiar_de_idioma_cambia_el_texto)
