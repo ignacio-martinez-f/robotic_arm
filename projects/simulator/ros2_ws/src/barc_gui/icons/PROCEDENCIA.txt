@@ -1,13 +1,18 @@
-El icono del programa.
+El icono del programa: el lanzador del escritorio y la esquina de la barra de
+menus.
 
-Variante:  13_real_naranjo  (render realista, cuerpo naranja)
-Original:  CAD/CAD_Final/STL/logo/iconos/realista/13_real_naranjo/
+Variante:  15_real_sombra  (render realista con sombra proyectada)
+Original:  CAD/CAD_Final/STL/logo/iconos/realista/15_real_sombra/
+
+NO es el de la barra de tareas. Ese es otro y vive en ventana/, porque son
+sitios distintos y los pinta quien no es: este lo lee el .desktop y lo pinta el
+escritorio; el de ventana/ se lo damos a Qt y lo pinta el gestor de ventanas.
 
 Los nombres aqui son NEUTROS a proposito: no llevan el nombre de la variante.
 Probar otra es sobreescribir estos archivos, no editar codigo ni el .desktop.
 Si se cambia, actualiza la linea "Variante" de arriba y nada mas.
 
-Se cargan TODOS los tamanos y es Qt quien elige el que toca en cada sitio --
-barra de tareas, barra de titulo, cambiador de aplicacion. Darle uno solo y
-dejar que lo escale ensucia los bordes justo en los tamanos pequenos, que son
-los que mas se miran.
+El fondo es transparente y la sombra son pixeles semitransparentes, asi que el
+mismo archivo vale para el lanzador y para la barra de menus: la sombra se
+apoya en el color que haya detras. Sobre una barra oscura se desvanece y queda
+como la version sin sombra, que es una degradacion y no un fallo.

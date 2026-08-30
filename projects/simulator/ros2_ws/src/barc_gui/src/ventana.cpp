@@ -25,19 +25,26 @@ namespace
 constexpr int kAnchoColumna = 340;
 constexpr int kAltoIconoMenu = 18;
 
-/// El icono del programa, en todos los tamanos que hay.
+/// Un juego de iconos del paquete, en todos los tamanos que haya.
 /**
  * Se cargan TODOS y Qt elige el que toque para cada sitio. Darle uno solo y
  * dejar que lo escale ensucia los bordes justo en los pequenos, que son los que
  * mas se miran. Si falta, se devuelve vacio: quedarse sin icono es cosmetico, y
  * una interfaz que no arranca por eso lo seria mucho menos.
+ *
+ * Hay DOS juegos y son sitios distintos, pintados por quien no es:
+ *
+ *   icons/          el .desktop lo lee y lo pinta el escritorio
+ *   icons/ventana/  se lo damos a Qt y lo pinta el gestor de ventanas
+ *
+ * De ahi que puedan ser variantes distintas.
  */
-QIcon iconoDelPrograma()
+QIcon iconoDe(const char * subcarpeta)
 {
   QIcon icono;
   try {
     const std::string carpeta =
-      ament_index_cpp::get_package_share_directory("barc_gui") + "/icons/";
+      ament_index_cpp::get_package_share_directory("barc_gui") + "/icons/" + subcarpeta;
     for (int tam : {16, 32, 48, 64, 128, 256, 512}) {
       const QString ruta =
         QString::fromStdString(carpeta) + QStringLiteral("brazo6dof_%1.png").arg(tam);
@@ -50,11 +57,24 @@ QIcon iconoDelPrograma()
   }
   return icono;
 }
+
+/// El del lanzador y la esquina de la barra de menus.
+QIcon iconoDelPrograma() {return iconoDe("");}
+
+/// El de la ventana: barra de tareas, lista de ventanas, cambiador y titulo.
+/**
+ * Los cuatro son UNO SOLO desde fuera. En X11 salen de la misma propiedad
+ * (_NET_WM_ICON), la que Qt rellena con setWindowIcon, asi que no se pueden
+ * separar: el que se ponga en la barra de tareas sale tambien en la de titulo.
+ */
+QIcon iconoDeVentana() {return iconoDe("ventana/");}
 }  // namespace
 
 Ventana::Ventana(Puente * puente)
 : puente_(puente)
 {
+  setWindowIcon(iconoDeVentana());
+
   // Antes de construir nada: los widgets piden su texto al nacer.
   t().cambiar(puente_->idiomaInicial());
 

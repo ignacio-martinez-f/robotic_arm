@@ -1,0 +1,18 @@
+El icono de la VENTANA: barra de tareas, lista de ventanas, cambiador de
+aplicacion y barra de titulo.
+
+Variante:  13_real_naranjo  (render realista, cuerpo naranja)
+Original:  CAD/CAD_Final/STL/logo/iconos/realista/13_real_naranjo/
+
+Los cuatro sitios de arriba son UNO SOLO desde fuera: en X11 todos salen de la
+misma propiedad de la ventana (_NET_WM_ICON), la que Qt rellena con
+setWindowIcon. No se pueden separar, asi que poner el naranja en la barra de
+tareas lo pone tambien en la barra de titulo. Es la limitacion, no un descuido.
+
+Que este pueda ser distinto del de ../ depende de que el .desktop viva en el
+Escritorio y no en ~/.local/share/applications, y de que no declare
+StartupWMClass: sin eso el escritorio empareja la ventana con el lanzador y usa
+el icono del lanzador para las dos cosas. Si algun dia el lanzador se instala en
+el menu de aplicaciones, los dos iconos volveran a ser el mismo.
+
+Los nombres son NEUTROS: probar otra variante es sobreescribir estos archivos.
