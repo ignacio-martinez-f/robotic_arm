@@ -361,6 +361,16 @@ elige es el cero desde el que se leen las coordenadas, y eso está en su panel.
 El marco activo se sigue **enseñando** en la pestaña de estado: el mando puede
 cambiarlo con su botón Y, y algo que puede cambiar solo tiene que poder mirarse.
 
+**El paso es una lista, no una casilla libre.** Como en bCNC, y no por copiarlo:
+un paso continuo deja teclear 0,01 mm y **este brazo no puede darlo**. Un
+micropaso de J1 —la de menor reducción, 3:1 por correa, y mayor palanca, 344 mm—
+mueve la punta 0,45 mm suponiendo 1/8 de microstepping. La cinemática inversa
+resolvería ese 0,01 sin quejarse y el brazo no se movería, o se movería otra
+cosa. Los valores y su derivación están en el README de `arm_description`.
+
+Los valores son **parámetros**, no constantes: el 1/8 es una suposición que
+nadie ha fijado todavía, y el día que se fije la lista cambia sin tocar código.
+
 **El paso vive dentro del Jog, y debajo de los botones.** Se toca una vez y luego
 se pulsa muchas: arriba se llevaba la primera mirada cada vez que se vuelve a la
 pestaña, cuando lo que se busca son las flechas.

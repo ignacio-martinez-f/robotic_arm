@@ -1,5 +1,7 @@
 #include "barc_gui/pestanas.hpp"
 
+#include <cmath>
+
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QScrollArea>
@@ -283,28 +285,44 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   auto * cj = new QVBoxLayout(g_jog_);
   cj->setSpacing(5);
 
-  // El paso va en DOS casillas porque input_router lleva dos: uno lineal en mm
-  // y otro angular en grados. Una sola obligaria a elegir cual se esta tocando,
-  // y equivocarse ahi mueve el brazo diez veces lo que se queria.
+  // DOS pasos porque input_router lleva dos, uno lineal y otro angular. Una
+  // sola casilla obligaria a elegir cual se esta tocando, y equivocarse ahi
+  // mueve el brazo diez veces lo que se queria.
+  //
+  // Y una LISTA en vez de una casilla libre, como en bCNC. Un paso continuo
+  // deja teclear 0.01 mm y este brazo no puede darlo: un micropaso de J1 -- la
+  // de menor reduccion y mayor palanca -- mueve la punta 0.45 mm a 1/8. La
+  // cinematica inversa resolvera ese 0.01 sin quejarse y el brazo no se movera,
+  // o se movera otra cosa; ofrecerlo es una pantalla que miente.
+  //
+  // Los valores son PARAMETROS y no constantes. El 0.45 sale de suponer 1/8 de
+  // microstepping, que nadie ha fijado todavia; el dia que se fije, la lista
+  // cambia sin tocar codigo. La estimacion entera esta en el README de
+  // arm_description.
   e_paso_ = new QLabel();
-  paso_mm_ = new QDoubleSpinBox();
-  paso_mm_->setDecimals(2);
-  paso_mm_->setRange(0.01, 500.0);
-  paso_mm_->setValue(1.0);
-  paso_mm_->setSuffix(QStringLiteral(" mm"));
-  paso_deg_ = new QDoubleSpinBox();
-  // El rango y los decimales los pone retraducir(), que sabe en que unidad se
-  // esta. Aqui solo se deja el valor en GRADOS, que es como se guarda.
-  paso_deg_->setValue(1.0);
+  paso_mm_ = new SinRueda();
+  paso_deg_ = new SinRueda();
   for (auto * c : {paso_mm_, paso_deg_}) {
-    c->setFocusPolicy(Qt::StrongFocus);   // la rueda no lo toca al pasar
     c->setMaximumWidth(84);
   }
-  connect(paso_mm_, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
-    this, [this](double) {mandarPaso();});
-  connect(paso_deg_, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
-    this, [this](double v) {
-      paso_deg_grados_ = unidades().aGrados(v);
+  pasos_mm_ = puente_->pasosLineales();
+  pasos_deg_ = puente_->pasosAngulares();
+  paso_mm_valor_ = pasos_mm_.empty() ? 1.0 : pasos_mm_[0];
+  paso_deg_grados_ = pasos_deg_.empty() ? 1.0 : pasos_deg_[0];
+  connect(paso_mm_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int i) {
+      if (i < 0 || i >= static_cast<int>(pasos_mm_.size())) {
+        return;
+      }
+      paso_mm_valor_ = pasos_mm_[i];
+      mandarPaso();
+    });
+  connect(paso_deg_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int i) {
+      if (i < 0 || i >= static_cast<int>(pasos_deg_.size())) {
+        return;
+      }
+      paso_deg_grados_ = pasos_deg_[i];
       mandarPaso();
     });
 
@@ -559,7 +577,7 @@ QWidget * PestanaMovimiento::construirJuntas()
 void PestanaMovimiento::mandarPaso()
 {
   puente_->pedir(QStringLiteral("set_jog_step"),
-    QStringLiteral("%1").arg(paso_mm_->value()));
+    QStringLiteral("%1").arg(paso_mm_valor_));
   // El router habla en grados, siempre. La unidad es cosa de la pantalla.
   puente_->pedir(QStringLiteral("set_jog_step"),
     QStringLiteral("deg:%1").arg(paso_deg_grados_));
@@ -567,10 +585,62 @@ void PestanaMovimiento::mandarPaso()
 
 void PestanaMovimiento::escalarPaso(double factor)
 {
-  // Los dos a la vez, como los multiplicadores de bCNC: quien pulsa ×10 quiere
-  // moverse mas, no elegir en cual de las dos unidades.
-  paso_mm_->setValue(paso_mm_->value() * factor);
-  paso_deg_->setValue(paso_deg_->value() * factor);
+  // Con una lista, multiplicar por diez es SALTAR al valor listado mas cercano
+  // al resultado, no escribir el resultado: la lista es la lista, y un valor
+  // que no esta en ella no se puede dar. En los extremos se queda donde esta.
+  auto saltar = [factor](SinRueda * caja, const std::vector<double> & lista,
+      double actual) {
+      if (lista.empty()) {
+        return;
+      }
+      const double buscado = actual * factor;
+      int mejor = 0;
+      double dist = std::abs(lista[0] - buscado);
+      for (std::size_t k = 1; k < lista.size(); ++k) {
+        const double d = std::abs(lista[k] - buscado);
+        if (d < dist) {
+          dist = d;
+          mejor = static_cast<int>(k);
+        }
+      }
+      caja->setCurrentIndex(mejor);
+    };
+  saltar(paso_mm_, pasos_mm_, paso_mm_valor_);
+  saltar(paso_deg_, pasos_deg_, paso_deg_grados_);
+}
+
+void PestanaMovimiento::rehacerPasos()
+{
+  // La lista angular se ensena en la unidad que este puesta, pero los valores
+  // que la definen son SIEMPRE grados: son pasos de maquina y no cambian
+  // porque cambie como se leen.
+  {
+    const QSignalBlocker b(paso_mm_);
+    const double antes = paso_mm_valor_;
+    paso_mm_->clear();
+    for (double v : pasos_mm_) {
+      paso_mm_->addItem(QStringLiteral("%1 mm").arg(v, 0, 'g', 4));
+    }
+    for (std::size_t k = 0; k < pasos_mm_.size(); ++k) {
+      if (pasos_mm_[k] == antes) {
+        paso_mm_->setCurrentIndex(static_cast<int>(k));
+      }
+    }
+  }
+  {
+    const QSignalBlocker b(paso_deg_);
+    const double antes = paso_deg_grados_;
+    paso_deg_->clear();
+    for (double v : pasos_deg_) {
+      paso_deg_->addItem(QStringLiteral("%1%2")
+        .arg(unidades().mostrar(v), 0, 'g', 4).arg(unidades().sufijo()));
+    }
+    for (std::size_t k = 0; k < pasos_deg_.size(); ++k) {
+      if (pasos_deg_[k] == antes) {
+        paso_deg_->setCurrentIndex(static_cast<int>(k));
+      }
+    }
+  }
 }
 
 void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
@@ -589,18 +659,7 @@ void PestanaMovimiento::retraducir()
 {
   modo_->retraducir();
   coords_->retraducir();
-  // El paso angular se guarda en GRADOS y se ensena en lo que toque. Al
-  // cambiar de unidad hay que reescribir rango, decimales, sufijo y valor A LA
-  // VEZ: cambiar el rango antes que el valor recorta el numero al maximo
-  // viejo, y 90 grados en radianes son 1,57 -- se quedaria en 1,57 grados.
-  {
-    const QSignalBlocker b(paso_deg_);
-    const double grados = paso_deg_grados_;
-    paso_deg_->setDecimals(unidades().decimales());
-    paso_deg_->setRange(unidades().mostrar(0.01), unidades().mostrar(90.0));
-    paso_deg_->setSuffix(unidades().sufijo());
-    paso_deg_->setValue(unidades().mostrar(grados));
-  }
+  rehacerPasos();
   for (auto * c : juntas_casilla_) {
     c->setPlaceholderText(unidades().nombre());
     c->setToolTip(T("junta_ayuda"));

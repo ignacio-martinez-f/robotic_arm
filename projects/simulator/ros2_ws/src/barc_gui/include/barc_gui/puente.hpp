@@ -105,6 +105,11 @@ public:
   QString ordenReiniciar() const {return reiniciar_;}
   /// Como se abre la ventana del simulador. Vacia: no se ofrece.
   QString ordenGazebo() const {return gazebo_;}
+  /// Los pasos de jog que se ofrecen. Vienen por parametro porque dependen de
+  /// la maquina -- de la reduccion de cada junta y del microstepping -- y no
+  /// de esta ventana.
+  std::vector<double> pasosLineales() const {return pasos_mm_;}
+  std::vector<double> pasosAngulares() const {return pasos_deg_;}
   Idioma idiomaInicial() const {return idioma_inicial_;}
 
   /// Si alguna vez llego estado. Distingue "aun no ha hablado nadie" de
@@ -192,6 +197,8 @@ private:
   QString parar_gui_;
   QString reiniciar_;
   QString gazebo_;
+  std::vector<double> pasos_mm_;
+  std::vector<double> pasos_deg_;
   Idioma idioma_inicial_ {Idioma::ES};
 };
 

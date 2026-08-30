@@ -50,6 +50,19 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   nodo_->declare_parameter<std::string>("stop_gui_command", "");
   nodo_->declare_parameter<std::string>("restart_command", "");
   nodo_->declare_parameter<std::string>("gazebo_gui_command", "");
+  // LOS PASOS QUE SE OFRECEN, y solo esos. Un paso continuo deja pedir 0.01 mm
+  // y este brazo no lo da: un micropaso de J1 -- la de menor reduccion y mayor
+  // palanca -- mueve la punta 0.45 mm suponiendo 1/8 de microstepping. La
+  // estimacion completa esta en el README de arm_description.
+  //
+  // Son parametros porque el 1/8 es una SUPOSICION: nadie ha fijado todavia el
+  // microstepping de los DM542, y el dia que se fije la lista cambia sin tocar
+  // codigo. El angular arranca en 0.25 por J6, que va directa y resuelve 0.225
+  // por micropaso.
+  nodo_->declare_parameter<std::vector<double>>(
+    "jog_steps_mm", {0.5, 1.0, 5.0, 10.0, 50.0, 100.0});
+  nodo_->declare_parameter<std::vector<double>>(
+    "jog_steps_deg", {0.25, 0.5, 1.0, 5.0, 10.0, 45.0, 90.0});
   nodo_->declare_parameter<std::string>("translate_service", "/sim_translator/translate");
   // De donde a donde se mide la punta. Parametros porque el banco y el
   // simulador pueden no llamar igual a sus marcos.
@@ -72,6 +85,8 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   parar_gui_ = QString::fromStdString(nodo_->get_parameter("stop_gui_command").as_string());
   reiniciar_ = QString::fromStdString(nodo_->get_parameter("restart_command").as_string());
   gazebo_ = QString::fromStdString(nodo_->get_parameter("gazebo_gui_command").as_string());
+  pasos_mm_ = nodo_->get_parameter("jog_steps_mm").as_double_array();
+  pasos_deg_ = nodo_->get_parameter("jog_steps_deg").as_double_array();
 
   const QString codigo_idioma =
     QString::fromStdString(nodo_->get_parameter("language").as_string());

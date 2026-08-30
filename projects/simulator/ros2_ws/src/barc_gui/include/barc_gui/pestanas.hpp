@@ -110,7 +110,10 @@ private:
   /// El boton mas pequeno de las juntas: van seis pares y ademas su casilla.
   QPushButton * botonJunta(const QString & etiqueta, const QString & eje);
   void mandarPaso();
+  /// Salta al valor de la lista mas cercano a multiplicar por `factor`.
   void escalarPaso(double factor);
+  /// Reescribe los dos desplegables: la lista angular cambia con la unidad.
+  void rehacerPasos();
 
   Puente * puente_ {nullptr};
 
@@ -121,8 +124,13 @@ private:
   QGroupBox * g_metas_ {nullptr};
 
   QLabel * e_paso_ {nullptr};
-  QDoubleSpinBox * paso_mm_ {nullptr};
-  QDoubleSpinBox * paso_deg_ {nullptr};
+  /// Pasos de una LISTA, no de una casilla libre. Un paso que la maquina no
+  /// puede dar es una pantalla que miente, y con una casilla libre se teclea
+  /// cualquiera. Ver el constructor.
+  SinRueda * paso_mm_ {nullptr};
+  SinRueda * paso_deg_ {nullptr};
+  std::vector<double> pasos_mm_;
+  std::vector<double> pasos_deg_;
   QPushButton * por10_ {nullptr};
   QPushButton * entre10_ {nullptr};
   /// Grados o radianes, para TODA la ventana. Vive con los pasos porque es
@@ -132,6 +140,7 @@ private:
   /// el numero de verdad se guarda en una sola unidad: reconvertir desde la
   /// casilla cada vez iria acumulando el redondeo de ida y vuelta.
   double paso_deg_grados_ {1.0};
+  double paso_mm_valor_ {1.0};
   std::vector<QLineEdit *> juntas_casilla_;
 
   // El grupo de metas se retiro para rehacerlo; hoy solo dice que ira ahi. El
