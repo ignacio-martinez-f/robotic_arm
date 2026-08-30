@@ -488,7 +488,9 @@ QWidget * PestanaMovimiento::construirJuntas()
       auto * etiqueta = new QLabel(QStringLiteral("J%1").arg(i));
       etiqueta->setStyleSheet(QStringLiteral("color: #444; font-weight: bold;"));
       fila->addWidget(etiqueta);
-      fila->addWidget(botonJunta(QStringLiteral("−"), QStringLiteral("-") + eje));
+      // El orden es + casilla −, con el angulo EN MEDIO de sus dos botones:
+      // las tres cosas mueven la misma junta, y la casilla entre ellas las
+      // agrupa sola sin necesidad de un recuadro.
       fila->addWidget(botonJunta(QStringLiteral("+"), QStringLiteral("+") + eje));
 
       auto * casilla = new QLineEdit();
@@ -509,6 +511,7 @@ QWidget * PestanaMovimiento::construirJuntas()
           casilla->clear();
         });
       fila->addWidget(casilla);
+      fila->addWidget(botonJunta(QStringLiteral("−"), QStringLiteral("-") + eje));
     }
     fila->addStretch(1);
     col->addLayout(fila);
