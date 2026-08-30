@@ -183,7 +183,10 @@ void PanelCoordenadas::pintar()
 
 void PanelCoordenadas::retraducir()
 {
-  setTitle(T("grupo_coordenadas"));
+  // SIN TITULO. El bloque se describe solo -- seis numeros con su eje delante
+  // no necesitan que nadie diga que son coordenadas -- y la palabra se solapaba
+  // con lo de al lado. Se queda el recuadro, que es lo que agrupa.
+  setTitle(QString());
   e_posicion_->setText(T("coord_posicion"));
   e_orientacion_->setText(T("coord_orientacion"));
   e_espacio_->setText(T("espacio_trabajo"));

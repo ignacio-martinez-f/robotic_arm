@@ -42,7 +42,9 @@ class Vista : public QWidget
   Q_OBJECT
 
 public:
-  Vista(const std::string & marco_fijo, QWidget * padre = nullptr);
+  /// `marco_tcp` es donde se dibuja la terna de la herramienta.
+  Vista(const std::string & marco_fijo, const std::string & marco_tcp,
+    QWidget * padre = nullptr);
   ~Vista() override;
 
   /// Monta el render. Se llama DESPUES de que la ventana este en pantalla.
@@ -69,17 +71,21 @@ signals:
 
 private:
   void mostrarArbol(bool visible);
+  void mostrarEjes(bool visible);
   void medirFps();
   void camaraIsometrica();
 
   QCheckBox * arbol_ {nullptr};
+  QCheckBox * ejes_ {nullptr};
   QLabel * aviso_ {nullptr};
   std::string marco_fijo_;
+  std::string marco_tcp_;
 
   std::shared_ptr<rviz_common::ros_integration::RosNodeAbstraction> nodo_;
   rviz_common::RenderPanel * panel_ {nullptr};
   rviz_common::VisualizationManager * gestor_ {nullptr};
   rviz_common::Display * tf_ {nullptr};
+  rviz_common::Display * ejes_display_ {nullptr};
   bool montada_ {false};
 
   QTimer * reloj_fps_ {nullptr};

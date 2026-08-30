@@ -1,6 +1,7 @@
 #include "barc_gui/vista.hpp"
 
 #include <QDateTime>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 
 #include <rviz_common/display.hpp>
@@ -18,8 +19,9 @@
 namespace barc_gui
 {
 
-Vista::Vista(const std::string & marco_fijo, QWidget * padre)
-: QWidget(padre), marco_fijo_(marco_fijo)
+Vista::Vista(const std::string & marco_fijo, const std::string & marco_tcp,
+  QWidget * padre)
+: QWidget(padre), marco_fijo_(marco_fijo), marco_tcp_(marco_tcp)
 {
   auto * col = new QVBoxLayout(this);
   col->setContentsMargins(0, 0, 0, 0);
@@ -27,15 +29,34 @@ Vista::Vista(const std::string & marco_fijo, QWidget * padre)
 
   // Una tira fina y nada mas. La vista es para mirar el brazo, y cada control
   // que se le pone encima es sitio que deja de ser brazo.
-  arbol_ = new QCheckBox();
+  auto * tira = new QWidget();
+  tira->setStyleSheet(QStringLiteral("background: #2b2b2b;"));
+  auto * fila = new QHBoxLayout(tira);
+  fila->setContentsMargins(6, 3, 6, 3);
+  fila->setSpacing(14);
+
   // Apagado al abrir. Con seis juntas el arbol tapa el modelo, y lo que se
   // quiere ver nada mas abrir es el brazo: el arbol sirve para entender por que
   // esta donde esta, que es una pregunta que se hace despues.
+  arbol_ = new QCheckBox();
   arbol_->setChecked(false);
-  arbol_->setStyleSheet(QStringLiteral(
-      "QCheckBox { color: #bbb; background: #2b2b2b; padding: 3px 6px; }"));
+  arbol_->setStyleSheet(QStringLiteral("QCheckBox { color: #bbb; }"));
   connect(arbol_, &QCheckBox::toggled, this, &Vista::mostrarArbol);
-  col->addWidget(arbol_);
+  fila->addWidget(arbol_);
+
+  // Solo la terna de la herramienta, sin el arbol entero. Es lo que contesta
+  // "hacia donde va el brazo si pulso +X", y para eso el arbol completo sobra:
+  // con seis juntas hay siete ternas y la que importa es una.
+  ejes_ = new QCheckBox();
+  // Apagada al abrir, como el arbol: la vista se abre para mirar el brazo, y
+  // la terna se enciende cuando hay que decidir hacia donde va un jog.
+  ejes_->setChecked(false);
+  ejes_->setStyleSheet(QStringLiteral("QCheckBox { color: #bbb; }"));
+  connect(ejes_, &QCheckBox::toggled, this, &Vista::mostrarEjes);
+  fila->addWidget(ejes_);
+
+  fila->addStretch(1);
+  col->addWidget(tira);
 
   aviso_ = new QLabel();
   aviso_->setAlignment(Qt::AlignCenter);
@@ -90,6 +111,25 @@ bool Vista::arrancar()
     tf_ = gestor_->createDisplay(
       "rviz_default_plugins/TF", "TF", arbol_->isChecked());
 
+    // La terna de la herramienta, sola. Un display Axes anclado al marco del
+    // TCP dibuja exactamente los tres ejes con sus colores, que es lo que hay
+    // que ver antes de pulsar un boton de jog. Sale gratis: RViz ya lo trae.
+    ejes_display_ = gestor_->createDisplay(
+      "rviz_default_plugins/Axes", "TCP", ejes_->isChecked());
+    if (ejes_display_) {
+      if (auto * marco = ejes_display_->subProp("Reference Frame")) {
+        marco->setValue(QString::fromStdString(marco_tcp_));
+      }
+      // Cortos y finos: son una referencia de direccion, no una pieza mas de
+      // la escena. Largos taparian la herramienta que se quiere mirar.
+      if (auto * largo = ejes_display_->subProp("Length")) {
+        largo->setValue(0.12);
+      }
+      if (auto * radio = ejes_display_->subProp("Radius")) {
+        radio->setValue(0.006);
+      }
+    }
+
     // SIN ESTO LA VISTA ES UNA FOTO. En RViz el raton lo atiende la herramienta
     // activa; sin ToolManager los eventos del panel no van a ninguna parte y la
     // camara no se mueve. Solo MoveCamera, por lo que dice la cabecera.
@@ -104,6 +144,7 @@ bool Vista::arrancar()
 
     montada_ = true;
     mostrarArbol(arbol_->isChecked());
+    mostrarEjes(ejes_->isChecked());
 
     // Se mide una vez por segundo. Mas a menudo daria un numero que baila y no
     // se puede leer; menos, uno que llega tarde para notar un tiron.
@@ -120,6 +161,7 @@ bool Vista::arrancar()
       .arg(T("vista_no_va"), QString::fromUtf8(e.what())));
     aviso_->show();
     arbol_->setEnabled(false);
+    ejes_->setEnabled(false);
     return false;
   }
 }
@@ -170,6 +212,13 @@ void Vista::medirFps()
   medido_en_ = ahora_ms;
 }
 
+void Vista::mostrarEjes(bool visible)
+{
+  if (ejes_display_) {
+    ejes_display_->setEnabled(visible);
+  }
+}
+
 void Vista::mostrarArbol(bool visible)
 {
   // El arbol de TF es util para entender por que el brazo esta donde esta, y
@@ -200,12 +249,15 @@ void Vista::soltar()
     gestor_ = nullptr;
   }
   tf_ = nullptr;
+  ejes_display_ = nullptr;
   nodo_.reset();
 }
 
 void Vista::retraducir()
 {
   arbol_->setText(T("vista_arbol"));
+  ejes_->setText(T("vista_ejes"));
+  ejes_->setToolTip(T("vista_ejes_ayuda"));
   if (!montada_) {
     aviso_->setText(QStringLiteral("%1\n\n%2")
       .arg(T("lienzo_titulo"), T("vista_montando")));

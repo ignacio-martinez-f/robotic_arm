@@ -133,7 +133,7 @@ Ventana::Ventana(Puente * puente)
   // El marco fijo de la vista es el mismo desde el que se mide la punta: dos
   // marcos distintos harian que el numero y el dibujo hablasen de origenes
   // distintos sin que nada lo anunciase.
-  vista_ = new Vista(puente_->marcoBase());
+  vista_ = new Vista(puente_->marcoBase(), puente_->marcoTcp());
   partido->addWidget(vista_);
 
   partido->setStretchFactor(1, 1);

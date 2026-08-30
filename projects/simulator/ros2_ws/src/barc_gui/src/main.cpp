@@ -8,6 +8,7 @@
 
 #include <QApplication>
 #include <QIcon>
+#include <QTimer>
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -32,6 +33,21 @@ int main(int argc, char ** argv)
   // Despues del show(), nunca antes: el render de RViz necesita una ventana
   // nativa de verdad, y hasta que no se ensena no la hay.
   ventana->arrancarVista();
+  // Y se vuelve a pedir maximizada UNA VEZ EL BUCLE ESTA EN MARCHA. Montar el
+  // render de RViz crea una ventana nativa, y con ella el gestor de ventanas
+  // recalcula la geometria y se queda con la de `resize()` -- 1180x780 en una
+  // pantalla de 1920. Pedirlo otra vez en la misma linea no sirve: el gestor
+  // todavia no ha contestado. Con un disparo a cero se pide cuando ya lo hizo.
+  //
+  // Y hay que LIMPIAR el estado antes de volver a pedirlo: Qt se guarda que ya
+  // esta maximizada por la primera llamada, asi que la segunda no hace nada y
+  // la ventana se queda con la geometria de `resize()`. Se comprobo mirando
+  // _NET_WM_STATE de la ventana: no llevaba MAXIMIZED por ningun lado.
+  auto * v = ventana.get();
+  QTimer::singleShot(0, v, [v]() {
+      v->setWindowState(v->windowState() & ~Qt::WindowMaximized);
+      v->showMaximized();
+    });
 
   // Se sueltan los recursos salga la ventana por donde salga: closeEvent cubre
   // la X y Archivo -> Salir, pero no `app.quit()`.

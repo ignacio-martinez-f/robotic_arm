@@ -263,6 +263,14 @@ const std::map<std::string, Entrada> & tabla()
        "funciona igual."),
        QStringLiteral("The 3D view could not be set up. The rest of the window "
        "works anyway.")}},
+    {"vista_ejes",
+      {QStringLiteral("Ejes TCP"),
+       QStringLiteral("TCP axes")}},
+    {"vista_ejes_ayuda",
+      {QStringLiteral("Dibuja la terna de la herramienta en la vista: hacia "
+       "donde va cada eje del jog."),
+       QStringLiteral("Draws the tool's own axes in the view: which way each "
+       "jog axis goes.")}},
     {"vista_arbol",
       {QStringLiteral("Arbol TF"),
        QStringLiteral("TF tree")}},
@@ -354,9 +362,6 @@ const std::map<std::string, Entrada> & tabla()
        "con PONER CERO, y se pone donde este la punta."),
        QStringLiteral("Choosing does not mark. A space's zero is set "
        "separately, with SET ZERO, and lands where the tip is.")}},
-    {"grupo_coordenadas",
-      {QStringLiteral("Coordenadas"),
-       QStringLiteral("Coordinates")}},
     // Sin usar hoy: era la etiqueta del selector de sistema de coordenadas,
     // congelado con el resto de lo curvilineo. Se deja porque vuelve con el.
     {"mov_sistema",

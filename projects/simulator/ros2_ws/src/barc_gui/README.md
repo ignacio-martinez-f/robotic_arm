@@ -245,7 +245,12 @@ ni metas, ni marcadores interactivos. Una vista desde la que se pudiera
 arrastrar el brazo sería una segunda mano sobre la máquina, saltándose el modo,
 los permisos y el paro.
 
-El árbol de TF **arranca apagado** y se enciende con el interruptor de arriba:
+Dos interruptores en la tira. **Ejes TCP** dibuja la terna de la herramienta —un
+display `Axes` anclado a su marco— y contesta «¿hacia dónde va el brazo si pulso
++X?» sin tener que encender el árbol entero: con seis juntas hay siete ternas y
+la que importa es una.
+
+El árbol de TF **arranca apagado** y se enciende con el otro interruptor:
 con seis juntas tapa el modelo, y lo que se quiere ver nada más abrir es el
 brazo. Sirve para entender por qué está donde está, que es una pregunta que se
 hace después. Apagado, además, la vista cuesta menos de la mitad de CPU.
@@ -332,7 +337,9 @@ justo al bajar a los botones, que es cuando hacen falta. El modo va en compacto,
 sólo la franja de color: la pregunta aquí es «puedo mover», no «qué pasa», y el
 detalle está en la pestaña de estado.
 
-**Las coordenadas se dibujan, no se escriben.** Seis números con su eje delante,
+**Las coordenadas se dibujan, no se escriben**, y sin título: el bloque se
+describe solo y la palabra se solapaba con lo de al lado. Seis números con su eje
+delante,
 en dos bloques —posición y orientación— y cada letra del color con el que sale
 ese eje en la vista 3D. No es adorno: el operador mira el brazo y luego el
 número, y si la X es roja en un sitio y negra en el otro tiene que traducir en

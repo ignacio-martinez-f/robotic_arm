@@ -98,6 +98,8 @@ public:
   QString redDelBrazo() const {return red_;}
   /// El marco desde el que se mide, que es tambien el de la vista 3D.
   std::string marcoBase() const {return marco_base_;}
+  /// El marco de la punta: donde se dibuja la terna de la herramienta.
+  std::string marcoTcp() const {return marco_tcp_;}
   QString ordenParar() const {return parar_;}
   QString ordenPararGui() const {return parar_gui_;}
   QString ordenReiniciar() const {return reiniciar_;}
