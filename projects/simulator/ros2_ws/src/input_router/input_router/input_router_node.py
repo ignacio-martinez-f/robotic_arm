@@ -429,7 +429,7 @@ class InputRouter(Node):
         return True, f"ruta '{goal.route_name}'"
 
     def _act_jog(self, source, argument=""):
-        """One discrete increment: `+x`, `-z`, `+rx`, `+rho`... optionally `+x:5`.
+        """One discrete increment: `+x`, `-z`, `+rx`, `+j3`... optionally `+x:5`.
 
         The incremental half of jogging, and the one a screen needs: an arrow
         button is a distance, not a speed. Ask for a millimetre and the arm
@@ -458,20 +458,37 @@ class InputRouter(Node):
         # horizontal que en cilindricas con rho y z fijos. Dos nombres para el
         # mismo movimiento solo darian dos formas de escribirlo.
         CART = JogStep.SPACE_CARTESIAN
-        CIL = JogStep.SPACE_CYLINDRICAL
-        ESF = JogStep.SPACE_SPHERICAL
         JNT = JogStep.SPACE_JOINT
         axes = {
             "x": ("lin", 0, True, CART), "y": ("lin", 1, True, CART),
             "z": ("lin", 2, True, CART),
             "rx": ("ang", 0, False, CART), "ry": ("ang", 1, False, CART),
             "rz": ("ang", 2, False, CART),
-            # Curvilineas: las tres componentes viajan en `linear`, con las
-            # unidades que fija JogStep -- [m, rad, m] y [m, rad, rad] -- asi
-            # que el indice y la unidad no van siempre juntos.
-            "rho": ("lin", 0, True, CIL), "phi": ("lin", 1, False, CIL),
-            "r": ("lin", 0, True, ESF), "theta": ("lin", 1, False, ESF),
         }
+        # CONGELADO: los ejes curvilineos             (2026-08-30)
+        #
+        # Se quitan del vocabulario, no del proyecto. Se implementaron antes de
+        # tiempo -- el sistema no tiene ni una beta -- y sostener tres sistemas
+        # de coordenadas en cada capa multiplica el trabajo de cada cambio en la
+        # unica que se usa. Decision del usuario, y es la correcta.
+        #
+        # Lo que hacian: las tres componentes viajan en `linear`, con las
+        # unidades que fija JogStep -- [m, rad, m] en cilindricas y
+        # [m, rad, rad] en esfericas -- asi que el indice y la unidad NO van
+        # siempre juntos, que es la parte que cuesta acertar.
+        #
+        # `phi` salia una sola vez, en cilindricas, y no era una omision: en
+        # esfericas d_phi con r y theta fijos describe EL MISMO circulo
+        # horizontal que en cilindricas con rho y z fijos.
+        #
+        #     CIL = JogStep.SPACE_CYLINDRICAL
+        #     ESF = JogStep.SPACE_SPHERICAL
+        #     "rho": ("lin", 0, True, CIL), "phi": ("lin", 1, False, CIL),
+        #     "r": ("lin", 0, True, ESF), "theta": ("lin", 1, False, ESF),
+        #
+        # Para descongelar hace falta ademas: en motion_controller las cuatro
+        # conversiones y _curvilinear_step, y en barc_gui el selector de
+        # sistema de la pestana de movimiento.
         for n in range(1, 7):
             axes[f"j{n}"] = ("joint", n - 1, False, JNT)
 
@@ -479,8 +496,7 @@ class InputRouter(Node):
         sign = -1.0 if spec.startswith("-") else 1.0
         name = spec.lstrip("+-")
         if name not in axes:
-            return False, ("usa +/- seguido de x y z (mm), rx ry rz (grados), "
-                           "rho phi z / r theta phi (curvilineas) "
+            return False, ("usa +/- seguido de x y z (mm), rx ry rz (grados) "
                            "o j1..j6 (grados de una junta)")
         campo, idx, linear, espacio = axes[name]
 
@@ -495,14 +511,15 @@ class InputRouter(Node):
         st = self._state
         if st is None or not st.allow_jog:
             return False, "no se permite mover ahora mismo"
-        # Las curvilineas se definen respecto a la BASE. motion_controller
-        # rechaza una pedida en otro marco -- un radio medido desde la
-        # herramienta no es el radio que nadie quiso decir -- pero lo hace con
-        # un aviso en su log, donde el operador no mira. Se dice aqui, que es
-        # donde se pregunto.
-        if espacio in (CIL, ESF) and st.active_frame != self._base_frame:
-            return False, (f"'{name}' se mide desde la base; cambia el marco a "
-                           f"{self._base_frame} o usa x y z")
+        # CONGELADO con los ejes curvilineos. Las curvilineas se definen
+        # respecto a la BASE, y motion_controller rechaza una pedida en otro
+        # marco -- un radio medido desde la herramienta no es el radio que
+        # nadie quiso decir -- pero lo hace con un aviso en SU log, donde el
+        # operador no mira. Por eso se decia aqui, que es donde se pregunto.
+        #
+        # if espacio in (CIL, ESF) and st.active_frame != self._base_frame:
+        #     return False, (f"'{name}' se mide desde la base; cambia el marco "
+        #                    f"a {self._base_frame} o usa x y z")
         if linear and amount > self._step_warn:
             self._log(EventLog.LEVEL_WARN,
                       f"paso de {amount:.0f} mm: el jog no planifica, asi que el "
@@ -732,8 +749,6 @@ class InputRouter(Node):
         """Go to a point written as numbers, in the system it was thought in.
 
             move cart:100,200,300            mm, absolute in the active frame
-            move cyl:250,45,300              rho mm, phi deg, z mm
-            move sph:400,30,45               r mm, theta deg, phi deg
             move cart:100,200,300;rpy:0,90,0 and hold the tool like this
             move cart:100,200,300;lin        straight line instead of the
                                              default free path
@@ -758,22 +773,27 @@ class InputRouter(Node):
         single destination has nowhere to put one -- that is a route with a CIRC
         segment, and route_manager already models it.
         """
-        SISTEMAS = {"cart": MoveToPosition.Goal.COORD_CARTESIAN,
-                    "cyl": MoveToPosition.Goal.COORD_CYLINDRICAL,
-                    "sph": MoveToPosition.Goal.COORD_SPHERICAL}
+        SISTEMAS = {"cart": MoveToPosition.Goal.COORD_CARTESIAN}
         # Que componentes son angulos, por sistema. Sin esto, un phi en grados
         # llegaria abajo como si fueran metros y el brazo se iria a otro sitio
         # sin que nada avisara.
-        ANGULARES = {"cart": (), "cyl": (1,), "sph": (1, 2)}
+        ANGULARES = {"cart": ()}
+        # CONGELADO con el resto de lo curvilineo:
+        #     "cyl": MoveToPosition.Goal.COORD_CYLINDRICAL,
+        #     "sph": MoveToPosition.Goal.COORD_SPHERICAL
+        #     ANGULARES = {"cart": (), "cyl": (1,), "sph": (1, 2)}
 
         trozos = [t.strip() for t in argument.strip().lower().split(";") if t.strip()]
         if not trozos:
             return False, ("hace falta el punto, p.ej. move cart:100,200,300 "
-                           "(tambien cyl: y sph:, en mm y grados)")
+                           "(en mm)")
 
         sistema, _, crudo = trozos[0].partition(":")
         if sistema not in SISTEMAS:
-            return False, f"'{sistema}' no es un sistema; usa cart, cyl o sph"
+            # cyl y sph siguen escritos en el mensaje y en la ayuda de arriba,
+            # pero estan congelados: se rechazan por aqui como cualquier otra
+            # palabra que no se entiende.
+            return False, f"'{sistema}' no es un sistema; hoy solo cart"
         try:
             nums = [float(v) for v in crudo.split(",")]
         except ValueError:
@@ -801,9 +821,11 @@ class InputRouter(Node):
         st = self._state
         if st is None or not st.allow_goal:
             return False, "no se permite mover ahora mismo"
-        if sistema in ("cyl", "sph") and st.active_frame != self._base_frame:
-            return False, (f"{sistema} se mide desde la base; cambia el marco a "
-                           f"{self._base_frame} o usa cart")
+        # CONGELADO: cyl y sph se miden desde la base, asi que se comprobaba
+        # que el marco activo fuera la base antes de aceptarlas.
+        # if sistema in ("cyl", "sph") and st.active_frame != self._base_frame:
+        #     return False, (f"{sistema} se mide desde la base; cambia el marco "
+        #                    f"a {self._base_frame} o usa cart")
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position no responde"
 

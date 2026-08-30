@@ -338,6 +338,8 @@ const std::map<std::string, Entrada> & tabla()
     {"grupo_coordenadas",
       {QStringLiteral("Coordenadas"),
        QStringLiteral("Coordinates")}},
+    // Sin usar hoy: era la etiqueta del selector de sistema de coordenadas,
+    // congelado con el resto de lo curvilineo. Se deja porque vuelve con el.
     {"mov_sistema",
       {QStringLiteral("Sistema:"),
        QStringLiteral("System:")}},

@@ -124,25 +124,65 @@ def matrix_to_quat(m):
     return x, y, z, w
 
 
-def cyl_to_cart(rho, phi, z):
-    return np.array([rho * math.cos(phi), rho * math.sin(phi), z])
+# =============================================================================
+# CONGELADO: coordenadas cilindricas y esfericas          (2026-08-30)
+# =============================================================================
+# QUE ES ESTO
+#   Las conversiones entre cartesianas y los dos sistemas curvilineos, y todo
+#   lo que las usa: el jog curvilineo, las metas escritas en cyl/sph y los
+#   puntos de ruta guardados en esos sistemas.
+#
+# POR QUE ESTA COMENTADO Y NO BORRADO
+#   Se implemento demasiado pronto. El sistema todavia no tiene una beta, y
+#   sostener tres sistemas de coordenadas en cada capa -- mensaje, router,
+#   controlador e interfaz -- multiplica por tres el trabajo de cada cambio en
+#   la unica que se usa de verdad. La decision fue del usuario y es correcta:
+#   primero que funcione bien en cartesianas.
+#
+#   No se borra porque el trabajo esta hecho y probado. El jog cilindrico se
+#   comprobo contra el brazo, y `move cyl:320,30,400` aterrizo en
+#   (0.277, 0.161, 0.399) contra (0.277, 0.160, 0.400) calculado a mano.
+#   Volverlo a escribir seria volver a pagarlo.
+#
+# PARA QUE SIRVE, CUANDO SE RETOME
+#   base_link esta SOBRE el eje de la cintura, asi que el angulo cilindrico phi
+#   ES el giro de ese eje: jogear en phi mueve el hombro como el mecanismo se
+#   mueve de verdad, rho extiende y retrae, y z sube. Los tres coinciden con los
+#   gestos que un operador tiene en la cabeza, y cada uno es barato para la
+#   maquina. Esfericas anaden r, que se acerca y se aleja por la linea de
+#   alcance. Ahi es donde esto gana su sitio.
+#
+# QUE HAY QUE DESCONGELAR A LA VEZ
+#   - aqui: las cuatro conversiones, _curvilinear_step, _warn_near_axis y las
+#     tres ramas marcadas mas abajo (jog, meta y punto de ruta);
+#   - input_router: los ejes rho/phi/r/theta de _act_jog y los prefijos cyl/sph
+#     de _act_move;
+#   - barc_gui: el selector de sistema de la pestana de movimiento.
+#   Las constantes de los mensajes (JogStep.SPACE_*, COORD_*) se dejan VIVAS a
+#   proposito: son vocabulario, no codigo, y quitarlas obligaria a recompilar
+#   media capa para no ganar nada. Lo que se rechaza es usarlas.
+# =============================================================================
 
-
-def cart_to_cyl(p):
-    return math.hypot(p[0], p[1]), math.atan2(p[1], p[0]), p[2]
-
-
-def sph_to_cart(r, theta, phi):
-    st = math.sin(theta)
-    return np.array([r * st * math.cos(phi), r * st * math.sin(phi),
-                     r * math.cos(theta)])
-
-
-def cart_to_sph(p):
-    r = float(np.linalg.norm(p))
-    if r < 1e-9:
-        return 0.0, 0.0, 0.0
-    return r, math.acos(max(-1.0, min(1.0, p[2] / r))), math.atan2(p[1], p[0])
+# def cyl_to_cart(rho, phi, z):
+#     return np.array([rho * math.cos(phi), rho * math.sin(phi), z])
+#
+#
+# def cart_to_cyl(p):
+#     return math.hypot(p[0], p[1]), math.atan2(p[1], p[0]), p[2]
+#
+#
+# def sph_to_cart(r, theta, phi):
+#     st = math.sin(theta)
+#     return np.array([r * st * math.cos(phi), r * st * math.sin(phi),
+#                      r * math.cos(theta)])
+#
+#
+# def cart_to_sph(p):
+#     r = float(np.linalg.norm(p))
+#     if r < 1e-9:
+#         return 0.0, 0.0, 0.0
+#     return r, math.acos(max(-1.0, min(1.0, p[2] / r))), math.atan2(p[1], p[0])
+# ------------------------------- fin del bloque congelado --------------------
 
 
 def rpy_to_matrix(r, p, y):
@@ -221,6 +261,9 @@ class MotionController(Node):
         self._jog_a = g("jog_max_joint_accel").value
         self._jog_min_dt = g("jog_min_duration").value
         self._jog_linger = g("jog_idle_timeout").value
+        # Solo lo usaba _warn_near_axis, congelado. Se deja LEIDO para que el
+        # parametro siga existiendo y una configuracion que lo traiga no falle
+        # al arrancar por un parametro que nadie declara.
         self._jog_min_r = g("jog_min_radius").value
         self._joint_names = list(g("joint_names").value)
 
@@ -618,13 +661,17 @@ class MotionController(Node):
         # en cuanto alguien pedia una meta curvilinea: nadie lo hacia -- las
         # rutas traen puntos ensenados y la pantalla no tenia por donde pedirlo
         # -- asi que la rama entera era codigo muerto y el fallo no se veia.
-        p = req.pose.pose.position
-        if req.coordinates == MoveToPosition.Goal.COORD_CYLINDRICAL:
-            xyz = cyl_to_cart(p.x, p.y, p.z)          # rho, phi, z
-        elif req.coordinates == MoveToPosition.Goal.COORD_SPHERICAL:
-            xyz = sph_to_cart(p.x, p.y, p.z)          # r, theta, phi
-        else:
-            return None
+        # CONGELADO con las conversiones (ver la cabecera del bloque, arriba).
+        # Se devuelve None, que el llamante ya traduce a "unknown coordinate
+        # system": una meta curvilinea se RECHAZA, no se calcula a medias.
+        return None
+        # p = req.pose.pose.position
+        # if req.coordinates == MoveToPosition.Goal.COORD_CYLINDRICAL:
+        #     xyz = cyl_to_cart(p.x, p.y, p.z)          # rho, phi, z
+        # elif req.coordinates == MoveToPosition.Goal.COORD_SPHERICAL:
+        #     xyz = sph_to_cart(p.x, p.y, p.z)          # r, theta, phi
+        # else:
+        #     return None
 
         out = PoseStamped()
         out.header.frame_id = self._base
@@ -880,10 +927,14 @@ class MotionController(Node):
         p = np.array([w.position.x, w.position.y, w.position.z])
         if w.coordinates == Waypoint.COORD_CARTESIAN:
             return p
-        if w.coordinates == Waypoint.COORD_CYLINDRICAL:
-            return cyl_to_cart(p[0], p[1], p[2])
-        if w.coordinates == Waypoint.COORD_SPHERICAL:
-            return sph_to_cart(p[0], p[1], p[2])
+        # CONGELADO con las conversiones. Un punto guardado en cyl/sph deja de
+        # resolverse y la ruta que lo use se rechaza al cargarla, que es lo
+        # correcto: mejor no salir que salir hacia otro sitio. Hoy no hay
+        # ninguno guardado asi -- la pantalla no tenia por donde escribirlo.
+        # if w.coordinates == Waypoint.COORD_CYLINDRICAL:
+        #     return cyl_to_cart(p[0], p[1], p[2])
+        # if w.coordinates == Waypoint.COORD_SPHERICAL:
+        #     return sph_to_cart(p[0], p[1], p[2])
         return None
 
     @staticmethod
@@ -1267,20 +1318,23 @@ class MotionController(Node):
         frame = msg.header.frame_id or self._base
 
         if msg.space in (JogStep.SPACE_CYLINDRICAL, JogStep.SPACE_SPHERICAL):
-            # Curvilinear spaces are defined about the BASE. A cylinder hanging
-            # off the TCP describes nothing an operator would recognise, so this
-            # is refused rather than computed into something meaningless.
-            if frame != self._base:
-                self.get_logger().warning(
-                    f"curvilinear jog asked for in '{frame}'; only "
-                    f"'{self._base}' makes sense", throttle_duration_sec=5.0)
-                return None
-            new_pos = self._curvilinear_step(msg.space, cur, d)
-            if new_pos is None:
-                return None
-            # Orientation always moves in the world frame here: the position
-            # convention is what changes between spaces, not the rotation.
-            new_rot = dR @ R
+            # CONGELADO. input_router ya no ofrece ejes curvilineos, asi que
+            # llegar aqui significa que alguien publica JogStep a mano. Se
+            # rechaza diciendolo, en vez de tratarlo como cartesiano: un delta
+            # en rho leido como un delta en x manda el brazo a otro sitio.
+            self._jog_why = "las coordenadas curvilineas estan congeladas"
+            return None
+            # if frame != self._base:
+            #     self.get_logger().warning(
+            #         f"curvilinear jog asked for in '{frame}'; only "
+            #         f"'{self._base}' makes sense", throttle_duration_sec=5.0)
+            #     return None
+            # new_pos = self._curvilinear_step(msg.space, cur, d)
+            # if new_pos is None:
+            #     return None
+            # # Orientation always moves in the world frame here: the position
+            # # convention is what changes between spaces, not the rotation.
+            # new_rot = dR @ R
         elif frame == self._base:
             # Absolute: the delta is already world-aligned.
             new_pos = cur + d
@@ -1330,32 +1384,43 @@ class MotionController(Node):
             return None
         return [got[n] for n in self._joint_names]
 
-    def _curvilinear_step(self, space, cur, d):
-        """Apply one increment in cylindrical or spherical coordinates.
+    # CONGELADO con las conversiones (cabecera arriba del todo). Lo que hay
+    # aqui dentro no es trivial y por eso se guarda: el paso se aplica sobre la
+    # posicion ACTUAL del TCP y no sobre el delta suelto -- rho y phi solo
+    # significan algo respecto a donde ya esta el brazo -- el radio se acota en
+    # cero porque un radio negativo es el mismo punto media vuelta mas alla y
+    # haria saltar el brazo cruzando la base, y la colatitud se acota en vez de
+    # dar la vuelta porque pasado un polo el azimut gira pi de golpe.
+    #
+    # def _curvilinear_step(self, space, cur, d):
+    #     """Apply one increment in cylindrical or spherical coordinates.
+    #
+    #     The conversion runs on the CURRENT TCP position, not on the delta
+    #     alone: rho and phi only mean something relative to where the arm
+    #     already is."""
+    #     if space == JogStep.SPACE_CYLINDRICAL:
+    #         rho, phi, z = cart_to_cyl(cur)
+    #         self._warn_near_axis(rho, d[1])
+    #         rho = max(0.0, rho + d[0])
+    #         return cyl_to_cart(rho, phi + d[1], z + d[2])
+    #
+    #     r, theta, phi = cart_to_sph(cur)
+    #     self._warn_near_axis(r * math.sin(theta), d[2])
+    #     r = max(0.0, r + d[0])
+    #     theta = max(0.0, min(math.pi, theta + d[1]))
+    #     return sph_to_cart(r, theta, phi + d[2])
 
-        The conversion runs on the CURRENT TCP position, not on the delta alone:
-        rho and phi only mean something relative to where the arm already is."""
-        if space == JogStep.SPACE_CYLINDRICAL:
-            rho, phi, z = cart_to_cyl(cur)
-            self._warn_near_axis(rho, d[1])
-            # A negative radius is the same point mirrored half a turn away, so
-            # letting it through would make the arm jump across the base.
-            rho = max(0.0, rho + d[0])
-            return cyl_to_cart(rho, phi + d[1], z + d[2])
-
-        r, theta, phi = cart_to_sph(cur)
-        self._warn_near_axis(r * math.sin(theta), d[2])
-        r = max(0.0, r + d[0])
-        # Colatitude is clamped instead of wrapped: past a pole the azimuth
-        # flips by pi, which would swing the arm around rather than nudge it.
-        theta = max(0.0, min(math.pi, theta + d[1]))
-        return sph_to_cart(r, theta, phi + d[2])
-
-    def _warn_near_axis(self, radius, d_angle):
-        if abs(d_angle) > 1e-9 and radius < self._jog_min_r:
-            self.get_logger().warning(
-                f"TCP is {radius * 1000:.0f} mm from the waist axis: angular jog "
-                "moves it very little there", throttle_duration_sec=5.0)
+    # CONGELADO con el resto de lo curvilineo: sus dos llamadas vivian dentro
+    # de _curvilinear_step. Avisaba de que cerca del eje de la cintura un paso
+    # angular mueve el TCP muy poco -- el desplazamiento es rho*d_phi -- asi que
+    # el jog en phi se apaga en vez de portarse mal, y conviene decirlo antes de
+    # que alguien crea que el brazo no responde.
+    #
+    # def _warn_near_axis(self, radius, d_angle):
+    #     if abs(d_angle) > 1e-9 and radius < self._jog_min_r:
+    #         self.get_logger().warning(
+    #             f"TCP is {radius * 1000:.0f} mm from the waist axis: angular "
+    #             "jog moves it very little there", throttle_duration_sec=5.0)
 
     def _ik_request(self, pose_stamped):
         seed = self._current_positions() or []

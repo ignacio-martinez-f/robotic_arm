@@ -1,5 +1,6 @@
 #include "barc_gui/pestanas.hpp"
 
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
@@ -15,17 +16,20 @@ namespace
 // brazo, no la pantalla, y un boton pequeno obliga a mirar donde se pincha.
 constexpr int kLadoBoton = 34;
 
-/// Como se llaman los tres ejes en cada sistema, y con que unidad.
+/// Como se llaman los tres ejes y con que unidad.
 /**
  * Un solo sitio para las dos cosas, porque el nombre del eje ES lo que se le
- * pide a `jog`. Tenerlos separados dejaria que la etiqueta dijese `rho`
- * mientras el boton pide `+x`, y esa clase de desacuerdo no da error: mueve el
+ * pide a `jog`. Tenerlos separados dejaria que la etiqueta dijese una cosa
+ * mientras el boton pide otra, y esa clase de desacuerdo no da error: mueve el
  * brazo a otro sitio y parece que la maquina esta mal.
  *
- * `phi` sale en cilindricas y en esfericas. No es un descuido: en esfericas
- * d_phi con r y theta fijos describe el mismo circulo horizontal que en
- * cilindricas con rho y z fijos, asi que input_router lo resuelve por el mismo
- * camino y aqui basta con nombrarlo.
+ * La tabla sigue siendo una TABLA aunque hoy tenga una sola fila: es el sitio
+ * donde vuelven los sistemas curvilineos cuando se descongelen, y aplanarla a
+ * seis literales sueltos por la calle seria deshacer justo lo que hay que
+ * rehacer entonces. Las filas que habia:
+ *
+ *     cilindricas {"rho", "phi", "Z",     " mm", " °", " mm"}
+ *     esfericas   {"r", "theta", "phi",   " mm", " °", " °"}
  */
 struct Ejes
 {
@@ -37,31 +41,39 @@ struct Ejes
   const char * uc;
 };
 
-const Ejes & ejesDe(Sistema s)
+const Ejes & ejesDe(Sistema)
 {
   static const Ejes kCart{"X", "Y", "Z", " mm", " mm", " mm"};
-  static const Ejes kCil{"rho", "phi", "Z", " mm", " °", " mm"};
-  static const Ejes kEsf{"r", "theta", "phi", " mm", " °", " °"};
-  switch (s) {
-    case Sistema::Cilindrico: return kCil;
-    case Sistema::Esferico: return kEsf;
-    default: return kCart;
-  }
+  return kCart;
 }
 
-/// El prefijo que `move` espera para cada sistema.
-const char * prefijoDe(Sistema s)
+/// El prefijo que `move` espera. Hoy solo hay uno; input_router rechaza el
+/// resto, y esta funcion es el sitio donde volveran.
+const char * prefijoDe(Sistema)
 {
-  switch (s) {
-    case Sistema::Cilindrico: return "cyl";
-    case Sistema::Esferico: return "sph";
-    default: return "cart";
-  }
+  return "cart";
 }
 
 QString enMinuscula(const char * eje)
 {
   return QString::fromLatin1(eje).toLower();
+}
+
+/// Una junta con sus dos botones, en su propia caja.
+/**
+ * Encajonada a proposito. Sueltos en una rejilla, los botones se estiraban con
+ * la columna y acababan lejos de la J que los nombra: con seis pares en dos
+ * filas, el ojo no sabe cual pertenece a cual. La caja los ata a su etiqueta y
+ * la linea los separa de la de al lado sin gastar mas sitio.
+ */
+QFrame * cajaJunta()
+{
+  auto * caja = new QFrame();
+  caja->setFrameShape(QFrame::Box);
+  caja->setFrameShadow(QFrame::Plain);
+  caja->setLineWidth(1);
+  caja->setStyleSheet(QStringLiteral("QFrame { border: 1px solid #444; }"));
+  return caja;
 }
 
 }  // namespace
@@ -102,13 +114,6 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   rej->addWidget(e_marco_, 0, 0);
   rej->addWidget(marco_, 0, 1, 1, 3);
 
-  e_sistema_ = new QLabel();
-  sistema_ = new SinRueda();
-  connect(sistema_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-    [this](int) {aplicarSistema(); anunciarModo();});
-  rej->addWidget(e_sistema_, 1, 0);
-  rej->addWidget(sistema_, 1, 1, 1, 3);
-
   // El paso va en DOS casillas porque input_router lleva dos: uno lineal en mm
   // y otro angular en grados. Una sola obligaria a elegir cual se esta tocando,
   // y equivocarse ahi mueve el brazo diez veces lo que se queria.
@@ -136,14 +141,14 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   connect(por10_, &QPushButton::clicked, this, [this]() {escalarPaso(10.0);});
   connect(entre10_, &QPushButton::clicked, this, [this]() {escalarPaso(0.1);});
 
-  rej->addWidget(e_paso_, 2, 0);
-  rej->addWidget(paso_mm_, 2, 1);
-  rej->addWidget(paso_deg_, 2, 2);
+  rej->addWidget(e_paso_, 1, 0);
+  rej->addWidget(paso_mm_, 1, 1);
+  rej->addWidget(paso_deg_, 1, 2);
   auto * multi = new QHBoxLayout();
   multi->setSpacing(2);
   multi->addWidget(por10_);
   multi->addWidget(entre10_);
-  rej->addLayout(multi, 2, 3);
+  rej->addLayout(multi, 1, 3);
   rej->setColumnStretch(1, 1);
   rej->setColumnStretch(2, 1);
   col->addWidget(g_ajustes_);
@@ -240,8 +245,8 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
 
 Sistema PestanaMovimiento::sistemaElegido() const
 {
-  const int i = sistema_->currentIndex();
-  return i < 0 ? Sistema::Cartesiano : static_cast<Sistema>(i);
+  // Congelado en cartesianas. Cuando vuelva el selector, esto lee su indice.
+  return Sistema::Cartesiano;
 }
 
 QPushButton * PestanaMovimiento::botonJog(const QString & etiqueta, const QString & eje)
@@ -336,28 +341,35 @@ QWidget * PestanaMovimiento::construirJuntas()
   // esta es la unica forma de pedirlo desde la pantalla.
   auto * w = new QWidget();
   auto * rej = new QGridLayout(w);
-  rej->setSpacing(3);
+  rej->setSpacing(4);
   for (int i = 1; i <= 6; ++i) {
     const QString eje = QStringLiteral("j%1").arg(i);
-    const int fila = (i - 1) / 3;
-    const int base = ((i - 1) % 3) * 3;
+    auto * caja = cajaJunta();
+    auto * fila = new QHBoxLayout(caja);
+    fila->setContentsMargins(4, 2, 4, 2);
+    fila->setSpacing(3);
+
     auto * etiqueta = new QLabel(QStringLiteral("J%1").arg(i));
-    etiqueta->setStyleSheet(QStringLiteral("color: #666;"));
-    rej->addWidget(etiqueta, fila, base);
-    rej->addWidget(botonJog(QStringLiteral("−"), QStringLiteral("-") + eje),
-      fila, base + 1);
-    rej->addWidget(botonJog(QStringLiteral("+"), QStringLiteral("+") + eje),
-      fila, base + 2);
+    etiqueta->setStyleSheet(QStringLiteral("color: #444; font-weight: bold; border: none;"));
+    fila->addWidget(etiqueta);
+    // Sin estirar: los botones se quedan pegados a su J en vez de irse a los
+    // extremos cuando la columna crece.
+    fila->addWidget(botonJog(QStringLiteral("−"), QStringLiteral("-") + eje));
+    fila->addWidget(botonJog(QStringLiteral("+"), QStringLiteral("+") + eje));
+
+    rej->addWidget(caja, (i - 1) / 3, (i - 1) % 3);
   }
   return w;
 }
 
 void PestanaMovimiento::aplicarSistema()
 {
-  // Cambiar de sistema cambia QUE se pide, no solo como se lee: el mismo boton
-  // de la derecha pide `+x` en cartesianas y `+rho` en cilindricas. Por eso se
-  // renombran los ejes y se reescribe lo que manda cada boton a la vez, y en la
-  // misma funcion: separarlo es como acaban diciendo cosas distintas.
+  // Cambiar de sistema cambiaba QUE se pide, no solo como se lee: el mismo
+  // boton de la derecha pedia `+x` en cartesianas y `+rho` en cilindricas. Por
+  // eso el nombre del eje y lo que manda el boton se escriben en la MISMA
+  // funcion: separarlos es como acaban diciendo cosas distintas. Hoy sale
+  // siempre lo mismo, y aun asi se llama desde un solo sitio para que al
+  // descongelar no haya que buscar donde iba.
   const Sistema s = sistemaElegido();
   const Ejes & e = ejesDe(s);
 
@@ -471,15 +483,9 @@ void PestanaMovimiento::retraducir()
   // Los desplegables se rellenan aqui y no en el constructor porque su
   // contenido es texto traducible: al cambiar de idioma hay que reescribirlo
   // sin perder lo que estuviera elegido.
-  const int i_sis = sistema_->currentIndex();
   const int i_cam = camino_->currentIndex();
   {
-    const QSignalBlocker b1(sistema_), b2(camino_);
-    sistema_->clear();
-    sistema_->addItem(T("sist_cartesiano"));
-    sistema_->addItem(T("sist_cilindrico"));
-    sistema_->addItem(T("sist_esferico"));
-    sistema_->setCurrentIndex(i_sis < 0 ? 0 : i_sis);
+    const QSignalBlocker b(camino_);
     camino_->clear();
     camino_->addItem(T("mov_ptp"));
     camino_->addItem(T("mov_lin"));
@@ -492,7 +498,6 @@ void PestanaMovimiento::retraducir()
   g_juntas_->setTitle(T("grupo_jog_juntas"));
   g_metas_->setTitle(T("grupo_metas"));
   e_marco_->setText(T("mov_marco"));
-  e_sistema_->setText(T("mov_sistema"));
   e_paso_->setText(T("mov_paso"));
   e_punto_->setText(T("mov_ensenado"));
   punto_->setPlaceholderText(T("mov_punto_pista"));

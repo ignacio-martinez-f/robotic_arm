@@ -268,6 +268,12 @@ grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás.
 
+El que está puesto se resalta: un selector que no enseña lo seleccionado obliga
+a mirar el contenido para saber dónde estás, y con las pestañas en la misma
+barra que Archivo o Ayuda no hay ni siquiera una pestaña levantada que lo
+insinúe. Qt no marca solo un `QAction` checkable en la barra de menús, así que
+se dice por hoja de estilo.
+
 El orden es el del trabajo: cómo está el brazo, moverlo, lo que se le manda
 hacer solo, y con qué. Las que aún no existen están puestas y vacías a
 propósito — el sitio de cada cosa se decide una vez, y una pestaña que aparece a
@@ -284,10 +290,8 @@ vocabulario es la especificación de esta ventana: un botón para algo que no es
 ahí tendría que saltarse el nodo, y entonces habría dos puertas por las que
 mandar al brazo. De ahí tres ausencias que no son olvidos:
 
-- **No hay selector de espacio.** El jog curvilíneo existe en el mensaje
-  `JogStep` y lo usa el mando, pero `_act_jog` conoce `x y z rx ry rz j1..j6` y
-  nada más. Cilíndricas y esféricas no tienen puerta de entrada desde una
-  pantalla.
+- **Sólo cartesianas.** Cilíndricas y esféricas están **congeladas** — ver más
+  abajo.
 - **No hay control de velocidad.** No existe `set_speed`.
 - **No hay diagonales en la cruceta.** Una diagonal son *dos* peticiones de jog,
   y `motion_controller` descarta la segunda si la primera sigue corriendo: el
@@ -296,6 +300,11 @@ mandar al brazo. De ahí tres ausencias que no son olvidos:
 **El paso va en dos casillas**, mm y grados, porque `input_router` lleva dos.
 Una sola obligaría a elegir cuál se está tocando, y equivocarse ahí mueve el
 brazo diez veces lo que se quería. Los multiplicadores escalan las dos a la vez.
+
+**Cada junta va en su caja.** Sueltos en una rejilla, los botones se estiraban
+con la columna y acababan lejos de la J que los nombra: con seis pares en dos
+filas, el ojo no sabe cuál pertenece a cuál. La caja los ata a su etiqueta y la
+línea los separa de la de al lado sin gastar más sitio.
 
 **El jog por junta no es un lujo.** Contra un tope articular la cinemática
 inversa no tiene solución vecina, se rechaza cada incremento cartesiano y el
@@ -343,6 +352,33 @@ mismo autorizó.
 No es modal, por lo mismo que la burbuja de alarmas: el paro tiene que seguir
 siendo un solo clic mientras se espera.
 
+## Cilíndricas y esféricas: congeladas, no borradas
+
+Se implementaron antes de tiempo. El sistema no tiene ni una beta, y sostener
+tres sistemas de coordenadas en cada capa —mensaje, router, controlador e
+interfaz— multiplica por tres el trabajo de cada cambio en la única que se usa
+de verdad. Decisión del usuario el 2026-08-30.
+
+**El código está comentado, no borrado**, con una nota de qué era y para qué
+servía, en:
+
+- `motion_controller`: las cuatro conversiones, `_curvilinear_step`,
+  `_warn_near_axis` y las tres ramas que las llamaban (jog, meta y punto de
+  ruta);
+- `input_router`: los ejes `rho/phi/r/theta` de `_act_jog` y los prefijos
+  `cyl`/`sph` de `_act_move`;
+- aquí: el selector de sistema de esta pestaña.
+
+Las constantes de los mensajes (`JogStep.SPACE_*`, `COORD_*`) siguen **vivas** a
+propósito: son vocabulario, no código, y quitarlas obligaría a recompilar media
+capa para no ganar nada. Lo que se rechaza es usarlas, y se rechaza diciéndolo —
+un delta en `rho` leído como un delta en `x` mandaría el brazo a otro sitio.
+
+Cuando se retome: `base_link` está **sobre** el eje de la cintura, así que el
+ángulo cilíndrico φ *es* el giro de ese eje. Jogear en φ mueve el hombro como el
+mecanismo se mueve de verdad, ρ extiende y retrae, y z sube. Ahí es donde esto
+gana su sitio.
+
 ## El menú Extras
 
 Lo que no es conducir el brazo pero se pide desde aquí. Hoy sólo la **ventana de
@@ -358,6 +394,6 @@ claro cuál se está mirando.
 
 ## Lo que falta
 
-Rutas y herramienta, que hoy son marcadores. Y en movimiento, lo que primero
-tiene que existir en `input_router`: el espacio de jog curvilíneo y la
-velocidad.
+Rutas y herramienta, que hoy son marcadores. Y en movimiento, la orientación
+libre del jog: hoy se pide una pose completa a `/compute_ik`, y eso rechaza
+poses que por posición sí serían alcanzables.

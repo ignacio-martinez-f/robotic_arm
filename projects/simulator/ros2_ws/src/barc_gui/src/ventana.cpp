@@ -166,6 +166,16 @@ void Ventana::construirMenus()
   // Van en grupo exclusivo y marcables, asi que la barra ademas dice en cual se
   // esta. Un selector que no ensena lo seleccionado obliga a mirar el contenido
   // para saber donde estas.
+  // El que esta puesto tiene que VERSE. Un selector que no ensena lo
+  // seleccionado obliga a mirar el contenido para saber donde estas, y con las
+  // pestanas en la misma barra que Archivo o Ayuda no hay ni siquiera una
+  // pestana levantada que lo insinue. Qt no marca solo un QAction checkable en
+  // la barra de menus, asi que se dice por hoja de estilo.
+  menuBar()->setStyleSheet(QStringLiteral(
+      "QMenuBar::item:checked {"
+      "  background: #1d4e89; color: white; border-radius: 3px; }"
+      "QMenuBar::item:checked:selected { background: #2a5fa0; }"));
+
   auto * grupo_contextos = new QActionGroup(this);
   grupo_contextos->setExclusive(true);
   for (int i = 0; i < 4; ++i) {

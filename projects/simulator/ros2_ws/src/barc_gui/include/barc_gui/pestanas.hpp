@@ -7,9 +7,16 @@
 // LO QUE SE OFRECE ES LO QUE input_router SABE HACER, y ni una cosa mas. Su
 // vocabulario es la especificacion de esta ventana: un boton para algo que no
 // esta ahi tendria que saltarse el nodo, y entonces habria dos puertas por las
-// que mandar al brazo. Por eso aqui no hay selector de espacio ni de velocidad
-// -- no existen `set_space` ni `set_speed` -- y por eso el jog curvilineo no
-// aparece: `_act_jog` conoce x, y, z, rx, ry, rz y j1..j6, y nada mas.
+// que mandar al brazo. Por eso aqui no hay control de velocidad -- no existe
+// `set_speed` -- y por eso el jog conoce x, y, z, rx, ry, rz y j1..j6.
+//
+// SOLO CARTESIANAS (2026-08-30). El selector de sistema de coordenadas estuvo
+// aqui y se quito con el resto de lo curvilineo: se implemento antes de tiempo,
+// cuando el sistema no tiene ni una beta, y sostener tres sistemas en cada capa
+// multiplica el trabajo de cada cambio en la unica que se usa. El codigo no se
+// borro -- esta comentado en motion_controller y en input_router, con la nota
+// de para que era -- y `Sistema` sigue existiendo en paneles_estado.hpp porque
+// el panel de posicion lo sabe leer. Lo que no hay es por donde elegirlo.
 
 #ifndef BARC_GUI__PESTANAS_HPP_
 #define BARC_GUI__PESTANAS_HPP_
@@ -59,7 +66,8 @@ private:
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
   void mandarPaso();
   void anunciarModo();
-  /// Renombra los ejes del jog y las casillas de la meta al sistema elegido.
+  /// Pone los nombres y unidades de los ejes. Hoy siempre cartesianas; se
+  /// queda como funcion porque es el sitio donde volvera a haber una eleccion.
   void aplicarSistema();
   void mandarMeta();
   Sistema sistemaElegido() const;
@@ -74,8 +82,6 @@ private:
   QGroupBox * g_metas_ {nullptr};
 
   PanelPosicion * posicion_ {nullptr};
-  QLabel * e_sistema_ {nullptr};
-  SinRueda * sistema_ {nullptr};
 
   QLabel * e_marco_ {nullptr};
   SinRueda * marco_ {nullptr};
