@@ -192,12 +192,12 @@ lo redefine, que es lo que se hace de verdad.
 Por el lanzador del simulador:
 
 ```
-scripts/simulator/launch_simulator.sh --gui-nueva
+scripts/simulator/launch_simulator.sh --gui
 ```
 
-Mientras dure la migración, `sim_gui` sigue siendo la de por defecto: a ésta le
-falta la vista 3D empotrada. El lanzador sólo admite una de cada nodo, así que
-volver a pulsarlo con todo en pie no levanta un segundo sistema.
+Es la de por defecto. `--gui-vieja` levanta `sim_gui` en su lugar, mientras siga
+en el árbol. El lanzador sólo admite una de cada nodo, así que volver a pulsarlo
+con todo en pie no levanta un segundo sistema.
 
 A mano:
 
@@ -217,9 +217,39 @@ haber cambiado de lenguaje: los huecos de las frases pasaron de llevar nombre
 (`{qué}`) a llevar posición (`%1`), y un hueco mal convertido no revienta al
 compilar — revienta al sustituir, en un idioma, delante de quien lo eligió.
 
+## La vista 3D
+
+Un `rviz_common::RenderPanel` dentro del proceso, no un RViz aparte. Las capas
+—rejilla, modelo y árbol de TF— se crean en código; no hay fichero `.rviz` que
+leer, porque uno que ya no lee nadie es una invitación a editarlo y no entender
+por qué no pasa nada.
+
+**Mira, no toca.** La única herramienta montada es `MoveCamera`: ni `Interact`,
+ni metas, ni marcadores interactivos. Una vista desde la que se pudiera
+arrastrar el brazo sería una segunda mano sobre la máquina, saltándose el modo,
+los permisos y el paro.
+
+El árbol de TF se apaga y se enciende con el interruptor de arriba: con seis
+juntas tapa el modelo, y sirve para entender por qué el brazo está donde está,
+no para mirarlo.
+
+Tres cosas que hay que respetar y no se ven leyendo el código:
+
+- `arrancarVista()` va **después** del `show()`. El render necesita una ventana
+  nativa de verdad, y antes de enseñarla no la hay: llamarlo en el constructor
+  deja un panel negro que no se recupera.
+- `soltar()` para el bucle de pintado **antes** de destruir el gestor, y cuelga
+  de `aboutToQuit`, no del destructor. Al revés, cuando Qt empieza a destruir
+  widgets todavía hay un frame a medio dibujar y el proceso muere en el cierre.
+- **No se toca `QT_XCB_GL_INTEGRATION`.** Ponerlo en `none` hacía falta mientras
+  se probaba a empotrar un servidor X anidado; ahora dejaría la vista pintando
+  por software.
+
+El nodo de la vista es propio (`/barc_gui_vista`): RViz lo quiere envuelto en su
+`RosNodeAbstraction`, que se construye el suyo y lo gira en su propio hilo. No
+manda nada, sólo se suscribe.
+
 ## Lo que falta
 
-- La vista 3D empotrada (`rviz_common::RenderPanel`), con un interruptor para
-  el árbol de TF.
-- Las pestañas de movimiento (jog y metas van en el mismo menú), rutas y
-  herramienta.
+Las pestañas de movimiento (jog y metas van en el mismo menú), rutas y
+herramienta.
