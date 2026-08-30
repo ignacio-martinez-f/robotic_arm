@@ -434,8 +434,10 @@ const std::map<std::string, Entrada> & tabla()
       {QStringLiteral("Paso:"),
        QStringLiteral("Step:")}},
     {"mov_paso_ayuda",
-      {QStringLiteral("Multiplica o divide los dos pasos a la vez."),
-       QStringLiteral("Scales both steps at once.")}},
+      {QStringLiteral("Salta al paso lineal diez veces mayor o menor de la "
+       "lista. No toca el angular."),
+       QStringLiteral("Jumps to the linear step ten times larger or smaller in "
+       "the list. Leaves the angular one alone.")}},
     {"mov_punto_pista",
       {QStringLiteral("ruta/punto"),
        QStringLiteral("route/point")}},

@@ -371,6 +371,13 @@ cosa. Los valores y su derivación están en el README de `arm_description`.
 Los valores son **parámetros**, no constantes: el 1/8 es una suposición que
 nadie ha fijado todavía, y el día que se fije la lista cambia sin tocar código.
 
+**Los controles se agrupan por lo que afectan**: primero el paso lineal con sus
+multiplicadores, luego el angular con su unidad, y una raya entre medias. Con los
+cuatro botones seguidos al final no había forma de saber que el ×10 tocaba los
+milímetros y el °/rad los grados. Y el ×10 **sólo** toca el lineal: multiplicar
+por diez un ángulo no significa lo mismo —de 5 a 50 grados hay medio giro de
+muñeca— y la lista angular acaba en 90, así que se pasaba de largo casi siempre.
+
 **El paso vive dentro del Jog, y debajo de los botones.** Se toca una vez y luego
 se pulsa muchas: arriba se llevaba la primera mirada cada vez que se vuelve a la
 pestaña, cuando lo que se busca son las flechas.
@@ -543,6 +550,22 @@ silencio deja al operador creyendo que marcó algo.
 `mode_manager` guarda los tres y publica **el origen ya elegido**, para que quien
 haga cuentas no tenga que indexar nada; con el absoluto activo son tres ceros,
 que es exactamente lo que hay que restar.
+
+## El modo dura lo que dura el movimiento
+
+`motion_controller` esperaba a que el controlador **admitiera** la trayectoria,
+no a que la terminara: `send_goal_async` se completa casi al instante. El estado
+JOG duraba entonces sólo el *linger*, y volvía a REPOSO con el brazo todavía en
+marcha. Con incrementos de un milímetro no se veía —el movimiento acaba antes que
+el linger— y con uno de cien saltaba a la vista. Ahora espera el resultado, con
+un límite de la duración calculada más un margen: un jog que se quedara agarrado
+bloquearía todos los siguientes, y eso es peor que un cartel que se apague pronto.
+
+Medido: **1.97 s en JOG** para un paso de 100 mm.
+
+El jog no lleva la espera posterior que sí lleva la meta. Es un movimiento corto
+y de uno en uno: un cartel de dos segundos detrás de cada incremento chocaría con
+los pasos pequeños, que es como se usa el 90 % del tiempo.
 
 ## Llegar es un estado, no un cartel
 

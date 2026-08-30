@@ -1267,6 +1267,26 @@ class MotionController(Node):
             t0 = time.monotonic()
             while not future.done() and time.monotonic() - t0 < 2.0:
                 time.sleep(0.01)
+
+            # Y AHORA SE ESPERA A QUE TERMINE, no solo a que lo acepten.
+            #
+            # `send_goal_async` se completa cuando el controlador ADMITE la
+            # trayectoria, que es casi al instante. Soltar aqui dejaba el
+            # sistema diciendo JOG solo lo que durase el linger y volviendo a
+            # REPOSO con el brazo todavia en marcha. Con incrementos de un
+            # milimetro no se veia -- el movimiento acaba antes que el linger --
+            # y con uno de cien saltaba a la vista.
+            #
+            # El limite es la duracion calculada mas un margen: si el resultado
+            # no llega, se suelta igual. Un jog que se queda agarrado bloquea
+            # todos los siguientes, y eso es peor que un cartel que se apaga
+            # pronto.
+            handle = future.result() if future.done() else None
+            if handle is not None and getattr(handle, "accepted", False):
+                resultado = handle.get_result_async()
+                t1 = time.monotonic()
+                while not resultado.done() and time.monotonic() - t1 < dt + 2.0:
+                    time.sleep(0.01)
         finally:
             # Counted from the END of the step, not its start: the operator has
             # not let go until the arm has finished the increment they asked for.

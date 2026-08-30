@@ -343,13 +343,19 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   connect(por10_, &QPushButton::clicked, this, [this]() {escalarPaso(10.0);});
   connect(entre10_, &QPushButton::clicked, this, [this]() {escalarPaso(0.1);});
 
+  // AGRUPADOS POR LO QUE AFECTAN, no por tipo de control: primero el paso
+  // lineal con sus multiplicadores, luego el angular con su unidad, y una raya
+  // entre medias. Antes los cuatro botones iban seguidos al final y no habia
+  // forma de saber que el ×10 tocaba los milimetros y el °/rad los grados;
+  // puestos asi no hay que explicarlo.
   auto * fila_paso = new QHBoxLayout();
   fila_paso->setSpacing(3);
   fila_paso->addWidget(e_paso_);
   fila_paso->addWidget(paso_mm_, 1);
-  fila_paso->addWidget(paso_deg_, 1);
   fila_paso->addWidget(por10_);
   fila_paso->addWidget(entre10_);
+  fila_paso->addWidget(rayaVertical());
+  fila_paso->addWidget(paso_deg_, 1);
   fila_paso->addWidget(unidad_);
 
   // El paso va DEBAJO de los botones, no encima. Se toca una vez y luego se
@@ -605,8 +611,11 @@ void PestanaMovimiento::escalarPaso(double factor)
       }
       caja->setCurrentIndex(mejor);
     };
+  // SOLO EL LINEAL. Multiplicar por diez un angulo no significa lo mismo -- de
+  // 5 a 50 grados hay medio giro de muneca -- y ademas la lista angular acaba
+  // en 90, asi que el ×10 se pasaba de largo casi siempre. Los multiplicadores
+  // viven pegados al paso en milimetros por eso.
   saltar(paso_mm_, pasos_mm_, paso_mm_valor_);
-  saltar(paso_deg_, pasos_deg_, paso_deg_grados_);
 }
 
 void PestanaMovimiento::rehacerPasos()
