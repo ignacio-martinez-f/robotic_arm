@@ -66,10 +66,10 @@ private:
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
   void mandarPaso();
   void anunciarModo();
+  void mandarMeta();
   /// Pone los nombres y unidades de los ejes. Hoy siempre cartesianas; se
   /// queda como funcion porque es el sitio donde volvera a haber una eleccion.
   void aplicarSistema();
-  void mandarMeta();
   Sistema sistemaElegido() const;
   void escalarPaso(double factor);
 
@@ -103,17 +103,11 @@ private:
   QLabel * e_eje_b_ {nullptr};
   QLabel * e_eje_c_ {nullptr};
 
-  QLabel * e_meta_[3] {nullptr, nullptr, nullptr};
-  QDoubleSpinBox * meta_[3] {nullptr, nullptr, nullptr};
-  QCheckBox * orientar_ {nullptr};
-  QDoubleSpinBox * rpy_[3] {nullptr, nullptr, nullptr};
-  QLabel * e_camino_ {nullptr};
-  SinRueda * camino_ {nullptr};
-  QPushButton * ir_meta_ {nullptr};
-
-  QLabel * e_punto_ {nullptr};
-  QLineEdit * punto_ {nullptr};
-  QPushButton * ir_ {nullptr};
+  // El grupo de metas se retiro para rehacerlo; hoy solo dice que ira ahi.
+  // El vocabulario que va a usar (`move` y `goto`) esta hecho y probado en
+  // input_router, asi que lo que se rehace es la forma de pedirlo, no lo que
+  // se pide.
+  QLabel * metas_pendiente_ {nullptr};
 
   /// Para no reenviar `set_frame` cuando el desplegable cambia porque el
   /// sistema lo movio: eso seria pedirle que haga lo que ya hizo.

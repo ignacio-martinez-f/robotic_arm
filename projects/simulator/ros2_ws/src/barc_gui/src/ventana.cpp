@@ -2,9 +2,12 @@
 
 #include <QActionGroup>
 #include <QCheckBox>
+#include <QButtonGroup>
 #include <QDateTime>
 #include <QDialog>
 #include <QTabBar>
+#include <QToolButton>
+#include <QWidgetAction>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QFrame>
@@ -171,28 +174,36 @@ void Ventana::construirMenus()
   // pestanas en la misma barra que Archivo o Ayuda no hay ni siquiera una
   // pestana levantada que lo insinue. Qt no marca solo un QAction checkable en
   // la barra de menus, asi que se dice por hoja de estilo.
-  // Hay que describir TAMBIEN el estado normal, no solo el marcado. Con una
-  // sola regla `:checked` el estilo nativo sigue pintando la barra y se lleva
-  // por delante el marcado: se veia el azul mientras el raton estaba encima y
-  // desaparecia al soltar, que es justo lo contrario de lo que hace falta. El
-  // marcado tiene que durar tanto como la pestana que se esta viendo.
-  menuBar()->setStyleSheet(QStringLiteral(
-      "QMenuBar { background: palette(window); }"
-      "QMenuBar::item { padding: 4px 10px; margin: 1px; border-radius: 3px;"
-      "  background: transparent; }"
-      "QMenuBar::item:selected { background: #d6d6d6; }"
-      "QMenuBar::item:pressed { background: #c4c4c4; }"
-      "QMenuBar::item:checked { background: #1d4e89; color: white; }"
-      "QMenuBar::item:checked:selected { background: #2a5fa0; color: white; }"));
-
-  auto * grupo_contextos = new QActionGroup(this);
+  // SON BOTONES, no acciones de menu, y por una razon concreta: la hoja de
+  // estilos de Qt NO admite `:checked` sobre `QMenuBar::item` -- solo
+  // `:selected` y `:pressed` -- asi que un QAction marcable en la barra se
+  // pinta mientras el raton esta encima y se apaga al soltar. Se probo, y era
+  // justo lo contrario de lo que hace falta: el marcado tiene que durar tanto
+  // como la pestana que se esta viendo.
+  //
+  // Un QToolButton dentro de un QWidgetAction se queda en la misma fila que
+  // Archivo o Ayuda y si respeta `:checked`. El marco negro es lo que aguanta
+  // aunque el tema del escritorio se coma el color de fondo.
+  auto * grupo_contextos = new QButtonGroup(this);
   grupo_contextos->setExclusive(true);
   for (int i = 0; i < 4; ++i) {
-    auto * a = menuBar()->addAction(QString());
-    a->setCheckable(true);
-    a->setActionGroup(grupo_contextos);
-    connect(a, &QAction::triggered, this, [this, i]() {ribbon_->setCurrentIndex(i);});
-    contextos_.push_back(a);
+    auto * b = new QToolButton();
+    b->setCheckable(true);
+    b->setAutoRaise(true);
+    b->setFocusPolicy(Qt::NoFocus);
+    b->setStyleSheet(QStringLiteral(
+        "QToolButton { padding: 3px 10px; margin: 1px;"
+        "  border: 1px solid transparent; border-radius: 3px;"
+        "  background: transparent; }"
+        "QToolButton:hover { background: #d6d6d6; }"
+        "QToolButton:checked { background: #1d4e89; color: white;"
+        "  border: 1px solid #000000; font-weight: bold; }"));
+    grupo_contextos->addButton(b, i);
+    connect(b, &QToolButton::clicked, this, [this, i]() {ribbon_->setCurrentIndex(i);});
+    auto * wa = new QWidgetAction(this);
+    wa->setDefaultWidget(b);
+    menuBar()->addAction(wa);
+    contextos_.push_back(b);
   }
   contextos_[0]->setChecked(true);
 

@@ -268,13 +268,16 @@ grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
 selector que no enseña lo seleccionado obliga a mirar el contenido para saber
 dónde estás.
 
-El que está puesto se resalta **mientras dure**: un selector que no enseña lo
-seleccionado obliga a mirar el contenido para saber dónde estás, y con las
-pestañas en la misma barra que Archivo o Ayuda no hay ni siquiera una pestaña
-levantada que lo insinúe. Va por hoja de estilo, y hay que describir **también
-el estado normal**: con una sola regla `:checked` el estilo nativo sigue
-pintando la barra y se lleva el marcado por delante — se veía el azul mientras
-el ratón estaba encima y desaparecía al soltar.
+El que está puesto se resalta **mientras dure**, con fondo y marco negro: un
+selector que no enseña lo seleccionado obliga a mirar el contenido para saber
+dónde estás, y con las pestañas en la misma barra que Archivo o Ayuda no hay ni
+siquiera una pestaña levantada que lo insinúe.
+
+Son **`QToolButton` dentro de un `QWidgetAction`**, no acciones de menú, y por
+una razón concreta: la hoja de estilos de Qt **no admite `:checked` sobre
+`QMenuBar::item`** — sólo `:selected` y `:pressed`. Un `QAction` marcable en la
+barra se pinta mientras el ratón está encima y se apaga al soltar. Se probó, y
+era justo lo contrario de lo que hace falta.
 
 El orden es el del trabajo: cómo está el brazo, moverlo, lo que se le manda
 hacer solo, y con qué. Las que aún no existen están puestas y vacías a
@@ -333,6 +336,22 @@ motivo está en el registro — la misma regla que gobierna el resto de la venta
 Los botones se repiten al mantenerlos pulsados, pero espaciados: repetir más
 rápido que un paso sólo tira peticiones al suelo, porque el controlador descarta
 las que llegan mientras otra corre.
+
+## Metas: retiradas para rehacerlas
+
+El grupo se quitó y queda el sitio con lo que tiene que ofrecer escrito dentro.
+Reservar el hueco evita que al llegar mueva todo lo de arriba, y decirlo en voz
+alta evita que alguien lo busque en otra pestaña.
+
+Lo que va ahí: ir a un punto escrito en coordenadas —con o sin orientación, por
+camino libre o recto— y ir a un punto enseñado por su nombre. **El vocabulario
+ya existe y está probado** (`move` y `goto` en `input_router`); lo que se rehace
+es cómo se pide, no lo que se pide.
+
+Un detalle que merece sobrevivir al rediseño: las casillas de orientación seguían
+a la punta mientras nadie las estuviera usando, y dejaban de moverse solas en
+cuanto se marcaba «orientar». Así la casilla decía cómo está la herramienta
+*ahora*, y pedir un giro era corregir un número en vez de averiguarlo.
 
 ## Reiniciar la capa no es instantáneo
 

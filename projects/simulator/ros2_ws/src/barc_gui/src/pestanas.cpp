@@ -178,64 +178,16 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   col->addWidget(g_juntas_);
 
   // ------------------------------------------------------------------ metas
+  // Retirado para rehacerlo. Queda el sitio y lo que tiene que ofrecer, que es
+  // lo que hace falta para volver a montarlo: reservar el hueco evita que al
+  // llegar mueva todo lo de arriba, y decir en voz alta que va aqui evita que
+  // alguien lo busque en otra pestana.
   g_metas_ = new QGroupBox();
-  auto * cm = new QGridLayout(g_metas_);
-  cm->setHorizontalSpacing(6);
-  cm->setVerticalSpacing(3);
-
-  // Una casilla POR VARIABLE, con su nombre y su unidad delante. Un solo campo
-  // de texto pediria recordar el orden y las unidades, y un numero en el sitio
-  // equivocado no da error: manda el brazo a otro punto.
-  for (int i = 0; i < 3; ++i) {
-    e_meta_[i] = new QLabel();
-    e_meta_[i]->setStyleSheet(QStringLiteral("color: #666;"));
-    meta_[i] = new QDoubleSpinBox();
-    meta_[i]->setDecimals(1);
-    meta_[i]->setRange(-9999.0, 9999.0);
-    meta_[i]->setFocusPolicy(Qt::StrongFocus);
-    cm->addWidget(e_meta_[i], 0, i * 2);
-    cm->addWidget(meta_[i], 0, i * 2 + 1);
-  }
-
-  orientar_ = new QCheckBox();
-  cm->addWidget(orientar_, 1, 0, 1, 2);
-  for (int i = 0; i < 3; ++i) {
-    rpy_[i] = new QDoubleSpinBox();
-    rpy_[i]->setDecimals(1);
-    rpy_[i]->setRange(-180.0, 180.0);
-    rpy_[i]->setSuffix(QStringLiteral(" °"));
-    rpy_[i]->setFocusPolicy(Qt::StrongFocus);
-    rpy_[i]->setEnabled(false);
-    cm->addWidget(rpy_[i], 2, i * 2, 1, 2);
-  }
-  connect(orientar_, &QCheckBox::toggled, this, [this](bool on) {
-      for (auto * c : rpy_) {
-        c->setEnabled(on);
-      }
-    });
-
-  e_camino_ = new QLabel();
-  camino_ = new SinRueda();
-  ir_meta_ = new QPushButton();
-  connect(ir_meta_, &QPushButton::clicked, this, &PestanaMovimiento::mandarMeta);
-  cm->addWidget(e_camino_, 3, 0);
-  cm->addWidget(camino_, 3, 1, 1, 3);
-  cm->addWidget(ir_meta_, 3, 5);
-
-  // El punto ensenado se queda AL LADO, no en su lugar: un nombre sobrevive a
-  // que la pieza se mueva en el banco, y unas coordenadas sobreviven a que
-  // nadie haya ensenado nada todavia. Ninguno reemplaza al otro.
-  e_punto_ = new QLabel();
-  punto_ = new QLineEdit();
-  ir_ = new QPushButton();
-  auto pedir_ir = [this]() {
-      puente_->pedir(QStringLiteral("goto"), punto_->text().trimmed());
-    };
-  connect(ir_, &QPushButton::clicked, this, pedir_ir);
-  connect(punto_, &QLineEdit::returnPressed, this, pedir_ir);
-  cm->addWidget(e_punto_, 4, 0);
-  cm->addWidget(punto_, 4, 1, 1, 4);
-  cm->addWidget(ir_, 4, 5);
+  auto * cm = new QVBoxLayout(g_metas_);
+  metas_pendiente_ = new QLabel();
+  metas_pendiente_->setWordWrap(true);
+  metas_pendiente_->setStyleSheet(QStringLiteral("color: #888;"));
+  cm->addWidget(metas_pendiente_);
   col->addWidget(g_metas_);
 
   col->addStretch(1);
@@ -393,33 +345,6 @@ void PestanaMovimiento::aplicarSistema()
   b_c_mas_->setProperty("eje", QStringLiteral("+") + c);
   b_c_menos_->setProperty("eje", QStringLiteral("-") + c);
 
-  const char * unidades[3] = {e.ua, e.ub, e.uc};
-  const char * nombres[3] = {e.a, e.b, e.c};
-  for (int i = 0; i < 3; ++i) {
-    e_meta_[i]->setText(QString::fromLatin1(nombres[i]));
-    meta_[i]->setSuffix(QString::fromLatin1(unidades[i]));
-  }
-}
-
-void PestanaMovimiento::mandarMeta()
-{
-  // Se compone la misma cadena que se escribiria a mano en la linea de comando.
-  // Un camino distinto para la pantalla seria un segundo vocabulario que
-  // mantener, y el primero en quedarse viejo.
-  QString arg = QStringLiteral("%1:%2,%3,%4")
-    .arg(QString::fromLatin1(prefijoDe(sistemaElegido())))
-    .arg(meta_[0]->value(), 0, 'f', 1)
-    .arg(meta_[1]->value(), 0, 'f', 1)
-    .arg(meta_[2]->value(), 0, 'f', 1);
-  if (orientar_->isChecked()) {
-    arg += QStringLiteral(";rpy:%1,%2,%3")
-      .arg(rpy_[0]->value(), 0, 'f', 1)
-      .arg(rpy_[1]->value(), 0, 'f', 1)
-      .arg(rpy_[2]->value(), 0, 'f', 1);
-  }
-  arg += camino_->currentIndex() == 1
-    ? QStringLiteral(";lin") : QStringLiteral(";ptp");
-  puente_->pedir(QStringLiteral("move"), arg);
 }
 
 void PestanaMovimiento::anunciarModo()
@@ -436,17 +361,11 @@ void PestanaMovimiento::anunciarModo()
 void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
 {
   posicion_->mostrar(tcp);
-  // Las casillas de orientacion siguen a la punta mientras nadie las este
-  // usando: asi dicen como esta la herramienta AHORA, y pedir un giro es
-  // corregir un numero en vez de averiguarlo. En cuanto se marca la casilla
-  // dejan de moverse solas, que es justo cuando alguien las esta escribiendo.
-  if (tcp.valida && !orientar_->isChecked()) {
-    const double v[3] = {tcp.rx, tcp.ry, tcp.rz};
-    for (int i = 0; i < 3; ++i) {
-      const QSignalBlocker b(rpy_[i]);
-      rpy_[i]->setValue(v[i]);
-    }
-  }
+  // NOTA PARA CUANDO SE REHAGAN LAS METAS: las casillas de orientacion seguian
+  // a la punta mientras nadie las estuviera usando, y dejaban de moverse solas
+  // en cuanto se marcaba la casilla de orientar. Asi la casilla decia como esta
+  // la herramienta AHORA y pedir un giro era corregir un numero en vez de
+  // averiguarlo. Merece la pena conservarlo.
 }
 
 void PestanaMovimiento::ponerOrigen(double x, double y, double z, bool puesto)
@@ -491,15 +410,6 @@ void PestanaMovimiento::retraducir()
   // Los desplegables se rellenan aqui y no en el constructor porque su
   // contenido es texto traducible: al cambiar de idioma hay que reescribirlo
   // sin perder lo que estuviera elegido.
-  const int i_cam = camino_->currentIndex();
-  {
-    const QSignalBlocker b(camino_);
-    camino_->clear();
-    camino_->addItem(T("mov_ptp"));
-    camino_->addItem(T("mov_lin"));
-    camino_->setCurrentIndex(i_cam < 0 ? 0 : i_cam);
-  }
-
   g_ajustes_->setTitle(T("grupo_ajustes"));
   g_coords_->setTitle(T("grupo_coordenadas"));
   g_cruceta_->setTitle(T("grupo_jog"));
@@ -507,14 +417,7 @@ void PestanaMovimiento::retraducir()
   g_metas_->setTitle(T("grupo_metas"));
   e_marco_->setText(T("mov_marco"));
   e_paso_->setText(T("mov_paso"));
-  e_punto_->setText(T("mov_ensenado"));
-  punto_->setPlaceholderText(T("mov_punto_pista"));
-  ir_->setText(T("mov_ir"));
-  ir_meta_->setText(T("mov_ir"));
-  orientar_->setText(T("mov_orientacion"));
-  orientar_->setToolTip(T("mov_orientacion_ayuda"));
-  e_camino_->setText(T("mov_camino"));
-  camino_->setToolTip(T("mov_camino_ayuda"));
+  metas_pendiente_->setText(T("metas_pendiente"));
   por10_->setToolTip(T("mov_paso_ayuda"));
   entre10_->setToolTip(T("mov_paso_ayuda"));
   posicion_->retraducir();

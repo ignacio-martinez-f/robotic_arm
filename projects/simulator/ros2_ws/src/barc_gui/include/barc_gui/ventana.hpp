@@ -21,6 +21,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QToolButton>
 #include <QFrame>
 #include <QGroupBox>
 #include <QLabel>
@@ -237,9 +238,9 @@ private:
   QMenu * m_extras_ {nullptr};
   QMenu * m_ayuda_ {nullptr};
   QAction * a_gazebo_ {nullptr};
-  /// Las pestanas viven en la barra de arriba, no en una fila propia. Ver
-  /// construirMenus().
-  std::vector<QAction *> contextos_;
+  /// Las pestanas viven en la barra de arriba, no en una fila propia, y son
+  /// BOTONES y no acciones de menu. Ver construirMenus() para el por que.
+  std::vector<QToolButton *> contextos_;
   QAction * a_salir_ {nullptr};
   QAction * a_acerca_ {nullptr};
   QAction * a_idioma_[kNumIdiomas] {nullptr, nullptr};

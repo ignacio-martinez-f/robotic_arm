@@ -368,6 +368,17 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_ensenado",
       {QStringLiteral("Punto ensenado:"),
        QStringLiteral("Taught point:")}},
+    {"metas_pendiente",
+      {QStringLiteral("Aqui iran las metas: ir a un punto escrito en "
+       "coordenadas, con o sin orientacion y por camino libre o recto (PTP o "
+       "LIN), y ir a un punto ensenado por su nombre (ruta/punto).\n\n"
+       "input_router ya lo entiende -- las acciones `move` y `goto` estan "
+       "hechas y probadas; lo que falta es como se pide desde aqui."),
+       QStringLiteral("Goals will live here: go to a point written as "
+       "coordinates, with or without an orientation and by a free or straight "
+       "path (PTP or LIN), and go to a taught point by name (route/point).\n\n"
+       "input_router already understands this -- the `move` and `goto` actions "
+       "are done and tested; what is missing is how it is asked for here.")}},
     {"grupo_metas",
       {QStringLiteral("Metas"),
        QStringLiteral("Goals")}},
