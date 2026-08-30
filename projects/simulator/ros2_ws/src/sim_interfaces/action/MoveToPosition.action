@@ -33,6 +33,17 @@ geometry_msgs/PoseStamped pose     # TARGET_POSE.
 
 string waypoint_name               # TARGET_WAYPOINT
 
+bool has_orientation               # TARGET_POSE: false means "go there and
+                                   # leave the tool as it is". The same thing a
+                                   # taught point says with its own
+                                   # has_orientation, and it has to mean the
+                                   # same here: an operator typing three numbers
+                                   # is saying where, not how to hold it.
+                                   # Without this the pose carries an
+                                   # orientation whether or not anyone chose
+                                   # one, and an unfilled field would quietly
+                                   # snap the wrist to world-aligned.
+
 # How to read pose.position. Ignored unless target_type is TARGET_POSE.
 # A destination is a point: writing it in cylindrical or spherical coordinates
 # is a matter of which numbers are convenient to type, and it becomes the same

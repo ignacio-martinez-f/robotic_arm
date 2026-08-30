@@ -14,6 +14,7 @@
 #ifndef BARC_GUI__PESTANAS_HPP_
 #define BARC_GUI__PESTANAS_HPP_
 
+#include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -58,6 +59,10 @@ private:
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
   void mandarPaso();
   void anunciarModo();
+  /// Renombra los ejes del jog y las casillas de la meta al sistema elegido.
+  void aplicarSistema();
+  void mandarMeta();
+  Sistema sistemaElegido() const;
   void escalarPaso(double factor);
 
   Puente * puente_ {nullptr};
@@ -69,8 +74,6 @@ private:
   QGroupBox * g_metas_ {nullptr};
 
   PanelPosicion * posicion_ {nullptr};
-  QLabel * e_referencia_ {nullptr};
-  SinRueda * referencia_ {nullptr};
   QLabel * e_sistema_ {nullptr};
   SinRueda * sistema_ {nullptr};
 
@@ -81,6 +84,26 @@ private:
   QDoubleSpinBox * paso_deg_ {nullptr};
   QPushButton * por10_ {nullptr};
   QPushButton * entre10_ {nullptr};
+
+  // El jog y la meta se renombran juntos, porque son el mismo sistema de
+  // coordenadas visto de dos maneras: uno lo recorre y la otra lo escribe.
+  QPushButton * b_a_mas_ {nullptr};
+  QPushButton * b_a_menos_ {nullptr};
+  QPushButton * b_b_mas_ {nullptr};
+  QPushButton * b_b_menos_ {nullptr};
+  QPushButton * b_c_mas_ {nullptr};
+  QPushButton * b_c_menos_ {nullptr};
+  QLabel * e_eje_a_ {nullptr};
+  QLabel * e_eje_b_ {nullptr};
+  QLabel * e_eje_c_ {nullptr};
+
+  QLabel * e_meta_[3] {nullptr, nullptr, nullptr};
+  QDoubleSpinBox * meta_[3] {nullptr, nullptr, nullptr};
+  QCheckBox * orientar_ {nullptr};
+  QDoubleSpinBox * rpy_[3] {nullptr, nullptr, nullptr};
+  QLabel * e_camino_ {nullptr};
+  SinRueda * camino_ {nullptr};
+  QPushButton * ir_meta_ {nullptr};
 
   QLabel * e_punto_ {nullptr};
   QLineEdit * punto_ {nullptr};

@@ -37,6 +37,7 @@ WHAT IT DOES NOT DO
   else.
 """
 
+import math
 import os
 import time
 
@@ -59,6 +60,22 @@ from sim_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryP
 # Validated against this pendant with the `joy` package (NOT joy_linux: it
 # reconnects over Bluetooth and joy_linux does not). Indices are the pad's, so
 # a different pad is a parameter change, not a code change.
+
+
+def _quat_from_rpy(roll, pitch, yaw):
+    """Roll/pitch/yaw a cuaternion. A mano, para no arrastrar otra libreria.
+
+    El orden es el mismo que usa motion_controller al leer un punto ensenado
+    -- Z despues Y despues X -- porque los mismos tres angulos escritos aqui y
+    guardados alli tienen que llevar al brazo al mismo sitio.
+    """
+    cr, sr = math.cos(roll * 0.5), math.sin(roll * 0.5)
+    cp, sp = math.cos(pitch * 0.5), math.sin(pitch * 0.5)
+    cy, sy = math.cos(yaw * 0.5), math.sin(yaw * 0.5)
+    return (sr * cp * cy - cr * sp * sy,
+            cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy,
+            cr * cp * cy + sr * sp * sy)
 
 
 class InputRouter(Node):
@@ -97,9 +114,14 @@ class InputRouter(Node):
         # still goes the unplanned way, straight in JOINT space, so the tool
         # does not travel the straight line the operator is picturing.
         self.declare_parameter("jog_step_warn_mm", 20.0)
+        # Desde donde se miden las coordenadas curvilineas. No se adivina del
+        # estado: `active_frame` dice cual esta puesto ahora, no cual es la base
+        # de la maquina, y son la misma cadena solo por casualidad.
+        self.declare_parameter("base_frame", "base_link")
 
         g = self.get_parameter
         self._sources = list(g("jog_sources").value)
+        self._base_frame = g("base_frame").value
         self._owner_hold = g("owner_hold").value
         self._teach_route = g("teach_route").value
         self._home = list(g("home_position").value)
@@ -407,7 +429,7 @@ class InputRouter(Node):
         return True, f"ruta '{goal.route_name}'"
 
     def _act_jog(self, source, argument=""):
-        """One discrete increment: `+x`, `-z`, `+rx`... optionally `+x:5`.
+        """One discrete increment: `+x`, `-z`, `+rx`, `+rho`... optionally `+x:5`.
 
         The incremental half of jogging, and the one a screen needs: an arrow
         button is a distance, not a speed. Ask for a millimetre and the arm
@@ -423,18 +445,44 @@ class InputRouter(Node):
         and refusing would be deciding for them. If the tool has to travel in a
         straight line, that is a route with a LIN segment, not a jog.
         """
-        axes = {"x": (0, 1), "y": (1, 1), "z": (2, 1),
-                "rx": (0, 0), "ry": (1, 0), "rz": (2, 0),
-                "j1": (0, 2), "j2": (1, 2), "j3": (2, 2),
-                "j4": (3, 2), "j5": (4, 2), "j6": (5, 2)}
+        # name -> (campo, indice, es_lineal, espacio)
+        #
+        # El espacio va EN LA TABLA y no aparte porque el nombre del eje ya lo
+        # dice: nadie escribe `rho` pensando en cartesianas. Asi la pantalla
+        # cambia de sistema cambiando que botones ensena, sin un ajuste mas que
+        # recordar ni un estado que se pueda quedar desincronizado con lo que se
+        # esta mirando.
+        #
+        # `phi` sale una sola vez, en cilindricas, y no es una omision: en
+        # esfericas d_phi con r y theta fijos describe EL MISMO circulo
+        # horizontal que en cilindricas con rho y z fijos. Dos nombres para el
+        # mismo movimiento solo darian dos formas de escribirlo.
+        CART = JogStep.SPACE_CARTESIAN
+        CIL = JogStep.SPACE_CYLINDRICAL
+        ESF = JogStep.SPACE_SPHERICAL
+        JNT = JogStep.SPACE_JOINT
+        axes = {
+            "x": ("lin", 0, True, CART), "y": ("lin", 1, True, CART),
+            "z": ("lin", 2, True, CART),
+            "rx": ("ang", 0, False, CART), "ry": ("ang", 1, False, CART),
+            "rz": ("ang", 2, False, CART),
+            # Curvilineas: las tres componentes viajan en `linear`, con las
+            # unidades que fija JogStep -- [m, rad, m] y [m, rad, rad] -- asi
+            # que el indice y la unidad no van siempre juntos.
+            "rho": ("lin", 0, True, CIL), "phi": ("lin", 1, False, CIL),
+            "r": ("lin", 0, True, ESF), "theta": ("lin", 1, False, ESF),
+        }
+        for n in range(1, 7):
+            axes[f"j{n}"] = ("joint", n - 1, False, JNT)
+
         spec, _, size = argument.strip().lower().partition(":")
         sign = -1.0 if spec.startswith("-") else 1.0
         name = spec.lstrip("+-")
         if name not in axes:
-            return False, ("usa +/- seguido de x y z (mm), rx ry rz (grados) "
+            return False, ("usa +/- seguido de x y z (mm), rx ry rz (grados), "
+                           "rho phi z / r theta phi (curvilineas) "
                            "o j1..j6 (grados de una junta)")
-        idx, kind = axes[name]
-        linear = kind == 1
+        campo, idx, linear, espacio = axes[name]
 
         if size:
             try:
@@ -447,6 +495,14 @@ class InputRouter(Node):
         st = self._state
         if st is None or not st.allow_jog:
             return False, "no se permite mover ahora mismo"
+        # Las curvilineas se definen respecto a la BASE. motion_controller
+        # rechaza una pedida en otro marco -- un radio medido desde la
+        # herramienta no es el radio que nadie quiso decir -- pero lo hace con
+        # un aviso en su log, donde el operador no mira. Se dice aqui, que es
+        # donde se pregunto.
+        if espacio in (CIL, ESF) and st.active_frame != self._base_frame:
+            return False, (f"'{name}' se mide desde la base; cambia el marco a "
+                           f"{self._base_frame} o usa x y z")
         if linear and amount > self._step_warn:
             self._log(EventLog.LEVEL_WARN,
                       f"paso de {amount:.0f} mm: el jog no planifica, asi que el "
@@ -455,21 +511,20 @@ class InputRouter(Node):
         msg = JogStep()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = st.active_frame
+        msg.space = espacio
         value = sign * (amount / 1000.0 if linear
                         else amount * 0.017453292519943295)
 
-        if kind == 2:
+        if campo == "joint":
             # One joint, by name. Nothing about a joint needs a reference frame
             # or an inverse kinematics solution, and it is the only way out of a
             # pose where the cartesian jog has none -- which is why `home` is
             # not the only answer to an arm parked against a stop.
-            msg.space = JogStep.SPACE_JOINT
             deltas = [0.0] * 6
             deltas[idx] = value
             msg.joint_delta = deltas
         else:
-            msg.space = JogStep.SPACE_CARTESIAN
-            setattr(msg.linear if linear else msg.angular,
+            setattr(msg.linear if campo == "lin" else msg.angular,
                     ("x", "y", "z")[idx], value)
 
         if not self._claim("~/ui_action"):
@@ -672,6 +727,115 @@ class InputRouter(Node):
         req.frame_id = ("end_efector" if st.active_frame == "base_link"
                         else "base_link")
         return self._call("set_frame", req)
+
+    def _act_move(self, source, argument=""):
+        """Go to a point written as numbers, in the system it was thought in.
+
+            move cart:100,200,300            mm, absolute in the active frame
+            move cyl:250,45,300              rho mm, phi deg, z mm
+            move sph:400,30,45               r mm, theta deg, phi deg
+            move cart:100,200,300;rpy:0,90,0 and hold the tool like this
+            move cart:100,200,300;lin        straight line instead of the
+                                             default free path
+
+        WHY THIS EXISTS ALONGSIDE `goto`. `goto` reaches a point somebody taught
+        and named, which is what a pendant and a route need. This one reaches a
+        point somebody can measure off a drawing, which is what a screen with
+        numbers on it needs. Neither replaces the other: a name survives the
+        part moving on the bench, and coordinates survive nobody having taught
+        anything yet.
+
+        UNITS ARE THE OPERATOR'S -- mm and degrees -- like the rest of this
+        node's surface. The action underneath speaks metres and radians, and the
+        conversion belongs on this side of the door so that a number typed on a
+        screen means the same as a number typed in a terminal.
+
+        WITHOUT `rpy:` THE TOOL IS LEFT AS IT IS, which is what three numbers
+        mean. It is not a default chosen here: the goal carries has_orientation
+        and motion_controller applies the same rule a taught point gets.
+
+        There is no CIRC. An arc needs a third point to pass through, and a
+        single destination has nowhere to put one -- that is a route with a CIRC
+        segment, and route_manager already models it.
+        """
+        SISTEMAS = {"cart": MoveToPosition.Goal.COORD_CARTESIAN,
+                    "cyl": MoveToPosition.Goal.COORD_CYLINDRICAL,
+                    "sph": MoveToPosition.Goal.COORD_SPHERICAL}
+        # Que componentes son angulos, por sistema. Sin esto, un phi en grados
+        # llegaria abajo como si fueran metros y el brazo se iria a otro sitio
+        # sin que nada avisara.
+        ANGULARES = {"cart": (), "cyl": (1,), "sph": (1, 2)}
+
+        trozos = [t.strip() for t in argument.strip().lower().split(";") if t.strip()]
+        if not trozos:
+            return False, ("hace falta el punto, p.ej. move cart:100,200,300 "
+                           "(tambien cyl: y sph:, en mm y grados)")
+
+        sistema, _, crudo = trozos[0].partition(":")
+        if sistema not in SISTEMAS:
+            return False, f"'{sistema}' no es un sistema; usa cart, cyl o sph"
+        try:
+            nums = [float(v) for v in crudo.split(",")]
+        except ValueError:
+            return False, f"'{crudo}' no son tres numeros separados por comas"
+        if len(nums) != 3:
+            return False, f"hacen falta tres numeros, no {len(nums)}"
+
+        rpy = None
+        recto = False
+        for extra in trozos[1:]:
+            if extra in ("lin", "recto"):
+                recto = True
+            elif extra in ("ptp", "rapid"):
+                recto = False
+            elif extra.startswith("rpy:"):
+                try:
+                    rpy = [float(v) for v in extra[4:].split(",")]
+                except ValueError:
+                    return False, f"'{extra}' no son tres angulos"
+                if len(rpy) != 3:
+                    return False, "rpy pide tres angulos en grados"
+            else:
+                return False, f"no se que es '{extra}'; usa rpy:, lin o ptp"
+
+        st = self._state
+        if st is None or not st.allow_goal:
+            return False, "no se permite mover ahora mismo"
+        if sistema in ("cyl", "sph") and st.active_frame != self._base_frame:
+            return False, (f"{sistema} se mide desde la base; cambia el marco a "
+                           f"{self._base_frame} o usa cart")
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position no responde"
+
+        GRADO = 0.017453292519943295
+        angulares = ANGULARES[sistema]
+        valores = [n * GRADO if i in angulares else n / 1000.0
+                   for i, n in enumerate(nums)]
+
+        goal = MoveToPosition.Goal()
+        goal.target_type = MoveToPosition.Goal.TARGET_POSE
+        goal.coordinates = SISTEMAS[sistema]
+        goal.cartesian_path = recto
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.header.frame_id = st.active_frame
+        (goal.pose.pose.position.x, goal.pose.pose.position.y,
+         goal.pose.pose.position.z) = valores
+
+        goal.has_orientation = rpy is not None
+        if rpy is not None:
+            qx, qy, qz, qw = _quat_from_rpy(*[a * GRADO for a in rpy])
+            goal.pose.pose.orientation.x = qx
+            goal.pose.pose.orientation.y = qy
+            goal.pose.pose.orientation.z = qz
+            goal.pose.pose.orientation.w = qw
+        else:
+            goal.pose.pose.orientation.w = 1.0
+
+        self._goal_cli.send_goal_async(goal)
+        como = "en linea recta" if recto else "por el camino libre"
+        self._log(EventLog.LEVEL_INFO,
+                  f"yendo a {sistema} {crudo} {como}")
+        return True, f"{sistema} {crudo}"
 
     def _act_set_frame(self, source, argument=""):
         """Pick the reference frame by name.

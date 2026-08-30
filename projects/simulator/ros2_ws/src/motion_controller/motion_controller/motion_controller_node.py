@@ -540,6 +540,17 @@ class MotionController(Node):
 
         if req.target_type == MoveToPosition.Goal.TARGET_POSE:
             pose = self._pose_in_cartesian(req)
+            if pose is not None and not req.has_orientation:
+                # "Go there, leave the tool as it is." The same rule a taught
+                # point gets from its own has_orientation, and it has to be the
+                # same rule: otherwise three numbers typed by hand would mean
+                # one thing from a route and another from the screen.
+                cur = self._tcp_pose()
+                if cur is None:
+                    result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
+                    result.message = "no TCP pose to keep the orientation from"
+                    return None
+                pose.pose.orientation = cur.orientation
             if pose is None:
                 result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
                 result.message = f"unknown coordinate system {req.coordinates}"
@@ -602,7 +613,12 @@ class MotionController(Node):
         if req.coordinates == MoveToPosition.Goal.COORD_CARTESIAN:
             return req.pose
 
-        p = req.pose.position
+        # req.pose es un PoseStamped, asi que los numeros estan un nivel mas
+        # adentro. Esto decia `req.pose.position` y reventaba con AttributeError
+        # en cuanto alguien pedia una meta curvilinea: nadie lo hacia -- las
+        # rutas traen puntos ensenados y la pantalla no tenia por donde pedirlo
+        # -- asi que la rama entera era codigo muerto y el fallo no se veia.
+        p = req.pose.pose.position
         if req.coordinates == MoveToPosition.Goal.COORD_CYLINDRICAL:
             xyz = cyl_to_cart(p.x, p.y, p.z)          # rho, phi, z
         elif req.coordinates == MoveToPosition.Goal.COORD_SPHERICAL:
@@ -615,7 +631,7 @@ class MotionController(Node):
         out.header.stamp = req.pose.header.stamp
         out.pose.position.x, out.pose.position.y, out.pose.position.z = (
             float(v) for v in xyz)
-        out.pose.orientation = req.pose.orientation
+        out.pose.orientation = req.pose.pose.orientation
         return out
 
     async def _solve_ik(self, pose_stamped: PoseStamped):
