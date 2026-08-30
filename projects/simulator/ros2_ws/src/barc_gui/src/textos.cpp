@@ -114,15 +114,18 @@ const std::map<std::string, Entrada> & tabla()
     {"ensenando_sufijo",
       {QStringLiteral("ensenando"),
        QStringLiteral("teaching")}},
+    // Una palabra, sin el "EN" delante, y todas dicen ACTIVIDAD. "EN META" se
+    // leia como "llego a la meta" cuando significa justo lo contrario: que va
+    // hacia ella y el brazo se esta moviendo.
     {"modo_idle",
-      {QStringLiteral("EN REPOSO"),
+      {QStringLiteral("REPOSO"),
        QStringLiteral("IDLE")}},
     {"modo_jog",
-      {QStringLiteral("MOVIENDO"),
-       QStringLiteral("JOGGING")}},
+      {QStringLiteral("JOG"),
+       QStringLiteral("JOG")}},
     {"modo_move",
-      {QStringLiteral("EN META"),
-       QStringLiteral("MOVING TO GOAL")}},
+      {QStringLiteral("MOVIENDO"),
+       QStringLiteral("MOVING")}},
     {"modo_auto",
       {QStringLiteral("EJECUTANDO"),
        QStringLiteral("RUNNING")}},
@@ -403,6 +406,17 @@ const std::map<std::string, Entrada> & tabla()
        "path (PTP or LIN), and go to a taught point by name (route/point).\n\n"
        "input_router already understands this -- the `move` and `goto` actions "
        "are done and tested; what is missing is how it is asked for here.")}},
+    {"coord_base",
+      {QStringLiteral("BPos"),
+       QStringLiteral("BPos")}},
+    {"junta_pista",
+      {QStringLiteral("grados"),
+       QStringLiteral("degrees")}},
+    {"junta_ayuda",
+      {QStringLiteral("El angulo al que llevar la junta. Enter para ir; si se "
+       "sale de los limites, se dice cuales son."),
+       QStringLiteral("The angle to send this joint to. Enter to go; if it is "
+       "out of limits, the limits are given.")}},
     {"grupo_metas",
       {QStringLiteral("Metas"),
        QStringLiteral("Goals")}},

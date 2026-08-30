@@ -387,13 +387,29 @@ sus columnas se reparten el ancho sobrante y separaban justo lo que tiene que ir
 junto. Ahora el sobrante se lo queda un stretch al final, que es donde no
 molesta.
 
+**Cada junta lleva su casilla de ángulo.** Los botones mueven un paso; la
+casilla dice *adónde* ir, que es lo que hace falta cuando el número se conoce —
+una postura de un plano, un cero de fabricante— y contarlo a incrementos sería
+hacer la resta a mano. Va por Enter, sin botón: uno por junta serían seis
+botones que no dicen nada que la tecla no diga ya.
+
+**Los límites se comprueban antes de mandar, y se dicen**: `joint_3 llega de
+-29.0 a 67.0 grados; 200.0 se sale`. `input_router` los saca del `/robot_description`
+que publica el sistema, la misma fuente que usa el planificador — unos límites
+copiados a mano en un parámetro se quedan viejos el día que alguien toca el
+modelo. Mandarlo y dejar que falle abajo daría un rechazo sin números, cuando lo
+que el operador necesita saber es hasta dónde puede pedir.
+
 **El jog por junta no es un lujo.** Contra un tope articular la cinemática
 inversa no tiene solución vecina, se rechaza cada incremento cartesiano y el
 brazo *parece congelado* sin motivo visible. Salir de ahí exige un movimiento
 articular, y ésta es la única forma de pedirlo desde la pantalla.
 
-**Dos lecturas de posición, no un selector.** `MPos` es respecto a la máquina y
-`WPos` respecto al cero de trabajo, las dos a la vez. Un selector entre ellas
+**Tres lecturas de posición, no un selector.** `MPos` es respecto al cero
+máquina, `WPos` respecto al cero de trabajo, y `BPos` las coordenadas crudas
+desde el origen de `base_link` — no sirven para operar, pero son las que salen
+en TF, en los mensajes y en los logs, así que cuando algo no cuadra son las que
+hay que poder comparar. Las tres a la vez. Un selector entre ellas
 obligaría a recordar cuál está puesto, y el número se lee igual de bien en los
 dos casos — que es exactamente el problema. Enseñar las dos hace además que
 **PONER CERO se vea**: la segunda línea se pone a cero delante de quien lo pulsó.

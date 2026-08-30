@@ -82,6 +82,8 @@ private:
   QLabel * linea_ {nullptr};
   QLabel * e_trabajo_ {nullptr};
   QLabel * trabajo_ {nullptr};
+  QLabel * e_base_ {nullptr};
+  QLabel * base_ {nullptr};
   QLabel * nota_ {nullptr};
   QLabel * modo_ {nullptr};
   LecturaTcp ultima_;

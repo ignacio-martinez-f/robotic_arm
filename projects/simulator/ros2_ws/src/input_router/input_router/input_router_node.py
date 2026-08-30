@@ -39,6 +39,7 @@ WHAT IT DOES NOT DO
 
 import math
 import os
+from xml.etree import ElementTree
 import time
 
 import yaml
@@ -47,6 +48,9 @@ import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import JointState
+from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
 
 from sim_common.heartbeat import Heartbeat
@@ -122,6 +126,11 @@ class InputRouter(Node):
 
         g = self.get_parameter
         self._sources = list(g("jog_sources").value)
+        self._joints = None
+        # Vacio hasta que llegue el URDF. Sin limites no se inventa ninguno: se
+        # manda y que decida el de abajo, que es peor mensaje pero no una
+        # mentira sobre hasta donde llega la maquina.
+        self._limites = {}
         self._base_frame = g("base_frame").value
         self._owner_hold = g("owner_hold").value
         self._teach_route = g("teach_route").value
@@ -145,6 +154,20 @@ class InputRouter(Node):
         self._jog_pub = self.create_publisher(JogStep, "/jog_step", 10)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
 
+        # DATOS por topics, ordenes por una puerta. Leer no puede poner dos manos
+        # en el brazo, asi que suscribirse a lo que hace falta para VALIDAR
+        # antes de mandar no rompe la regla: la rompe mandar por otro sitio.
+        self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
+                                 callback_group=cb)
+        # El URDF, para sacar los limites de cada junta. Se lee de la MISMA
+        # fuente que usa el planificador: unos limites copiados a mano en un
+        # parametro se quedan viejos el dia que alguien toca el modelo, y el
+        # sintoma seria un movimiento aceptado aqui y rechazado abajo.
+        self.create_subscription(
+            String, "/robot_description", self._on_urdf,
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       reliability=ReliabilityPolicy.RELIABLE),
+            callback_group=cb)
         self.create_subscription(SystemState, "/system_state", self._on_state, 10,
                                  callback_group=cb)
         for topic in self._sources:
@@ -452,6 +475,92 @@ class InputRouter(Node):
                   f"ruta '{goal.route_name}' lanzada"
                   + (" en ciclo" if goal.loop else ""))
         return True, f"ruta '{goal.route_name}'"
+
+    def _on_joints(self, msg):
+        self._joints = msg
+
+    def _on_urdf(self, msg):
+        """Los limites de cada junta, sacados del URDF que publica el sistema.
+
+        Se guardan en radianes, que es como vienen y como viajan; la conversion
+        a grados es cosa de quien los ensena.
+        """
+        try:
+            raiz = ElementTree.fromstring(msg.data)
+        except ElementTree.ParseError as e:
+            self.get_logger().warning(f"no se pudo leer el URDF: {e}")
+            return
+        limites = {}
+        for junta in raiz.findall("joint"):
+            lim = junta.find("limit")
+            nombre = junta.get("name")
+            if lim is None or nombre is None:
+                continue
+            lo, hi = lim.get("lower"), lim.get("upper")
+            if lo is None or hi is None:
+                continue
+            limites[nombre] = (float(lo), float(hi))
+        if limites:
+            self._limites = limites
+            self.get_logger().info(f"limites de {len(limites)} juntas leidos del URDF")
+
+    def _act_joint(self, source, argument=""):
+        """Llevar UNA junta a un angulo: `j3:45`, en grados.
+
+        No es un jog. Un jog dice cuanto moverse y esto dice ADONDE ir, que es
+        lo que hace falta cuando se conoce el numero -- una postura de un plano,
+        un cero de fabricante -- y contarlo a incrementos seria pedirle al
+        operador que haga la resta.
+
+        Va como meta articular: sin cinematica inversa y sin ambiguedad. Las
+        otras cinco juntas se dejan donde estan, leidas de /joint_states, no
+        supuestas: suponerlas moveria cinco juntas para colocar una.
+
+        SE COMPRUEBAN LOS LIMITES AQUI, y se dicen. Mandarlo y dejar que falle
+        abajo da un rechazo sin numeros -- "no se pudo planificar" -- cuando lo
+        que el operador necesita saber es hasta donde puede pedir.
+        """
+        crudo = argument.strip().lower()
+        nombre, _, valor = crudo.partition(":")
+        if not nombre.startswith("j") or not valor:
+            return False, "usa j1..j6 y el angulo, p.ej. j3:45"
+        try:
+            indice = int(nombre[1:])
+        except ValueError:
+            return False, f"'{nombre}' no es una junta; usa j1..j6"
+        try:
+            grados = float(valor)
+        except ValueError:
+            return False, f"'{valor}' no es un angulo"
+
+        msg = self._joints
+        if msg is None or not msg.name:
+            return False, "todavia no se sabe donde estan las juntas"
+        if not 1 <= indice <= len(msg.name):
+            return False, f"no hay junta {indice}; hay {len(msg.name)}"
+
+        st = self._state
+        if st is None or not st.allow_goal:
+            return False, "no se permite mover ahora mismo"
+
+        GRADO = 0.017453292519943295
+        objetivo = grados * GRADO
+        junta = msg.name[indice - 1]
+        lim = self._limites.get(junta)
+        if lim is not None and not lim[0] <= objetivo <= lim[1]:
+            return False, (f"{junta} llega de {lim[0] / GRADO:.1f} a "
+                           f"{lim[1] / GRADO:.1f} grados; {grados:.1f} se sale")
+
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position no responde"
+        destino = list(msg.position)
+        destino[indice - 1] = objetivo
+        goal = MoveToPosition.Goal()
+        goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
+        goal.joint_positions = [float(v) for v in destino]
+        self._goal_cli.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO, f"{junta} a {grados:.1f} grados")
+        return True, f"{junta} a {grados:.1f}"
 
     def _act_jog(self, source, argument=""):
         """One discrete increment: `+x`, `-z`, `+rx`, `+j3`... optionally `+x:5`.

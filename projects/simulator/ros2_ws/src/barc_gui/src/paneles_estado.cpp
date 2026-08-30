@@ -128,6 +128,20 @@ PanelPosicion::PanelPosicion()
   fila_m->addWidget(linea_, 1);
   col->addLayout(fila_m);
 
+  // Y una tercera: las coordenadas crudas, desde el origen de base_link. No
+  // sirven para operar -- base_link esta dentro de la maquina y el brazo no
+  // puede ir ahi -- pero son las que salen en TF, en los mensajes y en los
+  // logs, asi que cuando algo no cuadra son las que hay que poder comparar.
+  auto * fila_b = new QHBoxLayout();
+  fila_b->setSpacing(4);
+  e_base_ = new QLabel();
+  e_base_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+  base_ = new QLabel();
+  base_->setFont(mono(9));
+  base_->setStyleSheet(QStringLiteral("color: #888;"));
+  fila_b->addWidget(e_base_);
+  fila_b->addWidget(base_, 1);
+
   auto * fila_t = new QHBoxLayout();
   fila_t->setSpacing(4);
   e_trabajo_ = new QLabel(QStringLiteral("WPos"));
@@ -137,6 +151,7 @@ PanelPosicion::PanelPosicion()
   fila_t->addWidget(e_trabajo_);
   fila_t->addWidget(trabajo_, 1);
   col->addLayout(fila_t);
+  col->addLayout(fila_b);
 
   // Bajo que marco y en que sistema se leen los numeros de arriba. Informativo:
   // lo elige el menu de movimiento, y aqui solo se dice cual salio elegido.
@@ -222,6 +237,7 @@ QString PanelPosicion::mostrar(const LecturaTcp & tcp)
   if (!tcp.valida) {
     linea_->setText(T("sin_dato"));
     trabajo_->setText(T("sin_dato"));
+    base_->setText(T("sin_dato"));
     nota_->setText(T("sin_transformada"));
     return T("sin_dato");
   }
@@ -233,6 +249,7 @@ QString PanelPosicion::mostrar(const LecturaTcp & tcp)
   const QString maquina = componer(tcp.x - maquina_[0], tcp.y - maquina_[1],
     tcp.z - maquina_[2]);
   linea_->setText(maquina);
+  base_->setText(componer(tcp.x, tcp.y, tcp.z));
 
   if (origen_puesto_) {
     trabajo_->setText(componer(tcp.x - origen_[0], tcp.y - origen_[1],
@@ -252,6 +269,7 @@ QString PanelPosicion::mostrar(const LecturaTcp & tcp)
 void PanelPosicion::retraducir()
 {
   setTitle(T("grupo_posicion"));
+  e_base_->setText(T("coord_base"));
   mostrar(ultima_);
 }
 

@@ -59,8 +59,10 @@ PanelCoordenadas::PanelCoordenadas(Puente * puente)
   rej->setVerticalSpacing(1);
 
   e_posicion_ = new QLabel();
+  e_posicion_->setAlignment(Qt::AlignCenter);
   e_posicion_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
   e_orientacion_ = new QLabel();
+  e_orientacion_->setAlignment(Qt::AlignCenter);
   e_orientacion_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
   rej->addWidget(e_posicion_, 0, 0, 1, 3);
   rej->addWidget(e_orientacion_, 0, 4, 1, 3);
@@ -92,8 +94,14 @@ PanelCoordenadas::PanelCoordenadas(Puente * puente)
     rej->addWidget(unidad, fila, columna + 2);
   }
   rej->addWidget(rayaVertical(), 0, 3, 4, 1);
-  rej->setColumnStretch(7, 1);
-  col->addLayout(rej);
+  // Los dos bloques, centrados en la columna: el hueco sobrante se reparte a
+  // los lados en vez de dejarlo todo a la derecha.
+  auto * centrado = new QHBoxLayout();
+  centrado->setContentsMargins(0, 0, 0, 0);
+  centrado->addStretch(1);
+  centrado->addLayout(rej);
+  centrado->addStretch(1);
+  col->addLayout(centrado);
 
   col->addWidget(rayaHorizontal());
 
@@ -389,10 +397,14 @@ QWidget * PestanaMovimiento::construirCruceta()
   rej->addWidget(hueco, 2, 2);
 
   // Columnas 3..5: la cruceta de X e Y, con la X como eje de simetria.
+  // Los signos de la Y comparten columna con el boton de +X, que es ancho, asi
+  // que se pegan al borde IZQUIERDO de esa celda para quedar tan cerca de su
+  // boton como los de la Z del suyo. Alinear es mas barato que partir la
+  // rejilla en una columna mas, y no descoloca la simetria de la X.
   rej->addWidget(etiqueta(QStringLiteral("Y"), 1), 0, 4);
-  rej->addWidget(signo(QStringLiteral("+")), 1, 5);
+  rej->addWidget(signo(QStringLiteral("+")), 1, 5, Qt::AlignLeft | Qt::AlignVCenter);
   rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+y")), 1, 4);
-  rej->addWidget(signo(QStringLiteral("−")), 3, 5);
+  rej->addWidget(signo(QStringLiteral("−")), 3, 5, Qt::AlignLeft | Qt::AlignVCenter);
   rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-y")), 3, 4);
 
   rej->addWidget(signo(QStringLiteral("−")), 2, 2);
@@ -406,10 +418,12 @@ QWidget * PestanaMovimiento::construirCruceta()
 
 QWidget * PestanaMovimiento::construirRotaciones()
 {
+  // Centradas, como la cruceta: las tres cosas de este grupo comparten eje.
   auto * w = new QWidget();
   auto * fila = new QHBoxLayout(w);
   fila->setContentsMargins(0, 0, 0, 0);
   fila->setSpacing(4);
+  fila->addStretch(1);
   const char * const ejes[3] = {"rx", "ry", "rz"};
   for (int i = 0; i < 3; ++i) {
     if (i > 0) {
@@ -431,6 +445,17 @@ QWidget * PestanaMovimiento::construirRotaciones()
   return w;
 }
 
+QPushButton * PestanaMovimiento::botonJunta(const QString & etiqueta,
+  const QString & eje)
+{
+  auto * b = botonJog(etiqueta, eje);
+  // Mas pequenos que los de la cruceta: son seis pares y ademas llevan casilla
+  // al lado. La cruceta se pulsa mirando el brazo y necesita blanco grande;
+  // estos se pulsan mirando la junta que se quiere colocar.
+  b->setFixedSize(24, 24);
+  return b;
+}
+
 QWidget * PestanaMovimiento::construirJuntas()
 {
   // Esto NO es un lujo. Contra un tope articular la cinematica inversa no tiene
@@ -446,9 +471,14 @@ QWidget * PestanaMovimiento::construirJuntas()
   col->setContentsMargins(0, 0, 0, 0);
   col->setSpacing(4);
 
+  // Tres por fila y CENTRADAS, con la casilla del angulo al lado de sus
+  // botones. Los botones mueven un paso; la casilla dice ADONDE ir, que es lo
+  // que hace falta cuando el numero se conoce -- una postura de un plano, un
+  // cero de fabricante -- y contarlo a incrementos seria hacer la resta a mano.
   for (int terna = 0; terna < 2; ++terna) {
     auto * fila = new QHBoxLayout();
     fila->setSpacing(4);
+    fila->addStretch(1);
     for (int k = 0; k < 3; ++k) {
       const int i = terna * 3 + k + 1;
       const QString eje = QStringLiteral("j%1").arg(i);
@@ -458,8 +488,27 @@ QWidget * PestanaMovimiento::construirJuntas()
       auto * etiqueta = new QLabel(QStringLiteral("J%1").arg(i));
       etiqueta->setStyleSheet(QStringLiteral("color: #444; font-weight: bold;"));
       fila->addWidget(etiqueta);
-      fila->addWidget(botonJog(QStringLiteral("−"), QStringLiteral("-") + eje));
-      fila->addWidget(botonJog(QStringLiteral("+"), QStringLiteral("+") + eje));
+      fila->addWidget(botonJunta(QStringLiteral("−"), QStringLiteral("-") + eje));
+      fila->addWidget(botonJunta(QStringLiteral("+"), QStringLiteral("+") + eje));
+
+      auto * casilla = new QLineEdit();
+      casilla->setFixedWidth(48);
+      casilla->setAlignment(Qt::AlignRight);
+      casilla->setPlaceholderText(T("junta_pista"));
+      casilla->setToolTip(T("junta_ayuda"));
+      // Al pulsar Enter. No hay boton: uno mas por junta serian seis botones
+      // que no dicen nada que la tecla no diga ya. Y se limpia despues, para
+      // que un numero viejo no parezca la posicion actual de la junta.
+      connect(casilla, &QLineEdit::returnPressed, this, [this, casilla, i]() {
+          const QString v = casilla->text().trimmed();
+          if (v.isEmpty()) {
+            return;
+          }
+          puente_->pedir(QStringLiteral("joint"),
+            QStringLiteral("j%1:%2").arg(i).arg(v));
+          casilla->clear();
+        });
+      fila->addWidget(casilla);
     }
     fila->addStretch(1);
     col->addLayout(fila);

@@ -22,6 +22,7 @@
 #define BARC_GUI__PESTANAS_HPP_
 
 #include <QDoubleSpinBox>
+#include <QLineEdit>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
@@ -98,6 +99,8 @@ private:
   QWidget * construirJuntas();
   /// Un boton de jog: pide `jog <signo><eje>` y ya esta.
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
+  /// El boton mas pequeno de las juntas: van seis pares y ademas su casilla.
+  QPushButton * botonJunta(const QString & etiqueta, const QString & eje);
   void mandarPaso();
   void escalarPaso(double factor);
 
