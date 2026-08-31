@@ -678,13 +678,13 @@ void PestanaMovimiento::anadirCamino(QGridLayout * rej)
   rej->addWidget(meta_lin_, 1, 0);
   rej->addWidget(meta_circ_, 2, 0);
 
-  // CIRC ESTA PUESTO Y APAGADO, y eso es a proposito. El sitio es este y la
-  // maqueta no va a moverse cuando llegue; encenderlo antes de que el brazo
-  // sepa hacer un arco daria un boton que se pulsa y no pasa nada, que es peor
-  // que no ofrecerlo. Falta el tipo de camino en la accion, la geometria de
-  // radio y angulo a punto intermedio, y la rama CIRC de Pilz en
-  // motion_controller.
-  meta_circ_->setEnabled(false);
+  // Las dos casillas del arco solo se encienden con el arco elegido. Sueltas
+  // invitan a escribir un radio que no se va a usar, y un numero puesto que no
+  // hace nada es peor que una casilla apagada.
+  connect(meta_circ_, &QRadioButton::toggled, this, [this](bool puesto) {
+      meta_radio_->setEnabled(puesto);
+      meta_angulo_->setEnabled(puesto);
+    });
 }
 
 void PestanaMovimiento::anadirCoordenadas(QGridLayout * rej)
@@ -740,7 +740,7 @@ void PestanaMovimiento::anadirCoordenadas(QGridLayout * rej)
   meta_radio_ = casilla();
   meta_angulo_ = casilla();
   meta_radio_->setEnabled(false);
-  meta_angulo_->setEnabled(false);
+  meta_angulo_->setEnabled(false);   // las enciende elegir el arco
   rej->addWidget(e_circ_r_, 2, 2);
   rej->addWidget(meta_radio_, 2, 3);
   rej->addWidget(e_circ_a_, 2, 4);
@@ -989,6 +989,15 @@ void PestanaMovimiento::mandarMeta()
   }
   if (meta_lin_->isChecked()) {
     arg += QStringLiteral(";lin");
+  } else if (meta_circ_->isChecked()) {
+    // El radio en mm y la ceja en la unidad de ahora, que input_router recibe
+    // en grados como todo lo demas. Los dos con su signo: el del radio elige
+    // arco menor o mayor y el del angulo cual de los dos centros.
+    const QString r = meta_radio_->text().trimmed();
+    bool vale = false;
+    const double a = meta_angulo_->text().trimmed().toDouble(&vale);
+    arg += QStringLiteral(";circ:%1,%2").arg(r.isEmpty() ? QStringLiteral("0") : r)
+      .arg(vale ? unidades().aGrados(a) : 0.0, 0, 'f', 4);
   }
   puente_->pedir(QStringLiteral("move"), arg);
 }
@@ -1226,12 +1235,13 @@ void PestanaMovimiento::retraducir()
   meta_circ_->setText(T("mov_circ"));
   meta_ptp_->setToolTip(T("mov_camino_ayuda"));
   meta_lin_->setToolTip(T("mov_camino_ayuda"));
-  for (QWidget * c : {static_cast<QWidget *>(meta_circ_),
-      static_cast<QWidget *>(meta_radio_), static_cast<QWidget *>(meta_angulo_),
-      static_cast<QWidget *>(e_circ_r_), static_cast<QWidget *>(e_circ_a_)})
-  {
-    c->setToolTip(T("mov_circ_pendiente"));
-  }
+  meta_circ_->setToolTip(T("mov_camino_ayuda"));
+  meta_radio_->setToolTip(T("mov_circ_radio_ayuda"));
+  e_circ_r_->setToolTip(T("mov_circ_radio_ayuda"));
+  meta_angulo_->setToolTip(T("mov_circ_alfa_ayuda"));
+  e_circ_a_->setToolTip(T("mov_circ_alfa_ayuda"));
+  meta_angulo_->setPlaceholderText(unidades().nombre());
+  meta_radio_->setPlaceholderText(QStringLiteral("mm"));
   meta_guardar_->setToolTip(T("mov_guardar_ayuda"));
   puntos_->setToolTip(T("mov_puntos_ayuda"));
   rehacerPuntos();

@@ -448,13 +448,21 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_circ",
       {QStringLiteral("arco (CIRC)"),
        QStringLiteral("arc (CIRC)")}},
-    {"mov_circ_pendiente",
-      {QStringLiteral("Pendiente. Falta el tipo de camino en la accion, pasar "
-       "de radio y angulo a un punto intermedio, y la rama CIRC del "
-       "planificador."),
-       QStringLiteral("Not wired yet. It still needs the path type in the "
-       "action, radius and angle turned into an interim point, and the "
-       "planner's CIRC branch.")}},
+    {"mov_circ_radio_ayuda",
+      {QStringLiteral("Radio del arco, en mm y con signo: positivo es el arco "
+       "corto y negativo el largo. No puede ser menor que la mitad de lo que "
+       "separa el punto de partida del de llegada."),
+       QStringLiteral("Arc radius, in mm and signed: positive is the short arc, "
+       "negative the long one. It cannot be less than half the distance between "
+       "start and end.")}},
+    {"mov_circ_alfa_ayuda",
+      {QStringLiteral("Cuanto se tumba el PLANO del arco respecto de la "
+       "horizontal; 0 es un arco horizontal. El signo elige cual de los dos "
+       "centros simetricos. Los dos puntos ponen un minimo: entre dos alturas "
+       "distintas ningun plano queda horizontal."),
+       QStringLiteral("How far the arc's PLANE tilts from horizontal; 0 is a "
+       "horizontal arc. The sign picks which of the two symmetric centres. The "
+       "two points set a floor: between different heights no plane is level.")}},
     {"mov_punto_ninguno",
       {QStringLiteral("vacio"),
        QStringLiteral("empty")}},

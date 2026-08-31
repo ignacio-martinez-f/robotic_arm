@@ -1,6 +1,46 @@
-# Limits for the Pilz planner
+# Limites cartesianos del planificador Pilz.
+#
+# NO SON LOS DEL ASISTENTE. Los que venian -- 2.25 m/s2 de aceleracion y -5.0 de
+# frenada -- son de un brazo industrial y este no lo es: Pilz reparte la
+# aceleracion de la punta entre las juntas y despues comprueba los limites de
+# cada una, asi que un numero de mas aqui se convierte en un rechazo alli. Medido
+# pidiendo un arco: "Joint acceleration limit of joint_2 violated. Actual joint
+# acceleration is 1.36888, while the limit is 1".
+#
+# DE DONDE SALEN LOS DE AHORA. La junta que ata es J2, el hombro, con 1.0 rad/s2
+# -- una cifra de diseno, del estudio de dimensionado en MATLAB, no un margen de
+# principiante -- y la punta llega a 533 mm de su eje. Una aceleracion tangencial
+# de la punta se traduce en angular dividiendo por ese brazo de palanca, asi que
+# el caso peor es:
+#
+#     max_trans_acc = 1.0 rad/s2 x 0.533 m = 0.53 m/s2
+#
+# Y la velocidad, por lo mismo, con los 2.0944 rad/s de J2:
+#
+#     2.0944 x 0.533 = 1.12 m/s, asi que 1.0 se queda por debajo y se deja.
+#
+# Es el caso peor a proposito: cerca de la base el brazo de palanca es menor y
+# sobra margen, pero un limite que solo vale en las posturas comodas no es un
+# limite.
+#
+# LO QUE ESTE NUMERO NO CUBRE. Solo mira la aceleracion a lo largo del camino.
+# En una curva hay ademas la centripeta, v2/R, que no depende de el sino de la
+# velocidad y del radio, y en un arco cerrado pesa mas. Medido con un arco mayor
+# de 60 mm de radio: la frenada de J3 sale -1.38 rad/s2 contra su limite de -1, y
+# bajar este numero de 0.53 a 0.33 no lo cambio -- solo cambio de junta. Ese
+# arco no cabe en el brazo a la velocidad por defecto, y quien lo para es Pilz
+# comprobando las juntas, que es donde tiene que pararse.
+#
+# Asi que esto es un primer filtro, no la red de seguridad: Pilz revisa despues
+# junta por junta y rechaza lo que no cabe. Por eso se deja en la cota
+# geometrica y no en un numero mas bajo elegido para que un caso extremo pase.
+#
+# La frenada, igual que la aceleracion. Antes estaba en -5.0, diez veces mayor:
+# frenar tambien es acelerar para una junta y el motor no distingue el signo. Y
+# ojo, la escala de cada peticion NO la toca: medido, el mismo arco con escala
+# 0.2 y con 0.08 da exactamente la misma deceleracion.
 cartesian_limits:
   max_trans_vel: 1.0
-  max_trans_acc: 2.25
-  max_trans_dec: -5.0
+  max_trans_acc: 0.53
+  max_trans_dec: -0.53
   max_rot_vel: 1.57

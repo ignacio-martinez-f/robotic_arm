@@ -33,7 +33,7 @@ TEST(Textos, no_se_perdio_ninguna_al_portar)
   //
   // Si esto baja, algo se quedo por el camino; si sube, se anadio a proposito
   // y toca actualizar el numero.
-  EXPECT_EQ(barc_gui::tabla().size(), 183u);
+  EXPECT_EQ(barc_gui::tabla().size(), 184u);
 }
 
 TEST(Textos, cambiar_de_idioma_cambia_el_texto)

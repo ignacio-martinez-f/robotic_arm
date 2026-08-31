@@ -1094,12 +1094,28 @@ class InputRouter(Node):
                 return False, f"'{suelto}' no es un numero"
 
         rpy = None
-        recto = False
+        camino = MoveToPosition.Goal.PATH_PTP
+        arco = None
         for extra in trozos[1:]:
             if extra in ("lin", "recto"):
-                recto = True
+                camino = MoveToPosition.Goal.PATH_LIN
             elif extra in ("ptp", "rapid"):
-                recto = False
+                camino = MoveToPosition.Goal.PATH_PTP
+            elif extra.startswith("circ:"):
+                # `circ:R,A` -- radio en mm y ceja en grados, los dos con signo.
+                # El radio positivo es el arco menor y el negativo el mayor, como
+                # la R del G-code; el signo del angulo elige cual de los dos
+                # centros simetricos.
+                trozos_arco = extra[5:].split(",")
+                if len(trozos_arco) != 2:
+                    return False, "circ pide radio y angulo: circ:150,0"
+                try:
+                    arco = [float(v.strip()) for v in trozos_arco]
+                except ValueError:
+                    return False, f"'{extra[5:]}' no son dos numeros"
+                if abs(arco[0]) < 1e-6:
+                    return False, "el radio del arco no puede ser cero"
+                camino = MoveToPosition.Goal.PATH_CIRC
             elif extra.startswith("rpy:"):
                 trozos_rpy = extra[4:].split(",")
                 if len(trozos_rpy) != 3:
@@ -1115,7 +1131,8 @@ class InputRouter(Node):
                     except ValueError:
                         return False, f"'{suelto}' no es un angulo"
             else:
-                return False, f"no se que es '{extra}'; usa rpy:, lin o ptp"
+                return False, (f"no se que es '{extra}'; usa rpy:, lin, ptp "
+                               "o circ:radio,angulo")
 
         st = self._state
         if st is None or not st.allow_goal:
@@ -1144,7 +1161,10 @@ class InputRouter(Node):
         goal = MoveToPosition.Goal()
         goal.target_type = MoveToPosition.Goal.TARGET_POSE
         goal.coordinates = SISTEMAS[sistema]
-        goal.cartesian_path = recto
+        goal.path_type = camino
+        if arco is not None:
+            goal.arc_radius = arco[0] / 1000.0
+            goal.arc_tilt = arco[1] * GRADO
         goal.pose.header.stamp = self.get_clock().now().to_msg()
         goal.pose.header.frame_id = st.active_frame
 
@@ -1182,7 +1202,9 @@ class InputRouter(Node):
         goal.pose.pose.orientation.w = qw
 
         self._goal_cli.send_goal_async(goal)
-        como = "en linea recta" if recto else "por el camino libre"
+        como = {MoveToPosition.Goal.PATH_LIN: "en linea recta",
+                MoveToPosition.Goal.PATH_CIRC: "por un arco",
+                }.get(camino, "por el camino libre")
         self._log(EventLog.LEVEL_INFO,
                   f"yendo a {sistema} {crudo} {como}")
         return True, f"{sistema} {crudo}"

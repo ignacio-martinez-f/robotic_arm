@@ -75,11 +75,36 @@ uint8 coordinates
 float64 velocity_scaling           # (0, 1]
 float64 acceleration_scaling       # (0, 1]
 
-bool cartesian_path                # true  -> keep the TCP on a straight line
-                                   # false -> free planning, may swing wide
-                                   # Straight-line motion can fail where free
-                                   # planning succeeds; that is the trade the
-                                   # caller is making.
+# HOW to get there, in the industrial vocabulary, planned by Pilz.
+#
+# This replaces the old `cartesian_path` bool, which nobody read: input_router
+# set it and motion_controller never looked, so "straight" planned a free path
+# and the log said otherwise. Three values instead of two, because an arc is a
+# third kind of motion and not a flavour of the other two.
+#
+# LIN and CIRC can fail where PTP succeeds: a straight line between two
+# reachable points may itself be unreachable, and they do not look for
+# alternatives. That strictness is the point of asking for them.
+uint8 PATH_PTP=0                   # free path, the fast default
+uint8 PATH_LIN=1                   # the TCP travels in a straight line
+uint8 PATH_CIRC=2                  # the TCP travels along an arc
+uint8 path_type
+
+# CIRC only. Start and end are known -- where the arm is, and `pose` -- and
+# those two plus a radius still leave a whole family of circles, all the ones
+# that turn around the chord. The tilt picks one.
+#
+# A CNC does not need this because the plane is modal (G17/G18/G19); here the
+# TCP moves in three dimensions, so the plane has to be said out loud. The signs
+# close what is left, the same way G-code does it with the sign of R.
+float64 arc_radius                 # [m] SIGNED: + minor arc, - major arc.
+                                   # Must be at least half the chord.
+float64 arc_tilt                   # [rad] SIGNED: how far the arc's PLANE is
+                                   # tilted from horizontal; 0 is a horizontal
+                                   # arc, which is what G17 G2/G3 draws. The
+                                   # sign picks which of the two symmetric
+                                   # centres. The chord itself sets a floor: a
+                                   # tilted chord admits no horizontal plane.
 
 ---
 # =========================== RESULT ===========================

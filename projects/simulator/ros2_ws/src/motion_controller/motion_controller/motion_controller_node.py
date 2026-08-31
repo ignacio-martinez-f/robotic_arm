@@ -66,7 +66,7 @@ from geometry_msgs.msg import Pose, PoseStamped
 from moveit_msgs.action import MoveGroup, MoveGroupSequence
 from moveit_msgs.msg import MotionSequenceItem, MotionSequenceRequest
 from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
-                             RobotState)
+                             PositionConstraint, RobotState)
 from moveit_msgs.srv import GetPositionIK
 from rclpy.duration import Duration as RclDuration
 from sensor_msgs.msg import JointState
@@ -185,6 +185,98 @@ def matrix_to_quat(m):
 #         return 0.0, 0.0, 0.0
 #     return r, math.acos(max(-1.0, min(1.0, p[2] / r))), math.atan2(p[1], p[0])
 # ------------------------------- fin del bloque congelado --------------------
+
+
+def punto_intermedio(p0, p1, radio, alfa):
+    """El punto por el que pasa el arco, o un motivo por el que no lo hay.
+
+    Devuelve (punto, None) o (None, motivo).
+
+    `radio` viene FIRMADO, como la R del G-code: positivo es el arco menor y
+    negativo el mayor. `alfa` es la inclinacion del PLANO del arco respecto de la
+    horizontal, y su signo elige cual de los dos centros simetricos.
+
+    POR QUE HACE FALTA ALFA. Con el principio y el final ya fijados, un radio
+    deja una familia entera de circunferencias: todas las que giran alrededor de
+    la cuerda. La inclinacion del plano elige una. Un CNC no lo necesita porque
+    el plano es modal -- G17, G18, G19 -- y aqui la punta se mueve en las tres
+    dimensiones, asi que el plano hay que decirlo.
+
+    Se resuelve entero aqui y sale un PUNTO INTERMEDIO, que es lo que Pilz sabe
+    recibir. Asi lo ambiguo se convierte en lo inequivoco en un solo sitio, y lo
+    que viaja por el sistema es ya un punto por el que se pasa.
+    """
+    p0 = np.asarray(p0, dtype=float)
+    p1 = np.asarray(p1, dtype=float)
+    cuerda = p1 - p0
+    largo = float(np.linalg.norm(cuerda))
+    if largo < 1e-6:
+        return None, "el arco empieza y acaba en el mismo punto", None
+
+    r = abs(radio)
+    if r < largo / 2.0 - 1e-9:
+        return None, (f"el radio no da: con {largo * 1000:.0f} mm entre los dos "
+                      f"puntos hace falta al menos {largo * 500:.0f} mm"), None
+
+    c = cuerda / largo
+    medio = (p0 + p1) / 2.0
+    # Media cuerda y el radio son los catetos; lo que queda es cuanto se separa
+    # el centro del medio de la cuerda.
+    d = math.sqrt(max(0.0, r * r - (largo / 2.0) ** 2))
+
+    # Una base ortonormal con la cuerda de primer eje. El vector de arranque se
+    # elige lejos de la cuerda para que el producto vectorial no salga diminuto.
+    lejos = np.array([1.0, 0.0, 0.0]) if abs(c[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    e1 = np.cross(c, lejos)
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(c, e1)          # c, e1, e2 a derechas
+
+    # El plano del arco lo forman la cuerda y u(phi), y su normal es n = c x u.
+    # Con u = cos(phi) e1 + sin(phi) e2 sale n = cos(phi) e2 - sin(phi) e1, asi
+    # que la inclinacion pedida es una ecuacion en phi:
+    #     n . z = a cos(phi) + b sin(phi) = cos(alfa)
+    z = np.array([0.0, 0.0, 1.0])
+    a = float(np.dot(e2, z))
+    b = -float(np.dot(e1, z))
+    amplitud = math.hypot(a, b)
+
+    # LA CUERDA LIMITA CUANTO PUEDE TUMBARSE EL PLANO, porque el plano tiene que
+    # contenerla: una cuerda inclinada no admite un plano horizontal, y una
+    # vertical solo admite planos de canto. Se dice el minimo posible en vez de
+    # un "no se puede" seco.
+    objetivo = math.cos(abs(alfa))
+    minimo = math.degrees(math.acos(min(1.0, amplitud)))
+    nota = None
+
+    # SI LO PEDIDO SE QUEDA JUSTO POR DEBAJO DEL MINIMO, se sube al minimo y se
+    # dice. El brazo nunca esta exactamente donde cree: pedir un arco horizontal
+    # entre dos puntos que difieren un milimetro en Z da un minimo de un grado, y
+    # negarse por eso seria negarse por el error de asentamiento y no por lo que
+    # se pidio. Pasado un margen, el plano inclinado ya no es ruido sino la
+    # geometria de los dos puntos, y entonces se dice que no.
+    if objetivo > amplitud + 1e-9 and minimo - math.degrees(abs(alfa)) <= 5.0:
+        nota = (f"el plano del arco no puede bajar de {minimo:.1f} grados con "
+                f"estos dos puntos; se usa ese")
+        objetivo = amplitud
+
+    if amplitud < 1e-9:
+        if objetivo > 1e-6:
+            return None, (f"con estos dos puntos el plano del arco solo puede "
+                          f"quedar vertical ({minimo:.0f} grados)"), None
+        phi = 0.0 if alfa >= 0.0 else math.pi
+    else:
+        if objetivo > amplitud + 1e-9:
+            return None, (f"con estos dos puntos el plano del arco no puede bajar "
+                          f"de {minimo:.0f} grados sobre la horizontal"), None
+        phi0 = math.atan2(b, a)
+        delta = math.acos(max(-1.0, min(1.0, objetivo / amplitud)))
+        phi = phi0 + (delta if alfa >= 0.0 else -delta)
+    u = math.cos(phi) * e1 + math.sin(phi) * e2
+
+    # u apunta del medio de la cuerda AL CENTRO. El medio del arco menor cae al
+    # otro lado del medio de la cuerda; el del mayor, mas alla del centro.
+    paso = (d - r) if radio >= 0.0 else (d + r)
+    return medio + paso * u, None, nota
 
 
 def matrix_to_rpy(m):
@@ -328,6 +420,11 @@ class MotionController(Node):
         self._jog_max_jump = g("jog_max_joint_jump").value
         self._urdf = {}
         self._fin = ExecutionState.ENDED_NONE
+        # El punto intermedio del arco de la meta en curso. Se resuelve al
+        # decidir el destino -- que es donde se conoce el pose -- y lo lee el
+        # planificador. El nodo atiende una meta cada vez, asi que no hay dos
+        # arcos vivos a la vez; igual que _jog_why.
+        self._arco = None
         self._hombro = None
         self._alcance = 0.0
         self._joint_names = list(g("joint_names").value)
@@ -580,6 +677,7 @@ class MotionController(Node):
         result = MoveToPosition.Result()
         self._pb_stop = False
         self._pb_paused.set()
+        self._arco = None
         try:
             targets = await self._resolve_targets(req, result)
             if targets is None:
@@ -682,6 +780,31 @@ class MotionController(Node):
                 result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
                 result.message = await self._por_que_no_llega(req, pose)
                 return None
+
+            # EL ARCO, DESPUES DE SABER QUE SE LLEGA. Primero se comprueba el
+            # destino y luego como ir: al reves, un punto inalcanzable se
+            # reportaria como un problema de radio.
+            if req.path_type == MoveToPosition.Goal.PATH_CIRC:
+                desde = self._tcp_pose()
+                if desde is None:
+                    result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
+                    result.message = "no hay lectura del TCP para empezar el arco"
+                    return None
+                medio, mal, nota = punto_intermedio(
+                    [desde.position.x, desde.position.y, desde.position.z],
+                    [pose.pose.position.x, pose.pose.position.y,
+                     pose.pose.position.z],
+                    req.arc_radius, req.arc_tilt)
+                if medio is None:
+                    result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
+                    result.message = mal
+                    return None
+                if nota:
+                    # El arco sale, pero no exactamente como se pidio. Callarlo
+                    # dejaria un plano distinto del que se escribio sin que nada
+                    # lo dijera.
+                    self._log(EventLog.LEVEL_WARN, nota)
+                self._arco = medio
             return joints
 
         if req.target_type == MoveToPosition.Goal.TARGET_WAYPOINT:
@@ -789,6 +912,30 @@ class MotionController(Node):
             return None
         return [got[n] for n in self._joint_names]
 
+    def _restriccion_arco(self, medio):
+        """El punto intermedio, en la forma en la que Pilz lo espera.
+
+        No viaja como un campo propio sino dentro de `path_constraints`, con el
+        nombre "interim" diciendo que es un punto por el que se pasa y no el
+        centro. Es la unica manera de darselo, y sin el CIRC se rechaza: es lo
+        que le faltaba al CIRC de las rutas, que nombraba el planificador y
+        nunca le mandaba el punto.
+        """
+        c = Constraints()
+        c.name = "interim"
+        pc = PositionConstraint()
+        pc.header.frame_id = self._base
+        pc.link_name = self._tip
+        pose = Pose()
+        pose.position.x = float(medio[0])
+        pose.position.y = float(medio[1])
+        pose.position.z = float(medio[2])
+        pose.orientation.w = 1.0
+        pc.constraint_region.primitive_poses = [pose]
+        pc.weight = 1.0
+        c.position_constraints = [pc]
+        return c
+
     async def _plan_and_move(self, req, targets):
         if not self._move_client.wait_for_server(timeout_sec=3.0):
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group not available"
@@ -811,6 +958,20 @@ class MotionController(Node):
             jc.weight = 1.0
             c.joint_constraints.append(jc)
         goal.request.goal_constraints = [c]
+
+        # EL TIPO DE CAMINO SE HONRA. Antes no: `cartesian_path` lo ponia
+        # input_router y aqui no lo leia nadie, asi que "recto" planificaba libre
+        # y el registro decia lo contrario. PTP se deja al planificador de
+        # siempre; recto y arco son de Pilz, que es quien sabe de rectas y
+        # circunferencias en el espacio de la herramienta.
+        if req.path_type in (MoveToPosition.Goal.PATH_LIN,
+                             MoveToPosition.Goal.PATH_CIRC):
+            goal.request.pipeline_id = "pilz_industrial_motion_planner"
+            goal.request.planner_id = (
+                "LIN" if req.path_type == MoveToPosition.Goal.PATH_LIN else "CIRC")
+        if req.path_type == MoveToPosition.Goal.PATH_CIRC:
+            goal.request.path_constraints = self._restriccion_arco(self._arco)
+
         goal.planning_options.plan_only = False
 
         handle = await self._move_client.send_goal_async(goal)
@@ -835,6 +996,21 @@ class MotionController(Node):
         if val in (MoveItErrorCodes.PLANNING_FAILED,
                    MoveItErrorCodes.INVALID_MOTION_PLAN,
                    MoveItErrorCodes.NO_IK_SOLUTION):
+            # CON UN CAMINO IMPUESTO, EL DESTINO NO ES LA CULPA. Ya se comprobo
+            # antes que se alcanza; lo que no cabe es la forma de llegar. Recto y
+            # arco no buscan alternativas -- esa rigidez es para lo que se piden
+            # -- asi que lo util es decir que se puede soltar: la velocidad, el
+            # radio, o el camino entero.
+            if req.path_type == MoveToPosition.Goal.PATH_LIN:
+                return (False, MoveToPosition.Result.ERROR_NO_PLAN,
+                        "el destino se alcanza, pero no en linea recta: el camino "
+                        "recto se sale de los limites de alguna junta. Prueba con "
+                        "camino libre")
+            if req.path_type == MoveToPosition.Goal.PATH_CIRC:
+                return (False, MoveToPosition.Result.ERROR_NO_PLAN,
+                        "el destino se alcanza, pero no por ese arco: la curva "
+                        "pide a alguna junta mas de lo que da. Prueba con un radio "
+                        "mayor, con el arco corto, o con camino libre")
             return False, MoveToPosition.Result.ERROR_NO_PLAN, f"planning failed ({val})"
         return (False, MoveToPosition.Result.ERROR_EXECUTION_FAILED,
                 f"execution failed ({val})")
@@ -1098,6 +1274,14 @@ class MotionController(Node):
                 jc.weight = 1.0
                 c.joint_constraints.append(jc)
             item.req.goal_constraints = [c]
+
+            # Y EL PUNTO INTERMEDIO, si el tramo es un arco. Estaba en el mensaje
+            # y route_manager lo leia del fichero, pero aqui no se mandaba: Pilz
+            # recibia un CIRC sin por donde pasar y lo rechazaba, asi que ningun
+            # arco de ninguna ruta ha llegado a volar.
+            if s.motion_type == RouteStep.MOTION_CIRC:
+                item.req.path_constraints = self._restriccion_arco(
+                    [s.aux_position.x, s.aux_position.y, s.aux_position.z])
 
             # The LAST item of a sequence must not blend: there is no following
             # motion to blend into, and Pilz rejects the sequence if it does.
