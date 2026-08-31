@@ -115,6 +115,17 @@ PanelCoordenadas::PanelCoordenadas(Puente * puente)
   centrado->addStretch(1);
   col->addLayout(centrado);
 
+  // Los angulos de junta, en UNA linea y debajo de las coordenadas. Es la
+  // tercera forma de decir donde esta el brazo -- posicion, orientacion y
+  // configuracion -- y la unica que dice CUAL de las infinitas maneras de
+  // llegar al mismo punto esta usando. En una linea porque aqui solo hace
+  // falta el numero; el detalle por junta, con su encoder, esta en estado.
+  juntas_ = new QLabel();
+  juntas_->setFont(mono(9));
+  juntas_->setStyleSheet(QStringLiteral("color: #555;"));
+  juntas_->setAlignment(Qt::AlignCenter);
+  col->addWidget(juntas_);
+
   col->addWidget(rayaHorizontal());
 
   // El espacio de trabajo, aqui, porque es donde se ven sus numeros. ELEGIR NO
@@ -154,6 +165,23 @@ void PanelCoordenadas::ponerTcp(const LecturaTcp & tcp)
 {
   tcp_ = tcp;
   pintar();
+}
+
+void PanelCoordenadas::ponerJuntas(const LecturaJuntas & juntas)
+{
+  ultimas_juntas_ = juntas;
+  if (juntas.isEmpty()) {
+    juntas_->setText(T("sin_juntas"));
+    return;
+  }
+  QStringList trozos;
+  for (const auto & j : juntas) {
+    QString corto = j.nombre;
+    corto.replace(QLatin1String("joint_"), QLatin1String("J"));
+    trozos << QStringLiteral("%1 %2").arg(corto)
+      .arg(unidades().mostrar(j.grados), 0, 'f', unidades().decimales());
+  }
+  juntas_->setText(trozos.join(QStringLiteral("   ")));
 }
 
 void PanelCoordenadas::actualizar(const sim_interfaces::msg::SystemState & estado)
@@ -215,6 +243,7 @@ void PanelCoordenadas::retraducir()
   e_posicion_->setText(T("coord_posicion"));
   e_orientacion_->setText(T("coord_orientacion"));
   e_espacio_->setText(T("espacio_trabajo"));
+  ponerJuntas(ultimas_juntas_);
   for (int i = 3; i < 6; ++i) {
     unidad_[i]->setText(unidades().nombre());
   }
@@ -658,6 +687,11 @@ void PestanaMovimiento::rehacerPasos()
 void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
 {
   coords_->ponerTcp(tcp);
+}
+
+void PestanaMovimiento::ponerJuntas(const LecturaJuntas & juntas)
+{
+  coords_->ponerJuntas(juntas);
 }
 
 void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & estado)

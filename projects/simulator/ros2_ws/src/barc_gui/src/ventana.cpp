@@ -582,6 +582,7 @@ void Ventana::verAlarmaBloqueante()
 void Ventana::alRecibirJuntas(barc_gui::LecturaJuntas juntas)
 {
   juntas_->actualizar(juntas);
+  movimiento_->ponerJuntas(juntas);
 }
 
 void Ventana::alRecibirTcp(barc_gui::LecturaTcp tcp)

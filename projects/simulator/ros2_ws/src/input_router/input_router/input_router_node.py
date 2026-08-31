@@ -687,6 +687,28 @@ class InputRouter(Node):
             # or an inverse kinematics solution, and it is the only way out of a
             # pose where the cartesian jog has none -- which is why `home` is
             # not the only answer to an arm parked against a stop.
+            #
+            # SE COMPRUEBA EL LIMITE ANTES DE MANDARLO, y esto arreglo un fallo
+            # que se veia: contra un tope, el jog articular no decia nada -- el
+            # cartesiano al menos falla en la IK y lo cuenta -- y seguir
+            # pulsando mandaba una y otra vez una posicion imposible. El
+            # controlador la aceptaba, no la alcanzaba, y devolvia un fallo de
+            # ejecucion que dejaba la simulacion trabada.
+            #
+            # Los limites son los del URDF, los mismos que usa `joint`. Sin
+            # ellos -- si el URDF no ha llegado todavia -- se manda igual: es
+            # peor mensaje, pero no una mentira sobre hasta donde llega.
+            jog_msg = self._joints
+            if jog_msg is not None and idx < len(jog_msg.position):
+                nombre_junta = jog_msg.name[idx]
+                lim = self._limites.get(nombre_junta)
+                destino = jog_msg.position[idx] + value
+                if lim is not None and not lim[0] <= destino <= lim[1]:
+                    GRADO = 0.017453292519943295
+                    return False, (
+                        f"{nombre_junta} esta en su tope: llega de "
+                        f"{lim[0] / GRADO:.1f} a {lim[1] / GRADO:.1f} grados y "
+                        f"esta en {jog_msg.position[idx] / GRADO:.1f}")
             deltas = [0.0] * 6
             deltas[idx] = value
             msg.joint_delta = deltas

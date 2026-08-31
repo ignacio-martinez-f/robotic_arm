@@ -58,6 +58,11 @@ public:
   explicit PanelCoordenadas(Puente * puente);
 
   void ponerTcp(const LecturaTcp & tcp);
+  /// Los angulos de las juntas, en una linea. No sustituye al panel de la
+  /// pestana de estado: alli va cada una con su encoder y su holgura, aqui
+  /// solo el numero, porque al mover interesa saber donde estan sin cambiar
+  /// de pestana.
+  void ponerJuntas(const LecturaJuntas & juntas);
   /// El espacio activo y su origen, tal como los dice el sistema.
   void actualizar(const sim_interfaces::msg::SystemState & estado);
   void retraducir();
@@ -74,6 +79,8 @@ private:
   QLabel * e_espacio_ {nullptr};
   SinRueda * espacio_ {nullptr};
   QLabel * aviso_ {nullptr};
+  QLabel * juntas_ {nullptr};
+  LecturaJuntas ultimas_juntas_;
 
   LecturaTcp tcp_;
   double origen_[3] {0.0, 0.0, 0.0};
@@ -94,6 +101,7 @@ public:
 
   void actualizar(const sim_interfaces::msg::SystemState & estado);
   void ponerTcp(const LecturaTcp & tcp);
+  void ponerJuntas(const LecturaJuntas & juntas);
   void retraducir();
 
 signals:

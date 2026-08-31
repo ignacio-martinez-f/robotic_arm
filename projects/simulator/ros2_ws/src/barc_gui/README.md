@@ -346,6 +346,12 @@ número, y si la X es roja en un sitio y negra en el otro tiene que traducir en
 la cabeza cada vez. Una línea de texto corrido cabe en menos sitio y se lee
 peor: hay que contar comas para saber cuál es la Y.
 
+**Los ángulos de junta van en una línea**, debajo de las coordenadas. Es la
+tercera forma de decir dónde está el brazo —posición, orientación y
+configuración— y la única que dice *cuál* de las infinitas maneras de llegar al
+mismo punto está usando. En una línea porque aquí sólo hace falta el número; el
+detalle por junta, con su encoder, está en Estado.
+
 **El espacio de trabajo se elige ahí**, porque es donde se ven sus números.
 Elegirlo en otro sitio obligaría a ir y volver para comprobar que el cambio hizo
 lo que se esperaba.
