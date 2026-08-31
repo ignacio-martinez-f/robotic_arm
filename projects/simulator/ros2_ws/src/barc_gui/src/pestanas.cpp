@@ -617,6 +617,11 @@ void PestanaMovimiento::anadirRotaciones(QGridLayout * rej)
   }
 }
 
+QString PestanaMovimiento::nombreEspacio(int cual)
+{
+  return cual == 0 ? T("espacio_absoluto") : T("espacio_relativo").arg(cual);
+}
+
 QWidget * PestanaMovimiento::construirMetas()
 {
   // IR A UN PUNTO, que es lo que el jog no sabe hacer: el jog llega a base de
@@ -851,12 +856,13 @@ void PestanaMovimiento::ponerPunto(int hueco)
   // hecho: si el espacio no tiene cero puesto, mode_manager lo rechaza y el
   // motivo sale en el registro como con el selector de arriba.
   if (p.espacio != espacio_meta_) {
+    espacio_pedido_ = p.espacio;
+    punto_pedido_ = QStringLiteral("P%1").arg(hueco + 1);
+    esperas_espacio_ = 0;
     puente_->pedir(QStringLiteral("set_work_space"),
       p.espacio == 0 ? QStringLiteral("abs") : QString::number(p.espacio));
-    emit aviso(0, QStringLiteral("mov_punto_espacio"),
-      QStringLiteral("P%1").arg(hueco + 1),
-      p.espacio == 0 ? T("espacio_absoluto") : T("espacio_relativo")
-        .arg(p.espacio));
+    emit aviso(0, QStringLiteral("mov_punto_espacio"), punto_pedido_,
+      nombreEspacio(p.espacio));
   }
 
   for (int i = 0; i < 6; ++i) {
@@ -1154,6 +1160,37 @@ void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & esta
   origen_meta_[1] = estado.work_origin[1] * 1000.0;
   origen_meta_[2] = estado.work_origin[2] * 1000.0;
   espacio_meta_ = static_cast<int>(estado.active_work_space);
+  origen_puesto_meta_ = estado.work_origin_set;
+
+  // EL CAMBIO DE REFERENCIA SE CONFIRMA, no se da por hecho. Al cargar un punto
+  // se PIDE su espacio, y quien decide es mode_manager: si ese espacio no tiene
+  // cero puesto lo rechaza. Anunciar el cambio al pedirlo diria que paso algo
+  // que quiza no paso, y las casillas se quedarian con numeros de otra
+  // referencia sin que nada lo dijera.
+  if (espacio_pedido_ >= 0) {
+    if (espacio_meta_ == espacio_pedido_) {
+      // Y SI ESE ESPACIO NO TIENE CERO, se dice aqui. mode_manager acepta el
+      // cambio de todas formas -- medido: deja active_work_space puesto y
+      // work_origin_set en falso -- asi que la referencia si cambia, pero las
+      // cifras del punto se miden desde un origen que no existe e `Ir` acabara
+      // rechazado abajo. Enterarse al cargar y no al pulsar es la diferencia
+      // entre corregirlo y no entender por que no se mueve.
+      if (origen_puesto_meta_) {
+        emit aviso(0, QStringLiteral("mov_espacio_puesto"),
+          nombreEspacio(espacio_meta_), QString());
+      } else {
+        emit aviso(1, QStringLiteral("mov_espacio_sin_cero"),
+          nombreEspacio(espacio_meta_), QString());
+      }
+      espacio_pedido_ = -1;
+    } else if (++esperas_espacio_ > 20) {
+      // Dos segundos largos a la cadencia del estado. Pasado eso no es que
+      // tarde: es que no va a pasar.
+      emit aviso(1, QStringLiteral("mov_espacio_no"), punto_pedido_,
+        nombreEspacio(espacio_pedido_));
+      espacio_pedido_ = -1;
+    }
+  }
 
 }
 

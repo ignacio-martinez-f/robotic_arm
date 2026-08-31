@@ -137,6 +137,8 @@ private:
   void anadirPuntos(QGridLayout * rej);
   /// Guarda lo que hay en las casillas en el primer hueco libre.
   void guardarPunto();
+  /// Como se llama un espacio de trabajo, para el registro.
+  static QString nombreEspacio(int cual);
   /// Vuelca un punto guardado a las casillas, y vuelve a su espacio.
   void ponerPunto(int hueco);
   /// Rehace la lista con los huecos ocupados.
@@ -211,6 +213,15 @@ private:
   double origen_meta_[3] {0.0, 0.0, 0.0};
   /// En que espacio se esta ahora, para saber en cual se guarda un punto.
   int espacio_meta_ {0};
+  bool origen_puesto_meta_ {false};
+  /// El espacio que se pidio al cargar un punto, mientras no llegue el estado
+  /// que lo confirme. -1 cuando no hay ninguno pendiente.
+  int espacio_pedido_ {-1};
+  QString punto_pedido_;
+  /// Cuantos estados han llegado sin que el cambio se vea. Un cambio que no
+  /// ocurre no avisa por si solo, y quedarse callado dejaria unas casillas
+  /// diciendo numeros de otra referencia.
+  int esperas_espacio_ {0};
   QLabel * e_paso_ {nullptr};
   /// Pasos de una LISTA, no de una casilla libre. Un paso que la maquina no
   /// puede dar es una pantalla que miente, y con una casilla libre se teclea

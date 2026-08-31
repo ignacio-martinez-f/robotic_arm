@@ -469,8 +469,21 @@ const std::map<std::string, Entrada> & tabla()
        QStringLiteral("Picking one drops it into the boxes; from there it is a "
        "goal like any other and can be edited before going.")}},
     {"mov_punto_espacio",
-      {QStringLiteral("%1 se guardo en %2; volviendo a ese espacio"),
-       QStringLiteral("%1 was saved in %2; switching back to that space")}},
+      {QStringLiteral("%1 se guardo en %2; se pide esa referencia"),
+       QStringLiteral("%1 was saved in %2; asking for that reference")}},
+    {"mov_espacio_puesto",
+      {QStringLiteral("referencia cambiada a %1"),
+       QStringLiteral("reference switched to %1")}},
+    {"mov_espacio_sin_cero",
+      {QStringLiteral("referencia cambiada a %1, pero ese espacio no tiene cero "
+       "puesto: hasta ponerlo, Ir se va a rechazar"),
+       QStringLiteral("reference switched to %1, but that space has no zero "
+       "set: until it does, Go will be refused")}},
+    {"mov_espacio_no",
+      {QStringLiteral("la referencia NO cambio: las casillas de %1 son de %2 y "
+       "aqui no significan lo mismo"),
+       QStringLiteral("the reference did NOT change: the boxes of %1 belong to "
+       "%2 and do not mean the same here")}},
     {"mov_punto_guardado",
       {QStringLiteral("punto guardado en %1"),
        QStringLiteral("point saved in %1")}},
