@@ -756,7 +756,11 @@ void PestanaMovimiento::tomarActual()
   if (!ultimo_tcp_.valida) {
     return;
   }
-  const double xyz[3] = {ultimo_tcp_.x, ultimo_tcp_.y, ultimo_tcp_.z};
+  // EN EL ESPACIO ELEGIDO, no en el de la base. Lo que se copia tiene que ser
+  // lo que se esta leyendo arriba: si la pantalla dice 0 y el boton escribiese
+  // 344, pulsar Ir mandaria el brazo a 344 mm de donde ya esta.
+  const double xyz[3] = {ultimo_tcp_.x - origen_meta_[0],
+    ultimo_tcp_.y - origen_meta_[1], ultimo_tcp_.z - origen_meta_[2]};
   for (int i = 0; i < 3; ++i) {
     meta_pos_[i]->setText(QStringLiteral("%1").arg(xyz[i], 0, 'f', 1));
   }
@@ -967,6 +971,12 @@ void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & esta
 {
   modo_->actualizar(estado);
   coords_->actualizar(estado);
+  // El origen del espacio activo, para el boton de tomar la actual. La lectura
+  // llega en crudo desde la base y quien la pasa al espacio elegido es quien la
+  // ensena; copiar el numero de la pantalla exige hacer aqui la misma resta.
+  origen_meta_[0] = estado.work_origin[0] * 1000.0;
+  origen_meta_[1] = estado.work_origin[1] * 1000.0;
+  origen_meta_[2] = estado.work_origin[2] * 1000.0;
 
 }
 

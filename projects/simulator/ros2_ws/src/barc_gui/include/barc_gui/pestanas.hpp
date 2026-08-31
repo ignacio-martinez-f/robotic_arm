@@ -157,8 +157,12 @@ private:
   QLabel * e_ensenado_ {nullptr};
   QLineEdit * meta_punto_ {nullptr};
   QPushButton * meta_punto_ir_ {nullptr};
-  /// La ultima lectura, para el boton de tomar la actual.
+  /// La ultima lectura, para el boton de tomar la actual. Viene EN CRUDO
+  /// desde la base, como la que pinta el panel de coordenadas.
   LecturaTcp ultimo_tcp_;
+  /// El origen del espacio activo, en mm. Lo que hay que restarle a la lectura
+  /// para que salga el mismo numero que se lee arriba.
+  double origen_meta_[3] {0.0, 0.0, 0.0};
   QLabel * e_paso_ {nullptr};
   /// Pasos de una LISTA, no de una casilla libre. Un paso que la maquina no
   /// puede dar es una pantalla que miente, y con una casilla libre se teclea
