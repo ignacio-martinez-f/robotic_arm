@@ -1609,11 +1609,27 @@ class MotionController(Node):
                         pose.pose.position.z])
 
         # UNO: ¿cabe siquiera? Geometria, sin preguntarle nada a la IK.
+        #
+        # SE CUENTA EN LOS NUMEROS QUE SE ESCRIBIERON. El hombro es un sitio
+        # interno del modelo: decir "queda a 769 mm del hombro" obliga a quien
+        # esta delante a situar una pieza que no ve para entender un numero que
+        # no puede comparar con nada. Lo que si puede usar es su propio punto, en
+        # su propio espacio, y cuanto le sobra.
         if self._hombro is not None and self._alcance > 0.0:
             lejos = float(np.linalg.norm(pos - self._hombro))
             if lejos > self._alcance:
-                return (f"fuera de alcance: ese punto queda a {lejos * 1000:.0f} mm "
-                        f"del hombro y el brazo llega a {self._alcance * 1000:.0f} mm")
+                origen = np.zeros(3)
+                espacio = "absoluto"
+                if self._state is not None:
+                    origen = np.array(self._state.work_origin)
+                    espacio = self._nombre_espacio(self._state.active_work_space)
+                dicho = (pos - origen) * 1000.0
+                frase = (f"fuera de alcance: ({dicho[0]:.1f}, {dicho[1]:.1f}, "
+                         f"{dicho[2]:.1f}) en {espacio} se pasa "
+                         f"{(lejos - self._alcance) * 1000:.0f} mm de lo que el "
+                         "brazo estira")
+                tope = self._tope_del_eje(mascara, pos, origen)
+                return frase if tope is None else frase + "; " + tope
 
         libres_ori = [k for k in range(3, 6) if not mascara[k]]
         libres_pos = [k for k in range(3) if not mascara[k]]
@@ -1650,6 +1666,36 @@ class MotionController(Node):
                                     "punto pedido; escribela para elegir otro valor")
 
         return "no es alcanzable con las restricciones impuestas"
+
+    @staticmethod
+    def _nombre_espacio(cual):
+        return "absoluto" if cual == 0 else f"relativo {cual}"
+
+    def _tope_del_eje(self, mascara, pos, origen):
+        """Hasta donde llega ese eje, si se pidio UNO solo.
+
+        Es el numero que hace falta para corregir: no cuanto sobra, sino cual si
+        vale. Sale de cortar la esfera de alcance con la recta del eje, dejando
+        las otras dos coordenadas donde van, y por eso solo tiene sentido con un
+        eje pedido: con dos, el limite deja de ser un numero y pasa a ser una
+        curva, y una curva no se escribe en una casilla.
+        """
+        pedidos = [k for k in range(3) if mascara[k]]
+        if len(pedidos) != 1:
+            return None
+        k = pedidos[0]
+        aparte = sum((pos[j] - self._hombro[j]) ** 2 for j in range(3) if j != k)
+        if aparte >= self._alcance ** 2:
+            # Las otras dos ya se salen por su cuenta: no hay valor de este eje
+            # que arregle nada, y dar uno seria mandar a probar en balde.
+            return None
+        brazo = math.sqrt(self._alcance ** 2 - aparte)
+        # Al lado en el que se pidio: la esfera corta la recta en dos sitios, y
+        # el util es el que esta hacia donde el operador queria ir.
+        lado = 1.0 if pos[k] >= self._hombro[k] else -1.0
+        tope = self._hombro[k] + lado * brazo
+        return (f"con las otras dos donde estan, {'XYZ'[k]} llega como mucho a "
+                f"{(tope - origen[k]) * 1000:.0f} mm")
 
     def _tanteos_orientacion(self, base, libres):
         """Unas pocas orientaciones alternativas, moviendo solo lo que no se pidio."""
