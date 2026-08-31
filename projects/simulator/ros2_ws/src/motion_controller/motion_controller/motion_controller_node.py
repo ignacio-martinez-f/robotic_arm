@@ -1003,14 +1003,14 @@ class MotionController(Node):
             # radio, o el camino entero.
             if req.path_type == MoveToPosition.Goal.PATH_LIN:
                 return (False, MoveToPosition.Result.ERROR_NO_PLAN,
-                        "el destino se alcanza, pero no en linea recta: el camino "
-                        "recto se sale de los limites de alguna junta. Prueba con "
-                        "camino libre")
+                        "el camino recto no cabe; usa camino libre")
             if req.path_type == MoveToPosition.Goal.PATH_CIRC:
+                # Solo se ofrece el arco corto si no se estaba usando ya:
+                # mandar a cambiar algo que ya esta puesto no es una salida.
+                salida = ("sube el radio o usa el arco corto"
+                          if req.arc_radius < 0.0 else "sube el radio")
                 return (False, MoveToPosition.Result.ERROR_NO_PLAN,
-                        "el destino se alcanza, pero no por ese arco: la curva "
-                        "pide a alguna junta mas de lo que da. Prueba con un radio "
-                        "mayor, con el arco corto, o con camino libre")
+                        f"el arco no cabe; {salida}")
             return False, MoveToPosition.Result.ERROR_NO_PLAN, f"planning failed ({val})"
         return (False, MoveToPosition.Result.ERROR_EXECUTION_FAILED,
                 f"execution failed ({val})")
