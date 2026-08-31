@@ -118,6 +118,9 @@ PanelCoordenadas::PanelCoordenadas(Puente * puente)
   // llegar al mismo punto esta usando. En una linea porque aqui solo hace
   // falta el numero; el detalle por junta, con su encoder, esta en estado.
   juntas_ = new QLabel();
+  // En texto con formato, para poder pintar los separadores mas flojos que las
+  // lecturas. Todo del mismo gris, la raya compite con el numero.
+  juntas_->setTextFormat(Qt::RichText);
   juntas_->setFont(mono(9));
   juntas_->setStyleSheet(QStringLiteral("color: #555;"));
   juntas_->setAlignment(Qt::AlignCenter);
@@ -177,9 +180,16 @@ void PanelCoordenadas::ponerJuntas(const LecturaJuntas & juntas)
     corto.replace(QLatin1String("joint_"), QLatin1String("J"));
     trozos << corto + QStringLiteral(" ") + unidades().formatear(j.grados);
   }
-  // Dos espacios y no tres: con seis juntas, cada separador de mas es un
-  // decimal de menos que cabe.
-  juntas_->setText(trozos.join(QStringLiteral("  ")));
+  // UNA RAYA ENTRE LECTURA Y LECTURA. Con seis numeros seguidos separados solo
+  // por espacios, el ojo junta el valor de una junta con el nombre de la
+  // siguiente -- "-74.15 J5" se lee de corrido -- y hay que contar para saber
+  // de quien es cada cifra. La raya corta eso y ocupa un caracter.
+  //
+  // Mas floja que las cifras a proposito: separa sin leerse. Y una sola, no dos
+  // espacios y una: con seis juntas cada caracter de mas es un decimal de menos
+  // que cabe en la columna.
+  juntas_->setText(trozos.join(QStringLiteral(
+        " <span style=\"color:#bbb\">│</span> ")));
 }
 
 void PanelCoordenadas::actualizar(const sim_interfaces::msg::SystemState & estado)
@@ -409,7 +419,6 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   // pulsa muchas: arriba se lleva la primera mirada cada vez que se vuelve a
   // la pestana, cuando lo que se busca son las flechas.
   cj->addWidget(construirCruceta());
-  cj->addWidget(construirRotaciones());
   cj->addWidget(rayaHorizontal());
   cj->addWidget(construirJuntas());
   cj->addWidget(rayaHorizontal());
@@ -451,10 +460,16 @@ QPushButton * PestanaMovimiento::botonJog(const QString & etiqueta, const QStrin
 
 QWidget * PestanaMovimiento::construirCruceta()
 {
-  // La cruceta de bCNC, con esquinas y con el HOME en el centro.
-  // CENTRADA en la columna, y el eje de simetria es la fila de la X: sus dos
-  // botones son los que mandan, y el resto se cuelga de ellos. Pegada a la
-  // izquierda quedaba con todo el peso en un lado y la Z suelta al borde.
+  // La cruceta de bCNC, con esquinas, con el HOME en el centro y con las
+  // rotaciones a la derecha. El eje de simetria es la fila de la X: sus dos
+  // botones son los que mandan, y el resto se cuelga de ellos.
+  //
+  // LAS ROTACIONES VAN EN ESTA MISMA REJILLA, no en un widget al lado. Puestas
+  // aparte habia que centrarlas a ojo contra el pad, y no cuadraban: la fila de
+  // etiquetas de arriba baja el centro del pad diez pixeles, asi que RY quedaba
+  // por encima de la X. Compartiendo rejilla se alinean solas -- RX en la fila
+  // de +Y, RY en la de la X, RZ en la de -Y -- y siguen cuadradas el dia que
+  // cambie el tamano de un boton.
   auto * w = new QWidget();
   auto * caja = new QHBoxLayout(w);
   caja->setContentsMargins(0, 0, 0, 0);
@@ -534,6 +549,7 @@ QWidget * PestanaMovimiento::construirCruceta()
   eje_x->setContentsMargins(4, 0, 0, 0);
   rej->addWidget(eje_x, 2, 7);
 
+  anadirRotaciones(rej);
   return w;
 }
 
@@ -564,33 +580,45 @@ QPushButton * PestanaMovimiento::botonHome()
   return home_pad_;
 }
 
-QWidget * PestanaMovimiento::construirRotaciones()
+void PestanaMovimiento::anadirRotaciones(QGridLayout * rej)
 {
-  // Centradas, como la cruceta: las tres cosas de este grupo comparten eje.
-  auto * w = new QWidget();
-  auto * fila = new QHBoxLayout(w);
-  fila->setContentsMargins(0, 0, 0, 0);
-  fila->setSpacing(4);
-  fila->addStretch(1);
-  const char * const ejes[3] = {"rx", "ry", "rz"};
+  // Apiladas, y a la derecha del pad. En fila debajo se llevaban un alto entero
+  // del modulo para tres pares de botones mientras el ancho que sobra junto al
+  // pad se quedaba vacio. En columna caben en ese hueco y el jog se acorta, que
+  // es lo que escasea en una barra lateral.
+  //
+  // La raya separa los dos espacios. Sin ella, seis botones seguidos se leen
+  // como un solo bloque, y no lo son: a la izquierda se mueve la punta, a la
+  // derecha se gira.
+  //
+  // La misma raya que separa el resto de la ventana, no una propia. Es un
+  // separador, no un borde: en negro pesaba mas que los botones que separa y se
+  // convertia en lo primero que se mira del modulo.
+  auto * hueco_izq = new QLabel();
+  hueco_izq->setFixedWidth(11);
+  rej->addWidget(hueco_izq, 2, 8);
+  rej->addWidget(rayaVertical(), 0, 9, 4, 1);
+  auto * hueco_der = new QLabel();
+  hueco_der->setFixedWidth(11);
+  rej->addWidget(hueco_der, 2, 10);
+
+  const char * const giros[3] = {"rx", "ry", "rz"};
   for (int i = 0; i < 3; ++i) {
-    if (i > 0) {
-      fila->addWidget(rayaVertical());
-    }
-    auto * etiqueta = new QLabel(QString::fromLatin1(ejes[i]).toUpper());
+    auto * marca = new QLabel(QString::fromLatin1(giros[i]).toUpper());
     QFont f;
     f.setBold(true);
-    etiqueta->setFont(f);
-    etiqueta->setStyleSheet(QStringLiteral("color: %1;")
+    marca->setFont(f);
+    // A la DERECHA de su celda, para que las tres letras acaben donde empiezan
+    // los botones y las dos columnas de mas y menos queden a plomo.
+    marca->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    marca->setStyleSheet(QStringLiteral("color: %1;")
       .arg(QString::fromLatin1(kColorEje[i])));
-    fila->addWidget(etiqueta);
-    fila->addWidget(botonJog(QStringLiteral("−"),
-      QStringLiteral("-") + QString::fromLatin1(ejes[i])));
-    fila->addWidget(botonJog(QStringLiteral("+"),
-      QStringLiteral("+") + QString::fromLatin1(ejes[i])));
+    rej->addWidget(marca, i + 1, 11);
+    rej->addWidget(botonJog(QStringLiteral("−"),
+      QStringLiteral("-") + QString::fromLatin1(giros[i])), i + 1, 12);
+    rej->addWidget(botonJog(QStringLiteral("+"),
+      QStringLiteral("+") + QString::fromLatin1(giros[i])), i + 1, 13);
   }
-  fila->addStretch(1);
-  return w;
 }
 
 QPushButton * PestanaMovimiento::botonJunta(const QString & etiqueta,

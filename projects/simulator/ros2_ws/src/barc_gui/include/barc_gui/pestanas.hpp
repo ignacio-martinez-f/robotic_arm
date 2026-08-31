@@ -111,7 +111,9 @@ signals:
 
 private:
   QWidget * construirCruceta();
-  QWidget * construirRotaciones();
+  /// Los tres giros, en la misma rejilla del pad para que queden a la misma
+  /// altura que sus filas.
+  void anadirRotaciones(QGridLayout * rej);
   QWidget * construirJuntas();
   /// Un boton de jog: pide `jog <signo><eje>` y ya esta.
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
