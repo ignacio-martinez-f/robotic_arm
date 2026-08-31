@@ -816,6 +816,15 @@ void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
 
   puntos_ = new SinRueda();
   puntos_->setMinimumWidth(60);
+  // CENTRADO. Un desplegable pinta lo elegido pegado a la izquierda y con este
+  // ancho el nombre queda perdido en una esquina. La unica forma de moverlo es
+  // darle una caja de texto propia, asi que se le da y se deja de solo lectura:
+  // sigue siendo una lista, no se puede escribir en ella.
+  puntos_->setEditable(true);
+  puntos_->lineEdit()->setReadOnly(true);
+  puntos_->lineEdit()->setAlignment(Qt::AlignCenter);
+  puntos_->lineEdit()->setFocusPolicy(Qt::NoFocus);
+  puntos_->lineEdit()->setContextMenuPolicy(Qt::NoContextMenu);
   rej->addWidget(puntos_, 1, 9);
 
   // `activated` y no `currentIndexChanged`: la lista se rehace sola al guardar
@@ -908,7 +917,7 @@ void PestanaMovimiento::guardarPunto()
   punto_[hueco] = nuevo;
   rehacerPuntos();
   emit aviso(0, QStringLiteral("mov_punto_guardado"),
-    QStringLiteral("P%1").arg(hueco + 1), QString());
+    nombrePunto(hueco), QString());
 }
 
 void PestanaMovimiento::ponerPunto(int hueco)
@@ -928,7 +937,7 @@ void PestanaMovimiento::ponerPunto(int hueco)
   // motivo sale en el registro como con el selector de arriba.
   if (p.espacio != espacio_meta_) {
     espacio_pedido_ = p.espacio;
-    punto_pedido_ = QStringLiteral("P%1").arg(hueco + 1);
+    punto_pedido_ = nombrePunto(hueco);
     esperas_espacio_ = 0;
     // IR SE APAGA HASTA QUE LA REFERENCIA CAMBIE. Entre pedirla y que llegue el
     // estado hay unas decimas, y en ese hueco las casillas ya tienen los numeros
@@ -958,6 +967,14 @@ QString PestanaMovimiento::escrita(const PuntoGuardado & p, int i) const
   }
   return i < 3 ? QStringLiteral("%1").arg(p.valor[i], 0, 'f', 1)
                : unidades().formatear(p.valor[i]);
+}
+
+QString PestanaMovimiento::nombrePunto(int hueco)
+{
+  // En un solo sitio, porque el nombre sale en la lista y en cada linea del
+  // registro: con dos formas de escribirlo, el dia que cambie una el operador
+  // lee dos nombres distintos para el mismo punto.
+  return T("mov_punto_nombre").arg(hueco + 1);
 }
 
 int PestanaMovimiento::puntoQueCuadra() const
@@ -992,13 +1009,13 @@ void PestanaMovimiento::borrarPunto(int hueco)
   }
   if (hueco < 1 || hueco > kMaxPuntos || !punto_[hueco - 1].usado) {
     emit aviso(1, QStringLiteral("mov_punto_no_hay"),
-      QStringLiteral("P%1").arg(hueco), QString());
+      nombrePunto(hueco - 1), QString());
     return;
   }
   punto_[hueco - 1] = PuntoGuardado();
   rehacerPuntos();
   emit aviso(0, QStringLiteral("mov_punto_borrado"),
-    QStringLiteral("P%1").arg(hueco), QString());
+    nombrePunto(hueco - 1), QString());
 }
 
 void PestanaMovimiento::rehacerPuntos()
@@ -1017,9 +1034,14 @@ void PestanaMovimiento::rehacerPuntos()
   // -- en vez de una respuesta. Y cuando no hay ninguno lo dice, en vez de
   // invitar a abrir una lista vacia.
   puntos_->addItem(hay ? T("mov_punto_elegir") : T("mov_punto_ninguno"), -1);
+  puntos_->setItemData(0, static_cast<int>(Qt::AlignCenter), Qt::TextAlignmentRole);
   for (int k = 0; k < kMaxPuntos; ++k) {
     if (punto_[k].usado) {
-      puntos_->addItem(QStringLiteral("P%1").arg(k + 1), k);
+      puntos_->addItem(nombrePunto(k), k);
+      // Y centrado tambien al desplegarla, o la lista abierta y la cerrada
+      // ensenarian el mismo nombre en dos sitios distintos.
+      puntos_->setItemData(puntos_->count() - 1,
+        static_cast<int>(Qt::AlignCenter), Qt::TextAlignmentRole);
     }
   }
   puntos_->setCurrentIndex(0);

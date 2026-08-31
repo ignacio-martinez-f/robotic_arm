@@ -143,6 +143,8 @@ private:
   void ponerPunto(int hueco);
   /// Rehace la lista con los huecos ocupados.
   void rehacerPuntos();
+  /// Como se llama un hueco, para la lista y para el registro.
+  static QString nombrePunto(int hueco);
   /// El hueco cuyo punto es exactamente lo que hay escrito, o -1.
   int puntoQueCuadra() const;
   /// Manda la meta escrita en las casillas.

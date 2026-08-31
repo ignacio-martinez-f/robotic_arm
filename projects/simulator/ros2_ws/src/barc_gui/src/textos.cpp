@@ -485,6 +485,9 @@ const std::map<std::string, Entrada> & tabla()
        "horizontal arc. Which way it turns is the button next to it, not a sign "
        "here. The two points set a floor: between different heights no plane is "
        "level.")}},
+    {"mov_punto_nombre",
+      {QStringLiteral("Punto %1"),
+       QStringLiteral("Point %1")}},
     {"mov_punto_ninguno",
       {QStringLiteral("vacio"),
        QStringLiteral("empty")}},
