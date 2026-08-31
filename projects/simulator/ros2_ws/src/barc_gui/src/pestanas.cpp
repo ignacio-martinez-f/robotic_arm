@@ -178,8 +178,7 @@ void PanelCoordenadas::ponerJuntas(const LecturaJuntas & juntas)
   for (const auto & j : juntas) {
     QString corto = j.nombre;
     corto.replace(QLatin1String("joint_"), QLatin1String("J"));
-    trozos << QStringLiteral("%1 %2").arg(corto)
-      .arg(unidades().mostrar(j.grados), 0, 'f', unidades().decimales());
+    trozos << corto + QStringLiteral(" ") + unidades().formatear(j.grados);
   }
   // Dos espacios y no tres: con seis juntas, cada separador de mas es un
   // decimal de menos que cabe.
@@ -675,8 +674,7 @@ void PestanaMovimiento::rehacerPasos()
     const double antes = paso_deg_grados_;
     paso_deg_->clear();
     for (double v : pasos_deg_) {
-      paso_deg_->addItem(QStringLiteral("%1%2")
-        .arg(unidades().mostrar(v), 0, 'g', 4).arg(unidades().sufijo()));
+      paso_deg_->addItem(unidades().formatear(v) + unidades().sufijo());
     }
     for (std::size_t k = 0; k < pasos_deg_.size(); ++k) {
       if (pasos_deg_[k] == antes) {

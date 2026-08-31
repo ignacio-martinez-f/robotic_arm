@@ -49,9 +49,15 @@ public:
   QString sufijo() const;
   /// Como se llama la unidad, para el boton que la cambia.
   QString nombre() const;
-  /// Cuantos decimales hacen falta. En radianes un paso de un grado es 0,017:
-  /// con un decimal se veria como cero y el operador creeria que no se guardo.
+  /// Cuantos decimales se ENSENAN. No recorta el numero: solo el display.
   int decimales() const;
+  /// Un valor en grados, escrito ya en la unidad de ahora y sin sufijo.
+  /**
+   * Existe para que la lista de pasos, la linea de juntas y las coordenadas no
+   * elijan cada una su formato: en radianes se veian a la vez 0.004363 y
+   * 0.0044 para el mismo paso.
+   */
+  QString formatear(double grados) const;
 
 private:
   Unidades() = default;
