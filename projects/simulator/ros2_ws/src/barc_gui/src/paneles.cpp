@@ -54,6 +54,11 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modos()
     // sistema no autoriza nada, asi que el cartel dice algo cierto sobre lo que
     // se puede hacer, no solo sobre lo que paso.
     {E::MODE_ARRIVED, {"modo_arrived", "#1d4e89"}},
+    // Rojo, y no es una alarma. El rojo dice que lo pedido NO se pudo cumplir,
+    // no que algo se haya roto: el brazo esta bien, no se bloquea nada y las
+    // alarmas siguen en su propio apartado. Es la unica forma de que un aviso
+    // llegue a quien mira el brazo y no la pantalla.
+    {E::MODE_UNREACHABLE, {"modo_inalcanzable", "#b02a37"}},
     {E::MODE_AUTO, {"modo_auto", "#1d4e89"}},
     {E::MODE_TEACH, {"modo_teach", "#9c6f19"}},
     {E::MODE_ESTOP, {"modo_estop", "#a4161a"}},

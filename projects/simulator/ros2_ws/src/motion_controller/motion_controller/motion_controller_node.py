@@ -327,6 +327,7 @@ class MotionController(Node):
         self._jog_axis_dist = g("jog_axis_dist").value
         self._jog_max_jump = g("jog_max_joint_jump").value
         self._urdf = {}
+        self._fin = ExecutionState.ENDED_NONE
         self._hombro = None
         self._alcance = 0.0
         self._joint_names = list(g("joint_names").value)
@@ -588,6 +589,7 @@ class MotionController(Node):
                 # como que llego. El unico sitio donde estaba el motivo era el
                 # resultado de la accion, que nadie mira.
                 handle.abort()
+                self._fin = ExecutionState.ENDED_UNREACHABLE
                 self._log(EventLog.LEVEL_WARN, result.message)
                 return result
 
@@ -624,9 +626,13 @@ class MotionController(Node):
             result.final_joint_positions = self._current_positions() or []
             if ok:
                 handle.succeed()
+                self._fin = ExecutionState.ENDED_OK
                 self._log(EventLog.LEVEL_INFO, "goal reached")
             else:
                 handle.abort()
+                self._fin = (ExecutionState.ENDED_CANCELLED
+                             if code == MoveToPosition.Result.ERROR_CANCELLED
+                             else ExecutionState.ENDED_FAILED)
                 self._log(EventLog.LEVEL_WARN, f"goal failed: {detail}")
             return result
         finally:
@@ -1625,9 +1631,8 @@ class MotionController(Node):
                  tanteo.pose.orientation.z, tanteo.pose.orientation.w) = (qx, qy, qz, qw)
                 if await self._solve_ik(tanteo, plazo=0.15) is not None:
                     cuales = ", ".join(("RPY"[k - 3]) for k in libres_ori)
-                    return ("el punto se alcanza, pero no sujetando la herramienta "
-                            f"como ahora: lo impide conservar {cuales}. Escribelos "
-                            "para elegir otra orientacion")
+                    return (f"no se puede conservar {cuales} para el punto pedido; "
+                            "escribelos para elegir otra orientacion")
 
         # TRES: ¿estorba alguna posicion conservada?
         if libres_pos:
@@ -1641,12 +1646,10 @@ class MotionController(Node):
                         tanteo.pose.position.z = pos[2] + (salto * signo if k == 2 else 0.0)
                         tanteo.pose.orientation = pose.pose.orientation
                         if await self._solve_ik(tanteo, plazo=0.15) is not None:
-                            return ("el punto se alcanza, pero no dejando "
-                                    f"{'XYZ'[k]} donde esta: lo impide conservarla. "
-                                    "Escribela para elegir otro valor")
+                            return (f"no se puede conservar {'XYZ'[k]} para el "
+                                    "punto pedido; escribela para elegir otro valor")
 
-        return ("no se alcanza en esa postura: cabe en el brazo, pero no hay "
-                "forma de colocar las juntas ahi")
+        return "no es alcanzable con las restricciones impuestas"
 
     def _tanteos_orientacion(self, base, libres):
         """Unas pocas orientaciones alternativas, moviendo solo lo que no se pidio."""
@@ -1886,6 +1889,7 @@ class MotionController(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.activity = self._activity
         msg.detail = self._activity_detail
+        msg.last_end = self._fin
         self._exec_pub.publish(msg)
 
     def _log(self, level: int, text: str):

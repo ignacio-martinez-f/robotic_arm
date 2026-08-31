@@ -34,6 +34,16 @@ uint8 MODE_ESTOP=4       # stop that somebody ASKED for; rearm and carry on
 uint8 MODE_ALARM=5       # fault the system DETECTED; see alarm_cause
 uint8 MODE_TEACH=6       # teaching session: jog and save points, no route runs
 uint8 MODE_ARRIVED=7     # just finished a goal: a short hold before IDLE
+uint8 MODE_UNREACHABLE=8 # the last goal could not be reached: a short hold,
+                         # same as ARRIVED and for the same reason -- a result
+                         # that only lives in the log is a result nobody reads.
+                         #
+                         # It is a WARNING, not an alarm: this says the
+                         # request could not be met, not that something broke.
+                         # The arm is fine and alarm_cause stays ALARM_NONE.
+                         # It holds like ARRIVED does -- nothing new is accepted
+                         # while it is being read -- so three clicks in a row do
+                         # not stack three goals before the first is seen.
                          #
                          # NO ES DECORACION. Durante este rato no se autoriza
                          # nada -- ni jog ni metas ni rutas -- y por eso es un

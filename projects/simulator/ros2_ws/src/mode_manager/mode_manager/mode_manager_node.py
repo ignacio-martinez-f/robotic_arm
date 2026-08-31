@@ -72,6 +72,7 @@ MODE_NAMES = {
     SystemState.MODE_JOG:   "JOG",
     SystemState.MODE_MOVE:  "MOVE",
     SystemState.MODE_ARRIVED: "ARRIVED",
+    SystemState.MODE_UNREACHABLE: "UNREACHABLE",
     SystemState.MODE_AUTO:  "AUTO",
     SystemState.MODE_ESTOP: "ESTOP",
     SystemState.MODE_ALARM: "ALARM",
@@ -229,6 +230,12 @@ class ModeManager(Node):
         # un segundo no se llega a leer; con mucho mas, estorba a quien ya sabe
         # que llego y quiere seguir.
         self.declare_parameter("arrival_hold", 1.5)
+        # Lo mismo que la llegada, porque el trabajo es el mismo: que de tiempo
+        # a leerlo. Parametro aparte aun asi, porque los dos carteles estan por
+        # motivos distintos -- el de llegada tapa un brazo que acaba de pararse,
+        # este sale de una meta que no llego a moverlo -- y el dia que uno tenga
+        # que durar otra cosa no hay que tocar el otro.
+        self.declare_parameter("unreachable_hold", 1.5)
         self._llegada_hasta = 0.0
 
         self.declare_parameter("machine_origin", [0.3441, 0.0, 0.426156])
@@ -248,6 +255,7 @@ class ModeManager(Node):
         # the system already teaching without having asked.
         self._base = SystemState.MODE_IDLE
         self._activity = ExecutionState.ACTIVITY_NONE
+        self._fin = ExecutionState.ENDED_NONE
         self._activity_detail = ""
         # The LATCH and its SOURCES are separate things, and keeping them apart
         # is what makes the two estops compose instead of clash.
@@ -338,6 +346,17 @@ class ModeManager(Node):
         # todavia no acepta nada. Va DESPUES de la actividad y ANTES del estado
         # base, porque solo se llega aqui con el movimiento ya terminado.
         if self._en_llegada():
+            # LA MISMA ESPERA, DOS CARTELES. Antes se decia ARRIVED pasara lo
+            # que pasara, asi que un destino fuera de alcance encendia el mismo
+            # letrero que uno alcanzado: el brazo quieto se ve igual en los dos
+            # casos y nada mas lo distinguia.
+            #
+            # INALCANZABLE es un AVISO, no una alarma. El brazo esta bien y no
+            # se bloquea nada -- los permisos son los del estado base y
+            # alarm_cause sigue en ALARM_NONE. El color solo dice que lo pedido
+            # no se pudo cumplir.
+            if self._fin == ExecutionState.ENDED_UNREACHABLE:
+                return SystemState.MODE_UNREACHABLE
             return SystemState.MODE_ARRIVED
         return self._base
 
@@ -378,6 +397,12 @@ class ModeManager(Node):
         # META sea cierto: mientras se lee, el brazo no acepta una orden nueva,
         # asi que nadie encadena un movimiento sobre otro sin haber visto que
         # el primero termino.
+        #
+        # INALCANZABLE hace lo mismo, y por un motivo distinto: ahi el brazo no
+        # se movio, asi que no hay nada que proteger, pero si hay clics
+        # repetidos que solapar. Mientras el cartel se lee no entra otra
+        # peticion, que es lo que evita encadenar tres metas por pulsar tres
+        # veces sin haber visto que la primera no valia.
         if self._activity == ExecutionState.ACTIVITY_NONE and self._en_llegada():
             return Permissions(False, False, False)
 
@@ -408,8 +433,17 @@ class ModeManager(Node):
         # en cada uno lo dejaria parpadeando y bloquearia el siguiente paso.
         if (self._activity == ExecutionState.ACTIVITY_GOAL
                 and msg.activity == ExecutionState.ACTIVITY_NONE):
-            self._llegada_hasta = (self._reloj()
-                                   + self.get_parameter("arrival_hold").value)
+            self._fin = msg.last_end
+            # Solo hay cartel si la meta llego o si no se pudo alcanzar. Una
+            # meta cancelada o fallada a mitad ya se explico en el registro por
+            # si sola, y un letrero mas no aniade nada.
+            if msg.last_end == ExecutionState.ENDED_UNREACHABLE:
+                self._llegada_hasta = (self._reloj()
+                                       + self.get_parameter("unreachable_hold").value)
+            elif msg.last_end in (ExecutionState.ENDED_OK,
+                                  ExecutionState.ENDED_NONE):
+                self._llegada_hasta = (self._reloj()
+                                       + self.get_parameter("arrival_hold").value)
         self._activity = msg.activity
         self._activity_detail = msg.detail
 

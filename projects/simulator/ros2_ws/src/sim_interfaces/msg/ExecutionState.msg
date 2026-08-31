@@ -26,3 +26,16 @@ uint8 activity
 
 string detail             # route name, or what the goal was. For the GUI header
                           # and the event log; nothing branches on it.
+
+# HOW THE LAST ACTIVITY ENDED. Meaningful when activity drops back to NONE.
+#
+# Without this, whoever watches only sees "it was moving, now it is not", and
+# that is the same picture for a goal that arrived and one that was refused
+# before it started. mode_manager was calling both ARRIVED, so a destination out
+# of reach lit the same sign as one reached.
+uint8 ENDED_NONE=0        # nothing has finished yet
+uint8 ENDED_OK=1          # it got there
+uint8 ENDED_UNREACHABLE=2 # the destination could not be resolved at all
+uint8 ENDED_FAILED=3      # it was resolved, and planning or execution failed
+uint8 ENDED_CANCELLED=4   # somebody stopped it
+uint8 last_end
