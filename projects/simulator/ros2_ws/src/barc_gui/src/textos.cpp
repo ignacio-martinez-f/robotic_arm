@@ -448,21 +448,28 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_circ",
       {QStringLiteral("arco (CIRC)"),
        QStringLiteral("arc (CIRC)")}},
-    {"mov_circ_radio_ayuda",
-      {QStringLiteral("Radio del arco, en mm y con signo: positivo es el arco "
-       "corto y negativo el largo. No puede ser menor que la mitad de lo que "
-       "separa el punto de partida del de llegada."),
-       QStringLiteral("Arc radius, in mm and signed: positive is the short arc, "
-       "negative the long one. It cannot be less than half the distance between "
-       "start and end.")}},
+    {"mov_circ_barrido_ayuda",
+      {QStringLiteral("Cuanto de circunferencia se recorre, entre 0 y 360. Por "
+       "debajo de 180 va por el lado corto y por encima por el largo. El radio "
+       "no se pide: sale de estos dos puntos y de este angulo."),
+       QStringLiteral("How much of the circle to travel, between 0 and 360. "
+       "Under 180 goes the short way round, over it the long way. The radius is "
+       "not asked for: it follows from these two points and this angle.")}},
+    {"mov_circ_giro_ayuda",
+      {QStringLiteral("Hacia que lado gira el arco, visto desde arriba. Se "
+       "alterna pulsando, como el boton de grad y rad."),
+       QStringLiteral("Which way the arc turns, seen from above. Press to "
+       "alternate, like the grad and rad button.")}},
     {"mov_circ_alfa_ayuda",
       {QStringLiteral("Cuanto se tumba el PLANO del arco respecto de la "
-       "horizontal; 0 es un arco horizontal. El signo elige cual de los dos "
-       "centros simetricos. Los dos puntos ponen un minimo: entre dos alturas "
-       "distintas ningun plano queda horizontal."),
+       "horizontal; 0 es un arco horizontal. Hacia que lado gira lo dice el "
+       "boton de al lado, no el signo de aqui. Los dos "
+       "puntos ponen un minimo: entre dos alturas distintas ningun plano queda "
+       "horizontal."),
        QStringLiteral("How far the arc's PLANE tilts from horizontal; 0 is a "
-       "horizontal arc. The sign picks which of the two symmetric centres. The "
-       "two points set a floor: between different heights no plane is level.")}},
+       "horizontal arc. Which way it turns is the button next to it, not a sign "
+       "here. The two points set a floor: between different heights no plane is "
+       "level.")}},
     {"mov_punto_ninguno",
       {QStringLiteral("vacio"),
        QStringLiteral("empty")}},

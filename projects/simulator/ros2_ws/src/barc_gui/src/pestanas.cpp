@@ -684,6 +684,7 @@ void PestanaMovimiento::anadirCamino(QGridLayout * rej)
   connect(meta_circ_, &QRadioButton::toggled, this, [this](bool puesto) {
       meta_radio_->setEnabled(puesto);
       meta_angulo_->setEnabled(puesto);
+      meta_giro_->setEnabled(puesto);
     });
 }
 
@@ -731,11 +732,14 @@ void PestanaMovimiento::anadirCoordenadas(QGridLayout * rej)
   }
 
   // El arco, en la tercera fila y BAJO LAS COORDENADAS: son dos numeros mas del
-  // destino, no una propiedad del camino. Radio y angulo respecto de la
-  // horizontal; el angulo fija el plano del arco -- el grado de libertad que
-  // sobra cuando ya se conocen principio y final -- y sin radio no hay
-  // circunferencia. Apagados con su radio: ver anadirCamino.
-  e_circ_r_ = marca(QStringLiteral("r"), -1);
+  // destino, no una propiedad del camino.
+  //
+  // BARRIDO Y CEJA, los dos angulos. El radio no se pide porque no hace falta:
+  // el principio y el final ya estan puestos, y dos puntos con el angulo que
+  // abarcan dan el radio solos. La ceja si hace falta, porque el plano del arco
+  // es otro grado de libertad y ningun numero sobre la forma lo decide.
+  // Apagados con su boton: ver anadirCamino.
+  e_circ_r_ = marca(QStringLiteral("θ"), -1);
   e_circ_a_ = marca(QStringLiteral("α"), -1);
   meta_radio_ = casilla();
   meta_angulo_ = casilla();
@@ -745,6 +749,18 @@ void PestanaMovimiento::anadirCoordenadas(QGridLayout * rej)
   rej->addWidget(meta_radio_, 2, 3);
   rej->addWidget(e_circ_a_, 2, 4);
   rej->addWidget(meta_angulo_, 2, 5);
+
+  // El sentido de giro, con un boton que alterna en vez de un signo escondido
+  // en la ceja. "A la derecha o a la izquierda" es una pregunta que se contesta
+  // mirando el brazo; "positivo o negativo" no lo es.
+  meta_giro_ = new QPushButton();
+  meta_giro_->setEnabled(false);   // lo enciende elegir el arco
+  connect(meta_giro_, &QPushButton::clicked, this, [this]() {
+      arco_horario_ = !arco_horario_;
+      meta_giro_->setText(arco_horario_ ? QStringLiteral("CW")
+                                        : QStringLiteral("CCW"));
+    });
+  rej->addWidget(meta_giro_, 2, 6, 1, 2);
 }
 
 void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
@@ -993,11 +1009,17 @@ void PestanaMovimiento::mandarMeta()
     // El radio en mm y la ceja en la unidad de ahora, que input_router recibe
     // en grados como todo lo demas. Los dos con su signo: el del radio elige
     // arco menor o mayor y el del angulo cual de los dos centros.
-    const QString r = meta_radio_->text().trimmed();
-    bool vale = false;
-    const double a = meta_angulo_->text().trimmed().toDouble(&vale);
-    arg += QStringLiteral(";circ:%1,%2").arg(r.isEmpty() ? QStringLiteral("0") : r)
-      .arg(vale ? unidades().aGrados(a) : 0.0, 0, 'f', 4);
+    // Los dos en grados, que es como input_router los recibe. Sin numero se
+    // manda un cero, que alli se rechaza diciendo el rango: mejor eso que
+    // inventar un barrido que nadie escribio.
+    bool hay_b = false;
+    const double b = meta_radio_->text().trimmed().toDouble(&hay_b);
+    bool hay_a = false;
+    const double a = meta_angulo_->text().trimmed().toDouble(&hay_a);
+    arg += QStringLiteral(";circ:%1,%2;%3")
+      .arg(hay_b ? unidades().aGrados(b) : 0.0, 0, 'f', 4)
+      .arg(hay_a ? unidades().aGrados(a) : 0.0, 0, 'f', 4)
+      .arg(arco_horario_ ? QStringLiteral("cw") : QStringLiteral("ccw"));
   }
   puente_->pedir(QStringLiteral("move"), arg);
 }
@@ -1236,12 +1258,14 @@ void PestanaMovimiento::retraducir()
   meta_ptp_->setToolTip(T("mov_camino_ayuda"));
   meta_lin_->setToolTip(T("mov_camino_ayuda"));
   meta_circ_->setToolTip(T("mov_camino_ayuda"));
-  meta_radio_->setToolTip(T("mov_circ_radio_ayuda"));
-  e_circ_r_->setToolTip(T("mov_circ_radio_ayuda"));
+  meta_radio_->setToolTip(T("mov_circ_barrido_ayuda"));
+  e_circ_r_->setToolTip(T("mov_circ_barrido_ayuda"));
   meta_angulo_->setToolTip(T("mov_circ_alfa_ayuda"));
   e_circ_a_->setToolTip(T("mov_circ_alfa_ayuda"));
   meta_angulo_->setPlaceholderText(unidades().nombre());
-  meta_radio_->setPlaceholderText(QStringLiteral("mm"));
+  meta_radio_->setPlaceholderText(unidades().nombre());
+  meta_giro_->setText(arco_horario_ ? QStringLiteral("CW") : QStringLiteral("CCW"));
+  meta_giro_->setToolTip(T("mov_circ_giro_ayuda"));
   meta_guardar_->setToolTip(T("mov_guardar_ayuda"));
   puntos_->setToolTip(T("mov_puntos_ayuda"));
   rehacerPuntos();

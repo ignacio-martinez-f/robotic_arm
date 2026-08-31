@@ -97,14 +97,48 @@ uint8 path_type
 # A CNC does not need this because the plane is modal (G17/G18/G19); here the
 # TCP moves in three dimensions, so the plane has to be said out loud. The signs
 # close what is left, the same way G-code does it with the sign of R.
-float64 arc_radius                 # [m] SIGNED: + minor arc, - major arc.
-                                   # Must be at least half the chord.
-float64 arc_tilt                   # [rad] SIGNED: how far the arc's PLANE is
-                                   # tilted from horizontal; 0 is a horizontal
-                                   # arc, which is what G17 G2/G3 draws. The
-                                   # sign picks which of the two symmetric
-                                   # centres. The chord itself sets a floor: a
-                                   # tilted chord admits no horizontal plane.
+float64 arc_sweep                  # [rad] how much of the circle to travel,
+                                   # strictly between 0 and 2*pi.
+                                   #
+                                   # NOT A RADIUS. Start and end are already
+                                   # known, and two points plus the angle they
+                                   # subtend give the radius on their own:
+                                   # R = (L/2) / sin(sweep/2). Asking for the
+                                   # radius instead meant a number that had to
+                                   # be at least half the chord -- a bound that
+                                   # moves every time the destination moves --
+                                   # and a sign to say short way or long way.
+                                   # The sweep has neither: under pi is the
+                                   # short way round, over pi the long way, and
+                                   # any value in range describes a real arc.
+float64 arc_tilt                   # [rad] how far the arc's PLANE is tilted
+                                   # from horizontal; 0 is a horizontal arc,
+                                   # which is what G17 G2/G3 draws. The sign is
+                                   # ignored: which way it turns is said below,
+                                   # in words.
+                                   #
+                                   # This one cannot be derived away. Fixing the
+                                   # plane and fixing the shape are two separate
+                                   # degrees of freedom, and no single number
+                                   # about the arc supplies both: within a given
+                                   # plane the centre still slides along the
+                                   # chord's bisector. A CNC gets the plane from
+                                   # G17/G18/G19; here it has to be said.
+                                   #
+                                   # The chord sets a floor: a tilted chord
+                                   # admits no horizontal plane.
+
+bool arc_clockwise                 # CIRC: which way round, seen from above --
+                                   # from whichever axis is left when the plane
+                                   # stands on edge.
+                                   #
+                                   # This used to be the sign of arc_tilt, which
+                                   # said nothing to whoever was looking at the
+                                   # arm. It is not translated into that sign
+                                   # either: the four candidate planes are
+                                   # worked out, the direction each one turns is
+                                   # measured, and the matching one is taken. So
+                                   # the word cannot disagree with the motion.
 
 ---
 # =========================== RESULT ===========================

@@ -1096,25 +1096,33 @@ class InputRouter(Node):
         rpy = None
         camino = MoveToPosition.Goal.PATH_PTP
         arco = None
+        horario = False
         for extra in trozos[1:]:
-            if extra in ("lin", "recto"):
+            if extra in ("cw", "horario"):
+                horario = True
+            elif extra in ("ccw", "antihorario"):
+                horario = False
+            elif extra in ("lin", "recto"):
                 camino = MoveToPosition.Goal.PATH_LIN
             elif extra in ("ptp", "rapid"):
                 camino = MoveToPosition.Goal.PATH_PTP
             elif extra.startswith("circ:"):
-                # `circ:R,A` -- radio en mm y ceja en grados, los dos con signo.
-                # El radio positivo es el arco menor y el negativo el mayor, como
-                # la R del G-code; el signo del angulo elige cual de los dos
-                # centros simetricos.
+                # `circ:B,A` -- barrido y ceja, los dos en grados.
+                #
+                # El barrido es cuanto de circunferencia se recorre, y de el sale
+                # el radio: los dos puntos ya estan puestos. Menos de 180 es por
+                # el lado corto y mas por el largo, sin signos que recordar. La
+                # ceja es cuanto se tumba el plano del arco, y su signo elige
+                # cual de los dos centros simetricos.
                 trozos_arco = extra[5:].split(",")
                 if len(trozos_arco) != 2:
-                    return False, "circ pide radio y angulo: circ:150,0"
+                    return False, "circ pide barrido y angulo: circ:90,0"
                 try:
                     arco = [float(v.strip()) for v in trozos_arco]
                 except ValueError:
                     return False, f"'{extra[5:]}' no son dos numeros"
-                if abs(arco[0]) < 1e-6:
-                    return False, "el radio del arco no puede ser cero"
+                if not 0.0 < arco[0] < 360.0:
+                    return False, "el barrido va entre 0 y 360 grados, sin llegar"
                 camino = MoveToPosition.Goal.PATH_CIRC
             elif extra.startswith("rpy:"):
                 trozos_rpy = extra[4:].split(",")
@@ -1131,8 +1139,8 @@ class InputRouter(Node):
                     except ValueError:
                         return False, f"'{suelto}' no es un angulo"
             else:
-                return False, (f"no se que es '{extra}'; usa rpy:, lin, ptp "
-                               "o circ:radio,angulo")
+                return False, (f"no se que es '{extra}'; usa rpy:, lin, ptp, "
+                               "circ:barrido,angulo, cw o ccw")
 
         st = self._state
         if st is None or not st.allow_goal:
@@ -1163,8 +1171,9 @@ class InputRouter(Node):
         goal.coordinates = SISTEMAS[sistema]
         goal.path_type = camino
         if arco is not None:
-            goal.arc_radius = arco[0] / 1000.0
-            goal.arc_tilt = arco[1] * GRADO
+            goal.arc_sweep = arco[0] * GRADO
+            goal.arc_tilt = abs(arco[1]) * GRADO
+            goal.arc_clockwise = horario
         goal.pose.header.stamp = self.get_clock().now().to_msg()
         goal.pose.header.frame_id = st.active_frame
 

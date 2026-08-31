@@ -187,24 +187,35 @@ def matrix_to_quat(m):
 # ------------------------------- fin del bloque congelado --------------------
 
 
-def punto_intermedio(p0, p1, radio, alfa):
+def punto_intermedio(p0, p1, barrido, alfa, horario):
     """El punto por el que pasa el arco, o un motivo por el que no lo hay.
 
-    Devuelve (punto, None) o (None, motivo).
+    Devuelve (punto, motivo, nota).
 
-    `radio` viene FIRMADO, como la R del G-code: positivo es el arco menor y
-    negativo el mayor. `alfa` es la inclinacion del PLANO del arco respecto de la
-    horizontal, y su signo elige cual de los dos centros simetricos.
+    `barrido` es cuanto de circunferencia se recorre, entre 0 y 2*pi. `alfa` es
+    la inclinacion del PLANO del arco respecto de la horizontal, sin signo.
+    `horario` dice hacia que lado se gira.
 
-    POR QUE HACE FALTA ALFA. Con el principio y el final ya fijados, un radio
-    deja una familia entera de circunferencias: todas las que giran alrededor de
-    la cuerda. La inclinacion del plano elige una. Un CNC no lo necesita porque
-    el plano es modal -- G17, G18, G19 -- y aqui la punta se mueve en las tres
-    dimensiones, asi que el plano hay que decirlo.
+    EL SENTIDO SE ELIGE, NO SE TRADUCE. Antes lo decidia el signo de alfa, que no
+    le dice nada a quien mira el brazo. Ahora se calculan los cuatro planos que
+    cumplen la inclinacion, se mide hacia donde gira cada uno y se coge el que
+    coincide con lo pedido. Asi la palabra no puede desmentir al movimiento.
+
+    EL RADIO NO SE PIDE: SALE. El principio y el final ya estan puestos, y dos
+    puntos con el angulo que abarcan dan el radio solos, R = (L/2)/sin(b/2).
+    Pedir el radio en su lugar obligaba a respetar un minimo -- media cuerda --
+    que se mueve cada vez que se mueve el destino, y a un signo para decir si se
+    iba por el lado corto o por el largo. El barrido no tiene ninguna de las
+    dos cosas: por debajo de media vuelta es el lado corto, por encima el largo,
+    y cualquier valor del rango describe un arco que existe.
+
+    LO QUE NO SE PUEDE DERIVAR ES EL PLANO. Fijar la forma y fijar el plano son
+    dos grados de libertad distintos, y ningun numero sobre el arco da los dos:
+    dentro de un plano dado el centro sigue deslizando por la mediatriz de la
+    cuerda. Un CNC saca el plano de G17/G18/G19; aqui hay que decirlo.
 
     Se resuelve entero aqui y sale un PUNTO INTERMEDIO, que es lo que Pilz sabe
-    recibir. Asi lo ambiguo se convierte en lo inequivoco en un solo sitio, y lo
-    que viaja por el sistema es ya un punto por el que se pasa.
+    recibir. Asi lo ambiguo se convierte en lo inequivoco en un solo sitio.
     """
     p0 = np.asarray(p0, dtype=float)
     p1 = np.asarray(p1, dtype=float)
@@ -213,16 +224,16 @@ def punto_intermedio(p0, p1, radio, alfa):
     if largo < 1e-6:
         return None, "el arco empieza y acaba en el mismo punto", None
 
-    r = abs(radio)
-    if r < largo / 2.0 - 1e-9:
-        return None, (f"el radio no da: con {largo * 1000:.0f} mm entre los dos "
-                      f"puntos hace falta al menos {largo * 500:.0f} mm"), None
+    if not 1e-3 < barrido < 2.0 * math.pi - 1e-3:
+        return None, "el barrido va entre 0 y 360 grados, sin llegar a ninguno", None
 
     c = cuerda / largo
     medio = (p0 + p1) / 2.0
-    # Media cuerda y el radio son los catetos; lo que queda es cuanto se separa
-    # el centro del medio de la cuerda.
-    d = math.sqrt(max(0.0, r * r - (largo / 2.0) ** 2))
+    # El radio y de que lado cae el centro, los dos del barrido. Pasada media
+    # vuelta la tangente cambia de signo sola y el centro se pasa al otro lado
+    # sin que haya que decirlo: por eso sobra el signo que llevaba el radio.
+    r = (largo / 2.0) / math.sin(barrido / 2.0)
+    d = (largo / 2.0) / math.tan(barrido / 2.0)
 
     # Una base ortonormal con la cuerda de primer eje. El vector de arranque se
     # elige lejos de la cuerda para que el producto vectorial no salga diminuto.
@@ -263,20 +274,39 @@ def punto_intermedio(p0, p1, radio, alfa):
         if objetivo > 1e-6:
             return None, (f"con estos dos puntos el plano del arco solo puede "
                           f"quedar vertical ({minimo:.0f} grados)"), None
-        phi = 0.0 if alfa >= 0.0 else math.pi
+        candidatos = [0.0, math.pi]
     else:
         if objetivo > amplitud + 1e-9:
             return None, (f"con estos dos puntos el plano del arco no puede bajar "
                           f"de {minimo:.0f} grados sobre la horizontal"), None
         phi0 = math.atan2(b, a)
         delta = math.acos(max(-1.0, min(1.0, objetivo / amplitud)))
-        phi = phi0 + (delta if alfa >= 0.0 else -delta)
-    u = math.cos(phi) * e1 + math.sin(phi) * e2
+        candidatos = [phi0 + delta, phi0 - delta]
+    # Y los mismos con media vuelta: u y -u dan EL MISMO PLANO con el centro al
+    # otro lado de la cuerda, que es exactamente el cambio de sentido. Sin
+    # ellos, un arco horizontal solo tendria una direccion posible.
+    candidatos = candidatos + [f + math.pi for f in candidatos]
 
-    # u apunta del medio de la cuerda AL CENTRO. El medio del arco menor cae al
-    # otro lado del medio de la cuerda; el del mayor, mas alla del centro.
-    paso = (d - r) if radio >= 0.0 else (d + r)
-    return medio + paso * u, None, nota
+    for phi in candidatos:
+        u = math.cos(phi) * e1 + math.sin(phi) * e2
+        # u apunta del medio de la cuerda al centro cuando d es positivo. Con el
+        # barrido pasado de media vuelta d sale negativo y la misma cuenta
+        # coloca el punto intermedio al otro lado, que es donde va.
+        m = medio + (d - r) * u
+        centro = medio + d * u
+        # Por la regla de la mano derecha, el eje de giro al ir de p0 a m.
+        w = np.cross(p0 - centro, m - centro)
+        largo_w = float(np.linalg.norm(w))
+        if largo_w < 1e-12:
+            continue
+        w /= largo_w
+        # Visto desde arriba, salvo que el plano este de canto: entonces desde el
+        # eje que quede. Es una convencion, y con el boton delante se comprueba
+        # de un vistazo y se cambia.
+        eje = next((k for k in (2, 1, 0) if abs(w[k]) > 1e-6), 2)
+        if (w[eje] < 0.0) == bool(horario):
+            return m, None, nota
+    return None, "no sale un arco que gire hacia ese lado", None
 
 
 def matrix_to_rpy(m):
@@ -794,7 +824,7 @@ class MotionController(Node):
                     [desde.position.x, desde.position.y, desde.position.z],
                     [pose.pose.position.x, pose.pose.position.y,
                      pose.pose.position.z],
-                    req.arc_radius, req.arc_tilt)
+                    req.arc_sweep, req.arc_tilt, req.arc_clockwise)
                 if medio is None:
                     result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
                     result.message = mal
@@ -1005,10 +1035,12 @@ class MotionController(Node):
                 return (False, MoveToPosition.Result.ERROR_NO_PLAN,
                         "el camino recto no cabe; usa camino libre")
             if req.path_type == MoveToPosition.Goal.PATH_CIRC:
-                # Solo se ofrece el arco corto si no se estaba usando ya:
-                # mandar a cambiar algo que ya esta puesto no es una salida.
-                salida = ("sube el radio o usa el arco corto"
-                          if req.arc_radius < 0.0 else "sube el radio")
+                # Bajar el barrido abre el radio, que es lo que descarga las
+                # juntas. Y si se iba por el lado largo, el corto es la otra
+                # salida; si ya se iba por el corto, ofrecerlo no seria una
+                # salida sino dar vueltas.
+                salida = ("baja el barrido o ve por el lado corto"
+                          if req.arc_sweep > math.pi else "baja el barrido")
                 return (False, MoveToPosition.Result.ERROR_NO_PLAN,
                         f"el arco no cabe; {salida}")
             return False, MoveToPosition.Result.ERROR_NO_PLAN, f"planning failed ({val})"

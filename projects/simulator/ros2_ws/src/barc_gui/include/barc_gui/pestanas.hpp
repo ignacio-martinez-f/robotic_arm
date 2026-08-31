@@ -175,6 +175,8 @@ private:
   QRadioButton * meta_circ_ {nullptr};
   QLineEdit * meta_radio_ {nullptr};
   QLineEdit * meta_angulo_ {nullptr};
+  QPushButton * meta_giro_ {nullptr};
+  bool arco_horario_ {false};
   QLabel * e_circ_r_ {nullptr};
   QLabel * e_circ_a_ {nullptr};
   SinRueda * puntos_ {nullptr};
