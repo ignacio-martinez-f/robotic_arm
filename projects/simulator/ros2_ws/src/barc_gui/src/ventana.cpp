@@ -400,6 +400,12 @@ QWidget * Ventana::construirColumna()
   // banner del modo va anclado fuera de el. Envolverla en otro daria dos areas
   // que se desplazan, una dentro de la otra.
   movimiento_ = new PestanaMovimiento(puente_);
+  // El panel no alcanza el registro por su cuenta, y darle uno propio seria un
+  // segundo sitio donde salen mensajes.
+  connect(movimiento_, &PestanaMovimiento::aviso, this,
+    [this](int nivel, QString clave, QString a1, QString a2) {
+      registro_->anadirPropia(nivel, clave, a1, a2);
+    });
   // Cambiar de unidad es como cambiar de idioma: se repinta la ventana entera,
   // porque hay angulos en la pestana de estado y en la de movimiento y los dos
   // tienen que decir lo mismo.
@@ -752,6 +758,23 @@ bool Ventana::comandoLocal(const QString & texto)
   if (nombre_orden == QLatin1String("clear")) {
     registro_->vaciar();
     return true;
+  }
+  // Los puntos de la sesion se borran desde aqui y no con un boton. Borrar es
+  // raro -- se hace cuando se llenan los diez -- y un boton al lado de la lista
+  // se pulsa por error justo cuando lo que se queria era elegir. La barra pide
+  // escribir el numero, que es un paso deliberado.
+  if (nombre_orden.startsWith(QLatin1String("clear_point_"))) {
+    const QString cual = nombre_orden.mid(12);
+    if (cual == QLatin1String("all")) {
+      movimiento_->borrarPunto(0);
+      return true;
+    }
+    bool vale = false;
+    const int n = cual.toInt(&vale);
+    if (vale) {
+      movimiento_->borrarPunto(n);
+      return true;
+    }
   }
   registro_->anadirPropia(1, QStringLiteral("cmd_local_no"), texto, QString());
   return true;

@@ -383,9 +383,6 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_sistema",
       {QStringLiteral("Sistema:"),
        QStringLiteral("System:")}},
-    {"mov_orientacion",
-      {QStringLiteral("Orientar:"),
-       QStringLiteral("Orient:")}},
     {"mov_orientacion_ayuda",
       {QStringLiteral("Una casilla vacia no se pide: esa coordenada se queda "
        "como esta, y solo cede si de otro modo no se llegaria. Cuantas mas se "
@@ -448,6 +445,55 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_punto_pista",
       {QStringLiteral("ruta/punto"),
        QStringLiteral("route/point")}},
+    {"mov_circ",
+      {QStringLiteral("arco (CIRC)"),
+       QStringLiteral("arc (CIRC)")}},
+    {"mov_circ_pendiente",
+      {QStringLiteral("Pendiente. Falta el tipo de camino en la accion, pasar "
+       "de radio y angulo a un punto intermedio, y la rama CIRC del "
+       "planificador."),
+       QStringLiteral("Not wired yet. It still needs the path type in the "
+       "action, radius and angle turned into an interim point, and the "
+       "planner's CIRC branch.")}},
+    {"mov_punto_ninguno",
+      {QStringLiteral("vacio"),
+       QStringLiteral("empty")}},
+    {"mov_punto_elegir",
+      {QStringLiteral("punto..."),
+       QStringLiteral("point...")}},
+    {"mov_guardar_ayuda",
+      {QStringLiteral("Guarda lo que hay en las casillas como un punto de esta "
+       "sesion. Caben diez, y no se guardan al cerrar la ventana."),
+       QStringLiteral("Saves what is in the boxes as a point for this session. "
+       "Ten fit, and they are gone when the window closes.")}},
+    {"mov_puntos_ayuda",
+      {QStringLiteral("Elegir uno lo vuelca a las casillas; desde ahi es una "
+       "meta como cualquier otra y se puede corregir antes de ir."),
+       QStringLiteral("Picking one drops it into the boxes; from there it is a "
+       "goal like any other and can be edited before going.")}},
+    {"mov_punto_guardado",
+      {QStringLiteral("punto guardado en %1"),
+       QStringLiteral("point saved in %1")}},
+    {"mov_punto_borrado",
+      {QStringLiteral("%1 borrado"),
+       QStringLiteral("%1 deleted")}},
+    {"mov_puntos_borrados",
+      {QStringLiteral("borrados todos los puntos guardados"),
+       QStringLiteral("all saved points deleted")}},
+    {"mov_punto_no_hay",
+      {QStringLiteral("no hay ningun punto guardado en %1"),
+       QStringLiteral("there is no point saved in %1")}},
+    {"mov_punto_mal",
+      {QStringLiteral("'%1' no es un numero; no se guarda nada"),
+       QStringLiteral("'%1' is not a number; nothing was saved")}},
+    {"mov_punto_vacio",
+      {QStringLiteral("no hay nada escrito que guardar"),
+       QStringLiteral("there is nothing written to save")}},
+    {"mov_max_puntos",
+      {QStringLiteral("ya hay diez puntos guardados. Borra uno con "
+       "/clear_point_N (N de 1 a 10) o todos con /clear_point_all"),
+       QStringLiteral("ten points are already saved. Delete one with "
+       "/clear_point_N (N from 1 to 10) or all of them with /clear_point_all")}},
     {"mov_tomar",
       {QStringLiteral("Tomar actual"),
        QStringLiteral("Take current")}},

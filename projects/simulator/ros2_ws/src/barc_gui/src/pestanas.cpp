@@ -620,9 +620,12 @@ void PestanaMovimiento::anadirRotaciones(QGridLayout * rej)
 QWidget * PestanaMovimiento::construirMetas()
 {
   // IR A UN PUNTO, que es lo que el jog no sabe hacer: el jog llega a base de
-  // pasos y esto va de una vez a un sitio sabido de antemano. Dos formas, y
-  // ninguna sustituye a la otra: unas coordenadas se sacan de un plano, y un
-  // nombre sobrevive a que la pieza se mueva de sitio en el banco.
+  // pasos y esto va de una vez a un sitio sabido de antemano.
+  //
+  // TRES COLUMNAS: como se va, adonde, y con que se opera. Antes iba todo en
+  // filas apiladas y el apartado se comia un alto que en una barra lateral no
+  // sobra, mientras los lados quedaban vacios. Cada columna es una pregunta
+  // distinta, asi que separarlas tambien se lee mejor.
   //
   // LOS NUMEROS VAN EN EL ESPACIO QUE HAY ARRIBA. No lleva selector propio: se
   // escriben en el mismo espacio en el que se leen, y ese lo elige el selector
@@ -632,95 +635,23 @@ QWidget * PestanaMovimiento::construirMetas()
   auto * w = new QWidget();
   auto * col = new QVBoxLayout(w);
   col->setContentsMargins(0, 0, 0, 0);
-  col->setSpacing(5);
+  col->setSpacing(6);
 
-  auto casilla = [](int ancho) {
-      auto * c = new QLineEdit();
-      c->setFixedWidth(ancho);
-      c->setAlignment(Qt::AlignRight);
-      return c;
-    };
-  auto marca = [](const QString & texto, int color) {
-      auto * l = new QLabel(texto);
-      QFont f;
-      f.setBold(true);
-      l->setFont(f);
-      l->setStyleSheet(QStringLiteral("color: %1;")
-        .arg(QString::fromLatin1(kColorEje[color])));
-      return l;
-    };
-
-  // Posicion. Las letras del color de su eje, como en las coordenadas de
-  // arriba: es el mismo numero, escrito en vez de leido.
-  auto * f_pos = new QHBoxLayout();
-  f_pos->setSpacing(4);
-  f_pos->addStretch(1);
-  const char * const nombres[3] = {"X", "Y", "Z"};
-  for (int i = 0; i < 3; ++i) {
-    f_pos->addWidget(marca(QString::fromLatin1(nombres[i]), i));
-    auto * c = casilla(62);
-    meta_pos_.push_back(c);
-    f_pos->addWidget(c);
-    auto * u = new QLabel(QStringLiteral("mm"));
-    u->setStyleSheet(QStringLiteral("color: #888;"));
-    f_pos->addWidget(u);
-    if (i < 2) {
-      f_pos->addSpacing(6);
-    }
-  }
-  f_pos->addStretch(1);
-  col->addLayout(f_pos);
-
-  // Orientacion. Sin interruptor: una casilla vacia ya significa "esa no la
-  // pido", igual que arriba. Un boton que dijera lo mismo que dejar las tres en
-  // blanco seria una segunda forma de decir lo mismo, y de contradecirla.
-  auto * f_ori = new QHBoxLayout();
-  f_ori->setSpacing(4);
-  f_ori->addStretch(1);
-  e_orientar_ = new QLabel();
-  f_ori->addWidget(e_orientar_);
-  const char * const giros[3] = {"R", "P", "Y"};
-  for (int i = 0; i < 3; ++i) {
-    f_ori->addWidget(marca(QString::fromLatin1(giros[i]), i));
-    auto * c = casilla(52);
-    meta_ori_.push_back(c);
-    f_ori->addWidget(c);
-    if (i < 2) {
-      f_ori->addSpacing(4);
-    }
-  }
-  f_ori->addStretch(1);
-  col->addLayout(f_ori);
-
-  // El camino, y el boton de partir de donde se esta.
-  auto * f_camino = new QHBoxLayout();
-  f_camino->setSpacing(6);
-  f_camino->addStretch(1);
-  e_camino_ = new QLabel();
-  f_camino->addWidget(e_camino_);
-  meta_ptp_ = new QRadioButton();
-  meta_lin_ = new QRadioButton();
-  meta_ptp_->setChecked(true);
-  auto * grupo = new QButtonGroup(this);
-  grupo->addButton(meta_ptp_);
-  grupo->addButton(meta_lin_);
-  f_camino->addWidget(meta_ptp_);
-  f_camino->addWidget(meta_lin_);
-  f_camino->addSpacing(8);
-  meta_tomar_ = new QPushButton();
-  connect(meta_tomar_, &QPushButton::clicked, this, [this]() {tomarActual();});
-  f_camino->addWidget(meta_tomar_);
-  f_camino->addStretch(1);
-  col->addLayout(f_camino);
-
-  meta_ir_ = new QPushButton();
-  connect(meta_ir_, &QPushButton::clicked, this, [this]() {mandarMeta();});
-  col->addWidget(meta_ir_);
+  auto * tres = new QHBoxLayout();
+  tres->setSpacing(4);
+  tres->addLayout(columnaCamino());
+  tres->addStretch(1);
+  tres->addLayout(columnaCoordenadas());
+  tres->addStretch(1);
+  tres->addLayout(columnaPuntos());
+  col->addLayout(tres);
 
   col->addWidget(rayaHorizontal());
 
   // Punto ensenado. Por nombre y no por numeros a proposito: es lo que un
-  // operador puede elegir de una lista y lo que una ruta sabe llevar.
+  // operador puede elegir de una lista y lo que una ruta sabe llevar. No se
+  // confunde con los puntos de la derecha: aquellos son de esta sesion y estos
+  // los ensenó alguien y viven en route_manager.
   auto * f_punto = new QHBoxLayout();
   f_punto->setSpacing(6);
   e_ensenado_ = new QLabel();
@@ -742,6 +673,278 @@ QWidget * PestanaMovimiento::construirMetas()
   col->addLayout(f_punto);
 
   return w;
+}
+
+QLayout * PestanaMovimiento::columnaCamino()
+{
+  auto * col = new QVBoxLayout();
+  col->setSpacing(2);
+  e_camino_ = new QLabel();
+  col->addWidget(e_camino_);
+
+  meta_ptp_ = new QRadioButton();
+  meta_lin_ = new QRadioButton();
+  meta_circ_ = new QRadioButton();
+  meta_ptp_->setChecked(true);
+  auto * grupo = new QButtonGroup(this);
+  grupo->addButton(meta_ptp_);
+  grupo->addButton(meta_lin_);
+  grupo->addButton(meta_circ_);
+  col->addWidget(meta_ptp_);
+  col->addWidget(meta_lin_);
+  col->addWidget(meta_circ_);
+
+  // CIRC ESTA PUESTO Y APAGADO, y eso es a proposito. El sitio es este y la
+  // maqueta no va a moverse cuando llegue; encenderlo antes de que el brazo
+  // sepa hacer un arco daria un boton que se pulsa y no pasa nada, que es peor
+  // que no ofrecerlo. Falta el tipo de camino en la accion, la geometria de
+  // radio y angulo a punto intermedio, y la rama CIRC de Pilz en
+  // motion_controller.
+  //
+  // DOS CASILLAS, no una. El angulo respecto de la horizontal fija el plano del
+  // arco -- que es el grado de libertad que sobra cuando ya se conocen el
+  // principio y el final -- pero sin radio no hay circunferencia. Los signos
+  // cierran lo que queda, como en el G-code del que viene la idea: el del radio
+  // elige arco menor o mayor, el del angulo cual de los dos centros simetricos.
+  meta_circ_->setEnabled(false);
+
+  auto * arco = new QHBoxLayout();
+  arco->setSpacing(3);
+  e_circ_r_ = new QLabel(QStringLiteral("r"));
+  e_circ_a_ = new QLabel(QStringLiteral("a"));
+  meta_radio_ = new QLineEdit();
+  meta_angulo_ = new QLineEdit();
+  for (auto * c : {meta_radio_, meta_angulo_}) {
+    c->setFixedWidth(40);
+    c->setAlignment(Qt::AlignRight);
+    c->setEnabled(false);
+  }
+  arco->addSpacing(18);
+  arco->addWidget(e_circ_r_);
+  arco->addWidget(meta_radio_);
+  arco->addWidget(e_circ_a_);
+  arco->addWidget(meta_angulo_);
+  arco->addStretch(1);
+  col->addLayout(arco);
+  col->addStretch(1);
+  return col;
+}
+
+QLayout * PestanaMovimiento::columnaCoordenadas()
+{
+  auto * col = new QVBoxLayout();
+  col->setSpacing(4);
+
+  auto casilla = []() {
+      auto * c = new QLineEdit();
+      c->setFixedWidth(56);
+      c->setAlignment(Qt::AlignRight);
+      return c;
+    };
+  auto marca = [](const QString & texto, int color) {
+      auto * l = new QLabel(texto);
+      QFont f;
+      f.setBold(true);
+      l->setFont(f);
+      l->setStyleSheet(QStringLiteral("color: %1;")
+        .arg(QString::fromLatin1(kColorEje[color])));
+      return l;
+    };
+
+  // Las letras del color de su eje, como en las coordenadas de arriba: es el
+  // mismo numero, escrito en vez de leido.
+  const char * const nombres[3] = {"X", "Y", "Z"};
+  auto * f_pos = new QHBoxLayout();
+  f_pos->setSpacing(4);
+  for (int i = 0; i < 3; ++i) {
+    f_pos->addWidget(marca(QString::fromLatin1(nombres[i]), i));
+    auto * c = casilla();
+    meta_pos_.push_back(c);
+    f_pos->addWidget(c);
+  }
+  col->addLayout(f_pos);
+
+  // Orientacion. Sin interruptor: una casilla vacia ya significa "esa no la
+  // pido", igual que arriba. Un boton que dijera lo mismo que dejar las tres en
+  // blanco seria una segunda forma de decir lo mismo, y de contradecirla.
+  const char * const giros[3] = {"R", "P", "Y"};
+  auto * f_ori = new QHBoxLayout();
+  f_ori->setSpacing(4);
+  for (int i = 0; i < 3; ++i) {
+    f_ori->addWidget(marca(QString::fromLatin1(giros[i]), i));
+    auto * c = casilla();
+    meta_ori_.push_back(c);
+    f_ori->addWidget(c);
+  }
+  col->addLayout(f_ori);
+  col->addStretch(1);
+  return col;
+}
+
+QLayout * PestanaMovimiento::columnaPuntos()
+{
+  auto * col = new QVBoxLayout();
+  col->setSpacing(3);
+
+  // LOS PUNTOS SON DE LA SESION y no sobreviven a cerrar la ventana. Es una
+  // simplificacion elegida: guardarlos en disco trae formato, sitio, version y
+  // que hacer cuando el fichero es de otro brazo, y nada de eso hace falta para
+  // lo que sirven -- marcar tres o cuatro sitios mientras se trabaja.
+  auto * f_lista = new QHBoxLayout();
+  f_lista->setSpacing(3);
+  puntos_ = new SinRueda();
+  // Se estira con la columna en vez de llevar un ancho fijo: quien la marca son
+  // los dos botones de debajo, y con un numero a mano "sin puntos" salia
+  // cortado.
+  puntos_->setMinimumWidth(60);
+  f_lista->addWidget(puntos_, 1);
+  meta_guardar_ = new QPushButton(QStringLiteral("+"));
+  meta_guardar_->setFixedWidth(26);
+  connect(meta_guardar_, &QPushButton::clicked, this, [this]() {guardarPunto();});
+  f_lista->addWidget(meta_guardar_);
+  col->addLayout(f_lista);
+
+  // `activated` y no `currentIndexChanged`: la lista se rehace sola al guardar
+  // y al borrar, y con la segunda cada rehacer volcaria un punto a las casillas
+  // sin que nadie lo haya pedido.
+  connect(puntos_, QOverload<int>::of(&QComboBox::activated), this,
+    [this](int i) {
+      const int hueco = puntos_->itemData(i).toInt();
+      if (hueco >= 0) {
+        ponerPunto(hueco);
+      }
+    });
+
+  meta_tomar_ = new QPushButton();
+  connect(meta_tomar_, &QPushButton::clicked, this, [this]() {tomarActual();});
+  col->addWidget(meta_tomar_);
+
+  meta_ir_ = new QPushButton();
+  connect(meta_ir_, &QPushButton::clicked, this, [this]() {mandarMeta();});
+  col->addWidget(meta_ir_);
+  col->addStretch(1);
+  return col;
+}
+
+void PestanaMovimiento::guardarPunto()
+{
+  // SE GUARDA LO QUE HAY EN LAS CASILLAS, no donde esta el brazo. Asi los dos
+  // botones se componen -- "Tomar" y luego "+" guarda donde estas -- en vez de
+  // hacer casi lo mismo, y ademas se puede guardar un punto corregido a mano o
+  // uno parcial que nunca se ha visitado.
+  int hueco = -1;
+  for (int k = 0; k < kMaxPuntos; ++k) {
+    if (!punto_[k].usado) {
+      hueco = k;
+      break;
+    }
+  }
+  if (hueco < 0) {
+    emit aviso(1, QStringLiteral("mov_max_puntos"), QString(), QString());
+    return;
+  }
+
+  PuntoGuardado nuevo;
+  for (int i = 0; i < 6; ++i) {
+    QLineEdit * c = (i < 3) ? meta_pos_[i] : meta_ori_[i - 3];
+    const QString crudo = c->text().trimmed();
+    if (crudo.isEmpty()) {
+      continue;              // en blanco se queda: el punto puede ser parcial
+    }
+    bool vale = false;
+    const double leido = crudo.toDouble(&vale);
+    if (!vale) {
+      emit aviso(1, QStringLiteral("mov_punto_mal"), crudo, QString());
+      return;
+    }
+    nuevo.tiene[i] = true;
+    // A la base: la posicion se le suma el origen del espacio, y el angulo pasa
+    // a grados. Lo que se guarda tiene que seguir siendo el mismo sitio cuando
+    // se cambie de espacio o de unidad.
+    nuevo.valor[i] = (i < 3)
+      ? leido + origen_meta_[i]
+      : unidades().aGrados(leido);
+  }
+  bool alguno = false;
+  for (int i = 0; i < 6; ++i) {
+    alguno = alguno || nuevo.tiene[i];
+  }
+  if (!alguno) {
+    emit aviso(1, QStringLiteral("mov_punto_vacio"), QString(), QString());
+    return;
+  }
+
+  nuevo.usado = true;
+  punto_[hueco] = nuevo;
+  rehacerPuntos();
+  emit aviso(0, QStringLiteral("mov_punto_guardado"),
+    QStringLiteral("P%1").arg(hueco + 1), QString());
+}
+
+void PestanaMovimiento::ponerPunto(int hueco)
+{
+  if (hueco < 0 || hueco >= kMaxPuntos || !punto_[hueco].usado) {
+    return;
+  }
+  // Vuelca a las casillas y ya esta: desde ahi es una meta como cualquier otra,
+  // que se puede corregir antes de pulsar Ir. Un punto que se ejecutara solo al
+  // elegirlo movería el brazo por abrir una lista.
+  const PuntoGuardado & p = punto_[hueco];
+  for (int i = 0; i < 6; ++i) {
+    QLineEdit * c = (i < 3) ? meta_pos_[i] : meta_ori_[i - 3];
+    if (!p.tiene[i]) {
+      c->clear();
+      continue;
+    }
+    c->setText(i < 3
+      ? QStringLiteral("%1").arg(p.valor[i] - origen_meta_[i], 0, 'f', 1)
+      : unidades().formatear(p.valor[i]));
+  }
+}
+
+void PestanaMovimiento::borrarPunto(int hueco)
+{
+  if (hueco == 0) {
+    for (int k = 0; k < kMaxPuntos; ++k) {
+      punto_[k] = PuntoGuardado();
+    }
+    rehacerPuntos();
+    emit aviso(0, QStringLiteral("mov_puntos_borrados"), QString(), QString());
+    return;
+  }
+  if (hueco < 1 || hueco > kMaxPuntos || !punto_[hueco - 1].usado) {
+    emit aviso(1, QStringLiteral("mov_punto_no_hay"),
+      QStringLiteral("P%1").arg(hueco), QString());
+    return;
+  }
+  punto_[hueco - 1] = PuntoGuardado();
+  rehacerPuntos();
+  emit aviso(0, QStringLiteral("mov_punto_borrado"),
+    QStringLiteral("P%1").arg(hueco), QString());
+}
+
+void PestanaMovimiento::rehacerPuntos()
+{
+  // EL HUECO ES EL NOMBRE. Borrar P3 lo deja libre y no renumera los demas: si
+  // P4 pasara a llamarse P3, borrar uno cambiaria el nombre de todos los que
+  // vienen detras y `/clear_point_4` borraria otra cosa que ayer.
+  const QSignalBlocker b(puntos_);
+  puntos_->clear();
+  int hay = 0;
+  for (int k = 0; k < kMaxPuntos; ++k) {
+    hay += punto_[k].usado ? 1 : 0;
+  }
+  // Solo salen los huecos ocupados. Enseniar los diez y que ocho no lleven a
+  // ninguna parte convertiria la lista en una pregunta -- cual de estos existe
+  // -- en vez de una respuesta. Y cuando no hay ninguno lo dice, en vez de
+  // invitar a abrir una lista vacia.
+  puntos_->addItem(hay ? T("mov_punto_elegir") : T("mov_punto_ninguno"), -1);
+  for (int k = 0; k < kMaxPuntos; ++k) {
+    if (punto_[k].usado) {
+      puntos_->addItem(QStringLiteral("P%1").arg(k + 1), k);
+    }
+  }
+  puntos_->setCurrentIndex(0);
 }
 
 void PestanaMovimiento::tomarActual()
@@ -1000,24 +1203,33 @@ void PestanaMovimiento::retraducir()
   g_metas_->setTitle(T("grupo_metas"));
   e_paso_->setText(T("mov_paso"));
   home_pad_->setToolTip(T("home_ayuda"));
-  e_orientar_->setText(T("mov_orientacion"));
-  for (auto * c : meta_pos_) {
-    c->setToolTip(T("mov_orientacion_ayuda"));
-  }
   e_camino_->setText(T("mov_camino"));
   meta_ptp_->setText(T("mov_ptp"));
   meta_lin_->setText(T("mov_lin"));
+  meta_circ_->setText(T("mov_circ"));
   meta_ptp_->setToolTip(T("mov_camino_ayuda"));
   meta_lin_->setToolTip(T("mov_camino_ayuda"));
+  for (QWidget * c : {static_cast<QWidget *>(meta_circ_),
+      static_cast<QWidget *>(meta_radio_), static_cast<QWidget *>(meta_angulo_),
+      static_cast<QWidget *>(e_circ_r_), static_cast<QWidget *>(e_circ_a_)})
+  {
+    c->setToolTip(T("mov_circ_pendiente"));
+  }
+  meta_guardar_->setToolTip(T("mov_guardar_ayuda"));
+  puntos_->setToolTip(T("mov_puntos_ayuda"));
+  rehacerPuntos();
   meta_tomar_->setText(T("mov_tomar"));
   meta_tomar_->setToolTip(T("mov_tomar_ayuda"));
   meta_ir_->setText(T("mov_ir"));
   e_ensenado_->setText(T("mov_ensenado"));
   meta_punto_->setPlaceholderText(T("mov_punto_pista"));
   meta_punto_ir_->setText(T("mov_ir"));
-  // Las de posicion no llevan pista: la unidad ya va escrita al lado de cada
-  // una. Las de orientacion si, porque ahi no cabe la etiqueta y ademas cambia
-  // con el boton de grad/rad.
+  // La unidad va de pista dentro de la casilla. Al lado no cabe: la columna del
+  // medio comparte fila con el camino y con los puntos.
+  for (auto * c : meta_pos_) {
+    c->setPlaceholderText(QStringLiteral("mm"));
+    c->setToolTip(T("mov_orientacion_ayuda"));
+  }
   for (auto * c : meta_ori_) {
     c->setPlaceholderText(unidades().nombre());
     c->setToolTip(T("mov_orientacion_ayuda"));

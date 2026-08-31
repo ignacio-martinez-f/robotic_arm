@@ -105,11 +105,17 @@ public:
   void ponerTcp(const LecturaTcp & tcp);
   void ponerJuntas(const LecturaJuntas & juntas);
   void retraducir();
+  /// Borra un punto guardado. 0 los borra todos. Lo llama la barra de ordenes.
+  void borrarPunto(int hueco);
 
 signals:
   /// La unidad de angulo cambio. No se repinta desde aqui: manda la ventana,
   /// que es la unica que puede llegar a todos los paneles.
   void unidadCambio();
+  /// Una linea para el registro de la ventana. Este panel no lo alcanza por su
+  /// cuenta -- el registro es de la ventana -- y hacerle un hueco propio seria
+  /// un segundo sitio donde salen mensajes.
+  void aviso(int nivel, QString clave, QString a1, QString a2);
 
 private:
   QWidget * construirCruceta();
@@ -123,6 +129,18 @@ private:
   QPushButton * botonJunta(const QString & etiqueta, const QString & eje);
   /// El apartado de metas: ir a un punto, escrito o ensenado.
   QWidget * construirMetas();
+  /// La columna de la izquierda: como se va.
+  QLayout * columnaCamino();
+  /// La del medio: adonde.
+  QLayout * columnaCoordenadas();
+  /// La de la derecha: los puntos de la sesion y los dos botones.
+  QLayout * columnaPuntos();
+  /// Guarda lo que hay en las casillas en el primer hueco libre.
+  void guardarPunto();
+  /// Vuelca un punto guardado a las casillas.
+  void ponerPunto(int hueco);
+  /// Rehace la lista con los huecos ocupados.
+  void rehacerPuntos();
   /// Manda la meta escrita en las casillas.
   void mandarMeta();
   /// Copia la lectura de ahora a las casillas, para partir de donde se esta.
@@ -148,12 +166,39 @@ private:
   // --- metas
   QVector<QLineEdit *> meta_pos_;      // X, Y, Z en mm
   QVector<QLineEdit *> meta_ori_;      // R, P, Y en la unidad de ahora
-  QLabel * e_orientar_ {nullptr};
   QRadioButton * meta_ptp_ {nullptr};
   QRadioButton * meta_lin_ {nullptr};
   QLabel * e_camino_ {nullptr};
   QPushButton * meta_tomar_ {nullptr};
   QPushButton * meta_ir_ {nullptr};
+  QRadioButton * meta_circ_ {nullptr};
+  QLineEdit * meta_radio_ {nullptr};
+  QLineEdit * meta_angulo_ {nullptr};
+  QLabel * e_circ_r_ {nullptr};
+  QLabel * e_circ_a_ {nullptr};
+  SinRueda * puntos_ {nullptr};
+  QPushButton * meta_guardar_ {nullptr};
+
+  /// Un punto de la sesion.
+  /**
+   * SE GUARDA EN EL MARCO DE LA BASE, no como se ensena. Guardar los numeros de
+   * la pantalla haria que un punto cambiara de sitio al cambiar de espacio de
+   * trabajo: lo que se guardo mirando el absoluto seria otro punto leido desde
+   * el relativo 1. Los angulos se guardan en grados por lo mismo, que es la
+   * unidad en la que viajan.
+   *
+   * `tiene` conserva las casillas en blanco. Un punto puede ser parcial -- "la
+   * X a 150 y lo demas donde este" es una meta entera -- y guardarlo relleno
+   * inventaria cinco numeros que nadie pidio.
+   */
+  struct PuntoGuardado
+  {
+    bool usado {false};
+    bool tiene[6] {false, false, false, false, false, false};
+    double valor[6] {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+  };
+  static constexpr int kMaxPuntos = 10;
+  PuntoGuardado punto_[kMaxPuntos];
   QLabel * e_ensenado_ {nullptr};
   QLineEdit * meta_punto_ {nullptr};
   QPushButton * meta_punto_ir_ {nullptr};
