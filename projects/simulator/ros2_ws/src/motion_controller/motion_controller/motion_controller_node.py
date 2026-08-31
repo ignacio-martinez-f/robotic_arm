@@ -942,6 +942,58 @@ class MotionController(Node):
             return None
         return [got[n] for n in self._joint_names]
 
+    def _muneca_singular(self):
+        """La junta que hay que sacar de cero, o None si la muneca esta bien.
+
+        Dos juntas con el eje paralelo son, para lo que importa, una sola: la
+        muneca pierde un grado de libertad y la cinematica inversa se queda sin
+        solucion fiable justo ahi. La que deshace el enredo es la que va entre
+        las dos, que es la que las separa al girar.
+
+        Se mira asi y no comprobando "J5 en cero" porque lo que hace la
+        singularidad es el paralelismo, no un numero concreto: si algun dia el
+        modelo cambia, esto sigue siendo verdad y una comparacion contra cero no.
+        """
+        if not self._urdf:
+            return None
+        punta = self._tcp_pose()
+        if punta is None:
+            return None
+        p_tcp = np.array([punta.position.x, punta.position.y, punta.position.z])
+
+        ejes, pasa = [], []
+        for nombre in self._joint_names:
+            datos = self._urdf.get(nombre)
+            if datos is None or datos["hijo"] is None:
+                return None
+            try:
+                tf = self._tf_buffer.lookup_transform(
+                    self._base, datos["hijo"], rclpy.time.Time(),
+                    timeout=RclDuration(seconds=0.2))
+            except TransformException:
+                return None
+            eje = quat_to_matrix(tf.transform.rotation) @ datos["eje"]
+            ejes.append(eje)
+            # Si el eje pasa por la punta, girar esa junta no la mueve de sitio.
+            # Es lo que separa las juntas de MUNECA de las del brazo.
+            d = p_tcp - np.array([tf.transform.translation.x,
+                                  tf.transform.translation.y,
+                                  tf.transform.translation.z])
+            pasa.append(float(np.linalg.norm(d - np.dot(d, eje) * eje))
+                        <= self._jog_axis_dist)
+
+        # NO BASTA CON QUE DOS EJES SEAN PARALELOS. En este brazo J2, J3 y J5 son
+        # todas de cabeceo y se ponen paralelas constantemente sin que eso sea
+        # una singularidad: mueven la punta de sitio, asi que siguen aportando.
+        # La que duele es la de la MUNECA, dos giros de herramienta sobre la
+        # misma recta, y lo que los distingue es que su eje pasa por la punta.
+        for i in range(len(ejes)):
+            j = i + 2
+            if (j < len(ejes) and pasa[i] and pasa[j]
+                    and abs(float(np.dot(ejes[i], ejes[j]))) > self._jog_axis_cos):
+                return self._joint_names[i + 1]
+        return None
+
     def _restriccion_arco(self, medio):
         """El punto intermedio, en la forma en la que Pilz lo espera.
 
@@ -1023,6 +1075,24 @@ class MotionController(Node):
             # Cancelled by us. The caller decides whether that was a pause to
             # replan from or a stop to give up on.
             return False, MoveToPosition.Result.ERROR_CANCELLED, "preempted"
+        # SIN CINEMATICA NO ES LO MISMO QUE SIN SITIO. Que la IK se quede sin
+        # solucion en algun punto del camino y que el camino pida a una junta mas
+        # de lo que da son fallos distintos y se arreglan de otra manera, pero
+        # MoveIt los devuelve como "no se pudo planificar". Mandar a bajar el
+        # barrido cuando lo que estorba es la postura es mandar a probar en
+        # balde: con un barrido de 30 grados el arco ya es casi una recta.
+        if (val == MoveItErrorCodes.NO_IK_SOLUTION
+                and req.path_type != MoveToPosition.Goal.PATH_PTP):
+            culpable = self._muneca_singular()
+            if culpable:
+                return (False, MoveToPosition.Result.ERROR_NO_PLAN,
+                        f"no hay cinematica en algun punto del camino: {culpable} "
+                        "esta en cero y ahi la muneca pierde un eje. Sacala de "
+                        "cero y repite")
+            return (False, MoveToPosition.Result.ERROR_NO_PLAN,
+                    "no hay cinematica en algun punto del camino; prueba otro "
+                    "plano o otro destino")
+
         if val in (MoveItErrorCodes.PLANNING_FAILED,
                    MoveItErrorCodes.INVALID_MOTION_PLAN,
                    MoveItErrorCodes.NO_IK_SOLUTION):
