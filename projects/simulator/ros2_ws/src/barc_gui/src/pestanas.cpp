@@ -787,18 +787,36 @@ void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
   // simplificacion elegida: guardarlos en disco trae formato, sitio, version y
   // que hacer cuando el fichero es de otro brazo, y nada de eso hace falta para
   // lo que sirven -- marcar tres o cuatro sitios mientras se trabaja.
-  auto * f_lista = new QHBoxLayout();
-  f_lista->setSpacing(3);
-  puntos_ = new SinRueda();
-  // Se estira con la columna en vez de llevar un ancho fijo: quien la marca son
-  // los dos botones de debajo.
-  puntos_->setMinimumWidth(60);
-  f_lista->addWidget(puntos_, 1);
-  meta_guardar_ = new QPushButton(QStringLiteral("+"));
-  meta_guardar_->setFixedWidth(26);
+  // ANADIR Y BORRAR ARRIBA, la lista debajo a lo ancho. Antes la lista
+  // compartia renglon con un boton y los dos salian estrechos: la lista cortaba
+  // su propio texto y el boton tenia que llamarse "+" por no caber. Los dos
+  // botones juntos si caben, porque son cortos, y la lista se queda con el
+  // renglon entero.
+  auto * f_botones = new QHBoxLayout();
+  f_botones->setSpacing(3);
+  meta_guardar_ = new QPushButton();
   connect(meta_guardar_, &QPushButton::clicked, this, [this]() {guardarPunto();});
-  f_lista->addWidget(meta_guardar_);
-  rej->addLayout(f_lista, 0, 9);
+  f_botones->addWidget(meta_guardar_, 1);
+  meta_borrar_ = new QPushButton();
+  connect(meta_borrar_, &QPushButton::clicked, this, [this]() {
+      // BORRA EL PUNTO QUE ESTA ESCRITO, no el que la lista senale. Elegir uno
+      // vuelca sus cifras a las casillas, asi que "lo escrito" y "el cargado"
+      // son lo mismo mientras no se toque nada; y si se toca algo, ya no es ese
+      // punto y borrarlo seria borrar otra cosa. Comparar por lo escrito es lo
+      // unico que no puede equivocarse de punto.
+      const int hueco = puntoQueCuadra();
+      if (hueco < 0) {
+        emit aviso(1, QStringLiteral("mov_punto_no_cuadra"), QString(), QString());
+        return;
+      }
+      borrarPunto(hueco + 1);
+    });
+  f_botones->addWidget(meta_borrar_, 1);
+  rej->addLayout(f_botones, 0, 9);
+
+  puntos_ = new SinRueda();
+  puntos_->setMinimumWidth(60);
+  rej->addWidget(puntos_, 1, 9);
 
   // `activated` y no `currentIndexChanged`: la lista se rehace sola al guardar
   // y al borrar, y con la segunda cada rehacer volcaria un punto a las casillas
@@ -813,7 +831,7 @@ void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
 
   meta_tomar_ = new QPushButton();
   connect(meta_tomar_, &QPushButton::clicked, this, [this]() {tomarActual();});
-  rej->addWidget(meta_tomar_, 1, 9);
+  rej->addWidget(meta_tomar_, 2, 9);
 
   // IR Y LIMPIAR, abajo y a lo ancho de la rejilla entera. Son las dos ordenes
   // que se dan sobre TODO lo que hay escrito arriba, no sobre una columna: la
@@ -926,14 +944,40 @@ void PestanaMovimiento::ponerPunto(int hueco)
 
   for (int i = 0; i < 6; ++i) {
     QLineEdit * c = (i < 3) ? meta_pos_[i] : meta_ori_[i - 3];
-    if (!p.tiene[i]) {
-      c->clear();
+    c->setText(escrita(p, i));
+  }
+}
+
+QString PestanaMovimiento::escrita(const PuntoGuardado & p, int i) const
+{
+  // La UNICA forma de escribir una componente. La usa el volcado y la usa la
+  // comparacion, y por eso comparar no puede fallar por un decimal: lo que se
+  // compara es lo mismo que se escribio.
+  if (!p.tiene[i]) {
+    return QString();
+  }
+  return i < 3 ? QStringLiteral("%1").arg(p.valor[i], 0, 'f', 1)
+               : unidades().formatear(p.valor[i]);
+}
+
+int PestanaMovimiento::puntoQueCuadra() const
+{
+  for (int k = 0; k < kMaxPuntos; ++k) {
+    if (!punto_[k].usado || punto_[k].espacio != espacio_meta_) {
+      // El espacio cuenta. Las mismas cifras en dos espacios distintos son dos
+      // sitios distintos, y borrar el que no es seria borrar a ciegas.
       continue;
     }
-    c->setText(i < 3
-      ? QStringLiteral("%1").arg(p.valor[i], 0, 'f', 1)
-      : unidades().formatear(p.valor[i]));
+    bool igual = true;
+    for (int i = 0; i < 6 && igual; ++i) {
+      const QLineEdit * c = (i < 3) ? meta_pos_[i] : meta_ori_[i - 3];
+      igual = c->text().trimmed() == escrita(punto_[k], i);
+    }
+    if (igual) {
+      return k;
+    }
   }
+  return -1;
 }
 
 void PestanaMovimiento::borrarPunto(int hueco)
@@ -1305,7 +1349,10 @@ void PestanaMovimiento::retraducir()
   meta_angulo_->setPlaceholderText(unidades().nombre());
   meta_radio_->setPlaceholderText(unidades().nombre());
   meta_giro_->setText(arco_horario_ ? QStringLiteral("CW") : QStringLiteral("CCW"));
+  meta_guardar_->setText(T("mov_anadir"));
   meta_guardar_->setToolTip(T("mov_guardar_ayuda"));
+  meta_borrar_->setText(T("mov_borrar"));
+  meta_borrar_->setToolTip(T("mov_borrar_ayuda"));
   puntos_->setToolTip(T("mov_puntos_ayuda"));
   rehacerPuntos();
   meta_tomar_->setText(T("mov_tomar"));

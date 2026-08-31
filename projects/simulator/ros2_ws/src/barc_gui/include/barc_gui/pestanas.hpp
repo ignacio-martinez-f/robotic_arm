@@ -143,6 +143,8 @@ private:
   void ponerPunto(int hueco);
   /// Rehace la lista con los huecos ocupados.
   void rehacerPuntos();
+  /// El hueco cuyo punto es exactamente lo que hay escrito, o -1.
+  int puntoQueCuadra() const;
   /// Manda la meta escrita en las casillas.
   void mandarMeta();
   /// Copia la lectura de ahora a las casillas, para partir de donde se esta.
@@ -182,6 +184,7 @@ private:
   QLabel * e_circ_a_ {nullptr};
   SinRueda * puntos_ {nullptr};
   QPushButton * meta_guardar_ {nullptr};
+  QPushButton * meta_borrar_ {nullptr};
 
   /// Un punto de la sesion.
   /**
@@ -208,6 +211,13 @@ private:
   };
   static constexpr int kMaxPuntos = 10;
   PuntoGuardado punto_[kMaxPuntos];
+
+  /// Como se escribe una componente de un punto en las casillas.
+  /**
+   * Va aqui abajo y no con las demas porque necesita PuntoGuardado, y el tipo se
+   * declara en esta misma seccion: en C++ el orden manda dentro de la clase.
+   */
+  QString escrita(const PuntoGuardado & p, int i) const;
   /// La ultima lectura, para el boton de tomar la actual. Viene EN CRUDO
   /// desde la base, como la que pinta el panel de coordenadas.
   LecturaTcp ultimo_tcp_;

@@ -491,6 +491,24 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_punto_elegir",
       {QStringLiteral("punto..."),
        QStringLiteral("point...")}},
+    {"mov_anadir",
+      {QStringLiteral("Añadir"),
+       QStringLiteral("Add")}},
+    {"mov_borrar",
+      {QStringLiteral("Borrar"),
+       QStringLiteral("Delete")}},
+    {"mov_borrar_ayuda",
+      {QStringLiteral("Borra el punto guardado que sea exactamente lo que hay "
+       "escrito. Elegir uno de la lista vuelca sus cifras, asi que basta con "
+       "elegirlo y pulsar aqui."),
+       QStringLiteral("Deletes the saved point that is exactly what is written. "
+       "Picking one from the list drops its figures in, so choosing it and "
+       "pressing here is enough.")}},
+    {"mov_punto_no_cuadra",
+      {QStringLiteral("lo escrito no es ninguno de los puntos guardados de este "
+       "espacio; elige uno de la lista antes de borrar"),
+       QStringLiteral("what is written is none of the points saved in this "
+       "space; pick one from the list before deleting")}},
     {"mov_guardar_ayuda",
       {QStringLiteral("Guarda lo que hay en las casillas como un punto de esta "
        "sesion. Caben diez, y no se guardan al cerrar la ventana."),
