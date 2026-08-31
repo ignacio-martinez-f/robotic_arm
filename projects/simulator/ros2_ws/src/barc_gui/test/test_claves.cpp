@@ -41,11 +41,6 @@ namespace
 const std::set<std::string> & guardadas()
 {
   static const std::set<std::string> kGuardadas = {
-    // El grupo de Metas se retiro para rehacerlo (2026-08-30). Sus textos se
-    // quedan porque el apartado vuelve, y con el vocabulario ya hecho:
-    // `move` y `goto` estan probados en input_router.
-    "mov_camino", "mov_camino_ayuda", "mov_ensenado", "mov_ir", "mov_lin",
-    "mov_orientacion", "mov_orientacion_ayuda", "mov_ptp", "mov_punto_pista",
     // La etiqueta del selector de sistema de coordenadas, congelado con las
     // cilindricas y esfericas.
     "mov_sistema",

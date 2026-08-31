@@ -4,6 +4,7 @@
 
 #include <cmath>
 
+#include <QButtonGroup>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QScrollArea>
@@ -426,15 +427,10 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   col->addWidget(g_jog_);
 
   // ------------------------------------------------------------------ metas
-  // Retirado para rehacerlo. Queda el sitio y lo que tiene que ofrecer:
-  // reservar el hueco evita que al llegar mueva todo lo de arriba, y decir en
-  // voz alta que va aqui evita que alguien lo busque en otra pestana.
   g_metas_ = new QGroupBox();
   auto * cm = new QVBoxLayout(g_metas_);
-  metas_pendiente_ = new QLabel();
-  metas_pendiente_->setWordWrap(true);
-  metas_pendiente_->setStyleSheet(QStringLiteral("color: #888;"));
-  cm->addWidget(metas_pendiente_);
+  cm->setSpacing(6);
+  cm->addWidget(construirMetas());
   col->addWidget(g_metas_);
 
   col->addStretch(1);
@@ -621,6 +617,190 @@ void PestanaMovimiento::anadirRotaciones(QGridLayout * rej)
   }
 }
 
+QWidget * PestanaMovimiento::construirMetas()
+{
+  // IR A UN PUNTO, que es lo que el jog no sabe hacer: el jog llega a base de
+  // pasos y esto va de una vez a un sitio sabido de antemano. Dos formas, y
+  // ninguna sustituye a la otra: unas coordenadas se sacan de un plano, y un
+  // nombre sobrevive a que la pieza se mueva de sitio en el banco.
+  //
+  // LOS NUMEROS VAN EN EL ESPACIO QUE HAY ARRIBA. No lleva selector propio: se
+  // escriben en el mismo espacio en el que se leen, y ese lo elige el selector
+  // de las coordenadas. input_router le suma el origen del espacio activo y se
+  // niega si ese espacio no tiene cero puesto, asi que escribir 100 lleva a
+  // donde la pantalla dice 100.
+  auto * w = new QWidget();
+  auto * col = new QVBoxLayout(w);
+  col->setContentsMargins(0, 0, 0, 0);
+  col->setSpacing(5);
+
+  auto casilla = [](int ancho) {
+      auto * c = new QLineEdit();
+      c->setFixedWidth(ancho);
+      c->setAlignment(Qt::AlignRight);
+      return c;
+    };
+  auto marca = [](const QString & texto, int color) {
+      auto * l = new QLabel(texto);
+      QFont f;
+      f.setBold(true);
+      l->setFont(f);
+      l->setStyleSheet(QStringLiteral("color: %1;")
+        .arg(QString::fromLatin1(kColorEje[color])));
+      return l;
+    };
+
+  // Posicion. Las letras del color de su eje, como en las coordenadas de
+  // arriba: es el mismo numero, escrito en vez de leido.
+  auto * f_pos = new QHBoxLayout();
+  f_pos->setSpacing(4);
+  f_pos->addStretch(1);
+  const char * const nombres[3] = {"X", "Y", "Z"};
+  for (int i = 0; i < 3; ++i) {
+    f_pos->addWidget(marca(QString::fromLatin1(nombres[i]), i));
+    auto * c = casilla(62);
+    meta_pos_.push_back(c);
+    f_pos->addWidget(c);
+    auto * u = new QLabel(QStringLiteral("mm"));
+    u->setStyleSheet(QStringLiteral("color: #888;"));
+    f_pos->addWidget(u);
+    if (i < 2) {
+      f_pos->addSpacing(6);
+    }
+  }
+  f_pos->addStretch(1);
+  col->addLayout(f_pos);
+
+  // Orientacion, y OPCIONAL. Tres numeros son un sitio; como se sujeta la
+  // herramienta al llegar es otra decision, y sin marcar no se manda ninguna.
+  auto * f_ori = new QHBoxLayout();
+  f_ori->setSpacing(4);
+  f_ori->addStretch(1);
+  meta_orientar_ = new QCheckBox();
+  f_ori->addWidget(meta_orientar_);
+  const char * const giros[3] = {"R", "P", "Y"};
+  for (int i = 0; i < 3; ++i) {
+    f_ori->addWidget(marca(QString::fromLatin1(giros[i]), i));
+    auto * c = casilla(52);
+    c->setEnabled(false);
+    meta_ori_.push_back(c);
+    f_ori->addWidget(c);
+    if (i < 2) {
+      f_ori->addSpacing(4);
+    }
+  }
+  f_ori->addStretch(1);
+  col->addLayout(f_ori);
+  connect(meta_orientar_, &QCheckBox::toggled, this, [this](bool puesto) {
+      for (auto * c : meta_ori_) {
+        c->setEnabled(puesto);
+      }
+    });
+
+  // El camino, y el boton de partir de donde se esta.
+  auto * f_camino = new QHBoxLayout();
+  f_camino->setSpacing(6);
+  f_camino->addStretch(1);
+  e_camino_ = new QLabel();
+  f_camino->addWidget(e_camino_);
+  meta_ptp_ = new QRadioButton();
+  meta_lin_ = new QRadioButton();
+  meta_ptp_->setChecked(true);
+  auto * grupo = new QButtonGroup(this);
+  grupo->addButton(meta_ptp_);
+  grupo->addButton(meta_lin_);
+  f_camino->addWidget(meta_ptp_);
+  f_camino->addWidget(meta_lin_);
+  f_camino->addSpacing(8);
+  meta_tomar_ = new QPushButton();
+  connect(meta_tomar_, &QPushButton::clicked, this, [this]() {tomarActual();});
+  f_camino->addWidget(meta_tomar_);
+  f_camino->addStretch(1);
+  col->addLayout(f_camino);
+
+  meta_ir_ = new QPushButton();
+  connect(meta_ir_, &QPushButton::clicked, this, [this]() {mandarMeta();});
+  col->addWidget(meta_ir_);
+
+  col->addWidget(rayaHorizontal());
+
+  // Punto ensenado. Por nombre y no por numeros a proposito: es lo que un
+  // operador puede elegir de una lista y lo que una ruta sabe llevar.
+  auto * f_punto = new QHBoxLayout();
+  f_punto->setSpacing(6);
+  e_ensenado_ = new QLabel();
+  f_punto->addWidget(e_ensenado_);
+  meta_punto_ = new QLineEdit();
+  f_punto->addWidget(meta_punto_, 1);
+  meta_punto_ir_ = new QPushButton();
+  meta_punto_ir_->setFixedWidth(52);
+  auto ir_al_punto = [this]() {
+      const QString n = meta_punto_->text().trimmed();
+      if (n.isEmpty()) {
+        return;
+      }
+      puente_->pedir(QStringLiteral("goto"), n);
+    };
+  connect(meta_punto_ir_, &QPushButton::clicked, this, ir_al_punto);
+  connect(meta_punto_, &QLineEdit::returnPressed, this, ir_al_punto);
+  f_punto->addWidget(meta_punto_ir_);
+  col->addLayout(f_punto);
+
+  return w;
+}
+
+void PestanaMovimiento::tomarActual()
+{
+  // Partir de donde se esta. Es como se escribe una meta de verdad: se lleva
+  // el brazo cerca a mano, se copia, y se corrige el numero que interese.
+  if (!ultimo_tcp_.valida) {
+    return;
+  }
+  const double xyz[3] = {ultimo_tcp_.x, ultimo_tcp_.y, ultimo_tcp_.z};
+  for (int i = 0; i < 3; ++i) {
+    meta_pos_[i]->setText(QStringLiteral("%1").arg(xyz[i], 0, 'f', 1));
+  }
+  const double rpy[3] = {ultimo_tcp_.rx, ultimo_tcp_.ry, ultimo_tcp_.rz};
+  for (int i = 0; i < 3; ++i) {
+    meta_ori_[i]->setText(unidades().formatear(rpy[i]));
+  }
+}
+
+void PestanaMovimiento::mandarMeta()
+{
+  // LOS NUMEROS SE MANDAN COMO SE ESCRIBEN, y quien decide si valen es
+  // input_router. Alli vive el unico validador de `move`, ya probado, y es el
+  // que sabe decir que falla y por que; repetirlo aqui daria dos sitios donde
+  // arreglar la misma regla y dos mensajes distintos para el mismo error.
+  //
+  // Los angulos son la excepcion, porque hay que pasarlos a grados antes de
+  // salir: input_router habla en grados pase lo que pase. Si un angulo no se
+  // deja leer va el texto crudo, para que el rechazo de abajo lo nombre en vez
+  // de que aqui no ocurra nada.
+  QStringList xyz;
+  for (auto * c : meta_pos_) {
+    xyz << c->text().trimmed();
+  }
+  QString arg = QStringLiteral("cart:") + xyz.join(QStringLiteral(","));
+
+  if (meta_orientar_->isChecked()) {
+    QStringList rpy;
+    for (auto * c : meta_ori_) {
+      const QString crudo = c->text().trimmed();
+      bool vale = false;
+      const double leido = crudo.toDouble(&vale);
+      rpy << (vale
+        ? QStringLiteral("%1").arg(unidades().aGrados(leido), 0, 'f', 4)
+        : crudo);
+    }
+    arg += QStringLiteral(";rpy:") + rpy.join(QStringLiteral(","));
+  }
+  if (meta_lin_->isChecked()) {
+    arg += QStringLiteral(";lin");
+  }
+  puente_->pedir(QStringLiteral("move"), arg);
+}
+
 QPushButton * PestanaMovimiento::botonJunta(const QString & etiqueta,
   const QString & eje)
 {
@@ -774,6 +954,7 @@ void PestanaMovimiento::rehacerPasos()
 
 void PestanaMovimiento::ponerTcp(const LecturaTcp & tcp)
 {
+  ultimo_tcp_ = tcp;
   coords_->ponerTcp(tcp);
 }
 
@@ -805,7 +986,25 @@ void PestanaMovimiento::retraducir()
   g_metas_->setTitle(T("grupo_metas"));
   e_paso_->setText(T("mov_paso"));
   home_pad_->setToolTip(T("home_ayuda"));
-  metas_pendiente_->setText(T("metas_pendiente"));
+  meta_orientar_->setText(T("mov_orientacion"));
+  meta_orientar_->setToolTip(T("mov_orientacion_ayuda"));
+  e_camino_->setText(T("mov_camino"));
+  meta_ptp_->setText(T("mov_ptp"));
+  meta_lin_->setText(T("mov_lin"));
+  meta_ptp_->setToolTip(T("mov_camino_ayuda"));
+  meta_lin_->setToolTip(T("mov_camino_ayuda"));
+  meta_tomar_->setText(T("mov_tomar"));
+  meta_tomar_->setToolTip(T("mov_tomar_ayuda"));
+  meta_ir_->setText(T("mov_ir"));
+  e_ensenado_->setText(T("mov_ensenado"));
+  meta_punto_->setPlaceholderText(T("mov_punto_pista"));
+  meta_punto_ir_->setText(T("mov_ir"));
+  // Las de posicion no llevan pista: la unidad ya va escrita al lado de cada
+  // una. Las de orientacion si, porque ahi no cabe la etiqueta y ademas cambia
+  // con el boton de grad/rad.
+  for (auto * c : meta_ori_) {
+    c->setPlaceholderText(unidades().nombre());
+  }
   por10_->setToolTip(T("mov_paso_ayuda"));
   entre10_->setToolTip(T("mov_paso_ayuda"));
 }

@@ -21,7 +21,9 @@
 #ifndef BARC_GUI__PESTANAS_HPP_
 #define BARC_GUI__PESTANAS_HPP_
 
+#include <QCheckBox>
 #include <QDoubleSpinBox>
+#include <QRadioButton>
 #include <QLineEdit>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -119,6 +121,12 @@ private:
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
   /// El boton mas pequeno de las juntas: van seis pares y ademas su casilla.
   QPushButton * botonJunta(const QString & etiqueta, const QString & eje);
+  /// El apartado de metas: ir a un punto, escrito o ensenado.
+  QWidget * construirMetas();
+  /// Manda la meta escrita en las casillas.
+  void mandarMeta();
+  /// Copia la lectura de ahora a las casillas, para partir de donde se esta.
+  void tomarActual();
   /// El HOME redondo del centro del pad.
   QPushButton * botonHome();
   void mandarPaso();
@@ -136,6 +144,21 @@ private:
   QGroupBox * g_metas_ {nullptr};
 
   QPushButton * home_pad_ {nullptr};
+
+  // --- metas
+  QVector<QLineEdit *> meta_pos_;      // X, Y, Z en mm
+  QVector<QLineEdit *> meta_ori_;      // R, P, Y en la unidad de ahora
+  QCheckBox * meta_orientar_ {nullptr};
+  QRadioButton * meta_ptp_ {nullptr};
+  QRadioButton * meta_lin_ {nullptr};
+  QLabel * e_camino_ {nullptr};
+  QPushButton * meta_tomar_ {nullptr};
+  QPushButton * meta_ir_ {nullptr};
+  QLabel * e_ensenado_ {nullptr};
+  QLineEdit * meta_punto_ {nullptr};
+  QPushButton * meta_punto_ir_ {nullptr};
+  /// La ultima lectura, para el boton de tomar la actual.
+  LecturaTcp ultimo_tcp_;
   QLabel * e_paso_ {nullptr};
   /// Pasos de una LISTA, no de una casilla libre. Un paso que la maquina no
   /// puede dar es una pantalla que miente, y con una casilla libre se teclea
@@ -160,7 +183,6 @@ private:
   // vocabulario que va a usar (`move` y `goto`) esta hecho y probado en
   // input_router, asi que lo que se rehace es la forma de pedirlo, no lo que
   // se pide.
-  QLabel * metas_pendiente_ {nullptr};
 
 };
 

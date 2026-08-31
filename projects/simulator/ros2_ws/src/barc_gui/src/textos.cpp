@@ -408,17 +408,6 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_ensenado",
       {QStringLiteral("Punto ensenado:"),
        QStringLiteral("Taught point:")}},
-    {"metas_pendiente",
-      {QStringLiteral("Aqui iran las metas: ir a un punto escrito en "
-       "coordenadas, con o sin orientacion y por camino libre o recto (PTP o "
-       "LIN), y ir a un punto ensenado por su nombre (ruta/punto).\n\n"
-       "input_router ya lo entiende -- las acciones `move` y `goto` estan "
-       "hechas y probadas; lo que falta es como se pide desde aqui."),
-       QStringLiteral("Goals will live here: go to a point written as "
-       "coordinates, with or without an orientation and by a free or straight "
-       "path (PTP or LIN), and go to a taught point by name (route/point).\n\n"
-       "input_router already understands this -- the `move` and `goto` actions "
-       "are done and tested; what is missing is how it is asked for here.")}},
     {"coord_base",
       {QStringLiteral("BPos"),
        QStringLiteral("BPos")}},
@@ -457,6 +446,14 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_punto_pista",
       {QStringLiteral("ruta/punto"),
        QStringLiteral("route/point")}},
+    {"mov_tomar",
+      {QStringLiteral("Tomar actual"),
+       QStringLiteral("Take current")}},
+    {"mov_tomar_ayuda",
+      {QStringLiteral("Copia donde esta el brazo ahora a las casillas, para "
+       "corregir un numero en vez de escribir los seis."),
+       QStringLiteral("Copies where the arm is now into the boxes, so you fix "
+       "one number instead of typing six.")}},
     {"mov_ir",
       {QStringLiteral("Ir"),
        QStringLiteral("Go")}},
