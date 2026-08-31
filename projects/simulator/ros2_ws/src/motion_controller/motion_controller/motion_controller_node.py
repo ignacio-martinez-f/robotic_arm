@@ -51,6 +51,7 @@ ROUTES ARE SEGMENTED BY THEIR TOOL ACTIONS
 import math
 import threading
 import time
+from xml.etree import ElementTree
 
 import numpy as np
 import rclpy
@@ -69,6 +70,7 @@ from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
 from moveit_msgs.srv import GetPositionIK
 from rclpy.duration import Duration as RclDuration
 from sensor_msgs.msg import JointState
+from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener, TransformException
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -246,6 +248,41 @@ class MotionController(Node):
         # rho*d_phi and the gesture fades to nothing. Reported once rather than
         # silently doing very little.
         self.declare_parameter("jog_min_radius", 0.02)
+
+        # GIRAR SOBRE EL EJE DE UNA JUNTA, sin pasar por la cinematica inversa.
+        #
+        # Cuando el giro que se pide cae justo sobre el eje de una junta y ese
+        # eje pasa por el TCP, el movimiento ES esa junta: girarla da la
+        # rotacion pedida y no mueve la punta de sitio. Preguntarselo a la IK en
+        # ese caso no solo sobra, sale mal -- ver `_jog_por_eje`.
+        #
+        # Las dos tolerancias dicen cuando se considera que "cae sobre el eje".
+        # No pueden ser cero: el brazo nunca esta exactamente donde cree, y en
+        # el simulador el error de asentamiento ya son un par de milimetros.
+        self.declare_parameter("jog_axis_tol_deg", 2.0)
+        self.declare_parameter("jog_axis_dist", 0.005)   # [m] del eje al TCP
+
+        # EL TOPE DE LO QUE UN JOG PUEDE MOVER UNA JUNTA.
+        #
+        # Un jog es un incremento pequeno; si la solucion que vuelve mueve una
+        # junta media vuelta, lo que ha encontrado no es el incremento pedido
+        # sino OTRA postura que acaba en el mismo sitio -- una reconfiguracion
+        # de muneca o de codo. En una pantalla eso es un brazo que pega un
+        # latigazo por pulsar una flecha.
+        #
+        # 90 grados, medido y no elegido de memoria. Por debajo se queda corto:
+        # un jog lineal de 100 mm en Z ya cuesta 43 grados de J3, y eso es
+        # trabajo normal. Por encima empieza a dejar pasar las reconfiguraciones
+        # que tiene que parar -- la que se midio en la singularidad de muneca
+        # eran 154 grados de J4 por pedir UN grado de giro.
+        #
+        # Es una vara de medir tosca: no distingue una reconfiguracion de un
+        # movimiento legitimo que simplemente cuesta mucho cerca de una
+        # singularidad. Se queda tosca a proposito. Un solo paso de jog que
+        # mueve una junta mas de un cuarto de vuelta es algo que el operador
+        # tiene que saber, venga de donde venga, y esta pantalla se usa mirando
+        # el brazo.
+        self.declare_parameter("jog_max_joint_jump", 1.5708)   # [rad] = 90 grados
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
 
@@ -265,6 +302,10 @@ class MotionController(Node):
         # parametro siga existiendo y una configuracion que lo traiga no falle
         # al arrancar por un parametro que nadie declara.
         self._jog_min_r = g("jog_min_radius").value
+        self._jog_axis_cos = math.cos(math.radians(g("jog_axis_tol_deg").value))
+        self._jog_axis_dist = g("jog_axis_dist").value
+        self._jog_max_jump = g("jog_max_joint_jump").value
+        self._urdf = {}
         self._joint_names = list(g("joint_names").value)
 
         cb = ReentrantCallbackGroup()
@@ -301,6 +342,16 @@ class MotionController(Node):
                                  callback_group=cb)
         self.create_subscription(JogStep, "/jog_step", self._on_jog, 10,
                                  callback_group=cb)
+
+        # El modelo, de la misma fuente que usa el planificador. Aqui hacen
+        # falta los EJES de las juntas, no solo los topes: unos ejes copiados a
+        # mano en un parametro se quedan viejos el dia que alguien toca el
+        # modelo, y el sintoma seria un jog que gira sobre otra cosa.
+        self.create_subscription(
+            String, "/robot_description", self._on_urdf,
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       reliability=ReliabilityPolicy.RELIABLE),
+            callback_group=cb)
 
         # TF gives the live TCP pose, and it is also what makes the tool frame
         # usable as a jog reference: fitting a different tool publishes a
@@ -1365,6 +1416,27 @@ class MotionController(Node):
             new_pos = cur + R @ d
             new_rot = R @ dR
 
+        # ANTES DE LA IK: si esto es un giro puro sobre UN eje y ese eje es el
+        # de una junta que pasa por el TCP, se resuelve girando esa junta.
+        #
+        # Se exige una sola componente angular a proposito. Un giro sobre un
+        # eje de rpy suelto ES un giro sobre ese eje de la base, exactamente;
+        # componiendo dos, el eje resultante ya no es la suma de los dos y el
+        # atajo estaria girando sobre algo que no es lo que se pidio. Con dos
+        # componentes se va por la IK, que es quien sabe componerlas.
+        comp = [msg.angular.x, msg.angular.y, msg.angular.z]
+        vivos = [k for k, v in enumerate(comp) if abs(v) > 1e-12]
+        if len(vivos) == 1 and float(np.linalg.norm(d)) < 1e-12:
+            eje = np.zeros(3)
+            eje[vivos[0]] = math.copysign(1.0, comp[vivos[0]])
+            if frame != self._base:
+                eje = R @ eje
+            atajo = self._jog_por_eje(eje, abs(comp[vivos[0]]), cur)
+            if atajo == "sin_sitio":
+                return None      # _jog_por_eje ya dijo por que
+            if atajo is not None:
+                return atajo
+
         target = PoseStamped()
         target.header.frame_id = self._base
         target.pose.position.x, target.pose.position.y, target.pose.position.z = new_pos
@@ -1402,7 +1474,31 @@ class MotionController(Node):
         if not all(n in got for n in self._joint_names):
             self._jog_why = "la IK devolvio juntas que no son las del brazo"
             return None
-        return [got[n] for n in self._joint_names]
+        objetivo = [got[n] for n in self._joint_names]
+
+        # Y AHORA SE MIRA CUANTO SE MUEVE. Un jog es un incremento pequeno: la
+        # solucion tiene que estar CERCA de donde esta el brazo. La IK de KDL no
+        # busca la mas cercana, busca una cualquiera, y cerca de una
+        # singularidad la familia de soluciones es infinita: medido contra este
+        # brazo, un grado de RX en la postura de reposo devolvia J4 = -154 y
+        # J6 = +155. La rotacion sale, pero eso no es lo que se pidio -- es otra
+        # postura que acaba mirando igual -- y ejecutarlo es un latigazo de
+        # muneca por haber pulsado una flecha.
+        #
+        # Se rechaza en vez de recortarlo: media solucion de una IK no es una
+        # solucion, y lo unico util que se puede hacer con ella es decirlo.
+        actuales = self._current_positions()
+        if actuales is not None:
+            saltos = [abs(t - c) for t, c in zip(objetivo, actuales)]
+            peor = max(range(len(saltos)), key=lambda k: saltos[k])
+            if saltos[peor] > self._jog_max_jump:
+                self._jog_why = (
+                    f"la IK contesta con un salto de {math.degrees(saltos[peor]):.0f} "
+                    f"grados en {self._joint_names[peor]}: eso no es un incremento, "
+                    f"es una reconfiguracion del brazo. En esta postura el giro "
+                    f"que pides no lo da la muneca")
+                return None
+        return objetivo
 
     # CONGELADO con las conversiones (cabecera arriba del todo). Lo que hay
     # aqui dentro no es trivial y por eso se guarda: el paso se aplica sobre la
@@ -1453,6 +1549,119 @@ class MotionController(Node):
         req.ik_request.robot_state.joint_state.name = list(self._joint_names)
         req.ik_request.robot_state.joint_state.position = seed
         return req
+
+    def _on_urdf(self, msg):
+        """El eje, el eslabon hijo y los topes de cada junta de giro.
+
+        El eje viene expresado en el marco de la junta, que es el del eslabon
+        HIJO, y girar sobre el propio eje no lo mueve: por eso el eje en base es
+        la rotacion del hijo aplicada al eje del URDF, sin mas.
+        """
+        try:
+            raiz = ElementTree.fromstring(msg.data)
+        except ElementTree.ParseError as e:
+            self.get_logger().warning(f"no se pudo leer el URDF: {e}")
+            return
+        juntas = {}
+        for j in raiz.findall("joint"):
+            nombre = j.get("name")
+            if nombre is None or j.get("type") not in ("revolute", "continuous"):
+                continue
+            eje, hijo, lim = j.find("axis"), j.find("child"), j.find("limit")
+            if eje is None or hijo is None or eje.get("xyz") is None:
+                continue
+            v = np.array([float(x) for x in eje.get("xyz").split()])
+            n = float(np.linalg.norm(v))
+            if n < 1e-9:
+                continue
+            datos = {"eje": v / n, "hijo": hijo.get("link"),
+                     "lo": None, "hi": None}
+            if lim is not None and lim.get("lower") and lim.get("upper"):
+                datos["lo"] = float(lim.get("lower"))
+                datos["hi"] = float(lim.get("upper"))
+            juntas[nombre] = datos
+        if juntas:
+            self._urdf = juntas
+            self.get_logger().info(
+                f"URDF leido: {len(juntas)} juntas con eje y topes")
+
+    def _jog_por_eje(self, eje_pedido, ang, cur_pos):
+        """Un giro que cae sobre el eje de una junta se hace girando ESA junta.
+
+        POR QUE EXISTE ESTO. En la postura de reposo J4 y J6 giran las dos sobre
+        el mismo eje -- la singularidad de muneca clasica, con J5 en cero -- y
+        eso deja infinitas soluciones con J4 + J6 constante. La IK numerica de
+        KDL arranca de semillas al azar y devuelve UNA CUALQUIERA de esa
+        familia: medido contra este brazo, pedirle un grado de RX contestaba
+        J4 = -154 y J6 = +155. La suma sale, pero el brazo pega un latigazo de
+        150 grados de muneca por pulsar una flecha. Y la mitad de las veces ni
+        converge, y contesta -31 sin decir por que.
+
+        LA CONDICION. No basta con que el eje sea paralelo al giro que se pide:
+        tiene que PASAR POR EL TCP. Si pasa, girar esa junta da exactamente la
+        rotacion pedida y deja la punta donde estaba, que es lo que se pidio. Si
+        no pasa -- J5 tiene el eje a 125 mm de la punta -- girarla tambien
+        arrastraria el TCP, y eso ya no es "gira sobre X", asi que se deja para
+        la IK, que es quien sabe coordinar varias juntas.
+
+        EL ORDEN. Se prueba de la punta hacia la base. La ultima junta es la que
+        menos brazo mueve, y en la singularidad es la que el operador espera que
+        gire. Cuando se le acaba el recorrido entra la siguiente que cumple la
+        condicion -- aqui J4, no J5: J5 gira sobre otro eje --, y entre las dos
+        salen los 360 grados de giro sobre X que el brazo tiene de verdad.
+        """
+        if not self._urdf:
+            return None
+        cur = self._current_positions()
+        if cur is None:
+            return None
+
+        candidatas = []
+        for i, nombre in reversed(list(enumerate(self._joint_names))):
+            datos = self._urdf.get(nombre)
+            if datos is None or datos["hijo"] is None:
+                continue
+            try:
+                tf = self._tf_buffer.lookup_transform(
+                    self._base, datos["hijo"], rclpy.time.Time(),
+                    timeout=RclDuration(seconds=0.2))
+            except TransformException:
+                continue
+            R = quat_to_matrix(tf.transform.rotation)
+            eje = R @ datos["eje"]
+            proy = float(np.dot(eje, eje_pedido))
+            if abs(proy) < self._jog_axis_cos:
+                continue
+            # Distancia del TCP a la recta del eje. Es lo que separa "girar
+            # sobre el eje" de "girar alrededor de otro sitio".
+            punto = np.array([tf.transform.translation.x,
+                              tf.transform.translation.y,
+                              tf.transform.translation.z])
+            d = cur_pos - punto
+            if float(np.linalg.norm(d - np.dot(d, eje) * eje)) > self._jog_axis_dist:
+                continue
+            candidatas.append((i, nombre, math.copysign(ang, proy), datos))
+
+        if not candidatas:
+            return None
+
+        sin_sitio = []
+        for i, nombre, paso, datos in candidatas:
+            destino = cur[i] + paso
+            if datos["lo"] is not None and not (datos["lo"] <= destino <= datos["hi"]):
+                sin_sitio.append(f"{nombre} en el tope")
+                continue
+            objetivo = list(cur)
+            objetivo[i] = destino
+            self.get_logger().info(
+                f"giro resuelto girando {nombre} {math.degrees(paso):.2f} grados: "
+                f"su eje pasa por el TCP", throttle_duration_sec=5.0)
+            return objetivo
+
+        self._jog_why = (
+            "el giro cae sobre el eje de " + ", ".join(sin_sitio)
+            + "; no queda recorrido por ese lado")
+        return "sin_sitio"
 
     def _tcp_pose(self):
         """Current TCP pose in the base frame, read from TF."""

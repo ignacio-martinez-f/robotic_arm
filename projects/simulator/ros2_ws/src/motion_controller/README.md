@@ -307,3 +307,78 @@ Lo que queda aprendido, para quien lo retome:
 El brazo hará exactamente lo que se le pida mientras sus juntas lo permitan,
 incluido meter la herramienta donde no cabe. La vista 3D y el simulador están
 para verlo venir; el controlador no lo va a impedir.
+
+## La singularidad de muñeca, y por qué el jog no siempre pasa por la IK
+
+En la postura de reposo, y en cualquier otra con **J5 en cero**, los ejes de J4 y
+J6 quedan alineados: las dos giran sobre la misma recta. Es la singularidad de
+muñeca clásica. Con los ejes del modelo (`joint_4` y `joint_6` sobre `1 0 0`,
+`joint_5` sobre `0 -1 0`) esa recta es la X de la base, y pasa por el TCP.
+
+Eso deja **infinitas soluciones** para el mismo giro: cualquier par `J4 + J6`
+que sume lo pedido vale. La cinemática inversa de KDL — la que trae el
+`kinematics.yaml` de este paquete — no busca la solución más cercana a donde
+está el brazo, busca una cualquiera, arrancando de semillas al azar. Medido
+contra este brazo, pidiendo girar **un grado** sobre X desde reposo:
+
+| se pidió | contestó | J4 | J6 |
+|---|---|---|---|
+| RX +1° | solución | −154.3° | +155.4° |
+| RX +5° | sin solución (−31) | | |
+| RX +5°, con 5 s | solución | −125.7° | +130.8° |
+| RX +30° | sin solución (−31) | | |
+| RX +90° | solución | +112.7° | −22.6° |
+
+Las dos cosas son malas. Que falle deja al operador sin un movimiento que el
+brazo puede hacer sobrado. Que acierte es peor: la suma sale, pero el brazo
+barre 150° de muñeca por haber pulsado una flecha una vez.
+
+### Lo que hace el controlador
+
+**Uno: el giro que cae sobre el eje de una junta se resuelve girando esa junta.**
+Antes de preguntar a la IK, `_jog_por_eje` mira si el giro pedido es sobre un
+solo eje y si ese eje es el de alguna junta **que además pasa por el TCP**. Si
+lo es, girar esa junta da exactamente la rotación pedida y deja la punta donde
+estaba, así que se hace y ya está. Los ejes salen del URDF publicado, no de
+parámetros: copiarlos a mano los dejaría viejos el día que se toque el modelo.
+
+La condición de que el eje **pase por el TCP** es la que separa esto de un atajo
+peligroso. J5 también gira sobre un eje limpio, pero lo tiene a 125 mm de la
+punta: girarla arrastra el TCP, y eso ya no es «gira sobre Y». Ese caso se deja
+para la IK, que es quien sabe coordinar varias juntas.
+
+Se prueban de la punta hacia la base. La última junta es la que menos brazo
+mueve, y en la singularidad es la que se espera que gire. Cuando se le acaba el
+recorrido entra la siguiente que cumple la condición — aquí **J4, no J5** — y
+entre las dos salen los **360°** de giro sobre X que el brazo tiene de verdad:
+±180° de J6 más ±180° de J4. Agotadas las dos, se dice cuáles y por qué.
+
+**Dos: una solución de IK que mueva una junta más de 90° no es un jog.** Un
+incremento pequeño tiene que resolverse cerca de donde está el brazo. Si la IK
+contesta con un salto grande, lo que ha encontrado no es el incremento pedido
+sino otra postura que acaba mirando igual. Se rechaza diciéndolo, en vez de
+ejecutarlo.
+
+El umbral está medido, no elegido de memoria: un jog lineal de 100 mm en Z ya
+cuesta 43° de J3 y es trabajo normal, mientras que la reconfiguración que hay
+que parar eran 154°. Es una vara de medir tosca — no distingue una
+reconfiguración de un movimiento legítimo que simplemente sale caro cerca de una
+singularidad — y se queda tosca a propósito: un solo paso de jog que mueve una
+junta más de un cuarto de vuelta es algo que el operador tiene que saber, venga
+de donde venga.
+
+### Lo que esto significa al operar
+
+Desde reposo, girar sobre **X** funciona y es barato: una junta, el ángulo
+pedido, 360° de recorrido. Girar sobre **Y** pasa por la IK y sale normal.
+
+Girar sobre **Z** también pasa por la IK, y ahí se nota la singularidad: 5° de
+punta cuestan unos 44° de muñeca, repartidos entre J4 y J6 en sentidos
+contrarios. No es un fallo, es la amplificación que define una singularidad —
+cerca de ella, un movimiento pequeño de la punta exige uno grande de las juntas.
+Está por debajo del umbral, así que se hace; pero conviene saber que ese giro es
+caro ahí, y que unas pocas pulsaciones agotan el recorrido de J4.
+
+La forma de salir de la singularidad es la de siempre: **mover J5**. Con la
+muñeca doblada, J4 y J6 dejan de ser el mismo eje y los tres giros vuelven a
+costar lo que deben.
