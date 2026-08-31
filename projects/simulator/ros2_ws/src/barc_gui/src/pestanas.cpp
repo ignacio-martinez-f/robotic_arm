@@ -859,6 +859,12 @@ void PestanaMovimiento::ponerPunto(int hueco)
     espacio_pedido_ = p.espacio;
     punto_pedido_ = QStringLiteral("P%1").arg(hueco + 1);
     esperas_espacio_ = 0;
+    // IR SE APAGA HASTA QUE LA REFERENCIA CAMBIE. Entre pedirla y que llegue el
+    // estado hay unas decimas, y en ese hueco las casillas ya tienen los numeros
+    // del punto pero el espacio activo sigue siendo el otro: pulsar ahi mandaria
+    // el brazo a sumarles un origen que no es el suyo, y se moveria a un sitio
+    // que nadie pidio sin que nada avisara.
+    meta_ir_->setEnabled(false);
     puente_->pedir(QStringLiteral("set_work_space"),
       p.espacio == 0 ? QStringLiteral("abs") : QString::number(p.espacio));
     emit aviso(0, QStringLiteral("mov_punto_espacio"), punto_pedido_,
@@ -1183,12 +1189,17 @@ void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & esta
           nombreEspacio(espacio_meta_), QString());
       }
       espacio_pedido_ = -1;
+      meta_ir_->setEnabled(true);
     } else if (++esperas_espacio_ > 20) {
       // Dos segundos largos a la cadencia del estado. Pasado eso no es que
       // tarde: es que no va a pasar.
       emit aviso(1, QStringLiteral("mov_espacio_no"), punto_pedido_,
         nombreEspacio(espacio_pedido_));
       espacio_pedido_ = -1;
+      // Se vuelve a encender aunque no haya cambiado: el aviso ya dijo que las
+      // casillas no son de esta referencia, y dejar el boton muerto para
+      // siempre seria peor que dejar decidir a quien lo lee.
+      meta_ir_->setEnabled(true);
     }
   }
 

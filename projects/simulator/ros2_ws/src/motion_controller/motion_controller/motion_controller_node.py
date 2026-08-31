@@ -327,6 +327,8 @@ class MotionController(Node):
         self._jog_axis_dist = g("jog_axis_dist").value
         self._jog_max_jump = g("jog_max_joint_jump").value
         self._urdf = {}
+        self._hombro = None
+        self._alcance = 0.0
         self._joint_names = list(g("joint_names").value)
 
         cb = ReentrantCallbackGroup()
@@ -580,7 +582,13 @@ class MotionController(Node):
         try:
             targets = await self._resolve_targets(req, result)
             if targets is None:
+                # SE DICE. Antes se abortaba en silencio: el registro enseniaba
+                # "yendo a ..." y a continuacion el modo pasaba a ARRIVED sin
+                # que el brazo se hubiera movido, que desde la pantalla se lee
+                # como que llego. El unico sitio donde estaba el motivo era el
+                # resultado de la accion, que nadie mira.
                 handle.abort()
+                self._log(EventLog.LEVEL_WARN, result.message)
                 return result
 
             fb = MoveToPosition.Feedback()
@@ -666,7 +674,7 @@ class MotionController(Node):
             joints = await self._solve_ik(pose)
             if joints is None:
                 result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
-                result.message = "no IK solution for that pose"
+                result.message = await self._por_que_no_llega(req, pose)
                 return None
             return joints
 
@@ -746,7 +754,7 @@ class MotionController(Node):
         out.pose.orientation = req.pose.pose.orientation
         return out
 
-    async def _solve_ik(self, pose_stamped: PoseStamped):
+    async def _solve_ik(self, pose_stamped: PoseStamped, plazo=1.0):
         if not self._ik_client.wait_for_service(timeout_sec=2.0):
             return None
         seed = self._current_positions()
@@ -756,7 +764,10 @@ class MotionController(Node):
         req = GetPositionIK.Request()
         req.ik_request.group_name = self._group
         req.ik_request.avoid_collisions = True
-        req.ik_request.timeout = Duration(sec=1)
+        # Los tanteos del diagnostico van con menos plazo: son muchos, corren
+        # despues de un fracaso y solo tienen que contestar si o no.
+        req.ik_request.timeout = Duration(sec=int(plazo),
+                                          nanosec=int((plazo % 1) * 1e9))
         req.ik_request.pose_stamped = pose_stamped
         req.ik_request.robot_state = RobotState()
         req.ik_request.robot_state.joint_state.name = list(self._joint_names)
@@ -1552,17 +1563,101 @@ class MotionController(Node):
     #             f"TCP is {radius * 1000:.0f} mm from the waist axis: angular "
     #             "jog moves it very little there", throttle_duration_sec=5.0)
 
-    def _ik_request(self, pose_stamped):
+    def _ik_request(self, pose_stamped, plazo=0.5):
         seed = self._current_positions() or []
         req = GetPositionIK.Request()
         req.ik_request.group_name = self._group
         req.ik_request.avoid_collisions = True
-        req.ik_request.timeout = Duration(nanosec=500_000_000)
+        # Los tanteos del diagnostico van con menos plazo: son muchos y solo
+        # tienen que contestar si o no, con el operador esperando delante.
+        req.ik_request.timeout = Duration(sec=int(plazo),
+                                          nanosec=int((plazo % 1) * 1e9))
         req.ik_request.pose_stamped = pose_stamped
         req.ik_request.robot_state = RobotState()
         req.ik_request.robot_state.joint_state.name = list(self._joint_names)
         req.ik_request.robot_state.joint_state.position = seed
         return req
+
+    async def _por_que_no_llega(self, req, pose):
+        """Por que no se alcanza ese punto, en una frase que sirva de algo.
+
+        "no IK solution" no le dice nada a quien esta delante del brazo. Lo que
+        necesita saber es si el punto NO CABE -- y entonces no hay nada que
+        hacer con el -- o si cabe pero no sujetando la herramienta como esta, y
+        entonces basta con soltar esa condicion.
+
+        Las condiciones que se pueden soltar son las que el operador NO pidio:
+        las casillas en blanco se rellenaron con donde esta el brazo ahora, y
+        eso es una preferencia, no una exigencia. Aqui se prueba a soltarlas de
+        una en una -- primero la orientacion, luego la posicion conservada -- y
+        se nombra la que estorba.
+
+        Se prueban unas pocas alternativas, no todas: esto corre despues de un
+        fracaso y con el operador esperando. Si ninguna sale, se dice que no se
+        alcanza en esa postura, que es la verdad conocida.
+        """
+        mascara = list(req.specified)
+        if len(mascara) != 6:
+            mascara = [True, True, True, False, False, False]
+        pos = np.array([pose.pose.position.x, pose.pose.position.y,
+                        pose.pose.position.z])
+
+        # UNO: ¿cabe siquiera? Geometria, sin preguntarle nada a la IK.
+        if self._hombro is not None and self._alcance > 0.0:
+            lejos = float(np.linalg.norm(pos - self._hombro))
+            if lejos > self._alcance:
+                return (f"fuera de alcance: ese punto queda a {lejos * 1000:.0f} mm "
+                        f"del hombro y el brazo llega a {self._alcance * 1000:.0f} mm")
+
+        libres_ori = [k for k in range(3, 6) if not mascara[k]]
+        libres_pos = [k for k in range(3) if not mascara[k]]
+
+        # DOS: ¿estorba la orientacion? Se prueban unas cuantas, con la posicion
+        # pedida intacta.
+        if libres_ori:
+            base = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
+            for giro in self._tanteos_orientacion(base, libres_ori):
+                tanteo = PoseStamped()
+                tanteo.header.frame_id = pose.header.frame_id
+                tanteo.pose.position = pose.pose.position
+                qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*giro))
+                (tanteo.pose.orientation.x, tanteo.pose.orientation.y,
+                 tanteo.pose.orientation.z, tanteo.pose.orientation.w) = (qx, qy, qz, qw)
+                if await self._solve_ik(tanteo, plazo=0.15) is not None:
+                    cuales = ", ".join(("RPY"[k - 3]) for k in libres_ori)
+                    return ("el punto se alcanza, pero no sujetando la herramienta "
+                            f"como ahora: lo impide conservar {cuales}. Escribelos "
+                            "para elegir otra orientacion")
+
+        # TRES: ¿estorba alguna posicion conservada?
+        if libres_pos:
+            for salto in (0.03, 0.06, 0.12):
+                for k in libres_pos:
+                    for signo in (1.0, -1.0):
+                        tanteo = PoseStamped()
+                        tanteo.header.frame_id = pose.header.frame_id
+                        tanteo.pose.position.x = pos[0] + (salto * signo if k == 0 else 0.0)
+                        tanteo.pose.position.y = pos[1] + (salto * signo if k == 1 else 0.0)
+                        tanteo.pose.position.z = pos[2] + (salto * signo if k == 2 else 0.0)
+                        tanteo.pose.orientation = pose.pose.orientation
+                        if await self._solve_ik(tanteo, plazo=0.15) is not None:
+                            return ("el punto se alcanza, pero no dejando "
+                                    f"{'XYZ'[k]} donde esta: lo impide conservarla. "
+                                    "Escribela para elegir otro valor")
+
+        return ("no se alcanza en esa postura: cabe en el brazo, pero no hay "
+                "forma de colocar las juntas ahi")
+
+    def _tanteos_orientacion(self, base, libres):
+        """Unas pocas orientaciones alternativas, moviendo solo lo que no se pidio."""
+        fuera = []
+        for paso in (0.35, 0.7, 1.2, 1.9):        # ~20, 40, 70 y 110 grados
+            for signo in (1.0, -1.0):
+                for k in libres:
+                    giro = list(base)
+                    giro[k - 3] = base[k - 3] + paso * signo
+                    fuera.append(giro)
+        return fuera
 
     def _completar_pose(self, req, pose):
         """Rellena con la postura de AHORA lo que la peticion no pide.
@@ -1642,6 +1737,38 @@ class MotionController(Node):
                 datos["lo"] = float(lim.get("lower"))
                 datos["hi"] = float(lim.get("upper"))
             juntas[nombre] = datos
+        # EL ALCANCE, sumando los tramos de la cadena. Sirve para separar dos
+        # fracasos que se parecen: un punto que no cabe en el brazo -- de eso no
+        # hay nada que hacer -- y uno que si cabe pero no en la postura que se
+        # pide. Sale del modelo y no de un numero a mano, que envejeceria mal.
+        #
+        # Da por hecho que el hombro es la SEGUNDA junta, que es lo que es en un
+        # brazo de esta forma: la primera gira sobre la vertical y no acerca ni
+        # aleja la punta.
+        origen = {}
+        for j in raiz.findall("joint"):
+            o = j.find("origin")
+            xyz = [0.0, 0.0, 0.0]
+            if o is not None and o.get("xyz"):
+                xyz = [float(x) for x in o.get("xyz").split()]
+            origen[j.find("child").get("link")] = (
+                j.find("parent").get("link"), np.array(xyz))
+
+        def sitio(link):
+            if link not in origen:
+                return np.zeros(3)
+            padre, xyz = origen[link]
+            return sitio(padre) + xyz
+
+        cadena = [sitio(datos["hijo"]) for datos in juntas.values()]
+        if len(cadena) > 2:
+            self._hombro = cadena[1]
+            self._alcance = float(sum(
+                np.linalg.norm(cadena[k + 1] - cadena[k])
+                for k in range(1, len(cadena) - 1)))
+            self.get_logger().info(
+                f"alcance del modelo: {self._alcance * 1000:.0f} mm desde el hombro")
+
         if juntas:
             self._urdf = juntas
             self.get_logger().info(
