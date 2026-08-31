@@ -847,7 +847,6 @@ void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
   // derecha se queda con lo que va de los puntos guardados.
   meta_ir_ = new QPushButton();
   connect(meta_ir_, &QPushButton::clicked, this, [this]() {mandarMeta();});
-  rej->addWidget(meta_ir_, 3, 0, 1, 5);
 
   meta_clear_ = new QPushButton();
   connect(meta_clear_, &QPushButton::clicked, this, [this]() {
@@ -863,7 +862,16 @@ void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
       // cifras acaban de borrarse diria que ese punto sigue cargado.
       puntos_->setCurrentIndex(0);
     });
-  rej->addWidget(meta_clear_, 3, 5, 1, 5);
+
+  // LIMPIAR PRIMERO Y LOS DOS DEL MISMO ANCHO. Repartidos por columnas de la
+  // rejilla salian dispares -- las columnas no miden lo mismo -- asi que van en
+  // su propia fila, a mitades exactas. Y limpiar antes que ir, que es el orden
+  // en el que se usan: se vacia lo de antes y luego se manda lo nuevo.
+  auto * f_abajo = new QHBoxLayout();
+  f_abajo->setSpacing(4);
+  f_abajo->addWidget(meta_clear_, 1);
+  f_abajo->addWidget(meta_ir_, 1);
+  rej->addLayout(f_abajo, 3, 0, 1, 10);
 }
 
 void PestanaMovimiento::guardarPunto()

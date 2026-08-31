@@ -807,9 +807,14 @@ class MotionController(Node):
                 return None
             joints = await self._solve_ik(pose)
             if joints is None:
-                result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
-                result.message = await self._por_que_no_llega(req, pose)
-                return None
+                # Conservando lo que no se pidio no sale. Se prueba a cederlo,
+                # que es lo que se pidio de verdad: el punto.
+                joints, nota, motivo = await self._acercarse(req, pose)
+                if joints is None:
+                    result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
+                    result.message = motivo
+                    return None
+                self._log(EventLog.LEVEL_WARN, nota)
 
             # EL ARCO, DESPUES DE SABER QUE SE LLEGA. Primero se comprueba el
             # destino y luego como ir: al reves, un punto inalcanzable se
@@ -1877,23 +1882,29 @@ class MotionController(Node):
         req.ik_request.robot_state.joint_state.position = seed
         return req
 
-    async def _por_que_no_llega(self, req, pose):
-        """Por que no se alcanza ese punto, en una frase que sirva de algo.
+    async def _acercarse(self, req, pose):
+        """Suelta lo que no se pidio, lo justo para llegar.
 
-        "no IK solution" no le dice nada a quien esta delante del brazo. Lo que
-        necesita saber es si el punto NO CABE -- y entonces no hay nada que
-        hacer con el -- o si cabe pero no sujetando la herramienta como esta, y
-        entonces basta con soltar esa condicion.
+        Devuelve (juntas, nota, motivo): o una solucion con lo que hubo que
+        ceder, o un motivo por el que no hay ninguna.
 
-        Las condiciones que se pueden soltar son las que el operador NO pidio:
-        las casillas en blanco se rellenaron con donde esta el brazo ahora, y
-        eso es una preferencia, no una exigencia. Aqui se prueba a soltarlas de
-        una en una -- primero la orientacion, luego la posicion conservada -- y
-        se nombra la que estorba.
+        UNA CASILLA EN BLANCO NO ES UNA EXIGENCIA. Se rellena con donde esta el
+        brazo porque eso es lo que se prefiere, pero si conservarlo deja el punto
+        fuera de sitio, lo que el operador pidio es el punto: las demas ceden. Lo
+        contrario -- negarse a mover por una condicion que nadie escribio -- es
+        lo que hacia antes, y desde fuera parecia que el sistema se inventaba
+        restricciones de RPY que nunca se le dieron.
 
-        Se prueban unas pocas alternativas, no todas: esto corre despues de un
-        fracaso y con el operador esperando. Si ninguna sale, se dice que no se
-        alcanza en esa postura, que es la verdad conocida.
+        Se cede en orden: primero la orientacion, que es lo que menos suele
+        importar cuando no se ha dicho nada de ella, y despues las posiciones
+        conservadas. Y siempre SE DICE lo que cedio y cuanto, porque un brazo
+        que llega a un sitio con la herramienta girada sin avisar es peor que
+        uno que no llega.
+
+        Se prueban unas pocas alternativas y en orden de menos a mas
+        desviacion, no todas: esto corre con el operador esperando, y la primera
+        que sale es la mas cercana DE LAS PROBADAS -- que no es lo mismo que la
+        mas cercana que existe, y por eso no se llama asi.
         """
         mascara = list(req.specified)
         if len(mascara) != 6:
@@ -1922,13 +1933,14 @@ class MotionController(Node):
                          f"{(lejos - self._alcance) * 1000:.0f} mm de lo que el "
                          "brazo estira")
                 tope = self._tope_del_eje(mascara, pos, origen)
-                return frase if tope is None else frase + "; " + tope
+                return None, None, (frase if tope is None else frase + "; " + tope)
 
         libres_ori = [k for k in range(3, 6) if not mascara[k]]
         libres_pos = [k for k in range(3) if not mascara[k]]
 
-        # DOS: ¿estorba la orientacion? Se prueban unas cuantas, con la posicion
-        # pedida intacta.
+        # DOS: SE CEDE LA ORIENTACION. Es lo primero porque es lo que menos
+        # suele importar cuando no se ha escrito nada de ella: quien pide un
+        # punto sin decir como sujetar la herramienta esta pidiendo el punto.
         if libres_ori:
             base = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
             for giro in self._tanteos_orientacion(base, libres_ori):
@@ -1938,13 +1950,22 @@ class MotionController(Node):
                 qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*giro))
                 (tanteo.pose.orientation.x, tanteo.pose.orientation.y,
                  tanteo.pose.orientation.z, tanteo.pose.orientation.w) = (qx, qy, qz, qw)
-                if await self._solve_ik(tanteo, plazo=0.15) is not None:
-                    cuales = ", ".join(("RPY"[k - 3]) for k in libres_ori)
-                    return (f"no se puede conservar {cuales} para el punto pedido; "
-                            "escribelos para elegir otra orientacion")
+                juntas = await self._solve_ik(tanteo, plazo=0.15)
+                if juntas is not None:
+                    # Solo los que de verdad se movieron. El tanteo cambia
+                    # uno cada vez, y listar los otros dos con el mismo numero a
+                    # los dos lados de la flecha es ruido que tapa el que importa.
+                    cambio = ", ".join(
+                        f"{'RPY'[k - 3]} {math.degrees(base[k - 3]):.1f} -> "
+                        f"{math.degrees(giro[k - 3]):.1f}" for k in libres_ori
+                        if abs(giro[k - 3] - base[k - 3]) > 2e-3)
+                    return juntas, ("para llegar hubo que mover la orientacion, "
+                                    f"que no se pidio: {cambio} grados"), None
 
-        # TRES: ¿estorba alguna posicion conservada?
+        # TRES: SE CEDE UNA POSICION CONSERVADA, si con la orientacion no basto.
         if libres_pos:
+            origen = (np.array(self._state.work_origin)
+                      if self._state is not None else np.zeros(3))
             for salto in (0.03, 0.06, 0.12):
                 for k in libres_pos:
                     for signo in (1.0, -1.0):
@@ -1954,11 +1975,15 @@ class MotionController(Node):
                         tanteo.pose.position.y = pos[1] + (salto * signo if k == 1 else 0.0)
                         tanteo.pose.position.z = pos[2] + (salto * signo if k == 2 else 0.0)
                         tanteo.pose.orientation = pose.pose.orientation
-                        if await self._solve_ik(tanteo, plazo=0.15) is not None:
-                            return (f"no se puede conservar {'XYZ'[k]} para el "
-                                    "punto pedido; escribela para elegir otro valor")
+                        juntas = await self._solve_ik(tanteo, plazo=0.15)
+                        if juntas is not None:
+                            antes = (pos[k] - origen[k]) * 1000.0
+                            return juntas, (
+                                f"para llegar hubo que mover {'XYZ'[k]}, que no se "
+                                f"pidio: {antes:.1f} -> "
+                                f"{antes + salto * signo * 1000:.1f} mm"), None
 
-        return "no es alcanzable con las restricciones impuestas"
+        return None, None, "no es alcanzable con las restricciones impuestas"
 
     @staticmethod
     def _nombre_espacio(cual):
