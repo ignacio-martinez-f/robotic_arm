@@ -1,5 +1,7 @@
 #include "barc_gui/pestanas.hpp"
 
+#include "barc_gui/colores.hpp"
+
 #include <cmath>
 
 #include <QFrame>
@@ -18,11 +20,6 @@ namespace
 // Los botones de la cruceta son cuadrados y grandes: se pulsan mirando el
 // brazo, no la pantalla, y un boton pequeno obliga a mirar donde se pincha.
 constexpr int kLadoBoton = 34;
-
-// Los mismos colores con los que salen los ejes en la vista 3D. No es adorno:
-// el operador mira el brazo y luego el numero, y si la X es roja en un sitio y
-// negra en el otro tiene que traducir en la cabeza cada vez.
-const char * const kColorEje[3] = {"#c0392b", "#27823b", "#2b6cb0"};
 
 /// Una raya vertical para separar dos grupos de la misma fila.
 QFrame * rayaVertical()
@@ -454,10 +451,7 @@ QPushButton * PestanaMovimiento::botonJog(const QString & etiqueta, const QStrin
 
 QWidget * PestanaMovimiento::construirCruceta()
 {
-  // La cruceta de bCNC sin las diagonales, y no por simplificar: una diagonal
-  // son DOS peticiones de jog, y motion_controller descarta la segunda si la
-  // primera sigue corriendo. El brazo se moveria en un solo eje sin que nada lo
-  // dijera, que es peor que no ofrecerlo.
+  // La cruceta de bCNC, con esquinas y con el HOME en el centro.
   // CENTRADA en la columna, y el eje de simetria es la fila de la X: sus dos
   // botones son los que mandan, y el resto se cuelga de ellos. Pegada a la
   // izquierda quedaba con todo el peso en un lado y la Z suelta al borde.
@@ -506,19 +500,68 @@ QWidget * PestanaMovimiento::construirCruceta()
   // que se pegan al borde IZQUIERDO de esa celda para quedar tan cerca de su
   // boton como los de la Z del suyo. Alinear es mas barato que partir la
   // rejilla en una columna mas, y no descoloca la simetria de la X.
+  // La cruceta de nueve. Las ESQUINAS mandan los dos ejes en UN SOLO JogStep:
+  // en dos peticiones no funcionarian, porque motion_controller descarta la
+  // segunda mientras corre la primera y el brazo se iria en un solo eje sin que
+  // nada lo dijera. El mensaje lleva un Vector3, asi que la diagonal cabe
+  // entera, se resuelve con una sola cinematica inversa y sale un movimiento
+  // recto -- no un escalon.
+  //
+  // Los signos de la Y se pegan al borde IZQUIERDO de su celda para quedar tan
+  // cerca de su boton como los de la Z del suyo.
   rej->addWidget(etiqueta(QStringLiteral("Y"), 1), 0, 4);
-  rej->addWidget(signo(QStringLiteral("+")), 1, 5, Qt::AlignLeft | Qt::AlignVCenter);
+  rej->addWidget(botonJog(QStringLiteral("◤"), QStringLiteral("-x+y")), 1, 3);
   rej->addWidget(botonJog(QStringLiteral("▲"), QStringLiteral("+y")), 1, 4);
-  rej->addWidget(signo(QStringLiteral("−")), 3, 5, Qt::AlignLeft | Qt::AlignVCenter);
-  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-y")), 3, 4);
+  rej->addWidget(botonJog(QStringLiteral("◥"), QStringLiteral("+x+y")), 1, 5);
+  rej->addWidget(signo(QStringLiteral("+")), 1, 6, Qt::AlignLeft | Qt::AlignVCenter);
 
   rej->addWidget(signo(QStringLiteral("−")), 2, 2);
   rej->addWidget(botonJog(QStringLiteral("◀"), QStringLiteral("-x")), 2, 3);
-  rej->addWidget(etiqueta(QStringLiteral("X"), 0), 2, 4);
+  rej->addWidget(botonHome(), 2, 4);
   rej->addWidget(botonJog(QStringLiteral("▶"), QStringLiteral("+x")), 2, 5);
   rej->addWidget(signo(QStringLiteral("+")), 2, 6);
 
+  rej->addWidget(botonJog(QStringLiteral("◣"), QStringLiteral("-x-y")), 3, 3);
+  rej->addWidget(botonJog(QStringLiteral("▼"), QStringLiteral("-y")), 3, 4);
+  rej->addWidget(botonJog(QStringLiteral("◢"), QStringLiteral("+x-y")), 3, 5);
+  rej->addWidget(signo(QStringLiteral("−")), 3, 6, Qt::AlignLeft | Qt::AlignVCenter);
+
+  // La X va FUERA del pad. En el centro no se sabia si nombraba las flechas
+  // horizontales o las verticales, y ademas ese hueco es del HOME.
+  // Va al extremo POSITIVO de su eje, que es donde estan tambien la Y y la Z de
+  // los suyos: la etiqueta marca hacia donde crece.
+  auto * eje_x = etiqueta(QStringLiteral("X"), 0);
+  eje_x->setContentsMargins(4, 0, 0, 0);
+  rej->addWidget(eje_x, 2, 7);
+
   return w;
+}
+
+QPushButton * PestanaMovimiento::botonHome()
+{
+  // El centro del pad, que es el unico sitio de la cruceta al que no le
+  // corresponde una direccion: desde el centro no se va a ningun lado, se
+  // VUELVE. Es lo que hace bCNC con el mismo hueco.
+  //
+  // REDONDO a proposito. Los ocho de alrededor son cuadrados y mandan un paso;
+  // este manda un movimiento entero hasta el origen, y que se distinga sin leer
+  // evita pulsarlo creyendo que se avanza un milimetro. No lleva autoRepeat por
+  // lo mismo: mantenerlo pulsado no significa nada.
+  //
+  // El mismo HOME del bloque de abajo, no otro: el origen depende del espacio
+  // elegido -- en absoluto son los ceros de las juntas, en un espacio relativo
+  // es su origen -- y esa decision vive en input_router, no aqui.
+  home_pad_ = new QPushButton(QStringLiteral("⌂"));
+  home_pad_->setFixedSize(kLadoBoton, kLadoBoton);
+  home_pad_->setStyleSheet(QStringLiteral(
+      "QPushButton { border-radius: %1px; border: 1px solid #b0b0b0;"
+      " background: #f2f2f2; font-size: 15pt; }"
+      "QPushButton:hover { background: #e6e6e6; }"
+      "QPushButton:pressed { background: #d8d8d8; }").arg(kLadoBoton / 2));
+  connect(home_pad_, &QPushButton::clicked, this, [this]() {
+      puente_->pedir(QStringLiteral("home"));
+    });
+  return home_pad_;
 }
 
 QWidget * PestanaMovimiento::construirRotaciones()
@@ -733,6 +776,7 @@ void PestanaMovimiento::retraducir()
   g_jog_->setTitle(T("grupo_jog"));
   g_metas_->setTitle(T("grupo_metas"));
   e_paso_->setText(T("mov_paso"));
+  home_pad_->setToolTip(T("home_ayuda"));
   metas_pendiente_->setText(T("metas_pendiente"));
   por10_->setToolTip(T("mov_paso_ayuda"));
   entre10_->setToolTip(T("mov_paso_ayuda"));

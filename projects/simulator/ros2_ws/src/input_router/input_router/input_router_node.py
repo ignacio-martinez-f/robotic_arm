@@ -39,6 +39,7 @@ WHAT IT DOES NOT DO
 
 import math
 import os
+import re
 from xml.etree import ElementTree
 import time
 
@@ -642,7 +643,80 @@ class InputRouter(Node):
         for n in range(1, 7):
             axes[f"j{n}"] = ("joint", n - 1, False, JNT)
 
-        spec, _, size = argument.strip().lower().partition(":")
+        crudo = argument.strip().lower()
+
+        # UN VECTOR EN EL PLANO: `jog vec:12.5,-7.3`, en milimetros.
+        #
+        # CONGELADO 2026-08-30 con el stick de la GUI, que era quien lo mandaba.
+        # Ver la cabecera de barc_gui/include/barc_gui/stick.hpp: alli esta el
+        # porque. Se queda escrito porque es lo que va a necesitar el mando --
+        # un stick de verdad da una direccion libre, no ocho -- y ya estaba
+        # probado contra el brazo antes de pararlo.
+        #
+        # Lo que hacia: meter las componentes en UN SOLO JogStep. En dos
+        # peticiones no vale, porque motion_controller descarta la segunda
+        # mientras corre la primera. La combinacion de ejes con nombre --
+        # `+x+y`, la de las esquinas del pad -- si esta viva, y es la misma idea.
+        #
+        # if crudo.startswith("vec:"):
+        #     try:
+        #         comp = [float(v) for v in crudo[4:].split(",")]
+        #     except ValueError:
+        #         return False, f"'{crudo[4:]}' no son numeros separados por comas"
+        #     if len(comp) not in (2, 3):
+        #         return False, "vec pide dos o tres numeros, en mm"
+        #     if len(comp) == 2:
+        #         comp.append(0.0)
+        #     st = self._state
+        #     if st is None or not st.allow_jog:
+        #         return False, "no se permite mover ahora mismo"
+        #     msg = JogStep()
+        #     msg.header.stamp = self.get_clock().now().to_msg()
+        #     msg.header.frame_id = st.active_frame
+        #     msg.space = JogStep.SPACE_CARTESIAN
+        #     msg.linear.x, msg.linear.y, msg.linear.z = [v / 1000.0 for v in comp]
+        #     if not self._claim("~/ui_action"):
+        #         return False, "otro periferico tiene el brazo ahora mismo"
+        #     self._jog_pub.publish(msg)
+        #     return True, ("vec %.1f,%.1f,%.1f mm" % tuple(comp))
+
+        spec, _, size = crudo.partition(":")
+
+        # DOS EJES A LA VEZ: `+x+y`, que es lo que pide una esquina de la
+        # cruceta. Van los dos en el MISMO JogStep -- el mensaje lleva un
+        # Vector3 -- porque en dos peticiones motion_controller descarta la
+        # segunda mientras corre la primera y el brazo se moveria en un solo eje
+        # sin que nada lo dijera.
+        #
+        # Solo entre lineales cartesianos. Mezclar una junta con un eje, o dos
+        # juntas, pediria dos movimientos que no comparten ni espacio ni
+        # unidades, y no hay forma de escribirlo en un JogStep.
+        partes = re.findall(r"[+-][a-z0-9]+", spec)
+        if len(partes) > 1:
+            comp = {}
+            for parte in partes:
+                s_i = -1.0 if parte[0] == "-" else 1.0
+                n_i = parte[1:]
+                if n_i not in ("x", "y", "z"):
+                    return False, f"'{n_i}' no se puede combinar; solo x, y, z"
+                if n_i in comp:
+                    return False, f"'{n_i}' esta dos veces"
+                comp[n_i] = s_i
+            st = self._state
+            if st is None or not st.allow_jog:
+                return False, "no se permite mover ahora mismo"
+            paso = float(size) / 1000.0 if size else self._step_mm / 1000.0
+            msg = JogStep()
+            msg.header.stamp = self.get_clock().now().to_msg()
+            msg.header.frame_id = st.active_frame
+            msg.space = JogStep.SPACE_CARTESIAN
+            for n_i, s_i in comp.items():
+                setattr(msg.linear, n_i, s_i * paso)
+            if not self._claim("~/ui_action"):
+                return False, "otro periferico tiene el brazo ahora mismo"
+            self._jog_pub.publish(msg)
+            return True, f"{spec} {paso * 1000:g} mm"
+
         sign = -1.0 if spec.startswith("-") else 1.0
         name = spec.lstrip("+-")
         if name not in axes:

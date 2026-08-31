@@ -435,6 +435,17 @@ const std::map<std::string, Entrada> & tabla()
     {"grupo_metas",
       {QStringLiteral("Metas"),
        QStringLiteral("Goals")}},
+    {"stick_plano",
+      {QStringLiteral("stick: plano %1"),
+       QStringLiteral("stick: %1 plane")}},
+    {"stick_ayuda",
+      {QStringLiteral("Arrastra hacia donde quieras mover: medio paso dentro "
+       "del anillo, uno entero fuera. Suelta en el centro para no mover."),
+       QStringLiteral("Drag towards where you want to move: half a step inside "
+       "the ring, a whole one outside. Release in the middle to cancel.")}},
+    {"stick_plano_ayuda",
+      {QStringLiteral("Que dos ejes mueve el stick. El stick solo lo refleja."),
+       QStringLiteral("Which two axes the stick moves. The stick only shows it.")}},
     {"mov_paso",
       {QStringLiteral("Paso:"),
        QStringLiteral("Step:")}},

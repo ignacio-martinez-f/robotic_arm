@@ -117,6 +117,8 @@ private:
   QPushButton * botonJog(const QString & etiqueta, const QString & eje);
   /// El boton mas pequeno de las juntas: van seis pares y ademas su casilla.
   QPushButton * botonJunta(const QString & etiqueta, const QString & eje);
+  /// El HOME redondo del centro del pad.
+  QPushButton * botonHome();
   void mandarPaso();
   /// Salta al valor de la lista mas cercano a multiplicar por `factor`.
   void escalarPaso(double factor);
@@ -131,6 +133,7 @@ private:
   QGroupBox * g_jog_ {nullptr};
   QGroupBox * g_metas_ {nullptr};
 
+  QPushButton * home_pad_ {nullptr};
   QLabel * e_paso_ {nullptr};
   /// Pasos de una LISTA, no de una casilla libre. Un paso que la maquina no
   /// puede dar es una pantalla que miente, y con una casilla libre se teclea

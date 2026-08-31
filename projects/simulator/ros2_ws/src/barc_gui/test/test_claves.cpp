@@ -49,6 +49,9 @@ const std::set<std::string> & guardadas()
     // La etiqueta del selector de sistema de coordenadas, congelado con las
     // cilindricas y esfericas.
     "mov_sistema",
+    // El stick del jog, congelado (2026-08-30) a la espera del mando. Ver la
+    // cabecera de stick.hpp: sus textos ya estan hechos para cuando vuelva.
+    "stick_ayuda", "stick_plano", "stick_plano_ayuda",
   };
   return kGuardadas;
 }
