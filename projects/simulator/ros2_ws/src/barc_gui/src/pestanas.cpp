@@ -181,7 +181,9 @@ void PanelCoordenadas::ponerJuntas(const LecturaJuntas & juntas)
     trozos << QStringLiteral("%1 %2").arg(corto)
       .arg(unidades().mostrar(j.grados), 0, 'f', unidades().decimales());
   }
-  juntas_->setText(trozos.join(QStringLiteral("   ")));
+  // Dos espacios y no tres: con seis juntas, cada separador de mas es un
+  // decimal de menos que cabe.
+  juntas_->setText(trozos.join(QStringLiteral("  ")));
 }
 
 void PanelCoordenadas::actualizar(const sim_interfaces::msg::SystemState & estado)

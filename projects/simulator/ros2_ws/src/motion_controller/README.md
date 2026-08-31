@@ -266,3 +266,44 @@ completes it either way.
 **Do not** publish trajectories from another node. If you need a new way to move
 the arm, add it as a request served here; that invariant is what makes the
 system diagnosable.
+
+## El suelo no existe para el brazo, y eso se deja así
+
+Baja el brazo lo suficiente y en Gazebo choca contra el suelo. El controlador no
+lo impide, y **no es un descuido**: es la demostración más directa de un límite
+del diseño actual.
+
+Este brazo **no percibe nada**. No hay sensor que vea el suelo, ni la mesa, ni la
+pieza, ni una mano. Lo único que conoce son sus propios límites articulares y su
+propia geometría. Que Gazebo tenga suelo es correcto —esa es su misión, simular
+la realidad— pero que el controlador no pueda reflejarlo no es un fallo del
+controlador: es lo que se puede saber con lo que el robot lleva encima.
+
+### Se probó a meterlo, y se retiró
+
+`move_group` acepta un objeto de colisión de suelo por `/apply_planning_scene`, y
+las peticiones de IK de este nodo ya llevan `avoid_collisions`, así que la
+restricción se respetaría sola y —esto importa— **valdría igual en el brazo
+real**, porque MoveIt va en los dos sitios. No era un truco del simulador.
+
+Se implementó, el objeto quedó registrado en la escena, y aun así **no se pudo
+demostrar que restringiera nada**: en todas las posturas alcanzadas el brazo se
+detenía en el mismo punto con el suelo puesto y sin él, porque sus propios
+límites articulares atan antes. Una protección que nunca se ha visto actuar es
+peor que ninguna — invita a confiar en algo que no se ha ganado esa confianza.
+
+Lo que queda aprendido, para quien lo retome:
+
+- `avoid_collisions` ya está encendido en las peticiones de IK.
+- `/apply_planning_scene` funciona y el objeto persiste; se lee con
+  `GetPlanningScene` pidiendo `components: 24`, no con `3` — con `3` no salen los
+  objetos del mundo y parece que no se aplicó.
+- La vía razonable no es una plancha, sino **una cota mínima de altura, entrada a
+  mano**: es directamente verificable, y no depende de que la geometría del
+  entorno esté modelada.
+
+### Lo que esto significa al operar
+
+El brazo hará exactamente lo que se le pida mientras sus juntas lo permitan,
+incluido meter la herramienta donde no cabe. La vista 3D y el simulador están
+para verlo venir; el controlador no lo va a impedir.

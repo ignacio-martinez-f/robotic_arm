@@ -32,10 +32,14 @@ namespace
 {
 // Ancha de sobra. El area no lleva barra horizontal a proposito -- desplazarse
 // de lado para leer una coordenada es perder el sitio donde se estaba -- asi que
-// lo que no cabe no se desplaza: se recorta. La columna tiene que ser mas ancha
-// que su pestana mas ancha, y esa es la de movimiento con sus tres casillas en
-// fila. Si alguna crece, este numero crece con ella.
-constexpr int kAnchoColumna = 430;
+// lo que no cabe no se desplaza: se RECORTA, sin avisar. Si alguna pestana
+// crece, este numero crece con ella.
+//
+// Lo mas ancho que hay es la linea de angulos de junta: seis numeros con su
+// nombre. En radianes hacen falta cuatro decimales -- un grado son 0.0175, y
+// con menos se veria como cero -- asi que es ese caso el que manda, no el de
+// grados. Se quedaba cortada en J6 y no se veia ni el numero.
+constexpr int kAnchoColumna = 500;
 constexpr int kAltoIconoMenu = 18;
 
 /// Un juego de iconos del paquete, en todos los tamanos que haya.
