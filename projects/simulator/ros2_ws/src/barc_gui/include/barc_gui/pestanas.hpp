@@ -172,6 +172,7 @@ private:
   QRadioButton * meta_lin_ {nullptr};
   QPushButton * meta_tomar_ {nullptr};
   QPushButton * meta_ir_ {nullptr};
+  QPushButton * meta_clear_ {nullptr};
   QRadioButton * meta_circ_ {nullptr};
   QLineEdit * meta_radio_ {nullptr};
   QLineEdit * meta_angulo_ {nullptr};

@@ -448,6 +448,21 @@ const std::map<std::string, Entrada> & tabla()
     {"mov_circ",
       {QStringLiteral("arco (CIRC)"),
        QStringLiteral("arc (CIRC)")}},
+    {"mov_circ_congelado",
+      {QStringLiteral("Congelado. El arco ya se dibuja, pero desde la postura de "
+       "reposo la muneca esta en singularidad y ninguno sale de ahi; se retoma "
+       "despues de la entrega."),
+       QStringLiteral("Frozen. Arcs already draw, but from the rest posture the "
+       "wrist is singular and none of them come out of there; picked up again "
+       "after submission.")}},
+    {"mov_limpiar",
+      {QStringLiteral("Limpiar"),
+       QStringLiteral("Clear")}},
+    {"mov_limpiar_ayuda",
+      {QStringLiteral("Vacia las casillas de la meta. Los puntos guardados no se "
+       "tocan: esos se borran con /clear_point_N o /clear_point_all."),
+       QStringLiteral("Empties the goal boxes. Saved points are left alone: those "
+       "go with /clear_point_N or /clear_point_all.")}},
     {"mov_circ_barrido_ayuda",
       {QStringLiteral("Cuanto de circunferencia se recorre, entre 0 y 360. Por "
        "debajo de 180 va por el lado corto y por encima por el largo. El radio "

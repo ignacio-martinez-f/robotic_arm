@@ -48,6 +48,10 @@ const std::set<std::string> & guardadas()
     // ensenó se elige de una lista y eso es la pestana de Rutas, no escribir
     // "ruta/punto" a mano. Sus textos vuelven con ella.
     "mov_ensenado", "mov_punto_pista",
+    // El arco, congelado (2026-08-31) hasta despues de la entrega. Sus textos
+    // se quedan porque el apartado vuelve entero: la geometria esta hecha y
+    // probada, lo que falta es la postura de reposo en singularidad.
+    "mov_circ_barrido_ayuda", "mov_circ_alfa_ayuda", "mov_circ_giro_ayuda",
     // El stick del jog, congelado (2026-08-30) a la espera del mando. Ver la
     // cabecera de stick.hpp: sus textos ya estan hechos para cuando vuelva.
     "stick_ayuda", "stick_plano", "stick_plano_ayuda",

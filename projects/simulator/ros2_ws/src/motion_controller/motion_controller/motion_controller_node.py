@@ -815,6 +815,13 @@ class MotionController(Node):
             # destino y luego como ir: al reves, un punto inalcanzable se
             # reportaria como un problema de radio.
             if req.path_type == MoveToPosition.Goal.PATH_CIRC:
+                # CONGELADO, igual que en input_router: llegar aqui significa
+                # que alguien manda la accion a mano. Se rechaza diciendolo en
+                # vez de planificar un arco que en la mitad de las posturas no
+                # sale. Todo lo de debajo se queda: esta probado y vuelve entero.
+                result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
+                result.message = "el arco esta congelado; usa ptp o lin"
+                return None
                 desde = self._tcp_pose()
                 if desde is None:
                     result.error_code = MoveToPosition.Result.ERROR_IK_FAILED

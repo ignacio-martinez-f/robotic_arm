@@ -678,14 +678,29 @@ void PestanaMovimiento::anadirCamino(QGridLayout * rej)
   rej->addWidget(meta_lin_, 1, 0);
   rej->addWidget(meta_circ_, 2, 0);
 
-  // Las dos casillas del arco solo se encienden con el arco elegido. Sueltas
-  // invitan a escribir un radio que no se va a usar, y un numero puesto que no
-  // hace nada es peor que una casilla apagada.
-  connect(meta_circ_, &QRadioButton::toggled, this, [this](bool puesto) {
-      meta_radio_->setEnabled(puesto);
-      meta_angulo_->setEnabled(puesto);
-      meta_giro_->setEnabled(puesto);
-    });
+  // CIRC CONGELADO (2026-08-31), y esta vez con el camino entero hecho detras.
+  //
+  // QUE HAY. La geometria resuelve barrido y sentido y se probo sola antes de
+  // conectarla; Pilz recibe el punto intermedio y dibuja el arco -- medido, 20.5
+  // mm de flecha donde tocaban 20.7 -- y el CIRC de las rutas, que nunca habia
+  // volado, tambien manda ya su punto.
+  //
+  // POR QUE SE PARA IGUAL. Siguen saliendo casos que fallan, y el mas comun es
+  // el peor: desde la postura de reposo J5 esta en cero, la muneca pierde un eje
+  // y NINGUN arco sale de ahi. Un boton que falla justo donde el brazo arranca
+  // no se puede ofrecer, y arreglarlo de verdad es trabajo que no cabe antes de
+  // entregar el escrito.
+  //
+  // Se queda a la vista y apagado, como estuvo antes: el sitio es este y la
+  // maqueta no se movera cuando vuelva. Descongelar es quitar este setEnabled,
+  // devolver el connect de abajo y levantar los dos rechazos -- el de
+  // input_router y el de motion_controller -- que estan marcados igual.
+  meta_circ_->setEnabled(false);
+  // connect(meta_circ_, &QRadioButton::toggled, this, [this](bool puesto) {
+  //     meta_radio_->setEnabled(puesto);
+  //     meta_angulo_->setEnabled(puesto);
+  //     meta_giro_->setEnabled(puesto);
+  //   });
 }
 
 void PestanaMovimiento::anadirCoordenadas(QGridLayout * rej)
@@ -755,12 +770,15 @@ void PestanaMovimiento::anadirCoordenadas(QGridLayout * rej)
   // mirando el brazo; "positivo o negativo" no lo es.
   meta_giro_ = new QPushButton();
   meta_giro_->setEnabled(false);   // lo enciende elegir el arco
+  meta_giro_->setFixedWidth(56);   // el ancho de las casillas de arriba
   connect(meta_giro_, &QPushButton::clicked, this, [this]() {
       arco_horario_ = !arco_horario_;
       meta_giro_->setText(arco_horario_ ? QStringLiteral("CW")
                                         : QStringLiteral("CCW"));
     });
-  rej->addWidget(meta_giro_, 2, 6, 1, 2);
+  // En la columna de las casillas, no en la de las etiquetas: asi queda a plomo
+  // con la Z de arriba y con el mismo ancho.
+  rej->addWidget(meta_giro_, 2, 7);
 }
 
 void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
@@ -797,9 +815,28 @@ void PestanaMovimiento::anadirPuntos(QGridLayout * rej)
   connect(meta_tomar_, &QPushButton::clicked, this, [this]() {tomarActual();});
   rej->addWidget(meta_tomar_, 1, 9);
 
+  // IR Y LIMPIAR, abajo y a lo ancho de la rejilla entera. Son las dos ordenes
+  // que se dan sobre TODO lo que hay escrito arriba, no sobre una columna: la
+  // derecha se queda con lo que va de los puntos guardados.
   meta_ir_ = new QPushButton();
   connect(meta_ir_, &QPushButton::clicked, this, [this]() {mandarMeta();});
-  rej->addWidget(meta_ir_, 2, 9);
+  rej->addWidget(meta_ir_, 3, 0, 1, 5);
+
+  meta_clear_ = new QPushButton();
+  connect(meta_clear_, &QPushButton::clicked, this, [this]() {
+      for (auto * c : meta_pos_) {
+        c->clear();
+      }
+      for (auto * c : meta_ori_) {
+        c->clear();
+      }
+      meta_radio_->clear();
+      meta_angulo_->clear();
+      // La lista vuelve a su primera linea: dejarla senialando un punto cuyas
+      // cifras acaban de borrarse diria que ese punto sigue cargado.
+      puntos_->setCurrentIndex(0);
+    });
+  rej->addWidget(meta_clear_, 3, 5, 1, 5);
 }
 
 void PestanaMovimiento::guardarPunto()
@@ -1258,20 +1295,24 @@ void PestanaMovimiento::retraducir()
   meta_ptp_->setToolTip(T("mov_camino_ayuda"));
   meta_lin_->setToolTip(T("mov_camino_ayuda"));
   meta_circ_->setToolTip(T("mov_camino_ayuda"));
-  meta_radio_->setToolTip(T("mov_circ_barrido_ayuda"));
-  e_circ_r_->setToolTip(T("mov_circ_barrido_ayuda"));
-  meta_angulo_->setToolTip(T("mov_circ_alfa_ayuda"));
-  e_circ_a_->setToolTip(T("mov_circ_alfa_ayuda"));
+  for (QWidget * c : {static_cast<QWidget *>(meta_circ_),
+      static_cast<QWidget *>(meta_radio_), static_cast<QWidget *>(meta_angulo_),
+      static_cast<QWidget *>(e_circ_r_), static_cast<QWidget *>(e_circ_a_),
+      static_cast<QWidget *>(meta_giro_)})
+  {
+    c->setToolTip(T("mov_circ_congelado"));
+  }
   meta_angulo_->setPlaceholderText(unidades().nombre());
   meta_radio_->setPlaceholderText(unidades().nombre());
   meta_giro_->setText(arco_horario_ ? QStringLiteral("CW") : QStringLiteral("CCW"));
-  meta_giro_->setToolTip(T("mov_circ_giro_ayuda"));
   meta_guardar_->setToolTip(T("mov_guardar_ayuda"));
   puntos_->setToolTip(T("mov_puntos_ayuda"));
   rehacerPuntos();
   meta_tomar_->setText(T("mov_tomar"));
   meta_tomar_->setToolTip(T("mov_tomar_ayuda"));
   meta_ir_->setText(T("mov_ir"));
+  meta_clear_->setText(T("mov_limpiar"));
+  meta_clear_->setToolTip(T("mov_limpiar_ayuda"));
   // La unidad va de pista dentro de la casilla. Al lado no cabe: la columna del
   // medio comparte fila con el camino y con los puntos.
   for (auto * c : meta_pos_) {

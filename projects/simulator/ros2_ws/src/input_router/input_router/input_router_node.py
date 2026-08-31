@@ -1107,6 +1107,13 @@ class InputRouter(Node):
             elif extra in ("ptp", "rapid"):
                 camino = MoveToPosition.Goal.PATH_PTP
             elif extra.startswith("circ:"):
+                # CONGELADO 2026-08-31. El arco esta hecho y probado -- la
+                # geometria, el punto intermedio, Pilz -- pero desde la postura
+                # de reposo J5 esta en cero, la muneca pierde un eje y ningun
+                # arco sale de ahi. Un camino que falla justo donde el brazo
+                # arranca no se ofrece. Se retoma despues de la entrega; el
+                # porque completo esta en la GUI, en anadirCamino.
+                return False, "el arco esta congelado; usa ptp o lin"
                 # `circ:B,A` -- barrido y ceja, los dos en grados.
                 #
                 # El barrido es cuanto de circunferencia se recorre, y de el sale
