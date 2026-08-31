@@ -339,8 +339,25 @@ PestanaMovimiento::PestanaMovimiento(Puente * puente)
   }
   pasos_mm_ = puente_->pasosLineales();
   pasos_deg_ = puente_->pasosAngulares();
-  paso_mm_valor_ = pasos_mm_.empty() ? 1.0 : pasos_mm_[0];
-  paso_deg_grados_ = pasos_deg_.empty() ? 1.0 : pasos_deg_[0];
+  // Se abre en 1 mm y 1 grado, no en el paso mas fino de la lista. El minimo
+  // es para afinar al final de un acercamiento, y arrancar ahi obliga a subirlo
+  // en cuanto se quiere ir a algun sitio -- todas las sesiones empezarian
+  // cambiandolo. El uno es el paso neutro: mueve lo justo para ver que se
+  // movio, y de ahi se sube o se baja con los multiplicadores.
+  auto cerca_de_uno = [](const std::vector<double> & lista) {
+      if (lista.empty()) {
+        return 1.0;
+      }
+      double mejor = lista[0];
+      for (double v : lista) {
+        if (std::abs(v - 1.0) < std::abs(mejor - 1.0)) {
+          mejor = v;
+        }
+      }
+      return mejor;
+    };
+  paso_mm_valor_ = cerca_de_uno(pasos_mm_);
+  paso_deg_grados_ = cerca_de_uno(pasos_deg_);
   connect(paso_mm_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
     [this](int i) {
       if (i < 0 || i >= static_cast<int>(pasos_mm_.size())) {

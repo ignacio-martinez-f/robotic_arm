@@ -62,13 +62,12 @@ int Unidades::decimales() const
 
 QString Unidades::formatear(double grados) const
 {
-  const double v = mostrar(grados);
-  // En grados se quitan los ceros de la derecha -- "90", no "90.00" -- porque
-  // los valores son redondos y el cero sobrante solo ocupa. En radianes no lo
-  // son, asi que se fija el numero de decimales y las columnas cuadran.
-  return angulo_ == Angulo::Radianes
-         ? QString::number(v, 'f', decimales())
-         : QString::number(v, 'g', 4);
+  // Decimales FIJOS en las dos unidades, aunque en grados sobren ceros: dos
+  // numeros que se leen en columna se comparan de un vistazo si tienen la
+  // misma forma, y con cifras significativas el punto decimal bailaba de linea
+  // en linea. La coma de mas cuesta un caracter; buscar la coma cuesta la
+  // lectura entera.
+  return QString::number(mostrar(grados), 'f', decimales());
 }
 
 }  // namespace barc_gui

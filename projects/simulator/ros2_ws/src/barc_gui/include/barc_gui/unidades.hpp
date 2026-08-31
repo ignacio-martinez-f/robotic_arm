@@ -55,7 +55,9 @@ public:
   /**
    * Existe para que la lista de pasos, la linea de juntas y las coordenadas no
    * elijan cada una su formato: en radianes se veian a la vez 0.004363 y
-   * 0.0044 para el mismo paso.
+   * 0.0044 para el mismo paso. Decimales fijos, dos en grados y tres en
+   * radianes, para que el punto decimal caiga en el mismo sitio en toda una
+   * columna.
    */
   QString formatear(double grados) const;
 
