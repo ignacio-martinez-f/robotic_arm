@@ -33,16 +33,31 @@ geometry_msgs/PoseStamped pose     # TARGET_POSE.
 
 string waypoint_name               # TARGET_WAYPOINT
 
-bool has_orientation               # TARGET_POSE: false means "go there and
-                                   # leave the tool as it is". The same thing a
-                                   # taught point says with its own
-                                   # has_orientation, and it has to mean the
-                                   # same here: an operator typing three numbers
-                                   # is saying where, not how to hold it.
-                                   # Without this the pose carries an
-                                   # orientation whether or not anyone chose
-                                   # one, and an unfilled field would quietly
-                                   # snap the wrist to world-aligned.
+bool[6] specified                  # TARGET_POSE: which of x, y, z, roll, pitch,
+                                   # yaw the caller actually asked for. What is
+                                   # not asked for is ignored in `pose`, and
+                                   # motion_controller fills it in from where
+                                   # the arm already is.
+                                   #
+                                   # A DESTINATION IS NOT ALWAYS SIX NUMBERS.
+                                   # "Take X to 150" is a whole instruction and
+                                   # says nothing about the other five. The more
+                                   # of them get filled in the more constrained
+                                   # the motion becomes, and six of six is a
+                                   # full pose: one rule across the range
+                                   # instead of a flag per case.
+                                   #
+                                   # This replaces has_orientation, which was
+                                   # the same idea with two settings:
+                                   # [1,1,1,0,0,0] meant "go there and leave the
+                                   # tool as it is", all six meant a full pose.
+                                   # A taught point still sends all six.
+                                   #
+                                   # AN UNASKED COMPONENT IS NOT A FREE ONE. It
+                                   # is held where it is if that reaches the
+                                   # target, and only given up -- said out loud,
+                                   # and by how much -- when holding it would
+                                   # put the target out of reach.
 
 # How to read pose.position. Ignored unless target_type is TARGET_POSE.
 # A destination is a point: writing it in cylindrical or spherical coordinates

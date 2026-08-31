@@ -148,7 +148,7 @@ private:
   // --- metas
   QVector<QLineEdit *> meta_pos_;      // X, Y, Z en mm
   QVector<QLineEdit *> meta_ori_;      // R, P, Y en la unidad de ahora
-  QCheckBox * meta_orientar_ {nullptr};
+  QLabel * e_orientar_ {nullptr};
   QRadioButton * meta_ptp_ {nullptr};
   QRadioButton * meta_lin_ {nullptr};
   QLabel * e_camino_ {nullptr};

@@ -860,7 +860,7 @@ class InputRouter(Node):
                            "puesto; ponlo con set_zero o cambia a absoluto")
         goal.target_type = MoveToPosition.Goal.TARGET_POSE
         goal.coordinates = MoveToPosition.Goal.COORD_CARTESIAN
-        goal.has_orientation = False
+        goal.specified = [True, True, True, False, False, False]
         goal.pose.header.stamp = self.get_clock().now().to_msg()
         goal.pose.header.frame_id = self._base_frame
         (goal.pose.pose.position.x, goal.pose.pose.position.y,
@@ -1075,12 +1075,23 @@ class InputRouter(Node):
             # pero estan congelados: se rechazan por aqui como cualquier otra
             # palabra que no se entiende.
             return False, f"'{sistema}' no es un sistema; hoy solo cart"
-        try:
-            nums = [float(v) for v in crudo.split(",")]
-        except ValueError:
-            return False, f"'{crudo}' no son tres numeros separados por comas"
-        if len(nums) != 3:
-            return False, f"hacen falta tres numeros, no {len(nums)}"
+        # UNA CASILLA VACIA NO ES UN ERROR: es "esa no la pido". `cart:150,,`
+        # dice donde tiene que quedar la X y no dice nada de las otras dos.
+        # Cuantas mas se rellenan mas restringido queda el movimiento, y las
+        # tres es el punto de siempre.
+        piezas = crudo.split(",")
+        if len(piezas) != 3:
+            return False, f"hacen falta tres huecos, no {len(piezas)}"
+        nums = []
+        for pieza in piezas:
+            suelto = pieza.strip()
+            if not suelto:
+                nums.append(None)
+                continue
+            try:
+                nums.append(float(suelto))
+            except ValueError:
+                return False, f"'{suelto}' no es un numero"
 
         rpy = None
         recto = False
@@ -1090,12 +1101,19 @@ class InputRouter(Node):
             elif extra in ("ptp", "rapid"):
                 recto = False
             elif extra.startswith("rpy:"):
-                try:
-                    rpy = [float(v) for v in extra[4:].split(",")]
-                except ValueError:
-                    return False, f"'{extra}' no son tres angulos"
-                if len(rpy) != 3:
-                    return False, "rpy pide tres angulos en grados"
+                trozos_rpy = extra[4:].split(",")
+                if len(trozos_rpy) != 3:
+                    return False, "rpy pide tres huecos, en grados"
+                rpy = []
+                for t in trozos_rpy:
+                    suelto = t.strip()
+                    if not suelto:
+                        rpy.append(None)
+                        continue
+                    try:
+                        rpy.append(float(suelto))
+                    except ValueError:
+                        return False, f"'{suelto}' no es un angulo"
             else:
                 return False, f"no se que es '{extra}'; usa rpy:, lin o ptp"
 
@@ -1110,9 +1128,17 @@ class InputRouter(Node):
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position no responde"
 
+        if rpy is None:
+            rpy = [None, None, None]
+        mascara = [v is not None for v in nums] + [v is not None for v in rpy]
+        if not any(mascara):
+            return False, "no has pedido ninguna coordenada"
+
         GRADO = 0.017453292519943295
         angulares = ANGULARES[sistema]
-        valores = [n * GRADO if i in angulares else n / 1000.0
+        # Lo que no se pidio va a cero y no se mira: la mascara dice cuales
+        # valen, y motion_controller rellena el resto con donde esta el brazo.
+        valores = [0.0 if n is None else (n * GRADO if i in angulares else n / 1000.0)
                    for i, n in enumerate(nums)]
 
         goal = MoveToPosition.Goal()
@@ -1133,20 +1159,27 @@ class InputRouter(Node):
         if not st.work_origin_set:
             return False, ("el espacio de trabajo elegido no tiene cero "
                            "puesto; ponlo con set_zero o cambia a absoluto")
-        valores = [v + o for v, o in zip(valores, st.work_origin)]
+        # El origen se le suma SOLO a lo que se pidio. A un hueco vacio
+        # sumarle el origen lo convertiria en una peticion de ir al cero del
+        # espacio, que es justo lo contrario de no haber dicho nada.
+        valores = [v + o if m else v
+                   for v, o, m in zip(valores, st.work_origin, mascara[:3])]
 
         (goal.pose.pose.position.x, goal.pose.pose.position.y,
          goal.pose.pose.position.z) = valores
 
-        goal.has_orientation = rpy is not None
-        if rpy is not None:
-            qx, qy, qz, qw = _quat_from_rpy(*[a * GRADO for a in rpy])
-            goal.pose.pose.orientation.x = qx
-            goal.pose.pose.orientation.y = qy
-            goal.pose.pose.orientation.z = qz
-            goal.pose.pose.orientation.w = qw
-        else:
-            goal.pose.pose.orientation.w = 1.0
+        goal.specified = mascara
+        # El cuaternion se arma con lo que haya; los angulos que no se pidieron
+        # entran como cero y motion_controller los sustituye por los de ahora
+        # antes de resolver nada. Aqui no se puede hacer mejor: este nodo no
+        # sabe como esta el brazo, y preguntarselo a TF seria una segunda fuente
+        # de la misma verdad.
+        qx, qy, qz, qw = _quat_from_rpy(*[0.0 if a is None else a * GRADO
+                                          for a in rpy])
+        goal.pose.pose.orientation.x = qx
+        goal.pose.pose.orientation.y = qy
+        goal.pose.pose.orientation.z = qz
+        goal.pose.pose.orientation.w = qw
 
         self._goal_cli.send_goal_async(goal)
         como = "en linea recta" if recto else "por el camino libre"

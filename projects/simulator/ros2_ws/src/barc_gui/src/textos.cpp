@@ -387,10 +387,12 @@ const std::map<std::string, Entrada> & tabla()
       {QStringLiteral("Orientar:"),
        QStringLiteral("Orient:")}},
     {"mov_orientacion_ayuda",
-      {QStringLiteral("Sin marcar, la herramienta se queda como esta. Marcado, "
-       "se le pide esta orientacion."),
-       QStringLiteral("Unticked, the tool is left as it is. Ticked, this "
-       "orientation is asked for.")}},
+      {QStringLiteral("Una casilla vacia no se pide: esa coordenada se queda "
+       "como esta, y solo cede si de otro modo no se llegaria. Cuantas mas se "
+       "rellenan, mas restringido queda el movimiento."),
+       QStringLiteral("An empty box is not asked for: that coordinate stays as "
+       "it is, and only gives way if the target could not be reached "
+       "otherwise. The more you fill in, the more constrained the motion.")}},
     {"mov_camino",
       {QStringLiteral("Camino:"),
        QStringLiteral("Path:")}},

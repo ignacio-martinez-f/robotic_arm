@@ -671,18 +671,18 @@ QWidget * PestanaMovimiento::construirMetas()
   f_pos->addStretch(1);
   col->addLayout(f_pos);
 
-  // Orientacion, y OPCIONAL. Tres numeros son un sitio; como se sujeta la
-  // herramienta al llegar es otra decision, y sin marcar no se manda ninguna.
+  // Orientacion. Sin interruptor: una casilla vacia ya significa "esa no la
+  // pido", igual que arriba. Un boton que dijera lo mismo que dejar las tres en
+  // blanco seria una segunda forma de decir lo mismo, y de contradecirla.
   auto * f_ori = new QHBoxLayout();
   f_ori->setSpacing(4);
   f_ori->addStretch(1);
-  meta_orientar_ = new QCheckBox();
-  f_ori->addWidget(meta_orientar_);
+  e_orientar_ = new QLabel();
+  f_ori->addWidget(e_orientar_);
   const char * const giros[3] = {"R", "P", "Y"};
   for (int i = 0; i < 3; ++i) {
     f_ori->addWidget(marca(QString::fromLatin1(giros[i]), i));
     auto * c = casilla(52);
-    c->setEnabled(false);
     meta_ori_.push_back(c);
     f_ori->addWidget(c);
     if (i < 2) {
@@ -691,11 +691,6 @@ QWidget * PestanaMovimiento::construirMetas()
   }
   f_ori->addStretch(1);
   col->addLayout(f_ori);
-  connect(meta_orientar_, &QCheckBox::toggled, this, [this](bool puesto) {
-      for (auto * c : meta_ori_) {
-        c->setEnabled(puesto);
-      }
-    });
 
   // El camino, y el boton de partir de donde se esta.
   auto * f_camino = new QHBoxLayout();
@@ -787,16 +782,25 @@ void PestanaMovimiento::mandarMeta()
   }
   QString arg = QStringLiteral("cart:") + xyz.join(QStringLiteral(","));
 
-  if (meta_orientar_->isChecked()) {
-    QStringList rpy;
-    for (auto * c : meta_ori_) {
-      const QString crudo = c->text().trimmed();
-      bool vale = false;
-      const double leido = crudo.toDouble(&vale);
-      rpy << (vale
-        ? QStringLiteral("%1").arg(unidades().aGrados(leido), 0, 'f', 4)
-        : crudo);
+  // Los huecos vacios viajan vacios: es asi como se dice "esa no la pido", y
+  // el que decide que hacer con ellos es motion_controller, que es el unico que
+  // sabe como esta puesto el brazo ahora.
+  QStringList rpy;
+  bool alguno = false;
+  for (auto * c : meta_ori_) {
+    const QString crudo = c->text().trimmed();
+    if (crudo.isEmpty()) {
+      rpy << QString();
+      continue;
     }
+    alguno = true;
+    bool vale = false;
+    const double leido = crudo.toDouble(&vale);
+    rpy << (vale
+      ? QStringLiteral("%1").arg(unidades().aGrados(leido), 0, 'f', 4)
+      : crudo);
+  }
+  if (alguno) {
     arg += QStringLiteral(";rpy:") + rpy.join(QStringLiteral(","));
   }
   if (meta_lin_->isChecked()) {
@@ -996,8 +1000,10 @@ void PestanaMovimiento::retraducir()
   g_metas_->setTitle(T("grupo_metas"));
   e_paso_->setText(T("mov_paso"));
   home_pad_->setToolTip(T("home_ayuda"));
-  meta_orientar_->setText(T("mov_orientacion"));
-  meta_orientar_->setToolTip(T("mov_orientacion_ayuda"));
+  e_orientar_->setText(T("mov_orientacion"));
+  for (auto * c : meta_pos_) {
+    c->setToolTip(T("mov_orientacion_ayuda"));
+  }
   e_camino_->setText(T("mov_camino"));
   meta_ptp_->setText(T("mov_ptp"));
   meta_lin_->setText(T("mov_lin"));
@@ -1014,6 +1020,7 @@ void PestanaMovimiento::retraducir()
   // con el boton de grad/rad.
   for (auto * c : meta_ori_) {
     c->setPlaceholderText(unidades().nombre());
+    c->setToolTip(T("mov_orientacion_ayuda"));
   }
   por10_->setToolTip(T("mov_paso_ayuda"));
   entre10_->setToolTip(T("mov_paso_ayuda"));

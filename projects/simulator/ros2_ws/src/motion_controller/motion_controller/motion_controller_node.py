@@ -187,6 +187,27 @@ def matrix_to_quat(m):
 # ------------------------------- fin del bloque congelado --------------------
 
 
+def matrix_to_rpy(m):
+    """Los tres angulos de una rotacion, en el mismo orden que rpy_to_matrix.
+
+    Hace falta para poder sustituir UN angulo y dejar los otros dos: una
+    orientacion viaja como cuaternion, y en un cuaternion no hay "el pitch" al
+    que meter mano. Se baja a angulos, se cambia el que toque y se vuelve a
+    subir.
+
+    En la singularidad de cabeceo -- pitch a +-90 grados -- el balanceo y la
+    guinada dejan de ser distinguibles y se reparte todo en la guinada. Es la
+    convencion de siempre y no hay una mejor: alli los dos angulos nombran el
+    mismo giro.
+    """
+    sy = -m[2][0]
+    sy = max(-1.0, min(1.0, sy))
+    pitch = math.asin(sy)
+    if abs(sy) > 0.999999:
+        return (0.0, pitch, math.atan2(-m[0][1], m[1][1]))
+    return (math.atan2(m[2][1], m[2][2]), pitch, math.atan2(m[1][0], m[0][0]))
+
+
 def rpy_to_matrix(r, p, y):
     cr, sr = math.cos(r), math.sin(r)
     cp, sp = math.cos(p), math.sin(p)
@@ -634,17 +655,10 @@ class MotionController(Node):
 
         if req.target_type == MoveToPosition.Goal.TARGET_POSE:
             pose = self._pose_in_cartesian(req)
-            if pose is not None and not req.has_orientation:
-                # "Go there, leave the tool as it is." The same rule a taught
-                # point gets from its own has_orientation, and it has to be the
-                # same rule: otherwise three numbers typed by hand would mean
-                # one thing from a route and another from the screen.
-                cur = self._tcp_pose()
-                if cur is None:
-                    result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
-                    result.message = "no TCP pose to keep the orientation from"
-                    return None
-                pose.pose.orientation = cur.orientation
+            if pose is not None and not self._completar_pose(req, pose):
+                result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
+                result.message = "no hay lectura del TCP de la que copiar"
+                return None
             if pose is None:
                 result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
                 result.message = f"unknown coordinate system {req.coordinates}"
@@ -1549,6 +1563,54 @@ class MotionController(Node):
         req.ik_request.robot_state.joint_state.name = list(self._joint_names)
         req.ik_request.robot_state.joint_state.position = seed
         return req
+
+    def _completar_pose(self, req, pose):
+        """Rellena con la postura de AHORA lo que la peticion no pide.
+
+        `specified` dice que componentes trae la peticion. Las que no trae no
+        son libres: se quedan donde estan. "Lleva la X a 150" es una instruccion
+        entera, y lo que dice de las otras cinco es que no las toque.
+
+        Se hace aqui y no en quien pide porque aqui esta la lectura del brazo.
+        input_router no sabe como esta puesto -- y preguntarselo a TF seria una
+        segunda fuente de la misma verdad, que se desincroniza el dia que una de
+        las dos llegue tarde.
+
+        Devuelve False si no hay de donde copiar.
+        """
+        mascara = list(req.specified)
+        if len(mascara) != 6:
+            # Un emisor viejo, de antes de la mascara: pedia las tres de
+            # posicion y nada mas. Es lo que decia el has_orientation que
+            # habia aqui, asi que se le trata igual que entonces.
+            mascara = [True, True, True, False, False, False]
+        if all(mascara):
+            return True
+
+        cur = self._tcp_pose()
+        if cur is None:
+            return False
+
+        if not mascara[0]:
+            pose.pose.position.x = cur.position.x
+        if not mascara[1]:
+            pose.pose.position.y = cur.position.y
+        if not mascara[2]:
+            pose.pose.position.z = cur.position.z
+
+        if not all(mascara[3:]):
+            # Los angulos hay que bajarlos del cuaternion para poder cambiar uno
+            # solo. Si no se pidio ninguno esto acaba copiando la orientacion
+            # entera, que es lo que hacia el has_orientation de antes.
+            pedidos = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
+            ahora = matrix_to_rpy(quat_to_matrix(cur.orientation))
+            rpy = [pedidos[k] if mascara[3 + k] else ahora[k] for k in range(3)]
+            qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*rpy))
+            pose.pose.orientation.x = qx
+            pose.pose.orientation.y = qy
+            pose.pose.orientation.z = qz
+            pose.pose.orientation.w = qw
+        return True
 
     def _on_urdf(self, msg):
         """El eje, el eslabon hijo y los topes de cada junta de giro.
