@@ -390,9 +390,6 @@ const std::map<std::string, Entrada> & tabla()
        QStringLiteral("An empty box is not asked for: that coordinate stays as "
        "it is, and only gives way if the target could not be reached "
        "otherwise. The more you fill in, the more constrained the motion.")}},
-    {"mov_camino",
-      {QStringLiteral("Camino:"),
-       QStringLiteral("Path:")}},
     {"mov_ptp",
       {QStringLiteral("libre (PTP)"),
        QStringLiteral("free (PTP)")}},
@@ -471,6 +468,9 @@ const std::map<std::string, Entrada> & tabla()
        "meta como cualquier otra y se puede corregir antes de ir."),
        QStringLiteral("Picking one drops it into the boxes; from there it is a "
        "goal like any other and can be edited before going.")}},
+    {"mov_punto_espacio",
+      {QStringLiteral("%1 se guardo en %2; volviendo a ese espacio"),
+       QStringLiteral("%1 was saved in %2; switching back to that space")}},
     {"mov_punto_guardado",
       {QStringLiteral("punto guardado en %1"),
        QStringLiteral("point saved in %1")}},

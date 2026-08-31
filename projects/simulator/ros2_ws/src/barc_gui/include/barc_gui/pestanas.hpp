@@ -130,14 +130,14 @@ private:
   /// El apartado de metas: ir a un punto, escrito o ensenado.
   QWidget * construirMetas();
   /// La columna de la izquierda: como se va.
-  QLayout * columnaCamino();
+  void anadirCamino(QGridLayout * rej);
   /// La del medio: adonde.
-  QLayout * columnaCoordenadas();
+  void anadirCoordenadas(QGridLayout * rej);
   /// La de la derecha: los puntos de la sesion y los dos botones.
-  QLayout * columnaPuntos();
+  void anadirPuntos(QGridLayout * rej);
   /// Guarda lo que hay en las casillas en el primer hueco libre.
   void guardarPunto();
-  /// Vuelca un punto guardado a las casillas.
+  /// Vuelca un punto guardado a las casillas, y vuelve a su espacio.
   void ponerPunto(int hueco);
   /// Rehace la lista con los huecos ocupados.
   void rehacerPuntos();
@@ -168,7 +168,6 @@ private:
   QVector<QLineEdit *> meta_ori_;      // R, P, Y en la unidad de ahora
   QRadioButton * meta_ptp_ {nullptr};
   QRadioButton * meta_lin_ {nullptr};
-  QLabel * e_camino_ {nullptr};
   QPushButton * meta_tomar_ {nullptr};
   QPushButton * meta_ir_ {nullptr};
   QRadioButton * meta_circ_ {nullptr};
@@ -181,11 +180,15 @@ private:
 
   /// Un punto de la sesion.
   /**
-   * SE GUARDA EN EL MARCO DE LA BASE, no como se ensena. Guardar los numeros de
-   * la pantalla haria que un punto cambiara de sitio al cambiar de espacio de
-   * trabajo: lo que se guardo mirando el absoluto seria otro punto leido desde
-   * el relativo 1. Los angulos se guardan en grados por lo mismo, que es la
-   * unidad en la que viajan.
+   * EL PUNTO PERTENECE A SU ESPACIO. Se guardan los numeros tal como se
+   * escribieron y ADEMAS en que espacio se escribieron; al cargarlo se vuelve a
+   * ese espacio y las cifras significan otra vez lo mismo. Es lo que hace util
+   * un espacio relativo: si se vuelve a marcar el cero porque el utillaje se
+   * movio, el punto se mueve con el, que es justo lo que se queria al medirlo
+   * desde ahi.
+   *
+   * Los angulos van en grados y no dependen del espacio: marcar un cero
+   * traslada el origen, no gira nada.
    *
    * `tiene` conserva las casillas en blanco. Un punto puede ser parcial -- "la
    * X a 150 y lo demas donde este" es una meta entera -- y guardarlo relleno
@@ -194,20 +197,20 @@ private:
   struct PuntoGuardado
   {
     bool usado {false};
+    int espacio {0};
     bool tiene[6] {false, false, false, false, false, false};
     double valor[6] {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
   };
   static constexpr int kMaxPuntos = 10;
   PuntoGuardado punto_[kMaxPuntos];
-  QLabel * e_ensenado_ {nullptr};
-  QLineEdit * meta_punto_ {nullptr};
-  QPushButton * meta_punto_ir_ {nullptr};
   /// La ultima lectura, para el boton de tomar la actual. Viene EN CRUDO
   /// desde la base, como la que pinta el panel de coordenadas.
   LecturaTcp ultimo_tcp_;
   /// El origen del espacio activo, en mm. Lo que hay que restarle a la lectura
   /// para que salga el mismo numero que se lee arriba.
   double origen_meta_[3] {0.0, 0.0, 0.0};
+  /// En que espacio se esta ahora, para saber en cual se guarda un punto.
+  int espacio_meta_ {0};
   QLabel * e_paso_ {nullptr};
   /// Pasos de una LISTA, no de una casilla libre. Un paso que la maquina no
   /// puede dar es una pantalla que miente, y con una casilla libre se teclea

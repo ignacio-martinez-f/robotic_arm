@@ -417,6 +417,7 @@ QWidget * Ventana::construirColumna()
   // operador ya se habia aprendido donde estaban.
   ribbon_->addTab(conScroll(new PestanaVacia("pestana_rutas")), QString());
   ribbon_->addTab(conScroll(new PestanaVacia("pestana_herramienta")), QString());
+  contextos_[1]->click();  // TEMPORAL
   col->addWidget(ribbon_, 1);
 
   // Todo lo que va debajo de esta raya es permanente: no cambia al cambiar de

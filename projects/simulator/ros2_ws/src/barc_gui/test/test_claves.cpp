@@ -44,6 +44,10 @@ const std::set<std::string> & guardadas()
     // La etiqueta del selector de sistema de coordenadas, congelado con las
     // cilindricas y esfericas.
     "mov_sistema",
+    // El punto ensenado salio de Metas (2026-08-31): un punto que alguien
+    // ensenó se elige de una lista y eso es la pestana de Rutas, no escribir
+    // "ruta/punto" a mano. Sus textos vuelven con ella.
+    "mov_ensenado", "mov_punto_pista",
     // El stick del jog, congelado (2026-08-30) a la espera del mando. Ver la
     // cabecera de stick.hpp: sus textos ya estan hechos para cuando vuelva.
     "stick_ayuda", "stick_plano", "stick_plano_ayuda",
