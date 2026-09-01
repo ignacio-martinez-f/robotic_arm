@@ -22,6 +22,12 @@
 # y el `&` se queda igual de contento. Por eso cada nodo se comprueba tambien
 # DESPUES, y el recuento del final nombra lo que no llego -- opcionales
 # incluidos -- y dice en que fichero esta escrito el porque.
+#
+# Y haberlo visto en pie UNA vez tampoco basta. Cada nodo se apunta al vencer su
+# propio margen, que son dos o tres segundos, y por delante le queda todo el
+# arranque de los que vienen detras para morirse sin testigos. Por eso el
+# recuento del final no repasa solo a los que tardaban: rehace la lista de
+# levantados mirando quien sigue en pie AHORA.
 
 set -u
 
@@ -182,11 +188,13 @@ fi
 SALTADOS=""
 LEVANTADOS=""
 # Lo que se lanzo y al vencer su margen todavia no se veia; lo que no llego a
-# aparecer nunca; y lo que estaba en pie al empezar y ya no lo esta. Las tres se
-# reparten en el recuento del final.
+# aparecer nunca; lo que estaba en pie al empezar y ya no lo esta; y lo que se
+# vio en pie y se cayo despues. Las cuatro se reparten en el recuento del final,
+# y cada una tiene su propia cura, que es la razon de no juntarlas.
 PENDIENTES=""
 FALLIDOS=""
 CAIDOS=""
+MURIERON=""
 
 # En pie o no. El simulador no es un paquete de este arbol -- son dos procesos
 # ajenos, Gazebo y MoveIt -- asi que se pregunta por el aparte. Aqui lleva el
@@ -300,9 +308,9 @@ if [ -n "$QUIERO_GUI" ]; then
 fi
 
 # ---------------------------------------------------------------- recuento
-# Segunda mirada a lo que no se veia al vencer su margen. Aqui ya ha pasado por
-# delante todo lo que se lanzo despues, asi que el lento ha tenido su
-# oportunidad y lo que sigue sin aparecer es que no esta.
+# Segunda mirada a TODO lo que se lanzo, no solo a lo que no se veia al vencer
+# su margen. Aqui ya ha pasado por delante todo lo que se lanzo despues, asi que
+# el lento ha tenido su oportunidad y lo que sigue sin aparecer es que no esta.
 if [ -n "$PENDIENTES" ]; then
     # Al ultimo que se lanzo no le ha corrido detras el margen de nadie. Estos
     # dos segundos son suyos y no retrasan el encadenado: cuelgan del final, y
@@ -311,6 +319,24 @@ if [ -n "$PENDIENTES" ]; then
     # propio margen antes de pasar lista.
     sleep 2
 fi
+# Los ya apuntados como levantados se apuntaron al vencer SU margen, y ahi se
+# quedaban para siempre. mode_manager es el primero y tiene margen 2: en un
+# arranque completo le quedan por delante los veinte segundos de margenes de
+# todos los demas para morirse sin que nadie vuelva a mirar. Cuando pasaba, la
+# misma pantalla anunciaba "Levantados: mode_manager ..." y remataba con "Todo
+# arriba" teniendolo muerto. Asi que la lista se vacia y se rehace con quien
+# siga en pie ahora. No cuesta tiempo -- son comprobaciones de proceso, no
+# esperas -- y de paso vuelve a mirar el simulador, que entro en la lista en
+# cuanto aparecio move_action y no se habia comprobado desde entonces.
+VISTOS="$LEVANTADOS"
+LEVANTADOS=""
+for n in $VISTOS; do
+    if en_pie "$n"; then
+        LEVANTADOS="$LEVANTADOS $n"
+    else
+        MURIERON="$MURIERON $n"
+    fi
+done
 for n in $PENDIENTES; do
     if en_pie "$n"; then
         LEVANTADOS="$LEVANTADOS $n"
@@ -337,6 +363,14 @@ resumen() {
         echo "   por delante. El motivo esta en el log de este lanzamiento:"
         echo "      $LOG"
     fi
+    if [ -n "$MURIERON" ]; then
+        echo ""
+        echo "   ARRANCARON Y SE CAYERON:$MURIERON"
+        echo "   Se les vio en pie al vencer su margen y ya no estan: se murieron"
+        echo "   mientras se levantaba el resto. Los arranco este lanzamiento, asi"
+        echo "   que lo que dijeron al morir SI esta en el log:"
+        echo "      $LOG"
+    fi
     if [ -n "$CAIDOS" ]; then
         echo ""
         echo "   SE CAYERON POR EL CAMINO:$CAIDOS"
@@ -356,6 +390,11 @@ resumen() {
 # Su lista de opcionales se construye MIRANDO lo que hay, no lo que se pidio:
 # un nodo que se quiso levantar y no arranco no debe figurar como esperado --
 # el vigilante alarmaria por su ausencia sin que nadie sepa que nunca llego.
+#
+# Es la misma mirada que la del recuento de arriba y no hay nada entre medias
+# que arranque ni pare nada, asi que las dos ven lo mismo. Mientras el recuento
+# se fiaba de lo apuntado, un opcional muerto tarde se quedaba fuera de esta
+# lista y a la vez salia en "Levantados": la pantalla se contradecia sola.
 OPCIONALES=""
 for n in $NODOS_OPC; do
     if esta_activo "$n"; then
@@ -382,7 +421,7 @@ echo "== Vigilante  (opcionales: [$OPCIONALES])"
 echo ""
 # "Todo arriba" solo cuando lo esta: dicho con algo caido, tapa el aviso de
 # unas lineas mas arriba, que es justo lo unico que hay que leer.
-if [ -n "$FALLIDOS$CAIDOS" ]; then
+if [ -n "$FALLIDOS$CAIDOS$MURIERON" ]; then
     echo "Arriba lo que dice el recuento, NO todo. Ctrl+C para cerrar el"
     echo "vigilante; el resto sigue en marcha."
 else
