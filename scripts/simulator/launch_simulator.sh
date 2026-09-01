@@ -16,6 +16,12 @@
 # El efecto buscado es que para reiniciar algo haya que BAJARLO primero. Este
 # script no mata nada, nunca: eso es stop.sh. Asi no hay forma de relanzar
 # encima sin darse cuenta de que lo anterior seguia vivo.
+#
+# NI DA POR LEVANTADO LO QUE NO HA VISTO EN PIE
+# Lanzar no es levantar: lo que falla al arrancar se muere en el primer segundo
+# y el `&` se queda igual de contento. Por eso cada nodo se comprueba tambien
+# DESPUES, y el recuento del final nombra lo que no llego -- opcionales
+# incluidos -- y dice en que fichero esta escrito el porque.
 
 set -u
 
@@ -175,6 +181,23 @@ fi
 # ---------------------------------------------------------------- arranque
 SALTADOS=""
 LEVANTADOS=""
+# Lo que se lanzo y al vencer su margen todavia no se veia; lo que no llego a
+# aparecer nunca; y lo que estaba en pie al empezar y ya no lo esta. Las tres se
+# reparten en el recuento del final.
+PENDIENTES=""
+FALLIDOS=""
+CAIDOS=""
+
+# En pie o no. El simulador no es un paquete de este arbol -- son dos procesos
+# ajenos, Gazebo y MoveIt -- asi que se pregunta por el aparte. Aqui lleva el
+# mismo nombre que en las listas, y asi se recorren todas con un solo bucle.
+en_pie() {
+    if [ "$1" = "simulador" ]; then
+        esta_activo_sim
+    else
+        esta_activo "$1"
+    fi
+}
 
 # levantar <paquete> <texto> <segundos de margen> -- <orden...>
 levantar() {
@@ -188,7 +211,22 @@ levantar() {
     echo "== $texto"
     "$@" >> "$LOG" 2>&1 &
     sleep "$margen"
-    LEVANTADOS="$LEVANTADOS $paquete"
+    # Un nodo lanzado NO es un nodo levantado. Lo que falla al arrancar -- una
+    # dependencia que no esta, un parametro mal escrito, una pantalla que no
+    # existe -- se muere en el primer segundo, y el `&` no se entera de nada.
+    # Apuntar aqui el paquete sin mirar es lo que hacia que el resumen final
+    # anunciara "Levantados: ... barc_gui" para una interfaz muerta un segundo
+    # antes, y sin una palabra mas.
+    #
+    # El margen, eso si, no es un plazo de diagnostico: se eligio por lo que el
+    # SIGUIENTE nodo necesita que este lleve andando. Lo que aun no se ve no se
+    # declara muerto aqui, se apunta y se vuelve a mirar al final, cuando por
+    # delante le han corrido ademas los margenes de todos los que vienen detras.
+    if esta_activo "$paquete"; then
+        LEVANTADOS="$LEVANTADOS $paquete"
+    else
+        PENDIENTES="$PENDIENTES $paquete"
+    fi
 }
 
 : > "$LOG"
@@ -261,6 +299,56 @@ if [ -n "$QUIERO_GUI" ]; then
     fi
 fi
 
+# ---------------------------------------------------------------- recuento
+# Segunda mirada a lo que no se veia al vencer su margen. Aqui ya ha pasado por
+# delante todo lo que se lanzo despues, asi que el lento ha tenido su
+# oportunidad y lo que sigue sin aparecer es que no esta.
+if [ -n "$PENDIENTES" ]; then
+    # Al ultimo que se lanzo no le ha corrido detras el margen de nadie. Estos
+    # dos segundos son suyos y no retrasan el encadenado: cuelgan del final, y
+    # solo se pagan cuando falta algo. En un arranque limpio la lista esta
+    # vacia y aqui no se espera nada. restart_app.sh cierra igual, con su
+    # propio margen antes de pasar lista.
+    sleep 2
+fi
+for n in $PENDIENTES; do
+    if en_pie "$n"; then
+        LEVANTADOS="$LEVANTADOS $n"
+    else
+        FALLIDOS="$FALLIDOS $n"
+    fi
+done
+# Lo que ya estaba en pie tampoco se da por hecho. Si algo se cayo mientras se
+# levantaba el resto, quien lea "Ya estaban" se lo va a creer.
+for n in $SALTADOS; do
+    en_pie "$n" || CAIDOS="$CAIDOS $n"
+done
+
+# El recuento sale por las dos puertas de salida -- con vigilante y sin el --
+# asi que se escribe una sola vez: duplicado, una de las dos se acaba quedando
+# sin decir lo que falto.
+resumen() {
+    echo "Levantados: ${LEVANTADOS:-nada}"
+    echo "Ya estaban:${SALTADOS:- nada}"
+    if [ -n "$FALLIDOS" ]; then
+        echo ""
+        echo "   NO ARRANCARON:$FALLIDOS"
+        echo "   Se lanzaron y no aparecieron, ni con los margenes de los demas"
+        echo "   por delante. El motivo esta en el log de este lanzamiento:"
+        echo "      $LOG"
+    fi
+    if [ -n "$CAIDOS" ]; then
+        echo ""
+        echo "   SE CAYERON POR EL CAMINO:$CAIDOS"
+        echo "   Estaban en pie al empezar, asi que este lanzador no los toco"
+        echo "   ni los volvio a arrancar. Su rastro no esta en $LOG, que solo"
+        echo "   recoge lo de este lanzamiento: lo escribio quien los arranco."
+        echo "   Para volver a tenerlos, bajalo todo y relanza:"
+        echo "      $SCRIPT_DIR/stop.sh"
+    fi
+    return 0
+}
+
 # ---------------------------------------------------------------- vigilante
 # El ultimo: juzga si los demas estan vivos, y arrancar antes seria juzgar un
 # sistema a medio levantar.
@@ -276,9 +364,6 @@ for n in $NODOS_OPC; do
 done
 
 echo ""
-for n in $NODOS_APP; do
-    esta_activo "$n" || echo "   AVISO: $n no llego a arrancar. Mira $LOG"
-done
 
 if esta_activo system_watchdog; then
     echo "   ya en pie, no lo toco: vigilante"
@@ -287,17 +372,22 @@ if esta_activo system_watchdog; then
     echo "   no ser la de ahora ($OPCIONALES). Si has cambiado la seleccion,"
     echo "   bajalo todo y relanza:  $SCRIPT_DIR/stop.sh"
     echo ""
-    echo "Levantados: ${LEVANTADOS:-nada}"
-    echo "Ya estaban:${SALTADOS:- nada}"
+    resumen
     exit 0
 fi
 
-echo "Levantados: ${LEVANTADOS:-nada}"
-echo "Ya estaban:${SALTADOS:- nada}"
+resumen
 echo ""
 echo "== Vigilante  (opcionales: [$OPCIONALES])"
 echo ""
-echo "Todo arriba. Ctrl+C para cerrar el vigilante; el resto sigue en marcha."
+# "Todo arriba" solo cuando lo esta: dicho con algo caido, tapa el aviso de
+# unas lineas mas arriba, que es justo lo unico que hay que leer.
+if [ -n "$FALLIDOS$CAIDOS" ]; then
+    echo "Arriba lo que dice el recuento, NO todo. Ctrl+C para cerrar el"
+    echo "vigilante; el resto sigue en marcha."
+else
+    echo "Todo arriba. Ctrl+C para cerrar el vigilante; el resto sigue en marcha."
+fi
 echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
 echo ""
 ros2 run system_watchdog system_watchdog --ros-args -p optional_nodes:="[$OPCIONALES]"

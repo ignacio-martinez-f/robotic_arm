@@ -17,7 +17,7 @@ desktop entry, is generated rather than stored — see the last row.
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_simulator.sh` | by hand, or from the desktop entry | Brings up Gazebo + MoveIt (waiting for `move_action` to appear, up to 2 min), then `mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`, then the peripherals you asked for, and finally `system_watchdog` **in the foreground**. Skips whatever is already running. `--estado` reports and exits without starting anything. |
+| `launch_simulator.sh` | by hand, or from the desktop entry | Brings up Gazebo + MoveIt (waiting for `move_action` to appear, up to 2 min), then `mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`, then the peripherals you asked for, and finally `system_watchdog` **in the foreground**. Skips whatever is already running, checks each node again after starting it, and closes by naming the ones that are not there. `--estado` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: peripherals, application layer, Gazebo, MoveIt. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** and exits non-zero if anything survived. |
 | `stop_gui.sh` | from the interface's close dialog ("This window only"); by hand | Closes `barc_gui` / `sim_gui` and `sim_translator`, and nothing else. Gazebo, MoveIt, the application layer and the watchdog keep running: closing a screen does not stop an arm. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more. The arm does not move because of it. |
@@ -81,6 +81,49 @@ duplicated ones inside it:
 
 The same rule holds inside `restart_app.sh`: if a node survives both `-TERM` and
 `-KILL`, it prints `sobrevivio al cierre; no arranco otro encima` and leaves it.
+
+## When a node does not come up: `/tmp/arm_launch.log`
+
+Everything the launcher starts is started in the background with its output
+redirected to **`/tmp/arm_launch.log`**, and that file is the whole account of
+why one of them died. Two things about it are worth knowing before you need it:
+
+- **It is truncated at every launch** (`: > "$LOG"`, before the first node). The
+  launch that went wrong is erased by the launch you run to see what went wrong.
+  Copy it first.
+- `restart_app.sh` appends to the *same* file, so a restarted layer leaves its
+  reasons underneath the original launch. Gazebo's own window is the exception:
+  `gazebo_gui.sh` outlives the launcher, and logs to
+  `${TMPDIR:-/tmp}/gazebo_gui.log`.
+
+The launcher does not leave you to work out *which* node to look for, either.
+Starting something in the background says nothing about whether it survived: a
+missing dependency or a mistyped parameter kills the process in the first second
+and the `&` is none the wiser. So each node is checked again once it has been
+started, and whatever is still not visible is checked a second time at the very
+end, when the margins of everything launched after it have gone by too — a slow
+node is not a dead one. The closing count names what is missing:
+
+```
+Levantados:  mode_manager input_router motion_controller sim_translator
+Ya estaban: simulador
+
+   NO ARRANCARON: barc_gui
+   Se lanzaron y no aparecieron, ni con los margenes de los demas
+   por delante. El motivo esta en el log de este lanzamiento:
+      /tmp/arm_launch.log
+```
+
+`NO ARRANCARON` is what the launcher started and never saw. `SE CAYERON POR EL
+CAMINO` is the other half: nodes that were already up when it began, which it
+therefore did not touch and does not relaunch — their reason is *not* in this
+log, because something else started them. With either list non-empty the last
+line stops saying `Todo arriba`, because it would not be true.
+
+The point of the distinction is that the two have different cures. Something
+that never started is a problem with that node; something that fell while the
+rest was coming up was already running from an earlier launch, and the way back
+is `stop.sh` and a clean run.
 
 ## A node is recognised by `/lib/<package>/`, never by its name
 
@@ -211,11 +254,6 @@ the window fails to authenticate against it. In practice `--gui` opens the
 window on the machine, not on your terminal — and it needs a graphical session
 logged in there.
 
-**Everything goes to one log.** `/tmp/arm_launch.log`, truncated at each launch
-and appended to by `restart_app.sh`. The launcher's own messages say when a node
-did not come up; the reason is in that file. Gazebo's window logs separately, to
-`${TMPDIR:-/tmp}/gazebo_gui.log`.
-
 **The watchdog's list of optional nodes is built from what is actually running**
 at the end of the launch, not from what you asked for — a node that was requested
 and failed to start must not be listed as expected, or the watchdog alarms about
@@ -272,21 +310,26 @@ running, and `stop.sh` is still the way to bring them down.
 
 ## On a machine that has never run this
 
-The full list of packages, with the command that checks each one, is in
-`projects/simulator/dependencies.md`. From this folder's side of it:
+**The install recipe lives in `projects/simulator/dependencies.md`, section "From
+nothing to a moving arm".** Follow it there: the `apt` line — which is the part
+no reading of these scripts can give you — where to put the repo so the external
+tree lands beside it, `bootstrap.sh`, the build, the launch, the stop, in the
+order they have to happen in. An order written down in two places drifts apart:
+this side had the build and `bootstrap.sh` the wrong way round, which is why it
+is a pointer now and not a second list.
 
-1. ROS 2 Jazzy on Ubuntu 24.04, at `/opt/ros/jazzy` — the five scripts that talk
-   to ROS source that path directly. `nodos_comun.sh` (only `source`d, never run)
-   and `instalar_lanzador.sh` (it only writes the `.desktop`) do not.
-2. Build the workspace:
-   `cd projects/simulator/ros2_ws && colcon build --symlink-install`.
-   The launcher refuses to start without `install/setup.bash` and prints the
-   command.
-3. Run `scripts/bootstrap.sh` once. It creates the out-of-git external tree
-   beside the repo, where the taught routes and the tool library live —
-   `route_manager` and `tool_manager` locate it through `sim_common.rutas`, and
-   `ARM_EXTERNAL_ROOT` overrides it for a clone that keeps it elsewhere.
-4. Optionally `./instalar_lanzador.sh`, for the desktop entry.
+Three facts that belong to this folder rather than to that recipe:
+
+- **`/opt/ros/jazzy` is written down literally**, in the five scripts that source
+  ROS. A ROS installed anywhere else means editing those five.
+  `nodos_comun.sh` (only `source`d, never run) and `instalar_lanzador.sh` (it
+  only writes the `.desktop`) do not source ROS and do not care.
+- **The launcher refuses to start without the built workspace.** No
+  `projects/simulator/ros2_ws/install/setup.bash`, no launch: it says so and
+  prints the `colcon build` line, so a build that was never run reads as one
+  sentence instead of a wall of ROS errors.
+- **`./instalar_lanzador.sh` is optional and is not part of that recipe.** Run it
+  if you want the desktop entry; everything here works without it.
 
 No script in this folder sources anything from `config/`, and in the ordinary
 case there is nothing to configure. The simulator honours five environment
