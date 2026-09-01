@@ -30,7 +30,6 @@ import queue
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
-import rclpy
 from rclpy.node import Node
 from rclpy.time import Time
 from rclpy.callback_groups import ReentrantCallbackGroup

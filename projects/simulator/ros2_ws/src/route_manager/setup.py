@@ -13,6 +13,9 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
+    # Sin esto colcon no usa pytest: cae al runner de setup.py test, que no mira
+    # test/ y responde "Ran 0 tests" en verde-ish.
+    extras_require={"test": ["pytest"]},
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
     description="The route library.",

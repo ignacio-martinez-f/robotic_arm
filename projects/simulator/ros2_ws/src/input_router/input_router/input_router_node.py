@@ -38,12 +38,9 @@ WHAT IT DOES NOT DO
 """
 
 import math
-import os
 import re
 from xml.etree import ElementTree
 import time
-
-import yaml
 
 import rclpy
 from rclpy.action import ActionClient

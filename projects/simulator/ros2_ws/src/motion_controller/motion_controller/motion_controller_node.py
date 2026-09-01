@@ -916,14 +916,19 @@ class MotionController(Node):
         #     xyz = sph_to_cart(p.x, p.y, p.z)          # r, theta, phi
         # else:
         #     return None
-
-        out = PoseStamped()
-        out.header.frame_id = self._base
-        out.header.stamp = req.pose.header.stamp
-        out.pose.position.x, out.pose.position.y, out.pose.position.z = (
-            float(v) for v in xyz)
-        out.pose.orientation = req.pose.pose.orientation
-        return out
+        #
+        # Va comentado ENTERO, y no solo las conversiones. Dejar vivo lo que USA
+        # `xyz` mientras lo que lo ASIGNA esta comentado deja un NameError
+        # esperando al que descongele esto quitando el `return None` de arriba:
+        # no lo ve nadie hasta ese dia, y ese dia parece que la culpa es suya.
+        #
+        # out = PoseStamped()
+        # out.header.frame_id = self._base
+        # out.header.stamp = req.pose.header.stamp
+        # out.pose.position.x, out.pose.position.y, out.pose.position.z = (
+        #     float(v) for v in xyz)
+        # out.pose.orientation = req.pose.pose.orientation
+        # return out
 
     async def _solve_ik(self, pose_stamped: PoseStamped, plazo=1.0):
         if not self._ik_client.wait_for_service(timeout_sec=2.0):

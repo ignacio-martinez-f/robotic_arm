@@ -32,7 +32,7 @@ import math
 import os
 import subprocess
 
-from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QFont, QFontMetrics, QIcon
 from PyQt5.QtWidgets import (QAction, QActionGroup, QCheckBox, QComboBox,
                              QFrame, QGridLayout, QGroupBox, QHBoxLayout,
