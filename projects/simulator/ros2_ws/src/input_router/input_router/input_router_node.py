@@ -180,41 +180,47 @@ class InputRouter(Node):
         self.create_service(TriggerAction, "~/ui_action", self._srv_action,
                             callback_group=cb)
 
-        # Still absolute -- same namespace trap as the actions below, undecided.
+        # Relative, like the action clients below and for the same reason: a name
+        # without a leading slash resolves against this node's NAMESPACE, not its
+        # name, so in the default one these are still /mode_manager/estop and the
+        # rest -- `ros2 service list` says so -- and inside a namespace they travel
+        # with the servers that answer them. Absolute, the servers would follow the
+        # namespace and these would stay pointing at the root: nothing raises, and
+        # the symptom is a door that quietly stops opening.
         self._cli = {
-            "estop": self.create_client(Trigger, "/mode_manager/estop", callback_group=cb),
-            "rearm": self.create_client(Trigger, "/mode_manager/rearm", callback_group=cb),
-            "clear_alarm": self.create_client(Trigger, "/mode_manager/clear_alarm",
+            "estop": self.create_client(Trigger, "mode_manager/estop", callback_group=cb),
+            "rearm": self.create_client(Trigger, "mode_manager/rearm", callback_group=cb),
+            "clear_alarm": self.create_client(Trigger, "mode_manager/clear_alarm",
                                               callback_group=cb),
             "set_work_space": self.create_client(
-                SetWorkSpace, "/mode_manager/set_work_space",
+                SetWorkSpace, "mode_manager/set_work_space",
                 callback_group=cb),
-            "set_zero": self.create_client(SetZero, "/mode_manager/set_zero",
+            "set_zero": self.create_client(SetZero, "mode_manager/set_zero",
                                            callback_group=cb),
-            "clear_zero": self.create_client(Trigger, "/mode_manager/clear_zero",
+            "clear_zero": self.create_client(Trigger, "mode_manager/clear_zero",
                                              callback_group=cb),
-            "set_mode": self.create_client(SetMode, "/mode_manager/set_mode",
+            "set_mode": self.create_client(SetMode, "mode_manager/set_mode",
                                            callback_group=cb),
             "set_frame": self.create_client(SetReferenceFrame,
-                                            "/mode_manager/set_reference_frame",
+                                            "mode_manager/set_reference_frame",
                                             callback_group=cb),
-            "playback": self.create_client(SetPlayback, "/motion_controller/set_playback",
+            "playback": self.create_client(SetPlayback, "motion_controller/set_playback",
                                            callback_group=cb),
-            "save": self.create_client(SaveWaypoint, "/route_manager/save_waypoint",
+            "save": self.create_client(SaveWaypoint, "route_manager/save_waypoint",
                                        callback_group=cb),
-            "list": self.create_client(ListRoutes, "/route_manager/list_routes",
+            "list": self.create_client(ListRoutes, "route_manager/list_routes",
                                        callback_group=cb),
-            "edit": self.create_client(EditRoute, "/route_manager/edit_route",
+            "edit": self.create_client(EditRoute, "route_manager/edit_route",
                                        callback_group=cb),
             "library": self.create_client(SetLibraryPath,
-                                          "/route_manager/set_library_path",
+                                          "route_manager/set_library_path",
                                           callback_group=cb),
-            "tool": self.create_client(ToolCommand, "/tool_manager/command",
+            "tool": self.create_client(ToolCommand, "tool_manager/command",
                                        callback_group=cb),
-            "set_tool": self.create_client(SetTool, "/tool_manager/set_tool",
+            "set_tool": self.create_client(SetTool, "tool_manager/set_tool",
                                            callback_group=cb),
             "sim_button": self.create_client(
-                SetBool, "/system_watchdog/simulate_estop_button",
+                SetBool, "system_watchdog/simulate_estop_button",
                 callback_group=cb),
         }
 
