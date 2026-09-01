@@ -273,6 +273,13 @@ class ModeManager(Node):
         self._alarm_detail = ""
         self._alarm_action = ""
         self._status = "ready"
+        # El ultimo modo que se PUBLICO. Hace falta guardarlo porque el modo no
+        # cambia solo cuando alguien llama: la espera de META / INALCANZABLE se
+        # agota sola, y entonces _mode() devuelve otra cosa sin que ninguna
+        # callback se haya enterado. Comparar contra esto en _publish_state es lo
+        # que hace visible ESE cambio, que es el unico que no tiene quien lo
+        # cuente.
+        self._last_mode = SystemState.MODE_IDLE
 
         self._link_ok = not self._require_link
 
@@ -297,7 +304,20 @@ class ModeManager(Node):
         self.create_subscription(ExecutionState, "/execution_state",
                                  self._on_execution, 10)
         self.create_subscription(Bool, "/link_ok", self._on_link_ok, 10)
-        self.create_subscription(Bool, "/estop_button", self._on_estop_button, 10)
+        # El mismo perfil enclavado, y por el mismo motivo pero al reves: el que
+        # publica /estop_button habla SOLO cuando el boton cambia, asi que la
+        # unica noticia de que la seta esta abajo es la muestra retenida, y un
+        # lector VOLATILE no la recibe nunca. Reiniciar esta capa con el boton
+        # pulsado (restart_app.sh) es el camino corto al sintoma: mode_manager
+        # vuelve creyendo estop_hw:false, se reporta IDLE y publica allow_jog,
+        # allow_goal y allow_route en true -- autoriza mover el brazo con el paro
+        # de emergencia puesto.
+        #
+        # /link_ok se queda con la QoS por defecto A PROPOSITO: alli el watchdog
+        # republica en cada ciclo y su publicador es VOLATILE, asi que pedir
+        # TRANSIENT_LOCAL haria las dos QoS incompatibles y el enlace no llegaria
+        # a conectar.
+        self.create_subscription(Bool, "/estop_button", self._on_estop_button, latched)
 
         self.create_service(SetMode, "~/set_mode", self._srv_set_mode)
         self.create_service(SetReferenceFrame, "~/set_reference_frame", self._srv_set_frame)
@@ -427,7 +447,6 @@ class ModeManager(Node):
     def _on_execution(self, msg: ExecutionState):
         if msg.activity == self._activity and msg.detail == self._activity_detail:
             return
-        previous = self._mode()
         # Solo al terminar UNA META. Un jog acaba constantemente -- cada
         # incremento es una actividad que empieza y termina -- y poner el cartel
         # en cada uno lo dejaria parpadeando y bloquearia el siguiente paso.
@@ -446,16 +465,10 @@ class ModeManager(Node):
                                        + self.get_parameter("arrival_hold").value)
         self._activity = msg.activity
         self._activity_detail = msg.detail
-
-        current = self._mode()
-        if current != previous:
-            if msg.activity == ExecutionState.ACTIVITY_NONE:
-                self._status = f"{MODE_NAMES[current]}"
-            else:
-                self._status = f"{MODE_NAMES[current]}: {msg.detail}" if msg.detail \
-                    else MODE_NAMES[current]
-            self._log(EventLog.LEVEL_INFO,
-                      f"{MODE_NAMES[previous]} -> {MODE_NAMES[current]}")
+        # El cartel y la linea de registro los pone _publish_state. Aqui llega
+        # solo la MITAD de los cambios de modo -- los que empiezan o terminan una
+        # actividad -- y la otra mitad, la espera de llegada que se agota sola,
+        # no pasa por ningun sitio.
         self._publish_state()
 
     def _on_estop_button(self, msg: Bool):
@@ -474,6 +487,7 @@ class ModeManager(Node):
             self._latched = True
             self._base = SystemState.MODE_IDLE
             self._status = "paro de emergencia fisico"
+            self._transition_explained()
             self._publish_state()
             self._log(EventLog.LEVEL_ERROR,
                       "ESTOP fisico: el boton esta pulsado")
@@ -594,6 +608,7 @@ class ModeManager(Node):
         previous = self._base
         self._base = requested
         self._status = MODE_NAMES[requested]
+        self._transition_explained()
         self._publish_state()
 
         if previous != requested:
@@ -679,6 +694,7 @@ class ModeManager(Node):
         self._latched = False
         self._base = SystemState.MODE_IDLE
         self._status = "rearmado, IDLE"
+        self._transition_explained()
         self._publish_state()
         self._log(EventLog.LEVEL_WARN, "paro liberado; IDLE")
 
@@ -707,6 +723,7 @@ class ModeManager(Node):
         self._alarm_detail = detail
         self._alarm_action = req.action or ALARM_ACTIONS.get(cause, "")
         self._status = f"alarm: {detail}"
+        self._transition_explained()
         self._publish_state()
 
         if not repeated:
@@ -734,6 +751,7 @@ class ModeManager(Node):
         self._alarm_action = ""
         self._base = SystemState.MODE_IDLE
         self._status = "alarm cleared, IDLE"
+        self._transition_explained()
         self._publish_state()
         self._log(EventLog.LEVEL_WARN, f"alarm cleared ({cleared}); IDLE")
 
@@ -752,6 +770,7 @@ class ModeManager(Node):
         # stop, for the same reason rearming does not resume one.
         self._base = SystemState.MODE_IDLE
         self._status = reason
+        self._transition_explained()
         self._publish_state()
         if not already:
             self._log(EventLog.LEVEL_ERROR, f"ESTOP: {reason}")
@@ -869,8 +888,40 @@ class ModeManager(Node):
         """
         return self.get_parameter("default_frame").value
 
+    def _transition_explained(self):
+        """Dar por contada la transicion que se acaba de provocar.
+
+        Quien cambia el modo a proposito sabe POR QUE, y escribe una linea mejor
+        que la que sale de mirar el antes y el despues: "ESTOP: link to the arm
+        lost" dice algo que "IDLE -> ESTOP" no dice, y su texto de estado
+        tampoco se debe pisar con el nombre pelado del modo. Marcarlo ANTES de
+        publicar es lo que evita que el mismo cambio salga dos veces en
+        /ui/event_log, la linea buena y detras la generica.
+        """
+        self._last_mode = self._mode()
+
     def _publish_state(self):
         mode = self._mode()
+
+        # EL MODO TAMBIEN CAMBIA SIN QUE NADIE LLAME, y este es el unico sitio
+        # por el que pasan los dos casos. La espera de META / INALCANZABLE se
+        # agota sola: _en_llegada() pasa a false y el modo baja a REPOSO en este
+        # mismo tic, sin callback de por medio. Mientras esto se hacia en
+        # _on_execution ese cambio no lo veia nadie -- medido: catorce segundos
+        # despues de una meta fuera de alcance el estado publicado era ya IDLE
+        # con los permisos abiertos, pero status_message seguia diciendo
+        # UNREACHABLE y el registro no contaba la vuelta. barc_gui pinta ese
+        # texto en la linea de detalle, asi que la ventana describia un brazo
+        # esperando algo que habia terminado hacia rato.
+        if mode != self._last_mode:
+            detail = (self._activity_detail
+                      if self._activity != ExecutionState.ACTIVITY_NONE else "")
+            self._status = f"{MODE_NAMES[mode]}: {detail}" if detail \
+                else MODE_NAMES[mode]
+            self._log(EventLog.LEVEL_INFO,
+                      f"{MODE_NAMES[self._last_mode]} -> {MODE_NAMES[mode]}")
+            self._last_mode = mode
+
         perms = self._permissions()
 
         msg = SystemState()
