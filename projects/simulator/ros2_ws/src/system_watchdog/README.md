@@ -31,11 +31,12 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/active_alarms` | `sim_interfaces/ActiveAlarms` | **Latched.** Everything wrong right now, not just the worst. |
-| `/link_ok` | `std_msgs/Bool` | Is the arm reachable. |
+| `/active_alarms` | `sim_interfaces/ActiveAlarms` | **Latched.** Everything wrong right now, not just the worst. Republished on every check, empty list included. |
+| `/link_ok` | `std_msgs/Bool` | **Volatile**, and republished on every check. Is the arm reachable. |
 | `/estop_button` | `std_msgs/Bool` | **Latched.** The physical button. On change only. |
 | `/ui/event_log` | `sim_interfaces/EventLog` | |
 | `/node_heartbeat` | `sim_interfaces/Heartbeat` | Its own. It is not exempt. |
+| `/arm_fault` | `sim_interfaces/ArmFault` | Only while `simulated_arm_faults` is true, standing in for the firmware. It then subscribes to its own topic, which is the point: the path is identical to the real one. |
 
 ### Subscribes
 | Topic | Type | Used for |
@@ -59,8 +60,8 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `core_nodes` | `mode_manager`, `motion_controller`, `input_router` | Must be there. Absent is an alarm. |
-| `optional_nodes` | `route_manager`, `tool_manager`, `gamepad_driver` | May simply not have been launched. |
+| `core_nodes` | `mode_manager`, `motion_controller`, `input_router` | Must be there. Absent is an alarm. `input_router` is core because it is the only door: without it no command from anybody gets in. |
+| `optional_nodes` | `route_manager`, `tool_manager`, `gamepad_driver` | May simply not have been launched. **The launcher overrides this**, see below. |
 | `restart_hint` | `""` | Appended to the remedy, if the deployment has one. |
 | `check_rate` | 2.0 | Hz. |
 | `restart_grace` | 35.0 | Limite de paciencia de `expect_restart`, no su duracion. |
@@ -75,9 +76,49 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `simulated_estop_button` | true | **The seam.** False with real hardware. |
 | `simulated_arm_faults` | true | The same seam for `/arm_fault`. |
 
-**`startup_grace` is not politeness.** `app.sh` brings the nodes up seconds
-apart, and alarming on one that has not been launched yet would make the system
-unusable exactly when it is being started.
+**`startup_grace` is not politeness.** `launch_simulator.sh` brings the nodes up
+two to three seconds apart, and alarming on one that has not been launched yet
+would make the system unusable exactly when it is being started. Nothing at all
+is judged while it lasts: the check returns early and reports `busy`, so
+`/active_alarms` is not published either.
+
+### How the launcher actually starts it
+
+`launch_simulator.sh` runs this node **last**, and by hand rather than through
+`launch/system_watchdog.launch.py`:
+
+```
+ros2 run system_watchdog system_watchdog --ros-args -p optional_nodes:="[...]"
+```
+
+Starting it earlier would be judging a system that is still coming up.
+`launch/system_watchdog.launch.py` exposes only `startup_grace` and
+`simulated_estop_button`, and `optional_nodes` is exactly the one the launcher
+has to compute, which is why that path is not used.
+
+The list it is given is built by **looking at what is running**, not at what was
+asked for: a node that was requested and failed to start must not go in, or the
+watchdog would alarm about something nobody can find. With no optional node up
+the parameter arrives as `[]`, which is why the runtime list rarely matches the
+default in the table above.
+
+The launcher's candidate list is wider than this package's default. It is
+`route_manager tool_manager gamepad_driver barc_gui sim_gui sim_translator`,
+filtered by what it finds alive — so the interfaces normally end up on the
+watched list too.
+
+**Of those, `barc_gui` is the one that never beats.** It subscribes to
+`/node_heartbeat` to draw the panel and publishes nothing on it; `sim_gui` and
+`sim_translator` both build a `sim_common.heartbeat.Heartbeat`. A node in the
+optional list that has never spoken is silently ignored — that is what the
+never-appeared check being core-only buys — so naming `barc_gui` there is
+harmless, and it also means **a `barc_gui` that dies or wedges is invisible
+here**. Giving it a heartbeat is what would change that; nothing else has to.
+
+That is also why relaunching over a live watchdog leaves it alone instead of
+reconfiguring it: the running one keeps the optional list it was born with, so
+the launcher prints a warning naming the list it would have used and tells you
+to `stop.sh` first.
 
 ## `/link_ok`, and the workaround it retires
 
@@ -86,11 +127,21 @@ simulator, so it means `/joint_states` is arriving.
 
 `mode_manager` gates every motion on this, which is why the whole system ran
 with `require_link_for_motion:=false` until this node existed. **That workaround
-can now go.**
+can now go**, and `launch_simulator.sh` runs `mode_manager` with no parameters
+at all, so it takes the true default.
 
 Deliberately **not** debounced against a count: at 200 Hz, a second of silence
 is already two hundred missing messages, and waiting longer to admit the arm is
 gone is not caution.
+
+**Republished on every check, not only when it changes**, and with the default
+(volatile) profile. Both halves matter, and they are the opposite of the choice
+made for `/estop_button` one section down. `mode_manager` gives the report an
+expiry date — silence stops authorising motion — so a topic that only spoke on
+change would look exactly like a dead watchdog. And because this publisher is
+volatile, a reader asking for `TRANSIENT_LOCAL` would be QoS-incompatible and
+would never connect at all. `mode_manager/test/test_estop_qos.py` pins both
+sides of that asymmetry.
 
 ## The emergency stop, both directions
 
@@ -108,6 +159,15 @@ change, never on a timer** — a node repeating "not pressed" twice a second wou
 be asserting something it cannot know, and would fight anything else driving the
 topic. It is latched, so a `mode_manager` that starts later learns the button is
 down instead of believing the arm is safe to move.
+
+**Publishing it latched only works if the other end reads it latched**, and that
+is the half that lives in the other package: `mode_manager` subscribes to this
+topic with `TRANSIENT_LOCAL` and to `/link_ok` with the default volatile
+profile. Read one way it is inconsistent; it is the two publishers here that
+make it right, and `mode_manager/test/test_estop_qos.py` is what stops somebody
+tidying them into agreement. The symptom of getting `/estop_button` wrong is
+specific and bad: restart the application layer with the button pressed and
+`mode_manager` comes back reporting IDLE with all three permissions true.
 
 **Outbound**: a virtual estop is commanded by **watching `estop_sw`** on
 `/system_state`, not by a service call. Going through the state topic is what
@@ -140,12 +200,35 @@ Two different things, and keeping them apart is the point.
 | Condition | Alarm | Severity |
 |-----------|-------|----------|
 | A joint outside its travel | `ALARM_JOINT_LIMIT` | `HALT` |
-| A node that stopped beating | `ALARM_OTHER`, naming it | `BLOCK` * |
-| A node that never appeared | `ALARM_OTHER`, naming it | `BLOCK` |
+| `motion_controller` stopped beating | `ALARM_OTHER`, naming it | `HALT` |
+| Another **core** node stopped beating | `ALARM_OTHER`, naming it | `BLOCK` |
+| Only **optional** nodes stopped beating | `ALARM_OTHER`, naming them | `NOTICE` |
+| A **core** node that never appeared | `ALARM_OTHER`, naming it | `BLOCK` |
 | A node reporting itself degraded | `ALARM_OTHER`, its own words | `BLOCK` |
 
-\* except `motion_controller`, which is `HALT`: with the node that moves the arm
-gone, stopping is moot, but saying `HALT` keeps the reported state honest.
+**A node going quiet is three different answers, not one.** With the node that
+moves the arm gone, stopping is moot, but saying `HALT` keeps the reported state
+honest. Another core node is `BLOCK`: nothing about the arm has changed and its
+position is still trustworthy, so refusing new work is enough.
+
+**Losing an optional node only warns**, and that is the one that had to be
+argued. It holds no privilege over the arm — a screen or a pendant that goes
+away takes nothing with it, and `sim_gui`'s own README says as much: *"Closing
+this window stops nothing. The system runs without it."* Making it `BLOCK` left
+the arm refusing every command because somebody had shut the GUI, which is both
+a lie about the danger and the fastest way to teach an operator that alarms are
+noise. It is still reported, with the same detail, so the disappearance is
+never silent. And the remedy line changes with it: core nodes get *"reinicia la
+capa de aplicacion, y revisa su log"*, an optional one gets *"no bloquea nada;
+vuelve a lanzarlo cuando quieras"*.
+
+**Never appearing is checked for core nodes only.** An optional node that was
+never launched produces nothing at all, not even a notice — see below.
+
+Only one of these ever becomes the **raised** alarm. The node check returns the
+first of silent / never-appeared / degraded that it finds, and across the three
+checks the priority is arm fault, then joint travel, then nodes. Everything
+found is still reported; that distinction has its own section further down.
 
 **Told by the arm** on `/arm_fault`, and only translated here:
 
@@ -170,17 +253,28 @@ nobody asked for teaches an operator that the alarm state means nothing.
 
 But being optional buys silence about **never appearing**, not about **dying**:
 a node that was running and went quiet is still a crash, and is still reported
-whichever list it is in. That is the whole distinction — absent versus gone.
+whichever list it is in. That is the whole distinction — absent versus gone. What
+being optional changes is the severity, `NOTICE` instead of `BLOCK`, so the
+arm keeps working while the operator reads it.
 
 Measured: an optional node that never existed raises nothing; the same node
 killed while running raises in 3.8 s, naming it.
 
-### The remedy is always "restart the layer"
+### The remedy for a core node is always "restart the layer"
 
 Never "launch that node". A node that is wedged rather than dead is still
 holding its topics, and launching another on top gives two instances fighting
 over them — which has happened here once already, with `input_router`. One
 instruction covers both cases and cannot produce that.
+
+An **optional** node is the exception, and only because the danger it creates is
+none: nothing is blocked, so the remedy says so — *"no bloquea nada; vuelve a
+lanzarlo cuando quieras"*. Restarting the whole layer to get a pendant back
+would be a heavier cure than the disease.
+
+`restart_hint` is appended to the core remedy, for deployments where "restart
+the layer" needs a command or a location to be actionable. It is empty by
+default, and `launch_simulator.sh` does not set it.
 
 ## It reports every condition, and raises one
 
@@ -194,6 +288,11 @@ Now every check runs, and all of them are published on **`/active_alarms`**
 `mode_manager/raise_alarm` is unchanged: still one, still the first in priority
 order — arm fault, then joint travel, then nodes — so the decision about whether
 the arm may move is made exactly as it was.
+
+There are **three checks, so at most three entries**, not one per node: the node
+check produces a single `Alarm` whose detail names everyone it found — `dejo de
+responder: motion_controller, input_router`. The list is a list of *conditions*,
+not of nodes.
 
 ```
 /active_alarms      everything wrong, for reporting        <- new
@@ -253,6 +352,14 @@ begun, and the alarm came back exactly as before. That bug survived one round of
 testing and was caught by the second half of the check — the half that asks
 whether an *unannounced* death still alarms.
 
+**Today that is the only thing that closes it.** `~/expect_restart` stamps the
+deadline from the node's ROS clock while `_check` compares it against
+`time.monotonic()`, and on Linux those are epoch seconds against seconds since
+boot — so the comparison stays true for the life of the process and the timer
+never expires on its own. Nothing in the behaviour above depends on the timer
+firing, but read `restart_grace` as documentation of intent rather than as a
+backstop that works.
+
 ## Severity: what an alarm DOES
 
 The categories are IEC 60204-1's, and the one that is **missing** matters most.
@@ -278,13 +385,28 @@ is exactly what the estop button covers the other way round.
 **If you are adding an alarm and reaching for `DEENERGISE`, the answer is almost
 certainly `HALT`.**
 
-Note also that a node dying is `BLOCK`, not `HALT`: nothing about the arm has
+Note also that a node dying is `BLOCK` or `NOTICE`, never `HALT` — with the one
+exception of `motion_controller`, in the table above. Nothing about the arm has
 changed, its position is still trustworthy, and clamping it between two taught
 points because the gripper manager died is the sort of over-reaction that
 teaches operators to ignore alarms.
 
 Measured: an encoder fault announced mid-goal stops the arm 0.75 s later,
 holding, with the drivers live.
+
+**`DEENERGISE` is the one alarm this node acts on itself.** Everything else is
+reported to `mode_manager` and left there; raising a `DEENERGISE` also calls
+`_command_arm_estop(True)` on the spot. It goes out that way rather than through
+`estop_sw` because it is a fault the system detected, not a stop anybody asked
+for — the arm still ends up de-energised, and the reported state still says
+ALARM rather than ESTOP, which is the honest description.
+
+**Raising never blocks.** The alarm goes out with `call_async` and is not
+awaited, and if `mode_manager/raise_alarm` is not ready the condition is written
+to the log instead. A watchdog that could be stalled by the node it is reporting
+to would go quiet at the exact moment it matters. The same cause is re-raised
+every twentieth consecutive check rather than twice a second, which keeps the
+alarm true while the condition holds without burying the log.
 
 **It never calls `clear_alarm`.** The condition going away is not the operator
 having seen it. They clear it, and if it is still there this node raises it again
@@ -297,14 +419,33 @@ something is wrong. Keeping them apart is what lets a route in flight stay
 ordinary. A watchdog that could not tell them apart would either alarm on every
 movement or learn to ignore the alarms that matter.
 
+## Which clock this node runs on
+
+**Wall clock.** It is not launched with `use_sim_time`, and it does not need to
+be: it never talks to the simulator, and everything it measures — how long since
+a heartbeat, how long since `/joint_states` — is elapsed real time, taken with
+`time.monotonic()`. A node that does not deal with the simulator directly does
+not get the simulator's clock, and the reason is measurable: subscribing to
+`/clock` at 200 Hz costs about forty points of a core in an `rclpy` node whether
+or not it does anything with the time.
+
+It spins on a `MultiThreadedExecutor` with every callback in one
+`ReentrantCallbackGroup`, so the periodic check is never blocked behind an
+inbound heartbeat or the service call it makes.
+
 ## If you are extending this
 
 **To watch a new node**: add it to `core_nodes` or `optional_nodes`. It only
-needs to construct a `Heartbeat`; nothing else is required of it.
+needs to construct a `Heartbeat`; nothing else is required of it. If it is
+optional, `launch_simulator.sh` also has to know about it — the list it passes
+is built there from the nodes it finds running, and the parameter default never
+reaches the real system.
 
 **To add a detectable fault**: add a `_check_*` returning
-`(cause, detail, action)`, and chain it in `_check` in order of severity. Give it
-an `action` an operator can actually perform — an alarm without a way out is a
+`(cause, severity, detail, action)` or `None`, and call it in `_check` alongside
+the others, placing it in the list in order of severity — the list order is what
+decides which one is *raised*, and everything in it is *reported*. Give it an
+`action` an operator can actually perform — an alarm without a way out is a
 machine that has stopped for reasons of its own.
 
 **To connect real hardware**: set `simulated_estop_button` to false, drive

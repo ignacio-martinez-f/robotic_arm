@@ -35,7 +35,8 @@ It cannot move the arm, and it calls no node except `input_router`.
 |-------|------|-------|
 | `/gamepad_driver/jog` | `sim_interfaces/JogStep` | Its own channel. See below. |
 | `/controller_bindings` | `sim_interfaces/ControllerBindings` | **Latched.** What each button does now. |
-| `/ui/event_log` · `/node_heartbeat` | | |
+| `/ui/event_log` | `sim_interfaces/EventLog` | Including the refusal `input_router` sent back. |
+| `/node_heartbeat` | `sim_interfaces/Heartbeat` | From `sim_common.heartbeat`. |
 
 ### Subscribes
 | Topic | Type | Used for |
@@ -44,7 +45,12 @@ It cannot move the arm, and it calls no node except `input_router`.
 | `/system_state` | `sim_interfaces/SystemState` | Picks the profile; gates the jog. |
 
 ### Calls
-`input_router/ui_action` — **and nothing else.**
+`input_router/ui_action` — **and nothing else.** Not `mode_manager`, not
+`motion_controller`, not `route_manager`: this node does not know they exist.
+The one call is fired and not awaited, because it runs in the `/joy` callback at
+pad rate and a round trip would stall the next frame of input; the refusal comes
+back on a callback and goes to the event log, so a button that did nothing says
+why.
 
 **Its own jog topic, not a shared one.** Arbitration is last-active-source-wins,
 and that is not decidable if two peripherals arrive on the same channel.
@@ -55,7 +61,7 @@ why each peripheral gets its own name in `jog_sources`.
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `profiles_file` | external tree | `$ARM_CONTROLLER_PROFILES`, then the external tree. |
+| `profiles_file` | empty → the external tree | See the next section for the whole order. |
 | `joy_topic` | `/joy` | |
 | `publish_rate` | 25.0 | Hz the jog is emitted at. |
 | `deadzone` | 0.15 | Rescaled, so usable travel still spans 0..1. |
@@ -65,6 +71,34 @@ why each peripheral gets its own name in `jog_sources`.
 | `button_debounce` | 0.25 | |
 | `jog_topic` | `/gamepad_driver/jog` | Must match an entry in `input_router`'s `jog_sources`. |
 | `action_service` | `/input_router/ui_action` | The door. |
+
+## How it is started
+
+```
+ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
+```
+
+which is exactly what `launch_simulator.sh` runs when a pad is asked for
+(`--mando` or `--ambos`). Two arguments: `joy` (default `true`) also starts the
+`joy_node` that feeds this one, and `profiles_file` names a bindings file,
+empty meaning the external tree.
+
+**The `joy_node` belongs to this launch file and to no other.** They come up
+together because one without the other is useless, and because the package to
+use is not obvious. `input_router`'s own launch file deliberately starts
+neither: two files each starting a `joy_node` leaves two of them publishing on
+`/joy`, which fails without an error — just duplicated messages and a pad that
+looks like it is sticking.
+
+Nothing depends on this launching. The system runs without a pad, which is why
+`system_watchdog` keeps `gamepad_driver` in its `optional_nodes` list. Optional
+buys silence about never appearing, not about going quiet after it has been
+seen.
+
+It runs on the **wall clock**: no `use_sim_time` here or in the launch file. This
+node never touches Gazebo — it reads a joystick and asks `input_router` — and a
+node that carries the simulator's clock pays for `/clock` at the rate Gazebo
+publishes it.
 
 ## The pad follows, it does not decide
 
@@ -80,6 +114,10 @@ mode        JOG  MOVE            folded back into base_mode
 work the operator is already in the middle of, so nudging a stick must not swap
 the buttons out from under their thumb. AUTO and the fault states are real
 contexts and do get their own.
+
+Before any `/system_state` has arrived — and for any mode not in that table —
+the profile is `idle`. The sticks stay inert either way: jogging needs a state
+that says `allow_jog`, and no state is not one.
 
 ## Armed or inert
 
@@ -123,20 +161,119 @@ rest and `-1` fully pressed, but one untouched since connecting reports a flat
 `0`, which reads as *half pressed*. Without that guard, a freshly connected pad
 commands Z the moment it is armed.
 
+**The sticks are reported, not bound.** They travel on `/controller_bindings`
+alongside the buttons — as `STICK_L`, `STICK_R`, `L2 / R2`, `L1 / R1` and the
+arming button, with the current jog space appended to the stick labels — with an
+empty `action`, because there is no action to run. A pendant tab that showed only
+the half an operator can rearrange would be showing half a pendant.
+
+**The increments come from this node's own timer**, not from the arrival of a
+`/joy` message: `_tick` runs at `publish_rate` and reads the last axes it was
+given, so a stick held still off centre keeps producing increments even though
+nothing new is arriving. That is also why `dt` is `1 / publish_rate` and not a
+measured interval — the two are the same by construction, and the feel does not
+change if the rate does.
+
 `joy`, never `joy_linux`: the latter does not reconnect over Bluetooth, so the
-pad dies silently the first time it sleeps.
+pad dies silently the first time it sleeps. The launch file gives it
+`autorepeat_rate: 20.0` and a `deadzone: 0.05` of its own, well inside the 0.15
+applied here, so the shaping is done in one place.
+
+## Where the profiles file lives
+
+The bindings are runtime data an operator edits, not code, so the file lives
+**beside the repo** rather than inside it — in the external tree
+`scripts/bootstrap.sh` creates:
+
+```
+<umbrella>/robotic_arm/                                  <- the repo
+<umbrella>/robotic_arm_external/simulator/controller_profiles.yaml
+```
+
+Three places are tried, in this order:
+
+| # | Where | For |
+|---|-------|-----|
+| 1 | the `profiles_file` parameter | a launch file naming one explicitly |
+| 2 | `$ARM_CONTROLLER_PROFILES` | trying a second pad against its own bindings without editing a launch file |
+| 3 | `sim_common.rutas.external_path("simulator", "controller_profiles.yaml")` | the file an operator actually edits |
+
+The third one is asked of `sim_common` rather than written out here, which is
+what keeps this node, `route_manager.launch.py` and `tool_manager.launch.py` —
+the three callers that name files in that tree — landing on the same directory
+**on a machine that is not this one**. `external_path` derives it from
+`sim_common`'s own installed `share/`, counted out in full in `rutas.py` because
+counting it in the head is how it was got wrong before. `$ARM_EXTERNAL_ROOT`
+overrides the derivation entirely, for a clone that keeps its tree somewhere
+else. There is no absolute path to anybody's home anywhere in this package.
+
+If the file is not there, **it is written**: the defaults compiled into
+`DEFAULT_PROFILES` are dumped to that path on first run. Seeding rather than
+starting empty means the pad works the first time it runs, and the file that
+appears documents its own format. If the file is unreadable or its YAML is
+broken, the compiled defaults are used and the log says so.
 
 ## Profiles are data
 
-One YAML, one block per profile, a **starter file written on first run**. The
-bindings can be rearranged: adding a button to a profile is an edit, not a
-release. They also travel on `/controller_bindings` so a GUI can show what each
-button does right now — the pad changes meaning with the state, and a printed
-card on the wall would be wrong half the time.
+One YAML, one block per profile, and the bindings can be rearranged: adding a
+button to a profile is an edit, not a release. They also travel on
+`/controller_bindings` so a GUI can show what each button does right now — the
+pad changes meaning with the state, and a printed card on the wall would be
+wrong half the time.
 
-Actions in a profile are `input_router`'s vocabulary, with **three exceptions
-handled here**: `space_next`, `speed_up` and `speed_down` never leave this node,
-because the jog space and scale belong to this pad.
+This is what ships, and what the starter file contains:
+
+| Control | `idle` | `teach` | `auto` | `estop` | `alarm` |
+|---------|--------|---------|--------|---------|---------|
+| `A` | `play` | `save_point` | `pause` | | |
+| `B` | *`space_next`* | *`space_next`* | `play` | | |
+| `X` | `teach_toggle` | `teach_toggle` | `stop` | | |
+| `Y` | `frame_next` | `frame_next` | | | `clear_alarm` |
+| `L3` | *`speed_down`* | *`speed_down`* | | | |
+| `R3` | *`speed_up`* | *`speed_up`* | | | |
+| `HOME` | `estop` | `estop` | `estop` | `estop` | `estop` |
+
+### The three in italics never leave this node
+
+`space_next`, `speed_up` and `speed_down` are **not** `input_router` actions, and
+looking for them there is a waste of an afternoon: they are intercepted in
+`_edge` before anything is sent. Everything else in that table is dispatched
+verbatim as a `TriggerAction` and has to exist as an `_act_<name>` on the other
+side.
+
+They stay here because **the jog space and the step scale are properties of this
+pad, not of the arm**. A GUI jogging at the same time has its own space and its
+own step; asking the system to hold one shared value would make two interfaces
+fight over a setting neither of them owns. `space_next` cycles `SPACES`;
+`speed_up`/`speed_down` walk `SPEEDS` — 0.25 · 0.5 · 1.0 · 1.5 · 2.0, starting
+at 1.0 and clamped at both ends — which multiplies the three rates in the
+parameter table. Both publish a fresh `/controller_bindings`, so the screen
+shows the change without being told.
+
+**`space_next` cycles through four spaces and two of them are frozen.**
+`SPACES` is cartesian → joint → cylindrical → spherical, and
+`motion_controller` refuses a step in either curvilinear space —
+`no se pudo calcular el jog (las coordenadas curvilineas estan congeladas)` on
+the event log. `self._space` starts at cartesian, so one press past joint — the
+second from a fresh start — leaves the sticks moving nothing. The list is left
+whole because the freeze is meant to be lifted, and because
+trimming it here would hide where the two missing entries went.
+
+### Binding something else
+
+The control names a profile may use are the keys of `BUTTONS` — `A`, `B`, `X`,
+`Y`, `L1`, `R1`, `L2D`, `R2D`, `CAP`, `PLAY`, `L3`, `R3`, `HOME` — plus the four
+the d-pad produces: `PAD_LEFT`, `PAD_RIGHT`, `PAD_UP`, `PAD_DOWN`. The d-pad
+arrives as two axes and is turned into four buttons here, because pressing a
+direction is one action and not a stream. **`L2D`, `R2D`, `CAP` and the four
+d-pad names are bindable and bound to nothing** in the shipped profiles.
+
+`PLAY` is the exception: it is the `arm_button`, handled before the profile is
+consulted, so binding it does nothing while it holds that job.
+
+A binding is `{action: <name>, label: <text>}`, and may carry `argument:` —
+which is how a button reaches an action that needs one, `run_route` for
+instance. The `label` is what the GUI shows; it falls back to the action name.
 
 ## If you are extending this
 
@@ -144,8 +281,11 @@ because the jog space and scale belong to this pad.
 Everything above them is written in terms of names, not indices.
 
 **To add a button**: bind it in the YAML to an action `input_router` already
-offers. If the action does not exist, add it *there* — reaching past the door
-from here would put a second hand on the arm.
+offers, with an `argument:` if that action needs one. If the action does not
+exist, add it *there* — reaching past the door from here would put a second hand
+on the arm. The only names that may be handled locally are settings of this pad,
+the way the three in italics above are; anything that reaches the arm goes
+through the door.
 
 **To write another peripheral**: copy the shape, not the code. It needs a jog
 topic listed in `input_router`'s `jog_sources` and a client of `~/ui_action`.

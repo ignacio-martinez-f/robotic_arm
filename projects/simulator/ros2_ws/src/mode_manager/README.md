@@ -17,9 +17,10 @@ state**; asking for the work is what selects the others, and they end on their
 own.
 
 ```
-IDLE  --a jog step-->  JOG    --increment done-------->  IDLE
-IDLE  --a goal------>  MOVE   --destination reached--->  IDLE
-IDLE  --a route----->  AUTO   --route finished-------->  IDLE
+IDLE  --a jog step-->  JOG    --increment done------>  IDLE
+IDLE  --a goal------>  MOVE   --it got there-------->  ARRIVED ------> IDLE
+                              --out of reach------->  UNREACHABLE --> IDLE
+IDLE  --a route----->  AUTO   --route finished------>  IDLE
 IDLE  <--set_mode-->   TEACH   the one state you ask for
 ```
 
@@ -30,10 +31,53 @@ is the only node that can know, and reports the state that follows.
 What it still decides is whether the work may **start at all**: an estop, an
 alarm or a dead link refuse every request, and that refusal is the authority.
 
-**`set_mode` accepts only IDLE and TEACH.** Asking for JOG, MOVE or AUTO is
-refused with the way to actually enter it — `"MOVE is not requested, it is
-reported: send a goal to move_to_position"` — so a caller written against the
-old model is told what replaced it instead of getting a bare rejection.
+**`set_mode` accepts IDLE and TEACH** (`REQUESTABLE`), plus `MODE_ESTOP`, which
+is answered before the check as a courtesy to callers that only know `set_mode`
+— a stop button should use `~/estop`. Asking for JOG, MOVE or AUTO is refused
+with the way to actually enter it — `"MOVE is not requested, it is reported:
+send a goal to move_to_position"` — so a caller written against the old model is
+told what replaced it instead of getting a bare rejection. ARRIVED and
+UNREACHABLE have no entry in `HOW_TO_ENTER` and simply cannot be asked for.
+
+## The end of a goal is a state, and it takes itself down
+
+A goal that finishes and a goal that was never reachable both leave the arm
+standing still, and for one frame each looked exactly like IDLE. So the end of a
+goal is **held** for a moment and reported: `ARRIVED` when `ExecutionState`
+comes back with `ENDED_OK` (or `ENDED_NONE`), `UNREACHABLE` when it comes back
+with `ENDED_UNREACHABLE`. Cancelled and failed get no sign — the log already
+explained those, and a second notice adds nothing.
+
+**Nothing is authorised while the hold lasts.** That is what makes the sign
+true: three clicks on a destination out of reach do not stack three goals before
+anybody has seen that the first one did not work. `UNREACHABLE` is still only a
+warning — `alarm_cause` stays `ALARM_NONE`, `base_mode` is untouched, and the
+permissions come straight back when the hold expires.
+
+Only a **goal** raises it — not a jog, not a route. The test in `_on_execution`
+is on the activity that just ended being `ACTIVITY_GOAL`, and jog is the reason
+it has to be: a jog is an activity that starts and ends on every increment, so a
+sign on each one would flash at the rate of the stick and block the step behind
+it.
+
+**The hold ends with nobody calling anything**, and that is why the change of
+mode is detected in `_publish_state()` against `_last_mode` rather than in the
+callbacks. `_en_llegada()` simply goes false on some tick, and while the
+detection lived in `_on_execution` no callback ever ran to notice: measured,
+fourteen seconds after an unreachable goal the published state was already IDLE
+with the permissions open, while `status_message` still said UNREACHABLE and the
+log never recorded the return. `barc_gui` prints that text on its detail line,
+so the window was describing an arm waiting for something long finished.
+
+Whoever changes the mode on purpose calls `_transition_explained()` first, which
+takes credit for the transition it is about to cause. Without it the same change
+appears twice in `/ui/event_log`: the good line the caller wrote, and the
+generic `IDLE -> ESTOP` behind it.
+
+The two holds are `arrival_hold` and `unreachable_hold`, both 1.5 s, and they
+are separate parameters on purpose: one covers an arm that has just stopped and
+the other a goal that never moved it, so the day one has to last longer the
+other does not have to change.
 
 ## Interfaces
 
@@ -42,6 +86,7 @@ old model is told what replaced it instead of getting a bare rejection.
 |-------|------|-------|
 | `/system_state` | `sim_interfaces/SystemState` | **Latched** (`TRANSIENT_LOCAL`) and republished at `publish_rate`. |
 | `/ui/event_log` | `sim_interfaces/EventLog` | State changes, estops, alarms. Already localised. |
+| `/node_heartbeat` | `sim_interfaces/Heartbeat` | Through `sim_common.heartbeat`, like every Python node in this layer. `barc_gui` is the one that only listens. |
 
 `/system_state` is latched so a node or GUI starting later gets the current
 state at once instead of sitting blind until the next tick. It is *also*
@@ -49,11 +94,39 @@ republished on a timer: a latched topic alone would keep serving a stale state
 for ever if this node died, and a watchdog needs to notice that.
 
 ### Subscribes
-| Topic | Type | Meaning if absent |
-|-------|------|-------------------|
-| `/execution_state` | `sim_interfaces/ExecutionState` | Assumed idle: the system reports its base state. |
-| `/link_ok` | `std_msgs/Bool` | See `require_link_for_motion` below. |
-| `/estop_button` | `std_msgs/Bool` | Is the **physical** button engaged. Mirrored, never written. |
+| Topic | Type | QoS | Meaning if absent |
+|-------|------|-----|-------------------|
+| `/execution_state` | `sim_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. |
+| `/link_ok` | `std_msgs/Bool` | default (**volatile**) | See `require_link_for_motion` below. |
+| `/estop_button` | `std_msgs/Bool` | **latched** | Is the **physical** button engaged. Mirrored, never written. |
+
+### The two subscriptions have opposite QoS, and both are right
+
+The asymmetry does not show in either line on its own, and "fixing" it either
+way breaks something. `test/test_estop_qos.py` pins both by inspecting the
+subscription this node builds — no other node has to be running to check it.
+
+| | who publishes it | how often | so the reader must be |
+|---|---|---|---|
+| `/estop_button` | `system_watchdog`, latched | **on change only** | `TRANSIENT_LOCAL` |
+| `/link_ok` | `system_watchdog`, volatile | every check tick | `VOLATILE` |
+
+`/estop_button` speaks only when the button moves, so the only news that the
+mushroom is down is a **retained sample**, and a `VOLATILE` reader never
+receives it. Restarting this layer with the button pressed is the short road to
+the symptom: `restart_app.sh` brings `mode_manager` back believing
+`estop_hw:false`, it reports IDLE and publishes `allow_jog`, `allow_goal` and
+`allow_route` true — authorising motion with the emergency stop engaged.
+
+`/link_ok` is the opposite case. The watchdog republishes it on **every** cycle
+and its publisher is `VOLATILE`, so asking for `TRANSIENT_LOCAL` here would make
+the two profiles incompatible: the link would never connect, and the node would
+end up with no news of the arm at all rather than better news.
+
+Note what this does and does not restore. A **physical** stop survives a restart
+of this node, because the retained sample re-latches it. A purely virtual one
+does not: `estop_sw` is state held here, and a `mode_manager` that comes back
+with it false leads `system_watchdog` to command the release.
 
 `/link_ok` **expires**. Without that, a `system_watchdog` that died while the
 link was green would leave this node authorising motion for ever on the strength
@@ -69,47 +142,112 @@ authorised again 2.5 s after it comes back.
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
-| `~/set_mode` | `sim_interfaces/SetMode` | Request IDLE or TEACH. Nothing else. |
+| `~/set_mode` | `sim_interfaces/SetMode` | Request IDLE or TEACH. `force` skips the "is it safe to switch now" check; for commissioning, not for a GUI. |
 | `~/set_reference_frame` | `sim_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
 | `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. |
 | `~/raise_alarm` | `sim_interfaces/RaiseAlarm` | Report a detected fault. |
 | `~/clear_alarm` | `std_srvs/Trigger` | Leave the alarm state. |
-| `~/set_zero` | `std_srvs/Trigger` | Mark the work origin **where the tip is now**. |
-| `~/clear_zero` | `std_srvs/Trigger` | Forget it. |
+| `~/set_work_space` | `sim_interfaces/SetWorkSpace` | Choose which work space is in force. Choosing is not marking. |
+| `~/set_zero` | `sim_interfaces/SetZero` | Mark the active space's zero **where the tip is now**, whole or per axis. |
+| `~/clear_zero` | `std_srvs/Trigger` | Unmark the active space's zero. |
 
 ## Parameters
 
 | Name | Default | Notes |
 |------|---------|-------|
 | `publish_rate` | 5.0 | Hz for the state heartbeat. |
-| `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. |
+| `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. The bundled launch file overrides it to false; `launch_simulator.sh` runs the node bare, so in the real system it is true. |
 | `link_timeout` | 3.0 | How long a `/link_ok` report stays believable. See below. |
-| `default_frame` | `base_link` | |
+| `default_frame` | `base_link` | Also what "absolute" means: `_base_frame()` reads this rather than hard-coding a name. |
 | `available_frames` | `[base_link, end_efector]` | What `set_reference_frame` accepts. |
 | `tcp_frame` | `end_efector` | The tip, for `set_zero`. A parameter because a gripper moves it. |
+| `arrival_hold` | 1.5 | s the ARRIVED sign stays up. |
+| `unreachable_hold` | 1.5 | s the UNREACHABLE sign stays up. |
+| `machine_origin` | `[0.3441, 0.0, 0.426156]` | Where the tip lands with all six joints at zero, in `base_link` [m]. **Remeasure it if the URDF or `home_position` changes.** |
 
-## The work origin lives here, not in a screen
+## Work spaces, not one work origin
 
-`set_zero` reads where the tip is **from TF** and publishes it in `work_origin`
-/ `work_origin_set`. It takes no argument on purpose: the zero is where the arm
-IS, and letting it be typed would let somebody put the zero somewhere the arm
-has never been.
+There is **one absolute space and three relative ones**, the way a mill has its
+machine zero and `G54..G59`. A part is clamped where it fits, not where the
+machine keeps its zero, so the operator marks a zero on the part and works in
+numbers they can measure off the drawing. With only one, changing part or face
+meant marking again, and whoever has to mark again ends up not marking.
+
+`WORK_SPACES` (3) and the `bool[3] work_space_set` at the end of
+`SystemState.msg` **are the same number written twice**: a `.msg` array size
+cannot take a constant. They move together or not at all.
+
+| | what it is | can it be marked |
+|---|---|---|
+| space 0, absolute | the **machine zero**, `machine_origin` | no — it is where it is |
+| spaces 1..3 | marked with `set_zero`, from TF | yes, and re-marking redefines it |
+
+**The machine zero is not the origin of `base_link`.** `base_link` sits on the
+waist axis, inside the machine, and is not a place the arm can go. The machine
+zero is — it is where HOME puts the tip — so that is what the absolute space
+measures from, exactly as on a mill. It is a parameter and not something
+computed at runtime, and it is an output of the forward kinematics with the six
+joints at zero, so **changing `home_position` or the URDF invalidates it**.
+
+**Choosing a space is not marking it**, and they are two services for that
+reason: choosing is cheap and happens often, while marking moves the origin of
+everything read afterwards. One call that did both would set the zero every time
+somebody switched space to *look*. Selecting a space with no zero yet is fine —
+that is how you get to marking it — and `work_space_set` says which are empty so
+a screen can show it without selecting each one to find out.
+
+`set_zero` reads the tip **from TF**, never from numbers the caller sends: that
+puts the zero on the same transform chain the planner uses, and it cannot end up
+somewhere the arm has never been. It marks **the active space**, and with the
+absolute one selected it refuses rather than doing nothing quietly, which is how
+the operator learns a relative space has to be chosen first.
+
+**Per axis, because that is how a part is clamped.** Touch a face, zero that one
+coordinate; another face, another axis. All three at once is still the normal
+case and what the big button does: with `x`, `y` and `z` all false the service
+reads it as all three, so a call that asks for nothing cannot silently do
+nothing. Marking one axis on a space with **no** zero fills the other two with
+where the tip is now — otherwise they would read as zero, which does not mean
+"unmarked" but "marked at the base".
 
 **It is published because it must be shared.** A zero that only one interface
 knew about would have the pendant and the screen measuring from different
-places, and a `goto 0,0,0` would not go to the zero anybody marked.
-
-`work_origin_set` is a separate field and not a convention about three zeros:
-"no zero" and "zero at the base" are different answers, and a reader that only
-looked at the numbers could not tell them apart.
+places, and a `goto 0,0,0` would not go to the zero anybody marked. `work_origin`
+carries the origin of the space **already selected**, so nothing downstream has
+to index anything; with the absolute space active it is the machine zero and
+`work_origin_set` is true, because the absolute space always has an origin.
 
 **Translation only**, like GRBL's work offsets. Rotating the work frame changes
 what a jog along +X means, so it belongs with the jog panel, not with a readout.
 
-**Nothing moves relative to it yet.** For now it only changes what interfaces
-display. Whoever wires goals to it has to decide what a relative goal means with
-no zero set, and must refuse rather than quietly fall back to absolute.
+**Motion is measured from it**, and `input_router` is where that happens. The
+numbers of a cartesian goal are written in the space that is active, and
+`_act_move` adds `work_origin` to **the axes that were actually named** —
+`[v + o if m else v for v, o, m in zip(valores, st.work_origin, mascara[:3])]`.
+Adding it to the rest would turn an axis nobody mentioned into a request to
+travel to that space's zero, which is the opposite of having said nothing about
+it. `_act_home` does the same from the other end: with a relative space active,
+HOME is a pose goal aimed straight at `work_origin` rather than the rest joints.
+Every interface commands through `input_router`'s `~/ui_action`, so there is no
+second path where the offset could be forgotten.
+
+The absolute space is not a special case in that arithmetic. Its `work_origin`
+**is** the machine zero, so absolute numbers are measured from where HOME puts
+the tip and no branch is needed for it.
+
+**A relative space with no zero refuses; it never falls back to absolute.**
+`move` answers *"el espacio de trabajo elegido no tiene cero puesto; ponlo con
+set_zero o cambia a absoluto"*, and HOME says the same naming the space. Falling
+back would be the worst of the three available behaviours: the arm moves, it
+goes somewhere nobody asked for, and the screen shows the numbers that were
+typed.
+
+The numbers come back in the same space. `motion_controller` subtracts
+`work_origin` before it reports a goal it cannot reach, and names the space it
+subtracted — *"fuera de alcance: (...) en relativo 2 se pasa ... mm de lo que el
+brazo estira"* — so what the operator reads in the refusal is written in the
+same numbers they would have to retype to fix it.
 
 ## `mode` and `base_mode` are different questions
 
@@ -139,6 +277,49 @@ second request of the same kind may start is settled inside
 an instant, and a topic is always at least one message behind. To grey out a
 control, read `motion_active`.
 
+**`authorised_source` is derived from the mode, not from who is holding the
+arm.** It is a lookup in `SOURCE_FOR_MODE`, so JOG, MOVE and TEACH all publish
+`SOURCE_GUI` whatever peripheral caused them, ARRIVED and UNREACHABLE fall
+through to `SOURCE_NONE`, and `SOURCE_JOY` is emitted by nobody. The real
+arbitration between the pendant and the screen exists, but it lives in
+`input_router._owner` — last active source wins and holds the arm for
+`owner_hold` — because that is the only node that can see which one is being
+touched. Nothing in the workspace reads this field yet; treat it as reserved.
+
+## Which clock this node runs on
+
+**Wall clock.** `mode_manager` is not launched with `use_sim_time`, and neither
+is `system_watchdog`, `route_manager` or `input_router`: a node that does not
+deal with the simulator directly does not need the simulator's clock. Only two
+**application** nodes carry it — `motion_controller`, which coordinates both,
+and `tool_manager`, which publishes TF and whose `base_link -> tcp` lookups stop
+resolving without it.
+
+A `grep` for `use_sim_time` finds more than two, and the rest are not
+exceptions: `sim_gazebo`'s launch files put it on `move_group`,
+`robot_state_publisher` and RViz, which are the simulator rather than this
+layer. The rule is about the application nodes on top of it.
+
+That is not tidiness. `/clock` at 200 Hz costs about forty points of a core in
+every `rclpy` node subscribed to it, whether or not the node does anything with
+the time.
+
+The arrival hold uses `time.monotonic()` and not the ROS clock even so
+(`_reloj()`), because it measures **how long a sign has been on a screen**, not
+how much simulated time has passed — under `use_sim_time` those are two
+different quantities, and a paused simulator would freeze the sign.
+
+## Tests
+
+`test/test_estop_qos.py`, run with the workspace's usual
+`colcon test --packages-select mode_manager`. It constructs the node and looks
+at the subscriptions it built, so nothing else has to be running.
+
+`setup.py` carries `extras_require={"test": ["pytest"]}`, and **that line is
+load-bearing**: without it colcon falls back to the `setup.py test` runner,
+which never looks in `test/` and reports zero tests without failing. That is how
+this test went unexecuted the first time with nothing saying so.
+
 ## The rules, and why
 
 **It starts in IDLE.** Coming up in a session state would mean an operator found
@@ -167,11 +348,21 @@ whoever is closest rather than by whoever knows why it was hit, so untwisting it
 makes rearming *possible* and does nothing else. `estop_hw` goes false, the
 latch stays, and the arm waits for a deliberate reset.
 
-**`rearm` releases the software latch and nothing else.** With the button still
-down it refuses and says where to go: *"el paro fisico sigue activo: libera el
-boton de emergencia en el brazo"*. A screen that could clear a physical latch
-would report a ready machine with the mushroom pressed, which is the one failure
-this whole arrangement exists to prevent.
+**`rearm` is the only thing that lowers the latch**, and there is exactly one
+latch, not one per source. With the button still down it refuses — clearing
+`estop_sw` on the way out, so the software half is not left standing when it is
+not what is holding the arm — and says where to go: *"el paro fisico sigue
+activo: libera el boton de emergencia en el brazo"*. A screen that could clear a
+physical latch would report a ready machine with the mushroom pressed, which is
+the one failure this whole arrangement exists to prevent.
+
+It refuses on two more counts, both of them ordinary and both worth knowing
+before an operator is standing there wondering. A **blocking** alarm sends the
+caller to `clear_alarm` instead — a `NOTICE` does not, because a severity that
+restricts nothing must not restrict this either. And a link that forbids motion
+forbids rearming: with `require_link_for_motion` on and no `system_watchdog`
+publishing, `rearm` answers *"no se puede rearmar: no link report yet..."*, which
+is a missing node and not a hardware fault, and the message says so.
 
 **The task at the arm is identical either way** — de-energise and stop — and
 only the propagation differs:
@@ -189,6 +380,11 @@ So **the fast path never passes through ROS, and the ROS path never has to be
 fast**: the button is resolved in hardware, and a virtual stop is pressed by a
 human whose reaction time dwarfs a topic hop. By the time `/estop_button`
 arrives here the arm has already stopped; this node is doing bookkeeping.
+
+That bookkeeping still has to survive this node restarting, which is the whole
+reason `/estop_button` is subscribed with a latched profile — see the QoS table
+above. `_latched` is not persisted anywhere; a physical stop is rebuilt from the
+retained sample when the subscription connects.
 
 **Peripherals are deliberately not distinguished.** Nothing downstream cares
 which screen or which thumb it came from. The only distinction
@@ -277,10 +473,22 @@ constant to `SystemState.msg`, a branch in `_permissions`, an entry in
 from `motion_controller`. Do **not** add it to `REQUESTABLE` — that is the
 distinction this node is built around.
 
+**To add a state that ends by itself** (something like ARRIVED): add the
+constant and a `MODE_NAMES` entry, decide its place in the precedence chain of
+`_mode()`, and give it a branch in `_permissions()`. Do not add logging for it
+anywhere but `_publish_state()`: a state whose end nobody calls is only visible
+by comparing against `_last_mode` on the tick, and putting the detection in a
+callback is exactly the bug the arrival hold used to have.
+
 **To add an alarm cause**: add the constant to `SystemState.msg`, a label to
 `ALARM_NAMES` and a remedy to `ALARM_ACTIONS`. Detection belongs in
 `system_watchdog`, not here — this node takes reports, it does not look for
 faults.
+
+**To change the QoS of a subscription**: read `test/test_estop_qos.py` first.
+The two profiles are opposite for reasons that are invisible in the line being
+edited, and the test exists to say so before the change is made rather than
+after the arm moves with the stop engaged.
 
 **To read the state from a new node**: subscribe to `/system_state` with
 `TRANSIENT_LOCAL` durability, or you will miss the latched message and wait for

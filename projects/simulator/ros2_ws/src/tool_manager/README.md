@@ -25,13 +25,48 @@ much the arm can carry. Changing tools changes both.
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `library_file` | external tree | Falls back to `$ARM_TOOL_LIBRARY`, then `~/tesis_robotic_arm/robotic_arm_external/simulator/tools.yaml`. |
+| `library_file` | set by the launch file | Where `tools.yaml` is. See below. |
 | `fitted_tool` | `""` | Fitted at startup; empty for a bare flange. |
 | `flange_frame` | `end_efector` | Where the tool bolts on. |
 | `tcp_frame` | `tcp` | The frame this node publishes. |
+| `use_sim_time` | `true` | Set by the launch file and **not optional here**. See below. |
 
-A **starter library is written on first run** if the file does not exist, so the
-node is usable immediately and the file that appears is an example of the format.
+`launch_simulator.sh` starts this node with `fitted_tool:=ar4_gripper` unless
+you pass `--sin-herramienta`, so on a normal start a bare flange is something
+you ask for rather than what you get. `restart_app.sh` runs the same command,
+but only for a `tool_manager` that was already up: it notes what was running
+before it kills anything and puts back exactly that (`restart_app.sh:46` and
+`:80`). Restarting the application layer therefore gives you the tool you had,
+not the tool the launcher would have fitted — if you started without one, you
+still have none afterwards.
+
+## Where the library lives
+
+`tools.yaml` is configuration of a particular arm, not code, so it sits beside
+the routes in the project's out-of-git external tree — the one
+`scripts/bootstrap.sh` creates next to the repo. `tool_manager.launch.py` fills
+`library_file` with `external_path("simulator", "tools.yaml")`, which is the
+same answer `route_manager` gets for its routes and for the same reason: one
+derivation, in `sim_common.rutas`, so the two cannot drift apart.
+
+Run bare, with no parameter, the node falls back to `$ARM_TOOL_LIBRARY` and then
+to the literal `~/tesis_robotic_arm/robotic_arm_external/simulator/tools.yaml`,
+which is only correct on a machine laid out that way.
+
+A **starter library is written on first run** if the file is not there, parent
+directories included, and the log says where it went:
+
+```
+wrote a starter tool library at /home/…/robotic_arm_external/simulator/tools.yaml
+```
+
+Seeding it rather than starting empty means the node is usable on a machine
+where nobody has authored a tool yet, and the file that appears is an example of
+the format. If the write fails — a read-only path, most likely — the node runs
+on the built-in copy of that same starter library, so `ar4_gripper` is still
+fittable and the TCP still goes out. The failure is a log line rather than a
+stop, which is worth knowing: what it looks like from outside is a tool library
+nobody can edit, because there is no file to edit.
 
 ## The library
 
@@ -79,6 +114,49 @@ swappable at runtime: jogging in the tool frame and tool-relative goals both
 resolve through TF, so a different tool changes where they point with no code
 change. **With no tool the TCP sits on the flange**, so the frame always exists
 and nothing downstream has to special-case a bare arm.
+
+## Publishing TF is why this node keeps the simulator's clock
+
+The rule everywhere else in the application layer is that **a node which does
+not deal with the simulator directly does not take its clock**: `/clock` at
+200 Hz costs a rclpy node about 40 points of a core, and `route_manager`,
+`mode_manager`, `input_router` and `system_watchdog` all run on wall time
+because of it. Two nodes are exempt. `motion_controller`, which coordinates both
+clocks and reaches for the wall one by name where the measurement is about the
+operator rather than about the arm. And this one, which is exempt for a reason
+that is easy to miss: **it publishes TF.**
+
+The rest of the arm's tree comes from `robot_state_publisher`, which runs on
+simulation time alongside Gazebo. A lookup of `base_link -> tcp` composes those
+links with the one this node sends, and TF does not care who published what — it
+cares that the stamps sit on the same timeline. Put this node on the wall clock
+and the chain stops resolving:
+
+```
+Lookup would require extrapolation into the past. Requested time 453.784000
+but the earliest data is at time 1788225129.767125
+```
+
+Those are the two clocks side by side, 453 seconds of simulation against a Unix
+epoch, and neither number is wrong. Nothing in the message names the tool, the
+frame or the clock setting, which is what makes it expensive to chase.
+
+It is also slow to show up, because **nothing in the system asks for `tcp` by
+name today**. `mode_manager` and both GUIs declare a `tcp_frame` parameter that
+still defaults to `end_efector`, and `mode_manager`'s `available_frames` — the
+list the operator's reference frame toggles through — is `base_link` and
+`end_efector`. Every one of those is a frame `robot_state_publisher` already
+provides. So the frame this node adds is the one the design is built on and the
+one nothing has switched over to yet: a tool-frame jog, a route point with
+`work_frame: tcp`, `tcp` added to `available_frames`. Whoever does that first is
+who would find it broken. The check is one command against a running simulator:
+
+```
+ros2 run tf2_ros tf2_echo base_link tcp
+```
+
+So the 40 points are the price of the frame. **If a node here starts publishing
+TF, it inherits this**; if one stops, it can give the clock back.
 
 ## What it does not do
 

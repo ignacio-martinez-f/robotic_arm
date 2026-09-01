@@ -9,7 +9,17 @@
 <!-- application layer) stays identical.                                 -->
 <!--                                                                   -->
 <!-- Command interface = position (the JointTrajectoryController drives  -->
-<!-- joint positions); state interfaces = position + velocity.           -->
+<!-- joint positions); state interfaces = position + velocity + effort.  -->
+<!--                                                                   -->
+<!-- No controller claims effort: arm_controller asks for position and   -->
+<!-- velocity only (config/controllers.yaml). It is declared so that     -->
+<!-- joint_state_broadcaster picks it up (with neither `joints` nor      -->
+<!-- `interfaces` set it publishes every state interface it finds), and  -->
+<!-- the simulated torque reaches /joint_states, where a dynamic study   -->
+<!-- can read it. No node does yet, and the interfaces show position     -->
+<!-- only on purpose: the real arm has no way to report torque, so a     -->
+<!-- panel fed from here would fill up in simulation and stay empty on   -->
+<!-- the bench (the reasoning is in sim_gui/sim_gui/ros_bridge.py).      -->
 <!-- ================================================================= -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 

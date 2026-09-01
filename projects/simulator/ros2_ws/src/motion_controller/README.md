@@ -24,12 +24,20 @@ one message out of date — two goals arriving together would both see
 | `execute_route` | `sim_interfaces/ExecuteRoute` | Play a stored route, actions included. |
 | `~/set_playback` | `sim_interfaces/SetPlayback` | Play, pause, stop whatever is running: a goal or a route. |
 
+**The two action servers are created with relative names**, no leading slash, and
+`input_router`'s clients match them. Namespace this node and both sides move
+together; write either one absolute and they part company without anything
+raising, the symptom being actions that never answer. In the default namespace
+they are `/move_to_position` and `/execute_route`, which `ros2 action list`
+confirms.
+
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/execution_state` | `sim_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
-| `/playback_state` | `sim_interfaces/PlaybackState` | So an observer can follow a route it did not start. |
+| `/playback_state` | `sim_interfaces/PlaybackState` | **Latched**, and published once at startup. A transport panel opened while the arm is idle was blank until somebody happened to run a route. |
 | `/ui/event_log` | `sim_interfaces/EventLog` | |
+| `/node_heartbeat` | `sim_interfaces/Heartbeat` | From `sim_common.heartbeat`. |
 
 ### Subscribes
 | Topic | Type | Notes |
@@ -37,6 +45,12 @@ one message out of date — two goals arriving together would both see
 | `/system_state` | `sim_interfaces/SystemState` | Read before **every** request. |
 | `/joint_states` | `sensor_msgs/JointState` | Current configuration, and the IK seed. |
 | `/jog_step` | `sim_interfaces/JogStep` | One increment. Dropped if one is already running. |
+| `/robot_description` | `std_msgs/String` | **Latched.** The joint **axes**, for the singularity handling at the end of this file. |
+
+The axes come from the published model and not from a parameter for the same
+reason the limits do in `input_router`: a hand-copied axis goes stale the day
+somebody edits the URDF, and the symptom would be a jog that rotates about
+something else.
 
 Also listens to **TF** for `base_frame -> tip_frame`, which is the live TCP pose
 used by jogging and by the inheritance chain in routes.
@@ -62,13 +76,66 @@ used by jogging and by the inheritance chain in routes.
 | `default_velocity_scaling` | 0.2 | See below: blending, not caution, sets this. |
 | `default_acceleration_scaling` | 0.2 | |
 | `jog_max_joint_speed` | 0.5 | rad/s. With the next one, decides how long a jog takes. |
-| `jog_max_joint_accel` | 1.0 | rad/s². Deliberately below the design profile: a jog
-happens with somebody standing next to the arm. |
+| `jog_max_joint_accel` | 1.0 | rad/s². Deliberately below the design profile: a jog happens with somebody standing next to the arm. |
 | `jog_min_duration` | 0.005 | A floor for VALIDITY, not for shaping: one controller tick. |
 | `planning_attempts` | 5 | |
 | `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. See below. |
-| `jog_min_radius` | 0.02 | Below this the curvilinear angle degenerates. |
+| `jog_axis_tol_deg` | 2.0 | How close to a joint's axis a rotation has to be to count as that joint's. |
+| `jog_axis_dist` | 0.005 | m. And how close that axis has to pass to the TCP. |
+| `jog_max_joint_jump` | 1.5708 | rad. An IK answer that moves a joint further than this is not the increment that was asked for. |
+| `jog_min_radius` | 0.02 | **Inert.** Only the frozen curvilinear jog read it. |
 | `joint_names` | `joint_1..6` | |
+
+`jog_min_radius` is still declared and still read into a field nothing uses, on
+purpose: a configuration file that carries it must not fail at startup against a
+parameter nobody declares. The two `jog_axis_*` tolerances cannot be zero — the
+arm is never exactly where it thinks it is, and in the simulator the settling
+error alone is a couple of millimetres.
+
+## It carries the simulator's clock, and it is the node that has to hold both
+
+`launch_simulator.sh` starts this one with `--ros-args -p use_sim_time:=true`,
+and it is one of only **two application nodes** that get it. The other is
+`tool_manager`, which needs it because it publishes TF: on the wall clock,
+`base_link -> tcp` stops resolving —
+
+```
+Lookup would require extrapolation into the past. Requested time 453.784000
+but the earliest data is at time 1788225129.767125
+```
+
+— which is Gazebo's clock and the machine's clock in the same sentence.
+
+**Application** is doing work in that sentence. The layer underneath sets
+`use_sim_time` as well, and is right to: `move_group` and RViz take it in
+`sim_gazebo/launch/sim_moveit.launch.py`, `robot_state_publisher` and the
+Gazebo-side RViz in `gazebo.launch.py`. Those nodes are part of the simulator
+rather than users of it, and the parameter turning up on `move_group` is not a
+node somebody forgot to fix. The rule below is about the application layer
+only.
+
+The rule is that **a node that does not deal with the simulator directly does
+not need its clock**. `route_manager`, `mode_manager`, `input_router` and
+`system_watchdog` all run on the wall clock. It is not a free setting: measured
+with the arm standing still, `/clock` at 200 Hz costs about 40 points of a core
+per rclpy node subscribed to it, whether or not that node does anything with the
+time.
+
+Here it is earned. Everything this node hands to Gazebo or waits on from it runs
+on simulation time — the `FollowJointTrajectory` goals, the MoveIt plans, the
+`execution_time` a finished goal reports, the stamps on `/execution_state` and
+`/playback_state`, all taken from `self.get_clock()`.
+
+**And everything that measures a person, or a timeout, runs on
+`time.monotonic()`**: the jog idle deadline, the two-second throttle on a
+repeated jog complaint, and the loops that poll a future rather than spinning on
+it. Those measure how long a hand has been off a stick, or how long the
+controller has had to answer, and neither has anything to do with simulation
+time. On the node clock a paused Gazebo would freeze every one of them, and the
+system would report JOG for as long as the pause lasted.
+
+Both clocks are in this file on purpose, and which of the two a line uses is the
+question to ask of any new timer added here.
 
 ## Two paths, on purpose
 
@@ -115,12 +182,94 @@ Steps that arrive while one is running are **dropped, never queued**. A queue
 would keep the arm moving after the stick is released, which is the exact
 failure incremental jogging exists to avoid.
 
-Curvilinear spaces (cylindrical, spherical) are defined about the **base**. A
-step asked for in a tool frame is refused rather than computed into something
-meaningless. Near the axis the angular jog fades on its own (it moves the TCP by
-`rho * d_phi`) and only warns; the radius is clamped at zero, since a negative
-radius is the same point mirrored half a turn away and would throw the arm
-across the base in one step.
+**The frame in the message decides what the increment means**, and TF does the
+work:
+
+| `header.frame_id` | The delta is |
+|-------------------|--------------|
+| `base_frame` | absolute — world-aligned, added to the TCP position as it stands |
+| anything else | relative — carried through the current orientation first |
+
+**The orientation the delta is carried through is always `tip_frame`'s**, not
+the message's. `_tcp_pose` looks up `base_frame -> tip_frame` and nothing else,
+so `header.frame_id` chooses *absolute or relative* and does not name where the
+rotation comes from. Today the two agree, which is why it works: both publishers
+stamp the step with `active_frame`, `mode_manager` will only accept an
+`active_frame` from its `available_frames` — `base_link` and `end_efector` —
+and `tip_frame` is `end_efector`. The only relative frame that can arrive is
+therefore the one the arithmetic already uses. Jogging along the flange axes is
+what an operator lining a part up actually wants, and no code here knows
+anything about tools to provide it.
+
+What it does **not** do yet is follow the fitted tool. `tool_manager` publishes
+`end_efector -> tcp`, moving the TCP by the tool's offset, and neither
+`tip_frame` nor `available_frames` mentions `tcp` — so a fitted gripper changes
+where the tool point is without changing the frame the jog rotates through. The
+missing piece is `tip_frame`: it is a fixed parameter here, this node never
+reads which tool is fitted, and pointing it at `tcp` is all the arithmetic above
+needs. Until that happens, read the table as flange-relative, not
+tool-relative.
+
+**A step is finished when the arm has finished it**, not when the controller
+accepts it. `send_goal_async` completes as soon as the trajectory is admitted,
+which is almost immediately; releasing there left the system reporting IDLE with
+the arm still moving. Invisible at one millimetre — the move ends before the
+linger does — and obvious at a hundred. There is still a ceiling: if the result
+never arrives, the step is released anyway after its own computed duration plus
+two seconds, because a jog that stays stuck blocks every one after it.
+
+## Frozen: curvilinear coordinates, and the single-goal arc
+
+Two things this node could do are **switched off, and refuse rather than
+approximate**. Both are commented in place with their reason, not deleted: the
+work is done and measured, and rewriting it would be paying for it twice.
+
+### Cylindrical and spherical, frozen 2026-08-30
+
+The four conversions, `_curvilinear_step` and `_warn_near_axis` are commented
+out, and the three branches that called them return `None` instead:
+
+| Asked for as | Where it is refused | What the caller sees |
+|--------------|--------------------|----------------------|
+| a jog step in `SPACE_CYLINDRICAL` / `SPACE_SPHERICAL` | `_jog_targets` | `no se pudo calcular el jog (las coordenadas curvilineas estan congeladas)` on `/ui/event_log`, throttled to one every two seconds |
+| a goal in `COORD_CYLINDRICAL` / `COORD_SPHERICAL` | `_pose_in_cartesian` returns `None` | the goal is rejected as `unknown coordinate system <n>` |
+| a route point stored in either | `_point_position` returns `None` | the point is named in the up-front check as `'<name>': unknown coordinate system`, and the **whole route is refused at load** |
+
+That last one is the shape of the whole decision: a route is resolved before the
+first move, so a point written in a frozen system stops the route from starting
+at all rather than being discovered halfway through. **Better not to leave than
+to leave towards somewhere else** — a `d_rho` read as a `dx` sends the arm
+somewhere nobody asked for, and there is no reading of the numbers that makes
+that safe. Today no stored point uses them: the screen never had a way to write
+one.
+
+`input_router` no longer offers the curvilinear jog axes or the `cyl:`/`sph:`
+prefixes, so reaching the first two refusals means publishing the message by
+hand, and the third means a route file written before the freeze.
+
+The message constants — `JogStep.SPACE_*`, `MoveToPosition.Goal.COORD_*`,
+`Waypoint.COORD_*` — stay **alive** on purpose. They are vocabulary, not code,
+and removing them would mean recompiling half the stack to gain nothing. What is
+refused is using them. Unfreezing takes three packages at once: the conversions
+here, the `rho`/`phi`/`r`/`theta` axes and `cyl`/`sph` prefixes in
+`input_router`, and the coordinate-system selector in `barc_gui`.
+
+### Arcs as a single goal, frozen 2026-08-31
+
+`PATH_CIRC` on a `move_to_position` goal is refused before planning —
+`el arco esta congelado; usa ptp o lin` — and everything under that refusal is
+left standing. The geometry works: `punto_intermedio` computes the point the arc
+passes through, and `_restriccion_arco` hands it to Pilz as a `path_constraints`
+named `interim`, which is the only way Pilz accepts one.
+
+The reason is the posture, not the maths. **From the rest posture J5 sits at
+zero, the wrist loses an axis, and no arc leaves there** (the singularity section
+at the end of this file is the same fact from the other side). A path that fails
+exactly where the arm starts is not something to offer.
+
+**The freeze is on single goals only.** A route step of type `MOTION_CIRC` still
+gets `planner_id = "CIRC"` and its interim point in `_do_segment`; nothing on the
+route path was switched off.
 
 ## Authority
 
@@ -161,10 +310,14 @@ So the JOG activity is held for `jog_idle_timeout` after the last increment
 burst of twelve increments produces exactly `IDLE -> JOG -> IDLE`: one
 transition each way, not one per step.
 
-The timer runs on the **wall clock**, deliberately, not the node clock. It
-measures how long a hand has been off a stick, which has nothing to do with
-simulation time — under `use_sim_time` a paused Gazebo would freeze the deadline
-and leave the system reporting JOG for as long as the pause lasted.
+The timer runs on the **wall clock**, deliberately, not this node's clock — it
+is the clearest case of the split described further up. It measures how long a
+hand has been off a stick, which has nothing to do with simulation time: on the
+node clock a paused Gazebo would freeze the deadline and leave the system
+reporting JOG for as long as the pause lasted.
+
+And the timer is armed from the **end** of the increment, not its start: the
+operator has not let go until the arm has finished the step they asked for.
 
 ## Stop and pause
 
@@ -246,7 +399,13 @@ execution rather than at planning.
 there and the rest works unchanged.
 
 **To add a motion type**: it must be one Pilz understands (`PTP`, `LIN`,
-`CIRC`), set through `item.req.planner_id` in `_do_segment`.
+`CIRC`), and it has to be set in **both** places — `item.req.planner_id` in
+`_do_segment` for a route segment, and `goal.request.planner_id` in
+`_plan_and_move` for a single goal. The two differ: a route segment always goes
+through `pipeline_id = "pilz_industrial_motion_planner"`, while a single goal
+only switches pipeline for `LIN` and `CIRC` and leaves `PTP` with the default
+planner. Setting one side and not the other is how "straight" quietly planned a
+free path once before, with the log saying otherwise.
 
 **To drive a different arm**: change `controller_action`, `group_name` and the
 frames. Nothing else here is specific to this robot — the real arm swaps the
