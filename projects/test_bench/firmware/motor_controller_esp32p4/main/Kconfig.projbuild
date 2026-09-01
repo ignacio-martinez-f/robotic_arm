@@ -2,13 +2,13 @@ menu "WiFi SoftAP"
 
 config ESP_WIFI_SSID
     string "SoftAP SSID"
-    default "BrazoNet_P4"
+    default "YOUR_SSID"
     help
         SSID of the SoftAP the P4 brings up. arthos-ix connects here.
 
 config ESP_WIFI_PASSWORD
     string "SoftAP Password"
-    default "brazo12345678"
+    default "YOUR_PASSWORD"
     help
         WPA2 password for the SoftAP (minimum 8 characters). Empty = open network.
 

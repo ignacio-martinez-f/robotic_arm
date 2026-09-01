@@ -20,6 +20,27 @@ set_kv() {  # file key value quote
     fi
 }
 
+# El Kconfig lleva los MISMOS valores como `default`, y no se sincronizaba: al
+# seguir el procedimiento de config/README.md al pie de la letra, la contrasena
+# se quedaba ahi, versionada, con los otros tres ficheros ya en marcadores. Un
+# hueco asi es peor que no tener el procedimiento, porque se cree cumplido.
+# Aqui la clave no encabeza la linea -- va dentro del bloque `config <NOMBRE>`,
+# en una linea `default "..."` sangrada -- asi que no vale set_kv.
+set_kconfig_default() {  # file config_name value quote
+    local file="$1" nombre="$2" val="$3" q="$4"
+    [ -f "$file" ] || return 0
+    awk -v n="$nombre" -v v="$val" -v q="$q" '
+        $0 ~ "^config[ 	]+" n "[ 	]*$" { dentro = 1; print; next }
+        dentro && /^config[ 	]/          { dentro = 0 }
+        dentro && /^[ 	]*default[ 	]/  { sub(/default.*/, "default " q v q); dentro = 0 }
+        { print }
+    ' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+}
+
+set_kconfig_default "$FW/main/Kconfig.projbuild" ESP_WIFI_SSID     "$SOFTAP_SSID"     '"'
+set_kconfig_default "$FW/main/Kconfig.projbuild" ESP_WIFI_PASSWORD "$SOFTAP_PASSWORD" '"'
+echo "synced Kconfig.projbuild"
+
 for f in "$FW/sdkconfig" "$FW/sdkconfig.defaults"; do
     [ -f "$f" ] || continue
     set_kv "$f" CONFIG_ESP_WIFI_SSID     "$SOFTAP_SSID"     '"'
