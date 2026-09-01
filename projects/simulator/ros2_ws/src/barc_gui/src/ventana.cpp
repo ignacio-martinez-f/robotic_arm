@@ -30,16 +30,6 @@ namespace barc_gui
 
 namespace
 {
-// Ancha de sobra. El area no lleva barra horizontal a proposito -- desplazarse
-// de lado para leer una coordenada es perder el sitio donde se estaba -- asi que
-// lo que no cabe no se desplaza: se RECORTA, sin avisar. Si alguna pestana
-// crece, este numero crece con ella.
-//
-// Lo mas ancho que hay es la linea de angulos de junta: seis numeros con su
-// nombre. En radianes hacen falta cuatro decimales -- un grado son 0.0175, y
-// con menos se veria como cero -- asi que es ese caso el que manda, no el de
-// grados. Se quedaba cortada en J6 y no se veia ni el numero.
-constexpr int kAnchoColumna = 500;
 constexpr int kAltoIconoMenu = 18;
 
 /// Un juego de iconos del paquete, en todos los tamanos que haya.
@@ -140,8 +130,12 @@ Ventana::Ventana(Puente * puente)
   vista_ = new Vista(puente_->marcoBase(), puente_->marcoTcp());
   partido->addWidget(vista_);
 
+  // SIN setSizes. El reparto sale de lo que cada lado pide: la columna se queda
+  // en su sizeHint -- es Fixed en horizontal, asi que no estira -- y la vista 3D
+  // se lleva todo lo demas por el factor de estirado. Darle aqui un ancho de
+  // partida a la columna seria volver a poner el numero a mano que se acaba de
+  // quitar, y ademas mentiria en cuanto una pestana creciese.
   partido->setStretchFactor(1, 1);
-  partido->setSizes({kAnchoColumna, 800});
   setCentralWidget(partido);
 
   connect(puente_, &Puente::estadoRecibido, this, &Ventana::alRecibirEstado);
@@ -384,7 +378,19 @@ QWidget * Ventana::construirPestanaEstado()
 QWidget * Ventana::construirColumna()
 {
   auto * w = new QWidget();
-  w->setMaximumWidth(kAnchoColumna);
+  // SIN TOPE DE ANCHO, y esa es toda la regla: la columna pide lo que su
+  // contenido necesita. Lo tuvo -- 500 px escritos a mano -- y el problema no
+  // era el numero sino tenerlo: habia que subirlo cada vez que una pestana
+  // crecia, y el dia que no se subia lo que sobraba se recortaba sin avisar.
+  // Medido con la pestana de Movimiento terminada, pedia 547: la rejilla de
+  // metas se salia 47 px y no habia forma de verlo salvo mirando la ventana.
+  //
+  // Fixed en horizontal: el ancho ES el sizeHint, ni mas ni menos. Un
+  // QTabWidget toma el de su pagina MAS ancha, no el de la que se este viendo,
+  // y eso aqui viene bien por partida doble -- la columna no cambia de anchura
+  // al cambiar de pestana, que seria mover los paneles bajo el raton de quien
+  // esta trabajando; y Rutas y Herramienta, cuando dejen de ser marcadores,
+  // entraran con el ancho que necesiten sin que haya que tocar nada de aqui.
   w->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
   auto * col = new QVBoxLayout(w);
   col->setContentsMargins(2, 2, 2, 2);
