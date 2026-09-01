@@ -55,6 +55,36 @@ from sim_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 
 
+def _time_from_iso(text):
+    """The recorded_at a route carries on disk -> builtin_interfaces/Time.
+
+    Wall clock on purpose. recorded_at answers "when was this taught", which is
+    a moment in the operator's day and has to keep that meaning across restarts
+    of the simulation; stamped in sim time the whole library would date from the
+    last few minutes, every time.
+
+    Anything that is not a date becomes zero: absent, empty, or hand-written in
+    a shape nobody agreed on. Zero is the honest answer there, nobody wrote it
+    down. It is not logged: _watch_library rebuilds every summary every 2 s, so
+    one bad date would cost a line per sweep for as long as the node runs.
+    """
+    if not text:
+        return Time()
+    try:
+        # str(): a hand-written file that left the date unquoted reaches us as a
+        # datetime PyYAML already parsed, not as the string this node writes.
+        epoch = datetime.fromisoformat(str(text)).timestamp()
+        sec = math.floor(epoch)
+    except Exception:
+        return Time()
+    # sec is an int32 on the wire and rclpy assigns without checking: a year
+    # typed as 2200 does not fail, it arrives at the subscriber as 1927. Zero
+    # says "unknown", which is at least true.
+    if not -2147483648 <= sec <= 2147483647:
+        return Time()
+    return Time(sec=sec, nanosec=int((epoch - sec) * 1e9))
+
+
 class Route:
     """One route in memory. Mirrors the YAML on disk one to one."""
 
@@ -64,7 +94,12 @@ class Route:
         self.description = description
         self.velocity_scaling = velocity_scaling
         self.acceleration_scaling = acceleration_scaling
-        self.recorded_at = recorded_at or datetime.now().isoformat(timespec="seconds")
+        # None is "nobody said", which is a route being taught right now; an
+        # empty string is a file that carried no date, and that has to survive
+        # as far as the summary instead of being backfilled with the moment the
+        # file happened to be read, which would date every old route to startup.
+        self.recorded_at = (datetime.now().isoformat(timespec="seconds")
+                            if recorded_at is None else recorded_at)
         self.points = points or []          # list of dicts
         self.mtime = 0.0                    # of the file it came from
         self.file = ""
@@ -86,7 +121,7 @@ class Route:
             description=d.get("description", ""),
             velocity_scaling=float(d.get("velocity_scaling", 0.0) or 0.0),
             acceleration_scaling=float(d.get("acceleration_scaling", 0.0) or 0.0),
-            recorded_at=d.get("recorded_at", ""),
+            recorded_at=d.get("recorded_at") or "",
             points=list(d.get("points", []) or []),
         )
 
@@ -673,7 +708,7 @@ class RouteManager(Node):
         s.velocity_scaling = float(route.velocity_scaling)
         s.acceleration_scaling = float(route.acceleration_scaling)
         s.description = route.description
-        s.recorded_at = Time()
+        s.recorded_at = _time_from_iso(route.recorded_at)
         return s
 
     def _log(self, level, text):
