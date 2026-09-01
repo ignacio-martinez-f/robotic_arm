@@ -8,7 +8,7 @@ Monorepo grouping the subprojects of the system.
 - `common/` — code shared across subprojects (e.g. the arm URDF model).
 - `projects/`
   - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
-  - `simulator/` — simulator for parameter identification (in progress).
+  - `simulator/` — digital twin of the arm (Gazebo + MoveIt2) and its application layer.
   - `arm_control/` — full arm control (future).
 - `scripts/` — launch scripts, organized per package (`common/`, `test_bench/`, …).
 - `config/` — external paths and network values, organized per package. The one
