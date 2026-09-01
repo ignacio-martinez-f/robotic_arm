@@ -424,10 +424,16 @@ movement or learn to ignore the alarms that matter.
 **Wall clock.** It is not launched with `use_sim_time`, and it does not need to
 be: it never talks to the simulator, and everything it measures — how long since
 a heartbeat, how long since `/joint_states` — is elapsed real time, taken with
-`time.monotonic()`. A node that does not deal with the simulator directly does
-not get the simulator's clock, and the reason is measurable: subscribing to
-`/clock` at 200 Hz costs about forty points of a core in an `rclpy` node whether
-or not it does anything with the time.
+`time.monotonic()`.
+
+There is a second reason, particular to this node and worth stating on its own:
+**a watchdog on a clock that Gazebo can pause is a watchdog that stops
+watching.** Pausing the simulator to look at something is exactly when the ages
+it keeps must go on advancing, and on `use_sim_time` every one of them would
+freeze while the arm sat there unwatched.
+
+The general rule, what `/clock` costs per subscriber, and which nodes carry it
+are in [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two clocks*.
 
 It spins on a `MultiThreadedExecutor` with every callback in one
 `ReentrantCallbackGroup`, so the periodic check is never blocked behind an

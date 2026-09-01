@@ -75,12 +75,11 @@ ROS 2 Jazzy on Ubuntu 24.04, Gazebo Harmonic.
 
 **A machine that has never run this starts at
 [`dependencies.md`](dependencies.md)**, and its last section — *From nothing to
-a moving arm* — is the walkthrough: what to `apt install`, why Gazebo must not
-come from its own repository, the `bootstrap.sh` that creates the out-of-git
-tree, and the build flag that silently puts that tree one directory off. That is
-the only cold-start recipe in this project on purpose. A second copy here would
-be a second thing to keep true, and when two recipes disagree the reader has no
-way to tell which one aged.
+a moving arm* — is the walkthrough, in the order the steps happen in. It is the
+only cold-start recipe in the repo, and is not repeated or summarised here.
+Among the things it answers that this page does not: what to `apt install`, why
+Gazebo must not come from its own repository, and the build flag that silently
+puts the out-of-git tree one directory off.
 
 What belongs on this page is the rebuild of a workspace that is already set up:
 
@@ -264,9 +263,10 @@ running exactly as it is, and says so. It does not kill, ever — that is
 bring it down first, so there is no way to launch on top of what was still
 alive.
 
-Two `motion_controller`s do not fail. They fight, and the symptom looks nothing
-like the cause. The launcher cannot prevent that, so it counts the instances
-and warns.
+What the separation cannot cover is a node started by hand around it, so before
+starting anything the launcher counts instances and warns about whatever is
+already running twice. What a duplicate costs, and what that warning looks like,
+is in [`../../scripts/simulator/README.md`](../../scripts/simulator/README.md).
 
 Two more scripts finish the set: `restart_app.sh` restarts only the application
 layer, leaving Gazebo, MoveIt, the peripherals and the watchdog up — the button
@@ -286,40 +286,33 @@ kill, with its PID, instead of hiding it.
 ## What lives outside the repo
 
 Taught routes, the tool library and the pad's profiles are runtime data, not
-code, so they live *beside* the repo rather than in it:
+code, so they live *beside* the repo rather than in it, under
+`robotic_arm_external/simulator/`: `routes/` for `route_manager`, `tools.yaml`
+for `tool_manager`, `controller_profiles.yaml` for `gamepad_driver`. The layout
+is drawn in full, once, in
+[`dependencies.md`](dependencies.md#the-external-tree).
 
-```
-<umbrella>/robotic_arm/            this repo
-<umbrella>/robotic_arm_external/
-    simulator/routes/                    taught routes     -> route_manager
-    simulator/tools.yaml                 the tool library  -> tool_manager
-    simulator/controller_profiles.yaml   pad bindings      -> gamepad_driver
-```
-
-`scripts/bootstrap.sh` creates that tree; run it once after cloning. All three
-consumers find it through one function, `sim_common.rutas.external_path()`,
-which honours `ARM_EXTERNAL_ROOT` when it is set and otherwise derives the
-location from `sim_common`'s own installed `share/`. A clone that keeps that
-tree somewhere else says so with that variable, and
+`scripts/bootstrap.sh` lays that tree out, and for the simulator it is a
+convenience rather than a prerequisite: every consumer creates what it needs the
+first time it writes. All three find it through one shared function,
+`sim_common.rutas.external_path()`, which honours `ARM_EXTERNAL_ROOT` when it is
+set and otherwise derives the location from `sim_common`'s own installed
+`share/`. A clone that keeps that tree somewhere else says so with that
+variable, and
 [`../../config/simulator/paths.env`](../../config/simulator/paths.env) is where
 this machine writes it down.
-
-It is one shared function on purpose. Four callers used to work the path out
-separately, and path arithmetic drifts silently: a derivation that is off by
-one directory still returns a string, so nothing raises, the caller quietly
-falls back, and the only symptom is an operator being told there are no routes
-on a machine that plainly has them.
 
 ## What it costs to run
 
 Worth knowing before choosing a machine. Measured at rest — arm parked, nothing
 being commanded, no GUI and no pad — the whole thing came to about **2.5
-cores**, with `motion_controller` and `tool_manager` at the top of it.
+cores**, with `motion_controller` (55 %), `route_manager` (49.6 %) and
+`tool_manager` (43.2 %) at the top of it, in that order.
 
 **One row of that measurement is out of date, and it matters which.** It was
-taken with `route_manager` still on simulated time, which is exactly what had put
-it near the top at 49.6 % of a core; it came off the clock afterwards and nobody
-has re-measured since. So its number is the symptom that produced the rule below
+taken with `route_manager` still on simulated time, which is exactly what had
+put it second on that list; it came off the clock afterwards and nobody has
+re-measured since. So its number is the symptom that produced the rule below
 rather than what it costs today: `/clock` alone is about 40 points of a core per
 rclpy node, which leaves it expected — not measured — near the 23 % the other
 wall-time nodes pay for `/joint_states` alone. The per-process figures are in

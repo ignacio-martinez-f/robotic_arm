@@ -4,9 +4,6 @@ Every package README explains its own node. This is the page that explains how
 they add up: which processes exist, what each channel between them carries, and
 which of the decisions below are load-bearing rather than habit.
 
-Everything here was read out of the code. Where a claim is checkable in one
-grep, the file and line are named.
-
 ## The three layers
 
 ```
@@ -49,9 +46,7 @@ paint job. And `ros2_ws/src/arm_description` is a **symlink** to
 `common/arm_description` — the same model the real arm and the MATLAB sizing
 study use, not a copy of it.
 
-## The golden rule
-
-Three sentences, and most of the rest of this page follows from them.
+## Who authorises, who moves, who is the door
 
 | | |
 |---|---|
@@ -81,8 +76,8 @@ with neither of them, and that is not a debugging convenience: an installation
 with no screen that takes its orders over ssh wants no GUI and no pad, and the
 door is what makes that the same system rather than a second one.
 
-That is a claim with something behind it, and not a slogan: the door is a
-service that takes two strings, so a shell is a peripheral like any other.
+The door is a service that takes two strings, so a shell is a peripheral like
+any other:
 
 ```sh
 ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
@@ -216,7 +211,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
 | `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down. |
 | `/mode_manager/clear_alarm` | `Trigger` | `mode_manager` | `input_router` | Clear a detected fault. Whatever detected it raises it again on the next check. |
-| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The only service call in the system that does not come from `input_router`, and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
+| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other eight all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
 | `/motion_controller/set_playback` | `SetPlayback` | `motion_controller` | `input_router` | Play / pause / stop the running route. STOP here is an operating decision, not an estop. |
 | `/route_manager/save_waypoint` | `SaveWaypoint` | `route_manager` | `input_router` | Teach the current position. |
 | `/route_manager/load_route` | `LoadRoute` | `route_manager` | `motion_controller` | Fetch a route's points, at the moment of running it. |
@@ -408,9 +403,9 @@ is the test, not "does it touch Gazebo".
 ## Bring-up, and why in that order
 
 `scripts/simulator/launch_simulator.sh`. It **never kills anything** and never
-launches on top of what is already running: two `motion_controller` do not
-fail, they fight, and the symptom looks nothing like the cause. To restart
-something you take it down first, with `stop.sh`.
+launches on top of what is already running; to restart something you take it
+down first, with `stop.sh`. What a second instance of a node does to this graph
+is in [`../../scripts/simulator/README.md`](../../scripts/simulator/README.md).
 
 1. **Gazebo + MoveIt** — `ros2 launch sim_gazebo sim_moveit.launch.py
    rviz:=false`. The script then blocks until `ros2 action list` shows

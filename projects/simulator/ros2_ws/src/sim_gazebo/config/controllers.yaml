@@ -6,13 +6,17 @@ controller_manager:
     # 200 Hz, not the 1000 this started at. The rate is not free: it is the
     # rate of joint_state_broadcaster, so /joint_states goes out at it and
     # every subscriber pays per message. Its twin is the 4 ms physics step in
-    # sim_gazebo/worlds/arm_world.sdf, which sets the rate of /clock; the two
-    # were cut together. Measured on arthos-ix at 1000 Hz, route_manager and
-    # tool_manager each burned a full core doing nothing but timestamping,
-    # while mode_manager -- then the only node off simulated time -- sat at
-    # zero. Four saturated cores is most of this laptop, and the application
-    # layer has no need of millisecond control: the real arm drives steppers
-    # over CAN nowhere near this fast.
+    # sim_gazebo/worlds/arm_world.sdf (max_step_size), which sets the rate of
+    # /clock and so puts it at 250 Hz -- NOT at this 200. Two rates, cut
+    # together but not equal: read this number as the clock's and you will go
+    # looking for a load that is not where you think it is.
+    #
+    # Measured on arthos-ix at 1000 Hz, route_manager and tool_manager each
+    # burned a full core doing nothing but timestamping, while mode_manager
+    # -- then the only node off simulated time -- sat at zero. Four saturated
+    # cores is most of this laptop, and the application layer has no need of
+    # millisecond control: the real arm drives steppers over CAN nowhere near
+    # this fast.
     #
     # Even at 200 Hz the bill is visible, and it is what the use_sim_time rule
     # below is built on. Arm parked, no GUI and no gamepad, with route_manager
@@ -24,15 +28,10 @@ controller_manager:
     # and still sat at 43 %. /joint_states adds roughly 20 more.
     #
     # Hence the rule: A NODE THAT DOES NOT DEAL WITH THE SIMULATOR DIRECTLY
-    # DOES NOT NEED ITS CLOCK. Two application nodes carry use_sim_time:
-    # motion_controller, which coordinates the two clocks, and tool_manager,
-    # which needs it because it PUBLISHES TF -- put on wall time, the
-    # base_link->tcp lookup stops resolving:
-    #   "Lookup would require extrapolation into the past. Requested time
-    #    453.784000 but the earliest data is at time 1788225129.767125"
-    # mode_manager, input_router, system_watchdog and route_manager run on
-    # wall time. They stamp messages and read parameters; none of them asks
-    # the simulator what time it is.
+    # DOES NOT NEED ITS CLOCK. Which node carries which clock, and the one
+    # exception whose reason is not CPU at all, are in
+    # projects/simulator/ARCHITECTURE.md under "The two clocks". The roster is
+    # not copied here: it changes when a node changes, and this file does not.
     update_rate: 200  # [Hz] controller_manager update loop
 
     joint_state_broadcaster:

@@ -288,21 +288,15 @@ touched. Nothing in the workspace reads this field yet; treat it as reserved.
 
 ## Which clock this node runs on
 
-**Wall clock.** `mode_manager` is not launched with `use_sim_time`, and neither
-is `system_watchdog`, `route_manager` or `input_router`: a node that does not
-deal with the simulator directly does not need the simulator's clock. Only two
-**application** nodes carry it — `motion_controller`, which coordinates both,
-and `tool_manager`, which publishes TF and whose `base_link -> tcp` lookups stop
-resolving without it.
-
-A `grep` for `use_sim_time` finds more than two, and the rest are not
-exceptions: `sim_gazebo`'s launch files put it on `move_group`,
-`robot_state_publisher` and RViz, which are the simulator rather than this
-layer. The rule is about the application nodes on top of it.
-
-That is not tidiness. `/clock` at 200 Hz costs about forty points of a core in
-every `rclpy` node subscribed to it, whether or not the node does anything with
-the time.
+**Wall clock**, and this node needs less of the simulator's time than anything
+else in the layer: besides not taking `/clock`, it never subscribes to
+`/joint_states` either. Where the tip is comes off the TF chain
+(`mode_manager_node.py:245-247`), on purpose — that is the same chain the
+planner uses, so the two cannot disagree — and its lookups ask for `Time()`,
+latest available, which needs no shared clock to answer. Subscribing to neither
+topic is why it sits at the bottom of the cost table in
+[`ARCHITECTURE.md`](../../../ARCHITECTURE.md), where the rule and the
+measurement live.
 
 The arrival hold uses `time.monotonic()` and not the ROS clock even so
 (`_reloj()`), because it measures **how long a sign has been on a screen**, not

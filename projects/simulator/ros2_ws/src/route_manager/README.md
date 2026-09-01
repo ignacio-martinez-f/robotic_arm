@@ -80,10 +80,13 @@ duration, and `recorded_at` and `taught_at` are calendar dates written with
 for leaving the simulator's clock alone, not against it: a date that jumps back
 to zero every time the simulator restarts dates nothing.
 
-Subscribing to `/clock` is not free. The simulator publishes it at 200 Hz and
-every rclpy node that listens pays roughly 40 points of a core for it — measured
-at rest, arm standing still, this node was burning 49.6 % of a core on nothing
-else.
+Subscribing to `/clock` is not free, and this node was near the top of the bill
+before it came off: `route_manager.launch.py:27-32` keeps the reading beside the
+parameter it is an argument about. The rates, the measurement and the rule they
+produced are in [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two
+clocks*, and deliberately not repeated here: the two rates were changed
+together once already, and a figure written into every package README is a
+figure that gets updated in one of them.
 
 What that leaves behind: this node's `EventLog` stamps are wall clock while
 `motion_controller`'s, which does keep the simulator's, are simulation seconds.
@@ -276,9 +279,9 @@ which adds the node to the global executor while another already owns it — so
 the shape can have more than one cause.
 
 Most of the CPU in that description has since been accounted for: the node ran
-on the simulator's clock when it was measured, and `/clock` is worth about 40 of
-those 49.6 points. It does not run on it any more. **That explains the burn, not
-the silence** — do not read a quiet `top` as this being fixed.
+on the simulator's clock when it was measured, and `/clock` is most of what a
+node in that state pays for. It does not run on it any more. **That explains the
+burn, not the silence** — do not read a quiet `top` as this being fixed.
 
 **If something downstream behaves strangely, restart the application layer
 before hunting the fault anywhere else.** A caller that fires and forgets, as

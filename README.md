@@ -53,18 +53,19 @@ git remote remove origin    # it points at the bundle file, which is not a repo
 ### Do not copy the working tree
 
 Both commands above rebuild the tree out of what is *versioned*, and that is
-most of the point. What is versioned is small; the directory it lives in is not:
+most of the point. What is versioned is a few megabytes across some three
+hundred files; the directory holding it measures two gigabytes. Three commands
+say so on whatever the tree looks like the day you read this:
 
-    $ git ls-files | wc -l
-    319
-    $ git ls-files -z | xargs -0 du -cb | tail -1
-    5352918 total
-    $ du -sh .
-    2.0G
+    git ls-files | wc -l                          # files under version control
+    git ls-files -z | xargs -0 du -cb | tail -1   # what they weigh, in bytes
+    du -sh .                                      # what the directory weighs
 
-Three hundred-odd files and five megabytes of content, inside two gigabytes
-on disk — the rest is build output and one editor's source index, none of it
-versioned. The clone from the bundle above came out at 11 MB, history included.
+The middle figure is deliberately not transcribed here: every commit moves it,
+this paragraph included, so a pasted total would be wrong by the time anyone
+read it. The gap between the second and the third is what matters and does not
+move — build output and one editor's source index, none of it versioned. The
+clone from the bundle above came out at 11 MB, history included.
 
 Size is not the reason to avoid `rsync`, though. The reason is
 `projects/simulator/ros2_ws/install/`. `colcon build --symlink-install` fills it
@@ -109,10 +110,10 @@ reason cloning is the supported route.
 ## Where to start
 
 With the tree in place, the simulator has one document that goes from a bare
-Ubuntu 24.04 to a moving arm in the order things have to happen — the `apt`
-line, `scripts/bootstrap.sh`, the build, the launch:
+Ubuntu 24.04 to a moving arm in the order things have to happen:
 [`projects/simulator/dependencies.md`](projects/simulator/dependencies.md),
-section **"From nothing to a moving arm"**. Follow that one.
+section **"From nothing to a moving arm"**. Follow that one, top to bottom. The
+order of the steps is written there and summarised nowhere, this page included.
 
 [`projects/simulator/README.md`](projects/simulator/README.md) is what the
 simulator *is* — its packages and what each of them does — and
@@ -159,5 +160,5 @@ printed twice, and the clone quietly becomes a complete one. No harm done here �
 the whole history is a few megabytes — which is why it is left out above instead
 of being explained every time.
 
-From there on it is the same as a full checkout: `./scripts/bootstrap.sh`, then
-that subproject's `dependencies.md`.
+From there on it is the same as a full checkout: that subproject's
+`dependencies.md`, from the top.

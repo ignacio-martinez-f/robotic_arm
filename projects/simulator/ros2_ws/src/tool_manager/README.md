@@ -118,13 +118,12 @@ and nothing downstream has to special-case a bare arm.
 ## Publishing TF is why this node keeps the simulator's clock
 
 The rule everywhere else in the application layer is that **a node which does
-not deal with the simulator directly does not take its clock**: `/clock` at
-200 Hz costs a rclpy node about 40 points of a core, and `route_manager`,
-`mode_manager`, `input_router` and `system_watchdog` all run on wall time
-because of it. Two nodes are exempt. `motion_controller`, which coordinates both
-clocks and reaches for the wall one by name where the measurement is about the
-operator rather than about the arm. And this one, which is exempt for a reason
-that is easy to miss: **it publishes TF.**
+not deal with the simulator directly does not take its clock** — `/clock` is
+paid for once per subscriber, and what it costs is measured in
+[`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two clocks*. Two nodes
+are exempt: `motion_controller`, which coordinates both clocks, and this one,
+which is exempt for a reason that is easy to miss and belongs to this package
+rather than to the rule: **it publishes TF.**
 
 The rest of the arm's tree comes from `robot_state_publisher`, which runs on
 simulation time alongside Gazebo. A lookup of `base_link -> tcp` composes those
@@ -155,8 +154,9 @@ who would find it broken. The check is one command against a running simulator:
 ros2 run tf2_ros tf2_echo base_link tcp
 ```
 
-So the 40 points are the price of the frame. **If a node here starts publishing
-TF, it inherits this**; if one stops, it can give the clock back.
+So the clock is the price of the frame, and it is a price with a rule attached:
+**if a node here starts publishing TF, it inherits this**; if one stops, it can
+give the clock back.
 
 ## What it does not do
 

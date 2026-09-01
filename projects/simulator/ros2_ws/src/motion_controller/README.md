@@ -96,30 +96,20 @@ error alone is a couple of millimetres.
 
 `launch_simulator.sh` starts this one with `--ros-args -p use_sim_time:=true`,
 and it is one of only **two application nodes** that get it. The other is
-`tool_manager`, which needs it because it publishes TF: on the wall clock,
-`base_link -> tcp` stops resolving —
-
-```
-Lookup would require extrapolation into the past. Requested time 453.784000
-but the earliest data is at time 1788225129.767125
-```
-
-— which is Gazebo's clock and the machine's clock in the same sentence.
+`tool_manager`, for a reason of its own — it publishes TF, and the chain breaks
+at its joint on any other clock. That one is written up in
+`tool_manager/README.md`, beside the code it constrains.
 
 **Application** is doing work in that sentence. The layer underneath sets
-`use_sim_time` as well, and is right to: `move_group` and RViz take it in
-`sim_gazebo/launch/sim_moveit.launch.py`, `robot_state_publisher` and the
-Gazebo-side RViz in `gazebo.launch.py`. Those nodes are part of the simulator
-rather than users of it, and the parameter turning up on `move_group` is not a
-node somebody forgot to fix. The rule below is about the application layer
-only.
+`use_sim_time` as well, and is right to: `move_group`, `robot_state_publisher`
+and RViz are part of the simulator rather than users of it, so the parameter
+turning up on `move_group` is not a node somebody forgot to fix.
 
 The rule is that **a node that does not deal with the simulator directly does
-not need its clock**. `route_manager`, `mode_manager`, `input_router` and
-`system_watchdog` all run on the wall clock. It is not a free setting: measured
-with the arm standing still, `/clock` at 200 Hz costs about 40 points of a core
-per rclpy node subscribed to it, whether or not that node does anything with the
-time.
+not need its clock**, and it is not a free setting: every subscriber to `/clock`
+pays for it whether or not it does anything with the time. The two rates, the
+measurement and the roster of which node carries which clock are in
+[`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two clocks*.
 
 Here it is earned. Everything this node hands to Gazebo or waits on from it runs
 on simulation time — the `FollowJointTrajectory` goals, the MoveIt plans, the

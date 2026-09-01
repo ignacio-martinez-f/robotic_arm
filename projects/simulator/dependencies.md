@@ -234,7 +234,10 @@ asks which peripherals to start. Note also that `joy_node` is started by
 ## The external tree
 
 Taught routes, the tool library and the pad's profiles are runtime data rather
-than code, so they live **beside** the repo, not inside it:
+than code, so they live **beside** the repo, not inside it. This is the page
+that draws the whole layout, and `projects/simulator/README.md` links here
+instead of redrawing it: a shape copied into every document that mentions it is
+one more thing to keep the same.
 
     <umbrella>/robotic_arm/            <- this repo
     <umbrella>/robotic_arm_external/   <- runtime data
@@ -405,7 +408,12 @@ the machine that has it,
 
 or carry a bundle across — `git bundle create arm.bundle --all` there,
 `git clone arm.bundle robotic_arm` here. Both give a real repository with its
-history: measured on this machine the clone is 23 MB and the bundle 3.8 MB.
+history: measured here the bundle is 3.8 MB and the clone made from it 11 MB,
+which is the number `README.md` quotes for the same operation. Cloning by local
+path on the machine that already holds the repo is the one case that measures
+differently — 23 MB, because git hardlinks the object store instead of sending a
+fresh pack, so it inherits the original's 17 MB `.git`. That is not the size you
+will see on the machine you are setting up.
 
 If instead you copy the working tree by hand (`scp -r`, a USB stick), **delete
 `projects/simulator/ros2_ws/build/`, `install/` and `log/` before anything
@@ -432,13 +440,14 @@ path is still a string.
 What it costs, measured here with `du -sh`: `build/` 218 MB, `install/` 16 MB,
 and `log/` one directory per colcon invocation at up to 1.7 MB each — the 340
 of them accumulated on this machine add up to 75 MB. Call it 300 MB of build
-output on top of a 23 MB checkout. The apt side is the larger bill by far:
+output on top of an 11 MB checkout. The apt side is the larger bill by far:
 summing `Installed-Size` out of `/var/lib/dpkg/status` over the 1734 packages of
-that dependency closure that are actually installed here gives 4.6 GB, of which
-the 417 `ros-jazzy-*` ones account for 563 MB and `/opt/ros/jazzy` measures
-644 MB on disk. Most of the remainder is the X, Qt and Python a desktop Ubuntu
-already has, so what it *adds* to a desktop install is far less than 4.6 GB —
-but on a bare server or a container image, budget for the whole of it.
+that dependency closure that are actually installed here gives **4.5 GiB**, of
+which the 417 `ros-jazzy-*` ones account for 563 MiB and `/opt/ros/jazzy`
+measures 644 MiB on disk. Most of the remainder is the X, Qt and Python a
+desktop Ubuntu already has, so what it *adds* to a desktop install is far less
+than that — but on a bare server or a container image, budget for the whole of
+it.
 
 ### 3. The external tree — optional
 
@@ -458,12 +467,19 @@ bench too.
 ### 4. Start it
 
 ```bash
+cd ~/arm/robotic_arm
 ./scripts/simulator/launch_simulator.sh --gui      # or --ambos, --mando, --ninguno
 ```
 
-It sources ROS and the workspace itself, and it locates them from its own path,
-so it runs from any directory. If the workspace is not built it says so and
-stops rather than half-starting.
+The `cd` is not decoration: step 2 ends inside `ros2_ws`, and from there the
+relative path above answers `No such file or directory`. Step 3 opens with the
+same line precisely so that skipping it — and it is skippable — changes nothing
+here. The *script* itself does run from anywhere: it sources ROS and the
+workspace by locating them from its own path (`SCRIPT_DIR`, then `REPO_ROOT` two
+levels up), never from the working directory, so an absolute path to it works in
+any shell. It is only the relative form typed above that assumes the repo root.
+If the workspace is not built the launcher says so and stops rather than
+half-starting.
 
 **`--gui` and `--ambos` want a graphical session logged in on THAT machine and a
 usable OpenGL stack.** Two separate requirements, and both are easy to miss from
@@ -488,17 +504,30 @@ a terminal:
 Neither applies to `--ninguno`, and `--ninguno` is not a degraded mode: it
 starts the entire system minus the two peripherals, and the launcher's own menu
 says what it is for — *"para mandar ordenes desde otro sitio: ssh, HTTP..."*.
-Gazebo is started headless unless you ask for its window with `--con-ventana`
-(`gz_args:="-s -r -v1 arm_world.sdf"`), and `arm_world.sdf` declares no camera
-and no lidar and loads no `Sensors` system — its only plugins are `Physics`,
-`Contact`, `SceneBroadcaster` and `UserCommands` — so the physics server renders
-nothing and asks for no GL at all. Over ssh, `--ninguno` is the option.
+Gazebo is started headless — `gz_args:="-s -r -v1 arm_world.sdf"`, and the `-s`
+there is *server only* — unless you ask for its window with `--con-ventana`,
+which passes no `gz_args` at all and lets `sim_moveit.launch.py` fall back to
+its own, the one that brings the window up. And `arm_world.sdf` declares no
+camera and no lidar and loads no `Sensors` system — its only plugins are
+`Physics`, `Contact`, `SceneBroadcaster` and `UserCommands` — so the physics
+server renders nothing and asks for no GL at all. Over ssh, `--ninguno` is the
+option.
 
 ### 5. Check that it came up
 
 The launcher already waits for `move_action` to appear before it starts the
-application layer, and gives up after two minutes with the tail of the log. Once
-it returns, in any shell:
+application layer, and gives up after two minutes with the tail of the log. Then
+it prints
+
+    Todo arriba. Ctrl+C para cerrar el vigilante; el resto sigue en marcha.
+
+and **does not come back**. Its last line runs `system_watchdog` in the
+foreground, so on a machine that had nothing up — which is the machine this page
+is written for — the prompt stays taken for as long as the watchdog lives. That
+is not a hang. Either leave that terminal alone and open a second one for
+everything below, or press Ctrl+C there, which closes the watchdog and nothing
+else: Gazebo, MoveIt and the application layer stay up, and the prompt comes
+back. In whichever shell you end up with:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -520,8 +549,12 @@ and, from the layers beneath them, `/move_group`, `/robot_state_publisher`,
 `arm_controller` are the two top-level keys `sim_gazebo/config/controllers.yaml`
 hangs its parameters under, and those parameters only reach anything because the
 nodes carry exactly those names; `joint_state_broadcaster` is the name its
-spawner is called with. `--gui` adds `/barc_gui` and `/sim_translator`,
-`--mando` adds `/gamepad_driver` and `/joy_node`. The two
+spawner is called with. `--gui` adds `/barc_gui`, `/sim_translator` and
+`/barc_gui_vista` — that third one is the interface's own second node, built by
+its embedded 3D view because `rviz_common::ros_integration::RosNodeAbstraction`
+makes its own node and will not take one already running (`barc_gui/src/vista.cpp:85`),
+so one interface answers to two names. `--mando` adds `/gamepad_driver` and
+`/joy_node`. The two
 `controller_manager spawner` processes exit once they have done their job, so
 their absence is normal.
 
@@ -543,8 +576,14 @@ up at any moment, and everything every node said is in `/tmp/arm_launch.log`.
 ### 6. Stop it
 
 ```bash
+cd ~/arm/robotic_arm
 ./scripts/simulator/stop.sh
 ```
+
+Same terminal as step 5 — the second one, or the launcher's own once Ctrl+C has
+given the watchdog back. The launcher's terminal cannot be typed into before
+that, and the `cd` is here for the same reason as in step 4: the path is
+relative to the repo root.
 
 `launch_simulator.sh` starts nothing that is already up and kills nothing, ever
 — `stop.sh` is the only thing that brings the *system* down. `stop_gui.sh` is

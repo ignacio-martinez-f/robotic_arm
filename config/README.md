@@ -35,15 +35,11 @@ which is why the scripts that read them are `#!/bin/bash`.
 ## What a clone has to set here
 
 Setting a machine up is not this file's recipe, and it should not be read as
-one. The sequence that goes from a bare Ubuntu 24.04 to a moving arm — the `apt`
-line, `scripts/bootstrap.sh`, the build, the launch, in the order they have to
-happen — lives in one place, and only there:
+one. The sequence that goes from a bare Ubuntu 24.04 to a moving arm lives in
+one place, in the order the steps have to happen in:
 [`projects/simulator/dependencies.md`](../projects/simulator/dependencies.md),
-section **"From nothing to a moving arm"**. Keeping a second copy of those steps
-here is how two files end up disagreeing about something as small as whether
-`scripts/bootstrap.sh` is run before the build or after it — both work, and a
-reader who has hit one order and then the other has no way to tell that. Below
-is only the part of the job that lands in `config/`.
+section **"From nothing to a moving arm"**. Not summarised here. Below is only
+the part of the job that lands in `config/`.
 
 **Test bench.** Two files to edit and one command to run, because network values
 have to reach the firmware build config as well as the launcher:

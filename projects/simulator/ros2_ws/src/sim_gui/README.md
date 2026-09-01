@@ -1,9 +1,11 @@
 # sim_gui — EN RETIRADA, se sustituye por `barc_gui` (C++)
 
-**This package is being replaced and must not survive the port.** It stays only
-so that there is a working interface while `barc_gui` is written; when that one
-runs, this one comes out of the repository. Leaving it would ship an obsolete,
-incomplete second GUI that nobody maintains.
+**This package is being replaced and must not survive the port.** `barc_gui` is
+already the interface `launch_simulator.sh` opens by default; this one only
+comes up if you ask for it with `--gui-vieja`. It stays until the last thing
+anybody still wants from it has a home in C++, and then it comes out of the
+repository. Leaving it in would ship an obsolete, incomplete second GUI that
+nobody maintains.
 
 ## Why the port
 
@@ -34,11 +36,17 @@ reports rather than echoes, it commands only through `input_router`, the stop is
 global and never disabled, alarms are counted from the system's own list, the
 name comes from `deployment`, and every visible string lives in one table.
 
-**Eleven of the twelve test suites do not care**: they drive the system over ROS
-and never import this package. Only `test_i18n.py` reaches inside, and its
-replacement belongs in Qt Test — which gains what the Python version could only
-approximate, since it can post real mouse and wheel events instead of calling
-the handlers by hand.
+**Nothing in the workspace tests this package**, and nothing new should: the
+only checks that ever reached inside it were the ones on the string table, and
+they have been ported. They are now `barc_gui/test/test_textos.cpp` and
+`barc_gui/test/test_claves.cpp`, which is where a fix to either belongs. The
+pair also catches what the Python one never looked for: a key the code asks for
+and the table does not have compiles, runs, and paints `<lienzo_aparte?>` in the
+window for days — which is how that check came to exist.
+
+What is left here is `textos.py`'s own `comprobar()` at the bottom of the file.
+**Nothing calls it** — it is the original of the check that now lives in
+`barc_gui`, and it goes out with the package.
 
 ---
 
@@ -86,7 +94,7 @@ afternoons already.
 | Topic | For |
 |-------|-----|
 | `/system_state` | The mode, the alarm, the permissions, the link, the working frame. |
-| `/ui/event_log` | The log panel. Six nodes publish here. |
+| `/ui/event_log` | The log panel. Every node that acts publishes here — seven of them today; the GUIs only read. |
 | `/node_heartbeat` | Who is alive, behind the advanced toggle. **Shown, never judged.** |
 | `/active_alarms` | Every condition standing, for the count and the bubble. |
 | `/joint_states` | The joint readout. **Position only** — see below. |
@@ -261,25 +269,27 @@ to `input_router`, and a second copy here would go stale in silence, offering a
 withdrawn order or hiding a new one. What you type is sent as it is, and if it
 does not exist the reason lands in the log. Up and down walk the history.
 
-## The 3D view: RViz2, inside this window
+## The 3D view: RViz2, in a window beside this one
 
-**RViz2 has no Python bindings.** `rviz_common` is C++ and there is nothing in
-`site-packages`, so the ROS 1 route — embedding `librviz` as a Qt widget — does
-not exist here. What does work, measured on this machine, is reparenting its X
-window into a Qt container: `QWindow.fromWinId` plus `createWindowContainer`.
+**It is not embedded, and the placeholder says so** instead of faking a
+container that never fills. `Lienzo` launches `rviz2 -d <config>` next to the
+window and owns the process; the canvas keeps the grey panel and a line saying
+the view is elsewhere. Pretending otherwise would leave an operator waiting for
+a picture in a frame that was never going to draw one.
 
-**Verified against the X window tree, not a screenshot.** `widget.grab()` only
-paints what Qt paints, and an embedded window draws natively — so the container
-photographs blank whether or not the embedding worked. The check that means
-anything is:
+The three routes and what each cost are the table at the top of this file. The
+one that got tried longest was reparenting the X window — `QWindow.fromWinId`
+plus `createWindowContainer` — and a healthy window manager pulls it straight
+back out.
 
-```
-Parent window id: 0xa0000d "BARC Sim"
-```
+**A screenshot cannot tell you whether that worked, which is why the wrong
+answer lasted an afternoon.** `widget.grab()` paints only what Qt paints, and an
+embedded X window draws natively, so the container photographs blank whether the
+embedding took or not. The check with any meaning is the X window tree, read
+while the session is healthy — not an image of the frame.
 
-**The window is found by PID, not by title.** The launcher can open an RViz of
-its own, and matching on the name would drag somebody else's window in here and
-leave it hostage inside this one.
+Getting the view genuinely inside the frame is what the C++ port is for; in
+`barc_gui` it is an `rviz_common::RenderPanel` and there is no second window.
 
 **Why RViz and not the Gazebo window.** This is the same view on the bench.
 Gazebo is the stand-in for looking at the real arm and does not exist there;
@@ -291,9 +301,9 @@ poses. That is not about saving space: an RViz that could command would be a
 second hand on the arm with nothing arbitrating between them, which is the one
 thing this system is built to avoid.
 
-**If RViz does not come up** — not installed, fails to start, takes too long —
-the placeholder stays and the window works exactly as before. Looking at the arm
-is a convenience; the state and the stop do not depend on it.
+**If RViz does not come up** — not installed, `embed_rviz` false, or the config
+file missing — nothing is reported and the window works exactly as before.
+Looking at the arm is a convenience; the state and the stop do not depend on it.
 
 **It is released on every exit path.** `closeEvent` covers the X and File →
 Quit, but not `app.quit()` — which is how the screenshot mode leaves — so the
@@ -380,34 +390,33 @@ brings down.
 **The script is launched detached** (`start_new_session`). Without it, a script
 whose first job is to kill its own parent dies halfway through doing it.
 
-## Phases
+## It stopped at phase one
 
-| | |
-|---|---|
-| **1 — this one** | Shell, state header, alarm banner with its remedy, log, estop |
-| 2 | Jog: frame, step, six axes, three rotations, six joints, home |
-| 3 | Routes: catalogue, run, transport, progress |
-| 4 | Teach and edit |
-| 5 | Tool, and the pad's bindings tab |
-| 6 | Diagnostics: node health, simulated faults |
+Shell, state header, alarm banner with its remedy, log and estop — and one
+ribbon tab, Estado (`main_window.py`, the single `addTab`). Jog, routes, teach,
+tool and diagnostics were the phases after it, and they are being built in
+`barc_gui` instead; that package's README carries the current list and says
+which panels are still placeholders.
 
-Phases 1 to 4 are the milestone: with those the GUI replaces the terminal for a
-normal session.
+**So nothing new is added here.** A panel written in this window is a panel
+written twice, and the second copy is the one nobody remembers to change.
 
-## If you are extending this
+## If you are extending something in here anyway
 
-**To add a tab**: build the widget and `_ribbon.addTab(...)`, then add its
-title to `retraducir()`. Fill it from `_on_state` or from a new subscription —
-never from a button handler.
+Only for a fix to what already exists — the rules below are what the port kept,
+so breaking one here breaks the same thing there.
+
+**Nothing is painted from a button handler.** Fill a widget from `_on_state` or
+from a subscription; pressing a button changes nothing on screen.
 
 **To add any visible string**: give it a key in `textos.py` with both languages,
 and read it through `t("clave")`. A literal in a widget is a string that stays
 Spanish in English and that nothing will catch until somebody switches.
 
-**To add a command**: it must already exist in `input_router`'s vocabulary. If
-it does not, add it *there*. Calling `mode_manager` or `motion_controller` from
-here would put a second hand on the arm with nothing arbitrating between them,
-which is the one thing that must not happen.
+**Every command goes through `input_router`'s vocabulary.** Calling
+`mode_manager` or `motion_controller` from here would put a second hand on the
+arm with nothing arbitrating between them, which is the one thing that must not
+happen.
 
 **Do not cache system state.** Every copy is a second source of truth, and the
 screen will eventually show its copy instead of the machine.

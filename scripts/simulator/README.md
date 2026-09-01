@@ -7,17 +7,16 @@ interface, and in what order they get touched.
 
 Every script resolves its paths from its own location (`${BASH_SOURCE[0]}` →
 `SCRIPT_DIR` → `REPO_ROOT`), so the folder works from any checkout: there is no
-path to the repo, and no hard-coded home directory, anywhere in it. What *is*
-written down literally is `/opt/ros/jazzy`, in the five scripts that source ROS
-— a ROS installed somewhere else means editing those five — and the log,
-`/tmp/arm_launch.log`. The one file that does need a full absolute path, the
-desktop entry, is generated rather than stored — see the last row.
+path to the repo, and no hard-coded home directory, anywhere in it. Two literals
+are written down all the same — `/opt/ros/jazzy` and `/tmp/arm_launch.log` — and
+both are dealt with below. The one file that does need a full absolute path, the
+desktop entry, is generated rather than stored: see the last row.
 
 ## The seven files
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_simulator.sh` | by hand, or from the desktop entry | Brings up Gazebo + MoveIt (waiting for `move_action` to appear, up to 2 min), then `mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`, then the peripherals you asked for, and finally `system_watchdog` **in the foreground**. Skips whatever is already running, checks each node again after starting it, and closes by naming the ones that are not there. `--estado` reports and exits without starting anything. |
+| `launch_simulator.sh` | by hand, or from the desktop entry | Brings up Gazebo + MoveIt (waiting for `move_action` to appear, up to 2 min), then `mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`, then the peripherals you asked for, and finally `system_watchdog` **in the foreground**. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: peripherals, application layer, Gazebo, MoveIt. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** and exits non-zero if anything survived. |
 | `stop_gui.sh` | from the interface's close dialog ("This window only"); by hand | Closes `barc_gui` / `sim_gui` and `sim_translator`, and nothing else. Gazebo, MoveIt, the application layer and the watchdog keep running: closing a screen does not stop an arm. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more. The arm does not move because of it. |
@@ -100,71 +99,71 @@ The launcher does not leave you to work out *which* node to look for, either.
 Starting something in the background says nothing about whether it survived: a
 missing dependency or a mistyped parameter kills the process in the first second
 and the `&` is none the wiser. So each node is checked again once it has been
-started, and whatever is still not visible is checked a second time at the very
-end, when the margins of everything launched after it have gone by too — a slow
-node is not a dead one. The closing count names what is missing:
+started — and then, at the very end, the whole roll call is taken afresh.
+
+Both halves of that matter. Whatever was still not visible at its own margin
+gets a second look once the margins of everything launched after it have gone by
+too, because a slow node is not a dead one. And whatever *was* visible gets
+looked at again as well, because it was seen at its own margin and nothing had
+checked on it since: `mode_manager` goes first and is looked at two seconds after
+it is started, which on a full launch leaves it the twenty seconds of everybody
+else's margins to die in with nobody watching. The closing count is what that
+second roll call prints:
 
 ```
-Levantados:  mode_manager input_router motion_controller sim_translator
+Levantados:  input_router motion_controller sim_translator
 Ya estaban: simulador
 
    NO ARRANCARON: barc_gui
    Se lanzaron y no aparecieron, ni con los margenes de los demas
    por delante. El motivo esta en el log de este lanzamiento:
       /tmp/arm_launch.log
+
+   ARRANCARON Y SE CAYERON: mode_manager
+   Se les vio en pie al vencer su margen y ya no estan: se murieron
+   mientras se levantaba el resto. Los arranco este lanzamiento, asi
+   que lo que dijeron al morir SI esta en el log:
+      /tmp/arm_launch.log
 ```
 
-`NO ARRANCARON` is what the launcher started and never saw. `SE CAYERON POR EL
-CAMINO` is the other half: nodes that were already up when it began, which it
-therefore did not touch and does not relaunch — their reason is *not* in this
-log, because something else started them. With either list non-empty the last
-line stops saying `Todo arriba`, because it would not be true.
+There are three of those headings, and the reason they are three rather than one
+is that the cures differ:
 
-The point of the distinction is that the two have different cures. Something
-that never started is a problem with that node; something that fell while the
-rest was coming up was already running from an earlier launch, and the way back
-is `stop.sh` and a clean run.
+| Heading | What happened | Where the reason is written |
+|---------|---------------|-----------------------------|
+| `NO ARRANCARON` | this launch started it and never saw it at all | `/tmp/arm_launch.log` |
+| `ARRANCARON Y SE CAYERON` | this launch started it, saw it, and it died while the rest was coming up | `/tmp/arm_launch.log` |
+| `SE CAYERON POR EL CAMINO` | it was already up when the launch began, so it was neither touched nor relaunched — and it is gone by the end | not here: whatever started it earlier has it |
 
-## A node is recognised by `/lib/<package>/`, never by its name
+The first two are a problem with that node, and this log is the account of it.
+The third is not: that process belongs to an earlier launch, this log was
+truncated at the start of *this* one, and the way back is `stop.sh` and a clean
+run. With any of the three lists non-empty the last line stops saying `Todo
+arriba`, because it would not be true.
 
-`pgrep -f` and `pkill -f` match against the **complete command line**, and in ROS
-the name of one node appears inside the command line of others. The watchdog is
-launched like this:
+The same roll call decides the watchdog's list of optional nodes a few lines
+later, from the same look at the machine, so the two cannot disagree — a
+peripheral that died late is missing from that list *and* missing from
+`Levantados`, rather than absent from one and announced by the other on the same
+screen.
 
-```
-ros2 run system_watchdog system_watchdog --ros-args \
-    -p optional_nodes:=[route_manager,tool_manager,sim_gui]
-```
+## What the other five get from `nodos_comun.sh`
 
-Searching for `route_manager` finds the watchdog. Two consequences, both bad:
-killing by that pattern takes the watchdog down — restarting the application
-layer would kill precisely the node that checks whether the layer comes back —
-and asking by that pattern answers "yes, already running" when `route_manager`
-does not exist, so the launcher skips it.
+Four functions — `esta_activo`, `cuantos_activos`, `esta_activo_sim`,
+`matar_nodo` — and the patterns they match on. One rule holds all four up: **a
+node of this repo is recognised by its install path, `/lib/<package>/`, and
+never by its name.** In ROS the name of one node turns up inside the command
+line of another: the watchdog is started with
+`-p optional_nodes:=[route_manager,tool_manager,sim_gui]`, so a search for
+`route_manager` finds the watchdog. Both mistakes that follow are silent —
+killing by name takes down the very node that was there to see whether the layer
+came back, and asking by name answers "already running" for something that is
+not there. Gazebo and MoveIt come out of no package of this repo, so they carry
+patterns of their own, with the server and the window kept apart.
 
-What does distinguish them is the installation path each node runs from:
-
-```
-.../install/route_manager/lib/route_manager/route_manager
-```
-
-`/lib/<package>/` appears only in that node's own line, never inside somebody
-else's parameter list. The `ros2` wrapper is caught separately, with the verb in
-front (`ros2 run <pkg>`, `ros2 launch <pkg>`), which does not appear inside a
-parameter list either — hence the third argument of `matar_nodo`, which is `run`
-or `launch` depending on how the node was started.
-
-This is the easiest thing in the folder to break while "simplifying". Do not
-replace it with a bare name.
-
-Gazebo and MoveIt get their own patterns (`PATRON_GAZEBO`, `PATRON_MOVEIT`)
-because they do not come out of a package of this repo. The Gazebo server and
-its window are two more patterns again, `PATRON_GZ_SERVIDOR` and
-`PATRON_GZ_VENTANA`, each with two spellings: launched on their own they appear
-as `gz sim -s` / `gz sim -g`, and launched together by the launch file they
-appear as child processes `gz sim server` / `gz sim gui`. `gz sim` on its own
-matches both, so with that pattern you cannot ask whether the window is open
-without being told yes because the server is.
+The file's header has the reasoning behind each pattern, worked example by
+worked example, and it is the piece of this folder most easily broken while
+tidying: never swap a path pattern for a bare name.
 
 ## stop.sh reaches outside this repo
 
@@ -232,27 +231,22 @@ put Gazebo's own window, and a server without a window costs noticeably less
 machine. `--con-ventana` passes no `gz_args` at all and lets the launch file's
 default win; `gazebo_gui.sh` is the other way to get the window, later.
 
-**Only `motion_controller` is given `use_sim_time` from the command line.** A
-node that does not deal with the simulator directly has no reason to carry its
-clock. `motion_controller` coordinates the two clocks, and `tool_manager` needs
-it because it publishes TF — put it on the wall clock and `base_link->tcp` stops
-resolving, with `Lookup would require extrapolation into the past`. Everything
-else runs on the wall clock on purpose, and this is not free to get wrong:
-`route_manager/launch/route_manager.launch.py` records the measurement, 49.6 % of
-a core spent listening to `/clock` and nothing else, arm standing still.
+**Only `motion_controller` is given `use_sim_time` from the command line**, and
+`tool_manager` gets it from its own launch file because it publishes TF. Nothing
+else carries the simulated clock, and that is not free to get wrong: what it
+costs is in
+[`../../projects/simulator/README.md`](../../projects/simulator/README.md),
+*What it costs to run*, and in `route_manager/launch/route_manager.launch.py`
+beside the node it was measured on.
 
-**The interface opens on the machine's own screen.** Before starting anything the
-launcher exports `DISPLAY=:0`, `QT_QPA_PLATFORM=xcb`, and hunts down
-`XAUTHORITY` by taking the newest `$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*`.
-That file is created by GNOME's compositor and its suffix changes with every
-graphical login, which is why it is discovered rather than written down.
-
-Only `DISPLAY` steps aside when it already has a value (`${DISPLAY:-:0}`);
-`XAUTHORITY` is replaced unconditionally whenever a local cookie exists. So over
-`ssh -X` the forwarded display survives but the credentials for it do not, and
-the window fails to authenticate against it. In practice `--gui` opens the
-window on the machine, not on your terminal — and it needs a graphical session
-logged in there.
+**The interface opens on the machine's own screen, never on your terminal.**
+Before starting anything the launcher exports `DISPLAY=:0`,
+`QT_QPA_PLATFORM=xcb`, and replaces `XAUTHORITY` with the newest
+`$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*` — GNOME's cookie, whose suffix changes
+with every graphical login, which is why it is discovered rather than written
+down. So `--gui` needs a graphical session logged in on that machine, and
+`ssh -X` is not a way to get one: `projects/simulator/dependencies.md`, step 4,
+has the shape that failure takes.
 
 **The watchdog's list of optional nodes is built from what is actually running**
 at the end of the launch, not from what you asked for — a node that was requested
@@ -311,12 +305,11 @@ running, and `stop.sh` is still the way to bring them down.
 ## On a machine that has never run this
 
 **The install recipe lives in `projects/simulator/dependencies.md`, section "From
-nothing to a moving arm".** Follow it there: the `apt` line — which is the part
-no reading of these scripts can give you — where to put the repo so the external
-tree lands beside it, `bootstrap.sh`, the build, the launch, the stop, in the
-order they have to happen in. An order written down in two places drifts apart:
-this side had the build and `bootstrap.sh` the wrong way round, which is why it
-is a pointer now and not a second list.
+nothing to a moving arm".** Follow it there, start to finish: it opens with the
+`apt` line — the part no reading of these scripts can give you — and does not
+stop until the system is up, checked node by node, and brought down again. Not
+repeated here, not even as a summary: an order written in two places drifts
+apart, and a pointer cannot.
 
 Three facts that belong to this folder rather than to that recipe:
 
