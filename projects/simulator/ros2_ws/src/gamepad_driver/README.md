@@ -278,7 +278,20 @@ instance. The `label` is what the GUI shows; it falls back to the action name.
 ## If you are extending this
 
 **To support a different pad**: change `BUTTONS` and the `AXIS_*` constants.
-Everything above them is written in terms of names, not indices.
+They sit together at the top of `gamepad_driver_node.py`, above the class, and
+nothing below them indexes `msg.axes` or `msg.buttons` by number — every use goes
+through a name. Two facts about this pad are *not* indices and need looking at as
+well: `_tick` asks for `AXIS_LX` with `invert=True` because this one reports the
+left stick's X backwards, and `_trigger` assumes the `+1` at rest / `-1` pressed
+convention described above.
+
+**One of each table, and no more.** `BUTTONS`, `SPACES`, `SPEEDS`,
+`PROFILE_FOR_MODE`, `ALWAYS_ALLOWED` and `DEFAULT_PROFILES` are each written
+exactly once. Python keeps the *last* assignment to a module-level name, so a
+second copy further down would not be an override — it would be a trap: the copy
+you opened still looks live, editing it changes nothing, and there is no error
+and no warning to say which one the node is running. Edit them where they are; a
+second pad that wants a different layout gets its own profiles file.
 
 **To add a button**: bind it in the YAML to an action `input_router` already
 offers, with an `argument:` if that action needs one. If the action does not
