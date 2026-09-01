@@ -180,6 +180,7 @@ class InputRouter(Node):
         self.create_service(TriggerAction, "~/ui_action", self._srv_action,
                             callback_group=cb)
 
+        # Still absolute -- same namespace trap as the actions below, undecided.
         self._cli = {
             "estop": self.create_client(Trigger, "/mode_manager/estop", callback_group=cb),
             "rearm": self.create_client(Trigger, "/mode_manager/rearm", callback_group=cb),
@@ -220,9 +221,18 @@ class InputRouter(Node):
         # Actions, not services: starting a route or a goal is work with a
         # duration, and the two long-running things the arm does are the two
         # that could not be asked for through this door until now.
-        self._route_cli = ActionClient(self, ExecuteRoute, "/execute_route",
+        #
+        # No leading slash on purpose. motion_controller creates both servers
+        # with relative names, so a relative name here resolves against the same
+        # namespace and the two sides travel together the day the simulator is
+        # launched inside one to hold two arms. Absolute, the servers would move
+        # under the namespace and these clients would stay pointing at the root:
+        # nothing raises, and the symptom is actions that never answer. In the
+        # default namespace this is still /execute_route and /move_to_position,
+        # which `ros2 action list` confirms.
+        self._route_cli = ActionClient(self, ExecuteRoute, "execute_route",
                                        callback_group=cb)
-        self._goal_cli = ActionClient(self, MoveToPosition, "/move_to_position",
+        self._goal_cli = ActionClient(self, MoveToPosition, "move_to_position",
                                       callback_group=cb)
 
         self._log(EventLog.LEVEL_INFO,
