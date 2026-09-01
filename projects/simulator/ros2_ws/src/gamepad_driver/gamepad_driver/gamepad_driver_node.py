@@ -53,6 +53,7 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPo
 from sensor_msgs.msg import Joy
 
 from sim_common.heartbeat import Heartbeat
+from sim_common.rutas import external_path
 from sim_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog,
                                 JogStep, SystemState)
 from sim_interfaces.srv import TriggerAction
@@ -579,13 +580,21 @@ class GamepadDriver(Node):
 
 
     def _resolve_profiles(self, param):
+        """The parameter, then ARM_CONTROLLER_PROFILES, then the external tree.
+
+        The env var stays ahead of the tree so a second pad can be tried against
+        its own bindings without editing a launch file. The tree is last because
+        it is where the file an operator actually edits lives, and asking
+        sim_common for it -- rather than writing the path out here -- is what
+        keeps this node and the two launch files naming the same directory on a
+        machine that is not this one.
+        """
         if param:
             return os.path.abspath(os.path.expanduser(param))
         env = os.environ.get("ARM_CONTROLLER_PROFILES")
         if env:
             return os.path.abspath(os.path.expanduser(env))
-        return os.path.expanduser("~/tesis_robotic_arm/robotic_arm_external/"
-                                  "simulator/controller_profiles.yaml")
+        return external_path("simulator", "controller_profiles.yaml")
 
 
     def _load_profiles(self):
