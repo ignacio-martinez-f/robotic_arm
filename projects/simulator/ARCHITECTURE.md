@@ -81,6 +81,17 @@ with neither of them, and that is not a debugging convenience: an installation
 with no screen that takes its orders over ssh wants no GUI and no pad, and the
 door is what makes that the same system rather than a second one.
 
+That is a claim with something behind it, and not a slogan: the door is a
+service that takes two strings, so a shell is a peripheral like any other.
+
+```sh
+ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+  "{action: 'home', argument: ''}"
+```
+
+The whole vocabulary, and what to read to learn whether the arm actually got
+there, is in the simulator README under *Commanding it with no screen*.
+
 ```
    barc_gui ----.                          Neither peripheral can reach
                 |  TriggerAction           mode_manager or motion_controller.
@@ -329,10 +340,11 @@ at: `sim_gazebo/worlds/arm_world.sdf` (`max_step_size` 4 ms, so `/clock` ticks a
 
 These are the figures at those two rates, measured on this machine at rest: arm
 parked, no GUI and no pad, and with `route_manager` still on simulated time —
-the one node in the table that has moved to wall time since. The comment above
-`update_rate` in `sim_gazebo/config/controllers.yaml` keeps the same numbers
-beside the parameter that produced them, which is where to look if this page and
-the code ever disagree:
+the one node in the table that has moved to wall time since, and nothing has been
+re-measured since it did. The comment above `update_rate` in
+`sim_gazebo/config/controllers.yaml` keeps the same numbers beside the parameter
+that produced them, which is where to look if this page and the code ever
+disagree:
 
 | Process | Core % |
 |---|---|
@@ -400,15 +412,19 @@ launches on top of what is already running: two `motion_controller` do not
 fail, they fight, and the symptom looks nothing like the cause. To restart
 something you take it down first, with `stop.sh`.
 
-1. **Gazebo + MoveIt** — `ros2 launch sim_gazebo sim_moveit.launch.py`. The
-   script then blocks until `ros2 action list` shows `move_action`, up to two
-   minutes. Headless by default (`gz_args:="-s -r -v1 arm_world.sdf"`): the 3D
-   view lives inside the interface, and the server alone costs far less machine.
+1. **Gazebo + MoveIt** — `ros2 launch sim_gazebo sim_moveit.launch.py
+   rviz:=false`. The script then blocks until `ros2 action list` shows
+   `move_action`, up to two minutes. Headless by default
+   (`gz_args:="-s -r -v1 arm_world.sdf"`): the 3D view lives inside the
+   interface, and the server alone costs far less machine.
 2. **`mode_manager`** — *who publishes the state first, who consults it after.*
    Everything downstream refuses to act without a `SystemState`, because no
    authority has to mean no motion rather than free motion.
 3. **`tool_manager`**, then **`route_manager`** — the two optional stores, up
-   before anything can ask them for a tool or a route.
+   before anything can ask them for a tool or a route. `tool_manager` is started
+   with `fitted_tool:=ar4_gripper`, so the arm is wearing the gripper from the
+   start and a bare flange is what you have to ask for: `--sin-herramienta`
+   skips the node, an empty `set_tool` removes the tool from a node that is up.
 4. **`input_router`** — the door, open once there is something behind it.
 5. **`motion_controller`**, with `-p use_sim_time:=true`.
 6. **The peripherals** that were asked for: `gamepad_driver`, then

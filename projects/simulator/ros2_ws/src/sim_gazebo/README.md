@@ -41,12 +41,51 @@ ros2 launch sim_gazebo gazebo.launch.py gz_rviz:=true                       # + 
 ros2 launch sim_gazebo gazebo.launch.py gz_args:="-s -r -v1 arm_world.sdf"  # headless
 ```
 
-Command a pose:
+### Commanding a pose, with nothing above Gazebo
+
 ```
 ros2 topic pub --once /arm_controller/joint_trajectory trajectory_msgs/msg/JointTrajectory \
 '{joint_names: [joint_1,joint_2,joint_3,joint_4,joint_5,joint_6],
   points: [{positions: [0.8,0.5,0.6,0.0,0.7,0.0], time_from_start: {sec: 3}}]}'
 ```
+
+This hands a trajectory straight to the `JointTrajectoryController`, and that
+is the point of it: the shortest way to find out whether the model, the
+controllers and the physics are alive, without needing anything else in the
+repository to work. Under `gazebo.launch.py` nothing else is commanding at
+all; under `sim_moveit.launch.py`, `move_group` commands only while a plan is
+executing, so between plans this is still the only voice.
+
+**Stop using it the moment the application layer is up.**
+`scripts/simulator/launch_simulator.sh` starts `mode_manager`,
+`motion_controller` and `input_router`, and from then on this publish is a
+second commander on the same controller:
+
+- `motion_controller` is the only node in the workspace holding a
+  `FollowJointTrajectory` client, and `mode_manager` is what decides whether
+  motion is allowed at all. This publish goes round both, so the arm moves
+  with the system in IDLE and with the e-stop latched.
+- Nothing between this topic and the joints has ever heard of the stop, and
+  that is deliberate rather than an oversight. From this package's directory,
+  `grep -rni estop urdf/ launch/ config/ worlds/` returns nothing: the model,
+  the launch files, the controller config and the world know how to move
+  joints and nothing else, and the safety lives in the layer above. Name the
+  four directories rather than grepping `.` — this README says `estop`
+  repeatedly, so a grep over the whole package answers with the very sentence
+  claiming there is no match. There is no second line of defence down here to
+  catch the publish.
+- Two commanders on one controller do not announce themselves. It is the same
+  failure `launch_simulator.sh` warns about for a duplicate
+  `motion_controller`: they do not fail, they fight, and the symptom looks
+  nothing like the cause.
+
+Once the whole system is up, the way in is `input_router` — the one door an
+operator command comes through. The service calls that go through it are
+written out under *Commanding it with no screen* in
+[`projects/simulator/README.md`](../../../README.md) and are not repeated
+here, so there is one place to correct the day they change. The reasoning
+behind the door, and the door's own interface, are in
+[`ARCHITECTURE.md`](../../../ARCHITECTURE.md).
 
 ## The RViz argument is `gz_rviz`, and it is not a typo
 
@@ -93,3 +132,10 @@ the `package://` mesh URIs in the model. Visual and collision both point at the
 same STL files, so a route that skips this launch file — spawning into a
 hand-started `gz sim`, or a world that embeds the model — gives an arm with no
 geometry at all rather than a degraded one.
+
+The same variable also carries this package's `worlds/` directory, which is why
+every `gz_args` above can name the world as a bare `arm_world.sdf` instead of a
+path. Reproduce that route by hand, without this launch file, and the bare
+world name stops resolving too. Exporting the variable yourself before
+launching takes nothing away, though: the launch file appends whatever you had
+set to its own two entries rather than replacing it.

@@ -15,9 +15,11 @@ out of the inherited environment, by the nodes and by `launch_simulator.sh`, so
 it is the shell that runs the launcher that has to `source` the file.
 `config/README.md` covers it alongside the other two config files.
 
-After cloning, create that out-of-git tree with:
-
-    ./scripts/bootstrap.sh
+`./scripts/bootstrap.sh` lays that tree out after cloning. For the simulator it
+is a convenience and not a prerequisite: the nodes create what they need the
+first time they write, and
+[What is created for you, and what is not](#what-is-created-for-you-and-what-is-not)
+says exactly what running it buys.
 
 ## Platform
 
@@ -31,6 +33,53 @@ URDF and the meshes. A sparse checkout therefore needs
 
     git sparse-checkout set common scripts config docs projects/simulator
 
+### The step the ROS instructions call optional
+
+Install `ros-dev-tools` alongside ROS. The official Jazzy page labels that
+package **optional**; for this workspace it is not, because it is the only thing
+on that page that brings a C++ compiler:
+
+    ros-dev-tools -> ros-build-essential -> build-essential, cmake, git
+
+Nothing else in the install line below asks for one. Resolve the other eighteen
+packages' *hard* dependencies — 1854 of them on this machine —
+
+    apt-cache depends --recurse --no-recommends --no-suggests --no-conflicts \
+        --no-breaks --no-replaces --no-enhances <the other eighteen packages> \
+      | grep -oP '^[a-z0-9][a-z0-9+.-]*$' | sort -u
+
+— and `cmake`, `make`, `gcc` and even `libstdc++-13-dev` are among them, but
+`g++` is not, `build-essential` is not, and `git` is not. The C++ *headers*
+arrive without the compiler that reads them, and Ubuntu 24.04 ships no `g++` of
+its own.
+
+A desktop machine usually gets away with it, and that is exactly the trap: a
+compiler turns up as a **Recommends**, twice over and by accident.
+`python3-matplotlib` pulls `python3-fonttools`, which depends on
+`python3-scipy`, which *recommends* `g++ | c++-compiler`; `qtbase5-dev` pulls
+`tcl8.6-dev`, which depends on `dpkg-dev`, which *recommends* `build-essential`.
+Both chains vanish the moment the install runs with `--no-install-recommends`,
+or on a machine whose apt carries `APT::Install-Recommends "false"`. A compiler
+that arrives by way of a font library is not a dependency; it is luck. Nothing
+in the closure names `git` at all, in Depends or in Recommends.
+
+Without a compiler the build stops on the *first* package colcon orders
+(`colcon list --topological-order --names-only`), which is `arm_description` — a
+package that installs meshes and a URDF and compiles nothing whatsoever:
+
+    CMake Error at CMakeLists.txt:2 (project):
+      No CMAKE_CXX_COMPILER could be found.
+
+`project()` with no `LANGUAGES` clause enables C and CXX, which is why even that
+package fails, and why the message reads like a broken repository. It is not.
+Five of the fifteen packages are `ament_cmake` — `arm_description`,
+`sim_interfaces`, `barc_gui`, `sim_gazebo`, `sim_moveit_config` — and two of
+them compile C++ for real: `sim_interfaces`, through `rosidl_generator_cpp`, and
+`barc_gui`, eleven `.cpp` files against Qt5 and rviz.
+
+`git` bites one step earlier still: step 1 of
+[From nothing to a moving arm](#from-nothing-to-a-moving-arm) is a `git clone`.
+
 ## What the simulator needs
 
 Checks assume `source /opt/ros/jazzy/setup.bash`. `ros2 pkg prefix <pkg>` prints
@@ -38,6 +87,7 @@ a path when the package is there and fails loudly when it is not.
 
 | Dependency | What this project does with it | apt package | Check |
 |---|---|---|---|
+| C++ toolchain and `git` | five packages are `ament_cmake` and two of them compile C++; the tree is obtained with `git clone`. Not a hard dependency of anything else in this table — see [above](#the-step-the-ros-instructions-call-optional) | `ros-dev-tools` (brings `build-essential`, `cmake`, `git`) | `g++ --version`, `git --version` |
 | Gazebo Sim 8 (Harmonic) | the physics engine; the arm is spawned into `sim_gazebo/worlds/arm_world.sdf` | `ros-jazzy-ros-gz-sim` (pulls `ros-jazzy-gz-sim-vendor`) | `gz sim --version` |
 | `ros_gz_sim` | `gazebo.launch.py` includes its `gz_sim.launch.py`, and spawns the arm with its `create` executable | `ros-jazzy-ros-gz-sim` | `ros2 pkg prefix ros_gz_sim` |
 | `ros_gz_bridge` | exactly one bridge: `/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock`. Joint state does not come through it — it comes from ros2_control | `ros-jazzy-ros-gz-bridge` | `ros2 pkg prefix ros_gz_bridge` |
@@ -74,8 +124,16 @@ name.
 
 ## Install line
 
+`ros-dev-tools` heads the list on purpose, and it is the one entry that is not
+here for a node: it is the C++ toolchain and `git`, which nothing else in the
+line depends on and which
+[the step the ROS instructions call optional](#the-step-the-ros-instructions-call-optional)
+explains. Leave it out and the first `ament_cmake` package answers
+`No CMAKE_CXX_COMPILER could be found`.
+
 ```bash
 sudo apt install \
+  ros-dev-tools \
   ros-jazzy-desktop \
   ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-gz-ros2-control \
   ros-jazzy-ros2-control ros-jazzy-ros2-controllers \
@@ -187,6 +245,11 @@ than code, so they live **beside** the repo, not inside it:
 
 `scripts/bootstrap.sh` creates `robotic_arm_external/simulator/` (along with the
 other subprojects' directories). It is idempotent, so re-running it is safe.
+Its other two jobs — the firmware's micro-ROS component symlink, and the report
+on the micro-ROS agent, ESP-IDF and the Pico SDK — belong to `test_bench`. For
+this subproject it only ever makes that one directory, which is why
+[What is created for you, and what is not](#what-is-created-for-you-and-what-is-not)
+below can call it optional.
 
 The launch files never write that path down. They ask `sim_common/rutas.py`:
 
@@ -232,13 +295,29 @@ branch is never reached.
 
 ### What is created for you, and what is not
 
+**Running `bootstrap.sh` is optional for the simulator.** All it does here is
+make one empty directory ahead of time; every consumer makes its own the first
+time it writes, and none of them checks first:
+
+    tool_manager_node.py:160      os.makedirs(os.path.dirname(self._lib_file), exist_ok=True)
+    gamepad_driver_node.py:610    os.makedirs(os.path.dirname(self._profiles_file), exist_ok=True)
+    route_manager_node.py:314     os.makedirs(self._path, exist_ok=True)
+
+Nor does anything upstream of them test for the tree: `route_manager.launch.py`
+and `tool_manager.launch.py` ask `external_path()` for a string and pass it
+straight down as a node parameter with no `isdir()` in between, and
+`launch_simulator.sh` never mentions the external tree at all — grepping it for
+`external` comes back empty. So run `bootstrap.sh` if you would rather see the
+layout before the first save; skip it and the first taught route makes the
+directory. Nothing in this subproject breaks either way.
+
 **`tools.yaml` and `controller_profiles.yaml` are written on first run.** Both
 nodes seed a starter file if none is there, so the tool panel and the pad work
 before anyone has authored anything, and the file that appears documents its own
 format.
 
-**`routes/` is not.** `route_manager` creates the directory only when the first
-route is *saved*; on startup, a missing library folder is simply an empty
+**`routes/` is not seeded.** `route_manager` creates the directory only when the
+first route is *saved*; on startup, a missing library folder is simply an empty
 catalogue. That is quiet on purpose — a fresh install has no routes and should
 not complain — but it is also what a misconfigured `ARM_EXTERNAL_ROOT` looks
 like: an operator is told there are no routes on a machine where there plainly
@@ -273,11 +352,29 @@ included by no launch chain. Skip the key:
 With that one key skipped it reports `All system dependencies have been
 satisfied` against the list above.
 
+It is only a second opinion, and it has one blind spot worth knowing: rosdep
+resolves what the `package.xml` files declare, and no `package.xml` here
+declares a compiler — the five `ament_cmake` packages name `ament_cmake` (and
+`sim_interfaces` also `rosidl_default_generators`) and nothing else at build
+tool level. So rosdep says everything is satisfied on a machine with no `g++`,
+and the build still stops at the first package. `ros-dev-tools` is not something
+rosdep can tell you about.
+
 ## From nothing to a moving arm
 
+This is the only complete walk-through in the repo. Everywhere else that shows a
+handful of commands is a reminder for somebody who has already done this once;
+this is the page to follow on a machine that has never seen the project.
+
+### 0. Toolchain and packages
+
+ROS 2 Jazzy on Ubuntu 24.04, per the official instructions — and take
+`ros-dev-tools` with them, which that page marks optional and this workspace
+needs. Then the line from [Install line](#install-line):
+
 ```bash
-# 0. ROS 2 Jazzy on Ubuntu 24.04, per the official instructions, then:
 sudo apt install \
+  ros-dev-tools \
   ros-jazzy-desktop \
   ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge ros-jazzy-gz-ros2-control \
   ros-jazzy-ros2-control ros-jazzy-ros2-controllers \
@@ -285,36 +382,169 @@ sudo apt install \
   ros-jazzy-xacro ros-jazzy-joy ros-jazzy-joint-state-publisher-gui \
   qtbase5-dev python3-pyqt5 python3-numpy python3-yaml \
   python3-colcon-common-extensions python3-rosdep python3-pytest
+```
 
-# 1. Put the repo under an umbrella directory of your choosing. The name of the
-#    umbrella is free; what matters is that robotic_arm_external/ becomes its
-#    sibling, which is what step 2 arranges.
+### 1. Get the tree
+
+```bash
 mkdir -p ~/arm && cd ~/arm
-git clone <repo> robotic_arm        # or copy the tree; there is no remote yet
+git clone <source> robotic_arm
 cd robotic_arm
+```
 
-# 2. Create the out-of-git tree beside the repo.
-./scripts/bootstrap.sh
+The umbrella name (`~/arm` here) is free. What matters is that
+`robotic_arm_external/` ends up as a *sibling* of `robotic_arm/`, because that
+is the layout `sim_common/rutas.py` derives — see
+[The external tree](#the-external-tree).
 
-# 3. Build. NOT --merge-install (see "The external tree").
-#    The source is not optional in a fresh shell: without it every single
-#    package fails with 'Could not find a package configuration file provided
-#    by "ament_cmake"', which reads like a broken repo and is not.
+There is no remote, so `<source>` is another machine or a file. The repo's own
+`README.md` is the page that covers this; in short, either clone over ssh from
+the machine that has it,
+
+    git clone ssh://<user>@<host>/home/<user>/tesis_robotic_arm/robotic_arm robotic_arm
+
+or carry a bundle across — `git bundle create arm.bundle --all` there,
+`git clone arm.bundle robotic_arm` here. Both give a real repository with its
+history: measured on this machine the clone is 23 MB and the bundle 3.8 MB.
+
+If instead you copy the working tree by hand (`scp -r`, a USB stick), **delete
+`projects/simulator/ros2_ws/build/`, `install/` and `log/` before anything
+else.** All three are in `.gitignore`, so a clone never carries them and a hand
+copy always does — 309 MB of CMake caches and absolute paths pointing at the
+machine you copied from.
+
+### 2. Build
+
+The source is not optional in a fresh shell: without it every single package
+fails with `Could not find a package configuration file provided by
+"ament_cmake"`, which reads like a broken repo and is not.
+
+```bash
 source /opt/ros/jazzy/setup.bash
 cd projects/simulator/ros2_ws
 colcon build --symlink-install
-
-# 4. Launch. Sources ROS and the workspace itself, so no manual source needed.
-cd ../../..
-./scripts/simulator/launch_simulator.sh --gui      # or --ambos, --mando, --ninguno
-
-# 5. Stop everything.
-./scripts/simulator/stop.sh
 ```
 
-`bootstrap.sh` also reports the `test_bench` infrastructure (micro-ROS agent,
-ESP-IDF, Pico SDK) as missing. The simulator needs none of it; ignore those
-lines, or see `projects/test_bench/dependencies.md` if you want the bench too.
+**Not `--merge-install`.** [The external tree](#the-external-tree) says why: the
+derived root comes out one directory wrong and nothing raises, because a wrong
+path is still a string.
+
+What it costs, measured here with `du -sh`: `build/` 218 MB, `install/` 16 MB,
+and `log/` one directory per colcon invocation at up to 1.7 MB each — the 340
+of them accumulated on this machine add up to 75 MB. Call it 300 MB of build
+output on top of a 23 MB checkout. The apt side is the larger bill by far:
+summing `Installed-Size` out of `/var/lib/dpkg/status` over the 1734 packages of
+that dependency closure that are actually installed here gives 4.6 GB, of which
+the 417 `ros-jazzy-*` ones account for 563 MB and `/opt/ros/jazzy` measures
+644 MB on disk. Most of the remainder is the X, Qt and Python a desktop Ubuntu
+already has, so what it *adds* to a desktop install is far less than 4.6 GB —
+but on a bare server or a container image, budget for the whole of it.
+
+### 3. The external tree — optional
+
+```bash
+cd ~/arm/robotic_arm
+./scripts/bootstrap.sh
+```
+
+Skippable for the simulator: it only brings forward a directory the nodes make
+themselves, as
+[What is created for you, and what is not](#what-is-created-for-you-and-what-is-not)
+shows. If you do run it, it will also report the `test_bench` infrastructure
+(micro-ROS agent, ESP-IDF, Pico SDK) as missing. The simulator needs none of it;
+ignore those lines, or see `projects/test_bench/dependencies.md` if you want the
+bench too.
+
+### 4. Start it
+
+```bash
+./scripts/simulator/launch_simulator.sh --gui      # or --ambos, --mando, --ninguno
+```
+
+It sources ROS and the workspace itself, and it locates them from its own path,
+so it runs from any directory. If the workspace is not built it says so and
+stops rather than half-starting.
+
+**`--gui` and `--ambos` want a graphical session logged in on THAT machine and a
+usable OpenGL stack.** Two separate requirements, and both are easy to miss from
+a terminal:
+
+- *The session.* Before starting anything the launcher sets `DISPLAY` to `:0` if
+  it is unset, forces `QT_QPA_PLATFORM=xcb`, and replaces `XAUTHORITY`
+  unconditionally with the newest `$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*` —
+  GNOME's cookie, whose suffix changes with every graphical login, which is why
+  it is discovered rather than written down. Over `ssh -X` that fails in a shape
+  that is hard to read: only `DISPLAY` steps aside when it already has a value
+  (`${DISPLAY:-:0}`), so the forwarded display survives while the credentials
+  for it are thrown away, and the window cannot authenticate against a display
+  that plainly exists. `ssh -X` is not a way to run `--gui`.
+- *OpenGL.* `barc_gui` builds an rviz `RenderPanel` inside its own window
+  (`barc_gui/src/vista.cpp:88`), which is OGRE, which needs a GL context; the
+  Gazebo window opened later from the Extras menu needs one too. A VM or a
+  container with no acceleration is where this bites. `glxinfo -B` (from
+  `mesa-utils`, not installed by the line above) answers it; a renderer reading
+  `llvmpipe` is software rendering — it draws, but it will not keep up.
+
+Neither applies to `--ninguno`, and `--ninguno` is not a degraded mode: it
+starts the entire system minus the two peripherals, and the launcher's own menu
+says what it is for — *"para mandar ordenes desde otro sitio: ssh, HTTP..."*.
+Gazebo is started headless unless you ask for its window with `--con-ventana`
+(`gz_args:="-s -r -v1 arm_world.sdf"`), and `arm_world.sdf` declares no camera
+and no lidar and loads no `Sensors` system — its only plugins are `Physics`,
+`Contact`, `SceneBroadcaster` and `UserCommands` — so the physics server renders
+nothing and asks for no GL at all. Over ssh, `--ninguno` is the option.
+
+### 5. Check that it came up
+
+The launcher already waits for `move_action` to appear before it starts the
+application layer, and gives up after two minutes with the tail of the log. Once
+it returns, in any shell:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+ros2 node list
+ros2 action list
+ros2 topic echo /joint_states --once
+```
+
+`ros2 node list` must show the six application nodes, whichever peripherals you
+chose — `route_manager` and `tool_manager` are started unless you pass
+`--sin-rutas` or `--sin-herramienta`:
+
+    /mode_manager   /motion_controller   /input_router
+    /route_manager  /tool_manager        /system_watchdog
+
+and, from the layers beneath them, `/move_group`, `/robot_state_publisher`,
+`/controller_manager` and the two controllers, `/joint_state_broadcaster` and
+`/arm_controller`. Those names are not free-form: `controller_manager` and
+`arm_controller` are the two top-level keys `sim_gazebo/config/controllers.yaml`
+hangs its parameters under, and those parameters only reach anything because the
+nodes carry exactly those names; `joint_state_broadcaster` is the name its
+spawner is called with. `--gui` adds `/barc_gui` and `/sim_translator`,
+`--mando` adds `/gamepad_driver` and `/joy_node`. The two
+`controller_manager spawner` processes exit once they have done their job, so
+their absence is normal.
+
+`ros2 action list` must contain
+
+    /move_action                             move_group plans destinations here
+    /sequence_move_group                     Pilz, a whole route planned at once
+    /arm_controller/follow_joint_trajectory  what both of the above execute into
+
+If `/sequence_move_group` is missing, Pilz is missing, and the failure is
+lopsided: joint moves keep working while straight moves and routes do not. See
+[Pilz is what LIN, CIRC and routes are made of](#pilz-is-what-lin-circ-and-routes-are-made-of).
+
+`/joint_states` answering is the single signal `system_watchdog` reads as "the
+arm is there"; `--once` blocks until a message arrives, so a hang there is the
+answer rather than a missing one. After that, move it — `--estado` lists what is
+up at any moment, and everything every node said is in `/tmp/arm_launch.log`.
+
+### 6. Stop it
+
+```bash
+./scripts/simulator/stop.sh
+```
 
 `launch_simulator.sh` starts nothing that is already up and kills nothing, ever
 — `stop.sh` is the only thing that brings the *system* down. `stop_gui.sh` is
@@ -323,9 +553,7 @@ Gazebo, MoveIt and the application layer running, because closing a screen does
 not stop an arm. It is what the interface runs when you close its window and
 answer "only the interface" — the launcher hands both scripts to the GUI as its
 `stop_command` and `stop_gui_command` parameters, and the dialog offers exactly
-the ones it was given. Run `--ayuda` for the options and `--estado` to see what
-is currently running. Gazebo starts headless by default; its window is opened on
-demand from the interface's Extras menu.
+the ones it was given. Run `--ayuda` for the whole list of options.
 
 Read `stop.sh`'s header before running it on a machine with other ROS
 workspaces alive: nodes from this workspace are matched by their install path,

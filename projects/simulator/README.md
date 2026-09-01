@@ -71,8 +71,18 @@ These six are the ones that travel to the real arm.
 
 ## Building it
 
-ROS 2 Jazzy on Ubuntu 24.04, Gazebo Harmonic. What has to be installed before
-any of this compiles is in [`dependencies.md`](dependencies.md).
+ROS 2 Jazzy on Ubuntu 24.04, Gazebo Harmonic.
+
+**A machine that has never run this starts at
+[`dependencies.md`](dependencies.md)**, and its last section — *From nothing to
+a moving arm* — is the walkthrough: what to `apt install`, why Gazebo must not
+come from its own repository, the `bootstrap.sh` that creates the out-of-git
+tree, and the build flag that silently puts that tree one directory off. That is
+the only cold-start recipe in this project on purpose. A second copy here would
+be a second thing to keep true, and when two recipes disagree the reader has no
+way to tell which one aged.
+
+What belongs on this page is the rebuild of a workspace that is already set up:
 
 ```
 cd projects/simulator/ros2_ws
@@ -110,6 +120,21 @@ scripts/simulator/launch_simulator.sh --estado   # only say what is up
 scripts/simulator/stop.sh                        # bring it all down
 ```
 
+**It comes up with a tool fitted.** The launcher starts `tool_manager` with
+`fitted_tool:=ar4_gripper`, so the AR4 gripper is on the flange from the first
+second: `/tool_state` says so, `tcp` goes out on `/tf` 100 mm past
+`end_efector`, and `open` and `close` are actions the door will accept. A bare
+flange is the thing to ask for rather than the thing you get:
+`--sin-herramienta` leaves `tool_manager` down altogether, and with the node up
+an empty `set_tool` takes the tool off. Fitting it moves nothing you aim at,
+though — every node that positions the arm still works to `end_efector`
+(`motion_controller`'s `tip_frame` and `mode_manager`'s `tcp_frame` both default
+to it), so the 100 mm is published and not yet used.
+[`ros2_ws/src/tool_manager/README.md`](ros2_ws/src/tool_manager/README.md) has
+the library, what it would take to move the system onto `tcp`, and why
+`restart_app.sh` gives back the tool you had rather than the one the launcher
+would have fitted.
+
 `scripts/simulator/instalar_lanzador.sh` puts a desktop entry on the desktop
 for the same launcher. It generates the `.desktop` file rather than shipping
 one, because freedesktop requires an absolute `Exec` path and a stored absolute
@@ -140,6 +165,96 @@ alone costs noticeably less machine. Open the window later from the interface's
 Extras menu, which runs `scripts/simulator/gazebo_gui.sh`. Closing it does not
 stop the simulation: it is a client, and the server keeps publishing
 `/joint_states`, which is what the watchdog judges the arm by.
+
+### Commanding it with no screen
+
+Everything the interface and the pad can ask for is one service call, because
+neither of them has any other way in: `/input_router/ui_action`, of type
+`sim_interfaces/srv/TriggerAction`, one string action and one string argument.
+The vocabulary is the set of `_act_<action>` methods in `input_router_node.py`
+— dispatch is by method name, so this grep is the complete and always current
+list of what can be asked for:
+
+```sh
+grep -n 'def _act_' \
+  projects/simulator/ros2_ws/src/input_router/input_router/input_router_node.py
+```
+
+The calling shell has to have the workspace on it. `launch_simulator.sh` sources
+ROS and the workspace for the nodes it starts, not for your terminal, and a
+terminal without them cannot even resolve the type name:
+
+```sh
+source /opt/ros/jazzy/setup.bash
+source projects/simulator/ros2_ws/install/setup.bash
+```
+
+Then, with the system up and no peripheral in sight:
+
+```sh
+# The rest posture: the six joint zeros. Joint space, so no IK and no
+# ambiguity about which way the arm folds to get there.
+ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+  "{action: 'home', argument: ''}"
+
+# A destination written as numbers: 50 mm forward and 50 mm up from the
+# machine zero. Units are the operator's -- mm and degrees -- and the
+# conversion to metres and radians happens behind the door, so a number typed
+# here means what the same number means typed on a screen.
+ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+  "{action: 'move', argument: 'cart:50,0,50'}"
+
+# The same, asking for the HEIGHT ALONE. An empty slot is not a zero, it is
+# "I am not asking for that one", and motion_controller holds it where it is.
+ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+  "{action: 'move', argument: 'cart:,,50'}"
+
+# Work the fitted gripper. The words are the tool library's, not this call's:
+# ar4_gripper is what declares `open` and `close`.
+ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+  "{action: 'tool', argument: 'close'}"
+
+# Play a taught route by name. A fresh install has none; the names come from
+# `ros2 topic echo /route_catalogue --once`, which answers at once because that
+# topic is latched. `demo:1` would play it in a loop.
+ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+  "{action: 'run_route', argument: 'demo'}"
+
+# Stop. The SAME call rearms afterwards -- one action whose meaning the state
+# decides, because a service that toggled would release the stop on the kind of
+# retry a network does by itself.
+ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+  "{action: 'estop', argument: ''}"
+```
+
+Extras go after the coordinates, separated by `;`: `cart:50,0,50;rpy:0,90,0`
+holds the tool at an orientation as well, in degrees, and `;lin` asks Pilz for a
+straight line instead of the default free path.
+
+Those coordinates are counted **from the active work origin, not from
+`base_link`** — what you type is what the screen would be showing, which is the
+only thing an operator can safely assume. In the absolute work space, which is
+what a fresh system is in, that origin is the machine zero: `mode_manager`'s
+`machine_origin`, `[0.3441, 0.0, 0.426156]`, which is where forward kinematics
+puts `end_efector` with the six joints at zero — the posture `home` goes to. So
+`cart:0,0,0` is home's position, and the numbers above are millimetres from it.
+
+**`success` means DISPATCHED, not done.** The door does not wait on the calls it
+makes — it runs on the thread that has to keep up with the pad, and blocking
+there would cost the next frame of input — so the reply says the request was
+understood and nothing more. What actually happened arrives where the interface
+was already reading it:
+
+```sh
+ros2 topic echo /execution_state   # activity now, and last_end when it finishes
+ros2 topic echo /ui/event_log      # the line the interface would have shown
+```
+
+One thing to know before wiring anything to this door: a call from a terminal is
+recorded as source `gui` (`input_router_node.py:295`). That costs nothing,
+because arbitration is between PERIPHERALS and is applied to jog alone
+(`_claim`, `input_router_node.py:272`) — actions are never arbitrated, so a stop
+sent over ssh works while somebody is jogging from the screen.
 
 ### It never kills anything
 
@@ -197,9 +312,20 @@ on a machine that plainly has them.
 
 ## What it costs to run
 
-Worth knowing before choosing a machine. Measured at rest — arm standing still,
-nothing being commanded — the whole thing sits around **2.5 cores**, with
-`motion_controller`, `route_manager` and `tool_manager` the heaviest.
+Worth knowing before choosing a machine. Measured at rest — arm parked, nothing
+being commanded, no GUI and no pad — the whole thing came to about **2.5
+cores**, with `motion_controller` and `tool_manager` at the top of it.
+
+**One row of that measurement is out of date, and it matters which.** It was
+taken with `route_manager` still on simulated time, which is exactly what had put
+it near the top at 49.6 % of a core; it came off the clock afterwards and nobody
+has re-measured since. So its number is the symptom that produced the rule below
+rather than what it costs today: `/clock` alone is about 40 points of a core per
+rclpy node, which leaves it expected — not measured — near the 23 % the other
+wall-time nodes pay for `/joint_states` alone. The per-process figures are in
+[`ARCHITECTURE.md`](ARCHITECTURE.md), under *The two clocks*, and in the comment
+above `update_rate` in `sim_gazebo/config/controllers.yaml`, which keeps them
+beside the parameter that produced them.
 
 Almost none of that is work. It is timestamping. Two rates set the bill, and
 **both were lowered from the 1 kHz they started at**:
@@ -211,9 +337,9 @@ Almost none of that is work. It is timestamping. Two rates set the bill, and
 
 Both files record the same measurement: at 1 kHz, `route_manager` and
 `tool_manager` each burned a full core on nothing but timestamping, while
-`mode_manager` — the one node not on simulated time — sat at zero. The arm tops
-out near 2 rad/s and 2.25 rad/s², which 250 Hz resolves with room to spare, and
-the real arm drives steppers over CAN nowhere near this fast. Go back to 1 ms
+`mode_manager` — then the only node off simulated time — sat at zero. The arm
+tops out near 2 rad/s and 2.25 rad/s², which 250 Hz resolves with room to spare,
+and the real arm drives steppers over CAN nowhere near this fast. Go back to 1 ms
 only if contact ever has to be simulated properly; a gripper closing on a part
 is the case that would need it.
 

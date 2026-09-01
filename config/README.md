@@ -32,37 +32,37 @@ own location from `${BASH_SOURCE[0]}`, so they need **bash**. Sourced from
 still exit 0, and leave `REPO_ROOT` as `/` with every path built on it wrong —
 which is why the scripts that read them are `#!/bin/bash`.
 
-## Setting up a clone
+## What a clone has to set here
 
-First, once, whichever subproject you are here for:
+Setting a machine up is not this file's recipe, and it should not be read as
+one. The sequence that goes from a bare Ubuntu 24.04 to a moving arm — the `apt`
+line, `scripts/bootstrap.sh`, the build, the launch, in the order they have to
+happen — lives in one place, and only there:
+[`projects/simulator/dependencies.md`](../projects/simulator/dependencies.md),
+section **"From nothing to a moving arm"**. Keeping a second copy of those steps
+here is how two files end up disagreeing about something as small as whether
+`scripts/bootstrap.sh` is run before the build or after it — both work, and a
+reader who has hit one order and then the other has no way to tell that. Below
+is only the part of the job that lands in `config/`.
 
-```bash
-./scripts/bootstrap.sh    # creates the out-of-git external tree beside the repo
-```
-
-**Test bench**
+**Test bench.** Two files to edit and one command to run, because network values
+have to reach the firmware build config as well as the launcher:
 
 ```bash
 # 1. Edit your paths and network
 $EDITOR config/common/paths.env config/test_bench/network.env
 # 2. Push the network values into the firmware build config
 bash config/test_bench/apply_config.sh
-# 3. Build the firmware and the ROS 2 workspace as usual
 ```
 
-**Simulator**
+The firmware and workspace builds that come after are in
+[`projects/test_bench/dependencies.md`](../projects/test_bench/dependencies.md).
 
-Nothing to edit in the ordinary case, and that is the intended state: the
-simulator derives its external tree from `sim_common`'s own installed `share/`,
-and what it keeps there appears by itself: the tool library and the pad's
-profiles are written with defaults the first time their node starts, the route
-folder the first time a route is taught. Build the workspace and launch:
-
-```bash
-source /opt/ros/jazzy/setup.bash        # colcon needs ament on the path
-(cd projects/simulator/ros2_ws && colcon build --symlink-install)
-scripts/simulator/launch_simulator.sh   # sources ROS and the workspace itself
-```
+**Simulator.** Nothing to edit in the ordinary case, and that is the intended
+state: the simulator derives its external tree from `sim_common`'s own installed
+`share/`, and what it keeps there appears by itself — the tool library and the
+pad's profiles are written with defaults the first time their node starts, the
+route folder the first time a route is taught.
 
 Open `config/simulator/paths.env` only for the cases the derivation cannot
 cover: an external tree that has to live somewhere else, or an interface that
