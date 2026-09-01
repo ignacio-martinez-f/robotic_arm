@@ -11,6 +11,19 @@
 # Es la pareja de launch_simulator.sh, que no mata nada nunca. Para reiniciar
 # algo hay que pasar por aqui, y esa es la idea: asi no se relanza encima de lo
 # que seguia vivo.
+#
+# RADIO DE ACCION -- LEELO SI TIENES OTRO WORKSPACE EN PIE
+# Los nodos de este repo se cazan por su ruta de instalacion, `/lib/<paquete>/`,
+# que solo aparece en la linea del nodo de ESTE workspace. Lo ajeno no tiene esa
+# proteccion: robot_state_publisher, rviz2, joy_node y parameter_bridge se matan
+# por el nombre a secas, porque el robot_state_publisher del simulador no lleva
+# en su linea de ordenes ninguna marca del workspace con la que distinguirlo del
+# de otro. Asi que si tienes test_bench, brazo_urdf_ws o urdf_v3_test corriendo,
+# bajar el simulador se los lleva por delante, y lo primero que veras alli es un
+# RViz sin TF sin haber tocado nada.
+#
+# No hay forma fiable de acotarlo, asi que en vez de disimularlo el script
+# imprime cada proceso ajeno que encuentra, con su PID, justo antes de bajarlo.
 
 set -u
 
@@ -48,6 +61,15 @@ bajar() {
     matar_nodo "$senal" tool_manager launch
     matar_nodo "$senal" mode_manager run
     sleep 1
+
+    # Se listan antes de matarlos porque aqui es donde el script puede pasarse
+    # de largo: estos patrones casan con cualquier workspace de la maquina, no
+    # solo con el nuestro. Si manana falta un nodo en test_bench, esta lista es
+    # la unica prueba de que se lo llevo este stop y no se murio solo. La
+    # segunda pasada, la de -KILL, muestra ademas quien no obedecio al -TERM.
+    pgrep -a -f -- "$AJENOS" 2>/dev/null | while read -r pid orden; do
+        echo "  ajeno ${senal#-} -> PID $pid: $orden"
+    done
 
     echo "$AJENOS" | tr '|' '\n' | while read -r patron; do
         [ -n "$patron" ] && pkill "$senal" -f -- "$patron" 2>/dev/null

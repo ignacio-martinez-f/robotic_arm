@@ -61,8 +61,11 @@ add_executable(barc_gui src/main.cpp)
 target_link_libraries(barc_gui barc_gui_lib)
 
 install(TARGETS barc_gui DESTINATION lib/${PROJECT_NAME})
+# Los iconos son lo unico que este paquete lee en tiempo de ejecucion desde
+# share/: ventana.cpp los busca con get_package_share_directory. La vista 3D no
+# necesita compania -- vista.cpp la arma con createDisplay, no carga ningun
+# .rviz, y por eso aqui no se instala ningun directorio de configuracion.
 install(DIRECTORY icons DESTINATION share/${PROJECT_NAME} OPTIONAL)
-install(DIRECTORY config DESTINATION share/${PROJECT_NAME} OPTIONAL)
 
 install(TARGETS barc_gui_lib
   ARCHIVE DESTINATION lib
