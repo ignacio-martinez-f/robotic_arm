@@ -45,6 +45,7 @@ from sensor_msgs.msg import JointState
 from geometry_msgs.msg import Vector3
 
 from sim_common.heartbeat import Heartbeat
+from sim_common.rutas import external_path
 from sim_interfaces.msg import EventLog, RouteCatalogue, RouteStep, RouteSummary, Waypoint
 from sim_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
                                 SetLibraryPath)
@@ -197,18 +198,28 @@ class RouteManager(Node):
     # Library location
     # ------------------------------------------------------------------
     def _resolve_default_path(self, param):
-        """Where the library lives when nobody says otherwise.
+        """The parameter, then ARM_ROUTES_DIR, then the external tree.
 
         Taught routes are runtime data, so they belong in the project's
         out-of-git external tree rather than beside the source. The parameter
-        wins when set, which is how a launch file points at the real one."""
+        wins when set, which is how a launch file points at the real one, and
+        the env var sits between the two so a second library can be tried
+        without editing a launch file.
+
+        The last step ASKS sim_common instead of writing the path out here.
+        Written out it was a directory under one particular home, and because
+        the launch files always pass the parameter nothing ever exercised it --
+        but `ros2 run route_manager route_manager` lands exactly here, and on
+        any other machine that path names a directory nobody has: the library
+        comes up empty, and the first taught waypoint MAKES the tree (see
+        _write), so the operator ends up with routes saved into a phantom
+        copy of somebody else's home and is told there are none in theirs."""
         if param:
             return os.path.abspath(os.path.expanduser(param))
         env = os.environ.get("ARM_ROUTES_DIR")
         if env:
             return os.path.abspath(os.path.expanduser(env))
-        return os.path.expanduser("~/tesis_robotic_arm/robotic_arm_external/"
-                                  "simulator/routes")
+        return external_path("simulator", "routes")
 
     def _rescan(self):
         """Load every route in the library. Called on start and on a path change."""

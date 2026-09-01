@@ -41,6 +41,7 @@ from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
 from tf2_ros import TransformBroadcaster
 
 from sim_common.heartbeat import Heartbeat
+from sim_common.rutas import external_path
 from sim_interfaces.msg import EventLog, ToolState
 from sim_interfaces.srv import SetTool, ToolCommand
 
@@ -142,13 +143,27 @@ class ToolManager(Node):
     # Library
     # ------------------------------------------------------------------
     def _resolve_library(self, param):
+        """The parameter, then ARM_TOOL_LIBRARY, then the external tree.
+
+        The library is runtime data an operator edits, so it lives in the
+        out-of-git tree beside the repo rather than in the source. The
+        parameter is what a launch file sets; the env var sits between the two
+        so a second library can be tried without editing one.
+
+        The last step ASKS sim_common instead of writing the path out here.
+        Written out it was a file under one particular home, and because the
+        launch files always pass the parameter nothing ever exercised it -- but
+        `ros2 run tool_manager tool_manager` lands exactly here, and on any
+        other machine that path is in a directory nobody has. _load_library
+        then CREATES it and seeds a starter library there, so the node reports
+        a tool set that came from nowhere and the file the operator is editing
+        is not the one being read."""
         if param:
             return os.path.abspath(os.path.expanduser(param))
         env = os.environ.get("ARM_TOOL_LIBRARY")
         if env:
             return os.path.abspath(os.path.expanduser(env))
-        return os.path.expanduser("~/tesis_robotic_arm/robotic_arm_external/"
-                                  "simulator/tools.yaml")
+        return external_path("simulator", "tools.yaml")
 
     def _load_library(self):
         """Read the library, writing a starter file if there is none.
