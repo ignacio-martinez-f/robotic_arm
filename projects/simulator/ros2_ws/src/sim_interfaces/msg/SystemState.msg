@@ -151,8 +151,22 @@ string alarm_action             # what the operator has to do before it clears.
                                 # the two can never fall out of step.
 
 # ---------------- Authorised input source ----------------
-# Only one source may drive motion at a time. This is the arbitration that
-# stops the pendant and the GUI from fighting over the arm.
+# WHAT IT CARRIES TODAY: the kind of source the current state implies, looked up
+# in a table indexed by `mode` (SOURCE_FOR_MODE, mode_manager). JOG, MOVE and
+# TEACH all map to SOURCE_GUI, so a jog done with the pendant travels as
+# SOURCE_GUI, and SOURCE_JOY is emitted by nobody in the workspace.
+#
+# It is NOT the arbitration between the pendant and the GUI. That one exists and
+# works, but it lives in input_router._owner -- last active source wins, and
+# holds the arm for owner_hold after the last step -- and it never leaves that
+# node, which is also the only node that can see which peripheral is being
+# touched. Nor could this field carry it as things stand: TriggerAction has no
+# origin field, so every action that arrives through ~/ui_action is one and the
+# same claimant, pendant buttons included.
+#
+# Making it true means giving the requests an origin and letting input_router
+# publish who holds the arm. That is pending work, not an oversight, and the
+# constants stay as they are so the numbers are still free when it is done.
 uint8 SOURCE_NONE=0
 uint8 SOURCE_GUI=1
 uint8 SOURCE_JOY=2
@@ -188,13 +202,25 @@ bool motion_active        # a goal or route is executing
 # button is resolved in hardware, and a virtual stop is pressed by a human whose
 # reaction time dwarfs a topic hop.
 #
-# Each source is cleared ONLY by itself. `rearm` releases the software one and
-# nothing else, because releasing a physical latch from a screen would tell an
-# operator the machine is ready with the mushroom still down.
-bool estop_latched        # the OR of the two below; read this to decide
+# THE LATCH IS ITS OWN STATE, not a function of the two flags below. Either
+# source raises it and only `rearm` lowers it, so the ordinary state of a stop
+# somebody has already untwisted is hw false, sw false, LATCHED TRUE, mode
+# ESTOP, "boton liberado; rearma para continuar". Whoever recomputes hw||sw
+# from here reads "safe" in exactly the state that demands a rearm. Releasing
+# the mushroom does not restart the arm because a mushroom is often released by
+# whoever is closest, not by whoever knows why it was hit.
+#
+# The flags below are the SOURCES: they say where the stop came from, and each
+# one governs what it takes to get out of it.
+bool estop_latched        # the stop itself. Read this to decide
 bool estop_hw             # the physical button. Mirrored from what the arm
                           # reports; ROS never writes it. Clears only when the
-                          # button is released.
+                          # button is released, and while it is up `rearm`
+                          # refuses: it clears estop_sw, says the button is
+                          # still down and leaves the latch up, because
+                          # releasing a physical latch from a screen would tell
+                          # an operator the machine is ready with the mushroom
+                          # still down.
 bool estop_sw             # asked for from the GUI or the pendant. Those two are
                           # deliberately NOT distinguished: nothing downstream
                           # cares which screen or which thumb it came from. The
@@ -234,6 +260,12 @@ string status_message     # short human-readable reason, for the GUI header
 # tiene que volver a marcar acaba no marcando.
 uint8 WORK_SPACE_ABSOLUTE=0   # el cero de la maquina, que no se marca
 uint8 WORK_SPACES=3           # cuantos relativos hay
+                              # ATADA A work_space_set, al final del mensaje:
+                              # ese bool[N] lleva el 3 escrito a mano porque un
+                              # .msg no sabe multiplicar. Suben juntas o no
+                              # sube ninguna: subir solo esta deja un espacio
+                              # que se puede seleccionar y cuyo "marcado" no
+                              # cabe en el array, y la pantalla leeria fuera.
 uint8 active_work_space       # 0 = absoluto, 1..WORK_SPACES = relativo N
 
 # EL CERO MAQUINA: donde cae la punta con las juntas en su cero. Es el origen
@@ -252,4 +284,8 @@ bool work_origin_set          # si el espacio ACTIVO tiene cero marcado
 # Cuales de los relativos estan marcados, para que una pantalla pueda ensenar
 # que el 2 esta vacio sin tener que elegirlo para averiguarlo. Indexado desde
 # 0 = relativo 1: el absoluto no cabe aqui porque no se marca.
+#
+# EL 3 ES WORK_SPACES, copiado a mano: el tamano de un array de .msg no admite
+# una constante. Si cambia alla arriba tiene que cambiar aqui en el mismo
+# cambio, porque nada lo comprueba ni en compilacion ni en ejecucion.
 bool[3] work_space_set

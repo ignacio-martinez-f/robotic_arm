@@ -25,6 +25,11 @@ float64[] joint_positions         # [rad]
 string work_frame                 # TF frame the pose is relative to.
                                   # Empty means base_link (absolute).
 
+# FROZEN 2026-08-30, COORD_CYLINDRICAL and COORD_SPHERICAL. motion_controller
+# resolves neither, so a route holding a point written that way is rejected
+# when it loads -- better not to leave than to leave for somewhere else. The
+# numbers stay reserved so nothing recycles them when the conversions come
+# back; the long reason is in that node's CONGELADO block.
 uint8 COORD_CARTESIAN=0           # position = x, y, z        [m, m, m]
 uint8 COORD_CYLINDRICAL=1         # position = rho, phi, z    [m, rad, m]
 uint8 COORD_SPHERICAL=2           # position = r, theta, phi  [m, rad, rad]

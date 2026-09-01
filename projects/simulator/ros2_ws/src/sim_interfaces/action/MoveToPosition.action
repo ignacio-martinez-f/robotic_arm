@@ -65,6 +65,12 @@ bool[6] specified                  # TARGET_POSE: which of x, y, z, roll, pitch,
 # pose either way. It is kept out of target_type because it answers a different
 # question: target_type says WHAT the destination is, this says HOW it is
 # written. Orientation is always a quaternion.
+#
+# FROZEN 2026-08-30, the two curvilinear ones. motion_controller returns None
+# when it converts them, so a goal written that way is refused as an unknown
+# coordinate system instead of being computed halfway. The numbers stay
+# reserved so nothing recycles them when the conversions come back; the long
+# reason is in that node's CONGELADO block.
 uint8 COORD_CARTESIAN=0            # position = x, y, z          [m, m, m]
 uint8 COORD_CYLINDRICAL=1          # position = rho, phi, z      [m, rad, m]
 uint8 COORD_SPHERICAL=2            # position = r, theta, phi    [m, rad, rad]
