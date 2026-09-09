@@ -1,0 +1,87 @@
+Rutas del proyecto añadidas.
+  helper: C:\Users\nacho\OneDrive\Escritorio\Usach\Trabajo de titulacion\Simulaciones Matlab\matlab_en\build_robot.m
+=== Transmision y motores activos (desde arm_config.m) ===
+    Junta           Motor           Caja     Correa    Reduccion    OpTorque_Ncm    OpRPM    Efic     DispJunta_Nm    VelJunta_rpm    AcelDiseno
+    _____    ___________________    _____    ______    _________    ____________    _____    _____    ____________    ____________    __________
+
+    "J1"     "23HE30-2804S"             1     1.5          1.5          180           30      0.95        2.565              20             2   
+    "J2"     "24HS34-3008D"            20       1           20          160          400     0.893       28.576              20             1   
+    "J3"     "23HS22-2804D"            20       1           20           75          400     0.893       13.395              20             1   
+    "J4"     "17HS15-1684S-PG27"    26.85       1        26.85           30          540       0.8        6.444          20.112             2   
+    "J5"     "23HS22-1504S"             1     1.5          1.5          100           30      0.95        1.425              20          2.25   
+    "J6"     "17HS24-2104S"             1       1            1           50           20      0.98         0.49              20             2   
+
+Carga de esta corrida: 0.25 kg a 50 mm | pinza 0 g a 15 mm
+
+=== Masas de eslabon (SOLO LECTURA, desde URDF; editar en ROS2_URDF/) ===
+       Eslabon       Masa_kg
+    _____________    _______
+
+    "shoulder"        3.809 
+    "upper_arm"       3.326 
+    "elbow"           1.542 
+    "forearm"         1.579 
+    "wrist"          1.4914 
+    "end_efector"    0.0206 
+
+=== CINEMATICA de la trayectoria de prueba (camino de 2.435 m) ===
+Tiempo de ciclo: 7.98 s  (limitado por aceleracion)
+    VelJuntaPico_rads    VelTCP_pico_ms    VelTCP_media_ms
+    _________________    ______________    _______________
+
+         1.8029             0.75711            0.30527    
+
+=== Aceleracion pico por junta vs el perfil de diseno [rad/s^2] ===
+    Junta    AcelDiseno    Pico_Scurve    Pico_Trapez    OK_Scurve    OK_Trapez
+    _____    __________    ___________    ___________    _________    _________
+
+      1            2          1.5982            1.5        true         true   
+      2            1          0.8473        0.76394        true         true   
+      3            1         0.99451         0.9231        true         true   
+      4            2           1.965              2        true         true   
+      5         2.25          1.1568         1.1459        true         true   
+      6            2           1.248              1        true         true   
+
+=== Validez de la trayectoria vs limites de junta [deg] (Excede=1 -> fuera de rango) ===
+    Junta    Lim_inf    Lim_sup    Tray_min    Tray_max    Excede
+    _____    _______    _______    ________    ________    ______
+
+      1       -180        180      -47.132      90.495     false 
+      2        -35         90      -19.337      52.288     false 
+      3        -29         67      -27.403       57.73     false 
+      4       -180        180      -90.148      90.148     false 
+      5       -115        115      -46.211      57.296     false 
+      6       -180        180      -10.401      94.323     false 
+
+GIF guardado (1.00x, ~8.0s, 1920x1080 px): C:\Users\nacho\OneDrive\Escritorio\Usach\Trabajo de titulacion\Simulaciones Matlab\matlab_es\fase2_trayectoria.gif
+Precalculo dinamico: cache (100000 poses).
+=== BANDA DE DIMENSIONAMIENTO [N*m] ===
+    Junta    Trayectoria    Envolvente    Disponible    FS_tray    FS_env    Tray_pct_Env
+    _____    ___________    __________    __________    _______    ______    ____________
+
+      1          0.6132         1.5384       2.565       4.183     1.6673        39.86   
+      2          14.562         19.974      28.576      1.9623     1.4307       72.907   
+      3          6.6764         7.2655      13.395      2.0063     1.8436       91.892   
+      4         0.30556          1.164       6.444      21.089      5.536        26.25   
+      5            1.05         1.1532       1.425      1.3572     1.2357       91.049   
+      6      8.7193e-06     3.5036e-05        0.49       56197      13985       24.886   
+
+LECTURA: "Trayectoria" es el caso realista (esta trayectoria concreta, con
+acoplamiento y Coriolis reales). "Envolvente" es la cota conservadora de la
+Fase 3 (peor pose del workspace con las seis juntas acelerando en el peor
+signo). El diseno se ancla en la envolvente: si el brazo cumple ahi, cumple
+cualquier trayectoria. La trayectoria de prueba usa el 92% de esa cota en
+su junta critica.
+
+=== Torque POR MOTOR [N*cm] (envolvente, referido al eje antes de la reduccion) ===
+    Motor     Req_Ncm     Op_Ncm    Margen    rpm_op
+    _____    _________    ______    ______    ______
+
+      1         107.96     180      1.6673      30  
+      2         111.84     160      1.4307     400  
+      3          40.68      75      1.8436     400  
+      4         5.4191      30       5.536     540  
+      5         80.926     100      1.2357      30  
+      6      0.0035752      50       13985      20  
+
+La capacidad de carga y los factores de seguridad se calculan en la FASE 3.

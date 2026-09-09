@@ -1,0 +1,44 @@
+INFORME FASE 1 - resumen por metodo
+N=100000  Volumen=0.4608 m^3  Alcance max=0.738 m  Tiempo de muestreo=231.7 s
+
+== Yoshikawa combinada ==
+  Volumen elipsoide 6x6 (posicion+orientacion, unidades mezcladas)
+  min=9.184e-09 max=0.01298 media=0.005521 mediana=0.005308 std=0.003651
+  p5/p25/p75/p95: 0.0003075 / 0.002195 / 0.008598 / 0.01156
+  casi-singular(<5%max)=9.4%   corr(alcance)=-0.483
+  zona mas diestra: R=0.25 m, Z=0.17 m
+
+== Yoshikawa lineal ==
+  Destreza traslacional (parte lineal del Jacobiano, m^3)
+  min=0.0002448 max=0.03183 media=0.01718 mediana=0.01799 std=0.006984
+  p5/p25/p75/p95: 0.005086 / 0.01178 / 0.02284 / 0.02737
+  casi-singular(<5%max)=0.2%   corr(alcance)=-0.209
+  zona mas diestra: R=0.44 m, Z=0.21 m
+
+== Yoshikawa angular ==
+  Destreza rotacional (parte angular del Jacobiano)
+  min=0.1316 max=2.828 media=2.384 mediana=2.452 std=0.2878
+  p5/p25/p75/p95: 1.797 / 2.346 / 2.53 / 2.68
+  casi-singular(<5%max)=0.0%   corr(alcance)=0.169
+  zona mas diestra: R=0.51 m, Z=0.33 m
+
+== Condicion inversa ==
+  Isotropia sigma_min/sigma_max en [0,1] (1=igual en todo sentido)
+  min=1.233e-07 max=0.07649 media=0.03688 mediana=0.03574 std=0.02046
+  p5/p25/p75/p95: 0.004936 / 0.01971 / 0.05402 / 0.07032
+  casi-singular(<5%max)=3.9%   corr(alcance)=-0.592
+  zona mas diestra: R=0.14 m, Z=0.23 m
+
+== Valor singular minimo ==
+  Distancia directa a la singularidad (sigma_min)
+  min=2.151e-07 max=0.1335 media=0.06474 mediana=0.06272 std=0.03601
+  p5/p25/p75/p95: 0.008523 / 0.03451 / 0.09496 / 0.1236
+  casi-singular(<5%max)=4.0%   corr(alcance)=-0.587
+  zona mas diestra: R=0.14 m, Z=0.23 m
+
+== Asada (dinamica) ==
+  Capacidad de acelerar el TCP (usa la matriz de masa)
+  min=9.301e-19 max=4.464e-07 media=2.972e-07 mediana=3.506e-07 std=1.412e-07
+  p5/p25/p75/p95: 2.724e-08 / 1.78e-07 / 4.233e-07 / 4.412e-07
+  casi-singular(<5%max)=4.6%   corr(alcance)=-0.526
+  zona mas diestra: R=0.24 m, Z=0.23 m
