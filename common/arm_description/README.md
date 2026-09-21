@@ -92,15 +92,19 @@ If the xacro is the file that is wrong, fix the xacro and re-flatten anyway;
 the flat file is never edited by hand.
 
 ## Joint limits (from arm_config.m)
+
+> Actualizado el 2026-09-05 a las transmisiones definitivas del Cap. 4.6 y del BOM
+> (J1 y J5 con correa 30T→44T, relación NOMINAL 1.5, antes 3 y 2). Tabla de referencia en
+> [`docs/transmisiones.md`](../../docs/transmisiones.md).
 `effort = motor_op_torque * reduction * efficiency`, `velocity = op_rpm / reduction`.
 
 | Joint | reduction | effort [N·m] | velocity [rad/s] | position [rad] | position [°] |
 |-------|-----------|--------------|------------------|----------------|--------------|
-| joint_1 | 3     | 5.13  | 2.094 | ±3.141593 | ±180 |
+| joint_1 | 1.5 | 2.57 | 2.094 | ±3.141593 | ±180 |
 | joint_2 | 20    | 28.58 | 2.094 | [-0.610865, 1.570796] | [-35, +90] |
 | joint_3 | 20    | 13.40 | 2.094 | [-0.506145, 1.169371] | [-29, +67] |
 | joint_4 | 26.85 | 6.44  | 2.106 | ±3.141593 | ±180 |
-| joint_5 | 2     | 1.90  | 2.094 | ±2.007129 | ±115 |
+| joint_5 | 1.5 | 1.43 | 2.094 | ±2.007129 | ±115 |
 | joint_6 | 1     | 0.49  | 2.094 | ±3.141593 | ±180 |
 
 J3's upper limit is the mechanical travel allowed by the final CAD geometry
@@ -143,8 +147,8 @@ Reducción total = reductora × correa, de `arm_config.m`:
 | | J1 | J2 | J3 | J4 | J5 | J6 |
 |---|---|---|---|---|---|---|
 | reductora | — | 20 | 20 | 26.85 | — | — |
-| correa | 3 | — | — | — | 2 | — |
-| **total** | **3** | **20** | **20** | **26.85** | **2** | **1** |
+| correa | 1.5 | — | — | — | 1.5 | — |
+| **total** | **1.5** | **20** | **20** | **26.85** | **1.5** | **1** |
 
 Motor de **1.8°/paso** (los cuatro modelos del BOM lo son) y **1/8 de
 microstepping**. Ese 1/8 es una **suposición**: `arm_config.m` no lo declara
@@ -158,21 +162,21 @@ por cinemática directa en la postura de home.
 
 | | reducción | paso de junta (1/8) | palanca | paso del TCP |
 |---|---|---|---|---|
-| J1 | 3 | 0.0750° | 344.1 mm | **0.450 mm** |
+| J1 | 1.5 | 0.1500° | 344.1 mm | **0.901 mm** |
 | J2 | 20 | 0.0112° | 400.0 mm | 0.079 mm |
 | J3 | 20 | 0.0112° | 339.4 mm | 0.067 mm |
 | J4 | 26.85 | 0.0084° | 0 mm | 0 mm |
-| J5 | 2 | 0.1125° | 124.6 mm | 0.245 mm |
+| J5 | 1.5 | 0.1500° | 124.6 mm | 0.326 mm |
 | J6 | 1 | **0.2250°** | 0 mm | 0 mm |
 
-Peor caso, con todas las contribuciones en fase: **0.84 mm** a 1/8, **0.42 mm**
+Peor caso, con todas las contribuciones en fase: **1.37 mm** a 1/8, **0.69 mm**
 a 1/16.
 
 ### Lo que estos números dicen
 
 **Manda J1, y no por donde uno miraría.** Tiene la reducción más baja de todas
-—3:1 por correa, sin reductora— y a la vez la palanca más larga. Un micropaso
-suyo mueve la punta 0.45 mm, cinco veces más que J2 y J3 juntas, que tienen la
+—1.5:1 por correa, sin reductora— y a la vez la palanca más larga. Un micropaso
+suyo mueve la punta 0.90 mm, más de diez veces lo que J2 y J3 juntas, que tienen la
 misma palanca pero 20:1. Si algún día hay que afinar la resolución lineal, es
 ahí donde se gana.
 

@@ -44,11 +44,11 @@
   <xacro:property name="j5_lo" value="-2.007129"/> <xacro:property name="j5_hi" value="2.007129"/>
   <xacro:property name="j6_lo" value="-3.141593"/> <xacro:property name="j6_hi" value="3.141593"/>
 
-  <xacro:property name="j1_eff" value="5.13"/> <xacro:property name="j1_vel" value="2.0944"/>
+  <xacro:property name="j1_eff" value="2.57"/> <xacro:property name="j1_vel" value="2.0944"/>
   <xacro:property name="j2_eff" value="28.58"/> <xacro:property name="j2_vel" value="2.0944"/>
   <xacro:property name="j3_eff" value="13.4"/> <xacro:property name="j3_vel" value="2.0944"/>
   <xacro:property name="j4_eff" value="6.44"/> <xacro:property name="j4_vel" value="2.1061"/>
-  <xacro:property name="j5_eff" value="1.9"/> <xacro:property name="j5_vel" value="2.0944"/>
+  <xacro:property name="j5_eff" value="1.43"/> <xacro:property name="j5_vel" value="2.0944"/>
   <xacro:property name="j6_eff" value="0.49"/> <xacro:property name="j6_vel" value="2.0944"/>
 
   <!-- ===================== MATERIALS ===================== -->
