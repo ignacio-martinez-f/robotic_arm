@@ -32,6 +32,47 @@ namespace
 {
 constexpr int kAltoIconoMenu = 18;
 
+// Holgura de la columna, repartida a los dos lados.
+//
+// El ancho sale del sizeHint, y un sizeHint es lo que un widget DICE que
+// necesita. Entre decirlo y pintarlo caben una fuente distinta a la de aqui,
+// una traduccion mas larga que la medida -- el ingles y el espanol no ocupan lo
+// mismo y la ventana cambia de idioma en caliente -- o una barra vertical que
+// aparece al crecer el contenido y se come su propio ancho. Cualquiera de las
+// tres deja la columna un pelo corta, y un pelo corta se ve igual de mal que
+// cincuenta pixeles corta.
+constexpr int kHolguraColumna = 26;
+
+/// La columna lateral: lo que pida su contenido, mas la holgura.
+/**
+ * Se anade en el sizeHint y no como margen del layout a proposito. Como margen
+ * serian veintiseis pixeles de hueco alrededor de los paneles, que se ven; aqui
+ * el ancho de mas entra DENTRO de la pestana, que es donde hace falta, y el
+ * reparto lo hacen los estirados que ya tiene cada rejilla.
+ *
+ * Tambien en minimumSizeHint: si solo estuviera en el sizeHint, el divisor
+ * podria encoger la columna por debajo y devolver el problema.
+ */
+class Columna : public QWidget
+{
+public:
+  using QWidget::QWidget;
+
+  QSize sizeHint() const override
+  {
+    QSize s = QWidget::sizeHint();
+    s.setWidth(s.width() + kHolguraColumna);
+    return s;
+  }
+
+  QSize minimumSizeHint() const override
+  {
+    QSize s = QWidget::minimumSizeHint();
+    s.setWidth(s.width() + kHolguraColumna);
+    return s;
+  }
+};
+
 /// Un juego de iconos del paquete, en todos los tamanos que haya.
 /**
  * Se cargan TODOS y Qt elige el que toque para cada sitio. Darle uno solo y
@@ -377,7 +418,7 @@ QWidget * Ventana::construirPestanaEstado()
 
 QWidget * Ventana::construirColumna()
 {
-  auto * w = new QWidget();
+  auto * w = new Columna();
   // SIN TOPE DE ANCHO, y esa es toda la regla: la columna pide lo que su
   // contenido necesita. Lo tuvo -- 500 px escritos a mano -- y el problema no
   // era el numero sino tenerlo: habia que subirlo cada vez que una pestana
