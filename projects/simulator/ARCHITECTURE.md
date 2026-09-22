@@ -34,10 +34,12 @@ which of the decisions below are load-bearing rather than habit.
 The bottom layer is the one that is not real, and the whole design exists to
 keep it that way. From `sim_gazebo/urdf/arm.ros2_control.xacro`:
 
-> This is the ONLY piece that changes between the simulated arm and the real
-> one: here the hardware is GazeboSimSystem; on the real arm it becomes a custom
-> hardware_interface talking to the ESP32-P4 over micro-ROS. Everything above
-> (kinematics, controllers, application layer) stays identical.
+> This is where the simulated arm and the real one part company. Here the
+> hardware is GazeboSimSystem. On the real arm the PRIMARY path is buffered
+> over WiFi -- the trajectory travels whole to the ESP32-P4, which executes it
+> locally -- with a per-cycle `hardware_interface` over USB DEFERRED behind it.
+> What survives the swap is not this plugin, it is the contract above it: the
+> `FollowJointTrajectory` action and `/joint_states`.
 
 The model is layered the same way. `sim_gazebo/urdf/arm.gazebo.xacro` includes
 `arm_description/urdf/arm.urdf.xacro` and adds only the Gazebo-only parts: the
@@ -438,15 +440,32 @@ adds nodes changes the installation by the back door.
 
 ## Taking it to the real arm
 
+There are two ways down, and they are not equal in rank.
+
+The **primary** one is **buffered, over WiFi**. `ros2_control` does not execute
+at all: the planned trajectory travels whole to the ESP32-P4, and the P4
+interpolates it, tracks it and reports back. The network carries a plan rather
+than live commands, so only the one-time transfer has to arrive and a link that
+drops mid-motion costs nothing. That is what keeps the wireless decision from
+needing a tether.
+
+The **deferred** one is **per-cycle, over USB**: a custom `hardware_interface`
+in place of `GazeboSimSystem`, streaming one setpoint per control cycle with the
+stock JTC untouched above it. Sound over USB, where there is no loss and no
+latency worth the name. It is not built, and not for being hard — supporting
+both means a connection module in the interface and the whole cascade of
+integration behind it. Time, not difficulty.
+
 | Replaced | Kept |
 |---|---|
-| `GazeboSimSystem` in `arm.ros2_control.xacro` → a `hardware_interface` speaking micro-ROS to the ESP32-P4 | The `ros2_control` system itself, the joints, the command and state interfaces |
-| Gazebo physics | `arm_controller` (`JointTrajectoryController`) and `joint_state_broadcaster` — same controllers, same `controllers.yaml` |
+| The executor: `GazeboSimSystem` **and** the host-side JTC → a host bridge that hands the whole trajectory to the P4, which runs it locally. (On the deferred USB path only `GazeboSimSystem` goes, and the JTC stays.) | The **contract**: the `FollowJointTrajectory` action and `/joint_states`. Whoever serves that action owns the arm |
+| `joint_state_broadcaster` on the host → the P4 reports the joint state itself | The model, the joints, and the command and state interfaces they declare |
+| Gazebo physics | `controllers.yaml` as the record of what the JTC was configured to do |
 | `/clock` from `ros_gz_bridge`, and `use_sim_time` everywhere it is set | Wall time on the nodes that already use it (see above) — those need no change at all |
 | `system_watchdog`'s `simulated_estop_button: true` → **false**, and `simulated_arm_faults` with it | `/estop_button` and `/arm_fault` themselves: the firmware drives them instead of a service |
 | `barc_gui`'s `deployment:=sim` | The whole application layer, byte for byte |
 
-Nothing above the `hardware_interface` knows which arm it is driving.
+Nothing above the executor knows which arm it is driving, or over which wire.
 `motion_controller` sends `FollowJointTrajectory` either way; stopping issues
 the order only, and the deceleration ramp belongs to the driver — which on the
 real arm is the firmware and its playback clock.

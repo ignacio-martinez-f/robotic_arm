@@ -9,16 +9,19 @@ meant to stay here.
 That split is not a convention anyone has to remember: it is enforced in one
 file. The header of `sim_gazebo/urdf/arm.ros2_control.xacro` states it:
 
-> This is the ONLY piece that changes between the simulated arm and the real
-> one: here the hardware is GazeboSimSystem; on the real arm it becomes a
-> custom hardware_interface talking to the ESP32-P4 over micro-ROS. Everything
-> above (kinematics, controllers, application layer) stays identical.
+> This is where the simulated arm and the real one part company. Here the
+> hardware is GazeboSimSystem. On the real arm the PRIMARY path is buffered
+> over WiFi -- the trajectory travels whole to the ESP32-P4, which executes it
+> locally -- with a per-cycle `hardware_interface` over USB DEFERRED behind it.
+> What survives the swap is not this plugin, it is the contract above it: the
+> `FollowJointTrajectory` action and `/joint_states`.
 
 | Layer | Here | On the real arm |
 |-------|------|-----------------|
 | Model | `common/arm_description` | the same package, by symlink |
-| Controllers | `arm_controller` (`JointTrajectoryController`) | the same |
-| Hardware | `gz_ros2_control/GazeboSimSystem` | a `hardware_interface` over micro-ROS |
+| The contract | `follow_joint_trajectory` + `/joint_states` | the same, whoever serves it |
+| Executor | `arm_controller` (`JointTrajectoryController`) | the P4's own playback, on the primary WiFi path; the same JTC on the deferred USB one |
+| Hardware | `gz_ros2_control/GazeboSimSystem` | a host bridge handing the whole trajectory to the ESP32-P4 over micro-ROS |
 | Application layer | the six nodes below | unchanged — that is the point |
 
 `barc_gui` carries the same idea in a parameter rather than in its code: it is
