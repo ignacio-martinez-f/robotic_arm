@@ -17,7 +17,7 @@ changes when the system says something changed. It feels less responsive, and it
 is the difference between a display and one that can be trusted.
 
 EVERY VISIBLE STRING COMES FROM `textos.py`, and what OTHER nodes say goes
-through `sim_translator`. Each widget that shows text implements `retraducir()`,
+through `barc_translator`. Each widget that shows text implements `retraducir()`,
 and the ones that render from state keep the last message they were given so
 they can render it again in the other language -- a panel that goes blank on a
 language change is a panel that stopped reporting.
@@ -41,7 +41,7 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QCheckBox, QComboBox,
                              QTabWidget, QTextEdit, QVBoxLayout, QWidget,
                              QDialog)
 
-from sim_interfaces.msg import (Alarm, ArmFault, EventLog, Heartbeat,
+from barc_interfaces.msg import (Alarm, ArmFault, EventLog, Heartbeat,
                                 SystemState)
 
 from sim_gui.textos import IDIOMAS, NOMBRE_IDIOMA, t
@@ -629,7 +629,7 @@ class DialogoAlarmas(QDialog):
         self.retraducir()
 
     def mostrar(self, alarmas):
-        """alarmas: lista de sim_interfaces/Alarm. Se guarda para repintar."""
+        """alarmas: lista de barc_interfaces/Alarm. Se guarda para repintar."""
         self._alarmas = list(alarmas)
         self._pintar()
 

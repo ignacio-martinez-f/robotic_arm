@@ -22,8 +22,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 
-#include <sim_interfaces/msg/alarm.hpp>
-#include <sim_interfaces/msg/system_state.hpp>
+#include <barc_interfaces/msg/alarm.hpp>
+#include <barc_interfaces/msg/system_state.hpp>
 
 #include "barc_gui/lecturas.hpp"
 #include "barc_gui/puente.hpp"
@@ -165,7 +165,7 @@ class PanelEnlace : public QGroupBox
 
 public:
   PanelEnlace(const QString & despliegue, const QString & red);
-  void actualizar(const sim_interfaces::msg::SystemState & estado);
+  void actualizar(const barc_interfaces::msg::SystemState & estado);
   void desconectado();
   void edad(double segundos);
   void retraducir();
@@ -181,7 +181,7 @@ private:
   QString despliegue_;
   QString red_;
   bool hay_estado_ {false};
-  sim_interfaces::msg::SystemState ultimo_;
+  barc_interfaces::msg::SystemState ultimo_;
 };
 
 /// Cuantas alarmas hay y de que gravedad. El detalle, al pulsar.
@@ -197,7 +197,7 @@ class PanelAlarmas : public QGroupBox
 
 public:
   PanelAlarmas();
-  void actualizar(const std::vector<sim_interfaces::msg::Alarm> & alarmas);
+  void actualizar(const std::vector<barc_interfaces::msg::Alarm> & alarmas);
   void retraducir();
 
 signals:
@@ -208,7 +208,7 @@ private:
 
   Pulsable * cuenta_ {nullptr};
   QLabel * pista_ {nullptr};
-  std::vector<sim_interfaces::msg::Alarm> alarmas_;
+  std::vector<barc_interfaces::msg::Alarm> alarmas_;
 };
 
 /// La burbuja: que hay levantado, con codigo, causa y remedio.
@@ -225,7 +225,7 @@ class DialogoAlarmas : public QDialog
 
 public:
   DialogoAlarmas(QWidget * padre, Puente * puente, bool hay_reinicio);
-  void mostrar(const std::vector<sim_interfaces::msg::Alarm> & alarmas);
+  void mostrar(const std::vector<barc_interfaces::msg::Alarm> & alarmas);
   void retraducir();
 
 signals:
@@ -240,7 +240,7 @@ private:
   QPushButton * borrar_ {nullptr};
   QPushButton * reiniciar_ {nullptr};
   QPushButton * cerrar_ {nullptr};
-  std::vector<sim_interfaces::msg::Alarm> alarmas_;
+  std::vector<barc_interfaces::msg::Alarm> alarmas_;
 };
 
 }  // namespace barc_gui

@@ -24,12 +24,12 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
 {
   // Sin esto, una senal que cruza de hilo se descarta con un aviso y el panel
   // se queda quieto sin que nada explote. En Python no hacia falta.
-  qRegisterMetaType<sim_interfaces::msg::SystemState::ConstSharedPtr>(
-    "sim_interfaces::msg::SystemState::ConstSharedPtr");
-  qRegisterMetaType<sim_interfaces::msg::EventLog::ConstSharedPtr>(
-    "sim_interfaces::msg::EventLog::ConstSharedPtr");
-  qRegisterMetaType<sim_interfaces::msg::ActiveAlarms::ConstSharedPtr>(
-    "sim_interfaces::msg::ActiveAlarms::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::SystemState::ConstSharedPtr>(
+    "barc_interfaces::msg::SystemState::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::EventLog::ConstSharedPtr>(
+    "barc_interfaces::msg::EventLog::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::ActiveAlarms::ConstSharedPtr>(
+    "barc_interfaces::msg::ActiveAlarms::ConstSharedPtr");
   qRegisterMetaType<barc_gui::LecturaJuntas>("barc_gui::LecturaJuntas");
   qRegisterMetaType<barc_gui::LecturaNodos>("barc_gui::LecturaNodos");
   qRegisterMetaType<barc_gui::LecturaTcp>("barc_gui::LecturaTcp");
@@ -63,7 +63,7 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
     "jog_steps_mm", {0.5, 1.0, 5.0, 10.0, 50.0, 100.0});
   nodo_->declare_parameter<std::vector<double>>(
     "jog_steps_deg", {0.25, 0.5, 1.0, 5.0, 10.0, 45.0, 90.0});
-  nodo_->declare_parameter<std::string>("translate_service", "/sim_translator/translate");
+  nodo_->declare_parameter<std::string>("translate_service", "/barc_translator/translate");
   // De donde a donde se mide la punta. Parametros porque el banco y el
   // simulador pueden no llamar igual a sus marcos.
   nodo_->declare_parameter<std::string>("base_frame", "base_link");
@@ -112,16 +112,16 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
     "/active_alarms", enclavado(),
     [this](Alarmas::ConstSharedPtr msg) {emit alarmasCambiaron(msg);});
 
-  sub_fallo_ = nodo_->create_subscription<sim_interfaces::msg::ArmFault>(
+  sub_fallo_ = nodo_->create_subscription<barc_interfaces::msg::ArmFault>(
     "/arm_fault", 10,
-    [this](sim_interfaces::msg::ArmFault::ConstSharedPtr msg) {
-      fallo_brazo_ = (msg->fault != sim_interfaces::msg::ArmFault::FAULT_NONE)
+    [this](barc_interfaces::msg::ArmFault::ConstSharedPtr msg) {
+      fallo_brazo_ = (msg->fault != barc_interfaces::msg::ArmFault::FAULT_NONE)
       ? msg : nullptr;
     });
 
-  sub_latido_ = nodo_->create_subscription<sim_interfaces::msg::Heartbeat>(
+  sub_latido_ = nodo_->create_subscription<barc_interfaces::msg::Heartbeat>(
     "/node_heartbeat", 20,
-    [this](sim_interfaces::msg::Heartbeat::ConstSharedPtr msg) {
+    [this](barc_interfaces::msg::Heartbeat::ConstSharedPtr msg) {
       latidos_[QString::fromStdString(msg->node)] =
       Latido{ahora(), msg->status, QString::fromStdString(msg->detail)};
     });
@@ -133,9 +133,9 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   tf_ = std::make_shared<tf2_ros::Buffer>(nodo_->get_clock());
   tf_oyente_ = std::make_shared<tf2_ros::TransformListener>(*tf_, nodo_);
 
-  cli_accion_ = nodo_->create_client<sim_interfaces::srv::TriggerAction>(
+  cli_accion_ = nodo_->create_client<barc_interfaces::srv::TriggerAction>(
     nodo_->get_parameter("action_service").as_string());
-  cli_traducir_ = nodo_->create_client<sim_interfaces::srv::Translate>(
+  cli_traducir_ = nodo_->create_client<barc_interfaces::srv::Translate>(
     nodo_->get_parameter("translate_service").as_string());
 
   temporizador_cola_ = nodo_->create_wall_timer(
@@ -292,14 +292,14 @@ void Puente::vaciarTraducciones()
     traduciendo_ = true;
   }
 
-  auto solicitud = std::make_shared<sim_interfaces::srv::Translate::Request>();
+  auto solicitud = std::make_shared<barc_interfaces::srv::Translate::Request>();
   solicitud->texts = lote;
   solicitud->language = (idioma == Idioma::EN) ? "en" : "es";
 
   cli_traducir_->async_send_request(
     solicitud,
     [this, lote, idioma](
-      rclcpp::Client<sim_interfaces::srv::Translate>::SharedFuture futuro) {
+      rclcpp::Client<barc_interfaces::srv::Translate>::SharedFuture futuro) {
       auto respuesta = futuro.get();
       {
         std::lock_guard<std::mutex> cerrojo(trad_mutex_);
@@ -383,7 +383,7 @@ void Puente::vaciarCola()
       continue;
     }
 
-    auto solicitud = std::make_shared<sim_interfaces::srv::TriggerAction::Request>();
+    auto solicitud = std::make_shared<barc_interfaces::srv::TriggerAction::Request>();
     solicitud->action = peticion.first.toStdString();
     solicitud->argument = peticion.second.toStdString();
 
@@ -391,7 +391,7 @@ void Puente::vaciarCola()
     cli_accion_->async_send_request(
       solicitud,
       [this, accion](
-        rclcpp::Client<sim_interfaces::srv::TriggerAction>::SharedFuture futuro) {
+        rclcpp::Client<barc_interfaces::srv::TriggerAction>::SharedFuture futuro) {
         auto respuesta = futuro.get();
         if (!respuesta) {
           lineaLocal(1, "log_sin_respuesta", accion);

@@ -54,10 +54,10 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool, Trigger
 
-from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog, Heartbeat as HeartbeatMsg,
+from barc.heartbeat import Heartbeat
+from barc_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog, Heartbeat as HeartbeatMsg,
                                 SystemState)
-from sim_interfaces.srv import RaiseAlarm, SimulateFault
+from barc_interfaces.srv import RaiseAlarm, SimulateFault
 
 
 class SystemWatchdog(Node):

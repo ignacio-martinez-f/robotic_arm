@@ -34,7 +34,7 @@ WHAT IT OWNS
   * the reference frame jog and cartesian goals are expressed in
 
 WHAT IT READS
-  * /execution_state (sim_interfaces/ExecutionState) from motion_controller
+  * /execution_state (barc_interfaces/ExecutionState) from motion_controller
   * /link_ok         (std_msgs/Bool) from system_watchdog: is the arm reachable.
                      It EXPIRES: silence is not consent, and a watchdog that
                      died with the link green must not leave this node
@@ -61,9 +61,9 @@ from tf2_ros import Buffer, TransformListener, TransformException
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
-from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import ExecutionState, SystemState, EventLog
-from sim_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
+from barc.heartbeat import Heartbeat
+from barc_interfaces.msg import ExecutionState, SystemState, EventLog
+from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
                                 SetWorkSpace, SetZero)
 
 

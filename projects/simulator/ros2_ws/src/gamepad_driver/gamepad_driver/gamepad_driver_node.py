@@ -61,11 +61,11 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPo
 
 from sensor_msgs.msg import Joy
 
-from sim_common.heartbeat import Heartbeat
-from sim_common.rutas import external_path
-from sim_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog,
+from barc.heartbeat import Heartbeat
+from barc.rutas import external_path
+from barc_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog,
                                 JogStep, SystemState)
-from sim_interfaces.srv import TriggerAction
+from barc_interfaces.srv import TriggerAction
 
 
 
@@ -287,7 +287,7 @@ class GamepadDriver(Node):
         The env var stays ahead of the tree so a second pad can be tried against
         its own bindings without editing a launch file. The tree is last because
         it is where the file an operator actually edits lives, and asking
-        sim_common for it -- rather than writing the path out here -- is what
+        barc for it -- rather than writing the path out here -- is what
         keeps this node and the two launch files naming the same directory on a
         machine that is not this one.
         """

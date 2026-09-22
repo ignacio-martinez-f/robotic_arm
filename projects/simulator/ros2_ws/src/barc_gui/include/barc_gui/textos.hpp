@@ -20,7 +20,7 @@
 // LO QUE NO ESTA AQUI
 //   Solo las palabras propias de este programa. Lo que dicen los OTROS nodos
 //   -- `status_message`, el detalle y la accion de una alarma, cada linea de
-//   `/ui/event_log` -- llega ya redactado y lo traduce `sim_translator`, al que
+//   `/ui/event_log` -- llega ya redactado y lo traduce `barc_translator`, al que
 //   el puente pregunta. Ese reparto es el punto: este archivo cambia cuando
 //   crece la interfaz, y el vocabulario del sistema cuando cambia el sistema,
 //   y ninguno arrastra al otro.

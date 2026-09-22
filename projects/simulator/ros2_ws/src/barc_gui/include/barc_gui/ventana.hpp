@@ -198,15 +198,15 @@ public:
   void soltarRecursos();
 
 public slots:
-  void alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr estado);
-  void alRecibirAlarmas(sim_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas);
+  void alRecibirEstado(barc_interfaces::msg::SystemState::ConstSharedPtr estado);
+  void alRecibirAlarmas(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas);
   void alRecibirJuntas(barc_gui::LecturaJuntas juntas);
   void alRecibirTcp(barc_gui::LecturaTcp tcp);
   void alRecibirNodos(barc_gui::LecturaNodos nodos);
   /// Llego traduccion nueva de texto ajeno: se vuelve a pintar lo que la usa.
   void alLlegarTraducciones();
   void alCambiarFps(double fps);
-  void alRecibirEvento(sim_interfaces::msg::EventLog::ConstSharedPtr evento);
+  void alRecibirEvento(barc_interfaces::msg::EventLog::ConstSharedPtr evento);
   void alCambiarConexion(bool conectada);
   void alRecibirLineaPropia(int nivel, QString clave, QString a1, QString a2);
 
@@ -286,8 +286,8 @@ private:
 
   // Lo que se ve AHORA y lo que hay LEVANTADO son dos listas distintas, y hace
   // falta pintar la union de las dos. Ver refrescarAlarmas().
-  std::vector<sim_interfaces::msg::Alarm> condiciones_;
-  std::vector<sim_interfaces::msg::Alarm> activas_;
+  std::vector<barc_interfaces::msg::Alarm> condiciones_;
+  std::vector<barc_interfaces::msg::Alarm> activas_;
   LecturaTcp tcp_;
   QPushButton * b_home_ {nullptr};
   QPushButton * b_cero_ {nullptr};

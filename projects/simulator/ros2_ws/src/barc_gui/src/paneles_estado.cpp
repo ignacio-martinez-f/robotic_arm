@@ -14,8 +14,8 @@
 namespace barc_gui
 {
 
-using Estado = sim_interfaces::msg::SystemState;
-using Alarma = sim_interfaces::msg::Alarm;
+using Estado = barc_interfaces::msg::SystemState;
+using Alarma = barc_interfaces::msg::Alarm;
 
 namespace
 {
@@ -70,7 +70,7 @@ void severidad(uint8_t sev, QString * clave, QString * color)
  */
 void encoder(bool hay, uint8_t fallo, QString * clave, QString * color)
 {
-  using Fallo = sim_interfaces::msg::ArmFault;
+  using Fallo = barc_interfaces::msg::ArmFault;
   if (hay && fallo == Fallo::FAULT_ENCODER_LOST) {
     *clave = QStringLiteral("enc_perdido"); *color = QStringLiteral("#a4161a");
   } else if (hay && fallo == Fallo::FAULT_ENCODER_BUS) {
@@ -84,7 +84,7 @@ void encoder(bool hay, uint8_t fallo, QString * clave, QString * color)
 
 void estadoNodo(uint8_t estado, QString * clave, QString * color)
 {
-  using Latido = sim_interfaces::msg::Heartbeat;
+  using Latido = barc_interfaces::msg::Heartbeat;
   switch (estado) {
     case Latido::STATUS_BUSY:
       *clave = QStringLiteral("nodo_ocupado"); *color = QStringLiteral("#1d4e89"); return;

@@ -91,7 +91,7 @@ Son dos mecanismos distintos, y la diferencia importa:
 | Qué | Quién | Cómo |
 |---|---|---|
 | El texto de esta ventana | `textos.cpp` | tabla ES/EN compilada |
-| Lo que dicen los demás nodos | `sim_translator` | servicio `Translate` |
+| Lo que dicen los demás nodos | `barc_translator` | servicio `Translate` |
 
 Un nodo no tiene por qué saber en qué idioma está mirando alguien, así que
 redacta en el suyo y la traducción la pide quien va a mostrarlo. Se pide en
@@ -99,7 +99,7 @@ lote, en segundo plano y con caché por `(texto, idioma)`; mientras no llega se
 enseña el original. Esperar congelaría la ventana cada vez que el sistema
 dijese algo nuevo.
 
-Sin `sim_translator` en pie, el texto ajeno sale en su idioma original y no
+Sin `barc_translator` en pie, el texto ajeno sale en su idioma original y no
 pasa nada más.
 
 En el registro se guarda **el original**, no lo mostrado: guardar lo mostrado
@@ -120,7 +120,7 @@ dejaría medio panel en el idioma anterior al cambiar.
 | Servicio | Para qué |
 |---|---|
 | `/input_router/ui_action` | todo lo que se pide: paro, home, cero, borrar alarma |
-| `/sim_translator/translate` | el texto de los demás nodos |
+| `/barc_translator/translate` | el texto de los demás nodos |
 
 `ui_action` responde «despachado», no «hecho»: las llamadas de detrás no se
 esperan. Un éxito significa que la petición salió.
@@ -130,7 +130,7 @@ esperan. Un éxito significa que la petición salió.
 | Parámetro | Por defecto | Qué es |
 |---|---|---|
 | `action_service` | `/input_router/ui_action` | Por dónde se pide. |
-| `translate_service` | `/sim_translator/translate` | Quién traduce lo ajeno. |
+| `translate_service` | `/barc_translator/translate` | Quién traduce lo ajeno. |
 | `language` | `es` | Con cuál abre. Se cambia en caliente por el menú. |
 | `deployment` | *(vacío)* | `sim` → BARC Sim; otra cosa → BARC. |
 | `arm_network` | `BrazoNet` | La red del brazo, para decir cómo conectarse. |

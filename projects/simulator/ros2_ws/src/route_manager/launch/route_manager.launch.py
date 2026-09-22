@@ -2,7 +2,7 @@
 
 The library lives in the project's out-of-git external tree: taught routes are
 runtime data, not code, so they sit beside the repo rather than inside it. Where
-that tree is is sim_common.rutas' business -- it is the same answer tool_manager
+that tree is is barc.rutas' business -- it is the same answer tool_manager
 and the pad need, and one derivation kept in one place is the only version of it
 that cannot drift. library_path overrides it for a job kept somewhere else.
 """
@@ -11,7 +11,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-from sim_common.rutas import external_path
+from barc.rutas import external_path
 
 
 def generate_launch_description():

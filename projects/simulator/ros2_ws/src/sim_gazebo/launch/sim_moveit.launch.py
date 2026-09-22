@@ -24,7 +24,7 @@ def generate_launch_description():
     gz_args = LaunchConfiguration("gz_args")
 
     moveit_config = (
-        MoveItConfigsBuilder("arm", package_name="sim_moveit_config")
+        MoveItConfigsBuilder("arm", package_name="arm_moveit_config")
         .to_moveit_configs()
     )
 
@@ -50,7 +50,7 @@ def generate_launch_description():
         package="rviz2", executable="rviz2", output="screen",
         condition=IfCondition(start_rviz),
         arguments=["-d", PathJoinSubstitution(
-            [FindPackageShare("sim_moveit_config"), "config", "moveit.rviz"])],
+            [FindPackageShare("arm_moveit_config"), "config", "moveit.rviz"])],
         parameters=[
             moveit_config.robot_description,
             moveit_config.robot_description_semantic,

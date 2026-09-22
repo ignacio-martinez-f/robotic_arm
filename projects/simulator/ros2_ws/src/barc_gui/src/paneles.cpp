@@ -42,7 +42,7 @@ constexpr int kMaxHistorial = 100;
 // El modo y su color. El texto sale del traductor; el color no es idioma.
 const std::map<uint8_t, std::pair<const char *, const char *>> & modos()
 {
-  using E = sim_interfaces::msg::SystemState;
+  using E = barc_interfaces::msg::SystemState;
   static const std::map<uint8_t, std::pair<const char *, const char *>> M = {
     {E::MODE_IDLE, {"modo_idle", "#2d6a4f"}},
     {E::MODE_JOG, {"modo_jog", "#1d4e89"}},
@@ -186,7 +186,7 @@ void PanelModo::desconectado()
 
 void PanelModo::actualizar(const Puente::Estado & estado)
 {
-  using E = sim_interfaces::msg::SystemState;
+  using E = barc_interfaces::msg::SystemState;
   ultimo_ = estado;
   hay_estado_ = true;
 

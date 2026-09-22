@@ -150,7 +150,7 @@ arrived would be the screen inventing the safest-looking answer it has.
 | `stop_gui_command` | `""` | What "this window only" runs. |
 | `rviz_config` | the packaged `barc.rviz` | The 3D view. Missing or empty leaves the placeholder. |
 | `embed_rviz` | true | Whether to bring RViz up at all. |
-| `translate_service` | `/sim_translator/translate` | Who renders what other nodes said. Absent is fine. |
+| `translate_service` | `/barc_translator/translate` | Who renders what other nodes said. Absent is fine. |
 | `screenshot_path` | `""` | Photograph the window there and quit. For the docs. |
 | `screenshot_delay` | 6.0 | How long to let the system fill it in first. |
 | `base_frame` | `base_link` | What the TCP readout is measured **from**. |
@@ -209,7 +209,7 @@ blank on a language change is a panel that quietly stopped reporting.
 `language` picks the one it opens with (`ARM_LANG` in the launcher feeds it);
 the menu switches it live, with the window already full.
 
-**What the other nodes say goes through `sim_translator`.** Their lines arrive
+**What the other nodes say goes through `barc_translator`.** Their lines arrive
 as finished text -- `status_message`, `alarm_detail`, `alarm_action`, and every
 line on `/ui/event_log` -- so this program cannot write them, only ask. The
 bridge keeps the **original** of each one, asks for a rendering, and caches it

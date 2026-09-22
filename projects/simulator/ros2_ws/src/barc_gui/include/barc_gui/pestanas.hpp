@@ -66,7 +66,7 @@ public:
   /// de pestana.
   void ponerJuntas(const LecturaJuntas & juntas);
   /// El espacio activo y su origen, tal como los dice el sistema.
-  void actualizar(const sim_interfaces::msg::SystemState & estado);
+  void actualizar(const barc_interfaces::msg::SystemState & estado);
   void retraducir();
 
 private:
@@ -101,7 +101,7 @@ class PestanaMovimiento : public QWidget
 public:
   explicit PestanaMovimiento(Puente * puente);
 
-  void actualizar(const sim_interfaces::msg::SystemState & estado);
+  void actualizar(const barc_interfaces::msg::SystemState & estado);
   void ponerTcp(const LecturaTcp & tcp);
   void ponerJuntas(const LecturaJuntas & juntas);
   void retraducir();

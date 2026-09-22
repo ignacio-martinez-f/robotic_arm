@@ -42,13 +42,13 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
-#include <sim_interfaces/msg/active_alarms.hpp>
-#include <sim_interfaces/msg/arm_fault.hpp>
-#include <sim_interfaces/msg/event_log.hpp>
-#include <sim_interfaces/msg/heartbeat.hpp>
-#include <sim_interfaces/msg/system_state.hpp>
-#include <sim_interfaces/srv/translate.hpp>
-#include <sim_interfaces/srv/trigger_action.hpp>
+#include <barc_interfaces/msg/active_alarms.hpp>
+#include <barc_interfaces/msg/arm_fault.hpp>
+#include <barc_interfaces/msg/event_log.hpp>
+#include <barc_interfaces/msg/heartbeat.hpp>
+#include <barc_interfaces/msg/system_state.hpp>
+#include <barc_interfaces/srv/translate.hpp>
+#include <barc_interfaces/srv/trigger_action.hpp>
 
 #include "barc_gui/lecturas.hpp"
 #include "barc_gui/textos.hpp"
@@ -61,9 +61,9 @@ class Puente : public QObject
   Q_OBJECT
 
 public:
-  using Estado = sim_interfaces::msg::SystemState;
-  using Evento = sim_interfaces::msg::EventLog;
-  using Alarmas = sim_interfaces::msg::ActiveAlarms;
+  using Estado = barc_interfaces::msg::SystemState;
+  using Evento = barc_interfaces::msg::EventLog;
+  using Alarmas = barc_interfaces::msg::ActiveAlarms;
 
   explicit Puente(const rclcpp::NodeOptions & opciones = rclcpp::NodeOptions());
 
@@ -117,8 +117,8 @@ public:
   bool huboConexion() const {return hubo_conexion_;}
 
 signals:
-  void estadoRecibido(sim_interfaces::msg::SystemState::ConstSharedPtr estado);
-  void eventoRecibido(sim_interfaces::msg::EventLog::ConstSharedPtr evento);
+  void estadoRecibido(barc_interfaces::msg::SystemState::ConstSharedPtr estado);
+  void eventoRecibido(barc_interfaces::msg::EventLog::ConstSharedPtr evento);
   /// Emitida cuando lleva un rato sin oirse nada. La ventana tiene que poder
   /// decir "no lo se": ensenar IDLE porque no llego estado seria la pantalla
   /// inventandose la respuesta mas tranquilizadora que tiene.
@@ -126,7 +126,7 @@ signals:
   /// Una linea propia de la interfaz, con CLAVE y argumentos en vez de texto,
   /// para que se pueda volver a redactar al cambiar de idioma.
   void lineaPropia(int nivel, QString clave, QString arg1, QString arg2);
-  void alarmasCambiaron(sim_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas);
+  void alarmasCambiaron(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas);
   void juntasCambiaron(barc_gui::LecturaJuntas juntas);
   void tcpCambio(barc_gui::LecturaTcp tcp);
   void nodosCambiaron(barc_gui::LecturaNodos nodos);
@@ -151,10 +151,10 @@ private:
   rclcpp::Subscription<Estado>::SharedPtr sub_estado_;
   rclcpp::Subscription<Evento>::SharedPtr sub_evento_;
   rclcpp::Subscription<Alarmas>::SharedPtr sub_alarmas_;
-  rclcpp::Subscription<sim_interfaces::msg::ArmFault>::SharedPtr sub_fallo_;
-  rclcpp::Subscription<sim_interfaces::msg::Heartbeat>::SharedPtr sub_latido_;
+  rclcpp::Subscription<barc_interfaces::msg::ArmFault>::SharedPtr sub_fallo_;
+  rclcpp::Subscription<barc_interfaces::msg::Heartbeat>::SharedPtr sub_latido_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_juntas_;
-  rclcpp::Client<sim_interfaces::srv::Translate>::SharedPtr cli_traducir_;
+  rclcpp::Client<barc_interfaces::srv::Translate>::SharedPtr cli_traducir_;
   rclcpp::TimerBase::SharedPtr temporizador_lecturas_;
   rclcpp::TimerBase::SharedPtr temporizador_traducciones_;
 
@@ -167,7 +167,7 @@ private:
   std::string marco_tcp_;
 
   sensor_msgs::msg::JointState::ConstSharedPtr juntas_;
-  sim_interfaces::msg::ArmFault::ConstSharedPtr fallo_brazo_;
+  barc_interfaces::msg::ArmFault::ConstSharedPtr fallo_brazo_;
   struct Latido {double visto; uint8_t estado; QString detalle;};
   std::map<QString, Latido> latidos_;
   double espera_latido_ {5.0};
@@ -179,7 +179,7 @@ private:
   std::set<QString> por_traducir_;
   bool traduciendo_ {false};
   Idioma idioma_ {Idioma::ES};
-  rclcpp::Client<sim_interfaces::srv::TriggerAction>::SharedPtr cli_accion_;
+  rclcpp::Client<barc_interfaces::srv::TriggerAction>::SharedPtr cli_accion_;
   rclcpp::TimerBase::SharedPtr temporizador_cola_;
   rclcpp::TimerBase::SharedPtr temporizador_conexion_;
 
@@ -204,7 +204,7 @@ private:
 
 }  // namespace barc_gui
 
-Q_DECLARE_METATYPE(sim_interfaces::msg::SystemState::ConstSharedPtr)
-Q_DECLARE_METATYPE(sim_interfaces::msg::EventLog::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::SystemState::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::EventLog::ConstSharedPtr)
 
 #endif  // BARC_GUI__PUENTE_HPP_

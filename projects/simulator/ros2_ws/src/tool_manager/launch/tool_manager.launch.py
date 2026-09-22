@@ -2,7 +2,7 @@
 
 The library lives beside the routes, in the project's out-of-git external tree:
 both are configuration of a particular arm rather than code. Where that tree is
-is sim_common.rutas' business, the same answer route_manager gets. A starter
+is barc.rutas' business, the same answer route_manager gets. A starter
 file is written on first run, so the node is usable before anyone has authored
 one.
 """
@@ -11,7 +11,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-from sim_common.rutas import external_path
+from barc.rutas import external_path
 
 
 def generate_launch_description():

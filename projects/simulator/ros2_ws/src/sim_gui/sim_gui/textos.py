@@ -20,12 +20,12 @@ THE RULE FOR EVERY PHASE AFTER THIS ONE
 WHAT IS *NOT* IN HERE
   Only this program's own words. What the OTHER nodes say -- `status_message`,
   the alarm's detail and action, every line on `/ui/event_log` -- arrives as
-  finished text and is translated by `sim_translator`, which the bridge asks.
+  finished text and is translated by `barc_translator`, which the bridge asks.
   That split is the point: this file changes when the interface grows, and the
   system's own vocabulary changes when the system does, and neither drags the
   other along.
 
-  If `sim_translator` is not running, those lines show exactly as they arrived.
+  If `barc_translator` is not running, those lines show exactly as they arrived.
   Nothing here breaks and nothing is reported: it is the same screen you would
   have had without a translator at all.
 """

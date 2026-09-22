@@ -193,7 +193,7 @@ void PanelCoordenadas::ponerJuntas(const LecturaJuntas & juntas)
         " <span style=\"color:#bbb\">│</span> ")));
 }
 
-void PanelCoordenadas::actualizar(const sim_interfaces::msg::SystemState & estado)
+void PanelCoordenadas::actualizar(const barc_interfaces::msg::SystemState & estado)
 {
   origen_[0] = estado.work_origin[0] * 1000.0;
   origen_[1] = estado.work_origin[1] * 1000.0;
@@ -1297,7 +1297,7 @@ void PestanaMovimiento::ponerJuntas(const LecturaJuntas & juntas)
   coords_->ponerJuntas(juntas);
 }
 
-void PestanaMovimiento::actualizar(const sim_interfaces::msg::SystemState & estado)
+void PestanaMovimiento::actualizar(const barc_interfaces::msg::SystemState & estado)
 {
   modo_->actualizar(estado);
   coords_->actualizar(estado);

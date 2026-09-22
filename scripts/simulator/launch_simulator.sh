@@ -135,7 +135,7 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 
 # ---------------------------------------------------------------- estado
 NODOS_APP="mode_manager motion_controller input_router"
-NODOS_OPC="route_manager tool_manager gamepad_driver barc_gui sim_gui sim_translator"
+NODOS_OPC="route_manager tool_manager gamepad_driver barc_gui sim_gui barc_translator"
 
 estado() {
     echo ""
@@ -288,7 +288,7 @@ if [ -n "$QUIERO_GUI" ]; then
     # Va con la interfaz porque es de la interfaz: traduce lo que dicen los
     # demas nodos para quien lo va a mostrar. Sin el, la GUI ensena el texto
     # original y no pasa nada, asi que se lanza antes y sin esperarlo.
-    levantar sim_translator "traductor" 2 -- ros2 run sim_translator sim_translator
+    levantar barc_translator "traductor" 2 -- ros2 run barc_translator barc_translator
 
     # El boton "reiniciar la capa" de las alarmas necesita saber como se
     # reinicia ESTA instalacion. Se le pasa el propio script.

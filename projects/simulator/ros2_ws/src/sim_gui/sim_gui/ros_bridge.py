@@ -38,11 +38,11 @@ from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPo
 from sensor_msgs.msg import JointState
 from tf2_ros import Buffer, TransformListener, TransformException
 
-from sim_common.heartbeat import Heartbeat
-from sim_interfaces.msg import (ActiveAlarms, ArmFault, EventLog,
+from barc.heartbeat import Heartbeat
+from barc_interfaces.msg import (ActiveAlarms, ArmFault, EventLog,
                                ExecutionState, SystemState)
-from sim_interfaces.msg import Heartbeat as HeartbeatMsg
-from sim_interfaces.srv import TriggerAction, Translate
+from barc_interfaces.msg import Heartbeat as HeartbeatMsg
+from barc_interfaces.srv import TriggerAction, Translate
 
 from sim_gui.textos import IDIOMA_POR_DEFECTO, IDIOMAS
 
@@ -117,7 +117,7 @@ class Bridge(Node):
         # Quien traduce lo que dicen los DEMAS nodos. Si no esta, se muestra su
         # texto tal cual: es la misma pantalla que habria sin traductor, asi
         # que su ausencia no es un fallo y no se reporta como tal.
-        self.declare_parameter("translate_service", "/sim_translator/translate")
+        self.declare_parameter("translate_service", "/barc_translator/translate")
         # Contra que se esta hablando. "sim" -> el programa se llama BARC Sim;
         # vacio -> BARC, que es el nombre contra el brazo real. Es un parametro
         # y no una constante porque este MISMO programa es el que se lleva al

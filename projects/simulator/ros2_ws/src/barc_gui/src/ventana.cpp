@@ -529,7 +529,7 @@ QWidget * Ventana::construirColumna()
 }
 
 // ------------------------------------------------------------------ datos
-void Ventana::alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr estado)
+void Ventana::alRecibirEstado(barc_interfaces::msg::SystemState::ConstSharedPtr estado)
 {
   ultimo_ = *estado;
   hay_estado_ = true;
@@ -553,7 +553,7 @@ void Ventana::alRecibirEstado(sim_interfaces::msg::SystemState::ConstSharedPtr e
   barraEstado();
 }
 
-void Ventana::alRecibirEvento(sim_interfaces::msg::EventLog::ConstSharedPtr evento)
+void Ventana::alRecibirEvento(barc_interfaces::msg::EventLog::ConstSharedPtr evento)
 {
   registro_->anadir(*evento);
 }
@@ -568,7 +568,7 @@ void Ventana::alCambiarConexion(bool conectada)
   }
 }
 
-void Ventana::alRecibirAlarmas(sim_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas)
+void Ventana::alRecibirAlarmas(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas)
 {
   condiciones_ = alarmas->alarms;
   refrescarAlarmas();
@@ -585,8 +585,8 @@ void Ventana::refrescarAlarmas()
   //
   // Alimentar el recuadro solo de la lista hacia que dijese "sin alarmas" con
   // una alarma puesta y el brazo esperando que alguien la borrase.
-  using E = sim_interfaces::msg::SystemState;
-  std::vector<sim_interfaces::msg::Alarm> mostrar = condiciones_;
+  using E = barc_interfaces::msg::SystemState;
+  std::vector<barc_interfaces::msg::Alarm> mostrar = condiciones_;
   if (hay_estado_ && ultimo_.alarm_cause != E::ALARM_NONE) {
     bool repetida = false;
     for (const auto & a : mostrar) {
@@ -595,7 +595,7 @@ void Ventana::refrescarAlarmas()
       }
     }
     if (!repetida) {
-      sim_interfaces::msg::Alarm levantada;
+      barc_interfaces::msg::Alarm levantada;
       levantada.cause = ultimo_.alarm_cause;
       levantada.severity = ultimo_.alarm_severity;
       levantada.detail = ultimo_.alarm_detail;
@@ -624,8 +624,8 @@ void Ventana::verAlarmaBloqueante()
   // Desde el banner: solo la que esta impidiendo mover. Las demas, si las hay,
   // estan en su recuadro. Meterlas todas aqui confundiria "por que no se
   // mueve" con "que mas pasa".
-  using E = sim_interfaces::msg::SystemState;
-  std::vector<sim_interfaces::msg::Alarm> bloqueantes;
+  using E = barc_interfaces::msg::SystemState;
+  std::vector<barc_interfaces::msg::Alarm> bloqueantes;
   for (const auto & a : activas_) {
     if (a.severity != E::SEVERITY_NOTICE) {
       bloqueantes.push_back(a);
@@ -1005,7 +1005,7 @@ void Ventana::closeEvent(QCloseEvent * evento)
   aviso.setWindowTitle(T("salir_titulo"));
   aviso.setIcon(QMessageBox::Question);
   QString texto = T("salir_pregunta");
-  using E = sim_interfaces::msg::SystemState;
+  using E = barc_interfaces::msg::SystemState;
   if (hay_estado_ &&
     (ultimo_.mode == E::MODE_JOG || ultimo_.mode == E::MODE_MOVE ||
     ultimo_.mode == E::MODE_AUTO))

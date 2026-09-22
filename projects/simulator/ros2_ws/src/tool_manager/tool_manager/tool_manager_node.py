@@ -40,10 +40,10 @@ from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
                        ReliabilityPolicy)
 from tf2_ros import TransformBroadcaster
 
-from sim_common.heartbeat import Heartbeat
-from sim_common.rutas import external_path
-from sim_interfaces.msg import EventLog, ToolState
-from sim_interfaces.srv import SetTool, ToolCommand
+from barc.heartbeat import Heartbeat
+from barc.rutas import external_path
+from barc_interfaces.msg import EventLog, ToolState
+from barc_interfaces.srv import SetTool, ToolCommand
 
 
 def rpy_to_quat(r, p, y):
@@ -150,7 +150,7 @@ class ToolManager(Node):
         parameter is what a launch file sets; the env var sits between the two
         so a second library can be tried without editing one.
 
-        The last step ASKS sim_common instead of writing the path out here.
+        The last step ASKS barc instead of writing the path out here.
         Written out it was a file under one particular home, and because the
         launch files always pass the parameter nothing ever exercised it -- but
         `ros2 run tool_manager tool_manager` lands exactly here, and on any

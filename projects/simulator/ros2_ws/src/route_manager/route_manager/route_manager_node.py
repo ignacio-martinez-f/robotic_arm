@@ -44,10 +44,10 @@ from sensor_msgs.msg import JointState
 
 from geometry_msgs.msg import Vector3
 
-from sim_common.heartbeat import Heartbeat
-from sim_common.rutas import external_path
-from sim_interfaces.msg import EventLog, RouteCatalogue, RouteStep, RouteSummary, Waypoint
-from sim_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
+from barc.heartbeat import Heartbeat
+from barc.rutas import external_path
+from barc_interfaces.msg import EventLog, RouteCatalogue, RouteStep, RouteSummary, Waypoint
+from barc_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
                                 SetLibraryPath)
 
 # A route name becomes a file name, so it has to survive being one. Anything
@@ -206,7 +206,7 @@ class RouteManager(Node):
         the env var sits between the two so a second library can be tried
         without editing a launch file.
 
-        The last step ASKS sim_common instead of writing the path out here.
+        The last step ASKS barc instead of writing the path out here.
         Written out it was a directory under one particular home, and because
         the launch files always pass the parameter nothing ever exercised it --
         but `ros2 run route_manager route_manager` lands exactly here, and on
