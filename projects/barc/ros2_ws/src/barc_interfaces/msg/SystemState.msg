@@ -56,6 +56,35 @@ uint8 MODE_UNREACHABLE=8 # the last goal could not be reached: a short hold,
                          # se confundian: el brazo pasaba de MOVIENDO a REPOSO
                          # en un cuadro, y no habia forma de ver que la meta se
                          # habia alcanzado en vez de cancelado.
+uint8 MODE_NO_PORT=9     # nobody has chosen a port. Nothing is missing and
+                         # nothing has gone wrong: what is left to do is to
+                         # choose one and press Open. Grey on the screen.
+uint8 MODE_DISCONNECTED=10
+                         # a port was asked for and the arm does not answer
+                         # through it: the connection is still coming
+                         # (CONNECTING), it was lost (LINK_LOST) or the attempt
+                         # gave up (FAILED). The way out is to wait for the
+                         # reconnection, fix the cable, or close the port and
+                         # try another.
+                         #
+                         # TWO MODES AND NOT ONE, for the same reason ESTOP and
+                         # ALARM are two with the same permissions: what sets
+                         # them apart is who caused it and what the way out is.
+                         # One mode with two texts would paint "you have not
+                         # chosen" and "what you chose does not answer" in the
+                         # same colour, and the colour of the banner is the
+                         # first thing anybody reads.
+                         #
+                         # Both are derived by mode_manager from /link_state
+                         # (link_manager), never selected: no /link_state yet,
+                         # or port NONE, is NO_PORT; a port set with a phase
+                         # other than CONNECTED is DISCONNECTED. They OUTRANK
+                         # everything, ALARM and ESTOP included: with no link
+                         # nothing is known about the arm, and showing a stop
+                         # or an alarm would claim something nobody can see.
+                         # The latch and the alarm survive underneath and come
+                         # back on reconnection; status_message says so in the
+                         # meantime. All three allow_* are false in both.
 uint8 mode
 
 # The state the system RETURNS TO when the current activity ends: IDLE or TEACH.

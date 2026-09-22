@@ -1,0 +1,61 @@
+# Published by link_manager, LATCHED (TRANSIENT_LOCAL, RELIABLE, KEEP_LAST 1),
+# and republished on every change. It says which port the program is working
+# through and how far the connection has got.
+#
+# link_manager is the only node that starts and stops an executor -- Gazebo, or
+# the micro-ROS agent -- so "who brought the simulator up" is answered with one
+# name, the same way "who moved the arm" is. Everybody else only reads this:
+# mode_manager derives NO_PORT and DISCONNECTED from it, the GUI paints it, and
+# neither decides anything. A late joiner gets the last one, which is the point
+# of latching a state; subscribers must match the publisher's QoS or they
+# silently receive nothing.
+#
+# There are two situations with no arm, and they are two different things:
+#
+#   port NONE, phase NO_PORT    nobody chose a port. Nothing is missing; what
+#                               is left to do is choose. Not a fault.
+#   port set,  phase != CONNECTED
+#                               a port was asked for and does not answer: it
+#                               is still coming (CONNECTING), it was lost
+#                               (LINK_LOST) or the attempt gave up (FAILED).
+#                               The port stays chosen, and link_manager keeps
+#                               working to get back through it.
+#
+# CONNECTED needs both the port's stack up AND /link_ok true. If /link_ok falls
+# while CONNECTED the phase goes to LINK_LOST without touching the stack: the
+# intention is still to be connected, it is the link that is missing.
+
+uint8 PORT_NONE=0
+uint8 SIM=1
+uint8 USB=2
+uint8 WIFI=3
+uint8 port                # the chosen one. NONE while nothing is chosen, AND
+                          # during DISCONNECTING: the decision to leave the port
+                          # is already taken when Close is pressed, so closing
+                          # reads as "no port, closing X" and not as
+                          # disconnected. The name of X travels in `detail`.
+
+uint8 PHASE_NO_PORT=0       # nobody chose; not a failure
+uint8 PHASE_CONNECTING=1    # the stack is coming up, or waiting for the arm
+uint8 PHASE_CONNECTED=2     # stack up and /link_ok true
+uint8 PHASE_LINK_LOST=3     # was connected, lost it, retrying through the same
+                            # port; see `attempt`
+uint8 PHASE_DISCONNECTING=4 # closing the port; `port` is already NONE
+uint8 PHASE_FAILED=5        # the active attempt gave up. The stack is LEFT UP,
+                            # so a session that arrives late still counts: what
+                            # gives up is the attempt, not the listening.
+uint8 phase
+
+uint8 attempt             # reconnection attempt in progress; 0 outside LINK_LOST
+string detail             # the step in progress, already localised:
+                          # "esperando move_action", "cerrando el puerto SIM".
+                          # During DISCONNECTING it is the only place the
+                          # closing port is named.
+
+LinkPort[3] ports         # what each port offers on this machine. Index is
+                          # port - 1: 0 SIM, 1 USB, 2 WIFI. Always all three,
+                          # available or not, so the unavailable ones can be
+                          # shown in grey with their reason.
+string active_option      # the option the port was opened with (a
+                          # LinkOption.value). Empty when opened with the
+                          # default, and while no port is set.

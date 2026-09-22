@@ -1,0 +1,24 @@
+# Ask link_manager to open a port, or to look again at what one offers.
+#
+# Served twice by link_manager, with the same shape:
+#
+#   ~/set_port   open `port` with `option`. A request, not an order: it is
+#                refused, with the reason, while another port is open or when
+#                the port is not available on this machine.
+#   ~/rescan     re-read the second row of `port` (the worlds folder, the
+#                serial devices, the arms on the network). `option` is sent
+#                empty and ignored. /link_state is republished only if the
+#                list changed.
+#
+# Closing is NOT this service with PORT_NONE: it is ~/disconnect, a separate
+# Trigger, for the same reason estop and rearm are two services and not a
+# toggle -- a network retry must never close a port it meant to open.
+
+uint8 port                # LinkState.SIM / USB / WIFI
+string option             # a LinkOption.value of that port. Empty = the
+                          # default, which link_manager resolves and announces
+                          # in LinkPort.help.
+---
+bool success              # input_router reads this to decide whether the
+                          # refusal goes out on /ui/event_log
+string message            # already localised; on refusal, why

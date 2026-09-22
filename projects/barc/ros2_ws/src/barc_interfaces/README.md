@@ -215,6 +215,75 @@ Raising one alone gives a space that can be selected and whose "is it marked"
 does not fit in the array, and a screen reading it goes off the end. They move
 together or not at all.
 
+## The link
+
+The program has three modes of operation, one per **port**: the simulator, USB
+and WiFi. Which one is in force is decided at run time, from the port selector,
+not by which repository or launcher was used. `link_manager` is the only node
+that starts and stops an executor -- Gazebo, or the micro-ROS agent -- so "who
+brought the simulator up" is answered with one name, the same way "who moved
+the arm" is.
+
+| Definition | What it is |
+|---|---|
+| `LinkState` | the port in force and how far the connection has got. Published by `link_manager` on `/link_state`, **latched** (TRANSIENT_LOCAL, RELIABLE, KEEP_LAST 1, in the publisher and every subscriber) |
+| `LinkPort` | what one port offers on this machine: whether it can open at all, its list of options, the default, a help line and, for the simulator, the worlds folder |
+| `LinkOption` | one entry of that list: `value` to send back, `text` to show, whether it is available and why not, and `signal_dbm` (0 = not known) |
+| `SetPort` | `~/set_port` (open `port` with `option`; empty = the default) and `~/rescan` (the same shape, `option` empty). Answers `success` / `message` like every other service here |
+
+Closing is not `SetPort` with `PORT_NONE`: it is `~/disconnect`, a separate
+Trigger, for the same reason estop and rearm are two services and not a toggle
+-- a network retry must never close the port it meant to open.
+
+The selector has **two levels**: by where (the port) and to what (the option:
+a world file, a serial device, an arm on the network). The second level is
+filled with what `link_manager` found on this machine and travels as data, so
+the screen draws the list it is given and sends back `value`, never `text`.
+Nothing is typed: no path, no IP, no baud rate.
+
+| `port` | Value | Index in `ports` |
+|---|---|---|
+| `PORT_NONE` | 0 | -- |
+| `SIM` | 1 | 0 |
+| `USB` | 2 | 1 |
+| `WIFI` | 3 | 2 |
+
+| `phase` | Value | Meaning |
+|---|---|---|
+| `PHASE_NO_PORT` | 0 | nobody chose a port. Not a failure |
+| `PHASE_CONNECTING` | 1 | the port's stack is coming up, or waiting for the arm |
+| `PHASE_CONNECTED` | 2 | stack up **and** `/link_ok` true |
+| `PHASE_LINK_LOST` | 3 | was connected, lost it, retrying through the same port (`attempt`) |
+| `PHASE_DISCONNECTING` | 4 | closing; `port` is already `PORT_NONE` and `detail` names the port |
+| `PHASE_FAILED` | 5 | the active attempt gave up; the stack is left up, so a late session still counts |
+
+`port` is `PORT_NONE` during `DISCONNECTING` on purpose: the decision to leave
+the port is taken when Close is pressed, so closing reads as "no port, closing
+X", not as disconnected.
+
+### Why `SystemState` gains two modes
+
+```
+NO_PORT       nobody chose a port             -> choose one and open it
+DISCONNECTED  the chosen port does not answer -> wait, fix the cable, or
+                                                 close it and try another
+```
+
+There are two situations with no arm, and they are two modes rather than one
+with two texts for the same reason `ESTOP` and `ALARM` are two: what sets them
+apart is **who caused it and what the way out is**. "You have not chosen" and
+"what you chose does not answer" in the same colour would be wrong exactly
+where the banner is read first.
+
+`mode_manager` derives them from `/link_state`, and nobody selects them: no
+`/link_state` received yet, or `port` NONE, is `NO_PORT`; a port set with any
+phase other than `CONNECTED` is `DISCONNECTED`. They **outrank everything**,
+`ALARM` and `ESTOP` included -- with no link nothing is known about the arm, and
+showing a stop or an alarm would claim something nobody can see. The latch and
+the alarm survive underneath and reappear on reconnection; `status_message` says
+so meanwhile. All three `allow_*` are false in both, and `/link_ok` stays the
+safety net underneath, independent of `link_manager`.
+
 ## Authority
 
 `SystemState` is published by `mode_manager` and is the single source of truth
@@ -249,6 +318,10 @@ msg/   SystemState    what is allowed and what is happening
        ActiveAlarms   every condition standing right now, latched
        ControllerBinding   one control on the pendant, and what it does now
        ControllerBindings  the whole pendant map, latched, for the GUI
+       LinkState      the port in force and the phase of the connection,
+                      latched (link_manager)
+       LinkPort       what one port offers on this machine
+       LinkOption     one entry of a port's list: a world, a device, an arm
 
 srv/   SetMode              request an operating mode
        SetReferenceFrame    choose the jog/goal frame
@@ -266,6 +339,7 @@ srv/   SetMode              request an operating mode
        TriggerAction        run a pendant action from somewhere else
        SimulateFault        make the arm report a fault. Simulator only
        Translate            translate finished operator text for an interface
+       SetPort              open a port (~/set_port), or rescan it (~/rescan)
 
 action/ MoveToPosition   one destination, and how to travel to it
         ExecuteRoute     play back a stored route, with lookahead

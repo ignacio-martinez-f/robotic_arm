@@ -24,6 +24,9 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ActiveAlarms.msg"
   "msg/ControllerBinding.msg"
   "msg/ControllerBindings.msg"
+  "msg/LinkOption.msg"
+  "msg/LinkPort.msg"
+  "msg/LinkState.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
@@ -41,6 +44,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/TriggerAction.srv"
   "srv/SimulateFault.srv"
   "srv/Translate.srv"
+  "srv/SetPort.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoute.action"
