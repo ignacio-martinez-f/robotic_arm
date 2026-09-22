@@ -20,9 +20,9 @@ one message out of date — two goals arriving together would both see
 ### Serves
 | Action / Service | Type | Purpose |
 |------------------|------|---------|
-| `move_to_position` | `sim_interfaces/MoveToPosition` | One destination: joints, pose or stored waypoint. |
-| `execute_route` | `sim_interfaces/ExecuteRoute` | Play a stored route, actions included. |
-| `~/set_playback` | `sim_interfaces/SetPlayback` | Play, pause, stop whatever is running: a goal or a route. |
+| `move_to_position` | `barc_interfaces/MoveToPosition` | One destination: joints, pose or stored waypoint. |
+| `execute_route` | `barc_interfaces/ExecuteRoute` | Play a stored route, actions included. |
+| `~/set_playback` | `barc_interfaces/SetPlayback` | Play, pause, stop whatever is running: a goal or a route. |
 
 **The two action servers are created with relative names**, no leading slash, and
 `input_router`'s clients match them. Namespace this node and both sides move
@@ -34,17 +34,17 @@ confirms.
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/execution_state` | `sim_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
-| `/playback_state` | `sim_interfaces/PlaybackState` | **Latched**, and published once at startup. A transport panel opened while the arm is idle was blank until somebody happened to run a route. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | |
-| `/node_heartbeat` | `sim_interfaces/Heartbeat` | From `sim_common.heartbeat`. |
+| `/execution_state` | `barc_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
+| `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup. A transport panel opened while the arm is idle was blank until somebody happened to run a route. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc.heartbeat`. |
 
 ### Subscribes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/system_state` | `sim_interfaces/SystemState` | Read before **every** request. |
+| `/system_state` | `barc_interfaces/SystemState` | Read before **every** request. |
 | `/joint_states` | `sensor_msgs/JointState` | Current configuration, and the IK seed. |
-| `/jog_step` | `sim_interfaces/JogStep` | One increment. Dropped if one is already running. |
+| `/jog_step` | `barc_interfaces/JogStep` | One increment. Dropped if one is already running. |
 | `/robot_description` | `std_msgs/String` | **Latched.** The joint **axes**, for the singularity handling at the end of this file. |
 
 The axes come from the published model and not from a parameter for the same
@@ -62,8 +62,8 @@ used by jogging and by the inheritance chain in routes.
 | `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | Route segments, blended by Pilz. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | Poses become joint values. |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/FollowJointTrajectory` | Jog steps, straight to the controller. |
-| `/route_manager/load_route` | `sim_interfaces/LoadRoute` | Fetch a route or a waypoint. |
-| `/tool_manager/command` | `sim_interfaces/ToolCommand` | Tool actions between segments. |
+| `/route_manager/load_route` | `barc_interfaces/LoadRoute` | Fetch a route or a waypoint. |
+| `/tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. |
 
 ## Parameters
 
@@ -94,7 +94,7 @@ error alone is a couple of millimetres.
 
 ## It carries the simulator's clock, and it is the node that has to hold both
 
-`launch_simulator.sh` starts this one with `--ros-args -p use_sim_time:=true`,
+`launch_barc.sh` starts this one with `--ros-args -p use_sim_time:=true`,
 and it is one of only **two application nodes** that get it. The other is
 `tool_manager`, for a reason of its own — it publishes TF, and the chain breaks
 at its joint on any other clock. That one is written up in
@@ -377,7 +377,7 @@ in this arm. Measured against Gazebo, 0.3 makes Pilz refuse a plain three-point
 route (`joint deceleration limit of joint_5 violated`, 2.11 against a limit of
 2.25); 0.2 goes through.
 
-Those limits live in `sim_moveit_config/config/joint_limits.yaml` and are the
+Those limits live in `arm_moveit_config/config/joint_limits.yaml` and are the
 arm's, not MoveIt's — see that package's README. Raising the scaling here asks
 the arm to chain motions harder than it can perform, and the refusal arrives at
 execution rather than at planning.

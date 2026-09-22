@@ -11,11 +11,11 @@ mid-playback changes the **next** run instead of corrupting the one in progress.
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
-| `~/save_waypoint` | `sim_interfaces/SaveWaypoint` | Teach: store where the arm is now. |
-| `~/load_route` | `sim_interfaces/LoadRoute` | Fetch a route's steps, with validation. |
-| `~/list_routes` | `sim_interfaces/ListRoutes` | Catalogue, summaries only. |
-| `~/edit_route` | `sim_interfaces/EditRoute` | Delete, reorder, rename, retime, insert an action. |
-| `~/set_library_path` | `sim_interfaces/SetLibraryPath` | Point at a different library. |
+| `~/save_waypoint` | `barc_interfaces/SaveWaypoint` | Teach: store where the arm is now. |
+| `~/load_route` | `barc_interfaces/LoadRoute` | Fetch a route's steps, with validation. |
+| `~/list_routes` | `barc_interfaces/ListRoutes` | Catalogue, summaries only. |
+| `~/edit_route` | `barc_interfaces/EditRoute` | Delete, reorder, rename, retime, insert an action. |
+| `~/set_library_path` | `barc_interfaces/SetLibraryPath` | Point at a different library. |
 
 ### Subscribes
 | Topic | Type | Notes |
@@ -25,8 +25,8 @@ mid-playback changes the **next** run instead of corrupting the one in progress.
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/route_catalogue` | `sim_interfaces/RouteCatalogue` | **Latched**, and only when the list actually changes. Summaries plus the library path in use. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | |
+| `/route_catalogue` | `barc_interfaces/RouteCatalogue` | **Latched**, and only when the list actually changes. Summaries plus the library path in use. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | |
 
 ## Parameters
 
@@ -45,16 +45,16 @@ out-of-git external tree rather than beside the source — the tree
 `scripts/bootstrap.sh` creates next to the repo.
 
 `route_manager.launch.py` fills `library_path` with
-`external_path("simulator", "routes")`, and `sim_common.rutas` is the one place
+`external_path("barc", "routes")`, and `barc.rutas` is the one place
 that decides what that means: `$ARM_EXTERNAL_ROOT` if it is set, otherwise a
 path derived from where this workspace is installed. Nothing here works it out
 for itself: path arithmetic that is one directory off still returns a string, so
 nothing raises and the operator is simply told there are no routes. The
-derivation and its history are in `sim_common`'s README.
+derivation and its history are in `barc`'s README.
 
 The node keeps its own fallback for being run bare, `ros2 run` with no
 parameter: `$ARM_ROUTES_DIR`, and then the literal path
-`~/tesis_robotic_arm/robotic_arm_external/simulator/routes`. That last one is a
+`~/tesis_robotic_arm/robotic_arm_external/barc/routes`. That last one is a
 guess about somebody's home directory and is **only right on a machine laid out
 that way** — through the launch file it never gets used.
 
@@ -62,7 +62,7 @@ that way** — through the launch file it never gets used.
 startup and the count goes to the log:
 
 ```
-route library /home/…/robotic_arm_external/simulator/routes: 6 route(s)
+route library /home/…/robotic_arm_external/barc/routes: 6 route(s)
 ```
 
 Read that line before believing routes are lost. `0 route(s)` against a path

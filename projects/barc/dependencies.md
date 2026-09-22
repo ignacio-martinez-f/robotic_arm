@@ -4,14 +4,14 @@ Third-party code is NOT vendored here — only how to obtain it. Every item belo
 is a distribution package: install it once, system-wide (it is shared with the
 other subprojects), and no file in the repo has to be edited afterwards.
 
-`config/simulator/paths.env` ships **fully commented out**, and a clone that
+`config/barc/paths.env` ships **fully commented out**, and a clone that
 kept the bootstrap layout never has to open it: the path this subproject needs
 outside the repo is *derived*, not written down, and
 [The external tree](#the-external-tree) below says how. What is left in the file
 is the two things the derivation cannot know — an external tree that is not
 beside the repo (`ARM_EXTERNAL_ROOT`) and the language the interface opens in
 (`ARM_LANG`). Nothing sources it for you, either: those values are read straight
-out of the inherited environment, by the nodes and by `launch_simulator.sh`, so
+out of the inherited environment, by the nodes and by `launch_barc.sh`, so
 it is the shell that runs the launcher that has to `source` the file.
 `config/README.md` covers it alongside the other two config files.
 
@@ -27,11 +27,11 @@ says exactly what running it buys.
 binary from `packages.ros.org` or a plain Ubuntu package, so install ROS first
 (official Jazzy instructions), and the rest is one `apt install` line.
 
-`common/` has to be checked out alongside `projects/simulator/`: the workspace's
-`src/arm_description` is a symlink to `common/arm_description`, which holds the
-URDF and the meshes. A sparse checkout therefore needs
+`arm_description` now lives inside the workspace, at
+`projects/barc/ros2_ws/src/arm_description`, with the URDF and the meshes. A
+sparse checkout therefore needs
 
-    git sparse-checkout set common scripts config docs projects/simulator
+    git sparse-checkout set scripts config docs projects/barc
 
 ### The step the ROS instructions call optional
 
@@ -73,8 +73,8 @@ package that installs meshes and a URDF and compiles nothing whatsoever:
 `project()` with no `LANGUAGES` clause enables C and CXX, which is why even that
 package fails, and why the message reads like a broken repository. It is not.
 Five of the fifteen packages are `ament_cmake` — `arm_description`,
-`sim_interfaces`, `barc_gui`, `sim_gazebo`, `sim_moveit_config` — and two of
-them compile C++ for real: `sim_interfaces`, through `rosidl_generator_cpp`, and
+`barc_interfaces`, `barc_gui`, `sim_gazebo`, `arm_moveit_config` — and two of
+them compile C++ for real: `barc_interfaces`, through `rosidl_generator_cpp`, and
 `barc_gui`, eleven `.cpp` files against Qt5 and rviz.
 
 `git` bites one step earlier still: step 1 of
@@ -154,7 +154,7 @@ are vendored inside the ROS distribution — `ros-jazzy-ros-gz-sim` depends on
     /opt/ros/jazzy/opt/gz_tools_vendor/bin/gz
 
 which is why `gz` is not on `PATH` at all until ROS is sourced, and why
-`scripts/simulator/gazebo_gui.sh` pins `--force-version 8` when it opens the
+`scripts/barc/gazebo_gui.sh` pins `--force-version 8` when it opens the
 window. Adding a standalone Gazebo on top leaves two installations on one
 machine and a `gz` whose identity depends on the order the setup files were
 sourced.
@@ -173,7 +173,7 @@ Version in use: **Gazebo Sim 8.11.0** (Harmonic).
   sequence is planned at once with blend radii instead of stopping dead at each
   taught point.
 
-Nothing in `sim_moveit_config` declares that pipeline. `MoveItConfigsBuilder`
+Nothing in `arm_moveit_config` declares that pipeline. `MoveItConfigsBuilder`
 loads it from MoveIt's own defaults,
 `/opt/ros/jazzy/share/moveit_configs_utils/default_configs/pilz_industrial_motion_planner_planning.yaml`,
 and that same file is where the sequence action comes from:
@@ -200,11 +200,11 @@ the pieces `sim_gazebo/package.xml` names one by one
 exactly the one where straight moves and routes fail while everything else looks
 healthy. The package is listed separately in the table so that a trimmed install
 still gets it. `rosdep` does not reproduce that trap, for what it is worth:
-`sim_moveit_config/package.xml` asks for the `moveit_planners` metapackage, so
+`arm_moveit_config/package.xml` asks for the `moveit_planners` metapackage, so
 resolving the workspace drags Pilz in through it. The hand-picked install is the
 one to watch out for.
 
-`sim_moveit_config/config/pilz_cartesian_limits.yaml` belongs to this planner;
+`arm_moveit_config/config/pilz_cartesian_limits.yaml` belongs to this planner;
 that package's README explains why its numbers are what they are.
 
 ## The gamepad: `joy`, never `joy_linux`
@@ -226,7 +226,7 @@ node directly.
 
 The pad is genuinely optional. The whole system runs without one —
 `system_watchdog` keeps `gamepad_driver` in its OPTIONAL list precisely so that
-an installation with no pad does not raise an alarm — and `launch_simulator.sh`
+an installation with no pad does not raise an alarm — and `launch_barc.sh`
 asks which peripherals to start. Note also that `joy_node` is started by
 `gamepad_driver.launch.py` and by nothing else: two `joy_node` publishing on
 `/joy` do not fail, they duplicate every message.
@@ -235,18 +235,18 @@ asks which peripherals to start. Note also that `joy_node` is started by
 
 Taught routes, the tool library and the pad's profiles are runtime data rather
 than code, so they live **beside** the repo, not inside it. This is the page
-that draws the whole layout, and `projects/simulator/README.md` links here
+that draws the whole layout, and `projects/barc/README.md` links here
 instead of redrawing it: a shape copied into every document that mentions it is
 one more thing to keep the same.
 
     <umbrella>/robotic_arm/            <- this repo
     <umbrella>/robotic_arm_external/   <- runtime data
-        simulator/
+        barc/
             routes/                    taught routes, one YAML each
             tools.yaml                 the tool library
             controller_profiles.yaml   the pad's bindings
 
-`scripts/bootstrap.sh` creates `robotic_arm_external/simulator/` (along with the
+`scripts/bootstrap.sh` creates `robotic_arm_external/barc/` (along with the
 other subprojects' directories). It is idempotent, so re-running it is safe.
 Its other two jobs — the firmware's micro-ROS component symlink, and the report
 on the micro-ROS agent, ESP-IDF and the Pico SDK — belong to `test_bench`. For
@@ -254,13 +254,13 @@ this subproject it only ever makes that one directory, which is why
 [What is created for you, and what is not](#what-is-created-for-you-and-what-is-not)
 below can call it optional.
 
-The launch files never write that path down. They ask `sim_common/rutas.py`:
+The launch files never write that path down. They ask `barc/rutas.py`:
 
-    from sim_common.rutas import external_path
-    library = external_path("simulator", "routes")
+    from barc.rutas import external_path
+    library = external_path("barc", "routes")
 
 `external_root()` answers in two steps — **`ARM_EXTERNAL_ROOT` first**, and if
-that is unset, a derivation eight levels up from `sim_common`'s own installed
+that is unset, a derivation eight levels up from `barc`'s own installed
 `share/` directory. Setting the variable is the only way to say "my external
 tree is somewhere else" (a shared disk, a second checkout being compared against
 this one):
@@ -268,8 +268,8 @@ this one):
     ARM_EXTERNAL_ROOT=/srv/arm_data ros2 launch route_manager route_manager.launch.py
 
 The derivation assumes colcon's default **isolated** install layout, where
-sim_common's share directory is
-`.../ros2_ws/install/sim_common/share/sim_common`. `colcon build --merge-install`
+barc's share directory is
+`.../ros2_ws/install/barc/share/barc`. `colcon build --merge-install`
 puts it one level shallower and the derived root comes out one directory wrong —
 which does not raise anything, because a wrong path is still a string. Build
 without `--merge-install`, or set `ARM_EXTERNAL_ROOT`.
@@ -279,9 +279,9 @@ kept elsewhere without touching the tree:
 
 | Consumer | Default | Overrides, in order |
 |---|---|---|
-| `route_manager.launch.py` | `<external>/simulator/routes` | launch arg `library_path`, then `ARM_ROUTES_DIR` |
-| `tool_manager.launch.py` | `<external>/simulator/tools.yaml` | launch arg `library_file`, then `ARM_TOOL_LIBRARY` |
-| `gamepad_driver_node.py` | `<external>/simulator/controller_profiles.yaml` | parameter `profiles_file`, then `ARM_CONTROLLER_PROFILES` |
+| `route_manager.launch.py` | `<external>/barc/routes` | launch arg `library_path`, then `ARM_ROUTES_DIR` |
+| `tool_manager.launch.py` | `<external>/barc/tools.yaml` | launch arg `library_file`, then `ARM_TOOL_LIBRARY` |
+| `gamepad_driver_node.py` | `<external>/barc/controller_profiles.yaml` | parameter `profiles_file`, then `ARM_CONTROLLER_PROFILES` |
 
 Only `ARM_CONTROLLER_PROFILES` actually bites when the system is started the
 normal way: `gamepad_driver.launch.py` declares `profiles_file` with an *empty*
@@ -293,7 +293,7 @@ with no parameter set. That bare invocation is also the one case where the tree
 is not derived at all: with neither parameter nor variable, `route_manager` and
 `tool_manager` end on a literal `~/tesis_robotic_arm/robotic_arm_external/...`,
 which is one particular machine's layout and probably not yours. Start them
-through their launch files — which is what `launch_simulator.sh` does — and that
+through their launch files — which is what `launch_barc.sh` does — and that
 branch is never reached.
 
 ### What is created for you, and what is not
@@ -309,7 +309,7 @@ time it writes, and none of them checks first:
 Nor does anything upstream of them test for the tree: `route_manager.launch.py`
 and `tool_manager.launch.py` ask `external_path()` for a string and pass it
 straight down as a node parameter with no `isdir()` in between, and
-`launch_simulator.sh` never mentions the external tree at all — grepping it for
+`launch_barc.sh` never mentions the external tree at all — grepping it for
 `external` comes back empty. So run `bootstrap.sh` if you would rather see the
 layout before the first save; skip it and the first taught route makes the
 directory. Nothing in this subproject breaks either way.
@@ -342,14 +342,14 @@ So, once:
 
 Then it gets far enough to stop on a key that does not exist for Jazzy:
 
-    ERROR[sim_moveit_config]: Cannot locate rosdep definition for [warehouse_ros_mongo]
+    ERROR[arm_moveit_config]: Cannot locate rosdep definition for [warehouse_ros_mongo]
 
 `warehouse_ros_mongo` is a leftover from the MoveIt Setup Assistant. Nothing in
 the simulator touches it: the only file that mentions the warehouse at all is
-`sim_moveit_config/launch/warehouse_db.launch.py`, generated with the package and
+`arm_moveit_config/launch/warehouse_db.launch.py`, generated with the package and
 included by no launch chain. Skip the key:
 
-    cd projects/simulator/ros2_ws
+    cd projects/barc/ros2_ws
     rosdep install --from-paths src --ignore-src -y --skip-keys warehouse_ros_mongo
 
 With that one key skipped it reports `All system dependencies have been
@@ -358,7 +358,7 @@ satisfied` against the list above.
 It is only a second opinion, and it has one blind spot worth knowing: rosdep
 resolves what the `package.xml` files declare, and no `package.xml` here
 declares a compiler — the five `ament_cmake` packages name `ament_cmake` (and
-`sim_interfaces` also `rosidl_default_generators`) and nothing else at build
+`barc_interfaces` also `rosidl_default_generators`) and nothing else at build
 tool level. So rosdep says everything is satisfied on a machine with no `g++`,
 and the build still stops at the first package. `ros-dev-tools` is not something
 rosdep can tell you about.
@@ -397,7 +397,7 @@ cd robotic_arm
 
 The umbrella name (`~/arm` here) is free. What matters is that
 `robotic_arm_external/` ends up as a *sibling* of `robotic_arm/`, because that
-is the layout `sim_common/rutas.py` derives — see
+is the layout `barc/rutas.py` derives — see
 [The external tree](#the-external-tree).
 
 `<source>` is normally the remote, a private GitHub repository, so the clone
@@ -421,7 +421,7 @@ fresh pack, so it inherits the original's 17 MB `.git`. That is not the size you
 will see on the machine you are setting up.
 
 If instead you copy the working tree by hand (`scp -r`, a USB stick), **delete
-`projects/simulator/ros2_ws/build/`, `install/` and `log/` before anything
+`projects/barc/ros2_ws/build/`, `install/` and `log/` before anything
 else.** All three are in `.gitignore`, so a clone never carries them and a hand
 copy always does — 309 MB of CMake caches and absolute paths pointing at the
 machine you copied from.
@@ -434,7 +434,7 @@ fails with `Could not find a package configuration file provided by
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-cd projects/simulator/ros2_ws
+cd projects/barc/ros2_ws
 colcon build --symlink-install
 ```
 
@@ -473,7 +473,7 @@ bench too.
 
 ```bash
 cd ~/arm/robotic_arm
-./scripts/simulator/launch_simulator.sh --gui      # or --ambos, --mando, --ninguno
+./scripts/barc/launch_barc.sh --gui      # or --ambos, --mando, --ninguno
 ```
 
 The `cd` is not decoration: step 2 ends inside `ros2_ws`, and from there the
@@ -554,7 +554,7 @@ and, from the layers beneath them, `/move_group`, `/robot_state_publisher`,
 `arm_controller` are the two top-level keys `sim_gazebo/config/controllers.yaml`
 hangs its parameters under, and those parameters only reach anything because the
 nodes carry exactly those names; `joint_state_broadcaster` is the name its
-spawner is called with. `--gui` adds `/barc_gui`, `/sim_translator` and
+spawner is called with. `--gui` adds `/barc_gui`, `/barc_translator` and
 `/barc_gui_vista` — that third one is the interface's own second node, built by
 its embedded 3D view because `rviz_common::ros_integration::RosNodeAbstraction`
 makes its own node and will not take one already running (`barc_gui/src/vista.cpp:85`),
@@ -582,7 +582,7 @@ up at any moment, and everything every node said is in `/tmp/arm_launch.log`.
 
 ```bash
 cd ~/arm/robotic_arm
-./scripts/simulator/stop.sh
+./scripts/barc/stop.sh
 ```
 
 Same terminal as step 5 — the second one, or the launcher's own once Ctrl+C has
@@ -590,7 +590,7 @@ given the watchdog back. The launcher's terminal cannot be typed into before
 that, and the `cd` is here for the same reason as in step 4: the path is
 relative to the repo root.
 
-`launch_simulator.sh` starts nothing that is already up and kills nothing, ever
+`launch_barc.sh` starts nothing that is already up and kills nothing, ever
 — `stop.sh` is the only thing that brings the *system* down. `stop_gui.sh` is
 the other half of that: it closes the interface and its translator and leaves
 Gazebo, MoveIt and the application layer running, because closing a screen does

@@ -10,13 +10,13 @@ which of the decisions below are load-bearing rather than habit.
 +---------------------------------------------------------------------------+
 | APPLICATION   mode_manager   motion_controller   input_router              |
 |               route_manager  tool_manager        system_watchdog           |
-|               peripherals:   barc_gui   gamepad_driver   sim_translator    |
+|               peripherals:   barc_gui   gamepad_driver   barc_translator    |
 +----------------------------------|----------------------------------------+
     /move_action   /sequence_move_group   /compute_ik
 +----------------------------------v----------------------------------------+
 | PLANNING      move_group                                                   |
 |               OMPL is the default pipeline; Pilz plans LIN and CIRC and    |
-|               blends route sequences.  Model: sim_moveit_config            |
+|               blends route sequences.  Model: arm_moveit_config            |
 +----------------------------------|----------------------------------------+
     /arm_controller/follow_joint_trajectory
     (move_group executes here -- and so does motion_controller, directly,
@@ -44,9 +44,8 @@ keep it that way. From `sim_gazebo/urdf/arm.ros2_control.xacro`:
 The model is layered the same way. `sim_gazebo/urdf/arm.gazebo.xacro` includes
 `arm_description/urdf/arm.urdf.xacro` and adds only the Gazebo-only parts: the
 `world` anchor, the `ros2_control` system, the plugin, and a simulator-only
-paint job. And `ros2_ws/src/arm_description` is a **symlink** to
-`common/arm_description` — the same model the real arm and the MATLAB sizing
-study use, not a copy of it.
+paint job. And `ros2_ws/src/arm_description` holds the same model the real arm
+and the MATLAB sizing study use, not a copy of it.
 
 ## Who authorises, who moves, who is the door
 
@@ -56,7 +55,7 @@ study use, not a copy of it.
 | **`motion_controller` is the only node that moves the arm** | It is the only holder of a `FollowJointTrajectory`, `MoveGroup` or `MoveGroupSequence` client anywhere in the workspace. |
 | **`input_router` is the only door an operator command comes through** | The only client a peripheral holds that can reach the system is `TriggerAction` on `/input_router/ui_action`. Neither GUI nor the pad knows `mode_manager` or `motion_controller` exists. |
 
-Each row is one grep, run from `projects/simulator/ros2_ws/src`:
+Each row is one grep, run from `projects/barc/ros2_ws/src`:
 
 ```sh
 # row 1: no output. mode_manager holds no client of any kind.
@@ -68,12 +67,12 @@ grep -rn 'ActionClient(' --include='*.py' --include='*.cpp' . \
   | grep -v __pycache__ | grep 'MoveGroup\|FollowJointTrajectory'
 
 # row 3: five hits. Three are TriggerAction; the other two are Translate,
-# to sim_translator, which turns a string into another string for display.
+# to barc_translator, which turns a string into another string for display.
 grep -rn 'create_client\|ActionClient' --include='*.py' --include='*.cpp' \
      barc_gui/ gamepad_driver/ sim_gui/ | grep -v __pycache__
 ```
 
-The peripherals are peripherals. `launch_simulator.sh` will bring the system up
+The peripherals are peripherals. `launch_barc.sh` will bring the system up
 with neither of them, and that is not a debugging convenience: an installation
 with no screen that takes its orders over ssh wants no GUI and no pad, and the
 door is what makes that the same system rather than a second one.
@@ -82,7 +81,7 @@ The door is a service that takes two strings, so a shell is a peripheral like
 any other:
 
 ```sh
-ros2 service call /input_router/ui_action sim_interfaces/srv/TriggerAction \
+ros2 service call /input_router/ui_action barc_interfaces/srv/TriggerAction \
   "{action: 'home', argument: ''}"
 ```
 
@@ -138,18 +137,18 @@ there, is in the simulator README under *Commanding it with no screen*.
 | `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_vista` for the 3D view. | on request |
 | `gamepad_driver` | `gamepad_driver` | The pad, plus its `joy_node`. | on request |
 | `sim_gui` | `sim_gui` | The earlier Python interface. Still in the tree; `--gui-vieja`. | no |
-| `sim_translator` | `sim_translator` | Translates other nodes' strings for whoever displays them. | with a GUI |
+| `barc_translator` | `barc_translator` | Translates other nodes' strings for whoever displays them. | with a GUI |
 
 Ten rows above; fifteen packages in `ros2_ws/src`. The other five build nothing
 that runs, which is why they are not in the table — and why counting packages
 and expecting processes is the first way to get lost here. Two of them are
-shared code — `sim_common`, which holds the two answers every node has to reach
+shared code — `barc`, which holds the two answers every node has to reach
 identically (the heartbeat, and where the out-of-git external tree is:
-`sim_common/sim_common/rutas.py`, imported as `sim_common.rutas`), and
-`sim_interfaces`, the message vocabulary the rest is written in. Three are
-resources with no Python or C++ at all: `arm_description` (the model, and a
-symlink out of this workspace), `sim_gazebo` (`urdf/`, `worlds/`, `config/`,
-`launch/`) and `sim_moveit_config` (the planning model).
+`barc/barc/rutas.py`, imported as `barc.rutas`), and
+`barc_interfaces`, the message vocabulary the rest is written in. Three are
+resources with no Python or C++ at all: `arm_description` (the model),
+`sim_gazebo` (`urdf/`, `worlds/`, `config/`,
+`launch/`) and `arm_moveit_config` (the planning model).
 
 `system_watchdog` treats `route_manager`, `tool_manager` and `gamepad_driver` as
 optional: absent, they raise nothing. **Optional buys silence about never
@@ -164,25 +163,25 @@ LATCHED, which throughout this system means exactly
 
 | Topic | Type | Published by | Read by | QoS | For |
 |---|---|---|---|---|---|
-| `/system_state` | `sim_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `barc_gui`, `sim_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
-| `/execution_state` | `sim_interfaces/ExecutionState` | `motion_controller` | `mode_manager`, `sim_gui` | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. |
-| `/jog_step` | `sim_interfaces/JogStep` | `input_router` | `motion_controller` | 10 | One increment, already checked against the joint limits. |
-| `/gamepad_driver/jog` | `sim_interfaces/JogStep` | `gamepad_driver` | `input_router` | 10 | The pad's raw increment, before validation. |
-| `/input_router/ui_jog` | `sim_interfaces/JogStep` | nobody today | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. Both GUIs jog through the door service instead, so nothing publishes here. |
+| `/system_state` | `barc_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `barc_gui`, `sim_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
+| `/execution_state` | `barc_interfaces/ExecutionState` | `motion_controller` | `mode_manager`, `sim_gui` | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. |
+| `/jog_step` | `barc_interfaces/JogStep` | `input_router` | `motion_controller` | 10 | One increment, already checked against the joint limits. |
+| `/gamepad_driver/jog` | `barc_interfaces/JogStep` | `gamepad_driver` | `input_router` | 10 | The pad's raw increment, before validation. |
+| `/input_router/ui_jog` | `barc_interfaces/JogStep` | nobody today | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. Both GUIs jog through the door service instead, so nothing publishes here. |
 | `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster` (Gazebo) | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui`, `sim_gui` | 10 | Where the joints are. Also the simulator's stand-in for "the arm is reachable". |
 | `/robot_description` | `std_msgs/String` | `robot_state_publisher` | `motion_controller`, `input_router`, `barc_gui`'s RViz view | **LATCHED** | The model. Joint limits and joint AXES are read from here rather than copied into parameters, so they cannot go stale behind the planner. |
 | `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher`, and `tool_manager` for `tcp` | `motion_controller`, `mode_manager`, `barc_gui`, `sim_gui` | tf2's own | The live TCP pose, and the frames a jog can be expressed in. |
 | `/clock` | `rosgraph_msgs/Clock` | `ros_gz_bridge` | every node with `use_sim_time` | 10 | Simulated time. See "The two clocks". |
-| `/node_heartbeat` | `sim_interfaces/Heartbeat` | every **Python** node — all nine — via `sim_common.heartbeat`; not `barc_gui` | `system_watchdog`, `barc_gui`, `sim_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver` | `barc_gui`, `sim_gui` | 20 pub / 50 sub | One line for the operator's log pane, already localised by whoever emitted it. |
-| `/active_alarms` | `sim_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui`, `sim_gui` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken. |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — all nine — via `barc.heartbeat`; not `barc_gui` | `system_watchdog`, `barc_gui`, `sim_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver` | `barc_gui`, `sim_gui` | 20 pub / 50 sub | One line for the operator's log pane, already localised by whoever emitted it. |
+| `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui`, `sim_gui` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken. |
 | `/estop_button` | `std_msgs/Bool` | `system_watchdog` here; the firmware bridge on the real arm | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below — this is the one that bit. |
 | `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager` | 10, VOLATILE **on purpose** | The arm is reachable — here, that `/joint_states` is arriving. Published on every check whether or not it changed, so there is nothing to retain. |
-| `/arm_fault` | `sim_interfaces/ArmFault` | `system_watchdog`, only while `simulated_arm_faults` is true; the firmware on the real arm | `system_watchdog`, `barc_gui`, `sim_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
-| `/route_catalogue` | `sim_interfaces/RouteCatalogue` | `route_manager` | **nobody today** | **LATCHED** | The route list. |
-| `/playback_state` | `sim_interfaces/PlaybackState` | `motion_controller` | **nobody today** | **LATCHED** | Where the running route is, for observers that did not start it. |
-| `/tool_state` | `sim_interfaces/ToolState` | `tool_manager` | **nobody today** | **LATCHED** | What tool is fitted and whether it is busy. |
-| `/controller_bindings` | `sim_interfaces/ControllerBindings` | `gamepad_driver` | **nobody today** | **LATCHED** | What each control on the pad does in the current profile. |
+| `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only while `simulated_arm_faults` is true; the firmware on the real arm | `system_watchdog`, `barc_gui`, `sim_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
+| `/route_catalogue` | `barc_interfaces/RouteCatalogue` | `route_manager` | **nobody today** | **LATCHED** | The route list. |
+| `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | **nobody today** | **LATCHED** | Where the running route is, for observers that did not start it. |
+| `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | **nobody today** | **LATCHED** | What tool is fitted and whether it is busy. |
+| `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | **nobody today** | **LATCHED** | What each control on the pad does in the current profile. |
 | `/joy` | `sensor_msgs/Joy` | `joy_node` | `gamepad_driver` | 10 | The raw pad. `joy`, never `joy_linux`: `joy_linux` does not reconnect over Bluetooth. |
 
 `barc_gui` never appears in a "Published by" column above, and that is not an
@@ -190,7 +189,7 @@ omission: `grep -rn create_publisher barc_gui/` returns nothing. It subscribes,
 and everything it does it does through a service call. The heartbeat goes with
 the rest: the watchdog never hears from the interface. That is quiet rather than
 noisy because a node with no beat on record and not in `core_nodes` is skipped
-(`system_watchdog_node.py:490-491`), and `launch_simulator.sh` does list
+(`system_watchdog_node.py:490-491`), and `launch_barc.sh` does list
 `barc_gui` in `optional_nodes` when it is up — it is one of the names in
 `NODOS_OPC`. A GUI that was never opened and a GUI that was closed therefore
 look the same from the watchdog's seat, which is the right answer for a screen
@@ -199,7 +198,7 @@ and would be the wrong one for anything that moves.
 ## Services
 
 Every `~/` service below resolves under its node's name, so `~/set_mode` in
-`mode_manager` is `/mode_manager/set_mode`. Types are `sim_interfaces` unless
+`mode_manager` is `/mode_manager/set_mode`. Types are `barc_interfaces` unless
 qualified; `Trigger` and `SetBool` are `std_srvs`.
 
 | Service | Type | Server | Client | For |
@@ -222,7 +221,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/route_manager/set_library_path` | `SetLibraryPath` | `route_manager` | `input_router` | Point the library somewhere else at runtime. |
 | `/tool_manager/command` | `ToolCommand` | `tool_manager` | `input_router`, `motion_controller` | Act on the fitted tool. `motion_controller` calls it between route segments, with the arm already still. |
 | `/tool_manager/set_tool` | `SetTool` | `tool_manager` | `input_router` | Fit or remove a tool. Changes the `tcp` frame. |
-| `/sim_translator/translate` | `Translate` | `sim_translator` | `barc_gui`, `sim_gui` | Translate a string for display. Without it a GUI shows the original text and nothing else breaks, which is why it is launched without being waited for. |
+| `/barc_translator/translate` | `Translate` | `barc_translator` | `barc_gui`, `sim_gui` | Translate a string for display. Without it a GUI shows the original text and nothing else breaks, which is why it is launched without being waited for. |
 | `/system_watchdog/expect_restart` | `Trigger` | `system_watchdog` | `restart_app.sh` | "I am about to kill nodes on purpose." Called BEFORE the kill, so the cure for an alarm does not raise one. |
 | `/system_watchdog/simulate_estop_button` | `SetBool` | `system_watchdog` | `input_router` | Press or release the mushroom that the simulator does not have. Exists only while `simulated_estop_button` is true, which is false on real hardware. |
 | `/system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog` | by hand (`ros2 service call`) | Make the arm report a fault, to exercise the whole path. Simulator only. |
@@ -232,8 +231,8 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 
 | Action | Type | Server | Client | For |
 |---|---|---|---|---|
-| `move_to_position` | `sim_interfaces/MoveToPosition` | `motion_controller` | `input_router` | One destination: joints, a pose, or a stored waypoint. |
-| `execute_route` | `sim_interfaces/ExecuteRoute` | `motion_controller` | `input_router` | Play back a stored route. |
+| `move_to_position` | `barc_interfaces/MoveToPosition` | `motion_controller` | `input_router` | One destination: joints, a pose, or a stored waypoint. |
+| `execute_route` | `barc_interfaces/ExecuteRoute` | `motion_controller` | `input_router` | Play back a stored route. |
 | `/move_action` | `moveit_msgs/MoveGroup` | `move_group` | `motion_controller` | Free planning for a single destination. |
 | `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | `move_group` (Pilz capability) | `motion_controller` | A run of route moves as ONE blended sequence, so the arm does not halt at every taught point. |
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/FollowJointTrajectory` | `ros2_control` JTC, inside Gazebo | `motion_controller`, `move_group` | The one call that is identical in simulation and on the real arm. |
@@ -404,10 +403,10 @@ is the test, not "does it touch Gazebo".
 
 ## Bring-up, and why in that order
 
-`scripts/simulator/launch_simulator.sh`. It **never kills anything** and never
+`scripts/barc/launch_barc.sh`. It **never kills anything** and never
 launches on top of what is already running; to restart something you take it
 down first, with `stop.sh`. What a second instance of a node does to this graph
-is in [`../../scripts/simulator/README.md`](../../scripts/simulator/README.md).
+is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md).
 
 1. **Gazebo + MoveIt** — `ros2 launch sim_gazebo sim_moveit.launch.py
    rviz:=false`. The script then blocks until `ros2 action list` shows
@@ -425,7 +424,7 @@ is in [`../../scripts/simulator/README.md`](../../scripts/simulator/README.md).
 4. **`input_router`** — the door, open once there is something behind it.
 5. **`motion_controller`**, with `-p use_sim_time:=true`.
 6. **The peripherals** that were asked for: `gamepad_driver`, then
-   `sim_translator` and the interface (`barc_gui`, or `sim_gui` with
+   `barc_translator` and the interface (`barc_gui`, or `sim_gui` with
    `--gui-vieja`).
 7. **`system_watchdog`, last, and in the foreground.** Judging a system that is
    half up is judging it wrong. Its list of optional nodes is built by LOOKING

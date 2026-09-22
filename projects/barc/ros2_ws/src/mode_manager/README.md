@@ -84,9 +84,9 @@ other does not have to change.
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/system_state` | `sim_interfaces/SystemState` | **Latched** (`TRANSIENT_LOCAL`) and republished at `publish_rate`. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | State changes, estops, alarms. Already localised. |
-| `/node_heartbeat` | `sim_interfaces/Heartbeat` | Through `sim_common.heartbeat`, like every Python node in this layer. `barc_gui` is the one that only listens. |
+| `/system_state` | `barc_interfaces/SystemState` | **Latched** (`TRANSIENT_LOCAL`) and republished at `publish_rate`. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | State changes, estops, alarms. Already localised. |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | Through `barc.heartbeat`, like every Python node in this layer. `barc_gui` is the one that only listens. |
 
 `/system_state` is latched so a node or GUI starting later gets the current
 state at once instead of sitting blind until the next tick. It is *also*
@@ -96,7 +96,7 @@ for ever if this node died, and a watchdog needs to notice that.
 ### Subscribes
 | Topic | Type | QoS | Meaning if absent |
 |-------|------|-----|-------------------|
-| `/execution_state` | `sim_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. |
+| `/execution_state` | `barc_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. |
 | `/link_ok` | `std_msgs/Bool` | default (**volatile**) | See `require_link_for_motion` below. |
 | `/estop_button` | `std_msgs/Bool` | **latched** | Is the **physical** button engaged. Mirrored, never written. |
 
@@ -142,14 +142,14 @@ authorised again 2.5 s after it comes back.
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
-| `~/set_mode` | `sim_interfaces/SetMode` | Request IDLE or TEACH. `force` skips the "is it safe to switch now" check; for commissioning, not for a GUI. |
-| `~/set_reference_frame` | `sim_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
+| `~/set_mode` | `barc_interfaces/SetMode` | Request IDLE or TEACH. `force` skips the "is it safe to switch now" check; for commissioning, not for a GUI. |
+| `~/set_reference_frame` | `barc_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
 | `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. |
-| `~/raise_alarm` | `sim_interfaces/RaiseAlarm` | Report a detected fault. |
+| `~/raise_alarm` | `barc_interfaces/RaiseAlarm` | Report a detected fault. |
 | `~/clear_alarm` | `std_srvs/Trigger` | Leave the alarm state. |
-| `~/set_work_space` | `sim_interfaces/SetWorkSpace` | Choose which work space is in force. Choosing is not marking. |
-| `~/set_zero` | `sim_interfaces/SetZero` | Mark the active space's zero **where the tip is now**, whole or per axis. |
+| `~/set_work_space` | `barc_interfaces/SetWorkSpace` | Choose which work space is in force. Choosing is not marking. |
+| `~/set_zero` | `barc_interfaces/SetZero` | Mark the active space's zero **where the tip is now**, whole or per axis. |
 | `~/clear_zero` | `std_srvs/Trigger` | Unmark the active space's zero. |
 
 ## Parameters
@@ -157,7 +157,7 @@ authorised again 2.5 s after it comes back.
 | Name | Default | Notes |
 |------|---------|-------|
 | `publish_rate` | 5.0 | Hz for the state heartbeat. |
-| `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. The bundled launch file overrides it to false; `launch_simulator.sh` runs the node bare, so in the real system it is true. |
+| `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. The bundled launch file overrides it to false; `launch_barc.sh` runs the node bare, so in the real system it is true. |
 | `link_timeout` | 3.0 | How long a `/link_ok` report stays believable. See below. |
 | `default_frame` | `base_link` | Also what "absolute" means: `_base_frame()` reads this rather than hard-coding a name. |
 | `available_frames` | `[base_link, end_efector]` | What `set_reference_frame` accepts. |

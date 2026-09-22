@@ -23,7 +23,7 @@ The ROS2 <-> microcontroller bridge. Third-party (micro-ROS / eProsima).
     rosdep update && rosdep install --from-paths src --ignore-src -y
     colcon build
 
-Point `MICROROS_WS` in `config/common/paths.env` at the workspace you built.
+Point `MICROROS_WS` in `config/paths.env` at the workspace you built.
 
 ## ESP-IDF (ESP32-P4 firmware)
 

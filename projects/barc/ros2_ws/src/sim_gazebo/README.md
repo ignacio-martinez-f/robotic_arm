@@ -18,7 +18,7 @@ its own encoder/ESP32 hardware layer and no physics engine.
 - `launch/gazebo.launch.py` — Gazebo, the arm and the controllers, nothing else.
 - `launch/sim_moveit.launch.py` — the above **plus** MoveIt2 `move_group` and
   RViz with the MotionPlanning plugin. This is the entry point everything else
-  starts from, `scripts/simulator/launch_simulator.sh` included.
+  starts from, `scripts/barc/launch_barc.sh` included.
 
 ## Run
 
@@ -28,10 +28,10 @@ ros2 launch sim_gazebo sim_moveit.launch.py                       # Gazebo windo
 ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
      gz_args:="-s -r -v1 arm_world.sdf"                           # headless
 ```
-Headless is the usual one: `launch_simulator.sh` runs that second form unless
+Headless is the usual one: `launch_barc.sh` runs that second form unless
 asked with `--con-ventana`, because the server without a window costs
 noticeably less machine and the scene can be opened afterwards with
-`scripts/simulator/gazebo_gui.sh` — which is a client, so closing it does not
+`scripts/barc/gazebo_gui.sh` — which is a client, so closing it does not
 stop the simulation.
 
 Gazebo on its own, with no MoveIt (model, controllers and physics only):
@@ -57,7 +57,7 @@ all; under `sim_moveit.launch.py`, `move_group` commands only while a plan is
 executing, so between plans this is still the only voice.
 
 **Stop using it the moment the application layer is up.**
-`scripts/simulator/launch_simulator.sh` starts `mode_manager`,
+`scripts/barc/launch_barc.sh` starts `mode_manager`,
 `motion_controller` and `input_router`, and from then on this publish is a
 second commander on the same controller:
 
@@ -75,14 +75,14 @@ second commander on the same controller:
   claiming there is no match. There is no second line of defence down here to
   catch the publish.
 - Two commanders on one controller do not announce themselves. It is the same
-  failure `launch_simulator.sh` warns about for a duplicate
+  failure `launch_barc.sh` warns about for a duplicate
   `motion_controller`: they do not fail, they fight, and the symptom looks
   nothing like the cause.
 
 Once the whole system is up, the way in is `input_router` — the one door an
 operator command comes through. The service calls that go through it are
 written out under *Commanding it with no screen* in
-[`projects/simulator/README.md`](../../../README.md) and are not repeated
+[`projects/barc/README.md`](../../../README.md) and are not repeated
 here, so there is one place to correct the day they change. The reasoning
 behind the door, and the door's own interface, are in
 [`ARCHITECTURE.md`](../../../ARCHITECTURE.md).

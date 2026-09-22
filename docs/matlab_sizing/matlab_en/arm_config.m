@@ -97,7 +97,7 @@ cfg.jointAccel = [2.0 1.0 1.0 2.0 2.25 2.0];   % [rad/s^2] design acceleration p
 %  three-point route. It costs 0.31% of J5 torque, leaves the safety factor
 %  unchanged to three decimals and capacity untouched at 0.570 kg, because 89%
 %  of what J5 needs is gravity and acceleration does not touch that.
-%  This vector must match joint_limits.yaml in sim_moveit_config: if the
+%  This vector must match joint_limits.yaml in arm_moveit_config: if the
 %  simulator runs on different numbers, it is not simulating the arm sized here.
 
 % --- Payload and tool (shared by Phases 2 and 3) ---

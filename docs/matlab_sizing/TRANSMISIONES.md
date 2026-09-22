@@ -55,8 +55,8 @@ Consecuencias de pasar a 1,5:
 - `Simulaciones Matlab/matlab_en/arm_config.m` (fuente única del estudio) y su
   copia en `robotic_arm/docs/matlab_sizing/`.
 - `Simulaciones Matlab/matlab_en/ROS2_URDF/arm_no_tool.urdf` y
-  `robotic_arm/common/arm_description/urdf/` (límites `effort` de J1 y J5).
-- `robotic_arm/common/arm_description/README.md` (tablas de reducción y resolución).
+  `robotic_arm/projects/barc/ros2_ws/src/arm_description/urdf/` (límites `effort` de J1 y J5).
+- `robotic_arm/projects/barc/ros2_ws/src/arm_description/README.md` (tablas de reducción y resolución).
 - Memoria: Capítulo 4.6 (Tablas 4.5, 4.6, 4.13, 4.14) y Anexo B (B.6, B.14,
   B.16, B.19). Pendiente del compañero: los torques de motor de M1 y M5 del
   Anexo B siguen calculados con 1/2 y 1/1,2, y las filas de velocidad de las

@@ -31,27 +31,27 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/active_alarms` | `sim_interfaces/ActiveAlarms` | **Latched.** Everything wrong right now, not just the worst. Republished on every check, empty list included. |
+| `/active_alarms` | `barc_interfaces/ActiveAlarms` | **Latched.** Everything wrong right now, not just the worst. Republished on every check, empty list included. |
 | `/link_ok` | `std_msgs/Bool` | **Volatile**, and republished on every check. Is the arm reachable. |
 | `/estop_button` | `std_msgs/Bool` | **Latched.** The physical button. On change only. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | |
-| `/node_heartbeat` | `sim_interfaces/Heartbeat` | Its own. It is not exempt. |
-| `/arm_fault` | `sim_interfaces/ArmFault` | Only while `simulated_arm_faults` is true, standing in for the firmware. It then subscribes to its own topic, which is the point: the path is identical to the real one. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | Its own. It is not exempt. |
+| `/arm_fault` | `barc_interfaces/ArmFault` | Only while `simulated_arm_faults` is true, standing in for the firmware. It then subscribes to its own topic, which is the point: the path is identical to the real one. |
 
 ### Subscribes
 | Topic | Type | Used for |
 |-------|------|----------|
-| `/node_heartbeat` | `sim_interfaces/Heartbeat` | Liveness and reported symptoms. |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | Liveness and reported symptoms. |
 | `/joint_states` | `sensor_msgs/JointState` | Link health, and joint travel. |
-| `/system_state` | `sim_interfaces/SystemState` | Commanding the virtual estop. |
-| `/arm_fault` | `sim_interfaces/ArmFault` | What the arm says is wrong with itself. |
+| `/system_state` | `barc_interfaces/SystemState` | Commanding the virtual estop. |
+| `/arm_fault` | `barc_interfaces/ArmFault` | What the arm says is wrong with itself. |
 
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
 | `~/expect_restart` | `std_srvs/Trigger` | "Voy a matar nodos a proposito." Ver abajo. |
 | `~/simulate_estop_button` | `std_srvs/SetBool` | Press or release the button by hand. **Simulator only.** |
-| `~/simulate_arm_fault` | `sim_interfaces/SimulateFault` | Make the arm report a fault. **Simulator only.** |
+| `~/simulate_arm_fault` | `barc_interfaces/SimulateFault` | Make the arm report a fault. **Simulator only.** |
 
 ### Calls
 `mode_manager/raise_alarm`
@@ -76,7 +76,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `simulated_estop_button` | true | **The seam.** False with real hardware. |
 | `simulated_arm_faults` | true | The same seam for `/arm_fault`. |
 
-**`startup_grace` is not politeness.** `launch_simulator.sh` brings the nodes up
+**`startup_grace` is not politeness.** `launch_barc.sh` brings the nodes up
 two to three seconds apart, and alarming on one that has not been launched yet
 would make the system unusable exactly when it is being started. Nothing at all
 is judged while it lasts: the check returns early and reports `busy`, so
@@ -84,7 +84,7 @@ is judged while it lasts: the check returns early and reports `busy`, so
 
 ### How the launcher actually starts it
 
-`launch_simulator.sh` runs this node **last**, and by hand rather than through
+`launch_barc.sh` runs this node **last**, and by hand rather than through
 `launch/system_watchdog.launch.py`:
 
 ```
@@ -103,13 +103,13 @@ the parameter arrives as `[]`, which is why the runtime list rarely matches the
 default in the table above.
 
 The launcher's candidate list is wider than this package's default. It is
-`route_manager tool_manager gamepad_driver barc_gui sim_gui sim_translator`,
+`route_manager tool_manager gamepad_driver barc_gui sim_gui barc_translator`,
 filtered by what it finds alive — so the interfaces normally end up on the
 watched list too.
 
 **Of those, `barc_gui` is the one that never beats.** It subscribes to
 `/node_heartbeat` to draw the panel and publishes nothing on it; `sim_gui` and
-`sim_translator` both build a `sim_common.heartbeat.Heartbeat`. A node in the
+`barc_translator` both build a `barc.heartbeat.Heartbeat`. A node in the
 optional list that has never spoken is silently ignored — that is what the
 never-appeared check being core-only buys — so naming `barc_gui` there is
 harmless, and it also means **a `barc_gui` that dies or wedges is invisible
@@ -127,7 +127,7 @@ simulator, so it means `/joint_states` is arriving.
 
 `mode_manager` gates every motion on this, which is why the whole system ran
 with `require_link_for_motion:=false` until this node existed. **That workaround
-can now go**, and `launch_simulator.sh` runs `mode_manager` with no parameters
+can now go**, and `launch_barc.sh` runs `mode_manager` with no parameters
 at all, so it takes the true default.
 
 Deliberately **not** debounced against a count: at 200 Hz, a second of silence
@@ -274,7 +274,7 @@ would be a heavier cure than the disease.
 
 `restart_hint` is appended to the core remedy, for deployments where "restart
 the layer" needs a command or a location to be actionable. It is empty by
-default, and `launch_simulator.sh` does not set it.
+default, and `launch_barc.sh` does not set it.
 
 ## It reports every condition, and raises one
 
@@ -284,7 +284,7 @@ second condition was true, standing, and invisible to everyone. An interface
 asking "how many alarms are there" could only invent the answer.
 
 Now every check runs, and all of them are published on **`/active_alarms`**
-(`sim_interfaces/ActiveAlarms`, latched). What gets **raised** through
+(`barc_interfaces/ActiveAlarms`, latched). What gets **raised** through
 `mode_manager/raise_alarm` is unchanged: still one, still the first in priority
 order — arm fault, then joint travel, then nodes — so the decision about whether
 the arm may move is made exactly as it was.
@@ -443,7 +443,7 @@ inbound heartbeat or the service call it makes.
 
 **To watch a new node**: add it to `core_nodes` or `optional_nodes`. It only
 needs to construct a `Heartbeat`; nothing else is required of it. If it is
-optional, `launch_simulator.sh` also has to know about it — the list it passes
+optional, `launch_barc.sh` also has to know about it — the list it passes
 is built there from the nodes it finds running, and the parameter default never
 reaches the real system.
 

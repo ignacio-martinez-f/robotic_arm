@@ -5,12 +5,11 @@ Monorepo grouping the subprojects of the system.
 
 ## Structure
 
-- `common/` — code shared across subprojects (e.g. the arm URDF model).
 - `projects/`
   - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
-  - `simulator/` — digital twin of the arm (Gazebo + MoveIt2) and its application layer.
+  - `barc/` — digital twin of the arm (Gazebo + MoveIt2) and its application layer.
   - `arm_control/` — full arm control (future).
-- `scripts/` — launch scripts, organized per package (`common/`, `test_bench/`, …).
+- `scripts/` — launch scripts, organized per package (`barc/`, `test_bench/`, …).
 - `config/` — external paths and network values, organized per package. The one
   place to configure a clone (see [`config/README.md`](config/README.md)).
 - `docs/` — supporting documentation (BOM, PCB, diagrams).
@@ -79,12 +78,12 @@ move — build output and one editor's source index, none of it versioned. The
 clone from the bundle above came out at 11 MB, history included.
 
 Size is not the reason to avoid `rsync`, though. The reason is
-`projects/simulator/ros2_ws/install/`. `colcon build --symlink-install` fills it
+`projects/barc/ros2_ws/install/`. `colcon build --symlink-install` fills it
 with symlinks whose targets are **absolute paths on the machine that built it**:
 
-    $ find projects/simulator/ros2_ws/install -type l | wc -l
+    $ find projects/barc/ros2_ws/install -type l | wc -l
     833
-    $ find projects/simulator/ros2_ws/install -type l -lname '/home/*' | wc -l
+    $ find projects/barc/ros2_ws/install -type l -lname '/home/*' | wc -l
     821
 
 Copying carries the links across unchanged: after a `cp -a` of that directory,
@@ -96,7 +95,7 @@ visible to ROS at all:
         -> /home/<the-other-user>/.../build/sim_gazebo/ament_cmake_index/...
 
 And nothing catches it, because the one file that gets checked is a real file
-and survives the copy intact. `scripts/simulator/launch_simulator.sh` guards on
+and survives the copy intact. `scripts/barc/launch_barc.sh` guards on
 exactly this and nothing else:
 
     if [ ! -f "$WS/install/setup.bash" ]; then
@@ -112,7 +111,7 @@ arrive by `rsync` or `cp`, then before anything else on the new machine, throw
 the build output away and let it be built there:
 
 ```bash
-rm -rf projects/simulator/ros2_ws/{build,install,log}
+rm -rf projects/barc/ros2_ws/{build,install,log}
 ```
 
 The three are in `.gitignore`, so a clone never has them. That is the whole
@@ -122,13 +121,13 @@ reason cloning is the supported route.
 
 With the tree in place, the simulator has one document that goes from a bare
 Ubuntu 24.04 to a moving arm in the order things have to happen:
-[`projects/simulator/dependencies.md`](projects/simulator/dependencies.md),
+[`projects/barc/dependencies.md`](projects/barc/dependencies.md),
 section **"From nothing to a moving arm"**. Follow that one, top to bottom. The
 order of the steps is written there and summarised nowhere, this page included.
 
-[`projects/simulator/README.md`](projects/simulator/README.md) is what the
+[`projects/barc/README.md`](projects/barc/README.md) is what the
 simulator *is* — its packages and what each of them does — and
-[`projects/simulator/ARCHITECTURE.md`](projects/simulator/ARCHITECTURE.md) is how
+[`projects/barc/ARCHITECTURE.md`](projects/barc/ARCHITECTURE.md) is how
 they fit together. For the bench,
 [`projects/test_bench/dependencies.md`](projects/test_bench/dependencies.md).
 
@@ -148,17 +147,15 @@ git clone --sparse git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
 cd robotic_arm
 
 # the bench
-git sparse-checkout set common scripts config docs projects/test_bench
+git sparse-checkout set scripts config docs projects/test_bench
 
 # the simulator
-git sparse-checkout set common scripts config docs projects/simulator
+git sparse-checkout set scripts config docs projects/barc
 ```
 
-`common/` is not optional in either case, and least of all for the simulator:
-`projects/simulator/ros2_ws/src/arm_description` is a symlink to
-`common/arm_description`, where the URDF and the meshes live. It is a *relative*
-symlink, so it survives the clone — but only if the directory it points into was
-checked out too. `scripts/` and `config/` hold the tooling and the configuration
+`common/` no longer exists: `arm_description` lives directly in
+`projects/barc/ros2_ws/src/arm_description`, so neither sparse checkout needs
+anything extra. `scripts/` and `config/` hold the tooling and the configuration
 every subproject refers to.
 
 Sparse-checkout instructions usually pair `--sparse` with `--filter=blob:none`.

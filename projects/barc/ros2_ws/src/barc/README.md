@@ -74,13 +74,13 @@ code**, so they live beside the repo instead of inside it — the layout
 ```
 <umbrella>/robotic_arm/            <- this repo
 <umbrella>/robotic_arm_external/   <- what this module points at
-    simulator/  arm_control/  test_bench/
+    barc/  arm_control/  test_bench/
 ```
 
 ```python
 from barc.rutas import external_path
 
-library = external_path("simulator", "routes")     # or external_root()
+library = external_path("barc", "routes")     # or external_root()
 ```
 
 **Two steps, in this order:**
@@ -119,9 +119,9 @@ returning a path nobody can account for.
 
 | caller | what it asks for |
 |--------|------------------|
-| `route_manager.launch.py` | `simulator/routes` — the route library |
-| `tool_manager.launch.py` | `simulator/tools.yaml` — the tool library |
-| `gamepad_driver_node.py` | `simulator/controller_profiles.yaml` — the pad's bindings |
+| `route_manager.launch.py` | `barc/routes` — the route library |
+| `tool_manager.launch.py` | `barc/tools.yaml` — the tool library |
+| `gamepad_driver_node.py` | `barc/controller_profiles.yaml` — the pad's bindings |
 
 In all three it is the **default**, not the only answer: the two launch files
 declare it as a launch argument, and the pad checks its own parameter and

@@ -41,15 +41,15 @@ and being a little behind.
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/jog_step` | `sim_interfaces/JogStep` | Increments, whichever source they came from. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | Where a refused action says why. |
-| `/node_heartbeat` | `sim_interfaces/Heartbeat` | From `sim_common.heartbeat`. |
+| `/jog_step` | `barc_interfaces/JogStep` | Increments, whichever source they came from. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | Where a refused action says why. |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc.heartbeat`. |
 
 ### Subscribes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/system_state` | `sim_interfaces/SystemState` | Gates what may be asked for. |
-| every topic in `jog_sources` | `sim_interfaces/JogStep` | One per peripheral asking for an increment. |
+| `/system_state` | `barc_interfaces/SystemState` | Gates what may be asked for. |
+| every topic in `jog_sources` | `barc_interfaces/JogStep` | One per peripheral asking for an increment. |
 | `/joint_states` | `sensor_msgs/JointState` | Where the joints are, so `joint` moves one and leaves five alone. |
 | `/robot_description` | `std_msgs/String` | **Latched.** Joint limits, read from the same model the planner uses. |
 
@@ -62,7 +62,7 @@ model, and the symptom would be a move accepted here and refused below.
 ### Serves
 | Service | Type | Purpose |
 |---------|------|---------|
-| `~/ui_action` | `sim_interfaces/TriggerAction` | Any peripheral running one of the actions by name. |
+| `~/ui_action` | `barc_interfaces/TriggerAction` | Any peripheral running one of the actions by name. |
 
 ### Calls
 | Target | Names asked for |
@@ -240,7 +240,7 @@ profiles belong to the peripheral — see `gamepad_driver`.
 
 ## How it is started
 
-`scripts/simulator/launch_simulator.sh` runs it with a plain
+`scripts/barc/launch_barc.sh` runs it with a plain
 `ros2 run input_router input_router`: every parameter at its default, and **no
 `use_sim_time`**. This node never touches Gazebo — it validates, arbitrates and
 forwards — so it has no reason to carry the simulator's clock, and a node that

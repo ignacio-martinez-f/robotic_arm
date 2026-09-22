@@ -1,7 +1,7 @@
 # sim_gui — EN RETIRADA, se sustituye por `barc_gui` (C++)
 
 **This package is being replaced and must not survive the port.** `barc_gui` is
-already the interface `launch_simulator.sh` opens by default; this one only
+already the interface `launch_barc.sh` opens by default; this one only
 comes up if you ask for it with `--gui-vieja`. It stays until the last thing
 anybody still wants from it has a home in C++, and then it comes out of the
 repository. Leaving it in would ship an obsolete, incomplete second GUI that

@@ -193,7 +193,7 @@ lo redefine, que es lo que se hace de verdad.
 Por el lanzador del simulador:
 
 ```
-scripts/simulator/launch_simulator.sh --gui
+scripts/barc/launch_barc.sh --gui
 ```
 
 Es la de por defecto. `--gui-vieja` levanta `sim_gui` en su lugar, mientras siga

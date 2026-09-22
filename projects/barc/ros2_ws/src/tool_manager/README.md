@@ -11,15 +11,15 @@ much the arm can carry. Changing tools changes both.
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/tool_state` | `sim_interfaces/ToolState` | **Latched**, plus a 2 s heartbeat. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | |
+| `/tool_state` | `barc_interfaces/ToolState` | **Latched**, plus a 2 s heartbeat. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | |
 | **TF** `end_efector -> tcp` | | At 20 Hz. See below: not a static transform. |
 
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
-| `~/command` | `sim_interfaces/ToolCommand` | Run one of the fitted tool's actions. |
-| `~/set_tool` | `sim_interfaces/SetTool` | Fit a tool, or remove the one fitted. |
+| `~/command` | `barc_interfaces/ToolCommand` | Run one of the fitted tool's actions. |
+| `~/set_tool` | `barc_interfaces/SetTool` | Fit a tool, or remove the one fitted. |
 
 ## Parameters
 
@@ -31,7 +31,7 @@ much the arm can carry. Changing tools changes both.
 | `tcp_frame` | `tcp` | The frame this node publishes. |
 | `use_sim_time` | `true` | Set by the launch file and **not optional here**. See below. |
 
-`launch_simulator.sh` starts this node with `fitted_tool:=ar4_gripper` unless
+`launch_barc.sh` starts this node with `fitted_tool:=ar4_gripper` unless
 you pass `--sin-herramienta`, so on a normal start a bare flange is something
 you ask for rather than what you get. `restart_app.sh` runs the same command,
 but only for a `tool_manager` that was already up: it notes what was running
@@ -45,19 +45,19 @@ still have none afterwards.
 `tools.yaml` is configuration of a particular arm, not code, so it sits beside
 the routes in the project's out-of-git external tree — the one
 `scripts/bootstrap.sh` creates next to the repo. `tool_manager.launch.py` fills
-`library_file` with `external_path("simulator", "tools.yaml")`, which is the
+`library_file` with `external_path("barc", "tools.yaml")`, which is the
 same answer `route_manager` gets for its routes and for the same reason: one
-derivation, in `sim_common.rutas`, so the two cannot drift apart.
+derivation, in `barc.rutas`, so the two cannot drift apart.
 
 Run bare, with no parameter, the node falls back to `$ARM_TOOL_LIBRARY` and then
-to the literal `~/tesis_robotic_arm/robotic_arm_external/simulator/tools.yaml`,
+to the literal `~/tesis_robotic_arm/robotic_arm_external/barc/tools.yaml`,
 which is only correct on a machine laid out that way.
 
 A **starter library is written on first run** if the file is not there, parent
 directories included, and the log says where it went:
 
 ```
-wrote a starter tool library at /home/…/robotic_arm_external/simulator/tools.yaml
+wrote a starter tool library at /home/…/robotic_arm_external/barc/tools.yaml
 ```
 
 Seeding it rather than starting empty means the node is usable on a machine

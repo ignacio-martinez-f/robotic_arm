@@ -33,16 +33,16 @@ It cannot move the arm, and it calls no node except `input_router`.
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/gamepad_driver/jog` | `sim_interfaces/JogStep` | Its own channel. See below. |
-| `/controller_bindings` | `sim_interfaces/ControllerBindings` | **Latched.** What each button does now. |
-| `/ui/event_log` | `sim_interfaces/EventLog` | Including the refusal `input_router` sent back. |
-| `/node_heartbeat` | `sim_interfaces/Heartbeat` | From `sim_common.heartbeat`. |
+| `/gamepad_driver/jog` | `barc_interfaces/JogStep` | Its own channel. See below. |
+| `/controller_bindings` | `barc_interfaces/ControllerBindings` | **Latched.** What each button does now. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | Including the refusal `input_router` sent back. |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc.heartbeat`. |
 
 ### Subscribes
 | Topic | Type | Used for |
 |-------|------|----------|
 | `/joy` | `sensor_msgs/Joy` | From `joy_node`. |
-| `/system_state` | `sim_interfaces/SystemState` | Picks the profile; gates the jog. |
+| `/system_state` | `barc_interfaces/SystemState` | Picks the profile; gates the jog. |
 
 ### Calls
 `input_router/ui_action` — **and nothing else.** Not `mode_manager`, not
@@ -78,7 +78,7 @@ why each peripheral gets its own name in `jog_sources`.
 ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
 ```
 
-which is exactly what `launch_simulator.sh` runs when a pad is asked for
+which is exactly what `launch_barc.sh` runs when a pad is asked for
 (`--mando` or `--ambos`). Two arguments: `joy` (default `true`) also starts the
 `joy_node` that feeds this one, and `profiles_file` names a bindings file,
 empty meaning the external tree.
@@ -187,7 +187,7 @@ The bindings are runtime data an operator edits, not code, so the file lives
 
 ```
 <umbrella>/robotic_arm/                                  <- the repo
-<umbrella>/robotic_arm_external/simulator/controller_profiles.yaml
+<umbrella>/robotic_arm_external/barc/controller_profiles.yaml
 ```
 
 Three places are tried, in this order:
@@ -196,13 +196,13 @@ Three places are tried, in this order:
 |---|-------|-----|
 | 1 | the `profiles_file` parameter | a launch file naming one explicitly |
 | 2 | `$ARM_CONTROLLER_PROFILES` | trying a second pad against its own bindings without editing a launch file |
-| 3 | `sim_common.rutas.external_path("simulator", "controller_profiles.yaml")` | the file an operator actually edits |
+| 3 | `barc.rutas.external_path("barc", "controller_profiles.yaml")` | the file an operator actually edits |
 
-The third one is asked of `sim_common` rather than written out here, which is
+The third one is asked of `barc` rather than written out here, which is
 what keeps this node, `route_manager.launch.py` and `tool_manager.launch.py` —
 the three callers that name files in that tree — landing on the same directory
 **on a machine that is not this one**. `external_path` derives it from
-`sim_common`'s own installed `share/`, counted out in full in `rutas.py` because
+`barc`'s own installed `share/`, counted out in full in `rutas.py` because
 counting it in the head is how it was got wrong before. `$ARM_EXTERNAL_ROOT`
 overrides the derivation entirely, for a clone that keeps its tree somewhere
 else. There is no absolute path to anybody's home anywhere in this package.

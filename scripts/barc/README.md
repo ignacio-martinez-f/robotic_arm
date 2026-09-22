@@ -1,4 +1,4 @@
-# scripts/simulator
+# scripts/barc
 
 The seven files that start, stop and repair the simulator on a machine. Each one
 already carries a long header explaining its own reasoning; this file is the map
@@ -16,25 +16,25 @@ desktop entry, is generated rather than stored: see the last row.
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_simulator.sh` | by hand, or from the desktop entry | Brings up Gazebo + MoveIt (waiting for `move_action` to appear, up to 2 min), then `mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`, then the peripherals you asked for, and finally `system_watchdog` **in the foreground**. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
+| `launch_barc.sh` | by hand, or from the desktop entry | Brings up Gazebo + MoveIt (waiting for `move_action` to appear, up to 2 min), then `mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`, then the peripherals you asked for, and finally `system_watchdog` **in the foreground**. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: peripherals, application layer, Gazebo, MoveIt. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** and exits non-zero if anything survived. |
-| `stop_gui.sh` | from the interface's close dialog ("This window only"); by hand | Closes `barc_gui` / `sim_gui` and `sim_translator`, and nothing else. Gazebo, MoveIt, the application layer and the watchdog keep running: closing a screen does not stop an arm. |
+| `stop_gui.sh` | from the interface's close dialog ("This window only"); by hand | Closes `barc_gui` / `sim_gui` and `barc_translator`, and nothing else. Gazebo, MoveIt, the application layer and the watchdog keep running: closing a screen does not stop an arm. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more. The arm does not move because of it. |
 | `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Refuses if a window is already open, or if no server is running. Closing the window does not stop the simulation. |
 | `nodos_comun.sh` | `source`d by the five scripts above — never executed | The process patterns and the four functions everything else is built on: `esta_activo`, `cuantos_activos`, `esta_activo_sim`, `matar_nodo`. |
-| `instalar_lanzador.sh` | once, by hand | Writes `simulador-brazo.desktop` into `~/Desktop` (or `~/Escritorio` if that is what exists), with right-click actions for each peripheral selection and one for stopping. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
+| `instalar_lanzador.sh` | once, by hand | Writes `barc.desktop` into `~/Desktop` (or `~/Escritorio` if that is what exists), with right-click actions for each peripheral selection and one for stopping. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
 
 Call graph:
 
 ```
-~/Desktop/simulador-brazo.desktop        <- written by instalar_lanzador.sh
+~/Desktop/barc.desktop        <- written by instalar_lanzador.sh
    |  double click, or one of its right-click actions
-   +--> launch_simulator.sh   (no options on a double click, so it asks; the
+   +--> launch_barc.sh   (no options on a double click, so it asks; the
    |                          right-click actions pass --ambos / --gui /
    |                          --mando / --ninguno)
    +--> stop.sh               ("Parar el simulador")
 
-launch_simulator.sh
+launch_barc.sh
    |  starts barc_gui, handing it the paths of the other four scripts
    v
 barc_gui
@@ -43,13 +43,13 @@ barc_gui
    +--> stop_gui.sh       close dialog, "This window only"
    +--> gazebo_gui.sh     Extras menu, "Gazebo window"
 
-nodos_comun.sh   is sourced by launch_simulator.sh, stop.sh, stop_gui.sh,
+nodos_comun.sh   is sourced by launch_barc.sh, stop.sh, stop_gui.sh,
                  restart_app.sh and gazebo_gui.sh, and executed by none of them.
 ```
 
 ## The launcher never kills anything, ever
 
-`launch_simulator.sh` checks every node before starting it and leaves whatever is
+`launch_barc.sh` checks every node before starting it and leaves whatever is
 already up exactly as it is, saying so (`ya en pie, no lo toco: …`). It has no
 `pkill` in it at all. Bringing something down is `stop.sh`'s job and only
 `stop.sh`'s job.
@@ -68,7 +68,7 @@ naming only what is duplicated:
 ```
    AVISO: hay mas de una instancia de: motion_controller(2)
    Deberia haber una de cada. Bajalo todo y relanza:
-      .../scripts/simulator/stop.sh
+      .../scripts/barc/stop.sh
 ```
 
 `--estado` prints the full roll call instead, one line per node, and marks the
@@ -111,7 +111,7 @@ else's margins to die in with nobody watching. The closing count is what that
 second roll call prints:
 
 ```
-Levantados:  input_router motion_controller sim_translator
+Levantados:  input_router motion_controller barc_translator
 Ya estaban: simulador
 
    NO ARRANCARON: barc_gui
@@ -235,7 +235,7 @@ default win; `gazebo_gui.sh` is the other way to get the window, later.
 `tool_manager` gets it from its own launch file because it publishes TF. Nothing
 else carries the simulated clock, and that is not free to get wrong: what it
 costs is in
-[`../../projects/simulator/README.md`](../../projects/simulator/README.md),
+[`../../projects/barc/README.md`](../../projects/barc/README.md),
 *What it costs to run*, and in `route_manager/launch/route_manager.launch.py`
 beside the node it was measured on.
 
@@ -245,7 +245,7 @@ Before starting anything the launcher exports `DISPLAY=:0`,
 `$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*` — GNOME's cookie, whose suffix changes
 with every graphical login, which is why it is discovered rather than written
 down. So `--gui` needs a graphical session logged in on that machine, and
-`ssh -X` is not a way to get one: `projects/simulator/dependencies.md`, step 4,
+`ssh -X` is not a way to get one: `projects/barc/dependencies.md`, step 4,
 has the shape that failure takes.
 
 **The watchdog's list of optional nodes is built from what is actually running**
@@ -261,19 +261,19 @@ find themselves.
 
 ```bash
 # Everything, interface and pad
-./launch_simulator.sh --ambos
+./launch_barc.sh --ambos
 
 # Interface only
-./launch_simulator.sh --gui
+./launch_barc.sh --gui
 
 # No peripherals: to command it over ssh, or from another node
-./launch_simulator.sh --ninguno
+./launch_barc.sh --ninguno
 
 # Lighter still: no route library, no tool
-./launch_simulator.sh --ninguno --sin-rutas --sin-herramienta
+./launch_barc.sh --ninguno --sin-rutas --sin-herramienta
 
 # What is up right now. Starts nothing, safe at any moment
-./launch_simulator.sh --estado
+./launch_barc.sh --estado
 
 # Gazebo's own window, on the server that is already running
 ./gazebo_gui.sh
@@ -304,7 +304,7 @@ running, and `stop.sh` is still the way to bring them down.
 
 ## On a machine that has never run this
 
-**The install recipe lives in `projects/simulator/dependencies.md`, section "From
+**The install recipe lives in `projects/barc/dependencies.md`, section "From
 nothing to a moving arm".** Follow it there, start to finish: it opens with the
 `apt` line — the part no reading of these scripts can give you — and does not
 stop until the system is up, checked node by node, and brought down again. Not
@@ -318,7 +318,7 @@ Three facts that belong to this folder rather than to that recipe:
   `nodos_comun.sh` (only `source`d, never run) and `instalar_lanzador.sh` (it
   only writes the `.desktop`) do not source ROS and do not care.
 - **The launcher refuses to start without the built workspace.** No
-  `projects/simulator/ros2_ws/install/setup.bash`, no launch: it says so and
+  `projects/barc/ros2_ws/install/setup.bash`, no launch: it says so and
   prints the `colcon build` line, so a build that was never run reads as one
   sentence instead of a wall of ROS errors.
 - **`./instalar_lanzador.sh` is optional and is not part of that recipe.** Run it
@@ -332,8 +332,8 @@ exported in the shell that runs the launcher, or in `~/.profile`.
 
 | Variable | Read by | Bites on the launcher's own path? |
 |----------|---------|------------------------------------|
-| `ARM_LANG` | `launch_simulator.sh`, as `${ARM_LANG:-es}` | yes |
-| `ARM_EXTERNAL_ROOT` | `sim_common.rutas.external_root()`, i.e. everything that resolves the external tree | yes |
+| `ARM_LANG` | `launch_barc.sh`, as `${ARM_LANG:-es}` | yes |
+| `ARM_EXTERNAL_ROOT` | `barc.rutas.external_root()`, i.e. everything that resolves the external tree | yes |
 | `ARM_CONTROLLER_PROFILES` | `gamepad_driver_node.py` | yes — `gamepad_driver.launch.py` defaults `profiles_file` to empty, so the node falls through to the environment |
 | `ARM_ROUTES_DIR` | `route_manager_node.py` | no |
 | `ARM_TOOL_LIBRARY` | `tool_manager_node.py` | no |
@@ -342,5 +342,5 @@ The last two are read only when their node is started bare, with
 `ros2 run <pkg> <pkg>` and no parameter. The launcher does not do that: it goes
 through `route_manager.launch.py` and `tool_manager.launch.py`, and both hand
 the path down as a node **parameter**, which the node checks before the
-environment. `config/simulator/paths.env` documents all five, with the same
+environment. `config/barc/paths.env` documents all five, with the same
 distinction, and ships with every line commented out.
