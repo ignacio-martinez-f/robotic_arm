@@ -20,12 +20,23 @@ Each subproject declares its own external dependencies in
 
 ## Getting the tree onto another machine
 
-**There is no remote.** `git remote -v` in this repository prints nothing: it has
-never been pushed anywhere, so there is no URL to clone from. Every
-`git clone <repo-url>` in this documentation stands for one of the two commands
-below, both of which go straight to the machine that already has the tree.
-Nothing has to be installed or served there — git speaks its own protocol over
-an ordinary ssh login:
+**The remote is a private GitHub repository:**
+`git@github.com:ignacio-martinez-f/robotic_arm.git`. Private means the page
+answers 404 to anyone not signed in, and that cloning needs a credential the
+repository knows — over ssh, a key registered on the account or a deploy key on
+the repository; over https, a personal access token in place of the password.
+With that in place, every `git clone <repo-url>` in this documentation is this
+one:
+
+```bash
+git clone git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
+```
+
+GitHub only holds what has been pushed. The machine where the work is done is
+ahead of `origin/main` between a commit and its push, and until then it is the
+only place that work exists; and a new machine may have no key yet. Both cases
+have the same answer: git speaks its own protocol over an ordinary ssh login to
+the machine that already has the tree, with nothing installed or served there:
 
 ```bash
 # Clone over ssh, from the machine that has it
@@ -133,7 +144,7 @@ You do not need the whole repo to work on one subproject. A sparse checkout
 materializes only the shared parts plus the one you pick:
 
 ```bash
-git clone --sparse ssh://<host>/~/tesis_robotic_arm/robotic_arm robotic_arm
+git clone --sparse git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
 cd robotic_arm
 
 # the bench
@@ -151,14 +162,14 @@ checked out too. `scripts/` and `config/` hold the tooling and the configuration
 every subproject refers to.
 
 Sparse-checkout instructions usually pair `--sparse` with `--filter=blob:none`.
-That one needs `uploadpack.allowFilter` on the serving side; over a plain ssh
-login the answer is
+GitHub honours it. The plain ssh login of the fallback route does not: that
+needs `uploadpack.allowFilter` on the serving side, and without it the answer is
 
     warning: filtering not recognized by server, ignoring
 
-printed twice, and the clone quietly becomes a complete one. No harm done here —
-the whole history is a few megabytes — which is why it is left out above instead
-of being explained every time.
+printed twice, and the clone quietly becomes a complete one. No harm done either
+way — the whole history is a few megabytes — which is why it is left out above
+instead of being explained every time.
 
 From there on it is the same as a full checkout: that subproject's
 `dependencies.md`, from the top.

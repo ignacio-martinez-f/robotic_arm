@@ -400,9 +400,14 @@ The umbrella name (`~/arm` here) is free. What matters is that
 is the layout `sim_common/rutas.py` derives — see
 [The external tree](#the-external-tree).
 
-There is no remote, so `<source>` is another machine or a file. The repo's own
-`README.md` is the page that covers this; in short, either clone over ssh from
-the machine that has it,
+`<source>` is normally the remote, a private GitHub repository, so the clone
+needs an ssh key the account knows:
+
+    git clone git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
+
+The repo's own `README.md` covers the two routes that do not go through GitHub
+— for work not pushed yet, or a machine without a key. In short, either clone
+over ssh from the machine that has it,
 
     git clone ssh://<user>@<host>/home/<user>/tesis_robotic_arm/robotic_arm robotic_arm
 
