@@ -2,7 +2,7 @@
 
 The flat URDF is kept by hand (the xacro header says how: "xacro
 arm.urdf.xacro > arm_no_tool.urdf"), and the two files feed two different
-consumers: sim_moveit_config builds the planning model from arm_no_tool.urdf,
+consumers: arm_moveit_config builds the planning model from arm_no_tool.urdf,
 while sim_gazebo hands arm.urdf.xacro to Gazebo and robot_state_publisher. If
 they ever drift apart nothing complains at load time; the symptom is a
 trajectory MoveIt validates against one arm and Gazebo executes on another.
@@ -36,7 +36,7 @@ def _package_dir():
         "CMake passes it as\n"
         "    ament_add_pytest_test(test_urdf_sync test/test_urdf_sync.py\n"
         "      ENV ARM_DESCRIPTION_DIR=${CMAKE_CURRENT_SOURCE_DIR})\n"
-        "To run it by hand, from common/arm_description:\n"
+        "To run it by hand, from projects/barc/ros2_ws/src/arm_description:\n"
         "    ARM_DESCRIPTION_DIR=$PWD python3 -m pytest test/test_urdf_sync.py")
     return directory
 
@@ -84,7 +84,7 @@ def test_flat_urdf_matches_xacro():
             "urdf/arm.urdf.xacro. MoveIt plans on the flat file and Gazebo\n"
             "simulates from the xacro, so while they disagree the planner and\n"
             "the physics are running two different robots.\n"
-            "Re-flatten it, from common/arm_description:\n"
+            "Re-flatten it, from projects/barc/ros2_ws/src/arm_description:\n"
             "    xacro urdf/arm.urdf.xacro > urdf/arm_no_tool.urdf\n"
             "and commit the result. If the xacro is the one that is wrong,\n"
             "fix the xacro and re-flatten anyway; the flat file is never\n"

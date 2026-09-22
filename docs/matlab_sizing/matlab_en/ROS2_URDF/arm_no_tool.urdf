@@ -13,7 +13,7 @@
 <!-- Shared, hardware-agnostic model: kinematics + visual/collision      -->
 <!-- meshes + inertials + the real drivetrain limits. Used by both the    -->
 <!-- simulator (Gazebo) and the real arm (RViz2). The Gazebo/ros2_control -->
-<!-- layer lives in sim_gazebo (projects/simulator), NOT here.            -->
+<!-- layer lives in sim_gazebo (projects/barc), NOT here.            -->
 <!--                                                                   -->
 <!-- Built from the CAD export (Ensamble_Simplificado_2) by TRANSLATION  -->
 <!-- only, so every mesh keeps its exact place in the assembly:          -->

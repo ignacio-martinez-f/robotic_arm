@@ -3,7 +3,7 @@
 <!-- Simulation assembly for Gazebo Harmonic.                          -->
 <!--                                                                   -->
 <!-- Takes the shared, hardware-agnostic arm model (arm_description, in -->
-<!-- common/) and adds the Gazebo-only layer: the fixed world anchor,   -->
+<!-- src/) and adds the Gazebo-only layer: the fixed world anchor,      -->
 <!-- the ros2_control system backed by gz_ros2_control, and the         -->
 <!-- gz_ros2_control plugin. This whole layer is exclusive to the       -->
 <!-- simulator (the real arm reuses the same common model with its own   -->
