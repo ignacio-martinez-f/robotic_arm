@@ -35,7 +35,7 @@ set -u
 # hay que tocar nada al llevarlo a otra maquina.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-WS="$REPO_ROOT/projects/simulator/ros2_ws"
+WS="$REPO_ROOT/projects/barc/ros2_ws"
 LOG=/tmp/arm_launch.log
 
 if [ ! -f "$WS/install/setup.bash" ]; then

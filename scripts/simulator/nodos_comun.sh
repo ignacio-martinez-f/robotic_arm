@@ -27,9 +27,9 @@
 # Nada de esto vale para Gazebo ni MoveIt: no salen de un paquete de este repo.
 # Van con patron propio, abajo.
 
-# Ojo con "gz sim" y el espacio: el workspace vive bajo `projects/simulator/`,
-# asi que un patron "sim" a secas casa con la ruta de CADA proceso del sistema,
-# incluida la sesion ssh desde la que se lanza.
+# Ojo con "gz sim" y el espacio: "sim" a secas casa con gz sim y tambien con
+# sim_gazebo/sim_gui, asi que un patron "sim" solo casaria con la ruta de mas
+# procesos que el de Gazebo.
 PATRON_GAZEBO="gz sim"
 PATRON_MOVEIT="moveit_ros_move_group/move_group"
 

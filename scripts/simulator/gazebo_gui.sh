@@ -13,7 +13,7 @@ set -eu
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-WS="$REPO_ROOT/projects/simulator/ros2_ws"
+WS="$REPO_ROOT/projects/barc/ros2_ws"
 
 # `source` de los setup de ROS pisa variables sin definir, y con `set -u` eso
 # aborta el script antes de llegar a ninguna parte.

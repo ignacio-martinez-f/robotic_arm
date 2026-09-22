@@ -30,7 +30,7 @@ controller_manager:
     # Hence the rule: A NODE THAT DOES NOT DEAL WITH THE SIMULATOR DIRECTLY
     # DOES NOT NEED ITS CLOCK. Which node carries which clock, and the one
     # exception whose reason is not CPU at all, are in
-    # projects/simulator/ARCHITECTURE.md under "The two clocks". The roster is
+    # projects/barc/ARCHITECTURE.md under "The two clocks". The roster is
     # not copied here: it changes when a node changes, and this file does not.
     update_rate: 200  # [Hz] controller_manager update loop
 

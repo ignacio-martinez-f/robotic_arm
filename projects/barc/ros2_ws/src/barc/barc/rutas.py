@@ -6,7 +6,7 @@ scripts/bootstrap.sh creates:
 
     <umbrella>/robotic_arm/            <- this repo
     <umbrella>/robotic_arm_external/   <- what this module points at
-        simulator/  arm_control/  test_bench/
+        barc/  arm_control/  test_bench/
 
 Shared rather than copied because four callers wanted the same answer and each
 worked it out for itself. Path arithmetic drifts silently, which is the worst
@@ -37,12 +37,12 @@ from ament_index_python.packages import get_package_share_directory
 # tree never existed, the isdir() test never passed, and the fallback path was
 # what actually ran, every single time, on every machine.
 #
-#   0 share  <umbrella>/robotic_arm/projects/simulator/ros2_ws/install/barc/share/barc
-#   1 ..                                                          ros2_ws/install/barc/share
-#   2 ..                                                          ros2_ws/install/barc
-#   3 ..                                                          ros2_ws/install   <- NOT the workspace
-#   4 ..                                                simulator/ros2_ws           <- the workspace
-#   5 ..                                       projects/simulator
+#   0 share  <umbrella>/robotic_arm/projects/barc/ros2_ws/install/barc/share/barc
+#   1 ..                                                     ros2_ws/install/barc/share
+#   2 ..                                                     ros2_ws/install/barc
+#   3 ..                                                     ros2_ws/install        <- NOT the workspace
+#   4 ..                                                barc/ros2_ws                <- the workspace
+#   5 ..                                       projects/barc
 #   6 ..                          robotic_arm/projects
 #   7 ..           <umbrella>/robotic_arm                                           <- the repo
 #   8 ..           <umbrella>                                                       <- sibling of the tree

@@ -12,7 +12,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WS="$(cd "$SCRIPT_DIR/../.." && pwd)/projects/simulator/ros2_ws"
+WS="$(cd "$SCRIPT_DIR/../.." && pwd)/projects/barc/ros2_ws"
 
 set +u
 source /opt/ros/jazzy/setup.bash

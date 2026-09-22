@@ -28,7 +28,7 @@
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WS="$(cd "$SCRIPT_DIR/../.." && pwd)/projects/simulator/ros2_ws"
+WS="$(cd "$SCRIPT_DIR/../.." && pwd)/projects/barc/ros2_ws"
 
 # Los setup.bash de ROS leen variables sin definir, asi que `set -u` los mata
 # nada mas empezar. Se afloja solo para eso y se vuelve a apretar.
