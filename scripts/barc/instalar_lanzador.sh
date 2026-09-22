@@ -17,20 +17,20 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # Se apunta al icono del CODIGO FUENTE y no al instalado: `colcon build`
 # reconstruye install/ desde cero cuando le apetece, y un lanzador del
 # escritorio que se queda sin icono despues de compilar parece roto sin serlo.
-ICONO="$REPO_ROOT/projects/simulator/ros2_ws/src/barc_gui/icons/brazo6dof_256.png"
+ICONO="$REPO_ROOT/projects/barc/ros2_ws/src/barc_gui/icons/brazo6dof_256.png"
 [ -f "$ICONO" ] || ICONO=applications-engineering
 
 ESCRITORIO="$HOME/Desktop"
 [ -d "$HOME/Escritorio" ] && ESCRITORIO="$HOME/Escritorio"
-DESTINO="$ESCRITORIO/simulador-brazo.desktop"
+DESTINO="$ESCRITORIO/barc.desktop"
 
 cat > "$DESTINO" <<DESKTOP
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=BARC Sim
-Comment=Bench Arm Remote Control (simulador): Gazebo + MoveIt2 y la capa de aplicacion
-Exec=bash -c "$SCRIPT_DIR/launch_simulator.sh; read -p 'Enter para cerrar...'"
+Name=BARC
+Comment=Bench Arm Remote Control: Gazebo + MoveIt2 y la capa de aplicacion
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh; read -p 'Enter para cerrar...'"
 Path=$SCRIPT_DIR
 Terminal=true
 Icon=$ICONO
@@ -39,22 +39,22 @@ Actions=Ambos;SoloGUI;SoloMando;Ninguno;Parar;
 
 [Desktop Action Ambos]
 Name=GUI y mando
-Exec=bash -c "$SCRIPT_DIR/launch_simulator.sh --ambos; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --ambos; read -p 'Enter para cerrar...'"
 
 [Desktop Action SoloGUI]
 Name=Solo la GUI
-Exec=bash -c "$SCRIPT_DIR/launch_simulator.sh --gui; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --gui; read -p 'Enter para cerrar...'"
 
 [Desktop Action SoloMando]
 Name=Solo el mando
-Exec=bash -c "$SCRIPT_DIR/launch_simulator.sh --mando; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --mando; read -p 'Enter para cerrar...'"
 
 [Desktop Action Ninguno]
 Name=Sin perifericos
-Exec=bash -c "$SCRIPT_DIR/launch_simulator.sh --ninguno; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --ninguno; read -p 'Enter para cerrar...'"
 
 [Desktop Action Parar]
-Name=Parar el simulador
+Name=Parar
 Exec=bash -c "$SCRIPT_DIR/stop.sh; read -p 'Enter para cerrar...'"
 DESKTOP
 

@@ -30,7 +30,7 @@ def generate_launch_description():
 
     # ── Argument: firmware-reset script path (set by the repo launcher) ──────
     # Forwarded to the system_watchdog so auto-recovery calls the repo's own
-    # reset_p4.sh. The launcher sets it from config/common/paths.env. Empty (a bare
+    # reset_p4.sh. The launcher sets it from config/paths.env. Empty (a bare
     # 'ros2 launch') leaves auto-recovery reset disabled.
     reset_script_arg = DeclareLaunchArgument(
         'reset_script',

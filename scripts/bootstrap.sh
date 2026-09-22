@@ -8,7 +8,7 @@
 #   <umbrella>/robotic_arm/            <- this repo
 #   <umbrella>/robotic_arm_external/   <- created here (per package)
 #       test_bench/{runtime,esp_components}/
-#       simulator/  arm_control/
+#       barc/  arm_control/
 #
 # Run once after cloning. It creates the external tree, wires the firmware's
 # micro-ROS component symlink, and reports the shared third-party infra
@@ -26,7 +26,7 @@ echo "external: $EXTERNAL_ROOT"
 echo
 
 # 1. Per-package external tree (out-of-git runtime/state)
-for d in test_bench/runtime test_bench/esp_components simulator arm_control; do
+for d in test_bench/runtime test_bench/esp_components barc arm_control; do
     mkdir -p "$EXTERNAL_ROOT/$d"
 done
 echo "[ok] external tree ready"
@@ -51,7 +51,7 @@ fi
 # 3. Report shared third-party infra (NOT installed here)
 echo
 echo "---- shared infra (referenced via config/*/paths.env; see projects/test_bench/dependencies.md) ----"
-source "$REPO_ROOT/config/common/paths.env"
+source "$REPO_ROOT/config/paths.env"
 chk() { if [ -e "$2" ]; then echo "[ok] $1"; else echo "[--] $1 MISSING — $2"; fi; }
 chk "micro-ROS agent ws ($MICROROS_WS)" "$MICROROS_WS"
 chk "ESP-IDF (~/esp/esp-idf)"           "$HOME/esp/esp-idf/export.sh"

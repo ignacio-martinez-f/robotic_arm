@@ -8,7 +8,7 @@
 #
 # Como se eligen los patrones, y por que no vale el nombre a secas: nodos_comun.sh
 #
-# Es la pareja de launch_simulator.sh, que no mata nada nunca. Para reiniciar
+# Es la pareja de launch_barc.sh, que no mata nada nunca. Para reiniciar
 # algo hay que pasar por aqui, y esa es la idea: asi no se relanza encima de lo
 # que seguia vivo.
 #

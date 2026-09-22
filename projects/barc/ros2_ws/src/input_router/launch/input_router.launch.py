@@ -1,6 +1,6 @@
 """Bring up input_router on its own.
 
-This is not how the system normally starts: launch_simulator.sh runs the node
+This is not how the system normally starts: launch_barc.sh runs the node
 with `ros2 run`, and anyone who wants the whole thing goes through there. This
 file is for the router alone -- trying a change to it against a system that is
 already up, or putting it back after stop.sh took it down -- without having to

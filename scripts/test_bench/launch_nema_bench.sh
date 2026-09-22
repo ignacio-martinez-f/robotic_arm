@@ -16,7 +16,7 @@ REPO_WS="$REPO_ROOT/projects/test_bench/ros2_ws"
 
 # Central config: common paths (agent ws, reset script), this bench's external
 # paths (runtime config dir, esp_components) + its network.
-source "$REPO_ROOT/config/common/paths.env"
+source "$REPO_ROOT/config/paths.env"
 source "$REPO_ROOT/config/test_bench/paths.env"
 source "$REPO_ROOT/config/test_bench/network.env"
 # Export the network values so the shared reset_p4.sh — invoked by the watchdog

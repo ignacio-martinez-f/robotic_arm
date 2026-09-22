@@ -1,5 +1,5 @@
 #!/bin/bash
-# launch_simulator.sh — Levanta el simulador del brazo: Gazebo + MoveIt2, la
+# launch_barc.sh — Levanta el simulador del brazo: Gazebo + MoveIt2, la
 # capa de aplicacion, y los nodos que se elijan.
 #
 # Los perifericos SON opcionales de verdad: el sistema entero funciona sin

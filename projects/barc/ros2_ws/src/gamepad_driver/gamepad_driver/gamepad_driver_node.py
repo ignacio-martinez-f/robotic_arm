@@ -296,7 +296,7 @@ class GamepadDriver(Node):
         env = os.environ.get("ARM_CONTROLLER_PROFILES")
         if env:
             return os.path.abspath(os.path.expanduser(env))
-        return external_path("simulator", "controller_profiles.yaml")
+        return external_path("barc", "controller_profiles.yaml")
 
 
     def _load_profiles(self):

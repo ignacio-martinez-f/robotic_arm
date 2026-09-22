@@ -17,7 +17,7 @@ from barc.rutas import external_path
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("library_file",
-                              default_value=external_path("simulator", "tools.yaml"),
+                              default_value=external_path("barc", "tools.yaml"),
                               description="YAML describing the available tools"),
         DeclareLaunchArgument("fitted_tool", default_value="",
                               description="Tool fitted at startup; empty for none"),

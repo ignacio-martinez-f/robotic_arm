@@ -7,7 +7,7 @@ VERB=${1:-4}
 
 # Agent workspace path from the central (common) config; UDP port from the
 # environment if a caller set it, else the standard micro-ROS agent port.
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../config/common" && pwd)/paths.env"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../config" && pwd)/paths.env"
 AGENT_PORT=${AGENT_PORT:-8888}
 
 # Kill the previous instance if it exists

@@ -219,7 +219,7 @@ class RouteManager(Node):
         env = os.environ.get("ARM_ROUTES_DIR")
         if env:
             return os.path.abspath(os.path.expanduser(env))
-        return external_path("simulator", "routes")
+        return external_path("barc", "routes")
 
     def _rescan(self):
         """Load every route in the library. Called on start and on a path change."""

@@ -3,7 +3,7 @@
 # Asks for the transport mode: Serial S3 (CP210x), Serial P4 (CH343P), or WiFi (UDP).
 
 # External micro-ROS agent workspace path comes from the central config.
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../config/common" && pwd)/paths.env"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../config" && pwd)/paths.env"
 
 source /opt/ros/jazzy/setup.bash
 source "$MICROROS_WS/install/local_setup.bash"

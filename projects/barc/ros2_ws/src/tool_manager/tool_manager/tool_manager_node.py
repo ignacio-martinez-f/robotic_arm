@@ -163,7 +163,7 @@ class ToolManager(Node):
         env = os.environ.get("ARM_TOOL_LIBRARY")
         if env:
             return os.path.abspath(os.path.expanduser(env))
-        return external_path("simulator", "tools.yaml")
+        return external_path("barc", "tools.yaml")
 
     def _load_library(self):
         """Read the library, writing a starter file if there is none.

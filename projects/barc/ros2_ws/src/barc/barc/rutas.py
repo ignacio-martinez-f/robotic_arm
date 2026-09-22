@@ -23,7 +23,7 @@ Usage::
 
     from barc.rutas import external_path
 
-    library = external_path("simulator", "routes")
+    library = external_path("barc", "routes")
 """
 
 import os
@@ -86,7 +86,7 @@ def external_root():
 def external_path(*parts):
     """external_root() joined with the rest of the way::
 
-        external_path("simulator", "routes")
-        external_path("simulator", "tools.yaml")
+        external_path("barc", "routes")
+        external_path("barc", "tools.yaml")
     """
     return os.path.join(external_root(), *parts)

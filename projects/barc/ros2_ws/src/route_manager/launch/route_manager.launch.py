@@ -17,7 +17,7 @@ from barc.rutas import external_path
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
-            "library_path", default_value=external_path("simulator", "routes"),
+            "library_path", default_value=external_path("barc", "routes"),
             description="Folder holding the route YAML files"),
         Node(
             package="route_manager",
