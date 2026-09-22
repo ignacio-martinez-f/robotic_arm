@@ -5,6 +5,12 @@ already carries a long header explaining its own reasoning; this file is the map
 between them — which calls which, which is run by hand, which is a button in the
 interface, and in what order they get touched.
 
+Beside those seven live BARC's own copies of the tools the test bench also
+carries: `bootstrap.sh` (the out-of-git tree), `launch_agent.sh`,
+`start_agent_bg.sh` and `reset_p4.sh` (the micro-ROS agent and the firmware
+reset for the USB and WiFi ports). They are duplicated on purpose: either
+project can be checked out alone and still work.
+
 Every script resolves its paths from its own location (`${BASH_SOURCE[0]}` →
 `SCRIPT_DIR` → `REPO_ROOT`), so the folder works from any checkout: there is no
 path to the repo, and no hard-coded home directory, anywhere in it. Two literals

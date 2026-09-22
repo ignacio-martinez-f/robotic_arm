@@ -44,7 +44,7 @@ still have none afterwards.
 
 `tools.yaml` is configuration of a particular arm, not code, so it sits beside
 the routes in the project's out-of-git external tree — the one
-`scripts/bootstrap.sh` creates next to the repo. `tool_manager.launch.py` fills
+`scripts/barc/bootstrap.sh` creates next to the repo. `tool_manager.launch.py` fills
 `library_file` with `external_path("barc", "tools.yaml")`, which is the
 same answer `route_manager` gets for its routes and for the same reason: one
 derivation, in `barc.rutas`, so the two cannot drift apart.

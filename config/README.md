@@ -4,29 +4,27 @@ Single, easy-to-find home for everything that is machine-specific or that a
 cloner must set for their own setup. Node code and scripts stay clean: they read
 the values from here instead of hard-coding them.
 
-Mirrors the `scripts/` layout — one folder per git package:
+Mirrors the `scripts/` layout — one folder per project, each self-contained:
 
 ```
 config/
-  paths.env            # shared external paths
-  test_bench/  paths.env            # bench runtime store, ESP-IDF component
+  test_bench/  paths.env            # repo root, agent ws, reset script, runtime store, ESP-IDF component
                network.env          # SoftAP/agent/reset values
                apply_config.sh      # sync network.env -> firmware build config
-  barc/        paths.env            # external tree location, interface language
+  barc/        paths.env            # external tree location, interface language; repo root, agent ws, reset script
   arm_control/ (placeholder)
 ```
 
 | File | Holds | Consumed by |
 |------|-------|-------------|
-| `paths.env`               | repo root, micro-ROS agent ws, the shared reset script | `scripts/bootstrap.sh`, `scripts/test_bench/launch_nema_bench.sh`, `scripts/launch_agent.sh`, `scripts/start_agent_bg.sh` and the bench's desktop installer. The simulator's launcher does not read it |
-| `test_bench/paths.env`    | the bench's out-of-git runtime store (`NEMA_RUNTIME_DIR`) and the micro-ROS ESP-IDF component directory, both derived from this file's own location | `scripts/test_bench/launch_nema_bench.sh`, which passes `NEMA_RUNTIME_DIR` to `nema_twin.launch.py` as `config_dir` |
+| `test_bench/paths.env`    | the bench's out-of-git runtime store (`NEMA_RUNTIME_DIR`) and the micro-ROS ESP-IDF component directory, both derived from this file's own location; plus the repo root, the micro-ROS agent workspace (`MICROROS_WS`) and the bench's own `reset_p4.sh` (`RESET_SCRIPT`) | `scripts/test_bench/launch_nema_bench.sh` (which passes `NEMA_RUNTIME_DIR` to `nema_twin.launch.py` as `config_dir`), `scripts/test_bench/bootstrap.sh`, the agent tools in `scripts/test_bench/` and the bench's desktop installer |
 | `test_bench/network.env`  | SoftAP SSID/password/channel/IP, agent IP/port, firmware-reset IPs | `scripts/test_bench/launch_nema_bench.sh` (exports them for `reset_p4.sh`) and the ESP32-P4 firmware (via `apply_config.sh`) |
 | `test_bench/apply_config.sh` | syncs `network.env` into the firmware build config (`sdkconfig`, `sdkconfig.defaults`) | run by hand after editing `network.env` |
-| `barc/paths.env`          | where the out-of-git external tree lives (`ARM_EXTERNAL_ROOT`), and the language the interface opens in | **nothing, automatically.** The simulator's nodes read these out of the environment they inherit, so it is you who `source`s the file in the shell that runs `scripts/barc/launch_barc.sh`. Ships fully commented out: a clone that kept the bootstrap layout never needs it |
+| `barc/paths.env`          | where the out-of-git external tree lives (`ARM_EXTERNAL_ROOT`), and the language the interface opens in | **the launcher, never.** The nodes read the `ARM_*` values out of the environment they inherit, so it is you who `source`s the file in the shell that runs `scripts/barc/launch_barc.sh`; those lines ship commented out, and a clone that kept the bootstrap layout never needs them. The block at the end (repo root, `MICROROS_WS`, `RESET_SCRIPT`) is BARC's own copy for `scripts/barc/bootstrap.sh` and the agent tools in `scripts/barc/` |
 
-All four `*.env` files are shell fragments you `source`, and shell expansion
-applies in all four (e.g. `$HOME`). Two are plain `KEY=value`
-(`test_bench/network.env`, `barc/paths.env`); the other two derive their
+All three `*.env` files are shell fragments you `source`, and shell expansion
+applies in all three (e.g. `$HOME`). One is plain `KEY=value`
+(`test_bench/network.env`); the other two derive their
 own location from `${BASH_SOURCE[0]}`, so they need **bash**. Sourced from
 `dash` (which is what `/bin/sh` is on Ubuntu) they print `Bad substitution`,
 still exit 0, and leave `REPO_ROOT` as `/` with every path built on it wrong —
@@ -46,7 +44,7 @@ have to reach the firmware build config as well as the launcher:
 
 ```bash
 # 1. Edit your paths and network
-$EDITOR config/paths.env config/test_bench/network.env
+$EDITOR config/test_bench/paths.env config/test_bench/network.env
 # 2. Push the network values into the firmware build config
 bash config/test_bench/apply_config.sh
 ```

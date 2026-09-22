@@ -25,7 +25,7 @@
 
 set -u
 
-# Generic, reusable firmware-reset utility (shared across projects). Network
+# Generic, reusable firmware-reset utility (each project keeps its own copy). Network
 # values are read from the environment if the caller exported them — the
 # test-bench launcher does, from config/test_bench/network.env — otherwise the
 # hard-coded defaults below apply.

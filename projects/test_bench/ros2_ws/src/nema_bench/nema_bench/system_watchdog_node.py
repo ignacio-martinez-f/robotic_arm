@@ -103,7 +103,7 @@ class SystemWatchdog(Node):
             self._transport = 'usb'
 
         # Parameter: firmware-reset script path. The repo launcher sets this to
-        # the repo's own reset_p4.sh (from config/paths.env), so auto-recovery
+        # the repo's own reset_p4.sh (from config/test_bench/paths.env), so auto-recovery
         # uses exactly that one script. Empty (e.g. a bare 'ros2 launch') leaves
         # auto-recovery reset disabled rather than calling a second copy.
         self.declare_parameter('reset_script', '')

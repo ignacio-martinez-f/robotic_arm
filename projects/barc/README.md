@@ -295,7 +295,7 @@ for `tool_manager`, `controller_profiles.yaml` for `gamepad_driver`. The layout
 is drawn in full, once, in
 [`dependencies.md`](dependencies.md#the-external-tree).
 
-`scripts/bootstrap.sh` lays that tree out, and for the simulator it is a
+`scripts/barc/bootstrap.sh` lays that tree out, and for the simulator it is a
 convenience rather than a prerequisite: every consumer creates what it needs the
 first time it writes. All three find it through one shared function,
 `barc.rutas.external_path()`, which honours `ARM_EXTERNAL_ROOT` when it is

@@ -7,7 +7,7 @@ and point the repo at them via `config/`.
 After cloning, create this subproject's out-of-git tree (runtime dir + the
 ESP-IDF component symlink) with:
 
-    ./scripts/bootstrap.sh
+    ./scripts/test_bench/bootstrap.sh
 
 ## micro-ROS agent
 
@@ -23,7 +23,7 @@ The ROS2 <-> microcontroller bridge. Third-party (micro-ROS / eProsima).
     rosdep update && rosdep install --from-paths src --ignore-src -y
     colcon build
 
-Point `MICROROS_WS` in `config/paths.env` at the workspace you built.
+Point `MICROROS_WS` in `config/test_bench/paths.env` at the workspace you built.
 
 ## ESP-IDF (ESP32-P4 firmware)
 
@@ -43,13 +43,13 @@ It lives in the external tree (a sibling of the repo, created by bootstrap):
 
 The firmware reaches it through a gitignored symlink at
 `firmware/motor_controller_esp32p4/components/micro_ros_espidf_component`, which
-`scripts/bootstrap.sh` creates.
+`scripts/test_bench/bootstrap.sh` creates.
 
 Setup:
 
     cd <umbrella>/robotic_arm_external/test_bench/esp_components
     git clone -b jazzy https://github.com/micro-ROS/micro_ros_espidf_component.git
-    cd <repo-root> && ./scripts/bootstrap.sh
+    cd <repo-root> && ./scripts/test_bench/bootstrap.sh
 
 To expose the repo's custom interfaces (`nema_bench_interfaces`) to micro-ROS,
 add the package to the component's libmicroros build (`extra_packages`) and let

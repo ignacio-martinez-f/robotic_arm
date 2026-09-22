@@ -42,7 +42,7 @@ mid-playback changes the **next** run instead of corrupting the one in progress.
 
 Routes are **runtime data, not code**, so the library lives in the project's
 out-of-git external tree rather than beside the source — the tree
-`scripts/bootstrap.sh` creates next to the repo.
+`scripts/barc/bootstrap.sh` creates next to the repo.
 
 `route_manager.launch.py` fills `library_path` with
 `external_path("barc", "routes")`, and `barc.rutas` is the one place

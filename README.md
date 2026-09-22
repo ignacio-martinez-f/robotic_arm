@@ -9,7 +9,9 @@ Monorepo grouping the subprojects of the system.
   - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
   - `barc/` — digital twin of the arm (Gazebo + MoveIt2) and its application layer.
   - `arm_control/` — full arm control (future).
-- `scripts/` — launch scripts, organized per package (`barc/`, `test_bench/`, …), plus the micro-ROS agent and firmware-reset tools both projects share, at its root.
+- `scripts/` — launch scripts, one folder per project (`barc/`, `test_bench/`, …).
+  Each folder is self-contained: it carries its own copy of the tools it needs
+  (bootstrap, micro-ROS agent, firmware reset).
 - `config/` — external paths and network values, organized per package. The one
   place to configure a clone (see [`config/README.md`](config/README.md)).
 - `docs/` — supporting documentation (BOM, PCB, diagrams).
@@ -139,24 +141,26 @@ vendored. Each subproject lists what it needs and how to obtain it in its own
 
 ## Using a single subproject
 
-You do not need the whole repo to work on one subproject. A sparse checkout
-materializes only the shared parts plus the one you pick:
+You do not need the whole repo to work on one subproject. Each one is
+self-contained — its code under `projects/`, its scripts under `scripts/` and
+its configuration under `config/`, with its own copy of anything the other one
+also uses — so a sparse checkout takes just those three folders:
 
 ```bash
 git clone --sparse git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
 cd robotic_arm
 
 # the bench
-git sparse-checkout set scripts config docs projects/test_bench
+git sparse-checkout set projects/test_bench scripts/test_bench config/test_bench
 
-# the simulator
-git sparse-checkout set scripts config docs projects/barc
+# BARC (the arm program; Gazebo is one of its ports)
+git sparse-checkout set projects/barc scripts/barc config/barc
 ```
 
-`common/` no longer exists: `arm_description` lives directly in
-`projects/barc/ros2_ws/src/arm_description`, so neither sparse checkout needs
-anything extra. `scripts/` and `config/` hold the tooling and the configuration
-every subproject refers to.
+Nothing is shared between the two: `arm_description` lives inside
+`projects/barc/ros2_ws/src/arm_description`, and the micro-ROS agent tools and
+`bootstrap.sh` exist once per project. Add `docs` to either line if you want
+the hardware documentation as well.
 
 Sparse-checkout instructions usually pair `--sparse` with `--filter=blob:none`.
 GitHub honours it. The plain ssh login of the fallback route does not: that

@@ -14,12 +14,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REPO_WS="$REPO_ROOT/projects/test_bench/ros2_ws"
 
-# Central config: common paths (agent ws, reset script), this bench's external
-# paths (runtime config dir, esp_components) + its network.
-source "$REPO_ROOT/config/paths.env"
+# Central config: this bench's paths (repo root, agent ws, reset script,
+# runtime config dir, esp_components) + its network.
 source "$REPO_ROOT/config/test_bench/paths.env"
 source "$REPO_ROOT/config/test_bench/network.env"
-# Export the network values so the shared reset_p4.sh — invoked by the watchdog
+# Export the network values so the bench's reset_p4.sh — invoked by the watchdog
 # (a child process) as a last resort — targets this bench's P4.
 export P4_IPS="$P4_RESET_IPS" P4_UDP_PORT="$P4_RESET_PORT" MAGIC="$RESET_MAGIC"
 

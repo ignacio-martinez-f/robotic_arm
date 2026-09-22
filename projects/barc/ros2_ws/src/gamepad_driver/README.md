@@ -183,7 +183,7 @@ applied here, so the shaping is done in one place.
 
 The bindings are runtime data an operator edits, not code, so the file lives
 **beside the repo** rather than inside it — in the external tree
-`scripts/bootstrap.sh` creates:
+`scripts/barc/bootstrap.sh` creates:
 
 ```
 <umbrella>/robotic_arm/                                  <- the repo

@@ -15,7 +15,7 @@ out of the inherited environment, by the nodes and by `launch_barc.sh`, so
 it is the shell that runs the launcher that has to `source` the file.
 `config/README.md` covers it alongside the other two config files.
 
-`./scripts/bootstrap.sh` lays that tree out after cloning. For the simulator it
+`./scripts/barc/bootstrap.sh` lays that tree out after cloning. For the simulator it
 is a convenience and not a prerequisite: the nodes create what they need the
 first time they write, and
 [What is created for you, and what is not](#what-is-created-for-you-and-what-is-not)
@@ -246,7 +246,7 @@ one more thing to keep the same.
             tools.yaml                 the tool library
             controller_profiles.yaml   the pad's bindings
 
-`scripts/bootstrap.sh` creates `robotic_arm_external/barc/` (along with the
+`scripts/barc/bootstrap.sh` creates `robotic_arm_external/barc/` (along with the
 other subprojects' directories). It is idempotent, so re-running it is safe.
 Its other two jobs — the firmware's micro-ROS component symlink, and the report
 on the micro-ROS agent, ESP-IDF and the Pico SDK — belong to `test_bench`. For
@@ -458,7 +458,7 @@ it.
 
 ```bash
 cd ~/arm/robotic_arm
-./scripts/bootstrap.sh
+./scripts/barc/bootstrap.sh
 ```
 
 Skippable for the simulator: it only brings forward a directory the nodes make

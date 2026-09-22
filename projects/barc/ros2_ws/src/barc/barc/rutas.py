@@ -2,7 +2,7 @@
 
 Taught routes, the tool library and the pad's profiles are runtime data rather
 than code, so they live BESIDE the repo instead of inside it -- the layout
-scripts/bootstrap.sh creates:
+scripts/barc/bootstrap.sh creates:
 
     <umbrella>/robotic_arm/            <- this repo
     <umbrella>/robotic_arm_external/   <- what this module points at

@@ -69,7 +69,7 @@ Say it in words an operator can act on. It reaches the GUI unchanged.
 
 Taught routes, the tool library and the pad's profiles are **runtime data, not
 code**, so they live beside the repo instead of inside it — the layout
-`scripts/bootstrap.sh` creates:
+`scripts/barc/bootstrap.sh` creates:
 
 ```
 <umbrella>/robotic_arm/            <- this repo
