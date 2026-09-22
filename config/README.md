@@ -18,7 +18,7 @@ config/
 
 | File | Holds | Consumed by |
 |------|-------|-------------|
-| `paths.env`               | repo root, micro-ROS agent ws, the shared reset script | `scripts/bootstrap.sh`, `scripts/test_bench/launch_nema_bench.sh`, `scripts/barc/launch_agent.sh`, `scripts/barc/start_agent_bg.sh` and the bench's desktop installer. The simulator's launcher does not read it |
+| `paths.env`               | repo root, micro-ROS agent ws, the shared reset script | `scripts/bootstrap.sh`, `scripts/test_bench/launch_nema_bench.sh`, `scripts/launch_agent.sh`, `scripts/start_agent_bg.sh` and the bench's desktop installer. The simulator's launcher does not read it |
 | `test_bench/paths.env`    | the bench's out-of-git runtime store (`NEMA_RUNTIME_DIR`) and the micro-ROS ESP-IDF component directory, both derived from this file's own location | `scripts/test_bench/launch_nema_bench.sh`, which passes `NEMA_RUNTIME_DIR` to `nema_twin.launch.py` as `config_dir` |
 | `test_bench/network.env`  | SoftAP SSID/password/channel/IP, agent IP/port, firmware-reset IPs | `scripts/test_bench/launch_nema_bench.sh` (exports them for `reset_p4.sh`) and the ESP32-P4 firmware (via `apply_config.sh`) |
 | `test_bench/apply_config.sh` | syncs `network.env` into the firmware build config (`sdkconfig`, `sdkconfig.defaults`) | run by hand after editing `network.env` |

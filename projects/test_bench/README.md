@@ -9,7 +9,7 @@ ROS2 <-> microcontroller control loop with AS5600 encoder feedback.
 - `ros2_ws/src/`                       — ROS2 control nodes.
 
 Launchers live in the repo-wide `scripts/` tree: `scripts/test_bench/` (bench
-launcher + desktop entry) and `scripts/barc/` (micro-ROS agent, firmware reset).
+launcher + desktop entry) and the root of `scripts/` (micro-ROS agent, firmware reset: tools shared with BARC).
 
 ## How to run
 

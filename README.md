@@ -9,7 +9,7 @@ Monorepo grouping the subprojects of the system.
   - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
   - `barc/` — digital twin of the arm (Gazebo + MoveIt2) and its application layer.
   - `arm_control/` — full arm control (future).
-- `scripts/` — launch scripts, organized per package (`barc/`, `test_bench/`, …).
+- `scripts/` — launch scripts, organized per package (`barc/`, `test_bench/`, …), plus the micro-ROS agent and firmware-reset tools both projects share, at its root.
 - `config/` — external paths and network values, organized per package. The one
   place to configure a clone (see [`config/README.md`](config/README.md)).
 - `docs/` — supporting documentation (BOM, PCB, diagrams).
