@@ -762,6 +762,20 @@ const std::map<std::string, Entrada> & tabla()
     {"vista_sin_modelo",
       {QStringLiteral("sin modelo: no hay puerto abierto"),
        QStringLiteral("no model: no port is open")}},
+    // El rotulo de la vista, uno por fase (D16.5): el de arriba es el de SIN
+    // PUERTO, y en CONNECTED no hay rotulo.
+    {"vista_conectando",
+      {QStringLiteral("conectando: el modelo llega con el enlace"),
+       QStringLiteral("connecting: the model arrives with the link")}},
+    {"vista_sin_enlace",
+      {QStringLiteral("sin enlace con el brazo: la vista puede ir atrasada"),
+       QStringLiteral("no link to the arm: the view may be behind")}},
+    {"vista_cerrando",
+      {QStringLiteral("cerrando el puerto"),
+       QStringLiteral("closing the port")}},
+    {"vista_sin_respuesta",
+      {QStringLiteral("sin respuesta por el puerto"),
+       QStringLiteral("no answer over the port")}},
   };
   return TEXTOS;
 }

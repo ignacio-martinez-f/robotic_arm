@@ -136,14 +136,11 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   sub_puerto_ = nodo_->create_subscription<barc_interfaces::msg::LinkState>(
     "/link_state", enclavado(),
     [this](barc_interfaces::msg::LinkState::ConstSharedPtr msg) {
-      const EstadoPuerto puerto = convertirPuerto(*msg);
-      {
-        std::lock_guard<std::mutex> cerrojo(puerto_mutex_);
-        puerto_ = puerto;
-      }
-      emit puertoCambio(puerto);
+      alRecibirPuerto(*msg);
     });
 
+  // Con el reloj de pared del nodo, que nunca salta: lo que salta es el del
+  // puerto, y de eso se encarga el vaciado al cambiar de sesion (D16).
   tf_ = std::make_shared<tf2_ros::Buffer>(nodo_->get_clock());
   tf_oyente_ = std::make_shared<tf2_ros::TransformListener>(*tf_, nodo_);
 
@@ -197,6 +194,43 @@ EstadoPuerto Puente::convertirPuerto(const barc_interfaces::msg::LinkState & msg
   return e;
 }
 
+void Puente::alRecibirPuerto(const barc_interfaces::msg::LinkState & msg)
+{
+  const EstadoPuerto puerto = convertirPuerto(msg);
+  {
+    std::lock_guard<std::mutex> cerrojo(puerto_mutex_);
+    puerto_ = puerto;
+  }
+  // Se compara si CAMBIA, no si sube: un link_manager que se reinicia vuelve a
+  // contar desde 0, y eso tambien es otra sesion. La primera lectura con 0 no
+  // cambia nada, porque aun no hubo ninguna.
+  const bool sesion_nueva = (msg.session != sesion_);
+  const bool sale_de_conectado =
+    (fase_ == EstadoPuerto::CONECTADO && msg.phase != EstadoPuerto::CONECTADO);
+  if (sesion_nueva || sale_de_conectado) {
+    vaciarLecturas();
+  }
+  sesion_ = msg.session;
+  fase_ = msg.phase;
+  // La sesion antes que la fase: las dos cruzan por la cola de Qt, en orden, y
+  // la vista tiene que reiniciar su tiempo antes de volver a pintar el modelo.
+  if (sesion_nueva) {
+    emit sesionNueva();
+  }
+  emit puertoCambio(puerto);
+}
+
+void Puente::vaciarLecturas()
+{
+  // Las transformadas estaticas sobreviven al clear(): tf2 las guarda en una
+  // StaticCache cuyo clearList() no hace nada, y conviene, porque /tf_static
+  // esta enclavado y no se republica. Lo que se vacia es lo dinamico, que el
+  // puerto nuevo vuelve a llenar en cuanto publica.
+  tf_->clear();
+  juntas_.reset();
+  fallo_brazo_.reset();
+}
+
 EstadoPuerto Puente::puerto() const
 {
   std::lock_guard<std::mutex> cerrojo(puerto_mutex_);
@@ -238,6 +272,11 @@ void Puente::emitirLecturas()
 LecturaJuntas Puente::lecturaJuntas() const
 {
   LecturaJuntas fuera;
+  // Fuera de CONNECTED, guiones (D16, E-17): no se habla con el brazo, y lo
+  // que llegue mientras se cierra el puerto no es suyo de ahora.
+  if (fase_ != EstadoPuerto::CONECTADO) {
+    return fuera;
+  }
   auto msg = juntas_;
   if (!msg || msg->name.empty()) {
     return fuera;
@@ -281,6 +320,10 @@ LecturaNodos Puente::lecturaNodos() const
 LecturaTcp Puente::lecturaTcp() const
 {
   LecturaTcp fuera;
+  // Lo mismo que las juntas: sin CONNECTED no hay punta que medir.
+  if (fase_ != EstadoPuerto::CONECTADO) {
+    return fuera;
+  }
   geometry_msgs::msg::TransformStamped tr;
   try {
     tr = tf_->lookupTransform(marco_base_, marco_tcp_, tf2::TimePointZero);

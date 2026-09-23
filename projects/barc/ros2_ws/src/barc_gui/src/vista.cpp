@@ -88,8 +88,47 @@ Vista::Vista(const std::string & marco_fijo, const std::string & marco_tcp,
 
 void Vista::alRecibirPuerto(barc_gui::EstadoPuerto puerto)
 {
-  conectado_ = (puerto.fase == EstadoPuerto::CONECTADO);
+  fase_ = puerto.fase;
+  // El modelo solo en CONNECTED (D16.5). Fuera de ahi se quedaba pintado en
+  // la ultima pose que tuvo, bajo un rotulo que decia que no habia modelo. Al
+  // volver a CONNECTED la sesion ya es nueva y el resetTime() ya se hizo: la
+  // senal de sesion llega antes que esta, por la misma cola.
+  if (robot_) {
+    robot_->setEnabled(fase_ == EstadoPuerto::CONECTADO);
+  }
+  if (sin_modelo_) {
+    sin_modelo_->setText(textoSinModelo());
+  }
   colocarSinModelo();
+}
+
+void Vista::alEmpezarSesion()
+{
+  // Vacia el buffer de TF de RViz y reinicia los displays. Sin esto el modelo
+  // vuelve en la pose de la sesion anterior hasta que el reloj nuevo alcanza
+  // al viejo (E-03). No toca la camara ni los interruptores: eso es de quien
+  // mira, no del puerto.
+  if (gestor_) {
+    gestor_->resetTime();
+  }
+}
+
+QString Vista::textoSinModelo() const
+{
+  switch (fase_) {
+    case EstadoPuerto::CONECTADO:
+      return QString();
+    case EstadoPuerto::CONECTANDO:
+      return T("vista_conectando");
+    case EstadoPuerto::ENLACE_PERDIDO:
+      return T("vista_sin_enlace");
+    case EstadoPuerto::CERRANDO:
+      return T("vista_cerrando");
+    case EstadoPuerto::FALLIDO:
+      return T("vista_sin_respuesta");
+    default:
+      return T("vista_sin_modelo");
+  }
 }
 
 void Vista::resizeEvent(QResizeEvent * evento)
@@ -105,7 +144,7 @@ void Vista::colocarSinModelo()
   if (sin_modelo_ == nullptr) {
     return;
   }
-  if (!montada_ || panel_ == nullptr || conectado_) {
+  if (!montada_ || panel_ == nullptr || fase_ == EstadoPuerto::CONECTADO) {
     sin_modelo_->hide();
     return;
   }
@@ -167,10 +206,13 @@ bool Vista::arrancar()
     gestor_->setFixedFrame(QString::fromStdString(marco_fijo_));
 
     gestor_->createDisplay("rviz_default_plugins/Grid", "Grid", true);
-    auto * robot = gestor_->createDisplay(
-      "rviz_default_plugins/RobotModel", "Robot", true);
-    if (robot) {
-      robot->subProp("Description Topic")->setValue("/robot_description");
+    // Encendido solo si ya se esta en CONNECTED: la vista puede montarse con
+    // el puerto ya abierto o sin ninguno (D16.5).
+    robot_ = gestor_->createDisplay(
+      "rviz_default_plugins/RobotModel", "Robot",
+      fase_ == EstadoPuerto::CONECTADO);
+    if (robot_) {
+      robot_->subProp("Description Topic")->setValue("/robot_description");
     }
     tf_ = gestor_->createDisplay(
       "rviz_default_plugins/TF", "TF", arbol_->isChecked());
@@ -319,6 +361,7 @@ void Vista::soltar()
     delete gestor_;
     gestor_ = nullptr;
   }
+  robot_ = nullptr;
   tf_ = nullptr;
   ejes_display_ = nullptr;
   nodo_.reset();
@@ -329,7 +372,7 @@ void Vista::retraducir()
   arbol_->setText(T("vista_arbol"));
   ejes_->setText(T("vista_ejes"));
   ejes_->setToolTip(T("vista_ejes_ayuda"));
-  sin_modelo_->setText(T("vista_sin_modelo"));
+  sin_modelo_->setText(textoSinModelo());
   colocarSinModelo();
   if (!montada_) {
     aviso_->setText(QStringLiteral("%1\n\n%2")

@@ -11,6 +11,16 @@
 // arrastrar el brazo seria una segunda mano sobre la maquina, saltandose el
 // modo, los permisos y el paro -- todo lo que decide si ahora mismo se puede
 // mover. Se mira para entender lo que pasa; se manda por los botones.
+//
+// PINTA POR FASE (D16.5). El modelo solo se dibuja en CONNECTED: fuera de ahi
+// el display Robot se apaga y el rotulo dice por que no hay brazo, con un
+// texto por fase -- sin puerto, conectando, sin enlace, cerrando, sin
+// respuesta --. Antes habia un texto solo y el modelo seguia pintado debajo,
+// quieto en la pose de la sesion anterior, y el rotulo decia una cosa falsa
+// en todas las fases menos una (E-19). Con cada sesion nueva el tiempo de RViz
+// se reinicia (`resetTime()`, que vacia su buffer de TF y los displays) antes
+// de volver a encender el modelo: si no, pintaria al brazo donde estaba en la
+// sesion anterior (E-03).
 
 #ifndef BARC_GUI__VISTA_HPP_
 #define BARC_GUI__VISTA_HPP_
@@ -68,8 +78,12 @@ public:
   void retraducir();
 
 public slots:
-  /// El puerto publicado. Sin CONECTADO no hay modelo que dibujar, y se dice.
+  /// El puerto publicado. Sin CONECTADO no hay modelo que dibujar, y se dice:
+  /// el display Robot se apaga y el rotulo lleva el texto de la fase.
   void alRecibirPuerto(barc_gui::EstadoPuerto puerto);
+  /// Sesion nueva (D16): `resetTime()` de RViz. Llega por la cola de Qt, antes
+  /// que la fase del mismo mensaje, asi que el modelo se enciende despues.
+  void alEmpezarSesion();
 
 signals:
   /// Fotogramas por segundo, una vez por segundo. Salen del contador de
@@ -85,6 +99,8 @@ private:
   void medirFps();
   void camaraIsometrica();
   void colocarSinModelo();
+  /// El texto del rotulo para la fase de ahora; vacio en CONNECTED.
+  QString textoSinModelo() const;
 
   QCheckBox * arbol_ {nullptr};
   QCheckBox * ejes_ {nullptr};
@@ -94,13 +110,17 @@ private:
   /// QPointer: al montar pasa a colgar de la ventana principal, que decide
   /// cuando se destruye.
   QPointer<QLabel> sin_modelo_;
-  bool conectado_ {false};
+  /// La fase de /link_state. Sin ninguna recibida, SIN PUERTO: sin puerto
+  /// no hay nada que saber del brazo.
+  uint8_t fase_ {EstadoPuerto::SIN_PUERTO};
   std::string marco_fijo_;
   std::string marco_tcp_;
 
   std::shared_ptr<rviz_common::ros_integration::RosNodeAbstraction> nodo_;
   rviz_common::RenderPanel * panel_ {nullptr};
   rviz_common::VisualizationManager * gestor_ {nullptr};
+  /// El modelo del brazo: encendido solo en CONNECTED.
+  rviz_common::Display * robot_ {nullptr};
   rviz_common::Display * tf_ {nullptr};
   rviz_common::Display * ejes_display_ {nullptr};
   bool montada_ {false};

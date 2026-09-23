@@ -192,6 +192,12 @@ Ventana::Ventana(Puente * puente)
   // Sin puerto conectado no hay /robot_description que dibujar, y un visor
   // negro sin explicacion parece roto (D15.6): la vista lo dice ella misma.
   connect(puente_, &Puente::puertoCambio, vista_, &Vista::alRecibirPuerto);
+  // Cada conexion es una sesion (D16): RViz reinicia su tiempo. Por la cola
+  // de Qt a proposito, como la fase, para que las dos lleguen en el orden en
+  // que Puente las emite: primero la sesion, luego la fase que enciende el
+  // modelo. resetTime() es de RViz y solo se llama en el hilo de Qt.
+  connect(puente_, &Puente::sesionNueva, vista_, &Vista::alEmpezarSesion,
+    Qt::QueuedConnection);
 
   // La burbuja de alarmas se construye ya, aunque no se ensene: crearla al
   // pulsar la haria aparecer con retraso justo cuando corre prisa.

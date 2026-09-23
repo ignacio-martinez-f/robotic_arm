@@ -23,6 +23,27 @@
 //   esperan, asi que un exito significa que la peticion salio. Una pantalla que
 //   tomase eso por confirmacion ensenaria una ruta corriendo que fue rechazada
 //   o -- la peligrosa -- diria DETENIDO por haber mandado un paro que no llego.
+//
+// UNA CONEXION ES UNA SESION (D16)
+//   Esta interfaz no se reinicia con el puerto, y guarda cosas que dependen del
+//   tiempo del puerto: el buffer de TF, las ultimas juntas, el ultimo fallo del
+//   brazo. Un puerto nuevo es un reloj nuevo debajo de ella, y sin vaciarlas la
+//   Posicion del TCP se quedaba en la pose de la sesion anterior mientras el
+//   reloj nuevo no alcanzase al viejo (E-03 de la auditoria). Por eso, cuando
+//   `session` de /link_state cambia, se vacian las tres y se emite
+//   `sesionNueva`, que la vista usa para el `resetTime()` de RViz. Lo que es
+//   una decision (paro, modo, ceros, herramienta) no vive aqui: vive en nodos
+//   que tampoco se reinician, precisamente para sobrevivir.
+//
+//   Fuera de CONNECTED, ademas, las juntas y el TCP salen en guiones: lo que se
+//   tuviera es de un brazo con el que ya no se habla, y ensenarlo como valido
+//   es lo que decia E-17. Se vacia tambien al salir de CONNECTED, para no
+//   guardar nada viejo ni un instante. Se eligio esto y no caducar las juntas
+//   tras un segundo sin /joint_states: la caducidad no cubre el TCP (TF no
+//   caduca solo, un lookup con tiempo 0 devuelve lo ultimo que tenga) y, en
+//   Cerrar, Gazebo sigue publicando hasta que la pila baja, asi que durante
+//   unos segundos la caducidad daria numeros que parecen vivos de un puerto
+//   que ya se esta cerrando.
 
 #ifndef BARC_GUI__PUENTE_HPP_
 #define BARC_GUI__PUENTE_HPP_
@@ -141,9 +162,17 @@ signals:
   void traduccionesListas();
   /// Cambio /link_state: por donde se habla con el brazo y como va.
   void puertoCambio(barc_gui::EstadoPuerto puerto);
+  /// Cambio `session` en /link_state: empieza una sesion nueva (D16). Sale
+  /// ANTES que el `puertoCambio` del mismo mensaje, y las dos van por la cola
+  /// de Qt, asi que quien escuche las dos ve primero la sesion y luego la fase:
+  /// la vista hace el `resetTime()` antes de volver a encender el modelo.
+  void sesionNueva();
 
 private:
   static EstadoPuerto convertirPuerto(const barc_interfaces::msg::LinkState & msg);
+  void alRecibirPuerto(const barc_interfaces::msg::LinkState & msg);
+  /// Olvida lo que depende del tiempo del puerto: TF, juntas y fallo.
+  void vaciarLecturas();
   void alRecibirEstado(Estado::ConstSharedPtr msg);
   void alRecibirEvento(Evento::ConstSharedPtr msg);
   void vigilarConexion();
@@ -168,6 +197,12 @@ private:
   // Llega en el hilo de ROS y se lee desde el de Qt (la carpeta, al pulsar).
   mutable std::mutex puerto_mutex_;
   EstadoPuerto puerto_;
+  // La sesion y la fase de la ultima /link_state. Solo se tocan en el hilo de
+  // ROS (el callback y el temporizador de lecturas van en el mismo executor),
+  // asi que no llevan cerrojo. Arrancan en "sin sesion" y SIN PUERTO, como
+  // mode_manager: sin /link_state no se sabe nada del brazo que ensenar.
+  uint32_t sesion_ {0};
+  uint8_t fase_ {EstadoPuerto::SIN_PUERTO};
   rclcpp::Client<barc_interfaces::srv::Translate>::SharedPtr cli_traducir_;
   rclcpp::TimerBase::SharedPtr temporizador_lecturas_;
   rclcpp::TimerBase::SharedPtr temporizador_traducciones_;

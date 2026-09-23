@@ -112,7 +112,7 @@ dejaría medio panel en el idioma anterior al cambiar.
 | Topic | Para qué |
 |---|---|
 | `/system_state` (enclavado) | modo, permisos, enlace, alarma levantada |
-| `/link_state` (enclavado) | el puerto, su fase y lo que ofrece cada uno (panel de enlace, título, rótulo de la vista) |
+| `/link_state` (enclavado) | el puerto, su fase, la sesión y lo que ofrece cada uno (panel de enlace, título, rótulo de la vista, vaciado por sesión) |
 | `/ui/event_log` | el registro |
 | `/active_alarms` (enclavado) | qué condiciones se ven ahora |
 | `/arm_fault` | qué dice el brazo del encoder de una junta |
@@ -168,8 +168,38 @@ Carpeta...— está en **una tabla**, al principio de la sección del panel en
 uno por puerto; el resto del panel no pregunta por cuál es. Reordenar la
 pantalla por modo, si hace falta, empieza por esa tabla.
 
-Sin puerto conectado la vista 3D lleva encima el rótulo «sin modelo: no hay
-puerto abierto»: sin él, un visor con la rejilla y nada más parece roto.
+Fuera de CONNECTED la vista 3D apaga el modelo y lleva encima un rótulo que
+dice por qué, uno por fase: «sin modelo: no hay puerto abierto», «conectando:
+el modelo llega con el enlace», «sin enlace con el brazo: la vista puede ir
+atrasada», «cerrando el puerto» y «sin respuesta por el puerto». Sin él, un
+visor con la rejilla y nada más parece roto; con un texto solo y el modelo
+debajo, decía algo falso en todas las fases menos una.
+
+## Una conexión es una sesión (D16)
+
+La interfaz no se reinicia con el puerto, y guarda cosas que dependen de su
+reloj: el buffer de TF de la Posición, el de RViz, las últimas juntas y el
+último fallo del brazo. Un puerto nuevo es un reloj nuevo debajo, y sin
+vaciarlas la Posición del TCP y el modelo se quedaban en la pose de la sesión
+anterior hasta que el reloj nuevo alcanzaba al viejo. La regla:
+
+**Lo que depende del tiempo se vacía con la sesión; lo que es una decisión la
+sobrevive.**
+
+- Cuando `session` de `/link_state` cambia (link_manager la sube cada vez que
+  llega a CONNECTED, ya con los nodos del reloj reiniciados), `Puente` vacía su
+  buffer de TF (`clear()`), olvida las juntas y el fallo del brazo, y emite
+  `sesionNueva`; la vista, por la cola de Qt, hace `resetTime()` de RViz y
+  después vuelve a encender el modelo. Las transformadas estáticas sobreviven
+  al `clear()`: tf2 las guarda aparte y no las borra.
+- Fuera de CONNECTED las cajas Juntas y Posición del TCP enseñan guiones, y al
+  salir de CONNECTED se vacía también. Se eligió esto y no caducar las juntas
+  tras un segundo sin `/joint_states`: TF no caduca solo (un lookup con tiempo
+  0 da lo último que tenga), y al Cerrar Gazebo sigue publicando hasta que la
+  pila baja, así que la caducidad daría unos segundos de números que parecen
+  vivos de un puerto que se está cerrando.
+- Nada de esto toca el paro, el modo, los ceros, la herramienta ni la
+  biblioteca: viven en nodos que tampoco se reinician, para sobrevivir (D6).
 
 ## Parámetros
 
