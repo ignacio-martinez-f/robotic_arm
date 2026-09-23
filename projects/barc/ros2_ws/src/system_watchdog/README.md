@@ -432,6 +432,15 @@ watching.** Pausing the simulator to look at something is exactly when the ages
 it keeps must go on advancing, and on `use_sim_time` every one of them would
 freeze while the arm sat there unwatched.
 
+The same reasoning reaches the nodes it watches. Their heartbeat timer
+(`barc.heartbeat`) runs on the system's steady clock even in a node launched
+with `use_sim_time`, so a heartbeat says whether that node's executor is
+turning, not whether `/clock` is advancing. **A paused simulator no longer
+raises a HALT**: before this, a 10 s pause of Gazebo silenced the heartbeats of
+`motion_controller` and `tool_manager` and this node declared them dead 2.7 s
+in (measured 2026-09-22). Their other timers still follow `/clock`; only the
+heartbeat was moved.
+
 The general rule, what `/clock` costs per subscriber, and which nodes carry it
 are in [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two clocks*.
 

@@ -17,8 +17,30 @@ The timer lives inside, so a node that forgets everything else still says it is
 alive. That matters: the whole point is to catch a node that has stopped doing
 things, and a heartbeat that depends on the node remembering to send it would
 go quiet for the same reasons the node did.
+
+The timer runs on the system's steady clock, not on the node's. The heartbeat
+is there to tell an idle node from a hung one, and the question it answers is
+whether the node's executor is still turning, which has nothing to do with
+whether /clock is moving. On the node's clock, a node launched with
+use_sim_time looked hung whenever Gazebo was paused or absent: measured on
+2026-09-22, a 10 s pause raised a HALT "dejo de responder: motion_controller,
+tool_manager" 2.7 s in, latched until clear_alarm, for two nodes that were
+perfectly healthy. On the steady clock a paused simulator is not a fault.
+
+This fixes the heartbeat and nothing else. Every other timer in a
+use_sim_time node (motion_controller's activity publisher and jog-expiry
+check, tool_manager's TCP and state publishers) still follows the node's
+clock and still stops with /clock. That is why the base of the system starts
+on the wall clock, and why only the nodes bound to the simulator's clock are
+restarted when a /clock appears or goes away.
+
+The stamp in the message stays on the node's clock on purpose.
+system_watchdog judges freshness by when a heartbeat arrives, with
+time.monotonic(), never by the stamp, so the stamp is free to go on saying
+which clock the node lives on.
 """
 
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 
 from barc_interfaces.msg import Heartbeat as HeartbeatMsg
@@ -37,8 +59,12 @@ class Heartbeat:
         # per-node topic would mean the watchdog only watches what it was told
         # to look for, and a node added later would be invisible by default.
         self._pub = node.create_publisher(HeartbeatMsg, "/node_heartbeat", 10)
-        self._timer = node.create_timer(period, self._tick,
-                                        callback_group=callback_group)
+        # Steady clock, not the node's (see the module docstring): on the
+        # node's clock a paused or absent /clock silenced this timer and a
+        # healthy node was declared dead.
+        self._timer = node.create_timer(
+            period, self._tick, callback_group=callback_group,
+            clock=Clock(clock_type=ClockType.STEADY_TIME))
         self._tick()
 
     def ok(self):
