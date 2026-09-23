@@ -22,10 +22,10 @@ desktop entry, is generated rather than stored: see the last row.
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally `system_watchdog` **in the foreground**, with `link_manager` among its core nodes. It connects to nothing: without `--puerto` the layer stays in NO PORT; with `--puerto sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
+| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog** as it used to run it in the foreground. It connects to nothing: without `--puerto` the layer stays in NO PORT; with `--puerto sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: peripherals, application layer, and last the simulator through `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** and exits non-zero if anything survived. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more. The arm does not move because of it. |
-| `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched (coming) | Restarts only the two nodes that live in the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first demands a publisher on `/clock` and exits 3 without touching anything if there is none (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or the arm's owner. |
+| `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched (coming) | Restarts only the two nodes that live in the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--avisado` (the watchdog was told), `--clock-oido` (a `/clock` message was heard), `--herramienta=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more) instead of sleeping a fixed 5 s. Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or the arm's owner. |
 | `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Refuses if a window is already open, or if no server is running. Closing the window does not stop the simulation. |
 | `sim_stack.sh` | from `link_manager` when the simulator port opens or closes; from `stop.sh` (`down`); by hand | The simulator port's stack on its own: `up [--ventana] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--ventana`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `ya en pie` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `estado` reports and starts nothing. |
 | `nodos_comun.sh` | `source`d by the seven scripts above — never executed | The process patterns and the four functions everything else is built on: `esta_activo`, `cuantos_activos`, `esta_activo_sim`, `matar_nodo`. |
@@ -153,11 +153,9 @@ truncated at the start of *this* one, and the way back is `stop.sh` and a clean
 run. With any of the three lists non-empty the last line stops saying `Todo
 arriba`, because it would not be true.
 
-The same roll call decides the watchdog's list of optional nodes a few lines
-later, from the same look at the machine, so the two cannot disagree — a
-peripheral that died late is missing from that list *and* missing from
-`Levantados`, rather than absent from one and announced by the other on the same
-screen.
+The watchdog is in that roll call too, like any other node: it is started
+second, right after `mode_manager` (see below), so a watchdog that died is
+named there as well.
 
 ## What the other six get from `nodos_comun.sh`
 
@@ -264,11 +262,22 @@ down. So `--gui` needs a graphical session logged in on that machine, and
 `ssh -X` is not a way to get one: `projects/barc/dependencies.md`, step 4,
 has the shape that failure takes.
 
-**The watchdog's list of optional nodes is built from what is actually running**
-at the end of the launch, not from what you asked for — a node that was requested
-and failed to start must not be listed as expected, or the watchdog alarms about
-an absence nobody can explain. The flip side: if the watchdog is already up, the
-launcher cannot change its list, so it says so and tells you to `stop.sh` first.
+**The watchdog starts second, before `link_manager`**, not last. It is the only
+publisher of `/link_ok` and the one that answers `expect_restart`, and with
+`--puerto sim` `link_manager` cannot restart the clock nodes without both: with
+the watchdog last, behind 21 s of fixed margins, a ready stack with
+`/joint_states` flowing waited 9-15 s for it on every start from the icon (E-09
+of the selector audit). Not judging a half-started system is the watchdog's own
+job: for its `startup_grace` (20 s) it publishes `/link_ok` and judges nobody,
+and the core nodes launched after it beat well within that.
+
+Its list of optional nodes is therefore **what you asked for, plus whatever was
+already running** — there is nothing to look at yet. A requested node that
+fails to start raises no alarm for it: the watchdog only misses a *core* node
+that never beat, and says something about an optional one only if it beat and
+then went quiet. The closing roll call still names it. If the watchdog is
+already up, the launcher cannot change its list, so it says so and tells you to
+`stop.sh` first.
 
 ## Recipes
 
@@ -321,9 +330,10 @@ can also be changed from its menu once open.
 scripted invocation must pass one of `--gui`, `--mando`, `--ambos`, `--ninguno`
 or `--estado`.
 
-`system_watchdog` runs in the foreground at the end of the launch. Ctrl+C there
-closes the watchdog and nothing else: the simulator and every other node keep
-running, and `stop.sh` is still the way to bring them down.
+The launcher stays waiting on `system_watchdog` at the end of the launch, with
+its output on the terminal. Ctrl+C there closes the watchdog and nothing else:
+the simulator and every other node keep running, and `stop.sh` is still the
+way to bring them down.
 
 ## On a machine that has never run this
 

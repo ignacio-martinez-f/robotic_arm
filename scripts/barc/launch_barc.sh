@@ -307,10 +307,71 @@ echo ""
 # Orden: quien publica el estado primero, quien lo consulta despues.
 levantar mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 
-# link_manager justo detras de mode_manager: con --puerto abre la pila nada mas
+# ---------------------------------------------------------------- vigilante
+# El vigilante va SEGUNDO: detras de mode_manager y delante de link_manager
+# (E-09 de la auditoria del selector). Iba el ultimo, "para no juzgar un
+# sistema a medio levantar", detras de 21 s de margenes fijos. Pero es el unico
+# que publica /link_ok y el que atiende expect_restart, y con --puerto
+# link_manager no pasa al reinicio del reloj sin /link_ok: con la pila lista y
+# /joint_states llegando, esperaba al vigilante 9-15 s en cada arranque por el
+# icono (medido: 9,2 y 15,2 s).
+#
+# Lo de no juzgar a medias ya lo hace el propio vigilante: durante su gracia de
+# arranque (startup_grace, 20 s) publica /link_ok pero no juzga a nadie, y los
+# nucleo que vienen detras -- link_manager, input_router, motion_controller --
+# se lanzan en los 12 s siguientes y laten antes de que acabe.
+#
+# Su lista de opcionales ya no puede salir de MIRAR lo que hay, porque aun no
+# hay nada: sale de lo pedido, mas lo que ya estuviera en pie. Y un opcional
+# pedido que no llega a arrancar no le hace alarmar: el vigilante solo echa en
+# falta a un NUCLEO que no ha latido nunca, y de un opcional solo habla si latio
+# y se callo (_check_nodes en system_watchdog_node.py). Lo que no arranco lo
+# sigue nombrando el recuento del final.
+#
+# Corre en segundo plano, con su salida en esta terminal como cuando iba en
+# primer plano, y el lanzador le espera al final: Ctrl+C lo cierra como antes
+# (ver el final del script).
+pedido() {   # pedido <paquete>   -> 0 si este lanzamiento lo levanta
+    case "$1" in
+        route_manager)            [ -n "$QUIERO_RUTAS" ] ;;
+        tool_manager)             [ -n "$QUIERO_HERRAMIENTA" ] ;;
+        gamepad_driver)           [ -n "$QUIERO_MANDO" ] ;;
+        barc_gui|barc_translator) [ -n "$QUIERO_GUI" ] ;;
+        *)                        return 1 ;;
+    esac
+}
+OPCIONALES=""
+for n in $NODOS_OPC; do
+    if pedido "$n" || esta_activo "$n"; then
+        if [ -z "$OPCIONALES" ]; then OPCIONALES="$n"; else OPCIONALES="$OPCIONALES,$n"; fi
+    fi
+done
+# Los nucleo salen de la misma lista que --estado, separados por comas.
+NUCLEO=$(echo $NODOS_APP | tr ' ' ',')
+
+PID_VIGILANTE=""
+if esta_activo system_watchdog; then
+    echo "   ya en pie, no lo toco: vigilante"
+    SALTADOS="$SALTADOS system_watchdog"
+else
+    echo "== vigilante  (nucleo: [$NUCLEO]; opcionales: [$OPCIONALES])"
+    ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$NUCLEO]" -p optional_nodes:="[$OPCIONALES]" &
+    PID_VIGILANTE=$!
+    # Un segundo: link_manager no lo necesita hasta que su pila esta lista,
+    # a mas de diez segundos de aqui. Se comprueba como a los demas.
+    sleep 1
+    if esta_activo system_watchdog; then
+        LEVANTADOS="$LEVANTADOS system_watchdog"
+    else
+        PENDIENTES="$PENDIENTES system_watchdog"
+    fi
+fi
+
+# link_manager justo detras del vigilante: con --puerto abre la pila nada mas
 # nacer, y Gazebo, que tarda lo que tarda, carga en paralelo con el resto de la
 # capa. El reinicio de reloj espera el solo a que existan los dos nodos que
-# reinicia. Los parametros solo se pasan con --puerto: un `-p initial_port:=`
+# reinicia, y para entonces el vigilante lleva mas de diez segundos en pie.
+# Los parametros solo se pasan con --puerto: un `-p initial_port:=`
 # vacio no es una cadena vacia para ROS, es un valor nulo.
 ARGS_ENLACE=()
 if [ -n "$PUERTO_INICIAL" ]; then
@@ -446,43 +507,20 @@ if [ -n "$PUERTO_INICIAL" ]; then
     fi
 fi
 
-# ---------------------------------------------------------------- vigilante
-# El ultimo: juzga si los demas estan vivos, y arrancar antes seria juzgar un
-# sistema a medio levantar.
-#
-# Su lista de opcionales se construye MIRANDO lo que hay, no lo que se pidio:
-# un nodo que se quiso levantar y no arranco no debe figurar como esperado --
-# el vigilante alarmaria por su ausencia sin que nadie sepa que nunca llego.
-#
-# Es la misma mirada que la del recuento de arriba y no hay nada entre medias
-# que arranque ni pare nada, asi que las dos ven lo mismo. Mientras el recuento
-# se fiaba de lo apuntado, un opcional muerto tarde se quedaba fuera de esta
-# lista y a la vez salia en "Levantados": la pantalla se contradecia sola.
-OPCIONALES=""
-for n in $NODOS_OPC; do
-    if esta_activo "$n"; then
-        if [ -z "$OPCIONALES" ]; then OPCIONALES="$n"; else OPCIONALES="$OPCIONALES,$n"; fi
-    fi
-done
-# Los nucleo salen de la misma lista que --estado, separados por comas.
-NUCLEO=$(echo $NODOS_APP | tr ' ' ',')
-
+# ---------------------------------------------------------------- final
 echo ""
 
-if esta_activo system_watchdog; then
-    echo "   ya en pie, no lo toco: vigilante"
-    echo ""
-    echo "   OJO: conserva la lista de opcionales con la que arranco, que puede"
-    echo "   no ser la de ahora ($OPCIONALES). Si has cambiado la seleccion,"
-    echo "   bajalo todo y relanza:  $SCRIPT_DIR/stop.sh"
+if [ -z "$PID_VIGILANTE" ]; then
+    # No lo lanzo este lanzamiento: ya estaba, y no hay a quien esperar.
+    echo "   OJO: el vigilante ya estaba en pie y conserva la lista de opcionales"
+    echo "   con la que arranco, que puede no ser la de ahora ($OPCIONALES). Si"
+    echo "   has cambiado la seleccion, bajalo todo y relanza:  $SCRIPT_DIR/stop.sh"
     echo ""
     resumen
     exit 0
 fi
 
 resumen
-echo ""
-echo "== Vigilante  (nucleo: [$NUCLEO]; opcionales: [$OPCIONALES])"
 echo ""
 # "Todo arriba" solo cuando lo esta: dicho con algo caido, tapa el aviso de
 # unas lineas mas arriba, que es justo lo unico que hay que leer.
@@ -495,4 +533,19 @@ else
 fi
 echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
 echo ""
-ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$NUCLEO]" -p optional_nodes:="[$OPCIONALES]"
+
+# El lanzador se queda esperando al vigilante, como cuando lo corria en primer
+# plano: la terminal sigue mostrando lo que dice, y el lanzador acaba cuando
+# acaba el (stop.sh, o Ctrl+C aqui).
+#
+# Ctrl+C en la terminal manda SIGINT a todo el grupo, y el vigilante lo recibe
+# igual que cuando iba en primer plano: rclpy pone su propio manejador aunque
+# el `&` lo haya dejado ignorado. La trampa cubre el otro caso, un SIGINT solo
+# al lanzador: sin ella el lanzador moriria y el vigilante seguiria en pie sin
+# nadie que lo espere; con ella se le manda TERM por su ruta de instalacion,
+# como lo baja stop.sh.
+trap 'matar_nodo -TERM system_watchdog run' INT
+wait "$PID_VIGILANTE"
+# Tras la trampa, `wait` vuelve antes de que el vigilante termine de cerrar.
+wait "$PID_VIGILANTE" 2>/dev/null
+exit 0

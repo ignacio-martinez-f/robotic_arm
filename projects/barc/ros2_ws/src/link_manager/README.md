@@ -26,7 +26,9 @@ loop.
 3. **Restarts the two clock nodes** (`motion_controller`, `tool_manager`) on
    the port's clock after every connection, and on the wall clock after every
    disconnection (`restart_clock_nodes.sh sim|real`), telling the watchdog
-   first with `expect_restart`.
+   first with `expect_restart` — once, and handing the script what it
+   already knows so it asks for nothing over the CLI (see "The clock
+   restart, short" below).
 4. **Enforces the two rules**: a port is opened only from `NO_PORT`; a port is
    closed only with `motion_active` false — except in `LINK_LOST` and
    `FAILED`, where closing is always accepted (nothing ROS can see is moving).
@@ -68,8 +70,10 @@ one); does not talk to the firmware; does not know which peripheral asked
 | `/link_state` | `barc_interfaces/LinkState` | published, TRANSIENT_LOCAL + RELIABLE + KEEP_LAST 1, on every change |
 | `/ui/event_log` | `barc_interfaces/EventLog` | published |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | published (and read: C4 waits for the clock nodes to beat again) |
-| `/link_ok` | `std_msgs/Bool` | read; a sample older than 2 s counts as false |
+| `/link_ok` | `std_msgs/Bool` | read; a sample older than 2 s counts as false, and no fresh sample at all as "no watchdog" |
 | `/system_state` | `barc_interfaces/SystemState` | read, latched QoS, for `motion_active` |
+| `/tool_state` | `barc_interfaces/ToolState` | read, latched QoS: the tool C3 puts back (`--herramienta=`) |
+| `/clock` | `rosgraph_msgs/Clock` | read, best effort, only while C3 waits for it (`--clock-oido`) |
 | `~/set_port` | `barc_interfaces/SetPort` | open a port: `port` = `LinkState.SIM/USB/WIFI`, `option` empty = the default |
 | `~/disconnect` | `std_srvs/Trigger` | close the port |
 | `~/rescan` | `barc_interfaces/SetPort` | look again at what `port` offers (`option` ignored) |
@@ -93,12 +97,47 @@ any phase but NO_PORT --disconnect--> DISCONNECTING (port already NONE) --> NO_P
 
 **Opening SIM** (C0-C4): `sim_stack.sh up <world>` detached; `detail` at 1 Hz
 ("Gazebo en pie, esperando move_action"...); once `move_action` is served and
-`/link_ok` is true: `expect_restart`, `restart_clock_nodes.sh sim`, `detail`
-"ajustando el reloj de los nodos de movimiento"; once both clock nodes beat
-again: `CONNECTED`. If the stack does not come up within `stack_timeout`:
-`FAILED` "el simulador no levantó; mira /tmp/arm_launch.log", port still set,
-whatever came up left up. With `initial_port` the stack starts at birth and
-the clock restart waits until `motion_controller` and `tool_manager` exist.
+`/link_ok` is true, and a `/clock` message is heard: `expect_restart`,
+`restart_clock_nodes.sh sim`, `detail` "ajustando el reloj de los nodos de
+movimiento"; once both clock nodes beat again: `CONNECTED`. If the stack does
+not come up within `stack_timeout`: `FAILED` "el simulador no levantó; mira
+/tmp/arm_launch.log", port still set, whatever came up left up. With
+`initial_port` the stack starts at birth and the clock restart waits until
+`motion_controller` and `tool_manager` exist.
+
+**`/link_ok` comes from the watchdog, and `detail` says so** (E-09). While
+the stack is ready and there is no fresh `/link_ok` at all, `detail` is
+"esperando al vigilante (/link_ok)"; "esperando /joint_states" is kept for a
+watchdog that is there and says false. It used to say "esperando
+/joint_states" for 9-15 s on every start from the icon, with `/joint_states`
+already flowing, because the launcher started the watchdog last; it now
+starts it before this node. A `stack_timeout` spent with the stack ready and
+no watchdog fails as "el vigilante (system_watchdog) no publica /link_ok",
+not as "el simulador no levantó", and a late `/link_ok` is still listened
+for from `FAILED`.
+
+**The clock restart, short** (E-10). C3 is on the path of every connection:
+the icon goes through it exactly like Abrir in the selector (D6), and the
+clock nodes are never started on simulated time to skip it. It cost about
+20 s, mostly waiting on `ros2` CLI calls that discover the graph from
+scratch (`sim_stack.sh` stops the daemon) and on fixed sleeps. This node has
+a warm participant, so it hands the script what it knows:
+
+- `--avisado`: it has just called `expect_restart` itself (if the service
+  was there), so the script does not call it again — one "reinicio
+  anunciado" in `/ui/event_log` per restart, not two. Closing does the same
+  for `restart_clock_nodes.sh real`.
+- `--herramienta=NAME`: the tool on `/tool_state`, read by subscription
+  (empty = none), instead of the script's `echo --once`.
+- `--clock-oido`: once everything else is ready, it listens to `/clock` for up
+  to `CLOCK_LISTEN` (3 s; `detail` "esperando /clock") and passes this on the
+  first message, which cannot be a stale publisher or an unfinished discovery.
+  Not heard in that time, the script runs without it and waits for `/clock`
+  itself, exit 3 and the retries below included. The subscription exists only
+  for that wait: `/clock` runs at the simulator's rate.
+
+Whatever it does not know the script finds out as before. The script also
+polls every 0.2 s for the two nodes to be gone instead of sleeping 5 s.
 
 **The clock restart (C3) is retried when nobody is heard on `/clock`.**
 `restart_clock_nodes.sh sim` waits for a `/clock` MESSAGE before touching
@@ -119,7 +158,7 @@ from `FAILED`: the stack is fine, so "arriving late" would be true at once.
 
 **Closing** (P1-P4): `DISCONNECTING` with `port` = NONE and "cerrando el
 puerto SIM" in `detail`; `expect_restart`; `sim_stack.sh down`;
-`restart_clock_nodes.sh real`, ALWAYS; `NO_PORT`. While it lasts `set_port`
+`restart_clock_nodes.sh real --avisado`, ALWAYS; `NO_PORT`. While it lasts `set_port`
 is refused.
 
 **The ladder in `LINK_LOST`** (D12, by layers):

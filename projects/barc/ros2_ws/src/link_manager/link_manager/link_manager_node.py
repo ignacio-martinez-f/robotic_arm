@@ -20,7 +20,10 @@ WHAT IT DOES, AND ONLY THIS (the node's card in the protocol note)
   3. Restarts the two clock nodes (motion_controller, tool_manager) on the
      port's clock after every connection and on the wall clock after every
      disconnection (restart_clock_nodes.sh sim|real), telling the watchdog
-     first with expect_restart.
+     first with expect_restart -- once: the script is told it was done
+     (--avisado), and is handed what this node already knows, the tool on
+     /tool_state and a /clock message heard, so it asks for neither over
+     the CLI (E-10, see "THE CLOCK RESTART, SHORT" below).
   4. Enforces the two rules: a port is opened only from NO_PORT, and closed
      only with motion_active false (always, in LINK_LOST and FAILED).
   5. Watches what it raised at check_rate (5 Hz): the processes, the start-up
@@ -42,7 +45,8 @@ until phase 5). This file never asks which port it is dealing with: it asks
 the stack. See stack_sim.py for the interface.
 
 ONE THREAD, NO WAITING. Every long step -- raising the stack (up to two
-minutes), lowering it, restarting the clock nodes (20-30 s) -- is a detached
+minutes), lowering it, restarting the clock nodes (a few seconds; up to 30 s
+more when the script has to wait for /clock itself) -- is a detached
 process that the 5 Hz tick polls. Services answer at once and the work goes
 on in the tick. Nothing here blocks the executor, so a disconnect can cut the
 ladder on any rung, and a stack that hangs cannot hang this node.
@@ -81,6 +85,34 @@ D16.1) precisely so that what they hear next is newer than what they hold.
 Counting a reconnection that touched nothing (rung 1 of the ladder) costs
 them one refill of their tf buffers; missing one that did costs the arm
 painted in the pose of the last session.
+
+THE CLOCK RESTART, SHORT (E-10 of the selector audit). C3 is on the path of
+every connection -- the desktop icon goes through it exactly like Abrir in
+the selector (D6), and the clock nodes are never started on simulated time
+to skip it -- and it cost about 20 s, most of them waiting: the script
+checked /clock, called expect_restart again and read /tool_state, each over
+a `ros2` CLI that discovers the graph from scratch (sim_stack.sh stops the
+daemon), then slept a fixed 5 s around the kill. This node has had a
+participant up since birth, with the graph already discovered, so it:
+  - calls expect_restart itself, as before, and passes --avisado when the
+    call went out: one "reinicio anunciado" per restart, not two;
+  - reads /tool_state by subscription (latched) and passes
+    --herramienta=NAME, empty for none;
+  - once everything else is ready, listens to /clock for up to CLOCK_LISTEN
+    s and passes --clock-oido on the first message. A received message
+    cannot be a stale publisher nor a discovery that did not finish, which
+    is what made counting publishers lie (E-01). Not heard in that time,
+    the script is run without the flag and waits for /clock itself, as in
+    E-01, exit 3 and CLOCK_TRIES included.
+Anything this node does not know, the script finds out as before: the flags
+save time, they never change the outcome.
+
+WHO /link_ok COMES FROM (E-09). Only the watchdog publishes it, and C3 waits
+for it. The launcher starts the watchdog before this node, so it is there
+long before the stack is; while it is not, `detail` says "esperando al
+vigilante (/link_ok)" -- not "esperando /joint_states", which is what it said
+for 9-15 s while /joint_states was already flowing -- and a stack_timeout
+spent that way fails as NO_WATCHDOG, not as "el simulador no levantó".
 """
 
 import os
@@ -93,12 +125,13 @@ from rclpy.qos import (QoSProfile, DurabilityPolicy, ReliabilityPolicy,
 
 from ament_index_python.packages import get_package_share_directory
 
+from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
 from barc.heartbeat import Heartbeat
 from barc_interfaces.msg import (EventLog, Heartbeat as HeartbeatMsg,
-                                 LinkState, SystemState)
+                                 LinkState, SystemState, ToolState)
 from barc_interfaces.srv import SetPort
 
 from link_manager import procesos
@@ -124,6 +157,20 @@ _SHARE_TO_REPO = 7
 # /link_ok is republished by the watchdog on every check (2 Hz). An older
 # sample is a watchdog that went away, and silence is not consent.
 LINK_OK_MAX_AGE = 2.0
+
+# What `detail` says while "ready" waits for /link_ok (E-09): no fresh sample
+# at all is the watchdog missing; a fresh false is /joint_states not flowing.
+WAIT_WATCHDOG = "esperando al vigilante (/link_ok)"
+WAIT_JOINTS = "esperando /joint_states"
+WAIT_CLOCK = "esperando /clock"
+NO_WATCHDOG = ("el vigilante (system_watchdog) no publica /link_ok; mira "
+               "/tmp/arm_launch.log")
+
+# How long C3 listens for a /clock message before running the script without
+# --clock-oido, which then waits for it itself (E-01). The bridge publishes
+# /clock continuously and this node's participant is warm, so a message comes
+# in a few tens of ms; the wait only runs out when something is wrong.
+CLOCK_LISTEN = 3.0
 
 # After restart_clock_nodes.sh exits 0, how long both clock nodes get to beat.
 BEATS_TIMEOUT = 30.0
@@ -208,6 +255,11 @@ class LinkManager(Node):
         self._clock_try = 0           # runs of C3 for this /clock (CLOCK_TRIES)
         self._clock_why = ""          # why the last run of C3 did not do it
         self._clock_failed = ""       # the text of the last failed C3
+        self._clock_sub = None        # /clock, only while C3 listens for it
+        self._clock_sub_at = 0.0
+        self._clock_heard = False
+        self._tool = None             # /tool_state name; None = never read
+        self._warned = False          # expect_restart went out for this C3
         self._wait_clock_nodes = False
         self._had_tool = False
         self._recovering = False      # DONE means "enlace recuperado"
@@ -242,6 +294,10 @@ class LinkManager(Node):
                                  self._on_system_state, latched)
         self.create_subscription(HeartbeatMsg, "/node_heartbeat",
                                  self._on_heartbeat, 50)
+        # The tool the clock restart has to put back (E-10): tool_manager
+        # publishes it latched, so the last one is here as soon as it exists.
+        self.create_subscription(ToolState, "/tool_state",
+                                 self._on_tool_state, latched)
 
         self.create_service(SetPort, "~/set_port", self._srv_set_port)
         self.create_service(Trigger, "~/disconnect", self._srv_disconnect)
@@ -280,11 +336,50 @@ class LinkManager(Node):
         return (self._link_ok
                 and time.monotonic() - self._link_at < LINK_OK_MAX_AGE)
 
+    def _link_heard(self):
+        """A fresh /link_ok, true or false: the watchdog is there."""
+        return (self._link_seen
+                and time.monotonic() - self._link_at < LINK_OK_MAX_AGE)
+
     def _on_system_state(self, msg):
         self._motion_active = bool(msg.motion_active)
 
     def _on_heartbeat(self, msg):
         self._beat_at[msg.node] = time.monotonic()
+
+    def _on_tool_state(self, msg):
+        self._tool = msg.name
+
+    def _on_clock(self, msg):
+        self._clock_heard = True
+
+    def _listen_clock(self, now):
+        """Start listening to /clock, once per C3; the tick decides."""
+        if self._clock_sub is None:
+            self._clock_heard = False
+            self._clock_sub_at = now
+            # Best effort matches a publisher of either reliability, the way
+            # rclpy's own time source subscribes to /clock.
+            self._clock_sub = self.create_subscription(
+                Clock, "/clock", self._on_clock,
+                QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
+
+    def _stop_clock(self):
+        """Stop listening: /clock runs at the simulator's rate, for nothing."""
+        if self._clock_sub is not None:
+            self.destroy_subscription(self._clock_sub)
+            self._clock_sub = None
+
+    def _clock_cmd(self, clock, heard=False):
+        """restart_clock_nodes.sh with what this node already knows (E-10)."""
+        cmd = [self._restart_cmd, clock]
+        if self._warned:
+            cmd.append("--avisado")
+        if heard:
+            cmd.append("--clock-oido")
+        if self._tool is not None:
+            cmd.append("--herramienta=%s" % self._tool)
+        return cmd
 
     # ================================================================ output
     def _publish(self):
@@ -349,10 +444,17 @@ class LinkManager(Node):
             self._hb.ok()
 
     def _expect_restart(self):
-        """Tell the watchdog, without waiting for the answer."""
+        """Tell the watchdog, without waiting for the answer.
+
+        Remembers whether the call went out: only then is the script told
+        --avisado. If it did not, the script tries on its own, as it always
+        did.
+        """
         if self._expect_cli.service_is_ready():
             self._expect_cli.call_async(Trigger.Request())
+            self._warned = True
         else:
+            self._warned = False
             self.get_logger().warning(
                 "/system_watchdog/expect_restart no responde; sigo igual")
 
@@ -448,8 +550,9 @@ class LinkManager(Node):
         """C0: the port is set, the stack starts, the rest happens in the tick.
 
         With initial_port the clock nodes come up AFTER this node (the
-        launcher starts it right after mode_manager, so Gazebo loads in
-        parallel with everything else), and C3 must wait until they exist.
+        launcher starts it right after mode_manager and the watchdog, so
+        Gazebo loads in parallel with everything else), and C3 must wait
+        until they exist.
         """
         self._stack = stack
         self._port = stack.port
@@ -465,6 +568,7 @@ class LinkManager(Node):
 
     def _start_up(self):
         self._up = self._stack.up(self._option)
+        self._stop_clock()            # what it heard was the old /clock
         self._clock_pending = True
         self._clock_try = 0
         self._clock_why = self._clock_failed = ""
@@ -477,6 +581,7 @@ class LinkManager(Node):
         procesos.terminar(self._up)
         procesos.terminar(self._part)
         self._up = self._part = None
+        self._stop_clock()
         text = "cerrando el puerto %s" % self._closing.name
         self._port = LinkState.PORT_NONE
         self._option = ""
@@ -499,8 +604,9 @@ class LinkManager(Node):
             if self._down is not None and self._down.poll() is None:
                 return
             self._down = None
-            # ALWAYS, whatever the port (D13.2): closing mirrors opening.
-            self._clock_proc = procesos.lanzar([self._restart_cmd, "real"])
+            # ALWAYS, whatever the port (D13.2): closing mirrors opening. The
+            # watchdog was told in "drain" (--avisado if that went out).
+            self._clock_proc = procesos.lanzar(self._clock_cmd("real"))
             self._step = "real"
         if self._step == "real":
             rc = self._clock_proc.poll()
@@ -582,6 +688,11 @@ class LinkManager(Node):
         if self._step == "ready":
             if not (s.ready(self) and self._link()):
                 if now - self._step_at > self._stack_timeout:
+                    if s.ready(self) and not self._link_heard():
+                        # The stack is fine; who is missing is the watchdog
+                        # (E-09). Not a clock failure: a late /link_ok is
+                        # still listened for from FAILED.
+                        return NO_WATCHDOG
                     return s.fail_detail
                 return RUNNING
             if self._wait_clock_nodes:
@@ -591,13 +702,24 @@ class LinkManager(Node):
                     return RUNNING
             if not self._clock_pending:
                 return DONE
+            # A /clock message before C3, when the port's clock is simulated
+            # (E-10): heard, the script does not wait for it again; not
+            # heard in CLOCK_LISTEN s, the script waits for it as in E-01.
+            heard = False
+            if s.clock == "sim":
+                self._listen_clock(now)
+                heard = self._clock_heard
+                if not heard and now - self._clock_sub_at < CLOCK_LISTEN:
+                    return RUNNING
+                self._stop_clock()
             # C3: the clock nodes restart on this port's clock. Every run
             # tells the watchdog again: a retry comes up to 30 s after the
-            # last warning, near the end of its restart window.
+            # last warning, near the end of its restart window. The script
+            # does not tell it a second time (--avisado).
             self._clock_try += 1
             self._had_tool = "tool_manager" in self.get_node_names()
             self._expect_restart()
-            self._clock_proc = procesos.lanzar([self._restart_cmd, s.clock])
+            self._clock_proc = procesos.lanzar(self._clock_cmd(s.clock, heard))
             self._step, self._step_at = "clock", now
             self._set(detail=self._clock_detail())
             return RUNNING
@@ -668,9 +790,11 @@ class LinkManager(Node):
             if not s.ready(self):
                 return s.progress(self)
             if not self._link():
-                return "esperando /joint_states"
+                return WAIT_JOINTS if self._link_heard() else WAIT_WATCHDOG
             if self._wait_clock_nodes:
                 return "esperando a motion_controller y tool_manager"
+            if self._clock_sub is not None:
+                return WAIT_CLOCK
         return self._clock_detail()
 
     def _tick_connecting(self, now):
