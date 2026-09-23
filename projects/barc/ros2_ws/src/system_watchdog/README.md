@@ -64,7 +64,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `optional_nodes` | `route_manager`, `tool_manager`, `gamepad_driver` | May simply not have been launched. **The launcher overrides this**, see below. |
 | `restart_hint` | `""` | Appended to the remedy, if the deployment has one. |
 | `check_rate` | 2.0 | Hz. |
-| `restart_grace` | 35.0 | Limite de paciencia de `expect_restart`, no su duracion. |
+| `restart_grace` | 35.0 | Limite de paciencia de `expect_restart`, no su duracion. Pasado, la ventana caduca. |
 | `heartbeat_timeout` | 3.0 | Silence before a node counts as gone. |
 | `joint_state_timeout` | 1.0 | Silence before the link counts as down. |
 | `startup_grace` | 20.0 | See below. |
@@ -205,6 +205,7 @@ Two different things, and keeping them apart is the point.
 | Only **optional** nodes stopped beating | `ALARM_OTHER`, naming them | `NOTICE` |
 | A **core** node that never appeared | `ALARM_OTHER`, naming it | `BLOCK` |
 | A node reporting itself degraded | `ALARM_OTHER`, its own words | `BLOCK` |
+| Only **`link_manager`** reporting itself degraded | `ALARM_OTHER`, its own words | `NOTICE` |
 
 **A node going quiet is three different answers, not one.** With the node that
 moves the arm gone, stopping is moot, but saying `HALT` keeps the reported state
@@ -352,13 +353,51 @@ begun, and the alarm came back exactly as before. That bug survived one round of
 testing and was caught by the second half of the check — the half that asks
 whether an *unannounced* death still alarms.
 
-**Today that is the only thing that closes it.** `~/expect_restart` stamps the
-deadline from the node's ROS clock while `_check` compares it against
-`time.monotonic()`, and on Linux those are epoch seconds against seconds since
-boot — so the comparison stays true for the life of the process and the timer
-never expires on its own. Nothing in the behaviour above depends on the timer
-firing, but read `restart_grace` as documentation of intent rather than as a
-backstop that works.
+**And when nobody leaves, the timer closes it.** After `restart_grace`
+seconds the window expires whatever has happened, and a core node that is
+absent is an alarm again. That is the backstop for whoever announces and then
+kills nobody, or kills and never relaunches.
+
+It did not use to expire. `~/expect_restart` stamped the deadline from the
+node's ROS clock while `_check` compared it against `time.monotonic()` — epoch
+seconds against seconds since boot — so the comparison stayed true for the life
+of the process. The only way out was seeing somebody leave and come back, and
+a start from the icon never shows that: the announcement arrives during the
+startup grace, before this node is judging anything. From then on a core node
+could die with no alarm for the rest of the session (E-02 of the connection
+audit). Both ends now use `time.monotonic()`, and
+`test/test_restart_window.py` announces a restart, kills nobody, and checks
+that `no esta corriendo: motion_controller` is raised once the window runs out.
+
+## A lost link is not an alarm here
+
+`link_manager` reports itself **degraded** only in `LINK_LOST`, while it
+relaunches a piece of the open port that died — `move_group`, with the
+simulator — and says which in its detail. That
+arrives here like any other degraded heartbeat, and it used to be turned into
+the same `BLOCK` — which blocked nothing new: with `/link_state` out of
+`CONNECTED`, `mode_manager` is already `DESCONECTADO` and has already taken
+every permission away.
+
+What it did do was **latch**. This node never calls `clear_alarm`, so once the
+link came back the header went from `DESCONECTADO` straight to `ALARMA
+"link_manager: ..."`, with `/active_alarms` already empty: a stop with no cause
+left to find, which is exactly what this node exists not to produce (E-06 of
+the connection audit; it only became visible once the restart window started
+expiring, because the window that never closed was muting it).
+
+So when **every** degraded heartbeat comes from `link_manager`, the alarm is
+`NOTICE`: still raised, still in `/active_alarms` and the event log with the
+node's own words, and blocking nothing. `mode_manager` shows a `NOTICE` rather
+than entering `ALARMA`, so on reconnecting the mode goes back to `REPOSO`. If
+any other node is degraded in the same check it stays `BLOCK` — that symptom is
+not one `DESCONECTADO` covers.
+
+Measured with `--puerto sim`, the restart window already expired: `move_group`
+killed while connected gives `ALARMA aviso (fault): link_manager: move_group se
+cerró, relanzando`, the link comes back 1.6 s later, and the mode goes
+`DESCONECTADO -> IDLE` with `/active_alarms` empty. Before, it went to `ALARMA`
+and stayed there.
 
 ## Severity: what an alarm DOES
 

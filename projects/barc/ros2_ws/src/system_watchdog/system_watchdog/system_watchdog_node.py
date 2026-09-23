@@ -147,7 +147,7 @@ class SystemWatchdog(Node):
         self._link_ok = False
         self._strikes = {}            # cause -> consecutive bad checks
         self._raised = None           # the cause currently raised, or None
-        self._reinicio_hasta = 0.0    # hasta cuando un nodo ausente esta explicado
+        self._reinicio_hasta = 0.0    # hasta cuando (monotonic) un ausente esta explicado
         self._reinicio_empezo = False # si ya se ha visto irse a alguien
         self._estop_commanded = False
 
@@ -486,7 +486,7 @@ class SystemWatchdog(Node):
         node that died or wedged, and sending an operator looking for the wrong
         one wastes the time an alarm is supposed to save.
         """
-        silent, missing, degraded = [], [], []
+        silent, missing, degraded, degraded_names = [], [], [], []
         for name in self._expected:
             beat = self._beats.get(name)
             if beat is None:
@@ -496,6 +496,7 @@ class SystemWatchdog(Node):
                 silent.append(name)
             elif beat[1] == HeartbeatMsg.STATUS_DEGRADED:
                 degraded.append(f"{name}: {beat[2]}")
+                degraded_names.append(name)
 
         # A node going quiet is BLOCK, not HALT. Nothing about the arm has
         # changed -- its position is still trustworthy -- so refusing new work
@@ -536,7 +537,27 @@ class SystemWatchdog(Node):
             # The reporting node judged its own symptom no further than saying
             # it exists, so this is BLOCK: enough to stop new work, not enough
             # to interrupt what is already running on a node's own say-so.
-            return (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
+            #
+            # SALVO QUE TODOS SEAN DE link_manager, que entonces es NOTICE.
+            # link_manager solo se declara degradado en LINK_LOST, mientras
+            # relanza una pieza del puerto que se murio (move_group, con el
+            # simulador), y eso ya bloquea por su propio camino:
+            # mode_manager pasa a DESCONECTADO y retira los permisos mientras
+            # /link_state no vuelva a CONNECTED. Hacerlo ademas BLOCK no
+            # bloqueaba nada mas y dejaba la alarma ENCLAVADA, porque este nodo
+            # no llama a clear_alarm cuando la causa se va: al recuperarse el
+            # enlace se pasaba de DESCONECTADO a ALARMA "link_manager: ..." con
+            # /active_alarms ya vacio, una parada sin causa que encontrar
+            # (E-06). NOTICE lo sigue diciendo, con las mismas palabras, y el
+            # modo vuelve a REPOSO al reconectar.
+            #
+            # TODOS, no alguno: un degradado de otro nodo en la misma lista es
+            # un sintoma que DESCONECTADO no cubre, y sigue mandando BLOCK.
+            if all(n == "link_manager" for n in degraded_names):
+                severity = SystemState.SEVERITY_NOTICE
+            else:
+                severity = SystemState.SEVERITY_BLOCK
+            return (SystemState.ALARM_OTHER, severity,
                     "; ".join(degraded),
                     "revisa el detalle del nodo que reporta")
         return None
@@ -556,17 +577,38 @@ class SystemWatchdog(Node):
         cierra sola en cuanto todos vuelven a latir. Dejarla correr entera
         convertiria cada reinicio en medio minuto en el que un nodo puede
         morirse de verdad sin que nadie lo diga.
+
+        Y si nadie se va, o se va y no vuelve, CADUCA a los restart_grace
+        segundos: a partir de ahi un nodo nucleo ausente vuelve a ser alarma.
+        Es la red para quien avisa y luego no mata a nadie, o mata y no
+        relanza.
+
+        EL PLAZO SE GUARDA EN time.monotonic(), el mismo reloj con que _check
+        mide `now`. Se guardaba con get_clock().now(), que en este nodo es la
+        hora de pared en segundos desde 1970 (unos 1,8e9), y se comparaba con
+        segundos desde el arranque de la maquina: la comparacion salia
+        verdadera para siempre y la ventana solo se cerraba si llegaba a ver
+        irse y volver a alguien. En un arranque por el icono el aviso llega
+        durante la gracia de arranque, el vigilante no ve irse a nadie, y un
+        nodo nucleo podia morir despues sin alarma el resto de la sesion
+        (E-02). test/test_restart_window.py lo fija.
         """
-        self._reinicio_hasta = (self.get_clock().now().nanoseconds / 1e9
-                                + self.get_parameter("restart_grace").value)
+        grace = self.get_parameter("restart_grace").value
+        self._reinicio_hasta = time.monotonic() + grace
         self._reinicio_empezo = False
         self._log(EventLog.LEVEL_INFO,
                   "reinicio anunciado: %.0f s sin alarmar por nodos ausentes"
-                  % self.get_parameter("restart_grace").value)
+                  % grace)
         res.success, res.message = True, "aviso recibido"
         return res
 
     def _reiniciando(self, now):
+        """Si sigue abierta la ventana de expect_restart.
+
+        `now` es time.monotonic(), igual que _reinicio_hasta: mezclar aqui el
+        reloj de ROS con el monotono es lo que dejaba la ventana abierta para
+        siempre.
+        """
         return now < self._reinicio_hasta
 
     def _publish_alarms(self, activas):
