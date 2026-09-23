@@ -72,6 +72,31 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modos()
   return M;
 }
 
+// La causa de la alarma, en corto, para el banner (E-26). Es otra tabla que la
+// de la burbuja de alarmas (claveAlarma, en paneles_estado.cpp) a proposito: la
+// franja es estrecha y en el menu de movimiento va sola, asi que aqui cabe
+// "encoder sin lectura" y no "desfase de encoder en la junta tal". Lo largo
+// sigue en la burbuja y el detalle en la linea de debajo del banner.
+//
+// Una causa que no este aqui (un valor nuevo de SystemState.msg que esta
+// ventana aun no conoce) NO se inventa un nombre: cae al texto con numero.
+const std::map<uint8_t, const char *> & causas()
+{
+  using E = barc_interfaces::msg::SystemState;
+  static const std::map<uint8_t, const char *> C = {
+    {E::ALARM_TILT, "causa_tilt"},
+    {E::ALARM_JOINT_LIMIT, "causa_limite"},
+    {E::ALARM_ENCODER_MISMATCH, "causa_encoder"},
+    {E::ALARM_HOMING_FAILED, "causa_homing"},
+    {E::ALARM_ROUTE_INVALID, "causa_ruta"},
+    {E::ALARM_OTHER, "causa_otra"},
+    {E::ALARM_ENCODER_LOST, "causa_enc_perdido"},
+    {E::ALARM_ENCODER_BUS, "causa_enc_bus"},
+    {E::ALARM_DRIVER_FAULT, "causa_driver"},
+  };
+  return C;
+}
+
 const std::map<int, std::pair<const char *, const char *>> & niveles()
 {
   static const std::map<int, std::pair<const char *, const char *>> N = {
@@ -204,10 +229,22 @@ void PanelModo::actualizar(const Puente::Estado & estado)
   } else {
     nombre = T("modo_desconocido").arg(estado.mode);
   }
+  // El tooltip solo dice algo en ALARMA; fuera se vacia para que no se quede el
+  // numero de una alarma que ya se borro.
+  QString ayuda;
   if (estado.mode == E::MODE_ALARM) {
-    // En ALARMA la pregunta deja de ser "que hace" y pasa a ser "cual".
-    nombre = T("modo_alarm_codigo").arg(estado.alarm_cause);
+    // En ALARMA la pregunta deja de ser "que hace" y pasa a ser "cual". Se
+    // dice por su nombre; el numero va al tooltip, que es donde lo busca quien
+    // lo necesita, y no al cartel, que es donde lo lee quien tiene prisa.
+    auto c = causas().find(estado.alarm_cause);
+    if (c != causas().end()) {
+      nombre = T("modo_alarm_causa").arg(T(c->second));
+    } else {
+      nombre = T("modo_alarm_codigo").arg(estado.alarm_cause);
+    }
+    ayuda = T("modo_alarm_ayuda").arg(static_cast<int>(estado.alarm_cause));
   }
+  banner_->setToolTip(ayuda);
   // TEACH sobrevive a un jog: el estado dice JOG y la sesion sigue abierta, asi
   // que se muestran los dos en vez de esconder uno.
   if (estado.base_mode == E::MODE_TEACH && estado.mode != E::MODE_TEACH) {
@@ -240,6 +277,7 @@ void PanelModo::retraducir()
     return;
   }
   pintar(T("sin_sistema"), QStringLiteral("#6c757d"));
+  banner_->setToolTip(QString());
   detalle_->setText(T("sin_sistema_det"));
   permisos_->setText(T("permitido").arg(T("permitido_scd")));
 }

@@ -41,7 +41,11 @@ TEST(Textos, no_se_perdio_ninguna_al_portar)
   // 2026-09-23: 229. El rotulo de la vista pasa a decir una cosa por fase
   // (D16.5): conectando, sin enlace, cerrando y sin respuesta, ademas del de
   // sin puerto que ya estaba.
-  EXPECT_EQ(barc_gui::tabla().size(), 229u);
+  //
+  // 2026-09-23: 240. El banner en ALARMA dice la causa por su nombre (E-26):
+  // un nombre corto por cada una de las nueve causas, el formato del banner
+  // con nombre y el tooltip con el numero.
+  EXPECT_EQ(barc_gui::tabla().size(), 240u);
 }
 
 TEST(Textos, cambiar_de_idioma_cambia_el_texto)

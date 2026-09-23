@@ -226,6 +226,17 @@ dicho cómo se apaga no debe ser adivinada.
 **El banner es más pequeño que el paro.** Los dos son franjas de color en la
 misma columna; si compiten por la mirada pierde el que importa con prisa.
 
+**En ALARMA el banner dice la causa, no su número.** «ALARMA: encoder sin
+lectura», y no «ALARMA:7»: un número obliga a ir a buscar la tabla de
+`SystemState.msg` justo cuando hay prisa. El nombre es corto a propósito (una
+tabla aparte en `textos.cpp`, claves `causa_*`), porque la franja es estrecha
+y en el menú de movimiento va sola; el nombre largo y el detalle siguen en la
+burbuja de alarmas, y la junta y el porqué en la línea de debajo del banner.
+El número no se pierde: va en el tooltip del banner, para quien lo necesite al
+leer un log o hablar con quien tiene la tabla delante. Una causa que la GUI aún
+no conoce (un valor nuevo del mensaje) cae al texto con número, que es mejor
+que un nombre inventado.
+
 **La burbuja de alarmas no es modal.** Un diálogo modal —o uno con `Qt::Popup`,
 que agarra el ratón— se come el primer clic que le llegue: el operador pulsaría
 el paro y sólo conseguiría cerrar esa ventana. Un paro a dos clics no es un
