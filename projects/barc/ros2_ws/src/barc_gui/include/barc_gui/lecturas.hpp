@@ -13,6 +13,8 @@
 #ifndef BARC_GUI__LECTURAS_HPP_
 #define BARC_GUI__LECTURAS_HPP_
 
+#include <cstdint>
+
 #include <QMetaType>
 #include <QString>
 #include <QVector>
@@ -57,10 +59,69 @@ struct LecturaTcp
 using LecturaJuntas = QVector<LecturaJunta>;
 using LecturaNodos = QVector<LecturaNodo>;
 
+/// Una entrada de la segunda fila del panel de enlace: un mundo, un puerto
+/// serie, un brazo en la red. Es un LinkOption ya pasado a Qt: lo que
+/// link_manager encontro en esta maquina. Se elige, no se escribe, y lo que
+/// vuelve en `connect` es `valor`, nunca `texto`.
+struct OpcionPuerto
+{
+  QString valor;          // lo que viaja en connect
+  QString texto;          // lo que se lee
+  bool disponible {true};
+  QString motivo;         // por que no, si no
+  int senal_dbm {0};      // la senal que ve el dispositivo (WiFi); 0 = no se sabe
+};
+
+/// El puerto y su fase, tal como link_manager los publica en /link_state.
+/**
+ * La pantalla no decide nada de esto: lo pinta. Los enum llevan los mismos
+ * nombres y valores que LinkState (PORT_* y PHASE_*), para que la conversion
+ * sea copiar y no traducir.
+ *
+ * Lo que va por puerto (disponible, motivo, opciones, por_defecto, ayuda) se
+ * indexa como LinkState.ports: posicion = puerto - 1, es decir 0 SIM, 1 USB,
+ * 2 WIFI. Los tres estan siempre, disponibles o no, para poder ensenar en
+ * gris los que no lo estan, con su motivo.
+ */
+struct EstadoPuerto
+{
+  enum Puerto : uint8_t {NINGUNO = 0, SIM = 1, USB = 2, WIFI = 3};
+  enum Fase : uint8_t
+  {
+    SIN_PUERTO = 0, CONECTANDO = 1, CONECTADO = 2, ENLACE_PERDIDO = 3,
+    CERRANDO = 4, FALLIDO = 5
+  };
+  static constexpr int kPuertos = 3;
+  /// La posicion de un puerto en los arrays de abajo, o -1 si no es ninguno.
+  static int indice(uint8_t p) {return (p >= SIM && p <= WIFI) ? p - 1 : -1;}
+
+  uint8_t puerto {NINGUNO};
+  uint8_t fase {SIN_PUERTO};
+  uint8_t intento {0};
+  /// LinkState no lo lleva: es el `max_attempts` de link_manager, 3 por
+  /// defecto. Solo sirve para escribir "intento N de M".
+  uint8_t max_intentos {3};
+  QString detalle;
+  /// Que puede ofrecer ESTA maquina por cada puerto, y por que no.
+  bool disponible[kPuertos] {false, false, false};
+  QString motivo[kPuertos];
+  /// D14: el segundo nivel. Por puerto, las opciones que hay, como se llama la
+  /// de por defecto, y una linea de ayuda ya redactada.
+  QVector<OpcionPuerto> opciones[kPuertos];
+  QString por_defecto[kPuertos];
+  QString ayuda[kPuertos];
+  /// La carpeta de mundos del simulador (LinkState.ports[0].folder), que el
+  /// boton Carpeta... abre en el explorador sin pasar por la puerta.
+  QString carpeta;
+  /// La opcion con la que se abrio el puerto puesto; vacia = la de por defecto.
+  QString opcion_activa;
+};
+
 }  // namespace barc_gui
 
 Q_DECLARE_METATYPE(barc_gui::LecturaJuntas)
 Q_DECLARE_METATYPE(barc_gui::LecturaNodos)
 Q_DECLARE_METATYPE(barc_gui::LecturaTcp)
+Q_DECLARE_METATYPE(barc_gui::EstadoPuerto)
 
 #endif  // BARC_GUI__LECTURAS_HPP_

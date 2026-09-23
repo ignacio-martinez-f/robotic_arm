@@ -188,6 +188,10 @@ Ventana::Ventana(Puente * puente)
   connect(puente_, &Puente::tcpCambio, this, &Ventana::alRecibirTcp);
   connect(puente_, &Puente::nodosCambiaron, this, &Ventana::alRecibirNodos);
   connect(puente_, &Puente::traduccionesListas, this, &Ventana::alLlegarTraducciones);
+  connect(puente_, &Puente::puertoCambio, this, &Ventana::alRecibirPuerto);
+  // Sin puerto conectado no hay /robot_description que dibujar, y un visor
+  // negro sin explicacion parece roto (D15.6): la vista lo dice ella misma.
+  connect(puente_, &Puente::puertoCambio, vista_, &Vista::alRecibirPuerto);
 
   // La burbuja de alarmas se construye ya, aunque no se ensene: crearla al
   // pulsar la haria aparecer con retraso justo cuando corre prisa.
@@ -394,7 +398,24 @@ QWidget * Ventana::construirPestanaEstado()
 
   // El enlace va antes que la posicion: este menu dice COMO esta el brazo, y
   // donde esta es secundario aqui.
-  enlace_ = new PanelEnlace(puente_->despliegue(), puente_->redDelBrazo());
+  enlace_ = new PanelEnlace(puente_->redDelBrazo());
+  // Abrir, cerrar y volver a buscar son acciones de la puerta, como el paro.
+  // Nada se pinta por pulsarlas: el panel cambia cuando /link_state lo diga.
+  connect(enlace_, &PanelEnlace::abrirPedido, this, [this](int puerto, QString opcion) {
+      QString arg = palabraPuerto(puerto);
+      if (!opcion.isEmpty()) {
+        arg += QLatin1Char(' ') + opcion;
+      }
+      puente_->pedir(QStringLiteral("connect"), arg);
+    });
+  connect(enlace_, &PanelEnlace::cerrarPedido, this,
+    [this]() {puente_->pedir(QStringLiteral("disconnect"));});
+  connect(enlace_, &PanelEnlace::buscarPedido, this,
+    [this](int puerto) {puente_->pedir(QStringLiteral("rescan"), palabraPuerto(puerto));});
+  // Abrir la carpeta de mundos es cosa del escritorio, no del brazo: la
+  // pantalla lo hace sola, con la ruta que publica link_manager (D15.2).
+  connect(enlace_, &PanelEnlace::mundosPedido, this,
+    [this]() {puente_->abrirCarpetaMundos();});
   col->addWidget(enlace_);
 
   posicion_ = new PanelPosicion();
@@ -568,6 +589,16 @@ void Ventana::alCambiarConexion(bool conectada)
   }
 }
 
+void Ventana::alRecibirPuerto(barc_gui::EstadoPuerto puerto)
+{
+  enlace_->actualizarPuerto(puerto);
+  // El titulo sigue al puerto: BARC Sim con el simulador, BARC con el resto.
+  if (puerto.puerto != puerto_actual_) {
+    puerto_actual_ = puerto.puerto;
+    retraducir();
+  }
+}
+
 void Ventana::alRecibirAlarmas(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarmas)
 {
   condiciones_ = alarmas->alarms;
@@ -714,9 +745,10 @@ void Ventana::cambiarIdioma(Idioma idioma)
 void Ventana::retraducir()
 {
   // Contra el simulador el programa se llama BARC Sim. No esta escrito aqui: lo
-  // dice `deployment`, porque este mismo programa corre contra el brazo real.
+  // dice el puerto que publica /link_state, porque este mismo programa corre
+  // contra el brazo real y el puerto se elige en marcha (D15).
   const char * clave_titulo =
-    (puente_->despliegue() == QLatin1String("sim")) ? "titulo_sim" : "titulo";
+    (puerto_actual_ == EstadoPuerto::SIM) ? "titulo_sim" : "titulo";
   setWindowTitle(T(clave_titulo));
 
   m_archivo_->setTitle(T("menu_archivo"));

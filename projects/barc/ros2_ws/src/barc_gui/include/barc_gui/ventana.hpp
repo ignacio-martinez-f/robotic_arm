@@ -208,6 +208,8 @@ public slots:
   void alCambiarFps(double fps);
   void alRecibirEvento(barc_interfaces::msg::EventLog::ConstSharedPtr evento);
   void alCambiarConexion(bool conectada);
+  /// Lo que link_manager publica en /link_state.
+  void alRecibirPuerto(barc_gui::EstadoPuerto puerto);
   void alRecibirLineaPropia(int nivel, QString clave, QString a1, QString a2);
 
 protected:
@@ -239,6 +241,8 @@ private:
 
   Puente * puente_ {nullptr};
   bool hay_estado_ {false};
+  /// El puerto publicado, para el titulo: BARC Sim con SIM, BARC con el resto.
+  uint8_t puerto_actual_ {0};
   Puente::Estado ultimo_;
 
   QMenu * m_archivo_ {nullptr};

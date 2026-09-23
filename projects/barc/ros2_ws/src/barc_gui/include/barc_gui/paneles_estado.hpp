@@ -21,6 +21,11 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QProgressBar>
+#include <QStandardItemModel>
+#include <QToolButton>
 
 #include <barc_interfaces/msg/alarm.hpp>
 #include <barc_interfaces/msg/system_state.hpp>
@@ -148,40 +153,96 @@ private:
   LecturaNodos ultimos_;
 };
 
-/// Si el brazo contesta, bajo que marco se conduce, y que hacer si no.
+class SinRueda;   // en ventana.hpp
+
+/// La palabra con la que la puerta nombra un puerto ("sim", "usb", "wifi"),
+/// para `connect` y `rescan`. Vacia para NINGUNO.
 /**
+ * Esta junto al panel porque lo propio de cada puerto en la pantalla vive en
+ * un solo sitio, la tabla de paneles_estado.cpp: la aplicacion son tres modos
+ * de operacion en un programa, y quien no es el panel no pregunta por cual.
+ */
+QString palabraPuerto(int puerto);
+
+/// Por donde se habla con el brazo, a que, y si contesta.
+/**
+ * El panel de conexion de bCNC, adaptado, en dos niveles (D14 de la nota del
+ * protocolo). La primera fila es POR DONDE: Simulador, USB o WiFi, con el
+ * boton Abrir/Cerrar. La segunda es A QUE, y cambia con la primera: el mundo
+ * en el simulador, el dispositivo serie en USB, el brazo en la red en WiFi.
+ * Las dos se rellenan con lo que link_manager encontro en esta maquina; se
+ * elige, no se escribe. Debajo, lo que ya habia: si hay enlace, el boton
+ * fisico, el marco, la edad del estado y como arreglarlo cuando falta.
+ *
+ * Todo lo que se pinta sale de /system_state y de /link_state. Los dos
+ * desplegables son lo unico del panel que se compone en local -- como unas
+ * coordenadas antes de pulsar mover -- y en cuanto hay un puerto puesto
+ * ensenan el publicado, no el pulsado. Abrir, Cerrar y el boton de volver a
+ * buscar son pedidos a la puerta: nada cambia en pantalla por pulsarlos.
+ *
  * Sin enlace el sistema ya no autoriza nada -- de eso se encarga mode_manager,
  * no esta ventana -- asi que aqui no hace falta bloquear nada: hace falta DECIR
- * COMO ARREGLARLO. En el brazo real es normal empezar sin enlace, y no pide mas
- * accion que conectarse a su red y esperar.
- *
- * El texto depende de contra que se este hablando. En el simulador un enlace
- * caido significa que Gazebo se fue, y mandar ahi al operador a buscar un WiFi
- * seria mandarle a por algo que no existe.
+ * COMO ARREGLARLO, y eso depende del puerto. En el simulador un enlace caido
+ * significa que Gazebo se fue, y mandar ahi al operador a buscar un WiFi seria
+ * mandarle a por algo que no existe.
  */
 class PanelEnlace : public QGroupBox
 {
   Q_OBJECT
 
 public:
-  PanelEnlace(const QString & despliegue, const QString & red);
+  explicit PanelEnlace(const QString & red);
   void actualizar(const barc_interfaces::msg::SystemState & estado);
+  void actualizarPuerto(const EstadoPuerto & puerto);
   void desconectado();
   void edad(double segundos);
   void retraducir();
 
+signals:
+  /// Abrir por el modo elegido, con la opcion elegida (vacia: por defecto).
+  void abrirPedido(int puerto, QString opcion);
+  void cerrarPedido();
+  /// Volver a buscar en la segunda fila del modo elegido: en SIM relee la
+  /// carpeta de mundos (y repone el de por defecto si falta); en USB y
+  /// WiFi vuelve a escanear.
+  void buscarPedido(int puerto);
+  /// Abrir la carpeta de mundos en el explorador: cosa del escritorio.
+  void mundosPedido();
+
 private:
   QString comoConectar() const;
+  QString nombrePuerto(uint8_t puerto) const;
+  uint8_t modoEnPantalla() const;
+  void pintarPuerto();
+  void pintarOpciones();
+  void pintarEnlace();
 
+  QLabel * e_puerto_ {nullptr};
+  SinRueda * puerto_ {nullptr};
+  QToolButton * buscar_ {nullptr};
+  QPushButton * abrir_ {nullptr};
+  QLabel * e_opcion_ {nullptr};
+  SinRueda * opcion_ {nullptr};
+  QLabel * ayuda_ {nullptr};
+  QToolButton * mundos_ {nullptr};
   QLabel * enlace_ {nullptr};
+  QLabel * detalle_ {nullptr};
+  QProgressBar * progreso_ {nullptr};
   QLabel * boton_ {nullptr};
   QLabel * marco_ {nullptr};
   QLabel * edad_ {nullptr};
   QLabel * como_ {nullptr};
-  QString despliegue_;
   QString red_;
   bool hay_estado_ {false};
+  bool hay_puerto_ {false};
+  /// Si hubo un puerto puesto: al cerrarlo, la primera fila vuelve a la
+  /// antesala.
+  bool tuvo_puerto_ {false};
+  /// Lo ultimo que eligio el operador en cada modo, para no perderlo al
+  /// cambiar de modo y volver. Indexado como EstadoPuerto (puerto - 1).
+  QString elegida_[EstadoPuerto::kPuertos];
   barc_interfaces::msg::SystemState ultimo_;
+  EstadoPuerto puerto_estado_;
 };
 
 /// Cuantas alarmas hay y de que gravedad. El detalle, al pulsar.

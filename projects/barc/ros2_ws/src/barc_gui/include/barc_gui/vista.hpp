@@ -20,8 +20,11 @@
 
 #include <QCheckBox>
 #include <QLabel>
+#include <QPointer>
 #include <QTimer>
 #include <QWidget>
+
+#include "barc_gui/lecturas.hpp"
 
 namespace rviz_common
 {
@@ -64,20 +67,34 @@ public:
 
   void retraducir();
 
+public slots:
+  /// El puerto publicado. Sin CONECTADO no hay modelo que dibujar, y se dice.
+  void alRecibirPuerto(barc_gui::EstadoPuerto puerto);
+
 signals:
   /// Fotogramas por segundo, una vez por segundo. Salen del contador de
   /// cuadros de RViz, no de una estimacion: es el numero de verdad.
   void fpsCambio(double fps);
+
+protected:
+  void resizeEvent(QResizeEvent * evento) override;
 
 private:
   void mostrarArbol(bool visible);
   void mostrarEjes(bool visible);
   void medirFps();
   void camaraIsometrica();
+  void colocarSinModelo();
 
   QCheckBox * arbol_ {nullptr};
   QCheckBox * ejes_ {nullptr};
   QLabel * aviso_ {nullptr};
+  /// El rotulo "sin modelo" sobre el render, mientras no haya puerto
+  /// conectado (D15.6). Un visor con la rejilla y nada mas parece roto.
+  /// QPointer: al montar pasa a colgar de la ventana principal, que decide
+  /// cuando se destruye.
+  QPointer<QLabel> sin_modelo_;
+  bool conectado_ {false};
   std::string marco_fijo_;
   std::string marco_tcp_;
 

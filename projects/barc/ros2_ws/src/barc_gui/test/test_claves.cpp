@@ -55,6 +55,11 @@ const std::set<std::string> & guardadas()
     // El stick del jog, congelado (2026-08-30) a la espera del mando. Ver la
     // cabecera de stick.hpp: sus textos ya estan hechos para cuando vuelva.
     "stick_ayuda", "stick_plano", "stick_plano_ayuda",
+    // La etiqueta corta del selector de puerto (2026-09-22). La primera fila
+    // del panel de enlace dice "Conectar por:" para no chocar con el recuadro
+    // Modo (D14); "Puerto:" se guarda para la esquina o un resumen del puerto
+    // puesto, que la maqueta dejo sin decidir.
+    "puerto_etiqueta",
   };
   return kGuardadas;
 }

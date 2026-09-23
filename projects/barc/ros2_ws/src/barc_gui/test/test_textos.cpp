@@ -33,7 +33,11 @@ TEST(Textos, no_se_perdio_ninguna_al_portar)
   //
   // Si esto baja, algo se quedo por el camino; si sube, se anadio a proposito
   // y toca actualizar el numero.
-  EXPECT_EQ(barc_gui::tabla().size(), 193u);
+  //
+  // 2026-09-22: 225. El panel de enlace de la maqueta trajo 33 claves (los dos
+  // modos nuevos, las dos filas del selector, las fases del enlace, el rotulo
+  // de la vista) y se fue enlace_como_real, que el puerto parte en USB y WiFi.
+  EXPECT_EQ(barc_gui::tabla().size(), 225u);
 }
 
 TEST(Textos, cambiar_de_idioma_cambia_el_texto)

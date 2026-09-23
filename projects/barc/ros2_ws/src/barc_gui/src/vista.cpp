@@ -2,7 +2,9 @@
 
 #include <QDateTime>
 #include <QHBoxLayout>
+#include <QResizeEvent>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <rviz_common/display.hpp>
 #include <rviz_common/properties/property.hpp>
@@ -63,7 +65,62 @@ Vista::Vista(const std::string & marco_fijo, const std::string & marco_tcp,
   aviso_->setStyleSheet(QStringLiteral("color: #777; background: #2b2b2b;"));
   col->addWidget(aviso_, 1);
 
+  // Sin puerto conectado no llega /robot_description y RViz pinta la rejilla
+  // sola: un visor sin brazo y sin explicacion parece roto (D15.6). El rotulo
+  // va ENCIMA del render, no en su lugar: la rejilla sigue diciendo que la
+  // vista funciona, y el rotulo dice por que no hay nada que ver.
+  //
+  // Nace aqui, pero se cuelga de la ventana principal al montar el render
+  // (arrancar). El render de RViz es un QWindow empotrado, y Qt cuelga
+  // su ventana X directamente de la ventana principal, por ENCIMA de todo el
+  // arbol de widgets: un rotulo hijo de esta vista quedaria debajo del render
+  // por mucho que se le subiese (medido con xwininfo, 2026-09-23). Hijo
+  // nativo de la ventana principal y subido, es hermano del render en X y
+  // queda encima.
+  sin_modelo_ = new QLabel(this);
+  sin_modelo_->setAlignment(Qt::AlignCenter);
+  sin_modelo_->setStyleSheet(QStringLiteral(
+      "color: #ddd; background: #3c3c3c; border: 1px solid #5a5a5a; padding: 8px 14px;"));
+  sin_modelo_->hide();
+
   retraducir();
+}
+
+void Vista::alRecibirPuerto(barc_gui::EstadoPuerto puerto)
+{
+  conectado_ = (puerto.fase == EstadoPuerto::CONECTADO);
+  colocarSinModelo();
+}
+
+void Vista::resizeEvent(QResizeEvent * evento)
+{
+  QWidget::resizeEvent(evento);
+  colocarSinModelo();
+}
+
+void Vista::colocarSinModelo()
+{
+  // Solo con el render montado: antes, o si no se pudo montar, el hueco ya
+  // lo ocupa el aviso, que dice otra cosa.
+  if (sin_modelo_ == nullptr) {
+    return;
+  }
+  if (!montada_ || panel_ == nullptr || conectado_) {
+    sin_modelo_->hide();
+    return;
+  }
+  QWidget * principal = window();
+  sin_modelo_->adjustSize();
+  const QRect zona(panel_->mapTo(principal, QPoint(0, 0)), panel_->size());
+  sin_modelo_->move(zona.center() - sin_modelo_->rect().center());
+  sin_modelo_->show();
+  // Se sube su ventana X, no el widget: QWidget::raise() no hace nada si el
+  // widget ya es el ultimo de sus hermanos en Qt, y el render no es un
+  // hermano que Qt cuente (es un QWindow). Solo el apilado de X lo pone
+  // encima; comprobado con xwininfo.
+  if (QWindow * ventana = sin_modelo_->windowHandle()) {
+    ventana->raise();
+  }
 }
 
 Vista::~Vista()
@@ -84,6 +141,13 @@ bool Vista::arrancar()
     // segundo cliente del brazo: no manda nada, solo se suscribe.
     nodo_ = std::make_shared<rviz_common::ros_integration::RosNodeAbstraction>(
       "barc_gui_vista");
+
+    // El rotulo "sin modelo" pasa a colgar de la ventana principal, nativo, y
+    // ANTES de crear el render: hacerlo despues obliga a Qt a rehacer las
+    // ventanas X hermanas y el render acaba debajo de ellas, tapado (se vio).
+    sin_modelo_->setParent(window());
+    sin_modelo_->setAttribute(Qt::WA_NativeWindow);
+    sin_modelo_->hide();
 
     panel_ = new rviz_common::RenderPanel(this);
     layout()->replaceWidget(aviso_, panel_);
@@ -153,6 +217,10 @@ bool Vista::arrancar()
     reloj_fps_ = new QTimer(this);
     connect(reloj_fps_, &QTimer::timeout, this, &Vista::medirFps);
     reloj_fps_->start(1000);
+    colocarSinModelo();
+    // El render termina de montarse con el bucle de eventos en marcha: se
+    // vuelve a colocar el rotulo un segundo despues, ya con todo en su sitio.
+    QTimer::singleShot(1000, this, &Vista::colocarSinModelo);
     return true;
   } catch (const std::exception & e) {
     // Se pierde el dibujo, no el control: la interfaz sirve igual sin vista 3D,
@@ -235,6 +303,9 @@ void Vista::soltar()
     return;
   }
   montada_ = false;
+  if (sin_modelo_) {
+    sin_modelo_->hide();
+  }
   // El reloj primero: si sigue disparando mientras se destruye el gestor, mide
   // cuadros de algo que ya no existe.
   if (reloj_fps_) {
@@ -258,6 +329,8 @@ void Vista::retraducir()
   arbol_->setText(T("vista_arbol"));
   ejes_->setText(T("vista_ejes"));
   ejes_->setToolTip(T("vista_ejes_ayuda"));
+  sin_modelo_->setText(T("vista_sin_modelo"));
+  colocarSinModelo();
   if (!montada_) {
     aviso_->setText(QStringLiteral("%1\n\n%2")
       .arg(T("lienzo_titulo"), T("vista_montando")));

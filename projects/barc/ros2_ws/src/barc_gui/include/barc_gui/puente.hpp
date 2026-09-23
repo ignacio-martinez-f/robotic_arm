@@ -46,6 +46,7 @@
 #include <barc_interfaces/msg/arm_fault.hpp>
 #include <barc_interfaces/msg/event_log.hpp>
 #include <barc_interfaces/msg/heartbeat.hpp>
+#include <barc_interfaces/msg/link_state.hpp>
 #include <barc_interfaces/msg/system_state.hpp>
 #include <barc_interfaces/srv/translate.hpp>
 #include <barc_interfaces/srv/trigger_action.hpp>
@@ -93,9 +94,16 @@ public:
   /// Cuanto hace del ultimo estado, o negativo si nunca llego ninguno.
   double segundosSinEstado() const;
 
-  /// Con que se esta hablando: "sim" -> BARC Sim; otra cosa -> BARC.
-  QString despliegue() const {return despliegue_;}
   QString redDelBrazo() const {return red_;}
+  /// Lo ultimo que publico link_manager en /link_state, ya pasado a Qt.
+  EstadoPuerto puerto() const;
+  /// Abre la carpeta de mundos del simulador en el explorador de archivos.
+  /**
+   * Es lo unico del panel de enlace que NO pasa por la puerta (D15.2): abrir
+   * una carpeta es cosa del escritorio, no del brazo. La ruta no se escribe
+   * aqui: es la que link_manager publica en la entrada del simulador.
+   */
+  void abrirCarpetaMundos();
   /// El marco desde el que se mide, que es tambien el de la vista 3D.
   std::string marcoBase() const {return marco_base_;}
   /// El marco de la punta: donde se dibuja la terna de la herramienta.
@@ -132,8 +140,11 @@ signals:
   void nodosCambiaron(barc_gui::LecturaNodos nodos);
   /// Llego traduccion nueva: quien pinta texto ajeno vuelve a pintar.
   void traduccionesListas();
+  /// Cambio /link_state: por donde se habla con el brazo y como va.
+  void puertoCambio(barc_gui::EstadoPuerto puerto);
 
 private:
+  static EstadoPuerto convertirPuerto(const barc_interfaces::msg::LinkState & msg);
   void alRecibirEstado(Estado::ConstSharedPtr msg);
   void alRecibirEvento(Evento::ConstSharedPtr msg);
   void vigilarConexion();
@@ -154,6 +165,10 @@ private:
   rclcpp::Subscription<barc_interfaces::msg::ArmFault>::SharedPtr sub_fallo_;
   rclcpp::Subscription<barc_interfaces::msg::Heartbeat>::SharedPtr sub_latido_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_juntas_;
+  rclcpp::Subscription<barc_interfaces::msg::LinkState>::SharedPtr sub_puerto_;
+  // Llega en el hilo de ROS y se lee desde el de Qt (la carpeta, al pulsar).
+  mutable std::mutex puerto_mutex_;
+  EstadoPuerto puerto_;
   rclcpp::Client<barc_interfaces::srv::Translate>::SharedPtr cli_traducir_;
   rclcpp::TimerBase::SharedPtr temporizador_lecturas_;
   rclcpp::TimerBase::SharedPtr temporizador_traducciones_;
@@ -191,7 +206,6 @@ private:
   double ultimo_estado_ {0.0};
   double espera_estado_ {3.0};
 
-  QString despliegue_;
   QString red_;
   QString parar_;
   QString parar_gui_;

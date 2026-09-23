@@ -359,7 +359,7 @@ if [ -n "$QUIERO_GUI" ]; then
     # barc_gui: tiene los mismos paneles y ademas la vista 3D dentro de la
     # ventana, que es lo que sim_gui no podia hacer desde Python.
     if [ -z "$GUI_VIEJA" ]; then
-        levantar barc_gui "interfaz (C++)" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
+        levantar barc_gui "interfaz (C++)" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
     else
         levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
     fi

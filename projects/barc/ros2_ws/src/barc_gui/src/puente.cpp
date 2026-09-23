@@ -5,6 +5,9 @@
 #include <utility>
 #include <vector>
 
+#include <QDesktopServices>
+#include <QUrl>
+
 namespace barc_gui
 {
 
@@ -33,16 +36,13 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   qRegisterMetaType<barc_gui::LecturaJuntas>("barc_gui::LecturaJuntas");
   qRegisterMetaType<barc_gui::LecturaNodos>("barc_gui::LecturaNodos");
   qRegisterMetaType<barc_gui::LecturaTcp>("barc_gui::LecturaTcp");
+  qRegisterMetaType<barc_gui::EstadoPuerto>("barc_gui::EstadoPuerto");
 
   nodo_ = std::make_shared<rclcpp::Node>("barc_gui", opciones);
 
   nodo_->declare_parameter<std::string>("action_service", "/input_router/ui_action");
   nodo_->declare_parameter<double>("state_timeout", 3.0);
   nodo_->declare_parameter<std::string>("language", "es");
-  // Con que se esta hablando. "sim" -> el programa se llama BARC Sim; otra cosa
-  // -> BARC. Es un parametro y no una constante porque este MISMO programa es
-  // el que se lleva al banco.
-  nodo_->declare_parameter<std::string>("deployment", "");
   nodo_->declare_parameter<std::string>("arm_network", "BrazoNet");
   // Como se apaga y se reinicia esta instalacion. Vacios: no se ofrece. Una
   // instalacion que no ha dicho como se apaga no debe ser adivinada.
@@ -79,7 +79,6 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   espera_latido_ = nodo_->get_parameter("heartbeat_timeout").as_double();
   marco_base_ = nodo_->get_parameter("base_frame").as_string();
   marco_tcp_ = nodo_->get_parameter("tcp_frame").as_string();
-  despliegue_ = QString::fromStdString(nodo_->get_parameter("deployment").as_string());
   red_ = QString::fromStdString(nodo_->get_parameter("arm_network").as_string());
   parar_ = QString::fromStdString(nodo_->get_parameter("stop_command").as_string());
   parar_gui_ = QString::fromStdString(nodo_->get_parameter("stop_gui_command").as_string());
@@ -130,6 +129,23 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
     "/joint_states", 10,
     [this](sensor_msgs::msg::JointState::ConstSharedPtr msg) {juntas_ = msg;});
 
+  // Por donde se habla con el brazo. Enclavado como /system_state: quien abre
+  // despues de que link_manager publicase se entera igual del puerto puesto,
+  // y con otra QoS la suscripcion no recibiria nada sin avisar. De aqui sale
+  // tambien el titulo -- BARC Sim con el simulador, BARC con el resto --, que
+  // antes decidia el parametro `deployment`: el programa ya no distingue
+  // simulador y brazo real al arrancar, lo decide el puerto (D15).
+  sub_puerto_ = nodo_->create_subscription<barc_interfaces::msg::LinkState>(
+    "/link_state", enclavado(),
+    [this](barc_interfaces::msg::LinkState::ConstSharedPtr msg) {
+      const EstadoPuerto puerto = convertirPuerto(*msg);
+      {
+        std::lock_guard<std::mutex> cerrojo(puerto_mutex_);
+        puerto_ = puerto;
+      }
+      emit puertoCambio(puerto);
+    });
+
   tf_ = std::make_shared<tf2_ros::Buffer>(nodo_->get_clock());
   tf_oyente_ = std::make_shared<tf2_ros::TransformListener>(*tf_, nodo_);
 
@@ -149,6 +165,59 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
     [this]() {emitirLecturas();});
   temporizador_traducciones_ = nodo_->create_wall_timer(
     std::chrono::milliseconds(200), [this]() {vaciarTraducciones();});
+}
+
+EstadoPuerto Puente::convertirPuerto(const barc_interfaces::msg::LinkState & msg)
+{
+  // Copiar y no traducir: los enum de EstadoPuerto llevan los valores de
+  // LinkState, y los textos ya vienen redactados por link_manager.
+  EstadoPuerto e;
+  e.puerto = msg.port;
+  e.fase = msg.phase;
+  e.intento = msg.attempt;
+  e.detalle = QString::fromStdString(msg.detail);
+  e.opcion_activa = QString::fromStdString(msg.active_option);
+  for (int i = 0; i < EstadoPuerto::kPuertos; ++i) {
+    const auto & p = msg.ports[i];
+    e.disponible[i] = p.available;
+    e.motivo[i] = QString::fromStdString(p.unavailable_reason);
+    e.por_defecto[i] = QString::fromStdString(p.default_label);
+    e.ayuda[i] = QString::fromStdString(p.help);
+    for (const auto & o : p.options) {
+      OpcionPuerto op;
+      op.valor = QString::fromStdString(o.value);
+      op.texto = QString::fromStdString(o.text);
+      op.disponible = o.available;
+      op.motivo = QString::fromStdString(o.unavailable_reason);
+      op.senal_dbm = o.signal_dbm;
+      e.opciones[i].push_back(op);
+    }
+  }
+  // Solo el simulador tiene carpeta: la de los mundos propios.
+  e.carpeta = QString::fromStdString(
+    msg.ports[EstadoPuerto::indice(EstadoPuerto::SIM)].folder);
+  return e;
+}
+
+EstadoPuerto Puente::puerto() const
+{
+  std::lock_guard<std::mutex> cerrojo(puerto_mutex_);
+  return puerto_;
+}
+
+void Puente::abrirCarpetaMundos()
+{
+  const QString carpeta = puerto().carpeta;
+  if (carpeta.isEmpty()) {
+    // Sin /link_state todavia no se sabe donde esta: no se adivina.
+    RCLCPP_WARN(nodo_->get_logger(),
+      "carpeta de mundos: link_manager no ha publicado ninguna");
+    return;
+  }
+  if (!QDesktopServices::openUrl(QUrl::fromLocalFile(carpeta))) {
+    RCLCPP_WARN(nodo_->get_logger(),
+      "no pude abrir %s en el explorador de archivos", qUtf8Printable(carpeta));
+  }
 }
 
 double Puente::segundosSinEstado() const

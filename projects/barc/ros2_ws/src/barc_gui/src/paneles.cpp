@@ -63,6 +63,11 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modos()
     {E::MODE_TEACH, {"modo_teach", "#9c6f19"}},
     {E::MODE_ESTOP, {"modo_estop", "#a4161a"}},
     {E::MODE_ALARM, {"modo_alarm", "#a4161a"}},
+    // Sin puerto es gris neutro: nadie ha elegido, no falta nada. Desconectado
+    // lleva un indigo propio, elegido en pantalla (D15): no es una alarma ni
+    // un paro, es un puerto elegido que no contesta.
+    {E::MODE_NO_PORT, {"modo_sin_puerto", "#6c757d"}},
+    {E::MODE_DISCONNECTED, {"modo_desconectado", "#5c4b8a"}},
   };
   return M;
 }
@@ -234,8 +239,8 @@ void PanelModo::retraducir()
     actualizar(ultimo_);
     return;
   }
-  pintar(T("sin_conexion"), QStringLiteral("#6c757d"));
-  detalle_->setText(T("sin_conexion_det"));
+  pintar(T("sin_sistema"), QStringLiteral("#6c757d"));
+  detalle_->setText(T("sin_sistema_det"));
   permisos_->setText(T("permitido").arg(T("permitido_scd")));
 }
 

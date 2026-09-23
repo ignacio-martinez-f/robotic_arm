@@ -11,6 +11,12 @@
 
 #include "barc_gui/ventana.hpp"
 
+#include <QCheckBox>
+#include <QComboBox>
+#include <QProgressBar>
+#include <QStandardItemModel>
+#include <QToolButton>
+
 namespace barc_gui
 {
 
@@ -27,6 +33,8 @@ const char kGris[] = "color: #888;";
 const char kGrisChico[] = "color: #888; font-size: 8pt;";
 const char kRojo[] = "color: #a4161a; font-weight: bold;";
 const char kVerde[] = "color: #2d6a4f;";
+// El ambar de lo que esta en marcha y aun no ha llegado: ni va ni falla.
+const char kAmbar[] = "color: #a06000; font-weight: bold;";
 
 /// La causa de una alarma y su clave de texto.
 QString claveAlarma(uint8_t causa)
@@ -411,14 +419,169 @@ void PanelNodos::retraducir()
 }
 
 // ------------------------------------------------------------------ enlace
-PanelEnlace::PanelEnlace(const QString & despliegue, const QString & red)
-: despliegue_(despliegue), red_(red)
+namespace
+{
+
+/// Lo propio de cada puerto en la pantalla, y en ningun otro sitio.
+/**
+ * La aplicacion son tres modos de operacion metidos en un programa, uno por
+ * puerto: simulador, USB y WiFi. Lo que cambia de uno a otro -- como se llama,
+ * como lo nombra la puerta, la etiqueta de la segunda fila, que busca el boton
+ * de volver a buscar, que hacer si el enlace cae, si lleva el boton de la
+ * carpeta -- esta en esta tabla. El resto del panel no pregunta por que puerto
+ * es: mira aqui. Ordenar la pantalla por modo, si algun dia hace falta, empieza
+ * por esta tabla y no por un `if` en cada sitio.
+ */
+struct Lado
+{
+  uint8_t puerto;
+  const char * palabra;   // como lo nombra la puerta: connect/rescan <palabra>
+  const char * nombre;    // clave: la entrada de la primera fila
+  const char * opcion;    // clave: la etiqueta de la segunda fila
+  const char * buscar;    // clave: que busca el boton de volver a buscar
+  const char * como;      // clave: que hacer cuando el enlace cae
+  bool carpeta;           // si lleva el boton Carpeta... (D15.2)
+};
+
+const Lado kLados[] = {
+  {EstadoPuerto::SIM, "sim", "puerto_sim", "opcion_mundo", "buscar_mundos",
+    "enlace_como_sim", true},
+  {EstadoPuerto::USB, "usb", "puerto_usb", "opcion_puerto", "buscar_puertos",
+    "enlace_como_usb", false},
+  {EstadoPuerto::WIFI, "wifi", "puerto_wifi", "opcion_dispositivo", "buscar_dispositivos",
+    "enlace_como_wifi", false},
+};
+
+/// La fila de la tabla de ese puerto, o nada si no es ninguno.
+const Lado * lado(int puerto)
+{
+  for (const auto & l : kLados) {
+    if (l.puerto == puerto) {
+      return &l;
+    }
+  }
+  return nullptr;
+}
+
+/// La senal de un dispositivo como cuatro barras y el numero, para leerla de
+/// un vistazo: cuatro barras y -47 dBm es muy buena, una barra y -85 dBm es
+/// mala. Cero es "no se sabe" y no se pinta nada. Umbrales de D14.
+QString senalTexto(int dbm)
+{
+  if (dbm == 0) {
+    return QString();
+  }
+  const int barras = dbm >= -55 ? 4 : dbm >= -65 ? 3 : dbm >= -75 ? 2 : 1;
+  static const QChar kBarra[] = {QChar(0x2582), QChar(0x2584), QChar(0x2586), QChar(0x2588)};
+  QString s;
+  for (int i = 0; i < 4; ++i) {
+    s += i < barras ? kBarra[i] : QChar(0x2581);
+  }
+  return s + QStringLiteral(" %1 dBm").arg(dbm);
+}
+
+}  // namespace
+
+QString palabraPuerto(int puerto)
+{
+  const Lado * l = lado(puerto);
+  return l != nullptr ? QString::fromLatin1(l->palabra) : QString();
+}
+
+PanelEnlace::PanelEnlace(const QString & red)
+: red_(red)
 {
   auto * col = new QVBoxLayout(this);
-  col->setSpacing(2);
+  col->setSpacing(3);
+
+  // Primera fila, la de bCNC: Conectar por: [modo] [Abrir]. El desplegable
+  // reduce lo que se puede elegir a lo que existe; lo no disponible se ve en
+  // gris y dice por que al pasar el raton.
+  auto * fila = new QHBoxLayout();
+  fila->setSpacing(4);
+  e_puerto_ = new QLabel();
+  fila->addWidget(e_puerto_);
+  puerto_ = new SinRueda();
+  puerto_->setFocusPolicy(Qt::StrongFocus);
+  // La primera entrada es la antesala: "-- seleccionar --", sin nada elegido.
+  // Abrir no se habilita hasta que el operador elige un modo de verdad.
+  puerto_->addItem(QString(), static_cast<int>(EstadoPuerto::NINGUNO));
+  for (const auto & l : kLados) {
+    puerto_->addItem(QString(), static_cast<int>(l.puerto));
+  }
+  fila->addWidget(puerto_, 1);
+  abrir_ = new QPushButton();
+  abrir_->setMinimumWidth(72);
+  connect(abrir_, &QPushButton::clicked, this, [this]() {
+      if (puerto_estado_.fase == EstadoPuerto::SIN_PUERTO) {
+        emit abrirPedido(puerto_->currentData().toInt(), opcion_->currentData().toString());
+      } else {
+        emit cerrarPedido();
+      }
+    });
+  fila->addWidget(abrir_);
+  col->addLayout(fila);
+
+  // Segunda fila (D14): a que. La etiqueta y la lista cambian con el modo. El
+  // boton de volver a buscar va AQUI y no en la primera fila: lo que se
+  // vuelve a escanear es esta lista -- un cable que se acaba de enchufar, un
+  // mundo recien copiado -- y los tres modos de arriba no cambian.
+  auto * fila2 = new QHBoxLayout();
+  fila2->setSpacing(4);
+  e_opcion_ = new QLabel();
+  fila2->addWidget(e_opcion_);
+  opcion_ = new SinRueda();
+  opcion_->setFocusPolicy(Qt::StrongFocus);
+  fila2->addWidget(opcion_, 1);
+  buscar_ = new QToolButton();
+  buscar_->setText(QString::fromUtf8("↻"));
+  buscar_->setAutoRaise(true);
+  connect(buscar_, &QToolButton::clicked, this,
+    [this]() {emit buscarPedido(modoEnPantalla());});
+  fila2->addWidget(buscar_);
+  // Solo en el simulador: la carpeta de donde salen los mundos, para copiar
+  // uno nuevo y pulsar el boton de volver a buscar.
+  mundos_ = new QToolButton();
+  mundos_->setAutoRaise(true);
+  connect(mundos_, &QToolButton::clicked, this, &PanelEnlace::mundosPedido);
+  fila2->addWidget(mundos_);
+  col->addLayout(fila2);
+
+  ayuda_ = new QLabel();
+  ayuda_->setWordWrap(true);
+  ayuda_->setStyleSheet(QLatin1String(kGrisChico));
+  ayuda_->setVisible(false);
+  col->addWidget(ayuda_);
+
+  connect(puerto_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int) {pintarOpciones(); pintarPuerto();});
+  connect(opcion_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int) {
+      const int m = EstadoPuerto::indice(modoEnPantalla());
+      if (opcion_->isEnabled() && m >= 0) {
+        elegida_[m] = opcion_->currentData().toString();
+      }
+      pintarPuerto();
+    });
 
   enlace_ = new QLabel();
   col->addWidget(enlace_);
+
+  // El paso en curso, tal como lo redacta link_manager, y una barra ocupada
+  // mientras algo esta en marcha: el progreso de conectar va aqui, en linea,
+  // y no en un dialogo (D15).
+  detalle_ = new QLabel();
+  detalle_->setWordWrap(true);
+  detalle_->setStyleSheet(QLatin1String(kGrisChico));
+  detalle_->setVisible(false);
+  col->addWidget(detalle_);
+
+  progreso_ = new QProgressBar();
+  progreso_->setRange(0, 0);
+  progreso_->setTextVisible(false);
+  progreso_->setFixedHeight(6);
+  progreso_->setVisible(false);
+  col->addWidget(progreso_);
 
   boton_ = new QLabel();
   boton_->setStyleSheet(QLatin1String(kRojo));
@@ -444,31 +607,283 @@ PanelEnlace::PanelEnlace(const QString & despliegue, const QString & red)
   retraducir();
 }
 
+QString PanelEnlace::nombrePuerto(uint8_t puerto) const
+{
+  const Lado * l = lado(puerto);
+  return l != nullptr ? T(l->nombre) : QString();
+}
+
+uint8_t PanelEnlace::modoEnPantalla() const
+{
+  // Con puerto puesto, el publicado; sin el, el que el operador tiene elegido.
+  if (hay_puerto_ && puerto_estado_.puerto != EstadoPuerto::NINGUNO) {
+    return puerto_estado_.puerto;
+  }
+  return static_cast<uint8_t>(puerto_->currentData().toInt());
+}
+
 void PanelEnlace::actualizar(const Estado & estado)
 {
   ultimo_ = estado;
   hay_estado_ = true;
-
-  enlace_->setText(estado.link_ok ? T("enlace_ok") : T("enlace_no"));
-  enlace_->setStyleSheet(QLatin1String(estado.link_ok ? kVerde : kRojo));
-
   // Se esconde, no se vacia: una etiqueta vacia sigue ocupando su linea y deja
   // un hueco que parece que falta algo. Y solo cuando esta pulsado: una linea
   // que dice "no pulsado" a todas horas es una linea que se deja de leer.
   boton_->setText(T("paro_fisico"));
   boton_->setVisible(estado.estop_hw);
+  marco_->setText(T("marco_activo").arg(QString::fromStdString(estado.active_frame)));
+  // Cerrar depende tambien de si hay movimiento, que llega por aqui.
+  pintarPuerto();
+  pintarEnlace();
+}
 
+void PanelEnlace::actualizarPuerto(const EstadoPuerto & puerto)
+{
+  puerto_estado_ = puerto;
+  hay_puerto_ = true;
+  // Al cerrar un puerto, la primera fila vuelve a la antesala: la eleccion
+  // siguiente es del operador, no un resto de la anterior.
+  if (puerto.puerto != EstadoPuerto::NINGUNO) {
+    tuvo_puerto_ = true;
+  } else if (puerto.fase == EstadoPuerto::SIN_PUERTO && tuvo_puerto_) {
+    tuvo_puerto_ = false;
+    const bool antes = puerto_->blockSignals(true);
+    puerto_->setCurrentIndex(0);
+    puerto_->blockSignals(antes);
+  }
+  pintarPuerto();
+  pintarOpciones();
+  pintarPuerto();
+  pintarEnlace();
+}
+
+void PanelEnlace::pintarPuerto()
+{
+  using P = EstadoPuerto;
+  auto * modelo = qobject_cast<QStandardItemModel *>(puerto_->model());
+  for (int i = 0; i < puerto_->count(); ++i) {
+    const auto p = static_cast<uint8_t>(puerto_->itemData(i).toInt());
+    const int k = P::indice(p);
+    if (k < 0) {
+      puerto_->setItemText(i, T("puerto_seleccionar"));
+      continue;
+    }
+    puerto_->setItemText(i, nombrePuerto(p));
+    const bool disponible = hay_puerto_ && puerto_estado_.disponible[k];
+    if (modelo != nullptr) {
+      auto * item = modelo->item(i);
+      if (item != nullptr) {
+        item->setEnabled(disponible);
+        item->setToolTip(disponible ? QString()
+          : T("puerto_no_disponible").arg(puerto_estado_.motivo[k]));
+      }
+    }
+  }
+  // Con puerto puesto, el desplegable ensena EL PUBLICADO, no el pulsado.
+  if (puerto_estado_.puerto != P::NINGUNO) {
+    const int i = puerto_->findData(static_cast<int>(puerto_estado_.puerto));
+    if (i >= 0 && puerto_->currentIndex() != i) {
+      const bool antes = puerto_->blockSignals(true);
+      puerto_->setCurrentIndex(i);
+      puerto_->blockSignals(antes);
+    }
+  }
+  const bool sin_puerto = hay_puerto_ && puerto_estado_.fase == P::SIN_PUERTO;
+  puerto_->setEnabled(sin_puerto);
+  opcion_->setEnabled(sin_puerto);
+  // Volver a buscar solo tiene sentido con un modo elegido y sin puerto
+  // puesto; fuera de eso se apaga.
+  buscar_->setEnabled(sin_puerto && P::indice(modoEnPantalla()) >= 0);
+  mundos_->setEnabled(sin_puerto);
+  if (!hay_puerto_) {
+    abrir_->setText(T("puerto_abrir"));
+    abrir_->setEnabled(false);
+  } else if (sin_puerto) {
+    abrir_->setText(T("puerto_abrir"));
+    abrir_->setToolTip(T("puerto_abrir_ayuda"));
+    const int k = P::indice(static_cast<uint8_t>(puerto_->currentData().toInt()));
+    // Abrir solo con un modo elegido y disponible y, si se eligio una opcion,
+    // con esa opcion disponible. Sin opcion elegida siempre vale: la de por
+    // defecto la resuelve link_manager.
+    bool vale = (k >= 0) && puerto_estado_.disponible[k];
+    const QString op = opcion_->currentData().toString();
+    if (vale && !op.isEmpty()) {
+      vale = false;
+      for (const auto & o : puerto_estado_.opciones[k]) {
+        if (o.valor == op) {
+          vale = o.disponible;
+        }
+      }
+    }
+    abrir_->setEnabled(vale);
+  } else if (puerto_estado_.fase == P::CERRANDO) {
+    abrir_->setText(T("puerto_cerrando"));
+    abrir_->setEnabled(false);
+  } else {
+    abrir_->setText(T("puerto_cerrar"));
+    abrir_->setToolTip(T("puerto_cerrar_ayuda"));
+    // Conectado y con algo moviendose, link_manager rechaza disconnect ("para
+    // primero"): cerrar no es parar. El boton lo dice apagandose, con lo que
+    // publica /system_state, en vez de dejar pulsar para leer un rechazo.
+    // Perdido o fallido se cierra siempre: no hay nada que ROS vea moverse.
+    const bool moviendo = puerto_estado_.fase == P::CONECTADO && hay_estado_ &&
+      ultimo_.motion_active;
+    abrir_->setEnabled(!moviendo);
+  }
+}
+
+void PanelEnlace::pintarOpciones()
+{
+  using P = EstadoPuerto;
+  const uint8_t m = modoEnPantalla();
+  const int k = P::indice(m);
+  const Lado * l = lado(m);
+  // Sin modo elegido no hay segunda fila que ensenar: la antesala es una
+  // fila sola, y lo demas aparece cuando el operador ha dicho por donde.
+  const bool hay_modo = (l != nullptr);
+  e_opcion_->setVisible(hay_modo);
+  opcion_->setVisible(hay_modo);
+  buscar_->setVisible(hay_modo);
+  mundos_->setVisible(hay_modo && l->carpeta);
+  if (!hay_modo) {
+    ayuda_->setVisible(false);
+    return;
+  }
+  e_opcion_->setText(T(l->opcion));
+  buscar_->setToolTip(T(l->buscar));
+
+  // La lista se rehace entera desde lo publicado. Se bloquean las senales
+  // para que rellenarla no cuente como una eleccion del operador. La primera
+  // entrada es la antesala; que valor toma si se deja asi lo dice la linea
+  // de ayuda, no la entrada.
+  const bool antes = opcion_->blockSignals(true);
+  opcion_->clear();
+  const QString por_defecto = hay_puerto_ ? puerto_estado_.por_defecto[k] : QString();
+  opcion_->addItem(T("puerto_seleccionar"), QString());
+  if (hay_puerto_) {
+    for (const auto & o : puerto_estado_.opciones[k]) {
+      const QString senal = senalTexto(o.senal_dbm);
+      opcion_->addItem(
+        senal.isEmpty() ? o.texto : o.texto + QStringLiteral("   ") + senal, o.valor);
+    }
+    auto * modelo = qobject_cast<QStandardItemModel *>(opcion_->model());
+    if (modelo != nullptr) {
+      for (int i = 1; i < opcion_->count(); ++i) {
+        const auto & o = puerto_estado_.opciones[k][i - 1];
+        auto * item = modelo->item(i);
+        if (item != nullptr) {
+          item->setEnabled(o.disponible);
+          item->setToolTip(o.disponible ? QString() : T("puerto_no_disponible").arg(o.motivo));
+        }
+      }
+    }
+  }
+  // Con puerto puesto se ensena la opcion con la que se abrio; sin el, lo
+  // ultimo que el operador eligio para ese modo, si sigue existiendo.
+  QString mostrar;
+  if (hay_puerto_ && puerto_estado_.puerto != P::NINGUNO) {
+    mostrar = puerto_estado_.opcion_activa;
+  } else {
+    mostrar = elegida_[k];
+  }
+  int i = mostrar.isEmpty() ? 0 : opcion_->findData(mostrar);
+  if (i < 0 && hay_puerto_ && puerto_estado_.puerto != P::NINGUNO) {
+    // Con el puerto puesto se ensena con que se abrio aunque ya no este en
+    // la lista: "(el primero que conteste)" en WiFi sin nadie a la vista.
+    opcion_->addItem(mostrar, mostrar);
+    i = opcion_->count() - 1;
+  }
+  opcion_->setCurrentIndex(i >= 0 ? i : 0);
+  opcion_->blockSignals(antes);
+
+  const bool sin_puerto = hay_puerto_ && puerto_estado_.fase == P::SIN_PUERTO;
+  QString ayuda = hay_puerto_ ? puerto_estado_.ayuda[k] : QString();
+  if (!por_defecto.isEmpty() && !ayuda.contains(por_defecto)) {
+    ayuda = (ayuda.isEmpty() ? QString() : ayuda + QLatin1Char(' '))
+      + T("opcion_sin_elegir").arg(por_defecto);
+  }
+  ayuda_->setText(ayuda);
+  ayuda_->setVisible(sin_puerto && !ayuda.isEmpty());
+}
+
+void PanelEnlace::pintarEnlace()
+{
+  using P = EstadoPuerto;
+  const QString nombre = nombrePuerto(puerto_estado_.puerto);
+  QString texto;
+  const char * estilo = kGris;
+  bool ocupado = false;
+  bool ayuda = false;
+  if (!hay_puerto_) {
+    // Sin /link_state no se sabe nada del puerto: nadie lo publica, y eso
+    // es que falta el sistema, no que falte el brazo.
+    texto = T("sin_sistema");
+    estilo = "color: #6c757d;";
+  } else {
+    switch (puerto_estado_.fase) {
+      case P::SIN_PUERTO:
+        texto = T("enlace_sin_puerto");
+        estilo = kGris;
+        break;
+      case P::CONECTANDO:
+        texto = T("enlace_conectando").arg(nombre);
+        estilo = kAmbar;
+        ocupado = true;
+        break;
+      case P::CONECTADO:
+        if (hay_estado_ && ultimo_.link_ok) {
+          texto = T("enlace_ok");
+          estilo = kVerde;
+        } else {
+          texto = T("enlace_no");
+          estilo = kRojo;
+          ayuda = true;
+        }
+        break;
+      case P::ENLACE_PERDIDO:
+        texto = T("enlace_perdido").arg(nombre);
+        estilo = kRojo;
+        ocupado = true;
+        ayuda = true;
+        break;
+      case P::CERRANDO:
+        texto = T("enlace_cerrando");
+        estilo = kGris;
+        ocupado = true;
+        break;
+      case P::FALLIDO:
+        texto = T("enlace_fallido").arg(nombre);
+        estilo = kRojo;
+        ayuda = true;
+        break;
+      default:
+        break;
+    }
+  }
+  enlace_->setText(texto);
+  enlace_->setStyleSheet(QLatin1String(estilo));
+
+  QString detalle = puerto_estado_.detalle;
+  if (puerto_estado_.fase == P::ENLACE_PERDIDO && puerto_estado_.intento > 0) {
+    detalle = T("enlace_intento")
+      .arg(static_cast<int>(puerto_estado_.intento))
+      .arg(static_cast<int>(puerto_estado_.max_intentos))
+      + QStringLiteral(" · ") + detalle;
+  }
+  detalle_->setText(detalle);
+  detalle_->setVisible(hay_puerto_ && !detalle.isEmpty());
+  progreso_->setVisible(ocupado);
   // Solo cuando falta: unas instrucciones de conexion permanentes son ruido el
   // 99 % del tiempo y dejan de leerse para el 1 % que importa.
   como_->setText(comoConectar());
-  como_->setVisible(!estado.link_ok);
-
-  marco_->setText(T("marco_activo").arg(QString::fromStdString(estado.active_frame)));
+  como_->setVisible(hay_puerto_ && ayuda && !como_->text().isEmpty());
 }
 
 void PanelEnlace::desconectado()
 {
+  // Sin /system_state no se sabe nada: ni del brazo ni del puerto.
   hay_estado_ = false;
+  hay_puerto_ = false;
   retraducir();
 }
 
@@ -487,28 +902,35 @@ void PanelEnlace::edad(double segundos)
 
 QString PanelEnlace::comoConectar() const
 {
-  if (despliegue_ == QLatin1String("sim")) {
-    return T("enlace_como_sim");
+  if (puerto_estado_.fase == EstadoPuerto::FALLIDO) {
+    return T("enlace_como_fallido").arg(nombrePuerto(puerto_estado_.puerto));
   }
-  return T("enlace_como_real").arg(red_);
+  const Lado * l = lado(puerto_estado_.puerto);
+  if (l == nullptr) {
+    return QString();
+  }
+  // Solo el de WiFi lleva hueco: la red en la que tiene que estar este equipo.
+  const QString texto = T(l->como);
+  return texto.contains(QLatin1String("%1")) ? texto.arg(red_) : texto;
 }
 
 void PanelEnlace::retraducir()
 {
   setTitle(T("grupo_enlace"));
-  como_->setText(comoConectar());
+  e_puerto_->setText(T("puerto_conectar_por"));
+  mundos_->setText(T("mundos_boton"));
+  mundos_->setToolTip(T("mundos_ayuda"));
+  pintarPuerto();
+  pintarOpciones();
+  pintarPuerto();
   if (hay_estado_) {
     actualizar(ultimo_);
     return;
   }
-  enlace_->setText(T("sin_conexion"));
-  enlace_->setStyleSheet(QStringLiteral("color: #6c757d;"));
   boton_->setVisible(false);
   marco_->setText(QString());
   edad_->setVisible(false);
-  // Sin estado tampoco se sabe si hay enlace, asi que no se afirma que falte:
-  // se calla hasta que alguien lo diga.
-  como_->setVisible(false);
+  pintarEnlace();
 }
 
 // ----------------------------------------------------------------- alarmas

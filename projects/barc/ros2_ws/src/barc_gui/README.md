@@ -3,8 +3,10 @@
 **BARC** — Bench Arm Remote Control. La interfaz del operador, en C++.
 
 Contra el simulador el programa se llama **BARC Sim**. No está escrito en el
-código: lo dice el parámetro `deployment`, porque este mismo programa es el que
-se lleva al banco.
+código ni en un parámetro: lo dice el puerto que `link_manager` publica en
+`/link_state` (BARC Sim con el simulador, BARC con USB o WiFi), porque este mismo
+programa es el que se lleva al banco y el puerto se elige en marcha, desde el
+panel de enlace.
 
 ## Qué es, y qué no es
 
@@ -110,6 +112,7 @@ dejaría medio panel en el idioma anterior al cambiar.
 | Topic | Para qué |
 |---|---|
 | `/system_state` (enclavado) | modo, permisos, enlace, alarma levantada |
+| `/link_state` (enclavado) | el puerto, su fase y lo que ofrece cada uno (panel de enlace, título, rótulo de la vista) |
 | `/ui/event_log` | el registro |
 | `/active_alarms` (enclavado) | qué condiciones se ven ahora |
 | `/arm_fault` | qué dice el brazo del encoder de una junta |
@@ -119,11 +122,54 @@ dejaría medio panel en el idioma anterior al cambiar.
 
 | Servicio | Para qué |
 |---|---|
-| `/input_router/ui_action` | todo lo que se pide: paro, home, cero, borrar alarma |
+| `/input_router/ui_action` | todo lo que se pide: paro, home, cero, borrar alarma, `connect`/`disconnect`/`rescan` del puerto |
 | `/barc_translator/translate` | el texto de los demás nodos |
 
 `ui_action` responde «despachado», no «hecho»: las llamadas de detrás no se
 esperan. Un éxito significa que la petición salió.
+
+## El panel de enlace
+
+En la pestaña Estado, entre Alarmas y Posición: por dónde se habla con el brazo,
+a qué, y si contesta. Es el panel de conexión de bCNC en **dos niveles**:
+
+| Fila | Qué | Se rellena con |
+|---|---|---|
+| **Conectar por:** | Simulador, USB o WiFi, y el botón Abrir/Cerrar | lo que `link_manager` dice que se puede abrir en esta máquina |
+| **A qué** | el mundo (Simulador), el puerto serie (USB) o el brazo en la red (WiFi), con ↻ para volver a buscar | la lista que `link_manager` encontró: mundos, dispositivos, brazos con su señal |
+
+Se elige, no se escribe: ni rutas, ni IPs, ni baudios. Lo no disponible sale en
+gris con su motivo al pasar el ratón, en las dos filas, porque ver qué falta
+dice qué cable mirar. La primera entrada de cada lista es «-- seleccionar --»:
+en la primera fila no deja abrir; en la segunda vale siempre, y la línea de
+ayuda dice qué se usa entonces (la opción por defecto la resuelve
+`link_manager`, no esta pantalla).
+
+Los dos desplegables son lo **único** que la pantalla compone en local, como
+unas coordenadas antes de mover. Con un puerto puesto enseñan el publicado
+(`active_option`) y se apagan. Abrir manda `connect <modo> [opción]`, Cerrar
+`disconnect` y ↻ `rescan <modo>`, los tres por `ui_action`; el panel no cambia
+por pulsarlos, sino cuando `/link_state` lo dice. Debajo, la fase en su color
+—«Conectando por Simulador...» en ámbar con el paso en curso y una barra ocupada,
+«SIN ENLACE CON EL BRAZO (por X)» con el intento, «Sin respuesta por X»— y lo
+que ya había: el botón físico, el marco, la edad del estado y cómo arreglarlo.
+
+**Carpeta...**, solo en el simulador, abre la carpeta de mundos propios
+(`robotic_arm_external/barc/worlds/`) en el explorador de archivos, para copiar
+un `.sdf` y pulsar ↻. Es lo único del panel que **no pasa por la puerta**: abrir
+una carpeta es cosa del escritorio, no del brazo, y la pantalla lo hace sola con
+`QDesktopServices`, sobre la ruta que `link_manager` publica en la entrada del
+simulador. No deja línea en `/ui/event_log`.
+
+Lo propio de cada puerto en la pantalla —su nombre, su palabra en la puerta, la
+etiqueta de la segunda fila, qué busca ↻, qué hacer si el enlace cae, si lleva
+Carpeta...— está en **una tabla**, al principio de la sección del panel en
+`paneles_estado.cpp`. La aplicación son tres modos de operación en un programa,
+uno por puerto; el resto del panel no pregunta por cuál es. Reordenar la
+pantalla por modo, si hace falta, empieza por esa tabla.
+
+Sin puerto conectado la vista 3D lleva encima el rótulo «sin modelo: no hay
+puerto abierto»: sin él, un visor con la rejilla y nada más parece roto.
 
 ## Parámetros
 
@@ -132,7 +178,6 @@ esperan. Un éxito significa que la petición salió.
 | `action_service` | `/input_router/ui_action` | Por dónde se pide. |
 | `translate_service` | `/barc_translator/translate` | Quién traduce lo ajeno. |
 | `language` | `es` | Con cuál abre. Se cambia en caliente por el menú. |
-| `deployment` | *(vacío)* | `sim` → BARC Sim; otra cosa → BARC. |
 | `arm_network` | `BrazoNet` | La red del brazo, para decir cómo conectarse. |
 | `base_frame` | `base_link` | Desde dónde se mide la punta. |
 | `tcp_frame` | `end_efector` | Y hasta dónde. El día que llegue una pinza, la punta se mueve. |
@@ -181,9 +226,8 @@ encoder sale gris: gris es «sin noticias», y verde afirmaría una comprobació
 que no existe.
 
 **Sin enlace se dice cómo arreglarlo, no se bloquea.** De bloquear ya se encarga
-`mode_manager`. En el brazo real es normal empezar sin enlace, y no pide más
-acción que conectarse a su red y esperar. En el simulador el texto es otro:
-mandar ahí al operador a buscar un WiFi sería mandarle a por algo que no existe.
+`mode_manager`. El texto sigue al puerto puesto: en el simulador mandar al
+operador a buscar un WiFi sería mandarle a por algo que no existe.
 
 **PONER CERO no es reversible.** Siempre poner, nunca quitar. Marcarlo otra vez
 lo redefine, que es lo que se hace de verdad.
@@ -203,7 +247,7 @@ con todo en pie no levanta un segundo sistema.
 A mano:
 
 ```
-ros2 run barc_gui barc_gui --ros-args -p deployment:=sim -p language:=es
+ros2 run barc_gui barc_gui --ros-args -p language:=es
 ```
 
 ## Cómo se compila y se prueba
