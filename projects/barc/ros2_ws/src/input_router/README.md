@@ -72,6 +72,7 @@ model, and the symptom would be a move accepted here and refused below.
 | `route_manager` | `save_waypoint`, `list_routes`, `edit_route`, `set_library_path` |
 | `tool_manager` | `command`, `set_tool` |
 | `system_watchdog` | `simulate_estop_button` |
+| `link_manager` | `set_port`, `disconnect`, `rescan` |
 
 ### The two actions are asked for by RELATIVE name
 
@@ -114,7 +115,7 @@ peripheral cannot do, and would therefore have to reach around this node to do,
 which is the one thing that must not happen. When something is missing, the fix
 is a new action here, not a client somewhere else.
 
-Twenty-four of them. The argument is always one string, because that is what
+Twenty-seven of them. The argument is always one string, because that is what
 `TriggerAction` carries and what a YAML binding in a pad profile can hold —
 hence the `:`-separated forms below rather than typed fields.
 
@@ -194,6 +195,27 @@ the fitted tool does have.
 
 Working the tool by hand is what makes teaching possible: an operator has to be
 able to open the jaws, place the part and close them before saving the point.
+
+### The port
+| Action | Argument | Asks for |
+|--------|----------|----------|
+| `connect` | `sim`, `usb` or `wifi`, then optionally the option: `sim arm_world_cubo.sdf` | `link_manager/set_port`. Empty option = the port's default, which `link_manager` announces in `LinkPort.help`. |
+| `disconnect` | — | `link_manager/disconnect`: close whichever port is open. |
+| `rescan` | `sim` (the default), `usb` or `wifi` | `link_manager/rescan`: look again at what that port offers — the worlds folder, the serial devices, the arms on the network. |
+
+**None of the three looks at a permission**, like the stop: opening or closing a
+port moves nothing, and the one who refuses is `link_manager` — a port already
+open ("cierra el puerto primero"), a port not available on this machine (its
+`unavailable_reason`), a world that does not exist, a disconnect while the arm
+is moving ("para primero"). `SetPort` answers `success` like every other
+service here, so that refusal reaches `/ui/event_log` through the same callback,
+as `link_set_port: ...`, and `link_manager` itself logs it as
+`connect rechazado: ...`. A word that is not a port is refused here, before
+asking anyone: `puerto desconocido: lpt1`.
+
+This node turns the word into a number through one table, `PUERTO_DE`, and
+knows nothing else about ports. What each port needs is `link_manager`'s
+business, one module per port there.
 
 ## Frozen, so nobody goes looking for them
 

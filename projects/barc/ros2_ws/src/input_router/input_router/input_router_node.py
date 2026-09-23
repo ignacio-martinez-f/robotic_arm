@@ -53,11 +53,18 @@ from std_srvs.srv import SetBool, Trigger
 
 from barc.heartbeat import Heartbeat
 from barc_interfaces.action import ExecuteRoute, MoveToPosition
-from barc_interfaces.msg import EventLog, JogStep, SystemState
+from barc_interfaces.msg import EventLog, JogStep, LinkState, SystemState
 from barc_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryPath,
                                 SetWorkSpace, SetZero,
-                                SetMode, SetPlayback, SetReferenceFrame, SetTool,
-                                ToolCommand, TriggerAction)
+                                SetMode, SetPlayback, SetPort, SetReferenceFrame,
+                                SetTool, ToolCommand, TriggerAction)
+
+
+# The word `connect` and `rescan` take, and the port it names. A table and not
+# a chain of ifs: the door turns a word into a number and knows nothing else
+# about ports. What each one needs -- a world, a serial device, an arm on the
+# network -- is link_manager's business, one module per port there.
+PUERTO_DE = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WIFI}
 
 
 # Validated against this pendant with the `joy` package (NOT joy_linux: it
@@ -219,6 +226,16 @@ class InputRouter(Node):
             "sim_button": self.create_client(
                 SetBool, "system_watchdog/simulate_estop_button",
                 callback_group=cb),
+            # The port. Open and close are two services, not a toggle, for
+            # the reason estop and rearm are: a retried call must never close
+            # a port it meant to open. ~/rescan has SetPort's shape with the
+            # option left empty.
+            "link_set_port": self.create_client(SetPort, "link_manager/set_port",
+                                                callback_group=cb),
+            "link_disconnect": self.create_client(Trigger, "link_manager/disconnect",
+                                                  callback_group=cb),
+            "link_rescan": self.create_client(SetPort, "link_manager/rescan",
+                                              callback_group=cb),
         }
 
         # Actions, not services: starting a route or a goal is work with a
@@ -1250,6 +1267,56 @@ class InputRouter(Node):
         req = SetReferenceFrame.Request()
         req.frame_id = argument
         return self._call("set_frame", req)
+
+    # --- the port ---
+    def _act_connect(self, source, argument=""):
+        """Open a port: `sim`, or `sim arm_world_cubo.sdf`.
+
+        The first word is the port and the rest, if any, the option on its
+        second row (a world, a serial device, an arm on the network). Empty is
+        the port's default, which link_manager resolves and announces in
+        LinkPort.help -- this node does not know it and should not.
+
+        No permission is looked at, as with the stop: opening a port moves
+        nothing, and link_manager is who refuses (a port already open, a port
+        not available on this machine, an option that does not exist). Its
+        answer carries `success`, so a refusal reaches /ui/event_log through
+        _call like any other.
+        """
+        partes = argument.split(None, 1)
+        if not partes:
+            return False, "hace falta el puerto: " + ", ".join(PUERTO_DE)
+        modo = partes[0]
+        opcion = partes[1] if len(partes) > 1 else ""
+        if modo.lower() not in PUERTO_DE:
+            return False, f"puerto desconocido: {modo}"
+        req = SetPort.Request()
+        req.port = PUERTO_DE[modo.lower()]
+        req.option = opcion.strip()
+        return self._call("link_set_port", req)
+
+    def _act_disconnect(self, source, argument=""):
+        """Close the port that is open, whichever it is.
+
+        No argument: there is only ever one port open, and link_manager knows
+        which. It refuses while the arm is moving, and says so.
+        """
+        return self._call("link_disconnect", Trigger.Request())
+
+    def _act_rescan(self, source, argument="sim"):
+        """Look again at what a port offers: `rescan sim` (the default).
+
+        The worlds folder, the serial devices, the arms on the network --
+        whatever that port's second row lists. link_manager republishes
+        /link_state only if the list changed.
+        """
+        modo = argument.strip() or "sim"
+        if modo.lower() not in PUERTO_DE:
+            return False, f"puerto desconocido: {modo}"
+        req = SetPort.Request()
+        req.port = PUERTO_DE[modo.lower()]
+        return self._call("link_rescan", req)
+
     def _log(self, level: int, text: str):
         msg = EventLog()
         msg.header.stamp = self.get_clock().now().to_msg()
