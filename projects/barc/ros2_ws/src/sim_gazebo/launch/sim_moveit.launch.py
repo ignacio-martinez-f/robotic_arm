@@ -6,7 +6,12 @@ arm_controller (FollowJointTrajectory) and the arm moves in physics.
 
   ros2 launch sim_gazebo sim_moveit.launch.py                       # GUI + RViz
   ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
-        gz_args:="-s -r -v1 arm_world.sdf"                              # headless
+        gz_args:="-s -r -v1"                                        # headless
+  ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
+        gz_args:="-s -r -v1" world:=my_world.sdf                    # another world
+
+`world` is handed down to gazebo.launch.py, which appends it to gz_args and
+looks bare names up in sim_gazebo/worlds and robotic_arm_external/barc/worlds.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -22,6 +27,7 @@ def generate_launch_description():
     use_sim_time = {"use_sim_time": True}
     start_rviz = LaunchConfiguration("rviz")
     gz_args = LaunchConfiguration("gz_args")
+    world = LaunchConfiguration("world")
 
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="arm_moveit_config")
@@ -36,7 +42,7 @@ def generate_launch_description():
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([FindPackageShare("sim_gazebo"), "launch", "gazebo.launch.py"])),
-        launch_arguments={"gz_args": gz_args}.items(),
+        launch_arguments={"gz_args": gz_args, "world": world}.items(),
     )
 
     # 2) move_group (planning); talks FollowJointTrajectory to the Gazebo arm_controller
@@ -65,12 +71,15 @@ def generate_launch_description():
         DeclareLaunchArgument("rviz", default_value="true", description="Open RViz MotionPlanning"),
         # The --gui-config must be spelled out here, not only in gazebo.launch.py:
         # this file declares its own gz_args and passes it into the include, so
-        # its default is the one that wins.
+        # its default is the one that wins. The same goes for world.
+        DeclareLaunchArgument("world", default_value="arm_world.sdf",
+                              description="World file: a bare name from sim_gazebo/worlds or "
+                                          "robotic_arm_external/barc/worlds, or a path"),
         DeclareLaunchArgument("gz_args", default_value=[
                                   "-r -v4 --gui-config ",
                                   PathJoinSubstitution([FindPackageShare("sim_gazebo"),
-                                                        "config", "gui.config"]),
-                                  " arm_world.sdf"],
-                              description="Gazebo args; '-s -r -v1 arm_world.sdf' for headless"),
+                                                        "config", "gui.config"])],
+                              description="Gazebo args without the world; '-s -r -v1' for "
+                                          "headless"),
         gazebo, move_group, rviz,
     ])

@@ -1,12 +1,19 @@
 """Spawn the arm in Gazebo Harmonic with gz_ros2_control.
 
-Brings up Gazebo (empty world), robot_state_publisher (sim time), the arm
-entity, a /clock bridge, and the joint_state_broadcaster + arm_controller.
+Brings up Gazebo (the world named by the `world` argument, arm_world.sdf by
+default), robot_state_publisher (sim time), the arm entity, a /clock bridge,
+and the joint_state_broadcaster + arm_controller.
 The robot_description is the simulation assembly (arm.gazebo.xacro), which
 pulls the shared model from arm_description and adds the Gazebo layer.
+
+The world is its own argument, not the tail of gz_args, so that whoever opens
+the simulator port can pick one without having to rewrite the rest of the
+Gazebo command line. Bare names are looked up in this package's worlds/ and in
+robotic_arm_external/barc/worlds/, the operator's own worlds, outside git.
 """
 import os
 from ament_index_python.packages import get_package_share_directory
+from barc.rutas import external_path
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             RegisterEventHandler, SetEnvironmentVariable)
@@ -27,14 +34,27 @@ def generate_launch_description():
 
     start_rviz = LaunchConfiguration("gz_rviz")
     gz_args = LaunchConfiguration("gz_args")
+    world = LaunchConfiguration("world")
+
+    # The operator's own worlds live out of git, beside the repo, like the
+    # routes and the tool library. Created here when missing, so the first
+    # launch on a fresh clone leaves behind the folder where a world goes
+    # instead of a path that points at nothing.
+    external_worlds = external_path("barc", "worlds")
+    os.makedirs(external_worlds, exist_ok=True)
 
     # Gazebo resolves package:// (model://) mesh URIs via GZ_SIM_RESOURCE_PATH.
     # The meshes live in arm_description, so point it at that package's share parent.
+    # The two worlds/ folders ride on the same variable, so `world` can be a
+    # bare file name. This package's goes first: the stock arm_world.sdf is
+    # the one that answers to that name even if a copy sits in the external
+    # folder.
     set_resource_path = SetEnvironmentVariable(
         "GZ_SIM_RESOURCE_PATH",
         os.pathsep.join([
             os.path.dirname(get_package_share_directory("arm_description")),
             os.path.join(get_package_share_directory("sim_gazebo"), "worlds"),
+            external_worlds,
             os.environ.get("GZ_SIM_RESOURCE_PATH", ""),
         ]))
 
@@ -48,7 +68,10 @@ def generate_launch_description():
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([ros_gz_sim, "launch", "gz_sim.launch.py"])),
-        launch_arguments={"gz_args": gz_args}.items(),
+        # The world goes last: gz sim takes its LAST positional argument as
+        # the world, so an older call that still ends gz_args in a world name
+        # gets this one instead, and with the default it is the same file.
+        launch_arguments={"gz_args": [gz_args, " ", world]}.items(),
     )
     rsp = Node(package="robot_state_publisher", executable="robot_state_publisher",
                output="screen", parameters=[robot_description])
@@ -74,12 +97,16 @@ def generate_launch_description():
         # Our own world (sim_gazebo/worlds/arm_world.sdf), not the stock
         # empty.sdf: its lighting is controlled, so model colours keep their
         # saturation and the look does not depend on the installed Gazebo.
-        # GZ_SIM_RESOURCE_PATH below already covers this package's share dir.
+        # GZ_SIM_RESOURCE_PATH above already covers this package's share dir
+        # and the external worlds folder.
+        DeclareLaunchArgument("world", default_value="arm_world.sdf",
+                              description="World file: a bare name from sim_gazebo/worlds or "
+                                          "robotic_arm_external/barc/worlds, or a path"),
         DeclareLaunchArgument("gz_args", default_value=[
                                   "-r -v4 --gui-config ",
-                                  PathJoinSubstitution([sim_pkg, "config", "gui.config"]),
-                                  " arm_world.sdf"],
-                              description="Gazebo args; use '-s -r -v1 arm_world.sdf' for headless"),
+                                  PathJoinSubstitution([sim_pkg, "config", "gui.config"])],
+                              description="Gazebo args without the world; use '-s -r -v1' "
+                                          "for headless"),
         gazebo, rsp, clock_bridge, spawn,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[jsb])),
         RegisterEventHandler(OnProcessExit(target_action=jsb, on_exit=[arm_ctrl])),

@@ -26,8 +26,15 @@ Full simulator, physics and planning together:
 ```
 ros2 launch sim_gazebo sim_moveit.launch.py                       # Gazebo window + RViz
 ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
-     gz_args:="-s -r -v1 arm_world.sdf"                           # headless
+     gz_args:="-s -r -v1"                                         # headless
+ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
+     gz_args:="-s -r -v1" world:=my_world.sdf                     # another world
 ```
+The world is its own argument, `world` (default `arm_world.sdf`), appended by
+`gazebo.launch.py` after `gz_args`; `gz_args` no longer names it. A bare name
+is looked up in this package's `worlds/` and then in
+`robotic_arm_external/barc/worlds/`, the operator's own worlds out of git,
+which the launch file creates if it is missing.
 Headless is the usual one: `launch_barc.sh` runs that second form unless
 asked with `--con-ventana`, because the server without a window costs
 noticeably less machine and the scene can be opened afterwards with
@@ -38,7 +45,7 @@ Gazebo on its own, with no MoveIt (model, controllers and physics only):
 ```
 ros2 launch sim_gazebo gazebo.launch.py                                     # Gazebo window
 ros2 launch sim_gazebo gazebo.launch.py gz_rviz:=true                       # + RViz
-ros2 launch sim_gazebo gazebo.launch.py gz_args:="-s -r -v1 arm_world.sdf"  # headless
+ros2 launch sim_gazebo gazebo.launch.py gz_args:="-s -r -v1"                # headless
 ```
 
 ### Commanding a pose, with nothing above Gazebo
@@ -133,9 +140,9 @@ same STL files, so a route that skips this launch file — spawning into a
 hand-started `gz sim`, or a world that embeds the model — gives an arm with no
 geometry at all rather than a degraded one.
 
-The same variable also carries this package's `worlds/` directory, which is why
-every `gz_args` above can name the world as a bare `arm_world.sdf` instead of a
-path. Reproduce that route by hand, without this launch file, and the bare
-world name stops resolving too. Exporting the variable yourself before
-launching takes nothing away, though: the launch file appends whatever you had
-set to its own two entries rather than replacing it.
+The same variable also carries this package's `worlds/` directory and
+`robotic_arm_external/barc/worlds/`, which is why `world` can name the world as
+a bare `arm_world.sdf` instead of a path. Reproduce that route by hand, without
+this launch file, and the bare world name stops resolving too. Exporting the
+variable yourself before launching takes nothing away, though: the launch file
+appends whatever you had set to its own three entries rather than replacing it.
