@@ -50,14 +50,19 @@ ladder on any rung, and a stack that hangs cannot hang this node.
 PHASES (LinkState.PHASE_*)
   NO_PORT        nobody chose; rescans every rescan_period s while here
   CONNECTING     stack coming up -> ready -> clock restart -> both clock
-                 nodes beating again -> CONNECTED
+                 nodes beating again -> CONNECTED. The clock restart is run
+                 up to CLOCK_TRIES times while the script hears no /clock
+                 (exit 3, nothing touched), saying so in `detail`
   CONNECTED      stack up and /link_ok true
   LINK_LOST      port still chosen, working its way back (D12):
                    1. wait `grace`; /link_ok back -> CONNECTED, nothing touched
                    2. diagnose: processes alive and silent -> keep waiting
                       (paused simulator); a dead piece -> relaunch that piece
                       (the clock source: whole stack plus clock restart)
-                   3. attempt++, waiting grace x attempt between attempts
+                   3. attempt++, waiting grace x attempt between attempts;
+                      a stack that is back on a clock nobody moved to yet
+                      (its clock restart failed) is not CONNECTED: the
+                      clock restart again is the next attempt (E-20)
                    4. FAILED at max_attempts or give_up_after
   DISCONNECTING  port already NONE (D13.1); the port's name goes in detail
   FAILED         port still chosen, stack left up, no more attempts; a late
@@ -123,9 +128,23 @@ LINK_OK_MAX_AGE = 2.0
 # After restart_clock_nodes.sh exits 0, how long both clock nodes get to beat.
 BEATS_TIMEOUT = 30.0
 
-CLOCK_FAIL = ("no se pudo ajustar el reloj de los nodos de movimiento; "
-              "mira /tmp/arm_launch.log")
+# Every failure of the clock step starts with CLOCK_FAIL and then says why:
+# the operator reads the reason in `detail`, not just "look at the log".
+# _fail recognises a clock failure by this prefix.
+CLOCK_FAIL = "no se pudo ajustar el reloj de los nodos de movimiento"
 CLOCK_DETAIL = "ajustando el reloj de los nodos de movimiento"
+
+# restart_clock_nodes.sh exit codes that mean something to the node.
+CLOCK_RC_NO_CLOCK = 3         # heard no /clock in its window; touched nothing
+CLOCK_WHY_NO_CLOCK = "nadie publica /clock"
+
+# How many times C3 runs restart_clock_nodes.sh when it answers 3 before the
+# step fails (E-01). The script already waits up to 30 s for a /clock message;
+# asking again covers a bridge that comes up late or a discovery that did
+# not happen in that window, both seen with the stack healthy. Exit 3 touches
+# nothing, so asking again is harmless. Any other failure is not retried:
+# the nodes were killed and did not come back, and that is for the log.
+CLOCK_TRIES = 3
 
 # Steps of a bring-up, shared by CONNECTING and by a full relaunch in
 # LINK_LOST: [down ->] up -> ready -> clock -> beats.
@@ -186,6 +205,9 @@ class LinkManager(Node):
         self._clock_proc = None       # restart_clock_nodes.sh
         self._part = None             # the relaunch of a 'part' piece
         self._clock_pending = False   # a new /clock was born and nobody moved
+        self._clock_try = 0           # runs of C3 for this /clock (CLOCK_TRIES)
+        self._clock_why = ""          # why the last run of C3 did not do it
+        self._clock_failed = ""       # the text of the last failed C3
         self._wait_clock_nodes = False
         self._had_tool = False
         self._recovering = False      # DONE means "enlace recuperado"
@@ -444,6 +466,8 @@ class LinkManager(Node):
     def _start_up(self):
         self._up = self._stack.up(self._option)
         self._clock_pending = True
+        self._clock_try = 0
+        self._clock_why = self._clock_failed = ""
         self._step, self._step_at = "up", time.monotonic()
 
     # ================================================================ closing
@@ -567,20 +591,40 @@ class LinkManager(Node):
                     return RUNNING
             if not self._clock_pending:
                 return DONE
-            # C3: the clock nodes restart on this port's clock.
+            # C3: the clock nodes restart on this port's clock. Every run
+            # tells the watchdog again: a retry comes up to 30 s after the
+            # last warning, near the end of its restart window.
+            self._clock_try += 1
             self._had_tool = "tool_manager" in self.get_node_names()
             self._expect_restart()
             self._clock_proc = procesos.lanzar([self._restart_cmd, s.clock])
             self._step, self._step_at = "clock", now
-            self._set(detail=CLOCK_DETAIL)
+            self._set(detail=self._clock_detail())
             return RUNNING
         if self._step == "clock":
             rc = self._clock_proc.poll()
             if rc is None:
                 return RUNNING
             self._clock_proc = None
+            if rc == CLOCK_RC_NO_CLOCK:
+                # Retryable (E-01): nothing was touched, and a /clock that
+                # was not heard may still be heard. Back to "ready", which
+                # checks the stack again and runs C3 once more.
+                self._clock_why = CLOCK_WHY_NO_CLOCK
+                if self._clock_try < CLOCK_TRIES:
+                    self._event(EventLog.LEVEL_WARN, "reloj: %s, intento %d de "
+                                "%d; lo pido otra vez" % (
+                                    CLOCK_WHY_NO_CLOCK, self._clock_try,
+                                    CLOCK_TRIES))
+                    self._step, self._step_at = "ready", now
+                    return RUNNING
+                return self._clock_fail("%s (%d intentos)" % (
+                    CLOCK_WHY_NO_CLOCK, self._clock_try))
             if rc != 0:
-                return CLOCK_FAIL
+                self._clock_why = ("motion_controller o tool_manager no "
+                                   "arrancaron (salida %d); mira "
+                                   "/tmp/arm_launch.log" % rc)
+                return self._clock_fail(self._clock_why)
             self._step, self._step_at = "beats", now
         if self._step == "beats":
             need = ["motion_controller"] + (["tool_manager"]
@@ -588,11 +632,33 @@ class LinkManager(Node):
             if all(self._beat_at.get(n, 0.0) > self._step_at for n in need):
                 self._clock_pending = False
                 self._wait_clock_nodes = False
+                self._clock_try = 0
+                self._clock_why = self._clock_failed = ""
                 return DONE
             if now - self._step_at > BEATS_TIMEOUT:
-                return CLOCK_FAIL
+                missing = [n for n in need
+                           if self._beat_at.get(n, 0.0) <= self._step_at]
+                self._clock_why = ("sin latido de %s tras el reinicio"
+                                   % " ni de ".join(missing))
+                return self._clock_fail(self._clock_why)
             return RUNNING
         return RUNNING
+
+    def _clock_fail(self, why):
+        """The text of a failed clock step: CLOCK_FAIL and the reason.
+
+        Kept too: if the ladder gives up later on this same /clock, FAILED
+        says this, and not a shorter version of it.
+        """
+        self._clock_failed = "%s: %s" % (CLOCK_FAIL, why)
+        return self._clock_failed
+
+    def _clock_detail(self):
+        """`detail` while C3 runs: which run, and why the one before failed."""
+        if self._clock_try <= 1 or not self._clock_why:
+            return CLOCK_DETAIL
+        return "reloj: %s, intento %d de %d" % (
+            self._clock_why, self._clock_try, CLOCK_TRIES)
 
     def _connecting_detail(self):
         s = self._stack
@@ -605,7 +671,7 @@ class LinkManager(Node):
                 return "esperando /joint_states"
             if self._wait_clock_nodes:
                 return "esperando a motion_controller y tool_manager"
-        return CLOCK_DETAIL
+        return self._clock_detail()
 
     def _tick_connecting(self, now):
         r = self._bringup(now)
@@ -631,8 +697,9 @@ class LinkManager(Node):
         # What gives up is the attempt, not the listening (D13.6)... except
         # when what failed was the clock restart itself: the stack is fine and
         # "arriving late" would be true at once, and listening would turn into
-        # retrying from FAILED, which the ladder never does.
-        self._listen = text != CLOCK_FAIL
+        # retrying from FAILED, which the ladder never does. The retries of
+        # the clock step happen BEFORE this (CLOCK_TRIES), not after it.
+        self._listen = not text.startswith(CLOCK_FAIL)
         self._event(EventLog.LEVEL_ERROR, text)
         self._set(phase=LinkState.PHASE_FAILED, detail=text)
 
@@ -707,7 +774,14 @@ class LinkManager(Node):
                     self._repair(now, kind, detail, action)
                 return
             if self._link() and s.ready(self):
-                self._connected()
+                if self._clock_pending:
+                    # E-20: the stack is back but its /clock is new and the
+                    # clock nodes never moved to it (C3 failed after a
+                    # relaunch). That is not "enlace recuperado": it is C3
+                    # again, as one more attempt of the ladder.
+                    self._clock_attempt(now)
+                else:
+                    self._connected()
                 return
             if now < self._wait_until:
                 return
@@ -729,7 +803,12 @@ class LinkManager(Node):
                 self._repair(now, kind, detail, action)
             elif kind == "ok" and s.ready(self) and self._link():
                 self._part = None
-                self._connected()
+                if self._clock_pending:
+                    # Same as in "wait" (E-20); the attempt was already
+                    # counted by the repair of the piece.
+                    self._rerun_clock(now)
+                else:
+                    self._connected()
             elif ((self._part is not None and self._part.poll() is not None)
                   or now - self._step_at > self._stack_timeout):
                 self._part = None
@@ -743,6 +822,26 @@ class LinkManager(Node):
                 self._event(EventLog.LEVEL_WARN, r)
                 self._step = "wait"
                 self._wait_until = now + s.grace * self._attempt
+                self._set(detail=r)
+
+    def _clock_attempt(self, now):
+        """E-20: one more attempt of the ladder, to run C3 again."""
+        if now < self._wait_until:
+            return
+        if self._exhausted(now):
+            self._fail(self._clock_failed or self._clock_fail(
+                "la pila volvió y el reloj no se movió"))
+            return
+        attempt = self._attempt + 1
+        self._event(EventLog.LEVEL_WARN, "intento %d de %d: %s de nuevo"
+                    % (attempt, self._max_attempts, CLOCK_DETAIL))
+        self._rerun_clock(now, attempt)
+
+    def _rerun_clock(self, now, attempt=None):
+        """Back to "ready" with a fresh count of CLOCK_TRIES: C3 again."""
+        self._clock_try = 0
+        self._step, self._step_at = "ready", now
+        self._set(attempt=attempt, detail=CLOCK_DETAIL)
 
     # ---------------------------------------------------------------- failed
     def _tick_failed(self, now):

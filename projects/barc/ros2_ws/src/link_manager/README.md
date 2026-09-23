@@ -85,8 +85,8 @@ existe el mundo X`; `para primero` and `no hay puerto abierto` for
 ```
 NO_PORT --set_port--> CONNECTING --stack up, /link_ok, clock nodes back--> CONNECTED
                           |                                                  |
-                          +--stack never came up--> FAILED     /link_ok lost or a piece died
-                                                      ^                      v
+                          +--stack never came up,--> FAILED    /link_ok lost or a piece died
+                             or C3 spent its tries    ^                      v
                                                       +--- ladder spent -- LINK_LOST
 any phase but NO_PORT --disconnect--> DISCONNECTING (port already NONE) --> NO_PORT
 ```
@@ -99,6 +99,23 @@ again: `CONNECTED`. If the stack does not come up within `stack_timeout`:
 `FAILED` "el simulador no levantó; mira /tmp/arm_launch.log", port still set,
 whatever came up left up. With `initial_port` the stack starts at birth and
 the clock restart waits until `motion_controller` and `tool_manager` exist.
+
+**The clock restart (C3) is retried when nobody is heard on `/clock`.**
+`restart_clock_nodes.sh sim` waits for a `/clock` MESSAGE before touching
+anything (up to 3 x 10 s) and exits 3, having touched nothing, if none
+arrives. It used to count publishers with `ros2 topic info --spin-time 3`,
+which said 0 in 2 of 12 checks with `/clock` published, and that was a
+`FAILED` with a healthy stack and no way back but Cerrar and Abrir (E-01 of
+the selector audit). Exit 3 is now retryable: C3 runs up to 3 times
+(`CLOCK_TRIES`), telling the watchdog again each time, and `detail` says why
+and which run it is ("reloj: nadie publica /clock, intento 2 de 3"). Only
+when they are spent does it fail, with the reason after the fixed prefix:
+"no se pudo ajustar el reloj de los nodos de movimiento: nadie publica
+/clock (3 intentos)". The other failures of C3 are not retried — the nodes
+were killed and did not come back ("... no arrancaron (salida 1); mira
+/tmp/arm_launch.log"), or came back and do not beat ("... sin latido de
+motion_controller tras el reinicio") — and none of them is listened for
+from `FAILED`: the stack is fine, so "arriving late" would be true at once.
 
 **Closing** (P1-P4): `DISCONNECTING` with `port` = NONE and "cerrando el
 puerto SIM" in `detail`; `expect_restart`; `sim_stack.sh down`;
@@ -118,10 +135,15 @@ is refused.
    `restart_clock_nodes.sh sim` — a new `/clock` is born. A dead process is
    repaired at once: waiting does not bring it back.
 3. **Count the attempt** ("intento N de M: ..."), waiting grace x attempt
-   between attempts.
+   between attempts. A relaunched Gazebo whose clock restart failed is back
+   with a `/clock` the clock nodes never moved to: when `/link_ok` returns
+   that is NOT "enlace recuperado" but one more attempt, which runs C3 again
+   (E-20). Only a C3 that ends well goes to `CONNECTED`.
 4. **Give up** at `max_attempts` or `give_up_after`: `FAILED` "sin respuesta
-   por SIM; cierra el puerto y prueba otro", stack left up. A late `/link_ok`
-   still counts and goes to `CONNECTED`; there are no retries from `FAILED`.
+   por SIM; cierra el puerto y prueba otro", stack left up — or, if what is
+   missing is the clock restart, the clock failure with its reason. A late
+   `/link_ok` still counts and goes to `CONNECTED`; there are no retries from
+   `FAILED`.
 
 The ladder never moves the arm: an emergency stop latched when the link was
 lost stays latched underneath and shows again on reconnecting.
