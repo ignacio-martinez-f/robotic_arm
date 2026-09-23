@@ -506,11 +506,11 @@ class SystemWatchdog(Node):
         # but saying HALT keeps the reported state honest.
         #
         # AND LOSING AN OPTIONAL NODE ONLY WARNS. It holds no privilege over the
-        # arm: a screen or a pendant that goes away takes nothing with it, and
-        # `sim_gui` says so in its own first paragraph -- closing that window
-        # stops nothing. Blocking on it made closing the GUI leave the arm
-        # refusing every command, which is both a lie about the danger and the
-        # fastest way to teach an operator that alarms are noise. It is still
+        # arm: a screen or a pendant that goes away takes nothing with it --
+        # closing the interface's window stops nothing. Blocking on it made
+        # closing the GUI leave the arm refusing every command, which is both
+        # a lie about the danger and the fastest way to teach an operator that
+        # alarms are noise. It is still
         # reported, with the same detail, so the disappearance is never silent.
         restart = "reinicia la capa de aplicacion"
         if self._restart_hint:

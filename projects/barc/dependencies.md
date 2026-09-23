@@ -104,7 +104,6 @@ a path when the package is there and fails loudly when it is not.
 | `rviz_default_plugins` | the displays that view creates **by name** at runtime: `Grid`, `RobotModel`, `TF`, `Axes`, plus the `MoveCamera` tool and the `Orbit` view. Nothing links against it, so if it is missing the build still succeeds and the 3D pane just comes up empty | `ros-jazzy-rviz-default-plugins` | `ros2 pkg prefix rviz_default_plugins` |
 | `rviz2` | only for `arm_description/launch/display.launch.py` (the URDF viewer, no physics) and for `sim_moveit.launch.py rviz:=true`. The launcher runs with `rviz:=false` | `ros-jazzy-rviz2` | `ros2 pkg prefix rviz2` |
 | `joint_state_publisher_gui` | the sliders in that same `display.launch.py`. Not used by the simulator proper | `ros-jazzy-joint-state-publisher-gui` | `ros2 pkg prefix joint_state_publisher_gui` |
-| PyQt5 | `sim_gui`, the older Python interface, for as long as it stays in the tree (`--gui-vieja`). `barc_gui` does not use it | `python3-pyqt5` | `python3 -c "import PyQt5.QtWidgets"` |
 | NumPy | `motion_controller` and nowhere else: pose and quaternion arithmetic | `python3-numpy` | `python3 -c "import numpy"` |
 | PyYAML | every file the operator edits is YAML — `route_manager` (the routes), `tool_manager` (`tools.yaml`), `gamepad_driver` (`controller_profiles.yaml`) | `python3-yaml` | `python3 -c "import yaml"` |
 | colcon | the workspace is built with `colcon build --symlink-install` | `python3-colcon-common-extensions` | `command -v colcon` |
@@ -591,13 +590,12 @@ that, and the `cd` is here for the same reason as in step 4: the path is
 relative to the repo root.
 
 `launch_barc.sh` starts nothing that is already up and kills nothing, ever
-— `stop.sh` is the only thing that brings the *system* down. `stop_gui.sh` is
-the other half of that: it closes the interface and its translator and leaves
-Gazebo, MoveIt and the application layer running, because closing a screen does
-not stop an arm. It is what the interface runs when you close its window and
-answer "only the interface" — the launcher hands both scripts to the GUI as its
-`stop_command` and `stop_gui_command` parameters, and the dialog offers exactly
-the ones it was given. Run `--ayuda` for the whole list of options.
+— `stop.sh` is the only thing that brings the *system* down. It is what the
+interface runs when you close its window and answer "the whole system" — the
+launcher hands it to the GUI as its `stop_command` parameter. Answering "only
+this window" closes the interface and leaves Gazebo, MoveIt and the application
+layer running, because closing a screen does not stop an arm. Run `--ayuda` for
+the whole list of options.
 
 Read `stop.sh`'s header before running it on a machine with other ROS
 workspaces alive: nodes from this workspace are matched by their install path,

@@ -1024,8 +1024,7 @@ void Ventana::soltarRecursos()
 void Ventana::closeEvent(QCloseEvent * evento)
 {
   const QString parar = puente_->ordenParar();
-  const QString parar_gui = puente_->ordenPararGui();
-  if (parar.isEmpty() && parar_gui.isEmpty()) {
+  if (parar.isEmpty()) {
     // La instalacion no ha dicho como se apaga. Se cierra la ventana y ya:
     // adivinar como bajar un sistema es peor que no ofrecerlo.
     soltarRecursos();
@@ -1048,14 +1047,10 @@ void Ventana::closeEvent(QCloseEvent * evento)
   aviso.setInformativeText(
     QStringLiteral("%1\n\n%2").arg(T("salir_todo_que"), T("salir_solo_que")));
 
-  QAbstractButton * b_todo = nullptr;
-  QAbstractButton * b_gui = nullptr;
-  if (!parar.isEmpty()) {
-    b_todo = aviso.addButton(T("salir_todo"), QMessageBox::AcceptRole);
-  }
-  if (!parar_gui.isEmpty()) {
-    b_gui = aviso.addButton(T("salir_solo"), QMessageBox::DestructiveRole);
-  }
+  // "Solo esta ventana" no necesita guion: cerrar la ventana termina este
+  // proceso y nada mas. El resto del sistema no depende de ella.
+  auto * b_todo = aviso.addButton(T("salir_todo"), QMessageBox::AcceptRole);
+  auto * b_gui = aviso.addButton(T("salir_solo"), QMessageBox::DestructiveRole);
   auto * cancelar = aviso.addButton(T("salir_cancelar"), QMessageBox::RejectRole);
   // El foco arranca en Cancelar: la opcion habitual es cerrar todo, pero
   // habitual no quiere decir que la dispare un Enter que iba a otra cosa.
@@ -1069,7 +1064,6 @@ void Ventana::closeEvent(QCloseEvent * evento)
     evento->accept();
   } else if (pulsado == b_gui) {
     soltarRecursos();
-    lanzarDesapegado(parar_gui);
     evento->accept();
   } else {
     evento->ignore();

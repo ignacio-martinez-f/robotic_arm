@@ -1,4 +1,5 @@
-// Generado desde sim_gui/textos.py por convertir_textos.py.
+// Generado en su dia desde el catalogo de la interfaz de Python, ya retirada,
+// por convertir_textos.py.
 // Revisar la conversion de huecos, no la transcripcion.
 
 #include "barc_gui/textos.hpp"
@@ -632,8 +633,8 @@ const std::map<std::string, Entrada> & tabla()
       {QStringLiteral("Solo esta ventana"),
        QStringLiteral("This window only")}},
     {"salir_solo_que",
-      {QStringLiteral("El brazo y el resto del sistema siguen en marcha. Se cierra tambien el traductor, que hoy solo sirve a esta ventana."),
-       QStringLiteral("The arm and the rest of the system keep running. The translator closes too: today it serves only this window.")}},
+      {QStringLiteral("El brazo y el resto del sistema siguen en marcha."),
+       QStringLiteral("The arm and the rest of the system keep running.")}},
     {"salir_cancelar",
       {QStringLiteral("Cancelar"),
        QStringLiteral("Cancel")}},

@@ -73,9 +73,6 @@ PREGUNTAR=1
 # con su motivo, que es el mismo que daria al pedirlo desde la interfaz.
 PUERTO_INICIAL=""
 OPCION_INICIAL=""
-# Cual de las dos interfaces se abre. Vacio: barc_gui, la de C++, que es la que
-# empotra la vista 3D. sim_gui sigue disponible mientras siga en el arbol.
-GUI_VIEJA=""
 
 ayuda() {
     echo "uso: $(basename "$0") [opciones]"
@@ -85,7 +82,6 @@ ayuda() {
     echo "                                         (sin esto no se conecta a nada)"
     echo "  --sin-rutas                            no levantar route_manager"
     echo "  --sin-herramienta                      no levantar tool_manager"
-    echo "  --gui-vieja                            sim_gui (Python) en vez de barc_gui"
     echo "  --estado                               solo decir que hay en pie"
     echo "  --ayuda"
     echo ""
@@ -135,7 +131,6 @@ while [ $# -gt 0 ]; do
             echo "$1 ya no existe: el lanzador no sube Gazebo. La ventana se abre con"
             echo "   $SCRIPT_DIR/gazebo_gui.sh  (o el menu Extras de la interfaz)"
             exit 1 ;;
-        --gui-vieja)       GUI_VIEJA=1; QUIERO_GUI=1; PREGUNTAR="" ;;
         --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
         --ayuda|-h)        ayuda; exit 0 ;;
         *) echo "argumento no reconocido: $1  (prueba --ayuda)"; exit 1 ;;
@@ -181,7 +176,7 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 # link_manager es nucleo desde que el lanzador le delega la conexion: sin el
 # nadie abre un puerto.
 NODOS_APP='mode_manager link_manager motion_controller input_router'
-NODOS_OPC="route_manager tool_manager gamepad_driver barc_gui sim_gui barc_translator"
+NODOS_OPC="route_manager tool_manager gamepad_driver barc_gui barc_translator"
 
 # Lo que dice /link_state, en tres variables: ENLACE_PUERTO (SIM, USB, WIFI o
 # vacio sin puerto), ENLACE_FASE (NO_PORT, CONNECTING...) y ENLACE_DETALLE.
@@ -355,14 +350,7 @@ if [ -n "$QUIERO_GUI" ]; then
     # quiera la interfaz en ingles pone ARM_LANG=en en su perfil y se acabo.
     # Tambien se cambia en caliente desde el menu; esto solo decide con cual
     # abre.
-    # Dos interfaces mientras sim_gui siga en el arbol. La de por defecto es
-    # barc_gui: tiene los mismos paneles y ademas la vista 3D dentro de la
-    # ventana, que es lo que sim_gui no podia hacer desde Python.
-    if [ -z "$GUI_VIEJA" ]; then
-        levantar barc_gui "interfaz (C++)" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
-    else
-        levantar sim_gui "interfaz" 3 -- ros2 run sim_gui sim_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p deployment:=sim -p stop_command:="$SCRIPT_DIR/stop.sh" -p stop_gui_command:="$SCRIPT_DIR/stop_gui.sh"
-    fi
+    levantar barc_gui "interfaz" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
 fi
 
 # ---------------------------------------------------------------- recuento

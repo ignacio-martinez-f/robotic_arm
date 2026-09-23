@@ -53,7 +53,7 @@ and the MATLAB sizing study use, not a copy of it.
 |---|---|
 | **`mode_manager` authorises, and never commands** | It publishes `/system_state`: what is allowed right now. It has no publisher and no client that can cause motion. |
 | **`motion_controller` is the only node that moves the arm** | It is the only holder of a `FollowJointTrajectory`, `MoveGroup` or `MoveGroupSequence` client anywhere in the workspace. |
-| **`input_router` is the only door an operator command comes through** | The only client a peripheral holds that can reach the system is `TriggerAction` on `/input_router/ui_action`. Neither GUI nor the pad knows `mode_manager` or `motion_controller` exists. |
+| **`input_router` is the only door an operator command comes through** | The only client a peripheral holds that can reach the system is `TriggerAction` on `/input_router/ui_action`. Neither the GUI nor the pad knows `mode_manager` or `motion_controller` exists. |
 
 Each row is one grep, run from `projects/barc/ros2_ws/src`:
 
@@ -66,10 +66,10 @@ grep -n 'create_client\|ActionClient' mode_manager/mode_manager/mode_manager_nod
 grep -rn 'ActionClient(' --include='*.py' --include='*.cpp' . \
   | grep -v __pycache__ | grep 'MoveGroup\|FollowJointTrajectory'
 
-# row 3: five hits. Three are TriggerAction; the other two are Translate,
+# row 3: three hits. Two are TriggerAction; the third is Translate,
 # to barc_translator, which turns a string into another string for display.
 grep -rn 'create_client\|ActionClient' --include='*.py' --include='*.cpp' \
-     barc_gui/ gamepad_driver/ sim_gui/ | grep -v __pycache__
+     barc_gui/ gamepad_driver/ | grep -v __pycache__
 ```
 
 The peripherals are peripherals. `launch_barc.sh` will bring the system up
@@ -121,7 +121,7 @@ there, is in the simulator README under *Commanding it with no screen*.
              |  /system_state, latched
              v
       read by motion_controller, input_router, gamepad_driver,
-      system_watchdog and both GUIs.  Nobody is COMMANDED by it.
+      system_watchdog and the GUI.  Nobody is COMMANDED by it.
 ```
 
 ## The nodes
@@ -136,10 +136,9 @@ there, is in the simulator README under *Commanding it with no screen*.
 | `system_watchdog` | `system_watchdog` | Judges symptoms into alarms. The only node that talks to the arm about safety. | yes, and last |
 | `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_vista` for the 3D view. | on request |
 | `gamepad_driver` | `gamepad_driver` | The pad, plus its `joy_node`. | on request |
-| `sim_gui` | `sim_gui` | The earlier Python interface. Still in the tree; `--gui-vieja`. | no |
 | `barc_translator` | `barc_translator` | Translates other nodes' strings for whoever displays them. | with a GUI |
 
-Ten rows above; fifteen packages in `ros2_ws/src`. The other five build nothing
+Nine rows above; fifteen packages in `ros2_ws/src`. The other five build nothing
 that runs, which is why they are not in the table — and why counting packages
 and expecting processes is the first way to get lost here. Two of them are
 shared code — `barc`, which holds the two answers every node has to reach
@@ -163,21 +162,21 @@ LATCHED, which throughout this system means exactly
 
 | Topic | Type | Published by | Read by | QoS | For |
 |---|---|---|---|---|---|
-| `/system_state` | `barc_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `barc_gui`, `sim_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
-| `/execution_state` | `barc_interfaces/ExecutionState` | `motion_controller` | `mode_manager`, `sim_gui` | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. |
+| `/system_state` | `barc_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `barc_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
+| `/execution_state` | `barc_interfaces/ExecutionState` | `motion_controller` | `mode_manager` | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. |
 | `/jog_step` | `barc_interfaces/JogStep` | `input_router` | `motion_controller` | 10 | One increment, already checked against the joint limits. |
 | `/gamepad_driver/jog` | `barc_interfaces/JogStep` | `gamepad_driver` | `input_router` | 10 | The pad's raw increment, before validation. |
-| `/input_router/ui_jog` | `barc_interfaces/JogStep` | nobody today | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. Both GUIs jog through the door service instead, so nothing publishes here. |
-| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster` (Gazebo) | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui`, `sim_gui` | 10 | Where the joints are. Also the simulator's stand-in for "the arm is reachable". |
+| `/input_router/ui_jog` | `barc_interfaces/JogStep` | nobody today | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. The GUI jogs through the door service instead, so nothing publishes here. |
+| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster` (Gazebo) | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui` | 10 | Where the joints are. Also the simulator's stand-in for "the arm is reachable". |
 | `/robot_description` | `std_msgs/String` | `robot_state_publisher` | `motion_controller`, `input_router`, `barc_gui`'s RViz view | **LATCHED** | The model. Joint limits and joint AXES are read from here rather than copied into parameters, so they cannot go stale behind the planner. |
-| `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher`, and `tool_manager` for `tcp` | `motion_controller`, `mode_manager`, `barc_gui`, `sim_gui` | tf2's own | The live TCP pose, and the frames a jog can be expressed in. |
+| `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher`, and `tool_manager` for `tcp` | `motion_controller`, `mode_manager`, `barc_gui` | tf2's own | The live TCP pose, and the frames a jog can be expressed in. |
 | `/clock` | `rosgraph_msgs/Clock` | `ros_gz_bridge` | every node with `use_sim_time` | 10 | Simulated time. See "The two clocks". |
-| `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — all nine — via `barc.heartbeat`; not `barc_gui` | `system_watchdog`, `barc_gui`, `sim_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
-| `/ui/event_log` | `barc_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver` | `barc_gui`, `sim_gui` | 20 pub / 50 sub | One line for the operator's log pane, already localised by whoever emitted it. |
-| `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui`, `sim_gui` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken. |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — all nine — via `barc.heartbeat`; not `barc_gui` | `system_watchdog`, `barc_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver` | `barc_gui` | 20 pub / 50 sub | One line for the operator's log pane, already localised by whoever emitted it. |
+| `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken. |
 | `/estop_button` | `std_msgs/Bool` | `system_watchdog` here; the firmware bridge on the real arm | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below — this is the one that bit. |
 | `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager` | 10, VOLATILE **on purpose** | The arm is reachable — here, that `/joint_states` is arriving. Published on every check whether or not it changed, so there is nothing to retain. |
-| `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only while `simulated_arm_faults` is true; the firmware on the real arm | `system_watchdog`, `barc_gui`, `sim_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
+| `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only while `simulated_arm_faults` is true; the firmware on the real arm | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
 | `/route_catalogue` | `barc_interfaces/RouteCatalogue` | `route_manager` | **nobody today** | **LATCHED** | The route list. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | **nobody today** | **LATCHED** | Where the running route is, for observers that did not start it. |
 | `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | **nobody today** | **LATCHED** | What tool is fitted and whether it is busy. |
@@ -203,7 +202,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 
 | Service | Type | Server | Client | For |
 |---|---|---|---|---|
-| `/input_router/ui_action` | `TriggerAction` | `input_router` | `barc_gui`, `sim_gui`, `gamepad_driver` | THE DOOR. One string action plus one string argument; dispatch is by method name (`_act_<action>`), so an unknown action fails by name instead of doing nothing. `success` means DISPATCHED, not done. |
+| `/input_router/ui_action` | `TriggerAction` | `input_router` | `barc_gui`, `gamepad_driver` | THE DOOR. One string action plus one string argument; dispatch is by method name (`_act_<action>`), so an unknown action fails by name instead of doing nothing. `success` means DISPATCHED, not done. |
 | `/mode_manager/set_mode` | `SetMode` | `mode_manager` | `input_router` | Ask for a mode. |
 | `/mode_manager/set_reference_frame` | `SetReferenceFrame` | `mode_manager` | `input_router` | Pick the jog/goal frame. Refused while motion is in progress. |
 | `/mode_manager/set_work_space` | `SetWorkSpace` | `mode_manager` | `input_router` | Choose absolute or one of the three relative work spaces. |
@@ -221,7 +220,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/route_manager/set_library_path` | `SetLibraryPath` | `route_manager` | `input_router` | Point the library somewhere else at runtime. |
 | `/tool_manager/command` | `ToolCommand` | `tool_manager` | `input_router`, `motion_controller` | Act on the fitted tool. `motion_controller` calls it between route segments, with the arm already still. |
 | `/tool_manager/set_tool` | `SetTool` | `tool_manager` | `input_router` | Fit or remove a tool. Changes the `tcp` frame. |
-| `/barc_translator/translate` | `Translate` | `barc_translator` | `barc_gui`, `sim_gui` | Translate a string for display. Without it a GUI shows the original text and nothing else breaks, which is why it is launched without being waited for. |
+| `/barc_translator/translate` | `Translate` | `barc_translator` | `barc_gui` | Translate a string for display. Without it a GUI shows the original text and nothing else breaks, which is why it is launched without being waited for. |
 | `/system_watchdog/expect_restart` | `Trigger` | `system_watchdog` | `restart_app.sh` | "I am about to kill nodes on purpose." Called BEFORE the kill, so the cure for an alarm does not raise one. |
 | `/system_watchdog/simulate_estop_button` | `SetBool` | `system_watchdog` | `input_router` | Press or release the mushroom that the simulator does not have. Exists only while `simulated_estop_button` is true, which is false on real hardware. |
 | `/system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog` | by hand (`ros2 service call`) | Make the arm report a fault, to exercise the whole path. Simulator only. |
@@ -424,8 +423,7 @@ is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md).
 4. **`input_router`** — the door, open once there is something behind it.
 5. **`motion_controller`**, with `-p use_sim_time:=true`.
 6. **The peripherals** that were asked for: `gamepad_driver`, then
-   `barc_translator` and the interface (`barc_gui`, or `sim_gui` with
-   `--gui-vieja`).
+   `barc_translator` and the interface, `barc_gui`.
 7. **`system_watchdog`, last, and in the foreground.** Judging a system that is
    half up is judging it wrong. Its list of optional nodes is built by LOOKING
    at what actually came up, not at what was requested: a node that was asked

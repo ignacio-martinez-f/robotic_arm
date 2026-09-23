@@ -47,7 +47,6 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   // Como se apaga y se reinicia esta instalacion. Vacios: no se ofrece. Una
   // instalacion que no ha dicho como se apaga no debe ser adivinada.
   nodo_->declare_parameter<std::string>("stop_command", "");
-  nodo_->declare_parameter<std::string>("stop_gui_command", "");
   nodo_->declare_parameter<std::string>("restart_command", "");
   nodo_->declare_parameter<std::string>("gazebo_gui_command", "");
   // LOS PASOS QUE SE OFRECEN, y solo esos. Un paso continuo deja pedir 0.01 mm
@@ -81,7 +80,6 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   marco_tcp_ = nodo_->get_parameter("tcp_frame").as_string();
   red_ = QString::fromStdString(nodo_->get_parameter("arm_network").as_string());
   parar_ = QString::fromStdString(nodo_->get_parameter("stop_command").as_string());
-  parar_gui_ = QString::fromStdString(nodo_->get_parameter("stop_gui_command").as_string());
   reiniciar_ = QString::fromStdString(nodo_->get_parameter("restart_command").as_string());
   gazebo_ = QString::fromStdString(nodo_->get_parameter("gazebo_gui_command").as_string());
   pasos_mm_ = nodo_->get_parameter("jog_steps_mm").as_double_array();
@@ -133,7 +131,7 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
   // despues de que link_manager publicase se entera igual del puerto puesto,
   // y con otra QoS la suscripcion no recibiria nada sin avisar. De aqui sale
   // tambien el titulo -- BARC Sim con el simulador, BARC con el resto --, que
-  // antes decidia el parametro `deployment`: el programa ya no distingue
+  // antes decidia un parametro de arranque: el programa ya no distingue
   // simulador y brazo real al arrancar, lo decide el puerto (D15).
   sub_puerto_ = nodo_->create_subscription<barc_interfaces::msg::LinkState>(
     "/link_state", enclavado(),

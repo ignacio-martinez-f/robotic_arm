@@ -67,8 +67,7 @@ These six are the ones that travel to the real arm.
 
 | Package | What it is |
 |---------|-----------|
-| `barc_gui` | BARC — the operator interface, in C++, and the default. It embeds the RViz 3D view inside its own window, which is what the Python one could not do. Its README is in Spanish. |
-| `sim_gui` | The Python interface `barc_gui` replaces. It stays only until the port is finished; its own README says it must not survive it. Reachable with `--gui-vieja`. |
+| `barc_gui` | BARC — the operator interface, in C++. It embeds the RViz 3D view inside its own window, which is what the Python one could not do. Its README is in Spanish. |
 | `gamepad_driver` | The pad and nothing else: axis indices, profiles, arming, how far a thumb has to push. It asks through `input_router` like any other peripheral and holds no privilege a screen does not. |
 | `barc_translator` | Translates the other nodes' text for whoever is displaying it. If it is absent, interfaces show the original wording — that is not a fault and is not alarmed on. |
 
@@ -160,7 +159,6 @@ path is this machine's, not the next one's.
 | `--puerto sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--puerto sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` and `wifi` are accepted, and `link_manager` refuses them with its reason until phase 5. |
 | `--sin-rutas` | Do not start `route_manager`. |
 | `--sin-herramienta` | Do not start `tool_manager`. |
-| `--gui-vieja` | `sim_gui` (Python) instead of `barc_gui`. |
 | `--estado` | Only report what is running, then exit. |
 | `--ayuda`, `-h` | Usage. |
 | `ARM_LANG=es\|en` | Language the interface opens in. Default `es`; also changeable from its menu. |
@@ -285,9 +283,7 @@ is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md).
 Two more scripts finish the set: `restart_app.sh` restarts only the application
 layer, leaving Gazebo, MoveIt, the peripherals and the watchdog up — the button
 that calls it lives in the GUI, and a remedy that kills whoever asked for it
-leaves the operator staring at a dead screen. `stop_gui.sh` closes the
-interface and, with it, `barc_translator` — not because anything depends on it,
-but because today the interface is the only thing it serves.
+leaves the operator staring at a dead screen.
 
 **`stop.sh` reaches past this workspace.** Nodes of this repo are matched by
 their install path, `/lib/<package>/`, which only ever appears in this

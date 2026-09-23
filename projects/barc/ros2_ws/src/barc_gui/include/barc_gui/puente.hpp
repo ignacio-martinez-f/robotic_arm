@@ -109,7 +109,6 @@ public:
   /// El marco de la punta: donde se dibuja la terna de la herramienta.
   std::string marcoTcp() const {return marco_tcp_;}
   QString ordenParar() const {return parar_;}
-  QString ordenPararGui() const {return parar_gui_;}
   QString ordenReiniciar() const {return reiniciar_;}
   /// Como se abre la ventana del simulador. Vacia: no se ofrece.
   QString ordenGazebo() const {return gazebo_;}
@@ -208,7 +207,6 @@ private:
 
   QString red_;
   QString parar_;
-  QString parar_gui_;
   QString reiniciar_;
   QString gazebo_;
   std::vector<double> pasos_mm_;

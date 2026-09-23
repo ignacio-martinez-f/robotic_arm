@@ -8,7 +8,7 @@
 # esta maquina:
 #
 #   ros2 run system_watchdog system_watchdog --ros-args
-#       -p optional_nodes:=[route_manager,tool_manager,sim_gui]
+#       -p optional_nodes:=[route_manager,tool_manager,barc_gui]
 #
 # Buscar "route_manager" encuentra al vigilante. Matar por ese patron se lo
 # lleva por delante -- reiniciar la capa de aplicacion mataria justo al nodo que
@@ -34,8 +34,8 @@
 # cambian alli.
 
 # Ojo con "gz sim" y el espacio: "sim" a secas casa con gz sim y tambien con
-# sim_gazebo/sim_gui, asi que un patron "sim" solo casaria con la ruta de mas
-# procesos que el de Gazebo.
+# sim_gazebo, asi que un patron "sim" solo casaria con la ruta de mas procesos
+# que el de Gazebo.
 PATRON_GAZEBO="gz sim"
 PATRON_MOVEIT="moveit_ros_move_group/move_group"
 

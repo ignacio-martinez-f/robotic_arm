@@ -141,7 +141,7 @@ epoch, and neither number is wrong. Nothing in the message names the tool, the
 frame or the clock setting, which is what makes it expensive to chase.
 
 It is also slow to show up, because **nothing in the system asks for `tcp` by
-name today**. `mode_manager` and both GUIs declare a `tcp_frame` parameter that
+name today**. `mode_manager` and `barc_gui` declare a `tcp_frame` parameter that
 still defaults to `end_efector`, and `mode_manager`'s `available_frames` — the
 list the operator's reference frame toggles through — is `base_link` and
 `end_efector`. Every one of those is a frame `robot_state_publisher` already

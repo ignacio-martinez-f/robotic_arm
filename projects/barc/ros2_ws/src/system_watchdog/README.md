@@ -103,13 +103,13 @@ the parameter arrives as `[]`, which is why the runtime list rarely matches the
 default in the table above.
 
 The launcher's candidate list is wider than this package's default. It is
-`route_manager tool_manager gamepad_driver barc_gui sim_gui barc_translator`,
-filtered by what it finds alive — so the interfaces normally end up on the
+`route_manager tool_manager gamepad_driver barc_gui barc_translator`,
+filtered by what it finds alive — so the interface normally ends up on the
 watched list too.
 
 **Of those, `barc_gui` is the one that never beats.** It subscribes to
-`/node_heartbeat` to draw the panel and publishes nothing on it; `sim_gui` and
-`barc_translator` both build a `barc.heartbeat.Heartbeat`. A node in the
+`/node_heartbeat` to draw the panel and publishes nothing on it;
+`barc_translator` builds a `barc.heartbeat.Heartbeat`. A node in the
 optional list that has never spoken is silently ignored — that is what the
 never-appeared check being core-only buys — so naming `barc_gui` there is
 harmless, and it also means **a `barc_gui` that dies or wedges is invisible
@@ -213,8 +213,8 @@ position is still trustworthy, so refusing new work is enough.
 
 **Losing an optional node only warns**, and that is the one that had to be
 argued. It holds no privilege over the arm — a screen or a pendant that goes
-away takes nothing with it, and `sim_gui`'s own README says as much: *"Closing
-this window stops nothing. The system runs without it."* Making it `BLOCK` left
+away takes nothing with it: closing the interface's window stops nothing, and
+the system runs without it. Making it `BLOCK` left
 the arm refusing every command because somebody had shut the GUI, which is both
 a lie about the danger and the fastest way to teach an operator that alarms are
 noise. It is still reported, with the same detail, so the disappearance is

@@ -26,7 +26,7 @@ paro que no llegó.
 
 ## Por qué en C++
 
-La versión de Python (`sim_gui`) no podía empotrar la vista 3D: RViz no tiene
+La versión de Python, ya retirada, no podía empotrar la vista 3D: RViz no tiene
 enlaces de Python para `RenderPanel`, así que había que lanzar un RViz aparte y
 reparentar su ventana por X. Funcionaba, y costaba un tercio de los fotogramas
 —de 30 fps a 19-21— además de dejar una ventana huérfana cuando algo salía mal.
@@ -185,11 +185,10 @@ puerto abierto»: sin él, un visor con la rejilla y nada más parece roto.
 | `heartbeat_timeout` | `5.0` | Sin latido durante este tiempo, un nodo sale como ausente. |
 | `readout_rate` | `10.0` | Hz de lo continuo. Por encima no se aprecia. |
 | `stop_command` | *(vacío)* | Cómo se apaga esta instalación. |
-| `stop_gui_command` | *(vacío)* | Cómo se cierra solo la interfaz. |
 | `restart_command` | *(vacío)* | Cómo se reinicia la capa de aplicación. |
 | `gazebo_gui_command` | *(vacío)* | Cómo se abre la ventana del simulador (menú Extras). |
 
-Los cuatro últimos vacíos significan **no se ofrece**: una instalación que no ha
+Los tres últimos vacíos significan **no se ofrece**: una instalación que no ha
 dicho cómo se apaga no debe ser adivinada.
 
 ## Decisiones que parecen detalles
@@ -240,8 +239,7 @@ Por el lanzador del simulador:
 scripts/barc/launch_barc.sh --gui
 ```
 
-Es la de por defecto. `--gui-vieja` levanta `sim_gui` en su lugar, mientras siga
-en el árbol. El lanzador sólo admite una de cada nodo, así que volver a pulsarlo
+El lanzador sólo admite una de cada nodo, así que volver a pulsarlo
 con todo en pie no levanta un segundo sistema.
 
 A mano:

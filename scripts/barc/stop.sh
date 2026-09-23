@@ -52,7 +52,6 @@ AJENOS="joy_node|$PATRON_AGENTE"
 bajar() {
     local senal=$1 patron
     matar_nodo "$senal" system_watchdog run
-    matar_nodo "$senal" sim_gui run
     matar_nodo "$senal" barc_gui run
     matar_nodo "$senal" barc_translator run
     matar_nodo "$senal" gamepad_driver launch
@@ -101,7 +100,7 @@ ros2 daemon stop >/dev/null 2>&1
 # Se comprueba en vez de darlo por hecho: un stop que dice "detenido" con algo
 # todavia en pie es como se acaba relanzando encima.
 QUEDAN=""
-for n in mode_manager motion_controller input_router route_manager tool_manager gamepad_driver sim_gui barc_gui barc_translator system_watchdog; do
+for n in mode_manager motion_controller input_router route_manager tool_manager gamepad_driver barc_gui barc_translator system_watchdog; do
     esta_activo "$n" && QUEDAN="$QUEDAN $n"
 done
 pgrep -f -- "$PATRON_GAZEBO" >/dev/null 2>&1 && QUEDAN="$QUEDAN gazebo"
