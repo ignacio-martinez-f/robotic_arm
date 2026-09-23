@@ -71,28 +71,39 @@ would be claiming something that cannot be seen. The latch and the alarm are
 pressed in SIN PUERTO reconnects as ESTOP. Meanwhile `status_message` says so,
 and the alarm box of the GUI reads `alarm_cause` apart from the mode. A
 **Close the operator asked for** is the one exception, and only for the
-alarms that belong to the session — next section.
+alarms whose source was the port — next section.
 
 ### What survives closing the port
 
-Closing is a decision and the next port is a new session (D16), so when
-`/link_state` arrives at `NO_PORT` **from `DISCONNECTING` or `FAILED`** this
-node sorts the standing alarm:
+**An alarm lives as long as its source; the stop lives as long as the
+operator decides** (D17). Closing the port is not a verdict on the arm, so
+when `/link_state` arrives at `NO_PORT` **from `DISCONNECTING` or `FAILED`**
+this node sorts the standing alarm by where it came from:
 
 | Standing | On a requested Close | Why |
 |----------|----------------------|-----|
-| `estop_sw`, `estop_latched`, `estop_hw` | **kept** | a stop is lowered by `rearm`, with the arm in sight; closing a port is not looking at it |
-| `ALARM_TILT`, `ALARM_DRIVER_FAULT`, any `DEENERGISE` | **kept** | safety; cleared with `clear_alarm` after reconnecting. Also kept when a milder alarm has since overwritten the cause on top of one of these |
-| `ENCODER_MISMATCH`, `ENCODER_LOST`, `ENCODER_BUS`, `HOMING_FAILED`, `JOINT_LIMIT`, `ROUTE_INVALID` | dropped | readings of the arm or the stack: the arm that answers on the next port reports again whatever it still has, and the mode follows from that (D5) |
-| `ALARM_OTHER` from `link_manager` (every part of the detail `link_manager: ...`) | dropped | about the port that was closed |
-| any other `ALARM_OTHER` (a core node gone, an unnamed arm fault) | **kept** | closing the port does not fix it |
+| `estop_sw`, `estop_latched`, `estop_hw` | **kept** | a stop is a decision, not a report; it is lowered by `rearm`, with the arm in sight. The physical button is read again from the arm on reconnecting |
+| the arm's: `ENCODER_MISMATCH`, `ENCODER_LOST`, `ENCODER_BUS`, `JOINT_LIMIT`, `HOMING_FAILED`, `TILT`, `DRIVER_FAULT`, at any severity, `DEENERGISE` included | dropped | their source is no longer connected. If the fault is still there, the arm reports it again on the next port and the watchdog mirrors it (D5). In Gazebo it does not come back: the virtual arm is restarted whole |
+| the port stack's: `ALARM_OTHER` from `link_manager` (every part of the detail `link_manager: ...`) | dropped | it goes with the stack |
+| the system's: `ROUTE_INVALID`, any other `ALARM_OTHER` (`no esta corriendo`, `dejo de responder`, `sin /system_state`, an unnamed arm fault, which cannot be told apart by its number) | **kept** | its cause does not depend on the port. Also kept when a milder alarm has since overwritten cause and detail on top of a latched one (below) |
+
+**The system mark.** One alarm slot holds whatever came last, and a milder
+alarm overwrites cause and detail even when it does not lower the severity:
+a `no esta corriendo` covered by an arm notice would read as a `TILT`, and
+the Close would take it. So `raise_alarm` remembers, until the next
+`clear_alarm`, whether a latching (not `NOTICE`) system alarm has been raised;
+while it is set, a Close drops nothing and a notice going away does not
+withdraw it. A system `NOTICE` (an optional node that went quiet) is not
+latched: it is kept on a Close, and withdrawn like any notice.
 
 A `LINK_LOST` is not a Close: the port is still set, nothing is dropped, and
-everything shows again when the link comes back. Before this, a lost encoder
+everything shows again when the link comes back. Before E-05 a lost encoder
 outlived the Close: `1 activa(s)` in SIN PUERTO, `DESCONECTADO -> ALARM` and
-`ALARMA:7` on reconnecting, with `/active_alarms` empty (E-05). The watchdog
-does its half by forgetting the arm's last `/arm_fault` when the phase leaves
-CONNECTED, so `/active_alarms` does not carry it either.
+`ALARMA:7` on reconnecting, with `/active_alarms` empty. Until D17 the tilt,
+the driver and any `DEENERGISE` were kept out of prudence, and a
+`ROUTE_INVALID` was dropped. The watchdog does its half by forgetting the
+arm's last `/arm_fault` and its joints when the phase leaves CONNECTED, so
+`/active_alarms` does not carry them either.
 
 **`status_message` follows the phase**, rebuilt from `/link_state` on every
 publication, because the phase moves on without calling anything here:
@@ -132,10 +143,10 @@ port: without emptying it, a lookup right after reconnecting answered with
 the last transform of the previous session, and the zero would have been
 marked where the arm no longer was. The static transforms survive the
 `clear()` (tf2 keeps them in a cache that `clear()` does not empty). The stop
-latch, the safety alarms, the base mode and the work zeros are decisions and
-are never emptied: they live here, in a node that is not restarted with the
-port, precisely so that they survive it (D6). The session's own alarms are
-the exception, and only on a requested Close (above).
+latch, the base mode and the work zeros are decisions and are never emptied:
+they live here, in a node that is not restarted with the port, precisely so
+that they survive it (D6). The alarms follow their source: the arm's and the
+port stack's go, only on a requested Close, and the system's stay (above).
 
 ## The end of a goal is a state, and it takes itself down
 
@@ -413,10 +424,14 @@ at the subscriptions it built, so nothing else has to be running.
 `test/test_alarma_sesion.py` pins what a Close does to the alarm and that a
 `NOTICE` is not latched, by calling the callbacks by hand with the
 `/link_state` and `/active_alarms` messages a real session sends: a Close
-drops an `ENCODER_LOST` and keeps a stop, which reconnects as ESTOP; a `TILT`,
-a `DEENERGISE` and a `TILT` overwritten by a notice survive the Close; a
-`LINK_LOST` drops nothing; a `NOTICE` goes when the list stops carrying it and
-a `HALT` does not. Same isolated domain as the QoS test.
+drops every arm alarm (`ENCODER_*`, `HOMING_FAILED`, a `TILT`, a
+`DRIVER_FAULT`, a `DEENERGISE`) and keeps a stop, which reconnects as ESTOP;
+a Close keeps the system's (`no esta corriendo`, `dejo de responder`,
+`ROUTE_INVALID`), also when an arm notice has covered one, and
+`clear_alarm` lowers that mark; a `LINK_LOST` drops nothing; a `NOTICE` goes
+when the list stops carrying it -- a tilt raised as notice too -- and a
+`HALT` does not, nor a notice covering a latched system alarm. Same isolated
+domain as the QoS test.
 
 `setup.py` carries `extras_require={"test": ["pytest"]}`, and **that line is
 load-bearing**: without it colcon falls back to the `setup.py test` runner,
@@ -574,7 +589,12 @@ with severity *aviso* until somebody called `clear_alarm` — after every
 `move_group` restart, `link_manager: move_group se cerró, relanzando` for the
 rest of the session (the residue of E-06). `HALT`, `BLOCK` and `DEENERGISE`
 stay latched until `clear_alarm`, as above: the condition going away is not
-the operator having seen it.
+the operator having seen it. A tilt raised as `NOTICE` is withdrawn like any
+other notice (until D17 the safety causes were latched at any severity). What
+a notice cannot withdraw is a latched system alarm it has covered: when it
+repeats the cause (`link_manager`'s `ALARM_OTHER` on top of a `dejo de
+responder`) the severity reads `NOTICE`, and the system mark keeps the dead
+node's alarm standing.
 
 ## If you are extending this
 

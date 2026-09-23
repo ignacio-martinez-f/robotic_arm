@@ -59,29 +59,40 @@ WHAT IT READS
   nothing known about the arm to report.
 
 WHAT SURVIVES CLOSING THE PORT, AND WHAT DOES NOT
-  Closing is a decision, and the next port is a new session (D16). So when
-  /link_state arrives at NO_PORT from DISCONNECTING or FAILED -- a Close the
-  operator asked for -- the standing alarm is dropped IF it is about the
-  link, the stack or the arm's readings: link_manager's own ALARM_OTHER,
-  ENCODER_MISMATCH, ENCODER_LOST, ENCODER_BUS, HOMING_FAILED, JOINT_LIMIT,
-  ROUTE_INVALID. The arm that answers on the next port reports again whatever
-  it still has, and the mode follows from that (D5). Before, a lost encoder
-  outlived the Close and the reconnection came back as ALARM with nothing in
-  /active_alarms (E-05).
+  An alarm lives as long as its source; the stop lives as long as the
+  operator decides (D17). Closing the port is not a verdict on the arm, so
+  when /link_state arrives at NO_PORT from DISCONNECTING or FAILED -- a
+  Close the operator asked for -- the standing alarm is sorted by where it
+  came from:
 
-  What it does NOT drop, ever, on a Close: the stop (estop_sw, estop_latched,
-  estop_hw) and the safety alarms -- TILT, DRIVER_FAULT, anything raised as
-  DEENERGISE, including when a later, milder alarm has overwritten the cause
-  on top of one of those. Those are cleared with rearm and clear_alarm, by
-  somebody who has looked at the arm; closing a port is not looking at it.
-  A LINK_LOST is not a Close either: the port is still set, and everything
-  stays underneath until the link comes back (D3).
+    * the ARM's (ENCODER_MISMATCH, ENCODER_LOST, ENCODER_BUS, JOINT_LIMIT,
+      HOMING_FAILED, TILT, DRIVER_FAULT, at any severity, DEENERGISE
+      included) is dropped: its source is no longer connected. If the fault
+      is still there, the arm reports it again on the next port and the
+      watchdog mirrors it (D5). In Gazebo it does not come back, because the
+      virtual arm is restarted whole.
+    * the PORT STACK's (link_manager's own ALARM_OTHER) goes with the stack.
+    * the SYSTEM's (ROUTE_INVALID, and any other ALARM_OTHER: a core node
+      that is not running or stopped answering, no /system_state) stays: its
+      cause does not depend on the port. It also stays when a milder alarm
+      has since overwritten cause and detail on top of it; see
+      _alarma_de_sistema.
+
+  The stop is never dropped on a Close: estop_sw, estop_latched and estop_hw
+  are not even read there. It is a decision, not a report, and it is lowered
+  with rearm, with the arm in sight. Before D17 the tilt, the driver and any
+  DEENERGISE outlived the Close as well, and a route-invalid did not; before
+  E-05 everything did, and a lost encoder came back on reconnecting as ALARM
+  with nothing in /active_alarms. A LINK_LOST is not a Close: the port is
+  still set, and everything stays underneath until the link comes back (D3).
 
 A NOTICE IS SHOWN, NOT LATCHED
   An alarm raised as NOTICE blocks nothing, so there is nothing for an
   operator to acknowledge: it is withdrawn on its own as soon as
   /active_alarms stops carrying its cause. HALT, BLOCK and DEENERGISE stay
-  latched until clear_alarm, as before.
+  latched until clear_alarm, as before. A tilt raised as NOTICE is no
+  exception any more (D17). The one thing a NOTICE cannot withdraw is a
+  latched system alarm it happens to cover.
 """
 
 import time
@@ -186,26 +197,28 @@ ALARM_ACTIONS = {
         "revisar el detalle y borrar la alarma",
 }
 
-# Las alarmas que un Cerrar pedido se lleva (cabecera). Son de la sesion: del
-# enlace, de la pila o de lo que el brazo leia, y el brazo que conteste por el
-# puerto siguiente las vuelve a decir si siguen. ALARM_OTHER NO esta: bajo ese
-# numero caben un nodo nucleo muerto y un fallo del brazo sin nombre, que
-# cerrar el puerto no arregla; solo se lleva la de link_manager, que se
-# reconoce por su texto (_es_de_link_manager).
-CAUSAS_DE_SESION = (
+# Cada alarma sigue a su fuente (D17, cabecera). Las del BRAZO se van con un
+# Cerrar pedido, con cualquier severidad, DEENERGISE incluida: su fuente ya no
+# esta conectada, y si siguen el brazo las vuelve a decir por el puerto
+# siguiente. Con ellas se va la de la pila del puerto, el ALARM_OTHER de
+# link_manager, que se reconoce por su texto (_es_de_link_manager).
+CAUSAS_DEL_BRAZO = (
     SystemState.ALARM_ENCODER_MISMATCH,
     SystemState.ALARM_ENCODER_LOST,
     SystemState.ALARM_ENCODER_BUS,
-    SystemState.ALARM_HOMING_FAILED,
     SystemState.ALARM_JOINT_LIMIT,
-    SystemState.ALARM_ROUTE_INVALID,
-)
-
-# Las de seguridad: sobreviven a cerrar el puerto, con cualquier severidad.
-# Ademas de estas, cualquier DEENERGISE (_es_de_seguridad).
-CAUSAS_DE_SEGURIDAD = (
+    SystemState.ALARM_HOMING_FAILED,
     SystemState.ALARM_TILT,
     SystemState.ALARM_DRIVER_FAULT,
+)
+
+# Las del SISTEMA se quedan: su causa no depende del puerto. Ademas de estas,
+# cualquier ALARM_OTHER que no sea de link_manager -- un nodo que no esta
+# corriendo o dejo de responder, sin /system_state -- (_es_del_sistema). Bajo
+# ALARM_OTHER cabe tambien un fallo del brazo sin nombre; se queda con las del
+# sistema porque por el numero no se distinguen, y quedarse es lo prudente.
+CAUSAS_DEL_SISTEMA = (
+    SystemState.ALARM_ROUTE_INVALID,
 )
 
 # What each activity motion_controller reports means as a state. This mapping is
@@ -348,13 +361,15 @@ class ModeManager(Node):
         self._alarm_severity = SystemState.SEVERITY_HALT
         self._alarm_detail = ""
         self._alarm_action = ""
-        # Si desde el ultimo clear_alarm se alzo alguna de seguridad (TILT,
-        # DRIVER_FAULT o DEENERGISE). Hace falta aparte de _alarm_cause porque
-        # una alarma mas suave que llega despues pisa la causa y el detalle
-        # aunque no baje la severidad: un TILT tapado por un aviso de
-        # link_manager se leeria como ALARM_OTHER, y un Cerrar lo borraria.
-        # Con esto, lo que haya habido de seguridad sigue mandando.
-        self._alarma_de_seguridad = False
+        # Si desde el ultimo clear_alarm se enclavo alguna del sistema (una
+        # ROUTE_INVALID, o un ALARM_OTHER que no es de link_manager, con
+        # severidad que enclava: no NOTICE). Hace falta aparte de
+        # _alarm_cause porque una alarma mas suave que llega despues pisa la
+        # causa y el detalle aunque no baje la severidad: un "no esta
+        # corriendo" tapado por un aviso del brazo se leeria como TILT, y un
+        # Cerrar lo borraria. Mientras este puesta, el Cerrar no borra nada y
+        # un aviso no puede retirarla (D17; antes protegia las de seguridad).
+        self._alarma_de_sistema = False
         self._status = "ready"
         # El ultimo modo que se PUBLICO. Hace falta guardarlo porque el modo no
         # cambia solo cuando alguien llama: la espera de META / INALCANZABLE se
@@ -484,9 +499,9 @@ class ModeManager(Node):
         # afirmar algo que no se puede ver. El enclavamiento y la alarma siguen
         # debajo y reaparecen al reconectar; mientras tanto lo dice
         # status_message y la caja de alarmas lee alarm_cause aparte del modo.
-        # Con un matiz desde E-05: un Cerrar PEDIDO se lleva las alarmas de la
-        # sesion (enlace, pila, lecturas del brazo) y deja el paro y las de
-        # seguridad (_olvidar_alarma_de_sesion). En LINK_LOST no se toca nada.
+        # Con un matiz desde E-05 y D17: un Cerrar PEDIDO se lleva las alarmas
+        # del brazo y de la pila del puerto, y deja el paro y las del sistema
+        # (_olvidar_alarma_de_sesion). En LINK_LOST no se toca nada.
         if self._no_port():
             return SystemState.MODE_NO_PORT
         if self._disconnected():
@@ -678,15 +693,15 @@ class ModeManager(Node):
         timer: a static frame emptied here would not come back until its
         publisher was born again (checked on the live system: world ->
         base_link answers straight after clear(), end_efector only once
-        /tf refills it). What is a decision -- the stop latch, the safety
-        alarms, the base mode, the work zeros -- is not touched here: it
-        lives in this node, which is not restarted with the port, precisely
-        so that it survives (D6).
+        /tf refills it). What is a decision -- the stop latch, the base mode,
+        the work zeros -- is not touched here: it lives in this node, which
+        is not restarted with the port, precisely so that it survives (D6).
+        Nor are the system's alarms, whose cause is not the port (D17).
 
-        The one alarm this callback does drop is the session's own, and only
-        on a Close the operator asked for: arriving at NO_PORT from
-        DISCONNECTING or FAILED. See _olvidar_alarma_de_sesion for which ones
-        and why the stop and the safety alarms stay.
+        The one alarm this callback does drop is the arm's or the port
+        stack's, and only on a Close the operator asked for: arriving at
+        NO_PORT from DISCONNECTING or FAILED. See _olvidar_alarma_de_sesion
+        for which ones and why the stop and the system's alarms stay.
         """
         was_connected = not (self._no_port() or self._disconnected())
         old_session = (self._link_state.session
@@ -725,10 +740,17 @@ class ModeManager(Node):
 
         WHAT IT DOES NOT DO: withdraw anything that restricts. HALT, BLOCK
         and DEENERGISE stay latched until clear_alarm: the condition going
-        away is not the operator having seen it. Nor does it touch base_mode,
-        which clear_alarm drops to IDLE: a notice never took it anywhere.
-        And nothing is decided while the watchdog is silent: no list, no
-        withdrawal.
+        away is not the operator having seen it. Nor a latched system alarm
+        that a NOTICE has since covered (_alarma_de_sistema): when the
+        notice repeats the cause -- link_manager's ALARM_OTHER on top of a
+        "dejo de responder" -- raise_alarm takes its severity, it reads
+        NOTICE, and without the mark the notice going away would take the
+        dead node's alarm with it.
+        A tilt raised as NOTICE, on the other hand, IS withdrawn: until D17
+        the safety causes were kept latched at any severity. Nor does it
+        touch base_mode, which clear_alarm drops to IDLE: a notice never
+        took it anywhere. And nothing is decided while the watchdog is
+        silent: no list, no withdrawal.
 
         No race with the raise: the watchdog publishes the list before it
         raises, and only after the same cause has headed it for
@@ -737,7 +759,7 @@ class ModeManager(Node):
         """
         if (self._alarm_cause == SystemState.ALARM_NONE
                 or self._alarm_severity != SystemState.SEVERITY_NOTICE
-                or self._alarma_de_seguridad):
+                or self._alarma_de_sistema):
             return
         if any(a.cause == self._alarm_cause for a in msg.alarms):
             return
@@ -750,22 +772,29 @@ class ModeManager(Node):
                   f"aviso retirado, su causa ya no esta ({retirada}): {detalle}")
 
     def _olvidar_alarma_de_sesion(self):
-        """On a Close the operator asked for, drop the session's alarm.
+        """On a Close the operator asked for, drop what came from the port.
 
-        WHAT IT DROPS: the standing alarm when it is about the link, the
-        stack or what the arm was reading -- CAUSAS_DE_SESION, plus
-        link_manager's own ALARM_OTHER. The next port is a new session (D16),
-        and the arm that answers through it reports again whatever it still
-        has; the mode then follows from that (D5). Before, a lost encoder
-        outlived the Close: "1 activa(s)" in SIN PUERTO and "ALARMA:7" on
-        reconnecting, with /active_alarms empty (E-05).
+        Each alarm follows its source (D17): "una alarma vive lo que vive su
+        fuente; el paro vive lo que decida el operador".
+
+        WHAT IT DROPS: the standing alarm when it is the ARM's --
+        CAUSAS_DEL_BRAZO, at any severity, DEENERGISE included -- or the
+        PORT STACK's, link_manager's own ALARM_OTHER. Their source is no
+        longer connected. The arm that answers on the next port reports
+        again whatever it still has, and the mode follows from that (D5); in
+        Gazebo it does not come back, because the virtual arm restarts whole.
+        Before E-05 everything outlived the Close: "1 activa(s)" in SIN
+        PUERTO and "ALARMA:7" on reconnecting, with /active_alarms empty.
+        Until D17 the tilt, the driver and any DEENERGISE were kept out of
+        prudence; closing a port is not a verdict on the arm either way.
 
         WHAT IT NEVER DROPS: the stop -- estop_sw, the latch and estop_hw are
-        not even read here -- and the safety alarms: TILT, DRIVER_FAULT, any
-        DEENERGISE, and anything raised on top of one of those since the last
-        clear_alarm. Closing a port is not looking at the arm; clear_alarm
-        and rearm are. Nor any other ALARM_OTHER: a core node that died is
-        not fixed by closing the port.
+        not even read here: it is a decision, not a report -- and the
+        SYSTEM's alarms: ROUTE_INVALID and any other ALARM_OTHER (a core node
+        not running or not answering), whose cause is not the port. Nor
+        anything at all while _alarma_de_sistema is set: then the cause and
+        detail on show may be a milder alarm's, raised on top of a system one
+        that is still underneath.
 
         base_mode is already IDLE (leaving CONNECTED dropped it), so this
         does not go through clear_alarm, which would log it as the operator's.
@@ -773,31 +802,38 @@ class ModeManager(Node):
         causa = self._alarm_cause
         if causa == SystemState.ALARM_NONE:
             return
-        if self._alarma_de_seguridad or self._es_de_seguridad(causa,
-                                                              self._alarm_severity):
+        if self._alarma_de_sistema or self._es_del_sistema(causa,
+                                                           self._alarm_detail):
             self._log(EventLog.LEVEL_WARN,
-                      f"la alarma de seguridad sigue tras cerrar el puerto "
-                      f"({ALARM_NAMES.get(causa, 'fault')}): borrala al "
-                      "reconectar, con el brazo a la vista")
+                      f"la alarma del sistema sigue tras cerrar el puerto "
+                      f"({ALARM_NAMES.get(causa, 'fault')}): {self._alarm_detail}; "
+                      "su causa no depende del puerto")
             return
-        de_sesion = (causa in CAUSAS_DE_SESION
-                     or (causa == SystemState.ALARM_OTHER
-                         and self._es_de_link_manager(self._alarm_detail)))
-        if not de_sesion:
+        del_puerto = (causa in CAUSAS_DEL_BRAZO
+                      or (causa == SystemState.ALARM_OTHER
+                          and self._es_de_link_manager(self._alarm_detail)))
+        if not del_puerto:
+            # Una causa que esta tabla no conoce: quedarse es lo prudente.
             return
         detalle = self._alarm_detail
         self._quitar_alarma()
         self._publish_state()
         self._log(EventLog.LEVEL_INFO,
-                  f"alarma de la sesion cerrada retirada "
+                  f"alarma del puerto cerrado retirada "
                   f"({ALARM_NAMES.get(causa, 'fault')}): {detalle}; "
                   "si sigue, el brazo la dira al volver")
 
-    @staticmethod
-    def _es_de_seguridad(causa, severidad):
-        """TILT, DRIVER_FAULT, or anything that cut the power."""
-        return (causa in CAUSAS_DE_SEGURIDAD
-                or severidad == SystemState.SEVERITY_DEENERGISE)
+    @classmethod
+    def _es_del_sistema(cls, causa, detalle):
+        """ROUTE_INVALID, or an ALARM_OTHER that is not link_manager's.
+
+        By cause and detail only, not by severity: the severity says how much
+        it restricts, not where it came from. A DEENERGISE is the arm's
+        through its cause (only the arm cuts power, and it does so as TILT).
+        """
+        return (causa in CAUSAS_DEL_SISTEMA
+                or (causa == SystemState.ALARM_OTHER
+                    and not cls._es_de_link_manager(detalle)))
 
     @staticmethod
     def _es_de_link_manager(detalle):
@@ -817,7 +853,7 @@ class ModeManager(Node):
         self._alarm_severity = SystemState.SEVERITY_HALT
         self._alarm_detail = ""
         self._alarm_action = ""
-        self._alarma_de_seguridad = False
+        self._alarma_de_sistema = False
 
     def _link_blocks_motion(self):
         """Return a reason string if the link forbids motion, else None.
@@ -1040,9 +1076,13 @@ class ModeManager(Node):
                 or SEVERITY_RANK[severity] >= SEVERITY_RANK[self._alarm_severity]):
             self._alarm_severity = severity
         # Se recuerda aunque la causa quede pisada por otra mas suave: es lo
-        # que impide que un Cerrar se lleve un TILT tapado (ver __init__).
-        if self._es_de_seguridad(cause, severity):
-            self._alarma_de_seguridad = True
+        # que impide que un Cerrar o un aviso que se va se lleven un nodo
+        # muerto tapado (ver __init__). Solo si enclava: un aviso del sistema
+        # (un nodo opcional que se calla) sigue sin enclavarse, y se retira
+        # cuando el vigilante deja de traerlo, como cualquier aviso.
+        if (self._es_del_sistema(cause, detail)
+                and severity != SystemState.SEVERITY_NOTICE):
+            self._alarma_de_sistema = True
 
         self._alarm_cause = cause
         self._alarm_detail = detail

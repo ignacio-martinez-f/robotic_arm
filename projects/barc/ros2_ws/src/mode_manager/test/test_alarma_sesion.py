@@ -3,16 +3,22 @@
 Dos arreglos de E-05, y el residuo de E-06, que van juntos porque los dos
 deciden cuando deja de estar una alarma sin que nadie llame a clear_alarm:
 
-  Cerrar   al llegar a NO_PORT desde DISCONNECTING o FAILED se retira la
-           alarma de la sesion (enlace, pila, lecturas del brazo). Antes un
+  Cerrar   al llegar a NO_PORT desde DISCONNECTING o FAILED cada alarma sigue
+           a su fuente (D17): se retiran las del brazo (encoders, limites,
+           homing, vuelco, driver, con cualquier severidad) y la de la pila
+           del puerto (link_manager); se quedan las del sistema (un nodo
+           caido, una ruta invalida), tambien tapadas por un aviso. Antes un
            encoder perdido sobrevivia al cierre y al reconectar salia
-           "DESCONECTADO -> ALARM" con /active_alarms vacio. El paro y las de
-           seguridad (TILT, DRIVER_FAULT, DEENERGISE) se quedan SIEMPRE: esto
-           es lo que no puede romperse nunca, y por eso va primero.
+           "DESCONECTADO -> ALARM" con /active_alarms vacio (E-05); y hasta
+           D17 el vuelco sobrevivia y la ruta invalida se borraba. El paro se
+           queda SIEMPRE: esto es lo que no puede romperse nunca, y por eso
+           va primero.
 
   Aviso    un NOTICE no se enclava: se retira en cuanto /active_alarms deja de
            traer su causa. Antes, tras relanzar move_group, alarm_cause se
-           quedaba en 6 con severidad aviso hasta clear_alarm.
+           quedaba en 6 con severidad aviso hasta clear_alarm. Tampoco un
+           vuelco de severidad aviso (hasta D17 si). Lo unico que un aviso no
+           retira es la alarma del sistema enclavada que tapa.
 
 El ModeManager de verdad, sin spin: los callbacks se llaman a mano con los
 mensajes que manda una sesion real. En el dominio de test_estop_qos.py, por lo
@@ -112,41 +118,124 @@ def test_cerrar_desde_fallido_tambien(node):
 
 
 @pytest.mark.parametrize("cause, severity", [
+    # D17: las del brazo se van todas, tambien las que hasta ahora se
+    # guardaban por prudencia (vuelco, driver, cualquier desenergizado).
     (SystemState.ALARM_TILT, SystemState.SEVERITY_HALT),
     (SystemState.ALARM_TILT, SystemState.SEVERITY_DEENERGISE),
     (SystemState.ALARM_DRIVER_FAULT, SystemState.SEVERITY_HALT),
-    # Una causa de sesion alzada como DEENERGISE sigue siendo un corte.
     (SystemState.ALARM_ENCODER_LOST, SystemState.SEVERITY_DEENERGISE),
+    (SystemState.ALARM_ENCODER_BUS, SystemState.SEVERITY_HALT),
+    (SystemState.ALARM_ENCODER_MISMATCH, SystemState.SEVERITY_HALT),
+    (SystemState.ALARM_HOMING_FAILED, SystemState.SEVERITY_BLOCK),
 ])
-def test_cerrar_conserva_las_de_seguridad(node, cause, severity):
+def test_cerrar_borra_las_del_brazo(node, cause, severity):
     _conectar(node)
     _alzar(node, cause, severity)
     _cerrar(node)
-    assert node._alarm_cause == cause
+    assert node._alarm_cause == SystemState.ALARM_NONE
     _conectar(node, session=2)
-    assert node._mode() == SystemState.MODE_ALARM
+    assert node._mode() == SystemState.MODE_IDLE
 
 
-def test_un_tilt_tapado_por_un_aviso_sobrevive_al_cierre(node):
-    # El aviso de link_manager pisa la causa (la severidad se queda en HALT):
-    # sin recordar que hubo un TILT, esto se leeria como ALARM_OTHER de
-    # link_manager y el Cerrar se lo llevaria.
+def test_un_vuelco_se_va_al_cerrar_y_el_paro_se_queda(node):
+    # Lo que no puede romperse: la alarma sigue a su fuente, el paro a la
+    # decision del operador.
+    _conectar(node)
+    _alzar(node, SystemState.ALARM_TILT, SystemState.SEVERITY_DEENERGISE,
+           "LA BASE ESTA VOLCANDO")
+    node._srv_estop(Trigger.Request(), Trigger.Response())
+    _cerrar(node)
+    assert node._alarm_cause == SystemState.ALARM_NONE
+    assert node._estop_latched() and node._estop_sw
+    _conectar(node, session=2)
+    assert node._mode() == SystemState.MODE_ESTOP
+
+
+def test_un_tilt_tapado_por_un_aviso_de_la_pila_se_va_al_cerrar(node):
+    # Las dos fuentes, el brazo y la pila, se van con el puerto: da igual
+    # cual quede a la vista.
     _conectar(node)
     _alzar(node, SystemState.ALARM_TILT, SystemState.SEVERITY_HALT)
     _alzar(node, SystemState.ALARM_OTHER, SystemState.SEVERITY_NOTICE,
            "link_manager: move_group se cerro, relanzando")
     _lista(node)
     _cerrar(node)
+    assert node._alarm_cause == SystemState.ALARM_NONE
+
+
+@pytest.mark.parametrize("cause, severity, detail", [
+    (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
+     "no esta corriendo: motion_controller"),
+    (SystemState.ALARM_OTHER, SystemState.SEVERITY_HALT,
+     "dejo de responder: motion_controller"),
+    (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
+     "sin /system_state"),
+    # Hasta D17 se borraba: una ruta invalida no depende del puerto.
+    (SystemState.ALARM_ROUTE_INVALID, SystemState.SEVERITY_BLOCK,
+     "la ruta tiene puntos fuera de alcance"),
+])
+def test_las_del_sistema_no_se_van_con_el_puerto(node, cause, severity, detail):
+    _conectar(node)
+    _alzar(node, cause, severity, detail)
+    _cerrar(node)
+    assert node._alarm_cause == cause
+    assert node._alarm_detail == detail
+    _conectar(node, session=2)
+    assert node._mode() == SystemState.MODE_ALARM
+
+
+def test_un_nodo_caido_tapado_por_un_aviso_del_brazo_se_queda(node):
+    # El aviso del brazo pisa causa y detalle (la severidad se queda en
+    # BLOCK): sin la marca se leeria como un TILT y el Cerrar se lo llevaria,
+    # con el nodo nucleo todavia sin correr.
+    _conectar(node)
+    _alzar(node, SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
+           "no esta corriendo: motion_controller")
+    _alzar(node, SystemState.ALARM_TILT, SystemState.SEVERITY_NOTICE,
+           "la base esta desnivelada")
+    _lista(node, (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK))
+    _cerrar(node)
     assert node._alarm_cause != SystemState.ALARM_NONE
     assert node._blocking()
 
 
-def test_otro_alarm_other_no_se_va_con_el_puerto(node):
+def test_un_aviso_no_retira_la_del_sistema_que_tapa(node):
+    # Misma causa (ALARM_OTHER): raise_alarm toma la severidad del aviso y
+    # la alarma se lee NOTICE. Ni irse el aviso ni un Cerrar se llevan el
+    # nodo muerto que habia debajo.
+    _conectar(node)
+    _alzar(node, SystemState.ALARM_OTHER, SystemState.SEVERITY_HALT,
+           "dejo de responder: motion_controller")
+    _alzar(node, SystemState.ALARM_OTHER, SystemState.SEVERITY_NOTICE,
+           "link_manager: move_group se cerro, relanzando")
+    assert node._alarm_severity == SystemState.SEVERITY_NOTICE
+    _lista(node)
+    assert node._alarm_cause == SystemState.ALARM_OTHER
+    _cerrar(node)
+    assert node._alarm_cause == SystemState.ALARM_OTHER
+
+
+def test_clear_alarm_quita_la_marca_del_sistema(node):
     _conectar(node)
     _alzar(node, SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
            "no esta corriendo: motion_controller")
+    node._srv_clear_alarm(Trigger.Request(), Trigger.Response())
+    _alzar(node, SystemState.ALARM_ENCODER_LOST, SystemState.SEVERITY_HALT)
+    _cerrar(node)
+    assert node._alarm_cause == SystemState.ALARM_NONE
+
+
+def test_un_aviso_del_sistema_se_queda_al_cerrar_pero_no_se_enclava(node):
+    # Un nodo opcional que se calla: aviso del sistema. El puerto no lo
+    # arregla, asi que el Cerrar no se lo lleva; pero sigue siendo un aviso,
+    # y se va solo cuando el vigilante deja de traerlo.
+    _conectar(node)
+    _alzar(node, SystemState.ALARM_OTHER, SystemState.SEVERITY_NOTICE,
+           "dejo de responder: barc_gui")
     _cerrar(node)
     assert node._alarm_cause == SystemState.ALARM_OTHER
+    _lista(node)
+    assert node._alarm_cause == SystemState.ALARM_NONE
 
 
 def test_enlace_perdido_no_borra_nada(node):
@@ -173,6 +262,17 @@ def test_un_aviso_no_se_enclava(node):
     _lista(node)
     assert node._alarm_cause == SystemState.ALARM_NONE
     assert node._base == SystemState.MODE_TEACH
+
+
+def test_un_vuelco_de_aviso_ya_no_se_enclava(node):
+    # Hasta D17 la regla de seguridad lo dejaba enclavado hasta clear_alarm.
+    _conectar(node)
+    _alzar(node, SystemState.ALARM_TILT, SystemState.SEVERITY_NOTICE,
+           "la base esta desnivelada")
+    _lista(node, (SystemState.ALARM_TILT, SystemState.SEVERITY_NOTICE))
+    assert node._alarm_cause == SystemState.ALARM_TILT
+    _lista(node)
+    assert node._alarm_cause == SystemState.ALARM_NONE
 
 
 def test_una_parada_si_se_enclava(node):
