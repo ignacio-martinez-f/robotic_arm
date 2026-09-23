@@ -32,6 +32,24 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 
 LOG=/tmp/arm_launch.log
 
+# El reloj se anota antes de matar, como lo demas. motion_controller y
+# tool_manager viven en el reloj del puerto abierto: simulado con el simulador,
+# de pared sin puerto o con el brazo real. Antes se relanzaban con use_sim_time
+# fijo a true, y sin nadie publicando /clock eso los deja mudos: sus
+# temporizadores no disparan y el vigilante acaba levantando una PARADA por un
+# nodo sano. Se pregunta a motion_controller en que reloj estaba; si no
+# contesta (no estaba, o esta colgado, que es cuando se pulsa este boton) se
+# vuelve a pared, que es el reloj que nunca deja a nadie mudo.
+#
+# Se pregunta ANTES de avisar al vigilante: con motion_controller colgado la
+# pregunta se come sus 10 s enteros, y el margen que da expect_restart (35 s)
+# tiene que quedar para matar y levantar, no para esperar una respuesta.
+RELOJ_SIM=false
+if timeout 10 ros2 param get /motion_controller use_sim_time 2>/dev/null | grep -q "True"; then
+    RELOJ_SIM=true
+fi
+echo "   reloj de motion_controller y tool_manager: use_sim_time=$RELOJ_SIM"
+
 # Se avisa al vigilante ANTES de matar. Sin esto, el remedio de una alarma
 # generaba otra: al reiniciar, los nodos desaparecen unos segundos, el vigilante
 # los echa de menos y levanta una PARADA que bloquea el brazo justo despues de
@@ -77,10 +95,10 @@ levantar() {
 # Mismo orden que el arranque: quien publica el estado primero, quien lo
 # consulta despues.
 levantar mode_manager 2 -- ros2 run mode_manager mode_manager
-[ -n "$HABIA_HERRAMIENTA" ] && levantar tool_manager 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
+[ -n "$HABIA_HERRAMIENTA" ] && levantar tool_manager 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper use_sim_time:=$RELOJ_SIM
 [ -n "$HABIA_RUTAS" ] && levantar route_manager 3 -- ros2 launch route_manager route_manager.launch.py
 levantar input_router 3 -- ros2 run input_router input_router
-levantar motion_controller 3 -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=true
+levantar motion_controller 3 -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$RELOJ_SIM
 
 sleep 2
 FALTAN=""

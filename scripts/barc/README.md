@@ -1,11 +1,11 @@
 # scripts/barc
 
-The eight files that start, stop and repair the simulator on a machine. Each one
+The nine files that start, stop and repair the simulator on a machine. Each one
 already carries a long header explaining its own reasoning; this file is the map
 between them — which calls which, which is run by hand, which is a button in the
 interface, and in what order they get touched.
 
-Beside those eight live BARC's own copies of the tools the test bench also
+Beside those nine live BARC's own copies of the tools the test bench also
 carries: `bootstrap.sh` (the out-of-git tree), `launch_agent.sh`,
 `start_agent_bg.sh` and `reset_p4.sh` (the micro-ROS agent and the firmware
 reset for the USB and WiFi ports). They are duplicated on purpose: either
@@ -18,7 +18,7 @@ are written down all the same — `/opt/ros/jazzy` and `/tmp/arm_launch.log` —
 both are dealt with below. The one file that does need a full absolute path, the
 desktop entry, is generated rather than stored: see the last row.
 
-## The eight files
+## The nine files
 
 | File | Invoked | What it does |
 |------|---------|--------------|
@@ -26,9 +26,10 @@ desktop entry, is generated rather than stored: see the last row.
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: peripherals, application layer, and last the simulator through `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** and exits non-zero if anything survived. |
 | `stop_gui.sh` | from the interface's close dialog ("This window only"); by hand | Closes `barc_gui` / `sim_gui` and `barc_translator`, and nothing else. Gazebo, MoveIt, the application layer and the watchdog keep running: closing a screen does not stop an arm. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more. The arm does not move because of it. |
+| `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched (coming) | Restarts only the two nodes that live in the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first demands a publisher on `/clock` and exits 3 without touching anything if there is none (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or the arm's owner. |
 | `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Refuses if a window is already open, or if no server is running. Closing the window does not stop the simulation. |
 | `sim_stack.sh` | from `launch_barc.sh` (`up`) and `stop.sh` (`down`); by hand; from `link_manager` when the simulator port opens or closes (coming) | The simulator port's stack on its own: `up [--ventana] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--ventana`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `ya en pie` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `estado` reports and starts nothing. |
-| `nodos_comun.sh` | `source`d by the six scripts above — never executed | The process patterns and the four functions everything else is built on: `esta_activo`, `cuantos_activos`, `esta_activo_sim`, `matar_nodo`. |
+| `nodos_comun.sh` | `source`d by the seven scripts above — never executed | The process patterns and the four functions everything else is built on: `esta_activo`, `cuantos_activos`, `esta_activo_sim`, `matar_nodo`. |
 | `instalar_lanzador.sh` | once, by hand | Writes `barc.desktop` into `~/Desktop` (or `~/Escritorio` if that is what exists), with right-click actions for each peripheral selection and one for stopping. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
 
 Call graph:
@@ -54,8 +55,8 @@ barc_gui
    +--> gazebo_gui.sh     Extras menu, "Gazebo window"
 
 nodos_comun.sh   is sourced by launch_barc.sh, stop.sh, stop_gui.sh,
-                 restart_app.sh, gazebo_gui.sh and sim_stack.sh, and executed
-                 by none of them.
+                 restart_app.sh, restart_clock_nodes.sh, gazebo_gui.sh and
+                 sim_stack.sh, and executed by none of them.
 ```
 
 ## The launcher never kills anything, ever
@@ -102,10 +103,10 @@ why one of them died. Two things about it are worth knowing before you need it:
   launch that went wrong is erased by the launch you run to see what went wrong.
   Copy it first. `sim_stack.sh up` only appends to it, so run on its own it
   leaves the simulator's account below whatever was there.
-- `restart_app.sh` appends to the *same* file, so a restarted layer leaves its
-  reasons underneath the original launch. Gazebo's own window is the exception:
-  `gazebo_gui.sh` outlives the launcher, and logs to
-  `${TMPDIR:-/tmp}/gazebo_gui.log`.
+- `restart_app.sh` and `restart_clock_nodes.sh` append to the *same* file, so a
+  restarted layer leaves its reasons underneath the original launch. Gazebo's
+  own window is the exception: `gazebo_gui.sh` outlives the launcher, and logs
+  to `${TMPDIR:-/tmp}/gazebo_gui.log`.
 
 The launcher does not leave you to work out *which* node to look for, either.
 Starting something in the background says nothing about whether it survived: a
@@ -298,6 +299,10 @@ find themselves.
 # Restart the application layer only
 ./restart_app.sh
 
+# Restart only motion_controller and tool_manager, in simulated or wall time
+./restart_clock_nodes.sh sim
+./restart_clock_nodes.sh real
+
 # Bring everything down
 ./stop.sh
 
@@ -333,8 +338,8 @@ apart, and a pointer cannot.
 
 Three facts that belong to this folder rather than to that recipe:
 
-- **`/opt/ros/jazzy` is written down literally**, in the six scripts that source
-  ROS. A ROS installed anywhere else means editing those six.
+- **`/opt/ros/jazzy` is written down literally**, in the seven scripts that source
+  ROS. A ROS installed anywhere else means editing those seven.
   `nodos_comun.sh` (only `source`d, never run) and `instalar_lanzador.sh` (it
   only writes the `.desktop`) do not source ROS and do not care.
 - **The launcher refuses to start without the built workspace.** No

@@ -261,8 +261,12 @@ fi
 # Orden: quien publica el estado primero, quien lo consulta despues.
 levantar mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 
+# tool_manager y motion_controller van en el reloj del simulador porque el
+# simulador ya esta en pie, y con el su /clock. El launch de tool_manager ya no
+# lo trae fijo (por defecto, pared): se le pide aqui, igual que a
+# motion_controller con -p.
 if [ -n "$QUIERO_HERRAMIENTA" ]; then
-    levantar tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
+    levantar tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper use_sim_time:=true
 fi
 
 if [ -n "$QUIERO_RUTAS" ]; then

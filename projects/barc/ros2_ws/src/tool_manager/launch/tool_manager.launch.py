@@ -5,6 +5,12 @@ both are configuration of a particular arm rather than code. Where that tree is
 is barc.rutas' business, the same answer route_manager gets. A starter
 file is written on first run, so the node is usable before anyone has authored
 one.
+
+The clock is an argument, false by default. This node lives in the executor's
+clock: simulated time when the simulator port is open, wall time otherwise.
+With use_sim_time and nobody publishing /clock its timers never fire, so the
+safe default is the wall clock and the caller that knows /clock exists (the
+launcher with the simulator up, restart_clock_nodes.sh sim) asks for true.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -21,6 +27,8 @@ def generate_launch_description():
                               description="YAML describing the available tools"),
         DeclareLaunchArgument("fitted_tool", default_value="",
                               description="Tool fitted at startup; empty for none"),
+        DeclareLaunchArgument("use_sim_time", default_value="false",
+                              description="true only while something publishes /clock"),
         Node(
             package="tool_manager",
             executable="tool_manager",
@@ -31,7 +39,7 @@ def generate_launch_description():
                 "fitted_tool": LaunchConfiguration("fitted_tool"),
                 "flange_frame": "end_efector",
                 "tcp_frame": "tcp",
-                "use_sim_time": True,
+                "use_sim_time": LaunchConfiguration("use_sim_time"),
             }],
         ),
     ])
