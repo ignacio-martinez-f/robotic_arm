@@ -1,6 +1,21 @@
 #!/bin/bash
-# launch_barc.sh — Levanta el simulador del brazo: Gazebo + MoveIt2, la
-# capa de aplicacion, y los nodos que se elijan.
+# launch_barc.sh — Levanta la capa de aplicacion del brazo y los nodos que se
+# elijan. Con --puerto, ademas, pide a link_manager que abra ese puerto.
+#
+# NO CONECTA A NADA POR SU CUENTA
+# Hasta ahora el paso 1 de este lanzador era subir el simulador, y el resto de
+# la capa nacia en su reloj. Con el selector de puerto eso deja de ser asi: la
+# capa entera sube en reloj de pared y queda SIN PUERTO, y conectar es siempre
+# un acto posterior -- el selector de la interfaz, `connect` por la puerta, o
+# --puerto aqui, que es un atajo para hacer ese mismo acto nada mas subir. Un
+# solo camino para conectar, no dos: quien abre y cierra el puerto es
+# link_manager, con sim_stack.sh, y este script solo le dice cual con
+# initial_port. Sin --puerto, nada: ni Gazebo ni agente.
+#
+# Por eso motion_controller y tool_manager ya no llevan use_sim_time: sin nadie
+# publicando /clock, el reloj simulado se queda en cero, sus temporizadores no
+# disparan y nacen mudos. Nacen en pared, y link_manager los reinicia en el
+# reloj del puerto cuando lo abre (restart_clock_nodes.sh).
 #
 # Los perifericos SON opcionales de verdad: el sistema entero funciona sin
 # ninguno. Poder elegirlos no es un capricho de arranque, es la consecuencia de
@@ -52,11 +67,12 @@ QUIERO_RUTAS=1
 QUIERO_HERRAMIENTA=1
 SOLO_ESTADO=""
 PREGUNTAR=1
-# SIN ventana por defecto. Con la vista 3D dentro de la interfaz y esta
-# maximizada, la ventana de Gazebo no tiene donde caber, y el servidor solo
-# cuesta bastante menos maquina. Cuando hace falta ver la escena del simulador
-# se abre desde el menu Extras de la interfaz, que llama a gazebo_gui.sh.
-VENTANA_GZ=""
+# El puerto que link_manager abre nada mas subir, y su opcion (en SIM, el
+# mundo). Vacio: ninguno, la capa queda SIN PUERTO. usb y wifi se aceptan aqui
+# sin mirar nada mas: si esta maquina no puede ofrecerlos, link_manager lo dice
+# con su motivo, que es el mismo que daria al pedirlo desde la interfaz.
+PUERTO_INICIAL=""
+OPCION_INICIAL=""
 # Cual de las dos interfaces se abre. Vacio: barc_gui, la de C++, que es la que
 # empotra la vista 3D. sim_gui sigue disponible mientras siga en el arbol.
 GUI_VIEJA=""
@@ -65,15 +81,24 @@ ayuda() {
     echo "uso: $(basename "$0") [opciones]"
     echo ""
     echo "  --gui | --mando | --ambos | --ninguno   que perifericos se quieren"
+    echo "  --puerto sim[:mundo] | usb | wifi      abrir ese puerto nada mas subir"
+    echo "                                         (sin esto no se conecta a nada)"
     echo "  --sin-rutas                            no levantar route_manager"
     echo "  --sin-herramienta                      no levantar tool_manager"
-    echo "  --sin-ventana                          Gazebo sin su ventana 3D (por defecto)"
-    echo "  --con-ventana                          Gazebo con su ventana 3D desde el arranque"
     echo "  --gui-vieja                            sim_gui (Python) en vez de barc_gui"
     echo "  --estado                               solo decir que hay en pie"
     echo "  --ayuda"
     echo ""
     echo "Sin opciones de periferico, pregunta."
+    echo ""
+    echo "Sin --puerto la capa sube en reloj de pared y queda SIN PUERTO: ni"
+    echo "Gazebo ni agente. Se conecta despues desde el selector de la interfaz o"
+    echo "por la puerta:  {action: connect, argument: 'sim'}"
+    echo "El mundo va detras de los dos puntos:  --puerto sim:arm_world_cubo.sdf"
+    echo ""
+    echo "Gazebo abre siempre sin ventana. La ventana se abre despues desde el"
+    echo "menu Extras de la interfaz (gazebo_gui.sh), o con la pila a mano:"
+    echo "   $SCRIPT_DIR/sim_stack.sh up --ventana"
     echo ""
     echo "Lo que ya este corriendo NO se toca ni se duplica. Para reiniciar"
     echo "algo, bajalo primero:  $SCRIPT_DIR/stop.sh"
@@ -87,10 +112,29 @@ while [ $# -gt 0 ]; do
         --mando)           QUIERO_MANDO=1; PREGUNTAR="" ;;
         --ambos)           QUIERO_GUI=1; QUIERO_MANDO=1; PREGUNTAR="" ;;
         --ninguno)         PREGUNTAR="" ;;
+        --puerto)
+            if [ $# -lt 2 ]; then
+                echo "--puerto necesita un puerto: sim[:mundo], usb o wifi"; exit 1
+            fi
+            # sim:mundo se parte por el primer ':'. Sin ':' la opcion queda
+            # vacia, que para link_manager es "la de por defecto".
+            PUERTO_INICIAL="${2%%:*}"
+            OPCION_INICIAL=""
+            case "$2" in *:*) OPCION_INICIAL="${2#*:}" ;; esac
+            case "$PUERTO_INICIAL" in
+                sim|usb|wifi) ;;
+                *) echo "puerto no reconocido: $PUERTO_INICIAL  (sim, usb o wifi)"; exit 1 ;;
+            esac
+            shift ;;
         --sin-rutas)       QUIERO_RUTAS="" ;;
         --sin-herramienta) QUIERO_HERRAMIENTA="" ;;
-        --sin-ventana)     VENTANA_GZ="" ;;
-        --con-ventana)     VENTANA_GZ=1 ;;
+        # Retiradas: el lanzador ya no sube Gazebo, asi que no tiene ventana que
+        # abrir o no abrir. Se dice en vez de "argumento no reconocido" para que
+        # quien las traia de antes sepa adonde se fueron.
+        --con-ventana|--sin-ventana)
+            echo "$1 ya no existe: el lanzador no sube Gazebo. La ventana se abre con"
+            echo "   $SCRIPT_DIR/gazebo_gui.sh  (o el menu Extras de la interfaz)"
+            exit 1 ;;
         --gui-vieja)       GUI_VIEJA=1; QUIERO_GUI=1; PREGUNTAR="" ;;
         --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
         --ayuda|-h)        ayuda; exit 0 ;;
@@ -134,8 +178,34 @@ set -u
 source "$SCRIPT_DIR/nodos_comun.sh"
 
 # ---------------------------------------------------------------- estado
-NODOS_APP="mode_manager motion_controller input_router"
+# link_manager es nucleo desde que el lanzador le delega la conexion: sin el
+# nadie abre un puerto.
+NODOS_APP='mode_manager link_manager motion_controller input_router'
 NODOS_OPC="route_manager tool_manager gamepad_driver barc_gui sim_gui barc_translator"
+
+# Lo que dice /link_state, en tres variables: ENLACE_PUERTO (SIM, USB, WIFI o
+# vacio sin puerto), ENLACE_FASE (NO_PORT, CONNECTING...) y ENLACE_DETALLE.
+# Devuelve 1 si no contesta nadie. Es enclavado, asi que la ultima muestra
+# llega al momento; el plazo solo se paga si link_manager no esta.
+leer_enlace() {
+    local texto
+    ENLACE_PUERTO=""; ENLACE_FASE=""; ENLACE_DETALLE=""
+    texto=$(timeout 8 ros2 topic echo /link_state barc_interfaces/msg/LinkState --once \
+        --qos-durability transient_local --qos-reliability reliable 2>/dev/null) || return 1
+    # Solo las claves de primer nivel: las de ports[] van sangradas o tras '- '.
+    local p f
+    p=$(printf '%s\n' "$texto" | sed -n 's/^port: //p' | head -1)
+    f=$(printf '%s\n' "$texto" | sed -n 's/^phase: //p' | head -1)
+    ENLACE_DETALLE=$(printf '%s\n' "$texto" | sed -n 's/^detail: //p' | head -1)
+    ENLACE_DETALLE="${ENLACE_DETALLE#\'}"; ENLACE_DETALLE="${ENLACE_DETALLE%\'}"
+    case "$p" in 1) ENLACE_PUERTO=SIM ;; 2) ENLACE_PUERTO=USB ;; 3) ENLACE_PUERTO=WIFI ;; esac
+    case "$f" in
+        0) ENLACE_FASE=NO_PORT ;; 1) ENLACE_FASE=CONNECTING ;; 2) ENLACE_FASE=CONNECTED ;;
+        3) ENLACE_FASE=LINK_LOST ;; 4) ENLACE_FASE=DISCONNECTING ;; 5) ENLACE_FASE=FAILED ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
 
 estado() {
     echo ""
@@ -156,6 +226,15 @@ estado() {
             echo "   [!!] $n  -- $cuantos instancias, deberia haber una"
         fi
     done
+    # El enlace en una linea: puerto, fase y detalle, tal como los publica
+    # link_manager. Sin link_manager no se pregunta: no habria quien contestase.
+    if ! esta_activo link_manager; then
+        echo "   enlace: sin link_manager, nadie publica /link_state"
+    elif leer_enlace; then
+        echo "   enlace: ${ENLACE_PUERTO:-sin puerto}, fase $ENLACE_FASE${ENLACE_DETALLE:+, \"$ENLACE_DETALLE\"}"
+    else
+        echo "   enlace: /link_state no contesta"
+    fi
     echo ""
 }
 
@@ -196,17 +275,6 @@ FALLIDOS=""
 CAIDOS=""
 MURIERON=""
 
-# En pie o no. El simulador no es un paquete de este arbol -- son dos procesos
-# ajenos, Gazebo y MoveIt -- asi que se pregunta por el aparte. Aqui lleva el
-# mismo nombre que en las listas, y asi se recorren todas con un solo bucle.
-en_pie() {
-    if [ "$1" = "simulador" ]; then
-        esta_activo_sim
-    else
-        esta_activo "$1"
-    fi
-}
-
 # levantar <paquete> <texto> <segundos de margen> -- <orden...>
 levantar() {
     local paquete=$1 texto=$2 margen=$3
@@ -241,32 +309,26 @@ levantar() {
 avisar_duplicados
 echo ""
 
-# El simulador es la pila del puerto SIM y vive en sim_stack.sh: subirla,
-# esperar a move_action y no subirla dos veces es cosa suya, y es el mismo
-# fichero que usara link_manager para abrir el puerto. Aqui solo se apunta en
-# que lista del recuento cae. Sin ventana por defecto: se abre despues desde el
-# menu Extras de la interfaz, y por eso no hace falta al arrancar.
-if esta_activo_sim; then
-    SIM_YA_ESTABA=1
-else
-    SIM_YA_ESTABA=""
-fi
-"$SCRIPT_DIR/sim_stack.sh" up ${VENTANA_GZ:+--ventana} || exit 1
-if [ -n "$SIM_YA_ESTABA" ]; then
-    SALTADOS="$SALTADOS simulador"
-else
-    LEVANTADOS="$LEVANTADOS simulador"
-fi
-
 # Orden: quien publica el estado primero, quien lo consulta despues.
 levantar mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 
-# tool_manager y motion_controller van en el reloj del simulador porque el
-# simulador ya esta en pie, y con el su /clock. El launch de tool_manager ya no
-# lo trae fijo (por defecto, pared): se le pide aqui, igual que a
-# motion_controller con -p.
+# link_manager justo detras de mode_manager: con --puerto abre la pila nada mas
+# nacer, y Gazebo, que tarda lo que tarda, carga en paralelo con el resto de la
+# capa. El reinicio de reloj espera el solo a que existan los dos nodos que
+# reinicia. Los parametros solo se pasan con --puerto: un `-p initial_port:=`
+# vacio no es una cadena vacia para ROS, es un valor nulo.
+ARGS_ENLACE=()
+if [ -n "$PUERTO_INICIAL" ]; then
+    ARGS_ENLACE=(--ros-args -p "initial_port:=$PUERTO_INICIAL")
+    [ -n "$OPCION_INICIAL" ] && ARGS_ENLACE+=(-p "initial_option:=$OPCION_INICIAL")
+fi
+levantar link_manager "link_manager${PUERTO_INICIAL:+ (abre $PUERTO_INICIAL)}" 2 -- ros2 run link_manager link_manager "${ARGS_ENLACE[@]}"
+
+# tool_manager y motion_controller nacen en reloj de pared: sin puerto no hay
+# /clock, y con use_sim_time sin /clock nacerian mudos. link_manager los pasa
+# al reloj del puerto cuando lo abre.
 if [ -n "$QUIERO_HERRAMIENTA" ]; then
-    levantar tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper use_sim_time:=true
+    levantar tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
 fi
 
 if [ -n "$QUIERO_RUTAS" ]; then
@@ -274,7 +336,7 @@ if [ -n "$QUIERO_RUTAS" ]; then
 fi
 
 levantar input_router "input_router" 3 -- ros2 run input_router input_router
-levantar motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=true
+levantar motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller
 
 if [ -n "$QUIERO_MANDO" ]; then
     levantar gamepad_driver "mando" 3 -- ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
@@ -322,19 +384,18 @@ fi
 # misma pantalla anunciaba "Levantados: mode_manager ..." y remataba con "Todo
 # arriba" teniendolo muerto. Asi que la lista se vacia y se rehace con quien
 # siga en pie ahora. No cuesta tiempo -- son comprobaciones de proceso, no
-# esperas -- y de paso vuelve a mirar el simulador, que entro en la lista en
-# cuanto aparecio move_action y no se habia comprobado desde entonces.
+# esperas.
 VISTOS="$LEVANTADOS"
 LEVANTADOS=""
 for n in $VISTOS; do
-    if en_pie "$n"; then
+    if esta_activo "$n"; then
         LEVANTADOS="$LEVANTADOS $n"
     else
         MURIERON="$MURIERON $n"
     fi
 done
 for n in $PENDIENTES; do
-    if en_pie "$n"; then
+    if esta_activo "$n"; then
         LEVANTADOS="$LEVANTADOS $n"
     else
         FALLIDOS="$FALLIDOS $n"
@@ -343,7 +404,7 @@ done
 # Lo que ya estaba en pie tampoco se da por hecho. Si algo se cayo mientras se
 # levantaba el resto, quien lea "Ya estaban" se lo va a creer.
 for n in $SALTADOS; do
-    en_pie "$n" || CAIDOS="$CAIDOS $n"
+    esta_activo "$n" || CAIDOS="$CAIDOS $n"
 done
 
 # El recuento sale por las dos puertas de salida -- con vigilante y sin el --
@@ -376,8 +437,26 @@ resumen() {
         echo "   Para volver a tenerlos, bajalo todo y relanza:"
         echo "      $SCRIPT_DIR/stop.sh"
     fi
+    if [ -n "$NO_ABRIO" ]; then
+        echo ""
+        echo "   link_manager NO abrio $PUERTO_INICIAL: sigue sin puerto. El motivo esta"
+        echo "   en $LOG y en /ui/event_log."
+    fi
     return 0
 }
+
+# Lo que se pidio con --puerto, dicho con lo que link_manager publica y no con
+# lo pedido: si esta maquina no ofrece ese puerto (usb y wifi, hasta la fase 5)
+# lo rechaza con su motivo y se queda SIN PUERTO, y "conectando" seria mentira.
+QUE_PUERTO="sin puerto"
+NO_ABRIO=""
+if [ -n "$PUERTO_INICIAL" ]; then
+    if leer_enlace && [ "$ENLACE_FASE" = "NO_PORT" ]; then
+        NO_ABRIO=1
+    else
+        QUE_PUERTO="conectando por $PUERTO_INICIAL"
+    fi
+fi
 
 # ---------------------------------------------------------------- vigilante
 # El ultimo: juzga si los demas estan vivos, y arrancar antes seria juzgar un
@@ -397,6 +476,8 @@ for n in $NODOS_OPC; do
         if [ -z "$OPCIONALES" ]; then OPCIONALES="$n"; else OPCIONALES="$OPCIONALES,$n"; fi
     fi
 done
+# Los nucleo salen de la misma lista que --estado, separados por comas.
+NUCLEO=$(echo $NODOS_APP | tr ' ' ',')
 
 echo ""
 
@@ -413,16 +494,17 @@ fi
 
 resumen
 echo ""
-echo "== Vigilante  (opcionales: [$OPCIONALES])"
+echo "== Vigilante  (nucleo: [$NUCLEO]; opcionales: [$OPCIONALES])"
 echo ""
 # "Todo arriba" solo cuando lo esta: dicho con algo caido, tapa el aviso de
 # unas lineas mas arriba, que es justo lo unico que hay que leer.
 if [ -n "$FALLIDOS$CAIDOS$MURIERON" ]; then
-    echo "Arriba lo que dice el recuento, NO todo. Ctrl+C para cerrar el"
-    echo "vigilante; el resto sigue en marcha."
+    echo "Arriba lo que dice el recuento, NO todo; $QUE_PUERTO. Ctrl+C para"
+    echo "cerrar el vigilante; el resto sigue en marcha."
 else
-    echo "Todo arriba. Ctrl+C para cerrar el vigilante; el resto sigue en marcha."
+    echo "Todo arriba; $QUE_PUERTO. Ctrl+C para cerrar el vigilante; el resto"
+    echo "sigue en marcha."
 fi
 echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
 echo ""
-ros2 run system_watchdog system_watchdog --ros-args -p optional_nodes:="[$OPCIONALES]"
+ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$NUCLEO]" -p optional_nodes:="[$OPCIONALES]"

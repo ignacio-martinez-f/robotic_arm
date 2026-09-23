@@ -8,6 +8,11 @@
 #
 # Asi el repo no contiene ninguna ruta absoluta y el escritorio si, que es
 # donde tiene que estar.
+#
+# Todas las entradas llevan --puerto sim: el lanzador ya no sube el simulador
+# por su cuenta (sin --puerto la capa queda SIN PUERTO), y el doble clic tiene
+# que seguir haciendo lo de siempre, abrir el sistema con el simulador. Quien
+# quiera arrancar sin puerto lo hace desde una consola.
 
 set -eu
 
@@ -30,7 +35,7 @@ Version=1.0
 Type=Application
 Name=BARC
 Comment=Bench Arm Remote Control: Gazebo + MoveIt2 y la capa de aplicacion
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --puerto sim; read -p 'Enter para cerrar...'"
 Path=$SCRIPT_DIR
 Terminal=true
 Icon=$ICONO
@@ -39,19 +44,19 @@ Actions=Ambos;SoloGUI;SoloMando;Ninguno;Parar;
 
 [Desktop Action Ambos]
 Name=GUI y mando
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --ambos; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --ambos --puerto sim; read -p 'Enter para cerrar...'"
 
 [Desktop Action SoloGUI]
 Name=Solo la GUI
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --gui; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --gui --puerto sim; read -p 'Enter para cerrar...'"
 
 [Desktop Action SoloMando]
 Name=Solo el mando
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --mando; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --mando --puerto sim; read -p 'Enter para cerrar...'"
 
 [Desktop Action Ninguno]
 Name=Sin perifericos
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --ninguno; read -p 'Enter para cerrar...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --ninguno --puerto sim; read -p 'Enter para cerrar...'"
 
 [Desktop Action Parar]
 Name=Parar

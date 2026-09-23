@@ -22,13 +22,13 @@ desktop entry, is generated rather than stored: see the last row.
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_barc.sh` | by hand, or from the desktop entry | Brings up Gazebo + MoveIt through `sim_stack.sh up` (which waits for `move_action` and the arm controller to appear, up to 2 min), then `mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`, then the peripherals you asked for, and finally `system_watchdog` **in the foreground**. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
+| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally `system_watchdog` **in the foreground**, with `link_manager` among its core nodes. It connects to nothing: without `--puerto` the layer stays in NO PORT; with `--puerto sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: peripherals, application layer, and last the simulator through `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** and exits non-zero if anything survived. |
 | `stop_gui.sh` | from the interface's close dialog ("This window only"); by hand | Closes `barc_gui` / `sim_gui` and `barc_translator`, and nothing else. Gazebo, MoveIt, the application layer and the watchdog keep running: closing a screen does not stop an arm. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more. The arm does not move because of it. |
 | `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched (coming) | Restarts only the two nodes that live in the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first demands a publisher on `/clock` and exits 3 without touching anything if there is none (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or the arm's owner. |
 | `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Refuses if a window is already open, or if no server is running. Closing the window does not stop the simulation. |
-| `sim_stack.sh` | from `launch_barc.sh` (`up`) and `stop.sh` (`down`); by hand; from `link_manager` when the simulator port opens or closes (coming) | The simulator port's stack on its own: `up [--ventana] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--ventana`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `ya en pie` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `estado` reports and starts nothing. |
+| `sim_stack.sh` | from `link_manager` when the simulator port opens or closes; from `stop.sh` (`down`); by hand | The simulator port's stack on its own: `up [--ventana] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--ventana`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `ya en pie` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `estado` reports and starts nothing. |
 | `nodos_comun.sh` | `source`d by the seven scripts above — never executed | The process patterns and the four functions everything else is built on: `esta_activo`, `cuantos_activos`, `esta_activo_sim`, `matar_nodo`. |
 | `instalar_lanzador.sh` | once, by hand | Writes `barc.desktop` into `~/Desktop` (or `~/Escritorio` if that is what exists), with right-click actions for each peripheral selection and one for stopping. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
 
@@ -37,12 +37,13 @@ Call graph:
 ```
 ~/Desktop/barc.desktop        <- written by instalar_lanzador.sh
    |  double click, or one of its right-click actions
-   +--> launch_barc.sh   (no options on a double click, so it asks; the
-   |                          right-click actions pass --ambos / --gui /
-   |                          --mando / --ninguno)
+   +--> launch_barc.sh   (--puerto sim always; no peripheral option on a
+   |                          double click, so it asks; the right-click
+   |                          actions add --ambos / --gui / --mando / --ninguno)
    +--> stop.sh               ("Parar el simulador")
 
-launch_barc.sh  --> sim_stack.sh up      (step 1, before any node)
+launch_barc.sh  --> link_manager         (initial_port with --puerto)
+link_manager    --> sim_stack.sh up|down (opening or closing the SIM port)
 stop.sh         --> sim_stack.sh down    (last, after every node)
 
 launch_barc.sh
@@ -243,12 +244,15 @@ is deliberate: guessing how to bring down a system is worse than not offering it
 brings the window). With
 the 3D view embedded in `barc_gui` and the window maximised there is nowhere to
 put Gazebo's own window, and a server without a window costs noticeably less
-machine. `--con-ventana` becomes `sim_stack.sh up --ventana`, which passes no
-`gz_args` at all and lets the launch file's default win; `gazebo_gui.sh` is the other way to get the window, later.
+machine. The launcher no longer has `--con-ventana`: by hand,
+`sim_stack.sh up --ventana` passes no `gz_args` at all and lets the launch
+file's default win; `gazebo_gui.sh` is the other way to get the window, later.
 
-**Only `motion_controller` is given `use_sim_time` from the command line**, and
-`tool_manager` gets it from its own launch file because it publishes TF. Nothing
-else carries the simulated clock, and that is not free to get wrong: what it
+**Nothing starts on the simulated clock.** The launcher brings every node up on
+the wall clock, because with `use_sim_time` and no `/clock` the timers never
+fire; `motion_controller` and `tool_manager` are moved onto the simulator's
+clock by `link_manager`, through `restart_clock_nodes.sh sim`, once the port is
+open and `/clock` exists. Nothing else carries the simulated clock, and that is not free to get wrong: what it
 costs is in
 [`../../projects/barc/README.md`](../../projects/barc/README.md),
 *What it costs to run*, and in `route_manager/launch/route_manager.launch.py`
@@ -313,9 +317,9 @@ find themselves.
 ./sim_stack.sh down
 ```
 
-The rest of the options: `--mando` (pad only), `--sin-ventana` (Gazebo headless
-— the default, spelled out), `--con-ventana` (Gazebo with its window from the
-start), `--gui-vieja` (the Python `sim_gui` instead of `barc_gui`), `--ayuda`.
+The rest of the options: `--mando` (pad only), `--puerto sim[:world]|usb|wifi`
+(have `link_manager` open that port on start-up; without it the layer stays in
+NO PORT), `--gui-vieja` (the Python `sim_gui` instead of `barc_gui`), `--ayuda`.
 `ARM_LANG=es|en` picks the language the interface opens in, `es` by default; it
 can also be changed from its menu once open.
 

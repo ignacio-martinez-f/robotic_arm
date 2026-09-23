@@ -115,11 +115,21 @@ things live that no individual `ros2 run` can know:
   requested and failed to start must not be listed as expected, or the watchdog
   alarms for its absence and nobody knows it never arrived.
 
+**It starts in NO PORT (SIN PUERTO).** The launcher connects to nothing on its
+own: the whole application layer comes up on the wall clock, `link_manager`
+included, and waits for someone to choose a port — no Gazebo, no agent.
+Connecting is always a later act, through the one path there is: the port
+selector, `connect` through the door, or `--puerto` here, which is a shortcut
+for doing that same act right after start-up. `link_manager` then brings the
+port's stack up (`sim_stack.sh` for the simulator) and restarts
+`motion_controller` and `tool_manager` on the port's clock.
+
 ```
-scripts/barc/launch_barc.sh            # asks which peripherals
-scripts/barc/launch_barc.sh --ambos    # GUI and pad, no questions
-scripts/barc/launch_barc.sh --estado   # only say what is up
-scripts/barc/stop.sh                        # bring it all down
+scripts/barc/launch_barc.sh                      # asks which peripherals; no port
+scripts/barc/launch_barc.sh --ambos --puerto sim # GUI and pad, and open the simulator
+scripts/barc/launch_barc.sh --ninguno            # no peripherals, no port: connect later
+scripts/barc/launch_barc.sh --estado             # only say what is up, /link_state included
+scripts/barc/stop.sh                             # bring it all down
 ```
 
 **It comes up with a tool fitted.** The launcher starts `tool_manager` with
@@ -147,10 +157,9 @@ path is this machine's, not the next one's.
 | Option | Effect |
 |--------|--------|
 | `--gui` / `--mando` / `--ambos` / `--ninguno` | Which peripherals. Without one of these, it asks. |
+| `--puerto sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--puerto sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` and `wifi` are accepted, and `link_manager` refuses them with its reason until phase 5. |
 | `--sin-rutas` | Do not start `route_manager`. |
 | `--sin-herramienta` | Do not start `tool_manager`. |
-| `--sin-ventana` | Gazebo without its 3D window. **The default.** |
-| `--con-ventana` | Gazebo with its window from the start. |
 | `--gui-vieja` | `sim_gui` (Python) instead of `barc_gui`. |
 | `--estado` | Only report what is running, then exit. |
 | `--ayuda`, `-h` | Usage. |
@@ -161,7 +170,9 @@ all, and that is the consequence of `input_router` being a door rather than a
 GUI backend: an installation taking orders over ssh or HTTP wants neither a
 screen nor a pad.
 
-Headless is the default because the 3D view is already inside the interface —
+Gazebo always starts headless (`sim_stack.sh up`, called by `link_manager`);
+the launcher has no window option any more, since it no longer raises Gazebo.
+Headless because the 3D view is already inside the interface —
 with `barc_gui` maximised the Gazebo window has nowhere to fit, and the server
 alone costs noticeably less machine. Open the window later from the interface's
 Extras menu, which runs `scripts/barc/gazebo_gui.sh`. Closing it does not
@@ -341,7 +352,9 @@ is the case that would need it.
 
 Hence the rule this workspace follows: **a node that does not deal with the
 simulator directly does not need its clock.** Only two application nodes carry
-`use_sim_time`:
+`use_sim_time`, and only while the simulator port is open: the launcher starts
+them on the wall clock, and `link_manager` restarts them on the port's clock
+when it opens or closes the port (`scripts/barc/restart_clock_nodes.sh`):
 
 | Node | Clock | Why |
 |------|-------|-----|

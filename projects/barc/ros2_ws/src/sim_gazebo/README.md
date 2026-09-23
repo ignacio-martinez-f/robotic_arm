@@ -35,8 +35,8 @@ The world is its own argument, `world` (default `arm_world.sdf`), appended by
 is looked up in this package's `worlds/` and then in
 `robotic_arm_external/barc/worlds/`, the operator's own worlds out of git,
 which the launch file creates if it is missing.
-Headless is the usual one: `launch_barc.sh` runs that second form unless
-asked with `--con-ventana`, because the server without a window costs
+Headless is the usual one: `sim_stack.sh up` runs that second form unless
+asked with `--ventana`, because the server without a window costs
 noticeably less machine and the scene can be opened afterwards with
 `scripts/barc/gazebo_gui.sh` — which is a client, so closing it does not
 stop the simulation.

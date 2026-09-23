@@ -74,10 +74,12 @@ class SystemWatchdog(Node):
         # still reported. Being optional buys silence about never appearing, not
         # about dying.
         self.declare_parameter("core_nodes", [
-            "mode_manager", "motion_controller", "input_router"])
+            "mode_manager", "link_manager", "motion_controller", "input_router"])
         # input_router es NUCLEO desde que es la unica puerta: sin el no entra
         # ningun comando de nadie. gamepad_driver es opcional porque es un
         # periferico, y el sistema funciona sin ninguno conectado.
+        # link_manager es NUCLEO desde que el lanzador le delega la conexion:
+        # sin el nadie abre ni cierra un puerto.
         self.declare_parameter("optional_nodes", [
             "route_manager", "tool_manager", "gamepad_driver"])
         # Shown to the operator when a node is gone. RESTARTING THE LAYER, not
