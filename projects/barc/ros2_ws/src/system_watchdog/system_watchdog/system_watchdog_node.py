@@ -40,6 +40,26 @@ WHAT IT PUBLISHES, AND WHAT IT DELIBERATELY DOES NOT
   and no service may fake it. Faking an ENGAGE is harmless; faking a RELEASE
   would clear a physical latch from software, which is the one thing the
   protocol exists to prevent. See mode_manager's README.
+
+WHAT IT FORGETS WHEN THE ARM GOES, AND WHAT IT DOES NOT
+  What the arm said about itself belongs to the connection it was said over
+  (D16: one connection is one session). It reads /link_state, latched like
+  mode_manager, and the moment the phase LEAVES CONNECTED it drops the last
+  /arm_fault and the last joint positions. Without that a lost encoder
+  reported before Close stayed in /active_alarms for ever -- "1 activa(s)" in
+  SIN PUERTO and the same fault again on reconnecting, from a port that no
+  longer said it (E-05). A real arm that still has the fault reports it again
+  when it comes back, and that is the one that counts (D5).
+
+  It forgets only on LEAVING CONNECTED, not on every phase that is not
+  CONNECTED: link_manager republishes CONNECTING as its detail advances, and
+  a bridge that reports a fault while the link is still being made must not
+  have it wiped by the next step of the ladder.
+
+  What it does not forget is anything that is not a reading: the button
+  (latched by whoever drives it) and the heartbeats. And it never clears an
+  alarm in mode_manager -- that decision is mode_manager's, which keeps the
+  stop and the safety alarms across a Close (see its README).
 """
 
 import time
@@ -56,7 +76,7 @@ from std_srvs.srv import SetBool, Trigger
 
 from barc.heartbeat import Heartbeat
 from barc_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog, Heartbeat as HeartbeatMsg,
-                                SystemState)
+                                LinkState, SystemState)
 from barc_interfaces.srv import RaiseAlarm, SimulateFault
 
 
@@ -150,6 +170,9 @@ class SystemWatchdog(Node):
         self._reinicio_hasta = 0.0    # hasta cuando (monotonic) un ausente esta explicado
         self._reinicio_empezo = False # si ya se ha visto irse a alguien
         self._estop_commanded = False
+        # La ultima fase de /link_state, o None si link_manager no ha hablado.
+        # Solo sirve para ver SALIR de CONNECTED (cabecera).
+        self._link_phase = None
 
         self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
@@ -179,6 +202,15 @@ class SystemWatchdog(Node):
                                  callback_group=cb)
         self.create_subscription(ArmFault, "/arm_fault", self._on_arm_fault, 10,
                                  callback_group=cb)
+        # Enclavado, con el perfil de mode_manager y por lo mismo: link_manager
+        # lo publica solo al cambiar, y un lector VOLATILE que llegue tarde no
+        # sabria nunca que el puerto esta abierto ni cuando deja de estarlo.
+        self.create_subscription(
+            LinkState, "/link_state", self._on_link_state,
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       history=HistoryPolicy.KEEP_LAST),
+            callback_group=cb)
 
         self._alarm_cli = self.create_client(RaiseAlarm, "/mode_manager/raise_alarm",
                                              callback_group=cb)
@@ -255,6 +287,42 @@ class SystemWatchdog(Node):
         when it matters.
         """
         self._arm_fault = msg if msg.fault != ArmFault.FAULT_NONE else None
+
+    def _on_link_state(self, msg: LinkState):
+        """Forget what the arm said when the connection it was said over ends.
+
+        WHAT IT DOES: on the way OUT of CONNECTED -- to LINK_LOST,
+        DISCONNECTING or anything else -- it drops the last /arm_fault and the
+        last joint positions, so /active_alarms stops carrying a fault from a
+        port that is no longer there (E-05). Before, the fault was kept with
+        no expiry: "1 activa(s)" in SIN PUERTO, and on reconnecting a fault
+        nobody had reported in the new session.
+
+        WHAT IT DOES NOT DO: forget on every phase other than CONNECTED. The
+        CONNECTING phase is republished as its detail advances, and a fault
+        the arm reports while the link is still being made would be wiped by
+        the next step. Nor does it touch mode_manager's alarm: whether the
+        alarm itself survives the Close is decided there, where the stop and
+        the safety alarms are kept.
+
+        The joint positions go for the same reason as the fault. They are a
+        reading from the arm, and a joint left past its travel would keep
+        re-raising JOINT_LIMIT from the old session's last sample, in SIN
+        PUERTO, every twentieth check.
+        """
+        salia = (self._link_phase == LinkState.PHASE_CONNECTED
+                 and msg.phase != LinkState.PHASE_CONNECTED)
+        self._link_phase = msg.phase
+        if not salia:
+            return
+        if self._arm_fault is not None:
+            self._log(EventLog.LEVEL_INFO,
+                      "se olvida el fallo del brazo de la sesion que termina "
+                      f"({self._arm_fault.fault}"
+                      + (f", {self._arm_fault.joint}" if self._arm_fault.joint else "")
+                      + "): si sigue, el brazo lo dira al volver")
+        self._arm_fault = None
+        self._joints = {}
 
     def _on_state(self, msg: SystemState):
         self._state = msg

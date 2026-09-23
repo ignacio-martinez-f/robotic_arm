@@ -44,7 +44,8 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | Liveness and reported symptoms. |
 | `/joint_states` | `sensor_msgs/JointState` | Link health, and joint travel. |
 | `/system_state` | `barc_interfaces/SystemState` | Commanding the virtual estop. |
-| `/arm_fault` | `barc_interfaces/ArmFault` | What the arm says is wrong with itself. |
+| `/arm_fault` | `barc_interfaces/ArmFault` | What the arm says is wrong with itself. Kept until the arm says otherwise **or the phase leaves CONNECTED**. |
+| `/link_state` | `barc_interfaces/LinkState` | **Latched**, like `mode_manager`. Only to see the phase leave CONNECTED and forget the arm's last fault and joint positions. See *What the arm said belongs to its session*. |
 
 ### Services
 | Service | Type | Purpose |
@@ -397,7 +398,39 @@ Measured with `--puerto sim`, the restart window already expired: `move_group`
 killed while connected gives `ALARMA aviso (fault): link_manager: move_group se
 cerró, relanzando`, the link comes back 1.6 s later, and the mode goes
 `DESCONECTADO -> IDLE` with `/active_alarms` empty. Before, it went to `ALARMA`
-and stayed there.
+and stayed there. What was still left, `alarm_cause` 6 with severity *aviso*
+in `/system_state` until somebody called `clear_alarm`, went with E-05:
+`mode_manager` withdraws a `NOTICE` on its own once this node stops listing
+its cause in `/active_alarms` (its README, *Alarms say what they DO*).
+
+## What the arm said belongs to its session
+
+A fault from `/arm_fault` used to be kept with no expiry: the last one
+received stayed in `/active_alarms`, and was re-raised every twentieth check,
+until the arm said `FAULT_NONE`. After a Close nothing says that — the port is
+gone — so a lost encoder reported before closing showed as `1 activa(s)` in SIN
+PUERTO and again on reconnecting (E-05 of the connection audit).
+
+So this node reads `/link_state` (latched, the same profile as
+`mode_manager`) and, **on the way out of CONNECTED** — to `LINK_LOST`,
+`DISCONNECTING`, whatever — forgets the last `/arm_fault` and the last joint
+positions, with a line in the log (`se olvida el fallo del brazo de la sesion
+que termina (...)`). One connection is one session (D16); a real arm that
+still has the fault reports it again when it comes back, and that report is
+the one that counts (D5). The joint positions go for the same reason: a joint
+left past its travel would otherwise keep re-raising `JOINT_LIMIT` in SIN
+PUERTO from the old session's last sample.
+
+**Only on leaving CONNECTED**, not on every other phase: `link_manager`
+republishes CONNECTING as its detail advances, and a bridge that reports a
+fault while the link is still being made must not have it wiped by the next
+step. And **this node still never clears an alarm** in `mode_manager`:
+whether the latched alarm survives the Close is decided there, and the stop
+and the safety alarms (`TILT`, `DRIVER_FAULT`, `DEENERGISE`) do.
+
+`test/test_fallo_sesion.py` pins it: a fault reported in CONNECTED is gone
+after CONNECTED -> DISCONNECTING, and one reported during CONNECTING survives
+the next CONNECTING.
 
 ## Severity: what an alarm DOES
 
