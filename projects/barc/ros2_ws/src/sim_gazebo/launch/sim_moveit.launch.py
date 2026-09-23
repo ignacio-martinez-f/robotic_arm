@@ -12,6 +12,8 @@ arm_controller (FollowJointTrajectory) and the arm moves in physics.
 
 `world` is handed down to gazebo.launch.py, which appends it to gz_args and
 looks bare names up in sim_gazebo/worlds and robotic_arm_external/barc/worlds.
+`initial_sim_time` (default 0) goes down the same way: the second the
+simulated clock starts at, which sim_stack.sh sets to the wall time (D16).
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -28,6 +30,7 @@ def generate_launch_description():
     start_rviz = LaunchConfiguration("rviz")
     gz_args = LaunchConfiguration("gz_args")
     world = LaunchConfiguration("world")
+    initial_sim_time = LaunchConfiguration("initial_sim_time")
 
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="arm_moveit_config")
@@ -42,7 +45,8 @@ def generate_launch_description():
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([FindPackageShare("sim_gazebo"), "launch", "gazebo.launch.py"])),
-        launch_arguments={"gz_args": gz_args, "world": world}.items(),
+        launch_arguments={"gz_args": gz_args, "world": world,
+                          "initial_sim_time": initial_sim_time}.items(),
     )
 
     # 2) move_group (planning); talks FollowJointTrajectory to the Gazebo arm_controller
@@ -81,5 +85,8 @@ def generate_launch_description():
                                                         "config", "gui.config"])],
                               description="Gazebo args without the world; '-s -r -v1' for "
                                           "headless"),
+        DeclareLaunchArgument("initial_sim_time", default_value="0",
+                              description="Simulated time the clock starts at, s; "
+                                          "sim_stack.sh passes the wall time (D16)"),
         gazebo, move_group, rviz,
     ])

@@ -10,6 +10,12 @@ The world is its own argument, not the tail of gz_args, so that whoever opens
 the simulator port can pick one without having to rewrite the rest of the
 Gazebo command line. Bare names are looked up in this package's worlds/ and in
 robotic_arm_external/barc/worlds/, the operator's own worlds, outside git.
+
+The simulated clock starts at `initial_sim_time` seconds (default 0, Gazebo's
+own). sim_stack.sh passes the wall time of the moment it opens the port (D16):
+every Gazebo then stamps later than the one before it, so the tf buffers of the
+nodes that outlive the port take the new session's transforms instead of
+discarding them as older than what they already hold.
 """
 import os
 from ament_index_python.packages import get_package_share_directory
@@ -35,6 +41,7 @@ def generate_launch_description():
     start_rviz = LaunchConfiguration("gz_rviz")
     gz_args = LaunchConfiguration("gz_args")
     world = LaunchConfiguration("world")
+    initial_sim_time = LaunchConfiguration("initial_sim_time")
 
     # The operator's own worlds live out of git, beside the repo, like the
     # routes and the tool library. Created here when missing, so the first
@@ -71,7 +78,12 @@ def generate_launch_description():
         # The world goes last: gz sim takes its LAST positional argument as
         # the world, so an older call that still ends gz_args in a world name
         # gets this one instead, and with the default it is the same file.
-        launch_arguments={"gz_args": [gz_args, " ", world]}.items(),
+        # --initial-sim-time is added here and not left to gz_args for the
+        # same reason as the world: whoever opens the port sets the start of
+        # the clock without rewriting, and so without copying, the rest of
+        # the Gazebo command line.
+        launch_arguments={"gz_args": [gz_args, " --initial-sim-time ",
+                                      initial_sim_time, " ", world]}.items(),
     )
     rsp = Node(package="robot_state_publisher", executable="robot_state_publisher",
                output="screen", parameters=[robot_description])
@@ -107,6 +119,9 @@ def generate_launch_description():
                                   PathJoinSubstitution([sim_pkg, "config", "gui.config"])],
                               description="Gazebo args without the world; use '-s -r -v1' "
                                           "for headless"),
+        DeclareLaunchArgument("initial_sim_time", default_value="0",
+                              description="Simulated time the clock starts at, s; "
+                                          "sim_stack.sh passes the wall time (D16)"),
         gazebo, rsp, clock_bridge, spawn,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[jsb])),
         RegisterEventHandler(OnProcessExit(target_action=jsb, on_exit=[arm_ctrl])),

@@ -47,6 +47,18 @@
 # un mundo que no existe no falla deprisa: sale con un error enterrado en el log
 # y el que espera move_action se come los dos minutos enteros para nada.
 #
+# EL RELOJ NACE DEL DE PARED (D16.1)
+# `up` arranca Gazebo con initial_sim_time:=$(date +%s), con ventana y sin
+# ella: el reloj simulado empieza en el segundo de pared en que se abre el
+# puerto, no en cero. Los nodos que no se reinician con el puerto (la GUI,
+# mode_manager) guardan un buffer tf de una conexion a la siguiente, y con un
+# Gazebo que volvia a nacer en cero cada transformada nueva llevaba un sello
+# MENOR que la ultima que tenian: tf2 la tiraba (TF_OLD_DATA) y el brazo se
+# quedaba pintado en la pose de la sesion anterior (E-03 de la auditoria).
+# Naciendo del de pared, cada sesion sella despues que la anterior, y simulado y
+# pared quedan juntos salvo la deriva del factor de tiempo real. El reloj de
+# pared de la maquina NO se toca: es de todos y no es el problema.
+#
 # RADIO DE ACCION
 # robot_state_publisher, rviz2 y parameter_bridge se matan por el nombre a
 # secas, y eso alcanza a los de OTROS workspaces de la maquina. Es lo mismo que
@@ -165,12 +177,17 @@ subir() {
     # NO se pasa gz_args: el del propio launch trae la ventana y su
     # --gui-config, que es la que deja la escena encuadrada; escribirlo aqui
     # seria la segunda copia de esa ruta.
+    #
+    # El inicio del reloj va en los dos: la razon esta en la cabecera (D16.1).
+    local inicio
+    inicio=$(date +%s)
+    echo "   reloj simulado desde el segundo de pared $inicio"
     if [ -n "$ventana" ]; then
         setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$mundo" \
-            >> "$LOG" 2>&1 < /dev/null &
+            initial_sim_time:="$inicio" >> "$LOG" 2>&1 < /dev/null &
     else
         setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$mundo" \
-            gz_args:="-s -r -v1" >> "$LOG" 2>&1 < /dev/null &
+            gz_args:="-s -r -v1" initial_sim_time:="$inicio" >> "$LOG" 2>&1 < /dev/null &
     fi
 
     # Se espera a que las dos acciones de las que vive el movimiento tengan

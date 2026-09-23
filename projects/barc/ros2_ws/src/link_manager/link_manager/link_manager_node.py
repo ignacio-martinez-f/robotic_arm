@@ -14,7 +14,8 @@ that hangs would stall its check loop. "Who raised Gazebo" has to be answered
 with one name, the way "who moved the arm" is.
 
 WHAT IT DOES, AND ONLY THIS (the node's card in the protocol note)
-  1. Publishes the chosen port and its phase on /link_state, latched.
+  1. Publishes the chosen port, its phase and the session on /link_state,
+     latched.
   2. Raises and lowers the port's stack (sim_stack.sh up|down).
   3. Restarts the two clock nodes (motion_controller, tool_manager) on the
      port's clock after every connection and on the wall clock after every
@@ -61,6 +62,20 @@ PHASES (LinkState.PHASE_*)
   DISCONNECTING  port already NONE (D13.1); the port's name goes in detail
   FAILED         port still chosen, stack left up, no more attempts; a late
                  /link_ok still counts (D13.6)
+
+ONE CONNECTION IS ONE SESSION (D16). `session` in /link_state is 0 until the
+first CONNECTED and goes up by one every time the phase reaches CONNECTED --
+from CONNECTING, from LINK_LOST, from FAILED or on adopting a stack -- which
+is always after the clock nodes were restarted on the port's clock, when
+there was a restart to do. It is counted in _set, the one place a phase
+becomes what /link_state says, so no path to CONNECTED can forget it. The
+nodes that outlive the port (the GUI, mode_manager) empty what depends on
+time when they see it change, and keep what is a decision: a new port is a
+new clock under them, and a new Gazebo starts at the wall time (sim_stack.sh,
+D16.1) precisely so that what they hear next is newer than what they hold.
+Counting a reconnection that touched nothing (rung 1 of the ladder) costs
+them one refill of their tf buffers; missing one that did costs the arm
+painted in the pose of the last session.
 """
 
 import os
@@ -160,6 +175,7 @@ class LinkManager(Node):
         self._attempt = 0
         self._detail = ""
         self._option = ""
+        self._session = 0             # D16: +1 on every arrival at CONNECTED
 
         # What the tick works with.
         self._stack = None            # the stack of the chosen port
@@ -258,6 +274,7 @@ class LinkManager(Node):
         msg.ports = [self._stacks[p].entry()
                      for p in (LinkState.SIM, LinkState.USB, LinkState.WIFI)]
         msg.active_option = self._option
+        msg.session = self._session
         self._state_pub.publish(msg)
 
     def _event(self, level, text):
@@ -285,6 +302,10 @@ class LinkManager(Node):
             self._detail = detail
         if attempt is not None:
             self._attempt = attempt
+        if (self._phase == LinkState.PHASE_CONNECTED
+                and old_phase != LinkState.PHASE_CONNECTED):
+            # A new session (D16): the phase change alone already publishes.
+            self._session += 1
         if (self._port, self._phase, self._attempt, self._detail,
                 self._option) != before:
             self._publish()

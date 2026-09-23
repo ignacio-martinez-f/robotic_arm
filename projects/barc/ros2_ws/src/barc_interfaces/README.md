@@ -226,7 +226,7 @@ the arm" is.
 
 | Definition | What it is |
 |---|---|
-| `LinkState` | the port in force and how far the connection has got. Published by `link_manager` on `/link_state`, **latched** (TRANSIENT_LOCAL, RELIABLE, KEEP_LAST 1, in the publisher and every subscriber) |
+| `LinkState` | the port in force, how far the connection has got, and which session (connection) this is. Published by `link_manager` on `/link_state`, **latched** (TRANSIENT_LOCAL, RELIABLE, KEEP_LAST 1, in the publisher and every subscriber) |
 | `LinkPort` | what one port offers on this machine: whether it can open at all, its list of options, the default, a help line and, for the simulator, the worlds folder |
 | `LinkOption` | one entry of that list: `value` to send back, `text` to show, whether it is available and why not, and `signal_dbm` (0 = not known) |
 | `SetPort` | `~/set_port` (open `port` with `option`; empty = the default) and `~/rescan` (the same shape, `option` empty). Answers `success` / `message` like every other service here |
@@ -260,6 +260,16 @@ Nothing is typed: no path, no IP, no baud rate.
 `port` is `PORT_NONE` during `DISCONNECTING` on purpose: the decision to leave
 the port is taken when Close is pressed, so closing reads as "no port, closing
 X", not as disconnected.
+
+**One connection is one session** (D16). `session` is 0 until the first
+connection and `link_manager` adds 1 every time the phase reaches
+`CONNECTED`, after the clock nodes were restarted on the port's clock. The
+nodes that are not restarted with the port keep state derived from time
+across connections — a tf buffer, RViz's clock, the last joints seen — and a
+new port is a new clock under them. So a node that sees `session` **change**
+empties what depends on time, and keeps what is a decision: the stop latch,
+the base mode, the work zeros, the tool, the route library. Compare for a
+change, not for growth: a `link_manager` that restarts counts from 0 again.
 
 ### Why `SystemState` gains two modes
 
@@ -318,8 +328,8 @@ msg/   SystemState    what is allowed and what is happening
        ActiveAlarms   every condition standing right now, latched
        ControllerBinding   one control on the pendant, and what it does now
        ControllerBindings  the whole pendant map, latched, for the GUI
-       LinkState      the port in force and the phase of the connection,
-                      latched (link_manager)
+       LinkState      the port in force, the phase of the connection and
+                      the session, latched (link_manager)
        LinkPort       what one port offers on this machine
        LinkOption     one entry of a port's list: a world, a device, an arm
 

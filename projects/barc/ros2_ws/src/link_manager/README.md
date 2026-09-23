@@ -18,7 +18,8 @@ loop.
 ## What it does, and only this
 
 1. **Is the only one that knows which port is chosen and in what phase.** It
-   publishes it on `/link_state`, latched.
+   publishes it on `/link_state`, latched, with the session number (see
+   "One connection, one session" below).
 2. **Raises and lowers the port's stack**: `sim_stack.sh up|down` (later
    `agent.sh`), and with it Gazebo, gz_ros2_control, robot_state_publisher,
    the `/clock` bridge and move_group, or the agent.
@@ -55,7 +56,7 @@ one); does not talk to the firmware; does not know which peripheral asked
 
 | What | Through | Who reads it |
 |---|---|---|
-| Its STATE: port, phase, detail, what each port offers | `/link_state`, latched | `mode_manager` (NO PORT / DISCONNECTED), `barc_gui` (the selector) |
+| Its STATE: port, phase, detail, what each port offers, the session | `/link_state`, latched | `mode_manager` (NO PORT / DISCONNECTED), `barc_gui` (the selector) |
 | Its SYMPTOMS: `busy` while connecting or closing, `degraded` when a piece of its stack died while `CONNECTED` | `/node_heartbeat`, via `barc.heartbeat` | `system_watchdog`, which judges |
 | What the operator should read | `/ui/event_log` | the interfaces |
 | The answer to each request: accepted or refused, and why | `SetPort.message`, `Trigger.message` | `input_router`, which passes it on |
@@ -124,6 +125,33 @@ is refused.
 
 The ladder never moves the arm: an emergency stop latched when the link was
 lost stays latched underneath and shows again on reconnecting.
+
+## One connection, one session
+
+**A connection is a session; what depends on time is emptied with it, what is
+a decision survives it** (D16 of the protocol note).
+
+The nodes that are not restarted with the port — `barc_gui`, `mode_manager`
+— keep state derived from time across connections: a tf buffer, RViz's
+clock, the last joints and the last arm fault seen. A new port is a new clock
+under them. Two pieces keep them coherent:
+
+- **`session` in `/link_state`**: 0 until the first connection, and +1 every
+  time the phase reaches `CONNECTED` — from `CONNECTING`, `LINK_LOST`,
+  `FAILED` or on adopting a stack — which is always after the clock nodes
+  were restarted on the port's clock, when there was a restart to do. It is
+  counted in `_set`, the one place where a phase becomes what `/link_state`
+  says, so no road to `CONNECTED` can forget it. A node that sees it
+  **change** empties its time-derived state; the stop latch, the base mode,
+  the work zeros, the tool and the route library are decisions and are never
+  emptied — they live in nodes that are not restarted precisely for that
+  (D6). Compare for a change, not for growth: a `link_manager` that restarts
+  counts from 0 again.
+- **The port's clock starts from the wall clock**: `sim_stack.sh up` starts
+  Gazebo with `initial_sim_time:=$(date +%s)`, so each session stamps later
+  than the one before and the buffers accept the new data instead of
+  discarding it as old (`TF_OLD_DATA`). USB and WiFi already do: the host
+  bridge stamps with the wall clock.
 
 ## The ports
 

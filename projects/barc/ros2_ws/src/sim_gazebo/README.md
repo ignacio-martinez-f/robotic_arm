@@ -41,6 +41,21 @@ noticeably less machine and the scene can be opened afterwards with
 `scripts/barc/gazebo_gui.sh` — which is a client, so closing it does not
 stop the simulation.
 
+The simulated clock starts where `initial_sim_time` says (seconds, default
+`0`, which is Gazebo's own start); `gazebo.launch.py` adds it to `gz_args` as
+`--initial-sim-time`, and `sim_moveit.launch.py` hands it down like `world`.
+`sim_stack.sh up` passes the wall time of that moment (`date +%s`), with and
+without the window (D16 of the protocol note): the nodes that outlive the port
+— the GUI, mode_manager — keep tf buffers across connections, and a clock that
+started again from zero stamped every new transform as older than the last
+one they held, so tf2 threw them away and the arm froze in the previous pose.
+Started from the wall time, each Gazebo stamps later than the one before, and
+simulated and wall time stay together apart from the real-time factor's drift.
+```
+ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
+     gz_args:="-s -r -v1" initial_sim_time:=$(date +%s)          # as sim_stack.sh
+```
+
 Gazebo on its own, with no MoveIt (model, controllers and physics only):
 ```
 ros2 launch sim_gazebo gazebo.launch.py                                     # Gazebo window

@@ -59,3 +59,17 @@ LinkPort[3] ports         # what each port offers on this machine. Index is
 string active_option      # the option the port was opened with (a
                           # LinkOption.value). Empty when opened with the
                           # default, and while no port is set.
+
+# One connection is one session (D16). The nodes that are not restarted with
+# the port -- the GUI, mode_manager -- keep things derived from time across
+# connections (a tf buffer, RViz's clock, the last joints seen), and those rot
+# when the port changes under them: a new Gazebo is a new clock. `session` is
+# the formal "this is a new one", the same for every port.
+uint32 session            # 0 = no session yet. link_manager adds 1 every time
+                          # the phase reaches CONNECTED, after the clock nodes
+                          # were restarted, so the first connection is 1. A
+                          # node that sees it CHANGE empties what depends on
+                          # time; what is a decision (the stop latch, the base
+                          # mode, the work zeros, the tool, the library)
+                          # survives it. Compare for change, not for growth: a
+                          # link_manager that restarts counts from 0 again.

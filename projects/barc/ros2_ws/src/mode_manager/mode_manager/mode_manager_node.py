@@ -45,7 +45,8 @@ WHAT IT READS
   * /link_state      (barc_interfaces/LinkState) from link_manager, latched:
                      which port the program works through and how far the
                      connection got. NO_PORT and DISCONNECTED are derived from
-                     it and sit above everything else (D3).
+                     it and sit above everything else (D3). When its `session`
+                     changes, the tf buffer is emptied (D16).
 
   Absent publishers leave the flags at their configured defaults, so this node
   is useful before either of those exists. The one exception is /link_state:
@@ -596,11 +597,33 @@ class ModeManager(Node):
     def _on_link_state(self, msg: LinkState):
         """Follow link_manager. This node derives the two modes, it decides
         nothing about the connection: opening, closing and retrying are
-        link_manager's (D1), and the only thing done here besides reporting is
-        what D3 asks of losing the arm.
+        link_manager's (D1), and the only things done here besides reporting
+        are what D3 asks of losing the arm and what D16 asks of a new session.
+
+        One connection is one session (D16): when `session` changes, the tf
+        buffer set_zero reads from is emptied. It is the only state this node
+        keeps that is derived from time, and it outlives the port: a new port
+        is a new clock, and a lookup with Time() would otherwise answer with
+        the last transform of the previous session, putting a zero where the
+        arm no longer is. The static transforms survive the clear(): tf2
+        keeps them in a StaticCache whose clearList() does nothing, and that
+        matters, because /tf_static is latched and not republished on a
+        timer: a static frame emptied here would not come back until its
+        publisher was born again (checked on the live system: world ->
+        base_link answers straight after clear(), end_efector only once
+        /tf refills it). What is a decision -- the stop latch, the alarm,
+        the base mode, the work zeros -- is not touched here: it lives in
+        this node, which is not restarted with the port, precisely so that
+        it survives (D6).
         """
         was_connected = not (self._no_port() or self._disconnected())
+        old_session = (self._link_state.session
+                       if self._link_state is not None else 0)
         self._link_state = msg
+        if msg.session != old_session:
+            # Sesion nueva: se compara si CAMBIA, no si sube, porque un
+            # link_manager que se reinicia vuelve a contar desde 0.
+            self._tf.clear()
         if was_connected and (self._no_port() or self._disconnected()):
             # Una sesion de ensenanza no sobrevive a perder el brazo, igual que
             # no sobrevive a un paro: al volver se vuelve a REPOSO y entrar en

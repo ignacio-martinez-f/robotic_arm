@@ -100,6 +100,19 @@ CONNECTED to anything else, `base_mode` becomes IDLE: a teaching session does
 not survive losing the arm, just as it does not survive a stop. Coming back is
 REPOSO, and entering TEACH is a decision again.
 
+**A new session empties the tf buffer, and nothing else** (D16: one
+connection is one session). `link_manager` adds 1 to `session` in
+`/link_state` every time it reaches CONNECTED; when this node sees it change
+it calls `clear()` on the tf buffer that `set_zero` looks the tip up in.
+That buffer is the only state here derived from time, and it outlives the
+port: without emptying it, a lookup right after reconnecting answered with
+the last transform of the previous session, and the zero would have been
+marked where the arm no longer was. The static transforms survive the
+`clear()` (tf2 keeps them in a cache that `clear()` does not empty). The stop
+latch, the alarm, the base mode and the work zeros are decisions and are
+never emptied: they live here, in a node that is not restarted with the
+port, precisely so that they survive it (D6).
+
 ## The end of a goal is a state, and it takes itself down
 
 A goal that finishes and a goal that was never reachable both leave the arm
@@ -160,7 +173,7 @@ for ever if this node died, and a watchdog needs to notice that.
 | `/execution_state` | `barc_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. |
 | `/link_ok` | `std_msgs/Bool` | default (**volatile**) | See `require_link_for_motion` below. |
 | `/estop_button` | `std_msgs/Bool` | **latched** | Is the **physical** button engaged. Mirrored, never written. |
-| `/link_state` | `barc_interfaces/LinkState` | **latched** | SIN PUERTO: nobody chose a port. Published by `link_manager` on change only, so it is latched for the same reason as `/estop_button`. |
+| `/link_state` | `barc_interfaces/LinkState` | **latched** | SIN PUERTO: nobody chose a port. Published by `link_manager` on change only, so it is latched for the same reason as `/estop_button`. A change of `session` empties the tf buffer `set_zero` reads (D16). |
 
 ### The two subscriptions have opposite QoS, and both are right
 
