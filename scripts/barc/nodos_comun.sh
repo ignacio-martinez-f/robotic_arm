@@ -24,8 +24,14 @@
 # se caza aparte, con el verbo delante ("run x", "launch x"), que tampoco
 # aparece dentro de una lista de parametros.
 #
+# Vale igual para link_manager, el nodo que abre y cierra los puertos: corre
+# desde .../lib/link_manager/ como los demas, asi que esta_activo y matar_nodo
+# lo cubren sin nada propio.
+#
 # Nada de esto vale para Gazebo ni MoveIt: no salen de un paquete de este repo.
-# Van con patron propio, abajo.
+# Van con patron propio, abajo. link_manager/procesos.py lleva una copia de
+# PATRON_GAZEBO y PATRON_MOVEIT para vigilar la pila SIM: si cambian aqui,
+# cambian alli.
 
 # Ojo con "gz sim" y el espacio: "sim" a secas casa con gz sim y tambien con
 # sim_gazebo/sim_gui, asi que un patron "sim" solo casaria con la ruta de mas
@@ -43,6 +49,11 @@ PATRON_MOVEIT="moveit_ros_move_group/move_group"
 # procesos hijos llamados `gz sim server` / `gz sim gui`.
 PATRON_GZ_SERVIDOR="gz sim -s|gz sim server"
 PATRON_GZ_VENTANA="gz sim -g|gz sim gui"
+
+# El agente micro-ROS, la pila de los puertos USB y WiFi. Tampoco es de este
+# repo. stop.sh lo baja con los ajenos desde ya (hoy no casa con nada: nadie lo
+# lanza aun); agent.sh y link_manager lo usaran en la fase 5.
+PATRON_AGENTE="micro_ros_agent"
 
 
 esta_activo() {   # esta_activo <paquete>   -> 0 si el nodo esta corriendo

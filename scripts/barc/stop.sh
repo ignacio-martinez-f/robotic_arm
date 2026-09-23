@@ -42,8 +42,10 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 # Lo ajeno que no es simulador. La parte de simulador (Gazebo, MoveIt,
 # robot_state_publisher, el puente, RViz) la baja sim_stack.sh, al final: es la
 # pila del puerto SIM, y bajarla es cosa suya tambien cuando se cierra el
-# puerto con el resto del sistema en pie.
-AJENOS="joy_node"
+# puerto con el resto del sistema en pie. El agente micro-ROS es la pila de USB
+# y WiFi: hoy no lo lanza nadie y el patron no casa con nada, pero un paro
+# total tiene que llevarselo el dia que exista.
+AJENOS="joy_node|$PATRON_AGENTE"
 
 # Orden inverso al arranque: primero los que piden, luego los que obedecen. Al
 # reves, motion_controller recibe ordenes de un mando que se esta muriendo.
@@ -60,6 +62,9 @@ bajar() {
     matar_nodo "$senal" motion_controller run
     matar_nodo "$senal" route_manager launch
     matar_nodo "$senal" tool_manager launch
+    # link_manager antes que su pila (sim_stack.sh, al final): si la viera caer
+    # estando vivo, se pondria a relanzarla.
+    matar_nodo "$senal" link_manager run
     matar_nodo "$senal" mode_manager run
     sleep 1
 

@@ -1,0 +1,759 @@
+"""Which port the arm is reached through, and in what phase that is.
+
+This node is the only one that knows which port is chosen -- simulator, USB or
+WiFi -- and the only one that raises and lowers what stands behind it: the
+simulator's stack today, the micro-ROS agent in phase 5. It publishes that on
+/link_state, latched, and every other part of the system learns about ports
+from there and nowhere else: mode_manager derives NO PORT / DISCONNECTED from
+it, the GUI paints the selector from it.
+
+Why a node of its own and not the GUI or the watchdog: the GUI is a peripheral
+and does not decide (a --ninguno install driven over ssh has to be able to
+connect too); the watchdog judges and does not execute, and a `ros2 launch`
+that hangs would stall its check loop. "Who raised Gazebo" has to be answered
+with one name, the way "who moved the arm" is.
+
+WHAT IT DOES, AND ONLY THIS (the node's card in the protocol note)
+  1. Publishes the chosen port and its phase on /link_state, latched.
+  2. Raises and lowers the port's stack (sim_stack.sh up|down).
+  3. Restarts the two clock nodes (motion_controller, tool_manager) on the
+     port's clock after every connection and on the wall clock after every
+     disconnection (restart_clock_nodes.sh sim|real), telling the watchdog
+     first with expect_restart.
+  4. Enforces the two rules: a port is opened only from NO_PORT, and closed
+     only with motion_active false (always, in LINK_LOST and FAILED).
+  5. Watches what it raised at check_rate (5 Hz): the processes, the start-up
+     progressing, /link_ok. From that come CONNECTING, CONNECTED, LINK_LOST
+     and FAILED, and in LINK_LOST the D12 ladder back through the same port.
+  6. Says which ports this machine can offer, and why not the others.
+  7. Starts by LOOKING, not assuming: a stack found up at birth is adopted,
+     never duplicated, so a link_manager that dies and comes back does not
+     take the arm with it.
+
+WHAT IT DOES NOT: decide modes (mode_manager), judge faults (system_watchdog),
+move the arm or hold any action client (motion_controller), talk to the
+firmware, know which peripheral asked (input_router hides that), or kill
+anything outside its stack (stop.sh is still the only full stop).
+
+THREE MODES IN ONE PROGRAM. What is specific to a port lives in its own
+module with one interface (stack_sim.py, stack_pendiente.py for USB and WiFi
+until phase 5). This file never asks which port it is dealing with: it asks
+the stack. See stack_sim.py for the interface.
+
+ONE THREAD, NO WAITING. Every long step -- raising the stack (up to two
+minutes), lowering it, restarting the clock nodes (20-30 s) -- is a detached
+process that the 5 Hz tick polls. Services answer at once and the work goes
+on in the tick. Nothing here blocks the executor, so a disconnect can cut the
+ladder on any rung, and a stack that hangs cannot hang this node.
+
+PHASES (LinkState.PHASE_*)
+  NO_PORT        nobody chose; rescans every rescan_period s while here
+  CONNECTING     stack coming up -> ready -> clock restart -> both clock
+                 nodes beating again -> CONNECTED
+  CONNECTED      stack up and /link_ok true
+  LINK_LOST      port still chosen, working its way back (D12):
+                   1. wait `grace`; /link_ok back -> CONNECTED, nothing touched
+                   2. diagnose: processes alive and silent -> keep waiting
+                      (paused simulator); a dead piece -> relaunch that piece
+                      (the clock source: whole stack plus clock restart)
+                   3. attempt++, waiting grace x attempt between attempts
+                   4. FAILED at max_attempts or give_up_after
+  DISCONNECTING  port already NONE (D13.1); the port's name goes in detail
+  FAILED         port still chosen, stack left up, no more attempts; a late
+                 /link_ok still counts (D13.6)
+"""
+
+import os
+import time
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import (QoSProfile, DurabilityPolicy, ReliabilityPolicy,
+                       HistoryPolicy)
+
+from ament_index_python.packages import get_package_share_directory
+
+from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
+
+from barc.heartbeat import Heartbeat
+from barc_interfaces.msg import (EventLog, Heartbeat as HeartbeatMsg,
+                                 LinkState, SystemState)
+from barc_interfaces.srv import SetPort
+
+from link_manager import procesos
+from link_manager.stack_pendiente import StackPendiente
+from link_manager.stack_sim import StackSim
+
+
+PHASE_NAMES = {
+    LinkState.PHASE_NO_PORT: "NO_PORT",
+    LinkState.PHASE_CONNECTING: "CONNECTING",
+    LinkState.PHASE_CONNECTED: "CONNECTED",
+    LinkState.PHASE_LINK_LOST: "LINK_LOST",
+    LinkState.PHASE_DISCONNECTING: "DISCONNECTING",
+    LinkState.PHASE_FAILED: "FAILED",
+}
+
+# How far the repo sits above this package's installed share directory:
+# install/link_manager/share/link_manager -> share -> install/link_manager ->
+# install -> ros2_ws -> projects/barc -> projects -> the repo. The same walk
+# barc/rutas.py draws, one level short of the umbrella.
+_SHARE_TO_REPO = 7
+
+# /link_ok is republished by the watchdog on every check (2 Hz). An older
+# sample is a watchdog that went away, and silence is not consent.
+LINK_OK_MAX_AGE = 2.0
+
+# After restart_clock_nodes.sh exits 0, how long both clock nodes get to beat.
+BEATS_TIMEOUT = 30.0
+
+CLOCK_FAIL = ("no se pudo ajustar el reloj de los nodos de movimiento; "
+              "mira /tmp/arm_launch.log")
+CLOCK_DETAIL = "ajustando el reloj de los nodos de movimiento"
+
+# Steps of a bring-up, shared by CONNECTING and by a full relaunch in
+# LINK_LOST: [down ->] up -> ready -> clock -> beats.
+BRINGUP = ("down", "up", "ready", "clock", "beats")
+RUNNING, DONE = "running", "done"
+
+
+def default_scripts_dir():
+    share = get_package_share_directory("link_manager")
+    repo = os.path.abspath(os.path.join(share, *([os.pardir] * _SHARE_TO_REPO)))
+    return os.path.join(repo, "scripts", "barc")
+
+
+class LinkManager(Node):
+
+    def __init__(self):
+        super().__init__("link_manager")
+
+        self.declare_parameter("initial_port", "")
+        self.declare_parameter("initial_option", "")
+        self.declare_parameter("max_attempts", 3)
+        self.declare_parameter("give_up_after", 120.0)
+        self.declare_parameter("stack_timeout", 120.0)
+        self.declare_parameter("check_rate", 5.0)
+        self.declare_parameter("rescan_period", 5.0)
+        scripts = default_scripts_dir()
+        self.declare_parameter(
+            "restart_clock_cmd", os.path.join(scripts, "restart_clock_nodes.sh"))
+        g = self.get_parameter
+        self._max_attempts = int(g("max_attempts").value)
+        self._give_up_after = float(g("give_up_after").value)
+        self._stack_timeout = float(g("stack_timeout").value)
+        self._restart_cmd = g("restart_clock_cmd").value
+
+        # One module per port, all behind the same interface. The index is the
+        # LinkState constant, so ports[port - 1] is stacks[port].entry().
+        self._stacks = {
+            LinkState.SIM: StackSim(self, scripts),
+            LinkState.USB: StackPendiente(self, LinkState.USB, "usb", "USB", 3.0),
+            LinkState.WIFI: StackPendiente(self, LinkState.WIFI, "wifi", "WiFi",
+                                           10.0),
+        }
+
+        # What /link_state says.
+        self._port = LinkState.PORT_NONE
+        self._phase = None
+        self._attempt = 0
+        self._detail = ""
+        self._option = ""
+
+        # What the tick works with.
+        self._stack = None            # the stack of the chosen port
+        self._step = ""               # sub-step inside the phase
+        self._step_at = 0.0
+        self._up = None               # sim_stack.sh up, while it waits
+        self._down = None             # sim_stack.sh down
+        self._clock_proc = None       # restart_clock_nodes.sh
+        self._part = None             # the relaunch of a 'part' piece
+        self._clock_pending = False   # a new /clock was born and nobody moved
+        self._wait_clock_nodes = False
+        self._had_tool = False
+        self._recovering = False      # DONE means "enlace recuperado"
+        self._listen = False          # FAILED still takes a late arrival
+        self._degraded = ""
+        self._lost_at = 0.0
+        self._wait_until = 0.0
+        self._closing = None          # the stack being closed
+        self._adopt_until = 0.0
+        self._last_detail_at = 0.0
+
+        self._link_ok = False
+        self._link_at = 0.0
+        self._link_seen = False
+        self._motion_active = False
+        self._beat_at = {}
+
+        latched = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            history=HistoryPolicy.KEEP_LAST,
+        )
+        self._state_pub = self.create_publisher(LinkState, "/link_state", latched)
+        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._hb = Heartbeat(self)
+
+        # /link_ok keeps the default QoS: the watchdog republishes it every
+        # cycle from a VOLATILE publisher (same note as in mode_manager).
+        self.create_subscription(Bool, "/link_ok", self._on_link_ok, 10)
+        self.create_subscription(SystemState, "/system_state",
+                                 self._on_system_state, latched)
+        self.create_subscription(HeartbeatMsg, "/node_heartbeat",
+                                 self._on_heartbeat, 50)
+
+        self.create_service(SetPort, "~/set_port", self._srv_set_port)
+        self.create_service(Trigger, "~/disconnect", self._srv_disconnect)
+        self.create_service(SetPort, "~/rescan", self._srv_rescan)
+        self._expect_cli = self.create_client(
+            Trigger, "/system_watchdog/expect_restart")
+
+        self._rescan_timer = None
+        for stack in self._stacks.values():
+            stack.rescan()
+
+        # Responsibility 7: look before assuming. A stack already up is
+        # adopted; its clock nodes already run on its /clock, so no restart.
+        adopted = next((s for s in self._stacks.values() if s.alive()), None)
+        if adopted is not None:
+            self._stack = adopted
+            self._port = adopted.port
+            self._adopt_until = time.monotonic() + 3.0
+            self.get_logger().info(
+                "pila de %s en pie al arrancar: la adopto" % adopted.name)
+        elif g("initial_port").value:
+            self._open_initial(g("initial_port").value,
+                               g("initial_option").value)
+        else:
+            self._enter_no_port()
+
+        self.create_timer(1.0 / float(g("check_rate").value), self._check)
+
+    # ================================================================ inputs
+    def _on_link_ok(self, msg):
+        self._link_ok = bool(msg.data)
+        self._link_at = time.monotonic()
+        self._link_seen = True
+
+    def _link(self):
+        return (self._link_ok
+                and time.monotonic() - self._link_at < LINK_OK_MAX_AGE)
+
+    def _on_system_state(self, msg):
+        self._motion_active = bool(msg.motion_active)
+
+    def _on_heartbeat(self, msg):
+        self._beat_at[msg.node] = time.monotonic()
+
+    # ================================================================ output
+    def _publish(self):
+        msg = LinkState()
+        msg.port = self._port
+        msg.phase = self._phase
+        msg.attempt = self._attempt
+        msg.detail = self._detail
+        msg.ports = [self._stacks[p].entry()
+                     for p in (LinkState.SIM, LinkState.USB, LinkState.WIFI)]
+        msg.active_option = self._option
+        self._state_pub.publish(msg)
+
+    def _event(self, level, text):
+        msg = EventLog()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.level = level
+        msg.source = "link_manager"
+        msg.text = text
+        self._log_pub.publish(msg)
+        if level == EventLog.LEVEL_ERROR:
+            self.get_logger().error(text)
+        elif level == EventLog.LEVEL_WARN:
+            self.get_logger().warning(text)
+        else:
+            self.get_logger().info(text)
+
+    def _set(self, phase=None, detail=None, attempt=None):
+        """Change what /link_state says; publish only if something changed."""
+        before = (self._port, self._phase, self._attempt, self._detail,
+                  self._option)
+        old_phase = self._phase
+        if phase is not None:
+            self._phase = phase
+        if detail is not None:
+            self._detail = detail
+        if attempt is not None:
+            self._attempt = attempt
+        if (self._port, self._phase, self._attempt, self._detail,
+                self._option) != before:
+            self._publish()
+        if self._phase != old_phase:
+            self.get_logger().info("fase %s" % PHASE_NAMES[self._phase])
+            self._rescan_while_no_port()
+        self._beat()
+
+    def _beat(self):
+        if self._phase == LinkState.PHASE_CONNECTING:
+            self._hb.busy("conectando por %s" % self._stack.name)
+        elif self._phase == LinkState.PHASE_DISCONNECTING:
+            self._hb.busy(self._detail)
+        elif self._phase == LinkState.PHASE_LINK_LOST and self._degraded:
+            self._hb.degraded(self._degraded)
+        elif self._phase == LinkState.PHASE_LINK_LOST:
+            self._hb.busy(self._detail)
+        else:
+            self._hb.ok()
+
+    def _expect_restart(self):
+        """Tell the watchdog, without waiting for the answer."""
+        if self._expect_cli.service_is_ready():
+            self._expect_cli.call_async(Trigger.Request())
+        else:
+            self.get_logger().warning(
+                "/system_watchdog/expect_restart no responde; sigo igual")
+
+    # ================================================================ rescan
+    def _rescan_all(self):
+        changed = False
+        for stack in self._stacks.values():
+            changed = stack.rescan() or changed
+        if changed and self._phase is not None:
+            self._publish()
+        return changed
+
+    def _rescan_while_no_port(self):
+        """Rescan on entering NO_PORT and every rescan_period s while there."""
+        if self._phase == LinkState.PHASE_NO_PORT:
+            if self._rescan_timer is None:
+                self._rescan_all()
+                self._rescan_timer = self.create_timer(
+                    float(self.get_parameter("rescan_period").value),
+                    self._rescan_all)
+        elif self._rescan_timer is not None:
+            self._rescan_timer.cancel()
+            self.destroy_timer(self._rescan_timer)
+            self._rescan_timer = None
+
+    # ================================================================ services
+    def _refusal(self, stack, option, port_number):
+        if self._phase == LinkState.PHASE_DISCONNECTING:
+            return "espera: se está cerrando el puerto"
+        if self._phase != LinkState.PHASE_NO_PORT:
+            return "cierra el puerto primero"
+        if stack is None:
+            return "puerto desconocido: %s" % port_number
+        if not stack.entry().available:
+            return stack.entry().unavailable_reason
+        return stack.option_error(option)
+
+    def _srv_set_port(self, req, res):
+        stack = self._stacks.get(req.port)
+        option = req.option.strip()
+        why = self._refusal(stack, option, req.port)
+        if why:
+            self._event(EventLog.LEVEL_WARN, "connect rechazado: %s" % why)
+            res.success, res.message = False, why
+            return res
+        self._open(stack, option, wait_clock_nodes=False)
+        res.success = True
+        res.message = "abriendo el puerto %s (%s)" % (stack.name,
+                                                      stack.label(option))
+        return res
+
+    def _srv_disconnect(self, req, res):
+        if self._phase == LinkState.PHASE_NO_PORT:
+            res.success, res.message = False, "no hay puerto abierto"
+            return res
+        if self._phase == LinkState.PHASE_DISCONNECTING:
+            res.success, res.message = False, "ya se está cerrando el puerto"
+            return res
+        if self._phase == LinkState.PHASE_CONNECTED and self._motion_active:
+            res.success, res.message = False, "para primero"
+            return res
+        self._close()
+        res.success, res.message = True, self._detail
+        return res
+
+    def _srv_rescan(self, req, res):
+        stack = self._stacks.get(req.port)
+        if stack is None:
+            res.success, res.message = False, "puerto desconocido: %s" % req.port
+            return res
+        if stack.rescan():
+            self._publish()
+            res.message = "lista de %s actualizada" % stack.name
+        else:
+            res.message = "lista de %s sin cambios" % stack.name
+        res.success = True
+        return res
+
+    # ================================================================ opening
+    def _open_initial(self, key, option):
+        stack = next((s for s in self._stacks.values() if s.key == key), None)
+        option = option.strip()
+        self._phase = LinkState.PHASE_NO_PORT     # the rules, as for anybody
+        why = self._refusal(stack, option, key)
+        self._phase = None
+        if why:
+            self._event(EventLog.LEVEL_WARN, "connect rechazado: %s" % why)
+            self._enter_no_port()
+            return
+        self._open(stack, option, wait_clock_nodes=True)
+
+    def _open(self, stack, option, wait_clock_nodes):
+        """C0: the port is set, the stack starts, the rest happens in the tick.
+
+        With initial_port the clock nodes come up AFTER this node (the
+        launcher starts it right after mode_manager, so Gazebo loads in
+        parallel with everything else), and C3 must wait until they exist.
+        """
+        self._stack = stack
+        self._port = stack.port
+        self._option = option
+        self._wait_clock_nodes = wait_clock_nodes
+        self._recovering = False
+        self._degraded = ""
+        self._event(EventLog.LEVEL_INFO, "abriendo el puerto %s (%s)"
+                    % (stack.name, stack.label(option)))
+        self._start_up()
+        self._set(phase=LinkState.PHASE_CONNECTING, attempt=0,
+                  detail=stack.progress(self))
+
+    def _start_up(self):
+        self._up = self._stack.up(self._option)
+        self._clock_pending = True
+        self._step, self._step_at = "up", time.monotonic()
+
+    # ================================================================ closing
+    def _close(self):
+        """P1: DISCONNECTING with port already NONE; the name goes in detail."""
+        self._closing = self._stack
+        procesos.terminar(self._up)
+        procesos.terminar(self._part)
+        self._up = self._part = None
+        text = "cerrando el puerto %s" % self._closing.name
+        self._port = LinkState.PORT_NONE
+        self._option = ""
+        self._degraded = ""
+        self._event(EventLog.LEVEL_INFO, text)
+        self._step, self._step_at = "drain", time.monotonic()
+        self._set(phase=LinkState.PHASE_DISCONNECTING, detail=text, attempt=0)
+
+    def _tick_disconnecting(self, now):
+        if self._step == "drain":
+            # A clock restart already under way finishes first: two of them at
+            # once would fight over the same two nodes.
+            if self._clock_proc is not None and self._clock_proc.poll() is None:
+                return
+            self._clock_proc = None
+            self._expect_restart()
+            self._down = self._closing.down()
+            self._step = "down"
+        if self._step == "down":
+            if self._down is not None and self._down.poll() is None:
+                return
+            self._down = None
+            # ALWAYS, whatever the port (D13.2): closing mirrors opening.
+            self._clock_proc = procesos.lanzar([self._restart_cmd, "real"])
+            self._step = "real"
+        if self._step == "real":
+            rc = self._clock_proc.poll()
+            if rc is None:
+                return
+            self._clock_proc = None
+            if rc != 0:
+                self._event(EventLog.LEVEL_WARN,
+                            "los nodos de movimiento no volvieron en reloj de "
+                            "pared (salida %d); mira /tmp/arm_launch.log" % rc)
+            self._event(EventLog.LEVEL_INFO, "puerto cerrado")
+            self._enter_no_port()
+
+    def _enter_no_port(self):
+        self._stack = self._closing = None
+        self._port = LinkState.PORT_NONE
+        self._option = ""
+        self._step = ""
+        self._clock_pending = False
+        self._degraded = ""
+        self._set(phase=LinkState.PHASE_NO_PORT, detail="", attempt=0)
+
+    # ================================================================ the tick
+    def _check(self):
+        now = time.monotonic()
+        for proc in (self._up, self._down, self._clock_proc, self._part):
+            if proc is not None:
+                proc.poll()           # reap, whatever the phase
+
+        if self._adopt_until:
+            self._tick_adopting(now)
+            return
+        phase = self._phase
+        if phase == LinkState.PHASE_CONNECTING:
+            self._tick_connecting(now)
+        elif phase == LinkState.PHASE_CONNECTED:
+            self._tick_connected(now)
+        elif phase == LinkState.PHASE_LINK_LOST:
+            self._tick_lost(now)
+        elif phase == LinkState.PHASE_FAILED:
+            self._tick_failed(now)
+        elif phase == LinkState.PHASE_DISCONNECTING:
+            self._tick_disconnecting(now)
+
+    def _tick_adopting(self, now):
+        """First /link_ok sample decides CONNECTED or LINK_LOST."""
+        if not self._link_seen and now < self._adopt_until:
+            return
+        self._adopt_until = 0.0
+        if self._link():
+            self._event(EventLog.LEVEL_INFO,
+                        "conectado por %s" % self._stack.name)
+            self._set(phase=LinkState.PHASE_CONNECTED, detail="", attempt=0)
+        else:
+            self._lose(now, "ok", "", "")
+
+    # ---------------------------------------------------------------- bring-up
+    def _bringup(self, now):
+        """One step of [down ->] up -> ready -> clock -> beats.
+
+        Returns RUNNING, DONE, or the text of the failure.
+        """
+        s = self._stack
+        if self._step == "down":
+            if self._down is not None and self._down.poll() is None:
+                return RUNNING
+            self._down = None
+            self._start_up()
+        if self._step == "up":
+            rc = self._up.poll() if self._up is not None else 0
+            if rc is None:
+                if now - self._step_at > self._stack_timeout:
+                    return s.fail_detail
+                return RUNNING
+            self._up = None
+            if rc != 0:
+                return s.fail_detail
+            self._step, self._step_at = "ready", now
+        if self._step == "ready":
+            if not (s.ready(self) and self._link()):
+                if now - self._step_at > self._stack_timeout:
+                    return s.fail_detail
+                return RUNNING
+            if self._wait_clock_nodes:
+                names = self.get_node_names()
+                if not ("motion_controller" in names
+                        and "tool_manager" in names):
+                    return RUNNING
+            if not self._clock_pending:
+                return DONE
+            # C3: the clock nodes restart on this port's clock.
+            self._had_tool = "tool_manager" in self.get_node_names()
+            self._expect_restart()
+            self._clock_proc = procesos.lanzar([self._restart_cmd, s.clock])
+            self._step, self._step_at = "clock", now
+            self._set(detail=CLOCK_DETAIL)
+            return RUNNING
+        if self._step == "clock":
+            rc = self._clock_proc.poll()
+            if rc is None:
+                return RUNNING
+            self._clock_proc = None
+            if rc != 0:
+                return CLOCK_FAIL
+            self._step, self._step_at = "beats", now
+        if self._step == "beats":
+            need = ["motion_controller"] + (["tool_manager"]
+                                            if self._had_tool else [])
+            if all(self._beat_at.get(n, 0.0) > self._step_at for n in need):
+                self._clock_pending = False
+                self._wait_clock_nodes = False
+                return DONE
+            if now - self._step_at > BEATS_TIMEOUT:
+                return CLOCK_FAIL
+            return RUNNING
+        return RUNNING
+
+    def _connecting_detail(self):
+        s = self._stack
+        if self._step in ("down", "up"):
+            return s.progress(self)
+        if self._step == "ready":
+            if not s.ready(self):
+                return s.progress(self)
+            if not self._link():
+                return "esperando /joint_states"
+            if self._wait_clock_nodes:
+                return "esperando a motion_controller y tool_manager"
+        return CLOCK_DETAIL
+
+    def _tick_connecting(self, now):
+        r = self._bringup(now)
+        if r == DONE:
+            self._connected()
+        elif r != RUNNING:
+            self._fail(r)
+        elif now - self._last_detail_at >= 1.0:
+            self._last_detail_at = now
+            self._set(detail=self._connecting_detail())
+
+    def _connected(self):
+        text = ("enlace recuperado" if self._recovering
+                else "conectado por %s" % self._stack.name)
+        self._recovering = False
+        self._degraded = ""
+        self._step = ""
+        self._event(EventLog.LEVEL_INFO, text)
+        self._set(phase=LinkState.PHASE_CONNECTED, detail="", attempt=0)
+
+    def _fail(self, text):
+        self._step = ""
+        # What gives up is the attempt, not the listening (D13.6)... except
+        # when what failed was the clock restart itself: the stack is fine and
+        # "arriving late" would be true at once, and listening would turn into
+        # retrying from FAILED, which the ladder never does.
+        self._listen = text != CLOCK_FAIL
+        self._event(EventLog.LEVEL_ERROR, text)
+        self._set(phase=LinkState.PHASE_FAILED, detail=text)
+
+    # ---------------------------------------------------------------- connected
+    def _tick_connected(self, now):
+        kind, detail, action = self._stack.check()
+        if kind != "ok":
+            # A dead clock source is repaired, expect_restart included, in
+            # this very tick (D13.4): see _lose and _repair.
+            self._lose(now, kind, detail, action)
+        elif not self._link():
+            self._lose(now, "ok", "", "")
+
+    def _lose(self, now, kind, detail, action):
+        s = self._stack
+        self._lost_at = now
+        self._recovering = True
+        self._step = "wait"
+        self._event(EventLog.LEVEL_WARN, "enlace perdido por %s" % s.name)
+        if kind == "ok":
+            # Rung 1: a blink or a pause comes back by itself.
+            self._wait_until = now + s.grace
+            self._set(phase=LinkState.PHASE_LINK_LOST, attempt=0,
+                      detail="enlace perdido por %s, esperando" % s.name)
+        else:
+            # A dead process does not come back by waiting: straight to rung 2.
+            self._wait_until = now
+            self._set(phase=LinkState.PHASE_LINK_LOST, attempt=0,
+                      detail=detail)
+            self._repair(now, kind, detail, action)
+
+    # ---------------------------------------------------------------- the ladder
+    def _exhausted(self, now):
+        return (self._attempt >= self._max_attempts
+                or now - self._lost_at >= self._give_up_after)
+
+    def _give_up(self):
+        self._fail("sin respuesta por %s; cierra el puerto y prueba otro"
+                   % self._stack.name)
+
+    def _repair(self, now, kind, detail, action):
+        """Rung 2: relaunch the piece that died, and count the attempt."""
+        if self._exhausted(now):
+            self._give_up()
+            return
+        s = self._stack
+        attempt = self._attempt + 1
+        self._event(EventLog.LEVEL_WARN, "intento %d de %d: %s"
+                    % (attempt, self._max_attempts, action))
+        if kind == "part":
+            self._degraded = detail
+            self._part = s.repair_part()
+            self._step, self._step_at = "part", now
+        else:
+            # The source of the clock is gone: the nodes on it are about to go
+            # quiet and will be restarted. Tell the watchdog before it notices.
+            self._expect_restart()
+            procesos.terminar(self._part)
+            self._part = None
+            procesos.terminar(self._up)
+            self._up = None
+            self._down = s.down()
+            self._step, self._step_at = "down", now
+        self._set(attempt=attempt, detail=detail)
+
+    def _tick_lost(self, now):
+        s = self._stack
+        if self._step == "wait":
+            kind, detail, action = s.check()
+            if kind != "ok":
+                if now >= self._wait_until:
+                    self._repair(now, kind, detail, action)
+                return
+            if self._link() and s.ready(self):
+                self._connected()
+                return
+            if now < self._wait_until:
+                return
+            # Alive and silent past the wait: not relaunched (a paused
+            # simulator and a hung one look the same; closing the port is
+            # what clears a hang).
+            if self._exhausted(now):
+                self._give_up()
+                return
+            attempt = self._attempt + 1
+            self._event(EventLog.LEVEL_WARN, "intento %d de %d: %s, esperando"
+                        % (attempt, self._max_attempts, s.silent_detail))
+            self._wait_until = now + s.grace * attempt
+            self._set(attempt=attempt, detail=s.silent_detail)
+        elif self._step == "part":
+            kind, detail, action = s.check()
+            if kind == "clock":
+                # The clock source went too: the whole stack, not the piece.
+                self._repair(now, kind, detail, action)
+            elif kind == "ok" and s.ready(self) and self._link():
+                self._part = None
+                self._connected()
+            elif ((self._part is not None and self._part.poll() is not None)
+                  or now - self._step_at > self._stack_timeout):
+                self._part = None
+                self._step = "wait"
+                self._wait_until = now + s.grace * self._attempt
+        elif self._step in BRINGUP:
+            r = self._bringup(now)
+            if r == DONE:
+                self._connected()
+            elif r != RUNNING:
+                self._event(EventLog.LEVEL_WARN, r)
+                self._step = "wait"
+                self._wait_until = now + s.grace * self._attempt
+
+    # ---------------------------------------------------------------- failed
+    def _tick_failed(self, now):
+        """No more attempts, but a late arrival still counts (D13.6)."""
+        s = self._stack
+        if not self._listen:
+            return
+        if self._up is not None and self._up.poll() is None:
+            return
+        if not (s.check()[0] == "ok" and s.ready(self) and self._link()):
+            return
+        if self._clock_pending:
+            # The stack arrived after all, on a clock nobody has moved to yet.
+            self._step, self._step_at = "ready", now
+            self._set(phase=LinkState.PHASE_CONNECTING, detail=CLOCK_DETAIL)
+        else:
+            self._recovering = True
+            self._connected()
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = LinkManager()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()

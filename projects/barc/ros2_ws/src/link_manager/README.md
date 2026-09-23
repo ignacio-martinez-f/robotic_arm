@@ -1,0 +1,171 @@
+# link_manager
+
+**Which port the arm is reached through, and in what phase that is.** The
+program has three modes of operation, one per port — the simulator, USB and
+WiFi — and this is the node that knows which one is chosen and raises what
+stands behind it. It publishes that on `/link_state`, latched, and every other
+part of the system learns about ports from there and nowhere else.
+
+It is the only node that starts and stops an executor: the simulator today,
+the micro-ROS agent in phase 5. "Who raised Gazebo" is answered with one name,
+the way "who moved the arm" is.
+
+Why not the GUI: it is a peripheral and does not decide; a `--ninguno` install
+driven over ssh has to be able to connect too. Why not the watchdog: it judges
+and does not execute, and a `ros2 launch` that hangs would stall its check
+loop.
+
+## What it does, and only this
+
+1. **Is the only one that knows which port is chosen and in what phase.** It
+   publishes it on `/link_state`, latched.
+2. **Raises and lowers the port's stack**: `sim_stack.sh up|down` (later
+   `agent.sh`), and with it Gazebo, gz_ros2_control, robot_state_publisher,
+   the `/clock` bridge and move_group, or the agent.
+3. **Restarts the two clock nodes** (`motion_controller`, `tool_manager`) on
+   the port's clock after every connection, and on the wall clock after every
+   disconnection (`restart_clock_nodes.sh sim|real`), telling the watchdog
+   first with `expect_restart`.
+4. **Enforces the two rules**: a port is opened only from `NO_PORT`; a port is
+   closed only with `motion_active` false — except in `LINK_LOST` and
+   `FAILED`, where closing is always accepted (nothing ROS can see is moving).
+5. **Watches what it raised**, at `check_rate` (5 Hz): the processes, the
+   start-up progressing, `/link_ok`. From that come `CONNECTING`, `CONNECTED`,
+   `LINK_LOST` and `FAILED`; in `LINK_LOST` it works its way back through the
+   same port with the ladder below, until it gets there, gives up or somebody
+   closes the port.
+6. **Says which ports this machine can offer**, and why not the others.
+7. **Starts by looking, not by assuming.** A stack found up at birth is
+   adopted — `CONNECTED` if `/link_ok` says so, `LINK_LOST` if not — and its
+   clock nodes are not restarted: they already run on that `/clock`. That is
+   what lets a `link_manager` that dies and comes back leave the arm alone. The
+   stacks are launched detached (`setsid`) for the same reason.
+
+## What it does NOT do
+
+It does not authorise or decide modes (`mode_manager`); does not judge faults
+or raise alarms (`system_watchdog`); does not move the arm and holds no client
+of `FollowJointTrajectory` or `MoveGroup` (`motion_controller` is the only
+one); does not talk to the firmware; does not know which peripheral asked
+(the gate, `input_router`, hides that); and kills nothing outside its stack
+(`stop.sh` is still the only full stop). **It never resets the P4**:
+`reset_p4.sh` is never called from an automatism.
+
+## Who it reports to
+
+| What | Through | Who reads it |
+|---|---|---|
+| Its STATE: port, phase, detail, what each port offers | `/link_state`, latched | `mode_manager` (NO PORT / DISCONNECTED), `barc_gui` (the selector) |
+| Its SYMPTOMS: `busy` while connecting or closing, `degraded` when a piece of its stack died while `CONNECTED` | `/node_heartbeat`, via `barc.heartbeat` | `system_watchdog`, which judges |
+| What the operator should read | `/ui/event_log` | the interfaces |
+| The answer to each request: accepted or refused, and why | `SetPort.message`, `Trigger.message` | `input_router`, which passes it on |
+
+## Interfaces
+
+| | Type | |
+|---|---|---|
+| `/link_state` | `barc_interfaces/LinkState` | published, TRANSIENT_LOCAL + RELIABLE + KEEP_LAST 1, on every change |
+| `/ui/event_log` | `barc_interfaces/EventLog` | published |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | published (and read: C4 waits for the clock nodes to beat again) |
+| `/link_ok` | `std_msgs/Bool` | read; a sample older than 2 s counts as false |
+| `/system_state` | `barc_interfaces/SystemState` | read, latched QoS, for `motion_active` |
+| `~/set_port` | `barc_interfaces/SetPort` | open a port: `port` = `LinkState.SIM/USB/WIFI`, `option` empty = the default |
+| `~/disconnect` | `std_srvs/Trigger` | close the port |
+| `~/rescan` | `barc_interfaces/SetPort` | look again at what `port` offers (`option` ignored) |
+| `/system_watchdog/expect_restart` | `std_srvs/Trigger` | called, never waited on |
+
+Refusals, in `message`: `cierra el puerto primero`, `espera: se está cerrando
+el puerto`, `puerto desconocido: N`, the port's `unavailable_reason`, `no
+existe el mundo X`; `para primero` and `no hay puerto abierto` for
+`disconnect`.
+
+## Phases
+
+```
+NO_PORT --set_port--> CONNECTING --stack up, /link_ok, clock nodes back--> CONNECTED
+                          |                                                  |
+                          +--stack never came up--> FAILED     /link_ok lost or a piece died
+                                                      ^                      v
+                                                      +--- ladder spent -- LINK_LOST
+any phase but NO_PORT --disconnect--> DISCONNECTING (port already NONE) --> NO_PORT
+```
+
+**Opening SIM** (C0-C4): `sim_stack.sh up <world>` detached; `detail` at 1 Hz
+("Gazebo en pie, esperando move_action"...); once `move_action` is served and
+`/link_ok` is true: `expect_restart`, `restart_clock_nodes.sh sim`, `detail`
+"ajustando el reloj de los nodos de movimiento"; once both clock nodes beat
+again: `CONNECTED`. If the stack does not come up within `stack_timeout`:
+`FAILED` "el simulador no levantó; mira /tmp/arm_launch.log", port still set,
+whatever came up left up. With `initial_port` the stack starts at birth and
+the clock restart waits until `motion_controller` and `tool_manager` exist.
+
+**Closing** (P1-P4): `DISCONNECTING` with `port` = NONE and "cerrando el
+puerto SIM" in `detail`; `expect_restart`; `sim_stack.sh down`;
+`restart_clock_nodes.sh real`, ALWAYS; `NO_PORT`. While it lasts `set_port`
+is refused.
+
+**The ladder in `LINK_LOST`** (D12, by layers):
+
+1. **Wait** `link_grace_<port>` (5 s SIM, 3 s USB, 10 s WiFi). If `/link_ok`
+   comes back: `CONNECTED`, nothing touched ("enlace recuperado").
+2. **Diagnose and repair the layer**. Processes alive and no data: "¿simulador
+   en pausa?", keep waiting, relaunch nothing (a paused simulator and a hung
+   one look the same; closing the port is what clears a hang). move_group
+   dead: relaunch move_group alone (`sim_move_group.launch.py`), and say
+   `degraded` in the heartbeat. Gazebo dead: `expect_restart` in the same tick
+   it is seen, then `sim_stack.sh down` + `up <world>` +
+   `restart_clock_nodes.sh sim` — a new `/clock` is born. A dead process is
+   repaired at once: waiting does not bring it back.
+3. **Count the attempt** ("intento N de M: ..."), waiting grace x attempt
+   between attempts.
+4. **Give up** at `max_attempts` or `give_up_after`: `FAILED` "sin respuesta
+   por SIM; cierra el puerto y prueba otro", stack left up. A late `/link_ok`
+   still counts and goes to `CONNECTED`; there are no retries from `FAILED`.
+
+The ladder never moves the arm: an emergency stop latched when the link was
+lost stays latched underneath and shows again on reconnecting.
+
+## The ports
+
+One module per port, with the same interface towards the common part:
+`stack_sim.py` for the simulator; `stack_pendiente.py` for USB and WiFi until
+phase 5, published as not available with "pendiente: agente y puente de host,
+fase 5". The node never asks which port it is dealing with, it asks the
+stack.
+
+**SIM's option is the world**: every `*.sdf` in
+`robotic_arm_external/barc/worlds/` (the folder is created if missing and
+published in `folder`), and always `arm_world.sdf`, copied back from
+`sim_gazebo`'s share if somebody deleted it. The list is re-read on
+`~/rescan`, on entering `NO_PORT` and every `rescan_period` s while there;
+`/link_state` is republished only if it changed.
+
+## Parameters
+
+| Name | Default | |
+|---|---|---|
+| `initial_port` | `''` | `sim` opens it at birth (usb/wifi are refused with their reason) |
+| `initial_option` | `''` | its option; empty = the default |
+| `link_grace_sim` / `_usb` / `_wifi` | 5.0 / 3.0 / 10.0 | rung 1 of the ladder, s |
+| `max_attempts` | 3 | |
+| `give_up_after` | 120.0 | s since the link was lost |
+| `stack_timeout` | 120.0 | s for a stack to come up |
+| `check_rate` | 5.0 | Hz |
+| `rescan_period` | 5.0 | s, while in `NO_PORT` |
+| `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc.rutas.external_path` |
+| `sim_stack_cmd`, `restart_clock_cmd` | `scripts/barc/...` | the scripts it calls |
+
+Output of everything it launches goes to `/tmp/arm_link_manager.log`; the
+stack's own log stays `/tmp/arm_launch.log`.
+
+## Running it
+
+`stop.sh` takes it down with the rest. On its own, against a system already
+up (it adopts the simulator if it is there):
+
+```
+ros2 run link_manager link_manager
+ros2 topic echo /link_state --once
+ros2 service call /link_manager/disconnect std_srvs/srv/Trigger
+ros2 service call /link_manager/set_port barc_interfaces/srv/SetPort "{port: 1, option: ''}"
+```
