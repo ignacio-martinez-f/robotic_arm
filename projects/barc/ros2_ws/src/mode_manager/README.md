@@ -39,6 +39,67 @@ send a goal to move_to_position"` — so a caller written against the old model 
 told what replaced it instead of getting a bare rejection. ARRIVED and
 UNREACHABLE have no entry in `HOW_TO_ENTER` and simply cannot be asked for.
 
+## No port, and disconnected: the two modes of the link
+
+The program works through one **port** at a time — the simulator, USB or WiFi
+— and `link_manager` is the node that opens, closes and retries it. This node
+does not decide any of that. It reads `/link_state` (latched) and derives two
+modes from it:
+
+| Mode | When | What it means | Way out |
+|------|------|---------------|---------|
+| `MODE_NO_PORT` (9), **SIN PUERTO** | no `/link_state` received yet, or `port = PORT_NONE` | nobody has chosen a port. Nothing is missing and nothing failed | choose one: `connect` through the gate |
+| `MODE_DISCONNECTED` (10), **DESCONECTADO** | a port is set and `phase != PHASE_CONNECTED` | it was asked for and the arm does not answer through it: still coming (`CONNECTING`), lost (`LINK_LOST`) or given up (`FAILED`) | wait for the reconnection, fix the cable, or close the port and try another |
+
+**Why two and not one.** For the same reason ESTOP and ALARM are two with the
+same permissions: what tells them apart is who caused it and what the way out
+is. One mode with two texts would paint "you have not chosen" and "what you
+chose does not answer" in the same colour, and the colour of the banner is the
+first thing anybody reads. `DISCONNECTING` counts as no port: `link_manager`
+publishes it with `port` already `NONE`, because the decision to leave the
+port is taken when Close is pressed.
+
+**They sit above everything.** The precedence in `_mode()` is
+
+```
+NO_PORT or DISCONNECTED  >  ALARM  >  ESTOP  >  activity  >  arrival  >  base
+```
+
+Without a link nothing is known about the arm, and reporting ESTOP or ALARM
+would be claiming something that cannot be seen. The latch and the alarm are
+**kept underneath**, untouched, and show again the moment the link comes back:
+a stop pressed in SIN PUERTO reconnects as ESTOP. Meanwhile `status_message`
+says so, and the alarm box of the GUI reads `alarm_cause` apart from the mode.
+
+**`status_message` follows the phase**, rebuilt from `/link_state` on every
+publication, because the phase moves on without calling anything here:
+
+| Phase | `status_message` |
+|-------|------------------|
+| none received, `NO_PORT` | `sin puerto: elige uno y pulsa Abrir` |
+| `DISCONNECTING` | `detail` as it comes (`cerrando el puerto SIM`) |
+| `CONNECTING` | `conectando por X: <detail>` |
+| `LINK_LOST` | `enlace perdido por X; reintentando` |
+| `FAILED` | `sin respuesta por X; cierra el puerto y prueba otro` |
+
+with `X` the port (SIM, USB, WIFI) and, when the estop is latched underneath,
+the suffix `; paro enclavado, rearma al reconectar`.
+
+**Permissions are all false**, and it is said in `_permissions()` itself rather
+than left to `/link_ok`: with no watchdog running, or with
+`require_link_for_motion` off, `link_ok` reads true, and a jog asked for in SIN
+PUERTO was measured going through the gate as authorised.
+
+**What is refused.** `set_mode TEACH` answers `no port open` (IDLE is still
+accepted). `rearm` answers `sin enlace con el brazo: no se puede rearmar`, even
+with nothing latched: rearming asserts the arm is fit to move, and it cannot be
+seen. `estop` is **never** refused — stopping needs no link.
+
+**Losing the arm drops the base to IDLE.** When `/link_state` goes from
+CONNECTED to anything else, `base_mode` becomes IDLE: a teaching session does
+not survive losing the arm, just as it does not survive a stop. Coming back is
+REPOSO, and entering TEACH is a decision again.
+
 ## The end of a goal is a state, and it takes itself down
 
 A goal that finishes and a goal that was never reachable both leave the arm
@@ -99,6 +160,7 @@ for ever if this node died, and a watchdog needs to notice that.
 | `/execution_state` | `barc_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. |
 | `/link_ok` | `std_msgs/Bool` | default (**volatile**) | See `require_link_for_motion` below. |
 | `/estop_button` | `std_msgs/Bool` | **latched** | Is the **physical** button engaged. Mirrored, never written. |
+| `/link_state` | `barc_interfaces/LinkState` | **latched** | SIN PUERTO: nobody chose a port. Published by `link_manager` on change only, so it is latched for the same reason as `/estop_button`. |
 
 ### The two subscriptions have opposite QoS, and both are right
 
@@ -110,6 +172,7 @@ subscription this node builds — no other node has to be running to check it.
 |---|---|---|---|
 | `/estop_button` | `system_watchdog`, latched | **on change only** | `TRANSIENT_LOCAL` |
 | `/link_ok` | `system_watchdog`, volatile | every check tick | `VOLATILE` |
+| `/link_state` | `link_manager`, latched | **on change only** | `TRANSIENT_LOCAL` (pinned by the same test) |
 
 `/estop_button` speaks only when the button moves, so the only news that the
 mushroom is down is a **retained sample**, and a `VOLATILE` reader never

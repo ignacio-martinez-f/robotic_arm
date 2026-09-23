@@ -14,6 +14,11 @@ La prueba fija una asimetria que no se ve leyendo una sola linea, y que si se
                  incompatibles: no se conectaria nadie, y el nodo dejaria de
                  tener noticias del enlace en vez de tenerlas mejor.
 
+  /link_state    como /estop_button: link_manager lo publica enclavado y solo
+                 al cambiar. Un lector VOLATILE que llegue tarde no recibe
+                 nunca el puerto puesto, y mode_manager se quedaria en SIN
+                 PUERTO, sin permisos, con el simulador conectado.
+
 Se mira la suscripcion construida, no el trafico: no hace falta levantar ningun
 otro nodo para saber con que perfil se pidio.
 
@@ -92,3 +97,9 @@ def test_estop_button_latched_and_link_ok_volatile(node):
 
     link = _subscription(node, "/link_ok").qos_profile
     assert link.durability == DurabilityPolicy.VOLATILE
+
+    port = _subscription(node, "/link_state").qos_profile
+    assert port.durability == DurabilityPolicy.TRANSIENT_LOCAL
+    assert port.reliability == ReliabilityPolicy.RELIABLE
+    assert port.history == HistoryPolicy.KEEP_LAST
+    assert port.depth == 1

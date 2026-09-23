@@ -42,9 +42,15 @@ WHAT IT READS
   * /estop_button    (std_msgs/Bool) from system_watchdog: is the PHYSICAL
                      emergency button engaged. Mirrored, never written: ROS
                      cannot release a mushroom.
+  * /link_state      (barc_interfaces/LinkState) from link_manager, latched:
+                     which port the program works through and how far the
+                     connection got. NO_PORT and DISCONNECTED are derived from
+                     it and sit above everything else (D3).
 
   Absent publishers leave the flags at their configured defaults, so this node
-  is useful before either of those exists.
+  is useful before either of those exists. The one exception is /link_state:
+  with none received the state is NO_PORT, because without a port there is
+  nothing known about the arm to report.
 """
 
 import time
@@ -62,7 +68,7 @@ from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
 from barc.heartbeat import Heartbeat
-from barc_interfaces.msg import ExecutionState, SystemState, EventLog
+from barc_interfaces.msg import ExecutionState, SystemState, EventLog, LinkState
 from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
                                 SetWorkSpace, SetZero)
 
@@ -77,6 +83,20 @@ MODE_NAMES = {
     SystemState.MODE_ESTOP: "ESTOP",
     SystemState.MODE_ALARM: "ALARM",
     SystemState.MODE_TEACH: "TEACH",
+    # Los dos modos del enlace (D3) ya con su nombre de pantalla: son los que
+    # se leen en el banner y en el registro, y no tienen equivalente de CNC que
+    # justifique el ingles de los de arriba.
+    SystemState.MODE_NO_PORT: "SIN PUERTO",
+    SystemState.MODE_DISCONNECTED: "DESCONECTADO",
+}
+
+# How each port is named in status_message. Only for the text: the modes
+# themselves do not depend on which port it is (D3), so nothing else here
+# branches on it.
+PORT_NAMES = {
+    LinkState.SIM: "SIM",
+    LinkState.USB: "USB",
+    LinkState.WIFI: "WIFI",
 }
 
 # Severity by how much it restricts, which is NOT the order the constants are
@@ -169,6 +189,8 @@ HOW_TO_ENTER = {
     SystemState.MODE_AUTO:  "send a route to execute_route",
     SystemState.MODE_ESTOP: "call ~/estop",
     SystemState.MODE_ALARM: "raised by whoever detects the fault",
+    SystemState.MODE_NO_PORT: "elige un puerto: connect por la puerta",
+    SystemState.MODE_DISCONNECTED: "se entra solo: el puerto puesto no responde",
 }
 
 
@@ -279,7 +301,15 @@ class ModeManager(Node):
         # callback se haya enterado. Comparar contra esto en _publish_state es lo
         # que hace visible ESE cambio, que es el unico que no tiene quien lo
         # cuente.
-        self._last_mode = SystemState.MODE_IDLE
+        #
+        # Nace en SIN PUERTO y no en IDLE: sin /link_state todavia, eso es lo
+        # que _mode() va a decir en el primer tic, y empezar en IDLE pondria en
+        # el registro un "IDLE -> SIN PUERTO" que no ha pasado.
+        self._last_mode = SystemState.MODE_NO_PORT
+
+        # The last /link_state received, or None while link_manager has not
+        # spoken. None counts as NO_PORT (D3): nobody chose a port yet.
+        self._link_state = None
 
         self._link_ok = not self._require_link
 
@@ -318,6 +348,12 @@ class ModeManager(Node):
         # TRANSIENT_LOCAL haria las dos QoS incompatibles y el enlace no llegaria
         # a conectar.
         self.create_subscription(Bool, "/estop_button", self._on_estop_button, latched)
+        # /link_state tambien va enclavado, y por el motivo de /estop_button:
+        # link_manager lo publica solo cuando cambia, asi que quien llegue tarde
+        # (o esta capa si alguien la reinicia) solo sabe por que puerto se
+        # trabaja por la muestra retenida. Un lector VOLATILE se quedaria en
+        # SIN PUERTO con el simulador conectado.
+        self.create_subscription(LinkState, "/link_state", self._on_link_state, latched)
 
         self.create_service(SetMode, "~/set_mode", self._srv_set_mode)
         self.create_service(SetReferenceFrame, "~/set_reference_frame", self._srv_set_frame)
@@ -338,7 +374,8 @@ class ModeManager(Node):
         self._hb = Heartbeat(self)
 
         self._publish_state()
-        self._log(EventLog.LEVEL_INFO, "mode_manager ready, IDLE")
+        self._log(EventLog.LEVEL_INFO,
+                  f"mode_manager ready, {MODE_NAMES[self._mode()]}")
 
     # ------------------------------------------------------------------
     # The reported state
@@ -346,13 +383,46 @@ class ModeManager(Node):
     def _estop_latched(self):
         return self._latched
 
+    def _no_port(self):
+        """Nobody has chosen a port: MODE_NO_PORT.
+
+        D3: "sin ningun /link_state recibido, o con port = NONE, es NO_PORT".
+        Nothing is missing and nothing failed; what is left to do is choose.
+        DISCONNECTING also lands here, because link_manager already publishes
+        it with port NONE: the decision to leave the port is taken.
+        """
+        return (self._link_state is None
+                or self._link_state.port == LinkState.PORT_NONE)
+
+    def _disconnected(self):
+        """A port is chosen and does not answer: MODE_DISCONNECTED.
+
+        D3: "con puerto puesto y phase != CONNECTED, es DISCONNECTED". It is
+        still coming (CONNECTING), it was lost (LINK_LOST) or the attempt gave
+        up (FAILED); the way out is to wait, fix the cable, or close the port
+        and try another. Mutually exclusive with _no_port() by construction.
+        """
+        return (not self._no_port()
+                and self._link_state.phase != LinkState.PHASE_CONNECTED)
+
     def _mode(self):
         """The state to report, in order of precedence.
 
         A fault outranks everything: the arm may well still be decelerating from
         a route when the estop lands, and reporting AUTO because the activity has
         not cleared yet would tell an operator the exact opposite of the truth.
+
+        Except the link. D3: NO_PORT or DISCONNECTED > ALARM > ESTOP > activity
+        > arrival > base.
         """
+        # Sin enlace no se sabe nada del brazo: pintar PARO o ALARMA seria
+        # afirmar algo que no se puede ver. El enclavamiento y la alarma siguen
+        # debajo, intactos, y reaparecen al reconectar; mientras tanto lo dice
+        # status_message y la caja de alarmas lee alarm_cause aparte del modo.
+        if self._no_port():
+            return SystemState.MODE_NO_PORT
+        if self._disconnected():
+            return SystemState.MODE_DISCONNECTED
         # A NOTICE is shown, not entered. Reporting MODE_ALARM for something
         # that blocks nothing would make the header lie, and teach an operator
         # that the alarm state means nothing in particular.
@@ -409,6 +479,13 @@ class ModeManager(Node):
         motion_controller, which is the only place that can: mutual exclusion
         needs an instant, and a topic is always a message behind.
         """
+        # Without a port nothing is authorised, and it has to be said HERE and
+        # not left to /link_ok: with no watchdog running (or with
+        # require_link_for_motion off) link_ok reads true, and a jog asked for
+        # in SIN PUERTO was measured going through the gate as authorised.
+        if self._no_port() or self._disconnected():
+            return Permissions(False, False, False)
+
         if self._link_blocks_motion() is not None or self._estop_latched() \
                 or self._blocking():
             return Permissions(False, False, False)
@@ -516,6 +593,21 @@ class ModeManager(Node):
         self._link_ok = msg.data
         self._publish_state()
 
+    def _on_link_state(self, msg: LinkState):
+        """Follow link_manager. This node derives the two modes, it decides
+        nothing about the connection: opening, closing and retrying are
+        link_manager's (D1), and the only thing done here besides reporting is
+        what D3 asks of losing the arm.
+        """
+        was_connected = not (self._no_port() or self._disconnected())
+        self._link_state = msg
+        if was_connected and (self._no_port() or self._disconnected()):
+            # Una sesion de ensenanza no sobrevive a perder el brazo, igual que
+            # no sobrevive a un paro: al volver se vuelve a REPOSO y entrar en
+            # TEACH es otra vez una decision.
+            self._base = SystemState.MODE_IDLE
+        self._publish_state()
+
     def _link_blocks_motion(self):
         """Return a reason string if the link forbids motion, else None.
 
@@ -566,6 +658,16 @@ class ModeManager(Node):
             # replaced it, not left guessing at a bare rejection.
             res.message = (f"{name} is not requested, it is reported: {how}"
                            if how else f"{name} cannot be requested")
+            return res
+
+        # Without a port there is no arm to teach, and the link outranks the
+        # alarm and the estop in _mode() for the same reason it is asked first
+        # here: whatever else is standing, the arm cannot be seen. IDLE stays
+        # accepted, it is how things are wound down.
+        if requested == SystemState.MODE_TEACH \
+                and (self._no_port() or self._disconnected()):
+            res.success, res.current_mode = False, self._mode()
+            res.message = "no port open"
             return res
 
         # An alarm outranks an estop: it is a detected fault, not a decision,
@@ -665,6 +767,14 @@ class ModeManager(Node):
             res.success = False
             res.message = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}); "
                            "use clear_alarm")
+            return res
+
+        # Rearmar es afirmar que el brazo esta en condiciones de moverse, y sin
+        # enlace no se le ve. El paro enclavado se queda debajo y se rearma al
+        # reconectar, que es lo que status_message dice mientras tanto.
+        if self._no_port() or self._disconnected():
+            res.success = False
+            res.message = "sin enlace con el brazo: no se puede rearmar"
             return res
 
         if not self._estop_latched():
@@ -959,9 +1069,44 @@ class ModeManager(Node):
             msg.work_origin_set = self._espacio_puesto[activo - 1]
         msg.active_work_space = activo
         msg.work_space_set = list(self._espacio_puesto)
-        msg.status_message = self._status
+        if mode in (SystemState.MODE_NO_PORT, SystemState.MODE_DISCONNECTED):
+            msg.status_message = self._link_status()
+        else:
+            msg.status_message = self._status
 
         self._state_pub.publish(msg)
+
+    def _link_status(self):
+        """La segunda linea del banner en SIN PUERTO y DESCONECTADO (D15).
+
+        Sale de /link_state en cada publicacion, no se guarda en _status: la
+        fase avanza sin pasar por aqui ("Gazebo en pie", "esperando
+        move_action"...) y un texto guardado se quedaria en el peldano de
+        antes. Al reconectar el modo cambia y _publish_state vuelve a _status.
+        """
+        ls = self._link_state
+        if ls is None or ls.phase == LinkState.PHASE_NO_PORT:
+            texto = "sin puerto: elige uno y pulsa Abrir"
+        elif ls.phase == LinkState.PHASE_DISCONNECTING:
+            # `port` ya es NONE: el nombre del que se cierra viaja en detail,
+            # y link_manager lo escribe ya entero ("cerrando el puerto SIM").
+            texto = ls.detail or "cerrando el puerto"
+        else:
+            x = PORT_NAMES.get(ls.port, str(ls.port))
+            if ls.phase == LinkState.PHASE_CONNECTING:
+                texto = (f"conectando por {x}: {ls.detail}" if ls.detail
+                         else f"conectando por {x}")
+            elif ls.phase == LinkState.PHASE_LINK_LOST:
+                texto = f"enlace perdido por {x}; reintentando"
+            elif ls.phase == LinkState.PHASE_FAILED:
+                texto = f"sin respuesta por {x}; cierra el puerto y prueba otro"
+            else:
+                # CONNECTED con port NONE: no deberia publicarse, y si llega
+                # se lee como lo que dice el puerto, que no hay.
+                texto = "sin puerto: elige uno y pulsa Abrir"
+        if self._estop_latched():
+            texto += "; paro enclavado, rearma al reconectar"
+        return texto
 
     def _log(self, level: int, text: str):
         msg = EventLog()
