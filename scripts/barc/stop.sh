@@ -39,10 +39,11 @@ set -u
 
 source "$SCRIPT_DIR/nodos_comun.sh"
 
-# Gazebo y MoveIt no salen de un paquete de este repo, asi que van por patron
-# propio. Los dos primeros viven en nodos_comun.sh para no tener la misma
-# cadena escrita en dos sitios, que es como se desincronizan.
-AJENOS="$PATRON_GAZEBO|$PATRON_MOVEIT|sim_moveit.launch.py|robot_state_publisher|rviz2|ros_gz_bridge|parameter_bridge|gz-sim-server|gz-sim-gui|joy_node"
+# Lo ajeno que no es simulador. La parte de simulador (Gazebo, MoveIt,
+# robot_state_publisher, el puente, RViz) la baja sim_stack.sh, al final: es la
+# pila del puerto SIM, y bajarla es cosa suya tambien cuando se cierra el
+# puerto con el resto del sistema en pie.
+AJENOS="joy_node"
 
 # Orden inverso al arranque: primero los que piden, luego los que obedecen. Al
 # reves, motion_controller recibe ordenes de un mando que se esta muriendo.
@@ -81,6 +82,12 @@ bajar() {
 bajar -TERM
 # Lo que siga en pie despues de un SIGTERM no va a salir solo.
 bajar -KILL
+
+# El simulador, el ultimo: lo que lo usaba ya esta abajo. Hace su propio TERM y
+# KILL e imprime cada proceso ajeno con su PID antes de bajarlo. Su codigo de
+# salida no se mira aqui: la comprobacion de abajo pregunta por Gazebo y
+# move_group igual que antes.
+"$SCRIPT_DIR/sim_stack.sh" down
 
 # El demonio cachea nodos muertos y luego `ros2 node list` miente durante
 # minutos. Tirarlo aqui evita diagnosticar un fantasma en el proximo arranque.

@@ -241,28 +241,20 @@ levantar() {
 avisar_duplicados
 echo ""
 
+# El simulador es la pila del puerto SIM y vive en sim_stack.sh: subirla,
+# esperar a move_action y no subirla dos veces es cosa suya, y es el mismo
+# fichero que usara link_manager para abrir el puerto. Aqui solo se apunta en
+# que lista del recuento cae. Sin ventana por defecto: se abre despues desde el
+# menu Extras de la interfaz, y por eso no hace falta al arrancar.
 if esta_activo_sim; then
-    echo "   ya en pie, no lo toco: simulador (Gazebo + MoveIt2)"
+    SIM_YA_ESTABA=1
+else
+    SIM_YA_ESTABA=""
+fi
+"$SCRIPT_DIR/sim_stack.sh" up ${VENTANA_GZ:+--ventana} || exit 1
+if [ -n "$SIM_YA_ESTABA" ]; then
     SALTADOS="$SALTADOS simulador"
 else
-    echo "== Simulador (Gazebo + MoveIt2)"
-    # Sin gz_args se usa el del propio launch, que trae la ventana. Se pisa para
-    # pedir headless, que es lo normal ahora: la ventana se abre despues desde
-    # el menu Extras de la interfaz, y por eso no hace falta al arrancar.
-    if [ -n "$VENTANA_GZ" ]; then
-        ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false >> "$LOG" 2>&1 &
-    else
-        ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false gz_args:="-s -r -v1 arm_world.sdf" >> "$LOG" 2>&1 &
-    fi
-    espera=0
-    until ros2 action list 2>/dev/null | grep -q move_action; do
-        sleep 2; espera=$((espera + 2))
-        if [ "$espera" -ge 120 ]; then
-            echo "   Gazebo/MoveIt no levantaron en 2 minutos. El log:"
-            tail -20 "$LOG"
-            exit 1
-        fi
-    done
     LEVANTADOS="$LEVANTADOS simulador"
 fi
 
