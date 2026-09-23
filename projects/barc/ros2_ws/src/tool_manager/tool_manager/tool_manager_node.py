@@ -11,6 +11,14 @@ WHAT IT OWNS
   * the TCP, published as a static transform end_efector -> tcp
   * the actions the fitted tool declares, exposed as one service
 
+THE TCP IS STATIC, AND IT IS SENT AGAIN WHEN THE TOOL CHANGES (D16)
+  It goes out on /tf_static once at startup and once per change of tool, not
+  on a 20 Hz timer. Stamped with this node's clock, the dynamic version mixed
+  two timelines in every foreign buffer (move_group included) whenever this
+  node changed clock on a connection: TF_OLD_DATA for tcp the whole session,
+  and a tcp frame that RViz and the planner placed wrong. A static transform
+  holds for all time, so the stamp stops mattering and a new session finds
+  it already there, latched.
 WHAT IT DOES NOT DO
   It never moves the arm and never decides when to act. motion_controller calls
   it between motion segments, because the arm has to be still to close a gripper
@@ -38,7 +46,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
                        ReliabilityPolicy)
-from tf2_ros import TransformBroadcaster
+from tf2_ros import StaticTransformBroadcaster
 
 from barc.heartbeat import Heartbeat
 from barc.rutas import external_path
@@ -117,22 +125,31 @@ class ToolManager(Node):
                              history=HistoryPolicy.KEEP_LAST)
         self._state_pub = self.create_publisher(ToolState, "/tool_state", latched)
         self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
-        # NOT a static broadcaster: tf2 treats static transforms as immutable
-        # and keeps the first one it sees, so a TCP that changes when the tool
-        # changes would never move. A tool-dependent frame is dynamic by
-        # definition, so it is published on a timer like any other.
-        self._tf = TransformBroadcaster(self)
+        # A static broadcaster, sent at startup and on every change of tool
+        # (D16). It used to be a dynamic one on a 20 Hz timer because a static
+        # TCP "never moved": that was not tf2, which replaces a static
+        # transform with the next one for the same child, but rclpy's
+        # StaticTransformBroadcaster, which only appends a child_frame_id it
+        # has not seen and republishes the FIRST message it got for it.
+        # _publish_tcp therefore keeps one TransformStamped for the life of
+        # the node and rewrites it in place: the broadcaster holds that same
+        # object, so what it republishes is always the current tool.
+        self._tf = StaticTransformBroadcaster(self)
+        self._tcp_msg = TransformStamped()
+        self._tcp_lock = threading.Lock()
 
         self.create_service(ToolCommand, "~/command", self._srv_command, callback_group=cb)
         self.create_service(SetTool, "~/set_tool", self._srv_set_tool, callback_group=cb)
 
         self._load_library()
         want = self.get_parameter("fitted_tool").value
+        # Both branches send the TCP once: _fit does it, and with no tool it
+        # sits on the flange, so the frame exists from the start either way.
         if want:
             self._fit(want)
         else:
+            self._publish_tcp()
             self._publish_state()
-        self.create_timer(0.05, self._publish_tcp, callback_group=cb)
         self.create_timer(2.0, self._publish_state, callback_group=cb)
 
         self._log(EventLog.LEVEL_INFO,
@@ -201,33 +218,40 @@ class ToolManager(Node):
         return True, (f"fitted '{name}'" if name else "tool removed")
 
     def _publish_tcp(self):
-        """Publish end_efector -> tcp, on a timer.
+        """Publish end_efector -> tcp on /tf_static, for the tool fitted now.
 
-        Going through TF rather than editing the URDF is what makes the tool
-        swappable at runtime: jogging in the tool frame and tool-relative goals
-        both resolve through TF, so a different tool changes where they point
-        without a single line of code changing."""
-        tf = TransformStamped()
-        tf.header.stamp = self.get_clock().now().to_msg()
-        tf.header.frame_id = self._flange
-        tf.child_frame_id = self._tcp_frame
+        Called at startup and from _fit, so on every fit and every removal;
+        nothing else sends it. Going through TF rather than editing the URDF is
+        what makes the tool swappable at runtime: jogging in the tool frame and
+        tool-relative goals both resolve through TF, so a different tool
+        changes where they point without a single line of code changing.
 
+        The message is rewritten in place, never rebuilt: see the broadcaster
+        in __init__. The stamp is informative only, a static transform holds
+        for all time whatever it says."""
         spec = self._library.get(self._fitted, {}) if self._fitted else {}
         off = spec.get("tcp_offset", [0.0, 0.0, 0.0])
         rpy = spec.get("tcp_rotation_rpy", [0.0, 0.0, 0.0])
-
-        tf.transform.translation.x = float(off[0])
-        tf.transform.translation.y = float(off[1])
-        tf.transform.translation.z = float(off[2])
         qx, qy, qz, qw = rpy_to_quat(*[float(v) for v in rpy])
-        tf.transform.rotation.x = qx
-        tf.transform.rotation.y = qy
-        tf.transform.rotation.z = qz
-        tf.transform.rotation.w = qw
 
-        # With no tool the TCP sits on the flange, so the frame always exists
-        # and nothing downstream has to special-case a bare arm.
-        self._tf.sendTransform(tf)
+        # Two set_tool calls can run at once (reentrant group, multithreaded
+        # executor), and they share this one message.
+        with self._tcp_lock:
+            tf = self._tcp_msg
+            tf.header.stamp = self.get_clock().now().to_msg()
+            tf.header.frame_id = self._flange
+            tf.child_frame_id = self._tcp_frame
+            tf.transform.translation.x = float(off[0])
+            tf.transform.translation.y = float(off[1])
+            tf.transform.translation.z = float(off[2])
+            tf.transform.rotation.x = qx
+            tf.transform.rotation.y = qy
+            tf.transform.rotation.z = qz
+            tf.transform.rotation.w = qw
+
+            # With no tool the TCP sits on the flange, so the frame always
+            # exists and nothing downstream has to special-case a bare arm.
+            self._tf.sendTransform(tf)
 
     # ------------------------------------------------------------------
     # Services

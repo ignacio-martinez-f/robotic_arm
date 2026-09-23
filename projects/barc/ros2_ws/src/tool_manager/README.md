@@ -13,7 +13,7 @@ much the arm can carry. Changing tools changes both.
 |-------|------|-------|
 | `/tool_state` | `barc_interfaces/ToolState` | **Latched**, plus a 2 s heartbeat. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
-| **TF** `end_efector -> tcp` | | At 20 Hz. See below: not a static transform. |
+| `/tf_static` `end_efector -> tcp` | `tf2_msgs/TFMessage` | **Latched.** Sent at startup and on every change of tool. See below. |
 
 ### Services
 | Service | Type | Purpose |
@@ -29,7 +29,7 @@ much the arm can carry. Changing tools changes both.
 | `fitted_tool` | `""` | Fitted at startup; empty for a bare flange. |
 | `flange_frame` | `end_efector` | Where the tool bolts on. |
 | `tcp_frame` | `tcp` | The frame this node publishes. |
-| `use_sim_time` | `true` | Set by the launch file and **not optional here**. See below. |
+| `use_sim_time` | `false` | The port's clock, set by `restart_clock_nodes.sh` on each connection. See *The clock and the TCP*. |
 
 `launch_barc.sh` starts this node with `fitted_tool:=ar4_gripper` unless
 you pass `--sin-herramienta`, so on a normal start a bare flange is something
@@ -99,15 +99,31 @@ and the sized arm stop being the same machine.
 A tool with **no actions** is legitimate: a probe is read, not commanded, and
 its reading publishes on its own topic.
 
-## The TCP is a dynamic transform, not a static one
+## The TCP is a static transform, sent again when the tool changes
 
-This looks like a static transform and is not. **tf2 treats static transforms as
-immutable**: it keeps the first one it sees and later publications do not
-replace it. A TCP published that way never moves when the tool changes — the
-tool was fitted, swapped and removed while the frame stayed put.
+`end_efector -> tcp` goes out on `/tf_static` **once at startup and once per
+change of tool** — every fit, every removal — and at no other time (D16 in the
+link protocol note). Static transforms hold for all time, so the stamp does not
+matter, and `/tf_static` is latched, so anyone who starts listening later gets
+the current TCP without waiting for anything.
 
-A tool-dependent frame is dynamic by definition, so it goes out on a timer like
-any other.
+It used to be a dynamic transform on a 20 Hz timer stamped with this node's
+clock, and that was the fault: this node changes clock on every connection
+(`link_manager` restarts it with the port's clock), so every buffer that
+outlived the change — `move_group`, RViz, the GUI — held `tcp` on two timelines.
+The result was `TF_OLD_DATA` for `tcp` for the whole session, about 160 log
+lines a second, and a `tcp` frame the planner and RViz placed wrong (E-07 of
+the selector audit).
+
+The timer was there because a static TCP "never moved when the tool changed".
+**That was not tf2**, which replaces a static transform with the next one for
+the same child. It is rclpy's `StaticTransformBroadcaster` in Jazzy: it only
+appends a `child_frame_id` it has not seen before and otherwise republishes the
+**first** message it got for that child, so sending a new `TransformStamped`
+for `tcp` changes nothing. The node therefore keeps one message for its whole
+life and rewrites it in place before each send; the broadcaster holds that same
+object, so what it republishes is always the tool fitted now. Build a fresh
+message per send and you are back to a TCP that never moves.
 
 Going through TF rather than baking the tool into the URDF is what makes it
 swappable at runtime: jogging in the tool frame and tool-relative goals both
@@ -115,48 +131,41 @@ resolve through TF, so a different tool changes where they point with no code
 change. **With no tool the TCP sits on the flange**, so the frame always exists
 and nothing downstream has to special-case a bare arm.
 
-## Publishing TF is why this node keeps the simulator's clock
+## The clock and the TCP
 
-The rule everywhere else in the application layer is that **a node which does
-not deal with the simulator directly does not take its clock** — `/clock` is
-paid for once per subscriber, and what it costs is measured in
-[`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two clocks*. Two nodes
-are exempt: `motion_controller`, which coordinates both clocks, and this one,
-which is exempt for a reason that is easy to miss and belongs to this package
-rather than to the rule: **it publishes TF.**
+This node runs on the port's clock: it is one of the two nodes `link_manager`
+restarts after connecting (`restart_clock_nodes.sh`), simulated time for SIM
+and wall time otherwise. What still reads that clock here is the simulated
+driver — `wait_for_completion` sleeps the action's `duration` on it — and the
+stamps of `/tool_state` and `/ui/event_log`.
 
-The rest of the arm's tree comes from `robot_state_publisher`, which runs on
-simulation time alongside Gazebo. A lookup of `base_link -> tcp` composes those
-links with the one this node sends, and TF does not care who published what — it
-cares that the stamps sit on the same timeline. Put this node on the wall clock
-and the chain stops resolving:
+**The TCP no longer does.** While it went out on `/tf` it had to share a
+timeline with `robot_state_publisher`, because a lookup of `base_link -> tcp`
+composes those links with this one and TF cares that the stamps line up. On the
+wrong clock the chain stopped resolving:
 
 ```
 Lookup would require extrapolation into the past. Requested time 453.784000
 but the earliest data is at time 1788225129.767125
 ```
 
-Those are the two clocks side by side, 453 seconds of simulation against a Unix
-epoch, and neither number is wrong. Nothing in the message names the tool, the
-frame or the clock setting, which is what makes it expensive to chase.
+and on a clock that changed under a running buffer it went stale instead (see
+above). A static transform holds for all time, so neither can happen to `tcp`
+now. The rule that stays: **a node here that publishes a dynamic transform
+inherits the port's clock for it**; a static one does not.
 
-It is also slow to show up, because **nothing in the system asks for `tcp` by
-name today**. `mode_manager` and `barc_gui` declare a `tcp_frame` parameter that
-still defaults to `end_efector`, and `mode_manager`'s `available_frames` — the
-list the operator's reference frame toggles through — is `base_link` and
-`end_efector`. Every one of those is a frame `robot_state_publisher` already
-provides. So the frame this node adds is the one the design is built on and the
-one nothing has switched over to yet: a tool-frame jog, a route point with
-`work_frame: tcp`, `tcp` added to `available_frames`. Whoever does that first is
-who would find it broken. The check is one command against a running simulator:
+**Nothing in the system asks for `tcp` by name today.** `mode_manager` and
+`barc_gui` declare a `tcp_frame` parameter that still defaults to
+`end_efector`, and `mode_manager`'s `available_frames` — the list the
+operator's reference frame toggles through — is `base_link` and `end_efector`.
+So the frame this node adds is the one the design is built on and the one
+nothing has switched over to yet: a tool-frame jog, a route point with
+`work_frame: tcp`, `tcp` added to `available_frames`. The check is one command
+against a running simulator:
 
 ```
 ros2 run tf2_ros tf2_echo base_link tcp
 ```
-
-So the clock is the price of the frame, and it is a price with a rule attached:
-**if a node here starts publishing TF, it inherits this**; if one stops, it can
-give the clock back.
 
 ## What it does not do
 
