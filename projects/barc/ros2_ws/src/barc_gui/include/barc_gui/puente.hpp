@@ -48,6 +48,7 @@
 #ifndef BARC_GUI__PUENTE_HPP_
 #define BARC_GUI__PUENTE_HPP_
 
+#include <atomic>
 #include <deque>
 #include <map>
 #include <memory>
@@ -236,8 +237,12 @@ private:
   std::deque<std::pair<QString, QString>> cola_;
 
   bool conectado_ {false};
-  bool hubo_conexion_ {false};
-  double ultimo_estado_ {0.0};
+  // Estos dos los escribe el hilo de ROS (alRecibirEstado) y los lee el de Qt
+  // (segundosSinEstado, huboConexion) una vez por lectura. Sin atomic era una
+  // carrera de datos (E-27): en x86 no se veia, pero es comportamiento
+  // indefinido. conectado_ no lo necesita: solo lo toca el executor.
+  std::atomic<bool> hubo_conexion_ {false};
+  std::atomic<double> ultimo_estado_ {0.0};
   double espera_estado_ {3.0};
 
   QString red_;

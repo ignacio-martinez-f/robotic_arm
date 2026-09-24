@@ -147,12 +147,30 @@ ayuda dice qué se usa entonces (la opción por defecto la resuelve
 
 Los dos desplegables son lo **único** que la pantalla compone en local, como
 unas coordenadas antes de mover. Con un puerto puesto enseñan el publicado
-(`active_option`) y se apagan. Abrir manda `connect <modo> [opción]`, Cerrar
-`disconnect` y ↻ `rescan <modo>`, los tres por `ui_action`; el panel no cambia
-por pulsarlos, sino cuando `/link_state` lo dice. Debajo, la fase en su color
-—«Conectando por Simulador...» en ámbar con el paso en curso y una barra ocupada,
-«SIN ENLACE CON EL BRAZO (por X)» con el intento, «Sin respuesta por X»— y lo
-que ya había: el botón físico, el marco, la edad del estado y cómo arreglarlo.
+(`active_option`, que `link_manager` ya manda resuelto: abierto con el de por
+defecto dice «arm_world.sdf», no «-- seleccionar --») y se apagan. Abrir manda
+`connect <modo> [opción]`, Cerrar `disconnect` y ↻ `rescan <modo>`, los tres
+por `ui_action`; el panel no cambia por pulsarlos, sino cuando `/link_state` lo
+dice. Lo único que hace el clic en local es **apagar Abrir/Cerrar** hasta que
+la fase cambia, o 3 s si no cambia porque la puerta lo rechazó, y nunca menos
+que el intervalo de doble clic: un doble clic mandaba dos pedidos y el segundo
+volvía como un rechazo rojo, o caía sobre el Cerrar recién encendido y
+cancelaba la conexión. El tooltip del
+botón va con cada caso —sin sistema, sin modo elegido, pedido enviado,
+cerrando, cancelar mientras conecta— y, si Cerrar está apagado por un
+movimiento en curso, dice «para el movimiento primero»: `link_manager` rechaza
+cerrar con el brazo moviéndose, porque cerrar no es parar. Debajo, la fase en
+su color —«Conectando por Simulador...» en ámbar con el paso en curso y una
+barra ocupada, «SIN ENLACE CON EL BRAZO (por X)» con «intento N de M» (la M es
+`max_attempts` de `LinkState`, el parámetro de `link_manager`), «Sin respuesta
+por X»— y lo que ya había: el botón físico, el marco, la edad del estado y cómo
+arreglarlo.
+
+Si se corta `/system_state` (se reinicia la capa, un bache de DDS) el panel
+dice «SIN SISTEMA» pero **no olvida el puerto**: `/link_state` es de
+`link_manager`, sigue valiendo, y no se republica en un CONNECTED estable. Al
+volver el estado se repinta con la última, con sus botones y tooltips. Antes se
+borraba y el panel se quedaba en «SIN SISTEMA» con el sistema vivo.
 
 **Carpeta...**, solo en el simulador, abre la carpeta de mundos propios
 (`robotic_arm_external/barc/worlds/`) en el explorador de archivos, para copiar

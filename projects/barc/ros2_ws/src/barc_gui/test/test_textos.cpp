@@ -45,7 +45,11 @@ TEST(Textos, no_se_perdio_ninguna_al_portar)
   // 2026-09-23: 240. El banner en ALARMA dice la causa por su nombre (E-26):
   // un nombre corto por cada una de las nueve causas, el formato del banner
   // con nombre y el tooltip con el numero.
-  EXPECT_EQ(barc_gui::tabla().size(), 240u);
+  //
+  // 2026-09-23: 246. El tooltip de Abrir/Cerrar va por ramal (E-25): sin
+  // sistema, sin modo elegido, pedido en vuelo, cerrando, cerrar mientras
+  // conecta y cerrar con un movimiento en curso.
+  EXPECT_EQ(barc_gui::tabla().size(), 246u);
 }
 
 TEST(Textos, cambiar_de_idioma_cambia_el_texto)

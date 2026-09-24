@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
@@ -25,6 +26,7 @@
 #include <QComboBox>
 #include <QProgressBar>
 #include <QStandardItemModel>
+#include <QTimer>
 #include <QToolButton>
 
 #include <barc_interfaces/msg/alarm.hpp>
@@ -178,7 +180,8 @@ QString palabraPuerto(int puerto);
  * desplegables son lo unico del panel que se compone en local -- como unas
  * coordenadas antes de pulsar mover -- y en cuanto hay un puerto puesto
  * ensenan el publicado, no el pulsado. Abrir, Cerrar y el boton de volver a
- * buscar son pedidos a la puerta: nada cambia en pantalla por pulsarlos.
+ * buscar son pedidos a la puerta: nada cambia en pantalla por pulsarlos,
+ * salvo que Abrir/Cerrar se apaga hasta que la fase cambia (E-24).
  *
  * Sin enlace el sistema ya no autoriza nada -- de eso se encarga mode_manager,
  * no esta ventana -- asi que aqui no hace falta bloquear nada: hace falta DECIR
@@ -232,8 +235,19 @@ private:
   QLabel * marco_ {nullptr};
   QLabel * edad_ {nullptr};
   QLabel * como_ {nullptr};
+  /// Un Abrir o Cerrar pedido y aun sin respuesta (E-24). Corre desde el clic
+  /// hasta que /link_state cambia de fase, o 3 s si no cambia (un rechazo), y
+  /// mientras corre el boton esta apagado: un doble clic mandaba dos pedidos,
+  /// y el segundo volvia como un rechazo rojo justo despues de un Abrir que
+  /// iba bien. Nunca acaba antes de un doble clic desde el pulsado
+  /// (`desde_clic_`): el segundo clic cancelaria lo que pidio el primero.
+  QTimer * pedido_ {nullptr};
+  QElapsedTimer desde_clic_;
   QString red_;
   bool hay_estado_ {false};
+  /// Si llego alguna /link_state. Solo es falsa antes de la primera: un corte
+  /// de /system_state no la borra (E-16), porque link_manager no republica un
+  /// CONNECTED estable y el panel se quedaba en SIN SISTEMA con todo vivo.
   bool hay_puerto_ {false};
   /// Si hubo un puerto puesto: al cerrarlo, la primera fila vuelve a la
   /// antesala.

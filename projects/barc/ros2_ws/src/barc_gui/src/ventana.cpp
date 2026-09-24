@@ -592,11 +592,22 @@ void Ventana::alCambiarConexion(bool conectada)
     modo_->desconectado();
     enlace_->desconectado();
     barraEstado();
+    return;
+  }
+  // Vuelve /system_state -- la capa se reinicio, o paso un bache de DDS --
+  // (E-16). /link_state no se republica en un CONNECTED estable, asi que no
+  // llegara otra que repinte el panel y la vista: se repintan con la ultima.
+  // Sin ninguna todavia no hay nada que repintar, y no se inventa.
+  if (hay_puerto_) {
+    enlace_->actualizarPuerto(puerto_);
+    vista_->alRecibirPuerto(puerto_);
   }
 }
 
 void Ventana::alRecibirPuerto(barc_gui::EstadoPuerto puerto)
 {
+  puerto_ = puerto;
+  hay_puerto_ = true;
   enlace_->actualizarPuerto(puerto);
   // El titulo sigue al puerto: BARC Sim con el simulador, BARC con el resto.
   if (puerto.puerto != puerto_actual_) {

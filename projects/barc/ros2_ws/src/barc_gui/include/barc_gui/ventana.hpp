@@ -243,6 +243,10 @@ private:
   bool hay_estado_ {false};
   /// El puerto publicado, para el titulo: BARC Sim con SIM, BARC con el resto.
   uint8_t puerto_actual_ {0};
+  /// La ultima /link_state, y si llego alguna: al volver /system_state se
+  /// repinta con ella (E-16), porque link_manager no la republica.
+  EstadoPuerto puerto_;
+  bool hay_puerto_ {false};
   Puente::Estado ultimo_;
 
   QMenu * m_archivo_ {nullptr};

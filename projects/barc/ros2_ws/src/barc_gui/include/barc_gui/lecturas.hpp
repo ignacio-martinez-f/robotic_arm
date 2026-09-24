@@ -98,9 +98,10 @@ struct EstadoPuerto
   uint8_t puerto {NINGUNO};
   uint8_t fase {SIN_PUERTO};
   uint8_t intento {0};
-  /// LinkState no lo lleva: es el `max_attempts` de link_manager, 3 por
-  /// defecto. Solo sirve para escribir "intento N de M".
-  uint8_t max_intentos {3};
+  /// La M de "intento N de M": LinkState.max_attempts, el parametro de
+  /// link_manager tal cual (E-28). Antes era un 3 escrito aqui, que mentia el
+  /// dia que alguien cambiase el parametro.
+  uint8_t max_intentos {0};
   QString detalle;
   /// Que puede ofrecer ESTA maquina por cada puerto, y por que no.
   bool disponible[kPuertos] {false, false, false};
@@ -113,7 +114,10 @@ struct EstadoPuerto
   /// La carpeta de mundos del simulador (LinkState.ports[0].folder), que el
   /// boton Carpeta... abre en el explorador sin pasar por la puerta.
   QString carpeta;
-  /// La opcion con la que se abrio el puerto puesto; vacia = la de por defecto.
+  /// La opcion con la que se abrio el puerto puesto, YA RESUELTA por
+  /// link_manager (E-28): abierto con la de por defecto, trae su nombre
+  /// ("arm_world.sdf"), no un vacio. Vacia solo sin puerto, o con una pila
+  /// adoptada al nacer, cuya opcion nadie le dijo a link_manager.
   QString opcion_activa;
 };
 

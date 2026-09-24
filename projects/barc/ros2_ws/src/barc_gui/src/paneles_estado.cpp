@@ -1,5 +1,6 @@
 #include "barc_gui/paneles_estado.hpp"
 
+#include <QApplication>
 #include <QCursor>
 #include <QFont>
 #include <cmath>
@@ -452,6 +453,11 @@ const Lado kLados[] = {
     "enlace_como_wifi", false},
 };
 
+/// Cuanto se espera a que un Abrir/Cerrar tenga respuesta antes de volver a
+/// encender el boton (E-24). Un rechazo de la puerta no cambia la fase, y el
+/// boton no se puede quedar apagado para siempre por eso.
+constexpr int kEsperaPedidoMs = 3000;
+
 /// La fila de la tabla de ese puerto, o nada si no es ninguno.
 const Lado * lado(int puerto)
 {
@@ -512,12 +518,26 @@ PanelEnlace::PanelEnlace(const QString & red)
   fila->addWidget(puerto_, 1);
   abrir_ = new QPushButton();
   abrir_->setMinimumWidth(72);
+  // E-24: un pedido cada vez. El boton se apaga al pulsar y no vuelve hasta
+  // que /link_state cambia de fase -- la respuesta de verdad -- o, si no
+  // cambia porque la puerta lo rechazo, hasta pasados 3 s. Sin esto un doble
+  // clic mandaba dos pedidos, y el segundo volvia como un rechazo rojo
+  // ("ya se esta cerrando") justo despues de un Abrir o Cerrar que iba bien.
+  pedido_ = new QTimer(this);
+  pedido_->setSingleShot(true);
+  connect(pedido_, &QTimer::timeout, this, [this]() {pintarPuerto();});
   connect(abrir_, &QPushButton::clicked, this, [this]() {
+      if (pedido_->isActive()) {
+        return;
+      }
       if (puerto_estado_.fase == EstadoPuerto::SIN_PUERTO) {
         emit abrirPedido(puerto_->currentData().toInt(), opcion_->currentData().toString());
       } else {
         emit cerrarPedido();
       }
+      desde_clic_.start();
+      pedido_->start(kEsperaPedidoMs);
+      pintarPuerto();
     });
   fila->addWidget(abrir_);
   col->addLayout(fila);
@@ -639,6 +659,20 @@ void PanelEnlace::actualizar(const Estado & estado)
 
 void PanelEnlace::actualizarPuerto(const EstadoPuerto & puerto)
 {
+  // La fase cambio: el pedido en vuelo tuvo respuesta y el boton vuelve a
+  // pintarse por lo publicado (E-24). Una republicacion en la misma fase --
+  // un rescan, otro detalle -- no cuenta como respuesta. Pero no antes de un
+  // doble clic desde el primero: link_manager pasa a CONNECTING en unos
+  // 100 ms, y el segundo clic de un doble clic caeria sobre el Cerrar recien
+  // encendido y cancelaria la conexion que el primero acaba de pedir.
+  if (pedido_->isActive() && (!hay_puerto_ || puerto.fase != puerto_estado_.fase)) {
+    const qint64 queda = QApplication::doubleClickInterval() - desde_clic_.elapsed();
+    if (queda > 0) {
+      pedido_->start(static_cast<int>(queda));
+    } else {
+      pedido_->stop();
+    }
+  }
   puerto_estado_ = puerto;
   hay_puerto_ = true;
   // Al cerrar un puerto, la primera fila vuelve a la antesala: la eleccion
@@ -695,12 +729,17 @@ void PanelEnlace::pintarPuerto()
   // puesto; fuera de eso se apaga.
   buscar_->setEnabled(sin_puerto && P::indice(modoEnPantalla()) >= 0);
   mundos_->setEnabled(sin_puerto);
+  // Cada ramal pone su texto, su tooltip y si se puede pulsar (E-25). Antes
+  // el tooltip solo se ponia en dos, y el ultimo puesto se quedaba: la ayuda
+  // de Cerrar aparecia sobre "Cerrando...", y un Cerrar apagado por un
+  // movimiento no decia por que.
+  const bool en_vuelo = pedido_->isActive();
   if (!hay_puerto_) {
     abrir_->setText(T("puerto_abrir"));
+    abrir_->setToolTip(T("puerto_sin_sistema_ayuda"));
     abrir_->setEnabled(false);
   } else if (sin_puerto) {
     abrir_->setText(T("puerto_abrir"));
-    abrir_->setToolTip(T("puerto_abrir_ayuda"));
     const int k = P::indice(static_cast<uint8_t>(puerto_->currentData().toInt()));
     // Abrir solo con un modo elegido y disponible y, si se eligio una opcion,
     // con esa opcion disponible. Sin opcion elegida siempre vale: la de por
@@ -715,20 +754,35 @@ void PanelEnlace::pintarPuerto()
         }
       }
     }
-    abrir_->setEnabled(vale);
+    if (en_vuelo) {
+      abrir_->setToolTip(T("puerto_pedido_ayuda"));
+    } else {
+      abrir_->setToolTip(vale ? T("puerto_abrir_ayuda") : T("puerto_abrir_elige"));
+    }
+    abrir_->setEnabled(vale && !en_vuelo);
   } else if (puerto_estado_.fase == P::CERRANDO) {
     abrir_->setText(T("puerto_cerrando"));
+    abrir_->setToolTip(T("puerto_cerrando_ayuda"));
     abrir_->setEnabled(false);
   } else {
     abrir_->setText(T("puerto_cerrar"));
-    abrir_->setToolTip(T("puerto_cerrar_ayuda"));
     // Conectado y con algo moviendose, link_manager rechaza disconnect ("para
     // primero"): cerrar no es parar. El boton lo dice apagandose, con lo que
-    // publica /system_state, en vez de dejar pulsar para leer un rechazo.
-    // Perdido o fallido se cierra siempre: no hay nada que ROS vea moverse.
+    // publica /system_state, en vez de dejar pulsar para leer un rechazo, y
+    // el tooltip dice que hacer. Perdido o fallido se cierra siempre: no hay
+    // nada que ROS vea moverse.
     const bool moviendo = puerto_estado_.fase == P::CONECTADO && hay_estado_ &&
       ultimo_.motion_active;
-    abrir_->setEnabled(!moviendo);
+    if (en_vuelo) {
+      abrir_->setToolTip(T("puerto_pedido_ayuda"));
+    } else if (moviendo) {
+      abrir_->setToolTip(T("puerto_cerrar_moviendo"));
+    } else if (puerto_estado_.fase == P::CONECTANDO) {
+      abrir_->setToolTip(T("puerto_cerrar_conectando_ayuda"));
+    } else {
+      abrir_->setToolTip(T("puerto_cerrar_ayuda"));
+    }
+    abrir_->setEnabled(!moviendo && !en_vuelo);
   }
 }
 
@@ -779,7 +833,9 @@ void PanelEnlace::pintarOpciones()
     }
   }
   // Con puerto puesto se ensena la opcion con la que se abrio; sin el, lo
-  // ultimo que el operador eligio para ese modo, si sigue existiendo.
+  // ultimo que el operador eligio para ese modo, si sigue existiendo. La de
+  // con puerto llega ya resuelta (E-28): abierto con la de por defecto, es
+  // "arm_world.sdf" y no "-- seleccionar --", que parecia que no habia nada.
   QString mostrar;
   if (hay_puerto_ && puerto_estado_.puerto != P::NINGUNO) {
     mostrar = puerto_estado_.opcion_activa;
@@ -831,7 +887,14 @@ void PanelEnlace::pintarEnlace()
         ocupado = true;
         break;
       case P::CONECTADO:
-        if (hay_estado_ && ultimo_.link_ok) {
+        if (!hay_estado_) {
+          // Puerto abierto y /system_state cortado (E-16): lo que falta es el
+          // sistema -- mode_manager reiniciandose --, no el brazo. Decir "sin
+          // enlace" y mandar a revisar Gazebo seria mandar a por algo que no
+          // se ha ido.
+          texto = T("sin_sistema");
+          estilo = "color: #6c757d;";
+        } else if (ultimo_.link_ok) {
           texto = T("enlace_ok");
           estilo = kVerde;
         } else {
@@ -881,9 +944,12 @@ void PanelEnlace::pintarEnlace()
 
 void PanelEnlace::desconectado()
 {
-  // Sin /system_state no se sabe nada: ni del brazo ni del puerto.
+  // Sin /system_state no se sabe nada del brazo. Del puerto si: /link_state
+  // es de link_manager, no de mode_manager, y sigue valiendo. Borrar aqui
+  // hay_puerto_ dejaba el panel en SIN SISTEMA con Abrir y Cerrar apagados
+  // tras reiniciar la capa (E-16): link_manager no republica un CONNECTED
+  // estable, y nada volvia a ponerlo a verdadero.
   hay_estado_ = false;
-  hay_puerto_ = false;
   retraducir();
 }
 

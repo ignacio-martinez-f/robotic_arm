@@ -170,6 +170,7 @@ EstadoPuerto Puente::convertirPuerto(const barc_interfaces::msg::LinkState & msg
   e.puerto = msg.port;
   e.fase = msg.phase;
   e.intento = msg.attempt;
+  e.max_intentos = msg.max_attempts;
   e.detalle = QString::fromStdString(msg.detail);
   e.opcion_activa = QString::fromStdString(msg.active_option);
   for (int i = 0; i < EstadoPuerto::kPuertos; ++i) {
