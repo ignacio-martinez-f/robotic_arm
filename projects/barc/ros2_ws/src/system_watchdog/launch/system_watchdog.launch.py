@@ -1,8 +1,8 @@
 """system_watchdog.
 
-Launched LAST on purpose: it judges whether the other nodes are alive, and
-starting it first would mean judging a system that has not finished coming up.
-The startup grace covers the rest.
+Exposes startup_grace: during that margin the node publishes /link_ok but
+judges no node, so it can be launched before the rest without alarming on a
+system that is only half up.
 """
 
 from launch import LaunchDescription
@@ -17,9 +17,10 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("startup_grace", default_value="20.0",
-                              description="segundos antes de empezar a juzgar"),
+                              description="seconds before judging starts"),
         DeclareLaunchArgument("simulated_estop_button", default_value="true",
-                              description="false solo con un puente real al firmware"),
+                              description="false only with a real bridge to "
+                                          "the firmware"),
         Node(
             package="system_watchdog", executable="system_watchdog",
             name="system_watchdog",

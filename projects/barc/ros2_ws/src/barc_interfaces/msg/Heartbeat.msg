@@ -2,10 +2,9 @@
 #
 # It exists because there is no other way to tell an idle node from a wedged
 # one. Both are alive in `ps`, both hold their topics open, and a node that has
-# stopped servicing anything looks exactly like a node with nothing to do --
-# which is how a jammed route_manager once read as a save_waypoint that
-# succeeded. When the executor stops turning, the timer behind this stops too,
-# and the silence is the signal.
+# stopped servicing anything looks exactly like a node with nothing to do, so
+# a jammed route_manager passes for a healthy one. When the executor stops
+# turning, the timer behind this stops too, and the silence is the signal.
 #
 # It is ALSO the channel by which nodes report symptoms. A node that notices
 # something wrong says so here rather than raising an alarm itself: it reports,
@@ -21,5 +20,5 @@ uint8 STATUS_BUSY=1       # working; may be slow to answer, and that is normal
 uint8 STATUS_DEGRADED=2   # running, but something is wrong. See detail.
 uint8 status
 
-string detail             # what is wrong, when degraded. Already localised.
+string detail             # what is wrong, when degraded, in English.
                           # Empty otherwise; nothing branches on it.

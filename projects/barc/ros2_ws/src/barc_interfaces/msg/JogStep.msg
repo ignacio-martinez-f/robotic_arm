@@ -1,5 +1,6 @@
-# One small incremental move. Published by input_router at stick rate while the
-# operator holds a direction; motion_controller applies it.
+# One small incremental move. A peripheral sends it on its own topic at stick
+# rate while the operator holds a direction (or once per press); input_router
+# relays it on /jog_step and motion_controller applies it.
 #
 # WHY INCREMENTS AND NOT A VELOCITY COMMAND
 #   A velocity command has to be kept alive: if the link drops, the arm keeps
@@ -25,7 +26,7 @@ std_msgs/Header header    # header.frame_id is the frame the step is expressed i
 
 # SPACE_CYLINDRICAL and SPACE_SPHERICAL are frozen: motion_controller refuses those steps.
 uint8 SPACE_CARTESIAN=0   # linear = dx, dy, dz            [m, m, m]
-uint8 SPACE_JOINT=1       # joint_delta below, one joint at a time
+uint8 SPACE_JOINT=1       # joint_delta below, one entry per joint
 uint8 SPACE_CYLINDRICAL=2 # linear = d_rho, d_phi, dz       [m, rad, m]
 uint8 SPACE_SPHERICAL=3   # linear = d_r, d_theta, d_phi    [m, rad, rad]
 uint8 space
@@ -53,6 +54,6 @@ float64[] joint_delta            # [rad] one entry per joint, mostly zeros
 #   radius is clamped at zero, since a negative rho is the same point mirrored
 #   half a turn away and would make the arm jump.
 
-# Step size is already baked into the fields above. input_router scales it with
+# Step size is already baked into the fields above. gamepad_driver scales it with
 # how far the stick is pushed, so a light touch gives fine steps and a full
 # deflection gives coarse ones, without the operator switching step size by hand.

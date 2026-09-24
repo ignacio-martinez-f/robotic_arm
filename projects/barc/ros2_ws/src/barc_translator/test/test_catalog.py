@@ -1,0 +1,69 @@
+"""The catalog is consistent, and a text comes out whole in the other language.
+
+check() is what keeps a hole missing in one language from failing in front of
+the operator; the translations below pin the matching rules the node relies
+on: anchored patterns, the most specific first, and a nested sentence
+translated inside its hole.
+
+El catalogo es coherente, y un texto sale entero en el otro idioma.
+
+check() es lo que evita que un hueco que falta en un idioma falle delante del
+operador; las traducciones de abajo fijan las reglas de casado de las que
+depende el nodo: patrones anclados, primero el mas especifico, y una frase
+anidada traducida dentro de su hueco.
+"""
+
+from barc_translator.catalog import check
+from barc_translator.translator_node import Translator
+
+
+def test_catalog_is_consistent():
+    problems = check()
+    assert not problems, "\n".join(problems)
+
+
+def test_matching():
+    tr = Translator()
+    # Exact entry.
+    # Entrada exacta.
+    assert tr("goal reached", "es") == ("meta alcanzada", True)
+    # English asked, English back.
+    # Se pide ingles, sale ingles.
+    assert tr("goal reached", "en") == ("goal reached", True)
+    # The longer pattern wins.
+    # Gana el patron mas largo.
+    assert tr("route 'demo' started, cycling", "es") == ("ruta 'demo' lanzada en ciclo", True)
+    assert tr("route 'demo' started", "es") == ("ruta 'demo' lanzada", True)
+    # A catalog sentence inside a hole is translated too; a name is not.
+    # Una frase del catalogo dentro de un hueco tambien se traduce; un nombre no.
+    assert tr("connecting over SIM: waiting for /clock", "es") == (
+        "conectando por SIM: esperando /clock", True)
+    # Machine vocabulary is recognised and left alone.
+    # El vocabulario de la maquina se reconoce y se deja igual.
+    assert tr("IDLE -> JOG", "es") == ("IDLE -> JOG", True)
+    # The watchdog's degraded-node alarm: the node's name stays, its detail is
+    # translated.
+    # La alarma de nodo degradado del watchdog: el nombre del nodo se queda, su
+    # detalle se traduce.
+    assert tr("link_manager: move_group closed, relaunching", "es") == (
+        "link_manager: move_group se cerro, relanzando", True)
+    # Unknown text goes back as it came, marked unknown.
+    # Un texto desconocido sale como entro, marcado como desconocido.
+    assert tr("something no node says", "es") == ("something no node says", False)
+
+
+def test_refusal():
+    tr = Translator()
+    # input_router and gamepad_driver log a refusal as "<action> refused:
+    # <reason>"; the reason is a sentence of its own node and is translated in
+    # its hole.
+    # input_router y gamepad_driver registran un rechazo como "<accion>
+    # refused: <motivo>"; el motivo es una frase de su propio nodo y se traduce
+    # en su hueco.
+    assert tr("clear_alarm refused: no alarm to clear", "es") == (
+        "clear_alarm rechazado: no hay alarma que borrar", True)
+    assert tr("rearm refused: no link to the arm: cannot rearm", "es") == (
+        "rearm rechazado: sin enlace con el brazo: no se puede rearmar", True)
+    # Without a reason.
+    # Sin motivo.
+    assert tr("clear_alarm: refused", "es") == ("clear_alarm: rechazado", True)

@@ -404,7 +404,8 @@ QWidget * Ventana::construirPestanaEstado()
 
   // El enlace va antes que la posicion: este menu dice COMO esta el brazo, y
   // donde esta es secundario aqui.
-  enlace_ = new PanelEnlace(puente_->redDelBrazo());
+  enlace_ = new PanelEnlace(puente_->redDelBrazo(),
+    [this](const QString & s) {return puente_->texto(s);});
   // Abrir, cerrar y volver a buscar son acciones de la puerta, como el paro.
   // Nada se pinta por pulsarlas: el panel cambia cuando /link_state lo diga.
   connect(enlace_, &PanelEnlace::abrirPedido, this, [this](int puerto, QString opcion) {
@@ -434,7 +435,7 @@ QWidget * Ventana::construirPestanaEstado()
   // tiempo. Detras de un interruptor en vez de fuera del programa.
   avanzado_ = new QCheckBox();
   col->addWidget(avanzado_);
-  nodos_ = new PanelNodos();
+  nodos_ = new PanelNodos([this](const QString & s) {return puente_->texto(s);});
   nodos_->setVisible(false);
   connect(avanzado_, &QCheckBox::toggled, nodos_, &QWidget::setVisible);
   col->addWidget(nodos_);
@@ -545,7 +546,7 @@ QWidget * Ventana::construirColumna()
   connect(paro_, &QPushButton::clicked, this, &Ventana::paroPulsado);
   col->addWidget(paro_);
 
-  registro_ = new PanelRegistro();
+  registro_ = new PanelRegistro([this](const QString & s) {return puente_->texto(s);});
   col->addWidget(registro_);
 
   comando_ = new LineaComando();
@@ -739,6 +740,11 @@ void Ventana::alLlegarTraducciones()
   if (dialogo_->isVisible()) {
     dialogo_->mostrar(activas_);
   }
+  registro_->retraducir();
+  // The link and node panels also show link_manager's and the heartbeats'
+  // own words; both repaint without rebuilding their lists.
+  enlace_->repintarAjeno();
+  nodos_->retraducir();
 }
 
 void Ventana::alRecibirLineaPropia(int nivel, QString clave, QString a1, QString a2)

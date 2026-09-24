@@ -21,4 +21,4 @@ string option             # a LinkOption.value of that port. Empty = the
 ---
 bool success              # input_router reads this to decide whether the
                           # refusal goes out on /ui/event_log
-string message            # already localised; on refusal, why
+string message            # for the operator, in English; on refusal, why

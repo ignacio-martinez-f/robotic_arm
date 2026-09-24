@@ -370,7 +370,8 @@ void PanelJuntas::retraducir()
 }
 
 // ------------------------------------------------------------------- nodos
-PanelNodos::PanelNodos()
+PanelNodos::PanelNodos(std::function<QString(const QString &)> ajeno)
+: ajeno_(std::move(ajeno))
 {
   lineas_ = new QLabel();
   lineas_->setFont(mono(8));
@@ -406,7 +407,7 @@ void PanelNodos::pintar()
       .arg(escapar(n.nombre), color, T(clave));
     if (n.vivo && !n.detalle.isEmpty()) {
       linea += QStringLiteral(" <span style='color:#888'>%1</span>")
-        .arg(escapar(n.detalle));
+        .arg(escapar(ajeno_(n.detalle)));
     }
     fuera << linea;
   }
@@ -494,8 +495,9 @@ QString palabraPuerto(int puerto)
   return l != nullptr ? QString::fromLatin1(l->palabra) : QString();
 }
 
-PanelEnlace::PanelEnlace(const QString & red)
-: red_(red)
+PanelEnlace::PanelEnlace(
+  const QString & red, std::function<QString(const QString &)> ajeno)
+: ajeno_(std::move(ajeno)), red_(red)
 {
   auto * col = new QVBoxLayout(this);
   col->setSpacing(3);
@@ -709,7 +711,7 @@ void PanelEnlace::pintarPuerto()
       if (item != nullptr) {
         item->setEnabled(disponible);
         item->setToolTip(disponible ? QString()
-          : T("puerto_no_disponible").arg(puerto_estado_.motivo[k]));
+          : T("puerto_no_disponible").arg(ajeno_(puerto_estado_.motivo[k])));
       }
     }
   }
@@ -812,24 +814,12 @@ void PanelEnlace::pintarOpciones()
   // de ayuda, no la entrada.
   const bool antes = opcion_->blockSignals(true);
   opcion_->clear();
-  const QString por_defecto = hay_puerto_ ? puerto_estado_.por_defecto[k] : QString();
   opcion_->addItem(T("puerto_seleccionar"), QString());
   if (hay_puerto_) {
     for (const auto & o : puerto_estado_.opciones[k]) {
       const QString senal = senalTexto(o.senal_dbm);
       opcion_->addItem(
         senal.isEmpty() ? o.texto : o.texto + QStringLiteral("   ") + senal, o.valor);
-    }
-    auto * modelo = qobject_cast<QStandardItemModel *>(opcion_->model());
-    if (modelo != nullptr) {
-      for (int i = 1; i < opcion_->count(); ++i) {
-        const auto & o = puerto_estado_.opciones[k][i - 1];
-        auto * item = modelo->item(i);
-        if (item != nullptr) {
-          item->setEnabled(o.disponible);
-          item->setToolTip(o.disponible ? QString() : T("puerto_no_disponible").arg(o.motivo));
-        }
-      }
     }
   }
   // Con puerto puesto se ensena la opcion con la que se abrio; sin el, lo
@@ -851,9 +841,38 @@ void PanelEnlace::pintarOpciones()
   }
   opcion_->setCurrentIndex(i >= 0 ? i : 0);
   opcion_->blockSignals(antes);
+  pintarAyuda();
+}
 
+void PanelEnlace::pintarAyuda()
+{
+  using P = EstadoPuerto;
+  const uint8_t m = modoEnPantalla();
+  const int k = P::indice(m);
+  if (lado(m) == nullptr || k < 0) {
+    ayuda_->setVisible(false);
+    return;
+  }
+  // The items stay as pintarOpciones built them; only their state and the
+  // translated reason are set here. Entry 0 is the "-- choose --" row, and
+  // an entry past the published list is the option the port was opened with.
+  auto * modelo = qobject_cast<QStandardItemModel *>(opcion_->model());
+  const int publicadas = hay_puerto_ ? static_cast<int>(puerto_estado_.opciones[k].size()) : 0;
+  if (modelo != nullptr) {
+    for (int i = 1; i < opcion_->count() && i <= publicadas; ++i) {
+      const auto & o = puerto_estado_.opciones[k][i - 1];
+      auto * item = modelo->item(i);
+      if (item != nullptr) {
+        item->setEnabled(o.disponible);
+        item->setToolTip(o.disponible ? QString()
+          : T("puerto_no_disponible").arg(ajeno_(o.motivo)));
+      }
+    }
+  }
+
+  const QString por_defecto = hay_puerto_ ? puerto_estado_.por_defecto[k] : QString();
   const bool sin_puerto = hay_puerto_ && puerto_estado_.fase == P::SIN_PUERTO;
-  QString ayuda = hay_puerto_ ? puerto_estado_.ayuda[k] : QString();
+  QString ayuda = hay_puerto_ ? ajeno_(puerto_estado_.ayuda[k]) : QString();
   if (!por_defecto.isEmpty() && !ayuda.contains(por_defecto)) {
     ayuda = (ayuda.isEmpty() ? QString() : ayuda + QLatin1Char(' '))
       + T("opcion_sin_elegir").arg(por_defecto);
@@ -926,7 +945,7 @@ void PanelEnlace::pintarEnlace()
   enlace_->setText(texto);
   enlace_->setStyleSheet(QLatin1String(estilo));
 
-  QString detalle = puerto_estado_.detalle;
+  QString detalle = ajeno_(puerto_estado_.detalle);
   if (puerto_estado_.fase == P::ENLACE_PERDIDO && puerto_estado_.intento > 0) {
     detalle = T("enlace_intento")
       .arg(static_cast<int>(puerto_estado_.intento))
@@ -978,6 +997,13 @@ QString PanelEnlace::comoConectar() const
   // Solo el de WiFi lleva hueco: la red en la que tiene que estar este equipo.
   const QString texto = T(l->como);
   return texto.contains(QLatin1String("%1")) ? texto.arg(red_) : texto;
+}
+
+void PanelEnlace::repintarAjeno()
+{
+  pintarPuerto();
+  pintarAyuda();
+  pintarEnlace();
 }
 
 void PanelEnlace::retraducir()

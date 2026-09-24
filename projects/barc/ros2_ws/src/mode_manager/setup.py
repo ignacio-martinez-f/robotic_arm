@@ -17,9 +17,9 @@ setup(
     maintainer_email="nachomartinez.f@gmail.com",
     description="Operating mode and authority for the arm.",
     license="Apache-2.0",
-    # Sin esto colcon no usa pytest: cae al runner de setup.py test, que no mira
-    # test/ y responde "Ran 0 tests" en verde-ish. Es como test_estop_qos.py se
-    # quedo sin ejecutar la primera vez sin que nada lo dijera.
+    # Without this colcon does not use pytest: it falls back to the setup.py
+    # test runner, which never looks in test/ and answers "Ran 0 tests",
+    # which reads as a pass.
     extras_require={"test": ["pytest"]},
     entry_points={
         "console_scripts": [

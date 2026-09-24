@@ -1,21 +1,22 @@
-# Marcar el cero del espacio de trabajo activo, entero o por ejes.
+# Mark the zero of the active work space, whole or axis by axis.
 #
-# POR EJES PORQUE ASI SE AMARRA UNA PIEZA. Se toca una cara con la punta y se
-# pone a cero SOLO esa coordenada; luego otra cara, otro eje. Obligar a marcar
-# los tres a la vez pediria colocar la punta en una esquina exacta que a menudo
-# no existe o no se alcanza, y de ahi salen los ceros puestos "a ojo".
+# BY AXIS BECAUSE THAT IS HOW A PART IS SET UP. The tip touches one face and
+# ONLY that coordinate is zeroed; then another face, another axis. Forcing all
+# three at once would mean putting the tip on an exact corner that often does
+# not exist or cannot be reached, and that is where zeros set "by eye" come
+# from.
 #
-# LOS TRES A LA VEZ SIGUE SIENDO LO NORMAL, y es lo que hace el boton grande:
-# con los tres en false se entiende que se piden los tres. Un servicio en el que
-# no pedir nada no hiciera nada seria una llamada que se puede escribir mal sin
-# que nadie lo note.
+# ALL THREE AT ONCE IS STILL THE USUAL CASE, and it is what the big button
+# does: all three false means all three are asked for. A service where asking
+# for nothing did nothing would be a call that can be written wrong without
+# anybody noticing.
 #
-# NO ES REVERSIBLE, igual que el cero entero: marcar otra vez lo redefine, que
-# es lo que se hace de verdad. Quitarlo se pide aparte, con clear_zero.
+# NOT REVERSIBLE, like the whole zero: marking again redefines it, which is
+# what is done in practice. Removing it is a separate call, clear_zero.
 #
-# El cero sale de TF, no de un numero que mande quien llama: asi cae en la misma
-# cadena de transformadas que usa el planificador y no puede quedar puesto en un
-# sitio donde el brazo no estaba.
+# The zero comes from TF, not from a number the caller sends: that way it
+# lands in the same chain of transforms the planner uses, and it cannot be set
+# somewhere the arm was not.
 
 bool x
 bool y
@@ -23,4 +24,4 @@ bool z
 
 ---
 bool success
-string message      # ya redactado, listo para el registro
+string message      # for the operator, in English; ready for the log

@@ -5,7 +5,7 @@
 # launches a route the GUI would otherwise be blind to it. Anyone can subscribe
 # here.
 #
-# Note that PAUSED still counts as motion in progress on /motion_active: the
+# PAUSED still counts as motion in progress in SystemState.motion_active: the
 # route is loaded and holding its place, so mode_manager keeps refusing mode
 # changes until it is stopped or finished.
 

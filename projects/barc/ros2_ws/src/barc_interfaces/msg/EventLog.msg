@@ -13,5 +13,7 @@ uint8 LEVEL_ERROR=2
 uint8 level
 
 string source     # node that emitted it, so the pane can show or filter by origin
-string text       # already localised: the emitting node resolves the language,
-                  # since it is the one that knows the context of the event
+string text       # in English, exactly as the emitting node wrote it. The
+                  # other language comes from barc_translator, which matches
+                  # this text (see Translate.srv), so a node never needs to
+                  # know which language a screen shows

@@ -1,43 +1,53 @@
 """The heartbeat every node in this system publishes.
 
-Shared rather than copied because five copies would drift, and a drifted
-heartbeat is a watchdog that trusts the wrong thing: a node whose period
-quietly grew past the timeout looks dead, and one whose timer was never
-started looks alive to `ps` and dead to nothing at all.
-
 Usage is two lines::
 
     from barc.heartbeat import Heartbeat
 
     self._hb = Heartbeat(self)                  # in __init__, after the name
-    self._hb.degraded("no llega /joint_states") # when something is wrong
+    self._hb.degraded("no /joint_states")       # when something is wrong
     self._hb.ok()                               # when it is not
 
-The timer lives inside, so a node that forgets everything else still says it is
-alive. That matters: the whole point is to catch a node that has stopped doing
-things, and a heartbeat that depends on the node remembering to send it would
-go quiet for the same reasons the node did.
+WHY
+  Shared rather than copied because copies drift, and a drifted heartbeat is a
+  watchdog that trusts the wrong thing: a node whose period quietly grew past
+  the timeout looks dead, and one whose timer was never started looks alive to
+  `ps` and dead to nothing at all.
 
-The timer runs on the system's steady clock, not on the node's. The heartbeat
-is there to tell an idle node from a hung one, and the question it answers is
-whether the node's executor is still turning, which has nothing to do with
-whether /clock is moving. On the node's clock, a node launched with
-use_sim_time looked hung whenever Gazebo was paused or absent: measured on
-2026-09-22, a 10 s pause raised a HALT "dejo de responder: motion_controller,
-tool_manager" 2.7 s in, latched until clear_alarm, for two nodes that were
-perfectly healthy. On the steady clock a paused simulator is not a fault.
+  The timer lives inside, so a node that forgets everything else still says it
+  is alive. That matters: the whole point is to catch a node that has stopped
+  doing things, and a heartbeat that depends on the node remembering to send
+  it would go quiet for the same reasons the node did.
 
-This fixes the heartbeat and nothing else. Every other timer in a
-use_sim_time node (motion_controller's activity publisher and jog-expiry
-check, tool_manager's TCP and state publishers) still follows the node's
-clock and still stops with /clock. That is why the base of the system starts
-on the wall clock, and why only the nodes bound to the simulator's clock are
-restarted when a /clock appears or goes away.
+WHY THE STEADY CLOCK
+  The heartbeat tells an idle node from a hung one, and the question it
+  answers is whether the node's executor is still turning, which has nothing
+  to do with whether /clock is moving. On the node's clock, a node launched
+  with use_sim_time would look hung whenever Gazebo is paused or absent: a
+  10 s pause is enough to raise a HALT for two perfectly healthy nodes. On the
+  steady clock a paused simulator is not a fault.
 
-The stamp in the message stays on the node's clock on purpose.
-system_watchdog judges freshness by when a heartbeat arrives, with
-time.monotonic(), never by the stamp, so the stamp is free to go on saying
-which clock the node lives on.
+  Only the heartbeat runs on it. Every other timer in a use_sim_time node
+  (motion_controller's activity publisher and jog-expiry check, tool_manager's
+  state publisher) follows the node's clock and stops with /clock. That is why
+  the base of the system starts on the wall clock, and why only the nodes
+  bound to the simulator's clock are restarted when a /clock appears or goes
+  away.
+
+  The stamp in the message stays on the node's clock on purpose.
+  system_watchdog judges freshness by when a heartbeat arrives, with
+  time.monotonic(), never by the stamp, so the stamp is free to go on saying
+  which clock the node lives on.
+
+WHAT IT OWNS
+  The node's timer on the steady clock, and its status and detail.
+
+PUBLISHES
+  /node_heartbeat   Heartbeat, every `period` seconds and at once on a change
+
+WHAT IT DOES NOT DO
+  Raise alarms. A node reports a symptom here; system_watchdog decides whether
+  it is a fault.
 """
 
 from rclpy.clock import Clock, ClockType
@@ -60,8 +70,8 @@ class Heartbeat:
         # to look for, and a node added later would be invisible by default.
         self._pub = node.create_publisher(HeartbeatMsg, "/node_heartbeat", 10)
         # Steady clock, not the node's (see the module docstring): on the
-        # node's clock a paused or absent /clock silenced this timer and a
-        # healthy node was declared dead.
+        # node's clock a paused or absent /clock would silence this timer and
+        # a healthy node would be declared dead.
         self._timer = node.create_timer(
             period, self._tick, callback_group=callback_group,
             clock=Clock(clock_type=ClockType.STEADY_TIME))

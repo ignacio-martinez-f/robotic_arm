@@ -24,7 +24,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("teach_route", default_value="ensenada",
-                              description="ruta en la que el mando guarda puntos"),
+                              description="route the pad teaches points into"),
 
         Node(
             package="input_router", executable="input_router", name="input_router",

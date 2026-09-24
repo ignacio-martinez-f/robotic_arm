@@ -18,7 +18,9 @@ setup(
     maintainer_email="nachomartinez.f@gmail.com",
     description="Which port the arm is reached through, and in what phase.",
     license="Apache-2.0",
-    # Sin esto colcon no usa pytest y test/ no se ejecuta (ver mode_manager).
+    # Without this colcon does not use pytest: it falls back to the setup.py
+    # test runner, which never looks in test/ and answers "Ran 0 tests",
+    # which reads as a pass.
     extras_require={"test": ["pytest"]},
     entry_points={
         "console_scripts": [

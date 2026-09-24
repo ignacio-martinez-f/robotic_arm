@@ -1,10 +1,9 @@
 # Translate finished operator text into the language an interface is showing.
 #
 # The rest of the system does NOT take part in this. Nodes publish their
-# messages the way they always have -- already written, in whatever language
-# they were written in -- and nothing about `EventLog` or `SystemState` changes.
-# An interface that wants another language asks here; one that does not, does
-# not, and neither knows about the other.
+# messages already written, in English, and nothing about `EventLog` or
+# `SystemState` carries a language. An interface that wants another language
+# asks here; one that does not, does not, and neither knows about the other.
 #
 # WHY THE INPUT IS FINISHED TEXT AND NOT A CODE
 # A code would be tidier to look up and would mean editing every message and

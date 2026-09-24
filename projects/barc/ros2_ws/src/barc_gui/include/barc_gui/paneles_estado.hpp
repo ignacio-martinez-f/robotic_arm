@@ -13,6 +13,7 @@
 #ifndef BARC_GUI__PANELES_ESTADO_HPP_
 #define BARC_GUI__PANELES_ESTADO_HPP_
 
+#include <functional>
 #include <vector>
 
 #include <QDialog>
@@ -142,7 +143,8 @@ class PanelNodos : public QGroupBox
   Q_OBJECT
 
 public:
-  PanelNodos();
+  /// `ajeno` translates the heartbeat detail each node writes in English.
+  explicit PanelNodos(std::function<QString(const QString &)> ajeno);
   void actualizar(const LecturaNodos & nodos);
   /// Lo ultimo que se supo, para quien necesite la lista y no otra copia.
   const LecturaNodos & ultimos() const {return ultimos_;}
@@ -151,6 +153,7 @@ public:
 private:
   void pintar();
 
+  std::function<QString(const QString &)> ajeno_;
   QLabel * lineas_ {nullptr};
   LecturaNodos ultimos_;
 };
@@ -194,12 +197,18 @@ class PanelEnlace : public QGroupBox
   Q_OBJECT
 
 public:
-  explicit PanelEnlace(const QString & red);
+  /// `ajeno` translates what link_manager writes in English: the phase detail,
+  /// the help line and the reasons behind what is not available.
+  PanelEnlace(const QString & red, std::function<QString(const QString &)> ajeno);
   void actualizar(const barc_interfaces::msg::SystemState & estado);
   void actualizarPuerto(const EstadoPuerto & puerto);
   void desconectado();
   void edad(double segundos);
   void retraducir();
+  /// Paints again only what comes from link_manager, for when a translation
+  /// arrives. The option list is not rebuilt: that would close it under the
+  /// operator's cursor if it happened to be open.
+  void repintarAjeno();
 
 signals:
   /// Abrir por el modo elegido, con la opcion elegida (vacia: por defecto).
@@ -218,8 +227,10 @@ private:
   uint8_t modoEnPantalla() const;
   void pintarPuerto();
   void pintarOpciones();
+  void pintarAyuda();
   void pintarEnlace();
 
+  std::function<QString(const QString &)> ajeno_;
   QLabel * e_puerto_ {nullptr};
   SinRueda * puerto_ {nullptr};
   QToolButton * buscar_ {nullptr};

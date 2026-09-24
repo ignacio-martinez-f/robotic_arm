@@ -1,8 +1,14 @@
-"""El traductor de los mensajes del sistema.
+"""The translator of the system's messages.
 
-Va con la interfaz, no con el control: si no esta, las interfaces enseñan el
-texto original y el brazo funciona igual. Por eso se lanza aparte y por eso su
-ausencia no es una alarma de nada.
+It goes with the interfaces, not with the control: if it is not there,
+interfaces show the English original and the arm works the same. That is why
+it is launched on its own and why its absence alarms nothing.
+
+El traductor de los mensajes del sistema.
+
+Va con las interfaces, no con el control: si no esta, las interfaces muestran
+el ingles original y el brazo funciona igual. Por eso se lanza aparte y por eso
+su ausencia no alarma nada.
 """
 
 from launch import LaunchDescription
@@ -12,17 +18,20 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    avisar = LaunchConfiguration("report_unknown")
+    report_unknown = LaunchConfiguration("report_unknown")
 
     return LaunchDescription([
-        # Deja en el log una linea por cada mensaje que llega y no esta en el
-        # catalogo. Es la lista de lo que falta por traducir, y sale sola de
-        # usar el sistema en vez de leer los siete nodos.
+        # One line in the log per text that arrives and is not in the catalog:
+        # the list of what is left to translate, out of using the system.
+        #
+        # Una linea en el log por cada texto que llega y no esta en el
+        # catalogo: la lista de lo que falta por traducir, sacada de usar el
+        # sistema.
         DeclareLaunchArgument("report_unknown", default_value="true",
-                              description="avisar de lo que no se reconoce"),
+                              description="log each text that is not recognised"),
         Node(
             package="barc_translator", executable="barc_translator",
             name="barc_translator",
-            parameters=[{"report_unknown": avisar}],
+            parameters=[{"report_unknown": report_unknown}],
         ),
     ])

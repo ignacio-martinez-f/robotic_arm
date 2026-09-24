@@ -47,11 +47,9 @@ bool[6] specified                  # TARGET_POSE: which of x, y, z, roll, pitch,
                                    # full pose: one rule across the range
                                    # instead of a flag per case.
                                    #
-                                   # This replaces has_orientation, which was
-                                   # the same idea with two settings:
-                                   # [1,1,1,0,0,0] meant "go there and leave the
-                                   # tool as it is", all six meant a full pose.
-                                   # A taught point still sends all six.
+                                   # [1,1,1,0,0,0] is "go there and leave the
+                                   # tool as it is"; all six is a full pose,
+                                   # and a taught point sends all six.
                                    #
                                    # AN UNASKED COMPONENT IS NOT A FREE ONE. It
                                    # is held where it is if that reaches the
@@ -77,19 +75,22 @@ uint8 coordinates
 float64 velocity_scaling           # (0, 1]
 float64 acceleration_scaling       # (0, 1]
 
-# HOW to get there, in the industrial vocabulary, planned by Pilz.
+# HOW to get there, in the industrial vocabulary. PTP goes to the default
+# planner; LIN and CIRC go to Pilz, which knows lines and circles in the
+# tool's space.
 #
-# This replaces the old `cartesian_path` bool, which nobody read: input_router
-# set it and motion_controller never looked, so "straight" planned a free path
-# and the log said otherwise. Three values instead of two, because an arc is a
-# third kind of motion and not a flavour of the other two.
+# Three values and not a "cartesian" bool, because an arc is a third kind of
+# motion and not a flavour of the other two.
 #
 # LIN and CIRC can fail where PTP succeeds: a straight line between two
 # reachable points may itself be unreachable, and they do not look for
 # alternatives. That strictness is the point of asking for them.
 uint8 PATH_PTP=0                   # free path, the fast default
 uint8 PATH_LIN=1                   # the TCP travels in a straight line
-uint8 PATH_CIRC=2                  # the TCP travels along an arc
+uint8 PATH_CIRC=2                  # the TCP travels along an arc. Frozen for
+                                   # a single goal: motion_controller refuses
+                                   # it, since from the rest posture the wrist
+                                   # is singular and no arc leaves it.
 uint8 path_type
 
 # CIRC only. Start and end are known -- where the arm is, and `pose` -- and
@@ -106,10 +107,11 @@ float64 arc_sweep                  # [rad] how much of the circle to travel,
                                    # known, and two points plus the angle they
                                    # subtend give the radius on their own:
                                    # R = (L/2) / sin(sweep/2). Asking for the
-                                   # radius instead meant a number that had to
-                                   # be at least half the chord -- a bound that
-                                   # moves every time the destination moves --
-                                   # and a sign to say short way or long way.
+                                   # radius instead would mean a number that
+                                   # has to be at least half the chord -- a
+                                   # bound that moves every time the
+                                   # destination moves -- and a sign to say
+                                   # short way or long way.
                                    # The sweep has neither: under pi is the
                                    # short way round, over pi the long way, and
                                    # any value in range describes a real arc.
@@ -134,10 +136,10 @@ bool arc_clockwise                 # CIRC: which way round, seen from above --
                                    # from whichever axis is left when the plane
                                    # stands on edge.
                                    #
-                                   # This used to be the sign of arc_tilt, which
-                                   # said nothing to whoever was looking at the
-                                   # arm. It is not translated into that sign
-                                   # either: the four candidate planes are
+                                   # A word and not the sign of arc_tilt,
+                                   # because a sign says nothing to whoever is
+                                   # looking at the arm. Nor is the word turned
+                                   # into a sign: the four candidate planes are
                                    # worked out, the direction each one turns is
                                    # measured, and the matching one is taken. So
                                    # the word cannot disagree with the motion.
@@ -156,7 +158,7 @@ uint8 ERROR_CANCELLED=6            # cancelled by the operator
 uint8 ERROR_UNKNOWN_WAYPOINT=7     # route_manager has no point by that name
 uint8 error_code
 
-string message                     # already localised, ready for the log pane
+string message                     # for the operator, in English; ready for the log pane
 float64[] final_joint_positions    # [rad] where the arm actually ended up
 float64 execution_time             # [s]
 

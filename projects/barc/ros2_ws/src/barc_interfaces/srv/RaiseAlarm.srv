@@ -1,5 +1,6 @@
-# Report a detected fault. mode_manager drops into MODE_ALARM and stays there
-# until the alarm is cleared.
+# Report a detected fault. mode_manager holds it on /system_state; any
+# severity but NOTICE drops the system into MODE_ALARM until the alarm is
+# cleared, and a NOTICE is withdrawn once system_watchdog stops listing it.
 #
 # Called by whoever detects the condition, normally system_watchdog. It is a
 # service and not a topic because the caller needs to know the alarm was taken:
@@ -12,7 +13,7 @@
 # and mode_manager does not need to know how to measure every kind of fault.
 
 uint8 cause          # SystemState.ALARM_*
-string detail        # already localised; shown to the operator and logged
+string detail        # for the operator, in English; shown and logged
 uint8 severity       # SystemState.SEVERITY_*. What the alarm DOES, which is a
                      # separate question from what it IS: the same lost encoder
                      # is a halt mid-route and a refusal to start at rest.

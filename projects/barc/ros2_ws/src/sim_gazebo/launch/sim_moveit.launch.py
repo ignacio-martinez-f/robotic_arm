@@ -13,7 +13,8 @@ arm_controller (FollowJointTrajectory) and the arm moves in physics.
 `world` is handed down to gazebo.launch.py, which appends it to gz_args and
 looks bare names up in sim_gazebo/worlds and robotic_arm_external/barc/worlds.
 `initial_sim_time` (default 0) goes down the same way: the second the
-simulated clock starts at, which sim_stack.sh sets to the wall time (D16).
+simulated clock starts at, which sim_stack.sh sets to the wall time so that
+each new Gazebo stamps later than the last.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -87,6 +88,8 @@ def generate_launch_description():
                                           "headless"),
         DeclareLaunchArgument("initial_sim_time", default_value="0",
                               description="Simulated time the clock starts at, s; "
-                                          "sim_stack.sh passes the wall time (D16)"),
+                                          "sim_stack.sh passes the wall time, so each Gazebo "
+                                          "stamps later than the last and no buffer that "
+                                          "outlives the port sees time go backwards"),
         gazebo, move_group, rviz,
     ])

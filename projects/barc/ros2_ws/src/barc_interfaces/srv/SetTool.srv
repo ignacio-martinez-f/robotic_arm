@@ -7,5 +7,5 @@
 string name        # id in the tool library; empty removes the current tool
 ---
 bool success
-string message     # already localised
+string message     # for the operator, in English
 ToolState state    # in force after the call

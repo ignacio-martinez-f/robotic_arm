@@ -16,7 +16,7 @@ bool skip_limit_check    # load without checking, e.g. to repair a route whose
                          # points are known to be out of range
 ---
 bool success
-string message           # already localised
+string message           # for the operator, in English
 RouteSummary summary
 RouteStep[] steps
 
@@ -31,4 +31,4 @@ RouteStep[] steps
 # The reason names the point, not a line number: a name survives editing the
 # file and can be searched for, a line number goes stale on the first comment.
 uint32[] invalid_indices
-string[] invalid_reasons  # one per index, already localised
+string[] invalid_reasons  # one per index, for the operator, in English

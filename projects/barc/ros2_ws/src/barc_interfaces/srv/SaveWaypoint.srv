@@ -10,5 +10,5 @@ uint32 insert_index     # position within the route; 0xFFFFFFFF appends
 string description
 ---
 bool success
-string message          # already localised
+string message          # for the operator, in English
 Waypoint saved          # as stored, including the positions that were captured

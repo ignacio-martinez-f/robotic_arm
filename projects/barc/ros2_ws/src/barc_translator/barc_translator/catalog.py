@@ -1,0 +1,911 @@
+"""What the system says, in each language.
+
+This is the one place in the project where the nodes' messages are
+translated. The nodes take no part: they publish their text in English, and
+none of them knows this table exists.
+
+HOW A LINE IS MATCHED
+  The key is the English text exactly as the node writes it, with `{}` where
+  the node drops a value in. Matching on finished text instead of a code is
+  what leaves the nodes untouched, and it has a price: reword a message in
+  its node and its entry stops matching. Nothing breaks, the English is shown,
+  and `Translate` reports it in `known` so the gap is visible.
+
+  Entries with `{}` are tried after the exact ones, the most specific first
+  (the one with the most fixed text), so their order in this list does not
+  matter.
+
+WHAT IS NOT TRANSLATED, AND WHY
+  The machine's vocabulary (MACHINE_WORDS) stays as it is in every language.
+  Those are states, not sentences: a CNC says Idle and Run in any language,
+  and the GUI banner already gives the words. Translating them would also
+  split the vocabulary the documentation and the tests are written in.
+
+  Proper names neither: nodes (`route_manager`), frames (`base_link`), ports
+  (SIM, USB, WiFi), and the routes and points the operator named.
+
+ADDING A LANGUAGE
+  One more key in each entry and its code in LANGUAGES. No node is touched and
+  no message is regenerated.
+
+Lo que dice el sistema, en cada idioma.
+
+Este es el unico sitio del proyecto donde se traducen los mensajes de los
+nodos. Los nodos no participan: publican su texto en ingles, y ninguno sabe
+que esta tabla existe.
+
+COMO SE CASA UNA LINEA
+  La clave es el texto en ingles tal y como lo escribe el nodo, con `{}` donde
+  el nodo mete un valor. Casar contra texto ya escrito, y no contra un codigo,
+  es lo que deja a los nodos sin tocar, y tiene un precio: si se reescribe un
+  mensaje en su nodo, su entrada deja de casar. No se rompe nada, se muestra
+  el ingles, y `Translate` lo dice en `known` para que se vea lo que falta.
+
+  Las entradas con `{}` se prueban despues de las exactas, primero la mas
+  especifica (la que tiene mas texto fijo), asi que su orden en esta lista no
+  importa.
+
+QUE NO SE TRADUCE, Y POR QUE
+  El vocabulario de la maquina (MACHINE_WORDS) se queda igual en todos los
+  idiomas. Son estados, no frases: una CNC dice Idle y Run en cualquier
+  idioma, y el banner de la GUI ya da las palabras. Traducirlos ademas
+  partiria en dos el vocabulario de la documentacion y de los tests.
+
+  Los nombres propios tampoco: nodos (`route_manager`), marcos (`base_link`),
+  puertos (SIM, USB, WiFi), y las rutas y puntos que ha nombrado el operador.
+
+PARA ANADIR UN IDIOMA
+  Una clave mas en cada entrada y su codigo en LANGUAGES. No se toca ningun
+  nodo ni se regenera ningun mensaje.
+"""
+
+LANGUAGES = ("es", "en")
+
+
+def _e(key, es):
+    """One entry: the node's English text, which is also its key, and its Spanish.
+
+    Una entrada: el texto en ingles del nodo, que es tambien su clave, y su
+    castellano.
+    """
+    return (key, {"es": es, "en": key})
+
+
+ENTRIES = [
+    # ----------------------------------------------------------------------
+    # mode_manager
+    # ----------------------------------------------------------------------
+    _e("mode_manager ready; {}", "mode_manager listo; {}"),
+    _e("{} -> {} (forced)", "{} -> {} (forzado)"),
+    _e("{} is not requested, it is reported: {}", "{} no se pide, se reporta: {}"),
+    _e("{} cannot be requested", "no se puede pedir {}"),
+    _e("NO_PORT is not requested, it is reported: choose a port: connect through ui_action",
+       "NO_PORT no se pide, se reporta: elige un puerto: connect por la puerta"),
+    _e("DISCONNECTED is not requested, it is reported: entered on its own: the chosen port does not answer",
+       "DISCONNECTED no se pide, se reporta: se entra solo: el puerto puesto no responde"),
+    _e("send a jog step on /jog_step", "manda un paso de jog por /jog_step"),
+    _e("send a goal to move_to_position", "manda una meta a move_to_position"),
+    _e("send a route to execute_route", "manda una ruta a execute_route"),
+    _e("call ~/estop", "llama a ~/estop"),
+    _e("raised by whoever detects the fault", "la levanta quien detecta el fallo"),
+    _e("choose a port: connect through ui_action", "elige un puerto: connect por la puerta"),
+    _e("entered on its own: the chosen port does not answer",
+       "se entra solo: el puerto puesto no responde"),
+
+    # severities
+    # severidades
+    _e("notice", "aviso"),
+    _e("blocking", "bloqueante"),
+    _e("halt", "parada"),
+    _e("power cut", "corte de potencia"),
+
+    # alarm causes
+    # causas de alarma
+    _e("none", "ninguna"),
+    _e("base tilt", "inclinacion de la base"),
+    _e("joint outside its travel", "junta fuera de su recorrido"),
+    _e("encoder mismatch", "desfase de encoder"),
+    _e("homing failed", "fallo el homing"),
+    _e("route holds unreachable points", "la ruta tiene puntos inalcanzables"),
+    _e("fault", "fallo"),
+    _e("encoder not reading", "encoder sin lectura"),
+    _e("encoder bus down", "bus de encoders caido"),
+    _e("driver de-energised for no reason", "driver apagado sin motivo"),
+
+    # what to do about each cause
+    # que hacer ante cada causa
+    _e("right the base and check its footing, then clear the alarm",
+       "levantar la base y verificar el apoyo, luego borrar la alarma"),
+    _e("move the joint back inside its travel and clear the alarm",
+       "mueve la junta dentro de su recorrido y borra la alarma"),
+    _e("check the motor coupling and redo the homing",
+       "verificar el acople del motor y rehacer el homing"),
+    _e("check the reference sensor and repeat the homing",
+       "revisar el sensor de referencia y repetir el homing"),
+    _e("fix the points outside the limits or teach the route again",
+       "corregir los puntos fuera de limite o volver a ensenar la ruta"),
+    _e("check that joint's encoder connector",
+       "revisa el conector del encoder de esa junta"),
+    _e("check the encoder bus and the node that reads it",
+       "revisar el bus de encoders y el nodo que los lee"),
+    _e("check that driver's power supply and enable line",
+       "revisar la alimentacion y el enable de ese driver"),
+    _e("check the detail and clear the alarm", "revisar el detalle y borrar la alarma"),
+
+    # the stop
+    # el paro
+    _e("physical emergency stop", "paro de emergencia fisico"),
+    _e("physical ESTOP: the button is pressed", "ESTOP fisico: el boton esta pulsado"),
+    _e("button released; rearm to continue", "boton liberado; rearma para continuar"),
+    _e("the emergency button was released; rearm still needed",
+       "el boton de emergencia se libero; falta rearmar"),
+    _e("emergency stop requested", "paro de emergencia solicitado"),
+    _e("ESTOP: emergency stop requested", "ESTOP: paro de emergencia solicitado"),
+    _e("estop requested", "paro solicitado"),
+    _e("estop engaged", "paro activado"),
+    _e("estop is latched; call rearm first", "el paro esta enclavado; rearma primero"),
+    _e("no link to the arm: cannot rearm", "sin enlace con el brazo: no se puede rearmar"),
+    _e("nothing to rearm", "no hay nada que rearmar"),
+    _e("the physical stop is still engaged: release the emergency button on the arm",
+       "el paro fisico sigue activo: libera el boton de emergencia en el brazo"),
+    _e("cannot rearm: {}", "no se puede rearmar: {}"),
+    _e("rearmed, IDLE", "rearmado, IDLE"),
+    _e("rearmed; IDLE", "rearmado; IDLE"),
+    _e("stop released; IDLE", "paro liberado; IDLE"),
+
+    # alarms
+    # alarmas
+    _e("ALARM {} ({}): {}", "ALARM {} ({}): {}"),
+    _e("alarm: {}", "alarma: {}"),
+    _e("alarm raised: {}", "alarma levantada: {}"),
+    _e("alarm cleared, IDLE", "alarma borrada, IDLE"),
+    _e("alarm cleared ({}); IDLE", "alarma borrada ({}); IDLE"),
+    _e("alarm active ({}); clear it first", "hay una alarma activa ({}); borrala primero"),
+    _e("alarm active ({}); use clear_alarm", "hay una alarma activa ({}); usa clear_alarm"),
+    _e("no alarm to clear", "no hay alarma que borrar"),
+    _e("notice withdrawn, its cause is gone ({}): {}",
+       "aviso retirado, su causa ha desaparecido ({}): {}"),
+    _e("the system alarm stays after closing the port ({}): {}; its cause does not depend on the port",
+       "la alarma del sistema sigue tras cerrar el puerto ({}): {}; su causa no depende del puerto"),
+    _e("alarm of the closed port withdrawn ({}): {}; if it persists, the arm reports it again on reconnecting",
+       "alarma del puerto cerrado retirada ({}): {}; si sigue, el brazo la dira al volver"),
+
+    # the link, as mode_manager tells it
+    # el enlace, tal como lo cuenta mode_manager
+    _e("no news from the link", "sin noticias del enlace"),
+    _e("no news from the link: motion authorisation withdrawn",
+       "sin noticias del enlace: se deja de autorizar movimiento"),
+    _e("link to the arm is down", "el enlace con el brazo esta caido"),
+    _e("link to the arm lost", "enlace con el brazo perdido"),
+    _e("no link report yet: system_watchdog is not publishing /link_ok. Start it, or set require_link_for_motion:=false",
+       "todavia no hay parte del enlace: system_watchdog no publica /link_ok. Arrancalo, "
+       "o pon require_link_for_motion:=false"),
+    _e("no port open", "no hay puerto abierto"),
+    _e("no port: choose one and press Open", "sin puerto: elige uno y pulsa Abrir"),
+    _e("closing the port", "cerrando el puerto"),
+    _e("connecting over {}: {}", "conectando por {}: {}"),
+    _e("connecting over {}", "conectando por {}"),
+    _e("link lost over {}; retrying", "enlace perdido por {}; reintentando"),
+    _e("no answer over {}; close the port and try another",
+       "sin respuesta por {}; cierra el puerto y prueba otro"),
+    _e("no answer over {}: {}", "sin respuesta por {}: {}"),
+    _e("{}; stop latched, rearm on reconnecting", "{}; paro enclavado, rearma al reconectar"),
+    _e("no port: choose one and press Open; stop latched, rearm on reconnecting",
+       "sin puerto: elige uno y pulsa Abrir; paro enclavado, rearma al reconectar"),
+    _e("link lost over {}; retrying; stop latched, rearm on reconnecting",
+       "enlace perdido por {}; reintentando; paro enclavado, rearma al reconectar"),
+    _e("no answer over {}; close the port and try another; stop latched, rearm on reconnecting",
+       "sin respuesta por {}; cierra el puerto y prueba otro; paro enclavado, rearma al reconectar"),
+
+    # frames and work spaces
+    # marcos y espacios de trabajo
+    _e("motion in progress; cannot change the reference frame",
+       "hay movimiento en curso; no se puede cambiar el marco de referencia"),
+    _e("motion in progress; stop it first or use force",
+       "hay movimiento en curso; paralo primero o usa force"),
+    _e("reference frame -> {}", "marco de referencia -> {}"),
+    _e("reference frame {}", "marco de referencia {}"),
+    _e("unknown frame '{}'", "marco desconocido '{}'"),
+    _e("the absolute space cannot be zeroed; choose a relative space before setting the zero",
+       "el absoluto no se marca; elige un espacio relativo para poner el cero"),
+    _e("could not read where the tip is: {}", "no se pudo leer donde esta la punta: {}"),
+    _e("zero {} of space {} at {}, {}, {} mm", "cero {} del espacio {} en {}, {}, {} mm"),
+    _e("zero {} set in space {}", "cero {} puesto en el espacio {}"),
+    _e("there is no space {}; there is the absolute one and 1 to {}",
+       "no hay espacio {}; hay el absoluto y del 1 al {}"),
+    _e("working in absolute", "trabajando en absoluto"),
+    _e("working in space {}", "trabajando en el espacio {}"),
+    _e("space {}, no zero set yet", "espacio {}, todavia sin cero puesto"),
+    _e("the absolute space has no zero to clear", "el absoluto no tiene cero que quitar"),
+    _e("there was no zero to clear", "no habia cero que quitar"),
+    _e("work zero cleared", "cero de trabajo quitado"),
+
+    # ----------------------------------------------------------------------
+    # motion_controller
+    # ----------------------------------------------------------------------
+    _e("motion_controller ready", "motion_controller listo"),
+    _e("moving", "en movimiento"),
+    _e("stopped", "parado"),
+    _e("cancelled", "cancelado"),
+    _e("goal", "meta"),
+    _e("route", "ruta"),
+    _e("jog", "jog"),
+    _e("absolute", "absoluto"),
+    _e("relative {}", "relativo {}"),
+    _e("no system state yet: is mode_manager running?",
+       "todavia no hay estado del sistema: esta corriendo mode_manager?"),
+    _e("estop latched", "paro enclavado"),
+    _e("alarm active: {}", "alarma activa: {}"),
+    _e("{} not allowed in the current mode", "{} no se permite en el modo actual"),
+    _e("no /system_state: nobody is authorising", "sin /system_state: nadie esta autorizando"),
+    _e("{}: no /system_state: nobody is authorising",
+       "{}: sin /system_state: nadie esta autorizando"),
+    _e("emergency stop: whatever was running is abandoned",
+       "paro de emergencia: se abandona lo que estaba corriendo"),
+    _e("authority withdrawn mid-route", "autorizacion retirada a mitad de ruta"),
+    _e("nothing is running", "no hay nada en marcha"),
+    _e("could not cancel the motion: {}", "no se pudo cancelar el movimiento: {}"),
+    _e("unknown command {}", "orden desconocida {}"),
+
+    # goals
+    # metas
+    _e("goal reached", "meta alcanzada"),
+    _e("goal refused: the arm is already busy", "meta rechazada: el brazo ya esta ocupado"),
+    _e("goal refused: {}", "meta rechazada: {}"),
+    _e("goal failed: {}", "la meta fallo: {}"),
+    _e("paused; play replans from here", "en pausa; play replanifica desde aqui"),
+    _e("expected {} joint values, got {}", "se esperaban {} valores de junta y llegaron {}"),
+    _e("unknown coordinate system {}", "sistema de coordenadas desconocido {}"),
+    _e("unknown target type {}", "tipo de destino desconocido {}"),
+    _e("no reachable waypoint named '{}'", "no hay ningun punto alcanzable llamado '{}'"),
+    _e("no TCP reading to fill in what was not asked for",
+       "no hay lectura del TCP de la que copiar lo que no se pidio"),
+    _e("the arc is frozen; use ptp or lin", "el arco esta congelado; usa ptp o lin"),
+    _e("move_group not available", "move_group no responde"),
+    _e("move_group rejected the goal", "move_group rechazo la meta"),
+    _e("planning failed ({})", "la planificacion fallo ({})"),
+    _e("execution failed ({})", "la ejecucion fallo ({})"),
+    _e("no IK somewhere along the path: {} is at zero and the wrist loses an axis there. "
+       "Move it off zero and try again",
+       "no hay cinematica en algun punto del camino: {} esta en cero y ahi la muneca "
+       "pierde un eje. Sacala de cero y repite"),
+    _e("no IK somewhere along the path; try another plane or another destination",
+       "no hay cinematica en algun punto del camino; prueba otro plano u otro destino"),
+    _e("the straight path does not fit; use a free path",
+       "el camino recto no cabe; usa camino libre"),
+    _e("the arc does not fit; lower the sweep or take the short way",
+       "el arco no cabe; baja el barrido o ve por el lado corto"),
+    _e("the arc does not fit; lower the sweep", "el arco no cabe; baja el barrido"),
+
+    # reach
+    # alcance
+    _e("out of reach: ({}, {}, {}) in {} is {} mm beyond what the arm can stretch",
+       "fuera de alcance: ({}, {}, {}) en {} se pasa {} mm de lo que el brazo estira"),
+    _e("out of reach: ({}, {}, {}) in {} is {} mm beyond what the arm can stretch; "
+       "with the other two where they are, {} reaches {} mm at most",
+       "fuera de alcance: ({}, {}, {}) en {} se pasa {} mm de lo que el brazo estira; "
+       "con las otras dos donde estan, {} llega como mucho a {} mm"),
+    _e("with the other two where they are, {} reaches {} mm at most",
+       "con las otras dos donde estan, {} llega como mucho a {} mm"),
+    _e("to get there the orientation had to move, which was not asked for: {} degrees",
+       "para llegar hubo que mover la orientacion, que no se pidio: {} grados"),
+    _e("to get there {} had to move, which was not asked for: {} -> {} mm",
+       "para llegar hubo que mover {}, que no se pidio: {} -> {} mm"),
+    _e("not reachable with the constraints given",
+       "no es alcanzable con las restricciones impuestas"),
+
+    # routes
+    # rutas
+    _e("route refused: the arm is already busy", "ruta rechazada: el brazo ya esta ocupado"),
+    _e("route refused: {}", "ruta rechazada: {}"),
+    _e("a route is already loaded", "ya hay una ruta cargada"),
+    _e("route '{}' finished", "la ruta '{}' termino"),
+    _e("route '{}' has no steps", "la ruta '{}' no tiene pasos"),
+    _e("route_manager is not running", "route_manager no esta corriendo"),
+    _e("route_manager did not answer", "route_manager no contesto"),
+    _e("route holds unusable steps: {}", "la ruta tiene pasos inservibles: {}"),
+    _e("route cannot be flown: {}", "la ruta no se puede recorrer: {}"),
+    _e("step {}", "paso {}"),
+    _e("'{}': wrong number of joint values", "'{}': numero de valores de junta equivocado"),
+    _e("'{}': unknown coordinate system", "'{}': sistema de coordenadas desconocido"),
+    _e("'{}': no IK solution", "'{}': sin solucion de cinematica inversa"),
+    _e("no TF for the arm's current pose", "sin TF de la postura actual del brazo"),
+    _e("/sequence_move_group is not available", "/sequence_move_group no responde"),
+    _e("sequence rejected by move_group", "move_group rechazo la secuencia"),
+    _e("segment failed ({})", "el tramo fallo ({})"),
+    _e("tool: {}", "herramienta: {}"),
+    _e("tool_manager is not running", "tool_manager no esta corriendo"),
+    _e("tool_manager did not answer", "tool_manager no contesto"),
+
+    # stopping
+    # parar
+    _e("{} did not answer the stop", "{} no contesto a la parada"),
+    _e("{} did not answer the stop in {} s: given up as failed",
+       "{} no contesto a la parada en {} s: se da por fallado"),
+    _e("{} in {} s: given up as failed", "{} en {} s: se da por fallado"),
+    _e("{} disappeared", "{} desaparecio"),
+    _e("{} disappeared with the answer pending ({} s missing from the graph): given up as failed",
+       "{} desaparecio con la respuesta pendiente ({} s sin el en el grafo): se da por fallado"),
+    _e("{} with the answer pending ({} s missing from the graph): given up as failed",
+       "{} con la respuesta pendiente ({} s sin el en el grafo): se da por fallado"),
+
+    # jog: working out the step
+    # jog: calcular el paso
+    _e("could not work out the jog ({})", "no se pudo calcular el jog ({})"),
+    _e("no joint readings, or the delta does not match the joints",
+       "sin lecturas de junta, o el delta no cuadra con las juntas"),
+    _e("curvilinear coordinates are frozen", "las coordenadas curvilineas estan congeladas"),
+    _e("could not work out the jog (curvilinear coordinates are frozen)",
+       "no se pudo calcular el jog (las coordenadas curvilineas estan congeladas)"),
+    _e("/compute_ik is not available", "/compute_ik no responde"),
+    _e("/compute_ik did not answer in time", "/compute_ik no contesto a tiempo"),
+    _e("the IK found no solution ({}) for ({}, {}, {}) q=({},{},{},{}) frame={}",
+       "la IK no encontro solucion ({}) para ({}, {}, {}) q=({},{},{},{}) marco={}"),
+    _e("the IK returned joints that are not the arm's",
+       "la IK devolvio juntas que no son las del brazo"),
+    _e("jog refused: near a singularity the wrist would turn {} degrees ({}; the limit is {}). "
+       "{} is at zero: move it off zero with a joint jog and try again",
+       "jog rechazado: cerca de una singularidad, la muneca giraria {} grados ({}; el tope "
+       "es {}). {} esta en cero: sacala con un jog articular y repite"),
+    _e("jog refused: the IK moves {} {} degrees and this step allows {}. That is not an "
+       "increment: it is another posture of the arm, or a singularity nearby",
+       "jog rechazado: la IK mueve {} {} grados y este paso admite {}. No es un incremento: "
+       "es otra postura del brazo o la cercania de una singularidad"),
+    _e("jog with free yaw: the wrist is straight; the tool turns {} degrees with the base",
+       "jog con orientacion libre en yaw: la muneca esta recta; la herramienta gira {} "
+       "grados con la base"),
+    _e("no TF for the wrist ({})", "sin TF de la muneca ({})"),
+    _e("jog refused: with the wrist straight, a yaw turn takes a quarter turn of J{} and "
+       "J{}; bend the wrist with a jog of J{} and try again",
+       "jog rechazado: con la muneca recta, girar en yaw exige un cuarto de vuelta de J{} "
+       "y J{}; saca la muneca de recta con un jog de J{} y repite"),
+    _e("the turn lies on the axis of {}, at the end of its travel that way",
+       "el giro cae sobre el eje de {}, al final de su recorrido por ese lado"),
+
+    # ----------------------------------------------------------------------
+    # input_router
+    # ----------------------------------------------------------------------
+    _e("input_router ready; listening for jog on {}", "input_router listo; escucha jog en {}"),
+    _e("requested", "solicitado"),
+    _e("unknown action '{}'", "accion desconocida '{}'"),
+    _e("{} is not answering", "{} no responde"),
+    _e("{}: no answer", "{}: sin respuesta"),
+    _e("{}: refused", "{}: rechazado"),
+    _e("the physical stop is still pressed: release the button on the arm",
+       "el paro fisico sigue activo: libera el boton en el brazo"),
+    _e("another peripheral holds the arm right now", "otro periferico tiene el brazo ahora mismo"),
+    _e("no system state yet", "todavia sin estado del sistema"),
+    _e("moving is not allowed right now", "no se permite mover ahora mismo"),
+
+    # jog: reading the argument
+    # jog: leer el argumento
+    _e("'{}' are not axes; use x, y, z or nothing", "'{}' no son ejes; usa x, y, z o nada"),
+    _e("'{}' cannot be combined; only x, y, z", "'{}' no se puede combinar; solo x, y, z"),
+    _e("'{}' appears twice", "'{}' esta dos veces"),
+    _e("use +/- followed by x y z (mm), rx ry rz (degrees) or j1..j6 (degrees of one joint)",
+       "usa +/- seguido de x y z (mm), rx ry rz (grados) o j1..j6 (grados de una junta)"),
+    _e("'{}' is not a distance", "'{}' no es una distancia"),
+    _e("{} mm step: a jog does not plan, so the TCP will not travel in a straight line",
+       "paso de {} mm: el jog no planifica, asi que el TCP no ira en linea recta"),
+    _e("{} is at its limit: it reaches from {} to {} degrees and is at {}",
+       "{} esta en su tope: llega de {} a {} grados y esta en {}"),
+    _e("{} {} degrees", "{} {} grados"),
+    _e("{} degrees", "{} grados"),
+    _e("a number is needed (mm, or deg:<degrees>)", "hace falta un numero (mm, o deg:<grados>)"),
+    _e("the step must be positive", "el paso tiene que ser positivo"),
+
+    # joints
+    # juntas
+    _e("use j1..j6 and the angle, e.g. j3:45", "usa j1..j6 y el angulo, p.ej. j3:45"),
+    _e("'{}' is not a joint; use j1..j6", "'{}' no es una junta; usa j1..j6"),
+    _e("'{}' is not an angle", "'{}' no es un angulo"),
+    _e("joint positions not known yet", "todavia no se sabe donde estan las juntas"),
+    _e("there is no joint {}; there are {}", "no hay junta {}; hay {}"),
+    _e("{} reaches from {} to {} degrees; {} is outside",
+       "{} llega de {} a {} grados; {} se sale"),
+    _e("{} to {} degrees", "{} a {} grados"),
+    _e("move_to_position is not answering", "move_to_position no responde"),
+
+    # home, points and moves
+    # home, puntos y movimientos
+    _e("going to the rest pose", "yendo a la postura de reposo"),
+    _e("rest pose", "postura de reposo"),
+    _e("work space {} has no zero set; set it with set_zero or switch to abs",
+       "el espacio {} no tiene cero puesto; ponlo con set_zero o cambia a abs"),
+    _e("going to the zero of work space {}", "yendo al cero del espacio {}"),
+    _e("zero of work space {}", "cero del espacio {}"),
+    _e("the point is missing, as route/point", "hace falta el punto, en la forma ruta/punto"),
+    _e("'{}' does not say which route; use route/point, because two routes can have a "
+       "point with that name",
+       "'{}' no dice de que ruta; usa ruta/punto, porque dos rutas pueden tener un punto "
+       "con ese nombre"),
+    _e("going to point '{}'", "yendo al punto '{}'"),
+    _e("point '{}'", "punto '{}'"),
+    _e("the point is missing, e.g. move cart:100,200,300 (in mm)",
+       "hace falta el punto, p.ej. move cart:100,200,300 (en mm)"),
+    _e("'{}' is not a coordinate system; only cart is supported",
+       "'{}' no es un sistema; solo se admite cart"),
+    _e("three fields are needed, not {}", "hacen falta tres huecos, no {}"),
+    _e("'{}' is not a number", "'{}' no es un numero"),
+    _e("rpy takes three fields, in degrees", "rpy pide tres huecos, en grados"),
+    _e("unknown option '{}'; use rpy:, lin or ptp", "opcion desconocida '{}'; usa rpy:, lin o ptp"),
+    _e("no coordinate was given", "no has pedido ninguna coordenada"),
+    _e("the selected work space has no zero set; set it with set_zero or switch to abs",
+       "el espacio de trabajo elegido no tiene cero puesto; ponlo con set_zero o cambia a abs"),
+    _e("going to {} {} in a straight line", "yendo a {} {} en linea recta"),
+    _e("going to {} {} by the free path", "yendo a {} {} por el camino libre"),
+
+    # routes, tools, frames and ports
+    # rutas, herramientas, marcos y puertos
+    _e("'{}' is not a work space; use abs or 1..3", "'{}' no es un espacio; usa abs o 1..3"),
+    _e("the frame name is missing", "hace falta el nombre del marco"),
+    _e("points are only saved in TEACH", "solo se guardan puntos en TEACH"),
+    _e("point {} saved in '{}'", "punto {} guardado en '{}'"),
+    _e("the route name is missing", "hace falta el nombre de la ruta"),
+    _e("execute_route is not answering", "execute_route no responde"),
+    _e("'{}' is not a speed", "'{}' no es una velocidad"),
+    _e("route '{}' started, cycling", "ruta '{}' lanzada en ciclo"),
+    _e("route '{}' started", "ruta '{}' lanzada"),
+    _e("route '{}'", "ruta '{}'"),
+    _e("use operation:route[:point[:extra]], with operation one of {}",
+       "usa operacion:ruta[:punto[:extra]], con operacion en {}"),
+    _e("move needs the target index", "mover necesita el indice destino"),
+    _e("the library path is missing", "hace falta la ruta de la biblioteca"),
+    _e("the tool action is missing", "hace falta la accion de la herramienta"),
+    _e("the port is missing: {}", "hace falta el puerto: {}"),
+    _e("unknown port: {}", "puerto desconocido: {}"),
+
+    # ----------------------------------------------------------------------
+    # gamepad_driver
+    # ----------------------------------------------------------------------
+    _e("gamepad_driver ready; {} profile(s); arm the pad with {}",
+       "gamepad_driver listo; {} perfil(es); arma el mando con {}"),
+    _e("input_router is not answering", "input_router no responde"),
+    _e("starter profiles written to {}", "perfiles de partida escritos en {}"),
+    _e("profiles unreadable ({}); using the built-in ones",
+       "perfiles ilegibles ({}); se usan los de serie"),
+    _e("could not write the profiles: {}", "no se pudieron escribir los perfiles: {}"),
+    _e("jog {}", "jog {}"),
+    _e("jog cartesian", "jog cartesiano"),
+    _e("jog joint", "jog articular"),
+    _e("jog cylindrical", "jog cilindrico"),
+    _e("jog spherical", "jog esferico"),
+    _e("step x{}", "paso x{}"),
+    _e("pad armed; it disarms itself after {} s unused",
+       "mando armado; se desarma solo tras {} s sin uso"),
+    _e("pad disarmed", "mando desarmado"),
+    _e("pad disarmed through inactivity", "mando desarmado por inactividad"),
+    _e("Enter teach", "Entrar a ensenar"),
+    _e("Play route", "Reproducir ruta"),
+    _e("Jog space", "Espacio de jog"),
+    _e("Reference frame", "Marco de referencia"),
+    _e("Step -", "Paso -"),
+    _e("Step +", "Paso +"),
+    _e("Emergency STOP", "PARO de emergencia"),
+    _e("Save point", "Guardar punto"),
+    _e("Leave teach", "Salir de ensenar"),
+    _e("Pause", "Pausar"),
+    _e("Resume", "Continuar"),
+    _e("Stop and release", "Detener y liberar"),
+    _e("Rearm", "Rearmar"),
+    _e("Clear alarm", "Borrar alarma"),
+    _e("Z up / down", "Z arriba / abajo"),
+    _e("arm / disarm the pad", "armar / desarmar el mando"),
+
+    # ----------------------------------------------------------------------
+    # link_manager
+    # ----------------------------------------------------------------------
+    _e("waiting for the watchdog (/link_ok)", "esperando al vigilante (/link_ok)"),
+    _e("waiting for /joint_states", "esperando /joint_states"),
+    _e("waiting for /clock", "esperando /clock"),
+    _e("the watchdog (system_watchdog) is not publishing /link_ok; it writes to the "
+       "launcher's terminal",
+       "el vigilante (system_watchdog) no publica /link_ok; escribe en la terminal del "
+       "lanzador"),
+    _e("waiting for motion_controller", "esperando a motion_controller"),
+    _e("motion_controller did not appear in {} s; its output is in {}",
+       "motion_controller no aparecio en {} s; su salida, en {}"),
+    _e("wait: adopting the stack", "espera: adoptando la pila"),
+    _e("adopting the {} stack found up", "adoptando la pila de {} en pie"),
+    _e("{} stack up at start: adopting it", "pila de {} en pie al arrancar: se adopta"),
+    _e("adopted stack: the clock nodes do not run on its clock; restarting them",
+       "pila adoptada: los nodos de reloj no corren con su reloj; se reinician"),
+    _e("adopted stack: the clock nodes already run on its clock; not restarting them",
+       "pila adoptada: los nodos de reloj corren ya con su reloj; no se reinician"),
+    _e("system_watchdog/expect_restart is not answering; carrying on",
+       "system_watchdog/expect_restart no responde; se sigue"),
+
+    # the clock restart
+    # el reinicio del reloj
+    _e("setting the clock of the motion nodes", "ajustando el reloj de los nodos de movimiento"),
+    _e("could not set the clock of the motion nodes",
+       "no se pudo ajustar el reloj de los nodos de movimiento"),
+    _e("could not set the clock of the motion nodes: {}",
+       "no se pudo ajustar el reloj de los nodos de movimiento: {}"),
+    _e("could not set the clock of the motion nodes: nobody publishes /clock ({} tries)",
+       "no se pudo ajustar el reloj de los nodos de movimiento: nadie publica /clock "
+       "({} intentos)"),
+    _e("could not set the clock of the motion nodes: motion_controller or tool_manager did "
+       "not start: {}",
+       "no se pudo ajustar el reloj de los nodos de movimiento: motion_controller o "
+       "tool_manager no arrancaron: {}"),
+    _e("could not set the clock of the motion nodes: no heartbeat from {} after the restart",
+       "no se pudo ajustar el reloj de los nodos de movimiento: sin latido de {} tras el "
+       "reinicio"),
+    _e("could not set the clock of the motion nodes: the stack came back and the clock "
+       "did not move",
+       "no se pudo ajustar el reloj de los nodos de movimiento: la pila volvio y el reloj "
+       "no se movio"),
+    _e("nobody publishes /clock", "nadie publica /clock"),
+    _e("{} ({} tries)", "{} ({} intentos)"),
+    _e("motion_controller or tool_manager did not start: {}",
+       "motion_controller o tool_manager no arrancaron: {}"),
+    _e("no heartbeat from {} after the restart", "sin latido de {} tras el reinicio"),
+    _e("the stack came back and the clock did not move", "la pila volvio y el reloj no se movio"),
+    _e("clock: {}, try {} of {}", "reloj: {}, intento {} de {}"),
+    _e("clock: nobody publishes /clock, try {} of {}",
+       "reloj: nadie publica /clock, intento {} de {}"),
+    _e("clock: {}, try {} of {}; asking again", "reloj: {}, intento {} de {}; lo pido otra vez"),
+    _e("clock: nobody publishes /clock, try {} of {}; asking again",
+       "reloj: nadie publica /clock, intento {} de {}; lo pido otra vez"),
+    _e("the motion nodes did not come back on the wall clock: {}",
+       "los nodos de movimiento no volvieron en reloj de pared: {}"),
+
+    # the port services
+    # los servicios del puerto
+    _e("{} refused: {}", "{} rechazado: {}"),
+    _e("connect refused: {}", "connect rechazado: {}"),
+    _e("disconnect refused: {}", "disconnect rechazado: {}"),
+    _e("rescan refused: {}", "rescan rechazado: {}"),
+    _e("wait: the port is closing", "espera: se esta cerrando el puerto"),
+    _e("close the port first", "cierra el puerto primero"),
+    _e("no port is open", "no hay puerto abierto"),
+    _e("the port is already closing", "ya se esta cerrando el puerto"),
+    _e("stop first", "para primero"),
+    _e("opening the {} port ({})", "abriendo el puerto {} ({})"),
+    _e("closing the {} port", "cerrando el puerto {}"),
+    _e("port closed", "puerto cerrado"),
+    _e("{} list updated", "lista de {} actualizada"),
+    _e("{} list unchanged", "lista de {} sin cambios"),
+
+    # the link
+    # el enlace
+    _e("link recovered", "enlace recuperado"),
+    _e("connected over {}", "conectado por {}"),
+    _e("link lost over {}", "enlace perdido por {}"),
+    _e("link lost over {}, waiting", "enlace perdido por {}, esperando"),
+    _e("attempt {} of {}: {}", "intento {} de {}: {}"),
+    _e("attempt {} of {}: {}, waiting", "intento {} de {}: {}, esperando"),
+    _e("attempt {} of {}: {} again", "intento {} de {}: {} de nuevo"),
+    _e("attempt {} of {}: relaunching Gazebo", "intento {} de {}: relanzando Gazebo"),
+    _e("attempt {} of {}: relaunching move_group", "intento {} de {}: relanzando move_group"),
+    _e("attempt {} of {}: simulator paused?, waiting",
+       "intento {} de {}: simulador en pausa?, esperando"),
+    _e("attempt {} of {}: setting the clock of the motion nodes again",
+       "intento {} de {}: ajustando el reloj de los nodos de movimiento de nuevo"),
+
+    # the simulator port
+    # el puerto del simulador
+    _e("simulator paused?", "simulador en pausa?"),
+    _e("With nothing chosen: {}. Own worlds: {}",
+       "Sin elegir se usa: {}. Los mundos propios van en {}"),
+    _e("worlds: {} in the folder", "mundos: {} en la carpeta"),
+    _e("worlds: {} in the folder; SIM list updated",
+       "mundos: {} en la carpeta; lista de SIM actualizada"),
+    _e("worlds: {} in the folder; SIM list unchanged",
+       "mundos: {} en la carpeta; lista de SIM sin cambios"),
+    _e("world {} does not exist", "no existe el mundo {}"),
+    _e("put {} back in {}", "vuelve a poner {} en {}"),
+    _e("could not read the worlds folder {}: {}", "no se pudo leer la carpeta de mundos {}: {}"),
+    _e("Gazebo closed, relaunching", "Gazebo se cerro, relanzando"),
+    _e("relaunching Gazebo", "relanzando Gazebo"),
+    _e("move_group closed, relaunching", "move_group se cerro, relanzando"),
+    _e("relaunching move_group", "relanzando move_group"),
+    _e("starting Gazebo", "arrancando Gazebo"),
+    _e("Gazebo up, waiting for move_action", "Gazebo en pie, esperando move_action"),
+    _e("move_action up, waiting for the controllers",
+       "move_action en pie, esperando los controladores"),
+    _e("Gazebo is not up", "Gazebo no esta en pie"),
+    _e("move_group is not up", "move_group no esta en pie"),
+    _e("no move_action", "sin move_action"),
+    _e("move_action up and no /joint_states", "move_action en pie y sin /joint_states"),
+    _e("the simulator did not come up", "el simulador no levanto"),
+    _e("the simulator did not come up: {}", "el simulador no levanto: {}"),
+    _e("the simulator did not come up: sim_stack.sh exited with {}: world {} does not "
+       "exist; its output is in {}",
+       "el simulador no levanto: sim_stack.sh salio con {}: el mundo {} no existe; su "
+       "salida, en {}"),
+    _e("the simulator did not come up: {} exited with {}: {}; its output is in {}",
+       "el simulador no levanto: {} salio con {}: {}; su salida, en {}"),
+    _e("the simulator did not come up: {} exited with {}; its output is in {}",
+       "el simulador no levanto: {} salio con {}; su salida, en {}"),
+    _e("the simulator did not come up in {} s: {}; Gazebo's and move_group's output is in {}",
+       "el simulador no levanto en {} s: {}; la salida de Gazebo y move_group, en {}"),
+    _e("the simulator did not come up in {} s: Gazebo is not up; Gazebo's and "
+       "move_group's output is in {}",
+       "el simulador no levanto en {} s: Gazebo no esta en pie; la salida de Gazebo y "
+       "move_group, en {}"),
+    _e("the simulator did not come up in {} s: move_group is not up; Gazebo's and "
+       "move_group's output is in {}",
+       "el simulador no levanto en {} s: move_group no esta en pie; la salida de Gazebo "
+       "y move_group, en {}"),
+    _e("the simulator did not come up in {} s: no move_action; Gazebo's and "
+       "move_group's output is in {}",
+       "el simulador no levanto en {} s: sin move_action; la salida de Gazebo y "
+       "move_group, en {}"),
+    _e("the simulator did not come up in {} s: move_action up and no /joint_states; "
+       "Gazebo's and move_group's output is in {}",
+       "el simulador no levanto en {} s: move_action en pie y sin /joint_states; la "
+       "salida de Gazebo y move_group, en {}"),
+    _e("{} exited with {}: {}; its output is in {}", "{} salio con {}: {}; su salida, en {}"),
+    _e("{} exited with {}; its output is in {}", "{} salio con {}; su salida, en {}"),
+
+    # the USB and WiFi ports
+    # los puertos USB y WiFi
+    _e("serial ports", "puertos serie"),
+    _e("arms on the network", "brazos en la red"),
+    _e("not supported yet: no micro-ROS agent start that link_manager can call, and no "
+       "host bridge",
+       "todavia no se admite: no hay un arranque del agente micro-ROS que link_manager "
+       "pueda llamar, ni puente de host"),
+    _e("serial ports: {}; not supported yet: no micro-ROS agent start that link_manager "
+       "can call, and no host bridge",
+       "puertos serie: {}; todavia no se admite: no hay un arranque del agente micro-ROS "
+       "que link_manager pueda llamar, ni puente de host"),
+    _e("arms on the network: {}; not supported yet: no micro-ROS agent start that "
+       "link_manager can call, and no host bridge",
+       "brazos en la red: {}; todavia no se admite: no hay un arranque del agente "
+       "micro-ROS que link_manager pueda llamar, ni puente de host"),
+    _e("serial ports: {}; not supported yet: no micro-ROS agent start that link_manager "
+       "can call, and no host bridge; USB list unchanged",
+       "puertos serie: {}; todavia no se admite: no hay un arranque del agente micro-ROS "
+       "que link_manager pueda llamar, ni puente de host; lista de USB sin cambios"),
+    _e("arms on the network: {}; not supported yet: no micro-ROS agent start that "
+       "link_manager can call, and no host bridge; WiFi list unchanged",
+       "brazos en la red: {}; todavia no se admite: no hay un arranque del agente "
+       "micro-ROS que link_manager pueda llamar, ni puente de host; lista de WiFi sin "
+       "cambios"),
+
+    # ----------------------------------------------------------------------
+    # system_watchdog
+    # ----------------------------------------------------------------------
+    _e("system_watchdog ready; watching {} core node(s) and {} optional, {} s of grace "
+       "at startup",
+       "system_watchdog listo; vigila {} nodo(s) de nucleo y {} opcional(es), {} s de "
+       "gracia al arrancar"),
+    _e("system_watchdog ready; watching {} core node(s) and {} optional, {} s of grace "
+       "at startup; stop button SIMULATED",
+       "system_watchdog listo; vigila {} nodo(s) de nucleo y {} opcional(es), {} s de "
+       "gracia al arrancar; boton de paro SIMULADO"),
+    _e("system_watchdog ready; watching {} core node(s) and {} optional, {} s of grace "
+       "at startup; arm faults SIMULABLE",
+       "system_watchdog listo; vigila {} nodo(s) de nucleo y {} opcional(es), {} s de "
+       "gracia al arrancar; fallos del brazo SIMULABLES"),
+    _e("system_watchdog ready; watching {} core node(s) and {} optional, {} s of grace "
+       "at startup; stop button SIMULATED; arm faults SIMULABLE",
+       "system_watchdog listo; vigila {} nodo(s) de nucleo y {} opcional(es), {} s de "
+       "gracia al arrancar; boton de paro SIMULADO; fallos del brazo SIMULABLES"),
+    _e("startup grace period", "periodo de gracia al arrancar"),
+
+    # the stop button
+    # el boton de paro
+    _e("stop button PRESSED", "boton de paro PULSADO"),
+    _e("stop button released; it still needs rearming", "boton de paro liberado; falta rearmar"),
+    _e("stop button (simulated) PRESSED", "boton de paro (simulado) PULSADO"),
+    _e("stop button (simulated) released", "boton de paro (simulado) liberado"),
+    _e("[sim] would be sent to the arm: {} (no firmware connected)",
+       "[sim] se enviaria al brazo: {} (sin firmware conectado)"),
+    _e("[sim] would be sent to the arm: STOP (no firmware connected)",
+       "[sim] se enviaria al brazo: PARO (sin firmware conectado)"),
+    _e("[sim] would be sent to the arm: stop release (no firmware connected)",
+       "[sim] se enviaria al brazo: liberacion del paro (sin firmware conectado)"),
+    _e("STOP", "PARO"),
+    _e("stop release", "liberacion del paro"),
+
+    # the link and the arm's faults
+    # el enlace y los fallos del brazo
+    _e("link to the arm restored", "enlace con el brazo restablecido"),
+    _e("lost the link to the arm: no /joint_states arriving",
+       "se perdio el enlace con el brazo: no llega /joint_states"),
+    _e("the arm stops reporting faults", "el brazo deja de reportar fallos"),
+    _e("the arm reports fault {}", "el brazo reporta el fallo {}"),
+    _e("the arm reports an unknown fault ({})", "el brazo reporta un fallo desconocido ({})"),
+    _e("forgetting the arm fault of the session that ends ({}): if it persists, the arm "
+       "will report it again when it comes back",
+       "se olvida el fallo del brazo de la sesion que termina ({}): si sigue, el brazo lo "
+       "dira al volver"),
+    _e("forgetting the arm fault of the session that ends ({}, {}): if it persists, the "
+       "arm will report it again when it comes back",
+       "se olvida el fallo del brazo de la sesion que termina ({}, {}): si sigue, el brazo "
+       "lo dira al volver"),
+    _e("the cause of the alarm is gone; it is still to be cleared",
+       "la causa de la alarma ha desaparecido; queda por borrar"),
+    _e("the base is off level", "la base esta desnivelada"),
+    _e("level the base and clear the alarm", "nivela la base y borra la alarma"),
+    _e("THE BASE IS TIPPING", "LA BASE ESTA VOLCANDO"),
+    _e("stand clear, straighten the arm and rearm it", "apartate, endereza el brazo y rearmalo"),
+    _e("no encoder reading", "sin lectura de encoder"),
+    _e("no encoder reading ({})", "sin lectura de encoder ({})"),
+    _e("the encoder bus is not answering", "el bus de encoders no responde"),
+    _e("check the bus and the node that reads the encoders",
+       "revisa el bus y el nodo que lee los encoders"),
+    _e("driver de-energised for no reason ({})", "driver apagado sin motivo ({})"),
+    _e("check that driver's power supply and enable",
+       "revisa la alimentacion y el enable de ese driver"),
+    _e("check the firmware log", "revisa el log del firmware"),
+    _e("{} outside its travel: {} degrees", "{} fuera de recorrido: {} grados"),
+
+    # the nodes it watches
+    # los nodos que vigila
+    _e("the layer is back; watching again", "la capa volvio; se vigila de nuevo"),
+    _e("restart the application layer", "reinicia la capa de aplicacion"),
+    _e("restart the application layer: {}", "reinicia la capa de aplicacion: {}"),
+    _e("restart the application layer, and check its log",
+       "reinicia la capa de aplicacion, y revisa su log"),
+    _e("restart the application layer: {}, and check its log",
+       "reinicia la capa de aplicacion: {}, y revisa su log"),
+    _e("it blocks nothing; launch it again whenever you like",
+       "no bloquea nada; vuelve a lanzarlo cuando quieras"),
+    _e("stopped responding: {}", "dejo de responder: {}"),
+    _e("not running: {}", "no esta corriendo: {}"),
+    _e("check the detail from the node reporting it", "revisa el detalle del nodo que reporta"),
+    _e("restart announced: {} s without alarming on absent nodes",
+       "reinicio anunciado: {} s sin alarmar por nodos ausentes"),
+    _e("notice received", "aviso recibido"),
+    _e("{} (mode_manager is not answering to raise it)",
+       "{} (mode_manager no responde para alarmar)"),
+
+    # ----------------------------------------------------------------------
+    # route_manager
+    # ----------------------------------------------------------------------
+    _e("route_manager ready; library {}: {} route(s)",
+       "route_manager listo; biblioteca {}: {} ruta(s)"),
+    _e("library at {}: {} route(s)", "biblioteca en {}: {} ruta(s)"),
+    _e("{} route(s)", "{} ruta(s)"),
+    _e("'{}': {} step(s)", "'{}': {} paso(s)"),
+    _e("'{}' loaded with {} step(s) that will not work",
+       "'{}' cargada con {} paso(s) que no van a funcionar"),
+    _e("'{}' loaded with {} step(s) that will not work: {}",
+       "'{}' cargada con {} paso(s) que no van a funcionar: {}"),
+    _e("'{}' reloaded: the file changed", "'{}' recargada: el fichero cambio"),
+    _e("cannot reload '{}': {}", "no se puede recargar '{}': {}"),
+    _e("cannot read {}: {}", "no se puede leer {}: {}"),
+    _e("'{}' does not exist (pass create to make it)", "'{}' no existe (pasa create para crearla)"),
+    _e("cannot create '{}': {}", "no se puede crear '{}': {}"),
+    _e("no route named '{}'", "no hay ninguna ruta llamada '{}'"),
+    _e("route '{}' deleted", "ruta '{}' borrada"),
+    _e("route '{}' cleared", "ruta '{}' vaciada"),
+    _e("route renamed to '{}'", "ruta renombrada a '{}'"),
+    _e("invalid name '{}'", "nombre no valido '{}'"),
+    _e("invalid route name '{}'", "nombre de ruta no valido '{}'"),
+    _e("invalid point name '{}'", "nombre de punto no valido '{}'"),
+    _e("'{}' already exists", "'{}' ya existe"),
+    _e("'{}' already in this route", "'{}' ya esta en esta ruta"),
+    _e("cannot write route: {}", "no se puede escribir la ruta: {}"),
+    _e("edit failed: {}", "la edicion fallo: {}"),
+    _e("unknown operation {}", "operacion desconocida {}"),
+    _e("no action given", "no se ha dado ninguna accion"),
+    _e("action '{}' inserted at {}", "accion '{}' insertada en {}"),
+
+    # teaching and points
+    # ensenar y puntos
+    _e("cannot teach: {}", "no se puede ensenar: {}"),
+    _e("no /joint_states received yet", "todavia no ha llegado /joint_states"),
+    _e("/joint_states is {} s old", "/joint_states tiene {} s de edad"),
+    _e("missing joints: {}", "faltan juntas: {}"),
+    _e("has {} joint values, the model has {}", "tiene {} valores de junta y el modelo tiene {}"),
+    _e("{} at {} deg, outside [{}, {}]", "{} a {} grados, fuera de [{}, {}]"),
+    _e("says neither where to go nor how to turn", "no dice ni adonde ir ni como girar"),
+    _e("'{}' updated at index {} in '{}'", "'{}' actualizado en el indice {} de '{}'"),
+    _e("'{}' appended at index {} in '{}'", "'{}' anadido en el indice {} de '{}'"),
+    _e("'{}' inserted at index {} in '{}'", "'{}' insertado en el indice {} de '{}'"),
+    _e("no point '{}' in '{}'", "no hay ningun punto '{}' en '{}'"),
+    _e("point '{}' deleted", "punto '{}' borrado"),
+    _e("point '{}' updated", "punto '{}' actualizado"),
+    _e("point '{}' moved to {}", "punto '{}' movido a {}"),
+    _e("point renamed to '{}'", "punto renombrado a '{}'"),
+
+    # ----------------------------------------------------------------------
+    # tool_manager
+    # ----------------------------------------------------------------------
+    _e("tool_manager ready; library: {} tool(s), fitted: {}",
+       "tool_manager listo; biblioteca: {} herramienta(s), montada: {}"),
+    _e("wrote a starter tool library at {}", "biblioteca de herramientas de partida escrita en {}"),
+    _e("cannot write {}: {}", "no se puede escribir {}: {}"),
+    _e("no tool '{}' in the library", "no hay ninguna herramienta '{}' en la biblioteca"),
+    _e("fitted '{}'", "montada '{}'"),
+    _e("tool removed", "herramienta retirada"),
+    _e("no tool fitted", "no hay herramienta montada"),
+    _e("a tool action is running", "hay una accion de herramienta en marcha"),
+    _e("the tool is still busy", "la herramienta sigue ocupada"),
+    _e("'{}' does not support '{}'", "'{}' no admite '{}'"),
+    _e("'{}' done on '{}'", "'{}' hecho sobre '{}'"),
+    _e("touch probe, no actuation", "palpador, sin actuacion"),
+
+    # ----------------------------------------------------------------------
+    # barc_translator
+    # ----------------------------------------------------------------------
+    _e("barc_translator ready; {} entries, languages: {}",
+       "barc_translator listo; {} entradas, idiomas: {}"),
+]
+
+
+# The machine's vocabulary: the same in every language, on purpose.
+#
+# They are in the table although they do not change, and that is not
+# redundant. Without an entry every "IDLE -> JOG" would count as an untranslated
+# sentence and fill with noise the very list that says what IS missing. Here
+# they say what they have to: recognised, and left as they are.
+#
+# El vocabulario de la maquina: igual en todos los idiomas, a proposito.
+#
+# Estan en la tabla aunque no cambien, y no sobran. Sin entrada, cada
+# "IDLE -> JOG" contaria como una frase sin traducir y llenaria de ruido justo
+# la lista que dice lo que SI falta. Aqui dicen lo que tienen que decir: se
+# reconocen, y se dejan como estan.
+MACHINE_WORDS = ("IDLE", "JOG", "MOVE", "ARRIVED", "UNREACHABLE", "AUTO", "ESTOP",
+                 "ALARM", "TEACH", "NO_PORT", "DISCONNECTED")
+
+for _word in MACHINE_WORDS:
+    ENTRIES.append((_word, {"es": _word, "en": _word}))
+    # "IDLE -> JOG", the change of mode as mode_manager logs it.
+    # "IDLE -> JOG", el cambio de modo tal y como lo registra mode_manager.
+    ENTRIES.append((_word + " -> {}", {"es": _word + " -> {}", "en": _word + " -> {}"}))
+    # "JOG: jog", the mode and what keeps it busy.
+    # "JOG: jog", el modo y lo que lo tiene ocupado.
+    ENTRIES.append((_word + ": {}", {"es": _word + ": {}", "en": _word + ": {}"}))
+
+# The nodes that send a heartbeat.
+# Los nodos que envian latido.
+BEATING_NODES = ("link_manager", "mode_manager", "motion_controller", "input_router",
+                 "route_manager", "tool_manager", "gamepad_driver", "barc_gui",
+                 "barc_translator")
+
+for _node in BEATING_NODES:
+    # "link_manager: move_group closed, relaunching", the detail of the
+    # watchdog's degraded-node alarm: the node's name and the detail it put in
+    # its own heartbeat. The name stays; the detail is a sentence of that node,
+    # already in this catalog, and is translated in its hole.
+    # "link_manager: move_group closed, relaunching", el detalle de la alarma
+    # de nodo degradado del watchdog: el nombre del nodo y el detalle que puso
+    # en su propio latido. El nombre se queda; el detalle es una frase de ese
+    # nodo, ya en este catalogo, y se traduce en su hueco.
+    ENTRIES.append((_node + ": {}", {"es": _node + ": {}", "en": _node + ": {}"}))
+
+
+def check():
+    """Every entry has every language, the same holes in each, and plain ASCII.
+
+    A hole too many in one language does not fail where it is written: it
+    fails at substitution time, in that language, in front of whoever chose it.
+    And the text here reaches every screen, so it keeps to the rule of the rest
+    of the code: no accents, no enye.
+
+    Cada entrada tiene todos los idiomas, los mismos huecos en cada uno, y solo
+    ASCII.
+
+    Un hueco de mas en un idioma no falla donde se escribe: falla al sustituir,
+    en ese idioma, delante de quien lo eligio. Y el texto de aqui llega a todas
+    las pantallas, asi que sigue la norma del resto del codigo: sin tildes ni
+    enes.
+    """
+    problems = []
+    seen = set()
+    for key, texts in ENTRIES:
+        if key in seen:
+            problems.append(f"{key!r}: repeated entry")
+        seen.add(key)
+        missing = [lang for lang in LANGUAGES if lang not in texts]
+        if missing:
+            problems.append(f"{key!r}: missing {', '.join(missing)}")
+            continue
+        holes = key.count("{}")
+        for lang, text in texts.items():
+            if not text:
+                problems.append(f"{key!r}: {lang} is empty")
+            if text.count("{}") != holes:
+                problems.append(f"{key!r}: {lang} has {text.count('{}')} holes "
+                                f"and the key {holes}")
+            if not text.isascii():
+                problems.append(f"{key!r}: {lang} is not plain ASCII")
+    return problems

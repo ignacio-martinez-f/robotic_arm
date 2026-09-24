@@ -4,26 +4,12 @@ Everything else asks. mode_manager authorises, input_router translates, the GUI
 requests, route_manager stores. This node is where a permitted request becomes
 motion, which is what keeps "who moved the arm" answerable with one name.
 
-WHAT IT SERVES
-  * MoveToPosition action  - one destination: joint values or a cartesian pose
-  * /jog_step topic        - small increments while an operator holds a gesture
-
-WHAT IT TALKS TO
-  * /system_state          - read before every request; no flag, no motion
-  * /move_action           - MoveIt plans destinations here (OMPL, collisions)
-  * /compute_ik            - poses become joint values before planning
-  * arm_controller         - FollowJointTrajectory, the same call in sim and real
-                             Stopping issues the order only: the deceleration
-                             ramp belongs to the driver, which on the real arm
-                             is the firmware and its playback clock.
-  * /execution_state       - what the arm is doing, so mode_manager can report it
-
-IT REPORTS THE STATE, IT DOES NOT ASK FOR ONE
-  mode_manager does not grant MOVE and then wait for it to be used. This node
-  publishes what it is executing on /execution_state and mode_manager reports
-  the state that follows, the way a CNC shows Run because a line is running.
-  Asking for the work is what selects the state, and finishing it returns the
-  system to IDLE.
+WHY
+  It reports the state, it does not ask for one. mode_manager does not grant
+  MOVE and then wait for it to be used: this node publishes what it is
+  executing on /execution_state and mode_manager reports the state that
+  follows, the way a CNC shows Run because a line is running. Asking for the
+  work selects the state, and finishing it returns the system to IDLE.
 
   That also puts MUTUAL EXCLUSION here rather than in mode_manager. Only this
   node knows the instant a motion starts, and a permission read from a topic is
@@ -33,37 +19,56 @@ IT REPORTS THE STATE, IT DOES NOT ASK FOR ONE
 TWO PATHS ON PURPOSE
   A destination goes through MoveIt: free planning, collision aware, seconds of
   work for a move across the workspace. A jog step does NOT: half a millimetre
-  does not need obstacle avoidance, and paying tens of milliseconds of planning
-  per stick tick would make jogging feel like wading. Steps resolve through IK
-  and go straight to the controller.
+  does not need obstacle avoidance, and tens of milliseconds of planning per
+  stick tick would make jogging feel like wading. Steps resolve through IK and
+  go straight to the controller.
 
-ROUTES ARE SEGMENTED BY THEIR TOOL ACTIONS
-  A route is not sent as one long plan. It is cut wherever a tool action sits,
-  and each run of consecutive moves goes to Pilz as ONE MotionSequenceRequest,
-  which blends the corners so the arm does not stop at every point. The action
-  then happens with the arm already still, which it has to be to close a gripper
-  on something. The stop between segments is required, not a shortcoming.
+  A route is cut wherever a tool action sits, and each run of consecutive moves
+  goes to Pilz as ONE MotionSequenceRequest, which blends the corners. The tool
+  action then happens with the arm still, which it has to be to close a gripper
+  on something. Pilz plans the run together, so there is no lookahead here.
 
-  Sending the whole segment at once is also why there is no lookahead machinery
-  here: MoveIt plans the run together, so there is nothing to overlap by hand.
+WHAT IT OWNS
+  * the arm: _claim()/_release() decide which one request runs
+  * the stop order: a hold goal to the trajectory controller; the deceleration
+    ramp belongs to the driver (the firmware on the real arm)
+
+READS
+  * /system_state        latched; no permission flag, no motion
+  * /joint_states        the seed of every IK request and every step
+  * /jog_step            increments from input_router
+  * /robot_description   latched; the joint axes and limits the jog maths use
+  * TF                   the live TCP pose and the joint frames
+
+SERVES
+  * move_to_position     MoveToPosition: joint values, a pose or a taught point
+  * execute_route        ExecuteRoute: a stored route, fetched by name
+  * ~/set_playback       play, pause and stop for whatever is running
+
+PUBLISHES
+  * /execution_state     what the arm is doing and how the last thing ended
+  * /playback_state      latched; the route in progress, for any observer
+  * /ui/event_log        what the operator is told
+  * /node_heartbeat      for system_watchdog
+
+CALLS
+  * /move_action, /sequence_move_group, /compute_ik   MoveIt
+  * the controller_action parameter                   FollowJointTrajectory
+  * route_manager/load_route, tool_manager/command    relative names
 
 WHAT IT DOES NOT DO
   It does not judge its servers. A move_group that is not there is not reported
   as degraded here: with no port open that is the expected state, and an alarm
   on top of it would teach that alarms are noise. Whether the stack should be
-  up is link_manager's to know, and it relaunches whatever dies (D11 in the
-  connection note).
+  up is link_manager's to know, and it relaunches whatever dies.
 
-  What it does do is not hang on one. A goal, a route segment or a tool action
-  waiting on a server that died with the answer pending would wait forever --
-  rclpy's client does not see the server go -- and leave the arm "busy", the
-  mode stuck in MOVE or AUTO and Close refused until somebody restarted this
-  node. So a wait whose server has been missing for two seconds is given up:
-  the arm is told to hold and the request ends as ENDED_FAILED, "move_group
-  desaparecio". So is one whose server is still there but has not answered a
-  stop in two seconds, which is what a move_group hung in its own shutdown
-  looks like. That is not a verdict on the server, only the end of one
-  request; the next one finds whatever link_manager brought back.
+  It does not hang on one either. rclpy's client does not see a server go, so
+  a goal, a route segment or a tool action waiting on a server that died would
+  wait forever, with the arm "busy", the mode stuck in MOVE or AUTO and Close
+  refused. A wait whose server has been missing for SERVER_TIMEOUT, or that
+  has not answered a stop in that time, is given up: the arm is told to hold
+  and the request ends as ENDED_FAILED, "move_group disappeared". That is not
+  a verdict on the server, only the end of one request.
 """
 
 import math
@@ -72,11 +77,13 @@ import time
 from xml.etree import ElementTree
 
 import numpy as np
+
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
-from rclpy.executors import ExternalShutdownException
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration as RclDuration
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 from builtin_interfaces.msg import Duration
@@ -87,7 +94,6 @@ from moveit_msgs.msg import MotionSequenceItem, MotionSequenceRequest
 from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
                              PositionConstraint, RobotState)
 from moveit_msgs.srv import GetPositionIK
-from rclpy.duration import Duration as RclDuration
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener, TransformException
@@ -104,13 +110,24 @@ from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
                                 SystemState, Waypoint)
 from barc_interfaces.srv import LoadRoute, SetPlayback, ToolCommand
 
+# How long a server may be missing from the graph, or silent after a stop,
+# before the request waiting on it is given up [s]. Wall time: it measures the
+# graph, and a paused Gazebo must not freeze it. Long enough that a discovery
+# blink does not drop a healthy goal.
+SERVER_TIMEOUT = 2.0
 
-class ServidorPerdido(Exception):
-    """El servidor al que se esperaba desaparecio con la respuesta pendiente.
+# One jog complaint, and one jog notice, every this many seconds at most [s].
+# The stick emits continuously, and a failing jog would otherwise fill the log
+# faster than it can be read.
+JOG_LOG_INTERVAL = 2.0
 
-    Es lo que lanza el `await` de una espera que _vigilar_espera da por
-    perdida. Se captura en el sitio que esperaba y se convierte en su fallo de
-    siempre, con el motivo dentro; no debe salir del nodo.
+
+class ServerLost(Exception):
+    """The server being waited on disappeared with the answer pending.
+
+    Raised by the `await` of a wait that _watch_wait gives up on. It is caught
+    where the wait was, and turned into that place's usual failure with the
+    reason inside; it never leaves the node.
     """
 
 
@@ -119,11 +136,19 @@ class MotionController(Node):
     def __init__(self):
         super().__init__("motion_controller")
 
+        # The MoveIt planning group this node plans for; it has to match the
+        # SRDF, and it is the same group the IK is asked about.
         self.declare_parameter("group_name", "arm")
+        # The frame every absolute pose and every jog is expressed in.
         self.declare_parameter("base_frame", "base_link")
+        # The frame whose pose a goal sets and a jog moves: the TCP.
         self.declare_parameter("tip_frame", "end_efector")
+        # The driver's trajectory action. A parameter because the name belongs
+        # to the controller configuration of the stack, not to this node.
         self.declare_parameter("controller_action",
                                "/arm_controller/follow_joint_trajectory")
+        # How long, and how many times, MoveIt may try before a goal is
+        # reported as having no plan.
         self.declare_parameter("planning_time", 5.0)
         self.declare_parameter("planning_attempts", 5)
         # 0.2, not the 0.3 that single moves manage fine. Blending is what sets
@@ -160,50 +185,47 @@ class MotionController(Node):
         # releasing the stick is a single transition back to IDLE.
         self.declare_parameter("jog_idle_timeout", 0.3)
 
-        # GIRAR SOBRE EL EJE DE UNA JUNTA, sin pasar por la cinematica inversa.
+        # TURNING ABOUT THE AXIS OF A JOINT, without going through the IK.
         #
-        # Cuando el giro que se pide cae justo sobre el eje de una junta y ese
-        # eje pasa por el TCP, el movimiento ES esa junta: girarla da la
-        # rotacion pedida y no mueve la punta de sitio. Preguntarselo a la IK en
-        # ese caso no solo sobra, sale mal -- ver `_jog_por_eje`.
+        # When the turn asked for lies exactly on the axis of a joint and that
+        # axis passes through the TCP, the motion IS that joint: turning it
+        # gives the rotation asked for and leaves the tip where it is. Asking
+        # the IK in that case is not only unnecessary, it goes wrong -- see
+        # `_jog_per_axis`.
         #
-        # Las dos tolerancias dicen cuando se considera que "cae sobre el eje".
-        # No pueden ser cero: el brazo nunca esta exactamente donde cree, y en
-        # el simulador el error de asentamiento ya son un par de milimetros.
+        # The two tolerances say when a turn counts as "on the axis". They
+        # cannot be zero: the arm is never exactly where it thinks it is, and
+        # in the simulator the settling error is already a couple of mm.
         self.declare_parameter("jog_axis_tol_deg", 2.0)
-        self.declare_parameter("jog_axis_dist", 0.005)   # [m] del eje al TCP
+        self.declare_parameter("jog_axis_dist", 0.005)   # [m] from the axis to the TCP
 
-        # EL TOPE DE LO QUE UN JOG PUEDE MOVER UNA JUNTA.
+        # THE BOUND ON HOW FAR A JOG MAY MOVE A JOINT.
         #
-        # Un jog es un incremento pequeno; si la solucion que vuelve mueve una
-        # junta media vuelta, lo que ha encontrado no es el incremento pedido
-        # sino OTRA postura que acaba en el mismo sitio -- una reconfiguracion
-        # de muneca o de codo. En una pantalla eso es un brazo que pega un
-        # latigazo por pulsar una flecha.
+        # A jog is a small increment; if the answer moves a joint half a turn,
+        # what it found is not the increment asked for but ANOTHER posture
+        # that ends in the same place -- a wrist or elbow reconfiguration. On
+        # a screen that is an arm lashing out at the press of an arrow.
         #
-        # PROPORCIONADO AL PASO, NO UN CUARTO DE VUELTA PARA TODO.
+        # PROPORTIONAL TO THE STEP. A single bound cannot serve a 1 mm step
+        # and a 100 mm one at once: either it lets a quarter-turn wrist sweep
+        # through on the small one -- on the real arm, at the press of an
+        # arrow, with someone next to it -- or it refuses the ordinary work of
+        # the large one. So the bound of each step comes from its size:
         #
-        # Un tope unico no puede servir a la vez a un paso de un milimetro y a
-        # uno de cien: o deja pasar un barrido de muneca de un cuarto de vuelta
-        # en el pequeno -- en el brazo de verdad, por pulsar una flecha con
-        # alguien al lado -- o rechaza el trabajo normal del grande.
+        #     bound = jog_max_joint_jump
+        #             + jog_max_joint_jump_per_m   * |TCP displacement|
+        #             + jog_max_joint_jump_per_rad * |TCP rotation|
         #
-        # Asi que el tope de cada paso sale de su tamano:
+        # A 20 degree floor, which no button or stick increment needs and which
+        # already stops a quarter turn. The proportional part lets the
+        # legitimate work of a large step through, measured: a 100 mm linear
+        # jog in Z costs 43 degrees of J3, and with 10 rad/m the bound of that
+        # step is 20 + 57 = 77. A turn costs the joints about what is turned,
+        # and the factor 2 leaves room.
         #
-        #     tope = jog_max_joint_jump
-        #            + jog_max_joint_jump_per_m   * |desplazamiento del TCP|
-        #            + jog_max_joint_jump_per_rad * |giro del TCP|
-        #
-        # 20 grados de suelo, que ningun incremento de pulsador o de palanca
-        # necesita y que ya para un cuarto de vuelta. La parte proporcional deja
-        # pasar el trabajo legitimo de un paso grande, medido: un jog lineal de
-        # 100 mm en Z cuesta 43 grados de J3, y con 10 rad/m el tope de ese paso
-        # es 20 + 57 = 77. Un giro cuesta en las juntas del orden de lo que se
-        # gira, y el factor 2 le deja margen.
-        #
-        # Y cerca de la singularidad no vale la parte proporcional -- ver
-        # `_jog_targets`: ahi el par de la muneca se queda con el suelo solo.
-        self.declare_parameter("jog_max_joint_jump", 0.35)          # [rad] = 20 grados
+        # Near the wrist singularity the proportional part does not apply --
+        # see `_jog_targets`: there the wrist pair gets the floor alone.
+        self.declare_parameter("jog_max_joint_jump", 0.35)          # [rad] = 20 degrees
         self.declare_parameter("jog_max_joint_jump_per_m", 10.0)    # [rad/m]
         self.declare_parameter("jog_max_joint_jump_per_rad", 2.0)   # [rad/rad]
 
@@ -227,6 +249,8 @@ class MotionController(Node):
         # False refuses the translation instead, like any other step that
         # needs the sweep.
         self.declare_parameter("jog_free_yaw_at_singularity", True)
+        # The arm's joints, in the order every joint vector here uses. A
+        # parameter so that it matches the controller's list, not a guess.
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
 
@@ -248,15 +272,20 @@ class MotionController(Node):
         self._jog_jump_per_m = g("jog_max_joint_jump_per_m").value
         self._jog_jump_per_rad = g("jog_max_joint_jump_per_rad").value
         self._jog_free_yaw = bool(g("jog_free_yaw_at_singularity").value)
-        self._urdf = {}
-        self._fin = ExecutionState.ENDED_NONE
-        self._hombro = None
-        self._alcance = 0.0
         self._joint_names = list(g("joint_names").value)
+
+        # From /robot_description: joint name -> axis, child link and limits;
+        # and the shoulder and reach that tell "out of reach" from "not in
+        # that posture". Empty and unknown until the model arrives.
+        self._urdf = {}
+        self._shoulder = None
+        self._reach = 0.0
+        # How the last activity ended, for /execution_state.
+        self._last_end = ExecutionState.ENDED_NONE
 
         cb = ReentrantCallbackGroup()
 
-        # --- state read from elsewhere ---
+        # State read from elsewhere.
         self._state = None            # last SystemState; None until one arrives
         self._joints = {}             # name -> position, from /joint_states
         self._lock = threading.Lock()
@@ -269,17 +298,18 @@ class MotionController(Node):
         self._jog_deadline = 0.0
         self._jog_complaint = 0.0
         self._jog_why = ""
-        # Verdadero cuando el paso no se hace por lo que moveria, no porque no
-        # se pudiera calcular. Entonces _jog_why es ya la frase entera, "jog
-        # rechazado: ...", y no se envuelve en "no se pudo calcular": no es eso, y
-        # lo que el operador tiene que leer es por que no se hace.
-        self._jog_rechazo = False
+        # True when the step is not made because of what it would move, not
+        # because it could not be worked out. _jog_why is then the whole
+        # sentence, "jog refused: ...", and is not wrapped in "could not work
+        # out the jog": that is not what happened, and what the operator has
+        # to read is why it is not made.
+        self._jog_refused = False
         # A step that goes ahead but not quite as asked -- the yaw let go at
         # the wrist singularity -- leaves its notice here for _run_jog, which
-        # logs it under the same 2 s brake as the complaints, on a clock of
-        # its own so that neither kind hides the other.
-        self._jog_aviso = ""
-        self._jog_aviso_t = 0.0
+        # logs it under the same brake as the complaints, on a clock of its
+        # own so that neither kind hides the other.
+        self._jog_notice = ""
+        self._jog_notice_t = 0.0
 
         # What the arm is doing, and the lock that makes only one thing do it.
         # This is the mutual exclusion the whole node hangs on: a claim decides
@@ -293,29 +323,24 @@ class MotionController(Node):
         # cancel the trajectory in flight instead of waiting for it to end.
         self._inflight = None
 
-        # LA RESPUESTA QUE SE ESTA ESPERANDO, para no esperarla para siempre.
-        # El resultado de una meta o la respuesta de tool_manager no llegan
-        # nunca si el proceso que tenia que darlas murio: el cliente de rclpy no
-        # ve irse al servidor, y el nodo se quedaba con la meta "en curso",
-        # motion_active en verdadero, el modo en MOVE o AUTO y Cerrar rechazado
-        # hasta reiniciarlo a mano. Aqui va el future, como saber si su
-        # servidor sigue ahi, a quien se espera y desde cuando falta;
-        # _vigilar_espera lo mira con cada latido y se rinde pasado el plazo.
+        # THE ANSWER BEING WAITED FOR, so that it is not waited for forever.
+        # The result of a goal or tool_manager's answer never arrives if the
+        # process that had to give it died: rclpy's client does not see the
+        # server go, and the node would be left with the goal "in progress",
+        # motion_active true, the mode in MOVE or AUTO and Close refused until
+        # it was restarted by hand. Here go the future, how to tell whether
+        # its server is still there, who is being waited for and since when it
+        # is missing; _watch_wait looks at it on every heartbeat and gives up
+        # after SERVER_TIMEOUT.
         #
-        # Dos segundos de PARED, no del reloj del nodo: miden cuanto lleva el
-        # servidor sin aparecer en el grafo, y un Gazebo pausado no los debe
-        # congelar. Bastan para que un parpadeo del descubrimiento no tire una
-        # meta sana.
-        #
-        # Y el servidor que cuenta es EL QUE RECIBIO LA META, no uno cualquiera
-        # con ese nombre (ver _mismo_servidor). Medido: link_manager relanza
-        # move_group y el nuevo sirve /move_action 3,3 s despues de matar al
-        # viejo, solo un segundo mas tarde que este plazo. Con
-        # server_is_ready() a secas, el nuevo taparia al muerto y la meta
-        # volveria a quedarse colgada; el nuevo no sabe nada de ella.
-        self._espera = None
-        self._espera_lock = threading.Lock()
-        self._plazo_servidor = 2.0      # [s]
+        # And the server that counts is THE ONE THAT RECEIVED THE GOAL, not any
+        # server with that name (see _same_server). Measured: link_manager
+        # relaunches move_group and the new one serves /move_action 3.3 s after
+        # the old one is killed, only a second later than SERVER_TIMEOUT. With
+        # bare server_is_ready() the new one would cover the dead one and the
+        # goal would hang again; the new one knows nothing about it.
+        self._wait = None
+        self._wait_lock = threading.Lock()
 
         # Latched like its publisher, mode_manager: a state is what a reader
         # that starts later needs first.
@@ -326,14 +351,12 @@ class MotionController(Node):
         self.create_subscription(JogStep, "/jog_step", self._on_jog, 10,
                                  callback_group=cb)
 
-        # El modelo, de la misma fuente que usa el planificador. Aqui hacen
-        # falta los EJES de las juntas, no solo los topes: unos ejes copiados a
-        # mano en un parametro se quedan viejos el dia que alguien toca el
-        # modelo, y el sintoma seria un jog que gira sobre otra cosa.
-        self.create_subscription(
-            String, "/robot_description", self._on_urdf,
-            LATCHED,
-            callback_group=cb)
+        # The model, from the same source the planner uses. The jog needs the
+        # AXES of the joints, not just their limits: axes copied by hand into
+        # a parameter go stale the day somebody touches the model, and the
+        # symptom would be a jog that turns about something else.
+        self.create_subscription(String, "/robot_description", self._on_urdf, LATCHED,
+                                 callback_group=cb)
 
         # TF gives the live TCP pose, and it is also what makes the tool frame
         # usable as a jog reference: fitting a different tool publishes a
@@ -364,11 +387,10 @@ class MotionController(Node):
 
         # Latched, and published once at startup. It is a STATE, and a state
         # that only speaks when it changes leaves whoever arrives later with
-        # nothing: a transport panel opened while the arm is idle was blank
-        # until somebody happened to run a route.
-        self._playback_pub = self.create_publisher(
-            PlaybackState, "/playback_state",
-            LATCHED)
+        # nothing: a transport panel opened while the arm is idle would stay
+        # blank until somebody happened to run a route.
+        self._playback_pub = self.create_publisher(PlaybackState, "/playback_state",
+                                                   LATCHED)
 
         self._server = ActionServer(
             self, MoveToPosition, "move_to_position",
@@ -422,12 +444,13 @@ class MotionController(Node):
         # order anyway is harmless and keeps one path for both cases; what
         # matters is that whatever was running is abandoned rather than resumed
         # when the arm comes back.
+        #
         # Not every alarm stops what is running. A BLOCK refuses new work and
         # lets the current segment finish -- tool_manager dying mid-route does
         # not justify clamping the arm somewhere between two taught points --
-        # while a HALT means the position can no longer be trusted and the arm
-        # stops where it is. mode_manager already withdrew the permission
-        # either way, so the route ends at its next boundary regardless.
+        # while a HALT means the position cannot be trusted and the arm stops
+        # where it is. mode_manager has withdrawn the permission either way,
+        # so the route ends at its next boundary regardless.
         alarm_halts = (msg.mode == SystemState.MODE_ALARM
                        and msg.alarm_severity in (SystemState.SEVERITY_HALT,
                                                   SystemState.SEVERITY_DEENERGISE))
@@ -442,7 +465,7 @@ class MotionController(Node):
             self._pb_paused.set()
             self._interrupt()
             self._log(EventLog.LEVEL_WARN,
-                      "paro de emergencia: se abandona lo que estaba corriendo")
+                      "emergency stop: whatever was running is abandoned")
 
     def _on_joints(self, msg: JointState):
         with self._lock:
@@ -535,6 +558,12 @@ class MotionController(Node):
         return GoalResponse.ACCEPT
 
     async def _execute_goal(self, handle):
+        """Resolve the target, plan and move, and say how it ended.
+
+        The target becomes joint values first, so an unreachable one ends here
+        as ENDED_UNREACHABLE before anything is planned. A pause cancels the
+        trajectory and play replans from where the arm stopped.
+        """
         req = handle.request
         result = MoveToPosition.Result()
         self._pb_stop = False
@@ -542,13 +571,12 @@ class MotionController(Node):
         try:
             targets = await self._resolve_targets(req, result)
             if targets is None:
-                # SE DICE. Antes se abortaba en silencio: el registro enseniaba
-                # "yendo a ..." y a continuacion el modo pasaba a ARRIVED sin
-                # que el brazo se hubiera movido, que desde la pantalla se lee
-                # como que llego. El unico sitio donde estaba el motivo era el
-                # resultado de la accion, que nadie mira.
+                # SAID OUT LOUD: aborting in silence would leave the log at
+                # "going to ..." and the mode in ARRIVED with the arm not having
+                # moved, which from the screen reads as having arrived. The
+                # action result, where the reason also goes, is read by nobody.
                 handle.abort()
-                self._fin = ExecutionState.ENDED_UNREACHABLE
+                self._last_end = ExecutionState.ENDED_UNREACHABLE
                 self._log(EventLog.LEVEL_WARN, result.message)
                 return result
 
@@ -560,7 +588,7 @@ class MotionController(Node):
             # the trajectory and holds where the arm stopped; play replans from
             # there to the same target. That is why this is a loop rather than a
             # single call, and why resuming is a fresh plan and not a resumed
-            # one: the arm is no longer where the original plan assumed.
+            # one: the arm is not where the original plan assumed.
             while True:
                 ok, code, detail = await self._plan_and_move(req, targets)
                 if ok or detail != "preempted":
@@ -585,13 +613,13 @@ class MotionController(Node):
             result.final_joint_positions = self._current_positions() or []
             if ok:
                 handle.succeed()
-                self._fin = ExecutionState.ENDED_OK
+                self._last_end = ExecutionState.ENDED_OK
                 self._log(EventLog.LEVEL_INFO, "goal reached")
             else:
                 handle.abort()
-                self._fin = (ExecutionState.ENDED_CANCELLED
-                             if code == MoveToPosition.Result.ERROR_CANCELLED
-                             else ExecutionState.ENDED_FAILED)
+                self._last_end = (ExecutionState.ENDED_CANCELLED
+                                  if code == MoveToPosition.Result.ERROR_CANCELLED
+                                  else ExecutionState.ENDED_FAILED)
                 self._log(EventLog.LEVEL_WARN, f"goal failed: {detail}")
             return result
         finally:
@@ -601,10 +629,9 @@ class MotionController(Node):
     def _blame(self, code):
         """Report an estop as an estop.
 
-        A goal killed by one fails as ERROR_CANCELLED or ERROR_EXECUTION_FAILED
-        otherwise, which reads as a fault in the motion and sends whoever is
-        debugging it to look at the planner. The constant existed from the
-        start and nothing ever set it.
+        A goal killed by one would otherwise fail as ERROR_CANCELLED or
+        ERROR_EXECUTION_FAILED, which reads as a fault in the motion and sends
+        whoever is debugging it to look at the planner.
         """
         st = self._state
         if code != MoveToPosition.Result.ERROR_NONE and st is not None \
@@ -628,9 +655,9 @@ class MotionController(Node):
 
         if req.target_type == MoveToPosition.Goal.TARGET_POSE:
             pose = self._pose_in_cartesian(req)
-            if pose is not None and not self._completar_pose(req, pose):
+            if pose is not None and not self._complete_pose(req, pose):
                 result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
-                result.message = "no hay lectura del TCP de la que copiar"
+                result.message = "no TCP reading to fill in what was not asked for"
                 return None
             if pose is None:
                 result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
@@ -638,19 +665,19 @@ class MotionController(Node):
                 return None
             joints = await self._solve_ik(pose)
             if joints is None:
-                # Conservando lo que no se pidio no sale. Se prueba a cederlo,
-                # que es lo que se pidio de verdad: el punto.
-                joints, nota, motivo = await self._acercarse(req, pose)
+                # Holding what was not asked for does not work. Giving it up is
+                # tried next, because what was really asked for is the point.
+                joints, notice, reason = await self._approach(req, pose)
                 if joints is None:
                     result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
-                    result.message = motivo
+                    result.message = reason
                     return None
-                self._log(EventLog.LEVEL_WARN, nota)
+                self._log(EventLog.LEVEL_WARN, notice)
 
             if req.path_type == MoveToPosition.Goal.PATH_CIRC:
                 # Frozen: from the rest posture the wrist is singular and no arc leaves it.
                 result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
-                result.message = "el arco esta congelado; usa ptp o lin"
+                result.message = "the arc is frozen; use ptp or lin"
                 return None
             return joints
 
@@ -705,7 +732,7 @@ class MotionController(Node):
         # Curvilinear systems are frozen: carrying three through every layer triples each change.
         return None
 
-    async def _solve_ik(self, pose_stamped: PoseStamped, plazo=1.0):
+    async def _solve_ik(self, pose_stamped: PoseStamped, timeout=1.0):
         if not self._ik_client.wait_for_service(timeout_sec=2.0):
             return None
         seed = self._current_positions()
@@ -715,10 +742,10 @@ class MotionController(Node):
         req = GetPositionIK.Request()
         req.ik_request.group_name = self._group
         req.ik_request.avoid_collisions = True
-        # Los tanteos del diagnostico van con menos plazo: son muchos, corren
-        # despues de un fracaso y solo tienen que contestar si o no.
-        req.ik_request.timeout = Duration(sec=int(plazo),
-                                          nanosec=int((plazo % 1) * 1e9))
+        # The trials of _approach go with a shorter timeout: there are many of
+        # them, they run after a failure and they only have to answer yes or no.
+        req.ik_request.timeout = Duration(sec=int(timeout),
+                                          nanosec=int((timeout % 1) * 1e9))
         req.ik_request.pose_stamped = pose_stamped
         req.ik_request.robot_state = RobotState()
         req.ik_request.robot_state.joint_state.name = list(self._joint_names)
@@ -734,66 +761,65 @@ class MotionController(Node):
             return None
         return [got[n] for n in self._joint_names]
 
-    def _muneca_singular(self):
-        """La junta que hay que sacar de cero, o None si la muneca esta bien.
+    def _wrist_singular(self):
+        """The joint that has to leave zero, or None if the wrist is fine.
 
-        Dos juntas con el eje paralelo son, para lo que importa, una sola: la
-        muneca pierde un grado de libertad y la cinematica inversa se queda sin
-        solucion fiable justo ahi. La que deshace el enredo es la que va entre
-        las dos, que es la que las separa al girar.
+        Two joints with parallel axes are, for what matters, one: the wrist
+        loses a degree of freedom and the IK has no reliable answer right
+        there. The one that undoes it is the joint between the two, which is
+        what separates them when it turns.
 
-        Se mira asi y no comprobando "J5 en cero" porque lo que hace la
-        singularidad es el paralelismo, no un numero concreto: si algun dia el
-        modelo cambia, esto sigue siendo verdad y una comparacion contra cero no.
+        It is checked this way and not as "J5 at zero" because what makes the
+        singularity is the parallelism, not a particular number: if the model
+        ever changes, this stays true and a comparison against zero does not.
         """
         if not self._urdf:
             return None
-        punta = self._tcp_pose()
-        if punta is None:
+        tip = self._tcp_pose()
+        if tip is None:
             return None
-        p_tcp = np.array([punta.position.x, punta.position.y, punta.position.z])
+        p_tcp = np.array([tip.position.x, tip.position.y, tip.position.z])
 
-        ejes, pasa = [], []
-        for nombre in self._joint_names:
-            datos = self._urdf.get(nombre)
-            if datos is None or datos["hijo"] is None:
+        axes, through_tcp = [], []
+        for name in self._joint_names:
+            data = self._urdf.get(name)
+            if data is None or data["child"] is None:
                 return None
             try:
                 tf = self._tf_buffer.lookup_transform(
-                    self._base, datos["hijo"], rclpy.time.Time(),
+                    self._base, data["child"], rclpy.time.Time(),
                     timeout=RclDuration(seconds=0.2))
             except TransformException:
                 return None
-            eje = quat_to_matrix(tf.transform.rotation) @ datos["eje"]
-            ejes.append(eje)
-            # Si el eje pasa por la punta, girar esa junta no la mueve de sitio.
-            # Es lo que separa las juntas de MUNECA de las del brazo.
+            axis = quat_to_matrix(tf.transform.rotation) @ data["axis"]
+            axes.append(axis)
+            # If the axis passes through the tip, turning that joint does not
+            # move the tip. That is what tells the WRIST joints from the arm's.
             d = p_tcp - np.array([tf.transform.translation.x,
                                   tf.transform.translation.y,
                                   tf.transform.translation.z])
-            pasa.append(float(np.linalg.norm(d - np.dot(d, eje) * eje))
-                        <= self._jog_axis_dist)
+            through_tcp.append(float(np.linalg.norm(d - np.dot(d, axis) * axis))
+                               <= self._jog_axis_dist)
 
-        # NO BASTA CON QUE DOS EJES SEAN PARALELOS. En este brazo J2, J3 y J5 son
-        # todas de cabeceo y se ponen paralelas constantemente sin que eso sea
-        # una singularidad: mueven la punta de sitio, asi que siguen aportando.
-        # La que duele es la de la MUNECA, dos giros de herramienta sobre la
-        # misma recta, y lo que los distingue es que su eje pasa por la punta.
-        for i in range(len(ejes)):
+        # TWO PARALLEL AXES ARE NOT ENOUGH. On this arm J2, J3 and J5 all pitch
+        # and are parallel all the time without that being a singularity: they
+        # move the tip, so they still contribute. The one that hurts is the
+        # WRIST one, two tool turns about the same line, and what tells them
+        # apart is that their axis passes through the tip.
+        for i in range(len(axes)):
             j = i + 2
-            if (j < len(ejes) and pasa[i] and pasa[j]
-                    and abs(float(np.dot(ejes[i], ejes[j]))) > self._jog_axis_cos):
+            if (j < len(axes) and through_tcp[i] and through_tcp[j]
+                    and abs(float(np.dot(axes[i], axes[j]))) > self._jog_axis_cos):
                 return self._joint_names[i + 1]
         return None
 
-    def _restriccion_arco(self, medio):
-        """El punto intermedio, en la forma en la que Pilz lo espera.
+    def _arc_constraint(self, midpoint):
+        """The interim point, in the form Pilz expects it.
 
-        No viaja como un campo propio sino dentro de `path_constraints`, con el
-        nombre "interim" diciendo que es un punto por el que se pasa y no el
-        centro. Es la unica manera de darselo, y sin el CIRC se rechaza: es lo
-        que le faltaba al CIRC de las rutas, que nombraba el planificador y
-        nunca le mandaba el punto.
+        It does not travel as a field of its own but inside `path_constraints`,
+        with the name "interim" saying it is a point passed through and not the
+        centre. That is the only way to give it, and without it a CIRC is
+        refused.
         """
         c = Constraints()
         c.name = "interim"
@@ -801,9 +827,9 @@ class MotionController(Node):
         pc.header.frame_id = self._base
         pc.link_name = self._tip
         pose = Pose()
-        pose.position.x = float(medio[0])
-        pose.position.y = float(medio[1])
-        pose.position.z = float(medio[2])
+        pose.position.x = float(midpoint[0])
+        pose.position.y = float(midpoint[1])
+        pose.position.z = float(midpoint[2])
         pose.orientation.w = 1.0
         pc.constraint_region.primitive_poses = [pose]
         pc.weight = 1.0
@@ -811,6 +837,12 @@ class MotionController(Node):
         return c
 
     async def _plan_and_move(self, req, targets):
+        """Plan to the joint targets with move_group and execute.
+
+        Returns (ok, error_code, detail). detail is "preempted" when the goal
+        was cancelled from here, so the caller can tell a pause from a stop;
+        otherwise it is the sentence the operator reads.
+        """
         if not self._move_client.wait_for_server(timeout_sec=3.0):
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group not available"
 
@@ -833,11 +865,9 @@ class MotionController(Node):
             c.joint_constraints.append(jc)
         goal.request.goal_constraints = [c]
 
-        # EL TIPO DE CAMINO SE HONRA. Antes no: `cartesian_path` lo ponia
-        # input_router y aqui no lo leia nadie, asi que "recto" planificaba libre
-        # y el registro decia lo contrario. PTP se deja al planificador de
-        # siempre; recto y arco son de Pilz, que es quien sabe de rectas y
-        # circunferencias en el espacio de la herramienta.
+        # THE PATH TYPE IS HONOURED. PTP is left to the default planner;
+        # straight and arc go to Pilz, which is the one that knows lines and
+        # circles in the tool's space.
         if req.path_type in (MoveToPosition.Goal.PATH_LIN,
                              MoveToPosition.Goal.PATH_CIRC):
             goal.request.pipeline_id = "pilz_industrial_motion_planner"
@@ -846,11 +876,11 @@ class MotionController(Node):
 
         goal.planning_options.plan_only = False
 
-        listo = self._mismo_servidor("/move_action", self._move_client)
+        ready = self._same_server("/move_action", self._move_client)
         try:
-            handle = await self._esperar(
-                self._move_client.send_goal_async(goal), listo, "move_group")
-        except ServidorPerdido as exc:
+            handle = await self._await_server(
+                self._move_client.send_goal_async(goal), ready, "move_group")
+        except ServerLost as exc:
             return False, MoveToPosition.Result.ERROR_EXECUTION_FAILED, str(exc)
         if not handle.accepted:
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group rejected the goal"
@@ -860,8 +890,8 @@ class MotionController(Node):
         # "stop when you arrive" and is not a stop at all.
         self._inflight = handle
         try:
-            res = await self._esperar(handle.get_result_async(), listo, "move_group")
-        except ServidorPerdido as exc:
+            res = await self._await_server(handle.get_result_async(), ready, "move_group")
+        except ServerLost as exc:
             return False, MoveToPosition.Result.ERROR_EXECUTION_FAILED, str(exc)
         finally:
             self._inflight = None
@@ -872,48 +902,48 @@ class MotionController(Node):
             # Cancelled by us. The caller decides whether that was a pause to
             # replan from or a stop to give up on.
             return False, MoveToPosition.Result.ERROR_CANCELLED, "preempted"
-        # SIN CINEMATICA NO ES LO MISMO QUE SIN SITIO. Que la IK se quede sin
-        # solucion en algun punto del camino y que el camino pida a una junta mas
-        # de lo que da son fallos distintos y se arreglan de otra manera, pero
-        # MoveIt los devuelve como "no se pudo planificar". Mandar a bajar el
-        # barrido cuando lo que estorba es la postura es mandar a probar en
-        # balde: con un barrido de 30 grados el arco ya es casi una recta.
+        # NO IK IS NOT THE SAME AS NO ROOM. The IK running out of answers
+        # somewhere along the path and the path asking a joint for more than it
+        # has are different faults with different fixes, but MoveIt returns
+        # both as "could not plan". Telling the operator to lower the sweep
+        # when the posture is in the way sends them to try in vain: with a
+        # 30 degree sweep the arc is almost a straight line already.
         if (val == MoveItErrorCodes.NO_IK_SOLUTION
                 and req.path_type != MoveToPosition.Goal.PATH_PTP):
-            culpable = self._muneca_singular()
-            if culpable:
+            culprit = self._wrist_singular()
+            if culprit:
                 return (False, MoveToPosition.Result.ERROR_NO_PLAN,
-                        f"no hay cinematica en algun punto del camino: {culpable} "
-                        "esta en cero y ahi la muneca pierde un eje. Sacala de "
-                        "cero y repite")
+                        f"no IK somewhere along the path: {culprit} is at zero "
+                        "and the wrist loses an axis there. Move it off zero "
+                        "and try again")
             return (False, MoveToPosition.Result.ERROR_NO_PLAN,
-                    "no hay cinematica en algun punto del camino; prueba otro "
-                    "plano o otro destino")
+                    "no IK somewhere along the path; try another plane or "
+                    "another destination")
 
         if val in (MoveItErrorCodes.PLANNING_FAILED,
                    MoveItErrorCodes.INVALID_MOTION_PLAN,
                    MoveItErrorCodes.NO_IK_SOLUTION):
-            # CON UN CAMINO IMPUESTO, EL DESTINO NO ES LA CULPA. Ya se comprobo
-            # antes que se alcanza; lo que no cabe es la forma de llegar. Recto y
-            # arco no buscan alternativas -- esa rigidez es para lo que se piden
-            # -- asi que lo util es decir que se puede soltar: la velocidad, el
-            # radio, o el camino entero.
+            # WITH A PATH IMPOSED, THE DESTINATION IS NOT TO BLAME. It was
+            # already checked to be reachable; what does not fit is the way
+            # there. Straight and arc look for no alternatives -- that rigidity
+            # is what they are asked for -- so the useful thing is to say what
+            # can be let go: the speed, the radius, or the path altogether.
             if req.path_type == MoveToPosition.Goal.PATH_LIN:
                 return (False, MoveToPosition.Result.ERROR_NO_PLAN,
-                        "el camino recto no cabe; usa camino libre")
+                        "the straight path does not fit; use a free path")
             if req.path_type == MoveToPosition.Goal.PATH_CIRC:
-                # Bajar el barrido abre el radio, que es lo que descarga las
-                # juntas. Y si se iba por el lado largo, el corto es la otra
-                # salida; si ya se iba por el corto, ofrecerlo no seria una
-                # salida sino dar vueltas.
-                salida = ("baja el barrido o ve por el lado corto"
-                          if req.arc_sweep > math.pi else "baja el barrido")
+                # Lowering the sweep opens the radius, which is what unloads the
+                # joints. And if it went the long way, the short way is the
+                # other way out; if it already went the short way, offering it
+                # would not be a way out but going round in circles.
+                if req.arc_sweep > math.pi:
+                    return (False, MoveToPosition.Result.ERROR_NO_PLAN,
+                            "the arc does not fit; lower the sweep or take the short way")
                 return (False, MoveToPosition.Result.ERROR_NO_PLAN,
-                        f"el arco no cabe; {salida}")
+                        "the arc does not fit; lower the sweep")
             return False, MoveToPosition.Result.ERROR_NO_PLAN, f"planning failed ({val})"
         return (False, MoveToPosition.Result.ERROR_EXECUTION_FAILED,
                 f"execution failed ({val})")
-
 
     # ------------------------------------------------------------------
     # Routes
@@ -932,6 +962,11 @@ class MotionController(Node):
         return GoalResponse.ACCEPT
 
     async def _execute_route(self, handle):
+        """Fetch the route, resolve every point, then fly it lap after lap.
+
+        Everything is resolved before the first motion, so a route that cannot
+        be flown is refused whole instead of stopping halfway through.
+        """
         req = handle.request
         result = ExecuteRoute.Result()
         self._pb_stop = False
@@ -1138,6 +1173,11 @@ class MotionController(Node):
         return True, "", done
 
     async def _do_segment(self, steps, resolved, idx, req):
+        """Fly one run of consecutive moves as a single Pilz sequence.
+
+        Returns (ok, message). Each item takes its own planner (PTP, LIN,
+        CIRC) and speed, and blends into the next one except the last.
+        """
         if not self._seq_client.wait_for_server(timeout_sec=3.0):
             return False, "/sequence_move_group is not available"
 
@@ -1167,12 +1207,10 @@ class MotionController(Node):
                 c.joint_constraints.append(jc)
             item.req.goal_constraints = [c]
 
-            # Y EL PUNTO INTERMEDIO, si el tramo es un arco. Estaba en el mensaje
-            # y route_manager lo leia del fichero, pero aqui no se mandaba: Pilz
-            # recibia un CIRC sin por donde pasar y lo rechazaba, asi que ningun
-            # arco de ninguna ruta ha llegado a volar.
+            # AND THE INTERIM POINT, if the leg is an arc: Pilz refuses a CIRC
+            # that does not say where it passes.
             if s.motion_type == RouteStep.MOTION_CIRC:
-                item.req.path_constraints = self._restriccion_arco(
+                item.req.path_constraints = self._arc_constraint(
                     [s.aux_position.x, s.aux_position.y, s.aux_position.z])
 
             # The LAST item of a sequence must not blend: there is no following
@@ -1182,19 +1220,19 @@ class MotionController(Node):
 
         goal = MoveGroupSequence.Goal()
         goal.request = seq
-        listo = self._mismo_servidor("/sequence_move_group", self._seq_client)
+        ready = self._same_server("/sequence_move_group", self._seq_client)
         try:
-            gh = await self._esperar(
-                self._seq_client.send_goal_async(goal), listo, "move_group")
-        except ServidorPerdido as exc:
+            gh = await self._await_server(
+                self._seq_client.send_goal_async(goal), ready, "move_group")
+        except ServerLost as exc:
             return False, str(exc)
         if not gh.accepted:
             return False, "sequence rejected by move_group"
 
         self._inflight = gh
         try:
-            res = await self._esperar(gh.get_result_async(), listo, "move_group")
-        except ServidorPerdido as exc:
+            res = await self._await_server(gh.get_result_async(), ready, "move_group")
+        except ServerLost as exc:
             return False, str(exc)
         finally:
             self._inflight = None
@@ -1212,14 +1250,14 @@ class MotionController(Node):
         req.action = step.action
         req.value = step.value
         req.wait_for_completion = step.wait_for_completion
-        # Con el mismo plazo que una meta: una accion que espera a la
-        # herramienta puede durar, pero si tool_manager muere a mitad la
-        # respuesta no llega nunca y la ruta se quedaria parada en este paso.
+        # Watched like a goal: an action that waits for the tool may take a
+        # while, but if tool_manager dies halfway the answer never comes and
+        # the route would sit on this step for good.
         try:
-            res = await self._esperar(self._tool_client.call_async(req),
-                                      self._tool_client.service_is_ready,
-                                      "tool_manager")
-        except ServidorPerdido as exc:
+            res = await self._await_server(self._tool_client.call_async(req),
+                                           self._tool_client.service_is_ready,
+                                           "tool_manager")
+        except ServerLost as exc:
             return False, str(exc)
         if res is None:
             return False, "tool_manager did not answer"
@@ -1301,20 +1339,16 @@ class MotionController(Node):
         firmware: it owns a playback clock it can scale from one to zero, which
         holds the programmed path exactly instead of braking off it.
 
-        This node once built that ramp itself, as a JointTrajectory sent to the
-        controller. It worked -- measured, a clean monotonic decay from 0.256
-        rad/s to zero in 0.25 s -- and it was removed anyway, because it was
-        code that could only ever run in the simulator. A ramp computed here
-        extrapolates the current joint velocities and therefore leaves the path,
-        so pausing needed a replan to resume, while the real arm resumes by
-        letting its clock run again. Keeping it meant one behaviour in
-        simulation and a different one on the bench, in the node whose whole
-        purpose is to be the same in both.
+        The ramp is not built here. A ramp computed in this node extrapolates
+        the current joint velocities and therefore leaves the path, so a pause
+        would need a replan to resume, while the real arm resumes by letting
+        its clock run again. It would be code that only ever runs in the
+        simulator, in the node whose whole purpose is to behave the same in
+        both.
 
         So the simulated arm stops abruptly: the controller holds position and
         Gazebo does the rest. That is honest about where the ramp lives rather
-        than hiding a firmware responsibility inside the application layer. See
-        commit 93e782f if the ramp is ever wanted back for a demonstration.
+        than hiding a firmware responsibility inside the application layer.
         """
         # "Hold where you are" is the stop order in the dialect this driver
         # speaks. One point, at the position the arm is at: no deceleration
@@ -1332,13 +1366,13 @@ class MotionController(Node):
         # cancelling a /sequence_move_group goal does NOT: the route carried on
         # for six seconds, accelerating, and ended only when it ran out of
         # points. Pilz keeps feeding the controller regardless of the cancel.
-        self._orden_de_parar()
+        self._send_hold()
 
-        # SIN SERVIDOR NO HAY A QUIEN CANCELAR. Si move_group ya no esta, la
-        # cancelacion sale hacia nadie y su respuesta, como el resultado, no
-        # llega nunca: la espera se da por perdida aqui mismo en vez de dejar
-        # que el plazo de _vigilar_espera la recoja segundos despues.
-        if self._rendirse_si_no_hay_servidor(inmediato=True):
+        # NO SERVER, NOBODY TO CANCEL. If move_group is gone the cancel goes out
+        # to nobody and its answer, like the result, never arrives: the wait is
+        # given up right here instead of letting _watch_wait collect it seconds
+        # later.
+        if self._give_up_if_server_gone(immediate=True):
             return
 
         gh = self._inflight
@@ -1348,22 +1382,23 @@ class MotionController(Node):
             gh.cancel_goal_async()
         except Exception as exc:
             self.get_logger().warning(f"could not cancel the motion: {exc}")
-        # Y SI ESTA PERO NO CONTESTA, tampoco se espera para siempre. Medido: un
-        # SIGTERM a move_group con un tramo de Pilz en marcha lo deja colgado al
-        # cerrarse, con el proceso vivo y su accion en el grafo, sin contestar
-        # ni al resultado ni a la cancelacion. Ni link_manager ni el grafo lo
-        # ven morir, y sin esto Parar -- o el paro -- no soltaba la ruta. Se
-        # apunta cuando se pidio parar y _vigilar_espera se rinde pasado el
-        # mismo plazo; la orden al controlador ya salio arriba.
-        with self._espera_lock:
-            if self._espera is not None and self._espera[4] is None:
-                self._espera[4] = time.monotonic()
+        # AND IF IT IS THERE BUT SILENT, it is not waited for forever either.
+        # Measured: a SIGTERM to move_group with a Pilz segment running leaves
+        # it hung in its own shutdown, the process alive and its action in the
+        # graph, answering neither the result nor the cancel. Neither
+        # link_manager nor the graph sees it die, and without this Stop -- or
+        # the estop -- would not release the route. The time of the stop is
+        # noted and _watch_wait gives up after SERVER_TIMEOUT; the order to the
+        # controller has already gone out above.
+        with self._wait_lock:
+            if self._wait is not None and self._wait[4] is None:
+                self._wait[4] = time.monotonic()
 
-    def _orden_de_parar(self):
+    def _send_hold(self):
         """The hold goal of _interrupt, on its own: see the comments there.
 
         Apart so that a wait given up on can stop the arm without also
-        cancelling on a server that is no longer there.
+        cancelling on a server that is not there.
         """
         cur = self._current_positions()
         if cur is not None and self._traj_client.wait_for_server(timeout_sec=0.5):
@@ -1379,110 +1414,111 @@ class MotionController(Node):
             self._traj_client.send_goal_async(goal)
 
     # ------------------------------------------------------------------
-    # Esperar a un servidor sin quedarse colgado
+    # Waiting on a server without hanging
     # ------------------------------------------------------------------
-    async def _esperar(self, future, listo, quien):
-        """`await future`, pero con la espera a la vista de _vigilar_espera.
+    async def _await_server(self, future, ready, who):
+        """`await future`, with the wait in view of _watch_wait.
 
-        `listo` dice si el servidor sigue en el grafo (server_is_ready de una
-        accion, service_is_ready de un servicio) y `quien` es el nombre que
-        sale en el fallo. Si el servidor falta mas de _plazo_servidor, el
-        future se resuelve con ServidorPerdido y este await la lanza.
+        `ready` says whether the server is still in the graph (server_is_ready
+        of an action, service_is_ready of a service) and `who` is the name the
+        failure gives. If the server is missing for more than SERVER_TIMEOUT,
+        the future is resolved with ServerLost and this await raises it.
 
-        Una espera cada vez, igual que _inflight: el nodo atiende una meta o
-        una ruta a la vez, y dentro de ellas los pasos van uno tras otro.
+        One wait at a time, like _inflight: the node serves one goal or one
+        route at a time, and inside them the steps go one after another.
 
-        La entrada es [future, listo, quien, desde cuando falta el servidor,
-        desde cuando se pidio parar]; las dos marcas, de time.monotonic().
+        The entry is [future, ready, who, since when the server is missing,
+        since when a stop was asked]; both marks from time.monotonic().
         """
-        with self._espera_lock:
-            self._espera = [future, listo, quien, None, None]
+        with self._wait_lock:
+            self._wait = [future, ready, who, None, None]
         try:
             return await future
         finally:
-            with self._espera_lock:
-                if self._espera is not None and self._espera[0] is future:
-                    self._espera = None
+            with self._wait_lock:
+                if self._wait is not None and self._wait[0] is future:
+                    self._wait = None
 
-    def _mismo_servidor(self, accion, cliente):
-        """Un `listo` para _esperar que solo vale el servidor que habia al empezar.
+    def _same_server(self, action, client):
+        """A `ready` for _await_server that only accepts the server there at the start.
 
-        Una accion se sirve publicando su `_action/status`, y cada publicador
-        lleva un GID que no se repite entre procesos. Se apuntan los que hay
-        antes de mandar la meta y la espera sigue viva mientras quede alguno de
-        ellos: un move_group relanzado sirve el mismo nombre con otro GID, asi
-        que no tapa al muerto.
+        An action is served by publishing its `_action/status`, and every
+        publisher carries a GID that is not repeated between processes. The
+        ones present before the goal is sent are noted, and the wait stays
+        alive while any of them remains: a relaunched move_group serves the
+        same name with another GID, so it does not cover the dead one.
 
-        Si al empezar no hay ninguno a la vista -- el grafo va por detras de
-        wait_for_server -- se queda en server_is_ready(), que es lo que hay.
+        If none is in sight at the start -- the graph lags behind
+        wait_for_server -- it falls back on server_is_ready(), which is all
+        there is.
         """
-        tema = f"{accion}/_action/status"
+        topic = f"{action}/_action/status"
 
         def gids():
             return {tuple(i.endpoint_gid)
-                    for i in self.get_publishers_info_by_topic(tema)}
+                    for i in self.get_publishers_info_by_topic(topic)}
 
-        antes = gids()
-        if not antes:
-            return cliente.server_is_ready
-        return lambda: cliente.server_is_ready() and bool(antes & gids())
+        at_start = gids()
+        if not at_start:
+            return client.server_is_ready
+        return lambda: client.server_is_ready() and bool(at_start & gids())
 
-    def _vigilar_espera(self):
-        """Dar por perdida la espera cuyo servidor lleva el plazo sin aparecer,
-        o sin contestar a una parada.
+    def _watch_wait(self):
+        """Give up the wait whose server has been missing for SERVER_TIMEOUT,
+        or silent after a stop.
 
-        Va con el latido de _publish_activity, a 1 Hz: la meta muerta acaba
-        entre dos y tres segundos despues de que el servidor salga del grafo.
+        It runs with the heartbeat of _publish_activity, at 1 Hz: the dead goal
+        ends between two and three seconds after the server leaves the graph.
         """
-        self._rendirse_si_no_hay_servidor(inmediato=False)
+        self._give_up_if_server_gone(immediate=False)
 
-    def _rendirse_si_no_hay_servidor(self, inmediato):
-        """Resolver con ServidorPerdido la espera en curso si su servidor falta.
+    def _give_up_if_server_gone(self, immediate):
+        """Resolve the wait in progress with ServerLost if its server is missing.
 
-        Con `inmediato` basta con que falte ahora (una parada: nadie va a
-        contestar la cancelacion); sin el, tiene que llevar _plazo_servidor
-        faltando, o haber pasado ese plazo desde una parada sin respuesta.
-        Devuelve True si la dio por perdida.
+        With `immediate` it is enough that it is missing now (a stop: nobody
+        will answer the cancel); without it, it has to have been missing for
+        SERVER_TIMEOUT, or that long must have passed since a stop with no
+        answer. Returns True if it gave the wait up.
         """
-        with self._espera_lock:
-            esp = self._espera
-            if esp is None:
+        with self._wait_lock:
+            wait = self._wait
+            if wait is None:
                 return False
-            future, listo, quien, desde, parada = esp
+            future, ready, who, missing_since, stop_at = wait
             if future.done():
                 return False
-            ahora = time.monotonic()
-            mudo = (not inmediato and parada is not None
-                    and ahora - parada >= self._plazo_servidor)
-            if not mudo:
-                if listo():
-                    esp[3] = None
+            now = time.monotonic()
+            silent = (not immediate and stop_at is not None
+                      and now - stop_at >= SERVER_TIMEOUT)
+            if not silent:
+                if ready():
+                    wait[3] = None
                     return False
-                if not inmediato:
-                    if desde is None:
-                        esp[3] = ahora
+                if not immediate:
+                    if missing_since is None:
+                        wait[3] = now
                         return False
-                    if ahora - desde < self._plazo_servidor:
+                    if now - missing_since < SERVER_TIMEOUT:
                         return False
-            self._espera = None
-            falta = 0.0 if desde is None else ahora - desde
+            self._wait = None
+            missing = 0.0 if missing_since is None else now - missing_since
 
-        if mudo:
-            motivo = f"{quien} no contesto a la parada"
+        if silent:
+            reason = f"{who} did not answer the stop"
             self._log(EventLog.LEVEL_ERROR,
-                      f"{motivo} en {ahora - parada:.1f} s: se da por fallado")
+                      f"{reason} in {now - stop_at:.1f} s: given up as failed")
         else:
-            motivo = f"{quien} desaparecio"
+            reason = f"{who} disappeared"
             self._log(EventLog.LEVEL_ERROR,
-                      f"{motivo} con la respuesta pendiente "
-                      f"({falta:.1f} s sin el en el grafo): se da por fallado")
-        # LA ORDEN DE PARAR, como cualquier parada. Sin move_group nadie vigila
-        # la trayectoria que ya tenia el controlador, y el brazo seguiria hasta
-        # el final de ella con el sistema diciendo que ya no hay movimiento.
-        # Solo desde el latido: desde _interrupt la orden ya salio.
-        if not inmediato:
-            self._orden_de_parar()
-        future.set_exception(ServidorPerdido(motivo))
+                      f"{reason} with the answer pending "
+                      f"({missing:.1f} s missing from the graph): given up as failed")
+        # THE ORDER TO HOLD, like any stop. Without move_group nobody watches
+        # the trajectory the controller already had, and the arm would carry on
+        # to its end with the system saying there is no motion. Only from the
+        # heartbeat: from _interrupt the order has already gone out.
+        if not immediate:
+            self._send_hold()
+        future.set_exception(ServerLost(reason))
         return True
 
     def _set_playback(self, state):
@@ -1533,23 +1569,29 @@ class MotionController(Node):
         threading.Thread(target=self._run_jog, args=(msg,), daemon=True).start()
 
     def _run_jog(self, msg: JogStep):
+        """One jog step, in a worker thread: resolve, send, wait for the end.
+
+        Complaints and notices are throttled to one every JOG_LOG_INTERVAL.
+        The step is released when the controller reports the end of the
+        motion, or when its computed duration plus a margin has passed.
+        """
         try:
             targets = self._jog_targets(msg)
             if targets is None:
                 # Throttled, because the stick emits continuously and a failing
                 # jog would otherwise fill the log faster than it can be read.
                 now = time.monotonic()
-                if now - self._jog_complaint > 2.0:
+                if now - self._jog_complaint > JOG_LOG_INTERVAL:
                     self._jog_complaint = now
                     self._log(EventLog.LEVEL_WARN,
-                              self._jog_why if self._jog_rechazo else
-                              f"no se pudo calcular el jog ({self._jog_why})")
+                              self._jog_why if self._jog_refused else
+                              f"could not work out the jog ({self._jog_why})")
                 return
-            if self._jog_aviso:
+            if self._jog_notice:
                 now = time.monotonic()
-                if now - self._jog_aviso_t > 2.0:
-                    self._jog_aviso_t = now
-                    self._log(EventLog.LEVEL_WARN, self._jog_aviso)
+                if now - self._jog_notice_t > JOG_LOG_INTERVAL:
+                    self._jog_notice_t = now
+                    self._log(EventLog.LEVEL_WARN, self._jog_notice)
             cur = self._current_positions() or targets
             reach = max((abs(t - c) for t, c in zip(targets, cur)), default=0.0)
             dt = self._jog_duration(reach)
@@ -1579,24 +1621,23 @@ class MotionController(Node):
             while not future.done() and time.monotonic() - t0 < 2.0:
                 time.sleep(0.01)
 
-            # Y AHORA SE ESPERA A QUE TERMINE, no solo a que lo acepten.
+            # AND THEN THE END IS WAITED FOR, not just the acceptance.
             #
-            # `send_goal_async` se completa cuando el controlador ADMITE la
-            # trayectoria, que es casi al instante. Soltar aqui dejaba el
-            # sistema diciendo JOG solo lo que durase el linger y volviendo a
-            # REPOSO con el brazo todavia en marcha. Con incrementos de un
-            # milimetro no se veia -- el movimiento acaba antes que el linger --
-            # y con uno de cien saltaba a la vista.
+            # `send_goal_async` completes when the controller ACCEPTS the
+            # trajectory, which is almost at once. Releasing there would leave
+            # the system saying JOG only for the linger and going back to IDLE
+            # with the arm still moving: invisible with 1 mm increments -- the
+            # motion ends before the linger -- and obvious with a 100 mm one.
             #
-            # El limite es la duracion calculada mas un margen: si el resultado
-            # no llega, se suelta igual. Un jog que se queda agarrado bloquea
-            # todos los siguientes, y eso es peor que un cartel que se apaga
-            # pronto.
+            # The bound is the computed duration plus a margin: if the result
+            # does not arrive, the step is released anyway. A jog that stays
+            # stuck blocks every following one, and that is worse than a sign
+            # that goes out early.
             handle = future.result() if future.done() else None
             if handle is not None and getattr(handle, "accepted", False):
-                resultado = handle.get_result_async()
+                result = handle.get_result_async()
                 t1 = time.monotonic()
-                while not resultado.done() and time.monotonic() - t1 < dt + 2.0:
+                while not result.done() and time.monotonic() - t1 < dt + 2.0:
                     time.sleep(0.01)
         finally:
             # Counted from the END of the step, not its start: the operator has
@@ -1616,9 +1657,10 @@ class MotionController(Node):
 
         This is a TIME, not a profile. Shaping the motion inside it belongs to
         the driver -- the controller here, the firmware on the real arm -- for
-        the same reason the braking ramp was taken out of this node. What this
-        must not do is hand the driver a deadline it can only meet by exceeding
-        the limits, which is exactly what a fixed duration does.
+        the same reason the braking ramp is not built in this node (see
+        _interrupt). What this must not do is hand the driver a deadline it
+        can only meet by exceeding the limits, which is exactly what a fixed
+        duration does.
         """
         v, a = max(self._jog_v, 1e-6), max(self._jog_a, 1e-6)
         if reach <= v * v / a:
@@ -1634,21 +1676,21 @@ class MotionController(Node):
         moves a joint further than the step deserves: the per-step bound grows
         with the size of the step (jog_max_joint_jump + per metre + per radian),
         and at a wrist singularity the two parallel wrist joints get the bare
-        floor only. The refusal goes to /ui/event_log as "jog rechazado: ...".
+        floor only. The refusal goes to /ui/event_log as "jog refused: ...".
 
         With the wrist straight a translation keeps pitch and roll and lets
         the yaw follow J1 (jog_free_yaw_at_singularity, see
-        `_jog_muneca_recta`); away from it the orientation is kept whole. The
+        `_jog_straight_wrist`); away from it the orientation is kept whole. The
         joint jog is not touched by any of this -- it is the way out of the
         singularity.
         """
         self._jog_why = ""
-        self._jog_rechazo = False
-        self._jog_aviso = ""
+        self._jog_refused = False
+        self._jog_notice = ""
         if msg.space == JogStep.SPACE_JOINT:
             cur = self._current_positions()
             if cur is None or len(msg.joint_delta) != len(cur):
-                self._jog_why = "sin lecturas de junta, o el delta no cuadra"
+                self._jog_why = "no joint readings, or the delta does not match the joints"
                 return None
             return [c + d for c, d in zip(cur, msg.joint_delta)]
 
@@ -1665,7 +1707,7 @@ class MotionController(Node):
 
         if msg.space in (JogStep.SPACE_CYLINDRICAL, JogStep.SPACE_SPHERICAL):
             # Frozen: read as cartesian, a d_rho would move the arm along x.
-            self._jog_why = "las coordenadas curvilineas estan congeladas"
+            self._jog_why = "curvilinear coordinates are frozen"
             return None
         elif frame == self._base:
             # Absolute: the delta is already world-aligned.
@@ -1677,36 +1719,37 @@ class MotionController(Node):
             new_pos = cur + R @ d
             new_rot = R @ dR
 
-        # ANTES DE LA IK: si esto es un giro puro sobre UN eje y ese eje es el
-        # de una junta que pasa por el TCP, se resuelve girando esa junta.
+        # BEFORE THE IK: if this is a pure turn about ONE axis and that axis is
+        # the axis of a joint that passes through the TCP, it is solved by
+        # turning that joint.
         #
-        # Se exige una sola componente angular a proposito. Un giro sobre un
-        # eje de rpy suelto ES un giro sobre ese eje de la base, exactamente;
-        # componiendo dos, el eje resultante ya no es la suma de los dos y el
-        # atajo estaria girando sobre algo que no es lo que se pidio. Con dos
-        # componentes se va por la IK, que es quien sabe componerlas.
+        # A single angular component is required on purpose. A turn about one
+        # rpy axis alone IS a turn about that base axis, exactly; composing
+        # two, the resulting axis is not the sum of the two and the shortcut
+        # would be turning about something other than what was asked. With two
+        # components it goes through the IK, which knows how to compose them.
         comp = [msg.angular.x, msg.angular.y, msg.angular.z]
-        vivos = [k for k, v in enumerate(comp) if abs(v) > 1e-12]
-        if len(vivos) == 1 and float(np.linalg.norm(d)) < 1e-12:
-            eje = np.zeros(3)
-            eje[vivos[0]] = math.copysign(1.0, comp[vivos[0]])
+        live = [k for k, v in enumerate(comp) if abs(v) > 1e-12]
+        if len(live) == 1 and float(np.linalg.norm(d)) < 1e-12:
+            axis = np.zeros(3)
+            axis[live[0]] = math.copysign(1.0, comp[live[0]])
             if frame != self._base:
-                eje = R @ eje
-            atajo = self._jog_por_eje(eje, abs(comp[vivos[0]]), cur)
-            if atajo == "sin_sitio":
-                return None      # _jog_por_eje ya dijo por que
-            if atajo is not None:
-                return atajo
+                axis = R @ axis
+            shortcut = self._jog_per_axis(axis, abs(comp[live[0]]), cur)
+            if shortcut == "no_room":
+                return None      # _jog_per_axis has said why
+            if shortcut is not None:
+                return shortcut
 
-        # WITH THE WRIST STRAIGHT, THE PLANE: see `_jog_muneca_recta`. Off
+        # WITH THE WRIST STRAIGHT, THE PLANE: see `_jog_straight_wrist`. Off
         # the singularity the target orientation stays exactly as asked.
-        culpable = self._muneca_singular()
+        culprit = self._wrist_singular()
         yaw = 0.0
-        if culpable in self._joint_names:
-            recta = self._jog_muneca_recta(culpable, cur, new_pos, R, new_rot)
-            if recta is None:
+        if culprit in self._joint_names:
+            straight = self._jog_straight_wrist(culprit, cur, new_pos, R, new_rot)
+            if straight is None:
                 return None
-            new_rot, yaw = recta
+            new_rot, yaw = straight
 
         target = PoseStamped()
         target.header.frame_id = self._base
@@ -1718,7 +1761,7 @@ class MotionController(Node):
         target.pose.orientation.w = qw
 
         if not self._ik_client.service_is_ready():
-            self._jog_why = "/compute_ik no responde"
+            self._jog_why = "/compute_ik is not available"
             return None
         future = self._ik_client.call_async(self._ik_request(target))
         # Polled rather than spun, for the same reason as the trajectory send
@@ -1729,101 +1772,184 @@ class MotionController(Node):
             time.sleep(0.005)
         res = future.result()
         if res is None:
-            self._jog_why = "/compute_ik no contesto a tiempo"
+            self._jog_why = "/compute_ik did not answer in time"
             return None
         if res.error_code.val != MoveItErrorCodes.SUCCESS:
             t = target.pose
             self._jog_why = (
-                f"la IK no encontro solucion ({res.error_code.val}) para "
+                f"the IK found no solution ({res.error_code.val}) for "
                 f"({t.position.x:.4f}, {t.position.y:.4f}, {t.position.z:.4f}) "
                 f"q=({t.orientation.x:.3f},{t.orientation.y:.3f},"
                 f"{t.orientation.z:.3f},{t.orientation.w:.3f}) "
-                f"marco={target.header.frame_id}")
+                f"frame={target.header.frame_id}")
             return None
         got = dict(zip(res.solution.joint_state.name,
                        res.solution.joint_state.position))
         if not all(n in got for n in self._joint_names):
-            self._jog_why = "la IK devolvio juntas que no son las del brazo"
+            self._jog_why = "the IK returned joints that are not the arm's"
             return None
-        objetivo = [got[n] for n in self._joint_names]
+        goal = [got[n] for n in self._joint_names]
 
-        # Y AHORA SE MIRA CUANTO SE MUEVE. Un jog es un incremento pequeno: la
-        # solucion tiene que estar CERCA de donde esta el brazo. La IK de KDL no
-        # busca la mas cercana, busca una cualquiera, y cerca de una
-        # singularidad la familia de soluciones es infinita: medido contra este
-        # brazo, un grado de RX en la postura de reposo devolvia J4 = -154 y
-        # J6 = +155. La rotacion sale, pero eso no es lo que se pidio -- es otra
-        # postura que acaba mirando igual -- y ejecutarlo es un latigazo de
-        # muneca por haber pulsado una flecha.
+        # AND THEN HOW FAR IT MOVES. A jog is a small increment: the answer has
+        # to be CLOSE to where the arm is. KDL's IK does not look for the
+        # nearest answer, it looks for any, and near a singularity the family of
+        # answers is infinite: measured on this arm, one degree of RX at the
+        # rest posture can come back as J4 = -154 and J6 = +155. The rotation
+        # comes out, but that is not what was asked -- it is another posture
+        # that ends up facing the same way -- and executing it is a wrist lash
+        # at the press of an arrow.
         #
-        # Se rechaza en vez de recortarlo: media solucion de una IK no es una
-        # solucion, y lo unico util que se puede hacer con ella es decirlo.
+        # It is refused rather than clipped: half an IK answer is not an answer,
+        # and the only useful thing to do with it is to say so.
         #
-        # EL TOPE ES DE ESTE PASO, no uno fijo para todos: el suelo mas
-        # lo que el tamano del paso justifica. Ver la cabecera del parametro.
+        # THE BOUND BELONGS TO THIS STEP, not one fixed for all: the floor plus
+        # what the size of the step justifies. See the parameter's comment.
         #
         # The yaw let go at the wrist singularity counts as tool rotation.
-        actuales = self._current_positions()
-        if actuales is not None:
-            saltos = [abs(t - c) for t, c in zip(objetivo, actuales)]
-            giro = math.acos(max(-1.0, min(1.0, (float(np.trace(dR)) - 1.0) / 2.0)))
-            tope = (self._jog_max_jump
-                    + self._jog_jump_per_m * float(np.linalg.norm(d))
-                    + self._jog_jump_per_rad * (giro + abs(yaw)))
+        current = self._current_positions()
+        if current is not None:
+            jumps = [abs(t - c) for t, c in zip(goal, current)]
+            turn = math.acos(max(-1.0, min(1.0, (float(np.trace(dR)) - 1.0) / 2.0)))
+            bound = (self._jog_max_jump
+                     + self._jog_jump_per_m * float(np.linalg.norm(d))
+                     + self._jog_jump_per_rad * (turn + abs(yaw)))
 
-            # Y ANTES DE MANDARLO, LA SINGULARIDAD. Con la muneca singular -- dos
-            # juntas de muneca sobre la misma recta, `_muneca_singular` -- el par
-            # que gira sobre esa recta NO se lleva la parte proporcional: ahi un
-            # paso de cualquier tamano que pida cambiar la orientacion en el
-            # plano que la muneca ha perdido solo se consigue girando ese par
-            # cerca de un cuarto de vuelta, y eso es justo el barrido que no se
-            # quiere. Lo legitimo -- el +x desde reposo, que no toca la muneca --
-            # queda muy por debajo del suelo. La salida es la de siempre: sacar
-            # la junta del medio de cero con un jog articular.
+            # AND BEFORE SENDING IT, THE SINGULARITY. With the wrist singular --
+            # two wrist joints on the same line, `_wrist_singular` -- the pair
+            # that turns about that line does NOT get the proportional part:
+            # there a step of any size that asks to change the orientation in
+            # the plane the wrist has lost is only reached by turning that pair
+            # close to a quarter turn, which is exactly the sweep not wanted.
+            # The legitimate work -- a +x from rest, which does not touch the
+            # wrist -- stays well under the floor. The way out is to move the
+            # middle joint off zero with a joint jog.
             #
             # With the yaw let go the pair has nothing to do, so this stays
             # as the safety net: an answer that sweeps the wrist anyway is
             # still refused.
-            if culpable in self._joint_names:
-                k = self._joint_names.index(culpable)
-                par = [i for i in (k - 1, k + 1) if 0 <= i < len(saltos)]
-                muneca = max((saltos[i] for i in par), default=0.0)
-                if muneca > self._jog_max_jump:
-                    self._jog_rechazo = True
+            if culprit in self._joint_names:
+                k = self._joint_names.index(culprit)
+                pair = [i for i in (k - 1, k + 1) if 0 <= i < len(jumps)]
+                wrist = max((jumps[i] for i in pair), default=0.0)
+                if wrist > self._jog_max_jump:
+                    self._jog_refused = True
                     self._jog_why = (
-                        f"jog rechazado: cerca de una singularidad, la muneca "
-                        f"giraria {math.degrees(muneca):.0f} grados "
-                        f"({' y '.join(self._joint_names[i] for i in par)}; "
-                        f"el tope es {math.degrees(self._jog_max_jump):.0f}). "
-                        f"{culpable} esta en cero: sacala con un jog articular "
-                        f"y repite")
+                        f"jog refused: near a singularity the wrist would turn "
+                        f"{math.degrees(wrist):.0f} degrees "
+                        f"({', '.join(self._joint_names[i] for i in pair)}; "
+                        f"the limit is {math.degrees(self._jog_max_jump):.0f}). "
+                        f"{culprit} is at zero: move it off zero with a joint "
+                        f"jog and try again")
                     return None
 
-            peor = max(range(len(saltos)), key=lambda k: saltos[k])
-            if saltos[peor] > tope:
-                self._jog_rechazo = True
+            worst = max(range(len(jumps)), key=lambda k: jumps[k])
+            if jumps[worst] > bound:
+                self._jog_refused = True
                 self._jog_why = (
-                    f"jog rechazado: la IK mueve {self._joint_names[peor]} "
-                    f"{math.degrees(saltos[peor]):.0f} grados y este paso admite "
-                    f"{math.degrees(tope):.0f}. No es un incremento: es otra "
-                    f"postura del brazo o la cercania de una singularidad")
+                    f"jog refused: the IK moves {self._joint_names[worst]} "
+                    f"{math.degrees(jumps[worst]):.0f} degrees and this step allows "
+                    f"{math.degrees(bound):.0f}. That is not an increment: it is "
+                    f"another posture of the arm, or a singularity nearby")
                 return None
         # Shown with one decimal: a yaw that rounds to zero is no news.
         if abs(math.degrees(yaw)) >= 0.05:
-            self._jog_aviso = (
-                f"jog con orientacion libre en yaw: la muneca esta recta; la "
-                f"herramienta gira {math.degrees(yaw):+.1f} grados con la base")
-        return objetivo
+            self._jog_notice = (
+                f"jog with free yaw: the wrist is straight; the tool turns "
+                f"{math.degrees(yaw):+.1f} degrees with the base")
+        return goal
 
-    def _jog_muneca_recta(self, culpable, cur, new_pos, R, new_rot):
+    def _jog_per_axis(self, axis_asked, ang, cur_pos):
+        """A turn that lies on the axis of a joint is made by turning THAT joint.
+
+        WHY THIS EXISTS. At the rest posture J4 and J6 both turn about the
+        same axis -- the classic wrist singularity, with J5 at zero -- and that
+        leaves infinitely many answers with J4 + J6 constant. KDL's numerical
+        IK starts from random seeds and returns ANY ONE of that family:
+        measured on this arm, one degree of RX can come back as J4 = -154 and
+        J6 = +155. The sum comes out, but the arm lashes its wrist 150 degrees
+        at the press of an arrow. And half the time it does not even converge,
+        and answers -31 without saying why.
+
+        THE CONDITION. An axis parallel to the turn asked for is not enough: it
+        has to PASS THROUGH THE TCP. If it does, turning that joint gives
+        exactly the rotation asked for and leaves the tip where it was, which
+        is what was asked. If it does not -- J5 has its axis 125 mm from the
+        tip -- turning it would also drag the TCP, and that is not "turn about
+        X", so it is left to the IK, which knows how to coordinate several
+        joints.
+
+        THE ORDER. From the tip towards the base. The last joint moves the
+        least arm, and at the singularity it is the one the operator expects
+        to turn. When it runs out of travel the next joint that meets the
+        condition takes over -- J4 here, not J5: J5 turns about another axis --
+        and between the two they give the full 360 degrees about X the arm
+        really has.
+
+        Returns the joint targets, None to leave it to the IK, or "no_room"
+        when every candidate is at its limit (the reason is in _jog_why).
+        """
+        if not self._urdf:
+            return None
+        cur = self._current_positions()
+        if cur is None:
+            return None
+
+        candidates = []
+        for i, name in reversed(list(enumerate(self._joint_names))):
+            data = self._urdf.get(name)
+            if data is None or data["child"] is None:
+                continue
+            try:
+                tf = self._tf_buffer.lookup_transform(
+                    self._base, data["child"], rclpy.time.Time(),
+                    timeout=RclDuration(seconds=0.2))
+            except TransformException:
+                continue
+            R = quat_to_matrix(tf.transform.rotation)
+            axis = R @ data["axis"]
+            proj = float(np.dot(axis, axis_asked))
+            if abs(proj) < self._jog_axis_cos:
+                continue
+            # Distance from the TCP to the line of the axis. It is what tells
+            # "turn about the axis" from "turn around somewhere else".
+            point = np.array([tf.transform.translation.x,
+                              tf.transform.translation.y,
+                              tf.transform.translation.z])
+            d = cur_pos - point
+            if float(np.linalg.norm(d - np.dot(d, axis) * axis)) > self._jog_axis_dist:
+                continue
+            candidates.append((i, name, math.copysign(ang, proj), data))
+
+        if not candidates:
+            return None
+
+        at_limit = []
+        for i, name, step, data in candidates:
+            target = cur[i] + step
+            if data["lo"] is not None and not (data["lo"] <= target <= data["hi"]):
+                at_limit.append(name)
+                continue
+            goal = list(cur)
+            goal[i] = target
+            self.get_logger().info(
+                f"turn resolved by turning {name} {math.degrees(step):.2f} degrees: "
+                f"its axis passes through the TCP", throttle_duration_sec=5.0)
+            return goal
+
+        self._jog_why = (
+            "the turn lies on the axis of " + ", ".join(at_limit)
+            + ", at the end of its travel that way")
+        return "no_room"
+
+    def _jog_straight_wrist(self, culprit, cur, new_pos, R, new_rot):
         """The target orientation of a cartesian step with the wrist straight.
 
         Returns (orientation, yaw), yaw [rad] being the turn let go about the
         J1 axis, zero when none was; or None, with the reason in _jog_why.
 
-        With `culpable` at zero the joints on either side of it turn about the
+        With `culprit` at zero the joints on either side of it turn about the
         same line, and the one turn the wrist has lost is about the normal to
-        that line and to the axis of `culpable` -- at rest, the vertical. The
+        that line and to the axis of `culprit` -- at rest, the vertical. The
         only answer that turn has is a quarter turn of that pair, so a rotation
         that asks for any of it is refused.
 
@@ -1838,46 +1964,46 @@ class MotionController(Node):
         how far the plane passes from the J1 axis. Off, the orientation is
         left whole and the step meets the wrist bound in `_jog_targets`.
         """
-        k = self._joint_names.index(culpable)
-        lado = self._eje_en_base(self._joint_names[k - 1]) if k > 0 else None
-        medio = self._eje_en_base(culpable)
-        if lado is None or medio is None:
-            self._jog_why = f"sin TF de la muneca ({culpable})"
+        k = self._joint_names.index(culprit)
+        side = self._axis_in_base(self._joint_names[k - 1]) if k > 0 else None
+        middle = self._axis_in_base(culprit)
+        if side is None or middle is None:
+            self._jog_why = f"no TF for the wrist ({culprit})"
             return None
 
-        perdido = np.cross(lado[0], medio[0])
-        n = float(np.linalg.norm(perdido))
-        giro = new_rot @ R.T
-        w = np.array([giro[2, 1] - giro[1, 2], giro[0, 2] - giro[2, 0],
-                      giro[1, 0] - giro[0, 1]])
+        lost = np.cross(side[0], middle[0])
+        n = float(np.linalg.norm(lost))
+        turn = new_rot @ R.T
+        w = np.array([turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0],
+                      turn[1, 0] - turn[0, 1]])
         s = float(np.linalg.norm(w))
         # More than about 6 degrees off the plane of the two axes the wrist
         # still has: whatever is left of the rotation is a turn it cannot make.
-        if n > 1e-6 and s > 1e-9 and abs(float(np.dot(w / s, perdido / n))) > 0.1:
-            self._jog_rechazo = True
+        if n > 1e-6 and s > 1e-9 and abs(float(np.dot(w / s, lost / n))) > 0.1:
+            self._jog_refused = True
             self._jog_why = (
-                f"jog rechazado: con la muneca recta, girar en yaw exige un "
-                f"cuarto de vuelta de J{k} y J{k + 2}; saca la muneca de recta "
-                f"con un jog de J{k + 1} y repite")
+                f"jog refused: with the wrist straight, a yaw turn takes a "
+                f"quarter turn of J{k} and J{k + 2}; bend the wrist with a jog "
+                f"of J{k + 1} and try again")
             return None
 
         if not self._jog_free_yaw or float(np.linalg.norm(new_pos - cur)) < 1e-9:
             return new_rot, 0.0
-        base = self._eje_en_base(self._joint_names[0])
-        hombro = self._eje_en_base(self._joint_names[1])
-        if base is None or hombro is None:
+        base = self._axis_in_base(self._joint_names[0])
+        shoulder = self._axis_in_base(self._joint_names[1])
+        if base is None or shoulder is None:
             return new_rot, 0.0
         e1, c1 = base
 
-        def en_planta(p):
+        def off_j1_axis(p):
             v = p - c1
             return v - float(np.dot(v, e1)) * e1
 
-        h0, h1 = en_planta(cur), en_planta(new_pos)
+        h0, h1 = off_j1_axis(cur), off_j1_axis(new_pos)
         r0, r1 = float(np.linalg.norm(h0)), float(np.linalg.norm(h1))
         # The offset of the arm plane, measured along the normal that has the
         # TCP in front: the shoulder axis is that normal.
-        u = hombro[0] - float(np.dot(hombro[0], e1)) * e1
+        u = shoulder[0] - float(np.dot(shoulder[0], e1)) * e1
         off = 0.0
         if float(np.linalg.norm(u)) > 1e-6:
             u = u / float(np.linalg.norm(u))
@@ -1895,226 +2021,230 @@ class MotionController(Node):
         K = np.array([[0.0, -e1[2], e1[1]],
                       [e1[2], 0.0, -e1[0]],
                       [-e1[1], e1[0], 0.0]])
-        vuelta = np.eye(3) + math.sin(yaw) * K + (1.0 - math.cos(yaw)) * (K @ K)
-        return vuelta @ new_rot, yaw
+        about_j1 = np.eye(3) + math.sin(yaw) * K + (1.0 - math.cos(yaw)) * (K @ K)
+        return about_j1 @ new_rot, yaw
 
-    def _eje_en_base(self, nombre):
+    def _axis_in_base(self, name):
         """(axis, a point on it) of a joint, in the base frame; or None."""
-        datos = self._urdf.get(nombre)
-        if datos is None or datos["hijo"] is None:
+        data = self._urdf.get(name)
+        if data is None or data["child"] is None:
             return None
         try:
             tf = self._tf_buffer.lookup_transform(
-                self._base, datos["hijo"], rclpy.time.Time(),
+                self._base, data["child"], rclpy.time.Time(),
                 timeout=RclDuration(seconds=0.2))
         except TransformException:
             return None
-        eje = quat_to_matrix(tf.transform.rotation) @ datos["eje"]
-        punto = np.array([tf.transform.translation.x,
+        axis = quat_to_matrix(tf.transform.rotation) @ data["axis"]
+        point = np.array([tf.transform.translation.x,
                           tf.transform.translation.y,
                           tf.transform.translation.z])
-        return eje, punto
+        return axis, point
 
-    def _ik_request(self, pose_stamped, plazo=0.5):
+    def _ik_request(self, pose_stamped, timeout=0.5):
         seed = self._current_positions() or []
         req = GetPositionIK.Request()
         req.ik_request.group_name = self._group
         req.ik_request.avoid_collisions = True
-        # Los tanteos del diagnostico van con menos plazo: son muchos y solo
-        # tienen que contestar si o no, con el operador esperando delante.
-        req.ik_request.timeout = Duration(sec=int(plazo),
-                                          nanosec=int((plazo % 1) * 1e9))
+        # Short: a jog step only has to answer yes or no, with the operator
+        # holding the stick in front of the arm.
+        req.ik_request.timeout = Duration(sec=int(timeout),
+                                          nanosec=int((timeout % 1) * 1e9))
         req.ik_request.pose_stamped = pose_stamped
         req.ik_request.robot_state = RobotState()
         req.ik_request.robot_state.joint_state.name = list(self._joint_names)
         req.ik_request.robot_state.joint_state.position = seed
         return req
 
-    async def _acercarse(self, req, pose):
-        """Suelta lo que no se pidio, lo justo para llegar.
+    # ------------------------------------------------------------------
+    # Unreachable goals
+    # ------------------------------------------------------------------
+    async def _approach(self, req, pose):
+        """Give up what was not asked for, just enough to get there.
 
-        Devuelve (juntas, nota, motivo): o una solucion con lo que hubo que
-        ceder, o un motivo por el que no hay ninguna.
+        Returns (joints, notice, reason): either an answer with what had to be
+        given up, or a reason why there is none.
 
-        UNA CASILLA EN BLANCO NO ES UNA EXIGENCIA. Se rellena con donde esta el
-        brazo porque eso es lo que se prefiere, pero si conservarlo deja el punto
-        fuera de sitio, lo que el operador pidio es el punto: las demas ceden. Lo
-        contrario -- negarse a mover por una condicion que nadie escribio -- es
-        lo que hacia antes, y desde fuera parecia que el sistema se inventaba
-        restricciones de RPY que nunca se le dieron.
+        AN EMPTY BOX IS NOT A DEMAND. It is filled with where the arm is
+        because that is what is preferred, but if holding it leaves the point
+        out of reach, what the operator asked for is the point: the rest give
+        way. The opposite -- refusing to move over a condition nobody wrote --
+        would look from outside like the system inventing RPY constraints it
+        was never given.
 
-        Se cede en orden: primero la orientacion, que es lo que menos suele
-        importar cuando no se ha dicho nada de ella, y despues las posiciones
-        conservadas. Y siempre SE DICE lo que cedio y cuanto, porque un brazo
-        que llega a un sitio con la herramienta girada sin avisar es peor que
-        uno que no llega.
+        It gives way in order: first the orientation, which matters least
+        when nothing was said about it, then the held positions. And it always
+        SAYS what it gave up and by how much, because an arm that reaches a
+        place with the tool turned without a word is worse than one that does
+        not reach it.
 
-        Se prueban unas pocas alternativas y en orden de menos a mas
-        desviacion, no todas: esto corre con el operador esperando, y la primera
-        que sale es la mas cercana DE LAS PROBADAS -- que no es lo mismo que la
-        mas cercana que existe, y por eso no se llama asi.
+        A few alternatives are tried, from least to most deviation, not all
+        of them: this runs with the operator waiting, and the first that works
+        is the closest OF THOSE TRIED -- which is not the same as the closest
+        that exists, and that is why it is not called that.
         """
-        mascara = list(req.specified)
-        if len(mascara) != 6:
-            mascara = [True, True, True, False, False, False]
+        mask = list(req.specified)
+        if len(mask) != 6:
+            mask = [True, True, True, False, False, False]
         pos = np.array([pose.pose.position.x, pose.pose.position.y,
                         pose.pose.position.z])
 
-        # UNO: ¿cabe siquiera? Geometria, sin preguntarle nada a la IK.
+        # ONE: does it fit at all? Geometry, without asking the IK anything.
         #
-        # SE CUENTA EN LOS NUMEROS QUE SE ESCRIBIERON. El hombro es un sitio
-        # interno del modelo: decir "queda a 769 mm del hombro" obliga a quien
-        # esta delante a situar una pieza que no ve para entender un numero que
-        # no puede comparar con nada. Lo que si puede usar es su propio punto, en
-        # su propio espacio, y cuanto le sobra.
-        if self._hombro is not None and self._alcance > 0.0:
-            lejos = float(np.linalg.norm(pos - self._hombro))
-            if lejos > self._alcance:
-                origen = np.zeros(3)
-                espacio = "absoluto"
+        # TOLD IN THE NUMBERS THAT WERE WRITTEN. The shoulder is a place inside
+        # the model: saying "769 mm from the shoulder" makes whoever is in
+        # front place a part they cannot see to understand a number they
+        # cannot compare with anything. What they can use is their own point,
+        # in their own work space, and how far over it is.
+        if self._shoulder is not None and self._reach > 0.0:
+            far = float(np.linalg.norm(pos - self._shoulder))
+            if far > self._reach:
+                origin = np.zeros(3)
+                space = "absolute"
                 if self._state is not None:
-                    origen = np.array(self._state.work_origin)
-                    espacio = self._nombre_espacio(self._state.active_work_space)
-                dicho = (pos - origen) * 1000.0
-                frase = (f"fuera de alcance: ({dicho[0]:.1f}, {dicho[1]:.1f}, "
-                         f"{dicho[2]:.1f}) en {espacio} se pasa "
-                         f"{(lejos - self._alcance) * 1000:.0f} mm de lo que el "
-                         "brazo estira")
-                tope = self._tope_del_eje(mascara, pos, origen)
-                return None, None, (frase if tope is None else frase + "; " + tope)
+                    origin = np.array(self._state.work_origin)
+                    space = self._work_space_name(self._state.active_work_space)
+                typed = (pos - origin) * 1000.0
+                sentence = (f"out of reach: ({typed[0]:.1f}, {typed[1]:.1f}, "
+                            f"{typed[2]:.1f}) in {space} is "
+                            f"{(far - self._reach) * 1000:.0f} mm beyond what the "
+                            "arm can stretch")
+                limit = self._axis_limit(mask, pos, origin)
+                return None, None, (sentence if limit is None
+                                    else sentence + "; " + limit)
 
-        libres_ori = [k for k in range(3, 6) if not mascara[k]]
-        libres_pos = [k for k in range(3) if not mascara[k]]
+        free_ori = [k for k in range(3, 6) if not mask[k]]
+        free_pos = [k for k in range(3) if not mask[k]]
 
-        # DOS: SE CEDE LA ORIENTACION. Es lo primero porque es lo que menos
-        # suele importar cuando no se ha escrito nada de ella: quien pide un
-        # punto sin decir como sujetar la herramienta esta pidiendo el punto.
-        if libres_ori:
+        # TWO: THE ORIENTATION GIVES WAY. It goes first because it matters
+        # least when nothing was written about it: whoever asks for a point
+        # without saying how to hold the tool is asking for the point.
+        if free_ori:
             base = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
-            for giro in self._tanteos_orientacion(base, libres_ori):
-                tanteo = PoseStamped()
-                tanteo.header.frame_id = pose.header.frame_id
-                tanteo.pose.position = pose.pose.position
-                qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*giro))
-                (tanteo.pose.orientation.x, tanteo.pose.orientation.y,
-                 tanteo.pose.orientation.z, tanteo.pose.orientation.w) = (qx, qy, qz, qw)
-                juntas = await self._solve_ik(tanteo, plazo=0.15)
-                if juntas is not None:
-                    # Solo los que de verdad se movieron. El tanteo cambia
-                    # uno cada vez, y listar los otros dos con el mismo numero a
-                    # los dos lados de la flecha es ruido que tapa el que importa.
-                    cambio = ", ".join(
+            for rpy in self._orientation_trials(base, free_ori):
+                trial = PoseStamped()
+                trial.header.frame_id = pose.header.frame_id
+                trial.pose.position = pose.pose.position
+                qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*rpy))
+                (trial.pose.orientation.x, trial.pose.orientation.y,
+                 trial.pose.orientation.z, trial.pose.orientation.w) = (qx, qy, qz, qw)
+                joints = await self._solve_ik(trial, timeout=0.15)
+                if joints is not None:
+                    # Only the ones that really moved. A trial changes one at a
+                    # time, and listing the other two with the same number on
+                    # both sides of the arrow is noise that hides the one that
+                    # matters.
+                    change = ", ".join(
                         f"{'RPY'[k - 3]} {math.degrees(base[k - 3]):.1f} -> "
-                        f"{math.degrees(giro[k - 3]):.1f}" for k in libres_ori
-                        if abs(giro[k - 3] - base[k - 3]) > 2e-3)
-                    return juntas, ("para llegar hubo que mover la orientacion, "
-                                    f"que no se pidio: {cambio} grados"), None
+                        f"{math.degrees(rpy[k - 3]):.1f}" for k in free_ori
+                        if abs(rpy[k - 3] - base[k - 3]) > 2e-3)
+                    return joints, ("to get there the orientation had to move, "
+                                    f"which was not asked for: {change} degrees"), None
 
-        # TRES: SE CEDE UNA POSICION CONSERVADA, si con la orientacion no basto.
-        if libres_pos:
-            origen = (np.array(self._state.work_origin)
+        # THREE: A HELD POSITION GIVES WAY, if the orientation was not enough.
+        if free_pos:
+            origin = (np.array(self._state.work_origin)
                       if self._state is not None else np.zeros(3))
-            for salto in (0.03, 0.06, 0.12):
-                for k in libres_pos:
-                    for signo in (1.0, -1.0):
-                        tanteo = PoseStamped()
-                        tanteo.header.frame_id = pose.header.frame_id
-                        tanteo.pose.position.x = pos[0] + (salto * signo if k == 0 else 0.0)
-                        tanteo.pose.position.y = pos[1] + (salto * signo if k == 1 else 0.0)
-                        tanteo.pose.position.z = pos[2] + (salto * signo if k == 2 else 0.0)
-                        tanteo.pose.orientation = pose.pose.orientation
-                        juntas = await self._solve_ik(tanteo, plazo=0.15)
-                        if juntas is not None:
-                            antes = (pos[k] - origen[k]) * 1000.0
-                            return juntas, (
-                                f"para llegar hubo que mover {'XYZ'[k]}, que no se "
-                                f"pidio: {antes:.1f} -> "
-                                f"{antes + salto * signo * 1000:.1f} mm"), None
+            for step in (0.03, 0.06, 0.12):
+                for k in free_pos:
+                    for sign in (1.0, -1.0):
+                        trial = PoseStamped()
+                        trial.header.frame_id = pose.header.frame_id
+                        trial.pose.position.x = pos[0] + (step * sign if k == 0 else 0.0)
+                        trial.pose.position.y = pos[1] + (step * sign if k == 1 else 0.0)
+                        trial.pose.position.z = pos[2] + (step * sign if k == 2 else 0.0)
+                        trial.pose.orientation = pose.pose.orientation
+                        joints = await self._solve_ik(trial, timeout=0.15)
+                        if joints is not None:
+                            held = (pos[k] - origin[k]) * 1000.0
+                            return joints, (
+                                f"to get there {'XYZ'[k]} had to move, which was "
+                                f"not asked for: {held:.1f} -> "
+                                f"{held + step * sign * 1000:.1f} mm"), None
 
-        return None, None, "no es alcanzable con las restricciones impuestas"
+        return None, None, "not reachable with the constraints given"
 
     @staticmethod
-    def _nombre_espacio(cual):
-        return "absoluto" if cual == 0 else f"relativo {cual}"
+    def _work_space_name(index):
+        return "absolute" if index == 0 else f"relative {index}"
 
-    def _tope_del_eje(self, mascara, pos, origen):
-        """Hasta donde llega ese eje, si se pidio UNO solo.
+    def _axis_limit(self, mask, pos, origin):
+        """How far that axis reaches, if only ONE was asked for.
 
-        Es el numero que hace falta para corregir: no cuanto sobra, sino cual si
-        vale. Sale de cortar la esfera de alcance con la recta del eje, dejando
-        las otras dos coordenadas donde van, y por eso solo tiene sentido con un
-        eje pedido: con dos, el limite deja de ser un numero y pasa a ser una
-        curva, y una curva no se escribe en una casilla.
+        It is the number needed to correct: not how much is over, but which
+        value is fine. It comes from cutting the reach sphere with the line of
+        the axis, the other two coordinates where they go, and so it only
+        makes sense with one axis asked for: with two, the limit stops being a
+        number and becomes a curve, and a curve does not fit in a box.
         """
-        pedidos = [k for k in range(3) if mascara[k]]
-        if len(pedidos) != 1:
+        asked = [k for k in range(3) if mask[k]]
+        if len(asked) != 1:
             return None
-        k = pedidos[0]
-        aparte = sum((pos[j] - self._hombro[j]) ** 2 for j in range(3) if j != k)
-        if aparte >= self._alcance ** 2:
-            # Las otras dos ya se salen por su cuenta: no hay valor de este eje
-            # que arregle nada, y dar uno seria mandar a probar en balde.
+        k = asked[0]
+        aside = sum((pos[j] - self._shoulder[j]) ** 2 for j in range(3) if j != k)
+        if aside >= self._reach ** 2:
+            # The other two are out on their own: no value of this axis fixes
+            # anything, and giving one would send the operator to try in vain.
             return None
-        brazo = math.sqrt(self._alcance ** 2 - aparte)
-        # Al lado en el que se pidio: la esfera corta la recta en dos sitios, y
-        # el util es el que esta hacia donde el operador queria ir.
-        lado = 1.0 if pos[k] >= self._hombro[k] else -1.0
-        tope = self._hombro[k] + lado * brazo
-        return (f"con las otras dos donde estan, {'XYZ'[k]} llega como mucho a "
-                f"{(tope - origen[k]) * 1000:.0f} mm")
+        arm = math.sqrt(self._reach ** 2 - aside)
+        # On the side asked for: the sphere cuts the line in two places, and
+        # the useful one is towards where the operator wanted to go.
+        side = 1.0 if pos[k] >= self._shoulder[k] else -1.0
+        limit = self._shoulder[k] + side * arm
+        return (f"with the other two where they are, {'XYZ'[k]} reaches "
+                f"{(limit - origin[k]) * 1000:.0f} mm at most")
 
-    def _tanteos_orientacion(self, base, libres):
-        """Unas pocas orientaciones alternativas, moviendo solo lo que no se pidio."""
-        fuera = []
-        for paso in (0.35, 0.7, 1.2, 1.9):        # ~20, 40, 70 y 110 grados
-            for signo in (1.0, -1.0):
-                for k in libres:
-                    giro = list(base)
-                    giro[k - 3] = base[k - 3] + paso * signo
-                    fuera.append(giro)
-        return fuera
+    def _orientation_trials(self, base, free):
+        """A few alternative orientations, moving only what was not asked for."""
+        out = []
+        for step in (0.35, 0.7, 1.2, 1.9):        # ~20, 40, 70 and 110 degrees
+            for sign in (1.0, -1.0):
+                for k in free:
+                    rpy = list(base)
+                    rpy[k - 3] = base[k - 3] + step * sign
+                    out.append(rpy)
+        return out
 
-    def _completar_pose(self, req, pose):
-        """Rellena con la postura de AHORA lo que la peticion no pide.
+    def _complete_pose(self, req, pose):
+        """Fill in what the request does not ask for with the posture of NOW.
 
-        `specified` dice que componentes trae la peticion. Las que no trae no
-        son libres: se quedan donde estan. "Lleva la X a 150" es una instruccion
-        entera, y lo que dice de las otras cinco es que no las toque.
+        `specified` says which components the request carries. The ones it does
+        not carry are not free: they stay where they are. "Take X to 150" is a
+        whole instruction, and what it says about the other five is to leave
+        them alone.
 
-        Se hace aqui y no en quien pide porque aqui esta la lectura del brazo.
-        input_router no sabe como esta puesto -- y preguntarselo a TF seria una
-        segunda fuente de la misma verdad, que se desincroniza el dia que una de
-        las dos llegue tarde.
+        It is done here and not by the caller because the arm's reading is
+        here. input_router does not know how the arm stands -- and asking TF
+        there would be a second source of the same truth, out of step the day
+        one of the two arrives late.
 
-        Devuelve False si no hay de donde copiar.
+        Returns False if there is nothing to copy from.
         """
-        mascara = list(req.specified)
-        if len(mascara) != 6:
-            # Un emisor viejo, de antes de la mascara: pedia las tres de
-            # posicion y nada mas. Es lo que decia el has_orientation que
-            # habia aqui, asi que se le trata igual que entonces.
-            mascara = [True, True, True, False, False, False]
-        if all(mascara):
+        mask = list(req.specified)
+        if len(mask) != 6:
+            # A caller that sends no mask asks for the three positions and
+            # nothing else.
+            mask = [True, True, True, False, False, False]
+        if all(mask):
             return True
 
         cur = self._tcp_pose()
         if cur is None:
             return False
 
-        if not mascara[0]:
+        if not mask[0]:
             pose.pose.position.x = cur.position.x
-        if not mascara[1]:
+        if not mask[1]:
             pose.pose.position.y = cur.position.y
-        if not mascara[2]:
+        if not mask[2]:
             pose.pose.position.z = cur.position.z
 
-        if not all(mascara[3:]):
-            # Los angulos hay que bajarlos del cuaternion para poder cambiar uno
-            # solo. Si no se pidio ninguno esto acaba copiando la orientacion
-            # entera, que es lo que hacia el has_orientation de antes.
-            pedidos = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
-            ahora = matrix_to_rpy(quat_to_matrix(cur.orientation))
-            rpy = [pedidos[k] if mascara[3 + k] else ahora[k] for k in range(3)]
+        if not all(mask[3:]):
+            # The angles have to come out of the quaternion to change just one.
+            # If none was asked for this ends up copying the whole orientation.
+            asked = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
+            now = matrix_to_rpy(quat_to_matrix(cur.orientation))
+            rpy = [asked[k] if mask[3 + k] else now[k] for k in range(3)]
             qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*rpy))
             pose.pose.orientation.x = qx
             pose.pose.orientation.y = qy
@@ -2122,150 +2252,76 @@ class MotionController(Node):
             pose.pose.orientation.w = qw
         return True
 
+    # ------------------------------------------------------------------
+    # The model and the TCP
+    # ------------------------------------------------------------------
     def _on_urdf(self, msg):
-        """El eje, el eslabon hijo y los topes de cada junta de giro.
+        """The axis, the child link and the limits of each revolute joint.
 
-        El eje viene expresado en el marco de la junta, que es el del eslabon
-        HIJO, y girar sobre el propio eje no lo mueve: por eso el eje en base es
-        la rotacion del hijo aplicada al eje del URDF, sin mas.
+        The axis is expressed in the joint frame, which is the CHILD link's,
+        and turning about its own axis does not move it: so the axis in base
+        is the child's rotation applied to the URDF axis, nothing more.
         """
         try:
-            raiz = ElementTree.fromstring(msg.data)
+            root = ElementTree.fromstring(msg.data)
         except ElementTree.ParseError as e:
-            self.get_logger().warning(f"no se pudo leer el URDF: {e}")
+            self.get_logger().warning(f"could not parse the URDF: {e}")
             return
-        juntas = {}
-        for j in raiz.findall("joint"):
-            nombre = j.get("name")
-            if nombre is None or j.get("type") not in ("revolute", "continuous"):
+        joints = {}
+        for j in root.findall("joint"):
+            name = j.get("name")
+            if name is None or j.get("type") not in ("revolute", "continuous"):
                 continue
-            eje, hijo, lim = j.find("axis"), j.find("child"), j.find("limit")
-            if eje is None or hijo is None or eje.get("xyz") is None:
+            axis, child, lim = j.find("axis"), j.find("child"), j.find("limit")
+            if axis is None or child is None or axis.get("xyz") is None:
                 continue
-            v = np.array([float(x) for x in eje.get("xyz").split()])
+            v = np.array([float(x) for x in axis.get("xyz").split()])
             n = float(np.linalg.norm(v))
             if n < 1e-9:
                 continue
-            datos = {"eje": v / n, "hijo": hijo.get("link"),
-                     "lo": None, "hi": None}
+            data = {"axis": v / n, "child": child.get("link"),
+                    "lo": None, "hi": None}
             if lim is not None and lim.get("lower") and lim.get("upper"):
-                datos["lo"] = float(lim.get("lower"))
-                datos["hi"] = float(lim.get("upper"))
-            juntas[nombre] = datos
-        # EL ALCANCE, sumando los tramos de la cadena. Sirve para separar dos
-        # fracasos que se parecen: un punto que no cabe en el brazo -- de eso no
-        # hay nada que hacer -- y uno que si cabe pero no en la postura que se
-        # pide. Sale del modelo y no de un numero a mano, que envejeceria mal.
+                data["lo"] = float(lim.get("lower"))
+                data["hi"] = float(lim.get("upper"))
+            joints[name] = data
+        # THE REACH, adding up the links of the chain. It separates two
+        # failures that look alike: a point that does not fit in the arm --
+        # nothing to be done about that -- and one that fits but not in the
+        # posture asked for. It comes from the model and not from a number
+        # typed by hand, which would age badly.
         #
-        # Da por hecho que el hombro es la SEGUNDA junta, que es lo que es en un
-        # brazo de esta forma: la primera gira sobre la vertical y no acerca ni
-        # aleja la punta.
-        origen = {}
-        for j in raiz.findall("joint"):
+        # It takes the shoulder to be the SECOND joint, which is what it is on
+        # an arm of this shape: the first turns about the vertical and brings
+        # the tip neither closer nor further.
+        origin = {}
+        for j in root.findall("joint"):
             o = j.find("origin")
             xyz = [0.0, 0.0, 0.0]
             if o is not None and o.get("xyz"):
                 xyz = [float(x) for x in o.get("xyz").split()]
-            origen[j.find("child").get("link")] = (
+            origin[j.find("child").get("link")] = (
                 j.find("parent").get("link"), np.array(xyz))
 
-        def sitio(link):
-            if link not in origen:
+        def place(link):
+            if link not in origin:
                 return np.zeros(3)
-            padre, xyz = origen[link]
-            return sitio(padre) + xyz
+            parent, xyz = origin[link]
+            return place(parent) + xyz
 
-        cadena = [sitio(datos["hijo"]) for datos in juntas.values()]
-        if len(cadena) > 2:
-            self._hombro = cadena[1]
-            self._alcance = float(sum(
-                np.linalg.norm(cadena[k + 1] - cadena[k])
-                for k in range(1, len(cadena) - 1)))
+        chain = [place(data["child"]) for data in joints.values()]
+        if len(chain) > 2:
+            self._shoulder = chain[1]
+            self._reach = float(sum(
+                np.linalg.norm(chain[k + 1] - chain[k])
+                for k in range(1, len(chain) - 1)))
             self.get_logger().info(
-                f"alcance del modelo: {self._alcance * 1000:.0f} mm desde el hombro")
+                f"model reach: {self._reach * 1000:.0f} mm from the shoulder")
 
-        if juntas:
-            self._urdf = juntas
+        if joints:
+            self._urdf = joints
             self.get_logger().info(
-                f"URDF leido: {len(juntas)} juntas con eje y topes")
-
-    def _jog_por_eje(self, eje_pedido, ang, cur_pos):
-        """Un giro que cae sobre el eje de una junta se hace girando ESA junta.
-
-        POR QUE EXISTE ESTO. En la postura de reposo J4 y J6 giran las dos sobre
-        el mismo eje -- la singularidad de muneca clasica, con J5 en cero -- y
-        eso deja infinitas soluciones con J4 + J6 constante. La IK numerica de
-        KDL arranca de semillas al azar y devuelve UNA CUALQUIERA de esa
-        familia: medido contra este brazo, pedirle un grado de RX contestaba
-        J4 = -154 y J6 = +155. La suma sale, pero el brazo pega un latigazo de
-        150 grados de muneca por pulsar una flecha. Y la mitad de las veces ni
-        converge, y contesta -31 sin decir por que.
-
-        LA CONDICION. No basta con que el eje sea paralelo al giro que se pide:
-        tiene que PASAR POR EL TCP. Si pasa, girar esa junta da exactamente la
-        rotacion pedida y deja la punta donde estaba, que es lo que se pidio. Si
-        no pasa -- J5 tiene el eje a 125 mm de la punta -- girarla tambien
-        arrastraria el TCP, y eso ya no es "gira sobre X", asi que se deja para
-        la IK, que es quien sabe coordinar varias juntas.
-
-        EL ORDEN. Se prueba de la punta hacia la base. La ultima junta es la que
-        menos brazo mueve, y en la singularidad es la que el operador espera que
-        gire. Cuando se le acaba el recorrido entra la siguiente que cumple la
-        condicion -- aqui J4, no J5: J5 gira sobre otro eje --, y entre las dos
-        salen los 360 grados de giro sobre X que el brazo tiene de verdad.
-        """
-        if not self._urdf:
-            return None
-        cur = self._current_positions()
-        if cur is None:
-            return None
-
-        candidatas = []
-        for i, nombre in reversed(list(enumerate(self._joint_names))):
-            datos = self._urdf.get(nombre)
-            if datos is None or datos["hijo"] is None:
-                continue
-            try:
-                tf = self._tf_buffer.lookup_transform(
-                    self._base, datos["hijo"], rclpy.time.Time(),
-                    timeout=RclDuration(seconds=0.2))
-            except TransformException:
-                continue
-            R = quat_to_matrix(tf.transform.rotation)
-            eje = R @ datos["eje"]
-            proy = float(np.dot(eje, eje_pedido))
-            if abs(proy) < self._jog_axis_cos:
-                continue
-            # Distancia del TCP a la recta del eje. Es lo que separa "girar
-            # sobre el eje" de "girar alrededor de otro sitio".
-            punto = np.array([tf.transform.translation.x,
-                              tf.transform.translation.y,
-                              tf.transform.translation.z])
-            d = cur_pos - punto
-            if float(np.linalg.norm(d - np.dot(d, eje) * eje)) > self._jog_axis_dist:
-                continue
-            candidatas.append((i, nombre, math.copysign(ang, proy), datos))
-
-        if not candidatas:
-            return None
-
-        sin_sitio = []
-        for i, nombre, paso, datos in candidatas:
-            destino = cur[i] + paso
-            if datos["lo"] is not None and not (datos["lo"] <= destino <= datos["hi"]):
-                sin_sitio.append(f"{nombre} en el tope")
-                continue
-            objetivo = list(cur)
-            objetivo[i] = destino
-            self.get_logger().info(
-                f"giro resuelto girando {nombre} {math.degrees(paso):.2f} grados: "
-                f"su eje pasa por el TCP", throttle_duration_sec=5.0)
-            return objetivo
-
-        self._jog_why = (
-            "el giro cae sobre el eje de " + ", ".join(sin_sitio)
-            + "; no queda recorrido por ese lado")
-        return "sin_sitio"
+                f"URDF read: {len(joints)} joints with axis and limits")
 
     def _tcp_pose(self):
         """Current TCP pose in the base frame, read from TF."""
@@ -2290,14 +2346,14 @@ class MotionController(Node):
     def _publish_activity(self):
         """Say what the arm is doing. Also on a timer, so that mode_manager
         starting late is not left reporting whatever it last heard."""
-        # El latido es tambien el reloj del plazo de las esperas: si la
-        # meta en curso espera a un servidor muerto, aqui se la da por perdida
-        # y su coroutine acaba en ENDED_FAILED y suelta el brazo.
-        self._vigilar_espera()
+        # The heartbeat is also the clock of the server waits: if the goal in
+        # progress is waiting on a dead server, it is given up here and its
+        # coroutine ends as ENDED_FAILED and releases the arm.
+        self._watch_wait()
         if self._state is None:
-            self._hb.degraded("sin /system_state: nadie esta autorizando")
+            self._hb.degraded("no /system_state: nobody is authorising")
         elif self._activity != ExecutionState.ACTIVITY_NONE:
-            self._hb.busy(self._activity_detail or "en movimiento")
+            self._hb.busy(self._activity_detail or "moving")
         else:
             self._hb.ok()
 
@@ -2305,7 +2361,7 @@ class MotionController(Node):
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.activity = self._activity
         msg.detail = self._activity_detail
-        msg.last_end = self._fin
+        msg.last_end = self._last_end
         self._exec_pub.publish(msg)
 
 

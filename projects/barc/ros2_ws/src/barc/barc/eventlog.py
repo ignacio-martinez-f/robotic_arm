@@ -29,8 +29,8 @@ PUBLISHES
                   that joins later as if it had just happened.
 
 WHAT IT DOES NOT DO
-  Translate. Lines go out exactly as the node wrote them; barc_translator
-  matches that text to give the operator the other language.
+  Translate. Lines go out in English, exactly as the node wrote them;
+  barc_translator matches that text to give the operator the other language.
   Decide what is worth saying. get_logger() stays the channel for what the
   operator should not see.
 """

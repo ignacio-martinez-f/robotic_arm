@@ -283,7 +283,8 @@ void PanelModo::retraducir()
 }
 
 // ----------------------------------------------------------- PanelRegistro
-PanelRegistro::PanelRegistro()
+PanelRegistro::PanelRegistro(std::function<QString(const QString &)> ajeno)
+: ajeno_(std::move(ajeno))
 {
   auto * col = new QVBoxLayout(this);
   col->setContentsMargins(0, 0, 0, 0);
@@ -337,11 +338,16 @@ void PanelRegistro::escribir(const Linea & linea)
   const char * clave_nivel = (it != niveles().end()) ? it->second.first : "niv_info";
   const char * color = (it != niveles().end()) ? it->second.second : "#444444";
 
-  QString cuerpo = linea.texto;
+  QString cuerpo = ajeno_(linea.texto);
   if (!linea.clave.isEmpty()) {
     cuerpo = T(linea.clave.toStdString());
     if (!linea.a1.isNull()) {cuerpo = cuerpo.arg(linea.a1);}
-    if (!linea.a2.isNull()) {cuerpo = cuerpo.arg(linea.a2);}
+    if (!linea.a2.isNull()) {
+      // A rejection carries input_router's reason, written in English by that
+      // node; the action name in a1 is machine vocabulary and stays as it is.
+      const bool ajena = linea.clave == QLatin1String("log_rechazo");
+      cuerpo = cuerpo.arg(ajena ? ajeno_(linea.a2) : linea.a2);
+    }
   }
 
   // El nivel solo se escribe en avisos y errores: la informativa es el caso
@@ -366,10 +372,16 @@ void PanelRegistro::escribir(const Linea & linea)
 
 void PanelRegistro::repintar()
 {
+  // A repaint happens every time a translation arrives, so it keeps the
+  // operator's place: jumping to the end would take away the line being read.
+  auto * barra = vista_->verticalScrollBar();
+  const bool pegado = barra->value() >= barra->maximum() - 4;
+  const int donde = barra->value();
   vista_->clear();
   for (const auto & l : lineas_) {
     escribir(l);
   }
+  barra->setValue(pegado ? barra->maximum() : donde);
 }
 
 void PanelRegistro::vaciar()

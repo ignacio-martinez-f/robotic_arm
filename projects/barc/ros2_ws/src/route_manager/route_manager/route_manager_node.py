@@ -5,13 +5,6 @@ motion_controller loads a route into memory before playing it, so editing one
 mid-playback changes the NEXT run instead of corrupting the one in progress, and
 "who moved the arm" still has a single answer.
 
-WHAT IT OWNS
-  * the route library on disk, one YAML file per route
-  * teaching: SaveWaypoint reads /joint_states itself and stores where the arm
-    actually is
-  * editing: delete, reorder, rename, retime
-  * validation: points that no longer fit the model come back marked
-
 WHY ONE FILE PER ROUTE
   A route is a unit an operator thinks about, copies and throws away. One file
   each makes those operations ordinary file operations, keeps a corrupted write
@@ -24,6 +17,30 @@ WHY IT VALIDATES ON LOAD
   limit tightened by a few degrees leaves a route that looks fine and stalls
   halfway through, months later, for no visible reason. Checking on load turns
   that into a marked row instead of a mystery.
+
+WHAT IT OWNS
+  * the route library on disk, one YAML file per route
+  * teaching: SaveWaypoint reads /joint_states itself and stores where the arm
+    actually is
+  * editing: delete, reorder, rename, retime
+  * validation: points that do not fit the current model come back marked
+
+READS
+  /joint_states        only to teach, and only while it is fresh
+  the library folder   every 2 s, so a file written by hand shows up on its own
+
+SERVES
+  ~/save_waypoint  ~/load_route  ~/list_routes  ~/edit_route
+  ~/set_library_path
+
+PUBLISHES
+  /route_catalogue     RouteCatalogue, latched, only when the library changes
+  /node_heartbeat, /ui/event_log
+
+WHAT IT DOES NOT DO
+  Move the arm, or know whether a route is running.
+  Decide whether a PROGRAMMED pose is reachable: that needs the kinematics,
+  which motion_controller has and checks before a route starts.
 """
 
 import math
@@ -33,17 +50,17 @@ import tempfile
 import threading
 from datetime import datetime
 
+import yaml
+
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
-from rclpy.executors import ExternalShutdownException
-import yaml
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 from builtin_interfaces.msg import Time
-from sensor_msgs.msg import JointState
-
 from geometry_msgs.msg import Vector3
+from sensor_msgs.msg import JointState
 
 from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
@@ -143,22 +160,34 @@ class RouteManager(Node):
     def __init__(self):
         super().__init__("route_manager")
 
+        # Where the route YAML files live. Empty falls through to
+        # ARM_ROUTES_DIR and then the external tree (_resolve_default_path);
+        # the launch file passes it, so a job kept elsewhere is one argument.
         self.declare_parameter("library_path", "")
+        # The joints a taught point stores, in this order. It is the order of
+        # joint_positions on disk, so it has to be the model's order too.
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
+        # [s] How old /joint_states may be when a point is taught. An older
+        # reading may predate the last move, and saving it would store a place
+        # the arm has already left.
         self.declare_parameter("joint_state_timeout", 2.0)
+        # [rad] The travel each joint is checked against on load, in the order
+        # of joint_names. A copy of the URDF limits because this node has no
+        # model of its own; a route taught against an older model is caught
+        # here instead of halfway through a run.
         self.declare_parameter("joint_limits_lower", [
             -3.141593, -0.610865, -0.506145, -3.141593, -2.007129, -3.141593])
         self.declare_parameter("joint_limits_upper", [
             3.141593, 1.570796, 1.169371, 3.141593, 2.007129, 3.141593])
 
-        self._joint_names = list(self.get_parameter("joint_names").value)
-        self._js_timeout = self.get_parameter("joint_state_timeout").value
-        self._lower = list(self.get_parameter("joint_limits_lower").value)
-        self._upper = list(self.get_parameter("joint_limits_upper").value)
+        g = self.get_parameter
+        self._joint_names = list(g("joint_names").value)
+        self._js_timeout = g("joint_state_timeout").value
+        self._lower = list(g("joint_limits_lower").value)
+        self._upper = list(g("joint_limits_upper").value)
 
-        self._default_path = self._resolve_default_path(
-            self.get_parameter("library_path").value)
+        self._default_path = self._resolve_default_path(g("library_path").value)
         self._path = self._default_path
 
         self._routes = {}                   # name -> Route
@@ -186,14 +215,14 @@ class RouteManager(Node):
         self.create_service(SetLibraryPath, "~/set_library_path", self._srv_set_path,
                             callback_group=cb)
 
-        # Cada 2 s: barato, y es lo que hace que un fichero editado a mano
-        # aparezca en la lista sin que nadie llame a nada.
+        # Every 2 s: cheap, and it is what makes a file edited by hand show up
+        # in the list without anybody calling anything.
         self.create_timer(2.0, self._watch_library, callback_group=cb)
         self._publish_catalogue(force=True)
 
         n = self._rescan()
         self._log(EventLog.LEVEL_INFO,
-                  f"route library {self._path}: {n} route(s)")
+                  f"route_manager ready; library {self._path}: {n} route(s)")
 
     # ------------------------------------------------------------------
     # Library location
@@ -420,13 +449,16 @@ class RouteManager(Node):
             point["acceleration_scaling"] = route.points[existing].get("acceleration_scaling", 0.0)
             point["dwell_time"] = route.points[existing].get("dwell_time", 0.0)
             route.points[existing] = point
-            where = f"updated at index {existing}"
+            done = (f"'{req.point_name}' updated at index {existing} "
+                    f"in '{route.name}'")
         elif req.insert_index >= len(route.points):
             route.points.append(point)
-            where = f"appended at index {len(route.points) - 1}"
+            done = (f"'{req.point_name}' appended at index "
+                    f"{len(route.points) - 1} in '{route.name}'")
         else:
             route.points.insert(req.insert_index, point)
-            where = f"inserted at index {req.insert_index}"
+            done = (f"'{req.point_name}' inserted at index {req.insert_index} "
+                    f"in '{route.name}'")
 
         try:
             self._write(route)
@@ -435,8 +467,10 @@ class RouteManager(Node):
             return res
         self._routes[route.name] = route
 
+        # One whole sentence per case, never a fragment dropped into a
+        # template: barc_translator matches the line as a whole.
         res.success = True
-        res.message = f"'{req.point_name}' {where} in '{route.name}'"
+        res.message = done
         res.saved = self._to_msg(point).point
         self._log(EventLog.LEVEL_INFO, res.message)
         return res
@@ -465,7 +499,7 @@ class RouteManager(Node):
                 res.success = True          # it still loads, so it can be repaired
                 res.message = (f"'{route.name}' loaded with {len(bad_idx)} step(s) "
                                "that will not work")
-                self._log(EventLog.LEVEL_WARN, res.message + ": " + "; ".join(bad_why))
+                self._log(EventLog.LEVEL_WARN, f"{res.message}: {'; '.join(bad_why)}")
                 return res
 
         res.success = True
@@ -484,6 +518,12 @@ class RouteManager(Node):
         return res
 
     def _srv_edit(self, req, res):
+        """Route-level operations here, point-level ones in _edit_point.
+
+        Every change is written to disk before the reply goes out, so a success
+        means the file already holds it: the file is the truth, and a reply
+        that ran ahead of it would describe a route nobody can reload.
+        """
         route = self._routes.get(req.route_name)
         if route is None:
             res.success, res.message = False, f"no route named '{req.route_name}'"

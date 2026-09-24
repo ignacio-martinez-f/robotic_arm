@@ -5,47 +5,62 @@ and centre of mass feed the torque budget that sets how much the arm can carry.
 Changing tools changes both the geometry every route was taught against and the
 payload the arm can lift.
 
+WHY THE TCP IS STATIC, AND SENT AGAIN WHEN THE TOOL CHANGES
+  It goes out on /tf_static once at startup and once per change of tool, not
+  on a timer. This node changes clock on every connection, and a dynamic
+  transform stamped with its clock would sit on two timelines in every buffer
+  that outlives the change (move_group, RViz, the GUI): TF_OLD_DATA for tcp
+  the whole session, and a tcp frame the planner and RViz place wrong. A
+  static transform holds for all time, so the stamp does not matter, and a
+  new session finds it already there, latched.
+
+WHY THE DRIVER IS SEPARATE FROM THE DECLARATION
+  This node knows what a tool IS and what it CLAIMS to do. Actually doing it is
+  a driver's job: simulated here, the microcontroller on the real arm. Keeping
+  them apart is what lets the library, the routes and the TCP be complete
+  without the firmware, and the firmware arrive without any of them changing.
+
 WHAT IT OWNS
   * the tool library: a YAML file describing each tool
   * which one is fitted right now
   * the TCP, published as a static transform end_efector -> tcp
   * the actions the fitted tool declares, exposed as one service
 
-THE TCP IS STATIC, AND IT IS SENT AGAIN WHEN THE TOOL CHANGES (D16)
-  It goes out on /tf_static once at startup and once per change of tool, not
-  on a 20 Hz timer. Stamped with this node's clock, the dynamic version mixed
-  two timelines in every foreign buffer (move_group included) whenever this
-  node changed clock on a connection: TF_OLD_DATA for tcp the whole session,
-  and a tcp frame that RViz and the planner placed wrong. A static transform
-  holds for all time, so the stamp stops mattering and a new session finds
-  it already there, latched.
+READS
+  the library file, once at startup; a starter one is written if none exists
+
+SERVES
+  ~/set_tool   fit a tool, or remove the fitted one
+  ~/command    run one of the fitted tool's actions
+
+PUBLISHES
+  /tool_state  ToolState, latched, on every change and every 2 s
+  /tf_static   end_efector -> tcp
+  /node_heartbeat, /ui/event_log
+
 WHAT IT DOES NOT DO
   It never moves the arm and never decides when to act. motion_controller calls
   it between motion segments, because the arm has to be still to close a gripper
   on something.
 
-  It also does not read sensors. Those publish on their own topics in the usual
-  ROS way, and whoever needs them subscribes; funnelling telemetry through here
-  would turn a device manager into a data logger.
-
-THE DRIVER IS SEPARATE FROM THE DECLARATION
-  This node knows what a tool IS and what it CLAIMS to do. Actually doing it is
-  a driver's job: simulated here, the microcontroller on the real arm. Keeping
-  them apart is what lets the library, the routes and the TCP be finished now
-  and the firmware arrive later without any of it changing.
+  It does not read sensors either. Those publish on their own topics in the
+  usual ROS way, and whoever needs them subscribes; funnelling telemetry
+  through here would turn a device manager into a data logger.
 """
 
 import os
 import threading
 
+import yaml
+
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
-from rclpy.executors import ExternalShutdownException
-import yaml
-from geometry_msgs.msg import TransformStamped
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from tf2_ros import StaticTransformBroadcaster
+
+from geometry_msgs.msg import TransformStamped
 
 from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
@@ -55,7 +70,8 @@ from barc.rotations import rpy_to_quat
 from barc_interfaces.msg import EventLog, ToolState
 from barc_interfaces.srv import SetTool, ToolCommand
 
-
+# The starter library, written where none exists so the node is usable the
+# first time it runs and the file that appears is an example of the format.
 DEFAULT_LIBRARY = {
     "tools": {
         "ar4_gripper": {
@@ -68,8 +84,8 @@ DEFAULT_LIBRARY = {
             "mass": 0.076,
             "com_offset": 0.015,
             "actions": {
-                # Simulated durations. The real gripper reports when it is done;
-                # until then this is what "wait_for_completion" waits for.
+                # Simulated durations: what "wait_for_completion" waits for
+                # here. The real gripper reports when it is done instead.
                 "open":  {"duration": 0.6, "description": "servo to 55 deg"},
                 "close": {"duration": 0.6, "description": "servo to 0 deg"},
             },
@@ -93,14 +109,22 @@ class ToolManager(Node):
     def __init__(self):
         super().__init__("tool_manager")
 
+        # The tool library. Empty falls through to ARM_TOOL_LIBRARY and then
+        # the external tree (_resolve_library); the launch file passes it.
         self.declare_parameter("library_file", "")
+        # The tool fitted at startup; empty for none. launch_barc.sh fits
+        # ar4_gripper, and the restart scripts pass the one /tool_state
+        # reported, so a restart comes back with the tool that was on the arm.
         self.declare_parameter("fitted_tool", "")
+        # The frame the TCP hangs from: the last link of the model.
         self.declare_parameter("flange_frame", "end_efector")
+        # The frame jog and tool-relative goals resolve through TF.
         self.declare_parameter("tcp_frame", "tcp")
 
-        self._flange = self.get_parameter("flange_frame").value
-        self._tcp_frame = self.get_parameter("tcp_frame").value
-        self._lib_file = self._resolve_library(self.get_parameter("library_file").value)
+        g = self.get_parameter
+        self._flange = g("flange_frame").value
+        self._tcp_frame = g("tcp_frame").value
+        self._lib_file = self._resolve_library(g("library_file").value)
 
         self._library = {}
         self._fitted = None            # name, or None
@@ -114,15 +138,13 @@ class ToolManager(Node):
 
         self._state_pub = self.create_publisher(ToolState, "/tool_state", LATCHED)
         self._log = EventLogger(self).log
-        # A static broadcaster, sent at startup and on every change of tool
-        # (D16). It used to be a dynamic one on a 20 Hz timer because a static
-        # TCP "never moved": that was not tf2, which replaces a static
-        # transform with the next one for the same child, but rclpy's
-        # StaticTransformBroadcaster, which only appends a child_frame_id it
-        # has not seen and republishes the FIRST message it got for it.
-        # _publish_tcp therefore keeps one TransformStamped for the life of
-        # the node and rewrites it in place: the broadcaster holds that same
-        # object, so what it republishes is always the current tool.
+        # A static broadcaster, sent at startup and on every change of tool.
+        # tf2 replaces a static transform with the next one for the same
+        # child, but rclpy's StaticTransformBroadcaster only appends a
+        # child_frame_id it has not seen and republishes the FIRST message it
+        # got for it. So _publish_tcp keeps one TransformStamped for the life
+        # of the node and rewrites it in place: the broadcaster holds that
+        # same object, so what it republishes is always the current tool.
         self._tf = StaticTransformBroadcaster(self)
         self._tcp_msg = TransformStamped()
         self._tcp_lock = threading.Lock()
@@ -131,7 +153,7 @@ class ToolManager(Node):
         self.create_service(SetTool, "~/set_tool", self._srv_set_tool, callback_group=cb)
 
         self._load_library()
-        want = self.get_parameter("fitted_tool").value
+        want = g("fitted_tool").value
         # Both branches send the TCP once: _fit does it, and with no tool it
         # sits on the flange, so the frame exists from the start either way.
         if want:
@@ -142,8 +164,8 @@ class ToolManager(Node):
         self.create_timer(2.0, self._publish_state, callback_group=cb)
 
         self._log(EventLog.LEVEL_INFO,
-                  f"tool library: {len(self._library)} tool(s), fitted: "
-                  f"{self._fitted or 'none'}")
+                  f"tool_manager ready; library: {len(self._library)} tool(s), "
+                  f"fitted: {self._fitted or 'none'}")
 
     # ------------------------------------------------------------------
     # Library
@@ -159,10 +181,7 @@ class ToolManager(Node):
         return resolve(param, "ARM_TOOL_LIBRARY", "barc", "tools.yaml")
 
     def _load_library(self):
-        """Read the library, writing a starter file if there is none.
-
-        Seeding it rather than starting empty means the node is usable the first
-        time it runs, and the file that appears is an example of the format."""
+        """Read the library, writing DEFAULT_LIBRARY there if there is none."""
         if not os.path.isfile(self._lib_file):
             try:
                 os.makedirs(os.path.dirname(self._lib_file), exist_ok=True)
@@ -186,6 +205,7 @@ class ToolManager(Node):
     # Fitting
     # ------------------------------------------------------------------
     def _fit(self, name):
+        """Fit `name`, or remove the tool when it is empty; (ok, message)."""
         if name and name not in self._library:
             return False, f"no tool '{name}' in the library"
         self._fitted = name or None
@@ -253,7 +273,7 @@ class ToolManager(Node):
         actions = self._library.get(self._fitted, {}).get("actions", {}) or {}
         if req.action not in actions:
             res.success = False
-            res.message = (f"'{self._fitted}' does not support '{req.action}'")
+            res.message = f"'{self._fitted}' does not support '{req.action}'"
             res.supported = sorted(actions)
             return res
 

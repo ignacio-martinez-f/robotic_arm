@@ -12,12 +12,12 @@
 # `text`, so a relabelled entry cannot change what gets opened.
 #
 # What is not available is still listed, in grey with its reason. Hiding it
-# would hide what is missing: "no existe /dev/ttyACM1" tells the operator which
-# cable to check.
+# would hide what is missing: "/dev/ttyACM1 does not exist" tells the operator
+# which cable to check.
 
 string value              # identifier that travels back in SetPort.option
                           # ("arm_world_cubo.sdf", "/dev/ttyACM1", an address)
-string text               # label for the screen, already localised
+string text               # label for the screen, in English
                           # ("/dev/ttyACM1 (CH343P)", "brazo-p4  192.168.4.1")
 bool available            # false: listed in grey, and not openable
 string unavailable_reason # why not, for the tooltip. Empty while available.

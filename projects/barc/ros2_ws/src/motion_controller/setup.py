@@ -13,8 +13,9 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    # Sin esto colcon no usa pytest: cae al runner de setup.py test, que no mira
-    # test/ y responde "Ran 0 tests" en verde-ish.
+    # Without this colcon does not use pytest: it falls back to the setup.py
+    # test runner, which never looks in test/ and answers "Ran 0 tests",
+    # which reads as a pass.
     extras_require={"test": ["pytest"]},
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",

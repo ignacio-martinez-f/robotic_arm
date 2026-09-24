@@ -1,4 +1,4 @@
-# What the pendant does right now, published by input_router for the GUI.
+# What the pendant does right now, published by gamepad_driver for the GUI.
 #
 # Latched, so a GUI tab that opens later is correct immediately instead of blank
 # until something changes.

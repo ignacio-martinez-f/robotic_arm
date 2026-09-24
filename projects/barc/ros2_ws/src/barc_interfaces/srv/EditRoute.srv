@@ -31,5 +31,5 @@ RouteStep step             # OP_UPDATE_POINT and OP_INSERT_TOOL.
                            # may be stale. Timing and blending do come from here.
 ---
 bool success
-string message             # already localised
+string message             # for the operator, in English
 RouteSummary summary       # the route after the edit; empty name if it is gone

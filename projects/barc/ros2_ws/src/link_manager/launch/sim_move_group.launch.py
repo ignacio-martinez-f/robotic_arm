@@ -2,8 +2,8 @@
 
 The move_group piece of sim_gazebo/sim_moveit.launch.py and nothing else: no
 Gazebo, no robot_state_publisher, no /clock bridge. link_manager uses it to
-relaunch move_group when only move_group died (D12 by layers): Gazebo, the
-clock and the nodes on it are left alone.
+relaunch move_group when only move_group died (the reconnection ladder works
+by layers): Gazebo, the clock and the nodes on it are left alone.
 
 Not arm_moveit_config's move_group.launch.py, although it would be shorter:
 that one leaves use_sim_time out, and a move_group on the wall clock beside a

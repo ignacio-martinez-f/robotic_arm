@@ -2,152 +2,85 @@
 
 This node is the only one that knows which port is chosen -- simulator, USB or
 WiFi -- and the only one that raises and lowers what stands behind it: the
-simulator's stack today, the micro-ROS agent in phase 5. It publishes that on
-/link_state, latched, and every other part of the system learns about ports
-from there and nowhere else: mode_manager derives NO PORT / DISCONNECTED from
-it, the GUI paints the selector from it.
+simulator's stack, and the micro-ROS agent once USB and WiFi have a stack.
+Every other part of the system learns about ports from /link_state and from
+nowhere else: mode_manager derives NO_PORT / DISCONNECTED from it, the GUI
+paints the selector from it.
 
-Why a node of its own and not the GUI or the watchdog: the GUI is a peripheral
-and does not decide (a --ninguno install driven over ssh has to be able to
-connect too); the watchdog judges and does not execute, and a `ros2 launch`
-that hangs would stall its check loop. "Who raised Gazebo" has to be answered
-with one name, the way "who moved the arm" is.
+WHY
+  A node of its own and not the GUI or the watchdog: the GUI is a peripheral
+  and does not decide (an install without GUI, driven over ssh, has to be
+  able to connect too); the watchdog judges and does not execute, and a
+  `ros2 launch` that hangs would stall its check loop. "Who raised Gazebo"
+  has to be answered with one name, the way "who moved the arm" is.
 
-WHAT IT DOES, AND ONLY THIS (the node's card in the protocol note)
-  1. Publishes the chosen port, its phase and the session on /link_state,
-     latched.
-  2. Raises and lowers the port's stack (sim_stack.sh up|down).
-  3. Restarts the two clock nodes (motion_controller, tool_manager) on the
-     port's clock after every connection and on the wall clock after every
-     disconnection (restart_clock_nodes.sh sim|real), telling the watchdog
-     first with expect_restart -- once: the script is told it was done
-     (--avisado), and is handed what this node already knows, the tool on
-     /tool_state and a /clock message heard, so it asks for neither over
-     the CLI (E-10, see "THE CLOCK RESTART, SHORT" below).
-  4. Enforces the two rules: a port is opened only from NO_PORT, and closed
-     only with motion_active false (always, in LINK_LOST and FAILED).
-  5. Watches what it raised at check_rate (5 Hz): the processes, the start-up
-     progressing, /link_ok. From that come CONNECTING, CONNECTED, LINK_LOST
-     and FAILED, and in LINK_LOST the D12 ladder back through the same port.
-  6. Says which ports this machine can offer, and why not the others.
-  7. Starts by LOOKING, not assuming: a stack found up at birth is adopted,
-     never duplicated, so a link_manager that dies and comes back does not
-     take the arm with it. Adopting is not trusting the clock nodes, though:
-     see ADOPTING below.
+  One thread, no waiting. Every long step -- raising the stack (up to two
+  minutes), lowering it, restarting the clock nodes (a few seconds; up to
+  30 s more when the script has to wait for /clock itself) -- is a detached
+  process that the tick polls. Services answer at once and the work goes on
+  in the tick, so a disconnect can cut the ladder on any rung, and a stack
+  that hangs cannot hang this node.
 
-WHAT IT DOES NOT: decide modes (mode_manager), judge faults (system_watchdog),
-move the arm or hold any action client (motion_controller), talk to the
-firmware, know which peripheral asked (input_router hides that), or kill
-anything outside its stack (stop.sh is still the only full stop).
+WHAT IT OWNS
+  - the chosen port, its phase and the session, on /link_state
+  - the port's stack, raised and lowered by its own script (sim_stack.sh
+    up|down). What is specific to a port lives in its own module behind one
+    interface (stack_sim.py; stack_pending.py for USB and WiFi while they
+    have no stack): this file never asks which port it is dealing with, it
+    asks the stack
+  - the clock restart: the two clock nodes (motion_controller, tool_manager)
+    restarted on the port's clock after every connection and on the wall
+    clock after every disconnection (restart_clock_nodes.sh sim|real), with
+    the watchdog told first through expect_restart
+  - the two rules: a port is opened only from NO_PORT, and closed only with
+    motion_active false (always, in LINK_LOST and FAILED)
+  - the reconnection ladder in LINK_LOST, by layers: wait, relaunch the part
+    that died, relaunch the stack
+  - which ports this machine can offer, and why not the others
 
-THREE MODES IN ONE PROGRAM. What is specific to a port lives in its own
-module with one interface (stack_sim.py, stack_pendiente.py for USB and WiFi
-until phase 5). This file never asks which port it is dealing with: it asks
-the stack. See stack_sim.py for the interface.
+WHAT IT READS
+  /link_ok (the watchdog: is the arm talking), /system_state (motion_active),
+  /node_heartbeat (the clock nodes beating again after a restart),
+  /tool_state (the tool the clock restart puts back), /clock (only while the
+  clock restart listens for it) and the processes of its stack
+  (processes.py).
 
-ONE THREAD, NO WAITING. Every long step -- raising the stack (up to two
-minutes), lowering it, restarting the clock nodes (a few seconds; up to 30 s
-more when the script has to wait for /clock itself) -- is a detached
-process that the 5 Hz tick polls. Services answer at once and the work goes
-on in the tick. Nothing here blocks the executor, so a disconnect can cut the
-ladder on any rung, and a stack that hangs cannot hang this node.
+WHAT IT SERVES
+  ~/set_port, ~/disconnect, ~/rescan, called through input_router.
+
+WHAT IT PUBLISHES
+  /link_state (latched, on change only), /ui/event_log, /node_heartbeat.
 
 PHASES (LinkState.PHASE_*)
   NO_PORT        nobody chose; rescans every rescan_period s while here
   CONNECTING     stack coming up -> ready -> clock restart -> both clock
-                 nodes beating again -> CONNECTED. The clock restart is run
-                 up to CLOCK_TRIES times while the script hears no /clock
-                 (exit 3, nothing touched), saying so in `detail`. With
-                 initial_port the clock nodes are launched after this node,
-                 so "ready" waits for motion_controller first -- for it
-                 alone: tool_manager is optional (--sin-herramienta does not
-                 launch it), and waiting for both hung CONNECTING forever
-                 (E-08). That wait has its own stack_timeout, counted from
-                 the moment the stack is ready: NO_MOTION.
+                 nodes beating again -> CONNECTED (see _bringup)
   CONNECTED      stack up and /link_ok true
-  LINK_LOST      port still chosen, working its way back (D12):
-                   1. wait `grace`; /link_ok back -> CONNECTED, nothing touched
-                   2. diagnose: processes alive and silent -> keep waiting
-                      (paused simulator); a dead piece -> relaunch that piece
-                      (the clock source: whole stack plus clock restart)
-                   3. attempt++, waiting grace x attempt between attempts;
-                      a stack that is back on a clock nobody moved to yet
-                      (its clock restart failed) is not CONNECTED: the
-                      clock restart again is the next attempt (E-20)
-                   4. FAILED at max_attempts or give_up_after
-  DISCONNECTING  port already NONE (D13.1); the port's name goes in detail
+  LINK_LOST      port still chosen, walking the ladder back through it
+                 (see _tick_lost)
+  DISCONNECTING  port already NONE; the port's name goes in detail
   FAILED         port still chosen, stack left up, no more attempts; a late
-                 /link_ok still counts (D13.6), and so does a late
-                 motion_controller after NO_MOTION. Such an arrival goes
-                 back to CONNECTING with a fresh count of CLOCK_TRIES: it
-                 is a new clock restart, not the tail of the old one
+                 arrival still counts (see _tick_failed)
 
-ONE CONNECTION IS ONE SESSION (D16). `session` in /link_state is 0 until the
-first CONNECTED and goes up by one every time the phase reaches CONNECTED --
-from CONNECTING, from LINK_LOST, from FAILED or on adopting a stack -- which
-is always after the clock nodes were restarted on the port's clock, when
-there was a restart to do. It is counted in _set, the one place a phase
-becomes what /link_state says, so no path to CONNECTED can forget it. The
-nodes that outlive the port (the GUI, mode_manager) empty what depends on
-time when they see it change, and keep what is a decision: a new port is a
-new clock under them, and a new Gazebo starts at the wall time (sim_stack.sh,
-D16.1) precisely so that what they hear next is newer than what they hold.
-Counting a reconnection that touched nothing (rung 1 of the ladder) costs
-them one refill of their tf buffers; missing one that did costs the arm
-painted in the pose of the last session.
+ONE CONNECTION IS ONE SESSION
+  `session` in /link_state is 0 until the first CONNECTED and goes up by one
+  every time the phase reaches CONNECTED -- from CONNECTING, LINK_LOST,
+  FAILED or an adopted stack -- which is always after the clock nodes were
+  restarted on the port's clock, when there was a restart to do. It is
+  counted in _set, the one place a phase becomes what /link_state says, so no
+  path to CONNECTED can forget it. The nodes that outlive the port (the GUI,
+  mode_manager) empty what depends on time when they see it change, and keep
+  what is a decision: a new port is a new clock under them, and a new Gazebo
+  starts at the wall time (sim_stack.sh) so that what they hear next is newer
+  than what they hold. Counting a reconnection that touched nothing costs
+  them one refill of their tf buffers; missing one that did would paint the
+  arm in the pose of the last session.
 
-THE CLOCK RESTART, SHORT (E-10 of the selector audit). C3 is on the path of
-every connection -- the desktop icon goes through it exactly like Abrir in
-the selector (D6), and the clock nodes are never started on simulated time
-to skip it -- and it cost about 20 s, most of them waiting: the script
-checked /clock, called expect_restart again and read /tool_state, each over
-a `ros2` CLI that discovers the graph from scratch (sim_stack.sh stops the
-daemon), then slept a fixed 5 s around the kill. This node has had a
-participant up since birth, with the graph already discovered, so it:
-  - calls expect_restart itself, as before, and passes --avisado when the
-    call went out: one "reinicio anunciado" per restart, not two;
-  - reads /tool_state by subscription (latched) and passes
-    --herramienta=NAME, empty for none;
-  - once everything else is ready, listens to /clock for up to CLOCK_LISTEN
-    s and passes --clock-oido on the first message. A received message
-    cannot be a stale publisher nor a discovery that did not finish, which
-    is what made counting publishers lie (E-01). Not heard in that time,
-    the script is run without the flag and waits for /clock itself, as in
-    E-01, exit 3 and CLOCK_TRIES included.
-Anything this node does not know, the script finds out as before: the flags
-save time, they never change the outcome.
-
-WHO /link_ok COMES FROM (E-09). Only the watchdog publishes it, and C3 waits
-for it. The launcher starts the watchdog before this node, so it is there
-long before the stack is; while it is not, `detail` says "esperando al
-vigilante (/link_ok)" -- not "esperando /joint_states", which is what it said
-for 9-15 s while /joint_states was already flowing -- and a stack_timeout
-spent that way fails as NO_WATCHDOG, not as "el simulador no levantó".
-
-ADOPTING (E-13, E-21 and E-22 of the selector audit). A stack found up at
-birth has two very different stories behind it, and they look the same from
-here: this node died and came back, with the clock nodes on the stack's
-clock since the connection that raised it; or the stack was raised by hand
-(sim_stack.sh up) or survived a partial stop, and then the launcher starts
-the clock nodes on the wall clock, always. Adopting straight into CONNECTED
-was right for the first and left the second CONNECTED with motion_controller
-on wall time next to a simulated move_group, where every plan fails. So an
-adopted stack is CONNECTING, with the clock pending, like any other:
-  - for up to 3 s, until the first /link_ok sample, it is "adoptando la
-    pila": /link_state already says CONNECTING (a rescan in that window used
-    to publish phase None and take the node down), and set_port and
-    disconnect are refused with ADOPTING (a disconnect in that window used to
-    be overwritten by the adoption, leaving port NONE with the stack up);
-  - then "ready", which waits for motion_controller (it may not exist yet)
-    and ASKS the clock nodes that are up for use_sim_time, asynchronously.
-    All of them already on the port's clock: the first story, CONNECTED
-    without touching them -- a clock restart there would take motion_
-    controller down in the middle of whatever it was doing. Any other
-    answer, or none in ASK_TIMEOUT s: the second story, and C3 as usual.
-A /link_ok that says false is LINK_LOST, as before, with the clock still
-pending: the ladder's E-20 path asks and restarts the same way. No sample at
-all in the 3 s is a watchdog not publishing yet, not a lost link: "ready"
-waits for it like on any connection.
+WHAT IT DOES NOT DO
+  Decide modes (mode_manager), judge faults (system_watchdog), move the arm
+  or hold any action client (motion_controller), talk to the firmware, know
+  which peripheral asked (input_router hides that), or kill anything outside
+  its stack (stop.sh is the only full stop).
 """
 
 import os
@@ -173,8 +106,8 @@ from barc_interfaces.msg import (EventLog, Heartbeat as HeartbeatMsg,
                                  LinkState, SystemState, ToolState)
 from barc_interfaces.srv import SetPort
 
-from link_manager import procesos
-from link_manager.stack_pendiente import StackPendiente
+from link_manager import processes
+from link_manager.stack_pending import StackPending
 from link_manager.stack_sim import StackSim
 
 
@@ -191,36 +124,70 @@ PHASE_NAMES = {
 # sample is a watchdog that went away, and silence is not consent.
 LINK_OK_MAX_AGE = 2.0
 
-# What `detail` says while "ready" waits for /link_ok (E-09): no fresh sample
-# at all is the watchdog missing; a fresh false is /joint_states not flowing.
-WAIT_WATCHDOG = "esperando al vigilante (/link_ok)"
-WAIT_JOINTS = "esperando /joint_states"
-WAIT_CLOCK = "esperando /clock"
+# Only the watchdog publishes /link_ok, and the clock restart waits for it.
+# The launcher starts the watchdog before this node, so it is there long
+# before the stack is; while it is not, `detail` says WAIT_WATCHDOG -- not
+# WAIT_JOINTS, which would send the operator after /joint_states while they
+# are already flowing -- and a stack_timeout spent that way fails as
+# NO_WATCHDOG, not as "the simulator did not come up". No fresh sample at all
+# is the watchdog missing; a fresh false is /joint_states not flowing.
+WAIT_WATCHDOG = "waiting for the watchdog (/link_ok)"
+WAIT_JOINTS = "waiting for /joint_states"
+WAIT_CLOCK = "waiting for /clock"
 # The watchdog is the one node the launcher leaves on its own terminal, not in
-# /tmp/arm_launch.log (E-11: this text used to send the operator there).
-NO_WATCHDOG = ("el vigilante (system_watchdog) no publica /link_ok; escribe "
-               "en la terminal del lanzador")
+# /tmp/arm_launch.log: this text sends the operator there.
+NO_WATCHDOG = ("the watchdog (system_watchdog) is not publishing /link_ok; "
+               "it writes to the launcher's terminal")
 
-# The clock nodes C3 restarts. motion_controller is the one C3 cannot do
-# without; tool_manager is optional (--sin-herramienta does not launch it),
-# and the script restarts it only if it was up (E-08).
+# The clock nodes the clock restart restarts. motion_controller is the one it
+# cannot do without; tool_manager is optional (the launcher can leave it
+# out), and the script restarts it only if it was up.
 CLOCK_NODES = ("motion_controller", "tool_manager")
-WAIT_MOTION = "esperando a motion_controller"
-# The launcher sends the nodes' output to /tmp/arm_launch.log (E-11).
-NO_MOTION = "motion_controller no apareció en %.0f s; su salida, en %s"
+WAIT_MOTION = "waiting for motion_controller"
+# The launcher sends the nodes' output to processes.NODES_LOG.
+NO_MOTION = "motion_controller did not appear in {:.0f} s; its output is in {}"
 
-# The first seconds of an adoption, until the first /link_ok sample (E-21).
+# The first seconds of an adoption, until the first /link_ok sample.
 ADOPT_WINDOW = 3.0
-ADOPTING = "espera: adoptando la pila"
-# How long an adoption waits for the clock nodes to say their use_sim_time
-# (E-13). A node that is up answers in milliseconds; no answer is "cannot
-# say", and cannot say means C3.
+ADOPTING = "wait: adopting the stack"
+# How long an adoption waits for the clock nodes to say their use_sim_time.
+# A node that is up answers in milliseconds; no answer is "cannot say", and
+# cannot say means a clock restart.
 ASK_TIMEOUT = 5.0
 
-# How long C3 listens for a /clock message before running the script without
-# --clock-oido, which then waits for it itself (E-01). The bridge publishes
-# /clock continuously and this node's participant is warm, so a message comes
-# in a few tens of ms; the wait only runs out when something is wrong.
+# ----------------------------------------------------------------------
+# The clock restart
+# ----------------------------------------------------------------------
+# restart_clock_nodes.sh is on the path of every connection -- the desktop
+# icon goes through it exactly like Open in the selector, and the clock nodes
+# are never started on simulated time to skip it -- so it is kept short. Run
+# alone, the script checks /clock, calls expect_restart and reads /tool_state,
+# each over a `ros2` CLI that discovers the graph from scratch (sim_stack.sh
+# stops the daemon). This node has had a participant up since birth, with the
+# graph already discovered, so it hands the script what it knows:
+#   - it calls expect_restart itself and passes FLAG_WARNED when the call went
+#     out: one "restart announced" per restart, not two;
+#   - it reads /tool_state by subscription (latched) and passes FLAG_TOOL with
+#     the name, empty for none;
+#   - once everything else is ready, it listens to /clock for up to
+#     CLOCK_LISTEN s and passes FLAG_CLOCK_HEARD on the first message. A
+#     received message cannot be a stale publisher nor a discovery that did
+#     not finish, which counting publishers can be. Not heard in that time,
+#     the script is run without the flag and waits for /clock itself, exit
+#     CLOCK_RC_NO_CLOCK and CLOCK_TRIES included.
+# Anything this node does not know, the script finds out by itself: the flags
+# save time, they never change the outcome.
+
+# The script's own flags, spelled as restart_clock_nodes.sh parses them; they
+# change together.
+FLAG_WARNED = "--avisado"
+FLAG_CLOCK_HEARD = "--clock-oido"
+FLAG_TOOL = "--herramienta="
+
+# How long the clock restart listens for a /clock message before running the
+# script without FLAG_CLOCK_HEARD. The bridge publishes /clock continuously and
+# this node's participant is warm, so a message comes in a few tens of ms; the
+# wait only runs out when something is wrong.
 CLOCK_LISTEN = 3.0
 
 # After restart_clock_nodes.sh exits 0, how long both clock nodes get to beat.
@@ -229,19 +196,20 @@ BEATS_TIMEOUT = 30.0
 # Every failure of the clock step starts with CLOCK_FAIL and then says why:
 # the operator reads the reason in `detail`, not just "look at the log".
 # _fail recognises a clock failure by this prefix.
-CLOCK_FAIL = "no se pudo ajustar el reloj de los nodos de movimiento"
-CLOCK_DETAIL = "ajustando el reloj de los nodos de movimiento"
+CLOCK_FAIL = "could not set the clock of the motion nodes"
+CLOCK_DETAIL = "setting the clock of the motion nodes"
 
 # restart_clock_nodes.sh exit codes that mean something to the node.
 CLOCK_RC_NO_CLOCK = 3         # heard no /clock in its window; touched nothing
-CLOCK_WHY_NO_CLOCK = "nadie publica /clock"
+CLOCK_WHY_NO_CLOCK = "nobody publishes /clock"
 
-# How many times C3 runs restart_clock_nodes.sh when it answers 3 before the
-# step fails (E-01). The script already waits up to 30 s for a /clock message;
-# asking again covers a bridge that comes up late or a discovery that did
-# not happen in that window, both seen with the stack healthy. Exit 3 touches
-# nothing, so asking again is harmless. Any other failure is not retried:
-# the nodes were killed and did not come back, and that is for the log.
+# How many times restart_clock_nodes.sh is run while it exits
+# CLOCK_RC_NO_CLOCK before the step fails. The script already waits up to
+# 30 s for a /clock message; asking again covers a bridge that comes up late
+# or a discovery that does not happen in that window, both possible with the
+# stack healthy. That exit touches nothing, so asking again is harmless. Any
+# other failure is not retried: the nodes were killed and did not come back,
+# and that is for the log.
 CLOCK_TRIES = 3
 
 # Steps of a bring-up, shared by CONNECTING and by a full relaunch in
@@ -259,13 +227,30 @@ class LinkManager(Node):
     def __init__(self):
         super().__init__("link_manager")
 
+        # The port to open at birth, as launch_barc.sh passes it: empty opens
+        # nothing and leaves the choice to the operator.
         self.declare_parameter("initial_port", "")
+        # The option of that port (the world, for sim); empty is its default.
         self.declare_parameter("initial_option", "")
+        # Attempts of the ladder before LINK_LOST gives up into FAILED.
+        # Published in /link_state, so the screen can say "attempt N of M".
         self.declare_parameter("max_attempts", 3)
+        # A bound in time as well as in count: attempts wait grace x attempt,
+        # and a count alone could keep the operator waiting for minutes.
         self.declare_parameter("give_up_after", 120.0)
+        # How long a stack gets to come up, and "ready" to see motion_controller.
+        # A cold Gazebo and move_group take tens of seconds, so a hang is only
+        # declared well past that.
         self.declare_parameter("stack_timeout", 120.0)
+        # The tick. Every long step is a detached process polled here, so this
+        # is how soon a finished step is noticed; 5 Hz is quick next to steps
+        # of seconds and costs nothing.
         self.declare_parameter("check_rate", 5.0)
+        # How often NO_PORT looks again at what each port offers, so a world
+        # dropped into the folder appears without anybody asking.
         self.declare_parameter("rescan_period", 5.0)
+        # A parameter so another install can point at its own copy; by
+        # default, the script next to the others in scripts/barc.
         scripts = default_scripts_dir()
         self.declare_parameter(
             "restart_clock_cmd", os.path.join(scripts, "restart_clock_nodes.sh"))
@@ -279,10 +264,10 @@ class LinkManager(Node):
         # LinkState constant, so ports[port - 1] is stacks[port].entry().
         self._stacks = {
             LinkState.SIM: StackSim(self, scripts),
-            LinkState.USB: StackPendiente(self, LinkState.USB, "usb", "USB", 3.0,
-                                          "puertos serie"),
-            LinkState.WIFI: StackPendiente(self, LinkState.WIFI, "wifi", "WiFi",
-                                           10.0, "brazos en la red"),
+            LinkState.USB: StackPending(self, LinkState.USB, "usb", "USB", 3.0,
+                                        "serial ports"),
+            LinkState.WIFI: StackPending(self, LinkState.WIFI, "wifi", "WiFi",
+                                         10.0, "arms on the network"),
         }
 
         # What /link_state says.
@@ -291,7 +276,7 @@ class LinkManager(Node):
         self._attempt = 0
         self._detail = ""
         self._option = ""
-        self._session = 0             # D16: +1 on every arrival at CONNECTED
+        self._session = 0             # +1 on every arrival at CONNECTED
 
         # What the tick works with.
         self._stack = None            # the stack of the chosen port
@@ -302,21 +287,21 @@ class LinkManager(Node):
         self._clock_proc = None       # restart_clock_nodes.sh
         self._part = None             # the relaunch of a 'part' piece
         self._clock_pending = False   # a new /clock was born and nobody moved
-        self._clock_try = 0           # runs of C3 for this /clock (CLOCK_TRIES)
-        self._clock_why = ""          # why the last run of C3 did not do it
-        self._clock_failed = ""       # the text of the last failed C3
-        self._clock_sub = None        # /clock, only while C3 listens for it
+        self._clock_try = 0           # clock restart runs for this /clock
+        self._clock_why = ""          # why the last run did not do it
+        self._clock_failed = ""       # the text of the last failed restart
+        self._clock_sub = None        # /clock, only while listening for it
         self._clock_sub_at = 0.0
         self._clock_heard = False
         self._tool = None             # /tool_state name; None = never read
-        self._warned = False          # expect_restart went out for this C3
+        self._warned = False          # expect_restart went out for this run
         self._wait_clock_nodes = False
-        self._motion_wait_at = 0.0    # "ready" began waiting for it (E-08)
-        self._adopted = False         # ask use_sim_time before C3 (E-13)
+        self._motion_wait_at = 0.0    # "ready" began waiting for it
+        self._adopted = False         # ask use_sim_time before restarting
         self._ask = None              # {node: [client, future]} while asking
         self._ask_at = 0.0
         self._had_tool = False
-        self._recovering = False      # DONE means "enlace recuperado"
+        self._recovering = False      # DONE means "link recovered"
         self._listen = False          # FAILED still takes a late arrival
         self._degraded = ""
         self._lost_at = 0.0
@@ -336,14 +321,14 @@ class LinkManager(Node):
         self._hb = Heartbeat(self)
 
         # /link_ok keeps the default QoS: the watchdog republishes it every
-        # cycle from a VOLATILE publisher (same note as in mode_manager).
+        # cycle from a VOLATILE publisher.
         self.create_subscription(Bool, "/link_ok", self._on_link_ok, 10)
         self.create_subscription(SystemState, "/system_state",
                                  self._on_system_state, LATCHED)
         self.create_subscription(HeartbeatMsg, "/node_heartbeat",
                                  self._on_heartbeat, 50)
-        # The tool the clock restart has to put back (E-10): tool_manager
-        # publishes it latched, so the last one is here as soon as it exists.
+        # The tool the clock restart has to put back: tool_manager publishes
+        # it latched, so the last one is here as soon as it exists.
         self.create_subscription(ToolState, "/tool_state",
                                  self._on_tool_state, LATCHED)
 
@@ -359,24 +344,9 @@ class LinkManager(Node):
         for stack in self._stacks.values():
             stack.rescan()
 
-        # Responsibility 7: look before assuming. A stack already up is
-        # adopted, never duplicated -- but its clock nodes may be on the wall
-        # clock (E-13): CONNECTING with the clock pending, and "ready" asks
-        # them before deciding whether C3 is needed (ADOPTING, above).
         adopted = next((s for s in self._stacks.values() if s.alive()), None)
         if adopted is not None:
-            self._stack = adopted
-            self._port = adopted.port
-            self._clock_pending = True
-            self._wait_clock_nodes = True
-            self._adopted = True
-            self._adopt_until = time.monotonic() + ADOPT_WINDOW
-            self.get_logger().info(
-                "pila de %s en pie al arrancar: la adopto" % adopted.name)
-            # Published at once (E-21, E-22): the phase is never None
-            # once the node takes requests.
-            self._set(phase=LinkState.PHASE_CONNECTING, attempt=0,
-                      detail="adoptando la pila de %s en pie" % adopted.name)
+            self._adopt(adopted)
         elif g("initial_port").value:
             self._open_initial(g("initial_port").value,
                                g("initial_option").value)
@@ -385,7 +355,47 @@ class LinkManager(Node):
 
         self.create_timer(1.0 / float(g("check_rate").value), self._check)
 
-    # ================================================================ inputs
+    def _adopt(self, stack):
+        """A stack found up at birth: adopted, never duplicated.
+
+        A link_manager that dies and comes back must not take the arm with
+        it, so it starts by LOOKING, not assuming. Adopting is not trusting
+        the clock nodes, though. A stack found up has two stories behind it,
+        and they look the same from here: this node died and came back, with
+        the clock nodes on the stack's clock since the connection that raised
+        it; or the stack was raised by hand (sim_stack.sh up) or survived a
+        partial stop, and then the launcher starts the clock nodes on the
+        wall clock, always. CONNECTED straight away would be right for the
+        first and would leave the second with motion_controller on wall time
+        next to a simulated move_group, where every plan fails. So an adopted
+        stack is CONNECTING, with the clock pending, like any other:
+          - for up to ADOPT_WINDOW s, until the first /link_ok sample, it is
+            "adopting the stack" (_tick_adopting), and set_port and
+            disconnect are refused with ADOPTING;
+          - then "ready", which waits for motion_controller (it may not exist
+            yet) and ASKS the clock nodes that are up for use_sim_time,
+            asynchronously (_clock_nodes_on). All of them already on the
+            port's clock: the first story, CONNECTED without touching them --
+            a clock restart there would take motion_controller down in the
+            middle of whatever it was doing. Any other answer, or none in
+            ASK_TIMEOUT s: the second story, and the clock restart as usual.
+        """
+        self._stack = stack
+        self._port = stack.port
+        self._clock_pending = True
+        self._wait_clock_nodes = True
+        self._adopted = True
+        self._adopt_until = time.monotonic() + ADOPT_WINDOW
+        self.get_logger().info(f"{stack.name} stack up at start: adopting it")
+        # Published at once: the phase is never None once the node takes
+        # requests, because a message with phase None does not serialise and
+        # the exception would take the node down.
+        self._set(phase=LinkState.PHASE_CONNECTING, attempt=0,
+                  detail=f"adopting the {stack.name} stack found up")
+
+    # ------------------------------------------------------------------
+    # Inputs
+    # ------------------------------------------------------------------
     def _on_link_ok(self, msg):
         self._link_ok = bool(msg.data)
         self._link_at = time.monotonic()
@@ -413,7 +423,7 @@ class LinkManager(Node):
         self._clock_heard = True
 
     def _listen_clock(self, now):
-        """Start listening to /clock, once per C3; the tick decides."""
+        """Start listening to /clock, once per clock restart; the tick decides."""
         if self._clock_sub is None:
             self._clock_heard = False
             self._clock_sub_at = now
@@ -430,36 +440,38 @@ class LinkManager(Node):
             self._clock_sub = None
 
     def _clock_cmd(self, clock, heard=False):
-        """restart_clock_nodes.sh with what this node already knows (E-10)."""
+        """restart_clock_nodes.sh with what this node already knows."""
         cmd = [self._restart_cmd, clock]
         if self._warned:
-            cmd.append("--avisado")
+            cmd.append(FLAG_WARNED)
         if heard:
-            cmd.append("--clock-oido")
+            cmd.append(FLAG_CLOCK_HEARD)
         if self._tool is not None:
-            cmd.append("--herramienta=%s" % self._tool)
+            cmd.append(f"{FLAG_TOOL}{self._tool}")
         return cmd
 
     def _motion_up(self):
-        """The one clock node C3 cannot do without is in the graph (E-08)."""
+        """The one clock node the clock restart cannot do without is up."""
         return CLOCK_NODES[0] in self.get_node_names()
 
     def _clock_nodes_on(self, now, sim):
-        """Do the clock nodes that are up run on this clock? (E-13)
+        """Do the clock nodes that are up run on this clock?
 
         Asks each one for use_sim_time over its parameter service, without
         waiting: None while the answers are on their way, then True if
         every node answered `sim`, False otherwise -- one on the other
         clock, one that did not answer in ASK_TIMEOUT s, one that could not
-        be asked. Only a clear yes skips C3.
+        be asked. Only a clear yes skips the clock restart.
         """
         if self._ask is None:
             names = self.get_node_names()
             self._ask, self._ask_at = {}, now
             for n in CLOCK_NODES:
                 if n in names:
+                    # Relative, like every client here: resolved against
+                    # this node's namespace, the same as the clock nodes'.
                     self._ask[n] = [self.create_client(
-                        GetParameters, "/%s/get_parameters" % n), None]
+                        GetParameters, f"{n}/get_parameters"), None]
         waiting = False
         for pair in self._ask.values():
             if pair[1] is None and pair[0].service_is_ready():
@@ -472,8 +484,8 @@ class LinkManager(Node):
         answers = {n: self._use_sim_time(fut)
                    for n, (_, fut) in self._ask.items()}
         self._drop_ask()
-        self.get_logger().info("use_sim_time de los nodos del reloj: %s" % (
-            ", ".join("%s=%s" % a for a in answers.items()) or "ninguno"))
+        said = ", ".join(f"{n}={v}" for n, v in answers.items()) or "none"
+        self.get_logger().info(f"use_sim_time of the clock nodes: {said}")
         return bool(answers) and all(v == sim for v in answers.values())
 
     @staticmethod
@@ -493,14 +505,16 @@ class LinkManager(Node):
                 self.destroy_client(cli)
             self._ask = None
 
-    # ================================================================ output
+    # ------------------------------------------------------------------
+    # Output
+    # ------------------------------------------------------------------
     def _publish(self):
         msg = LinkState()
         msg.port = self._port
         msg.phase = self._phase
         msg.attempt = self._attempt
-        # The M of "attempt N of M", so the screen does not carry its own
-        # (E-28). uint8: a parameter beyond it would not serialise.
+        # The M of "attempt N of M", so the screen does not carry its own.
+        # uint8: a parameter beyond it would not serialise.
         msg.max_attempts = min(max(self._max_attempts, 0), 255)
         msg.detail = self._detail
         msg.ports = [self._stacks[p].entry()
@@ -522,19 +536,19 @@ class LinkManager(Node):
             self._attempt = attempt
         if (self._phase == LinkState.PHASE_CONNECTED
                 and old_phase != LinkState.PHASE_CONNECTED):
-            # A new session (D16): the phase change alone already publishes.
+            # A new session: the phase change alone already publishes.
             self._session += 1
         if (self._port, self._phase, self._attempt, self._detail,
                 self._option) != before:
             self._publish()
         if self._phase != old_phase:
-            self.get_logger().info("fase %s" % PHASE_NAMES[self._phase])
+            self.get_logger().info(f"phase {PHASE_NAMES[self._phase]}")
             self._rescan_while_no_port()
         self._beat()
 
     def _beat(self):
         if self._phase == LinkState.PHASE_CONNECTING:
-            self._hb.busy("conectando por %s" % self._stack.name)
+            self._hb.busy(f"connecting over {self._stack.name}")
         elif self._phase == LinkState.PHASE_DISCONNECTING:
             self._hb.busy(self._detail)
         elif self._phase == LinkState.PHASE_LINK_LOST and self._degraded:
@@ -548,8 +562,7 @@ class LinkManager(Node):
         """Tell the watchdog, without waiting for the answer.
 
         Remembers whether the call went out: only then is the script told
-        --avisado. If it did not, the script tries on its own, as it always
-        did.
+        FLAG_WARNED. If it did not, the script tries on its own.
         """
         if self._expect_cli.service_is_ready():
             self._expect_cli.call_async(Trigger.Request())
@@ -557,9 +570,11 @@ class LinkManager(Node):
         else:
             self._warned = False
             self.get_logger().warning(
-                "/system_watchdog/expect_restart no responde; sigo igual")
+                "system_watchdog/expect_restart is not answering; carrying on")
 
-    # ================================================================ rescan
+    # ------------------------------------------------------------------
+    # Rescan
+    # ------------------------------------------------------------------
     def _rescan_all(self):
         changed = False
         for stack in self._stacks.values():
@@ -581,30 +596,31 @@ class LinkManager(Node):
             self.destroy_timer(self._rescan_timer)
             self._rescan_timer = None
 
-    # ================================================================ services
+    # ------------------------------------------------------------------
+    # Services
+    # ------------------------------------------------------------------
     def _refusal(self, stack, option, port_number):
         if self._adopt_until:
             return ADOPTING
         if self._phase == LinkState.PHASE_DISCONNECTING:
-            return "espera: se está cerrando el puerto"
+            return "wait: the port is closing"
         if self._phase != LinkState.PHASE_NO_PORT:
-            return "cierra el puerto primero"
+            return "close the port first"
         if stack is None:
-            return "puerto desconocido: %s" % port_number
+            return f"unknown port: {port_number}"
         if not stack.entry().available:
             return stack.entry().unavailable_reason
         return stack.option_error(option)
 
     def _refuse(self, res, word, why):
-        """A refusal, said ONCE in /ui/event_log: here (E-28).
+        """A refusal, said ONCE in /ui/event_log: here.
 
         The one who refuses is the one who writes it. input_router passes
-        the answer back to whoever asked but no longer logs refusals from
-        this node's services, which made every one of them two lines:
-        "link_set_port: ..." and "connect rechazado: ...". `word` is the
-        door's word for the request (connect, disconnect, rescan).
+        the answer back to whoever asked and does not log refusals from this
+        node's services, so each one is a single line. `word` is the door's
+        word for the request (connect, disconnect, rescan).
         """
-        self._log(EventLog.LEVEL_WARN, "%s rechazado: %s" % (word, why))
+        self._log(EventLog.LEVEL_WARN, f"{word} refused: {why}")
         res.success, res.message = False, why
         return res
 
@@ -616,23 +632,22 @@ class LinkManager(Node):
             return self._refuse(res, "connect", why)
         self._open(stack, option, wait_clock_nodes=False)
         res.success = True
-        res.message = "abriendo el puerto %s (%s)" % (stack.name,
-                                                      stack.label(option))
+        res.message = f"opening the {stack.name} port ({stack.label(option)})"
         return res
 
     def _srv_disconnect(self, req, res):
         if self._adopt_until:
-            # E-21: _tick_adopting would overwrite the close with its own
-            # decision, and the port would read NONE with the stack up.
-            # Three seconds at most; the refusal says to wait.
+            # _tick_adopting would overwrite the close with its own decision,
+            # and the port would read NONE with the stack up. ADOPT_WINDOW s
+            # at most; the refusal says to wait.
             return self._refuse(res, "disconnect", ADOPTING)
         if self._phase == LinkState.PHASE_NO_PORT:
-            return self._refuse(res, "disconnect", "no hay puerto abierto")
+            return self._refuse(res, "disconnect", "no port is open")
         if self._phase == LinkState.PHASE_DISCONNECTING:
             return self._refuse(res, "disconnect",
-                                "ya se está cerrando el puerto")
+                                "the port is already closing")
         if self._phase == LinkState.PHASE_CONNECTED and self._motion_active:
-            return self._refuse(res, "disconnect", "para primero")
+            return self._refuse(res, "disconnect", "stop first")
         self._close()
         res.success, res.message = True, self._detail
         return res
@@ -640,26 +655,26 @@ class LinkManager(Node):
     def _srv_rescan(self, req, res):
         stack = self._stacks.get(req.port)
         if stack is None:
-            return self._refuse(res, "rescan",
-                                "puerto desconocido: %s" % req.port)
+            return self._refuse(res, "rescan", f"unknown port: {req.port}")
         if stack.rescan():
-            # Same guard as _rescan_all (E-22): a message with phase None
-            # does not serialise, and the exception takes the node down.
+            # Same guard as _rescan_all: a message with phase None does not
+            # serialise, and the exception would take the node down.
             if self._phase is not None:
                 self._publish()
-            res.message = "lista de %s actualizada" % stack.name
+            res.message = f"{stack.name} list updated"
         else:
-            res.message = "lista de %s sin cambios" % stack.name
-        # One line for the operator (E-28): ↻ used to leave nothing in the
-        # log when the list did not change, and a button that says nothing
-        # reads as a button that did nothing. The periodic rescan of NO_PORT
-        # does not write it: it would be a line every rescan_period s.
-        self._log(EventLog.LEVEL_INFO, "%s; %s" % (stack.summary(),
-                                                   res.message))
+            res.message = f"{stack.name} list unchanged"
+        # One line for the operator, so that a rescan always leaves a trace:
+        # a button that says nothing reads as a button that did nothing. The
+        # periodic rescan of NO_PORT does not write it: it would be a line
+        # every rescan_period s.
+        self._log(EventLog.LEVEL_INFO, f"{stack.summary()}; {res.message}")
         res.success = True
         return res
 
-    # ================================================================ opening
+    # ------------------------------------------------------------------
+    # Opening
+    # ------------------------------------------------------------------
     def _open_initial(self, key, option):
         stack = next((s for s in self._stacks.values() if s.key == key), None)
         option = option.strip()
@@ -667,31 +682,31 @@ class LinkManager(Node):
         why = self._refusal(stack, option, key)
         self._phase = None
         if why:
-            self._log(EventLog.LEVEL_WARN, "connect rechazado: %s" % why)
+            self._log(EventLog.LEVEL_WARN, f"connect refused: {why}")
             self._enter_no_port()
             return
         self._open(stack, option, wait_clock_nodes=True)
 
     def _open(self, stack, option, wait_clock_nodes):
-        """C0: the port is set, the stack starts, the rest happens in the tick.
+        """Opening: the port is set, the stack starts, the rest happens in the tick.
 
         With initial_port the clock nodes come up AFTER this node (the
         launcher starts it right after mode_manager and the watchdog, so
-        Gazebo loads in parallel with everything else), and C3 must wait
-        until they exist.
+        Gazebo loads in parallel with everything else), and the clock
+        restart must wait until they exist.
         """
         self._stack = stack
         self._port = stack.port
-        # Resolved here, once (E-28): empty is "the default", and the stack
-        # is who knows which one that is. /link_state then says what is
-        # open -- "arm_world.sdf" -- and the screen does not have to know
-        # the default to show it, nor paint "-- choose --" with a port open.
+        # Resolved here, once: empty is "the default", and the stack is who
+        # knows which one that is. /link_state then says what is open --
+        # "arm_world.sdf" -- and the screen does not have to know the
+        # default to show it, nor paint "-- choose --" with a port open.
         self._option = stack.label(option)
         self._wait_clock_nodes = wait_clock_nodes
         self._recovering = False
         self._degraded = ""
-        self._log(EventLog.LEVEL_INFO, "abriendo el puerto %s (%s)"
-                  % (stack.name, self._option))
+        self._log(EventLog.LEVEL_INFO,
+                  f"opening the {stack.name} port ({self._option})")
         self._start_up()
         self._set(phase=LinkState.PHASE_CONNECTING, attempt=0,
                   detail=stack.progress(self))
@@ -702,24 +717,30 @@ class LinkManager(Node):
         self._clock_pending = True
         self._clock_try = 0
         self._clock_why = self._clock_failed = ""
-        # A stack this node raised has a /clock nobody is on yet: nothing
-        # to ask, C3 always (E-13 is only about adopting).
+        # A stack this node raised has a /clock nobody is on yet: nothing to
+        # ask, the clock restart always (asking is only for an adoption).
         self._adopted = False
         self._drop_ask()
         self._motion_wait_at = 0.0
         self._step, self._step_at = "up", time.monotonic()
 
-    # ================================================================ closing
+    # ------------------------------------------------------------------
+    # Closing
+    # ------------------------------------------------------------------
     def _close(self):
-        """P1: DISCONNECTING with port already NONE; the name goes in detail."""
+        """Closing: DISCONNECTING with port already NONE; the name goes in detail.
+
+        The decision to leave the port is taken when Close is pressed, so
+        closing reads as "no port, closing X" and not as disconnected.
+        """
         self._closing = self._stack
-        procesos.terminar(self._up)
-        procesos.terminar(self._part)
+        processes.terminate(self._up)
+        processes.terminate(self._part)
         self._up = self._part = None
         self._stop_clock()
         self._adopted = False
         self._drop_ask()
-        text = "cerrando el puerto %s" % self._closing.name
+        text = f"closing the {self._closing.name} port"
         self._port = LinkState.PORT_NONE
         self._option = ""
         self._degraded = ""
@@ -741,9 +762,9 @@ class LinkManager(Node):
             if self._down is not None and self._down.poll() is None:
                 return
             self._down = None
-            # ALWAYS, whatever the port (D13.2): closing mirrors opening. The
-            # watchdog was told in "drain" (--avisado if that went out).
-            self._clock_proc = procesos.lanzar(self._clock_cmd("real"))
+            # ALWAYS, whatever the port: closing mirrors opening. The
+            # watchdog was told in "drain" (FLAG_WARNED if that went out).
+            self._clock_proc = processes.launch(self._clock_cmd("real"))
             self._step = "real"
         if self._step == "real":
             proc = self._clock_proc
@@ -753,9 +774,9 @@ class LinkManager(Node):
             self._clock_proc = None
             if rc != 0:
                 self._log(EventLog.LEVEL_WARN,
-                          "los nodos de movimiento no volvieron en reloj de "
-                          "pared: %s" % procesos.fallo(proc, rc))
-            self._log(EventLog.LEVEL_INFO, "puerto cerrado")
+                          "the motion nodes did not come back on the wall "
+                          f"clock: {processes.failure(proc, rc)}")
+            self._log(EventLog.LEVEL_INFO, "port closed")
             self._enter_no_port()
 
     def _enter_no_port(self):
@@ -767,7 +788,9 @@ class LinkManager(Node):
         self._degraded = ""
         self._set(phase=LinkState.PHASE_NO_PORT, detail="", attempt=0)
 
-    # ================================================================ the tick
+    # ------------------------------------------------------------------
+    # The tick
+    # ------------------------------------------------------------------
     def _check(self):
         now = time.monotonic()
         for proc in (self._up, self._down, self._clock_proc, self._part):
@@ -792,16 +815,16 @@ class LinkManager(Node):
     def _tick_adopting(self, now):
         """First /link_ok sample decides: on to "ready", or LINK_LOST.
 
-        Not CONNECTED straight away any more (E-13): "ready" asks the clock
-        nodes for use_sim_time and runs C3 unless all of them already run
-        on this port's clock. A /link_ok that says false is LINK_LOST, as
-        before, with the clock still pending for the ladder (E-20). No
-        sample at all in the window is not a lost link but a watchdog that
-        is not publishing yet -- seen on every adoption at the launcher's
-        start: its first /link_ok came after the 3 s, and the adoption read
-        "enlace perdido" and then "enlace recuperado" with nothing lost --
-        so that is "ready" too, which waits for it (WAIT_WATCHDOG) with
-        stack_timeout, as any connection does.
+        Not CONNECTED straight away: "ready" asks the clock nodes for
+        use_sim_time and runs the clock restart unless all of them already
+        run on this port's clock (see _adopt). A /link_ok that says false is
+        LINK_LOST, with the clock still pending for the ladder. No sample at
+        all in the window is not a lost link but a watchdog that is not
+        publishing yet -- at the launcher's start its first /link_ok can come
+        after the window, and reading that as lost would log "link lost" and
+        "link recovered" with nothing lost -- so that is "ready" too, which
+        waits for it (WAIT_WATCHDOG) with stack_timeout, as any connection
+        does.
         """
         if not self._link_seen and now < self._adopt_until:
             return
@@ -814,11 +837,22 @@ class LinkManager(Node):
         else:
             self._lose(now, "ok", "", "")
 
-    # ---------------------------------------------------------------- bring-up
+    # ------------------------------------------------------------------
+    # Bring-up
+    # ------------------------------------------------------------------
     def _bringup(self, now):
         """One step of [down ->] up -> ready -> clock -> beats.
 
         Returns RUNNING, DONE, or the text of the failure.
+
+        "ready" is the stack serving what motion needs and /link_ok true.
+        When the clock nodes come up after this node (initial_port), "ready"
+        also waits for motion_controller -- for it alone: tool_manager is
+        optional, and waiting for both would hang CONNECTING forever
+        without it. That wait has its own stack_timeout, counted from the
+        moment the stack is ready: NO_MOTION. "clock" is the clock restart,
+        run up to CLOCK_TRIES times while the script hears no /clock, saying
+        so in `detail`. "beats" waits for the restarted nodes to beat again.
         """
         s = self._stack
         if self._step == "down":
@@ -841,47 +875,46 @@ class LinkManager(Node):
             if not (s.ready(self) and self._link()):
                 if now - self._step_at > self._stack_timeout:
                     if s.ready(self) and not self._link_heard():
-                        # The stack is fine; who is missing is the watchdog
-                        # (E-09). Not a clock failure: a late /link_ok is
-                        # still listened for from FAILED.
+                        # The stack is fine; who is missing is the watchdog.
+                        # Not a clock failure: a late /link_ok is still
+                        # listened for from FAILED.
                         return NO_WATCHDOG
                     return s.why_failed(self, None, None, now - self._step_at)
                 return RUNNING
             if self._wait_clock_nodes and not self._motion_up():
-                # motion_controller alone (E-08): tool_manager is optional,
-                # and the launcher starts it BEFORE motion_controller, so
-                # when there is one it is already up by now. Waiting for
-                # both hung here forever under --sin-herramienta; and the
-                # wait is bounded, counted from the stack being ready.
+                # motion_controller alone: tool_manager is optional, and the
+                # launcher starts it BEFORE motion_controller, so when there
+                # is one it is already up by now. The wait is bounded,
+                # counted from the stack being ready.
                 if not self._motion_wait_at:
                     self._motion_wait_at = now
                 elif now - self._motion_wait_at > self._stack_timeout:
-                    return NO_MOTION % (now - self._motion_wait_at,
-                                        procesos.LOG_NODOS)
+                    return NO_MOTION.format(now - self._motion_wait_at,
+                                            processes.NODES_LOG)
                 return RUNNING
             self._motion_wait_at = 0.0
             if not self._clock_pending:
                 return DONE
             if self._adopted:
-                # E-13: an adopted stack, and the clock nodes may or may not
-                # be on its clock already. Ask; C3 only if they are not.
+                # An adopted stack, and the clock nodes may or may not be on
+                # its clock already. Ask; restart them only if they are not.
                 on = self._clock_nodes_on(now, s.clock == "sim")
                 if on is None:
                     return RUNNING
                 self._adopted = False
                 if on:
                     self.get_logger().info(
-                        "pila adoptada: los nodos del reloj ya van en el suyo; "
-                        "no los reinicio")
+                        "adopted stack: the clock nodes already run on its "
+                        "clock; not restarting them")
                     self._clock_pending = False
                     self._wait_clock_nodes = False
                     return DONE
                 self.get_logger().info(
-                    "pila adoptada: los nodos del reloj no van en el suyo; "
-                    "los reinicio")
-            # A /clock message before C3, when the port's clock is simulated
-            # (E-10): heard, the script does not wait for it again; not
-            # heard in CLOCK_LISTEN s, the script waits for it as in E-01.
+                    "adopted stack: the clock nodes do not run on its clock; "
+                    "restarting them")
+            # A /clock message before the restart, when the port's clock is
+            # simulated: heard, the script does not wait for it again; not
+            # heard in CLOCK_LISTEN s, the script waits for it itself.
             heard = False
             if s.clock == "sim":
                 self._listen_clock(now)
@@ -889,14 +922,14 @@ class LinkManager(Node):
                 if not heard and now - self._clock_sub_at < CLOCK_LISTEN:
                     return RUNNING
                 self._stop_clock()
-            # C3: the clock nodes restart on this port's clock. Every run
-            # tells the watchdog again: a retry comes up to 30 s after the
-            # last warning, near the end of its restart window. The script
-            # does not tell it a second time (--avisado).
+            # The clock restart: the clock nodes restart on this port's
+            # clock. Every run tells the watchdog again: a retry comes up to
+            # 30 s after the last warning, near the end of its restart
+            # window. The script does not tell it a second time (FLAG_WARNED).
             self._clock_try += 1
             self._had_tool = "tool_manager" in self.get_node_names()
             self._expect_restart()
-            self._clock_proc = procesos.lanzar(self._clock_cmd(s.clock, heard))
+            self._clock_proc = processes.launch(self._clock_cmd(s.clock, heard))
             self._step, self._step_at = "clock", now
             self._set(detail=self._clock_detail())
             return RUNNING
@@ -907,24 +940,24 @@ class LinkManager(Node):
                 return RUNNING
             self._clock_proc = None
             if rc == CLOCK_RC_NO_CLOCK:
-                # Retryable (E-01): nothing was touched, and a /clock that
-                # was not heard may still be heard. Back to "ready", which
-                # checks the stack again and runs C3 once more.
+                # Retryable: nothing was touched, and a /clock that was not
+                # heard may still be heard. Back to "ready", which checks the
+                # stack again and runs the clock restart once more.
                 self._clock_why = CLOCK_WHY_NO_CLOCK
                 if self._clock_try < CLOCK_TRIES:
-                    self._log(EventLog.LEVEL_WARN, "reloj: %s, intento %d de "
-                              "%d; lo pido otra vez" % (
-                                  CLOCK_WHY_NO_CLOCK, self._clock_try,
-                                  CLOCK_TRIES))
+                    self._log(EventLog.LEVEL_WARN,
+                              f"clock: {CLOCK_WHY_NO_CLOCK}, try "
+                              f"{self._clock_try} of {CLOCK_TRIES}; "
+                              "asking again")
                     self._step, self._step_at = "ready", now
                     return RUNNING
-                return self._clock_fail("%s (%d intentos)" % (
-                    CLOCK_WHY_NO_CLOCK, self._clock_try))
+                return self._clock_fail(
+                    f"{CLOCK_WHY_NO_CLOCK} ({self._clock_try} tries)")
             if rc != 0:
                 # What the script said last names the node that did not come
-                # back and where that node wrote (E-11).
-                self._clock_why = ("motion_controller o tool_manager no "
-                                   "arrancaron: %s" % procesos.fallo(proc, rc))
+                # back and where that node wrote.
+                self._clock_why = ("motion_controller or tool_manager did not "
+                                   f"start: {processes.failure(proc, rc)}")
                 return self._clock_fail(self._clock_why)
             self._step, self._step_at = "beats", now
         if self._step == "beats":
@@ -939,8 +972,8 @@ class LinkManager(Node):
             if now - self._step_at > BEATS_TIMEOUT:
                 missing = [n for n in need
                            if self._beat_at.get(n, 0.0) <= self._step_at]
-                self._clock_why = ("sin latido de %s tras el reinicio"
-                                   % " ni de ".join(missing))
+                self._clock_why = (f"no heartbeat from {' or '.join(missing)} "
+                                   "after the restart")
                 return self._clock_fail(self._clock_why)
             return RUNNING
         return RUNNING
@@ -951,15 +984,15 @@ class LinkManager(Node):
         Kept too: if the ladder gives up later on this same /clock, FAILED
         says this, and not a shorter version of it.
         """
-        self._clock_failed = "%s: %s" % (CLOCK_FAIL, why)
+        self._clock_failed = f"{CLOCK_FAIL}: {why}"
         return self._clock_failed
 
     def _clock_detail(self):
-        """`detail` while C3 runs: which run, and why the one before failed."""
+        """`detail` while the clock restart runs: which run, and why the last failed."""
         if self._clock_try <= 1 or not self._clock_why:
             return CLOCK_DETAIL
-        return "reloj: %s, intento %d de %d" % (
-            self._clock_why, self._clock_try, CLOCK_TRIES)
+        return (f"clock: {self._clock_why}, try {self._clock_try} of "
+                f"{CLOCK_TRIES}")
 
     def _connecting_detail(self):
         s = self._stack
@@ -987,8 +1020,8 @@ class LinkManager(Node):
             self._set(detail=self._connecting_detail())
 
     def _connected(self):
-        text = ("enlace recuperado" if self._recovering
-                else "conectado por %s" % self._stack.name)
+        text = ("link recovered" if self._recovering
+                else f"connected over {self._stack.name}")
         self._recovering = False
         self._degraded = ""
         self._step = ""
@@ -997,8 +1030,8 @@ class LinkManager(Node):
 
     def _fail(self, text):
         self._step = ""
-        # What gives up is the attempt, not the listening (D13.6)... except
-        # when what failed was the clock restart itself: the stack is fine and
+        # What gives up is the attempt, not the listening... except when what
+        # failed was the clock restart itself: the stack is fine and
         # "arriving late" would be true at once, and listening would turn into
         # retrying from FAILED, which the ladder never does. The retries of
         # the clock step happen BEFORE this (CLOCK_TRIES), not after it.
@@ -1006,12 +1039,14 @@ class LinkManager(Node):
         self._log(EventLog.LEVEL_ERROR, text)
         self._set(phase=LinkState.PHASE_FAILED, detail=text)
 
-    # ---------------------------------------------------------------- connected
+    # ------------------------------------------------------------------
+    # Connected
+    # ------------------------------------------------------------------
     def _tick_connected(self, now):
         kind, detail, action = self._stack.check()
         if kind != "ok":
             # A dead clock source is repaired, expect_restart included, in
-            # this very tick (D13.4): see _lose and _repair.
+            # this very tick: see _lose and _repair.
             self._lose(now, kind, detail, action)
         elif not self._link():
             self._lose(now, "ok", "", "")
@@ -1021,12 +1056,12 @@ class LinkManager(Node):
         self._lost_at = now
         self._recovering = True
         self._step = "wait"
-        self._log(EventLog.LEVEL_WARN, "enlace perdido por %s" % s.name)
+        self._log(EventLog.LEVEL_WARN, f"link lost over {s.name}")
         if kind == "ok":
             # Rung 1: a blink or a pause comes back by itself.
             self._wait_until = now + s.grace
             self._set(phase=LinkState.PHASE_LINK_LOST, attempt=0,
-                      detail="enlace perdido por %s, esperando" % s.name)
+                      detail=f"link lost over {s.name}, waiting")
         else:
             # A dead process does not come back by waiting: straight to rung 2.
             self._wait_until = now
@@ -1034,14 +1069,18 @@ class LinkManager(Node):
                       detail=detail)
             self._repair(now, kind, detail, action)
 
-    # ---------------------------------------------------------------- the ladder
+    # ------------------------------------------------------------------
+    # The reconnection ladder
+    # ------------------------------------------------------------------
     def _exhausted(self, now):
         return (self._attempt >= self._max_attempts
                 or now - self._lost_at >= self._give_up_after)
 
     def _give_up(self):
-        self._fail("sin respuesta por %s; cierra el puerto y prueba otro"
-                   % self._stack.name)
+        # Word for word what mode_manager takes as the generic text of FAILED,
+        # so it does not repeat it after a colon.
+        self._fail(f"no answer over {self._stack.name}; close the port and "
+                   "try another")
 
     def _repair(self, now, kind, detail, action):
         """Rung 2: relaunch the piece that died, and count the attempt."""
@@ -1050,8 +1089,8 @@ class LinkManager(Node):
             return
         s = self._stack
         attempt = self._attempt + 1
-        self._log(EventLog.LEVEL_WARN, "intento %d de %d: %s"
-                  % (attempt, self._max_attempts, action))
+        self._log(EventLog.LEVEL_WARN,
+                  f"attempt {attempt} of {self._max_attempts}: {action}")
         if kind == "part":
             self._degraded = detail
             self._part = s.repair_part()
@@ -1060,15 +1099,27 @@ class LinkManager(Node):
             # The source of the clock is gone: the nodes on it are about to go
             # quiet and will be restarted. Tell the watchdog before it notices.
             self._expect_restart()
-            procesos.terminar(self._part)
+            processes.terminate(self._part)
             self._part = None
-            procesos.terminar(self._up)
+            processes.terminate(self._up)
             self._up = None
             self._down = s.down()
             self._step, self._step_at = "down", now
         self._set(attempt=attempt, detail=detail)
 
     def _tick_lost(self, now):
+        """LINK_LOST: the reconnection ladder, by layers.
+
+          1. wait `grace`; /link_ok back -> CONNECTED, nothing touched
+          2. diagnose: processes alive and silent -> keep waiting (a paused
+             simulator); a dead piece -> relaunch that piece (the clock
+             source: the whole stack plus the clock restart)
+          3. attempt++, waiting grace x attempt between attempts; a stack
+             that is back on a clock nobody moved to yet (its clock restart
+             failed) is not CONNECTED: the clock restart again is the next
+             attempt
+          4. FAILED at max_attempts or give_up_after
+        """
         s = self._stack
         if self._step == "wait":
             kind, detail, action = s.check()
@@ -1078,10 +1129,10 @@ class LinkManager(Node):
                 return
             if self._link() and s.ready(self):
                 if self._clock_pending:
-                    # E-20: the stack is back but its /clock is new and the
-                    # clock nodes never moved to it (C3 failed after a
-                    # relaunch). That is not "enlace recuperado": it is C3
-                    # again, as one more attempt of the ladder.
+                    # The stack is back but its /clock is new and the clock
+                    # nodes never moved to it (the clock restart failed after
+                    # a relaunch). That is not "link recovered": it is the
+                    # clock restart again, as one more attempt of the ladder.
                     self._clock_attempt(now)
                 else:
                     self._connected()
@@ -1095,8 +1146,9 @@ class LinkManager(Node):
                 self._give_up()
                 return
             attempt = self._attempt + 1
-            self._log(EventLog.LEVEL_WARN, "intento %d de %d: %s, esperando"
-                      % (attempt, self._max_attempts, s.silent_detail))
+            self._log(EventLog.LEVEL_WARN,
+                      f"attempt {attempt} of {self._max_attempts}: "
+                      f"{s.silent_detail}, waiting")
             self._wait_until = now + s.grace * attempt
             self._set(attempt=attempt, detail=s.silent_detail)
         elif self._step == "part":
@@ -1107,8 +1159,8 @@ class LinkManager(Node):
             elif kind == "ok" and s.ready(self) and self._link():
                 self._part = None
                 if self._clock_pending:
-                    # Same as in "wait" (E-20); the attempt was already
-                    # counted by the repair of the piece.
+                    # Same as in "wait"; the attempt was already counted by
+                    # the repair of the piece.
                     self._rerun_clock(now)
                 else:
                     self._connected()
@@ -1128,28 +1180,37 @@ class LinkManager(Node):
                 self._set(detail=r)
 
     def _clock_attempt(self, now):
-        """E-20: one more attempt of the ladder, to run C3 again."""
+        """One more attempt of the ladder, to run the clock restart again."""
         if now < self._wait_until:
             return
         if self._exhausted(now):
             self._fail(self._clock_failed or self._clock_fail(
-                "la pila volvió y el reloj no se movió"))
+                "the stack came back and the clock did not move"))
             return
         attempt = self._attempt + 1
-        self._log(EventLog.LEVEL_WARN, "intento %d de %d: %s de nuevo"
-                  % (attempt, self._max_attempts, CLOCK_DETAIL))
+        self._log(EventLog.LEVEL_WARN,
+                  f"attempt {attempt} of {self._max_attempts}: "
+                  f"{CLOCK_DETAIL} again")
         self._rerun_clock(now, attempt)
 
     def _rerun_clock(self, now, attempt=None):
-        """Back to "ready" with a fresh count of CLOCK_TRIES: C3 again."""
+        """Back to "ready" with a fresh count of CLOCK_TRIES: the clock restart again."""
         self._clock_try = 0
         self._motion_wait_at = 0.0
         self._step, self._step_at = "ready", now
         self._set(attempt=attempt, detail=CLOCK_DETAIL)
 
-    # ---------------------------------------------------------------- failed
+    # ------------------------------------------------------------------
+    # Failed
+    # ------------------------------------------------------------------
     def _tick_failed(self, now):
-        """No more attempts, but a late arrival still counts (D13.6)."""
+        """No more attempts, but a late arrival still counts.
+
+        What gives up is the attempt, not the listening: a late /link_ok
+        counts, and so does a late motion_controller after NO_MOTION. Such an
+        arrival goes back to CONNECTING with a fresh count of CLOCK_TRIES: it
+        is a new clock restart, not the tail of the old one.
+        """
         s = self._stack
         if not self._listen:
             return
@@ -1159,15 +1220,15 @@ class LinkManager(Node):
             return
         if self._clock_pending and self._wait_clock_nodes \
                 and not self._motion_up():
-            # Failed for NO_MOTION (E-08): the stack is fine and "ready"
-            # would only wait for motion_controller again. What counts as
-            # arriving late here is motion_controller itself.
+            # Failed for NO_MOTION: the stack is fine and "ready" would only
+            # wait for motion_controller again. What counts as arriving late
+            # here is motion_controller itself.
             return
         if self._clock_pending:
             # The stack arrived after all, on a clock nobody has moved to yet.
-            # A new C3 with a count of its own: the runs spent before the
-            # failure were on another attempt, and carrying them over left
-            # this one fewer than CLOCK_TRIES, or none.
+            # A new clock restart with a count of its own: the runs spent
+            # before the failure were on another attempt, and carrying them
+            # over would leave this one fewer than CLOCK_TRIES, or none.
             self._clock_try = 0
             self._motion_wait_at = 0.0
             self._step, self._step_at = "ready", now

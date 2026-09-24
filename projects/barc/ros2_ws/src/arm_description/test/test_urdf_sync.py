@@ -80,7 +80,7 @@ def test_flat_urdf_matches_xacro():
             tofile="xacro arm.urdf.xacro (what it should be)",
             lineterm=""))
         pytest.fail(
-            "urdf/arm_no_tool.urdf is no longer the flattening of\n"
+            "urdf/arm_no_tool.urdf is not the flattening of\n"
             "urdf/arm.urdf.xacro. MoveIt plans on the flat file and Gazebo\n"
             "simulates from the xacro, so while they disagree the planner and\n"
             "the physics are running two different robots.\n"
@@ -89,5 +89,5 @@ def test_flat_urdf_matches_xacro():
             "and commit the result. If the xacro is the one that is wrong,\n"
             "fix the xacro and re-flatten anyway; the flat file is never\n"
             "edited by hand.\n"
-            "First differences (of %d diff lines):\n%s"
-            % (len(diff), "\n".join(diff[:60])))
+            f"First differences (of {len(diff)} diff lines):\n"
+            + "\n".join(diff[:60]))

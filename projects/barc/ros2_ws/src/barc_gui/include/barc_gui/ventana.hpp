@@ -153,13 +153,18 @@ private:
  * Dos clases de linea, separadas a proposito: la de otro nodo llega redactada y
  * se guarda EL ORIGINAL; la propia se guarda como clave y argumentos. Guardar
  * lo mostrado dejaria medio panel en el idioma anterior al cambiar.
+ *
+ * A line from another node is shown through `ajeno`, the bridge's translation
+ * cache: the nodes write in English and the operator may be reading Spanish.
+ * The first paint shows the original; when the translation arrives the window
+ * calls `retraducir()` and the panel is painted again.
  */
 class PanelRegistro : public QWidget
 {
   Q_OBJECT
 
 public:
-  PanelRegistro();
+  explicit PanelRegistro(std::function<QString(const QString &)> ajeno);
   void anadir(const Puente::Evento & evento);
   void anadirPropia(int nivel, const QString & clave,
     const QString & a1, const QString & a2);
@@ -179,6 +184,7 @@ private:
   void escribir(const Linea & linea);
   void repintar();
 
+  std::function<QString(const QString &)> ajeno_;
   QTextEdit * vista_ {nullptr};
   std::vector<Linea> lineas_;
 };

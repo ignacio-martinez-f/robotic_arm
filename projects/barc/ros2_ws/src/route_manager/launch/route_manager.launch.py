@@ -28,8 +28,8 @@ def generate_launch_description():
             # the simulator directly has no reason to share its clock. This one
             # only stamps EventLog and RouteCatalogue, and the points it stores
             # are positions with no time on them at all. Listening to /clock is
-            # not free -- measured at rest, arm standing still, this node was
-            # burning 49.6% of a core on nothing else.
+            # not free: measured at rest, arm standing still, this node on
+            # simulated time burns about half a core on nothing else.
             parameters=[{
                 "library_path": LaunchConfiguration("library_path"),
             }],

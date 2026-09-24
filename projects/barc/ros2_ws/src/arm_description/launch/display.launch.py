@@ -1,6 +1,7 @@
 """Display the arm in RViz2 with a joint_state_publisher_gui (no physics).
 
-Quick kinematic/visual check, equivalent to the old RViz workflow.
+Quick kinematic and visual check of the model: sliders move the joints,
+nothing is planned or simulated.
 """
 from launch import LaunchDescription
 from launch.substitutions import Command, PathJoinSubstitution

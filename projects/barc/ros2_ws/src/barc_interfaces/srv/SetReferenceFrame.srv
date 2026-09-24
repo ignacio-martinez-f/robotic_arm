@@ -8,6 +8,6 @@
 string frame_id         # must exist in TF: base_link, end_efector, a tool frame
 ---
 bool success
-string message          # already localised
+string message          # for the operator, in English
 string active_frame     # in force after the call
 string[] available      # frames the operator may pick from, to fill a combo box

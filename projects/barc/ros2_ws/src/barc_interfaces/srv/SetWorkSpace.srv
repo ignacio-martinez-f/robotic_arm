@@ -1,24 +1,26 @@
-# Elegir en que espacio de trabajo se esta trabajando.
+# Choose which work space the operator is working in.
 #
-# UNO ABSOLUTO Y VARIOS RELATIVOS, como los G54..G59 de una fresadora. Una
-# pieza se amarra donde cabe, no donde la maquina tiene su cero, asi que el
-# operador marca un cero en la pieza y trabaja en numeros que puede medir sobre
-# el plano. Con varios se pueden tener varias piezas -- o varias caras de la
-# misma -- sin volver a marcar cada vez que se cambia.
+# ONE ABSOLUTE AND SEVERAL RELATIVE, like a milling machine's G54..G59. A part
+# is clamped where it fits, not where the machine has its zero, so the
+# operator marks a zero on the part and works in numbers that can be measured
+# on the drawing. With several, several parts -- or several faces of one --
+# can be kept without marking again every time the work moves between them.
 #
-# ELEGIR NO ES MARCAR. Este servicio dice en cual se trabaja; el cero de ese
-# espacio se pone aparte, con set_zero, y se pone donde este la punta. Separado
-# a proposito: elegir es barato y se hace a menudo, marcar mueve el origen de
-# todo lo que se lea despues y no debe caer por accidente al cambiar de espacio.
+# CHOOSING IS NOT MARKING. This service says which space is in use; that
+# space's zero is set separately, with set_zero, wherever the tip is. Apart on
+# purpose: choosing is cheap and frequent, marking moves the origin of
+# everything read afterwards and must never happen by accident on a change of
+# space.
 #
-# EL ABSOLUTO NO SE PUEDE MARCAR. Es el cero de la maquina, y esta donde esta.
-# Pedir set_zero con el absoluto elegido se rechaza en vez de no hacer nada, que
-# es como el operador se entera de que hay que elegir un espacio primero.
+# THE ABSOLUTE SPACE CANNOT BE MARKED. It is the machine zero, and it is where
+# it is. set_zero with the absolute space chosen is refused rather than
+# ignored, which is how the operator learns that a space has to be chosen
+# first.
 
-uint8 SPACE_ABSOLUTE=0    # el cero de la maquina; no se marca ni se borra
-uint8 space               # 0 = absoluto, 1..N = los espacios relativos
+uint8 SPACE_ABSOLUTE=0    # the machine zero; never marked or cleared
+uint8 space               # 0 = absolute, 1..N = the relative spaces
 
 ---
 bool success
-string message            # ya redactado, listo para el registro
-uint8 active_space        # en cual se quedo, haya salido bien o mal
+string message            # for the operator, in English; ready for the log
+uint8 active_space        # the space in force after the call, ok or not

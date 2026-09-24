@@ -12,14 +12,14 @@ Gazebo command line. Bare names are looked up in this package's worlds/ and in
 robotic_arm_external/barc/worlds/, the operator's own worlds, outside git.
 
 The simulated clock starts at `initial_sim_time` seconds (default 0, Gazebo's
-own). sim_stack.sh passes the wall time of the moment it opens the port (D16):
-every Gazebo then stamps later than the one before it, so the tf buffers of the
-nodes that outlive the port take the new session's transforms instead of
-discarding them as older than what they already hold.
+own). sim_stack.sh passes the wall time of the moment it opens the port: every
+Gazebo then stamps later than the one before it, so the tf buffers of the nodes
+that outlive the port take the new session's transforms instead of discarding
+them as older than what they already hold.
 """
 import os
+
 from ament_index_python.packages import get_package_share_directory
-from barc.paths import external_path
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             RegisterEventHandler, SetEnvironmentVariable)
@@ -30,6 +30,8 @@ from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitut
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+
+from barc.paths import external_path
 
 
 def generate_launch_description():
@@ -76,8 +78,8 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([ros_gz_sim, "launch", "gz_sim.launch.py"])),
         # The world goes last: gz sim takes its LAST positional argument as
-        # the world, so an older call that still ends gz_args in a world name
-        # gets this one instead, and with the default it is the same file.
+        # the world, so a caller that also ends gz_args in a world name gets
+        # this one instead, and with the default it is the same file.
         # --initial-sim-time is added here and not left to gz_args for the
         # same reason as the world: whoever opens the port sets the start of
         # the clock without rewriting, and so without copying, the rest of
@@ -121,7 +123,9 @@ def generate_launch_description():
                                           "for headless"),
         DeclareLaunchArgument("initial_sim_time", default_value="0",
                               description="Simulated time the clock starts at, s; "
-                                          "sim_stack.sh passes the wall time (D16)"),
+                                          "sim_stack.sh passes the wall time, so each Gazebo "
+                                          "stamps later than the last and no buffer that "
+                                          "outlives the port sees time go backwards"),
         gazebo, rsp, clock_bridge, spawn,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[jsb])),
         RegisterEventHandler(OnProcessExit(target_action=jsb, on_exit=[arm_ctrl])),

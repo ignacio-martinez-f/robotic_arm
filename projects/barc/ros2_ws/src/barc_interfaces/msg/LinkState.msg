@@ -52,8 +52,8 @@ uint8 max_attempts        # link_manager's max_attempts parameter: LINK_LOST
                           # the screen can say "attempt N of M" without a
                           # hard-coded M that lies the day the parameter
                           # changes.
-string detail             # the step in progress, already localised:
-                          # "esperando move_action", "cerrando el puerto SIM".
+string detail             # the step in progress, in English, e.g. "waiting
+                          # for move_action", "closing the SIM port".
                           # During DISCONNECTING it is the only place the
                           # closing port is named.
 
@@ -69,7 +69,7 @@ string active_option      # the option the port was opened with (a
                           # set, and for a stack adopted at birth, whose option
                           # nobody told this link_manager.
 
-# One connection is one session (D16). The nodes that are not restarted with
+# One connection is one session. The nodes that are not restarted with
 # the port -- the GUI, mode_manager -- keep things derived from time across
 # connections (a tf buffer, RViz's clock, the last joints seen), and those rot
 # when the port changes under them: a new Gazebo is a new clock. `session` is

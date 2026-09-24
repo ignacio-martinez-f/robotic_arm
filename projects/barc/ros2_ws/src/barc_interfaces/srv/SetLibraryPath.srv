@@ -13,6 +13,6 @@ string path        # absolute; empty resets to the configured default
 bool create        # create the folder if it is missing, instead of failing
 ---
 bool success
-string message     # already localised
+string message     # for the operator, in English
 string active_path
 uint32 routes_found

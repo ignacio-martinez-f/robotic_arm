@@ -9,4 +9,4 @@ uint8 fault          # ArmFault.FAULT_*. FAULT_NONE clears.
 string joint         # which joint, when the fault is about one
 ---
 bool success
-string message       # already localised
+string message       # for the operator, in English

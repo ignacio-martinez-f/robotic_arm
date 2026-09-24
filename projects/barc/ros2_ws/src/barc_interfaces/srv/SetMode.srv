@@ -1,13 +1,14 @@
-# Ask mode_manager to change the operating mode.
+# Ask mode_manager to change the base state.
 #
-# A request, not an order: mode_manager may refuse. Dropping into MODE_AUTO
-# while the arm is mid-jog, or leaving MODE_ESTOP without a rearm, are refused
-# with a reason rather than silently ignored, so the operator learns why.
+# A request, not an order: mode_manager may refuse, and says why. Only IDLE and
+# TEACH can be asked for. JOG, MOVE and AUTO are reported, never granted: they
+# follow from the work itself, and asking for one is refused with the way to
+# enter it. MODE_ESTOP is still accepted and engages the stop, like ~/estop.
 
 uint8 mode              # SystemState.MODE_*
-bool force              # skip the "is it safe to switch now" checks.
+bool force              # skip the "motion in progress" check.
                         # For commissioning; the GUI should not offer it.
 ---
 bool success
-string message          # already localised; on refusal, why
+string message          # for the operator, in English; on refusal, why
 uint8 current_mode       # the mode in force after the call, granted or not

@@ -5,9 +5,10 @@
 # "which point am I on", not "how far along this trajectory". Folding it into
 # the single-goal action would have left both with fields the other ignores.
 #
-# motion_controller serves this and owns the sequencing. It plans one leg at a
-# time, with LOOKAHEAD: while leg N executes, leg N+1 is already being planned,
-# so the arm does not stall between points waiting on the planner.
+# motion_controller serves this and owns the sequencing. It cuts the route at
+# its tool actions and sends each run of consecutive moves to Pilz as ONE
+# blended sequence, so the arm does not stop at every point; it stops for a
+# tool action, which needs it still.
 #
 # The route travels as a name, not as a list of points: route_manager is the
 # store and motion_controller fetches from it. route_manager NEVER executes
@@ -17,7 +18,9 @@
 string route_name
 
 bool loop                          # repeat until cancelled
-uint32 start_index                 # resume from a point other than the first
+uint32 start_index                 # resume from a point other than the first.
+                                   # motion_controller does not read it: a
+                                   # route always starts at its first point.
 
 float64 velocity_scaling           # overrides the route default; 0 keeps it
 float64 acceleration_scaling       # overrides the route default; 0 keeps it
@@ -36,7 +39,7 @@ uint8 ERROR_ESTOP=6
 uint8 ERROR_CANCELLED=7
 uint8 error_code
 
-string message                     # already localised
+string message                     # for the operator, in English
 uint32 points_completed
 uint32 laps_completed
 float64 execution_time             # [s]

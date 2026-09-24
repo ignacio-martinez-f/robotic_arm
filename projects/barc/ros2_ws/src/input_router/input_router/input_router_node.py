@@ -10,21 +10,39 @@ WHY ONE DOOR
   across the peripherals it cannot.
 
   It is also what keeps the input layer replaceable. This node knows how to ask
-  mode_manager, motion_controller, route_manager and tool_manager for things; no
-  peripheral does. Adding one is writing something that calls `~/ui_action`.
+  mode_manager, motion_controller, route_manager, tool_manager and link_manager
+  for things; no peripheral does. Adding one is writing something that calls
+  `~/ui_action`.
+
+  The vocabulary is the specification. What is not an `_act_*` method is
+  something a peripheral cannot do, and would have to reach around this node
+  to do, which is the one thing that must not happen. When something is
+  missing, the fix is a new action here, not a client somewhere else.
+
+WHAT IT OWNS
+  The action vocabulary; the arbitration of jog between peripherals (last
+  active source wins); the counter that numbers the points the pendant
+  teaches; the size of one discrete jog press.
+
+WHAT IT READS
+  /system_state (latched), to know what is allowed before asking.
+  /joint_states and /robot_description, to check a joint target against the
+  URDF limits before sending it.
+  One jog topic per peripheral, listed in `jog_sources`.
+
+WHAT IT SERVES
+  ~/ui_action (TriggerAction): the door.
+
+WHAT IT PUBLISHES
+  /jog_step, the one channel motion_controller jogs from.
+  /ui/event_log and /node_heartbeat.
 
 COMMANDS THROUGH THE DOOR, DATA THROUGH TOPICS
   Only commands come through here. Reading cannot put two hands on the arm, and
   proxying every read would make this a bottleneck coupled to every data shape
-  in the system -- so an interface subscribes to /system_state,
-  /route_catalogue, /tool_state, /playback_state and /ui/event_log directly, and
-  stays current instead of polling and being a little behind.
-
-THE VOCABULARY IS THE SPECIFICATION
-  What is not in `_act_*` is something a peripheral cannot do -- and would
-  therefore have to reach around this node to do, which is the one thing that
-  must not happen. When something is missing, the fix is a new action here, not
-  a client somewhere else.
+  in the system, so an interface subscribes to /system_state, /route_catalogue,
+  /tool_state, /playback_state and /ui/event_log directly, and stays current
+  instead of polling and being a little behind.
 
 WHAT IT DOES NOT DO
   It never moves the arm and never decides whether a request is allowed. It
@@ -32,14 +50,13 @@ WHAT IT DOES NOT DO
   mode_manager authorises.
 
   It knows nothing about any particular device. Axis indices, button layouts,
-  arming and profiles belong to the peripheral -- see gamepad_driver, which is
-  the first one and deliberately has no privileges this node grants to anybody
-  else.
+  arming and profiles belong to the peripheral: gamepad_driver is one, and this
+  node grants it no privilege a GUI lacks.
 """
 
 import re
-from xml.etree import ElementTree
 import time
+from xml.etree import ElementTree
 
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
@@ -63,26 +80,24 @@ from barc_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibrary
                                 SetTool, ToolCommand, TriggerAction)
 
 
+# One degree in radians. The operator speaks degrees and the actions speak
+# radians; the conversion happens on this side of the door, once.
+DEG = 0.017453292519943295
+
 # The word `connect` and `rescan` take, and the port it names. A table and not
 # a chain of ifs: the door turns a word into a number and knows nothing else
 # about ports. What each one needs -- a world, a serial device, an arm on the
 # network -- is link_manager's business, one module per port there.
-PUERTO_DE = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WIFI}
+PORT_BY_WORD = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WIFI}
 
-# The clients whose server writes its own refusals to /ui/event_log. link_manager
-# says "connect rechazado: ...", "disconnect rechazado: ..." and "rescan
-# rechazado: ..." itself, because it also refuses what nobody asked through
-# this door (initial_port at birth); logging them here as well made every
-# refusal two lines (E-28). The answer still goes back to whoever asked, and
-# a call that got no answer at all is still logged here: that one the server
-# cannot write.
-SE_REGISTRAN_SOLOS = frozenset({"link_set_port", "link_disconnect",
-                                "link_rescan"})
-
-
-# Validated against this pendant with the `joy` package (NOT joy_linux: it
-# reconnects over Bluetooth and joy_linux does not). Indices are the pad's, so
-# a different pad is a parameter change, not a code change.
+# The clients whose server writes its own refusals to /ui/event_log.
+# link_manager logs every refusal of connect, disconnect and rescan itself,
+# because it also refuses what nobody asked through this door (initial_port at
+# birth); logging them here as well would make every refusal two lines. The
+# answer still goes back to whoever asked, and a call that got no answer at all
+# is still logged here: that one the server cannot write.
+SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
+                                  "link_rescan"})
 
 
 class InputRouter(Node):
@@ -104,42 +119,44 @@ class InputRouter(Node):
         # Not a taught point: a taught point belongs to a route and can be
         # deleted, while this has to exist on a machine that has never been
         # taught anything. It is a property of the arm, so it is a parameter.
-        # Los CEROS de junta, no una postura escogida a ojo. Home es "vuelve al
-        # origen del modelo": el sitio desde el que se miden todas las juntas y
-        # el que un operador puede reconocer sin consultar nada. Los seis ceros
-        # caen dentro del recorrido mecanico de sus juntas -- se comprobo contra
-        # los limites del URDF -- asi que la postura es legal por construccion y
-        # no por suerte.
+        # The joint ZEROS, not a posture picked by eye: home is "back to the
+        # model's origin", the place every joint is measured from and one an
+        # operator recognises without looking anything up. All six zeros lie
+        # inside their joints' travel in the URDF, so the posture is legal by
+        # construction and not by luck.
         self.declare_parameter("home_position", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
-        # How far ONE discrete press moves. The stick is a speed control and
-        # measures nothing; a button is a distance, and an operator who asks for
-        # a millimetre means a millimetre. Both exist because they are different
-        # gestures, not because one is better.
+        # How far ONE discrete press moves, linear in mm and angular in
+        # degrees. The stick is a speed control and measures nothing; a button
+        # is a distance, and an operator who asks for a millimetre means a
+        # millimetre. Both exist because they are different gestures, not
+        # because one is better.
         self.declare_parameter("jog_step_mm", 1.0)
         self.declare_parameter("jog_step_deg", 1.0)
         # Beyond this a discrete jog is warned about rather than refused: it
         # still goes the unplanned way, straight in JOINT space, so the tool
         # does not travel the straight line the operator is picturing.
         self.declare_parameter("jog_step_warn_mm", 20.0)
-        # Desde donde se miden las coordenadas curvilineas. No se adivina del
-        # estado: `active_frame` dice cual esta puesto ahora, no cual es la base
-        # de la maquina, y son la misma cadena solo por casualidad.
+        # The frame work-space origins are expressed in, so a home to a
+        # work-space zero is sent in it. Not taken from the state:
+        # `active_frame` says which frame is selected now, not which one is
+        # the machine's base, and the two are the same string only by chance.
         self.declare_parameter("base_frame", "base_link")
 
         g = self.get_parameter
         self._sources = list(g("jog_sources").value)
-        self._joints = None
-        # Vacio hasta que llegue el URDF. Sin limites no se inventa ninguno: se
-        # manda y que decida el de abajo, que es peor mensaje pero no una
-        # mentira sobre hasta donde llega la maquina.
-        self._limites = {}
-        self._base_frame = g("base_frame").value
-        self._owner_hold = g("owner_hold").value
+        self._hold_for = g("owner_hold").value
         self._teach_route = g("teach_route").value
         self._home = list(g("home_position").value)
         self._step_mm = g("jog_step_mm").value
         self._step_deg = g("jog_step_deg").value
         self._step_warn = g("jog_step_warn_mm").value
+        self._base_frame = g("base_frame").value
+
+        self._joints = None
+        # Empty until the URDF arrives. Without limits none is invented: the
+        # request goes down and the node below decides, which is a worse
+        # message but not a lie about how far the machine reaches.
+        self._limits = {}
         # Points taught from the pendant are numbered. The counter is seeded
         # from the route on entering TEACH, so a second session continues the
         # route instead of overwriting p1 onwards.
@@ -147,8 +164,8 @@ class InputRouter(Node):
         self._seed_token = 0
 
         self._state = None
-        self._owner = ""
-        self._owner_at = 0.0
+        self._holder = ""
+        self._held_at = 0.0
 
         cb = ReentrantCallbackGroup()
         self._hb = Heartbeat(self, callback_group=cb)
@@ -156,19 +173,18 @@ class InputRouter(Node):
         self._jog_pub = self.create_publisher(JogStep, "/jog_step", 10)
         self._log = EventLogger(self).log
 
-        # DATOS por topics, ordenes por una puerta. Leer no puede poner dos manos
-        # en el brazo, asi que suscribirse a lo que hace falta para VALIDAR
-        # antes de mandar no rompe la regla: la rompe mandar por otro sitio.
+        # DATA through topics, commands through one door. Reading cannot put
+        # two hands on the arm, so subscribing to what is needed to VALIDATE a
+        # request before sending it keeps the rule; sending by another way is
+        # what would break it.
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
                                  callback_group=cb)
-        # El URDF, para sacar los limites de cada junta. Se lee de la MISMA
-        # fuente que usa el planificador: unos limites copiados a mano en un
-        # parametro se quedan viejos el dia que alguien toca el modelo, y el
-        # sintoma seria un movimiento aceptado aqui y rechazado abajo.
-        self.create_subscription(
-            String, "/robot_description", self._on_urdf,
-            LATCHED,
-            callback_group=cb)
+        # The URDF, for the limits of each joint. Read from the SAME source the
+        # planner uses: limits copied by hand into a parameter go stale the day
+        # somebody touches the model, and the symptom would be a move accepted
+        # here and refused below.
+        self.create_subscription(String, "/robot_description", self._on_urdf,
+                                 LATCHED, callback_group=cb)
         # Latched like its publisher, mode_manager: a state is what a reader
         # that starts later needs first.
         self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
@@ -237,8 +253,8 @@ class InputRouter(Node):
         }
 
         # Actions, not services: starting a route or a goal is work with a
-        # duration, and the two long-running things the arm does are the two
-        # that could not be asked for through this door until now.
+        # duration, and a service would have to either block for all of it or
+        # answer before anything is known.
         #
         # No leading slash on purpose. motion_controller creates both servers
         # with relative names, so a relative name here resolves against the same
@@ -254,14 +270,42 @@ class InputRouter(Node):
                                       callback_group=cb)
 
         self._log(EventLog.LEVEL_INFO,
-                  "input_router listo; escucha jog en "
-                  + ", ".join(self._sources))
+                  f"input_router ready; listening for jog on {', '.join(self._sources)}")
 
     # ------------------------------------------------------------------
-    # Profiles
+    # Inputs
     # ------------------------------------------------------------------
     def _on_state(self, msg: SystemState):
         self._state = msg
+
+    def _on_joints(self, msg: JointState):
+        self._joints = msg
+
+    def _on_urdf(self, msg: String):
+        """The limits of each joint, taken from the URDF the system publishes.
+
+        Kept in radians, which is how they arrive and how they travel; turning
+        them into degrees is the business of whoever shows them.
+        """
+        try:
+            root = ElementTree.fromstring(msg.data)
+        except ElementTree.ParseError as e:
+            self.get_logger().warning(f"could not parse the URDF: {e}")
+            return
+        limits = {}
+        for joint in root.findall("joint"):
+            lim = joint.find("limit")
+            name = joint.get("name")
+            if lim is None or name is None:
+                continue
+            lo, hi = lim.get("lower"), lim.get("upper")
+            if lo is None or hi is None:
+                continue
+            limits[name] = (float(lo), float(hi))
+        if limits:
+            self._limits = limits
+            self.get_logger().info(f"limits of {len(limits)} joints read from the URDF")
+
     def _on_peripheral_jog(self, msg: JogStep, source: str):
         """A peripheral asking for an increment.
 
@@ -282,7 +326,7 @@ class InputRouter(Node):
         self._jog_pub.publish(msg)
 
     # ------------------------------------------------------------------
-    # Arming
+    # Who holds the arm
     # ------------------------------------------------------------------
     def _claim(self, source: str):
         """Last active source wins, and holds the arm briefly after it stops.
@@ -292,16 +336,16 @@ class InputRouter(Node):
         who "owns" the arm is not a question an emergency stop should be asking.
         """
         now = time.monotonic()
-        if self._owner and self._owner != source and now - self._owner_at < self._owner_hold:
+        if self._holder and self._holder != source and now - self._held_at < self._hold_for:
             return False
-        self._owner, self._owner_at = source, now
+        self._holder, self._held_at = source, now
         return True
 
     # ------------------------------------------------------------------
-    # Actions
+    # The door
     # ------------------------------------------------------------------
     def _srv_action(self, req, res):
-        """Run an action for the GUI.
+        """Run an action for whoever called ~/ui_action.
 
         `success` means the request was DISPATCHED, not that it worked. The
         calls behind it are not awaited -- see _call -- so this cannot promise
@@ -312,7 +356,7 @@ class InputRouter(Node):
         """
         ok, why = self._run(req.action, "gui", req.argument)
         res.success = ok
-        res.message = why or "solicitado"
+        res.message = why or "requested"
         return res
 
     def _run(self, action: str, source: str, argument: str = ""):
@@ -324,36 +368,39 @@ class InputRouter(Node):
         """
         fn = getattr(self, f"_act_{action}", None)
         if fn is None:
-            return False, f"accion desconocida '{action}'"
+            return False, f"unknown action '{action}'"
         return fn(source, argument)
 
     def _call(self, name, request):
         """Fire a service call without blocking, and report what came back.
 
-        Not awaited: these run inside a joy callback at pad rate, and blocking
-        one on a round trip would stall the next frame of input. But not awaited
-        is not the same as not read -- the refusal arrives on a callback and goes
+        Not awaited: a peripheral can ask at pad rate, and blocking the door on
+        a round trip would stall the next request behind it. But not awaited is
+        not the same as not read -- the refusal arrives on a callback and goes
         to the event log, so a button that did nothing says why. Without that a
         refused action is indistinguishable from a dead one.
         """
         cli = self._cli[name]
         if not cli.service_is_ready():
-            return False, f"{name} no responde"
+            return False, f"{name} is not answering"
 
         def done(fut):
             res = fut.result()
             if res is None:
-                self._log(EventLog.LEVEL_WARN, f"{name}: sin respuesta")
+                self._log(EventLog.LEVEL_WARN, f"{name}: no answer")
                 return
             if (not getattr(res, "success", True)
-                    and name not in SE_REGISTRAN_SOLOS):
+                    and name not in SELF_LOGGING_CLIENTS):
+                reason = getattr(res, "message", "")
                 self._log(EventLog.LEVEL_WARN,
-                          f"{name}: {getattr(res, 'message', 'rechazado')}")
+                          f"{name} refused: {reason}" if reason else f"{name}: refused")
 
         cli.call_async(request).add_done_callback(done)
         return True, ""
 
-    # --- the vocabulary ---
+    # ------------------------------------------------------------------
+    # Stop and alarms
+    # ------------------------------------------------------------------
     def _act_estop(self, source, argument=""):
         """One button, two meanings, decided by the state -- never by a toggle
         in the service. A service that toggled would RELEASE the stop on a
@@ -361,8 +408,8 @@ class InputRouter(Node):
         st = self._state
         if st is not None and st.estop_latched:
             if st.estop_hw:
-                return False, ("el paro fisico sigue activo: libera el boton "
-                               "en el brazo")
+                return False, ("the physical stop is still pressed: release the "
+                               "button on the arm")
             return self._call("rearm", Trigger.Request())
         return self._call("estop", Trigger.Request())
 
@@ -385,60 +432,91 @@ class InputRouter(Node):
     def _act_clear_alarm(self, source, argument=""):
         return self._call("clear_alarm", Trigger.Request())
 
+    # ------------------------------------------------------------------
+    # Work spaces and frames
+    # ------------------------------------------------------------------
     def _act_set_zero(self, source, argument=""):
-        """Marcar aqui el origen del espacio de trabajo: `set_zero` o `set_zero x`.
+        """Mark the origin of the active work space here: `set_zero` or `set_zero x`.
 
-        DONDE se marca no lleva argumento a proposito: el cero es donde ESTA la
-        punta, y dejarlo escribir a mano seria dejar poner el cero en un sitio
-        donde el brazo no ha estado. Lo lee mode_manager de la misma cadena de
-        transformadas que usa el planificador.
+        WHERE takes no argument on purpose: the zero is where the tip IS, and
+        letting it be typed would let the zero sit somewhere the arm has never
+        been. mode_manager reads it from the same transform chain the planner
+        uses.
 
-        QUE EJES si: `x`, `y`, `z` o cualquier combinacion, y sin argumento los
-        tres. Asi se amarra una pieza de verdad -- se toca una cara y se pone a
-        cero solo esa coordenada, luego otra cara y otro eje -- en vez de
-        obligar a colocar la punta en una esquina exacta que a menudo no existe
-        o no se alcanza, que es de donde salen los ceros puestos a ojo.
+        WHICH AXES does: `x`, `y`, `z` or any combination, and all three with
+        no argument. That is how a real part is clamped -- touch one face and
+        zero only that coordinate, then another face and another axis --
+        instead of forcing the tip onto an exact corner that often does not
+        exist or cannot be reached, which is where zeros set by eye come from.
         """
-        crudo = argument.strip().lower()
+        raw = argument.strip().lower()
         req = SetZero.Request()
-        if not crudo:
+        if not raw:
             req.x = req.y = req.z = True
         else:
-            if any(c not in "xyz" for c in crudo):
-                return False, f"'{crudo}' no son ejes; usa x, y, z o nada"
-            req.x = "x" in crudo
-            req.y = "y" in crudo
-            req.z = "z" in crudo
+            if any(c not in "xyz" for c in raw):
+                return False, f"'{raw}' are not axes; use x, y, z or nothing"
+            req.x = "x" in raw
+            req.y = "y" in raw
+            req.z = "z" in raw
         return self._call("set_zero", req)
 
     def _act_set_work_space(self, source, argument=""):
-        """En que espacio de trabajo se trabaja: `abs`, o `1`..`3`.
+        """Which work space to work in: `abs`, or `1`..`3`.
 
-        ELEGIR NO ES MARCAR. Este solo dice cual; el cero de ese espacio se
-        pone con `set_zero`, y se pone donde este la punta. Separado a
-        proposito: elegir es barato y se hace a menudo, y marcar mueve el
-        origen de todo lo que se lea despues, asi que no puede caer por
-        accidente al cambiar de espacio para mirar.
+        CHOOSING IS NOT MARKING. This only says which; that space's zero is
+        set with `set_zero`, where the tip is. Separate on purpose: choosing is
+        cheap and done often, while marking moves the origin of everything
+        read afterwards, so it cannot happen by accident while switching spaces
+        to look.
         """
-        crudo = argument.strip().lower()
-        if crudo in ("abs", "absoluto", "0", ""):
-            espacio = SystemState.WORK_SPACE_ABSOLUTE
+        raw = argument.strip().lower()
+        if raw in ("abs", "absolute", "0", ""):
+            space = SystemState.WORK_SPACE_ABSOLUTE
         else:
             try:
-                espacio = int(crudo)
+                space = int(raw)
             except ValueError:
-                return False, f"'{crudo}' no es un espacio; usa abs o 1..3"
+                return False, f"'{raw}' is not a work space; use abs or 1..3"
         req = SetWorkSpace.Request()
-        req.space = espacio
+        req.space = space
         return self._call("set_work_space", req)
 
     def _act_clear_zero(self, source, argument=""):
         return self._call("clear_zero", Trigger.Request())
 
+    def _act_frame_next(self, source, argument=""):
+        st = self._state
+        if st is None:
+            return False, "no system state yet"
+        # The list of frames belongs to mode_manager, which is the node that
+        # validates them; asking for the next one it does not have is answered
+        # there rather than guessed here.
+        req = SetReferenceFrame.Request()
+        req.frame_id = ("end_efector" if st.active_frame == "base_link"
+                        else "base_link")
+        return self._call("set_frame", req)
+
+    def _act_set_frame(self, source, argument=""):
+        """Pick the reference frame by name.
+
+        The cycling version suits a thumb; a dropdown wants to say which. Both
+        exist because the pendant and the GUI are different shapes of the same
+        control, not because one replaced the other.
+        """
+        if not argument:
+            return False, "the frame name is missing"
+        req = SetReferenceFrame.Request()
+        req.frame_id = argument
+        return self._call("set_frame", req)
+
+    # ------------------------------------------------------------------
+    # Teaching and routes
+    # ------------------------------------------------------------------
     def _act_teach_toggle(self, source, argument=""):
         st = self._state
         if st is None:
-            return False, "sin estado del sistema"
+            return False, "no system state yet"
         if argument:
             self._teach_route = argument
         entering = st.base_mode != SystemState.MODE_TEACH
@@ -446,10 +524,10 @@ class InputRouter(Node):
         req.mode = SystemState.MODE_TEACH if entering else SystemState.MODE_IDLE
         ok, why = self._call("set_mode", req)
         if ok and entering:
-            # A cero ANTES de sembrar, y por eso el contador arranca cada sesion
-            # de nuevo: dejarlo como quedo hacia que la segunda sesion siguiera
-            # numerando desde donde acabo la primera, y los puntos salian p13,
-            # p14, p15 en una ruta recien creada.
+            # Back to zero BEFORE seeding, so every session starts counting
+            # afresh from the route itself: a counter left where the last
+            # session ended would number the points of a brand-new route p13,
+            # p14, p15.
             self._point_n = 0
             self._seed_point_counter()
         return ok, why
@@ -473,14 +551,15 @@ class InputRouter(Node):
             res = fut.result()
             if res is None or not res.success:
                 return
-            # Dos condiciones, y cada una tapa un fallo distinto que ya ocurrio:
+            # Two conditions, each guarding against a different failure:
             #
-            #   token   una sesion posterior ya pidio otra semilla, y esta
-            #           respuesta es de la anterior -- llega tarde y miente.
-            #   ==0     alguien guardo un punto mientras la consulta viajaba.
-            #           Sembrar entonces retrocede el contador y el segundo
-            #           punto REEMPLAZA al primero: se vio como una ruta de dos
-            #           puntos cuando se habian guardado tres.
+            #   token   a later session has already asked for another seed,
+            #           and this answer belongs to the earlier one: it arrives
+            #           late and is wrong.
+            #   != 0    somebody saved a point while the query was travelling.
+            #           Seeding then winds the counter back and the next point
+            #           REPLACES the one just saved: three points saved, a
+            #           route of two.
             if token != self._seed_token or self._point_n != 0:
                 return
             self._point_n = next((r.point_count for r in res.routes
@@ -488,429 +567,89 @@ class InputRouter(Node):
 
         cli.call_async(req).add_done_callback(done)
 
-    def _act_run_route(self, source, argument=""):
-        """Start a stored route. The argument is its name.
+    def _act_save_point(self, source, argument=""):
+        st = self._state
+        if st is None or st.base_mode != SystemState.MODE_TEACH:
+            return False, "points are only saved in TEACH"
+        # `route:point` re-teaches a point that already exists; only the route
+        # (or nothing) appends the next one. Correcting where a point is is
+        # half of teaching, and it needs a way to name the point.
+        route, _, point = argument.partition(":")
+        req = SaveWaypoint.Request()
+        req.route_name = route or self._teach_route
+        if point:
+            req.point_name = point
+        else:
+            self._point_n += 1
+            req.point_name = f"p{self._point_n}"
+        req.insert_index = 0xFFFFFFFF          # append
+        ok, why = self._call("save", req)
+        if ok:
+            self._log(EventLog.LEVEL_INFO,
+                      f"point {req.point_name} saved in '{req.route_name}'")
+        return ok, why
 
-        Distinct from `play`, which RESUMES one already loaded -- and until this
-        existed there was no way to start one through this node at all, so the
-        GUI would have had to reach past it to the action server. That would
-        have put a second hand on the arm with nothing arbitrating between them,
-        which is the one thing this node is for.
+    def _act_run_route(self, source, argument=""):
+        """Start a stored route: `route[:loop[:from[:speed]]]`.
+
+        Distinct from `play`, which RESUMES one already loaded. Starting one has
+        to be an action here like everything else, or the GUI would reach past
+        this node to the action server: a second hand on the arm with nothing
+        arbitrating between them, which is the one thing this node is for.
         """
         if not argument:
-            return False, "hace falta el nombre de la ruta"
+            return False, "the route name is missing"
         if not self._route_cli.server_is_ready():
-            return False, "execute_route no responde"
-        # `ruta[:ciclica[:desde[:velocidad]]]`. Cyclic playback is a real mode
-        # of operation, not a debug switch: a demonstration that stops after one
-        # pass is a different thing from a cell running a task.
+            return False, "execute_route is not answering"
+        # Cyclic playback is a real mode of operation, not a debug switch: a
+        # demonstration that stops after one pass is a different thing from a
+        # cell running a task.
         parts = argument.split(":")
         goal = ExecuteRoute.Goal()
         goal.route_name = parts[0]
         if len(parts) > 1:
-            goal.loop = parts[1].lower() in ("1", "true", "si", "ciclica", "loop")
+            goal.loop = parts[1].lower() in ("1", "true", "yes", "loop")
         if len(parts) > 2 and parts[2].isdigit():
             goal.start_index = int(parts[2])
         if len(parts) > 3:
             try:
                 goal.velocity_scaling = float(parts[3])
             except ValueError:
-                return False, f"'{parts[3]}' no es una velocidad"
+                return False, f"'{parts[3]}' is not a speed"
         self._route_cli.send_goal_async(goal)
-        self._log(EventLog.LEVEL_INFO,
-                  f"ruta '{goal.route_name}' lanzada"
-                  + (" en ciclo" if goal.loop else ""))
-        return True, f"ruta '{goal.route_name}'"
-
-    def _on_joints(self, msg):
-        self._joints = msg
-
-    def _on_urdf(self, msg):
-        """Los limites de cada junta, sacados del URDF que publica el sistema.
-
-        Se guardan en radianes, que es como vienen y como viajan; la conversion
-        a grados es cosa de quien los ensena.
-        """
-        try:
-            raiz = ElementTree.fromstring(msg.data)
-        except ElementTree.ParseError as e:
-            self.get_logger().warning(f"no se pudo leer el URDF: {e}")
-            return
-        limites = {}
-        for junta in raiz.findall("joint"):
-            lim = junta.find("limit")
-            nombre = junta.get("name")
-            if lim is None or nombre is None:
-                continue
-            lo, hi = lim.get("lower"), lim.get("upper")
-            if lo is None or hi is None:
-                continue
-            limites[nombre] = (float(lo), float(hi))
-        if limites:
-            self._limites = limites
-            self.get_logger().info(f"limites de {len(limites)} juntas leidos del URDF")
-
-    def _act_joint(self, source, argument=""):
-        """Llevar UNA junta a un angulo: `j3:45`, en grados.
-
-        No es un jog. Un jog dice cuanto moverse y esto dice ADONDE ir, que es
-        lo que hace falta cuando se conoce el numero -- una postura de un plano,
-        un cero de fabricante -- y contarlo a incrementos seria pedirle al
-        operador que haga la resta.
-
-        Va como meta articular: sin cinematica inversa y sin ambiguedad. Las
-        otras cinco juntas se dejan donde estan, leidas de /joint_states, no
-        supuestas: suponerlas moveria cinco juntas para colocar una.
-
-        SE COMPRUEBAN LOS LIMITES AQUI, y se dicen. Mandarlo y dejar que falle
-        abajo da un rechazo sin numeros -- "no se pudo planificar" -- cuando lo
-        que el operador necesita saber es hasta donde puede pedir.
-        """
-        crudo = argument.strip().lower()
-        nombre, _, valor = crudo.partition(":")
-        if not nombre.startswith("j") or not valor:
-            return False, "usa j1..j6 y el angulo, p.ej. j3:45"
-        try:
-            indice = int(nombre[1:])
-        except ValueError:
-            return False, f"'{nombre}' no es una junta; usa j1..j6"
-        try:
-            grados = float(valor)
-        except ValueError:
-            return False, f"'{valor}' no es un angulo"
-
-        msg = self._joints
-        if msg is None or not msg.name:
-            return False, "todavia no se sabe donde estan las juntas"
-        if not 1 <= indice <= len(msg.name):
-            return False, f"no hay junta {indice}; hay {len(msg.name)}"
-
-        st = self._state
-        if st is None or not st.allow_goal:
-            return False, "no se permite mover ahora mismo"
-
-        GRADO = 0.017453292519943295
-        objetivo = grados * GRADO
-        junta = msg.name[indice - 1]
-        lim = self._limites.get(junta)
-        if lim is not None and not lim[0] <= objetivo <= lim[1]:
-            return False, (f"{junta} llega de {lim[0] / GRADO:.1f} a "
-                           f"{lim[1] / GRADO:.1f} grados; {grados:.1f} se sale")
-
-        if not self._goal_cli.server_is_ready():
-            return False, "move_to_position no responde"
-        destino = list(msg.position)
-        destino[indice - 1] = objetivo
-        goal = MoveToPosition.Goal()
-        goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
-        goal.joint_positions = [float(v) for v in destino]
-        self._goal_cli.send_goal_async(goal)
-        self._log(EventLog.LEVEL_INFO, f"{junta} a {grados:.1f} grados")
-        return True, f"{junta} a {grados:.1f}"
-
-    def _act_jog(self, source, argument=""):
-        """One discrete increment: `+x`, `-z`, `+rx`, `+j3`... optionally `+x:5`.
-
-        The incremental half of jogging, and the one a screen needs: an arrow
-        button is a distance, not a speed. Ask for a millimetre and the arm
-        moves a millimetre -- the IK resolves it exactly the way it resolves a
-        stick increment, because a stick increment IS this with the distance
-        computed from how far the thumb has pushed.
-
-        A jog is a SHORT move, and short is doing work in that sentence. It goes
-        the unplanned way -- one point straight to the controller, no collision
-        checking, interpolated in JOINT space -- which is indistinguishable from
-        a straight line at a millimetre and visibly not one at a hundred. Past
-        jog_step_warn_mm it says so and still does it: the operator is watching,
-        and refusing would be deciding for them. If the tool has to travel in a
-        straight line, that is a route with a LIN segment, not a jog.
-        """
-        # name -> (campo, indice, es_lineal, espacio)
-        #
-        # El espacio va EN LA TABLA y no aparte porque el nombre del eje ya lo
-        # dice: nadie escribe `rho` pensando en cartesianas. Asi la pantalla
-        # cambia de sistema cambiando que botones ensena, sin un ajuste mas que
-        # recordar ni un estado que se pueda quedar desincronizado con lo que se
-        # esta mirando.
-        CART = JogStep.SPACE_CARTESIAN
-        JNT = JogStep.SPACE_JOINT
-        axes = {
-            "x": ("lin", 0, True, CART), "y": ("lin", 1, True, CART),
-            "z": ("lin", 2, True, CART),
-            "rx": ("ang", 0, False, CART), "ry": ("ang", 1, False, CART),
-            "rz": ("ang", 2, False, CART),
-        }
-        # Curvilinear axes are frozen: three systems in every layer triple each change.
-        for n in range(1, 7):
-            axes[f"j{n}"] = ("joint", n - 1, False, JNT)
-
-        crudo = argument.strip().lower()
-
-        spec, _, size = crudo.partition(":")
-
-        # DOS EJES A LA VEZ: `+x+y`, que es lo que pide una esquina de la
-        # cruceta. Van los dos en el MISMO JogStep -- el mensaje lleva un
-        # Vector3 -- porque en dos peticiones motion_controller descarta la
-        # segunda mientras corre la primera y el brazo se moveria en un solo eje
-        # sin que nada lo dijera.
-        #
-        # Solo entre lineales cartesianos. Mezclar una junta con un eje, o dos
-        # juntas, pediria dos movimientos que no comparten ni espacio ni
-        # unidades, y no hay forma de escribirlo en un JogStep.
-        partes = re.findall(r"[+-][a-z0-9]+", spec)
-        if len(partes) > 1:
-            comp = {}
-            for parte in partes:
-                s_i = -1.0 if parte[0] == "-" else 1.0
-                n_i = parte[1:]
-                if n_i not in ("x", "y", "z"):
-                    return False, f"'{n_i}' no se puede combinar; solo x, y, z"
-                if n_i in comp:
-                    return False, f"'{n_i}' esta dos veces"
-                comp[n_i] = s_i
-            st = self._state
-            if st is None or not st.allow_jog:
-                return False, "no se permite mover ahora mismo"
-            paso = float(size) / 1000.0 if size else self._step_mm / 1000.0
-            msg = JogStep()
-            msg.header.stamp = self.get_clock().now().to_msg()
-            msg.header.frame_id = st.active_frame
-            msg.space = JogStep.SPACE_CARTESIAN
-            for n_i, s_i in comp.items():
-                setattr(msg.linear, n_i, s_i * paso)
-            if not self._claim("~/ui_action"):
-                return False, "otro periferico tiene el brazo ahora mismo"
-            self._jog_pub.publish(msg)
-            return True, f"{spec} {paso * 1000:g} mm"
-
-        sign = -1.0 if spec.startswith("-") else 1.0
-        name = spec.lstrip("+-")
-        if name not in axes:
-            return False, ("usa +/- seguido de x y z (mm), rx ry rz (grados) "
-                           "o j1..j6 (grados de una junta)")
-        campo, idx, linear, espacio = axes[name]
-
-        if size:
-            try:
-                amount = float(size)
-            except ValueError:
-                return False, f"'{size}' no es una distancia"
+        if goal.loop:
+            self._log(EventLog.LEVEL_INFO, f"route '{goal.route_name}' started, cycling")
         else:
-            amount = self._step_mm if linear else self._step_deg
-
-        st = self._state
-        if st is None or not st.allow_jog:
-            return False, "no se permite mover ahora mismo"
-        if linear and amount > self._step_warn:
-            self._log(EventLog.LEVEL_WARN,
-                      f"paso de {amount:.0f} mm: el jog no planifica, asi que el "
-                      "TCP no ira en linea recta")
-
-        msg = JogStep()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = st.active_frame
-        msg.space = espacio
-        value = sign * (amount / 1000.0 if linear
-                        else amount * 0.017453292519943295)
-
-        if campo == "joint":
-            # One joint, by name. Nothing about a joint needs a reference frame
-            # or an inverse kinematics solution, and it is the only way out of a
-            # pose where the cartesian jog has none -- which is why `home` is
-            # not the only answer to an arm parked against a stop.
-            #
-            # SE COMPRUEBA EL LIMITE ANTES DE MANDARLO, y esto arreglo un fallo
-            # que se veia: contra un tope, el jog articular no decia nada -- el
-            # cartesiano al menos falla en la IK y lo cuenta -- y seguir
-            # pulsando mandaba una y otra vez una posicion imposible. El
-            # controlador la aceptaba, no la alcanzaba, y devolvia un fallo de
-            # ejecucion que dejaba la simulacion trabada.
-            #
-            # Los limites son los del URDF, los mismos que usa `joint`. Sin
-            # ellos -- si el URDF no ha llegado todavia -- se manda igual: es
-            # peor mensaje, pero no una mentira sobre hasta donde llega.
-            jog_msg = self._joints
-            if jog_msg is not None and idx < len(jog_msg.position):
-                nombre_junta = jog_msg.name[idx]
-                lim = self._limites.get(nombre_junta)
-                destino = jog_msg.position[idx] + value
-                if lim is not None and not lim[0] <= destino <= lim[1]:
-                    GRADO = 0.017453292519943295
-                    return False, (
-                        f"{nombre_junta} esta en su tope: llega de "
-                        f"{lim[0] / GRADO:.1f} a {lim[1] / GRADO:.1f} grados y "
-                        f"esta en {jog_msg.position[idx] / GRADO:.1f}")
-            deltas = [0.0] * 6
-            deltas[idx] = value
-            msg.joint_delta = deltas
-        else:
-            setattr(msg.linear if campo == "lin" else msg.angular,
-                    ("x", "y", "z")[idx], value)
-
-        if not self._claim("~/ui_action"):
-            return False, "otro periferico tiene el brazo ahora mismo"
-        self._jog_pub.publish(msg)
-        unit = "mm" if linear else "grados"
-        return True, f"{spec} {amount:g} {unit}"
-
-    def _act_set_jog_step(self, source, argument=""):
-        """Set what one press is worth, in mm (or degrees with `deg:`)."""
-        raw = argument.strip().lower()
-        angular = raw.startswith("deg:")
-        raw = raw.split(":", 1)[1] if angular else raw
-        try:
-            value = float(raw)
-        except ValueError:
-            return False, "hace falta un numero (mm, o deg:<grados>)"
-        if value <= 0:
-            return False, "el paso tiene que ser positivo"
-        if angular:
-            self._step_deg = value
-        else:
-            self._step_mm = value
-        return True, f"{value:g} {'grados' if angular else 'mm'}"
-
-    def _act_home(self, source, argument=""):
-        """Volver al origen DESDE EL QUE SE ESTA TRABAJANDO.
-
-        Cual sea ese origen depende del espacio elegido, y las dos formas son
-        distintas de verdad, no una variante de la otra:
-
-          absoluto    los ceros de junta. Es una POSTURA, y va en espacio
-                      articular: sin cinematica inversa y sin ambiguedad.
-          relativo N  el cero que se marco en ese espacio. Es un PUNTO, y va
-                      como meta cartesiana; la herramienta se queda como esta,
-                      porque el cero de trabajo guarda traslacion y nada mas.
-
-        Tiene sentido asi porque "a casa" significa "al sitio desde el que
-        estoy midiendo". Con un espacio relativo puesto, la postura de reposo
-        de la maquina no es el sitio del que cuelgan los numeros que se estan
-        leyendo, y volver ahi seria irse de la pieza.
-
-        OJO A LO QUE SE PIERDE. La version articular era la unica salida de un
-        tope: contra un tope el jog cartesiano deja de funcionar -- la
-        cinematica inversa no tiene solucion vecina, cada incremento se rechaza
-        y el brazo parece congelado sin motivo visible -- y salir de ahi exige
-        un movimiento articular. Con un espacio relativo puesto, HOME ya no lo
-        es. La salida sigue existiendo: `joint jN:0` mueve una junta a un
-        angulo, en espacio articular, y esta en la pantalla al lado de cada
-        junta. Antes de que existiera, quitar esto habria dejado el terminal
-        como unica via.
-        """
-        if not self._goal_cli.server_is_ready():
-            return False, "move_to_position no responde"
-
-        st = self._state
-        relativo = (st is not None
-                    and st.active_work_space != SystemState.WORK_SPACE_ABSOLUTE)
-
-        goal = MoveToPosition.Goal()
-        if not relativo:
-            goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
-            goal.joint_positions = [float(x) for x in self._home]
-            self._goal_cli.send_goal_async(goal)
-            self._log(EventLog.LEVEL_INFO, "yendo a la postura de reposo")
-            return True, "postura de reposo"
-
-        if not st.work_origin_set:
-            return False, (f"el espacio {st.active_work_space} no tiene cero "
-                           "puesto; ponlo con set_zero o cambia a absoluto")
-        goal.target_type = MoveToPosition.Goal.TARGET_POSE
-        goal.coordinates = MoveToPosition.Goal.COORD_CARTESIAN
-        goal.specified = [True, True, True, False, False, False]
-        goal.pose.header.stamp = self.get_clock().now().to_msg()
-        goal.pose.header.frame_id = self._base_frame
-        (goal.pose.pose.position.x, goal.pose.pose.position.y,
-         goal.pose.pose.position.z) = [float(v) for v in st.work_origin]
-        goal.pose.pose.orientation.w = 1.0
-        self._goal_cli.send_goal_async(goal)
-        self._log(EventLog.LEVEL_INFO,
-                  f"yendo al cero del espacio {st.active_work_space}")
-        return True, f"cero del espacio {st.active_work_space}"
-
-    def _act_goto(self, source, argument=""):
-        """Send the arm to a taught point, named `route/point`.
-
-        Only stored waypoints, deliberately: a name is something an operator can
-        pick from a list and a pendant can carry, while raw coordinates are not.
-        Anything needing arbitrary numbers is a jog or a route, both of which
-        already have a way in.
-
-        The route half is required and checked HERE rather than left to fail
-        downstream, because the failure there is silent: the goal is refused,
-        the arm does not move, and nothing says why.
-        """
-        if not argument:
-            return False, "hace falta el punto, en la forma ruta/punto"
-        if "/" not in argument:
-            return False, (f"'{argument}' no dice de que ruta; usa ruta/punto, "
-                           "porque dos rutas pueden tener un punto con ese nombre")
-        if not self._goal_cli.server_is_ready():
-            return False, "move_to_position no responde"
-        goal = MoveToPosition.Goal()
-        goal.target_type = MoveToPosition.Goal.TARGET_WAYPOINT
-        goal.waypoint_name = argument
-        self._goal_cli.send_goal_async(goal)
-        self._log(EventLog.LEVEL_INFO, f"yendo al punto '{argument}'")
-        return True, f"punto '{argument}'"
-
-    def _act_tool(self, source, argument=""):
-        """Work the fitted tool by hand. The argument is the action's name.
-
-        Without this the gripper could only ever move as part of a route, which
-        makes teaching one impossible: an operator has to be able to open the
-        jaws, place the part, and close them before saving the point.
-
-        The vocabulary belongs to the TOOL, not to this node -- `open` and
-        `close` are strings the library declares, and a tool that offers
-        something else offers it by saying so. A probe that only reads declares
-        no actions at all, and is refused here with the list of what it does
-        have rather than failing silently.
-        """
-        if not argument:
-            return False, "hace falta la accion de la herramienta"
-        req = ToolCommand.Request()
-        req.action = argument
-        req.wait_for_completion = True
-        return self._call("tool", req)
-
-    def _act_set_tool(self, source, argument=""):
-        """Fit a tool, or remove the one fitted with an empty argument.
-
-        Not cosmetic: the tool sets the working point every route was taught
-        against, so swapping one changes where every taught point IS. It also
-        changes what the wrist has to hold.
-        """
-        req = SetTool.Request()
-        req.name = argument
-        return self._call("set_tool", req)
+            self._log(EventLog.LEVEL_INFO, f"route '{goal.route_name}' started")
+        return True, f"route '{goal.route_name}'"
 
     def _act_route_edit(self, source, argument=""):
-        """Edit a stored route: `operacion:ruta[:punto[:extra]]`.
+        """Edit a stored route: `operation:route[:point[:extra]]`.
 
-        One action for the eight operations rather than eight actions, because
-        they take the same three arguments in different combinations and a GUI
+        One action for all the operations rather than one each, because they
+        take the same three arguments in different combinations and a GUI
         builds the string from a form either way. Teaching without editing means
         a single bad point costs the whole route.
 
         Examples:
-            borrar:pick:p3          delete a point
-            mover:pick:p3:0         move it to index 0
-            renombrar:pick:p3:base  rename it
-            vaciar:pick             keep the route, drop its points
-            borrar_ruta:pick        delete the route
+            delete:pick:p3          delete a point
+            move:pick:p3:0          move it to index 0
+            rename:pick:p3:base     rename it
+            clear:pick              keep the route, drop its points
+            delete_route:pick       delete the route
+            rename_route:pick:place rename the route
         """
         ops = {
-            "borrar": EditRoute.Request.OP_DELETE_POINT,
-            "mover": EditRoute.Request.OP_MOVE_POINT,
-            "renombrar": EditRoute.Request.OP_RENAME_POINT,
-            "vaciar": EditRoute.Request.OP_CLEAR_ROUTE,
-            "borrar_ruta": EditRoute.Request.OP_DELETE_ROUTE,
-            "renombrar_ruta": EditRoute.Request.OP_RENAME_ROUTE,
+            "delete": EditRoute.Request.OP_DELETE_POINT,
+            "move": EditRoute.Request.OP_MOVE_POINT,
+            "rename": EditRoute.Request.OP_RENAME_POINT,
+            "clear": EditRoute.Request.OP_CLEAR_ROUTE,
+            "delete_route": EditRoute.Request.OP_DELETE_ROUTE,
+            "rename_route": EditRoute.Request.OP_RENAME_ROUTE,
         }
         parts = argument.split(":")
         if len(parts) < 2 or parts[0] not in ops:
-            return False, ("usa operacion:ruta[:punto[:extra]], con operacion en "
+            return False, ("use operation:route[:point[:extra]], with operation one of "
                            + ", ".join(sorted(ops)))
         req = EditRoute.Request()
         req.operation = ops[parts[0]]
@@ -919,7 +658,7 @@ class InputRouter(Node):
         extra = parts[3] if len(parts) > 3 else ""
         if req.operation == EditRoute.Request.OP_MOVE_POINT:
             if not extra.isdigit():
-                return False, "mover necesita el indice destino"
+                return False, "move needs the target index"
             req.new_index = int(extra)
         else:
             req.new_name = extra
@@ -928,10 +667,10 @@ class InputRouter(Node):
     def _act_set_library(self, source, argument=""):
         """Point route_manager at a different route library."""
         if not argument:
-            return False, "hace falta la ruta de la biblioteca"
+            return False, "the library path is missing"
         req = SetLibraryPath.Request()
         req.path = argument
-        req.create = True     # una carpeta nueva es un caso normal, no un error
+        req.create = True     # a new folder is an ordinary case, not an error
         return self._call("library", req)
 
     def _act_play(self, source, argument=""):
@@ -949,47 +688,313 @@ class InputRouter(Node):
         req.command = SetPlayback.Request.CMD_STOP
         return self._call("playback", req)
 
-    def _act_save_point(self, source, argument=""):
-        st = self._state
-        if st is None or st.base_mode != SystemState.MODE_TEACH:
-            return False, "solo se guardan puntos en modo ensenar"
-        # `ruta:punto` re-ensena un punto que ya existe; solo la ruta (o nada)
-        # anade el siguiente. Corregir donde esta un punto es la mitad de
-        # ensenar, y sin nombre no habia forma de apuntar a uno concreto.
-        route, _, point = argument.partition(":")
-        req = SaveWaypoint.Request()
-        req.route_name = route or self._teach_route
-        if point:
-            req.point_name = point
-        else:
-            self._point_n += 1
-            req.point_name = f"p{self._point_n}"
-        req.insert_index = 0xFFFFFFFF          # append
-        ok, why = self._call("save", req)
-        if ok:
-            self._log(EventLog.LEVEL_INFO,
-                      f"punto {req.point_name} guardado en '{req.route_name}'")
-        return ok, why
+    # ------------------------------------------------------------------
+    # Moving
+    # ------------------------------------------------------------------
+    def _act_joint(self, source, argument=""):
+        """Take ONE joint to an angle: `j3:45`, in degrees.
 
-    def _act_frame_next(self, source, argument=""):
+        Not a jog. A jog says how far to move and this says WHERE to go, which
+        is what is needed when the number is known -- a posture off a drawing,
+        a manufacturer's zero -- and counting it out in increments would ask
+        the operator to do the subtraction.
+
+        It goes as a joint goal: no inverse kinematics and no ambiguity. The
+        other five joints stay where they are, read from /joint_states rather
+        than assumed: assuming them would move five joints to place one.
+
+        THE LIMITS ARE CHECKED HERE, and stated. Sending it and letting it fail
+        below gives a refusal with no numbers ("could not plan") when what the
+        operator needs to know is how far they can ask.
+        """
+        raw = argument.strip().lower()
+        name, _, value = raw.partition(":")
+        if not name.startswith("j") or not value:
+            return False, "use j1..j6 and the angle, e.g. j3:45"
+        try:
+            index = int(name[1:])
+        except ValueError:
+            return False, f"'{name}' is not a joint; use j1..j6"
+        try:
+            degrees = float(value)
+        except ValueError:
+            return False, f"'{value}' is not an angle"
+
+        msg = self._joints
+        if msg is None or not msg.name:
+            return False, "joint positions not known yet"
+        if not 1 <= index <= len(msg.name):
+            return False, f"there is no joint {index}; there are {len(msg.name)}"
+
         st = self._state
-        if st is None:
-            return False, "sin estado del sistema"
-        # The list of frames belongs to mode_manager, which is the node that
-        # validates them; asking for the next one it does not have is answered
-        # there rather than guessed here.
-        req = SetReferenceFrame.Request()
-        req.frame_id = ("end_efector" if st.active_frame == "base_link"
-                        else "base_link")
-        return self._call("set_frame", req)
+        if st is None or not st.allow_goal:
+            return False, "moving is not allowed right now"
+
+        target = degrees * DEG
+        joint = msg.name[index - 1]
+        lim = self._limits.get(joint)
+        if lim is not None and not lim[0] <= target <= lim[1]:
+            return False, (f"{joint} reaches from {lim[0] / DEG:.1f} to "
+                           f"{lim[1] / DEG:.1f} degrees; {degrees:.1f} is outside")
+
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position is not answering"
+        positions = list(msg.position)
+        positions[index - 1] = target
+        goal = MoveToPosition.Goal()
+        goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
+        goal.joint_positions = [float(v) for v in positions]
+        self._goal_cli.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO, f"{joint} to {degrees:.1f} degrees")
+        return True, f"{joint} to {degrees:.1f}"
+
+    def _act_jog(self, source, argument=""):
+        """One discrete increment: `+x`, `-z`, `+rx`, `+j3`... optionally `+x:5`.
+
+        The incremental half of jogging, and the one a screen needs: an arrow
+        button is a distance, not a speed. Ask for a millimetre and the arm
+        moves a millimetre -- the IK resolves it exactly the way it resolves a
+        stick increment, because a stick increment IS this with the distance
+        computed from how far the thumb has pushed.
+
+        A jog is a SHORT move, and short is doing work in that sentence. It goes
+        the unplanned way -- one point straight to the controller, no collision
+        checking, interpolated in JOINT space -- which is indistinguishable from
+        a straight line at a millimetre and visibly not one at a hundred. Past
+        jog_step_warn_mm it says so and still does it: the operator is watching,
+        and refusing would be deciding for them. If the tool has to travel in a
+        straight line, that is a route with a LIN segment, not a jog.
+
+        `+x+y` asks for two linear axes in one step (a corner of the d-pad).
+        """
+        # name -> (field, index, is_linear, space)
+        #
+        # The space is IN THE TABLE and not a separate setting because the
+        # axis name already says it: a screen changes system by changing which
+        # buttons it shows, with no extra setting to remember and no state that
+        # can drift out of step with what is on display.
+        CART = JogStep.SPACE_CARTESIAN
+        JNT = JogStep.SPACE_JOINT
+        axes = {
+            "x": ("lin", 0, True, CART), "y": ("lin", 1, True, CART),
+            "z": ("lin", 2, True, CART),
+            "rx": ("ang", 0, False, CART), "ry": ("ang", 1, False, CART),
+            "rz": ("ang", 2, False, CART),
+        }
+        # Curvilinear axes are frozen: three systems in every layer triple each change.
+        for n in range(1, 7):
+            axes[f"j{n}"] = ("joint", n - 1, False, JNT)
+
+        raw = argument.strip().lower()
+        spec, _, size = raw.partition(":")
+
+        # TWO AXES AT ONCE: `+x+y`. Both go in the SAME JogStep -- the message
+        # carries a Vector3 -- because as two requests motion_controller would
+        # discard the second while the first runs, and the arm would move along
+        # one axis with nothing saying so.
+        #
+        # Only between cartesian linear axes. Mixing a joint with an axis, or
+        # two joints, would ask for two moves that share neither space nor
+        # units, and a JogStep has no way to say that.
+        signed = re.findall(r"[+-][a-z0-9]+", spec)
+        if len(signed) > 1:
+            combo = {}
+            for part in signed:
+                sign_i = -1.0 if part[0] == "-" else 1.0
+                name_i = part[1:]
+                if name_i not in ("x", "y", "z"):
+                    return False, f"'{name_i}' cannot be combined; only x, y, z"
+                if name_i in combo:
+                    return False, f"'{name_i}' appears twice"
+                combo[name_i] = sign_i
+            st = self._state
+            if st is None or not st.allow_jog:
+                return False, "moving is not allowed right now"
+            step = float(size) / 1000.0 if size else self._step_mm / 1000.0
+            msg = JogStep()
+            msg.header.stamp = self.get_clock().now().to_msg()
+            msg.header.frame_id = st.active_frame
+            msg.space = JogStep.SPACE_CARTESIAN
+            for name_i, sign_i in combo.items():
+                setattr(msg.linear, name_i, sign_i * step)
+            if not self._claim("~/ui_action"):
+                return False, "another peripheral holds the arm right now"
+            self._jog_pub.publish(msg)
+            return True, f"{spec} {step * 1000:g} mm"
+
+        sign = -1.0 if spec.startswith("-") else 1.0
+        name = spec.lstrip("+-")
+        if name not in axes:
+            return False, ("use +/- followed by x y z (mm), rx ry rz (degrees) "
+                           "or j1..j6 (degrees of one joint)")
+        field, idx, linear, space = axes[name]
+
+        if size:
+            try:
+                amount = float(size)
+            except ValueError:
+                return False, f"'{size}' is not a distance"
+        else:
+            amount = self._step_mm if linear else self._step_deg
+
+        st = self._state
+        if st is None or not st.allow_jog:
+            return False, "moving is not allowed right now"
+        if linear and amount > self._step_warn:
+            self._log(EventLog.LEVEL_WARN,
+                      f"{amount:.0f} mm step: a jog does not plan, so the TCP "
+                      "will not travel in a straight line")
+
+        msg = JogStep()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = st.active_frame
+        msg.space = space
+        value = sign * (amount / 1000.0 if linear else amount * DEG)
+
+        if field == "joint":
+            # One joint, by name. Nothing about a joint needs a reference frame
+            # or an inverse kinematics solution, and it is the only way out of a
+            # pose where the cartesian jog has none -- which is why `home` is
+            # not the only answer to an arm parked against a stop.
+            #
+            # THE LIMIT IS CHECKED BEFORE SENDING. Against a stop the cartesian
+            # jog at least fails in the IK and says so; a joint jog sent
+            # anyway is a position the controller accepts, never reaches, and
+            # answers with an execution failure that leaves the simulation
+            # stuck, once per press.
+            #
+            # The limits are the URDF's, the same ones `joint` uses. Without
+            # them -- the URDF has not arrived yet -- the step goes anyway: a
+            # worse message, but not a lie about how far the joint reaches.
+            joints = self._joints
+            if joints is not None and idx < len(joints.position):
+                joint = joints.name[idx]
+                lim = self._limits.get(joint)
+                target = joints.position[idx] + value
+                if lim is not None and not lim[0] <= target <= lim[1]:
+                    return False, (
+                        f"{joint} is at its limit: it reaches from "
+                        f"{lim[0] / DEG:.1f} to {lim[1] / DEG:.1f} degrees and "
+                        f"is at {joints.position[idx] / DEG:.1f}")
+            deltas = [0.0] * 6
+            deltas[idx] = value
+            msg.joint_delta = deltas
+        else:
+            setattr(msg.linear if field == "lin" else msg.angular,
+                    ("x", "y", "z")[idx], value)
+
+        if not self._claim("~/ui_action"):
+            return False, "another peripheral holds the arm right now"
+        self._jog_pub.publish(msg)
+        unit = "mm" if linear else "degrees"
+        return True, f"{spec} {amount:g} {unit}"
+
+    def _act_set_jog_step(self, source, argument=""):
+        """Set what one press is worth, in mm (or degrees with `deg:`)."""
+        raw = argument.strip().lower()
+        angular = raw.startswith("deg:")
+        raw = raw.split(":", 1)[1] if angular else raw
+        try:
+            value = float(raw)
+        except ValueError:
+            return False, "a number is needed (mm, or deg:<degrees>)"
+        if value <= 0:
+            return False, "the step must be positive"
+        if angular:
+            self._step_deg = value
+        else:
+            self._step_mm = value
+        return True, f"{value:g} {'degrees' if angular else 'mm'}"
+
+    def _act_home(self, source, argument=""):
+        """Go back to the origin THE OPERATOR IS WORKING FROM.
+
+        Which origin that is depends on the work space selected, and the two
+        cases are really different, not a variant of one another:
+
+          absolute    the joint zeros. A POSTURE, sent in joint space: no
+                      inverse kinematics and no ambiguity.
+          space N     the zero marked in that space. A POINT, sent as a
+                      cartesian goal; the tool keeps its orientation, because
+                      a work zero stores translation and nothing else.
+
+        It makes sense this way because "home" means "the place I am measuring
+        from". With a relative space selected, the machine's rest posture is
+        not where the numbers on screen hang from, and going there would be
+        leaving the part.
+
+        WHAT THIS COSTS. The joint home is a way out of a stop: against one
+        the cartesian jog stops working -- the inverse kinematics has no
+        neighbouring solution, every increment is refused and the arm looks
+        frozen for no visible reason -- and getting out takes a joint move.
+        With a relative space selected, HOME is not that move. `joint jN:0` is:
+        it takes one joint to an angle in joint space, and the screen has it
+        next to every joint.
+        """
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position is not answering"
+
+        st = self._state
+        relative = (st is not None
+                    and st.active_work_space != SystemState.WORK_SPACE_ABSOLUTE)
+
+        goal = MoveToPosition.Goal()
+        if not relative:
+            goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
+            goal.joint_positions = [float(x) for x in self._home]
+            self._goal_cli.send_goal_async(goal)
+            self._log(EventLog.LEVEL_INFO, "going to the rest pose")
+            return True, "rest pose"
+
+        if not st.work_origin_set:
+            return False, (f"work space {st.active_work_space} has no zero set; "
+                           "set it with set_zero or switch to abs")
+        goal.target_type = MoveToPosition.Goal.TARGET_POSE
+        goal.coordinates = MoveToPosition.Goal.COORD_CARTESIAN
+        goal.specified = [True, True, True, False, False, False]
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.header.frame_id = self._base_frame
+        (goal.pose.pose.position.x, goal.pose.pose.position.y,
+         goal.pose.pose.position.z) = [float(v) for v in st.work_origin]
+        goal.pose.pose.orientation.w = 1.0
+        self._goal_cli.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO,
+                  f"going to the zero of work space {st.active_work_space}")
+        return True, f"zero of work space {st.active_work_space}"
+
+    def _act_goto(self, source, argument=""):
+        """Send the arm to a taught point, named `route/point`.
+
+        Only stored waypoints, deliberately: a name is something an operator can
+        pick from a list and a pendant can carry, while raw coordinates are not.
+        Arbitrary numbers are what `move` is for.
+
+        The route half is required and checked HERE rather than left to fail
+        downstream, because the failure there is silent: the goal is refused,
+        the arm does not move, and nothing says why.
+        """
+        if not argument:
+            return False, "the point is missing, as route/point"
+        if "/" not in argument:
+            return False, (f"'{argument}' does not say which route; use route/point, "
+                           "because two routes can have a point with that name")
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position is not answering"
+        goal = MoveToPosition.Goal()
+        goal.target_type = MoveToPosition.Goal.TARGET_WAYPOINT
+        goal.waypoint_name = argument
+        self._goal_cli.send_goal_async(goal)
+        self._log(EventLog.LEVEL_INFO, f"going to point '{argument}'")
+        return True, f"point '{argument}'"
 
     def _act_move(self, source, argument=""):
         """Go to a point written as numbers, in the system it was thought in.
 
-            move cart:100,200,300            mm, absolute in the active frame
+            move cart:100,200,300            mm, in the active frame and work space
             move cart:100,200,300;rpy:0,90,0 and hold the tool like this
             move cart:100,200,300;lin        straight line instead of the
                                              default free path
+            move cart:150,,                  only X; the empty fields are not asked for
 
         WHY THIS EXISTS ALONGSIDE `goto`. `goto` reaches a point somebody taught
         and named, which is what a pendant and a route need. This one reaches a
@@ -1004,137 +1009,125 @@ class InputRouter(Node):
         screen means the same as a number typed in a terminal.
 
         WITHOUT `rpy:` THE TOOL IS LEFT AS IT IS, which is what three numbers
-        mean. It is not a default chosen here: the goal carries has_orientation
-        and motion_controller applies the same rule a taught point gets.
+        mean. It is not a default chosen here: the goal carries `specified` and
+        motion_controller applies the same rule a taught point gets.
 
-        There is no CIRC. An arc needs a third point to pass through, and a
-        single destination has nowhere to put one -- that is a route with a CIRC
-        segment, and route_manager already models it.
+        There is no CIRC: the arc is frozen, because from the rest posture the
+        wrist is singular and no arc leaves it.
         """
-        SISTEMAS = {"cart": MoveToPosition.Goal.COORD_CARTESIAN}
-        # Que componentes son angulos, por sistema. Sin esto, un phi en grados
-        # llegaria abajo como si fueran metros y el brazo se iria a otro sitio
-        # sin que nada avisara.
-        ANGULARES = {"cart": ()}
+        SYSTEMS = {"cart": MoveToPosition.Goal.COORD_CARTESIAN}
+        # Which components are angles, per system. Without this an angle in
+        # degrees would arrive below as metres and the arm would go somewhere
+        # else with nothing warning.
+        ANGULAR = {"cart": ()}
 
-        trozos = [t.strip() for t in argument.strip().lower().split(";") if t.strip()]
-        if not trozos:
-            return False, ("hace falta el punto, p.ej. move cart:100,200,300 "
-                           "(en mm)")
+        chunks = [t.strip() for t in argument.strip().lower().split(";") if t.strip()]
+        if not chunks:
+            return False, "the point is missing, e.g. move cart:100,200,300 (in mm)"
 
-        sistema, _, crudo = trozos[0].partition(":")
-        if sistema not in SISTEMAS:
+        system, _, raw = chunks[0].partition(":")
+        if system not in SYSTEMS:
             # cyl and sph are frozen with the rest of the curvilinear systems.
-            return False, f"'{sistema}' no es un sistema; hoy solo cart"
-        # UNA CASILLA VACIA NO ES UN ERROR: es "esa no la pido". `cart:150,,`
-        # dice donde tiene que quedar la X y no dice nada de las otras dos.
-        # Cuantas mas se rellenan mas restringido queda el movimiento, y las
-        # tres es el punto de siempre.
-        piezas = crudo.split(",")
-        if len(piezas) != 3:
-            return False, f"hacen falta tres huecos, no {len(piezas)}"
+            return False, f"'{system}' is not a coordinate system; only cart is supported"
+        # AN EMPTY FIELD IS NOT AN ERROR: it means "not asked for". `cart:150,,`
+        # says where X has to end up and says nothing about the other two. The
+        # more fields are filled, the more constrained the move, and all three
+        # is the ordinary point.
+        fields = raw.split(",")
+        if len(fields) != 3:
+            return False, f"three fields are needed, not {len(fields)}"
         nums = []
-        for pieza in piezas:
-            suelto = pieza.strip()
-            if not suelto:
+        for f in fields:
+            text = f.strip()
+            if not text:
                 nums.append(None)
                 continue
             try:
-                nums.append(float(suelto))
+                nums.append(float(text))
             except ValueError:
-                return False, f"'{suelto}' no es un numero"
+                return False, f"'{text}' is not a number"
 
         rpy = None
-        camino = MoveToPosition.Goal.PATH_PTP
-        arco = None
-        horario = False
-        for extra in trozos[1:]:
-            if extra in ("cw", "horario"):
-                horario = True
-            elif extra in ("ccw", "antihorario"):
-                horario = False
-            elif extra in ("lin", "recto"):
-                camino = MoveToPosition.Goal.PATH_LIN
+        path = MoveToPosition.Goal.PATH_PTP
+        for extra in chunks[1:]:
+            if extra in ("cw", "ccw"):
+                # They only qualify an arc; the circ: that comes with them is
+                # what gets refused, with its reason.
+                continue
+            elif extra == "lin":
+                path = MoveToPosition.Goal.PATH_LIN
             elif extra in ("ptp", "rapid"):
-                camino = MoveToPosition.Goal.PATH_PTP
+                path = MoveToPosition.Goal.PATH_PTP
             elif extra.startswith("circ:"):
                 # Frozen: from the rest posture the wrist is singular and no arc leaves it.
-                return False, "el arco esta congelado; usa ptp o lin"
+                return False, "the arc is frozen; use ptp or lin"
             elif extra.startswith("rpy:"):
-                trozos_rpy = extra[4:].split(",")
-                if len(trozos_rpy) != 3:
-                    return False, "rpy pide tres huecos, en grados"
+                rpy_fields = extra[4:].split(",")
+                if len(rpy_fields) != 3:
+                    return False, "rpy takes three fields, in degrees"
                 rpy = []
-                for t in trozos_rpy:
-                    suelto = t.strip()
-                    if not suelto:
+                for t in rpy_fields:
+                    text = t.strip()
+                    if not text:
                         rpy.append(None)
                         continue
                     try:
-                        rpy.append(float(suelto))
+                        rpy.append(float(text))
                     except ValueError:
-                        return False, f"'{suelto}' no es un angulo"
+                        return False, f"'{text}' is not an angle"
             else:
-                return False, (f"no se que es '{extra}'; usa rpy:, lin, ptp, "
-                               "circ:barrido,angulo, cw o ccw")
+                return False, f"unknown option '{extra}'; use rpy:, lin or ptp"
 
         st = self._state
         if st is None or not st.allow_goal:
-            return False, "no se permite mover ahora mismo"
+            return False, "moving is not allowed right now"
         if not self._goal_cli.server_is_ready():
-            return False, "move_to_position no responde"
+            return False, "move_to_position is not answering"
 
         if rpy is None:
             rpy = [None, None, None]
-        mascara = [v is not None for v in nums] + [v is not None for v in rpy]
-        if not any(mascara):
-            return False, "no has pedido ninguna coordenada"
+        mask = [v is not None for v in nums] + [v is not None for v in rpy]
+        if not any(mask):
+            return False, "no coordinate was given"
 
-        GRADO = 0.017453292519943295
-        angulares = ANGULARES[sistema]
-        # Lo que no se pidio va a cero y no se mira: la mascara dice cuales
-        # valen, y motion_controller rellena el resto con donde esta el brazo.
-        valores = [0.0 if n is None else (n * GRADO if i in angulares else n / 1000.0)
-                   for i, n in enumerate(nums)]
+        angular = ANGULAR[system]
+        # What was not asked for goes as zero and is not looked at: the mask
+        # says which count, and motion_controller fills the rest with where the
+        # arm is.
+        values = [0.0 if n is None else (n * DEG if i in angular else n / 1000.0)
+                  for i, n in enumerate(nums)]
 
         goal = MoveToPosition.Goal()
         goal.target_type = MoveToPosition.Goal.TARGET_POSE
-        goal.coordinates = SISTEMAS[sistema]
-        goal.path_type = camino
-        if arco is not None:
-            goal.arc_sweep = arco[0] * GRADO
-            goal.arc_tilt = abs(arco[1]) * GRADO
-            goal.arc_clockwise = horario
+        goal.coordinates = SYSTEMS[system]
+        goal.path_type = path
         goal.pose.header.stamp = self.get_clock().now().to_msg()
         goal.pose.header.frame_id = st.active_frame
 
-        # SE SUMA EL ORIGEN DEL ESPACIO ACTIVO. Los numeros se escriben en el
-        # mismo espacio en el que se leen, que es lo unico que un operador puede
-        # dar por supuesto: si la pantalla dice 100 y escribir 100 llevase a
-        # otro sitio, la pantalla estaria mintiendo.
-        #
-        # Antes esto no se hacia y el hueco estaba anotado en el propio mensaje:
-        # "Motion does NOT use this yet". La regla que pedia -- refuse rather
-        # than silently fall back to absolute -- es la de aqui abajo.
+        # THE ORIGIN OF THE ACTIVE WORK SPACE IS ADDED. Numbers are written in
+        # the same space they are read in, which is the one thing an operator
+        # can take for granted: if the screen says 100 and typing 100 went
+        # somewhere else, the screen would be lying. A space with no zero set
+        # is refused rather than silently taken as absolute.
         if not st.work_origin_set:
-            return False, ("el espacio de trabajo elegido no tiene cero "
-                           "puesto; ponlo con set_zero o cambia a absoluto")
-        # El origen se le suma SOLO a lo que se pidio. A un hueco vacio
-        # sumarle el origen lo convertiria en una peticion de ir al cero del
-        # espacio, que es justo lo contrario de no haber dicho nada.
-        valores = [v + o if m else v
-                   for v, o, m in zip(valores, st.work_origin, mascara[:3])]
+            return False, ("the selected work space has no zero set; "
+                           "set it with set_zero or switch to abs")
+        # The origin is added ONLY to what was asked for. Adding it to an empty
+        # field would turn it into a request to go to the space's zero, the
+        # opposite of having said nothing.
+        values = [v + o if m else v
+                  for v, o, m in zip(values, st.work_origin, mask[:3])]
 
         (goal.pose.pose.position.x, goal.pose.pose.position.y,
-         goal.pose.pose.position.z) = valores
+         goal.pose.pose.position.z) = values
 
-        goal.specified = mascara
-        # El cuaternion se arma con lo que haya; los angulos que no se pidieron
-        # entran como cero y motion_controller los sustituye por los de ahora
-        # antes de resolver nada. Aqui no se puede hacer mejor: este nodo no
-        # sabe como esta el brazo, y preguntarselo a TF seria una segunda fuente
-        # de la misma verdad.
-        qx, qy, qz, qw = rpy_to_quat(*[0.0 if a is None else a * GRADO
+        goal.specified = mask
+        # The quaternion is built from what there is; the angles not asked for
+        # go in as zero and motion_controller replaces them with the current
+        # ones before solving anything. It cannot be done better here: this
+        # node does not know the arm's orientation, and asking TF would be a
+        # second source of the same truth.
+        qx, qy, qz, qw = rpy_to_quat(*[0.0 if a is None else a * DEG
                                        for a in rpy])
         goal.pose.pose.orientation.x = qx
         goal.pose.pose.orientation.y = qy
@@ -1142,27 +1135,51 @@ class InputRouter(Node):
         goal.pose.pose.orientation.w = qw
 
         self._goal_cli.send_goal_async(goal)
-        como = {MoveToPosition.Goal.PATH_LIN: "en linea recta",
-                MoveToPosition.Goal.PATH_CIRC: "por un arco",
-                }.get(camino, "por el camino libre")
-        self._log(EventLog.LEVEL_INFO,
-                  f"yendo a {sistema} {crudo} {como}")
-        return True, f"{sistema} {crudo}"
+        if path == MoveToPosition.Goal.PATH_LIN:
+            self._log(EventLog.LEVEL_INFO,
+                      f"going to {system} {raw} in a straight line")
+        else:
+            self._log(EventLog.LEVEL_INFO,
+                      f"going to {system} {raw} by the free path")
+        return True, f"{system} {raw}"
 
-    def _act_set_frame(self, source, argument=""):
-        """Pick the reference frame by name.
+    # ------------------------------------------------------------------
+    # The tool
+    # ------------------------------------------------------------------
+    def _act_tool(self, source, argument=""):
+        """Work the fitted tool by hand. The argument is the action's name.
 
-        The cycling versions suit a thumb; a dropdown wants to say which. Both
-        exist because the pendant and the GUI are different shapes of the same
-        control, not because one replaced the other.
+        Without this the gripper could only ever move as part of a route, which
+        makes teaching one impossible: an operator has to be able to open the
+        jaws, place the part, and close them before saving the point.
+
+        The vocabulary belongs to the TOOL, not to this node -- `open` and
+        `close` are strings the library declares, and a tool that offers
+        something else offers it by saying so. A probe that only reads declares
+        no actions at all, and is refused by tool_manager with the list of what
+        it does have rather than failing silently.
         """
         if not argument:
-            return False, "hace falta el nombre del marco"
-        req = SetReferenceFrame.Request()
-        req.frame_id = argument
-        return self._call("set_frame", req)
+            return False, "the tool action is missing"
+        req = ToolCommand.Request()
+        req.action = argument
+        req.wait_for_completion = True
+        return self._call("tool", req)
 
-    # --- the port ---
+    def _act_set_tool(self, source, argument=""):
+        """Fit a tool, or remove the one fitted with an empty argument.
+
+        Not cosmetic: the tool sets the working point every route was taught
+        against, so swapping one changes where every taught point IS. It also
+        changes what the wrist has to hold.
+        """
+        req = SetTool.Request()
+        req.name = argument
+        return self._call("set_tool", req)
+
+    # ------------------------------------------------------------------
+    # The port
+    # ------------------------------------------------------------------
     def _act_connect(self, source, argument=""):
         """Open a port: `sim`, or `sim arm_world_cubo.sdf`.
 
@@ -1175,18 +1192,18 @@ class InputRouter(Node):
         nothing, and link_manager is who refuses (a port already open, a port
         not available on this machine, an option that does not exist). It
         also writes the refusal to /ui/event_log itself, once, so _call does
-        not repeat it (SE_REGISTRAN_SOLOS).
+        not repeat it (SELF_LOGGING_CLIENTS).
         """
-        partes = argument.split(None, 1)
-        if not partes:
-            return False, "hace falta el puerto: " + ", ".join(PUERTO_DE)
-        modo = partes[0]
-        opcion = partes[1] if len(partes) > 1 else ""
-        if modo.lower() not in PUERTO_DE:
-            return False, f"puerto desconocido: {modo}"
+        parts = argument.split(None, 1)
+        if not parts:
+            return False, f"the port is missing: {', '.join(PORT_BY_WORD)}"
+        port_word = parts[0]
+        option = parts[1] if len(parts) > 1 else ""
+        if port_word.lower() not in PORT_BY_WORD:
+            return False, f"unknown port: {port_word}"
         req = SetPort.Request()
-        req.port = PUERTO_DE[modo.lower()]
-        req.option = opcion.strip()
+        req.port = PORT_BY_WORD[port_word.lower()]
+        req.option = option.strip()
         return self._call("link_set_port", req)
 
     def _act_disconnect(self, source, argument=""):
@@ -1204,11 +1221,11 @@ class InputRouter(Node):
         whatever that port's second row lists. link_manager republishes
         /link_state only if the list changed.
         """
-        modo = argument.strip() or "sim"
-        if modo.lower() not in PUERTO_DE:
-            return False, f"puerto desconocido: {modo}"
+        port_word = argument.strip() or "sim"
+        if port_word.lower() not in PORT_BY_WORD:
+            return False, f"unknown port: {port_word}"
         req = SetPort.Request()
-        req.port = PUERTO_DE[modo.lower()]
+        req.port = PORT_BY_WORD[port_word.lower()]
         return self._call("link_rescan", req)
 
 

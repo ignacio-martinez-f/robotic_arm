@@ -45,17 +45,17 @@ uint8 MODE_UNREACHABLE=8 # the last goal could not be reached: a short hold,
                          # while it is being read -- so three clicks in a row do
                          # not stack three goals before the first is seen.
                          #
-                         # NO ES DECORACION. Durante este rato no se autoriza
-                         # nada -- ni jog ni metas ni rutas -- y por eso es un
-                         # estado y no un cartel que pinte la pantalla: si la
-                         # ventana dijera "llego" mientras el sistema sigue
-                         # aceptando ordenes, estaria mintiendo sobre lo unico
-                         # que importa saber antes de tocar un boton.
+                         # NOT DECORATION. Nothing is authorised during this
+                         # hold -- no jog, no goal, no route -- and that is
+                         # why it is a state and not a sign painted on the
+                         # screen: a window saying "arrived" while the system
+                         # still takes orders would be lying about the one
+                         # thing that matters before touching a button.
                          #
-                         # Existe porque el final de un movimiento y el reposo
-                         # se confundian: el brazo pasaba de MOVIENDO a REPOSO
-                         # en un cuadro, y no habia forma de ver que la meta se
-                         # habia alcanzado en vez de cancelado.
+                         # It exists because the end of a move and rest look
+                         # alike: the arm would go from MOVING to IDLE in one
+                         # frame, with no way to see that the goal was reached
+                         # rather than cancelled.
 uint8 MODE_NO_PORT=9     # nobody has chosen a port. Nothing is missing and
                          # nothing has gone wrong: what is left to do is to
                          # choose one and press Open. Grey on the screen.
@@ -102,7 +102,8 @@ uint8 base_mode
 # simply raise it again on the next check.
 
 # ---------------- Alarm code ----------------
-# Meaningful only while mode is MODE_ALARM.
+# Meaningful while it is not ALARM_NONE. A blocking severity puts mode in
+# MODE_ALARM; a NOTICE carries its cause with the mode unchanged.
 #
 # Numbered like a GRBL alarm, and for the same reason: an operator staring at a
 # stopped machine needs to know WHICH fault it is and WHAT TO DO about it, not
@@ -174,10 +175,10 @@ uint8 SEVERITY_DEENERGISE=3  # power removed, rearm required     (cat. 0)
 uint8 alarm_severity
 
 string alarm_detail             # what happened THIS time: the joint and angle,
-                                # the route and point. Already localised.
+                                # the route and point. In English.
 string alarm_action             # what the operator has to do before it clears.
-                                # Carried rather than looked up in the GUI, so
-                                # the two can never fall out of step.
+                                # In English. Carried rather than looked up in
+                                # the GUI, so the two can never fall out of step.
 
 # ---------------- Authorised input source ----------------
 # WHAT IT CARRIES TODAY: the kind of source the current state implies, looked up
@@ -186,7 +187,7 @@ string alarm_action             # what the operator has to do before it clears.
 # SOURCE_GUI, and SOURCE_JOY is emitted by nobody in the workspace.
 #
 # It is NOT the arbitration between the pendant and the GUI. That one exists and
-# works, but it lives in input_router._owner -- last active source wins, and
+# works, but it lives in input_router._holder -- last active source wins, and
 # holds the arm for owner_hold after the last step -- and it never leaves that
 # node, which is also the only node that can see which peripheral is being
 # touched. Nor could this field carry it as things stand: TriggerAction has no
@@ -234,7 +235,7 @@ bool motion_active        # a goal or route is executing
 # THE LATCH IS ITS OWN STATE, not a function of the two flags below. Either
 # source raises it and only `rearm` lowers it, so the ordinary state of a stop
 # somebody has already untwisted is hw false, sw false, LATCHED TRUE, mode
-# ESTOP, "boton liberado; rearma para continuar". Whoever recomputes hw||sw
+# ESTOP, "button released; rearm to continue". Whoever recomputes hw||sw
 # from here reads "safe" in exactly the state that demands a rearm. Releasing
 # the mushroom does not restart the arm because a mushroom is often released by
 # whoever is closest, not by whoever knows why it was hit.
@@ -256,15 +257,15 @@ bool estop_sw             # asked for from the GUI or the pendant. Those two are
                           # only distinction that matters is whether clearing it
                           # needs somebody to walk to the machine.
 
-# Note for whoever writes system_watchdog: a virtual estop is commanded by
-# watching estop_sw here, not by a service. And what the arm REPORTS is the
+# For system_watchdog: a virtual estop is commanded by watching estop_sw
+# here, not by a service. And what the arm REPORTS is the
 # truth about the drivers -- do not assume the order arrived. Which joints
 # de-energise is firmware policy and must never travel as a ROS message: J2 and
 # J3 hold the arm against gravity, and a stale config that dropped them would
 # turn a safety stop into a fall.
 bool link_ok              # the bridge to the arm is alive (system_watchdog)
 string active_frame       # reference frame for jog and cartesian goals
-string status_message     # short human-readable reason, for the GUI header
+string status_message     # short reason for the GUI header, in English
 
 # THE WORK ORIGIN, the machine's equivalent of a CNC work offset.
 #
@@ -281,40 +282,43 @@ string status_message     # short human-readable reason, for the GUI header
 # and a heavier one: it changes what a jog along +X means, so it belongs with
 # the jog panel and not with a readout.
 #
-# Motion does NOT use this yet -- for now it only changes what is displayed.
-# Whoever wires goals to it must decide what a relative goal means while the
-# origin is unset, and must refuse rather than silently fall back to absolute.
-# HAY VARIOS, como los G54..G59 de una fresadora, mas el absoluto. Uno solo
-# obligaba a volver a marcar cada vez que se cambia de pieza o de cara, y quien
-# tiene que volver a marcar acaba no marcando.
-uint8 WORK_SPACE_ABSOLUTE=0   # el cero de la maquina, que no se marca
-uint8 WORK_SPACES=3           # cuantos relativos hay
-                              # ATADA A work_space_set, al final del mensaje:
-                              # ese bool[N] lleva el 3 escrito a mano porque un
-                              # .msg no sabe multiplicar. Suben juntas o no
-                              # sube ninguna: subir solo esta deja un espacio
-                              # que se puede seleccionar y cuyo "marcado" no
-                              # cabe en el array, y la pantalla leeria fuera.
-uint8 active_work_space       # 0 = absoluto, 1..WORK_SPACES = relativo N
-
-# EL CERO MAQUINA: donde cae la punta con las juntas en su cero. Es el origen
-# del espacio absoluto, y no es el origen de base_link: base_link esta en el eje
-# de la cintura, dentro de la maquina, y no es un sitio al que el brazo pueda ir.
-# El cero maquina si -- se llega pulsando HOME -- y por eso es el que sirve de
-# referencia, igual que en una fresadora.
-float64[3] machine_origin      # x, y, z en base_link                       [m]
-
-# El origen del espacio ACTIVO, ya elegido, para que quien haga cuentas no
-# tenga que indexar nada ni saber cuantos hay. Con el absoluto activo es el
-# cero maquina; con un relativo, el que se marco en el.
-float64[3] work_origin        # x, y, z del cero activo, en base_link      [m]
-bool work_origin_set          # si el espacio ACTIVO tiene cero marcado
-
-# Cuales de los relativos estan marcados, para que una pantalla pueda ensenar
-# que el 2 esta vacio sin tener que elegirlo para averiguarlo. Indexado desde
-# 0 = relativo 1: el absoluto no cabe aqui porque no se marca.
+# Motion reads it through input_router: a relative goal is written in the
+# active space and the origin is added to it; with the active origin unset
+# the goal is refused rather than silently sent as absolute.
 #
-# EL 3 ES WORK_SPACES, copiado a mano: el tamano de un array de .msg no admite
-# una constante. Si cambia alla arriba tiene que cambiar aqui en el mismo
-# cambio, porque nada lo comprueba ni en compilacion ni en ejecucion.
+# THERE ARE SEVERAL, like a milling machine's G54..G59, plus the absolute
+# one. A single one would mean marking again every time the part or the face
+# changes, and whoever has to mark again ends up not marking.
+uint8 WORK_SPACE_ABSOLUTE=0   # the machine zero, which is never marked
+uint8 WORK_SPACES=3           # how many relative ones there are
+                              # TIED TO work_space_set, at the end of the
+                              # message: that bool[N] carries the 3 written by
+                              # hand because a .msg cannot do arithmetic. They
+                              # go up together or not at all: raising only
+                              # this one leaves a space that can be selected
+                              # and whose "marked" flag does not fit in the
+                              # array, and the screen would read past its end.
+uint8 active_work_space       # 0 = absolute, 1..WORK_SPACES = relative N
+
+# THE MACHINE ZERO: where the tip lands with every joint at its zero. It is the
+# origin of the absolute space, and it is not the origin of base_link:
+# base_link sits on the waist axis, inside the machine, and is not a place the
+# arm can go. The machine zero is -- HOME takes the arm there -- and that is
+# why it is the reference, as on a milling machine.
+float64[3] machine_origin      # x, y, z in base_link                       [m]
+
+# The origin of the ACTIVE space, already chosen, so whoever does the sums
+# does not have to index anything or know how many there are. With the
+# absolute space active it is the machine zero; with a relative one, the zero
+# marked in it.
+float64[3] work_origin        # x, y, z of the active zero, in base_link   [m]
+bool work_origin_set          # whether the ACTIVE space has a zero marked
+
+# Which of the relative spaces are marked, so a screen can show that number 2
+# is empty without selecting it to find out. Indexed from 0 = relative 1: the
+# absolute space has no slot because it is never marked.
+#
+# THE 3 IS WORK_SPACES, copied by hand: the size of a .msg array cannot be a
+# constant. If it changes up there it has to change here in the same edit,
+# because nothing checks it, neither at build time nor at run time.
 bool[3] work_space_set

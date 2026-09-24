@@ -7,69 +7,75 @@ Everything else reports; this judges; mode_manager is told.
 WHY THE JUDGING IS HERE AND NOT IN THE NODES
   A node that raised its own alarms would be setting policy from inside the
   thing being watched, and a single bad reading would stop the arm. Symptoms
-  arrive on /node_heartbeat, get debounced against a count, and only then become
-  an alarm. A false alarm is not a harmless conservative choice: it leaves an
-  operator with a machine that will not move and no fault to find.
+  arrive on /node_heartbeat, get debounced against a count, and only then
+  become an alarm. A false alarm is not a harmless conservative choice: it
+  leaves an operator with a machine that will not move and no fault to find.
 
 WHY IT WATCHES HEARTBEATS AT ALL
   There is no other way to tell an idle node from a wedged one. Both are alive
   in `ps`, both hold their topics open, and a node that has stopped servicing
-  anything looks exactly like a node with nothing to do. route_manager has done
-  precisely that -- alive, burning a core, answering nothing -- and a caller
-  that fires and forgets read the silence as success. When a node's executor
-  stops turning, the timer behind its heartbeat stops too, and the silence is
-  the signal.
+  anything looks exactly like a node with nothing to do: alive, burning a
+  core, answering nothing, while a caller that fires and forgets reads the
+  silence as success. When a node's executor stops turning, the timer behind
+  its heartbeat stops too, and the silence is the signal.
 
-WHAT IT PUBLISHES, AND WHAT IT DELIBERATELY DOES NOT
+WHAT IT READS
+  /node_heartbeat, /joint_states, /system_state (estop_sw, latched),
+  /arm_fault (what the arm says about itself) and /link_state (latched, to
+  see the phase LEAVE CONNECTED).
+
+WHAT IT PUBLISHES
   /link_ok says the arm is reachable. In simulation the arm's stand-in is the
   simulator, so it means /joint_states is arriving. mode_manager gates every
-  motion on it, which is why the whole system has been running with
-  require_link_for_motion:=false until this node existed.
+  motion on it (require_link_for_motion) and link_manager waits for it.
 
-  /estop_button carries the state of the PHYSICAL button. What differs between
-  the bench and the simulator is only who drives it: the firmware bridge on the
-  real arm, and here a service, so the whole ISO 13850 sequence can be shown
-  without a mushroom to twist -- press, watch rearm be refused, release, rearm.
+  /estop_button carries the state of the PHYSICAL button, latched and ON
+  CHANGE, never on a timer: a node repeating "not pressed" twice a second
+  would be asserting something it cannot know, and would fight anything else
+  driving the topic. Silence means nobody has said otherwise.
 
-  It is published ON CHANGE, never on a timer. A node repeating "not pressed"
-  twice a second would be asserting something it cannot know, and would fight
-  anything else driving the topic. Silence means nobody has said otherwise.
+  /active_alarms, latched: everything that is wrong right now, not only the
+  alarm raised. /ui/event_log and /node_heartbeat, like every node.
 
-  simulated_estop_button is the seam, and it is the whole difference between the
-  two: true here, false with real hardware, where the firmware drives the topic
-  and no service may fake it. Faking an ENGAGE is harmless; faking a RELEASE
-  would clear a physical latch from software, which is the one thing the
-  protocol exists to prevent. See mode_manager's README.
+WHAT IT SERVES
+  ~/expect_restart: whoever is about to restart nodes on purpose says so
+  first, and a node that goes quiet inside that window is not an alarm.
 
-WHAT IT FORGETS WHEN THE ARM GOES, AND WHAT IT DOES NOT
-  What the arm said about itself belongs to the connection it was said over
-  (D16: one connection is one session). It reads /link_state, latched like
-  mode_manager, and the moment the phase LEAVES CONNECTED it drops the last
-  /arm_fault and the last joint positions. Without that a lost encoder
-  reported before Close stayed in /active_alarms for ever -- "1 activa(s)" in
-  SIN PUERTO and the same fault again on reconnecting, from a port that no
-  longer said it (E-05). A real arm that still has the fault reports it again
-  when it comes back, and that is the one that counts (D5).
+  ~/simulate_estop_button and ~/simulate_arm_fault, the seams. What differs
+  between the bench and the simulator is only who drives the button and the
+  faults: the firmware bridge on the real arm, and here a service, so the
+  whole ISO 13850 sequence can be shown without a mushroom to twist -- press,
+  watch rearm be refused, release, rearm. simulated_estop_button is the whole
+  difference: true here, false with real hardware, where the firmware drives
+  the topic and no service may fake it. Faking an ENGAGE is harmless; faking
+  a RELEASE would clear a physical latch from software, which is the one
+  thing the protocol exists to prevent. See mode_manager's README.
 
-  It forgets only on LEAVING CONNECTED, not on every phase that is not
-  CONNECTED: link_manager republishes CONNECTING as its detail advances, and
-  a bridge that reports a fault while the link is still being made must not
-  have it wiped by the next step of the ladder.
+WHAT IT FORGETS WHEN THE ARM GOES
+  What the arm said about itself belongs to the connection it was said over:
+  one connection is one session. The moment the phase LEAVES CONNECTED it
+  drops the last /arm_fault and the last joint positions, because nobody will
+  say FAULT_NONE for a port that is gone. A real arm that still has the fault
+  reports it again when it comes back, and that is the one that counts. Only
+  on LEAVING CONNECTED: link_manager republishes CONNECTING as its detail
+  advances, and a fault reported while the link is still being made must not
+  be wiped by the next step of the ladder.
 
-  What it does not forget is anything that is not a reading: the button
-  (latched by whoever drives it) and the heartbeats. And it never clears an
-  alarm in mode_manager -- that decision is mode_manager's, which keeps the
-  stop and the safety alarms across a Close (see its README).
+WHAT IT DOES NOT DO
+  Forget what is not a reading: the button (latched by whoever drives it)
+  and the heartbeats. Clear an alarm in mode_manager: that decision is
+  mode_manager's, which keeps the stop and the safety alarms across a Close
+  (see its README). Decide which joints to de-energise: that is firmware
+  policy.
 """
 
 import time
 
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
-from rclpy.executors import ExternalShutdownException
-from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
-
+from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.node import Node
 
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
@@ -78,9 +84,15 @@ from std_srvs.srv import SetBool, Trigger
 from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
 from barc.qos import LATCHED
-from barc_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog, Heartbeat as HeartbeatMsg,
-                                LinkState, SystemState)
+from barc_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog,
+                                 Heartbeat as HeartbeatMsg, LinkState,
+                                 SystemState)
 from barc_interfaces.srv import RaiseAlarm, SimulateFault
+
+
+# A re-raise of the same cause goes out once every this many bad checks: it
+# keeps the alarm true while the condition holds without burying the log.
+RERAISE_EVERY = 20
 
 
 class SystemWatchdog(Node):
@@ -96,45 +108,56 @@ class SystemWatchdog(Node):
         # optional node that WAS running and went quiet is still a crash, and is
         # still reported. Being optional buys silence about never appearing, not
         # about dying.
+        #
+        # input_router is CORE because it is the only door: without it no
+        # command gets in from anybody. link_manager is CORE because without
+        # it nobody opens or closes a port.
         self.declare_parameter("core_nodes", [
             "mode_manager", "link_manager", "motion_controller", "input_router"])
-        # input_router es NUCLEO desde que es la unica puerta: sin el no entra
-        # ningun comando de nadie. gamepad_driver es opcional porque es un
-        # periferico, y el sistema funciona sin ninguno conectado.
-        # link_manager es NUCLEO desde que el lanzador le delega la conexion:
-        # sin el nadie abre ni cierra un puerto.
+        # gamepad_driver is optional because it is a peripheral, and the system
+        # works with none connected.
         self.declare_parameter("optional_nodes", [
             "route_manager", "tool_manager", "gamepad_driver"])
         # Shown to the operator when a node is gone. RESTARTING THE LAYER, not
         # launching the one node: a node that is wedged rather than dead is
         # still holding its topics, and launching another on top gives two
-        # instances fighting over them -- which has already happened once here.
-        # One instruction covers both cases and cannot produce that.
+        # instances fighting over them. One instruction covers both cases and
+        # cannot produce that.
         self.declare_parameter("restart_hint", "")
+        # How often everything is judged. Twice a second is well inside the
+        # heartbeat timeout, and /link_ok, republished on every check, stays
+        # fresh for link_manager and mode_manager.
         self.declare_parameter("check_rate", 2.0)
-        # Cuanto dura la ventana de reinicio. Tiene que cubrir lo que tarda la
-        # capa en bajar y volver -- medido, unos 16 s -- con margen de sobra.
+        # How long the restart window lasts. It has to cover the layer going
+        # down and coming back -- measured, about 16 s -- with room to spare.
         self.declare_parameter("restart_grace", 35.0)
+        # Heartbeats come every second: three missed is a node that stopped,
+        # not one that was slow once.
         self.declare_parameter("heartbeat_timeout", 3.0)
+        # /joint_states runs at hundreds of Hz: a second of silence is already
+        # hundreds of missing messages, and waiting longer is not caution.
         self.declare_parameter("joint_state_timeout", 1.0)
-        # Nothing is judged during startup: app.sh brings the nodes up several
-        # seconds apart, and alarming on a node that has not been launched yet
-        # would make the system unusable exactly when it is being started.
+        # Nothing is judged during startup: launch_barc.sh brings the nodes up
+        # several seconds apart, and alarming on a node that has not been
+        # launched yet would make the system unusable exactly when it is being
+        # started.
         self.declare_parameter("startup_grace", 20.0)
         # Consecutive bad checks before a symptom becomes an alarm. A false
         # alarm leaves an operator with a machine that will not move and no
         # fault to find, so a single bad reading is never enough.
         self.declare_parameter("alarm_debounce", 3)
+        # The joints whose travel is checked, in the order of the limits below.
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
-        # From the URDF. A joint sitting exactly on its limit is not a fault,
-        # hence the margin: without it, parking the arm against a stop alarms.
+        # From the URDF.
         self.declare_parameter("joint_limits_lower",
                                [-3.141593, -0.610865, -0.506145,
                                 -3.141593, -2.007129, -3.141593])
         self.declare_parameter("joint_limits_upper",
                                [3.141593, 1.570796, 1.169371,
                                 3.141593, 2.007129, 3.141593])
+        # A joint sitting exactly on its limit is not a fault, hence the
+        # margin: without it, parking the arm against a stop alarms.
         self.declare_parameter("joint_limit_margin", 0.02)
         # Faults the arm can be simulated into reporting, for the same reason
         # the estop button can: so the whole path is exercisable without one.
@@ -170,52 +193,51 @@ class SystemWatchdog(Node):
         self._link_ok = False
         self._strikes = {}            # cause -> consecutive bad checks
         self._raised = None           # the cause currently raised, or None
-        self._reinicio_hasta = 0.0    # hasta cuando (monotonic) un ausente esta explicado
-        self._reinicio_empezo = False # si ya se ha visto irse a alguien
+        self._restart_until = 0.0     # until when (monotonic) an absence is explained
+        self._restart_began = False   # somebody has been seen leaving
         self._estop_commanded = False
-        # La ultima fase de /link_state, o None si link_manager no ha hablado.
-        # Solo sirve para ver SALIR de CONNECTED (cabecera).
+        # The last phase of /link_state, or None while link_manager has not
+        # spoken. Only used to see the phase LEAVE CONNECTED (header).
         self._link_phase = None
 
         self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
         self._log = EventLogger(self).log
 
-        # Enclavado: una interfaz que abra mas tarde tiene que enterarse de lo
-        # que ya estaba mal, no esperar a que cambie algo.
+        # Latched: an interface that opens later has to learn what was already
+        # wrong, not wait for something to change.
         self._pub_alarms = self.create_publisher(
-            ActiveAlarms, "/active_alarms",
-            LATCHED)
+            ActiveAlarms, "/active_alarms", LATCHED)
         # Latched: a mode_manager that starts later must learn the button is
         # down, and a topic that only speaks on change would leave it believing
         # the arm is safe to move.
         self._button_pub = self.create_publisher(
-            Bool, "/estop_button",
-            LATCHED)
+            Bool, "/estop_button", LATCHED)
         self._button_down = False
 
-        self.create_subscription(HeartbeatMsg, "/node_heartbeat", self._on_beat, 20,
-                                 callback_group=cb)
-        self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
-                                 callback_group=cb)
+        self.create_subscription(HeartbeatMsg, "/node_heartbeat",
+                                 self._on_beat, 20, callback_group=cb)
+        self.create_subscription(JointState, "/joint_states",
+                                 self._on_joints, 10, callback_group=cb)
         # Latched like its publisher, mode_manager: a state is what a reader
         # that starts later needs first.
-        self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
-                                 callback_group=cb)
-        self.create_subscription(ArmFault, "/arm_fault", self._on_arm_fault, 10,
-                                 callback_group=cb)
-        # Enclavado, con el perfil de mode_manager y por lo mismo: link_manager
-        # lo publica solo al cambiar, y un lector VOLATILE que llegue tarde no
-        # sabria nunca que el puerto esta abierto ni cuando deja de estarlo.
+        self.create_subscription(SystemState, "/system_state",
+                                 self._on_state, LATCHED, callback_group=cb)
+        self.create_subscription(ArmFault, "/arm_fault",
+                                 self._on_arm_fault, 10, callback_group=cb)
+        # Latched, with mode_manager's profile and for the same reason:
+        # link_manager publishes it only on change, and a VOLATILE reader that
+        # arrives late would never learn that the port is open nor when it
+        # stops being so.
         self.create_subscription(
             LinkState, "/link_state", self._on_link_state,
             LATCHED, callback_group=cb)
 
         # Relative, like input_router's clients: resolved against this node's
         # namespace, it stays pointed at mode_manager if both run inside one.
-        self._alarm_cli = self.create_client(RaiseAlarm, "mode_manager/raise_alarm",
-                                             callback_group=cb)
+        self._alarm_cli = self.create_client(
+            RaiseAlarm, "mode_manager/raise_alarm", callback_group=cb)
 
-        # Quien va a reiniciar la capa lo dice ANTES de matar nada.
+        # Whoever is going to restart the layer says so BEFORE killing anything.
         self.create_service(Trigger, "~/expect_restart",
                             self._srv_expect_restart, callback_group=cb)
 
@@ -233,11 +255,11 @@ class SystemWatchdog(Node):
         # heartbeat would be the one process nobody notices dying.
         self._hb = Heartbeat(self, callback_group=cb)
         self._log(EventLog.LEVEL_INFO,
-                  f"system_watchdog listo; vigila {len(self._core)} nodo(s) de "
-                  f"nucleo y {len(self._optional)} opcional(es), "
-                  f"{self._grace:.0f} s de gracia al arrancar"
-                  + ("; boton de paro SIMULADO" if self._simulated_button else "")
-                  + ("; fallos del brazo SIMULABLES" if self._simulated_faults else ""))
+                  f"system_watchdog ready; watching {len(self._core)} core "
+                  f"node(s) and {len(self._optional)} optional, "
+                  f"{self._grace:.0f} s of grace at startup"
+                  + ("; stop button SIMULATED" if self._simulated_button else "")
+                  + ("; arm faults SIMULABLE" if self._simulated_faults else ""))
 
     # ------------------------------------------------------------------
     # The physical button
@@ -254,8 +276,8 @@ class SystemWatchdog(Node):
         """
         self._set_button(req.data)
         res.success = True
-        res.message = ("boton de paro (simulado) PULSADO" if req.data
-                       else "boton de paro (simulado) liberado")
+        res.message = ("stop button (simulated) PRESSED" if req.data
+                       else "stop button (simulated) released")
         return res
 
     def _set_button(self, down: bool):
@@ -264,8 +286,8 @@ class SystemWatchdog(Node):
         self._button_down = down
         self._button_pub.publish(Bool(data=down))
         self._log(EventLog.LEVEL_ERROR if down else EventLog.LEVEL_WARN,
-                  "boton de paro PULSADO" if down
-                  else "boton de paro liberado; falta rearmar")
+                  "stop button PRESSED" if down
+                  else "stop button released; it still needs rearming")
 
     # ------------------------------------------------------------------
     # Inputs
@@ -293,10 +315,10 @@ class SystemWatchdog(Node):
 
         WHAT IT DOES: on the way OUT of CONNECTED -- to LINK_LOST,
         DISCONNECTING or anything else -- it drops the last /arm_fault and the
-        last joint positions, so /active_alarms stops carrying a fault from a
-        port that is no longer there (E-05). Before, the fault was kept with
-        no expiry: "1 activa(s)" in SIN PUERTO, and on reconnecting a fault
-        nobody had reported in the new session.
+        last joint positions: nobody will say FAULT_NONE for a port that is
+        gone, and a fault kept with no expiry would stay in /active_alarms in
+        NO_PORT and come back on reconnecting, in a session where nobody
+        reported it.
 
         WHAT IT DOES NOT DO: forget on every phase other than CONNECTED. The
         CONNECTING phase is republished as its detail advances, and a fault
@@ -307,20 +329,20 @@ class SystemWatchdog(Node):
 
         The joint positions go for the same reason as the fault. They are a
         reading from the arm, and a joint left past its travel would keep
-        re-raising JOINT_LIMIT from the old session's last sample, in SIN
-        PUERTO, every twentieth check.
+        re-raising JOINT_LIMIT from the old session's last sample, in NO_PORT,
+        every RERAISE_EVERY checks.
         """
-        salia = (self._link_phase == LinkState.PHASE_CONNECTED
-                 and msg.phase != LinkState.PHASE_CONNECTED)
+        leaving = (self._link_phase == LinkState.PHASE_CONNECTED
+                   and msg.phase != LinkState.PHASE_CONNECTED)
         self._link_phase = msg.phase
-        if not salia:
+        if not leaving:
             return
         if self._arm_fault is not None:
+            joint = f", {self._arm_fault.joint}" if self._arm_fault.joint else ""
             self._log(EventLog.LEVEL_INFO,
-                      "se olvida el fallo del brazo de la sesion que termina "
-                      f"({self._arm_fault.fault}"
-                      + (f", {self._arm_fault.joint}" if self._arm_fault.joint else "")
-                      + "): si sigue, el brazo lo dira al volver")
+                      "forgetting the arm fault of the session that ends "
+                      f"({self._arm_fault.fault}{joint}): if it persists, the "
+                      "arm will report it again when it comes back")
         self._arm_fault = None
         self._joints = {}
 
@@ -352,78 +374,80 @@ class SystemWatchdog(Node):
         hold the arm against gravity, and a stale config that dropped them would
         turn a safety stop into a fall.
         """
-        what = "PARO" if engage else "liberacion del paro"
+        what = "STOP" if engage else "stop release"
         self._log(EventLog.LEVEL_WARN,
-                  f"[sim] se enviaria al brazo: {what} (sin firmware conectado)")
+                  f"[sim] would be sent to the arm: {what} (no firmware "
+                  "connected)")
 
     # ------------------------------------------------------------------
     # Judging
     # ------------------------------------------------------------------
     def _check(self):
+        """One check: publish /link_ok, report everything, raise the worst.
+
+        Worst first: the arm being outside its travel outranks a node being
+        quiet, because one is about the machine and the other about the
+        software watching it. Tipping outranks everything: it is the one fault
+        where waiting for another check to agree costs more than being wrong.
+
+        All checks run and are listed: a short circuit would hide every fault
+        behind the first. What gets RAISED is still the first in this order --
+        whether the arm may move is decided by priority -- but what gets
+        REPORTED on /active_alarms is everything.
+        """
         now = time.monotonic()
         starting = (now - self._started) < self._grace
 
         self._update_link(now)
 
         if starting:
-            self._hb.busy("periodo de gracia al arrancar")
+            self._hb.busy("startup grace period")
             return
 
-        # Worst first: the arm being outside its travel outranks a node being
-        # quiet, because one is about the machine and the other about the
-        # software watching it. Tipping outranks everything: it is the one fault
-        # where waiting for another check to agree costs more than being wrong.
-        #
-        # ALL of them are evaluated, not just up to the first hit. This used to
-        # be an `or` chain, and being a short circuit it meant that with the arm
-        # past its travel nobody ever asked whether a node had also gone quiet:
-        # the second condition was true, standing, and invisible. What gets
-        # RAISED is still the first in this order -- the decision about whether
-        # the arm may move is made exactly as before -- but what gets REPORTED
-        # is everything.
         arm = self._check_arm_fault()
-        limites = self._check_joint_limits()
-        nodos = self._check_nodes(now)
+        limits = self._check_joint_limits()
+        nodes = self._check_nodes(now)
 
-        activas = [f for f in (arm, limites, nodos) if f is not None]
-        # Se publica TODO, tambien durante un reinicio: la ventana calla la
-        # alarma, no el hecho.
-        self._publish_alarms(activas)
+        active = [f for f in (arm, limits, nodes) if f is not None]
+        # EVERYTHING is published, during a restart too: the window silences
+        # the alarm, not the fact.
+        self._publish_alarms(active)
 
-        if self._reiniciando(now):
-            if nodos is not None:
-                # Ya se fue alguien: el reinicio esta en marcha de verdad.
-                self._reinicio_empezo = True
-            elif self._reinicio_empezo:
-                # Y han vuelto todos: se acabo, y no hay por que seguir ciego el
-                # resto del plazo. El plazo es el limite de paciencia, no la
-                # duracion: dejarlo correr entero convertiria cada reinicio en
-                # medio minuto en el que un nodo puede morirse de verdad sin que
-                # nadie lo diga.
+        if self._restarting(now):
+            if nodes is not None:
+                # Somebody has gone: the restart is really under way.
+                self._restart_began = True
+            elif self._restart_began:
+                # And they are all back: it is over, and there is no reason to
+                # stay blind for the rest of the window. The window is a limit
+                # of patience, not a duration: running it out would turn every
+                # restart into half a minute in which a node can really die
+                # with nobody saying so.
                 #
-                # Hace falta haber VISTO irse a alguien antes de dar el reinicio
-                # por terminado. Quien avisa lo hace ANTES de matar, asi que en
-                # esos primeros segundos siguen todos vivos: sin esta condicion
-                # la ventana se cerraba sola antes de que empezase lo que venia
-                # a cubrir, y la alarma volvia igual.
-                self._reinicio_hasta = 0.0
-                self._reinicio_empezo = False
+                # Somebody has to have been SEEN leaving before the restart
+                # counts as finished. Whoever gives notice does so BEFORE
+                # killing, so in those first seconds everybody is still alive:
+                # without this condition the window would close by itself
+                # before what it came to cover began, and the alarm would come
+                # anyway.
+                self._restart_until = 0.0
+                self._restart_began = False
                 self._log(EventLog.LEVEL_INFO,
-                          "la capa volvio; se vigila de nuevo")
+                          "the layer is back; watching again")
 
-        if self._reiniciando(now) and nodos is not None:
-            # Alguien dijo que iba a reiniciar la capa, asi que un nodo que se
-            # calla ya esta explicado. Sin esto, el remedio de una alarma
-            # generaba otra: reiniciar mata los nodos, el vigilante los echa de
-            # menos y levanta una PARADA que bloquea el brazo justo despues de
-            # arreglarlo. Medido, no supuesto.
+        if self._restarting(now) and nodes is not None:
+            # Somebody said they were going to restart the layer, so a node
+            # going quiet is explained. Without this the remedy for one alarm
+            # would cause another: restarting kills the nodes, the watchdog
+            # misses them and raises a HALT that blocks the arm right after
+            # fixing it. Measured, not assumed.
             #
-            # Solo callan los nodos. Un vuelco o una junta fuera de recorrido
-            # durante un reinicio siguen siendo un vuelco y una junta fuera:
-            # que alguien reinicie software no explica que el brazo se caiga.
-            activas = [f for f in (arm, limites) if f is not None]
+            # Only the nodes go quiet. Tipping or a joint out of its travel
+            # during a restart is still tipping and a joint out of its travel:
+            # somebody restarting software does not explain the arm falling.
+            active = [f for f in (arm, limits) if f is not None]
 
-        fault = activas[0] if activas else None
+        fault = active[0] if active else None
 
         if fault is None:
             self._strikes.clear()
@@ -432,7 +456,8 @@ class SystemWatchdog(Node):
                 # is not the operator having seen it: they clear it, and if it
                 # is still there this node raises it again on the next check.
                 self._log(EventLog.LEVEL_INFO,
-                          "la causa de la alarma ya no esta; queda por borrar")
+                          "the cause of the alarm is gone; it is still to be "
+                          "cleared")
                 self._raised = None
             self._hb.ok()
             return
@@ -459,8 +484,8 @@ class SystemWatchdog(Node):
         self._link_ok = fresh
         self._link_pub.publish(Bool(data=fresh))
         self._log(EventLog.LEVEL_INFO if fresh else EventLog.LEVEL_ERROR,
-                  "enlace con el brazo restablecido" if fresh
-                  else "se perdio el enlace con el brazo: no llega /joint_states")
+                  "link to the arm restored" if fresh
+                  else "lost the link to the arm: no /joint_states arriving")
 
     def _check_arm_fault(self):
         """Turn what the arm reported into the alarm the system understands.
@@ -483,30 +508,30 @@ class SystemWatchdog(Node):
         table = {
             ArmFault.FAULT_TILT_WARN: (
                 SystemState.ALARM_TILT, SystemState.SEVERITY_HALT,
-                "la base esta desnivelada",
-                "nivela la base y borra la alarma"),
+                "the base is off level",
+                "level the base and clear the alarm"),
             ArmFault.FAULT_TILT_CRITICAL: (
                 SystemState.ALARM_TILT, SystemState.SEVERITY_DEENERGISE,
-                "LA BASE ESTA VOLCANDO",
-                "apartate, endereza el brazo y rearmalo"),
+                "THE BASE IS TIPPING",
+                "stand clear, straighten the arm and rearm it"),
             ArmFault.FAULT_ENCODER_LOST: (
                 SystemState.ALARM_ENCODER_LOST, SystemState.SEVERITY_HALT,
-                f"sin lectura de encoder{joint}",
-                "revisa el conector del encoder de esa junta"),
+                f"no encoder reading{joint}",
+                "check that joint's encoder connector"),
             ArmFault.FAULT_ENCODER_BUS: (
                 SystemState.ALARM_ENCODER_BUS, SystemState.SEVERITY_HALT,
-                "el bus de encoders no responde",
-                "revisa el bus y el nodo que lee los encoders"),
+                "the encoder bus is not answering",
+                "check the bus and the node that reads the encoders"),
             ArmFault.FAULT_DRIVER: (
                 SystemState.ALARM_DRIVER_FAULT, SystemState.SEVERITY_HALT,
-                f"driver apagado sin motivo{joint}",
-                "revisa la alimentacion y el enable de ese driver"),
+                f"driver de-energised for no reason{joint}",
+                "check that driver's power supply and enable"),
         }
         entry = table.get(f.fault)
         if entry is None:
             return (SystemState.ALARM_OTHER, SystemState.SEVERITY_HALT,
-                    f.detail or f"el brazo reporta un fallo desconocido ({f.fault})",
-                    "revisa el log del firmware")
+                    f.detail or f"the arm reports an unknown fault ({f.fault})",
+                    "check the firmware log")
         cause, severity, detail, action = entry
         return (cause, severity, f.detail or detail, action)
 
@@ -523,8 +548,8 @@ class SystemWatchdog(Node):
         msg.joint = req.joint
         self._fault_pub.publish(msg)
         res.success = True
-        res.message = ("el brazo deja de reportar fallos" if not req.fault
-                       else f"el brazo reporta el fallo {req.fault}")
+        res.message = ("the arm stops reporting faults" if not req.fault
+                       else f"the arm reports fault {req.fault}")
         return res
 
     def _check_joint_limits(self):
@@ -538,12 +563,13 @@ class SystemWatchdog(Node):
             hi = self._upper[i] + self._margin
             if q < lo or q > hi:
                 deg = q * 57.29577951308232
-                # HALT: where the arm is can no longer be trusted, so it stops
+                # HALT: where the arm is cannot be trusted now, so it stops
                 # where it is rather than carrying on to a point computed from a
-                # model that no longer matches the machine.
+                # model that has stopped matching the machine.
                 return (SystemState.ALARM_JOINT_LIMIT, SystemState.SEVERITY_HALT,
-                        f"{name} fuera de recorrido: {deg:.1f} grados",
-                        "mueve la junta dentro de su recorrido y borra la alarma")
+                        f"{name} outside its travel: {deg:.1f} degrees",
+                        "move the joint back inside its travel and clear the "
+                        "alarm")
         return None
 
     def _check_nodes(self, now):
@@ -553,6 +579,9 @@ class SystemWatchdog(Node):
         the first is usually somebody who did not launch it, the second is a
         node that died or wedged, and sending an operator looking for the wrong
         one wastes the time an alarm is supposed to save.
+
+        The detail of a degraded alarm is "<node>: <detail>", one per node
+        joined with "; ": mode_manager tells link_manager's own apart by it.
         """
         silent, missing, degraded, degraded_names = [], [], [], []
         for name in self._expected:
@@ -576,12 +605,12 @@ class SystemWatchdog(Node):
         #
         # AND LOSING AN OPTIONAL NODE ONLY WARNS. It holds no privilege over the
         # arm: a screen or a pendant that goes away takes nothing with it --
-        # closing the interface's window stops nothing. Blocking on it made
-        # closing the GUI leave the arm refusing every command, which is both
-        # a lie about the danger and the fastest way to teach an operator that
-        # alarms are noise. It is still
-        # reported, with the same detail, so the disappearance is never silent.
-        restart = "reinicia la capa de aplicacion"
+        # closing the interface's window stops nothing. Blocking on it would
+        # make closing the GUI leave the arm refusing every command, which is
+        # both a lie about the danger and the fastest way to teach an operator
+        # that alarms are noise. It is still reported, with the same detail,
+        # so the disappearance is never silent.
+        restart = "restart the application layer"
         if self._restart_hint:
             restart += f": {self._restart_hint}"
 
@@ -593,103 +622,107 @@ class SystemWatchdog(Node):
                 severity = SystemState.SEVERITY_BLOCK
             else:
                 severity = SystemState.SEVERITY_NOTICE
-            accion = (restart + ", y revisa su log" if core_silent
-                      else "no bloquea nada; vuelve a lanzarlo cuando quieras")
+            action = (restart + ", and check its log" if core_silent
+                      else "it blocks nothing; launch it again whenever you "
+                           "like")
             return (SystemState.ALARM_OTHER, severity,
-                    "dejo de responder: " + ", ".join(silent), accion)
+                    "stopped responding: " + ", ".join(silent), action)
         if missing:
             return (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
-                    "no esta corriendo: " + ", ".join(missing),
+                    "not running: " + ", ".join(missing),
                     restart)
         if degraded:
             # The reporting node judged its own symptom no further than saying
             # it exists, so this is BLOCK: enough to stop new work, not enough
             # to interrupt what is already running on a node's own say-so.
             #
-            # SALVO QUE TODOS SEAN DE link_manager, que entonces es NOTICE.
-            # link_manager solo se declara degradado en LINK_LOST, mientras
-            # relanza una pieza del puerto que se murio (move_group, con el
-            # simulador), y eso ya bloquea por su propio camino:
-            # mode_manager pasa a DESCONECTADO y retira los permisos mientras
-            # /link_state no vuelva a CONNECTED. Hacerlo ademas BLOCK no
-            # bloqueaba nada mas y dejaba la alarma ENCLAVADA, porque este nodo
-            # no llama a clear_alarm cuando la causa se va: al recuperarse el
-            # enlace se pasaba de DESCONECTADO a ALARMA "link_manager: ..." con
-            # /active_alarms ya vacio, una parada sin causa que encontrar
-            # (E-06). NOTICE lo sigue diciendo, con las mismas palabras, y el
-            # modo vuelve a REPOSO al reconectar.
+            # UNLESS THEY ARE ALL link_manager's, which is then NOTICE.
+            # link_manager only declares itself degraded in LINK_LOST, while it
+            # relaunches a piece of the port that died (move_group, with the
+            # simulator), and that already blocks by its own path: mode_manager
+            # goes to DISCONNECTED and withdraws the permissions until
+            # /link_state is CONNECTED again. Making it BLOCK as well would
+            # block nothing more and would leave the alarm LATCHED, because
+            # this node does not call clear_alarm when the cause goes: on
+            # recovering the link the mode would go from DISCONNECTED to ALARM
+            # "link_manager: ..." with /active_alarms already empty, a stop
+            # with no cause to find. NOTICE still says it, in the same words,
+            # and the mode goes back to IDLE on reconnecting.
             #
-            # TODOS, no alguno: un degradado de otro nodo en la misma lista es
-            # un sintoma que DESCONECTADO no cubre, y sigue mandando BLOCK.
+            # ALL, not some: another node degraded in the same list is a
+            # symptom DISCONNECTED does not cover, and still sends BLOCK.
             if all(n == "link_manager" for n in degraded_names):
                 severity = SystemState.SEVERITY_NOTICE
             else:
                 severity = SystemState.SEVERITY_BLOCK
             return (SystemState.ALARM_OTHER, severity,
                     "; ".join(degraded),
-                    "revisa el detalle del nodo que reporta")
+                    "check the detail from the node reporting it")
         return None
 
+    # ------------------------------------------------------------------
+    # The restart window
+    # ------------------------------------------------------------------
     def _srv_expect_restart(self, req, res):
-        """Aviso de que la capa se va a reiniciar.
+        """Notice that the layer is about to be restarted.
 
-        Lo llama quien esta a punto de matar nodos a proposito. No apaga la
-        vigilancia: las condiciones se siguen viendo y publicando, lo unico que
-        no pasa es que un nodo ausente se convierta en alarma mientras dure.
+        Called by whoever is about to kill nodes on purpose. It does not turn
+        the watching off: the conditions are still seen and published, the
+        only thing that does not happen is an absent node becoming an alarm
+        while the window lasts. It is also what tells closing a window apart
+        from a crash: this node cannot see the difference by itself, so it
+        has to be told.
 
-        Es lo mismo que hara falta para distinguir cerrar una ventana de que se
-        muera: hoy este nodo no puede notar la diferencia, y por eso hay que
-        decirsela.
+        The deadline is a LIMIT OF PATIENCE, not a duration: the window closes
+        by itself as soon as everybody beats again. Running it out would turn
+        every restart into half a minute in which a node can really die with
+        nobody saying so.
 
-        El plazo es un LIMITE DE PACIENCIA, no una duracion: la ventana se
-        cierra sola en cuanto todos vuelven a latir. Dejarla correr entera
-        convertiria cada reinicio en medio minuto en el que un nodo puede
-        morirse de verdad sin que nadie lo diga.
+        And if nobody leaves, or leaves and does not come back, it EXPIRES
+        after restart_grace seconds: from then on an absent core node is an
+        alarm again. It is the net for whoever gives notice and then kills
+        nobody, or kills and does not relaunch.
 
-        Y si nadie se va, o se va y no vuelve, CADUCA a los restart_grace
-        segundos: a partir de ahi un nodo nucleo ausente vuelve a ser alarma.
-        Es la red para quien avisa y luego no mata a nadie, o mata y no
-        relanza.
-
-        EL PLAZO SE GUARDA EN time.monotonic(), el mismo reloj con que _check
-        mide `now`. Se guardaba con get_clock().now(), que en este nodo es la
-        hora de pared en segundos desde 1970 (unos 1,8e9), y se comparaba con
-        segundos desde el arranque de la maquina: la comparacion salia
-        verdadera para siempre y la ventana solo se cerraba si llegaba a ver
-        irse y volver a alguien. En un arranque por el icono el aviso llega
-        durante la gracia de arranque, el vigilante no ve irse a nadie, y un
-        nodo nucleo podia morir despues sin alarma el resto de la sesion
-        (E-02). test/test_restart_window.py lo fija.
+        THE DEADLINE IS KEPT IN time.monotonic(), the clock _check measures
+        `now` with. On the ROS clock -- wall time in seconds since 1970 here,
+        or whatever Gazebo says under use_sim_time -- the comparison with
+        seconds since boot would come out true for ever, and the window would
+        close only on seeing somebody leave and come back. At a start from the
+        desktop icon the notice arrives during the startup grace and nobody
+        is seen leaving, so a core node could then die unreported for the
+        rest of the session. test/test_restart_window.py pins it.
         """
         grace = self.get_parameter("restart_grace").value
-        self._reinicio_hasta = time.monotonic() + grace
-        self._reinicio_empezo = False
+        self._restart_until = time.monotonic() + grace
+        self._restart_began = False
         self._log(EventLog.LEVEL_INFO,
-                  "reinicio anunciado: %.0f s sin alarmar por nodos ausentes"
-                  % grace)
-        res.success, res.message = True, "aviso recibido"
+                  f"restart announced: {grace:.0f} s without alarming on "
+                  "absent nodes")
+        res.success, res.message = True, "notice received"
         return res
 
-    def _reiniciando(self, now):
-        """Si sigue abierta la ventana de expect_restart.
+    def _restarting(self, now):
+        """Whether the expect_restart window is still open.
 
-        `now` es time.monotonic(), igual que _reinicio_hasta: mezclar aqui el
-        reloj de ROS con el monotono es lo que dejaba la ventana abierta para
-        siempre.
+        `now` is time.monotonic(), like _restart_until: mixing the ROS clock
+        with the monotonic one here would leave the window open for ever.
         """
-        return now < self._reinicio_hasta
+        return now < self._restart_until
 
-    def _publish_alarms(self, activas):
-        """Lo que se ve mal ahora mismo, entero.
+    # ------------------------------------------------------------------
+    # Output
+    # ------------------------------------------------------------------
+    def _publish_alarms(self, active):
+        """What is wrong right now, all of it.
 
-        Se publica siempre, tambien cuando no hay nada: una lista vacia es una
-        respuesta -- no pasa nada -- y callarse no lo es. Enclavado, para que
-        una pantalla que abra despues se entere igual.
+        Published always, also when there is nothing: an empty list is an
+        answer -- nothing is wrong -- and silence is not. Latched, so that a
+        screen that opens later learns it too.
         """
         msg = ActiveAlarms()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.alarms = []
-        for cause, severity, detail, action in activas:
+        for cause, severity, detail, action in active:
             a = Alarm()
             a.cause = cause
             a.severity = severity
@@ -699,16 +732,15 @@ class SystemWatchdog(Node):
         self._pub_alarms.publish(msg)
 
     def _raise(self, cause, severity, detail, action):
-        if self._raised == cause and self._strikes.get(cause, 0) % 20 != 0:
-            # Re-raising the same cause is how the alarm stays true while the
-            # condition holds, but doing it twice a second would bury the log.
+        if (self._raised == cause
+                and self._strikes.get(cause, 0) % RERAISE_EVERY != 0):
             return
         first = self._raised != cause
         self._raised = cause
         if not self._alarm_cli.service_is_ready():
             if first:
                 self._log(EventLog.LEVEL_ERROR,
-                          f"{detail} (mode_manager no responde para alarmar)")
+                          f"{detail} (mode_manager is not answering to raise it)")
             return
         req = RaiseAlarm.Request()
         req.cause = cause
@@ -725,13 +757,13 @@ class SystemWatchdog(Node):
             self._command_arm_estop(True)
 
         if first:
-            self._log(EventLog.LEVEL_ERROR, f"ALARMA: {detail}")
+            self._log(EventLog.LEVEL_ERROR, f"ALARM: {detail}")
 
 
 def main(args=None):
     rclpy.init(args=args)
     node = SystemWatchdog()
-    executor = rclpy.executors.MultiThreadedExecutor()
+    executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:
         executor.spin()

@@ -2,20 +2,25 @@
 
 Translates the system's own messages into the language an interface is showing.
 
-**Nothing in the system takes part in this.** The nodes publish their text the
-way they always have — already written, each in whatever language it was written
-in — and none of them knows this node exists. An interface that wants another
-language asks here. One that does not, does not.
+Traduce los mensajes del propio sistema al idioma que muestra una interfaz.
 
-If this node is absent, interfaces show the original text. That is the same
-screen you would have had without it, so its absence is not a fault and is not
-alarmed on.
+**Nothing in the system takes part in this.** The nodes publish their text in
+English and none of them knows this node exists. An interface that wants
+another language asks here; one that does not, does not. If this node is
+absent, interfaces show the English original: the same screen as without it,
+so its absence is not a fault and is not alarmed on.
 
-## What it offers
+**Nada del sistema participa en esto.** Los nodos publican su texto en inglés y
+ninguno sabe que este nodo existe. Una interfaz que quiere otro idioma pregunta
+aquí; la que no, no. Si este nodo no está, las interfaces muestran el original
+en inglés: la misma pantalla que sin él, así que su ausencia no es un fallo y
+no se alarma.
+
+## What it offers / Qué ofrece
 
 | | |
 |---|---|
-| `~/translate` | `barc_interfaces/Translate` — a batch of finished strings in, the same batch out |
+| `~/translate` | `barc_interfaces/Translate`: a batch of finished texts in, the same batch out / un lote de textos terminados entra y el mismo lote sale |
 
 ```
 string[] texts      exactly as they arrived from the emitting node
@@ -25,95 +30,168 @@ string[] texts      same length, same order
 bool[] known        false where the original was passed straight through
 ```
 
-## Only text comes here
+The batch exists for the one moment that is not steady: an operator switching
+language, when the whole backlog is redrawn at once. The rest of the time a
+caller that caches what it has already asked costs nothing.
 
-Four fields in the whole system carry words: `SystemState.status_message`,
-`.alarm_detail`, `.alarm_action`, and `EventLog.text`. Everything else a screen
-draws — the mode, the severity, the permissions, joint positions, whether the
-stop is latched — is an integer or a bool with a meaning fixed in the message
-definition, and the interface already renders those from its own strings.
+El lote existe para el único momento que no es estable: un operador que cambia
+de idioma, cuando se repinta de golpe todo lo acumulado. El resto del tiempo,
+quien guarda lo que ya ha preguntado no cuesta nada.
 
-So numbers never reach this node. That is what keeps it cheap: `/system_state`
-republishes on a heartbeat, but it republishes **the same handful of sentences**,
-and a caller that caches what it has already asked costs nothing in the steady
-state. The batch exists for the one moment that is not steady — an operator
-switching language, when the whole backlog is redrawn at once.
+## Only text comes here / Aquí solo llega texto
 
-## Why it matches on finished text instead of a code
+The fields that carry words are `SystemState.status_message`, `.alarm_detail`,
+`.alarm_action`, `EventLog.text`, and the `message` and `detail` of service and
+action answers. Everything else a screen draws (the mode, the severity, the
+permissions, joint positions, whether the stop is latched) is a number or a
+bool with a meaning fixed in the message definition, and the interface renders
+those from its own strings. So numbers never reach this node.
 
-A code per message would be tidier to look up. It would also mean editing two
-message definitions and 118 call sites across seven nodes, and every node would
-carry a concern that has nothing to do with driving an arm.
+Los campos que llevan palabras son `SystemState.status_message`,
+`.alarm_detail`, `.alarm_action`, `EventLog.text`, y el `message` y el `detail`
+de las respuestas de servicios y acciones. Todo lo demás que pinta una pantalla
+(el modo, la severidad, los permisos, las posiciones de junta, si el paro está
+enclavado) es un número o un bool con un significado fijado en la definición
+del mensaje, y la interfaz lo pinta con sus propios textos. Así que aquí nunca
+llegan números.
 
-Matching on what they already say asks nothing of anybody. The whole cost lands
-in one table, in one file.
+## How a text is matched / Cómo se casa un texto
 
-**The price**: reword a message in its node and its entry silently stops
-matching. So `known` reports it per line, and the node logs every unrecognised
-string **once**, which turns "what is left to translate" into something that
-falls out of using the system rather than something you get by re-reading seven
-files.
+The key of each entry is the English text exactly as the node writes it, with
+`{}` where the node drops a value in. A code per message would be tidier to
+look up, but every node and two message definitions would carry a concern that
+has nothing to do with driving an arm. Matching on what the nodes already say
+asks nothing of them, and the whole cost lands in one file.
 
-**El informe incluira nombres propios, y eso es normal.** Una ruta se llama
-`demo` y llega aqui dentro de `ExecutionState.detail`; el que pregunta no puede
-saber que es un nombre, y este nodo no puede traducirlo. Sale en la lista de
-"sin traducir" y ahi se queda: no se anaden nombres al catalogo.
+La clave de cada entrada es el texto en inglés tal y como lo escribe el nodo,
+con `{}` donde el nodo mete un valor. Un código por mensaje sería más limpio de
+buscar, pero todos los nodos y dos definiciones de mensaje cargarían con algo
+que no tiene nada que ver con mover un brazo. Casar contra lo que los nodos ya
+dicen no les pide nada, y todo el coste cae en un fichero.
 
-**A miss is never an error.** It is not a failed call, it does not block, and it
-does not warn the operator. The caller shows the original — exactly what it
-would have shown anyway.
+Entries without `{}` resolve through a dict. The ones with `{}` are anchored
+end to end and tried from the one with the most fixed text to the one with the
+least: unanchored, or in another order, `route '{}' started` would swallow
+`route 'x' started, cycling` and answer one for the other.
 
-## The table
+Las entradas sin `{}` se resuelven con un diccionario. Las que llevan `{}` van
+ancladas de principio a fin y se prueban de la que tiene más texto fijo a la
+que tiene menos: sin anclar, o en otro orden, `route '{}' started` se comería
+`route 'x' started, cycling` y diría una cosa por otra.
 
-`catalogo.py`, one entry per message:
+A value in a hole comes back untouched (route names, joint names and numbers
+are not translated) unless it is itself a text of the catalog. Then it is
+translated too, two levels deep at most. That is what makes
+`connecting over SIM: waiting for /clock`, where mode_manager quotes
+link_manager's detail, come out whole in Spanish.
+
+El valor de un hueco sale intacto (los nombres de ruta y de junta y los números
+no se traducen) salvo que sea a su vez un texto del catálogo. Entonces también
+se traduce, con dos niveles como mucho. Eso es lo que hace que
+`connecting over SIM: waiting for /clock`, donde mode_manager cita el detalle de
+link_manager, salga entero en castellano.
+
+**The price**: reword a message in its node and its entry stops matching. So
+`known` reports it per text, and the node logs every unrecognised text
+**once** as `untranslated: '...'`. What is left to translate falls out of using
+the system instead of re-reading every node.
+
+**El precio**: si se reescribe un mensaje en su nodo, su entrada deja de casar.
+Por eso `known` lo dice por texto, y el nodo registra cada texto que no
+reconoce **una vez** como `untranslated: '...'`. Lo que falta por traducir sale
+de usar el sistema en vez de releer todos los nodos.
+
+That list will include proper names, and that is expected: a route called
+`demo` can arrive whole in a detail, the caller cannot know it is a name, and
+this node cannot translate it. Names are not added to the catalog.
+
+Esa lista incluirá nombres propios, y es lo esperado: una ruta que se llama
+`demo` puede llegar entera en un detalle, quien pregunta no puede saber que es
+un nombre, y este nodo no puede traducirlo. Los nombres no se añaden al
+catálogo.
+
+**A miss is never an error.** It is not a failed call, it does not block, and
+it does not warn the operator. The caller shows the original.
+
+**Un texto sin entrada nunca es un error.** No es una llamada fallida, no
+bloquea y no avisa al operador. Quien pregunta muestra el original.
+
+## The table / La tabla
+
+`catalog.py`, one entry per message, grouped by the node that says it:
+
+`catalog.py`, una entrada por mensaje, agrupadas por el nodo que lo dice:
 
 ```python
-_e("dejo de responder: {}",
-   "dejo de responder: {}", "stopped responding: {}")
+_e("stopped responding: {}", "dejo de responder: {}")
 ```
 
-`{}` is where the emitting node dropped a value in. Whatever it put there comes
-back **untouched** — those are route names, joint names and numbers, and
-translating them would be inventing them.
+The first text is the key and the English; the second is the Spanish. `check()`
+verifies that every entry has every language, the same number of holes in
+each, and plain ASCII; `test/test_catalog.py` calls it. A hole that exists in
+one language and not in another does not fail where it is written: it fails at
+substitution time, in that language, in front of whoever chose it.
 
-Entries without `{}` are resolved through a dict, which is nearly all the
-traffic. The ones with `{}` are tried in file order and are **anchored end to
-end**: unanchored, `ruta '{}' lanzada` would swallow `ruta 'x' lanzada en ciclo`
-and answer one for the other.
+El primer texto es la clave y el inglés; el segundo es el castellano. `check()`
+comprueba que cada entrada tenga todos los idiomas, el mismo número de huecos
+en cada uno, y solo ASCII; `test/test_catalog.py` lo llama. Un hueco que existe
+en un idioma y no en otro no falla donde se escribe: falla al sustituir, en ese
+idioma, delante de quien lo eligió.
 
-`comprobar()` checks every entry has all the languages and the same number of
-holes in each — a hole that exists in one language and not another does not fail
-where it is written, it fails at substitution time, in that language, in front of
-whoever selected it.
+## What is deliberately left alone / Lo que se deja igual a propósito
 
-## What is deliberately left alone
+**The machine's vocabulary**: `IDLE`, `JOG`, `MOVE`, `ARRIVED`, `UNREACHABLE`,
+`AUTO`, `ESTOP`, `ALARM`, `TEACH`, `NO_PORT`, `DISCONNECTED`. A CNC says `Idle`
+and `Run` in every language, an interface's own header already gives the words,
+and translating them would split the vocabulary the documentation and the tests
+are written in. They are in the table anyway, identical in both languages, so
+they are recognised and do not fill the untranslated list.
 
-**The machine's vocabulary**: `IDLE`, `JOG`, `MOVE`, `AUTO`, `ESTOP`, `ALARM`,
-`TEACH`. A CNC says `Idle` and `Run` in every language, an interface's own header
-already gives the phrase version, and translating them would split the vocabulary
-that the documentation and the tests are written in.
+**El vocabulario de la máquina**: `IDLE`, `JOG`, `MOVE`, `ARRIVED`,
+`UNREACHABLE`, `AUTO`, `ESTOP`, `ALARM`, `TEACH`, `NO_PORT`, `DISCONNECTED`.
+Una CNC dice `Idle` y `Run` en cualquier idioma, la cabecera de una interfaz ya
+da las palabras, y traducirlos partiría en dos el vocabulario de la
+documentación y de los tests. Están en la tabla de todos modos, iguales en los
+dos idiomas, para que se reconozcan y no llenen la lista de lo no traducido.
 
-**Names**: nodes, frames, and the routes and points the operator named.
+**Names**: nodes, frames, ports (SIM, USB, WiFi), and the routes and points the
+operator named.
 
-## Adding a language
+**Los nombres**: nodos, marcos, puertos (SIM, USB, WiFi), y las rutas y puntos
+que ha nombrado el operador.
 
-One more key in each entry and the code in `IDIOMAS`. No node is affected, no
-message is regenerated, nothing is relaunched.
+## Adding a language / Añadir un idioma
 
-## Parameters
+One more key in each entry and its code in `LANGUAGES`. No node is affected, no
+message is regenerated, nothing is relaunched but this node.
+
+Una clave más en cada entrada y su código en `LANGUAGES`. No se toca ningún
+nodo, no se regenera ningún mensaje y no se relanza nada salvo este nodo.
+
+## Parameters / Parámetros
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `report_unknown` | true | Log each unrecognised string once. |
+| `report_unknown` | true | Log each unrecognised text once / registra una vez cada texto no reconocido |
 
-## If you are extending this
+## If you are extending this / Si vas a ampliarlo
 
-**A message shows up untranslated**: it is in the log as `sin traducir: '...'`.
-Copy that string into `catalogo.py` as the pattern, with `{}` where the value
-goes.
+**A message shows up untranslated**: it is in the log as `untranslated: '...'`.
+Copy that text into `catalog.py` as the key, with `{}` where the value goes, in
+the section of the node that says it.
 
-**Do not translate names or the state vocabulary.** See above — it is a choice,
-not an omission.
+**Un mensaje sale sin traducir**: está en el log como `untranslated: '...'`.
+Copia ese texto en `catalog.py` como clave, con `{}` donde va el valor, en la
+sección del nodo que lo dice.
 
-**Do not make anything wait on this node.** It exists so a screen can read
-better. Nothing about moving an arm may depend on a translation arriving.
+**Do not translate names or the machine's vocabulary.** It is a choice, not an
+omission.
+
+**No traduzcas nombres ni el vocabulario de la máquina.** Es una elección, no
+un olvido.
+
+**Do not make anything wait on this node.** It exists so a screen reads better.
+Nothing about moving an arm may depend on a translation arriving.
+
+**No hagas que nada espere a este nodo.** Existe para que una pantalla se lea
+mejor. Nada de mover un brazo puede depender de que llegue una traducción.

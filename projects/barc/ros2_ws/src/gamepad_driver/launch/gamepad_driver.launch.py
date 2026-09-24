@@ -21,9 +21,10 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("joy", default_value="true",
-                              description="lanzar tambien joy_node"),
+                              description="also launch joy_node"),
         DeclareLaunchArgument("profiles_file", default_value="",
-                              description="perfiles del mando; vacio = arbol externo"),
+                              description="pad profiles file; empty: "
+                                          "ARM_CONTROLLER_PROFILES, then the external tree"),
         Node(
             package="joy", executable="joy_node", name="joy_node",
             condition=IfCondition(joy),
