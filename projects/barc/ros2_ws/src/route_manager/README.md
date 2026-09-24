@@ -139,11 +139,10 @@ points:
     wait: true
 ```
 
-**`coordinates` is `CARTESIAN` and nothing else, frozen since 2026-08-30.**
-`CYLINDRICAL` and `SPHERICAL` are still in `Waypoint.msg` with their numbers
-reserved, and this node still reads them, but `motion_controller` no longer
-converts either one: a route holding a point written that way is refused whole,
-before it moves, with
+**`coordinates` is `CARTESIAN` and nothing else: the curvilinear systems are frozen.**
+`CYLINDRICAL` and `SPHERICAL` keep their numbers in `Waypoint.msg` and this node
+reads them, but `motion_controller` converts neither: a route holding a point
+written that way is refused whole, before it moves, with
 
 ```
 route cannot be flown: 'aprox': unknown coordinate system

@@ -73,6 +73,8 @@ from xml.etree import ElementTree
 
 import numpy as np
 import rclpy
+from rclpy._rclpy_pybind11 import RCLError
+from rclpy.executors import ExternalShutdownException
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
@@ -153,189 +155,6 @@ def matrix_to_quat(m):
     return x, y, z, w
 
 
-# =============================================================================
-# CONGELADO: coordenadas cilindricas y esfericas          (2026-08-30)
-# =============================================================================
-# QUE ES ESTO
-#   Las conversiones entre cartesianas y los dos sistemas curvilineos, y todo
-#   lo que las usa: el jog curvilineo, las metas escritas en cyl/sph y los
-#   puntos de ruta guardados en esos sistemas.
-#
-# POR QUE ESTA COMENTADO Y NO BORRADO
-#   Se implemento demasiado pronto. El sistema todavia no tiene una beta, y
-#   sostener tres sistemas de coordenadas en cada capa -- mensaje, router,
-#   controlador e interfaz -- multiplica por tres el trabajo de cada cambio en
-#   la unica que se usa de verdad. La decision fue del usuario y es correcta:
-#   primero que funcione bien en cartesianas.
-#
-#   No se borra porque el trabajo esta hecho y probado. El jog cilindrico se
-#   comprobo contra el brazo, y `move cyl:320,30,400` aterrizo en
-#   (0.277, 0.161, 0.399) contra (0.277, 0.160, 0.400) calculado a mano.
-#   Volverlo a escribir seria volver a pagarlo.
-#
-# PARA QUE SIRVE, CUANDO SE RETOME
-#   base_link esta SOBRE el eje de la cintura, asi que el angulo cilindrico phi
-#   ES el giro de ese eje: jogear en phi mueve el hombro como el mecanismo se
-#   mueve de verdad, rho extiende y retrae, y z sube. Los tres coinciden con los
-#   gestos que un operador tiene en la cabeza, y cada uno es barato para la
-#   maquina. Esfericas anaden r, que se acerca y se aleja por la linea de
-#   alcance. Ahi es donde esto gana su sitio.
-#
-# QUE HAY QUE DESCONGELAR A LA VEZ
-#   - aqui: las cuatro conversiones, _curvilinear_step, _warn_near_axis y las
-#     tres ramas marcadas mas abajo (jog, meta y punto de ruta);
-#   - input_router: los ejes rho/phi/r/theta de _act_jog y los prefijos cyl/sph
-#     de _act_move;
-#   - barc_gui: el selector de sistema de la pestana de movimiento.
-#   Las constantes de los mensajes (JogStep.SPACE_*, COORD_*) se dejan VIVAS a
-#   proposito: son vocabulario, no codigo, y quitarlas obligaria a recompilar
-#   media capa para no ganar nada. Lo que se rechaza es usarlas.
-# =============================================================================
-
-# def cyl_to_cart(rho, phi, z):
-#     return np.array([rho * math.cos(phi), rho * math.sin(phi), z])
-#
-#
-# def cart_to_cyl(p):
-#     return math.hypot(p[0], p[1]), math.atan2(p[1], p[0]), p[2]
-#
-#
-# def sph_to_cart(r, theta, phi):
-#     st = math.sin(theta)
-#     return np.array([r * st * math.cos(phi), r * st * math.sin(phi),
-#                      r * math.cos(theta)])
-#
-#
-# def cart_to_sph(p):
-#     r = float(np.linalg.norm(p))
-#     if r < 1e-9:
-#         return 0.0, 0.0, 0.0
-#     return r, math.acos(max(-1.0, min(1.0, p[2] / r))), math.atan2(p[1], p[0])
-# ------------------------------- fin del bloque congelado --------------------
-
-
-def punto_intermedio(p0, p1, barrido, alfa, horario):
-    """El punto por el que pasa el arco, o un motivo por el que no lo hay.
-
-    Devuelve (punto, motivo, nota).
-
-    `barrido` es cuanto de circunferencia se recorre, entre 0 y 2*pi. `alfa` es
-    la inclinacion del PLANO del arco respecto de la horizontal, sin signo.
-    `horario` dice hacia que lado se gira.
-
-    EL SENTIDO SE ELIGE, NO SE TRADUCE. Antes lo decidia el signo de alfa, que no
-    le dice nada a quien mira el brazo. Ahora se calculan los cuatro planos que
-    cumplen la inclinacion, se mide hacia donde gira cada uno y se coge el que
-    coincide con lo pedido. Asi la palabra no puede desmentir al movimiento.
-
-    EL RADIO NO SE PIDE: SALE. El principio y el final ya estan puestos, y dos
-    puntos con el angulo que abarcan dan el radio solos, R = (L/2)/sin(b/2).
-    Pedir el radio en su lugar obligaba a respetar un minimo -- media cuerda --
-    que se mueve cada vez que se mueve el destino, y a un signo para decir si se
-    iba por el lado corto o por el largo. El barrido no tiene ninguna de las
-    dos cosas: por debajo de media vuelta es el lado corto, por encima el largo,
-    y cualquier valor del rango describe un arco que existe.
-
-    LO QUE NO SE PUEDE DERIVAR ES EL PLANO. Fijar la forma y fijar el plano son
-    dos grados de libertad distintos, y ningun numero sobre el arco da los dos:
-    dentro de un plano dado el centro sigue deslizando por la mediatriz de la
-    cuerda. Un CNC saca el plano de G17/G18/G19; aqui hay que decirlo.
-
-    Se resuelve entero aqui y sale un PUNTO INTERMEDIO, que es lo que Pilz sabe
-    recibir. Asi lo ambiguo se convierte en lo inequivoco en un solo sitio.
-    """
-    p0 = np.asarray(p0, dtype=float)
-    p1 = np.asarray(p1, dtype=float)
-    cuerda = p1 - p0
-    largo = float(np.linalg.norm(cuerda))
-    if largo < 1e-6:
-        return None, "el arco empieza y acaba en el mismo punto", None
-
-    if not 1e-3 < barrido < 2.0 * math.pi - 1e-3:
-        return None, "el barrido va entre 0 y 360 grados, sin llegar a ninguno", None
-
-    c = cuerda / largo
-    medio = (p0 + p1) / 2.0
-    # El radio y de que lado cae el centro, los dos del barrido. Pasada media
-    # vuelta la tangente cambia de signo sola y el centro se pasa al otro lado
-    # sin que haya que decirlo: por eso sobra el signo que llevaba el radio.
-    r = (largo / 2.0) / math.sin(barrido / 2.0)
-    d = (largo / 2.0) / math.tan(barrido / 2.0)
-
-    # Una base ortonormal con la cuerda de primer eje. El vector de arranque se
-    # elige lejos de la cuerda para que el producto vectorial no salga diminuto.
-    lejos = np.array([1.0, 0.0, 0.0]) if abs(c[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-    e1 = np.cross(c, lejos)
-    e1 /= np.linalg.norm(e1)
-    e2 = np.cross(c, e1)          # c, e1, e2 a derechas
-
-    # El plano del arco lo forman la cuerda y u(phi), y su normal es n = c x u.
-    # Con u = cos(phi) e1 + sin(phi) e2 sale n = cos(phi) e2 - sin(phi) e1, asi
-    # que la inclinacion pedida es una ecuacion en phi:
-    #     n . z = a cos(phi) + b sin(phi) = cos(alfa)
-    z = np.array([0.0, 0.0, 1.0])
-    a = float(np.dot(e2, z))
-    b = -float(np.dot(e1, z))
-    amplitud = math.hypot(a, b)
-
-    # LA CUERDA LIMITA CUANTO PUEDE TUMBARSE EL PLANO, porque el plano tiene que
-    # contenerla: una cuerda inclinada no admite un plano horizontal, y una
-    # vertical solo admite planos de canto. Se dice el minimo posible en vez de
-    # un "no se puede" seco.
-    objetivo = math.cos(abs(alfa))
-    minimo = math.degrees(math.acos(min(1.0, amplitud)))
-    nota = None
-
-    # SI LO PEDIDO SE QUEDA JUSTO POR DEBAJO DEL MINIMO, se sube al minimo y se
-    # dice. El brazo nunca esta exactamente donde cree: pedir un arco horizontal
-    # entre dos puntos que difieren un milimetro en Z da un minimo de un grado, y
-    # negarse por eso seria negarse por el error de asentamiento y no por lo que
-    # se pidio. Pasado un margen, el plano inclinado ya no es ruido sino la
-    # geometria de los dos puntos, y entonces se dice que no.
-    if objetivo > amplitud + 1e-9 and minimo - math.degrees(abs(alfa)) <= 5.0:
-        nota = (f"el plano del arco no puede bajar de {minimo:.1f} grados con "
-                f"estos dos puntos; se usa ese")
-        objetivo = amplitud
-
-    if amplitud < 1e-9:
-        if objetivo > 1e-6:
-            return None, (f"con estos dos puntos el plano del arco solo puede "
-                          f"quedar vertical ({minimo:.0f} grados)"), None
-        candidatos = [0.0, math.pi]
-    else:
-        if objetivo > amplitud + 1e-9:
-            return None, (f"con estos dos puntos el plano del arco no puede bajar "
-                          f"de {minimo:.0f} grados sobre la horizontal"), None
-        phi0 = math.atan2(b, a)
-        delta = math.acos(max(-1.0, min(1.0, objetivo / amplitud)))
-        candidatos = [phi0 + delta, phi0 - delta]
-    # Y los mismos con media vuelta: u y -u dan EL MISMO PLANO con el centro al
-    # otro lado de la cuerda, que es exactamente el cambio de sentido. Sin
-    # ellos, un arco horizontal solo tendria una direccion posible.
-    candidatos = candidatos + [f + math.pi for f in candidatos]
-
-    for phi in candidatos:
-        u = math.cos(phi) * e1 + math.sin(phi) * e2
-        # u apunta del medio de la cuerda al centro cuando d es positivo. Con el
-        # barrido pasado de media vuelta d sale negativo y la misma cuenta
-        # coloca el punto intermedio al otro lado, que es donde va.
-        m = medio + (d - r) * u
-        centro = medio + d * u
-        # Por la regla de la mano derecha, el eje de giro al ir de p0 a m.
-        w = np.cross(p0 - centro, m - centro)
-        largo_w = float(np.linalg.norm(w))
-        if largo_w < 1e-12:
-            continue
-        w /= largo_w
-        # Visto desde arriba, salvo que el plano este de canto: entonces desde el
-        # eje que quede. Es una convencion, y con el boton delante se comprueba
-        # de un vistazo y se cambia.
-        eje = next((k for k in (2, 1, 0) if abs(w[k]) > 1e-6), 2)
-        if (w[eje] < 0.0) == bool(horario):
-            return m, None, nota
-    return None, "no sale un arco que gire hacia ese lado", None
-
-
 def matrix_to_rpy(m):
     """Los tres angulos de una rotacion, en el mismo orden que rpy_to_matrix.
 
@@ -413,11 +232,6 @@ class MotionController(Node):
         # state would flicker IDLE<->JOG at the rate of the gesture; with it,
         # releasing the stick is a single transition back to IDLE.
         self.declare_parameter("jog_idle_timeout", 0.3)
-        # Below this radius the cylindrical/spherical angle is ill-conditioned:
-        # the TCP sits almost on the waist axis, where a given d_phi moves it by
-        # rho*d_phi and the gesture fades to nothing. Reported once rather than
-        # silently doing very little.
-        self.declare_parameter("jog_min_radius", 0.02)
 
         # GIRAR SOBRE EL EJE DE UNA JUNTA, sin pasar por la cinematica inversa.
         #
@@ -501,10 +315,6 @@ class MotionController(Node):
         self._jog_a = g("jog_max_joint_accel").value
         self._jog_min_dt = g("jog_min_duration").value
         self._jog_linger = g("jog_idle_timeout").value
-        # Solo lo usaba _warn_near_axis, congelado. Se deja LEIDO para que el
-        # parametro siga existiendo y una configuracion que lo traiga no falle
-        # al arrancar por un parametro que nadie declara.
-        self._jog_min_r = g("jog_min_radius").value
         self._jog_axis_cos = math.cos(math.radians(g("jog_axis_tol_deg").value))
         self._jog_axis_dist = g("jog_axis_dist").value
         self._jog_max_jump = g("jog_max_joint_jump").value
@@ -513,11 +323,6 @@ class MotionController(Node):
         self._jog_free_yaw = bool(g("jog_free_yaw_at_singularity").value)
         self._urdf = {}
         self._fin = ExecutionState.ENDED_NONE
-        # El punto intermedio del arco de la meta en curso. Se resuelve al
-        # decidir el destino -- que es donde se conoce el pose -- y lo lee el
-        # planificador. El nodo atiende una meta cada vez, asi que no hay dos
-        # arcos vivos a la vez; igual que _jog_why.
-        self._arco = None
         self._hombro = None
         self._alcance = 0.0
         self._joint_names = list(g("joint_names").value)
@@ -805,7 +610,6 @@ class MotionController(Node):
         result = MoveToPosition.Result()
         self._pb_stop = False
         self._pb_paused.set()
-        self._arco = None
         try:
             targets = await self._resolve_targets(req, result)
             if targets is None:
@@ -914,37 +718,11 @@ class MotionController(Node):
                     return None
                 self._log(EventLog.LEVEL_WARN, nota)
 
-            # EL ARCO, DESPUES DE SABER QUE SE LLEGA. Primero se comprueba el
-            # destino y luego como ir: al reves, un punto inalcanzable se
-            # reportaria como un problema de radio.
             if req.path_type == MoveToPosition.Goal.PATH_CIRC:
-                # CONGELADO, igual que en input_router: llegar aqui significa
-                # que alguien manda la accion a mano. Se rechaza diciendolo en
-                # vez de planificar un arco que en la mitad de las posturas no
-                # sale. Todo lo de debajo se queda: esta probado y vuelve entero.
+                # Frozen: from the rest posture the wrist is singular and no arc leaves it.
                 result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
                 result.message = "el arco esta congelado; usa ptp o lin"
                 return None
-                desde = self._tcp_pose()
-                if desde is None:
-                    result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
-                    result.message = "no hay lectura del TCP para empezar el arco"
-                    return None
-                medio, mal, nota = punto_intermedio(
-                    [desde.position.x, desde.position.y, desde.position.z],
-                    [pose.pose.position.x, pose.pose.position.y,
-                     pose.pose.position.z],
-                    req.arc_sweep, req.arc_tilt, req.arc_clockwise)
-                if medio is None:
-                    result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
-                    result.message = mal
-                    return None
-                if nota:
-                    # El arco sale, pero no exactamente como se pidio. Callarlo
-                    # dejaria un plano distinto del que se escribio sin que nada
-                    # lo dijera.
-                    self._log(EventLog.LEVEL_WARN, nota)
-                self._arco = medio
             return joints
 
         if req.target_type == MoveToPosition.Goal.TARGET_WAYPOINT:
@@ -987,46 +765,16 @@ class MotionController(Node):
         return None
 
     def _pose_in_cartesian(self, req):
-        """Rewrite the goal pose in cartesian coordinates.
+        """The goal pose in cartesian coordinates, or None if it cannot be read.
 
         A destination is a point; the coordinate system only decides which three
-        numbers were convenient to type. Converting here means the rest of the
-        node has one kind of pose to deal with.
-
-        Curvilinear coordinates are about the base, so the frame is forced to it:
-        a radius measured from the tool would not be the radius anyone meant."""
+        numbers were convenient to type, and the rest of the node deals with one
+        kind of pose."""
         if req.coordinates == MoveToPosition.Goal.COORD_CARTESIAN:
             return req.pose
 
-        # req.pose es un PoseStamped, asi que los numeros estan un nivel mas
-        # adentro. Esto decia `req.pose.position` y reventaba con AttributeError
-        # en cuanto alguien pedia una meta curvilinea: nadie lo hacia -- las
-        # rutas traen puntos ensenados y la pantalla no tenia por donde pedirlo
-        # -- asi que la rama entera era codigo muerto y el fallo no se veia.
-        # CONGELADO con las conversiones (ver la cabecera del bloque, arriba).
-        # Se devuelve None, que el llamante ya traduce a "unknown coordinate
-        # system": una meta curvilinea se RECHAZA, no se calcula a medias.
+        # Curvilinear systems are frozen: carrying three through every layer triples each change.
         return None
-        # p = req.pose.pose.position
-        # if req.coordinates == MoveToPosition.Goal.COORD_CYLINDRICAL:
-        #     xyz = cyl_to_cart(p.x, p.y, p.z)          # rho, phi, z
-        # elif req.coordinates == MoveToPosition.Goal.COORD_SPHERICAL:
-        #     xyz = sph_to_cart(p.x, p.y, p.z)          # r, theta, phi
-        # else:
-        #     return None
-        #
-        # Va comentado ENTERO, y no solo las conversiones. Dejar vivo lo que USA
-        # `xyz` mientras lo que lo ASIGNA esta comentado deja un NameError
-        # esperando al que descongele esto quitando el `return None` de arriba:
-        # no lo ve nadie hasta ese dia, y ese dia parece que la culpa es suya.
-        #
-        # out = PoseStamped()
-        # out.header.frame_id = self._base
-        # out.header.stamp = req.pose.header.stamp
-        # out.pose.position.x, out.pose.position.y, out.pose.position.z = (
-        #     float(v) for v in xyz)
-        # out.pose.orientation = req.pose.pose.orientation
-        # return out
 
     async def _solve_ik(self, pose_stamped: PoseStamped, plazo=1.0):
         if not self._ik_client.wait_for_service(timeout_sec=2.0):
@@ -1166,8 +914,6 @@ class MotionController(Node):
             goal.request.pipeline_id = "pilz_industrial_motion_planner"
             goal.request.planner_id = (
                 "LIN" if req.path_type == MoveToPosition.Goal.PATH_LIN else "CIRC")
-        if req.path_type == MoveToPosition.Goal.PATH_CIRC:
-            goal.request.path_constraints = self._restriccion_arco(self._arco)
 
         goal.planning_options.plan_only = False
 
@@ -1409,14 +1155,7 @@ class MotionController(Node):
         p = np.array([w.position.x, w.position.y, w.position.z])
         if w.coordinates == Waypoint.COORD_CARTESIAN:
             return p
-        # CONGELADO con las conversiones. Un punto guardado en cyl/sph deja de
-        # resolverse y la ruta que lo use se rechaza al cargarla, que es lo
-        # correcto: mejor no salir que salir hacia otro sitio. Hoy no hay
-        # ninguno guardado asi -- la pantalla no tenia por donde escribirlo.
-        # if w.coordinates == Waypoint.COORD_CYLINDRICAL:
-        #     return cyl_to_cart(p[0], p[1], p[2])
-        # if w.coordinates == Waypoint.COORD_SPHERICAL:
-        #     return sph_to_cart(p[0], p[1], p[2])
+        # Curvilinear systems are frozen: a route holding such a point is refused at load.
         return None
 
     @staticmethod
@@ -1996,23 +1735,9 @@ class MotionController(Node):
         frame = msg.header.frame_id or self._base
 
         if msg.space in (JogStep.SPACE_CYLINDRICAL, JogStep.SPACE_SPHERICAL):
-            # CONGELADO. input_router ya no ofrece ejes curvilineos, asi que
-            # llegar aqui significa que alguien publica JogStep a mano. Se
-            # rechaza diciendolo, en vez de tratarlo como cartesiano: un delta
-            # en rho leido como un delta en x manda el brazo a otro sitio.
+            # Frozen: read as cartesian, a d_rho would move the arm along x.
             self._jog_why = "las coordenadas curvilineas estan congeladas"
             return None
-            # if frame != self._base:
-            #     self.get_logger().warning(
-            #         f"curvilinear jog asked for in '{frame}'; only "
-            #         f"'{self._base}' makes sense", throttle_duration_sec=5.0)
-            #     return None
-            # new_pos = self._curvilinear_step(msg.space, cur, d)
-            # if new_pos is None:
-            #     return None
-            # # Orientation always moves in the world frame here: the position
-            # # convention is what changes between spaces, not the rotation.
-            # new_rot = dR @ R
         elif frame == self._base:
             # Absolute: the delta is already world-aligned.
             new_pos = cur + d
@@ -2260,44 +1985,6 @@ class MotionController(Node):
                           tf.transform.translation.y,
                           tf.transform.translation.z])
         return eje, punto
-
-    # CONGELADO con las conversiones (cabecera arriba del todo). Lo que hay
-    # aqui dentro no es trivial y por eso se guarda: el paso se aplica sobre la
-    # posicion ACTUAL del TCP y no sobre el delta suelto -- rho y phi solo
-    # significan algo respecto a donde ya esta el brazo -- el radio se acota en
-    # cero porque un radio negativo es el mismo punto media vuelta mas alla y
-    # haria saltar el brazo cruzando la base, y la colatitud se acota en vez de
-    # dar la vuelta porque pasado un polo el azimut gira pi de golpe.
-    #
-    # def _curvilinear_step(self, space, cur, d):
-    #     """Apply one increment in cylindrical or spherical coordinates.
-    #
-    #     The conversion runs on the CURRENT TCP position, not on the delta
-    #     alone: rho and phi only mean something relative to where the arm
-    #     already is."""
-    #     if space == JogStep.SPACE_CYLINDRICAL:
-    #         rho, phi, z = cart_to_cyl(cur)
-    #         self._warn_near_axis(rho, d[1])
-    #         rho = max(0.0, rho + d[0])
-    #         return cyl_to_cart(rho, phi + d[1], z + d[2])
-    #
-    #     r, theta, phi = cart_to_sph(cur)
-    #     self._warn_near_axis(r * math.sin(theta), d[2])
-    #     r = max(0.0, r + d[0])
-    #     theta = max(0.0, min(math.pi, theta + d[1]))
-    #     return sph_to_cart(r, theta, phi + d[2])
-
-    # CONGELADO con el resto de lo curvilineo: sus dos llamadas vivian dentro
-    # de _curvilinear_step. Avisaba de que cerca del eje de la cintura un paso
-    # angular mueve el TCP muy poco -- el desplazamiento es rho*d_phi -- asi que
-    # el jog en phi se apaga en vez de portarse mal, y conviene decirlo antes de
-    # que alguien crea que el brazo no responde.
-    #
-    # def _warn_near_axis(self, radius, d_angle):
-    #     if abs(d_angle) > 1e-9 and radius < self._jog_min_r:
-    #         self.get_logger().warning(
-    #             f"TCP is {radius * 1000:.0f} mm from the waist axis: angular "
-    #             "jog moves it very little there", throttle_duration_sec=5.0)
 
     def _ik_request(self, pose_stamped, plazo=0.5):
         seed = self._current_positions() or []
@@ -2672,6 +2359,8 @@ class MotionController(Node):
     # Housekeeping
     # ------------------------------------------------------------------
     def _publish_activity(self):
+        """Say what the arm is doing. Also on a timer, so that mode_manager
+        starting late is not left reporting whatever it last heard."""
         # El latido es tambien el reloj del plazo de las esperas: si la
         # meta en curso espera a un servidor muerto, aqui se la da por perdida
         # y su coroutine acaba en ENDED_FAILED y suelta el brazo.
@@ -2683,8 +2372,6 @@ class MotionController(Node):
         else:
             self._hb.ok()
 
-        """Say what the arm is doing. Also on a timer, so that mode_manager
-        starting late is not left reporting whatever it last heard."""
         msg = ExecutionState()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.activity = self._activity
@@ -2714,12 +2401,15 @@ def main(args=None):
     executor.add_node(node)
     try:
         executor.spin()
-    except KeyboardInterrupt:
+    # A signal (Ctrl+C, stop.sh, a clock restart) ends the spin: a normal exit.
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RCLError:
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

@@ -12,11 +12,7 @@
 // que mandar al brazo. Por eso no hay control de velocidad -- no existe
 // `set_speed` -- y el jog conoce x, y, z, rx, ry, rz y j1..j6.
 //
-// SOLO CARTESIANAS (2026-08-30). Cilindricas y esfericas se congelaron: se
-// implementaron antes de tiempo, cuando el sistema no tiene ni una beta, y
-// sostener tres sistemas en cada capa multiplica el trabajo de cada cambio en
-// la unica que se usa. El codigo esta comentado en motion_controller y en
-// input_router con la nota de para que era.
+// Cartesian only: the curvilinear systems are frozen (three in every layer triple each change).
 
 #ifndef BARC_GUI__PESTANAS_HPP_
 #define BARC_GUI__PESTANAS_HPP_

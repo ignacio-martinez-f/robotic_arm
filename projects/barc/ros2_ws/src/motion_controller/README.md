@@ -86,12 +86,9 @@ used by jogging and by the inheritance chain in routes.
 | `jog_max_joint_jump_per_m` | 10.0 | rad per metre of TCP travel, added to the bound, so a 100 mm step may cost the 43° of J3 it really needs. |
 | `jog_max_joint_jump_per_rad` | 2.0 | rad per radian of TCP rotation, added to the bound. |
 | `jog_free_yaw_at_singularity` | true | With the wrist straight (J5 at zero), a cartesian translation keeps pitch and roll and lets the tool yaw with J1, saying so in `/ui/event_log`. False refuses that translation instead. Read at startup. See the singularity section. |
-| `jog_min_radius` | 0.02 | **Inert.** Only the frozen curvilinear jog read it. |
 | `joint_names` | `joint_1..6` | |
 
-`jog_min_radius` is still declared and still read into a field nothing uses, on
-purpose: a configuration file that carries it must not fail at startup against a
-parameter nobody declares. The two `jog_axis_*` tolerances cannot be zero — the
+The two `jog_axis_*` tolerances cannot be zero — the
 arm is never exactly where it thinks it is, and in the simulator the settling
 error alone is a couple of millimetres.
 
@@ -213,56 +210,21 @@ two seconds, because a jog that stays stuck blocks every one after it.
 
 ## Frozen: curvilinear coordinates, and the single-goal arc
 
-Two things this node could do are **switched off, and refuse rather than
-approximate**. Both are commented in place with their reason, not deleted: the
-work is done and measured, and rewriting it would be paying for it twice.
-
-### Cylindrical and spherical, frozen 2026-08-30
-
-The four conversions, `_curvilinear_step` and `_warn_near_axis` are commented
-out, and the three branches that called them return `None` instead:
+Both **refuse rather than approximate**:
 
 | Asked for as | Where it is refused | What the caller sees |
 |--------------|--------------------|----------------------|
 | a jog step in `SPACE_CYLINDRICAL` / `SPACE_SPHERICAL` | `_jog_targets` | `no se pudo calcular el jog (las coordenadas curvilineas estan congeladas)` on `/ui/event_log`, throttled to one every two seconds |
 | a goal in `COORD_CYLINDRICAL` / `COORD_SPHERICAL` | `_pose_in_cartesian` returns `None` | the goal is rejected as `unknown coordinate system <n>` |
 | a route point stored in either | `_point_position` returns `None` | the point is named in the up-front check as `'<name>': unknown coordinate system`, and the **whole route is refused at load** |
+| `PATH_CIRC` on a `move_to_position` goal | `_resolve_targets` | `el arco esta congelado; usa ptp o lin` |
 
-That last one is the shape of the whole decision: a route is resolved before the
-first move, so a point written in a frozen system stops the route from starting
-at all rather than being discovered halfway through. **Better not to leave than
-to leave towards somewhere else** — a `d_rho` read as a `dx` sends the arm
-somewhere nobody asked for, and there is no reading of the numbers that makes
-that safe. Today no stored point uses them: the screen never had a way to write
-one.
-
-`input_router` no longer offers the curvilinear jog axes or the `cyl:`/`sph:`
-prefixes, so reaching the first two refusals means publishing the message by
-hand, and the third means a route file written before the freeze.
-
-The message constants — `JogStep.SPACE_*`, `MoveToPosition.Goal.COORD_*`,
-`Waypoint.COORD_*` — stay **alive** on purpose. They are vocabulary, not code,
-and removing them would mean recompiling half the stack to gain nothing. What is
-refused is using them. Unfreezing takes three packages at once: the conversions
-here, the `rho`/`phi`/`r`/`theta` axes and `cyl`/`sph` prefixes in
-`input_router`, and the coordinate-system selector in `barc_gui`.
-
-### Arcs as a single goal, frozen 2026-08-31
-
-`PATH_CIRC` on a `move_to_position` goal is refused before planning —
-`el arco esta congelado; usa ptp o lin` — and everything under that refusal is
-left standing. The geometry works: `punto_intermedio` computes the point the arc
-passes through, and `_restriccion_arco` hands it to Pilz as a `path_constraints`
-named `interim`, which is the only way Pilz accepts one.
-
-The reason is the posture, not the maths. **From the rest posture J5 sits at
-zero, the wrist loses an axis, and no arc leaves there** (the singularity section
-at the end of this file is the same fact from the other side). A path that fails
-exactly where the arm starts is not something to offer.
-
-**The freeze is on single goals only.** A route step of type `MOTION_CIRC` still
-gets `planner_id = "CIRC"` and its interim point in `_do_segment`; nothing on the
-route path was switched off.
+The curvilinear systems are frozen because three coordinate systems in every
+layer triple the cost of each change, and a `d_rho` read as a `dx` would send the
+arm somewhere nobody asked for. The single-goal arc is frozen because from the
+rest posture the wrist is singular and no arc leaves it. A route step of type
+`MOTION_CIRC` is not affected: `_do_segment` still gives it `planner_id = "CIRC"`
+and its interim point through `_restriccion_arco`.
 
 ## Authority
 

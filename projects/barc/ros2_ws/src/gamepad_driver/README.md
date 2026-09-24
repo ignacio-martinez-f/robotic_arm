@@ -250,14 +250,11 @@ at 1.0 and clamped at both ends — which multiplies the three rates in the
 parameter table. Both publish a fresh `/controller_bindings`, so the screen
 shows the change without being told.
 
-**`space_next` cycles through four spaces and two of them are frozen.**
-`SPACES` is cartesian → joint → cylindrical → spherical, and
-`motion_controller` refuses a step in either curvilinear space —
+**`space_next` also reaches the two frozen curvilinear spaces.** `SPACES` is
+cartesian → joint → cylindrical → spherical, and `motion_controller` refuses a
+step in either curvilinear one —
 `no se pudo calcular el jog (las coordenadas curvilineas estan congeladas)` on
-the event log. `self._space` starts at cartesian, so one press past joint — the
-second from a fresh start — leaves the sticks moving nothing. The list is left
-whole because the freeze is meant to be lifted, and because
-trimming it here would hide where the two missing entries went.
+the event log — so one press past joint leaves the sticks moving nothing.
 
 ### Binding something else
 

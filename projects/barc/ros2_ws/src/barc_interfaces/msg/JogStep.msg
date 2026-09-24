@@ -23,12 +23,7 @@ std_msgs/Header header    # header.frame_id is the frame the step is expressed i
                           # TF does the conversion, so changing tools changes the
                           # jog behaviour without touching any code.
 
-# FROZEN 2026-08-30, SPACE_CYLINDRICAL and SPACE_SPHERICAL. input_router took
-# rho, phi, r and theta out of the jog vocabulary, so nothing publishes them
-# any more, and a step that reaches motion_controller in either space is
-# refused rather than read as cartesian. The numbers stay reserved -- the
-# paragraph under the fields says what they were for -- and the long reason for
-# the freeze is in input_router's CONGELADO block.
+# SPACE_CYLINDRICAL and SPACE_SPHERICAL are frozen: motion_controller refuses those steps.
 uint8 SPACE_CARTESIAN=0   # linear = dx, dy, dz            [m, m, m]
 uint8 SPACE_JOINT=1       # joint_delta below, one joint at a time
 uint8 SPACE_CYLINDRICAL=2 # linear = d_rho, d_phi, dz       [m, rad, m]

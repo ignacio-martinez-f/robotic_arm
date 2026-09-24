@@ -23,6 +23,8 @@ LO QUE NO HACE
 import re
 
 import rclpy
+from rclpy._rclpy_pybind11 import RCLError
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
 
@@ -132,12 +134,15 @@ def main(args=None):
     nodo = TranslatorNode()
     try:
         rclpy.spin(nodo)
-    except KeyboardInterrupt:
+    # A signal (Ctrl+C, stop.sh, a clock restart) ends the spin: a normal exit.
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RCLError:
+        if rclpy.ok():
+            raise
     finally:
         nodo.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

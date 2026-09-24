@@ -154,6 +154,8 @@ import os
 import time
 
 import rclpy
+from rclpy._rclpy_pybind11 import RCLError
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import (QoSProfile, DurabilityPolicy, ReliabilityPolicy,
                        HistoryPolicy)
@@ -1206,12 +1208,15 @@ def main(args=None):
     node = LinkManager()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    # A signal (Ctrl+C, stop.sh, a clock restart) ends the spin: a normal exit.
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RCLError:
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

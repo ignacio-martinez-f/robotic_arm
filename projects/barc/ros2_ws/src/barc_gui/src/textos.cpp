@@ -417,8 +417,7 @@ const std::map<std::string, Entrada> & tabla()
        "con PONER CERO, y se pone donde este la punta."),
        QStringLiteral("Choosing does not mark. A space's zero is set "
        "separately, with SET ZERO, and lands where the tip is.")}},
-    // Sin usar hoy: era la etiqueta del selector de sistema de coordenadas,
-    // congelado con el resto de lo curvilineo. Se deja porque vuelve con el.
+    // Unused: the label of the coordinate-system selector, frozen with the curvilinear systems.
     {"mov_sistema",
       {QStringLiteral("Sistema:"),
        QStringLiteral("System:")}},
@@ -459,17 +458,6 @@ const std::map<std::string, Entrada> & tabla()
     {"grupo_metas",
       {QStringLiteral("Metas"),
        QStringLiteral("Goals")}},
-    {"stick_plano",
-      {QStringLiteral("stick: plano %1"),
-       QStringLiteral("stick: %1 plane")}},
-    {"stick_ayuda",
-      {QStringLiteral("Arrastra hacia donde quieras mover: medio paso dentro "
-       "del anillo, uno entero fuera. Suelta en el centro para no mover."),
-       QStringLiteral("Drag towards where you want to move: half a step inside "
-       "the ring, a whole one outside. Release in the middle to cancel.")}},
-    {"stick_plano_ayuda",
-      {QStringLiteral("Que dos ejes mueve el stick. El stick solo lo refleja."),
-       QStringLiteral("Which two axes the stick moves. The stick only shows it.")}},
     {"mov_paso",
       {QStringLiteral("Paso:"),
        QStringLiteral("Step:")}},
@@ -485,12 +473,10 @@ const std::map<std::string, Entrada> & tabla()
       {QStringLiteral("arco (CIRC)"),
        QStringLiteral("arc (CIRC)")}},
     {"mov_circ_congelado",
-      {QStringLiteral("Congelado. El arco ya se dibuja, pero desde la postura de "
-       "reposo la muneca esta en singularidad y ninguno sale de ahi; se retoma "
-       "despues de la entrega."),
-       QStringLiteral("Frozen. Arcs already draw, but from the rest posture the "
-       "wrist is singular and none of them come out of there; picked up again "
-       "after submission.")}},
+      {QStringLiteral("Congelado: desde la postura de reposo la muneca esta en "
+       "singularidad y ningun arco sale de ahi."),
+       QStringLiteral("Frozen: from the rest posture the wrist is singular and "
+       "no arc leaves it.")}},
     {"mov_limpiar",
       {QStringLiteral("Limpiar"),
        QStringLiteral("Clear")}},

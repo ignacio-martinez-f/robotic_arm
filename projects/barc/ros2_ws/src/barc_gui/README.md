@@ -607,32 +607,11 @@ mismo autorizó.
 No es modal, por lo mismo que la burbuja de alarmas: el paro tiene que seguir
 siendo un solo clic mientras se espera.
 
-## Cilíndricas y esféricas: congeladas, no borradas
+## Cylindrical and spherical
 
-Se implementaron antes de tiempo. El sistema no tiene ni una beta, y sostener
-tres sistemas de coordenadas en cada capa —mensaje, router, controlador e
-interfaz— multiplica por tres el trabajo de cada cambio en la única que se usa
-de verdad. Decisión del usuario el 2026-08-30.
-
-**El código está comentado, no borrado**, con una nota de qué era y para qué
-servía, en:
-
-- `motion_controller`: las cuatro conversiones, `_curvilinear_step`,
-  `_warn_near_axis` y las tres ramas que las llamaban (jog, meta y punto de
-  ruta);
-- `input_router`: los ejes `rho/phi/r/theta` de `_act_jog` y los prefijos
-  `cyl`/`sph` de `_act_move`;
-- aquí: el selector de sistema de esta pestaña.
-
-Las constantes de los mensajes (`JogStep.SPACE_*`, `COORD_*`) siguen **vivas** a
-propósito: son vocabulario, no código, y quitarlas obligaría a recompilar media
-capa para no ganar nada. Lo que se rechaza es usarlas, y se rechaza diciéndolo —
-un delta en `rho` leído como un delta en `x` mandaría el brazo a otro sitio.
-
-Cuando se retome: `base_link` está **sobre** el eje de la cintura, así que el
-ángulo cilíndrico φ *es* el giro de ese eje. Jogear en φ mueve el hombro como el
-mecanismo se mueve de verdad, ρ extiende y retrae, y z sube. Ahí es donde esto
-gana su sitio.
+Frozen: three coordinate systems in every layer triple the cost of each change,
+so this window offers cartesian only, and `input_router` and `motion_controller`
+refuse the other two.
 
 ## El cero máquina, y por qué no es `base_link`
 

@@ -49,7 +49,9 @@ TEST(Textos, no_se_perdio_ninguna_al_portar)
   // 2026-09-23: 246. El tooltip de Abrir/Cerrar va por ramal (E-25): sin
   // sistema, sin modo elegido, pedido en vuelo, cerrando, cerrar mientras
   // conecta y cerrar con un movimiento en curso.
-  EXPECT_EQ(barc_gui::tabla().size(), 246u);
+  //
+  // 243: the window has no jog stick, so its three keys are not in the table.
+  EXPECT_EQ(barc_gui::tabla().size(), 243u);
 }
 
 TEST(Textos, cambiar_de_idioma_cambia_el_texto)

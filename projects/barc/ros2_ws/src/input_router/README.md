@@ -219,24 +219,13 @@ This node turns the word into a number through one table, `PUERTO_DE`, and
 knows nothing else about ports. What each port needs is `link_manager`'s
 business, one module per port there.
 
-## Frozen, so nobody goes looking for them
+## Frozen
 
-These were built, measured against the arm, and then taken out of the
-vocabulary on 2026-08-30 and 2026-08-31. They are commented in place rather than
-deleted, with the reason beside them:
-
-| Was | Wrote | Why it is out |
-|-----|-------|---------------|
-| curvilinear jog axes | `jog +rho`, `+phi`, `+r`, `+theta` | Three coordinate systems in every layer triples the cost of every change to the one layer that is used. `motion_controller` refuses a curvilinear `JogStep` too, so publishing one by hand does not get around it. |
-| curvilinear destinations | `move cyl:...`, `sph:...` | Same freeze. `'cyl' no es un sistema; hoy solo cart`. |
-| arcs | `move cart:...;circ:90,0` | The arc works, but from the rest posture J5 is at zero, the wrist loses an axis, and no arc leaves there. A path that fails where the arm starts is not offered. |
-| a free plane vector | `jog vec:12.5,-7.3` | Frozen with the GUI stick that sent it. It comes back with the pad, which gives a free direction rather than eight. |
-
-Unfreezing any of them takes more than this file — the conversions and
-`_curvilinear_step` in `motion_controller`, the coordinate selector in
-`barc_gui`. The message constants stay alive on purpose: they are vocabulary,
-not code, and removing them would mean recompiling half the stack to gain
-nothing. What is refused is *using* them.
+| Wrote | Answer |
+|-------|--------|
+| `jog +rho`, `+phi`, `+r`, `+theta` | not an axis: the curvilinear systems are frozen, because three coordinate systems in every layer triple the cost of each change. `motion_controller` refuses a curvilinear `JogStep` too. |
+| `move cyl:...`, `sph:...` | `'cyl' no es un sistema; hoy solo cart`, for the same reason. |
+| `move cart:...;circ:90,0` | `el arco esta congelado; usa ptp o lin`: from the rest posture the wrist is singular and no arc leaves it. |
 
 ## Parameters
 

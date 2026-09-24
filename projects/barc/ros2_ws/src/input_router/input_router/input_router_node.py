@@ -43,6 +43,8 @@ from xml.etree import ElementTree
 import time
 
 import rclpy
+from rclpy._rclpy_pybind11 import RCLError
+from rclpy.executors import ExternalShutdownException
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -644,11 +646,6 @@ class InputRouter(Node):
         # cambia de sistema cambiando que botones ensena, sin un ajuste mas que
         # recordar ni un estado que se pueda quedar desincronizado con lo que se
         # esta mirando.
-        #
-        # `phi` sale una sola vez, en cilindricas, y no es una omision: en
-        # esfericas d_phi con r y theta fijos describe EL MISMO circulo
-        # horizontal que en cilindricas con rho y z fijos. Dos nombres para el
-        # mismo movimiento solo darian dos formas de escribirlo.
         CART = JogStep.SPACE_CARTESIAN
         JNT = JogStep.SPACE_JOINT
         axes = {
@@ -657,69 +654,11 @@ class InputRouter(Node):
             "rx": ("ang", 0, False, CART), "ry": ("ang", 1, False, CART),
             "rz": ("ang", 2, False, CART),
         }
-        # CONGELADO: los ejes curvilineos             (2026-08-30)
-        #
-        # Se quitan del vocabulario, no del proyecto. Se implementaron antes de
-        # tiempo -- el sistema no tiene ni una beta -- y sostener tres sistemas
-        # de coordenadas en cada capa multiplica el trabajo de cada cambio en la
-        # unica que se usa. Decision del usuario, y es la correcta.
-        #
-        # Lo que hacian: las tres componentes viajan en `linear`, con las
-        # unidades que fija JogStep -- [m, rad, m] en cilindricas y
-        # [m, rad, rad] en esfericas -- asi que el indice y la unidad NO van
-        # siempre juntos, que es la parte que cuesta acertar.
-        #
-        # `phi` salia una sola vez, en cilindricas, y no era una omision: en
-        # esfericas d_phi con r y theta fijos describe EL MISMO circulo
-        # horizontal que en cilindricas con rho y z fijos.
-        #
-        #     CIL = JogStep.SPACE_CYLINDRICAL
-        #     ESF = JogStep.SPACE_SPHERICAL
-        #     "rho": ("lin", 0, True, CIL), "phi": ("lin", 1, False, CIL),
-        #     "r": ("lin", 0, True, ESF), "theta": ("lin", 1, False, ESF),
-        #
-        # Para descongelar hace falta ademas: en motion_controller las cuatro
-        # conversiones y _curvilinear_step, y en barc_gui el selector de
-        # sistema de la pestana de movimiento.
+        # Curvilinear axes are frozen: three systems in every layer triple each change.
         for n in range(1, 7):
             axes[f"j{n}"] = ("joint", n - 1, False, JNT)
 
         crudo = argument.strip().lower()
-
-        # UN VECTOR EN EL PLANO: `jog vec:12.5,-7.3`, en milimetros.
-        #
-        # CONGELADO 2026-08-30 con el stick de la GUI, que era quien lo mandaba.
-        # Ver la cabecera de barc_gui/include/barc_gui/stick.hpp: alli esta el
-        # porque. Se queda escrito porque es lo que va a necesitar el mando --
-        # un stick de verdad da una direccion libre, no ocho -- y ya estaba
-        # probado contra el brazo antes de pararlo.
-        #
-        # Lo que hacia: meter las componentes en UN SOLO JogStep. En dos
-        # peticiones no vale, porque motion_controller descarta la segunda
-        # mientras corre la primera. La combinacion de ejes con nombre --
-        # `+x+y`, la de las esquinas del pad -- si esta viva, y es la misma idea.
-        #
-        # if crudo.startswith("vec:"):
-        #     try:
-        #         comp = [float(v) for v in crudo[4:].split(",")]
-        #     except ValueError:
-        #         return False, f"'{crudo[4:]}' no son numeros separados por comas"
-        #     if len(comp) not in (2, 3):
-        #         return False, "vec pide dos o tres numeros, en mm"
-        #     if len(comp) == 2:
-        #         comp.append(0.0)
-        #     st = self._state
-        #     if st is None or not st.allow_jog:
-        #         return False, "no se permite mover ahora mismo"
-        #     msg = JogStep()
-        #     msg.header.stamp = self.get_clock().now().to_msg()
-        #     msg.header.frame_id = st.active_frame
-        #     msg.space = JogStep.SPACE_CARTESIAN
-        #     msg.linear.x, msg.linear.y, msg.linear.z = [v / 1000.0 for v in comp]
-        #     if not self._claim("~/ui_action"):
-        #         return False, "otro periferico tiene el brazo ahora mismo"
-        #     self._jog_pub.publish(msg)
-        #     return True, ("vec %.1f,%.1f,%.1f mm" % tuple(comp))
 
         spec, _, size = crudo.partition(":")
 
@@ -776,15 +715,6 @@ class InputRouter(Node):
         st = self._state
         if st is None or not st.allow_jog:
             return False, "no se permite mover ahora mismo"
-        # CONGELADO con los ejes curvilineos. Las curvilineas se definen
-        # respecto a la BASE, y motion_controller rechaza una pedida en otro
-        # marco -- un radio medido desde la herramienta no es el radio que
-        # nadie quiso decir -- pero lo hace con un aviso en SU log, donde el
-        # operador no mira. Por eso se decia aqui, que es donde se pregunto.
-        #
-        # if espacio in (CIL, ESF) and st.active_frame != self._base_frame:
-        #     return False, (f"'{name}' se mide desde la base; cambia el marco "
-        #                    f"a {self._base_frame} o usa x y z")
         if linear and amount > self._step_warn:
             self._log(EventLog.LEVEL_WARN,
                       f"paso de {amount:.0f} mm: el jog no planifica, asi que el "
@@ -1100,10 +1030,6 @@ class InputRouter(Node):
         # llegaria abajo como si fueran metros y el brazo se iria a otro sitio
         # sin que nada avisara.
         ANGULARES = {"cart": ()}
-        # CONGELADO con el resto de lo curvilineo:
-        #     "cyl": MoveToPosition.Goal.COORD_CYLINDRICAL,
-        #     "sph": MoveToPosition.Goal.COORD_SPHERICAL
-        #     ANGULARES = {"cart": (), "cyl": (1,), "sph": (1, 2)}
 
         trozos = [t.strip() for t in argument.strip().lower().split(";") if t.strip()]
         if not trozos:
@@ -1112,9 +1038,7 @@ class InputRouter(Node):
 
         sistema, _, crudo = trozos[0].partition(":")
         if sistema not in SISTEMAS:
-            # cyl y sph siguen escritos en el mensaje y en la ayuda de arriba,
-            # pero estan congelados: se rechazan por aqui como cualquier otra
-            # palabra que no se entiende.
+            # cyl and sph are frozen with the rest of the curvilinear systems.
             return False, f"'{sistema}' no es un sistema; hoy solo cart"
         # UNA CASILLA VACIA NO ES UN ERROR: es "esa no la pido". `cart:150,,`
         # dice donde tiene que quedar la X y no dice nada de las otras dos.
@@ -1148,30 +1072,8 @@ class InputRouter(Node):
             elif extra in ("ptp", "rapid"):
                 camino = MoveToPosition.Goal.PATH_PTP
             elif extra.startswith("circ:"):
-                # CONGELADO 2026-08-31. El arco esta hecho y probado -- la
-                # geometria, el punto intermedio, Pilz -- pero desde la postura
-                # de reposo J5 esta en cero, la muneca pierde un eje y ningun
-                # arco sale de ahi. Un camino que falla justo donde el brazo
-                # arranca no se ofrece. Se retoma despues de la entrega; el
-                # porque completo esta en la GUI, en anadirCamino.
+                # Frozen: from the rest posture the wrist is singular and no arc leaves it.
                 return False, "el arco esta congelado; usa ptp o lin"
-                # `circ:B,A` -- barrido y ceja, los dos en grados.
-                #
-                # El barrido es cuanto de circunferencia se recorre, y de el sale
-                # el radio: los dos puntos ya estan puestos. Menos de 180 es por
-                # el lado corto y mas por el largo, sin signos que recordar. La
-                # ceja es cuanto se tumba el plano del arco, y su signo elige
-                # cual de los dos centros simetricos.
-                trozos_arco = extra[5:].split(",")
-                if len(trozos_arco) != 2:
-                    return False, "circ pide barrido y angulo: circ:90,0"
-                try:
-                    arco = [float(v.strip()) for v in trozos_arco]
-                except ValueError:
-                    return False, f"'{extra[5:]}' no son dos numeros"
-                if not 0.0 < arco[0] < 360.0:
-                    return False, "el barrido va entre 0 y 360 grados, sin llegar"
-                camino = MoveToPosition.Goal.PATH_CIRC
             elif extra.startswith("rpy:"):
                 trozos_rpy = extra[4:].split(",")
                 if len(trozos_rpy) != 3:
@@ -1193,11 +1095,6 @@ class InputRouter(Node):
         st = self._state
         if st is None or not st.allow_goal:
             return False, "no se permite mover ahora mismo"
-        # CONGELADO: cyl y sph se miden desde la base, asi que se comprobaba
-        # que el marco activo fuera la base antes de aceptarlas.
-        # if sistema in ("cyl", "sph") and st.active_frame != self._base_frame:
-        #     return False, (f"{sistema} se mide desde la base; cambia el marco "
-        #                    f"a {self._base_frame} o usa cart")
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position no responde"
 
@@ -1350,12 +1247,15 @@ def main(args=None):
     executor.add_node(node)
     try:
         executor.spin()
-    except KeyboardInterrupt:
+    # A signal (Ctrl+C, stop.sh, a clock restart) ends the spin: a normal exit.
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RCLError:
+        if rclpy.ok():
+            raise
     finally:
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

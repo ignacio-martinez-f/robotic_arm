@@ -152,13 +152,6 @@ while [ $# -gt 0 ]; do
             shift ;;
         --sin-rutas)       QUIERO_RUTAS="" ;;
         --sin-herramienta) QUIERO_HERRAMIENTA="" ;;
-        # Retiradas: el lanzador ya no sube Gazebo, asi que no tiene ventana que
-        # abrir o no abrir. Se dice en vez de "argumento no reconocido" para que
-        # quien las traia de antes sepa adonde se fueron.
-        --con-ventana|--sin-ventana)
-            echo "$1 ya no existe: el lanzador no sube Gazebo. La ventana se abre con"
-            echo "   $SCRIPT_DIR/gazebo_gui.sh  (o el menu Extras de la interfaz)"
-            exit 1 ;;
         --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
         --ayuda|-h)        ayuda; exit 0 ;;
         *) echo "argumento no reconocido: $1  (prueba --ayuda)"; exit 1 ;;
@@ -572,16 +565,19 @@ donde_logs() {
     return 0
 }
 
-# Lo que se pidio con --puerto, dicho con lo que link_manager publica y no con
-# lo pedido: si esta maquina no ofrece ese puerto (usb y wifi, hasta la fase 5)
-# lo rechaza con su motivo y se queda SIN PUERTO, y "conectando" seria mentira.
+# What --puerto came to, told from what link_manager publishes and not from
+# what was asked: a port this machine cannot offer is refused with its reason
+# and the layer stays with no port, and a port that is already up is connected,
+# not connecting.
 QUE_PUERTO="sin puerto"
 NO_ABRIO=""
 if [ -n "$PUERTO_INICIAL" ]; then
     if leer_enlace && [ "$ENLACE_FASE" = "NO_PORT" ]; then
         NO_ABRIO=1
+    elif [ "$ENLACE_FASE" = "CONNECTED" ]; then
+        QUE_PUERTO="connected via $PUERTO_INICIAL"
     else
-        QUE_PUERTO="conectando por $PUERTO_INICIAL"
+        QUE_PUERTO="connecting via $PUERTO_INICIAL"
     fi
 fi
 
@@ -614,10 +610,28 @@ echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
 donde_logs
 echo ""
 
-# El lanzador se queda esperando al vigilante, como cuando lo corria en primer
-# plano: la terminal sigue mostrando lo que dice y es la consola del programa.
-# Ctrl+C, o cerrar la ventana, interrumpe la espera y cerrar_todo() convierte
-# el lanzador en stop.sh; un stop.sh de fuera lo hace salir sin mas (ver
-# cerrar_todo()). Si el vigilante acaba solo, el lanzador acaba con el.
+anything_up() {   # anything_up -> 0 if a program node, Gazebo or move_group is still up
+    local n
+    pgrep -f -- "$PATRON_GZ_SERVIDOR" >/dev/null 2>&1 && return 0
+    pgrep -f -- "$PATRON_MOVEIT" >/dev/null 2>&1 && return 0
+    for n in $NODOS_APP $NODOS_OPC system_watchdog; do
+        esta_activo "$n" && return 0
+    done
+    return 1
+}
+
+# The launcher waits on the watchdog, so this terminal stays the program's
+# console. Ctrl+C, or closing the window, interrupts the wait and cerrar_todo()
+# turns the launcher into stop.sh; a stop.sh from elsewhere makes it just leave
+# (see cerrar_todo()).
+#
+# The wait can also return with the trap never run: a launcher that inherited
+# SIGINT as ignored (started from a script with `&`) cannot trap it, and the
+# Ctrl+C then kills only the watchdog, whose rclpy sets its own handler. Or the
+# watchdog just dies. Either way, whatever is left up is a program with no
+# console and nobody watching it, so it is closed exactly as Ctrl+C closes it.
 wait "$PID_VIGILANTE"
+if anything_up; then
+    cerrar_todo
+fi
 exit 0

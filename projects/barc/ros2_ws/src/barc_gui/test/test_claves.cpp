@@ -41,20 +41,14 @@ namespace
 const std::set<std::string> & guardadas()
 {
   static const std::set<std::string> kGuardadas = {
-    // La etiqueta del selector de sistema de coordenadas, congelado con las
-    // cilindricas y esfericas.
+    // The coordinate-system selector label, frozen with the curvilinear systems.
     "mov_sistema",
     // El punto ensenado salio de Metas (2026-08-31): un punto que alguien
     // ensenó se elige de una lista y eso es la pestana de Rutas, no escribir
     // "ruta/punto" a mano. Sus textos vuelven con ella.
     "mov_ensenado", "mov_punto_pista",
-    // El arco, congelado (2026-08-31) hasta despues de la entrega. Sus textos
-    // se quedan porque el apartado vuelve entero: la geometria esta hecha y
-    // probada, lo que falta es la postura de reposo en singularidad.
+    // The arc, frozen: from the rest posture the wrist is singular and no arc leaves it.
     "mov_circ_barrido_ayuda", "mov_circ_alfa_ayuda", "mov_circ_giro_ayuda",
-    // El stick del jog, congelado (2026-08-30) a la espera del mando. Ver la
-    // cabecera de stick.hpp: sus textos ya estan hechos para cuando vuelva.
-    "stick_ayuda", "stick_plano", "stick_plano_ayuda",
     // La etiqueta corta del selector de puerto (2026-09-22). La primera fila
     // del panel de enlace dice "Conectar por:" para no chocar con el recuadro
     // Modo (D14); "Puerto:" se guarda para la esquina o un resumen del puerto

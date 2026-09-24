@@ -678,29 +678,8 @@ void PestanaMovimiento::anadirCamino(QGridLayout * rej)
   rej->addWidget(meta_lin_, 1, 0);
   rej->addWidget(meta_circ_, 2, 0);
 
-  // CIRC CONGELADO (2026-08-31), y esta vez con el camino entero hecho detras.
-  //
-  // QUE HAY. La geometria resuelve barrido y sentido y se probo sola antes de
-  // conectarla; Pilz recibe el punto intermedio y dibuja el arco -- medido, 20.5
-  // mm de flecha donde tocaban 20.7 -- y el CIRC de las rutas, que nunca habia
-  // volado, tambien manda ya su punto.
-  //
-  // POR QUE SE PARA IGUAL. Siguen saliendo casos que fallan, y el mas comun es
-  // el peor: desde la postura de reposo J5 esta en cero, la muneca pierde un eje
-  // y NINGUN arco sale de ahi. Un boton que falla justo donde el brazo arranca
-  // no se puede ofrecer, y arreglarlo de verdad es trabajo que no cabe antes de
-  // entregar el escrito.
-  //
-  // Se queda a la vista y apagado, como estuvo antes: el sitio es este y la
-  // maqueta no se movera cuando vuelva. Descongelar es quitar este setEnabled,
-  // devolver el connect de abajo y levantar los dos rechazos -- el de
-  // input_router y el de motion_controller -- que estan marcados igual.
+  // CIRC frozen: from the rest posture the wrist is singular and no arc leaves it.
   meta_circ_->setEnabled(false);
-  // connect(meta_circ_, &QRadioButton::toggled, this, [this](bool puesto) {
-  //     meta_radio_->setEnabled(puesto);
-  //     meta_angulo_->setEnabled(puesto);
-  //     meta_giro_->setEnabled(puesto);
-  //   });
 }
 
 void PestanaMovimiento::anadirCoordenadas(QGridLayout * rej)

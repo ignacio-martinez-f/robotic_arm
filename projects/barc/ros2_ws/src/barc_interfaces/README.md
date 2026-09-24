@@ -166,44 +166,18 @@ constants are kept as they are so the numbers are still free when that happens.
 
 ## Constants that are defined and deliberately not used
 
-A frozen constant is not dead code. It stays numbered so nothing recycles the
-value, and the definition keeps the units and the meaning that were worked out
-once and would have to be worked out again.
+A frozen constant keeps its number, so nothing recycles the value.
 
-| Frozen | Where | Since |
-|---|---|---|
-| `JogStep.SPACE_CYLINDRICAL`, `SPACE_SPHERICAL` | `motion_controller` refuses a step written in either | 2026-08-30 |
-| `Waypoint.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | a route holding one is rejected when it loads | 2026-08-30 |
-| `MoveToPosition.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | `motion_controller` refuses the goal as an unknown coordinate system | 2026-08-30 |
-| `MoveToPosition.PATH_CIRC` | the button is greyed out in `barc_gui`, `input_router` refuses `circ:`, `motion_controller` returns `ERROR_NO_PLAN` | 2026-08-31 |
+| Frozen | What happens to it |
+|---|---|
+| `JogStep.SPACE_CYLINDRICAL`, `SPACE_SPHERICAL` | `motion_controller` refuses the step, which read as cartesian would turn a `d_rho` into a `dx`; `gamepad_driver` still cycles into both on its B button |
+| `Waypoint.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | a route holding one is refused when it loads |
+| `MoveToPosition.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | `motion_controller` refuses the goal as an unknown coordinate system |
+| `MoveToPosition.PATH_CIRC` | greyed out in `barc_gui`, refused by `input_router` and `motion_controller` on single goals; route arcs still fly |
 
-The first three rows are the **six curvilinear constants**, frozen together on
-one date and for one reason: three coordinate systems in every layer multiply
-the cost of every change to the one layer anybody uses, and the system does not
-have a beta yet. All three definitions carry the note in the file itself; the
-long version is in `motion_controller`'s `CONGELADO` block — conversions, goals
-and route points, and the bench measurement that says why none of it was
-deleted: `move cyl:320,30,400` landed at (0.277, 0.161, 0.399) against
-(0.277, 0.160, 0.400) worked out by hand. The jog half is in `input_router`'s.
-
-**The net is `motion_controller`, not the vocabulary**, and the difference
-matters to anybody deciding whether a frozen space can still arrive. What was
-taken away is text: `input_router` dropped the `rho`, `phi`, `r` and `theta`
-axes from the jog it parses, and the `cyl`/`sph` prefixes from `move`. Steps
-from a peripheral are a different path — `_on_peripheral_jog` republishes the
-`JogStep` it received on `/jog_step` without reading `msg.space` — and
-`gamepad_driver` still cycles all four spaces on its B button, so a pad left in
-cylindrical does emit frozen steps. They die at `motion_controller` with *"las
-coordenadas curvilineas estan congeladas"*, which is the refusal that has to
-stay: read as cartesian, a `d_rho` becomes a `dx` and the arm goes somewhere
-else.
-
-`PATH_CIRC` is a different case and worth knowing before planning work around
-it: the arc is **implemented and measured** — 20.5 mm of sagitta where 20.7 were
-due — and it is refused anyway, because from the rest posture J5 sits at zero,
-the wrist loses an axis, and no arc comes out of there. A path that fails
-exactly where the arm starts is not offered. The three refusals are marked
-alike, so unfreezing is lifting all three.
+The curvilinear systems are frozen because three coordinate systems in every
+layer triple the cost of each change; the single-goal arc because from the rest
+posture the wrist is singular and no arc leaves it.
 
 ## The two work-space numbers that have to agree
 
