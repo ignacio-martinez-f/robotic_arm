@@ -47,6 +47,11 @@ uint8 PHASE_FAILED=5        # the active attempt gave up. The stack is LEFT UP,
 uint8 phase
 
 uint8 attempt             # reconnection attempt in progress; 0 outside LINK_LOST
+uint8 max_attempts        # link_manager's max_attempts parameter: LINK_LOST
+                          # gives up into FAILED after this many. Published so
+                          # the screen can say "attempt N of M" without a
+                          # hard-coded M that lies the day the parameter
+                          # changes.
 string detail             # the step in progress, already localised:
                           # "esperando move_action", "cerrando el puerto SIM".
                           # During DISCONNECTING it is the only place the
@@ -57,8 +62,12 @@ LinkPort[3] ports         # what each port offers on this machine. Index is
                           # available or not, so the unavailable ones can be
                           # shown in grey with their reason.
 string active_option      # the option the port was opened with (a
-                          # LinkOption.value). Empty when opened with the
-                          # default, and while no port is set.
+                          # LinkOption.value), ALREADY RESOLVED: opened with
+                          # the default (option empty), it is the default's
+                          # name, "arm_world.sdf", so the screen shows what is
+                          # open and not "-- choose --". Empty while no port is
+                          # set, and for a stack adopted at birth, whose option
+                          # nobody told this link_manager.
 
 # One connection is one session (D16). The nodes that are not restarted with
 # the port -- the GUI, mode_manager -- keep things derived from time across

@@ -257,6 +257,14 @@ Nothing is typed: no path, no IP, no baud rate.
 | `PHASE_DISCONNECTING` | 4 | closing; `port` is already `PORT_NONE` and `detail` names the port |
 | `PHASE_FAILED` | 5 | the active attempt gave up; the stack is left up, so a late session still counts |
 
+What the screen needs is published, not guessed. `max_attempts` is
+`link_manager`'s parameter of the same name, so "attempt N of M" in
+`LINK_LOST` carries the real M. `active_option` is the option already
+resolved: a port opened with the default says which one (`arm_world.sdf`),
+not an empty string the screen would paint as "nothing chosen". It is empty
+only with no port, and for a stack adopted at birth, whose option nobody told
+`link_manager`.
+
 `port` is `PORT_NONE` during `DISCONNECTING` on purpose: the decision to leave
 the port is taken when Close is pressed, so closing reads as "no port, closing
 X", not as disconnected.

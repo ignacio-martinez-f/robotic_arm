@@ -25,9 +25,12 @@ class StackPendiente:
     clock = "real"
     silent_detail = ""
 
-    def __init__(self, node, port, key, name, grace):
+    def __init__(self, node, port, key, name, grace, found):
         self._node = node
         self.port, self.key, self.name = port, key, name
+        # What its list is made of, for summary(): "puertos serie", "brazos
+        # en la red". The real stack counts them; this one has none to count.
+        self._found = found
         # Declared now so the parameter already has its place and its
         # proposed value (D12: 3 s USB, 10 s WiFi) when the stack arrives.
         node.declare_parameter("link_grace_" + key, grace)
@@ -44,6 +47,9 @@ class StackPendiente:
 
     def rescan(self):
         return False
+
+    def summary(self):
+        return "%s: %d; %s" % (self._found, len(self._entry.options), REASON)
 
     def option_error(self, option):
         return REASON

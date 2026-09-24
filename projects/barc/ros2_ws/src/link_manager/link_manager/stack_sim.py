@@ -17,6 +17,8 @@ The interface, as the node uses it:
     entry()                  this port's LinkPort for /link_state
     rescan() -> bool         look again at what this port can offer; True if
                              the list changed
+    summary()                what the last rescan found, one line for
+                             /ui/event_log after ↻ ("mundos: 2 en la carpeta")
     option_error(option)     '' if the option can be opened, else why not
     label(option)            what the option is called when empty is default
     up(option) / down()      Popen of the stack's own script
@@ -147,6 +149,10 @@ class StackSim:
             folder=self._folder,
         )
         return True
+
+    def summary(self):
+        # The default counts: it is always offered, copied back or not.
+        return "mundos: %d en la carpeta" % len(self._worlds or [])
 
     def option_error(self, option):
         if option and option not in (self._worlds or []):

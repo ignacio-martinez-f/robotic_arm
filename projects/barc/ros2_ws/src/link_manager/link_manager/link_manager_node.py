@@ -285,9 +285,10 @@ class LinkManager(Node):
         # LinkState constant, so ports[port - 1] is stacks[port].entry().
         self._stacks = {
             LinkState.SIM: StackSim(self, scripts),
-            LinkState.USB: StackPendiente(self, LinkState.USB, "usb", "USB", 3.0),
+            LinkState.USB: StackPendiente(self, LinkState.USB, "usb", "USB", 3.0,
+                                          "puertos serie"),
             LinkState.WIFI: StackPendiente(self, LinkState.WIFI, "wifi", "WiFi",
-                                           10.0),
+                                           10.0, "brazos en la red"),
         }
 
         # What /link_state says.
@@ -508,6 +509,9 @@ class LinkManager(Node):
         msg.port = self._port
         msg.phase = self._phase
         msg.attempt = self._attempt
+        # The M of "attempt N of M", so the screen does not carry its own
+        # (E-28). uint8: a parameter beyond it would not serialise.
+        msg.max_attempts = min(max(self._max_attempts, 0), 255)
         msg.detail = self._detail
         msg.ports = [self._stacks[p].entry()
                      for p in (LinkState.SIM, LinkState.USB, LinkState.WIFI)]
@@ -615,14 +619,25 @@ class LinkManager(Node):
             return stack.entry().unavailable_reason
         return stack.option_error(option)
 
+    def _refuse(self, res, word, why):
+        """A refusal, said ONCE in /ui/event_log: here (E-28).
+
+        The one who refuses is the one who writes it. input_router passes
+        the answer back to whoever asked but no longer logs refusals from
+        this node's services, which made every one of them two lines:
+        "link_set_port: ..." and "connect rechazado: ...". `word` is the
+        door's word for the request (connect, disconnect, rescan).
+        """
+        self._event(EventLog.LEVEL_WARN, "%s rechazado: %s" % (word, why))
+        res.success, res.message = False, why
+        return res
+
     def _srv_set_port(self, req, res):
         stack = self._stacks.get(req.port)
         option = req.option.strip()
         why = self._refusal(stack, option, req.port)
         if why:
-            self._event(EventLog.LEVEL_WARN, "connect rechazado: %s" % why)
-            res.success, res.message = False, why
-            return res
+            return self._refuse(res, "connect", why)
         self._open(stack, option, wait_clock_nodes=False)
         res.success = True
         res.message = "abriendo el puerto %s (%s)" % (stack.name,
@@ -634,17 +649,14 @@ class LinkManager(Node):
             # E-21: _tick_adopting would overwrite the close with its own
             # decision, and the port would read NONE with the stack up.
             # Three seconds at most; the refusal says to wait.
-            res.success, res.message = False, ADOPTING
-            return res
+            return self._refuse(res, "disconnect", ADOPTING)
         if self._phase == LinkState.PHASE_NO_PORT:
-            res.success, res.message = False, "no hay puerto abierto"
-            return res
+            return self._refuse(res, "disconnect", "no hay puerto abierto")
         if self._phase == LinkState.PHASE_DISCONNECTING:
-            res.success, res.message = False, "ya se está cerrando el puerto"
-            return res
+            return self._refuse(res, "disconnect",
+                                "ya se está cerrando el puerto")
         if self._phase == LinkState.PHASE_CONNECTED and self._motion_active:
-            res.success, res.message = False, "para primero"
-            return res
+            return self._refuse(res, "disconnect", "para primero")
         self._close()
         res.success, res.message = True, self._detail
         return res
@@ -652,8 +664,8 @@ class LinkManager(Node):
     def _srv_rescan(self, req, res):
         stack = self._stacks.get(req.port)
         if stack is None:
-            res.success, res.message = False, "puerto desconocido: %s" % req.port
-            return res
+            return self._refuse(res, "rescan",
+                                "puerto desconocido: %s" % req.port)
         if stack.rescan():
             # Same guard as _rescan_all (E-22): a message with phase None
             # does not serialise, and the exception takes the node down.
@@ -662,6 +674,12 @@ class LinkManager(Node):
             res.message = "lista de %s actualizada" % stack.name
         else:
             res.message = "lista de %s sin cambios" % stack.name
+        # One line for the operator (E-28): ↻ used to leave nothing in the
+        # log when the list did not change, and a button that says nothing
+        # reads as a button that did nothing. The periodic rescan of NO_PORT
+        # does not write it: it would be a line every rescan_period s.
+        self._event(EventLog.LEVEL_INFO, "%s; %s" % (stack.summary(),
+                                                     res.message))
         res.success = True
         return res
 
@@ -688,12 +706,16 @@ class LinkManager(Node):
         """
         self._stack = stack
         self._port = stack.port
-        self._option = option
+        # Resolved here, once (E-28): empty is "the default", and the stack
+        # is who knows which one that is. /link_state then says what is
+        # open -- "arm_world.sdf" -- and the screen does not have to know
+        # the default to show it, nor paint "-- choose --" with a port open.
+        self._option = stack.label(option)
         self._wait_clock_nodes = wait_clock_nodes
         self._recovering = False
         self._degraded = ""
         self._event(EventLog.LEVEL_INFO, "abriendo el puerto %s (%s)"
-                    % (stack.name, stack.label(option)))
+                    % (stack.name, self._option))
         self._start_up()
         self._set(phase=LinkState.PHASE_CONNECTING, attempt=0,
                   detail=stack.progress(self))

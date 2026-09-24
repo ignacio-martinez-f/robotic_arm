@@ -207,11 +207,13 @@ able to open the jaws, place the part and close them before saving the point.
 port moves nothing, and the one who refuses is `link_manager` — a port already
 open ("cierra el puerto primero"), a port not available on this machine (its
 `unavailable_reason`), a world that does not exist, a disconnect while the arm
-is moving ("para primero"). `SetPort` answers `success` like every other
-service here, so that refusal reaches `/ui/event_log` through the same callback,
-as `link_set_port: ...`, and `link_manager` itself logs it as
-`connect rechazado: ...`. A word that is not a port is refused here, before
-asking anyone: `puerto desconocido: lpt1`.
+is moving ("para primero"). `link_manager` writes that refusal to
+`/ui/event_log` itself, once — `connect rechazado: ...`, `disconnect
+rechazado: ...`, `rescan rechazado: ...` — so this node does not repeat it
+(`SE_REGISTRAN_SOLOS`; it used to, and every refusal read twice). The answer
+still goes back to whoever asked, and a call with no answer at all is still
+logged here. A word that is not a port is refused here, before asking anyone:
+`puerto desconocido: lpt1`.
 
 This node turns the word into a number through one table, `PUERTO_DE`, and
 knows nothing else about ports. What each port needs is `link_manager`'s

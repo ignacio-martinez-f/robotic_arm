@@ -1351,7 +1351,15 @@ class ModeManager(Node):
             elif ls.phase == LinkState.PHASE_LINK_LOST:
                 texto = f"enlace perdido por {x}; reintentando"
             elif ls.phase == LinkState.PHASE_FAILED:
-                texto = f"sin respuesta por {x}; cierra el puerto y prueba otro"
+                # Con el motivo, si link_manager lo da (grupo 8 de la
+                # auditoria): el panel de enlace ya lo ensenaba y el banner
+                # se quedaba en el generico, que no dice que falta. detail
+                # vacio, o el propio generico (lo que escribe link_manager al
+                # agotar la escalera de D12), es el generico: repetirlo tras
+                # dos puntos seria decir lo mismo dos veces.
+                generico = f"sin respuesta por {x}; cierra el puerto y prueba otro"
+                texto = (f"sin respuesta por {x}: {ls.detail}"
+                         if ls.detail and ls.detail != generico else generico)
             else:
                 # CONNECTED con port NONE: no deberia publicarse, y si llega
                 # se lee como lo que dice el puerto, que no hay.

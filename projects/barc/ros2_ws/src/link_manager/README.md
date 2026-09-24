@@ -83,7 +83,9 @@ Refusals, in `message`: `cierra el puerto primero`, `espera: se está cerrando
 el puerto`, `puerto desconocido: N`, the port's `unavailable_reason`, `no
 existe el mundo X`; `para primero` and `no hay puerto abierto` for
 `disconnect`; and `espera: adoptando la pila` for both, during the first
-seconds of an adoption.
+seconds of an adoption. Every refusal is also written once to `/ui/event_log` by
+this node, "connect rechazado: ...", "disconnect rechazado: ...", "rescan
+rechazado: ...", and `input_router` does not repeat it.
 
 ## Phases
 
@@ -301,7 +303,15 @@ stack.
 published in `folder`), and always `arm_world.sdf`, copied back from
 `sim_gazebo`'s share if somebody deleted it. The list is re-read on
 `~/rescan`, on entering `NO_PORT` and every `rescan_period` s while there;
-`/link_state` is republished only if it changed.
+`/link_state` is republished only if it changed. A `~/rescan` asked for leaves one
+INFO line in `/ui/event_log` whether the list changed or not, "mundos: 2 en
+la carpeta; lista de SIM sin cambios" (`summary()` of the stack: "puertos
+serie: N", "brazos en la red: N" for the others); the periodic one does not.
+
+`active_option` in `/link_state` is the option already resolved: opened with
+the default, it says `arm_world.sdf`, not an empty string. `max_attempts`
+travels in `/link_state` too, so the screen shows the real M of "intento N
+de M".
 
 ## Parameters
 

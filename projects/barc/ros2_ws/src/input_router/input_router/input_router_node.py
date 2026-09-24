@@ -66,6 +66,16 @@ from barc_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibrary
 # network -- is link_manager's business, one module per port there.
 PUERTO_DE = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WIFI}
 
+# The clients whose server writes its own refusals to /ui/event_log. link_manager
+# says "connect rechazado: ...", "disconnect rechazado: ..." and "rescan
+# rechazado: ..." itself, because it also refuses what nobody asked through
+# this door (initial_port at birth); logging them here as well made every
+# refusal two lines (E-28). The answer still goes back to whoever asked, and
+# a call that got no answer at all is still logged here: that one the server
+# cannot write.
+SE_REGISTRAN_SOLOS = frozenset({"link_set_port", "link_disconnect",
+                                "link_rescan"})
+
 
 # Validated against this pendant with the `joy` package (NOT joy_linux: it
 # reconnects over Bluetooth and joy_linux does not). Indices are the pad's, so
@@ -347,7 +357,8 @@ class InputRouter(Node):
             if res is None:
                 self._log(EventLog.LEVEL_WARN, f"{name}: sin respuesta")
                 return
-            if not getattr(res, "success", True):
+            if (not getattr(res, "success", True)
+                    and name not in SE_REGISTRAN_SOLOS):
                 self._log(EventLog.LEVEL_WARN,
                           f"{name}: {getattr(res, 'message', 'rechazado')}")
 
@@ -1279,9 +1290,9 @@ class InputRouter(Node):
 
         No permission is looked at, as with the stop: opening a port moves
         nothing, and link_manager is who refuses (a port already open, a port
-        not available on this machine, an option that does not exist). Its
-        answer carries `success`, so a refusal reaches /ui/event_log through
-        _call like any other.
+        not available on this machine, an option that does not exist). It
+        also writes the refusal to /ui/event_log itself, once, so _call does
+        not repeat it (SE_REGISTRAN_SOLOS).
         """
         partes = argument.split(None, 1)
         if not partes:

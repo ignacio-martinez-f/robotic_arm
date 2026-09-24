@@ -114,7 +114,7 @@ publication, because the phase moves on without calling anything here:
 | `DISCONNECTING` | `detail` as it comes (`cerrando el puerto SIM`) |
 | `CONNECTING` | `conectando por X: <detail>` |
 | `LINK_LOST` | `enlace perdido por X; reintentando` |
-| `FAILED` | `sin respuesta por X; cierra el puerto y prueba otro` |
+| `FAILED` | `sin respuesta por X: <detail>`, the reason `link_manager` gave; with `detail` empty, or when it is the ladder giving up, `sin respuesta por X; cierra el puerto y prueba otro` |
 
 with `X` the port (SIM, USB, WIFI) and, when the estop is latched underneath,
 the suffix `; paro enclavado, rearma al reconectar`.
