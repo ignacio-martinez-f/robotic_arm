@@ -369,6 +369,66 @@ the action report that it was stopped.
 With both right, stop takes 0.05 s to return the system to IDLE and the arm is
 still 0.027 s after the press.
 
+## Lo que no hace: juzgar a sus servidores. Lo que sí: no quedarse colgado
+
+**No juzga a sus servidores.** Un `move_group` ausente no se informa aquí como
+`degraded`: sin puerto abierto es lo esperado, y una alarma encima del estado
+esperado enseña que las alarmas son ruido. Quien sabe si la pila debería estar
+es `link_manager`, que la vigila y relanza lo que muere (D11 de la nota del
+protocolo de conexión).
+
+**Pero no espera para siempre.** Si `move_group` muere con una meta o un tramo de
+ruta en marcha, o `tool_manager` con una acción de herramienta, el resultado no
+llega nunca: el cliente de rclpy no ve irse al servidor. El nodo se quedaba con
+la meta "en curso", `motion_active` en verdadero, el modo en MOVE o AUTO y
+Cerrar rechazado hasta reiniciarlo a mano, aunque `link_manager` ya hubiera
+relanzado `move_group` y el enlace hubiera vuelto a CONNECTED.
+
+Ahora cada espera a un servidor (el envío de la meta, su resultado, la
+respuesta de `tool_manager`) queda a la vista del latido de 1 Hz. Si su servidor
+lleva **2 s** fuera del grafo (`server_is_ready()` o `service_is_ready()` en
+falso), la espera se da por perdida:
+
+- se manda la orden de parar al controlador, como en cualquier parada: sin
+  `move_group` nadie vigila la trayectoria que ya tenía el controlador;
+- sale una línea de error en `/ui/event_log` ("move_group desaparecio con la
+  respuesta pendiente...");
+- la meta acaba como `ENDED_FAILED`, "move_group desaparecio", suelta el brazo y
+  el modo vuelve a su base.
+
+Un **Parar** con el servidor ya ausente no espera al plazo: nadie va a contestar
+la cancelación, así que la espera se da por perdida en el acto.
+
+**Y un servidor que está pero no contesta a una parada tampoco retiene el
+brazo.** Medido: un `SIGTERM` a `move_group` con un tramo de Pilz en marcha lo
+deja colgado al cerrarse, con el proceso vivo y su acción en el grafo, sin
+contestar ni al resultado ni a la cancelación. Ni `link_manager` (que mira el
+proceso) ni el grafo lo ven morir, y la ruta se quedaba en AUTO aunque se
+pulsara Parar o el paro. Ahora, si 2 s después de pedir parar no ha llegado el
+resultado, la espera se da por perdida igual ("move_group no contesto a la
+parada"). La orden al controlador ya salió con la parada, así que el brazo está
+quieto.
+
+Los 2 s son de pared, no del reloj del nodo, por la misma razón que el resto de
+plazos de este fichero, y bastan para que un parpadeo del descubrimiento no
+tumbe una meta sana.
+
+**El servidor que cuenta es el que recibió la meta**, no uno cualquiera con ese
+nombre. Medido: `link_manager` relanza `move_group` y el nuevo sirve
+`/move_action` 3,3 s después de matar al viejo, un segundo más tarde que el
+plazo. Con `server_is_ready()` a secas el nuevo taparía al muerto y la meta
+volvería a quedarse colgada, porque el nuevo no sabe nada de ella. Por eso se
+apuntan los GID de los publicadores de `<acción>/_action/status` al mandar la
+meta, y la espera vale mientras quede alguno de ellos (`_mismo_servidor`).
+`tool_manager` es un servicio y rclpy no da los GID de un servidor de servicio;
+ahí vale `service_is_ready()`.
+
+Un proceso matado con `SIGKILL` no se despide: su rastro sigue en el grafo hasta
+que DDS lo da por muerto, y la meta acaba ese tiempo más tarde. Acaba igual.
+
+Esto no es un veredicto sobre el servidor: es solo el final de una petición, y
+la siguiente encuentra lo que `link_manager` haya traído de vuelta.
+
 ## Why the default scaling is 0.2
 
 Single moves manage 0.3 comfortably. **Blending does not.** Cutting a corner

@@ -46,6 +46,24 @@ ROUTES ARE SEGMENTED BY THEIR TOOL ACTIONS
 
   Sending the whole segment at once is also why there is no lookahead machinery
   here: MoveIt plans the run together, so there is nothing to overlap by hand.
+
+WHAT IT DOES NOT DO
+  It does not judge its servers. A move_group that is not there is not reported
+  as degraded here: with no port open that is the expected state, and an alarm
+  on top of it would teach that alarms are noise. Whether the stack should be
+  up is link_manager's to know, and it relaunches whatever dies (D11 in the
+  connection note).
+
+  What it does do is not hang on one. A goal, a route segment or a tool action
+  waiting on a server that died with the answer pending would wait forever --
+  rclpy's client does not see the server go -- and leave the arm "busy", the
+  mode stuck in MOVE or AUTO and Close refused until somebody restarted this
+  node. So a wait whose server has been missing for two seconds is given up:
+  the arm is told to hold and the request ends as ENDED_FAILED, "move_group
+  desaparecio". So is one whose server is still there but has not answered a
+  stop in two seconds, which is what a move_group hung in its own shutdown
+  looks like. That is not a verdict on the server, only the end of one
+  request; the next one finds whatever link_manager brought back.
 """
 
 import math
@@ -80,6 +98,15 @@ from barc_interfaces.msg import ExecutionState
 from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
                                 SystemState, Waypoint)
 from barc_interfaces.srv import LoadRoute, SetPlayback, ToolCommand
+
+
+class ServidorPerdido(Exception):
+    """El servidor al que se esperaba desaparecio con la respuesta pendiente.
+
+    Es lo que lanza el `await` de una espera que _vigilar_espera da por
+    perdida. Se captura en el sitio que esperaba y se convierte en su fallo de
+    siempre, con el motivo dentro; no debe salir del nodo.
+    """
 
 
 def quat_to_matrix(q):
@@ -486,6 +513,30 @@ class MotionController(Node):
         # The move_group or sequence goal currently executing, so that stop can
         # cancel the trajectory in flight instead of waiting for it to end.
         self._inflight = None
+
+        # LA RESPUESTA QUE SE ESTA ESPERANDO, para no esperarla para siempre.
+        # El resultado de una meta o la respuesta de tool_manager no llegan
+        # nunca si el proceso que tenia que darlas murio: el cliente de rclpy no
+        # ve irse al servidor, y el nodo se quedaba con la meta "en curso",
+        # motion_active en verdadero, el modo en MOVE o AUTO y Cerrar rechazado
+        # hasta reiniciarlo a mano. Aqui va el future, como saber si su
+        # servidor sigue ahi, a quien se espera y desde cuando falta;
+        # _vigilar_espera lo mira con cada latido y se rinde pasado el plazo.
+        #
+        # Dos segundos de PARED, no del reloj del nodo: miden cuanto lleva el
+        # servidor sin aparecer en el grafo, y un Gazebo pausado no los debe
+        # congelar. Bastan para que un parpadeo del descubrimiento no tire una
+        # meta sana.
+        #
+        # Y el servidor que cuenta es EL QUE RECIBIO LA META, no uno cualquiera
+        # con ese nombre (ver _mismo_servidor). Medido: link_manager relanza
+        # move_group y el nuevo sirve /move_action 3,3 s despues de matar al
+        # viejo, solo un segundo mas tarde que este plazo. Con
+        # server_is_ready() a secas, el nuevo taparia al muerto y la meta
+        # volveria a quedarse colgada; el nuevo no sabe nada de ella.
+        self._espera = None
+        self._espera_lock = threading.Lock()
+        self._plazo_servidor = 2.0      # [s]
 
         self.create_subscription(SystemState, "/system_state", self._on_state, 10,
                                  callback_group=cb)
@@ -1073,7 +1124,12 @@ class MotionController(Node):
 
         goal.planning_options.plan_only = False
 
-        handle = await self._move_client.send_goal_async(goal)
+        listo = self._mismo_servidor("/move_action", self._move_client)
+        try:
+            handle = await self._esperar(
+                self._move_client.send_goal_async(goal), listo, "move_group")
+        except ServidorPerdido as exc:
+            return False, MoveToPosition.Result.ERROR_EXECUTION_FAILED, str(exc)
         if not handle.accepted:
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group rejected the goal"
 
@@ -1082,7 +1138,9 @@ class MotionController(Node):
         # "stop when you arrive" and is not a stop at all.
         self._inflight = handle
         try:
-            res = await handle.get_result_async()
+            res = await self._esperar(handle.get_result_async(), listo, "move_group")
+        except ServidorPerdido as exc:
+            return False, MoveToPosition.Result.ERROR_EXECUTION_FAILED, str(exc)
         finally:
             self._inflight = None
         val = res.result.error_code.val
@@ -1409,13 +1467,20 @@ class MotionController(Node):
 
         goal = MoveGroupSequence.Goal()
         goal.request = seq
-        gh = await self._seq_client.send_goal_async(goal)
+        listo = self._mismo_servidor("/sequence_move_group", self._seq_client)
+        try:
+            gh = await self._esperar(
+                self._seq_client.send_goal_async(goal), listo, "move_group")
+        except ServidorPerdido as exc:
+            return False, str(exc)
         if not gh.accepted:
             return False, "sequence rejected by move_group"
 
         self._inflight = gh
         try:
-            res = await gh.get_result_async()
+            res = await self._esperar(gh.get_result_async(), listo, "move_group")
+        except ServidorPerdido as exc:
+            return False, str(exc)
         finally:
             self._inflight = None
         val = res.result.response.error_code.val
@@ -1432,7 +1497,15 @@ class MotionController(Node):
         req.action = step.action
         req.value = step.value
         req.wait_for_completion = step.wait_for_completion
-        res = await self._tool_client.call_async(req)
+        # Con el mismo plazo que una meta: una accion que espera a la
+        # herramienta puede durar, pero si tool_manager muere a mitad la
+        # respuesta no llega nunca y la ruta se quedaria parada en este paso.
+        try:
+            res = await self._esperar(self._tool_client.call_async(req),
+                                      self._tool_client.service_is_ready,
+                                      "tool_manager")
+        except ServidorPerdido as exc:
+            return False, str(exc)
         if res is None:
             return False, "tool_manager did not answer"
         if not res.success:
@@ -1544,6 +1617,39 @@ class MotionController(Node):
         # cancelling a /sequence_move_group goal does NOT: the route carried on
         # for six seconds, accelerating, and ended only when it ran out of
         # points. Pilz keeps feeding the controller regardless of the cancel.
+        self._orden_de_parar()
+
+        # SIN SERVIDOR NO HAY A QUIEN CANCELAR. Si move_group ya no esta, la
+        # cancelacion sale hacia nadie y su respuesta, como el resultado, no
+        # llega nunca: la espera se da por perdida aqui mismo en vez de dejar
+        # que el plazo de _vigilar_espera la recoja segundos despues.
+        if self._rendirse_si_no_hay_servidor(inmediato=True):
+            return
+
+        gh = self._inflight
+        if gh is None:
+            return
+        try:
+            gh.cancel_goal_async()
+        except Exception as exc:
+            self.get_logger().warning(f"could not cancel the motion: {exc}")
+        # Y SI ESTA PERO NO CONTESTA, tampoco se espera para siempre. Medido: un
+        # SIGTERM a move_group con un tramo de Pilz en marcha lo deja colgado al
+        # cerrarse, con el proceso vivo y su accion en el grafo, sin contestar
+        # ni al resultado ni a la cancelacion. Ni link_manager ni el grafo lo
+        # ven morir, y sin esto Parar -- o el paro -- no soltaba la ruta. Se
+        # apunta cuando se pidio parar y _vigilar_espera se rinde pasado el
+        # mismo plazo; la orden al controlador ya salio arriba.
+        with self._espera_lock:
+            if self._espera is not None and self._espera[4] is None:
+                self._espera[4] = time.monotonic()
+
+    def _orden_de_parar(self):
+        """The hold goal of _interrupt, on its own: see the comments there.
+
+        Apart so that a wait given up on can stop the arm without also
+        cancelling on a server that is no longer there.
+        """
         cur = self._current_positions()
         if cur is not None and self._traj_client.wait_for_server(timeout_sec=0.5):
             hold = JointTrajectory()
@@ -1557,13 +1663,112 @@ class MotionController(Node):
             goal.trajectory = hold
             self._traj_client.send_goal_async(goal)
 
-        gh = self._inflight
-        if gh is None:
-            return
+    # ------------------------------------------------------------------
+    # Esperar a un servidor sin quedarse colgado
+    # ------------------------------------------------------------------
+    async def _esperar(self, future, listo, quien):
+        """`await future`, pero con la espera a la vista de _vigilar_espera.
+
+        `listo` dice si el servidor sigue en el grafo (server_is_ready de una
+        accion, service_is_ready de un servicio) y `quien` es el nombre que
+        sale en el fallo. Si el servidor falta mas de _plazo_servidor, el
+        future se resuelve con ServidorPerdido y este await la lanza.
+
+        Una espera cada vez, igual que _inflight: el nodo atiende una meta o
+        una ruta a la vez, y dentro de ellas los pasos van uno tras otro.
+
+        La entrada es [future, listo, quien, desde cuando falta el servidor,
+        desde cuando se pidio parar]; las dos marcas, de time.monotonic().
+        """
+        with self._espera_lock:
+            self._espera = [future, listo, quien, None, None]
         try:
-            gh.cancel_goal_async()
-        except Exception as exc:
-            self.get_logger().warning(f"could not cancel the motion: {exc}")
+            return await future
+        finally:
+            with self._espera_lock:
+                if self._espera is not None and self._espera[0] is future:
+                    self._espera = None
+
+    def _mismo_servidor(self, accion, cliente):
+        """Un `listo` para _esperar que solo vale el servidor que habia al empezar.
+
+        Una accion se sirve publicando su `_action/status`, y cada publicador
+        lleva un GID que no se repite entre procesos. Se apuntan los que hay
+        antes de mandar la meta y la espera sigue viva mientras quede alguno de
+        ellos: un move_group relanzado sirve el mismo nombre con otro GID, asi
+        que no tapa al muerto.
+
+        Si al empezar no hay ninguno a la vista -- el grafo va por detras de
+        wait_for_server -- se queda en server_is_ready(), que es lo que hay.
+        """
+        tema = f"{accion}/_action/status"
+
+        def gids():
+            return {tuple(i.endpoint_gid)
+                    for i in self.get_publishers_info_by_topic(tema)}
+
+        antes = gids()
+        if not antes:
+            return cliente.server_is_ready
+        return lambda: cliente.server_is_ready() and bool(antes & gids())
+
+    def _vigilar_espera(self):
+        """Dar por perdida la espera cuyo servidor lleva el plazo sin aparecer,
+        o sin contestar a una parada.
+
+        Va con el latido de _publish_activity, a 1 Hz: la meta muerta acaba
+        entre dos y tres segundos despues de que el servidor salga del grafo.
+        """
+        self._rendirse_si_no_hay_servidor(inmediato=False)
+
+    def _rendirse_si_no_hay_servidor(self, inmediato):
+        """Resolver con ServidorPerdido la espera en curso si su servidor falta.
+
+        Con `inmediato` basta con que falte ahora (una parada: nadie va a
+        contestar la cancelacion); sin el, tiene que llevar _plazo_servidor
+        faltando, o haber pasado ese plazo desde una parada sin respuesta.
+        Devuelve True si la dio por perdida.
+        """
+        with self._espera_lock:
+            esp = self._espera
+            if esp is None:
+                return False
+            future, listo, quien, desde, parada = esp
+            if future.done():
+                return False
+            ahora = time.monotonic()
+            mudo = (not inmediato and parada is not None
+                    and ahora - parada >= self._plazo_servidor)
+            if not mudo:
+                if listo():
+                    esp[3] = None
+                    return False
+                if not inmediato:
+                    if desde is None:
+                        esp[3] = ahora
+                        return False
+                    if ahora - desde < self._plazo_servidor:
+                        return False
+            self._espera = None
+            falta = 0.0 if desde is None else ahora - desde
+
+        if mudo:
+            motivo = f"{quien} no contesto a la parada"
+            self._log(EventLog.LEVEL_ERROR,
+                      f"{motivo} en {ahora - parada:.1f} s: se da por fallado")
+        else:
+            motivo = f"{quien} desaparecio"
+            self._log(EventLog.LEVEL_ERROR,
+                      f"{motivo} con la respuesta pendiente "
+                      f"({falta:.1f} s sin el en el grafo): se da por fallado")
+        # LA ORDEN DE PARAR, como cualquier parada. Sin move_group nadie vigila
+        # la trayectoria que ya tenia el controlador, y el brazo seguiria hasta
+        # el final de ella con el sistema diciendo que ya no hay movimiento.
+        # Solo desde el latido: desde _interrupt la orden ya salio.
+        if not inmediato:
+            self._orden_de_parar()
+        future.set_exception(ServidorPerdido(motivo))
+        return True
 
     def _set_playback(self, state):
         self._pb_state = state
@@ -2245,6 +2450,10 @@ class MotionController(Node):
     # Housekeeping
     # ------------------------------------------------------------------
     def _publish_activity(self):
+        # El latido es tambien el reloj del plazo de las esperas: si la
+        # meta en curso espera a un servidor muerto, aqui se la da por perdida
+        # y su coroutine acaba en ENDED_FAILED y suelta el brazo.
+        self._vigilar_espera()
         if self._state is None:
             self._hb.degraded("sin /system_state: nadie esta autorizando")
         elif self._activity != ExecutionState.ACTIVITY_NONE:
