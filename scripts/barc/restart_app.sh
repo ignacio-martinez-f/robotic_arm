@@ -13,7 +13,14 @@
 # Solo devuelve lo que estaba: si route_manager o tool_manager no se habian
 # levantado, no aparecen ahora. Un "reinicio" que ademas anade nodos cambia la
 # instalacion por la puerta de atras, y encima haria que el vigilante alarmase
-# por un nodo que su lista no espera.
+# por un nodo que su lista no espera. Y los devuelve en el reloj del puerto
+# abierto y con la herramienta que llevaban (abajo, "el puerto").
+#
+# NO SE CRUZA CON link_manager. Mientras un puerto se abre o se cierra,
+# link_manager reinicia motion_controller y tool_manager en el reloj nuevo
+# (restart_clock_nodes.sh); este guion se niega a hacer lo mismo a la vez y
+# lo dice. Salida: 0 capa reiniciada, 1 alguno no arranco, 2 negado sin tocar
+# nada.
 
 set -u
 
@@ -31,24 +38,89 @@ set -u
 source "$SCRIPT_DIR/nodos_comun.sh"
 
 LOG=/tmp/arm_launch.log
+# La herramienta de reserva: la misma que pone el lanzador.
+HERRAMIENTA_RESERVA=ar4_gripper
 
-# El reloj se anota antes de matar, como lo demas. motion_controller y
-# tool_manager viven en el reloj del puerto abierto: simulado con el simulador,
-# de pared sin puerto o con el brazo real. Antes se relanzaban con use_sim_time
-# fijo a true, y sin nadie publicando /clock eso los deja mudos: sus
-# temporizadores no disparan y el vigilante acaba levantando una PARADA por un
-# nodo sano. Se pregunta a motion_controller en que reloj estaba; si no
-# contesta (no estaba, o esta colgado, que es cuando se pulsa este boton) se
-# vuelve a pared, que es el reloj que nunca deja a nadie mudo.
+# negarse <motivo>: no se toca nada y se dice por que, aqui y en el log de los
+# nodos. Desde el boton de la GUI este guion va desapegado y nadie lee su
+# salida; en el log queda la razon de que la capa no se reiniciara.
+negarse() {
+    echo "NO reinicio la capa: $1"
+    echo "== restart_app.sh $(date -Iseconds): NO reinicio la capa: $1" >> "$LOG"
+    exit 2
+}
+
+# ---------------------------------------------------------------- el puerto
+# Todo se anota antes de matar, y ANTES de avisar al vigilante: cada lectura
+# de la CLI puede comerse su plazo entero, y el margen que da expect_restart
+# (35 s) tiene que quedar para matar y levantar, no para esperar respuestas.
 #
-# Se pregunta ANTES de avisar al vigilante: con motion_controller colgado la
-# pregunta se come sus 10 s enteros, y el margen que da expect_restart (35 s)
-# tiene que quedar para matar y levantar, no para esperar una respuesta.
+# motion_controller y tool_manager viven en el reloj del puerto abierto:
+# simulado con SIM, de pared sin puerto o con el brazo real. Antes se
+# preguntaba a motion_controller en que reloj estaba (`ros2 param get`), y ese
+# es justo el nodo que puede estar colgado o muerto cuando se pulsa este boton:
+# sin respuesta volvia en pared con el simulador abierto, y el brazo dejaba de
+# moverse (E-23 de la auditoria del selector). El reloj sale ahora del PUERTO,
+# que lo publica link_manager, y link_manager no se reinicia aqui.
+#
+#   SIM en CONNECTED o LINK_LOST      use_sim_time=true (en LINK_LOST, cuando
+#                                     vuelva el /clock, link_manager pasa otra
+#                                     vez por el reinicio del reloj)
+#   CONNECTING o DISCONNECTING        se niega: link_manager esta a mitad de
+#                                     mover el reloj de estos mismos nodos, y
+#                                     dos reinicios cruzados dejan el que
+#                                     llegue ultimo, en el reloj que sea
+#   lo demas (sin puerto, USB, WIFI,  pared, el reloj que nunca deja a nadie
+#   FAILED, link_manager mudo)        mudo; al abrir el puerto link_manager los
+#                                     pasa al suyo
+#
+# Tambien se niega si restart_clock_nodes.sh esta corriendo, sea cual sea la
+# fase: es el mismo cruce, dicho por el proceso y no por el mensaje.
+if pgrep -f -- "$PATRON_AYUDA_RELOJ" >/dev/null 2>&1; then
+    negarse "restart_clock_nodes.sh esta cambiando de reloj a motion_controller y tool_manager; espera a que acabe y vuelve a pedirlo"
+fi
 RELOJ_SIM=false
-if timeout 10 ros2 param get /motion_controller use_sim_time 2>/dev/null | grep -q "True"; then
-    RELOJ_SIM=true
+if ! esta_activo link_manager; then
+    echo "   sin link_manager nadie dice el puerto: reloj de pared"
+elif ! leer_enlace; then
+    echo "   /link_state no contesta: reloj de pared"
+else
+    case "$ENLACE_FASE" in
+        CONNECTING)
+            negarse "el puerto${ENLACE_PUERTO:+ $ENLACE_PUERTO} se esta abriendo (CONNECTING) y link_manager va a reiniciar el mismo motion_controller y tool_manager; espera a CONNECTED y vuelve a pedirlo" ;;
+        DISCONNECTING)
+            negarse "el puerto${ENLACE_PUERTO:+ $ENLACE_PUERTO} se esta cerrando (DISCONNECTING) y link_manager va a reiniciar el mismo motion_controller y tool_manager; espera a que acabe y vuelve a pedirlo" ;;
+        CONNECTED|LINK_LOST)
+            [ "$ENLACE_PUERTO" = SIM ] && RELOJ_SIM=true ;;
+    esac
+    echo "   enlace: ${ENLACE_PUERTO:-sin puerto}, fase $ENLACE_FASE"
 fi
 echo "   reloj de motion_controller y tool_manager: use_sim_time=$RELOJ_SIM"
+
+# Se anota ANTES de matar: es la unica forma de devolver la capa como estaba.
+HABIA_RUTAS=""; esta_activo route_manager && HABIA_RUTAS=1
+HABIA_HERRAMIENTA=""; esta_activo tool_manager && HABIA_HERRAMIENTA=1
+
+# La herramienta que llevaba puesta, leida de /tool_state como hace
+# restart_clock_nodes.sh (alli esta el porque de cada detalle; si cambia alli,
+# cambia aqui). Antes volvia siempre ar4_gripper, llevara la que llevara.
+# /tool_state es enclavado: se lee aunque nadie cambie de herramienta. Con
+# --field sale el nombre y luego '---'; el nombre es la linea JUSTO ANTES de
+# '---' (delante puede haber ruido de Fast DDS). Sin '---' no se leyo nada y se
+# pone la de reserva; un nombre vacio con '---' SI es una lectura: no llevaba
+# herramienta, y asi vuelve.
+HERRAMIENTA=""
+if [ -n "$HABIA_HERRAMIENTA" ]; then
+    LECTURA=$(timeout 10 ros2 topic echo /tool_state --once --field name 2>/dev/null)
+    if printf '%s\n' "$LECTURA" | grep -q '^---$'; then
+        HERRAMIENTA=$(printf '%s\n' "$LECTURA" |
+            awk '/^---$/ { print previa; exit } { previa = $0 }')
+        echo "   herramienta puesta: ${HERRAMIENTA:-ninguna}"
+    else
+        HERRAMIENTA=$HERRAMIENTA_RESERVA
+        echo "   no pude leer /tool_state; repongo la de reserva: $HERRAMIENTA"
+    fi
+fi
 
 # Se avisa al vigilante ANTES de matar. Sin esto, el remedio de una alarma
 # generaba otra: al reiniciar, los nodos desaparecen unos segundos, el vigilante
@@ -58,10 +130,6 @@ echo "   reloj de motion_controller y tool_manager: use_sim_time=$RELOJ_SIM"
 #
 # Si el vigilante no esta, esto falla y no pasa nada: no habria quien alarmase.
 timeout 10 ros2 service call /system_watchdog/expect_restart     std_srvs/srv/Trigger {} >/dev/null 2>&1 || true
-
-# Se anota ANTES de matar: es la unica forma de devolver la capa como estaba.
-HABIA_RUTAS=""; esta_activo route_manager && HABIA_RUTAS=1
-HABIA_HERRAMIENTA=""; esta_activo tool_manager && HABIA_HERRAMIENTA=1
 
 # El vigilante NO esta en esta lista, y no por olvido: lea nodos_comun.sh.
 bajar() {
@@ -88,14 +156,24 @@ levantar() {
         echo "   $paquete sobrevivio al cierre; no arranco otro encima"
         return 0
     fi
-    "$@" >> "$LOG" 2>&1 &
+    # En su propia sesion, como en launch_barc.sh (alli esta el porque): un
+    # Ctrl+C en la terminal desde la que se corrio esto no tiene que llevarse
+    # la capa que acaba de levantar.
+    setsid "$@" >> "$LOG" 2>&1 &
     sleep "$margen"
 }
 
 # Mismo orden que el arranque: quien publica el estado primero, quien lo
 # consulta despues.
 levantar mode_manager 2 -- ros2 run mode_manager mode_manager
-[ -n "$HABIA_HERRAMIENTA" ] && levantar tool_manager 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper use_sim_time:=$RELOJ_SIM
+if [ -n "$HABIA_HERRAMIENTA" ]; then
+    # Sin herramienta no se pasa fitted_tool: el launch ya la deja vacia.
+    if [ -n "$HERRAMIENTA" ]; then
+        levantar tool_manager 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:="$HERRAMIENTA" use_sim_time:=$RELOJ_SIM
+    else
+        levantar tool_manager 3 -- ros2 launch tool_manager tool_manager.launch.py use_sim_time:=$RELOJ_SIM
+    fi
+fi
 [ -n "$HABIA_RUTAS" ] && levantar route_manager 3 -- ros2 launch route_manager route_manager.launch.py
 levantar input_router 3 -- ros2 run input_router input_router
 levantar motion_controller 3 -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$RELOJ_SIM

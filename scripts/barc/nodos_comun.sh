@@ -2,6 +2,11 @@
 #
 # Se incluye con `source`; no se ejecuta suelto.
 #
+# Lleva ademas leer_enlace, al final: en que puerto y en que fase dice
+# link_manager que esta el sistema. La usan el lanzador (--estado y su recuento)
+# y restart_app.sh (el reloj de la capa sale del puerto), y dos copias de ese
+# analisis del mensaje eran una de mas.
+#
 # EL PROBLEMA QUE RESUELVE
 # `pgrep -f` y `pkill -f` casan contra la linea de comandos completa, y en ROS
 # los nombres de los nodos aparecen dentro de la linea de OTROS nodos. Medido en
@@ -60,6 +65,18 @@ PATRON_GZ_VENTANA="gz sim -g|gz sim gui"
 # lanza aun); agent.sh y link_manager lo usaran en la fase 5.
 PATRON_AGENTE="micro_ros_agent"
 
+# Los dos guiones que link_manager lanza en su propia sesion (procesos.py) y
+# que siguen trabajando aunque link_manager muera: restart_clock_nodes.sh
+# relanza motion_controller y tool_manager al acabar su espera de /clock (hasta
+# 30 s), y sim_stack.sh up sigue subiendo la pila. stop.sh los baja ANTES que
+# a los nodos, y restart_app.sh no se cruza con el primero (E-15 y E-23 de la
+# auditoria del selector). "up" y no el guion a secas: `sim_stack.sh down` es
+# justo lo que stop.sh lanza despues. El corchete es el truco de siempre, por
+# si alguien copia el patron a una linea de ordenes (un `ssh maquina 'pkill
+# -f ...'`): escrito asi, esa linea no casa consigo misma.
+PATRON_AYUDA_RELOJ='restart_clock_node[s]\.sh'
+PATRON_AYUDA_PILA='sim_stack\.s[h] up'
+
 
 esta_activo() {   # esta_activo <paquete>   -> 0 si el nodo esta corriendo
     pgrep -f -- "/lib/$1/" >/dev/null 2>&1
@@ -99,5 +116,31 @@ matar_nodo() {   # matar_nodo <senal> <paquete> [run|launch]
     local senal=$1 paquete=$2 verbo=${3:-run}
     pkill "$senal" -f -- "/lib/$paquete/" 2>/dev/null
     pkill "$senal" -f -- "ros2 $verbo $paquete" 2>/dev/null
+    return 0
+}
+
+
+# Lo que dice /link_state, en tres variables: ENLACE_PUERTO (SIM, USB, WIFI o
+# vacio sin puerto), ENLACE_FASE (NO_PORT, CONNECTING...) y ENLACE_DETALLE.
+# Devuelve 1 si no contesta nadie. Es enclavado, asi que la ultima muestra
+# llega al momento; el plazo solo se paga si link_manager no esta.
+# Necesita ROS cargado (usa la CLI), como quien la llama.
+leer_enlace() {
+    local texto
+    ENLACE_PUERTO=""; ENLACE_FASE=""; ENLACE_DETALLE=""
+    texto=$(timeout 8 ros2 topic echo /link_state barc_interfaces/msg/LinkState --once \
+        --qos-durability transient_local --qos-reliability reliable 2>/dev/null) || return 1
+    # Solo las claves de primer nivel: las de ports[] van sangradas o tras '- '.
+    local p f
+    p=$(printf '%s\n' "$texto" | sed -n 's/^port: //p' | head -1)
+    f=$(printf '%s\n' "$texto" | sed -n 's/^phase: //p' | head -1)
+    ENLACE_DETALLE=$(printf '%s\n' "$texto" | sed -n 's/^detail: //p' | head -1)
+    ENLACE_DETALLE="${ENLACE_DETALLE#\'}"; ENLACE_DETALLE="${ENLACE_DETALLE%\'}"
+    case "$p" in 1) ENLACE_PUERTO=SIM ;; 2) ENLACE_PUERTO=USB ;; 3) ENLACE_PUERTO=WIFI ;; esac
+    case "$f" in
+        0) ENLACE_FASE=NO_PORT ;; 1) ENLACE_FASE=CONNECTING ;; 2) ENLACE_FASE=CONNECTED ;;
+        3) ENLACE_FASE=LINK_LOST ;; 4) ENLACE_FASE=DISCONNECTING ;; 5) ENLACE_FASE=FAILED ;;
+        *) return 1 ;;
+    esac
     return 0
 }

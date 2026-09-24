@@ -47,10 +47,44 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 # total tiene que llevarselo el dia que exista.
 AJENOS="joy_node|$PATRON_AGENTE"
 
+# Los guiones que levantan nodos por su cuenta, lo PRIMERO de cada pasada
+# (E-15 de la auditoria del selector). No son nodos, matar_nodo no los ve y no
+# mueren con quien los lanzo:
+#   - los dos que link_manager lanza en su propia sesion (procesos.py): un
+#     restart_clock_nodes.sh parado durante "ajustando el reloj" seguia su
+#     espera de /clock y relanzaba motion_controller y tool_manager unos 19 s
+#     despues, con todo lo demas ya abajo; un sim_stack.sh up a medias seguia
+#     subiendo la pila;
+#   - los dos lanzadores, launch_barc.sh y restart_app.sh, si estan a medias:
+#     un stop durante el arranque (con --puerto, la pila sube mientras el
+#     lanzador sigue con sus margenes) dejaba en pie input_router y
+#     motion_controller, lanzados despues de la pasada que tenia que bajarlos.
+#     Visto al probar este arreglo.
+# Antes que los nodos, porque lo que relanzan son nodos; y en las dos pasadas,
+# porque link_manager sigue vivo hasta la mitad de la primera y podria lanzar
+# otro. Lo que ya hubieran levantado cae con los nodos, y la pila, con
+# sim_stack.sh down al final.
+#
+# Los lanzadores se cazan como PROCESO del guion ("bash .../launch_barc.sh"),
+# no por su nombre en cualquier linea: el icono del escritorio los corre dentro
+# de un `bash -c ".../launch_barc.sh ...; read -p 'Enter para cerrar...'"`, y
+# matar ese envoltorio cerraria la terminal sin dejar leer como acabo. Un
+# stop.sh lanzado desde el lanzador no existe (no mata nada, nunca), asi que
+# tampoco hay riesgo de que stop.sh se lleve a quien lo llamo.
+PATRON_LANZADORES='^[^ ]*bash [^ ]*(launch_bar[c]|restart_ap[p])\.sh'
+bajar_ayudantes() {
+    local senal=$1
+    pkill "$senal" -f -- "$PATRON_LANZADORES" 2>/dev/null
+    pkill "$senal" -f -- "$PATRON_AYUDA_RELOJ" 2>/dev/null
+    pkill "$senal" -f -- "$PATRON_AYUDA_PILA" 2>/dev/null
+    return 0
+}
+
 # Orden inverso al arranque: primero los que piden, luego los que obedecen. Al
 # reves, motion_controller recibe ordenes de un mando que se esta muriendo.
 bajar() {
     local senal=$1 patron
+    bajar_ayudantes "$senal"
     matar_nodo "$senal" system_watchdog run
     matar_nodo "$senal" barc_gui run
     matar_nodo "$senal" barc_translator run
@@ -99,10 +133,14 @@ ros2 daemon stop >/dev/null 2>&1
 
 # Se comprueba en vez de darlo por hecho: un stop que dice "detenido" con algo
 # todavia en pie es como se acaba relanzando encima.
+# link_manager tambien (E-15): faltaba en esta lista, y un link_manager vivo
+# tras el stop es justo el que vuelve a subir la pila.
 QUEDAN=""
-for n in mode_manager motion_controller input_router route_manager tool_manager gamepad_driver barc_gui barc_translator system_watchdog; do
+for n in mode_manager link_manager motion_controller input_router route_manager tool_manager gamepad_driver barc_gui barc_translator system_watchdog; do
     esta_activo "$n" && QUEDAN="$QUEDAN $n"
 done
+pgrep -f -- "$PATRON_AYUDA_RELOJ" >/dev/null 2>&1 && QUEDAN="$QUEDAN restart_clock_nodes.sh"
+pgrep -f -- "$PATRON_AYUDA_PILA" >/dev/null 2>&1 && QUEDAN="$QUEDAN sim_stack.sh(up)"
 pgrep -f -- "$PATRON_GAZEBO" >/dev/null 2>&1 && QUEDAN="$QUEDAN gazebo"
 pgrep -f -- "$PATRON_MOVEIT" >/dev/null 2>&1 && QUEDAN="$QUEDAN move_group"
 

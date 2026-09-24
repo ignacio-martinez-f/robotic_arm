@@ -194,29 +194,8 @@ source "$SCRIPT_DIR/nodos_comun.sh"
 NODOS_APP='mode_manager link_manager motion_controller input_router'
 NODOS_OPC="route_manager tool_manager gamepad_driver barc_gui barc_translator"
 
-# Lo que dice /link_state, en tres variables: ENLACE_PUERTO (SIM, USB, WIFI o
-# vacio sin puerto), ENLACE_FASE (NO_PORT, CONNECTING...) y ENLACE_DETALLE.
-# Devuelve 1 si no contesta nadie. Es enclavado, asi que la ultima muestra
-# llega al momento; el plazo solo se paga si link_manager no esta.
-leer_enlace() {
-    local texto
-    ENLACE_PUERTO=""; ENLACE_FASE=""; ENLACE_DETALLE=""
-    texto=$(timeout 8 ros2 topic echo /link_state barc_interfaces/msg/LinkState --once \
-        --qos-durability transient_local --qos-reliability reliable 2>/dev/null) || return 1
-    # Solo las claves de primer nivel: las de ports[] van sangradas o tras '- '.
-    local p f
-    p=$(printf '%s\n' "$texto" | sed -n 's/^port: //p' | head -1)
-    f=$(printf '%s\n' "$texto" | sed -n 's/^phase: //p' | head -1)
-    ENLACE_DETALLE=$(printf '%s\n' "$texto" | sed -n 's/^detail: //p' | head -1)
-    ENLACE_DETALLE="${ENLACE_DETALLE#\'}"; ENLACE_DETALLE="${ENLACE_DETALLE%\'}"
-    case "$p" in 1) ENLACE_PUERTO=SIM ;; 2) ENLACE_PUERTO=USB ;; 3) ENLACE_PUERTO=WIFI ;; esac
-    case "$f" in
-        0) ENLACE_FASE=NO_PORT ;; 1) ENLACE_FASE=CONNECTING ;; 2) ENLACE_FASE=CONNECTED ;;
-        3) ENLACE_FASE=LINK_LOST ;; 4) ENLACE_FASE=DISCONNECTING ;; 5) ENLACE_FASE=FAILED ;;
-        *) return 1 ;;
-    esac
-    return 0
-}
+# Lo que dice /link_state lo lee leer_enlace, de nodos_comun.sh: restart_app.sh
+# la necesita igual para saber en que reloj devolver la capa.
 
 estado() {
     echo ""
@@ -302,7 +281,17 @@ levantar() {
         return 0
     fi
     echo "== $texto"
-    "$@" >> "$log" 2>&1 &
+    # En su propia sesion (setsid), como la pila de link_manager y la ventana
+    # de gazebo_gui.sh: fuera del grupo de procesos de esta terminal. Sin eso,
+    # el Ctrl+C que tenia que cerrar solo al vigilante llegaba a TODOS los
+    # nodos, porque la terminal manda SIGINT al grupo entero y rclpy (y el
+    # launch de ros2) ponen su propio manejador aunque el `&` lo deje ignorado;
+    # cerrar la ventana de la terminal (SIGHUP) se los llevaba igual. Visto al
+    # aplicar el grupo 2 de la auditoria del selector. No cambia como se les
+    # busca: la ruta de instalacion sigue en su linea de ordenes, y stop.sh y
+    # --estado los ven igual. El vigilante NO pasa por aqui: es el que Ctrl+C
+    # tiene que cerrar (ver el final).
+    setsid "$@" >> "$log" 2>&1 &
     sleep "$margen"
     # Un nodo lanzado NO es un nodo levantado. Lo que falla al arrancar -- una
     # dependencia que no esta, un parametro mal escrito, una pantalla que no
@@ -354,7 +343,9 @@ levantar mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 #
 # Corre en segundo plano, con su salida en esta terminal como cuando iba en
 # primer plano, y el lanzador le espera al final: Ctrl+C lo cierra como antes
-# (ver el final del script).
+# (ver el final del script). Es el UNICO que se queda en el grupo de procesos
+# de la terminal; los demas van con setsid (levantar()), y por eso Ctrl+C
+# cierra este y nada mas.
 pedido() {   # pedido <paquete>   -> 0 si este lanzamiento lo levanta
     case "$1" in
         route_manager)            [ -n "$QUIERO_RUTAS" ] ;;
@@ -576,13 +567,21 @@ echo ""
 # plano: la terminal sigue mostrando lo que dice, y el lanzador acaba cuando
 # acaba el (stop.sh, o Ctrl+C aqui).
 #
-# Ctrl+C en la terminal manda SIGINT a todo el grupo, y el vigilante lo recibe
-# igual que cuando iba en primer plano: rclpy pone su propio manejador aunque
-# el `&` lo haya dejado ignorado. La trampa cubre el otro caso, un SIGINT solo
-# al lanzador: sin ella el lanzador moriria y el vigilante seguiria en pie sin
-# nadie que lo espere; con ella se le manda TERM por su ruta de instalacion,
-# como lo baja stop.sh.
+# Ctrl+C en la terminal manda SIGINT a todo el grupo, que ya es solo este
+# lanzador y el vigilante: el resto de nodos va en su propia sesion
+# (levantar()), y la pila y los nodos del reloj en la de link_manager. Por eso
+# "el resto sigue en marcha" es verdad; antes el SIGINT se llevaba a todos.
+# El vigilante lo recibe igual que cuando iba en primer plano: rclpy pone su
+# propio manejador aunque el `&` lo haya dejado ignorado. La trampa cubre el
+# otro caso, un SIGINT solo al lanzador: sin ella el lanzador moriria y el
+# vigilante seguiria en pie sin nadie que lo espere; con ella se le manda TERM
+# por su ruta de instalacion, como lo baja stop.sh.
 trap 'matar_nodo -TERM system_watchdog run' INT
+# stop.sh baja tambien a este lanzador (lo caza por si esta a medias y sigue
+# levantando nodos, E-15). Aqui ya no levanta nada: sale como si hubiera
+# acabado el vigilante, que stop.sh baja justo despues, en vez de morir con un
+# "Terminado" en la terminal del icono.
+trap 'exit 0' TERM
 wait "$PID_VIGILANTE"
 # Tras la trampa, `wait` vuelve antes de que el vigilante termine de cerrar.
 wait "$PID_VIGILANTE" 2>/dev/null
