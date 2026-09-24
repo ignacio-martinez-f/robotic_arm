@@ -78,7 +78,6 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
@@ -94,7 +93,11 @@ from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener, TransformException
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
+from barc.qos import LATCHED
+from barc.rotations import (matrix_to_quat, matrix_to_rpy, quat_to_matrix,
+                            rpy_to_matrix)
 from barc_interfaces.action import ExecuteRoute, MoveToPosition
 from barc_interfaces.msg import ExecutionState
 from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
@@ -109,82 +112,6 @@ class ServidorPerdido(Exception):
     perdida. Se captura en el sitio que esperaba y se convierte en su fallo de
     siempre, con el motivo dentro; no debe salir del nodo.
     """
-
-
-def quat_to_matrix(q):
-    """Rotation matrix from a geometry_msgs Quaternion."""
-    x, y, z, w = q.x, q.y, q.z, q.w
-    n = math.sqrt(x * x + y * y + z * z + w * w)
-    if n < 1e-12:
-        return np.eye(3)
-    x, y, z, w = x / n, y / n, z / n, w / n
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w),     2 * (x * z + y * w)],
-        [2 * (x * y + z * w),     1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w),     2 * (y * z + x * w),     1 - 2 * (x * x + y * y)],
-    ])
-
-
-def matrix_to_quat(m):
-    """Quaternion (x, y, z, w) from a rotation matrix."""
-    t = np.trace(m)
-    if t > 0:
-        s = math.sqrt(t + 1.0) * 2
-        w = 0.25 * s
-        x = (m[2, 1] - m[1, 2]) / s
-        y = (m[0, 2] - m[2, 0]) / s
-        z = (m[1, 0] - m[0, 1]) / s
-    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
-        s = math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2
-        w = (m[2, 1] - m[1, 2]) / s
-        x = 0.25 * s
-        y = (m[0, 1] + m[1, 0]) / s
-        z = (m[0, 2] + m[2, 0]) / s
-    elif m[1, 1] > m[2, 2]:
-        s = math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2
-        w = (m[0, 2] - m[2, 0]) / s
-        x = (m[0, 1] + m[1, 0]) / s
-        y = 0.25 * s
-        z = (m[1, 2] + m[2, 1]) / s
-    else:
-        s = math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2
-        w = (m[1, 0] - m[0, 1]) / s
-        x = (m[0, 2] + m[2, 0]) / s
-        y = (m[1, 2] + m[2, 1]) / s
-        z = 0.25 * s
-    return x, y, z, w
-
-
-def matrix_to_rpy(m):
-    """Los tres angulos de una rotacion, en el mismo orden que rpy_to_matrix.
-
-    Hace falta para poder sustituir UN angulo y dejar los otros dos: una
-    orientacion viaja como cuaternion, y en un cuaternion no hay "el pitch" al
-    que meter mano. Se baja a angulos, se cambia el que toque y se vuelve a
-    subir.
-
-    En la singularidad de cabeceo -- pitch a +-90 grados -- el balanceo y la
-    guinada dejan de ser distinguibles y se reparte todo en la guinada. Es la
-    convencion de siempre y no hay una mejor: alli los dos angulos nombran el
-    mismo giro.
-    """
-    sy = -m[2][0]
-    sy = max(-1.0, min(1.0, sy))
-    pitch = math.asin(sy)
-    if abs(sy) > 0.999999:
-        return (0.0, pitch, math.atan2(-m[0][1], m[1][1]))
-    return (math.atan2(m[2][1], m[2][2]), pitch, math.atan2(m[1][0], m[0][0]))
-
-
-def rpy_to_matrix(r, p, y):
-    cr, sr = math.cos(r), math.sin(r)
-    cp, sp = math.cos(p), math.sin(p)
-    cy, sy = math.cos(y), math.sin(y)
-    return np.array([
-        [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
-        [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
-        [-sp,     cp * sr,                cp * cr],
-    ])
 
 
 class MotionController(Node):
@@ -390,7 +317,9 @@ class MotionController(Node):
         self._espera_lock = threading.Lock()
         self._plazo_servidor = 2.0      # [s]
 
-        self.create_subscription(SystemState, "/system_state", self._on_state, 10,
+        # Latched like its publisher, mode_manager: a state is what a reader
+        # that starts later needs first.
+        self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
                                  callback_group=cb)
@@ -403,8 +332,7 @@ class MotionController(Node):
         # modelo, y el sintoma seria un jog que gira sobre otra cosa.
         self.create_subscription(
             String, "/robot_description", self._on_urdf,
-            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       reliability=ReliabilityPolicy.RELIABLE),
+            LATCHED,
             callback_group=cb)
 
         # TF gives the live TCP pose, and it is also what makes the tool frame
@@ -414,7 +342,7 @@ class MotionController(Node):
         self._tf_listener = TransformListener(self._tf_buffer, self)
 
         self._exec_pub = self.create_publisher(ExecutionState, "/execution_state", 10)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._log = EventLogger(self).log
 
         self._move_client = ActionClient(self, MoveGroup, "/move_action",
                                          callback_group=cb)
@@ -426,9 +354,12 @@ class MotionController(Node):
 
         self._seq_client = ActionClient(self, MoveGroupSequence,
                                         "/sequence_move_group", callback_group=cb)
-        self._route_client = self.create_client(LoadRoute, "/route_manager/load_route",
+        # This system's own servers, by relative name like input_router's
+        # clients: resolved against this node's namespace, they stay paired with
+        # route_manager and tool_manager if the three run inside one.
+        self._route_client = self.create_client(LoadRoute, "route_manager/load_route",
                                                 callback_group=cb)
-        self._tool_client = self.create_client(ToolCommand, "/tool_manager/command",
+        self._tool_client = self.create_client(ToolCommand, "tool_manager/command",
                                                callback_group=cb)
 
         # Latched, and published once at startup. It is a STATE, and a state
@@ -437,9 +368,7 @@ class MotionController(Node):
         # until somebody happened to run a route.
         self._playback_pub = self.create_publisher(
             PlaybackState, "/playback_state",
-            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       history=HistoryPolicy.KEEP_LAST))
+            LATCHED)
 
         self._server = ActionServer(
             self, MoveToPosition, "move_to_position",
@@ -2378,20 +2307,6 @@ class MotionController(Node):
         msg.detail = self._activity_detail
         msg.last_end = self._fin
         self._exec_pub.publish(msg)
-
-    def _log(self, level: int, text: str):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "motion_controller"
-        msg.text = text
-        self._log_pub.publish(msg)
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
 
 
 def main(args=None):

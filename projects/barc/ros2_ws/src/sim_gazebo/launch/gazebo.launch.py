@@ -19,7 +19,7 @@ discarding them as older than what they already hold.
 """
 import os
 from ament_index_python.packages import get_package_share_directory
-from barc.rutas import external_path
+from barc.paths import external_path
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             RegisterEventHandler, SetEnvironmentVariable)

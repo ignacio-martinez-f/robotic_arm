@@ -253,9 +253,9 @@ this subproject it only ever makes that one directory, which is why
 [What is created for you, and what is not](#what-is-created-for-you-and-what-is-not)
 below can call it optional.
 
-The launch files never write that path down. They ask `barc/rutas.py`:
+The launch files never write that path down. They ask `barc/paths.py`:
 
-    from barc.rutas import external_path
+    from barc.paths import external_path
     library = external_path("barc", "routes")
 
 `external_root()` answers in two steps — **`ARM_EXTERNAL_ROOT` first**, and if
@@ -396,7 +396,7 @@ cd robotic_arm
 
 The umbrella name (`~/arm` here) is free. What matters is that
 `robotic_arm_external/` ends up as a *sibling* of `robotic_arm/`, because that
-is the layout `barc/rutas.py` derives — see
+is the layout `barc/paths.py` derives — see
 [The external tree](#the-external-tree).
 
 `<source>` is normally the remote, a private GitHub repository, so the clone

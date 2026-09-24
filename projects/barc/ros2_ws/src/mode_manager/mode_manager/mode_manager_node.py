@@ -103,7 +103,6 @@ import rclpy
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 from rclpy.time import Time
 
 from tf2_ros import Buffer, TransformListener, TransformException
@@ -111,7 +110,9 @@ from tf2_ros import Buffer, TransformListener, TransformException
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
+from barc.qos import LATCHED
 from barc_interfaces.msg import (ActiveAlarms, ExecutionState, SystemState, EventLog,
                                 LinkState)
 from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
@@ -400,14 +401,8 @@ class ModeManager(Node):
 
         # /system_state is latched: a GUI or a node that starts later gets the
         # current state immediately instead of sitting blind until the next tick.
-        latched = QoSProfile(
-            depth=1,
-            reliability=ReliabilityPolicy.RELIABLE,
-            durability=DurabilityPolicy.TRANSIENT_LOCAL,
-            history=HistoryPolicy.KEEP_LAST,
-        )
-        self._state_pub = self.create_publisher(SystemState, "/system_state", latched)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._state_pub = self.create_publisher(SystemState, "/system_state", LATCHED)
+        self._log = EventLogger(self).log
 
         self.create_subscription(ExecutionState, "/execution_state",
                                  self._on_execution, 10)
@@ -425,17 +420,17 @@ class ModeManager(Node):
         # republica en cada ciclo y su publicador es VOLATILE, asi que pedir
         # TRANSIENT_LOCAL haria las dos QoS incompatibles y el enlace no llegaria
         # a conectar.
-        self.create_subscription(Bool, "/estop_button", self._on_estop_button, latched)
+        self.create_subscription(Bool, "/estop_button", self._on_estop_button, LATCHED)
         # /link_state tambien va enclavado, y por el motivo de /estop_button:
         # link_manager lo publica solo cuando cambia, asi que quien llegue tarde
         # (o esta capa si alguien la reinicia) solo sabe por que puerto se
         # trabaja por la muestra retenida. Un lector VOLATILE se quedaria en
         # SIN PUERTO con el simulador conectado.
-        self.create_subscription(LinkState, "/link_state", self._on_link_state, latched)
+        self.create_subscription(LinkState, "/link_state", self._on_link_state, LATCHED)
         # Enclavado como lo publica el vigilante. Solo para retirar un aviso
         # cuya causa ya no esta (cabecera); nada de aqui alza una alarma.
         self.create_subscription(ActiveAlarms, "/active_alarms",
-                                 self._on_active_alarms, latched)
+                                 self._on_active_alarms, LATCHED)
 
         self.create_service(SetMode, "~/set_mode", self._srv_set_mode)
         self.create_service(SetReferenceFrame, "~/set_reference_frame", self._srv_set_frame)
@@ -1369,21 +1364,6 @@ class ModeManager(Node):
         if self._estop_latched():
             texto += "; paro enclavado, rearma al reconectar"
         return texto
-
-    def _log(self, level: int, text: str):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "mode_manager"
-        msg.text = text
-        self._log_pub.publish(msg)
-
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
 
 
 def main(args=None):

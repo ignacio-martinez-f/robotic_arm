@@ -75,10 +75,6 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
-LOG=/tmp/arm_launch.log
-# Los mismos nombres que usan link_manager (procesos.py) y la cabecera de arriba.
-LOG_ENLACE=/tmp/arm_link_manager.log
-LOG_GUI=/tmp/barc_gui.log
 
 if [ ! -f "$WS/install/setup.bash" ]; then
     echo "No encuentro el workspace compilado en:"
@@ -270,33 +266,24 @@ FALLIDOS=""
 CAIDOS=""
 MURIERON=""
 
-# levantar <paquete> <texto> <segundos de margen> [log] -- <orden...>
-# Sin log, al de los nodos ($LOG).
-levantar() {
-    local paquete=$1 texto=$2 margen=$3 log="$LOG"
+start_and_count() {   # start_and_count <paquete> <texto> <segundos> [log] -- <orden...>
+    # levantar() (nodos_comun.sh) plus this launcher's bookkeeping: what was
+    # already up, what came up, what is still missing. Without [log], to
+    # LOG_NODOS.
+    local paquete=$1 texto=$2 margen=$3 log="$LOG_NODOS"
     shift 3
     if [ "$1" != "--" ]; then
         log=$1
         shift
     fi
-    shift                         # el --
+    shift                         # the --
     if esta_activo "$paquete"; then
         echo "   ya en pie, no lo toco: $texto"
         SALTADOS="$SALTADOS $paquete"
         return 0
     fi
     echo "== $texto"
-    # En su propia sesion (setsid), como la pila de link_manager y la ventana
-    # de gazebo_gui.sh: fuera del grupo de procesos de esta terminal. Ctrl+C
-    # SI tiene que llevarselos (la cabecera), pero en orden, de mano de
-    # stop.sh (cerrar_todo()), y no con el SIGINT que la terminal manda al
-    # grupo entero: rclpy (y el launch de ros2) ponen su propio manejador
-    # aunque el `&` lo deje ignorado, y cada uno caia cuando y como le tocaba,
-    # a la vez que los que le mandaban. No cambia como se les busca: la ruta
-    # de instalacion sigue en su linea de ordenes, y stop.sh y --estado los
-    # ven igual. El vigilante NO pasa por aqui (ver su seccion).
-    setsid "$@" >> "$log" 2>&1 &
-    sleep "$margen"
+    levantar "$paquete" "$margen" "$log" -- "$@"
     # Un nodo lanzado NO es un nodo levantado. Lo que falla al arrancar -- una
     # dependencia que no esta, un parametro mal escrito, una pantalla que no
     # existe -- se muere en el primer segundo, y el `&` no se entera de nada.
@@ -355,14 +342,14 @@ cerrar_todo() {
 }
 trap cerrar_todo INT TERM HUP
 
-: > "$LOG"
+: > "$LOG_NODOS"
 : > "$LOG_ENLACE"
 [ -f "$LOG_GUI" ] && : > "$LOG_GUI"
 avisar_duplicados
 echo ""
 
 # Orden: quien publica el estado primero, quien lo consulta despues.
-levantar mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
+start_and_count mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 
 # ---------------------------------------------------------------- vigilante
 # El vigilante va SEGUNDO: detras de mode_manager y delante de link_manager
@@ -438,31 +425,31 @@ if [ -n "$PUERTO_INICIAL" ]; then
     ARGS_ENLACE=(--ros-args -p "initial_port:=$PUERTO_INICIAL")
     [ -n "$OPCION_INICIAL" ] && ARGS_ENLACE+=(-p "initial_option:=$OPCION_INICIAL")
 fi
-levantar link_manager "link_manager${PUERTO_INICIAL:+ (abre $PUERTO_INICIAL)}" 2 -- ros2 run link_manager link_manager "${ARGS_ENLACE[@]}"
+start_and_count link_manager "link_manager${PUERTO_INICIAL:+ (abre $PUERTO_INICIAL)}" 2 -- ros2 run link_manager link_manager "${ARGS_ENLACE[@]}"
 
 # tool_manager y motion_controller nacen en reloj de pared: sin puerto no hay
 # /clock, y con use_sim_time sin /clock nacerian mudos. link_manager los pasa
 # al reloj del puerto cuando lo abre.
 if [ -n "$QUIERO_HERRAMIENTA" ]; then
-    levantar tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
+    start_and_count tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
 fi
 
 if [ -n "$QUIERO_RUTAS" ]; then
-    levantar route_manager "route_manager" 3 -- ros2 launch route_manager route_manager.launch.py
+    start_and_count route_manager "route_manager" 3 -- ros2 launch route_manager route_manager.launch.py
 fi
 
-levantar input_router "input_router" 3 -- ros2 run input_router input_router
-levantar motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller
+start_and_count input_router "input_router" 3 -- ros2 run input_router input_router
+start_and_count motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller
 
 if [ -n "$QUIERO_MANDO" ]; then
-    levantar gamepad_driver "mando" 3 -- ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
+    start_and_count gamepad_driver "mando" 3 -- ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
 fi
 
 if [ -n "$QUIERO_GUI" ]; then
     # Va con la interfaz porque es de la interfaz: traduce lo que dicen los
     # demas nodos para quien lo va a mostrar. Sin el, la GUI ensena el texto
     # original y no pasa nada, asi que se lanza antes y sin esperarlo.
-    levantar barc_translator "traductor" 2 -- ros2 run barc_translator barc_translator
+    start_and_count barc_translator "traductor" 2 -- ros2 run barc_translator barc_translator
 
     # El boton "reiniciar la capa" de las alarmas necesita saber como se
     # reinicia ESTA instalacion. Se le pasa el propio script.
@@ -474,7 +461,7 @@ if [ -n "$QUIERO_GUI" ]; then
     #
     # A su propio log: con el de los nodos compartido, sus lineas tapaban las
     # de todos los demas (E-12).
-    levantar barc_gui "interfaz" 3 "$LOG_GUI" -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
+    start_and_count barc_gui "interfaz" 3 "$LOG_GUI" -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
 fi
 
 # ---------------------------------------------------------------- recuento
@@ -530,7 +517,7 @@ resumen() {
         echo "   NO ARRANCARON:$FALLIDOS"
         echo "   Se lanzaron y no aparecieron, ni con los margenes de los demas"
         echo "   por delante. El motivo esta en el log de este lanzamiento:"
-        echo "      $LOG   (la interfaz: $LOG_GUI)"
+        echo "      $LOG_NODOS   (la interfaz: $LOG_GUI)"
     fi
     if [ -n "$MURIERON" ]; then
         echo ""
@@ -538,13 +525,13 @@ resumen() {
         echo "   Se les vio en pie al vencer su margen y ya no estan: se murieron"
         echo "   mientras se levantaba el resto. Los arranco este lanzamiento, asi"
         echo "   que lo que dijeron al morir SI esta en el log:"
-        echo "      $LOG   (la interfaz: $LOG_GUI)"
+        echo "      $LOG_NODOS   (la interfaz: $LOG_GUI)"
     fi
     if [ -n "$CAIDOS" ]; then
         echo ""
         echo "   SE CAYERON POR EL CAMINO:$CAIDOS"
         echo "   Estaban en pie al empezar, asi que este lanzador no los toco"
-        echo "   ni los volvio a arrancar. Su rastro no esta en $LOG ni en $LOG_GUI,"
+        echo "   ni los volvio a arrancar. Su rastro no esta en $LOG_NODOS ni en $LOG_GUI,"
         echo "   que solo recogen lo de este lanzamiento: lo escribio quien los arranco."
         echo "   Para volver a tenerlos, bajalo todo y relanza:"
         echo "      $SCRIPT_DIR/stop.sh"
@@ -552,14 +539,14 @@ resumen() {
     if [ -n "$NO_ABRIO" ]; then
         echo ""
         echo "   link_manager NO abrio $PUERTO_INICIAL: sigue sin puerto. El motivo esta"
-        echo "   en $LOG y en /ui/event_log."
+        echo "   en $LOG_NODOS y en /ui/event_log."
     fi
     return 0
 }
 
 # Donde esta cada log, en las dos salidas del final (ver la cabecera).
 donde_logs() {
-    echo "Logs:  nodos $LOG"
+    echo "Logs:  nodos $LOG_NODOS"
     echo "       scripts de link_manager (sim_stack.sh, reloj) $LOG_ENLACE"
     [ -n "$QUIERO_GUI" ] && echo "       interfaz $LOG_GUI"
     return 0

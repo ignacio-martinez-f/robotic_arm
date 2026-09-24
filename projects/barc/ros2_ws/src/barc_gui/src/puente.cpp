@@ -40,7 +40,10 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
 
   nodo_ = std::make_shared<rclcpp::Node>("barc_gui", opciones);
 
-  nodo_->declare_parameter<std::string>("action_service", "/input_router/ui_action");
+  // Relative, like input_router's own clients: resolved against this node's
+  // namespace, the door and the translator are found inside one as well as
+  // outside it.
+  nodo_->declare_parameter<std::string>("action_service", "input_router/ui_action");
   nodo_->declare_parameter<double>("state_timeout", 3.0);
   nodo_->declare_parameter<std::string>("language", "es");
   nodo_->declare_parameter<std::string>("arm_network", "BrazoNet");
@@ -62,7 +65,7 @@ Puente::Puente(const rclcpp::NodeOptions & opciones)
     "jog_steps_mm", {0.5, 1.0, 5.0, 10.0, 50.0, 100.0});
   nodo_->declare_parameter<std::vector<double>>(
     "jog_steps_deg", {0.25, 0.5, 1.0, 5.0, 10.0, 45.0, 90.0});
-  nodo_->declare_parameter<std::string>("translate_service", "/barc_translator/translate");
+  nodo_->declare_parameter<std::string>("translate_service", "barc_translator/translate");
   // De donde a donde se mide la punta. Parametros porque el banco y el
   // simulador pueden no llamar igual a sus marcos.
   nodo_->declare_parameter<std::string>("base_frame", "base_link");

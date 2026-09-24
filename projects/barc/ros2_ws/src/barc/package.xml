@@ -4,24 +4,27 @@
   <name>barc</name>
   <version>0.1.0</version>
   <description>
-    The little that every node in this system does the same way. Today that is
-    two things: the heartbeat, because five copies of it would drift and a
-    drifted heartbeat is a watchdog that trusts the wrong thing; and where the
-    out-of-git tree of runtime data lives, because a derivation that is off by
-    one directory still returns a string and nothing raises.
+    The little that every node in this system does the same way: the
+    heartbeat, the operator's event log line, the QoS profile of a state
+    topic, where the repo and the out-of-git tree of runtime data are, and how
+    roll/pitch/yaw turn into a rotation. Each of these drifts silently when it
+    is copied: nothing raises, and the symptom shows up somewhere else.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
   <license>Apache-2.0</license>
 
   <exec_depend>rclpy</exec_depend>
-  <!-- rutas.py imports it. rclpy happens to drag it in today, which is exactly
-       why it went undeclared: it costs nothing here and everything where rosdep
-       is what installs things, since the failure is an ImportError at the one
-       call that answers where the routes are. -->
+  <!-- paths.py imports it. rclpy happens to drag it in, which is no reason to
+       leave it undeclared: where rosdep is what installs things, the failure
+       would be an ImportError at the one call that answers where the routes
+       are. -->
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>barc_interfaces</exec_depend>
+  <!-- rotations.py returns numpy matrices: motion_controller composes them. -->
+  <exec_depend>python3-numpy</exec_depend>
 
   <test_depend>python3-flake8</test_depend>
+  <test_depend>python3-pytest</test_depend>
 
   <export>
     <build_type>ament_python</build_type>

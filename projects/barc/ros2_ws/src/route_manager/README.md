@@ -45,7 +45,7 @@ out-of-git external tree rather than beside the source — the tree
 `scripts/barc/bootstrap.sh` creates next to the repo.
 
 `route_manager.launch.py` fills `library_path` with
-`external_path("barc", "routes")`, and `barc.rutas` is the one place
+`external_path("barc", "routes")`, and `barc.paths` is the one place
 that decides what that means: `$ARM_EXTERNAL_ROOT` if it is set, otherwise a
 path derived from where this workspace is installed. Nothing here works it out
 for itself: path arithmetic that is one directory off still returns a string, so

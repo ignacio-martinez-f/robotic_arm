@@ -37,7 +37,6 @@ WHAT IT DOES NOT DO
   else.
 """
 
-import math
 import re
 from xml.etree import ElementTree
 import time
@@ -48,12 +47,14 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
+from barc.qos import LATCHED
+from barc.rotations import rpy_to_quat
 from barc_interfaces.action import ExecuteRoute, MoveToPosition
 from barc_interfaces.msg import EventLog, JogStep, LinkState, SystemState
 from barc_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryPath,
@@ -82,22 +83,6 @@ SE_REGISTRAN_SOLOS = frozenset({"link_set_port", "link_disconnect",
 # Validated against this pendant with the `joy` package (NOT joy_linux: it
 # reconnects over Bluetooth and joy_linux does not). Indices are the pad's, so
 # a different pad is a parameter change, not a code change.
-
-
-def _quat_from_rpy(roll, pitch, yaw):
-    """Roll/pitch/yaw a cuaternion. A mano, para no arrastrar otra libreria.
-
-    El orden es el mismo que usa motion_controller al leer un punto ensenado
-    -- Z despues Y despues X -- porque los mismos tres angulos escritos aqui y
-    guardados alli tienen que llevar al brazo al mismo sitio.
-    """
-    cr, sr = math.cos(roll * 0.5), math.sin(roll * 0.5)
-    cp, sp = math.cos(pitch * 0.5), math.sin(pitch * 0.5)
-    cy, sy = math.cos(yaw * 0.5), math.sin(yaw * 0.5)
-    return (sr * cp * cy - cr * sp * sy,
-            cr * sp * cy + sr * cp * sy,
-            cr * cp * sy - sr * sp * cy,
-            cr * cp * cy + sr * sp * sy)
 
 
 class InputRouter(Node):
@@ -169,7 +154,7 @@ class InputRouter(Node):
         self._hb = Heartbeat(self, callback_group=cb)
 
         self._jog_pub = self.create_publisher(JogStep, "/jog_step", 10)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._log = EventLogger(self).log
 
         # DATOS por topics, ordenes por una puerta. Leer no puede poner dos manos
         # en el brazo, asi que suscribirse a lo que hace falta para VALIDAR
@@ -182,10 +167,11 @@ class InputRouter(Node):
         # sintoma seria un movimiento aceptado aqui y rechazado abajo.
         self.create_subscription(
             String, "/robot_description", self._on_urdf,
-            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       reliability=ReliabilityPolicy.RELIABLE),
+            LATCHED,
             callback_group=cb)
-        self.create_subscription(SystemState, "/system_state", self._on_state, 10,
+        # Latched like its publisher, mode_manager: a state is what a reader
+        # that starts later needs first.
+        self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
         for topic in self._sources:
             self.create_subscription(
@@ -1148,8 +1134,8 @@ class InputRouter(Node):
         # antes de resolver nada. Aqui no se puede hacer mejor: este nodo no
         # sabe como esta el brazo, y preguntarselo a TF seria una segunda fuente
         # de la misma verdad.
-        qx, qy, qz, qw = _quat_from_rpy(*[0.0 if a is None else a * GRADO
-                                          for a in rpy])
+        qx, qy, qz, qw = rpy_to_quat(*[0.0 if a is None else a * GRADO
+                                       for a in rpy])
         goal.pose.pose.orientation.x = qx
         goal.pose.pose.orientation.y = qy
         goal.pose.pose.orientation.z = qz
@@ -1224,20 +1210,6 @@ class InputRouter(Node):
         req = SetPort.Request()
         req.port = PUERTO_DE[modo.lower()]
         return self._call("link_rescan", req)
-
-    def _log(self, level: int, text: str):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "input_router"
-        msg.text = text
-        self._log_pub.publish(msg)
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
 
 
 def main(args=None):

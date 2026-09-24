@@ -117,8 +117,9 @@ launcher's last lines say where each log is.
 
 Two things about them are worth knowing before you need them:
 
-- **All three are truncated at every launch** (`: > "$LOG"` and its two
-  siblings, before the first node; `barc_gui.log` only if it exists). The
+- **All three are truncated at every launch** (`: > "$LOG_NODOS"` and its
+  two siblings in launch_barc.sh, paths set in nodos_comun.sh, before the
+  first node; `barc_gui.log` only if it exists). The
   launch that went wrong is erased by the launch you run to see what went
   wrong. Copy them first. `sim_stack.sh up` only appends to `arm_launch.log`,
   so run on its own it leaves the simulator's account below whatever was
@@ -420,7 +421,7 @@ exported in the shell that runs the launcher, or in `~/.profile`.
 | Variable | Read by | Bites on the launcher's own path? |
 |----------|---------|------------------------------------|
 | `ARM_LANG` | `launch_barc.sh`, as `${ARM_LANG:-es}` | yes |
-| `ARM_EXTERNAL_ROOT` | `barc.rutas.external_root()`, i.e. everything that resolves the external tree | yes |
+| `ARM_EXTERNAL_ROOT` | `barc.paths.external_root()`, i.e. everything that resolves the external tree | yes |
 | `ARM_CONTROLLER_PROFILES` | `gamepad_driver_node.py` | yes — `gamepad_driver.launch.py` defaults `profiles_file` to empty, so the node falls through to the environment |
 | `ARM_ROUTES_DIR` | `route_manager_node.py` | no |
 | `ARM_TOOL_LIBRARY` | `tool_manager_node.py` | no |

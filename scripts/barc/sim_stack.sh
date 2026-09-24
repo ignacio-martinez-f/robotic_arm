@@ -70,10 +70,6 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
-# El mismo fichero que el lanzador. Aqui solo se ANADE: launch_barc.sh lo vacia
-# al empezar, y lo que diga el simulador tiene que quedar debajo de eso, no
-# borrarlo.
-LOG=/tmp/arm_launch.log
 MUNDO_POR_DEFECTO=arm_world.sdf
 ESPERA_MAX=120
 
@@ -131,10 +127,10 @@ existe_mundo() {   # existe_mundo <mundo>
     esac
     share="$(ros2 pkg prefix sim_gazebo 2>/dev/null)/share/sim_gazebo/worlds"
     [ -f "$share/$mundo" ] && return 0
-    # La carpeta externa sale de barc.rutas, la misma funcion con la que la
+    # La carpeta externa sale de barc.paths, la misma funcion con la que la
     # resuelve gazebo.launch.py: ARM_EXTERNAL_ROOT incluido. Escribirla aqui a
     # mano seria la segunda copia de una ruta, y la primera en desincronizarse.
-    externa="$(python3 -c 'from barc.rutas import external_path; print(external_path("barc", "worlds"))' 2>/dev/null)"
+    externa="$(python3 -c 'from barc.paths import external_path; print(external_path("barc", "worlds"))' 2>/dev/null)"
     [ -n "$externa" ] && [ -f "$externa/$mundo" ]
 }
 
@@ -184,10 +180,10 @@ subir() {
     echo "   reloj simulado desde el segundo de pared $inicio"
     if [ -n "$ventana" ]; then
         setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$mundo" \
-            initial_sim_time:="$inicio" >> "$LOG" 2>&1 < /dev/null &
+            initial_sim_time:="$inicio" >> "$LOG_NODOS" 2>&1 < /dev/null &
     else
         setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$mundo" \
-            gz_args:="-s -r -v1" initial_sim_time:="$inicio" >> "$LOG" 2>&1 < /dev/null &
+            gz_args:="-s -r -v1" initial_sim_time:="$inicio" >> "$LOG_NODOS" 2>&1 < /dev/null &
     fi
 
     # Se espera a que las dos acciones de las que vive el movimiento tengan
@@ -222,7 +218,7 @@ subir() {
         sleep 2
         if [ $((SECONDS - desde)) -ge "$ESPERA_MAX" ]; then
             echo "   Gazebo/MoveIt no levantaron en $((ESPERA_MAX / 60)) minutos. El log:"
-            tail -20 "$LOG"
+            tail -20 "$LOG_NODOS"
             exit 1
         fi
     done

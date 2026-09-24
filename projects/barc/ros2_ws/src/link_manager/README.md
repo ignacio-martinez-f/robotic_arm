@@ -325,7 +325,7 @@ de M".
 | `stack_timeout` | 120.0 | s for a stack to come up |
 | `check_rate` | 5.0 | Hz |
 | `rescan_period` | 5.0 | s, while in `NO_PORT` |
-| `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc.rutas.external_path` |
+| `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc.paths.external_path` |
 | `sim_stack_cmd`, `restart_clock_cmd` | `scripts/barc/...` | the scripts it calls |
 
 Output of everything it launches goes to `/tmp/arm_link_manager.log`,

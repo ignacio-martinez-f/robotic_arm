@@ -80,7 +80,6 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
-LOG=/tmp/arm_launch.log
 # Lo que espera cada nodo a verse en `ps` despues de lanzarlo.
 ESPERA_MAX=20
 # La herramienta de reserva: la misma que pone el lanzador.
@@ -206,25 +205,7 @@ if [ -n "$HABIA_HERRAMIENTA" ] && [ -n "$HERRAMIENTA_DADA" ]; then
     HERRAMIENTA=$HERRAMIENTA_PASADA
     echo "   herramienta puesta (dicha por quien llama): ${HERRAMIENTA:-ninguna}"
 elif [ -n "$HABIA_HERRAMIENTA" ]; then
-    # /tool_state es enclavado: se lee aunque nadie cambie de herramienta. Con
-    # --field sale el nombre y luego '---'; sin '---' no se leyo nada (el nodo
-    # no contesto a tiempo) y se pone la de reserva. Un nombre vacio con '---'
-    # SI es una lectura: no llevaba herramienta, y asi vuelve.
-    # El nombre es la linea JUSTO ANTES de '---', no la primera: delante puede
-    # haber ruido por la salida estandar (el "A message was lost!!!" del
-    # propio echo, un error de Fast DDS), y con la primera linea tool_manager
-    # volvia con fitted_tool:="A message was lost!!!" -- sin herramienta -- o
-    # no volvia (el launch no traga el texto del error): visto en las pruebas
-    # de este mismo paso del reloj.
-    LECTURA=$(timeout 10 ros2 topic echo /tool_state --once --field name 2>/dev/null)
-    if printf '%s\n' "$LECTURA" | grep -q '^---$'; then
-        HERRAMIENTA=$(printf '%s\n' "$LECTURA" |
-            awk '/^---$/ { print previa; exit } { previa = $0 }')
-        echo "   herramienta puesta: ${HERRAMIENTA:-ninguna}"
-    else
-        HERRAMIENTA=$HERRAMIENTA_RESERVA
-        echo "   no pude leer /tool_state; repongo la de reserva: $HERRAMIENTA"
-    fi
+    leer_herramienta "$HERRAMIENTA_RESERVA"
 fi
 
 # ---------------------------------------------------------------- bajar
@@ -236,61 +217,31 @@ bajar() {
     matar_nodo "$senal" tool_manager launch
 }
 
-# Si queda alguno de los dos: el nodo por su ruta, o su envoltorio de ros2.
-queda_alguno() {
-    esta_activo motion_controller || esta_activo tool_manager ||
-        pgrep -f -- "ros2 run motion_controller" >/dev/null 2>&1 ||
-        pgrep -f -- "ros2 launch tool_manager" >/dev/null 2>&1
-}
-
-# esperar_bajada <decimas>: mira cada 0,2 s hasta que no quede ninguno, como
-# mucho esas decimas de segundo. 0 si se fueron todos.
-# Sustituye a los sleep 3 y sleep 2 fijos de antes: con TERM los dos se van
-# en menos de un segundo, y esos 5 s se pagaban enteros en cada conexion. Los
-# plazos siguen siendo los mismos 3 s y 2 s, ahora como maximo.
-esperar_bajada() {
-    local decimas=$1 t=0
-    while queda_alguno; do
-        [ "$t" -ge "$decimas" ] && return 1
-        sleep 0.2
-        t=$((t + 2))
-    done
-    return 0
-}
-
 bajar -TERM
-if ! esperar_bajada 30; then
+if ! esperar_bajada 30 motion_controller tool_manager; then
     echo "   alguno sigue en pie 3 s despues del TERM; KILL"
     bajar -KILL
-    esperar_bajada 20
+    esperar_bajada 20 motion_controller tool_manager
 fi
 
 # ---------------------------------------------------------------- levantar
-# levantar <paquete> -- <orden...>
-# Igual que en restart_app.sh: si sobrevivio a los dos intentos, NO se arranca
-# un segundo encima.
-levantar() {
-    local paquete=$1
-    shift 2
-    if esta_activo "$paquete"; then
-        echo "   $paquete sobrevivio al cierre; no arranco otro encima"
-        return 0
-    fi
-    "$@" >> "$LOG" 2>&1 &
-}
+# levantar() (nodos_comun.sh) starts nothing over a survivor; it is named here.
+for n in motion_controller tool_manager; do
+    esta_activo "$n" && echo "   $n sobrevivio al cierre; no arranco otro encima"
+done
 
 echo "== motion_controller y tool_manager con use_sim_time=$RELOJ_SIM"
 if [ -n "$HABIA_HERRAMIENTA" ]; then
     # Sin herramienta no se pasa fitted_tool: el launch ya la deja vacia.
     if [ -n "$HERRAMIENTA" ]; then
-        levantar tool_manager -- ros2 launch tool_manager tool_manager.launch.py \
+        levantar tool_manager 0 "$LOG_NODOS" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
             fitted_tool:="$HERRAMIENTA" use_sim_time:=$RELOJ_SIM
     else
-        levantar tool_manager -- ros2 launch tool_manager tool_manager.launch.py \
+        levantar tool_manager 0 "$LOG_NODOS" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
             use_sim_time:=$RELOJ_SIM
     fi
 fi
-levantar motion_controller -- ros2 run motion_controller motion_controller \
+levantar motion_controller 0 "$LOG_NODOS" --same-session -- ros2 run motion_controller motion_controller \
     --ros-args -p use_sim_time:=$RELOJ_SIM
 
 # ---------------------------------------------------------------- comprobar
@@ -304,7 +255,7 @@ while :; do
     done
     [ -z "$FALTAN" ] && break
     if [ $((SECONDS - desde)) -ge "$ESPERA_MAX" ]; then
-        echo "NO arrancaron:$FALTAN  (mira $LOG)"
+        echo "NO arrancaron:$FALTAN  (mira $LOG_NODOS)"
         exit 1
     fi
     # 0,2 s y no 1: aparecen en `ps` en poco mas de un segundo, y cada vuelta

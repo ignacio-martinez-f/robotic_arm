@@ -223,8 +223,8 @@ sobrevive.**
 
 | Parámetro | Por defecto | Qué es |
 |---|---|---|
-| `action_service` | `/input_router/ui_action` | Por dónde se pide. |
-| `translate_service` | `/barc_translator/translate` | Quién traduce lo ajeno. |
+| `action_service` | `input_router/ui_action` | Por dónde se pide. |
+| `translate_service` | `barc_translator/translate` | Quién traduce lo ajeno. |
 | `language` | `es` | Con cuál abre. Se cambia en caliente por el menú. |
 | `arm_network` | `BrazoNet` | La red del brazo, para decir cómo conectarse. |
 | `base_frame` | `base_link` | Desde dónde se mide la punta. |

@@ -59,16 +59,16 @@ from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
 from sensor_msgs.msg import Joy
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
-from barc.rutas import external_path
+from barc.paths import resolve
+from barc.qos import LATCHED
 from barc_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog,
                                 JogStep, SystemState)
 from barc_interfaces.srv import TriggerAction
-
 
 
 AXIS_LX, AXIS_LY = 0, 1          # left stick.  LX reads inverted on this pad.
@@ -169,7 +169,9 @@ class GamepadDriver(Node):
         # input_router can tell the two apart: last active source wins, and
         # that is not decidable if both arrive on the same channel.
         self.declare_parameter("jog_topic", "/gamepad_driver/jog")
-        self.declare_parameter("action_service", "/input_router/ui_action")
+        # Relative, like input_router's own clients: resolved against this
+        # node's namespace, the door is found inside one as well as outside.
+        self.declare_parameter("action_service", "input_router/ui_action")
 
         g = self.get_parameter
         self._joy_topic = g("joy_topic").value
@@ -206,18 +208,17 @@ class GamepadDriver(Node):
 
         cb = ReentrantCallbackGroup()
         self._hb = Heartbeat(self, callback_group=cb)
-        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                             durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                             history=HistoryPolicy.KEEP_LAST)
 
         self._jog_pub = self.create_publisher(JogStep, g("jog_topic").value, 10)
         self._bind_pub = self.create_publisher(ControllerBindings,
-                                               "/controller_bindings", latched)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+                                               "/controller_bindings", LATCHED)
+        self._log = EventLogger(self).log
 
         self.create_subscription(Joy, self._joy_topic, self._on_joy, 10,
                                  callback_group=cb)
-        self.create_subscription(SystemState, "/system_state", self._on_state, 10,
+        # Latched like its publisher, mode_manager: a state is what a reader
+        # that starts later needs first.
+        self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
 
         # THE DOOR. Every button press leaves through here, exactly as a GUI's
@@ -286,19 +287,13 @@ class GamepadDriver(Node):
     def _resolve_profiles(self, param):
         """The parameter, then ARM_CONTROLLER_PROFILES, then the external tree.
 
-        The env var stays ahead of the tree so a second pad can be tried against
-        its own bindings without editing a launch file. The tree is last because
-        it is where the file an operator actually edits lives, and asking
-        barc for it -- rather than writing the path out here -- is what
-        keeps this node and the two launch files naming the same directory on a
-        machine that is not this one.
+        The order barc.paths.resolve() gives every library, which is what keeps
+        this node and the launch files naming the same directory. The variable
+        lets a second pad be tried against its own bindings without editing a
+        launch file.
         """
-        if param:
-            return os.path.abspath(os.path.expanduser(param))
-        env = os.environ.get("ARM_CONTROLLER_PROFILES")
-        if env:
-            return os.path.abspath(os.path.expanduser(env))
-        return external_path("barc", "controller_profiles.yaml")
+        return resolve(param, "ARM_CONTROLLER_PROFILES",
+                       "barc", "controller_profiles.yaml")
 
 
     def _load_profiles(self):
@@ -554,21 +549,6 @@ class GamepadDriver(Node):
             msg.bindings.append(b)
 
         self._bind_pub.publish(msg)
-
-
-    def _log(self, level: int, text: str):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "gamepad_driver"
-        msg.text = text
-        self._log_pub.publish(msg)
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
 
 
 def main(args=None):

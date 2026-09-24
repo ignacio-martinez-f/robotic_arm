@@ -70,7 +70,7 @@ why each peripheral gets its own name in `jog_sources`.
 | `linear_rate` · `angular_rate` · `joint_rate` | 0.05 · 0.30 · 0.30 | At full deflection. |
 | `button_debounce` | 0.25 | |
 | `jog_topic` | `/gamepad_driver/jog` | Must match an entry in `input_router`'s `jog_sources`. |
-| `action_service` | `/input_router/ui_action` | The door. |
+| `action_service` | `input_router/ui_action` | The door. Relative, so it resolves in this node's namespace. |
 
 ## How it is started
 
@@ -196,13 +196,13 @@ Three places are tried, in this order:
 |---|-------|-----|
 | 1 | the `profiles_file` parameter | a launch file naming one explicitly |
 | 2 | `$ARM_CONTROLLER_PROFILES` | trying a second pad against its own bindings without editing a launch file |
-| 3 | `barc.rutas.external_path("barc", "controller_profiles.yaml")` | the file an operator actually edits |
+| 3 | `barc.paths.external_path("barc", "controller_profiles.yaml")` | the file an operator actually edits |
 
 The third one is asked of `barc` rather than written out here, which is
 what keeps this node, `route_manager.launch.py` and `tool_manager.launch.py` —
 the three callers that name files in that tree — landing on the same directory
 **on a machine that is not this one**. `external_path` derives it from
-`barc`'s own installed `share/`, counted out in full in `rutas.py` because
+`barc`'s own installed `share/`, counted out in full in `paths.py` because
 counting it in the head is how it was got wrong before. `$ARM_EXTERNAL_ROOT`
 overrides the derivation entirely, for a clone that keeps its tree somewhere
 else. There is no absolute path to anybody's home anywhere in this package.

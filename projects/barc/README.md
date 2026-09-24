@@ -61,7 +61,7 @@ These six are the ones that travel to the real arm.
 | Package | What it is |
 |---------|-----------|
 | `barc_interfaces` | Every message, service and action the application nodes speak. Definitions only: no nodes, no logic. |
-| `barc` | The little every node must do *identically*: the heartbeat, and `rutas.py`, which resolves the out-of-git tree described below. |
+| `barc` | The little every node must do *identically*: the heartbeat, and `paths.py`, which resolves the out-of-git tree described below. |
 
 ### The operator side
 
@@ -305,7 +305,7 @@ is drawn in full, once, in
 `scripts/barc/bootstrap.sh` lays that tree out, and for the simulator it is a
 convenience rather than a prerequisite: every consumer creates what it needs the
 first time it writes. All three find it through one shared function,
-`barc.rutas.external_path()`, which honours `ARM_EXTERNAL_ROOT` when it is
+`barc.paths.external_path()`, which honours `ARM_EXTERNAL_ROOT` when it is
 set and otherwise derives the location from `barc`'s own installed
 `share/`. A clone that keeps that tree somewhere else says so with that
 variable, and

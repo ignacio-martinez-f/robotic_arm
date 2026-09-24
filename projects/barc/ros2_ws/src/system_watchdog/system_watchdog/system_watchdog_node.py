@@ -70,13 +70,14 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
 
-from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from std_srvs.srv import SetBool, Trigger
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
+from barc.qos import LATCHED
 from barc_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog, Heartbeat as HeartbeatMsg,
                                 LinkState, SystemState)
 from barc_interfaces.srv import RaiseAlarm, SimulateFault
@@ -177,30 +178,28 @@ class SystemWatchdog(Node):
         self._link_phase = None
 
         self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._log = EventLogger(self).log
 
         # Enclavado: una interfaz que abra mas tarde tiene que enterarse de lo
         # que ya estaba mal, no esperar a que cambie algo.
         self._pub_alarms = self.create_publisher(
             ActiveAlarms, "/active_alarms",
-            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       history=HistoryPolicy.KEEP_LAST))
+            LATCHED)
         # Latched: a mode_manager that starts later must learn the button is
         # down, and a topic that only speaks on change would leave it believing
         # the arm is safe to move.
         self._button_pub = self.create_publisher(
             Bool, "/estop_button",
-            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       history=HistoryPolicy.KEEP_LAST))
+            LATCHED)
         self._button_down = False
 
         self.create_subscription(HeartbeatMsg, "/node_heartbeat", self._on_beat, 20,
                                  callback_group=cb)
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
                                  callback_group=cb)
-        self.create_subscription(SystemState, "/system_state", self._on_state, 10,
+        # Latched like its publisher, mode_manager: a state is what a reader
+        # that starts later needs first.
+        self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
         self.create_subscription(ArmFault, "/arm_fault", self._on_arm_fault, 10,
                                  callback_group=cb)
@@ -209,12 +208,11 @@ class SystemWatchdog(Node):
         # sabria nunca que el puerto esta abierto ni cuando deja de estarlo.
         self.create_subscription(
             LinkState, "/link_state", self._on_link_state,
-            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       history=HistoryPolicy.KEEP_LAST),
-            callback_group=cb)
+            LATCHED, callback_group=cb)
 
-        self._alarm_cli = self.create_client(RaiseAlarm, "/mode_manager/raise_alarm",
+        # Relative, like input_router's clients: resolved against this node's
+        # namespace, it stays pointed at mode_manager if both run inside one.
+        self._alarm_cli = self.create_client(RaiseAlarm, "mode_manager/raise_alarm",
                                              callback_group=cb)
 
         # Quien va a reiniciar la capa lo dice ANTES de matar nada.
@@ -728,20 +726,6 @@ class SystemWatchdog(Node):
 
         if first:
             self._log(EventLog.LEVEL_ERROR, f"ALARMA: {detail}")
-
-    def _log(self, level: int, text: str):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "system_watchdog"
-        msg.text = text
-        self._log_pub.publish(msg)
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
 
 
 def main(args=None):

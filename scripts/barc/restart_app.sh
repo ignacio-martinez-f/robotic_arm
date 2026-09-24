@@ -37,7 +37,6 @@ set -u
 
 source "$SCRIPT_DIR/nodos_comun.sh"
 
-LOG=/tmp/arm_launch.log
 # La herramienta de reserva: la misma que pone el lanzador.
 HERRAMIENTA_RESERVA=ar4_gripper
 
@@ -46,7 +45,7 @@ HERRAMIENTA_RESERVA=ar4_gripper
 # salida; en el log queda la razon de que la capa no se reiniciara.
 negarse() {
     echo "NO reinicio la capa: $1"
-    echo "== restart_app.sh $(date -Iseconds): NO reinicio la capa: $1" >> "$LOG"
+    echo "== restart_app.sh $(date -Iseconds): NO reinicio la capa: $1" >> "$LOG_NODOS"
     exit 2
 }
 
@@ -101,25 +100,11 @@ echo "   reloj de motion_controller y tool_manager: use_sim_time=$RELOJ_SIM"
 HABIA_RUTAS=""; esta_activo route_manager && HABIA_RUTAS=1
 HABIA_HERRAMIENTA=""; esta_activo tool_manager && HABIA_HERRAMIENTA=1
 
-# La herramienta que llevaba puesta, leida de /tool_state como hace
-# restart_clock_nodes.sh (alli esta el porque de cada detalle; si cambia alli,
-# cambia aqui). Antes volvia siempre ar4_gripper, llevara la que llevara.
-# /tool_state es enclavado: se lee aunque nadie cambie de herramienta. Con
-# --field sale el nombre y luego '---'; el nombre es la linea JUSTO ANTES de
-# '---' (delante puede haber ruido de Fast DDS). Sin '---' no se leyo nada y se
-# pone la de reserva; un nombre vacio con '---' SI es una lectura: no llevaba
-# herramienta, y asi vuelve.
+# The tool it had on, so it comes back with the same one (leer_herramienta,
+# nodos_comun.sh).
 HERRAMIENTA=""
 if [ -n "$HABIA_HERRAMIENTA" ]; then
-    LECTURA=$(timeout 10 ros2 topic echo /tool_state --once --field name 2>/dev/null)
-    if printf '%s\n' "$LECTURA" | grep -q '^---$'; then
-        HERRAMIENTA=$(printf '%s\n' "$LECTURA" |
-            awk '/^---$/ { print previa; exit } { previa = $0 }')
-        echo "   herramienta puesta: ${HERRAMIENTA:-ninguna}"
-    else
-        HERRAMIENTA=$HERRAMIENTA_RESERVA
-        echo "   no pude leer /tool_state; repongo la de reserva: $HERRAMIENTA"
-    fi
+    leer_herramienta "$HERRAMIENTA_RESERVA"
 fi
 
 # Se avisa al vigilante ANTES de matar. Sin esto, el remedio de una alarma
@@ -141,42 +126,32 @@ bajar() {
     matar_nodo "$senal" mode_manager run
 }
 
+# TERM, and KILL only for what is still up after 3 s; 2 s more at most for
+# that to go. levantar() starts nothing over a survivor.
+CAPA="input_router motion_controller route_manager tool_manager mode_manager"
 bajar -TERM
-sleep 3
-bajar -KILL
-sleep 2
-
-# levantar <paquete> <segundos de margen> -- <orden...>
-# Si algo sobrevivio a los dos intentos, NO se arranca un segundo encima: dos
-# motion_controller no fallan, se pelean, y el sintoma no se parece a la causa.
-levantar() {
-    local paquete=$1 margen=$2
-    shift 3
-    if esta_activo "$paquete"; then
-        echo "   $paquete sobrevivio al cierre; no arranco otro encima"
-        return 0
-    fi
-    # En su propia sesion, como en launch_barc.sh (alli esta el porque): un
-    # Ctrl+C en la terminal desde la que se corrio esto no tiene que llevarse
-    # la capa que acaba de levantar.
-    setsid "$@" >> "$LOG" 2>&1 &
-    sleep "$margen"
-}
+if ! esperar_bajada 30 $CAPA; then
+    bajar -KILL
+    esperar_bajada 20 $CAPA
+fi
+for n in $CAPA; do
+    esta_activo "$n" && echo "   $n sobrevivio al cierre; no arranco otro encima"
+done
 
 # Mismo orden que el arranque: quien publica el estado primero, quien lo
 # consulta despues.
-levantar mode_manager 2 -- ros2 run mode_manager mode_manager
+levantar mode_manager 2 "$LOG_NODOS" -- ros2 run mode_manager mode_manager
 if [ -n "$HABIA_HERRAMIENTA" ]; then
     # Sin herramienta no se pasa fitted_tool: el launch ya la deja vacia.
     if [ -n "$HERRAMIENTA" ]; then
-        levantar tool_manager 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:="$HERRAMIENTA" use_sim_time:=$RELOJ_SIM
+        levantar tool_manager 3 "$LOG_NODOS" -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:="$HERRAMIENTA" use_sim_time:=$RELOJ_SIM
     else
-        levantar tool_manager 3 -- ros2 launch tool_manager tool_manager.launch.py use_sim_time:=$RELOJ_SIM
+        levantar tool_manager 3 "$LOG_NODOS" -- ros2 launch tool_manager tool_manager.launch.py use_sim_time:=$RELOJ_SIM
     fi
 fi
-[ -n "$HABIA_RUTAS" ] && levantar route_manager 3 -- ros2 launch route_manager route_manager.launch.py
-levantar input_router 3 -- ros2 run input_router input_router
-levantar motion_controller 3 -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$RELOJ_SIM
+[ -n "$HABIA_RUTAS" ] && levantar route_manager 3 "$LOG_NODOS" -- ros2 launch route_manager route_manager.launch.py
+levantar input_router 3 "$LOG_NODOS" -- ros2 run input_router input_router
+levantar motion_controller 3 "$LOG_NODOS" -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$RELOJ_SIM
 
 sleep 2
 FALTAN=""
@@ -184,7 +159,7 @@ for n in mode_manager input_router motion_controller; do
     esta_activo "$n" || FALTAN="$FALTAN $n"
 done
 if [ -n "$FALTAN" ]; then
-    echo "capa reiniciada, pero NO arrancaron:$FALTAN  (mira $LOG)"
+    echo "capa reiniciada, pero NO arrancaron:$FALTAN  (mira $LOG_NODOS)"
     exit 1
 fi
 echo "capa de aplicacion reiniciada"

@@ -157,10 +157,7 @@ import rclpy
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import (QoSProfile, DurabilityPolicy, ReliabilityPolicy,
-                       HistoryPolicy)
-
-from ament_index_python.packages import get_package_share_directory
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 
 from rcl_interfaces.msg import ParameterType
 from rcl_interfaces.srv import GetParameters
@@ -168,7 +165,10 @@ from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
+from barc.paths import repo_root
+from barc.qos import LATCHED
 from barc_interfaces.msg import (EventLog, Heartbeat as HeartbeatMsg,
                                  LinkState, SystemState, ToolState)
 from barc_interfaces.srv import SetPort
@@ -186,12 +186,6 @@ PHASE_NAMES = {
     LinkState.PHASE_DISCONNECTING: "DISCONNECTING",
     LinkState.PHASE_FAILED: "FAILED",
 }
-
-# How far the repo sits above this package's installed share directory:
-# install/link_manager/share/link_manager -> share -> install/link_manager ->
-# install -> ros2_ws -> projects/barc -> projects -> the repo. The same walk
-# barc/rutas.py draws, one level short of the umbrella.
-_SHARE_TO_REPO = 7
 
 # /link_ok is republished by the watchdog on every check (2 Hz). An older
 # sample is a watchdog that went away, and silence is not consent.
@@ -257,9 +251,7 @@ RUNNING, DONE = "running", "done"
 
 
 def default_scripts_dir():
-    share = get_package_share_directory("link_manager")
-    repo = os.path.abspath(os.path.join(share, *([os.pardir] * _SHARE_TO_REPO)))
-    return os.path.join(repo, "scripts", "barc")
+    return os.path.join(repo_root(), "scripts", "barc")
 
 
 class LinkManager(Node):
@@ -339,33 +331,29 @@ class LinkManager(Node):
         self._motion_active = False
         self._beat_at = {}
 
-        latched = QoSProfile(
-            depth=1,
-            reliability=ReliabilityPolicy.RELIABLE,
-            durability=DurabilityPolicy.TRANSIENT_LOCAL,
-            history=HistoryPolicy.KEEP_LAST,
-        )
-        self._state_pub = self.create_publisher(LinkState, "/link_state", latched)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._state_pub = self.create_publisher(LinkState, "/link_state", LATCHED)
+        self._log = EventLogger(self).log
         self._hb = Heartbeat(self)
 
         # /link_ok keeps the default QoS: the watchdog republishes it every
         # cycle from a VOLATILE publisher (same note as in mode_manager).
         self.create_subscription(Bool, "/link_ok", self._on_link_ok, 10)
         self.create_subscription(SystemState, "/system_state",
-                                 self._on_system_state, latched)
+                                 self._on_system_state, LATCHED)
         self.create_subscription(HeartbeatMsg, "/node_heartbeat",
                                  self._on_heartbeat, 50)
         # The tool the clock restart has to put back (E-10): tool_manager
         # publishes it latched, so the last one is here as soon as it exists.
         self.create_subscription(ToolState, "/tool_state",
-                                 self._on_tool_state, latched)
+                                 self._on_tool_state, LATCHED)
 
         self.create_service(SetPort, "~/set_port", self._srv_set_port)
         self.create_service(Trigger, "~/disconnect", self._srv_disconnect)
         self.create_service(SetPort, "~/rescan", self._srv_rescan)
+        # Relative, like input_router's clients: resolved against this node's
+        # namespace, it stays pointed at system_watchdog if both run inside one.
         self._expect_cli = self.create_client(
-            Trigger, "/system_watchdog/expect_restart")
+            Trigger, "system_watchdog/expect_restart")
 
         self._rescan_timer = None
         for stack in self._stacks.values():
@@ -521,20 +509,6 @@ class LinkManager(Node):
         msg.session = self._session
         self._state_pub.publish(msg)
 
-    def _event(self, level, text):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "link_manager"
-        msg.text = text
-        self._log_pub.publish(msg)
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
-
     def _set(self, phase=None, detail=None, attempt=None):
         """Change what /link_state says; publish only if something changed."""
         before = (self._port, self._phase, self._attempt, self._detail,
@@ -630,7 +604,7 @@ class LinkManager(Node):
         "link_set_port: ..." and "connect rechazado: ...". `word` is the
         door's word for the request (connect, disconnect, rescan).
         """
-        self._event(EventLog.LEVEL_WARN, "%s rechazado: %s" % (word, why))
+        self._log(EventLog.LEVEL_WARN, "%s rechazado: %s" % (word, why))
         res.success, res.message = False, why
         return res
 
@@ -680,8 +654,8 @@ class LinkManager(Node):
         # log when the list did not change, and a button that says nothing
         # reads as a button that did nothing. The periodic rescan of NO_PORT
         # does not write it: it would be a line every rescan_period s.
-        self._event(EventLog.LEVEL_INFO, "%s; %s" % (stack.summary(),
-                                                     res.message))
+        self._log(EventLog.LEVEL_INFO, "%s; %s" % (stack.summary(),
+                                                   res.message))
         res.success = True
         return res
 
@@ -693,7 +667,7 @@ class LinkManager(Node):
         why = self._refusal(stack, option, key)
         self._phase = None
         if why:
-            self._event(EventLog.LEVEL_WARN, "connect rechazado: %s" % why)
+            self._log(EventLog.LEVEL_WARN, "connect rechazado: %s" % why)
             self._enter_no_port()
             return
         self._open(stack, option, wait_clock_nodes=True)
@@ -716,8 +690,8 @@ class LinkManager(Node):
         self._wait_clock_nodes = wait_clock_nodes
         self._recovering = False
         self._degraded = ""
-        self._event(EventLog.LEVEL_INFO, "abriendo el puerto %s (%s)"
-                    % (stack.name, self._option))
+        self._log(EventLog.LEVEL_INFO, "abriendo el puerto %s (%s)"
+                  % (stack.name, self._option))
         self._start_up()
         self._set(phase=LinkState.PHASE_CONNECTING, attempt=0,
                   detail=stack.progress(self))
@@ -749,7 +723,7 @@ class LinkManager(Node):
         self._port = LinkState.PORT_NONE
         self._option = ""
         self._degraded = ""
-        self._event(EventLog.LEVEL_INFO, text)
+        self._log(EventLog.LEVEL_INFO, text)
         self._step, self._step_at = "drain", time.monotonic()
         self._set(phase=LinkState.PHASE_DISCONNECTING, detail=text, attempt=0)
 
@@ -778,10 +752,10 @@ class LinkManager(Node):
                 return
             self._clock_proc = None
             if rc != 0:
-                self._event(EventLog.LEVEL_WARN,
-                            "los nodos de movimiento no volvieron en reloj de "
-                            "pared: %s" % procesos.fallo(proc, rc))
-            self._event(EventLog.LEVEL_INFO, "puerto cerrado")
+                self._log(EventLog.LEVEL_WARN,
+                          "los nodos de movimiento no volvieron en reloj de "
+                          "pared: %s" % procesos.fallo(proc, rc))
+            self._log(EventLog.LEVEL_INFO, "puerto cerrado")
             self._enter_no_port()
 
     def _enter_no_port(self):
@@ -938,10 +912,10 @@ class LinkManager(Node):
                 # checks the stack again and runs C3 once more.
                 self._clock_why = CLOCK_WHY_NO_CLOCK
                 if self._clock_try < CLOCK_TRIES:
-                    self._event(EventLog.LEVEL_WARN, "reloj: %s, intento %d de "
-                                "%d; lo pido otra vez" % (
-                                    CLOCK_WHY_NO_CLOCK, self._clock_try,
-                                    CLOCK_TRIES))
+                    self._log(EventLog.LEVEL_WARN, "reloj: %s, intento %d de "
+                              "%d; lo pido otra vez" % (
+                                  CLOCK_WHY_NO_CLOCK, self._clock_try,
+                                  CLOCK_TRIES))
                     self._step, self._step_at = "ready", now
                     return RUNNING
                 return self._clock_fail("%s (%d intentos)" % (
@@ -1018,7 +992,7 @@ class LinkManager(Node):
         self._recovering = False
         self._degraded = ""
         self._step = ""
-        self._event(EventLog.LEVEL_INFO, text)
+        self._log(EventLog.LEVEL_INFO, text)
         self._set(phase=LinkState.PHASE_CONNECTED, detail="", attempt=0)
 
     def _fail(self, text):
@@ -1029,7 +1003,7 @@ class LinkManager(Node):
         # retrying from FAILED, which the ladder never does. The retries of
         # the clock step happen BEFORE this (CLOCK_TRIES), not after it.
         self._listen = not text.startswith(CLOCK_FAIL)
-        self._event(EventLog.LEVEL_ERROR, text)
+        self._log(EventLog.LEVEL_ERROR, text)
         self._set(phase=LinkState.PHASE_FAILED, detail=text)
 
     # ---------------------------------------------------------------- connected
@@ -1047,7 +1021,7 @@ class LinkManager(Node):
         self._lost_at = now
         self._recovering = True
         self._step = "wait"
-        self._event(EventLog.LEVEL_WARN, "enlace perdido por %s" % s.name)
+        self._log(EventLog.LEVEL_WARN, "enlace perdido por %s" % s.name)
         if kind == "ok":
             # Rung 1: a blink or a pause comes back by itself.
             self._wait_until = now + s.grace
@@ -1076,8 +1050,8 @@ class LinkManager(Node):
             return
         s = self._stack
         attempt = self._attempt + 1
-        self._event(EventLog.LEVEL_WARN, "intento %d de %d: %s"
-                    % (attempt, self._max_attempts, action))
+        self._log(EventLog.LEVEL_WARN, "intento %d de %d: %s"
+                  % (attempt, self._max_attempts, action))
         if kind == "part":
             self._degraded = detail
             self._part = s.repair_part()
@@ -1121,8 +1095,8 @@ class LinkManager(Node):
                 self._give_up()
                 return
             attempt = self._attempt + 1
-            self._event(EventLog.LEVEL_WARN, "intento %d de %d: %s, esperando"
-                        % (attempt, self._max_attempts, s.silent_detail))
+            self._log(EventLog.LEVEL_WARN, "intento %d de %d: %s, esperando"
+                      % (attempt, self._max_attempts, s.silent_detail))
             self._wait_until = now + s.grace * attempt
             self._set(attempt=attempt, detail=s.silent_detail)
         elif self._step == "part":
@@ -1148,7 +1122,7 @@ class LinkManager(Node):
             if r == DONE:
                 self._connected()
             elif r != RUNNING:
-                self._event(EventLog.LEVEL_WARN, r)
+                self._log(EventLog.LEVEL_WARN, r)
                 self._step = "wait"
                 self._wait_until = now + s.grace * self._attempt
                 self._set(detail=r)
@@ -1162,8 +1136,8 @@ class LinkManager(Node):
                 "la pila volvió y el reloj no se movió"))
             return
         attempt = self._attempt + 1
-        self._event(EventLog.LEVEL_WARN, "intento %d de %d: %s de nuevo"
-                    % (attempt, self._max_attempts, CLOCK_DETAIL))
+        self._log(EventLog.LEVEL_WARN, "intento %d de %d: %s de nuevo"
+                  % (attempt, self._max_attempts, CLOCK_DETAIL))
         self._rerun_clock(now, attempt)
 
     def _rerun_clock(self, now, attempt=None):

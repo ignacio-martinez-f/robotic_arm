@@ -39,15 +39,16 @@ from rclpy.executors import ExternalShutdownException
 import yaml
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy, HistoryPolicy
 
 from builtin_interfaces.msg import Time
 from sensor_msgs.msg import JointState
 
 from geometry_msgs.msg import Vector3
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
-from barc.rutas import external_path
+from barc.paths import resolve
+from barc.qos import LATCHED
 from barc_interfaces.msg import EventLog, RouteCatalogue, RouteStep, RouteSummary, Waypoint
 from barc_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
                                 SetLibraryPath)
@@ -172,13 +173,11 @@ class RouteManager(Node):
         # sitting blank until something changes.
         self._catalogue_pub = self.create_publisher(
             RouteCatalogue, "/route_catalogue",
-            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       history=HistoryPolicy.KEEP_LAST))
+            LATCHED)
         self._catalogue_seen = None
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
                                  callback_group=cb)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._log = EventLogger(self).log
 
         self.create_service(SaveWaypoint, "~/save_waypoint", self._srv_save, callback_group=cb)
         self.create_service(LoadRoute, "~/load_route", self._srv_load, callback_group=cb)
@@ -202,26 +201,12 @@ class RouteManager(Node):
     def _resolve_default_path(self, param):
         """The parameter, then ARM_ROUTES_DIR, then the external tree.
 
-        Taught routes are runtime data, so they belong in the project's
-        out-of-git external tree rather than beside the source. The parameter
-        wins when set, which is how a launch file points at the real one, and
-        the env var sits between the two so a second library can be tried
-        without editing a launch file.
-
-        The last step ASKS barc instead of writing the path out here.
-        Written out it was a directory under one particular home, and because
-        the launch files always pass the parameter nothing ever exercised it --
-        but `ros2 run route_manager route_manager` lands exactly here, and on
-        any other machine that path names a directory nobody has: the library
-        comes up empty, and the first taught waypoint MAKES the tree (see
-        _write), so the operator ends up with routes saved into a phantom
-        copy of somebody else's home and is told there are none in theirs."""
-        if param:
-            return os.path.abspath(os.path.expanduser(param))
-        env = os.environ.get("ARM_ROUTES_DIR")
-        if env:
-            return os.path.abspath(os.path.expanduser(env))
-        return external_path("barc", "routes")
+        The order barc.paths.resolve() gives every library. A wrong answer
+        costs more here than an empty list: the first taught waypoint CREATES
+        the directory (see _write), so the operator's routes would be saved
+        into a tree nobody reads while the node reports none in theirs.
+        """
+        return resolve(param, "ARM_ROUTES_DIR", "barc", "routes")
 
     def _rescan(self):
         """Load every route in the library. Called on start and on a path change."""
@@ -723,20 +708,6 @@ class RouteManager(Node):
         s.description = route.description
         s.recorded_at = _time_from_iso(route.recorded_at)
         return s
-
-    def _log(self, level, text):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "route_manager"
-        msg.text = text
-        self._log_pub.publish(msg)
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
 
 
 def main(args=None):

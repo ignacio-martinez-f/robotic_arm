@@ -69,7 +69,7 @@ import shutil
 
 from ament_index_python.packages import get_package_share_directory
 
-from barc.rutas import external_path
+from barc.paths import external_path
 from barc_interfaces.msg import LinkOption, LinkPort, LinkState
 
 from link_manager import procesos

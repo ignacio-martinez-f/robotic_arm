@@ -7,6 +7,9 @@
 # y restart_app.sh (el reloj de la capa sale del puerto), y dos copias de ese
 # analisis del mensaje eran una de mas.
 #
+# It also holds what the launchers and the restart scripts do alike: levantar,
+# esperar_bajada, leer_herramienta, the LOG_* paths and PATRON_LANZADORES.
+#
 # EL PROBLEMA QUE RESUELVE
 # `pgrep -f` y `pkill -f` casan contra la linea de comandos completa, y en ROS
 # los nombres de los nodos aparecen dentro de la linea de OTROS nodos. Medido en
@@ -77,6 +80,31 @@ PATRON_AGENTE="micro_ros_agent"
 PATRON_AYUDA_RELOJ='restart_clock_node[s]\.sh'
 PATRON_AYUDA_PILA='sim_stack\.s[h] up'
 
+# The two launchers, launch_barc.sh and restart_app.sh, matched as the PROCESS
+# of the script ("bash .../launch_barc.sh"), not as their name anywhere in a
+# command line: the desktop icon runs them inside a `bash -c
+# ".../launch_barc.sh ...; read -p ..."` wrapper, and killing that wrapper
+# would close the terminal before anyone could read how it ended. A launcher
+# closed with Ctrl+C turns itself into stop.sh with exec (cerrar_todo() in
+# launch_barc.sh), and that process is "bash .../stop.sh", which this pattern
+# does not match: stop.sh never takes down whoever asked for it. The brackets
+# keep the pattern from matching a command line that has it written out.
+PATRON_LANZADORES='^[^ ]*bash [^ ]*(launch_bar[c]|restart_ap[p])\.sh'
+
+# The logs, one per writer:
+#   LOG_NODOS    the nodes: those the launchers start and those the scripts
+#                start (Gazebo, move_group, the two clock nodes)
+#   LOG_ENLACE   what the scripts link_manager runs say (sim_stack.sh,
+#                restart_clock_nodes.sh), each run under its own header
+#   LOG_GUI      the interface, whose toolkit writes hundreds of lines that
+#                would bury everyone else's
+# launch_barc.sh empties the three when it starts, so each holds one launch;
+# every other script only appends. link_manager/procesos.py carries a copy of
+# the first two: if they change here, they change there.
+LOG_NODOS=/tmp/arm_launch.log
+LOG_ENLACE=/tmp/arm_link_manager.log
+LOG_GUI=/tmp/barc_gui.log
+
 
 esta_activo() {   # esta_activo <paquete>   -> 0 si el nodo esta corriendo
     pgrep -f -- "/lib/$1/" >/dev/null 2>&1
@@ -117,6 +145,95 @@ matar_nodo() {   # matar_nodo <senal> <paquete> [run|launch]
     pkill "$senal" -f -- "/lib/$paquete/" 2>/dev/null
     pkill "$senal" -f -- "ros2 $verbo $paquete" 2>/dev/null
     return 0
+}
+
+
+levantar() {   # levantar <paquete> <segundos> <log> [--same-session] -- <orden...>  -> 1 if it was already up
+    # Starts <orden> in the background, appending to <log>, and waits
+    # <segundos> before returning: the margin the NEXT node needs this one to
+    # have been running, not a diagnosis (whether it came up is the caller's
+    # to check). Nothing is started over a node that is already up: two
+    # motion_controller do not fail, they fight, and the symptom looks nothing
+    # like the cause. That case returns 1 and says nothing; what it means is
+    # the caller's to say.
+    #
+    # In a session of its own (setsid), out of the caller's terminal process
+    # group: a Ctrl+C there must not reach the nodes as a SIGINT to the whole
+    # group, where rclpy and ros2 launch set their own handlers and each would
+    # fall whenever and however it happened to. Taking them down is stop.sh's
+    # job, in order. The install path is still on the command line, so
+    # esta_activo and stop.sh find them the same way.
+    #
+    # --same-session leaves them in the caller's session. restart_clock_nodes.sh
+    # uses it: link_manager already starts that script in a session of its own
+    # (procesos.py), which is where it runs in normal use.
+    local paquete=$1 margen=$2 log=$3 propia=1
+    shift 3
+    if [ "$1" = "--same-session" ]; then
+        propia=""
+        shift
+    fi
+    shift                         # the --
+    esta_activo "$paquete" && return 1
+    if [ -n "$propia" ]; then
+        setsid "$@" >> "$log" 2>&1 &
+    else
+        "$@" >> "$log" 2>&1 &
+    fi
+    [ "$margen" = 0 ] || sleep "$margen"
+    return 0
+}
+
+
+esperar_bajada() {   # esperar_bajada <decimas> <paquete...>  -> 0 once none is up, 1 if time ran out
+    # Looks every 0.2 s until none of the packages is up -- the node by its
+    # install path, or the `ros2 run`/`ros2 launch` wrapper still holding it --
+    # for at most <decimas> tenths of a second. A node on TERM is usually gone
+    # in under a second, and a fixed sleep would pay the whole margin every
+    # time; the margin stays as the upper bound.
+    local decimas=$1 t=0 p arriba
+    shift
+    while :; do
+        arriba=""
+        for p in "$@"; do
+            if esta_activo "$p" ||
+                pgrep -f -- "ros2 (run|launch) $p( |\$)" >/dev/null 2>&1; then
+                arriba=1
+                break
+            fi
+        done
+        [ -z "$arriba" ] && return 0
+        [ "$t" -ge "$decimas" ] && return 1
+        sleep 0.2
+        t=$((t + 2))
+    done
+}
+
+
+# leer_herramienta <reserva>: the tool tool_manager has on, in HERRAMIENTA, so
+# a restart puts back the same one. Returns 1 when it could not be read and
+# <reserva> was used. Needs ROS sourced (it uses the CLI), like its callers.
+#
+# /tool_state is latched, so the last sample arrives at once even when nobody
+# is changing tools. With --field the output is the name and then '---'. The
+# name is the line JUST BEFORE '---', not the first one: other text can come
+# first on standard output (the echo's own "A message was lost!!!", a Fast DDS
+# error), and taken as the name it would bring tool_manager back with that
+# text as its tool, or not at all. No '---' means nothing was read in time;
+# an empty name WITH '---' is a reading: no tool fitted, and it comes back
+# without one.
+leer_herramienta() {
+    local lectura
+    lectura=$(timeout 10 ros2 topic echo /tool_state --once --field name 2>/dev/null)
+    if printf '%s\n' "$lectura" | grep -q '^---$'; then
+        HERRAMIENTA=$(printf '%s\n' "$lectura" |
+            awk '/^---$/ { print previa; exit } { previa = $0 }')
+        echo "   herramienta puesta: ${HERRAMIENTA:-ninguna}"
+        return 0
+    fi
+    HERRAMIENTA=$1
+    echo "   no pude leer /tool_state; repongo la de reserva: $HERRAMIENTA"
+    return 1
 }
 
 

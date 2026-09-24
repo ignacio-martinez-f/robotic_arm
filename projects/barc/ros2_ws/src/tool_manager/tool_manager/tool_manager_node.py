@@ -36,7 +36,6 @@ THE DRIVER IS SEPARATE FROM THE DECLARATION
 """
 
 import os
-import math
 import threading
 
 import rclpy
@@ -46,24 +45,15 @@ import yaml
 from geometry_msgs.msg import TransformStamped
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.node import Node
-from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
-                       ReliabilityPolicy)
 from tf2_ros import StaticTransformBroadcaster
 
+from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
-from barc.rutas import external_path
+from barc.paths import resolve
+from barc.qos import LATCHED
+from barc.rotations import rpy_to_quat
 from barc_interfaces.msg import EventLog, ToolState
 from barc_interfaces.srv import SetTool, ToolCommand
-
-
-def rpy_to_quat(r, p, y):
-    cr, sr = math.cos(r / 2), math.sin(r / 2)
-    cp, sp = math.cos(p / 2), math.sin(p / 2)
-    cy, sy = math.cos(y / 2), math.sin(y / 2)
-    return (sr * cp * cy - cr * sp * sy,
-            cr * sp * cy + sr * cp * sy,
-            cr * cp * sy - sr * sp * cy,
-            cr * cp * cy + sr * sp * sy)
 
 
 DEFAULT_LIBRARY = {
@@ -122,11 +112,8 @@ class ToolManager(Node):
         cb = ReentrantCallbackGroup()
         self._hb = Heartbeat(self, callback_group=cb)
 
-        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                             durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                             history=HistoryPolicy.KEEP_LAST)
-        self._state_pub = self.create_publisher(ToolState, "/tool_state", latched)
-        self._log_pub = self.create_publisher(EventLog, "/ui/event_log", 20)
+        self._state_pub = self.create_publisher(ToolState, "/tool_state", LATCHED)
+        self._log = EventLogger(self).log
         # A static broadcaster, sent at startup and on every change of tool
         # (D16). It used to be a dynamic one on a 20 Hz timer because a static
         # TCP "never moved": that was not tf2, which replaces a static
@@ -164,25 +151,12 @@ class ToolManager(Node):
     def _resolve_library(self, param):
         """The parameter, then ARM_TOOL_LIBRARY, then the external tree.
 
-        The library is runtime data an operator edits, so it lives in the
-        out-of-git tree beside the repo rather than in the source. The
-        parameter is what a launch file sets; the env var sits between the two
-        so a second library can be tried without editing one.
-
-        The last step ASKS barc instead of writing the path out here.
-        Written out it was a file under one particular home, and because the
-        launch files always pass the parameter nothing ever exercised it -- but
-        `ros2 run tool_manager tool_manager` lands exactly here, and on any
-        other machine that path is in a directory nobody has. _load_library
-        then CREATES it and seeds a starter library there, so the node reports
-        a tool set that came from nowhere and the file the operator is editing
-        is not the one being read."""
-        if param:
-            return os.path.abspath(os.path.expanduser(param))
-        env = os.environ.get("ARM_TOOL_LIBRARY")
-        if env:
-            return os.path.abspath(os.path.expanduser(env))
-        return external_path("barc", "tools.yaml")
+        The order barc.paths.resolve() gives every library. A wrong answer
+        costs more here than a missing file: _load_library seeds a starter
+        library wherever it finds none, so the node would report a tool set
+        from a file nobody edits while the operator's own goes unread.
+        """
+        return resolve(param, "ARM_TOOL_LIBRARY", "barc", "tools.yaml")
 
     def _load_library(self):
         """Read the library, writing a starter file if there is none.
@@ -334,20 +308,6 @@ class ToolManager(Node):
 
     def _publish_state(self):
         self._state_pub.publish(self._state_msg())
-
-    def _log(self, level, text):
-        msg = EventLog()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.level = level
-        msg.source = "tool_manager"
-        msg.text = text
-        self._log_pub.publish(msg)
-        if level == EventLog.LEVEL_ERROR:
-            self.get_logger().error(text)
-        elif level == EventLog.LEVEL_WARN:
-            self.get_logger().warning(text)
-        else:
-            self.get_logger().info(text)
 
 
 def main(args=None):

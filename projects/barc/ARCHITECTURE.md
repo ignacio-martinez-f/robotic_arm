@@ -143,7 +143,7 @@ that runs, which is why they are not in the table — and why counting packages
 and expecting processes is the first way to get lost here. Two of them are
 shared code — `barc`, which holds the two answers every node has to reach
 identically (the heartbeat, and where the out-of-git external tree is:
-`barc/barc/rutas.py`, imported as `barc.rutas`), and
+`barc/barc/paths.py`, imported as `barc.paths`), and
 `barc_interfaces`, the message vocabulary the rest is written in. Three are
 resources with no Python or C++ at all: `arm_description` (the model),
 `sim_gazebo` (`urdf/`, `worlds/`, `config/`,

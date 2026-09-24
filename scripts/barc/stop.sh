@@ -65,15 +65,8 @@ AJENOS="joy_node|$PATRON_AGENTE"
 # otro. Lo que ya hubieran levantado cae con los nodos, y la pila, con
 # sim_stack.sh down al final.
 #
-# Los lanzadores se cazan como PROCESO del guion ("bash .../launch_barc.sh"),
-# no por su nombre en cualquier linea: el icono del escritorio los corre dentro
-# de un `bash -c ".../launch_barc.sh ...; read -p 'Enter para cerrar...'"`, y
-# matar ese envoltorio cerraria la terminal sin dejar leer como acabo. Al
-# cerrarlo con Ctrl+C, el lanzador no llama a stop.sh: se convierte en el con
-# exec (cerrar_todo() en launch_barc.sh), y ese proceso ya es "bash
-# .../stop.sh", que este patron no casa. Asi stop.sh no se lleva a quien lo
-# pidio, que es el mismo.
-PATRON_LANZADORES='^[^ ]*bash [^ ]*(launch_bar[c]|restart_ap[p])\.sh'
+# The launchers are matched by PATRON_LANZADORES (nodos_comun.sh), which is
+# also why a stop.sh started by a closing launcher does not take itself down.
 bajar_ayudantes() {
     local senal=$1
     pkill "$senal" -f -- "$PATRON_LANZADORES" 2>/dev/null
