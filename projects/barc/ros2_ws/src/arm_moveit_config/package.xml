@@ -2,13 +2,13 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>arm_moveit_config</name>
-  <version>0.3.0</version>
+  <version>0.1.0</version>
   <description>
      An automatically generated package with all the configuration and launch files for using the arm with the MoveIt Motion Planning Framework
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
 
-  <license>BSD-3-Clause</license>
+  <license>Apache-2.0</license>
 
   <url type="website">http://moveit.ros.org/</url>
   <url type="bugtracker">https://github.com/moveit/moveit2/issues</url>
@@ -26,14 +26,12 @@
   <exec_depend>joint_state_publisher_gui</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>xacro</exec_depend>
-  <!-- The next 2 packages are required for the gazebo simulation.
-       We don't include them by default to prevent installing gazebo and all its dependencies. -->
-  <!-- <exec_depend>joint_trajectory_controller</exec_depend> -->
-  <!-- <exec_depend>gazebo_ros_control</exec_depend> -->
+  <!-- The Gazebo pieces (gz_ros2_control, joint_trajectory_controller) are
+       declared by sim_gazebo, which owns the simulation: this package plans
+       for the arm and stays usable without Gazebo installed. -->
   <exec_depend>arm_description</exec_depend>
   <exec_depend>controller_manager</exec_depend>
   <exec_depend>moveit_configs_utils</exec_depend>
-  <exec_depend>moveit_ros_move_group</exec_depend>
   <exec_depend>moveit_ros_visualization</exec_depend>
   <exec_depend>moveit_ros_warehouse</exec_depend>
   <exec_depend>moveit_setup_assistant</exec_depend>
@@ -41,9 +39,13 @@
   <exec_depend>rviz2</exec_depend>
   <exec_depend>rviz_common</exec_depend>
   <exec_depend>rviz_default_plugins</exec_depend>
-  <exec_depend>tf2_ros</exec_depend>
+  <!-- warehouse_db.launch.py runs its mongo_wrapper_ros.py (and demo.launch.py
+       includes it with db:=true), so the key stays. Jazzy has no rosdep rule
+       for it: rosdep install needs skip-keys for warehouse_ros_mongo, and
+       nothing BARC launches opens the warehouse. -->
   <exec_depend>warehouse_ros_mongo</exec_depend>
-  <exec_depend>xacro</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
 
 
   <export>

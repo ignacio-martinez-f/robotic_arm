@@ -7,7 +7,7 @@
 #
 #   <umbrella>/robotic_arm/            <- this repo
 #   <umbrella>/robotic_arm_external/   <- created here (per project)
-#       barc/  arm_control/
+#       barc/
 #
 # This is BARC's own copy: the test bench carries its own bootstrap.sh, so
 # either project can be checked out alone and still work. Run once after
@@ -23,9 +23,7 @@ echo "external: $EXTERNAL_ROOT"
 echo
 
 # 1. Per-project external tree (out-of-git runtime/state)
-for d in barc arm_control; do
-    mkdir -p "$EXTERNAL_ROOT/$d"
-done
+mkdir -p "$EXTERNAL_ROOT/barc"
 echo "[ok] external tree ready"
 
 # 2. Report shared third-party infra (NOT installed here)

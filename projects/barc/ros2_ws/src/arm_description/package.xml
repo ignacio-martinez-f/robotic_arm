@@ -5,11 +5,11 @@
   <version>0.1.0</version>
   <description>
     URDF/xacro description of the 6-DOF arm: kinematics, visual + collision
-    meshes, inertials, real drivetrain limits, and a ros2_control + Gazebo
-    arm_control subprojects.
+    meshes, inertials and the real drivetrain limits. Hardware-agnostic: the
+    Gazebo and ros2_control layer lives in sim_gazebo.
   </description>
-  <maintainer email="nacho@brazo-robotico.local">Nacho Martinez</maintainer>
-  <license>TODO</license>
+  <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
@@ -17,6 +17,8 @@
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>joint_state_publisher_gui</exec_depend>
   <exec_depend>rviz2</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
 
   <test_depend>ament_cmake_pytest</test_depend>
 

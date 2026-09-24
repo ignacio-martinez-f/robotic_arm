@@ -138,7 +138,7 @@ sudo apt install \
   ros-jazzy-ros2-control ros-jazzy-ros2-controllers \
   ros-jazzy-moveit ros-jazzy-pilz-industrial-motion-planner \
   ros-jazzy-xacro ros-jazzy-joy ros-jazzy-joint-state-publisher-gui \
-  qtbase5-dev python3-pyqt5 python3-numpy python3-yaml \
+  qtbase5-dev python3-numpy python3-yaml \
   python3-colcon-common-extensions python3-rosdep python3-pytest
 ```
 
@@ -245,8 +245,8 @@ one more thing to keep the same.
             tools.yaml                 the tool library
             controller_profiles.yaml   the pad's bindings
 
-`scripts/barc/bootstrap.sh` creates `robotic_arm_external/barc/` (along with the
-other subprojects' directories). It is idempotent, so re-running it is safe.
+`scripts/barc/bootstrap.sh` creates `robotic_arm_external/barc/`. It is
+idempotent, so re-running it is safe.
 Its other two jobs — the firmware's micro-ROS component symlink, and the report
 on the micro-ROS agent, ESP-IDF and the Pico SDK — belong to `test_bench`. For
 this subproject it only ever makes that one directory, which is why
@@ -345,8 +345,10 @@ Then it gets far enough to stop on a key that does not exist for Jazzy:
 
 `warehouse_ros_mongo` is a leftover from the MoveIt Setup Assistant. Nothing in
 the simulator touches it: the only file that mentions the warehouse at all is
-`arm_moveit_config/launch/warehouse_db.launch.py`, generated with the package and
-included by no launch chain. Skip the key:
+`arm_moveit_config/launch/warehouse_db.launch.py`, generated with the package,
+which `demo.launch.py` includes only with `db:=true` and which no BARC launch
+reaches. The key stays declared because that file runs a program from it. Skip
+the key:
 
     cd projects/barc/ros2_ws
     rosdep install --from-paths src --ignore-src -y --skip-keys warehouse_ros_mongo
@@ -382,7 +384,7 @@ sudo apt install \
   ros-jazzy-ros2-control ros-jazzy-ros2-controllers \
   ros-jazzy-moveit ros-jazzy-pilz-industrial-motion-planner \
   ros-jazzy-xacro ros-jazzy-joy ros-jazzy-joint-state-publisher-gui \
-  qtbase5-dev python3-pyqt5 python3-numpy python3-yaml \
+  qtbase5-dev python3-numpy python3-yaml \
   python3-colcon-common-extensions python3-rosdep python3-pytest
 ```
 
