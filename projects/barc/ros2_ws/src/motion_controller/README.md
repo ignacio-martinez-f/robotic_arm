@@ -85,6 +85,7 @@ used by jogging and by the inheritance chain in routes.
 | `jog_max_joint_jump` | 0.35 | rad (20°). The floor of the per-step bound: an IK answer that moves a joint further than the bound is not the increment that was asked for. At a wrist singularity it is the whole bound for the two parallel wrist joints. Was a flat 1.5708 until E-18, see the singularity section. |
 | `jog_max_joint_jump_per_m` | 10.0 | rad per metre of TCP travel, added to the bound, so a 100 mm step may cost the 43° of J3 it really needs. |
 | `jog_max_joint_jump_per_rad` | 2.0 | rad per radian of TCP rotation, added to the bound. |
+| `jog_singularity_dodge_m` | 0.001 | m. With the wrist singular, a cartesian step that is not a pure Z move and whose direct answer was refused is retried as Z down this much, the step, Z back up, in one trajectory. Inside the dodge the wrist pair may also turn a quarter turn over the step's bound, the sweep a goal makes too. 0 turns it off and brings back the E-18 refusal. See the singularity section. |
 | `jog_min_radius` | 0.02 | **Inert.** Only the frozen curvilinear jog read it. |
 | `joint_names` | `joint_1..6` | |
 
@@ -605,6 +606,49 @@ La respuesta de la puerta (`/input_router/ui_action`) no lo puede decir: el jog
 viaja por un tópico y `input_router` contesta al publicarlo, antes de que aquí
 se resuelva la IK.
 
+**Cuatro: antes de rechazar, un rodeo de un milímetro (R2).** Si el paso
+directo no sale, la muñeca está singular y el paso no es solo en Z, se prueba
+otra vez en tres tramos encadenados: bajar `jog_singularity_dodge_m` en Z, el
+paso pedido y volver a subir. Cada IK se siembra desde el tramo anterior y cada
+tramo se mide contra su propio tope (con la salvedad de abajo); si pasan los
+tres, van al controlador como **una sola** trayectoria de tres puntos, cada uno
+con el tiempo que pide la velocidad articular del jog. Bajar un milímetro dobla
+J5 un poco (J2 y J3 cambian y J5 compensa para conservar la orientación), así
+que el paso ya no cae en la singularidad exacta y la IK deja de elegir un par
+cualquiera de la familia. Un paso solo en Z no rodea nunca: no pide nada a la
+muñeca.
+
+**Lo que el rodeo no quita: el barrido de la muñeca, medido.** Quita la
+redundancia, no el precio. Un +y desde reposo gira J1 y con ella la
+herramienta; conservar la orientación exige deshacer ese giro sobre Z, que es
+justo el que la muñeca pierde con J5 en cero. Con J5 a 0,27° después de bajar
+el milímetro, la solución continua pide J4 ≈ 84–86° y J6 ≈ −84–86°: el ángulo de
+J4 sale de `atan(ΔJ1 / J5)`, y con J5 tan pequeño eso es casi un cuarto de
+vuelta. Para que el par girase menos de los 20° del suelo, J5 tendría que estar
+por encima de unos 11°, que son unos 40 mm de Z, no uno. Es geometría: ningún
+rodeo corto lo evita.
+
+**Así que el rodeo lo paga, como las metas (R3).** Las metas tampoco lo evitan:
+`move cart:0,15,0` desde reposo llega con J4 −90° y J6 +90°, planificada, y se
+da por buena. El jog rodeado hace lo mismo: **dentro del rodeo, el par de la
+muñeca (las dos juntas a los lados de la que está en cero) se mide contra el
+tope del tramo más un cuarto de vuelta**, que es lo más que ese par tiene que
+girar para llevar el eje de J5 sobre el giro perdido. Las demás juntas siguen
+con su tope de siempre, y un salto del par mayor que eso — otra postura, como
+los 154° de un RX en reposo — se rechaza igual:
+`jog rechazado: cerca de una singularidad, aun rodeando 1 mm en Z el paso, la
+muneca giraria N grados (...; el rodeo admite M). No es el barrido de la
+singularidad: es otra postura del brazo`. Fuera del rodeo no cambia nada, y
+con `jog_singularity_dodge_m` a 0 vuelve el rechazo de E-18 tal cual.
+
+Lo que se ve: el barrido de 90° va a la velocidad articular del jog (0,5 rad/s,
+unos 3,5 s), no de golpe. Mientras dura, la punta no sigue una recta: el
+controlador interpola en juntas entre los tres puntos y, con J4 girando y J5
+doblándose a la vez, la Z de la punta se sale del camino (medido: +1,8 mm y
+−0,9 mm en el +y de 15 mm, +4,8 mm en el +rz de 5°). Al final llega exacta.
+Después, J4 y J6 se quedan a ±90°: la misma pose que en reposo (su suma es
+cero), y el −y de vuelta ya no rodea ni barre, porque J5 está doblada a 3,9°.
+
 El jog articular no pasa por nada de esto: es la salida de la singularidad.
 
 ### Lo que esto significa al operar
@@ -614,26 +658,35 @@ pedido, 360° de recorrido. Girar sobre **Y** pasa por la IK y sale normal, igua
 que mover la punta en X o en Z.
 
 Mover la punta en **Y**, o girar sobre **Z**, pide a la muñeca singular el giro
-que ha perdido, y se rechaza. No es un fallo de la IK, es la amplificación que
-define una singularidad — cerca de ella, un movimiento pequeño de la punta exige
-uno grande de las juntas —, y ahora se dice en vez de ejecutarlo. Medido en el
-simulador por la puerta, con el máximo salto articular de cada caso:
+que ha perdido. No es un fallo de la IK, es la amplificación que define una
+singularidad — cerca de ella, un movimiento pequeño de la punta exige uno
+grande de las juntas —, y el jog lo resuelve con el rodeo, barriendo la muñeca
+como una meta. Medido en el simulador por la puerta, con el máximo salto
+articular de cada caso:
 
 | desde | se pidió | resultado | mayor salto |
 |---|---|---|---|
-| reposo | +y 15 mm | rechazado, singularidad | 0° (la IK pedía 90° de J4/J6) |
-| reposo | +rz 5° | rechazado, singularidad | 0° (pedía 88°) |
-| reposo | +x 15 mm | hecho | J3 4.7° |
+| reposo | +y 15 mm | hecho, con rodeo; Y +15,00, Z vuelve a +0,00 | J4 90°, J6 −90°, J1 3.9°, J5 3.9° |
+| reposo | −y 15 mm | hecho, con rodeo, simétrico | J4 −90°, J6 90° |
+| tras el +y | −y 15 mm | hecho, sin rodeo; vuelve a la pose de reposo | J1 3.9°, J5 3.9° (J4/J6 se quedan en ±90°) |
+| reposo | +rz 5° | hecho, con rodeo | J4 −90°, J6 90°, J5 7.8° |
+| reposo | +x 15 mm | hecho, sin rodeo | J3 4.7° |
+| reposo | +z 10 mm | hecho, sin rodeo | J3 3.1° |
 | reposo | +z 100 mm | hecho, tope del paso 77° | J3 42.8° |
-| J5 a 30° | +y 15 mm | hecho | J6 7.3° |
-| J5 a 5° | +y 15 mm | rechazado, tope del paso 29° | 0° (pedía 37° de J6) |
-| J5 a 5° | +y 1 mm | hecho | J6 2.9° |
+| J5 a 30° | +y 15 mm | hecho, sin rodeo | J6 7.8° |
+| J5 a 5° | +y 15 mm | rechazado, tope del paso 29°; no rodea, no es singular | 0° (pedía 38° de J6) |
+| J5 a 5° | +y 1 mm | hecho | J6 3.0° |
+
+Las filas se midieron otra vez con el rodeo pagando el barrido (R3), salvo la de
++z 100; «sin rodeo» es que Z no bajó durante el paso.
 
 Los dos últimos son el borde: a 5° de J5 la muñeca ya no cuenta como singular
 para `_muneca_singular()` (su tolerancia es la de `jog_axis_tol_deg`), pero el
 paso grande sigue parado por el tope proporcional; el de un milímetro pasa, y
 con la palanca eso es la muñeca girando de a pocos grados, a la velocidad del
-jog y mirándola.
+jog y mirándola. Es un borde raro a sabiendas: en la singularidad exacta el
++y de 15 mm pasa barriendo 90° y a 5° de J5 se rechaza pidiendo 38°, porque el
+rodeo, y con él el barrido pagado, solo existe donde la muñeca es singular.
 
 La forma de salir de la singularidad es la de siempre: **mover J5**. Con la
 muñeca doblada, J4 y J6 dejan de ser el mismo eje y los tres giros vuelven a
