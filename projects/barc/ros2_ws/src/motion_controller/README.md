@@ -82,7 +82,9 @@ used by jogging and by the inheritance chain in routes.
 | `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. See below. |
 | `jog_axis_tol_deg` | 2.0 | How close to a joint's axis a rotation has to be to count as that joint's. |
 | `jog_axis_dist` | 0.005 | m. And how close that axis has to pass to the TCP. |
-| `jog_max_joint_jump` | 1.5708 | rad. An IK answer that moves a joint further than this is not the increment that was asked for. |
+| `jog_max_joint_jump` | 0.35 | rad (20°). The floor of the per-step bound: an IK answer that moves a joint further than the bound is not the increment that was asked for. At a wrist singularity it is the whole bound for the two parallel wrist joints. Was a flat 1.5708 until E-18, see the singularity section. |
+| `jog_max_joint_jump_per_m` | 10.0 | rad per metre of TCP travel, added to the bound, so a 100 mm step may cost the 43° of J3 it really needs. |
+| `jog_max_joint_jump_per_rad` | 2.0 | rad per radian of TCP rotation, added to the bound. |
 | `jog_min_radius` | 0.02 | **Inert.** Only the frozen curvilinear jog read it. |
 | `joint_names` | `joint_1..6` | |
 
@@ -562,31 +564,76 @@ recorrido entra la siguiente que cumple la condición — aquí **J4, no J5** �
 entre las dos salen los **360°** de giro sobre X que el brazo tiene de verdad:
 ±180° de J6 más ±180° de J4. Agotadas las dos, se dice cuáles y por qué.
 
-**Dos: una solución de IK que mueva una junta más de 90° no es un jog.** Un
-incremento pequeño tiene que resolverse cerca de donde está el brazo. Si la IK
-contesta con un salto grande, lo que ha encontrado no es el incremento pedido
-sino otra postura que acaba mirando igual. Se rechaza diciéndolo, en vez de
-ejecutarlo.
+**Dos: una solución de IK que mueva una junta más de lo que el paso justifica no
+es un jog.** Un incremento pequeño tiene que resolverse cerca de donde está el
+brazo. Si la IK contesta con un salto grande, lo que ha encontrado no es el
+incremento pedido sino otra postura que acaba mirando igual, o el precio de
+estar junto a una singularidad. Se rechaza diciéndolo, en vez de ejecutarlo.
 
-El umbral está medido, no elegido de memoria: un jog lineal de 100 mm en Z ya
-cuesta 43° de J3 y es trabajo normal, mientras que la reconfiguración que hay
-que parar eran 154°. Es una vara de medir tosca — no distingue una
-reconfiguración de un movimiento legítimo que simplemente sale caro cerca de una
-singularidad — y se queda tosca a propósito: un solo paso de jog que mueve una
-junta más de un cuarto de vuelta es algo que el operador tiene que saber, venga
-de donde venga.
+El tope es **de cada paso**, no uno para todos:
+
+    tope = jog_max_joint_jump                          20°
+         + jog_max_joint_jump_per_m   · |desplazamiento|   10 rad/m
+         + jog_max_joint_jump_per_rad · |giro|              2 rad/rad
+
+Hasta E-18 era un cuarto de vuelta fijo, «tosco a propósito», y resultó corto
+por el lado que importa: **+y 15 mm desde reposo daba J4 = −87° y J6 = +87°**,
+por debajo de los 90°, y se ejecutaba. En el brazo real eso es barrer la muñeca
+por pulsar una flecha, con alguien al lado. Un tope único no puede servir a un
+paso de 1 mm y a uno de 100: o deja pasar el barrido del pequeño o rechaza el
+trabajo normal del grande. El suelo de 20° no lo necesita ningún incremento de
+botón o de palanca; la parte proporcional deja pasar lo medido como trabajo
+normal, los 43° de J3 de un jog de 100 mm en Z (tope de ese paso: 77°).
+
+**Tres: con la muñeca singular, el par de la muñeca no cobra la parte
+proporcional.** Antes de mandar un paso cartesiano que ha pasado por la IK se
+consulta `_muneca_singular()` — la misma que explica los arcos imposibles —, y
+si dice que la muñeca ha perdido un eje, las dos juntas paralelas (aquí J4 y J6)
+se quedan con el suelo solo. Ahí cualquier paso que pida cambiar la orientación
+en el plano perdido, por pequeño que sea, solo sale girando ese par cerca de un
+cuarto de vuelta; lo que no la toca, como un +x desde reposo, queda muy por
+debajo. El rechazo llega a `/ui/event_log`:
+
+    jog rechazado: cerca de una singularidad, la muneca giraria 90 grados
+    (joint_4 y joint_6; el tope es 20). joint_5 esta en cero: sacala con un
+    jog articular y repite
+
+y el de un salto grande fuera de la singularidad, como
+`jog rechazado: la IK mueve <junta> N grados y este paso admite M ...`. Los dos
+van con el mismo freno de uno cada dos segundos que el resto de quejas del jog.
+La respuesta de la puerta (`/input_router/ui_action`) no lo puede decir: el jog
+viaja por un tópico y `input_router` contesta al publicarlo, antes de que aquí
+se resuelva la IK.
+
+El jog articular no pasa por nada de esto: es la salida de la singularidad.
 
 ### Lo que esto significa al operar
 
 Desde reposo, girar sobre **X** funciona y es barato: una junta, el ángulo
-pedido, 360° de recorrido. Girar sobre **Y** pasa por la IK y sale normal.
+pedido, 360° de recorrido. Girar sobre **Y** pasa por la IK y sale normal, igual
+que mover la punta en X o en Z.
 
-Girar sobre **Z** también pasa por la IK, y ahí se nota la singularidad: 5° de
-punta cuestan unos 44° de muñeca, repartidos entre J4 y J6 en sentidos
-contrarios. No es un fallo, es la amplificación que define una singularidad —
-cerca de ella, un movimiento pequeño de la punta exige uno grande de las juntas.
-Está por debajo del umbral, así que se hace; pero conviene saber que ese giro es
-caro ahí, y que unas pocas pulsaciones agotan el recorrido de J4.
+Mover la punta en **Y**, o girar sobre **Z**, pide a la muñeca singular el giro
+que ha perdido, y se rechaza. No es un fallo de la IK, es la amplificación que
+define una singularidad — cerca de ella, un movimiento pequeño de la punta exige
+uno grande de las juntas —, y ahora se dice en vez de ejecutarlo. Medido en el
+simulador por la puerta, con el máximo salto articular de cada caso:
+
+| desde | se pidió | resultado | mayor salto |
+|---|---|---|---|
+| reposo | +y 15 mm | rechazado, singularidad | 0° (la IK pedía 90° de J4/J6) |
+| reposo | +rz 5° | rechazado, singularidad | 0° (pedía 88°) |
+| reposo | +x 15 mm | hecho | J3 4.7° |
+| reposo | +z 100 mm | hecho, tope del paso 77° | J3 42.8° |
+| J5 a 30° | +y 15 mm | hecho | J6 7.3° |
+| J5 a 5° | +y 15 mm | rechazado, tope del paso 29° | 0° (pedía 37° de J6) |
+| J5 a 5° | +y 1 mm | hecho | J6 2.9° |
+
+Los dos últimos son el borde: a 5° de J5 la muñeca ya no cuenta como singular
+para `_muneca_singular()` (su tolerancia es la de `jog_axis_tol_deg`), pero el
+paso grande sigue parado por el tope proporcional; el de un milímetro pasa, y
+con la palanca eso es la muñeca girando de a pocos grados, a la velocidad del
+jog y mirándola.
 
 La forma de salir de la singularidad es la de siempre: **mover J5**. Con la
 muñeca doblada, J4 y J6 dejan de ser el mismo eje y los tres giros vuelven a

@@ -440,19 +440,34 @@ class MotionController(Node):
         # de muneca o de codo. En una pantalla eso es un brazo que pega un
         # latigazo por pulsar una flecha.
         #
-        # 90 grados, medido y no elegido de memoria. Por debajo se queda corto:
-        # un jog lineal de 100 mm en Z ya cuesta 43 grados de J3, y eso es
-        # trabajo normal. Por encima empieza a dejar pasar las reconfiguraciones
-        # que tiene que parar -- la que se midio en la singularidad de muneca
-        # eran 154 grados de J4 por pedir UN grado de giro.
+        # PROPORCIONADO AL PASO, NO UN CUARTO DE VUELTA PARA TODO (E-18).
         #
-        # Es una vara de medir tosca: no distingue una reconfiguracion de un
-        # movimiento legitimo que simplemente cuesta mucho cerca de una
-        # singularidad. Se queda tosca a proposito. Un solo paso de jog que
-        # mueve una junta mas de un cuarto de vuelta es algo que el operador
-        # tiene que saber, venga de donde venga, y esta pantalla se usa mirando
-        # el brazo.
-        self.declare_parameter("jog_max_joint_jump", 1.5708)   # [rad] = 90 grados
+        # Antes era un tope fijo de 90 grados, "tosco a proposito", y se quedo
+        # corto por el lado que importa: un jog +y de 15 mm desde reposo daba
+        # J4 = -87 y J6 = +87, justo por debajo, y se ejecutaba. En el brazo de
+        # verdad eso es barrer la muneca un cuarto de vuelta por pulsar una
+        # flecha, con alguien al lado. Un tope unico no puede servir a la vez a
+        # un paso de un milimetro y a uno de cien: o deja pasar el barrido del
+        # pequeno o rechaza el trabajo normal del grande.
+        #
+        # Asi que el tope de cada paso sale de su tamano:
+        #
+        #     tope = jog_max_joint_jump
+        #            + jog_max_joint_jump_per_m   * |desplazamiento del TCP|
+        #            + jog_max_joint_jump_per_rad * |giro del TCP|
+        #
+        # 20 grados de suelo, que ningun incremento de pulsador o de palanca
+        # necesita y que ya para el barrido de 87. La parte proporcional deja
+        # pasar el trabajo legitimo de un paso grande, medido: un jog lineal de
+        # 100 mm en Z cuesta 43 grados de J3, y con 10 rad/m el tope de ese paso
+        # es 20 + 57 = 77. Un giro cuesta en las juntas del orden de lo que se
+        # gira, y el factor 2 le deja margen.
+        #
+        # Y cerca de la singularidad no vale la parte proporcional -- ver
+        # `_jog_targets`: ahi el par de la muneca se queda con el suelo solo.
+        self.declare_parameter("jog_max_joint_jump", 0.35)          # [rad] = 20 grados
+        self.declare_parameter("jog_max_joint_jump_per_m", 10.0)    # [rad/m]
+        self.declare_parameter("jog_max_joint_jump_per_rad", 2.0)   # [rad/rad]
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
 
@@ -475,6 +490,8 @@ class MotionController(Node):
         self._jog_axis_cos = math.cos(math.radians(g("jog_axis_tol_deg").value))
         self._jog_axis_dist = g("jog_axis_dist").value
         self._jog_max_jump = g("jog_max_joint_jump").value
+        self._jog_jump_per_m = g("jog_max_joint_jump_per_m").value
+        self._jog_jump_per_rad = g("jog_max_joint_jump_per_rad").value
         self._urdf = {}
         self._fin = ExecutionState.ENDED_NONE
         # El punto intermedio del arco de la meta en curso. Se resuelve al
@@ -501,6 +518,11 @@ class MotionController(Node):
         self._jog_deadline = 0.0
         self._jog_complaint = 0.0
         self._jog_why = ""
+        # Verdadero cuando el paso SI tenia solucion y se rechaza por lo que
+        # moveria (E-18). Entonces _jog_why es ya la frase entera, "jog
+        # rechazado: ...", y no se envuelve en "no se pudo calcular": se pudo, y
+        # lo que el operador tiene que leer es por que no se hace.
+        self._jog_rechazo = False
 
         # What the arm is doing, and the lock that makes only one thing do it.
         # This is the mutual exclusion the whole node hangs on: a claim decides
@@ -1827,6 +1849,7 @@ class MotionController(Node):
                 if now - self._jog_complaint > 2.0:
                     self._jog_complaint = now
                     self._log(EventLog.LEVEL_WARN,
+                              self._jog_why if self._jog_rechazo else
                               f"no se pudo calcular el jog ({self._jog_why})")
                 return
             cur = self._current_positions() or targets
@@ -1907,8 +1930,19 @@ class MotionController(Node):
         return max(t, self._jog_min_dt)
 
     def _jog_targets(self, msg: JogStep):
-        """Joint values for one increment, resolved in the requested frame."""
+        """Joint values for one increment, resolved in the requested frame.
+
+        A cartesian step that the IK CAN solve is still refused when the answer
+        moves a joint further than the step deserves: the per-step bound grows
+        with the size of the step (jog_max_joint_jump + per metre + per radian),
+        and at a wrist singularity the two parallel wrist joints get the bare
+        floor only. That is E-18: +y 15 mm from rest came back as J4 -87 and
+        J6 +87, under the old flat 90-degree bound, and was executed. The
+        refusal goes to /ui/event_log as "jog rechazado: ...". The joint jog
+        is not touched by any of this -- it is the way out of the singularity.
+        """
         self._jog_why = ""
+        self._jog_rechazo = False
         if msg.space == JogStep.SPACE_JOINT:
             cur = self._current_positions()
             if cur is None or len(msg.joint_delta) != len(cur):
@@ -2026,16 +2060,50 @@ class MotionController(Node):
         #
         # Se rechaza en vez de recortarlo: media solucion de una IK no es una
         # solucion, y lo unico util que se puede hacer con ella es decirlo.
+        #
+        # EL TOPE ES DE ESTE PASO (E-18), no uno fijo para todos: el suelo mas
+        # lo que el tamano del paso justifica. Ver la cabecera del parametro.
         actuales = self._current_positions()
         if actuales is not None:
             saltos = [abs(t - c) for t, c in zip(objetivo, actuales)]
+            giro = math.acos(max(-1.0, min(1.0, (float(np.trace(dR)) - 1.0) / 2.0)))
+            tope = (self._jog_max_jump
+                    + self._jog_jump_per_m * float(np.linalg.norm(d))
+                    + self._jog_jump_per_rad * giro)
+
+            # Y ANTES DE MANDARLO, LA SINGULARIDAD. Con la muneca singular -- dos
+            # juntas de muneca sobre la misma recta, `_muneca_singular` -- el par
+            # que gira sobre esa recta NO se lleva la parte proporcional: ahi un
+            # paso de cualquier tamano que pida cambiar la orientacion en el
+            # plano que la muneca ha perdido solo se consigue girando ese par
+            # cerca de un cuarto de vuelta, y eso es justo el barrido que no se
+            # quiere. Lo legitimo -- el +x desde reposo, que no toca la muneca --
+            # queda muy por debajo del suelo. La salida es la de siempre: sacar
+            # la junta del medio de cero con un jog articular.
+            culpable = self._muneca_singular()
+            if culpable in self._joint_names:
+                k = self._joint_names.index(culpable)
+                par = [i for i in (k - 1, k + 1) if 0 <= i < len(saltos)]
+                muneca = max((saltos[i] for i in par), default=0.0)
+                if muneca > self._jog_max_jump:
+                    self._jog_rechazo = True
+                    self._jog_why = (
+                        f"jog rechazado: cerca de una singularidad, la muneca "
+                        f"giraria {math.degrees(muneca):.0f} grados "
+                        f"({' y '.join(self._joint_names[i] for i in par)}; "
+                        f"el tope es {math.degrees(self._jog_max_jump):.0f}). "
+                        f"{culpable} esta en cero: sacala con un jog articular "
+                        f"y repite")
+                    return None
+
             peor = max(range(len(saltos)), key=lambda k: saltos[k])
-            if saltos[peor] > self._jog_max_jump:
+            if saltos[peor] > tope:
+                self._jog_rechazo = True
                 self._jog_why = (
-                    f"la IK contesta con un salto de {math.degrees(saltos[peor]):.0f} "
-                    f"grados en {self._joint_names[peor]}: eso no es un incremento, "
-                    f"es una reconfiguracion del brazo. En esta postura el giro "
-                    f"que pides no lo da la muneca")
+                    f"jog rechazado: la IK mueve {self._joint_names[peor]} "
+                    f"{math.degrees(saltos[peor]):.0f} grados y este paso admite "
+                    f"{math.degrees(tope):.0f}. No es un incremento: es otra "
+                    f"postura del brazo o la cercania de una singularidad")
                 return None
         return objetivo
 
