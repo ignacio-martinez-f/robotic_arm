@@ -440,15 +440,12 @@ class MotionController(Node):
         # de muneca o de codo. En una pantalla eso es un brazo que pega un
         # latigazo por pulsar una flecha.
         #
-        # PROPORCIONADO AL PASO, NO UN CUARTO DE VUELTA PARA TODO (E-18).
+        # PROPORCIONADO AL PASO, NO UN CUARTO DE VUELTA PARA TODO.
         #
-        # Antes era un tope fijo de 90 grados, "tosco a proposito", y se quedo
-        # corto por el lado que importa: un jog +y de 15 mm desde reposo daba
-        # J4 = -87 y J6 = +87, justo por debajo, y se ejecutaba. En el brazo de
-        # verdad eso es barrer la muneca un cuarto de vuelta por pulsar una
-        # flecha, con alguien al lado. Un tope unico no puede servir a la vez a
-        # un paso de un milimetro y a uno de cien: o deja pasar el barrido del
-        # pequeno o rechaza el trabajo normal del grande.
+        # Un tope unico no puede servir a la vez a un paso de un milimetro y a
+        # uno de cien: o deja pasar un barrido de muneca de un cuarto de vuelta
+        # en el pequeno -- en el brazo de verdad, por pulsar una flecha con
+        # alguien al lado -- o rechaza el trabajo normal del grande.
         #
         # Asi que el tope de cada paso sale de su tamano:
         #
@@ -457,7 +454,7 @@ class MotionController(Node):
         #            + jog_max_joint_jump_per_rad * |giro del TCP|
         #
         # 20 grados de suelo, que ningun incremento de pulsador o de palanca
-        # necesita y que ya para el barrido de 87. La parte proporcional deja
+        # necesita y que ya para un cuarto de vuelta. La parte proporcional deja
         # pasar el trabajo legitimo de un paso grande, medido: un jog lineal de
         # 100 mm en Z cuesta 43 grados de J3, y con 10 rad/m el tope de ese paso
         # es 20 + 57 = 77. Un giro cuesta en las juntas del orden de lo que se
@@ -469,37 +466,26 @@ class MotionController(Node):
         self.declare_parameter("jog_max_joint_jump_per_m", 10.0)    # [rad/m]
         self.declare_parameter("jog_max_joint_jump_per_rad", 2.0)   # [rad/rad]
 
-        # EL RODEO DE LA SINGULARIDAD DE MUNECA (R2).
+        # CARTESIAN JOG WITH THE WRIST STRAIGHT: FULL ORIENTATION IF THE WRIST
+        # CAN; IF NOT, THE PLANE.
         #
-        # Con J5 en cero, J4 y J6 son el mismo eje y solo cuenta su suma: la IK
-        # no tiene una solucion sino una familia entera, y de ella devolvia un
-        # par lejano (-87/+87 para un +y de 15 mm desde reposo). En vez de
-        # rechazar el paso sin mas, el jog cartesiano lo rodea: baja esto en Z,
-        # da el paso pedido y vuelve a subir, las tres cosas como UNA sola
-        # trayectoria. Bajar un milimetro dobla J5 un poco -- J2 y J3 cambian y
-        # J5 compensa para conservar la orientacion --, la muneca sale de la
-        # singularidad exacta y la IK, sembrada desde ese punto, vuelve a la
-        # solucion continua. Solo se intenta cuando el paso directo no ha salido.
+        # With J5 at zero the axes of J4 and J6 are one line and the wrist has
+        # no vertical axis left, so it cannot yaw. Moving the TCP sideways
+        # needs J1, and J1 yaws the tool with it: keeping the full orientation
+        # from there takes J4 and J6 a quarter turn each, a wrist sweep for a
+        # 15 mm step.
         #
-        # LO QUE NO ARREGLA, MEDIDO. La redundancia desaparece, pero no el
-        # precio: un +y desde reposo gira J1 y la herramienta con ella, y
-        # deshacer ese giro sobre Z es justo lo que la muneca pierde con J5 en
-        # cero. Con J5 a 0,27 grados tras bajar un milimetro, la solucion
-        # continua sigue pidiendo J4/J6 a 84-86 grados (el paso directo, 88-90):
-        # J4 ~ atan(dJ1 / J5), casi un cuarto de vuelta. Es geometria, no la IK.
+        # So at that singularity a translation keeps pitch and roll and lets
+        # the yaw go: the target orientation is the current one turned about
+        # the J1 axis by exactly what J1 is about to turn, which leaves J4, J5
+        # and J6 where they are (J5 only takes up the small pitch that J2 and
+        # J3 add). Each such step says so in /ui/event_log. A rotation that
+        # asks for yaw there has no answer without the sweep and is refused.
+        # Away from the singularity nothing changes: full orientation.
         #
-        # ASI QUE EL RODEO PAGA ESE PRECIO, COMO LAS METAS (R3). Una meta a
-        # +15 mm en Y llega con J4 -90 y J6 +90, planificada, y el dueno la da
-        # por buena; el jog rodeado hace lo mismo, a la velocidad articular del
-        # jog. Dentro del rodeo, el par de la muneca (las dos juntas a los lados
-        # de la que esta en cero) se mide contra el tope del tramo MAS un cuarto
-        # de vuelta: es lo mas que ese par tiene que girar para llevar el eje de
-        # la junta del medio sobre el giro perdido. Las demas juntas siguen con
-        # su tope de siempre, y un salto del par mayor que eso -- una postura
-        # distinta, como los 154 grados de un RX en reposo -- se rechaza igual.
-        # Fuera del rodeo no cambia nada. Cero apaga el rodeo y deja el rechazo
-        # de 5042784 tal cual.
-        self.declare_parameter("jog_singularity_dodge_m", 0.001)    # [m]
+        # False refuses the translation instead, like any other step that
+        # needs the sweep.
+        self.declare_parameter("jog_free_yaw_at_singularity", True)
         self.declare_parameter("joint_names", [
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
 
@@ -524,7 +510,7 @@ class MotionController(Node):
         self._jog_max_jump = g("jog_max_joint_jump").value
         self._jog_jump_per_m = g("jog_max_joint_jump_per_m").value
         self._jog_jump_per_rad = g("jog_max_joint_jump_per_rad").value
-        self._jog_dodge = max(0.0, g("jog_singularity_dodge_m").value)
+        self._jog_free_yaw = bool(g("jog_free_yaw_at_singularity").value)
         self._urdf = {}
         self._fin = ExecutionState.ENDED_NONE
         # El punto intermedio del arco de la meta en curso. Se resuelve al
@@ -551,11 +537,17 @@ class MotionController(Node):
         self._jog_deadline = 0.0
         self._jog_complaint = 0.0
         self._jog_why = ""
-        # Verdadero cuando el paso SI tenia solucion y se rechaza por lo que
-        # moveria (E-18). Entonces _jog_why es ya la frase entera, "jog
-        # rechazado: ...", y no se envuelve en "no se pudo calcular": se pudo, y
+        # Verdadero cuando el paso no se hace por lo que moveria, no porque no
+        # se pudiera calcular. Entonces _jog_why es ya la frase entera, "jog
+        # rechazado: ...", y no se envuelve en "no se pudo calcular": no es eso, y
         # lo que el operador tiene que leer es por que no se hace.
         self._jog_rechazo = False
+        # A step that goes ahead but not quite as asked -- the yaw let go at
+        # the wrist singularity -- leaves its notice here for _run_jog, which
+        # logs it under the same 2 s brake as the complaints, on a clock of
+        # its own so that neither kind hides the other.
+        self._jog_aviso = ""
+        self._jog_aviso_t = 0.0
 
         # What the arm is doing, and the lock that makes only one thing do it.
         # This is the mutual exclusion the whole node hangs on: a claim decides
@@ -1885,26 +1877,22 @@ class MotionController(Node):
                               self._jog_why if self._jog_rechazo else
                               f"no se pudo calcular el jog ({self._jog_why})")
                 return
-            # UNO O VARIOS PUNTOS, UNA SOLA TRAYECTORIA. Casi siempre es uno; el
-            # rodeo de la singularidad (ver `_jog_targets`) son tres, y van
-            # juntos para que el controlador los encadene sin pararse entre
-            # ellos: el operador pidio un paso y ve un movimiento. Cada tramo
-            # dura lo que su junta mas lejana necesita a la velocidad del jog.
-            prev = self._current_positions() or targets[0]
+            if self._jog_aviso:
+                now = time.monotonic()
+                if now - self._jog_aviso_t > 2.0:
+                    self._jog_aviso_t = now
+                    self._log(EventLog.LEVEL_WARN, self._jog_aviso)
+            cur = self._current_positions() or targets
+            reach = max((abs(t - c) for t, c in zip(targets, cur)), default=0.0)
+            dt = self._jog_duration(reach)
+
             traj = JointTrajectory()
             traj.joint_names = list(self._joint_names)
-            dt = 0.0
-            for objetivo in targets:
-                reach = max((abs(t - c) for t, c in zip(objetivo, prev)),
-                            default=0.0)
-                dt += self._jog_duration(reach)
-                pt = JointTrajectoryPoint()
-                pt.positions = [float(v) for v in objetivo]
-                sec = int(dt)
-                pt.time_from_start = Duration(sec=sec,
-                                              nanosec=int((dt - sec) * 1e9))
-                traj.points.append(pt)
-                prev = objetivo
+            pt = JointTrajectoryPoint()
+            pt.positions = [float(v) for v in targets]
+            sec = int(dt)
+            pt.time_from_start = Duration(sec=sec, nanosec=int((dt - sec) * 1e9))
+            traj.points = [pt]
 
             if not self._traj_client.wait_for_server(timeout_sec=1.0):
                 return
@@ -1974,32 +1962,27 @@ class MotionController(Node):
     def _jog_targets(self, msg: JogStep):
         """Joint values for one increment, resolved in the requested frame.
 
-        Returns a LIST of points, sent as one trajectory: one point, except for
-        the singularity dodge (R2). With the wrist singular -- `_muneca_singular`
-        -- a cartesian step that is not a pure Z move and whose direct answer
-        was refused is tried again as three chained sub-steps, Z down by
-        jog_singularity_dodge_m, the step itself, Z back up, each IK seeded
-        from the previous one and each held to its own bound -- except that
-        inside the dodge the wrist pair may also turn the quarter turn that
-        the geometry demands (R3, see `_jog_salto_grande`).
-
         A cartesian step that the IK CAN solve is still refused when the answer
         moves a joint further than the step deserves: the per-step bound grows
         with the size of the step (jog_max_joint_jump + per metre + per radian),
         and at a wrist singularity the two parallel wrist joints get the bare
-        floor only. That is E-18: +y 15 mm from rest came back as J4 -87 and
-        J6 +87, under the old flat 90-degree bound, and was executed. The
-        refusal goes to /ui/event_log as "jog rechazado: ...". The joint jog
-        is not touched by any of this -- it is the way out of the singularity.
+        floor only. The refusal goes to /ui/event_log as "jog rechazado: ...".
+
+        With the wrist straight a translation keeps pitch and roll and lets
+        the yaw follow J1 (jog_free_yaw_at_singularity, see
+        `_jog_muneca_recta`); away from it the orientation is kept whole. The
+        joint jog is not touched by any of this -- it is the way out of the
+        singularity.
         """
         self._jog_why = ""
         self._jog_rechazo = False
+        self._jog_aviso = ""
         if msg.space == JogStep.SPACE_JOINT:
             cur = self._current_positions()
             if cur is None or len(msg.joint_delta) != len(cur):
                 self._jog_why = "sin lecturas de junta, o el delta no cuadra"
                 return None
-            return [[c + d for c, d in zip(cur, msg.joint_delta)]]
+            return [c + d for c, d in zip(cur, msg.joint_delta)]
 
         cur_pose = self._tcp_pose()
         if cur_pose is None:
@@ -2059,63 +2042,22 @@ class MotionController(Node):
             if atajo == "sin_sitio":
                 return None      # _jog_por_eje ya dijo por que
             if atajo is not None:
-                return [atajo]
+                return atajo
 
-        paso = new_pos - cur
-        giro = math.acos(max(-1.0, min(1.0, (float(np.trace(dR)) - 1.0) / 2.0)))
-        recorrido = float(np.linalg.norm(paso))
+        # WITH THE WRIST STRAIGHT, THE PLANE: see `_jog_muneca_recta`. Off
+        # the singularity the target orientation stays exactly as asked.
         culpable = self._muneca_singular()
-        puntos = self._jog_tramos(
-            [(new_pos, new_rot, recorrido, giro)], culpable)
-        if puntos is not None:
-            return puntos
-
-        # EL RODEO DE LA SINGULARIDAD (R2), ver la cabecera del parametro. Solo
-        # cuando el paso directo no ha salido y la muneca esta singular: un +x
-        # desde reposo no toca la muneca y sale directo, sin bajar ni subir. Y
-        # nunca para un paso solo en Z, que no pide nada a la muneca y que con
-        # el rodeo seria bajar para volver a subir.
-        solo_z = float(np.linalg.norm(paso[:2])) < 1e-9 and giro < 1e-9
-        if not culpable or self._jog_dodge <= 0.0 or solo_z:
-            return None
-        abajo = np.array([0.0, 0.0, self._jog_dodge])
-        self._jog_why = ""
-        self._jog_rechazo = False
-        return self._jog_tramos(
-            [(cur - abajo, R, self._jog_dodge, 0.0),
-             (new_pos - abajo, new_rot, recorrido, giro),
-             (new_pos, new_rot, self._jog_dodge, 0.0)],
-            culpable,
-            f", aun rodeando {self._jog_dodge * 1000:.0f} mm en Z el paso")
-
-    def _jog_tramos(self, tramos, culpable, rodeo=""):
-        """Resuelve los tramos de un jog, o None con el motivo en _jog_why.
-
-        CADA TRAMO SE SIEMBRA DESDE EL ANTERIOR, no desde donde esta el brazo:
-        en el rodeo, el paso tiene que salir de la muneca ya doblada del primer
-        tramo, que es todo lo que el rodeo aporta. Y cada uno se mide contra su
-        propio tope: el rodeo no quita la red, solo le da al par de la muneca
-        el cuarto de vuelta que la geometria exige (R3).
-        """
-        semilla = self._current_positions()
-        puntos = []
-        for pos, rot, recorrido, giro in tramos:
-            objetivo = self._jog_ik(pos, rot, semilla)
-            if objetivo is None:
+        yaw = 0.0
+        if culpable in self._joint_names:
+            recta = self._jog_muneca_recta(culpable, cur, new_pos, R, new_rot)
+            if recta is None:
                 return None
-            if semilla is not None and self._jog_salto_grande(
-                    semilla, objetivo, recorrido, giro, culpable, rodeo):
-                return None
-            puntos.append(objetivo)
-            semilla = objetivo
-        return puntos
+            new_rot, yaw = recta
 
-    def _jog_ik(self, pos, rot, semilla):
-        """La IK de un tramo del jog, o None con el motivo en _jog_why."""
         target = PoseStamped()
         target.header.frame_id = self._base
-        target.pose.position.x, target.pose.position.y, target.pose.position.z = pos
-        qx, qy, qz, qw = matrix_to_quat(rot)
+        target.pose.position.x, target.pose.position.y, target.pose.position.z = new_pos
+        qx, qy, qz, qw = matrix_to_quat(new_rot)
         target.pose.orientation.x = qx
         target.pose.orientation.y = qy
         target.pose.orientation.z = qz
@@ -2124,8 +2066,7 @@ class MotionController(Node):
         if not self._ik_client.service_is_ready():
             self._jog_why = "/compute_ik no responde"
             return None
-        future = self._ik_client.call_async(
-            self._ik_request(target, semilla=semilla))
+        future = self._ik_client.call_async(self._ik_request(target))
         # Polled rather than spun, for the same reason as the trajectory send
         # in _run_jog: this runs in a worker thread and the node already
         # belongs to the executor in main().
@@ -2150,17 +2091,8 @@ class MotionController(Node):
         if not all(n in got for n in self._joint_names):
             self._jog_why = "la IK devolvio juntas que no son las del brazo"
             return None
-        return [got[n] for n in self._joint_names]
+        objetivo = [got[n] for n in self._joint_names]
 
-    def _jog_salto_grande(self, desde, objetivo, recorrido, giro, culpable,
-                          rodeo=""):
-        """True, con el motivo en _jog_why, si un tramo no es un incremento.
-
-        `recorrido` [m] y `giro` [rad] son lo que ese tramo mueve el TCP, de
-        lo que sale su tope; `culpable`, lo que dijo `_muneca_singular` antes
-        de empezar, y `rodeo`, el remate del mensaje cuando se rodeo; no
-        vacio es tambien lo que dice que el tramo va dentro del rodeo.
-        """
         # Y AHORA SE MIRA CUANTO SE MUEVE. Un jog es un incremento pequeno: la
         # solucion tiene que estar CERCA de donde esta el brazo. La IK de KDL no
         # busca la mas cercana, busca una cualquiera, y cerca de una
@@ -2173,67 +2105,161 @@ class MotionController(Node):
         # Se rechaza en vez de recortarlo: media solucion de una IK no es una
         # solucion, y lo unico util que se puede hacer con ella es decirlo.
         #
-        # EL TOPE ES DE ESTE PASO (E-18), no uno fijo para todos: el suelo mas
+        # EL TOPE ES DE ESTE PASO, no uno fijo para todos: el suelo mas
         # lo que el tamano del paso justifica. Ver la cabecera del parametro.
-        # Con el rodeo (R2) se mira cada tramo contra el suyo: el rodeo no
-        # quita la red, solo le suma al par de la muneca un cuarto de vuelta
-        # (R3, abajo).
-        saltos = [abs(t - c) for t, c in zip(objetivo, desde)]
-        tope = (self._jog_max_jump
-                + self._jog_jump_per_m * recorrido
-                + self._jog_jump_per_rad * giro)
-
-        # Y ANTES DE MANDARLO, LA SINGULARIDAD. Con la muneca singular -- dos
-        # juntas de muneca sobre la misma recta, `_muneca_singular` -- el par
-        # que gira sobre esa recta NO se lleva la parte proporcional: ahi un
-        # paso de cualquier tamano que pida cambiar la orientacion en el
-        # plano que la muneca ha perdido solo se consigue girando ese par
-        # cerca de un cuarto de vuelta, y eso es justo el barrido que no se
-        # quiere. Lo legitimo -- el +x desde reposo, que no toca la muneca --
-        # queda muy por debajo del suelo. La salida es la de siempre: sacar
-        # la junta del medio de cero con un jog articular.
         #
-        # SALVO DENTRO DEL RODEO (R3), ver la cabecera del parametro: ahi el
-        # barrido del par es justo lo que se ha decidido pagar, como las metas,
-        # y su tope es el del tramo mas un cuarto de vuelta. El par sale de la
-        # cuenta del resto, que sigue con su tope de siempre.
-        par = []
-        if culpable in self._joint_names:
-            k = self._joint_names.index(culpable)
-            par = [i for i in (k - 1, k + 1) if 0 <= i < len(saltos)]
-            muneca = max((saltos[i] for i in par), default=0.0)
-            if rodeo and muneca > tope + math.pi / 2.0:
-                self._jog_rechazo = True
-                self._jog_why = (
-                    f"jog rechazado: cerca de una singularidad{rodeo}, la "
-                    f"muneca giraria {math.degrees(muneca):.0f} grados "
-                    f"({' y '.join(self._joint_names[i] for i in par)}; "
-                    f"el rodeo admite "
-                    f"{math.degrees(tope + math.pi / 2.0):.0f}). No es el "
-                    f"barrido de la singularidad: es otra postura del brazo")
-                return True
-            if not rodeo and muneca > self._jog_max_jump:
-                self._jog_rechazo = True
-                self._jog_why = (
-                    f"jog rechazado: cerca de una singularidad{rodeo}, la "
-                    f"muneca giraria {math.degrees(muneca):.0f} grados "
-                    f"({' y '.join(self._joint_names[i] for i in par)}; "
-                    f"el tope es {math.degrees(self._jog_max_jump):.0f}). "
-                    f"{culpable} esta en cero: sacala con un jog articular "
-                    f"y repite")
-                return True
+        # The yaw let go at the wrist singularity counts as tool rotation.
+        actuales = self._current_positions()
+        if actuales is not None:
+            saltos = [abs(t - c) for t, c in zip(objetivo, actuales)]
+            giro = math.acos(max(-1.0, min(1.0, (float(np.trace(dR)) - 1.0) / 2.0)))
+            tope = (self._jog_max_jump
+                    + self._jog_jump_per_m * float(np.linalg.norm(d))
+                    + self._jog_jump_per_rad * (giro + abs(yaw)))
 
-        resto = [k for k in range(len(saltos)) if not (rodeo and k in par)]
-        peor = max(resto, key=lambda k: saltos[k])
-        if saltos[peor] > tope:
+            # Y ANTES DE MANDARLO, LA SINGULARIDAD. Con la muneca singular -- dos
+            # juntas de muneca sobre la misma recta, `_muneca_singular` -- el par
+            # que gira sobre esa recta NO se lleva la parte proporcional: ahi un
+            # paso de cualquier tamano que pida cambiar la orientacion en el
+            # plano que la muneca ha perdido solo se consigue girando ese par
+            # cerca de un cuarto de vuelta, y eso es justo el barrido que no se
+            # quiere. Lo legitimo -- el +x desde reposo, que no toca la muneca --
+            # queda muy por debajo del suelo. La salida es la de siempre: sacar
+            # la junta del medio de cero con un jog articular.
+            #
+            # With the yaw let go the pair has nothing to do, so this stays
+            # as the safety net: an answer that sweeps the wrist anyway is
+            # still refused.
+            if culpable in self._joint_names:
+                k = self._joint_names.index(culpable)
+                par = [i for i in (k - 1, k + 1) if 0 <= i < len(saltos)]
+                muneca = max((saltos[i] for i in par), default=0.0)
+                if muneca > self._jog_max_jump:
+                    self._jog_rechazo = True
+                    self._jog_why = (
+                        f"jog rechazado: cerca de una singularidad, la muneca "
+                        f"giraria {math.degrees(muneca):.0f} grados "
+                        f"({' y '.join(self._joint_names[i] for i in par)}; "
+                        f"el tope es {math.degrees(self._jog_max_jump):.0f}). "
+                        f"{culpable} esta en cero: sacala con un jog articular "
+                        f"y repite")
+                    return None
+
+            peor = max(range(len(saltos)), key=lambda k: saltos[k])
+            if saltos[peor] > tope:
+                self._jog_rechazo = True
+                self._jog_why = (
+                    f"jog rechazado: la IK mueve {self._joint_names[peor]} "
+                    f"{math.degrees(saltos[peor]):.0f} grados y este paso admite "
+                    f"{math.degrees(tope):.0f}. No es un incremento: es otra "
+                    f"postura del brazo o la cercania de una singularidad")
+                return None
+        # Shown with one decimal: a yaw that rounds to zero is no news.
+        if abs(math.degrees(yaw)) >= 0.05:
+            self._jog_aviso = (
+                f"jog con orientacion libre en yaw: la muneca esta recta; la "
+                f"herramienta gira {math.degrees(yaw):+.1f} grados con la base")
+        return objetivo
+
+    def _jog_muneca_recta(self, culpable, cur, new_pos, R, new_rot):
+        """The target orientation of a cartesian step with the wrist straight.
+
+        Returns (orientation, yaw), yaw [rad] being the turn let go about the
+        J1 axis, zero when none was; or None, with the reason in _jog_why.
+
+        With `culpable` at zero the joints on either side of it turn about the
+        same line, and the one turn the wrist has lost is about the normal to
+        that line and to the axis of `culpable` -- at rest, the vertical. The
+        only answer that turn has is a quarter turn of that pair, so a rotation
+        that asks for any of it is refused.
+
+        A translation that carries the TCP around the J1 axis turns the tool
+        with J1, by as much as J1 turns: keeping the whole orientation would be
+        that same quarter turn. With jog_free_yaw_at_singularity the target is
+        the current orientation turned about the J1 axis by the angle J1 is
+        going to turn, so pitch and roll are kept, J4 and J6 stay put and J5
+        only takes up the small pitch that J2 and J3 add. That angle is the
+        change of the azimuth of the arm plane, which the TCP lies in: the
+        azimuth of the target minus asin(offset / radius), the offset being
+        how far the plane passes from the J1 axis. Off, the orientation is
+        left whole and the step meets the wrist bound in `_jog_targets`.
+        """
+        k = self._joint_names.index(culpable)
+        lado = self._eje_en_base(self._joint_names[k - 1]) if k > 0 else None
+        medio = self._eje_en_base(culpable)
+        if lado is None or medio is None:
+            self._jog_why = f"sin TF de la muneca ({culpable})"
+            return None
+
+        perdido = np.cross(lado[0], medio[0])
+        n = float(np.linalg.norm(perdido))
+        giro = new_rot @ R.T
+        w = np.array([giro[2, 1] - giro[1, 2], giro[0, 2] - giro[2, 0],
+                      giro[1, 0] - giro[0, 1]])
+        s = float(np.linalg.norm(w))
+        # More than about 6 degrees off the plane of the two axes the wrist
+        # still has: whatever is left of the rotation is a turn it cannot make.
+        if n > 1e-6 and s > 1e-9 and abs(float(np.dot(w / s, perdido / n))) > 0.1:
             self._jog_rechazo = True
             self._jog_why = (
-                f"jog rechazado{rodeo}: la IK mueve {self._joint_names[peor]} "
-                f"{math.degrees(saltos[peor]):.0f} grados y este paso admite "
-                f"{math.degrees(tope):.0f}. No es un incremento: es otra "
-                f"postura del brazo o la cercania de una singularidad")
-            return True
-        return False
+                f"jog rechazado: con la muneca recta, girar en yaw exige un "
+                f"cuarto de vuelta de J{k} y J{k + 2}; saca la muneca de recta "
+                f"con un jog de J{k + 1} y repite")
+            return None
+
+        if not self._jog_free_yaw or float(np.linalg.norm(new_pos - cur)) < 1e-9:
+            return new_rot, 0.0
+        base = self._eje_en_base(self._joint_names[0])
+        hombro = self._eje_en_base(self._joint_names[1])
+        if base is None or hombro is None:
+            return new_rot, 0.0
+        e1, c1 = base
+
+        def en_planta(p):
+            v = p - c1
+            return v - float(np.dot(v, e1)) * e1
+
+        h0, h1 = en_planta(cur), en_planta(new_pos)
+        r0, r1 = float(np.linalg.norm(h0)), float(np.linalg.norm(h1))
+        # The offset of the arm plane, measured along the normal that has the
+        # TCP in front: the shoulder axis is that normal.
+        u = hombro[0] - float(np.dot(hombro[0], e1)) * e1
+        off = 0.0
+        if float(np.linalg.norm(u)) > 1e-6:
+            u = u / float(np.linalg.norm(u))
+            if float(np.dot(h0, np.cross(u, e1))) < 0.0:
+                u = -u
+            off = float(np.dot(h0, u))
+        if min(r0, r1) <= abs(off) + 1e-4:
+            return new_rot, 0.0      # over the J1 axis: no azimuth to follow
+        b1 = h0 / r0
+        b2 = np.cross(e1, b1)
+        yaw = (math.atan2(float(np.dot(h1, b2)), float(np.dot(h1, b1)))
+               - math.asin(off / r1) + math.asin(off / r0))
+        yaw = math.atan2(math.sin(yaw), math.cos(yaw))
+
+        K = np.array([[0.0, -e1[2], e1[1]],
+                      [e1[2], 0.0, -e1[0]],
+                      [-e1[1], e1[0], 0.0]])
+        vuelta = np.eye(3) + math.sin(yaw) * K + (1.0 - math.cos(yaw)) * (K @ K)
+        return vuelta @ new_rot, yaw
+
+    def _eje_en_base(self, nombre):
+        """(axis, a point on it) of a joint, in the base frame; or None."""
+        datos = self._urdf.get(nombre)
+        if datos is None or datos["hijo"] is None:
+            return None
+        try:
+            tf = self._tf_buffer.lookup_transform(
+                self._base, datos["hijo"], rclpy.time.Time(),
+                timeout=RclDuration(seconds=0.2))
+        except TransformException:
+            return None
+        eje = quat_to_matrix(tf.transform.rotation) @ datos["eje"]
+        punto = np.array([tf.transform.translation.x,
+                          tf.transform.translation.y,
+                          tf.transform.translation.z])
+        return eje, punto
 
     # CONGELADO con las conversiones (cabecera arriba del todo). Lo que hay
     # aqui dentro no es trivial y por eso se guarda: el paso se aplica sobre la
@@ -2273,11 +2299,8 @@ class MotionController(Node):
     #             f"TCP is {radius * 1000:.0f} mm from the waist axis: angular "
     #             "jog moves it very little there", throttle_duration_sec=5.0)
 
-    def _ik_request(self, pose_stamped, plazo=0.5, semilla=None):
-        # La semilla es donde esta el brazo, salvo que se de otra: los tramos
-        # del rodeo del jog se siembran cada uno desde el anterior.
-        seed = list(semilla) if semilla is not None else (
-            self._current_positions() or [])
+    def _ik_request(self, pose_stamped, plazo=0.5):
+        seed = self._current_positions() or []
         req = GetPositionIK.Request()
         req.ik_request.group_name = self._group
         req.ik_request.avoid_collisions = True
