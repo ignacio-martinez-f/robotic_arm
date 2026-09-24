@@ -14,15 +14,16 @@ project can be checked out alone and still work.
 Every script resolves its paths from its own location (`${BASH_SOURCE[0]}` →
 `SCRIPT_DIR` → `REPO_ROOT`), so the folder works from any checkout: there is no
 path to the repo, and no hard-coded home directory, anywhere in it. Two literals
-are written down all the same — `/opt/ros/jazzy` and `/tmp/arm_launch.log` — and
-both are dealt with below. The one file that does need a full absolute path, the
+are written down all the same — `/opt/ros/jazzy` and the logs in `/tmp`
+(`arm_launch.log`, `arm_link_manager.log`, `barc_gui.log`) — and both are dealt
+with below. The one file that does need a full absolute path, the
 desktop entry, is generated rather than stored: see the last row.
 
 ## The eight files
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog** as it used to run it in the foreground. It connects to nothing: without `--puerto` the layer stays in NO PORT; with `--puerto sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there. `--estado` reports and exits without starting anything. |
+| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog** as it used to run it in the foreground. It connects to nothing: without `--puerto` the layer stays in NO PORT; with `--puerto sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there and where each of the three logs is. `--estado` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: peripherals, application layer, and last the simulator through `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** and exits non-zero if anything survived. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more. The arm does not move because of it. |
 | `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched (coming) | Restarts only the two nodes that live in the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--avisado` (the watchdog was told), `--clock-oido` (a `/clock` message was heard), `--herramienta=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more) instead of sleeping a fixed 5 s. Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or the arm's owner. |
@@ -92,20 +93,37 @@ duplicated ones inside it:
 The same rule holds inside `restart_app.sh`: if a node survives both `-TERM` and
 `-KILL`, it prints `sobrevivio al cierre; no arranco otro encima` and leaves it.
 
-## When a node does not come up: `/tmp/arm_launch.log`
+## When something does not come up: three logs
 
 Everything the launcher starts is started in the background with its output
-redirected to **`/tmp/arm_launch.log`**, and that file is the whole account of
-why one of them died. Two things about it are worth knowing before you need it:
+redirected to a file, and there are three of them, one per kind of writer
+(E-11 and E-12 of the selector audit). Before, there was one account in theory
+and two in practice: the errors of `link_manager` sent the operator to
+`arm_launch.log`, while what its scripts said was in `arm_link_manager.log`,
+and the interface's toolkit filled `arm_launch.log` with lines nobody needed.
 
-- **It is truncated at every launch** (`: > "$LOG"`, before the first node). The
-  launch that went wrong is erased by the launch you run to see what went wrong.
-  Copy it first. `sim_stack.sh up` only appends to it, so run on its own it
-  leaves the simulator's account below whatever was there.
-- `restart_app.sh` and `restart_clock_nodes.sh` append to the *same* file, so a
-  restarted layer leaves its reasons underneath the original launch. Gazebo's
-  own window is the exception: `gazebo_gui.sh` outlives the launcher, and logs
-  to `${TMPDIR:-/tmp}/gazebo_gui.log`.
+| File | Who writes to it | Look here for |
+|------|------------------|---------------|
+| **`/tmp/arm_launch.log`** | every node: the ones the launcher starts, and the ones the scripts start (Gazebo and `move_group` from `sim_stack.sh`, the two clock nodes from `restart_clock_nodes.sh`, the layer from `restart_app.sh`) | why a node died |
+| **`/tmp/arm_link_manager.log`** | the scripts `link_manager` runs (`sim_stack.sh up` and `down`, `restart_clock_nodes.sh sim` and `real`, the `move_group` relaunch), each run under a header with its local time and its command line: `== link_manager 2026-09-23T20:49:05-03:00: .../sim_stack.sh up arm_world.sdf` | why a port did not open or close; `link_manager`'s `detail` quotes the script's last useful line and names this file |
+| **`/tmp/barc_gui.log`** | the interface, alone; RViz's own messages go through ROS logging under `barc_gui.rviz`, so its debug is filtered at INFO like everybody's | why the interface did not come up or what it complained about |
+
+The watchdog is the exception: it writes on the launcher's own terminal, as it
+did when it ran in the foreground. So is Gazebo's window: `gazebo_gui.sh`
+outlives the launcher, and logs to `${TMPDIR:-/tmp}/gazebo_gui.log`. The
+launcher's last lines say where each log is.
+
+Two things about them are worth knowing before you need them:
+
+- **All three are truncated at every launch** (`: > "$LOG"` and its two
+  siblings, before the first node; `barc_gui.log` only if it exists). The
+  launch that went wrong is erased by the launch you run to see what went
+  wrong. Copy them first. `sim_stack.sh up` only appends to `arm_launch.log`,
+  so run on its own it leaves the simulator's account below whatever was
+  there.
+- `restart_app.sh` and `restart_clock_nodes.sh` append to the *same*
+  `arm_launch.log`, so a restarted layer leaves its reasons underneath the
+  original launch.
 
 The launcher does not leave you to work out *which* node to look for, either.
 Starting something in the background says nothing about whether it survived: a
@@ -129,13 +147,13 @@ Ya estaban: simulador
    NO ARRANCARON: barc_gui
    Se lanzaron y no aparecieron, ni con los margenes de los demas
    por delante. El motivo esta en el log de este lanzamiento:
-      /tmp/arm_launch.log
+      /tmp/arm_launch.log   (la interfaz: /tmp/barc_gui.log)
 
    ARRANCARON Y SE CAYERON: mode_manager
    Se les vio en pie al vencer su margen y ya no estan: se murieron
    mientras se levantaba el resto. Los arranco este lanzamiento, asi
    que lo que dijeron al morir SI esta en el log:
-      /tmp/arm_launch.log
+      /tmp/arm_launch.log   (la interfaz: /tmp/barc_gui.log)
 ```
 
 There are three of those headings, and the reason they are three rather than one
@@ -143,8 +161,8 @@ is that the cures differ:
 
 | Heading | What happened | Where the reason is written |
 |---------|---------------|-----------------------------|
-| `NO ARRANCARON` | this launch started it and never saw it at all | `/tmp/arm_launch.log` |
-| `ARRANCARON Y SE CAYERON` | this launch started it, saw it, and it died while the rest was coming up | `/tmp/arm_launch.log` |
+| `NO ARRANCARON` | this launch started it and never saw it at all | `/tmp/arm_launch.log`; `/tmp/barc_gui.log` for the interface |
+| `ARRANCARON Y SE CAYERON` | this launch started it, saw it, and it died while the rest was coming up | `/tmp/arm_launch.log`; `/tmp/barc_gui.log` for the interface |
 | `SE CAYERON POR EL CAMINO` | it was already up when the launch began, so it was neither touched nor relaunched — and it is gone by the end | not here: whatever started it earlier has it |
 
 The first two are a problem with that node, and this log is the account of it.

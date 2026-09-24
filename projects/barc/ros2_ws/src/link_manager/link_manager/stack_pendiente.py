@@ -24,7 +24,6 @@ class StackPendiente:
 
     clock = "real"
     silent_detail = ""
-    fail_detail = REASON
 
     def __init__(self, node, port, key, name, grace):
         self._node = node
@@ -68,6 +67,9 @@ class StackPendiente:
         return False
 
     def progress(self, node):
+        return REASON
+
+    def why_failed(self, node, proc, rc, waited):
         return REASON
 
     def repair_part(self):

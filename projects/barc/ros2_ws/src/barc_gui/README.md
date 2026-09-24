@@ -289,6 +289,24 @@ A mano:
 ros2 run barc_gui barc_gui --ros-args -p language:=es
 ```
 
+**Su log es suyo: `/tmp/barc_gui.log`** (E-12 de la auditoría del selector).
+El lanzador la manda ahí y no al log común de los nodos, `/tmp/arm_launch.log`,
+y lo vacía al empezar como los otros dos. La interfaz es la única que escribe
+cientos de líneas de su toolkit, y en el común tapaban lo que decían los demás.
+
+Lo de RViz sale por el log de ROS. `main.cpp` instala los manejadores de
+`rviz_common` (`set_logging_handlers`, y con
+`install_rviz_rendering_log_handlers` también los de `rviz_rendering`) hacia
+rcutils, con el logger `barc_gui.rviz`. Sin eso `rviz_common` escribía todo
+por la salida estándar, debug incluido: 53 líneas `[rviz_common:debug] Load
+pixmap ...` en cada arranque. Ahora el debug lo filtra el nivel de ROS, INFO
+por defecto, y lo demás sale como una línea más de ROS, con nivel y hora. Para
+verlo:
+
+```
+ros2 run barc_gui barc_gui --ros-args --log-level barc_gui.rviz:=debug
+```
+
 ## Cómo se compila y se prueba
 
 ```

@@ -163,8 +163,10 @@ LINK_OK_MAX_AGE = 2.0
 WAIT_WATCHDOG = "esperando al vigilante (/link_ok)"
 WAIT_JOINTS = "esperando /joint_states"
 WAIT_CLOCK = "esperando /clock"
-NO_WATCHDOG = ("el vigilante (system_watchdog) no publica /link_ok; mira "
-               "/tmp/arm_launch.log")
+# The watchdog is the one node the launcher leaves on its own terminal, not in
+# /tmp/arm_launch.log (E-11: this text used to send the operator there).
+NO_WATCHDOG = ("el vigilante (system_watchdog) no publica /link_ok; escribe "
+               "en la terminal del lanzador")
 
 # How long C3 listens for a /clock message before running the script without
 # --clock-oido, which then waits for it itself (E-01). The bridge publishes
@@ -609,14 +611,15 @@ class LinkManager(Node):
             self._clock_proc = procesos.lanzar(self._clock_cmd("real"))
             self._step = "real"
         if self._step == "real":
-            rc = self._clock_proc.poll()
+            proc = self._clock_proc
+            rc = proc.poll()
             if rc is None:
                 return
             self._clock_proc = None
             if rc != 0:
                 self._event(EventLog.LEVEL_WARN,
                             "los nodos de movimiento no volvieron en reloj de "
-                            "pared (salida %d); mira /tmp/arm_launch.log" % rc)
+                            "pared: %s" % procesos.fallo(proc, rc))
             self._event(EventLog.LEVEL_INFO, "puerto cerrado")
             self._enter_no_port()
 
@@ -676,14 +679,15 @@ class LinkManager(Node):
             self._down = None
             self._start_up()
         if self._step == "up":
-            rc = self._up.poll() if self._up is not None else 0
+            up = self._up
+            rc = up.poll() if up is not None else 0
             if rc is None:
                 if now - self._step_at > self._stack_timeout:
-                    return s.fail_detail
+                    return s.why_failed(self, up, None, now - self._step_at)
                 return RUNNING
             self._up = None
             if rc != 0:
-                return s.fail_detail
+                return s.why_failed(self, up, rc, now - self._step_at)
             self._step, self._step_at = "ready", now
         if self._step == "ready":
             if not (s.ready(self) and self._link()):
@@ -693,7 +697,7 @@ class LinkManager(Node):
                         # (E-09). Not a clock failure: a late /link_ok is
                         # still listened for from FAILED.
                         return NO_WATCHDOG
-                    return s.fail_detail
+                    return s.why_failed(self, None, None, now - self._step_at)
                 return RUNNING
             if self._wait_clock_nodes:
                 names = self.get_node_names()
@@ -724,7 +728,8 @@ class LinkManager(Node):
             self._set(detail=self._clock_detail())
             return RUNNING
         if self._step == "clock":
-            rc = self._clock_proc.poll()
+            proc = self._clock_proc
+            rc = proc.poll()
             if rc is None:
                 return RUNNING
             self._clock_proc = None
@@ -743,9 +748,10 @@ class LinkManager(Node):
                 return self._clock_fail("%s (%d intentos)" % (
                     CLOCK_WHY_NO_CLOCK, self._clock_try))
             if rc != 0:
+                # What the script said last names the node that did not come
+                # back and where that node wrote (E-11).
                 self._clock_why = ("motion_controller o tool_manager no "
-                                   "arrancaron (salida %d); mira "
-                                   "/tmp/arm_launch.log" % rc)
+                                   "arrancaron: %s" % procesos.fallo(proc, rc))
                 return self._clock_fail(self._clock_why)
             self._step, self._step_at = "beats", now
         if self._step == "beats":

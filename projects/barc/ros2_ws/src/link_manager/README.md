@@ -100,8 +100,9 @@ any phase but NO_PORT --disconnect--> DISCONNECTING (port already NONE) --> NO_P
 `/link_ok` is true, and a `/clock` message is heard: `expect_restart`,
 `restart_clock_nodes.sh sim`, `detail` "ajustando el reloj de los nodos de
 movimiento"; once both clock nodes beat again: `CONNECTED`. If the stack does
-not come up within `stack_timeout`: `FAILED` "el simulador no levantó; mira
-/tmp/arm_launch.log", port still set, whatever came up left up. With
+not come up: `FAILED` with the reason and the file that holds it (E-11, see
+"Why it failed, and where it is written" below), port still set, whatever came
+up left up. With
 `initial_port` the stack starts at birth and the clock restart waits until
 `motion_controller` and `tool_manager` exist.
 
@@ -112,8 +113,9 @@ watchdog that is there and says false. It used to say "esperando
 /joint_states" for 9-15 s on every start from the icon, with `/joint_states`
 already flowing, because the launcher started the watchdog last; it now
 starts it before this node. A `stack_timeout` spent with the stack ready and
-no watchdog fails as "el vigilante (system_watchdog) no publica /link_ok",
-not as "el simulador no levantó", and a late `/link_ok` is still listened
+no watchdog fails as "el vigilante (system_watchdog) no publica /link_ok;
+escribe en la terminal del lanzador" (the watchdog is the one node that does
+not log to `/tmp/arm_launch.log`), not as "el simulador no levantó", and a late `/link_ok` is still listened
 for from `FAILED`.
 
 **The clock restart, short** (E-10). C3 is on the path of every connection:
@@ -151,15 +153,38 @@ and which run it is ("reloj: nadie publica /clock, intento 2 de 3"). Only
 when they are spent does it fail, with the reason after the fixed prefix:
 "no se pudo ajustar el reloj de los nodos de movimiento: nadie publica
 /clock (3 intentos)". The other failures of C3 are not retried — the nodes
-were killed and did not come back ("... no arrancaron (salida 1); mira
-/tmp/arm_launch.log"), or came back and do not beat ("... sin latido de
+were killed and did not come back ("... no arrancaron:
+restart_clock_nodes.sh salió con 1: NO arrancaron: tool_manager (mira
+/tmp/arm_launch.log); su salida, en /tmp/arm_link_manager.log"), or came back and do not beat ("... sin latido de
 motion_controller tras el reinicio") — and none of them is listened for
 from `FAILED`: the stack is fine, so "arriving late" would be true at once.
 
 **Closing** (P1-P4): `DISCONNECTING` with `port` = NONE and "cerrando el
 puerto SIM" in `detail`; `expect_restart`; `sim_stack.sh down`;
 `restart_clock_nodes.sh real --avisado`, ALWAYS; `NO_PORT`. While it lasts `set_port`
-is refused.
+is refused. A failed `real` is a warning on `/ui/event_log` with the script's
+own last line ("los nodos de movimiento no volvieron en reloj de pared:
+restart_clock_nodes.sh salió con 1: ...; su salida, en
+/tmp/arm_link_manager.log"), and the port closes anyway.
+
+**Why it failed, and where it is written** (E-11 of the selector audit).
+`detail` used to say "el simulador no levantó; mira /tmp/arm_launch.log", and
+the script's account was not there: what the scripts this node runs say goes
+to `/tmp/arm_link_manager.log`, and only the NODES they start (Gazebo,
+`move_group`, the clock nodes) write to `/tmp/arm_launch.log`. Now every
+failure carries its reason and names the right file:
+
+| Where it stopped | `detail` |
+|---|---|
+| `sim_stack.sh up` exited 2 | "el simulador no levantó: sim_stack.sh salió con 2: el mundo X no existe; su salida, en /tmp/arm_link_manager.log" |
+| `sim_stack.sh up` exited with anything else | "el simulador no levantó: sim_stack.sh salió con N: <its last useful line>; su salida, en /tmp/arm_link_manager.log" |
+| `stack_timeout` spent waiting (script still running, or up and not ready) | "el simulador no levantó en 120 s: <the missing piece>; la salida de Gazebo y move_group, en /tmp/arm_launch.log"; the piece is "Gazebo no está en pie", "move_group no está en pie", "sin move_action" or "move_action en pie y sin /joint_states" |
+| `restart_clock_nodes.sh` exited 1 | as in C3 above: its last line, and this file |
+
+"Its last useful line" is read back from the log by `procesos.motivo()`: the
+Popen remembers where its own output starts, reading stops at the next launch's
+header, and a log the script quotes after its own words (`sim_stack.sh`'s
+timeout ends with "... El log:" and twenty lines of Gazebo) is left out.
 
 **The ladder in `LINK_LOST`** (D12, by layers):
 
@@ -244,8 +269,12 @@ published in `folder`), and always `arm_world.sdf`, copied back from
 | `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc.rutas.external_path` |
 | `sim_stack_cmd`, `restart_clock_cmd` | `scripts/barc/...` | the scripts it calls |
 
-Output of everything it launches goes to `/tmp/arm_link_manager.log`; the
-stack's own log stays `/tmp/arm_launch.log`.
+Output of everything it launches goes to `/tmp/arm_link_manager.log`,
+appended, each run under a header with its local time and command line
+(`== link_manager 2026-09-23T20:49:05-03:00: .../sim_stack.sh up
+arm_world.sdf`); `launch_barc.sh` empties it at every launch, like
+`/tmp/arm_launch.log`. The stack's nodes (Gazebo, `move_group`) and the clock
+nodes log to `/tmp/arm_launch.log`, with every other node.
 
 ## Running it
 

@@ -6,7 +6,7 @@ None of them is a node of this repo that could be asked over ROS, and asking
 over ROS is exactly what fails when the thing is hung. So they are looked at
 the way the scripts look at them: as processes, by their command line.
 
-Three rules, each learned somewhere else in this repo:
+Four rules, each learned somewhere else in this repo:
 
 - Everything is launched in its own session (start_new_session). A stack must
   outlive the node that raised it: a link_manager that dies and comes back
@@ -14,6 +14,16 @@ Three rules, each learned somewhere else in this repo:
   of the node). Same reason gazebo_gui.sh and sim_stack.sh use setsid.
 - Output goes to one log, /tmp/arm_link_manager.log, appended, never to the
   node's own stdout: a pipe nobody reads fills up and stalls the child.
+  launch_barc.sh empties it when it starts, like /tmp/arm_launch.log, so it
+  holds one session. Each launch opens with a header that says WHEN and WHAT
+  (local ISO time, the script and its arguments): with several runs of the
+  same script in one session, "the line of the failure" is only findable if
+  the runs can be told apart (E-11 of the selector audit). What the stack's
+  NODES say (Gazebo, move_group, the relaunched clock nodes) is not here: the
+  scripts send that to /tmp/arm_launch.log, with the rest of the nodes.
+- A failed script is reported with what it SAID, not with "look at the log"
+  (E-11): the Popen remembers where its own output starts in the log, and
+  motivo() reads back its last useful line for `detail`.
 - The patterns are COPIES of scripts/barc/nodos_comun.sh (PATRON_GAZEBO,
   PATRON_MOVEIT). Two copies of a string is one too many, but a single
   consumer on the Python side does not yet justify a shared module; if a
@@ -25,12 +35,20 @@ link_manager watches the stack, it never talks to it (D11 of the protocol
 note: motion_controller is the only client of move_group).
 """
 
+import datetime
 import os
 import signal
 import subprocess
 
 
 LOG = "/tmp/arm_link_manager.log"
+# Where the nodes write, the stack's included. Only named, never written here.
+LOG_NODOS = "/tmp/arm_launch.log"
+
+# How the header of a launch starts; motivo() stops reading at the next one.
+CABECERA = "== link_manager "
+# Enough for any script's own words; what is beyond is not read back.
+MOTIVO_MAX = 64 * 1024
 
 # Copied from scripts/barc/nodos_comun.sh -- keep both in step.
 PATRON_GAZEBO = "gz sim"
@@ -40,13 +58,63 @@ MOVE_ACTION_STATUS = "/move_action/_action/status"
 
 
 def lanzar(cmd):
-    """Start cmd detached, in its own session, output appended to LOG."""
+    """Start cmd detached, in its own session, output appended to LOG.
+
+    The header says when (local ISO time) and what (the command line). The
+    returned Popen carries `desde`, the offset in LOG where this run's own
+    output begins, for motivo().
+    """
+    hora = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
     with open(LOG, "ab") as log:
-        log.write(("\n== link_manager: %s\n" % " ".join(cmd)).encode())
+        log.write(("\n%s%s: %s\n" % (CABECERA, hora, " ".join(cmd))).encode())
         log.flush()
-        return subprocess.Popen(
+        desde = log.tell()
+        proc = subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=log,
             stderr=subprocess.STDOUT, start_new_session=True)
+    proc.desde = desde
+    return proc
+
+
+def motivo(proc):
+    """The last useful line proc wrote to LOG, or '' if there is none.
+
+    What a script says last is, by the scripts' own convention, why it
+    stopped. Two things are not its words and are left out: another launch's
+    output after it (reading stops at the next header), and a log it quotes
+    after its own last line -- sim_stack.sh ends its timeout with "... El
+    log:" and twenty lines of Gazebo; that line is the reason, what follows
+    is Gazebo's.
+    """
+    desde = getattr(proc, "desde", None)
+    if desde is None:
+        return ""
+    try:
+        with open(LOG, "rb") as log:
+            log.seek(desde)
+            texto = log.read(MOTIVO_MAX).decode(errors="replace")
+    except OSError:
+        return ""
+    ultima = ""
+    for linea in texto.splitlines():
+        linea = linea.strip()
+        if linea.startswith(CABECERA):
+            break
+        if not linea:
+            continue
+        if linea.endswith("El log:"):
+            return linea[:-len("El log:")].strip().rstrip(".")
+        ultima = linea
+    # Without its full stop: it goes in the middle of a longer sentence.
+    return ultima.rstrip(".")
+
+
+def fallo(proc, rc):
+    """`<script> salió con <rc>: <its last line>; su salida, en LOG` (E-11)."""
+    nombre = os.path.basename(proc.args[0]) if proc is not None else "?"
+    linea = motivo(proc)
+    return "%s salió con %d%s; su salida, en %s" % (
+        nombre, rc, ": " + linea if linea else "", LOG)
 
 
 def vivo(patron):

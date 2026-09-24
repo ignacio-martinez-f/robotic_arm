@@ -28,7 +28,12 @@ The interface, as the node uses it:
     progress(node)           `detail` while connecting
     repair_part()            Popen relaunching the 'part' piece alone
     silent_detail            processes alive and no data
-    fail_detail              the stack never came up
+    why_failed(node, proc, rc, waited)
+                             `detail` when the stack never came up: rc is
+                             the exit code of up()'s script, or None if it
+                             is still running or exited 0 and the stack was
+                             not ready in `waited` s. The reason itself, and
+                             the file where it is written (E-11)
 
 WHAT SIM IS. sim_stack.sh up|down: Gazebo headless with gz_ros2_control,
 robot_state_publisher with Gazebo's URDF, the /clock bridge and move_group,
@@ -43,6 +48,14 @@ creates if it is missing and publishes in `folder` so the GUI can open it. The
 default world, arm_world.sdf, is ALWAYS offered: if it is not in the folder it
 is copied back from sim_gazebo's share before listing, so deleting it by hand
 cannot leave the simulator without its reference world.
+
+WHY IT DID NOT COME UP (E-11). "el simulador no levantó; mira
+/tmp/arm_launch.log" sent the operator to the wrong file: what sim_stack.sh
+says goes to /tmp/arm_link_manager.log, and only Gazebo's and move_group's own
+output goes to /tmp/arm_launch.log. why_failed() says the reason and names
+the file that holds it: sim_stack.sh's exit 2 is a world that does not exist
+(its header); any other exit, the last line it wrote; still waiting, the
+piece that is missing, which is Gazebo's and move_group's business.
 """
 
 import os
@@ -58,6 +71,10 @@ from link_manager import procesos
 
 DEFAULT_WORLD = "arm_world.sdf"
 
+# sim_stack.sh up: "el mundo pedido no existe; no se lanza nada" (its header).
+UP_RC_NO_WORLD = 2
+FAIL = "el simulador no levantó"
+
 
 class StackSim:
     """The simulator as a port."""
@@ -68,7 +85,6 @@ class StackSim:
     clock = "sim"
 
     silent_detail = "¿simulador en pausa?"
-    fail_detail = "el simulador no levantó; mira /tmp/arm_launch.log"
 
     def __init__(self, node, scripts_dir):
         self._node = node
@@ -81,6 +97,7 @@ class StackSim:
         self._share = os.path.join(
             get_package_share_directory("sim_gazebo"), "worlds")
         self._worlds = None
+        self._world = DEFAULT_WORLD       # the one the last up() asked for
         self._entry = LinkPort()
 
     @property
@@ -137,7 +154,8 @@ class StackSim:
 
     # ------------------------------------------------------------ the stack
     def up(self, option):
-        return procesos.lanzar([self._cmd, "up", self.label(option)])
+        self._world = self.label(option)
+        return procesos.lanzar([self._cmd, "up", self._world])
 
     def down(self):
         return procesos.lanzar([self._cmd, "down"])
@@ -164,6 +182,25 @@ class StackSim:
         if not procesos.move_action_visible(node):
             return "Gazebo en pie, esperando move_action"
         return "move_action en pie, esperando los controladores"
+
+    def why_failed(self, node, proc, rc, waited):
+        if rc == UP_RC_NO_WORLD:
+            return "%s: sim_stack.sh salió con %d: el mundo %s no existe; " \
+                "su salida, en %s" % (FAIL, rc, self._world, procesos.LOG)
+        if rc:
+            return "%s: %s" % (FAIL, procesos.fallo(proc, rc))
+        # Still waiting, or up and not ready: say which piece is missing.
+        # That piece is a node, and nodes write to the other log.
+        if not procesos.vivo(procesos.PATRON_GAZEBO):
+            falta = "Gazebo no está en pie"
+        elif not procesos.vivo(procesos.PATRON_MOVEIT):
+            falta = "move_group no está en pie"
+        elif not procesos.move_action_visible(node):
+            falta = "sin move_action"
+        else:
+            falta = "move_action en pie y sin /joint_states"
+        return "%s en %.0f s: %s; la salida de Gazebo y move_group, en %s" % (
+            FAIL, waited, falta, procesos.LOG_NODOS)
 
     def repair_part(self):
         return procesos.lanzar(

@@ -43,6 +43,19 @@
 # arranque de los que vienen detras para morirse sin testigos. Por eso el
 # recuento del final no repasa solo a los que tardaban: rehace la lista de
 # levantados mirando quien sigue en pie AHORA.
+#
+# TRES LOGS, UNO POR QUIEN ESCRIBE (E-11 y E-12 de la auditoria del selector)
+#   /tmp/arm_launch.log        los nodos: los que lanza este script y los que
+#                              lanzan los scripts (Gazebo, move_group, los dos
+#                              nodos del reloj)
+#   /tmp/arm_link_manager.log  lo que dicen los scripts que lanza link_manager
+#                              (sim_stack.sh, restart_clock_nodes.sh), cada uno
+#                              con su cabecera de hora
+#   /tmp/barc_gui.log          la interfaz, que es la unica que escribe cientos
+#                              de lineas de su toolkit y tapaba a los demas
+# Los tres se vacian al empezar: cada uno cuenta este lanzamiento y nada mas,
+# y los errores de link_manager nombran el que toca. El vigilante sigue en
+# esta terminal.
 
 set -u
 
@@ -52,6 +65,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
 LOG=/tmp/arm_launch.log
+# Los mismos nombres que usan link_manager (procesos.py) y la cabecera de arriba.
+LOG_ENLACE=/tmp/arm_link_manager.log
+LOG_GUI=/tmp/barc_gui.log
 
 if [ ! -f "$WS/install/setup.bash" ]; then
     echo "No encuentro el workspace compilado en:"
@@ -270,17 +286,23 @@ FALLIDOS=""
 CAIDOS=""
 MURIERON=""
 
-# levantar <paquete> <texto> <segundos de margen> -- <orden...>
+# levantar <paquete> <texto> <segundos de margen> [log] -- <orden...>
+# Sin log, al de los nodos ($LOG).
 levantar() {
-    local paquete=$1 texto=$2 margen=$3
-    shift 4                       # descarta tambien el --
+    local paquete=$1 texto=$2 margen=$3 log="$LOG"
+    shift 3
+    if [ "$1" != "--" ]; then
+        log=$1
+        shift
+    fi
+    shift                         # el --
     if esta_activo "$paquete"; then
         echo "   ya en pie, no lo toco: $texto"
         SALTADOS="$SALTADOS $paquete"
         return 0
     fi
     echo "== $texto"
-    "$@" >> "$LOG" 2>&1 &
+    "$@" >> "$log" 2>&1 &
     sleep "$margen"
     # Un nodo lanzado NO es un nodo levantado. Lo que falla al arrancar -- una
     # dependencia que no esta, un parametro mal escrito, una pantalla que no
@@ -301,6 +323,8 @@ levantar() {
 }
 
 : > "$LOG"
+: > "$LOG_ENLACE"
+[ -f "$LOG_GUI" ] && : > "$LOG_GUI"
 avisar_duplicados
 echo ""
 
@@ -411,7 +435,10 @@ if [ -n "$QUIERO_GUI" ]; then
     # quiera la interfaz en ingles pone ARM_LANG=en en su perfil y se acabo.
     # Tambien se cambia en caliente desde el menu; esto solo decide con cual
     # abre.
-    levantar barc_gui "interfaz" 3 -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
+    #
+    # A su propio log: con el de los nodos compartido, sus lineas tapaban las
+    # de todos los demas (E-12).
+    levantar barc_gui "interfaz" 3 "$LOG_GUI" -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
 fi
 
 # ---------------------------------------------------------------- recuento
@@ -467,7 +494,7 @@ resumen() {
         echo "   NO ARRANCARON:$FALLIDOS"
         echo "   Se lanzaron y no aparecieron, ni con los margenes de los demas"
         echo "   por delante. El motivo esta en el log de este lanzamiento:"
-        echo "      $LOG"
+        echo "      $LOG   (la interfaz: $LOG_GUI)"
     fi
     if [ -n "$MURIERON" ]; then
         echo ""
@@ -475,14 +502,14 @@ resumen() {
         echo "   Se les vio en pie al vencer su margen y ya no estan: se murieron"
         echo "   mientras se levantaba el resto. Los arranco este lanzamiento, asi"
         echo "   que lo que dijeron al morir SI esta en el log:"
-        echo "      $LOG"
+        echo "      $LOG   (la interfaz: $LOG_GUI)"
     fi
     if [ -n "$CAIDOS" ]; then
         echo ""
         echo "   SE CAYERON POR EL CAMINO:$CAIDOS"
         echo "   Estaban en pie al empezar, asi que este lanzador no los toco"
-        echo "   ni los volvio a arrancar. Su rastro no esta en $LOG, que solo"
-        echo "   recoge lo de este lanzamiento: lo escribio quien los arranco."
+        echo "   ni los volvio a arrancar. Su rastro no esta en $LOG ni en $LOG_GUI,"
+        echo "   que solo recogen lo de este lanzamiento: lo escribio quien los arranco."
         echo "   Para volver a tenerlos, bajalo todo y relanza:"
         echo "      $SCRIPT_DIR/stop.sh"
     fi
@@ -491,6 +518,14 @@ resumen() {
         echo "   link_manager NO abrio $PUERTO_INICIAL: sigue sin puerto. El motivo esta"
         echo "   en $LOG y en /ui/event_log."
     fi
+    return 0
+}
+
+# Donde esta cada log, en las dos salidas del final (ver la cabecera).
+donde_logs() {
+    echo "Logs:  nodos $LOG"
+    echo "       scripts de link_manager (sim_stack.sh, reloj) $LOG_ENLACE"
+    [ -n "$QUIERO_GUI" ] && echo "       interfaz $LOG_GUI"
     return 0
 }
 
@@ -517,6 +552,8 @@ if [ -z "$PID_VIGILANTE" ]; then
     echo "   has cambiado la seleccion, bajalo todo y relanza:  $SCRIPT_DIR/stop.sh"
     echo ""
     resumen
+    echo ""
+    donde_logs
     exit 0
 fi
 
@@ -532,6 +569,7 @@ else
     echo "sigue en marcha."
 fi
 echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
+donde_logs
 echo ""
 
 # El lanzador se queda esperando al vigilante, como cuando lo corria en primer
