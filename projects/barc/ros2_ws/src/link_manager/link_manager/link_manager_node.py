@@ -32,7 +32,8 @@ WHAT IT DOES, AND ONLY THIS (the node's card in the protocol note)
   6. Says which ports this machine can offer, and why not the others.
   7. Starts by LOOKING, not assuming: a stack found up at birth is adopted,
      never duplicated, so a link_manager that dies and comes back does not
-     take the arm with it.
+     take the arm with it. Adopting is not trusting the clock nodes, though:
+     see ADOPTING below.
 
 WHAT IT DOES NOT: decide modes (mode_manager), judge faults (system_watchdog),
 move the arm or hold any action client (motion_controller), talk to the
@@ -56,7 +57,13 @@ PHASES (LinkState.PHASE_*)
   CONNECTING     stack coming up -> ready -> clock restart -> both clock
                  nodes beating again -> CONNECTED. The clock restart is run
                  up to CLOCK_TRIES times while the script hears no /clock
-                 (exit 3, nothing touched), saying so in `detail`
+                 (exit 3, nothing touched), saying so in `detail`. With
+                 initial_port the clock nodes are launched after this node,
+                 so "ready" waits for motion_controller first -- for it
+                 alone: tool_manager is optional (--sin-herramienta does not
+                 launch it), and waiting for both hung CONNECTING forever
+                 (E-08). That wait has its own stack_timeout, counted from
+                 the moment the stack is ready: NO_MOTION.
   CONNECTED      stack up and /link_ok true
   LINK_LOST      port still chosen, working its way back (D12):
                    1. wait `grace`; /link_ok back -> CONNECTED, nothing touched
@@ -70,7 +77,10 @@ PHASES (LinkState.PHASE_*)
                    4. FAILED at max_attempts or give_up_after
   DISCONNECTING  port already NONE (D13.1); the port's name goes in detail
   FAILED         port still chosen, stack left up, no more attempts; a late
-                 /link_ok still counts (D13.6)
+                 /link_ok still counts (D13.6), and so does a late
+                 motion_controller after NO_MOTION. Such an arrival goes
+                 back to CONNECTING with a fresh count of CLOCK_TRIES: it
+                 is a new clock restart, not the tail of the old one
 
 ONE CONNECTION IS ONE SESSION (D16). `session` in /link_state is 0 until the
 first CONNECTED and goes up by one every time the phase reaches CONNECTED --
@@ -113,6 +123,31 @@ long before the stack is; while it is not, `detail` says "esperando al
 vigilante (/link_ok)" -- not "esperando /joint_states", which is what it said
 for 9-15 s while /joint_states was already flowing -- and a stack_timeout
 spent that way fails as NO_WATCHDOG, not as "el simulador no levantó".
+
+ADOPTING (E-13, E-21 and E-22 of the selector audit). A stack found up at
+birth has two very different stories behind it, and they look the same from
+here: this node died and came back, with the clock nodes on the stack's
+clock since the connection that raised it; or the stack was raised by hand
+(sim_stack.sh up) or survived a partial stop, and then the launcher starts
+the clock nodes on the wall clock, always. Adopting straight into CONNECTED
+was right for the first and left the second CONNECTED with motion_controller
+on wall time next to a simulated move_group, where every plan fails. So an
+adopted stack is CONNECTING, with the clock pending, like any other:
+  - for up to 3 s, until the first /link_ok sample, it is "adoptando la
+    pila": /link_state already says CONNECTING (a rescan in that window used
+    to publish phase None and take the node down), and set_port and
+    disconnect are refused with ADOPTING (a disconnect in that window used to
+    be overwritten by the adoption, leaving port NONE with the stack up);
+  - then "ready", which waits for motion_controller (it may not exist yet)
+    and ASKS the clock nodes that are up for use_sim_time, asynchronously.
+    All of them already on the port's clock: the first story, CONNECTED
+    without touching them -- a clock restart there would take motion_
+    controller down in the middle of whatever it was doing. Any other
+    answer, or none in ASK_TIMEOUT s: the second story, and C3 as usual.
+A /link_ok that says false is LINK_LOST, as before, with the clock still
+pending: the ladder's E-20 path asks and restarts the same way. No sample at
+all in the 3 s is a watchdog not publishing yet, not a lost link: "ready"
+waits for it like on any connection.
 """
 
 import os
@@ -125,6 +160,8 @@ from rclpy.qos import (QoSProfile, DurabilityPolicy, ReliabilityPolicy,
 
 from ament_index_python.packages import get_package_share_directory
 
+from rcl_interfaces.msg import ParameterType
+from rcl_interfaces.srv import GetParameters
 from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -167,6 +204,22 @@ WAIT_CLOCK = "esperando /clock"
 # /tmp/arm_launch.log (E-11: this text used to send the operator there).
 NO_WATCHDOG = ("el vigilante (system_watchdog) no publica /link_ok; escribe "
                "en la terminal del lanzador")
+
+# The clock nodes C3 restarts. motion_controller is the one C3 cannot do
+# without; tool_manager is optional (--sin-herramienta does not launch it),
+# and the script restarts it only if it was up (E-08).
+CLOCK_NODES = ("motion_controller", "tool_manager")
+WAIT_MOTION = "esperando a motion_controller"
+# The launcher sends the nodes' output to /tmp/arm_launch.log (E-11).
+NO_MOTION = "motion_controller no apareció en %.0f s; su salida, en %s"
+
+# The first seconds of an adoption, until the first /link_ok sample (E-21).
+ADOPT_WINDOW = 3.0
+ADOPTING = "espera: adoptando la pila"
+# How long an adoption waits for the clock nodes to say their use_sim_time
+# (E-13). A node that is up answers in milliseconds; no answer is "cannot
+# say", and cannot say means C3.
+ASK_TIMEOUT = 5.0
 
 # How long C3 listens for a /clock message before running the script without
 # --clock-oido, which then waits for it itself (E-01). The bridge publishes
@@ -263,6 +316,10 @@ class LinkManager(Node):
         self._tool = None             # /tool_state name; None = never read
         self._warned = False          # expect_restart went out for this C3
         self._wait_clock_nodes = False
+        self._motion_wait_at = 0.0    # "ready" began waiting for it (E-08)
+        self._adopted = False         # ask use_sim_time before C3 (E-13)
+        self._ask = None              # {node: [client, future]} while asking
+        self._ask_at = 0.0
         self._had_tool = False
         self._recovering = False      # DONE means "enlace recuperado"
         self._listen = False          # FAILED still takes a late arrival
@@ -312,14 +369,23 @@ class LinkManager(Node):
             stack.rescan()
 
         # Responsibility 7: look before assuming. A stack already up is
-        # adopted; its clock nodes already run on its /clock, so no restart.
+        # adopted, never duplicated -- but its clock nodes may be on the wall
+        # clock (E-13): CONNECTING with the clock pending, and "ready" asks
+        # them before deciding whether C3 is needed (ADOPTING, above).
         adopted = next((s for s in self._stacks.values() if s.alive()), None)
         if adopted is not None:
             self._stack = adopted
             self._port = adopted.port
-            self._adopt_until = time.monotonic() + 3.0
+            self._clock_pending = True
+            self._wait_clock_nodes = True
+            self._adopted = True
+            self._adopt_until = time.monotonic() + ADOPT_WINDOW
             self.get_logger().info(
                 "pila de %s en pie al arrancar: la adopto" % adopted.name)
+            # Published at once (E-21, E-22): the phase is never None
+            # once the node takes requests.
+            self._set(phase=LinkState.PHASE_CONNECTING, attempt=0,
+                      detail="adoptando la pila de %s en pie" % adopted.name)
         elif g("initial_port").value:
             self._open_initial(g("initial_port").value,
                                g("initial_option").value)
@@ -382,6 +448,59 @@ class LinkManager(Node):
         if self._tool is not None:
             cmd.append("--herramienta=%s" % self._tool)
         return cmd
+
+    def _motion_up(self):
+        """The one clock node C3 cannot do without is in the graph (E-08)."""
+        return CLOCK_NODES[0] in self.get_node_names()
+
+    def _clock_nodes_on(self, now, sim):
+        """Do the clock nodes that are up run on this clock? (E-13)
+
+        Asks each one for use_sim_time over its parameter service, without
+        waiting: None while the answers are on their way, then True if
+        every node answered `sim`, False otherwise -- one on the other
+        clock, one that did not answer in ASK_TIMEOUT s, one that could not
+        be asked. Only a clear yes skips C3.
+        """
+        if self._ask is None:
+            names = self.get_node_names()
+            self._ask, self._ask_at = {}, now
+            for n in CLOCK_NODES:
+                if n in names:
+                    self._ask[n] = [self.create_client(
+                        GetParameters, "/%s/get_parameters" % n), None]
+        waiting = False
+        for pair in self._ask.values():
+            if pair[1] is None and pair[0].service_is_ready():
+                pair[1] = pair[0].call_async(
+                    GetParameters.Request(names=["use_sim_time"]))
+            if pair[1] is None or not pair[1].done():
+                waiting = True
+        if waiting and now - self._ask_at < ASK_TIMEOUT:
+            return None
+        answers = {n: self._use_sim_time(fut)
+                   for n, (_, fut) in self._ask.items()}
+        self._drop_ask()
+        self.get_logger().info("use_sim_time de los nodos del reloj: %s" % (
+            ", ".join("%s=%s" % a for a in answers.items()) or "ninguno"))
+        return bool(answers) and all(v == sim for v in answers.values())
+
+    @staticmethod
+    def _use_sim_time(fut):
+        """True/False from a GetParameters future; None if it did not say."""
+        if fut is None or not fut.done() or fut.exception() is not None:
+            return None
+        values = fut.result().values
+        if not values or values[0].type != ParameterType.PARAMETER_BOOL:
+            return None
+        return values[0].bool_value
+
+    def _drop_ask(self):
+        """Forget an adoption's question, clients included."""
+        if self._ask is not None:
+            for cli, _ in self._ask.values():
+                self.destroy_client(cli)
+            self._ask = None
 
     # ================================================================ output
     def _publish(self):
@@ -484,6 +603,8 @@ class LinkManager(Node):
 
     # ================================================================ services
     def _refusal(self, stack, option, port_number):
+        if self._adopt_until:
+            return ADOPTING
         if self._phase == LinkState.PHASE_DISCONNECTING:
             return "espera: se está cerrando el puerto"
         if self._phase != LinkState.PHASE_NO_PORT:
@@ -509,6 +630,12 @@ class LinkManager(Node):
         return res
 
     def _srv_disconnect(self, req, res):
+        if self._adopt_until:
+            # E-21: _tick_adopting would overwrite the close with its own
+            # decision, and the port would read NONE with the stack up.
+            # Three seconds at most; the refusal says to wait.
+            res.success, res.message = False, ADOPTING
+            return res
         if self._phase == LinkState.PHASE_NO_PORT:
             res.success, res.message = False, "no hay puerto abierto"
             return res
@@ -528,7 +655,10 @@ class LinkManager(Node):
             res.success, res.message = False, "puerto desconocido: %s" % req.port
             return res
         if stack.rescan():
-            self._publish()
+            # Same guard as _rescan_all (E-22): a message with phase None
+            # does not serialise, and the exception takes the node down.
+            if self._phase is not None:
+                self._publish()
             res.message = "lista de %s actualizada" % stack.name
         else:
             res.message = "lista de %s sin cambios" % stack.name
@@ -574,6 +704,11 @@ class LinkManager(Node):
         self._clock_pending = True
         self._clock_try = 0
         self._clock_why = self._clock_failed = ""
+        # A stack this node raised has a /clock nobody is on yet: nothing
+        # to ask, C3 always (E-13 is only about adopting).
+        self._adopted = False
+        self._drop_ask()
+        self._motion_wait_at = 0.0
         self._step, self._step_at = "up", time.monotonic()
 
     # ================================================================ closing
@@ -584,6 +719,8 @@ class LinkManager(Node):
         procesos.terminar(self._part)
         self._up = self._part = None
         self._stop_clock()
+        self._adopted = False
+        self._drop_ask()
         text = "cerrando el puerto %s" % self._closing.name
         self._port = LinkState.PORT_NONE
         self._option = ""
@@ -655,14 +792,27 @@ class LinkManager(Node):
             self._tick_disconnecting(now)
 
     def _tick_adopting(self, now):
-        """First /link_ok sample decides CONNECTED or LINK_LOST."""
+        """First /link_ok sample decides: on to "ready", or LINK_LOST.
+
+        Not CONNECTED straight away any more (E-13): "ready" asks the clock
+        nodes for use_sim_time and runs C3 unless all of them already run
+        on this port's clock. A /link_ok that says false is LINK_LOST, as
+        before, with the clock still pending for the ladder (E-20). No
+        sample at all in the window is not a lost link but a watchdog that
+        is not publishing yet -- seen on every adoption at the launcher's
+        start: its first /link_ok came after the 3 s, and the adoption read
+        "enlace perdido" and then "enlace recuperado" with nothing lost --
+        so that is "ready" too, which waits for it (WAIT_WATCHDOG) with
+        stack_timeout, as any connection does.
+        """
         if not self._link_seen and now < self._adopt_until:
             return
         self._adopt_until = 0.0
-        if self._link():
-            self._event(EventLog.LEVEL_INFO,
-                        "conectado por %s" % self._stack.name)
-            self._set(phase=LinkState.PHASE_CONNECTED, detail="", attempt=0)
+        if self._link() or not self._link_heard():
+            self._clock_try = 0
+            self._motion_wait_at = 0.0
+            self._step, self._step_at = "ready", now
+            self._set(detail=self._connecting_detail())
         else:
             self._lose(now, "ok", "", "")
 
@@ -699,13 +849,38 @@ class LinkManager(Node):
                         return NO_WATCHDOG
                     return s.why_failed(self, None, None, now - self._step_at)
                 return RUNNING
-            if self._wait_clock_nodes:
-                names = self.get_node_names()
-                if not ("motion_controller" in names
-                        and "tool_manager" in names):
-                    return RUNNING
+            if self._wait_clock_nodes and not self._motion_up():
+                # motion_controller alone (E-08): tool_manager is optional,
+                # and the launcher starts it BEFORE motion_controller, so
+                # when there is one it is already up by now. Waiting for
+                # both hung here forever under --sin-herramienta; and the
+                # wait is bounded, counted from the stack being ready.
+                if not self._motion_wait_at:
+                    self._motion_wait_at = now
+                elif now - self._motion_wait_at > self._stack_timeout:
+                    return NO_MOTION % (now - self._motion_wait_at,
+                                        procesos.LOG_NODOS)
+                return RUNNING
+            self._motion_wait_at = 0.0
             if not self._clock_pending:
                 return DONE
+            if self._adopted:
+                # E-13: an adopted stack, and the clock nodes may or may not
+                # be on its clock already. Ask; C3 only if they are not.
+                on = self._clock_nodes_on(now, s.clock == "sim")
+                if on is None:
+                    return RUNNING
+                self._adopted = False
+                if on:
+                    self.get_logger().info(
+                        "pila adoptada: los nodos del reloj ya van en el suyo; "
+                        "no los reinicio")
+                    self._clock_pending = False
+                    self._wait_clock_nodes = False
+                    return DONE
+                self.get_logger().info(
+                    "pila adoptada: los nodos del reloj no van en el suyo; "
+                    "los reinicio")
             # A /clock message before C3, when the port's clock is simulated
             # (E-10): heard, the script does not wait for it again; not
             # heard in CLOCK_LISTEN s, the script waits for it as in E-01.
@@ -797,8 +972,8 @@ class LinkManager(Node):
                 return s.progress(self)
             if not self._link():
                 return WAIT_JOINTS if self._link_heard() else WAIT_WATCHDOG
-            if self._wait_clock_nodes:
-                return "esperando a motion_controller y tool_manager"
+            if self._wait_clock_nodes and not self._motion_up():
+                return WAIT_MOTION
             if self._clock_sub is not None:
                 return WAIT_CLOCK
         return self._clock_detail()
@@ -970,6 +1145,7 @@ class LinkManager(Node):
     def _rerun_clock(self, now, attempt=None):
         """Back to "ready" with a fresh count of CLOCK_TRIES: C3 again."""
         self._clock_try = 0
+        self._motion_wait_at = 0.0
         self._step, self._step_at = "ready", now
         self._set(attempt=attempt, detail=CLOCK_DETAIL)
 
@@ -983,8 +1159,19 @@ class LinkManager(Node):
             return
         if not (s.check()[0] == "ok" and s.ready(self) and self._link()):
             return
+        if self._clock_pending and self._wait_clock_nodes \
+                and not self._motion_up():
+            # Failed for NO_MOTION (E-08): the stack is fine and "ready"
+            # would only wait for motion_controller again. What counts as
+            # arriving late here is motion_controller itself.
+            return
         if self._clock_pending:
             # The stack arrived after all, on a clock nobody has moved to yet.
+            # A new C3 with a count of its own: the runs spent before the
+            # failure were on another attempt, and carrying them over left
+            # this one fewer than CLOCK_TRIES, or none.
+            self._clock_try = 0
+            self._motion_wait_at = 0.0
             self._step, self._step_at = "ready", now
             self._set(phase=LinkState.PHASE_CONNECTING, detail=CLOCK_DETAIL)
         else:

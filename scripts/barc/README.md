@@ -188,6 +188,12 @@ killing by name takes down the very node that was there to see whether the layer
 came back, and asking by name answers "already running" for something that is
 not there. Gazebo and MoveIt come out of no package of this repo, so they carry
 patterns of their own, with the server and the window kept apart.
+`esta_activo_sim` asks for the **server** (`PATRON_GZ_SERVIDOR`): with plain
+`gz sim` an open Gazebo window kept the simulator "up" after its server died,
+and `link_manager`, which watches the stack with a copy of the same pattern,
+took the dead source of `/clock` for a paused simulator (E-14 of the selector
+audit). Plain `gz sim` (`PATRON_GAZEBO`) is still what `sim_stack.sh down` and
+`stop.sh` bring down and list, because there the window has to go too.
 
 The file's header has the reasoning behind each pattern, worked example by
 worked example, and it is the piece of this folder most easily broken while

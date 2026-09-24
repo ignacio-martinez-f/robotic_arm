@@ -39,8 +39,8 @@ loop.
    closes the port.
 6. **Says which ports this machine can offer**, and why not the others.
 7. **Starts by looking, not by assuming.** A stack found up at birth is
-   adopted — `CONNECTED` if `/link_ok` says so, `LINK_LOST` if not — and its
-   clock nodes are not restarted: they already run on that `/clock`. That is
+   adopted, never duplicated, and its clock nodes are restarted only if they
+   are not on its `/clock` already (see "Adopting a stack" below). That is
    what lets a `link_manager` that dies and comes back leave the arm alone. The
    stacks are launched detached (`setsid`) for the same reason.
 
@@ -82,7 +82,8 @@ one); does not talk to the firmware; does not know which peripheral asked
 Refusals, in `message`: `cierra el puerto primero`, `espera: se está cerrando
 el puerto`, `puerto desconocido: N`, the port's `unavailable_reason`, `no
 existe el mundo X`; `para primero` and `no hay puerto abierto` for
-`disconnect`.
+`disconnect`; and `espera: adoptando la pila` for both, during the first
+seconds of an adoption.
 
 ## Phases
 
@@ -104,7 +105,14 @@ not come up: `FAILED` with the reason and the file that holds it (E-11, see
 "Why it failed, and where it is written" below), port still set, whatever came
 up left up. With
 `initial_port` the stack starts at birth and the clock restart waits until
-`motion_controller` and `tool_manager` exist.
+`motion_controller` exists (`detail` "esperando a motion_controller") — for
+it alone: `tool_manager` is optional, the launcher starts it before
+`motion_controller` when there is one, and the script restarts it only if it
+was up. Waiting for both left `--sin-herramienta` in `CONNECTING` forever (E-08
+of the selector audit). The wait has its own `stack_timeout`, counted from the
+moment the stack is ready: "motion_controller no apareció en 120 s; su salida,
+en /tmp/arm_launch.log", and a `motion_controller` that turns up later still
+counts from `FAILED`.
 
 **`/link_ok` comes from the watchdog, and `detail` says so** (E-09). While
 the stack is ready and there is no fresh `/link_ok` at all, `detail` is
@@ -207,10 +215,51 @@ timeout ends with "... El log:" and twenty lines of Gazebo) is left out.
    por SIM; cierra el puerto y prueba otro", stack left up — or, if what is
    missing is the clock restart, the clock failure with its reason. A late
    `/link_ok` still counts and goes to `CONNECTED`; there are no retries from
-   `FAILED`.
+   `FAILED`. A late arrival on a clock nobody moved to yet goes back to
+   `CONNECTING` for C3, with a fresh count of `CLOCK_TRIES`: the runs spent
+   before the failure do not eat into it.
+
+"Gazebo dead" means its **server** (`gz sim -s`, or `gz sim server` from a
+launch that brings both), never its window (`gz sim -g`, opened by
+`gazebo_gui.sh`). The pattern used to be plain `gz sim`, which matched the
+window too: with the window open and the server dead the stack looked alive
+and silent, the ladder said "¿simulador en pausa?" and relaunched nothing
+until it gave up (E-14). `procesos.PATRON_GZ_SERVIDOR` is a copy of the one in
+`scripts/barc/nodos_comun.sh`, which `esta_activo_sim` uses for the same
+question.
 
 The ladder never moves the arm: an emergency stop latched when the link was
 lost stays latched underneath and shows again on reconnecting.
+
+## Adopting a stack
+
+A stack found up at birth has two stories behind it that look the same from
+here (E-13 of the selector audit): this node died and came back, with the
+clock nodes on the stack's clock since the connection that raised it; or the
+stack was raised by hand (`sim_stack.sh up`) or survived a partial stop, and
+then the launcher starts the clock nodes on the wall clock, always. Adopting
+straight into `CONNECTED` was right for the first and, for the second, left
+`motion_controller` on wall time next to a simulated `move_group`, where every
+plan fails. Now:
+
+1. `/link_state` says `CONNECTING`, "adoptando la pila de SIM en pie", at once,
+   and for up to 3 s — until the first `/link_ok` sample — `set_port` and
+   `disconnect` are refused with "espera: adoptando la pila". A disconnect in
+   that window used to be overwritten by the adoption (port NONE with the
+   stack up, E-21), and a `~/rescan` published a message with no phase and
+   took the node down (E-22).
+2. With `/link_ok`: "ready", which waits for `motion_controller` as above and
+   then asks the clock nodes that are up for `use_sim_time`, asynchronously
+   (up to 5 s). All of them already on the port's clock: `CONNECTED`, nobody
+   restarted — a clock restart there would take `motion_controller` down in
+   the middle of whatever it was doing. Anything else, or no answer: C3, as
+   on any connection.
+3. With a `/link_ok` that says false: `LINK_LOST`, as before, with the clock
+   still pending, so the ladder asks and restarts the same way when the link
+   comes back. No sample at all in the 3 s is a watchdog not publishing yet —
+   what happens on an adoption at the launcher's start, which used to read
+   "enlace perdido" and "enlace recuperado" with nothing lost — and goes on
+   to "ready" too, which waits for it ("esperando al vigilante (/link_ok)").
 
 ## One connection, one session
 

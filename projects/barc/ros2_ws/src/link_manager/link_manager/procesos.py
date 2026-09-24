@@ -24,11 +24,21 @@ Four rules, each learned somewhere else in this repo:
 - A failed script is reported with what it SAID, not with "look at the log"
   (E-11): the Popen remembers where its own output starts in the log, and
   motivo() reads back its last useful line for `detail`.
-- The patterns are COPIES of scripts/barc/nodos_comun.sh (PATRON_GAZEBO,
+- The patterns are COPIES of scripts/barc/nodos_comun.sh (PATRON_GZ_SERVIDOR,
   PATRON_MOVEIT). Two copies of a string is one too many, but a single
   consumer on the Python side does not yet justify a shared module; if a
   second one appears, these move to `barc` and nodos_comun.sh points there.
   Why "gz sim" carries its space is explained there.
+- Gazebo is its SERVER, never the window (E-14 of the selector audit). The
+  plain "gz sim" this file used to carry also matches `gz sim -g`, the
+  window gazebo_gui.sh opens on demand: with the window open and the server
+  dead, "Gazebo is up" was still true, and the ladder took the dead source
+  of /clock for a paused simulator ("¿simulador en pausa?") instead of
+  relaunching it. What serves /clock is the server, so that is what is
+  looked for. Seen with ps on this machine: gazebo.launch.py starts the
+  server as `gz sim -s -r ...` (under a `/bin/sh -c ruby .../gz sim -s`
+  wrapper), gazebo_gui.sh the window as `gz sim -g ...`; a launch that
+  brings both shows them as `gz sim server` / `gz sim gui`.
 
 move_action_visible() answers from the ROS graph, not from an action client:
 link_manager watches the stack, it never talks to it (D11 of the protocol
@@ -50,8 +60,9 @@ CABECERA = "== link_manager "
 # Enough for any script's own words; what is beyond is not read back.
 MOTIVO_MAX = 64 * 1024
 
-# Copied from scripts/barc/nodos_comun.sh -- keep both in step.
-PATRON_GAZEBO = "gz sim"
+# Copied from scripts/barc/nodos_comun.sh -- keep both in step. pgrep -f takes
+# an extended regular expression, so the | is an alternative, as there.
+PATRON_GZ_SERVIDOR = "gz sim -s|gz sim server"
 PATRON_MOVEIT = "moveit_ros_move_group/move_group"
 
 MOVE_ACTION_STATUS = "/move_action/_action/status"

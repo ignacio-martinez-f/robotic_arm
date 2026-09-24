@@ -30,12 +30,17 @@
 #
 # Nada de esto vale para Gazebo ni MoveIt: no salen de un paquete de este repo.
 # Van con patron propio, abajo. link_manager/procesos.py lleva una copia de
-# PATRON_GAZEBO y PATRON_MOVEIT para vigilar la pila SIM: si cambian aqui,
+# PATRON_GZ_SERVIDOR y PATRON_MOVEIT para vigilar la pila SIM: si cambian aqui,
 # cambian alli.
 
 # Ojo con "gz sim" y el espacio: "sim" a secas casa con gz sim y tambien con
 # sim_gazebo, asi que un patron "sim" solo casaria con la ruta de mas procesos
 # que el de Gazebo.
+#
+# PATRON_GAZEBO casa con el servidor Y con la ventana, a proposito: es el de
+# bajar y listar (la pila de sim_stack.sh, lo que queda tras stop.sh), donde la
+# ventana tiene que irse con el resto. Para preguntar si el simulador esta en
+# pie NO vale: eso es el servidor, abajo.
 PATRON_GAZEBO="gz sim"
 PATRON_MOVEIT="moveit_ros_move_group/move_group"
 
@@ -80,7 +85,12 @@ cuantos_activos() {   # cuantos_activos <paquete>   -> cuantas INSTANCIAS hay
 
 
 esta_activo_sim() {   # el simulador: Gazebo y MoveIt son dos procesos ajenos
-    pgrep -f -- "$PATRON_GAZEBO" >/dev/null 2>&1 &&
+    # El SERVIDOR de Gazebo, no "gz sim" a secas (E-14 de la auditoria del
+    # selector): con la ventana abierta y el servidor muerto, "gz sim" seguia
+    # casando con `gz sim -g`, y el simulador salia en pie sin nadie que
+    # publicara /clock. link_manager miraba lo mismo por su copia del patron, y
+    # tomaba el servidor muerto por un simulador en pausa.
+    pgrep -f -- "$PATRON_GZ_SERVIDOR" >/dev/null 2>&1 &&
         pgrep -f -- "$PATRON_MOVEIT" >/dev/null 2>&1
 }
 

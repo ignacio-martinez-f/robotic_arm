@@ -41,6 +41,10 @@ all from one sim_moveit.launch.py. Gazebo is the source of /clock, so losing it
 means a new clock and a clock restart (D13.3); move_group is not, so it is
 relaunched on its own (sim_move_group.launch.py, the move_group piece of
 sim_moveit.launch.py) without touching Gazebo or anybody's clock.
+"Gazebo" in this file is always its server, PATRON_GZ_SERVIDOR (E-14): the
+window that gazebo_gui.sh opens is a client that neither serves /clock nor
+belongs to the stack, and while it matched, a dead server with the window
+open read as a paused simulator.
 
 THE WORLDS (D14, D15.1, D15.2). The option of this port is the world. The list
 is every *.sdf in robotic_arm_external/barc/worlds/, a folder this module
@@ -161,11 +165,11 @@ class StackSim:
         return procesos.lanzar([self._cmd, "down"])
 
     def alive(self):
-        return (procesos.vivo(procesos.PATRON_GAZEBO)
+        return (procesos.vivo(procesos.PATRON_GZ_SERVIDOR)
                 and procesos.vivo(procesos.PATRON_MOVEIT))
 
     def check(self):
-        if not procesos.vivo(procesos.PATRON_GAZEBO):
+        if not procesos.vivo(procesos.PATRON_GZ_SERVIDOR):
             return "clock", "Gazebo se cerró, relanzando", "relanzando Gazebo"
         if not procesos.vivo(procesos.PATRON_MOVEIT):
             return ("part", "move_group se cerró, relanzando",
@@ -177,7 +181,7 @@ class StackSim:
                 and procesos.move_action_visible(node))
 
     def progress(self, node):
-        if not procesos.vivo(procesos.PATRON_GAZEBO):
+        if not procesos.vivo(procesos.PATRON_GZ_SERVIDOR):
             return "arrancando Gazebo"
         if not procesos.move_action_visible(node):
             return "Gazebo en pie, esperando move_action"
@@ -191,7 +195,7 @@ class StackSim:
             return "%s: %s" % (FAIL, procesos.fallo(proc, rc))
         # Still waiting, or up and not ready: say which piece is missing.
         # That piece is a node, and nodes write to the other log.
-        if not procesos.vivo(procesos.PATRON_GAZEBO):
+        if not procesos.vivo(procesos.PATRON_GZ_SERVIDOR):
             falta = "Gazebo no está en pie"
         elif not procesos.vivo(procesos.PATRON_MOVEIT):
             falta = "move_group no está en pie"
