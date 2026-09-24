@@ -68,9 +68,11 @@ AJENOS="joy_node|$PATRON_AGENTE"
 # Los lanzadores se cazan como PROCESO del guion ("bash .../launch_barc.sh"),
 # no por su nombre en cualquier linea: el icono del escritorio los corre dentro
 # de un `bash -c ".../launch_barc.sh ...; read -p 'Enter para cerrar...'"`, y
-# matar ese envoltorio cerraria la terminal sin dejar leer como acabo. Un
-# stop.sh lanzado desde el lanzador no existe (no mata nada, nunca), asi que
-# tampoco hay riesgo de que stop.sh se lleve a quien lo llamo.
+# matar ese envoltorio cerraria la terminal sin dejar leer como acabo. Al
+# cerrarlo con Ctrl+C, el lanzador no llama a stop.sh: se convierte en el con
+# exec (cerrar_todo() en launch_barc.sh), y ese proceso ya es "bash
+# .../stop.sh", que este patron no casa. Asi stop.sh no se lleva a quien lo
+# pidio, que es el mismo.
 PATRON_LANZADORES='^[^ ]*bash [^ ]*(launch_bar[c]|restart_ap[p])\.sh'
 bajar_ayudantes() {
     local senal=$1

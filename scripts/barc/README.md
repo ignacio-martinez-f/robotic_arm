@@ -23,8 +23,8 @@ desktop entry, is generated rather than stored: see the last row.
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog** as it used to run it in the foreground. Every node but the watchdog is started in its own session (`setsid`), so Ctrl+C on the launcher's terminal closes the watchdog alone (see the end of *Recipes*). It connects to nothing: without `--puerto` the layer stays in NO PORT; with `--puerto sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there and where each of the three logs is. `--estado` reports and exits without starting anything. |
-| `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador" | The only script that brings the whole thing down: first the scripts that start nodes on their own — the helpers `link_manager` runs in their own session (`restart_clock_nodes.sh`, `sim_stack.sh up`), which outlive `link_manager`, and a `launch_barc.sh` or `restart_app.sh` still half-way — which would otherwise relaunch nodes or keep raising the stack after the stop (E-15 of the selector audit; the launchers are matched as the script's own process, never the desktop entry's `bash -c` wrapper, so its terminal still waits for Enter); then peripherals, application layer (`link_manager` included), and last the simulator through `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** — `link_manager` and the two helpers too — and exits non-zero if anything survived. |
+| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog** as it used to run it in the foreground. Its terminal is the program's console: Ctrl+C there, or closing that window, brings the **whole program** down, in order, by turning the launcher into `stop.sh` (`exec`) — during start-up too (see the end of *Recipes*). It connects to nothing: without `--puerto` the layer stays in NO PORT; with `--puerto sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there and where each of the three logs is. `--estado` reports and exits without starting anything. |
+| `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Parar el simulador"; `launch_barc.sh` becomes it (`exec`) on Ctrl+C or when its terminal is closed | The only script that brings the whole thing down: first the scripts that start nodes on their own — the helpers `link_manager` runs in their own session (`restart_clock_nodes.sh`, `sim_stack.sh up`), which outlive `link_manager`, and a `launch_barc.sh` or `restart_app.sh` still half-way — which would otherwise relaunch nodes or keep raising the stack after the stop (E-15 of the selector audit; the launchers are matched as the script's own process, never the desktop entry's `bash -c` wrapper, so its terminal still waits for Enter; a launcher that has turned into `stop.sh` no longer matches, so the stop never kills itself); then peripherals, application layer (`link_manager` included), and last the simulator through `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** — `link_manager` and the two helpers too — and exits non-zero if anything survived. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more: `motion_controller` and `tool_manager` on the clock of the open port as `/link_state` gives it (simulated for SIM in CONNECTED or LINK_LOST, wall otherwise, wall too if `link_manager` does not answer), never asked of `motion_controller`, which may be the hung node; `tool_manager` with the tool it had on, read from `/tool_state` (`ar4_gripper` if it cannot be read) (E-23 of the selector audit). Refuses, touching nothing and saying why (exit 2, also written to `arm_launch.log`), while the port is CONNECTING or DISCONNECTING or `restart_clock_nodes.sh` is running: `link_manager` is restarting those same two nodes then. The arm does not move because of it. |
 | `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched (coming) | Restarts only the two nodes that live in the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--avisado` (the watchdog was told), `--clock-oido` (a `/clock` message was heard), `--herramienta=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more) instead of sleeping a fixed 5 s. Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or the arm's owner. |
 | `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Refuses if a window is already open, or if no server is running. Closing the window does not stop the simulation. |
@@ -43,6 +43,7 @@ Call graph:
    +--> stop.sh               ("Parar el simulador")
 
 launch_barc.sh  --> link_manager         (initial_port with --puerto)
+launch_barc.sh  ==> stop.sh              (exec: Ctrl+C or closing its terminal)
 link_manager    --> sim_stack.sh up|down (opening or closing the SIM port)
 stop.sh         --> sim_stack.sh down    (last, after every node)
 
@@ -64,7 +65,8 @@ nodos_comun.sh   is sourced by launch_barc.sh, stop.sh, restart_app.sh,
 `launch_barc.sh` checks every node before starting it and leaves whatever is
 already up exactly as it is, saying so (`ya en pie, no lo toco: …`). It has no
 `pkill` in it at all. Bringing something down is `stop.sh`'s job and only
-`stop.sh`'s job.
+`stop.sh`'s job — also when the launcher itself is closed with Ctrl+C: it does
+not kill anything then either, it becomes `stop.sh` (see the end of *Recipes*).
 
 That is not timidity, it is the point. A launcher that starts blind gives you two
 interfaces talking to the same arm, or two `motion_controller` commanding it at
@@ -355,20 +357,37 @@ scripted invocation must pass one of `--gui`, `--mando`, `--ambos`, `--ninguno`
 or `--estado`.
 
 The launcher stays waiting on `system_watchdog` at the end of the launch, with
-its output on the terminal. Ctrl+C there closes the watchdog and nothing else:
-the simulator and every other node keep running, and `stop.sh` is still the
-way to bring them down. That holds because the launcher starts every other
-node with `setsid`, in a session of its own, the way `link_manager` starts the
-stack and `gazebo_gui.sh` the window: the terminal sends SIGINT to its whole
-process group, and `rclpy` and `ros2 launch` install their own handler even
-though a background `&` leaves SIGINT ignored, so before this every node of the
-layer went down with the watchdog. The watchdog is the one node left in the
-terminal's group, on purpose. Closing the terminal window is the same story
-(SIGHUP): only the watchdog goes. `restart_app.sh` starts the layer the same
-way. What closing the watchdog costs: it is the only publisher of `/link_ok`,
-so `link_manager` reports LINK_LOST until one is back. Running the launcher
-again brings back the watchdog alone (everything else is `ya en pie`), and the
-link returns to CONNECTED.
+its output on the terminal: **that terminal is the program's console.** Ctrl+C
+there (SIGINT), closing its window (SIGHUP) or a SIGTERM to the launcher closes
+the whole program — every node, Gazebo and `move_group` — and the traps are
+armed before the first node starts, so a Ctrl+C half-way through start-up
+leaves everything down too. The launcher prints `== cerrando el programa entero
+(stop.sh)` and turns into `stop.sh` with `exec`, whose output and exit code
+follow on the same terminal. It is `exec` and not a call because `stop.sh`
+first kills any launcher still running (E-15): a launcher waiting on its own
+`stop.sh` would be killed by it, leaving the stop orphaned; after the `exec`
+the process is `bash .../stop.sh` and there is no launcher left to match. The
+`exec`'d `stop.sh` ignores SIGINT and SIGHUP, so a second, impatient Ctrl+C or
+the late SIGHUP of a window being closed cannot cut the close half-way; SIGTERM
+still stops it. When the TERM comes from a `stop.sh` that is already running
+(by hand, the interface's close dialog, the desktop action "Parar") the
+launcher just exits, as before, rather than start a second close on top.
+
+Every node but the watchdog still starts with `setsid`, in a session of its
+own, the way `link_manager` starts the stack and `gazebo_gui.sh` the window,
+and `restart_app.sh` restarts the layer: out of reach of the SIGINT the
+terminal sends to its whole process group. `rclpy` and `ros2 launch` install
+their own handler even though a background `&` leaves SIGINT ignored, so that
+SIGINT used to take the nodes down all at once and in no order (and not
+Gazebo or `move_group` at all); now it reaches the launcher and the watchdog
+only, and the close is `stop.sh`'s, in its order, checked at the end.
+
+From the desktop entry the launcher runs inside `bash -c "launch_barc.sh ...;
+read -p 'Enter para cerrar...'"`, so the window stays open while the program
+runs. Closing that window closes the program, exactly like Ctrl+C. After a
+Ctrl+C the window stays open on `Enter para cerrar...` with the output of the
+close above it. Started with `nohup` or in the background there is no console
+to close: `stop.sh` is the way down, as always.
 
 ## On a machine that has never run this
 

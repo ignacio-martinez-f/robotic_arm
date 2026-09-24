@@ -29,8 +29,19 @@
 # esta y se dice.
 #
 # El efecto buscado es que para reiniciar algo haya que BAJARLO primero. Este
-# script no mata nada, nunca: eso es stop.sh. Asi no hay forma de relanzar
-# encima sin darse cuenta de que lo anterior seguia vivo.
+# script no mata nada por su cuenta: eso es stop.sh, tambien cuando se cierra
+# el lanzador (abajo). Asi no hay forma de relanzar encima sin darse cuenta de
+# que lo anterior seguia vivo.
+#
+# CTRL+C CIERRA EL PROGRAMA ENTERO
+# Esta terminal es la consola del programa: Ctrl+C en ella, o cerrar su
+# ventana, baja TODO -- nodos, Gazebo, move_group --, durante el arranque y
+# despues. Decision del dueno: hasta ahora Ctrl+C cerraba solo al vigilante y
+# dejaba el resto en pie, y quien cierra la consola de un programa espera que
+# el programa se cierre. El cierre no es un SIGINT repartido a todos (antes de
+# que los nodos fueran con setsid, Gazebo y move_group ni siquiera caian con
+# el): el lanzador se CONVIERTE en stop.sh, que baja cada cosa en su orden y
+# comprueba que no queda nada (cerrar_todo(), justo antes del arranque).
 #
 # NI DA POR LEVANTADO LO QUE NO HA VISTO EN PIE
 # Lanzar no es levantar: lo que falla al arrancar se muere en el primer segundo
@@ -114,6 +125,7 @@ ayuda() {
     echo ""
     echo "Lo que ya este corriendo NO se toca ni se duplica. Para reiniciar"
     echo "algo, bajalo primero:  $SCRIPT_DIR/stop.sh"
+    echo "Ctrl+C en la terminal del lanzador, o cerrarla, lo baja todo igual."
     echo ""
     echo "ARM_LANG=es|en   idioma con el que abre la interfaz (por defecto es)"
 }
@@ -282,15 +294,14 @@ levantar() {
     fi
     echo "== $texto"
     # En su propia sesion (setsid), como la pila de link_manager y la ventana
-    # de gazebo_gui.sh: fuera del grupo de procesos de esta terminal. Sin eso,
-    # el Ctrl+C que tenia que cerrar solo al vigilante llegaba a TODOS los
-    # nodos, porque la terminal manda SIGINT al grupo entero y rclpy (y el
-    # launch de ros2) ponen su propio manejador aunque el `&` lo deje ignorado;
-    # cerrar la ventana de la terminal (SIGHUP) se los llevaba igual. Visto al
-    # aplicar el grupo 2 de la auditoria del selector. No cambia como se les
-    # busca: la ruta de instalacion sigue en su linea de ordenes, y stop.sh y
-    # --estado los ven igual. El vigilante NO pasa por aqui: es el que Ctrl+C
-    # tiene que cerrar (ver el final).
+    # de gazebo_gui.sh: fuera del grupo de procesos de esta terminal. Ctrl+C
+    # SI tiene que llevarselos (la cabecera), pero en orden, de mano de
+    # stop.sh (cerrar_todo()), y no con el SIGINT que la terminal manda al
+    # grupo entero: rclpy (y el launch de ros2) ponen su propio manejador
+    # aunque el `&` lo deje ignorado, y cada uno caia cuando y como le tocaba,
+    # a la vez que los que le mandaban. No cambia como se les busca: la ruta
+    # de instalacion sigue en su linea de ordenes, y stop.sh y --estado los
+    # ven igual. El vigilante NO pasa por aqui (ver su seccion).
     setsid "$@" >> "$log" 2>&1 &
     sleep "$margen"
     # Un nodo lanzado NO es un nodo levantado. Lo que falla al arrancar -- una
@@ -310,6 +321,46 @@ levantar() {
         PENDIENTES="$PENDIENTES $paquete"
     fi
 }
+
+# ---------------------------------------------------------------- cierre
+# Ctrl+C (INT), cerrar la ventana (HUP) o un TERM cierran el programa entero
+# (la cabecera). Se arma aqui, antes de levantar el primer nodo y no al final:
+# un Ctrl+C a media subida tambien tiene que dejarlo todo abajo, y sin trampa
+# el lanzador moria dejando en pie lo ya levantado, y a link_manager subiendo
+# la pila. Antes de aqui no hay nada que bajar, y Ctrl+C solo corta la
+# pregunta de perifericos.
+#
+# Con exec y no llamando a stop.sh: si el lanzador siguiera vivo esperandolo,
+# stop.sh lo cazaria como "un lanzador a medias" (E-15) y el cierre mataria a
+# quien lo pidio, dejando a stop.sh huerfano en una terminal que ya no le
+# espera. Con exec ya no hay lanzador: el proceso es "bash .../stop.sh", que
+# el patron de lanzadores de stop.sh no casa. Y la terminal ve la salida del
+# cierre y su codigo, como si se hubiera corrido stop.sh a mano. Si el
+# lanzador venia del icono, el `read -p 'Enter para cerrar...'` del envoltorio
+# espera despues (no muere con el Ctrl+C: bash solo se va detras de un hijo
+# que murio por el SIGINT, y stop.sh acaba por su pie).
+#
+# INT y HUP se ignoran en stop.sh (lo ignorado sobrevive al exec): un segundo
+# Ctrl+C impaciente, o el HUP que llega detras al morir el envoltorio del
+# icono, lo cortarian a medias, que es justo dejar cosas en pie. TERM no, para
+# que siga habiendo como pararlo.
+#
+# Si ya hay un stop.sh en marcha, el TERM es suyo: stop.sh caza a los
+# lanzadores lo primero (E-15), sea a mano, desde el dialogo de la interfaz o
+# desde la accion Parar del icono. Ahi el lanzador sale sin mas, como antes;
+# otro stop.sh encima haria dos cierres a la vez. El patron casa con el
+# proceso del guion ("bash .../stop.sh"), no con el de este lanzador.
+PATRON_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
+cerrar_todo() {
+    if pgrep -f -- "$PATRON_STOP" >/dev/null 2>&1; then
+        exit 0
+    fi
+    trap '' INT HUP
+    echo ""
+    echo "== cerrando el programa entero (stop.sh)"
+    exec "$SCRIPT_DIR/stop.sh"
+}
+trap cerrar_todo INT TERM HUP
 
 : > "$LOG"
 : > "$LOG_ENLACE"
@@ -342,10 +393,11 @@ levantar mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 # sigue nombrando el recuento del final.
 #
 # Corre en segundo plano, con su salida en esta terminal como cuando iba en
-# primer plano, y el lanzador le espera al final: Ctrl+C lo cierra como antes
-# (ver el final del script). Es el UNICO que se queda en el grupo de procesos
-# de la terminal; los demas van con setsid (levantar()), y por eso Ctrl+C
-# cierra este y nada mas.
+# primer plano, y el lanzador le espera al final. Es el UNICO nodo que se
+# queda en el grupo de procesos de la terminal (los demas van con setsid,
+# levantar()), asi que el SIGINT de Ctrl+C le llega a el ademas de al
+# lanzador; no estorba al cierre, que empieza por el de todos modos (stop.sh
+# lo baja el primero de los nodos).
 pedido() {   # pedido <paquete>   -> 0 si este lanzamiento lo levanta
     case "$1" in
         route_manager)            [ -n "$QUIERO_RUTAS" ] ;;
@@ -553,36 +605,19 @@ echo ""
 # "Todo arriba" solo cuando lo esta: dicho con algo caido, tapa el aviso de
 # unas lineas mas arriba, que es justo lo unico que hay que leer.
 if [ -n "$FALLIDOS$CAIDOS$MURIERON" ]; then
-    echo "Arriba lo que dice el recuento, NO todo; $QUE_PUERTO. Ctrl+C para"
-    echo "cerrar el vigilante; el resto sigue en marcha."
+    echo "Arriba lo que dice el recuento, NO todo; $QUE_PUERTO."
 else
-    echo "Todo arriba; $QUE_PUERTO. Ctrl+C para cerrar el vigilante; el resto"
-    echo "sigue en marcha."
+    echo "Todo arriba; $QUE_PUERTO."
 fi
+echo "Ctrl+C cierra el programa entero (stop.sh)."
 echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
 donde_logs
 echo ""
 
 # El lanzador se queda esperando al vigilante, como cuando lo corria en primer
-# plano: la terminal sigue mostrando lo que dice, y el lanzador acaba cuando
-# acaba el (stop.sh, o Ctrl+C aqui).
-#
-# Ctrl+C en la terminal manda SIGINT a todo el grupo, que ya es solo este
-# lanzador y el vigilante: el resto de nodos va en su propia sesion
-# (levantar()), y la pila y los nodos del reloj en la de link_manager. Por eso
-# "el resto sigue en marcha" es verdad; antes el SIGINT se llevaba a todos.
-# El vigilante lo recibe igual que cuando iba en primer plano: rclpy pone su
-# propio manejador aunque el `&` lo haya dejado ignorado. La trampa cubre el
-# otro caso, un SIGINT solo al lanzador: sin ella el lanzador moriria y el
-# vigilante seguiria en pie sin nadie que lo espere; con ella se le manda TERM
-# por su ruta de instalacion, como lo baja stop.sh.
-trap 'matar_nodo -TERM system_watchdog run' INT
-# stop.sh baja tambien a este lanzador (lo caza por si esta a medias y sigue
-# levantando nodos, E-15). Aqui ya no levanta nada: sale como si hubiera
-# acabado el vigilante, que stop.sh baja justo despues, en vez de morir con un
-# "Terminado" en la terminal del icono.
-trap 'exit 0' TERM
+# plano: la terminal sigue mostrando lo que dice y es la consola del programa.
+# Ctrl+C, o cerrar la ventana, interrumpe la espera y cerrar_todo() convierte
+# el lanzador en stop.sh; un stop.sh de fuera lo hace salir sin mas (ver
+# cerrar_todo()). Si el vigilante acaba solo, el lanzador acaba con el.
 wait "$PID_VIGILANTE"
-# Tras la trampa, `wait` vuelve antes de que el vigilante termine de cerrar.
-wait "$PID_VIGILANTE" 2>/dev/null
 exit 0
