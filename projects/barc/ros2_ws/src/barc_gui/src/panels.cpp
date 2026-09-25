@@ -1,0 +1,402 @@
+#include "barc_gui/window.hpp"
+
+#include <map>
+
+#include <QActionGroup>
+#include <QApplication>
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QFont>
+#include <QFontMetrics>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QKeyEvent>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QProcess>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QVBoxLayout>
+#include <QWheelEvent>
+
+namespace barc_gui
+{
+
+namespace
+{
+
+constexpr int kColumnWidth = 340;
+constexpr int kMenuIconHeight = 18;
+// The log is measured in LINES, not pixels: eight lines are still eight on
+// another screen or at another DPI.
+constexpr int kLogLines = 8;
+// Enough to follow what happened, few enough for the widget to stay fast: six
+// nodes publish there and some repeat for as long as a condition lasts.
+constexpr std::size_t kMaxLines = 500;
+constexpr int kMaxHistory = 100;
+
+// The mode and its colour. The text comes from the translator; colour is not
+// language.
+const std::map<uint8_t, std::pair<const char *, const char *>> & modes()
+{
+  using E = barc_interfaces::msg::SystemState;
+  static const std::map<uint8_t, std::pair<const char *, const char *>> M = {
+    {E::MODE_IDLE, {"mode_idle", "#2d6a4f"}},
+    {E::MODE_JOG, {"mode_jog", "#1d4e89"}},
+    // OCHRE while moving: it says "careful" without reaching yellow, which
+    // would force the text to black. The banner reads better if the weight of
+    // the text is the same whatever happens.
+    {E::MODE_MOVE, {"mode_move", "#a06000"}},
+    // And BLUE on arrival, for a couple of seconds. It is not decoration: for
+    // that while the system authorises nothing, so the banner says something
+    // true about what can be done, not only about what happened.
+    {E::MODE_ARRIVED, {"mode_arrived", "#1d4e89"}},
+    // Red, and it is not an alarm. The red says the request could NOT be
+    // fulfilled, not that something broke: the arm is fine, nothing is blocked
+    // and the alarms stay in their own box. It is the only way for a warning
+    // to reach whoever is watching the arm and not the screen.
+    {E::MODE_UNREACHABLE, {"mode_unreachable", "#b02a37"}},
+    {E::MODE_AUTO, {"mode_auto", "#1d4e89"}},
+    {E::MODE_TEACH, {"mode_teach", "#9c6f19"}},
+    {E::MODE_ESTOP, {"mode_estop", "#a4161a"}},
+    {E::MODE_ALARM, {"mode_alarm", "#a4161a"}},
+    // No port is neutral grey: nobody has chosen, nothing is missing.
+    // Disconnected has an indigo of its own: it is neither an alarm nor a stop,
+    // it is a chosen port that does not answer.
+    {E::MODE_NO_PORT, {"mode_no_port", "#6c757d"}},
+    {E::MODE_DISCONNECTED, {"mode_disconnected", "#5c4b8a"}},
+  };
+  return M;
+}
+
+// The alarm cause, short, for the banner. It is a different table from the
+// alarm bubble's (alarmKey, in status_panels.cpp) on purpose: the strip is
+// narrow and stands alone in the motion menu, so "encoder not reading" fits
+// here and "encoder mismatch on joint such-and-such" does not. The long form
+// stays in the bubble and the detail in the line under the banner.
+//
+// A cause missing here (a new SystemState.msg value this window does not know
+// yet) does NOT get an invented name: it falls back to the numbered text.
+const std::map<uint8_t, const char *> & causes()
+{
+  using E = barc_interfaces::msg::SystemState;
+  static const std::map<uint8_t, const char *> C = {
+    {E::ALARM_TILT, "cause_tilt"},
+    {E::ALARM_JOINT_LIMIT, "cause_limit"},
+    {E::ALARM_ENCODER_MISMATCH, "cause_encoder"},
+    {E::ALARM_HOMING_FAILED, "cause_homing"},
+    {E::ALARM_ROUTE_INVALID, "cause_route"},
+    {E::ALARM_OTHER, "cause_other"},
+    {E::ALARM_ENCODER_LOST, "cause_enc_lost"},
+    {E::ALARM_ENCODER_BUS, "cause_enc_bus"},
+    {E::ALARM_DRIVER_FAULT, "cause_driver"},
+  };
+  return C;
+}
+
+const std::map<int, std::pair<const char *, const char *>> & levels()
+{
+  static const std::map<int, std::pair<const char *, const char *>> N = {
+    {0, {"lvl_info", "#444444"}},
+    {1, {"lvl_warn", "#a06000"}},
+    {2, {"lvl_error", "#a4161a"}},
+  };
+  return N;
+}
+
+}  // namespace
+
+QFont mono(int point)
+{
+  QFont f(QStringLiteral("monospace"), point);
+  f.setStyleHint(QFont::TypeWriter);
+  return f;
+}
+
+// ---------------------------------------------------------------- Clickable
+void Clickable::mousePressEvent(QMouseEvent * event)
+{
+  emit pressed();
+  QLabel::mousePressEvent(event);
+}
+
+// ---------------------------------------------------------------- NoWheelCombo
+void NoWheelCombo::wheelEvent(QWheelEvent * event)
+{
+  event->ignore();
+}
+
+// ------------------------------------------------------------ CommandLine
+CommandLine::CommandLine()
+{
+  setFont(mono());
+}
+
+void CommandLine::keyPressEvent(QKeyEvent * event)
+{
+  if (event->key() == Qt::Key_Up && !history_.isEmpty()) {
+    index_ = (index_ < 0) ? history_.size() - 1 : qMax(0, index_ - 1);
+    setText(history_.at(index_));
+    return;
+  }
+  if (event->key() == Qt::Key_Down && !history_.isEmpty()) {
+    if (index_ < 0) {
+      return;
+    }
+    ++index_;
+    if (index_ >= history_.size()) {
+      index_ = -1;
+      clear();
+    } else {
+      setText(history_.at(index_));
+    }
+    return;
+  }
+  index_ = -1;
+  QLineEdit::keyPressEvent(event);
+}
+
+// --------------------------------------------------------------- ModePanel
+ModePanel::ModePanel(std::function<QString(const QString &)> foreign, bool compact)
+: foreign_(std::move(foreign)), compact_(compact)
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(4);
+
+  banner_ = new Clickable();
+  banner_->setAlignment(Qt::AlignCenter);
+  QFont f;
+  f.setPointSize(11);
+  f.setBold(true);
+  banner_->setFont(f);
+  banner_->setMinimumHeight(32);
+  col->addWidget(banner_);
+
+  detail_ = new QLabel();
+  detail_->setWordWrap(true);
+  col->addWidget(detail_);
+
+  permissions_ = new QLabel();
+  permissions_->setStyleSheet(QStringLiteral("color: #666;"));
+  permissions_->setWordWrap(true);
+  col->addWidget(permissions_);
+
+  if (compact_) {
+    // Only the strip. They are hidden rather than never created so that the
+    // rest of the panel does not have to ask whether they exist before writing
+    // to them.
+    detail_->hide();
+    permissions_->hide();
+    setTitle(QString());
+    setFlat(true);
+    col->setContentsMargins(0, 0, 0, 0);
+  }
+
+  retranslate();
+}
+
+void ModePanel::draw(const QString & text, const QString & color)
+{
+  // Text ALWAYS white. The banner colours are chosen dark on purpose for that:
+  // one that forced black text would change the weight of the banner when the
+  // state changes, and the banner has to look equally strong whatever it says.
+  banner_->setText(text);
+  banner_->setStyleSheet(
+    QStringLiteral("background: %1; color: white; border-radius: 3px;").arg(color));
+}
+
+void ModePanel::markDisconnected()
+{
+  has_state_ = false;
+  retranslate();
+}
+
+void ModePanel::refresh(const Bridge::StateMsg & state)
+{
+  using E = barc_interfaces::msg::SystemState;
+  last_state_ = state;
+  has_state_ = true;
+
+  QString name;
+  QString color = QStringLiteral("#6c757d");
+  auto it = modes().find(state.mode);
+  if (it != modes().end()) {
+    name = T(it->second.first);
+    color = QString::fromLatin1(it->second.second);
+  } else {
+    name = T("mode_unknown").arg(state.mode);
+  }
+  // The tooltip only says something in ALARM; outside it is emptied so that
+  // the number of a cleared alarm does not linger.
+  QString help;
+  if (state.mode == E::MODE_ALARM) {
+    // In ALARM the question stops being "what is it doing" and becomes
+    // "which one". It is said by name; the number goes to the tooltip, where
+    // whoever needs it looks for it, and not to the banner, where whoever is in
+    // a hurry reads it.
+    auto c = causes().find(state.alarm_cause);
+    if (c != causes().end()) {
+      name = T("mode_alarm_cause").arg(T(c->second));
+    } else {
+      name = T("mode_alarm_code").arg(state.alarm_cause);
+    }
+    help = T("mode_alarm_help").arg(static_cast<int>(state.alarm_cause));
+  }
+  banner_->setToolTip(help);
+  // TEACH survives a jog: the state says JOG and the session is still open,
+  // so both are shown instead of hiding one.
+  if (state.base_mode == E::MODE_TEACH && state.mode != E::MODE_TEACH) {
+    name = QStringLiteral("%1  ·  %2").arg(name, T("teaching_suffix"));
+  }
+  draw(name, color);
+
+  // status_message is written by mode_manager, in its language. The system
+  // translator translates it, not the text table: that one only knows what
+  // this window writes.
+  detail_->setText(foreign_(QString::fromStdString(state.status_message)));
+
+  QStringList allowed;
+  if (state.allow_jog) {allowed << T("perm_jog");}
+  if (state.allow_goal) {allowed << T("perm_goals");}
+  if (state.allow_route) {allowed << T("perm_routes");}
+  permissions_->setText(
+    T("allowed").arg(allowed.isEmpty() ? T("allowed_nothing") : allowed.join(", ")));
+}
+
+void ModePanel::retranslate()
+{
+  // Compact has no title to set: the strip explains itself by its colour and
+  // the word inside it.
+  if (!compact_) {
+    setTitle(T("group_mode"));
+  }
+  if (has_state_) {
+    refresh(last_state_);
+    return;
+  }
+  draw(T("no_system"), QStringLiteral("#6c757d"));
+  banner_->setToolTip(QString());
+  detail_->setText(T("no_system_detail"));
+  permissions_->setText(T("allowed").arg(T("allowed_unknown")));
+}
+
+// ----------------------------------------------------------- LogPanel
+LogPanel::LogPanel(std::function<QString(const QString &)> foreign)
+: foreign_(std::move(foreign))
+{
+  auto * col = new QVBoxLayout(this);
+  col->setContentsMargins(0, 0, 0, 0);
+  col->setSpacing(2);
+
+  view_ = new QTextEdit();
+  view_->setReadOnly(true);
+  // Wraps instead of scrolling sideways: in a narrow column, a log that has to
+  // be dragged sideways does not get read.
+  view_->setLineWrapMode(QTextEdit::WidgetWidth);
+  const QFont f = mono(8);
+  view_->setFont(f);
+  const int frame = 2 * (view_->frameWidth() +
+    static_cast<int>(view_->document()->documentMargin()));
+  view_->setFixedHeight(QFontMetrics(f).lineSpacing() * kLogLines + frame);
+  col->addWidget(view_);
+}
+
+void LogPanel::addEvent(const Bridge::EventMsg & event)
+{
+  LogLine l;
+  l.level = event.level;
+  l.source = QString::fromStdString(event.source);
+  l.text = QString::fromStdString(event.text);
+  lines_.push_back(l);
+  if (lines_.size() > kMaxLines) {
+    lines_.erase(lines_.begin(), lines_.begin() + (lines_.size() - kMaxLines));
+  }
+  writeLine(l);
+}
+
+void LogPanel::addOwn(int level, const QString & key,
+  const QString & a1, const QString & a2)
+{
+  LogLine l;
+  l.level = level;
+  l.source = QStringLiteral("gui");
+  l.key = key;
+  l.a1 = a1;
+  l.a2 = a2;
+  lines_.push_back(l);
+  if (lines_.size() > kMaxLines) {
+    lines_.erase(lines_.begin(), lines_.begin() + (lines_.size() - kMaxLines));
+  }
+  writeLine(l);
+}
+
+void LogPanel::writeLine(const LogLine & line)
+{
+  auto it = levels().find(line.level);
+  const char * level_key = (it != levels().end()) ? it->second.first : "lvl_info";
+  const char * color = (it != levels().end()) ? it->second.second : "#444444";
+
+  QString body = foreign_(line.text);
+  if (!line.key.isEmpty()) {
+    body = T(line.key.toStdString());
+    if (!line.a1.isNull()) {body = body.arg(line.a1);}
+    if (!line.a2.isNull()) {
+      // A rejection carries input_router's reason, written in English by that
+      // node; the action name in a1 is machine vocabulary and stays as it is.
+      const bool is_foreign = line.key == QLatin1String("log_rejected");
+      body = body.arg(is_foreign ? foreign_(line.a2) : line.a2);
+    }
+  }
+
+  // The level is only written on warnings and errors: info is the common case
+  // and labelling it spends width this column does not have; but leaving the
+  // distinction ONLY to colour loses it at a glance.
+  const QString mark = (line.level == 0)
+    ? QString()
+    : QStringLiteral(" ") + T(level_key);
+
+  auto * bar = view_->verticalScrollBar();
+  const bool pinned = bar->value() >= bar->maximum() - 4;
+  view_->append(
+    QStringLiteral("<span style=\"color:#888\">%1</span>"
+      "<span style=\"color:%2\"><b>%3</b>  %4</span>")
+    .arg(line.source, QString::fromLatin1(color), mark, body.toHtmlEscaped()));
+  // Only follow the end if it was already at the end: if the operator is
+  // reading further up, dragging away takes what they were looking at.
+  if (pinned) {
+    bar->setValue(bar->maximum());
+  }
+}
+
+void LogPanel::redraw()
+{
+  // A repaint happens every time a translation arrives, so it keeps the
+  // operator's place: jumping to the end would take away the line being read.
+  auto * bar = view_->verticalScrollBar();
+  const bool pinned = bar->value() >= bar->maximum() - 4;
+  const int where = bar->value();
+  view_->clear();
+  for (const auto & l : lines_) {
+    writeLine(l);
+  }
+  bar->setValue(pinned ? bar->maximum() : where);
+}
+
+void LogPanel::wipe()
+{
+  // Emptying it is a command (`/clear`), not a button: a button up there gets
+  // pressed by accident and takes away what just happened.
+  lines_.clear();
+  view_->clear();
+}
+
+void LogPanel::retranslate()
+{
+  redraw();
+}
+
+}  // namespace barc_gui

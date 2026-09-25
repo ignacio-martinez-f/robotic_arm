@@ -6,8 +6,8 @@
   <description>
     BARC — Bench Arm Remote Control. The operator interface: a peripheral like
     any other, commanding through input_router and reading the system's state
-    from topics. Written in C++ because the earlier Python interface could
-    not embed the 3D view.
+    from topics. Written in C++ because it embeds the RViz 3D view, which
+    has no Python bindings.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
   <license>Apache-2.0</license>

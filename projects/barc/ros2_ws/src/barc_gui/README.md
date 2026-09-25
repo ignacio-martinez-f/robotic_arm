@@ -1,765 +1,763 @@
 # barc_gui
 
-**BARC** — Bench Arm Remote Control. La interfaz del operador, en C++.
+**BARC** — Bench Arm Remote Control. The operator interface, in C++.
 
-Contra el simulador el programa se llama **BARC Sim**. No está escrito en el
-código ni en un parámetro: lo dice el puerto que `link_manager` publica en
-`/link_state` (BARC Sim con el simulador, BARC con USB o WiFi), porque este mismo
-programa es el que se lleva al banco y el puerto se elige en marcha, desde el
-panel de enlace.
+Against the simulator the program is called **BARC Sim**. That is not written in
+the code or in a parameter: it comes from the port that `link_manager` publishes
+on `/link_state` (BARC Sim with the simulator, BARC with USB or WiFi), because
+this same program is the one taken to the bench and the port is chosen at run
+time, from the link panel.
 
-## Qué es, y qué no es
+## What it is, and what it is not
 
-Es **un periférico más**. Pide por `input_router` como el mando, y lee el estado
-del sistema de los topics. No decide nada: no sabe si un modo permite mover, no
-juzga si un nodo ausente es un problema, y no calcula dónde está la punta.
+It is **one more peripheral**. It asks through `input_router` like the gamepad,
+and reads the system's state from topics. It decides nothing: it does not know
+whether a mode allows motion, it does not judge whether a missing node is a
+problem, and it does not compute where the tip is.
 
-De ahí sale la única regla que gobierna toda la ventana:
+That gives the one rule that governs the whole window:
 
-> **Nada se pinta por haber pulsado un botón.**
+> **Nothing is painted because a button was pressed.**
 
-Cada widget se llena desde un topic. Pulsar manda una petición y no cambia nada
-en pantalla; la pantalla cambia cuando el sistema dice que algo cambió. Se
-siente menos reactiva, y es la diferencia entre una pantalla y una en la que se
-puede confiar. Una que se pintase sola diría `DETENIDO` por haber mandado un
-paro que no llegó.
+Every widget is filled from a topic. Pressing sends a request and changes
+nothing on screen; the screen changes when the system says something changed.
+It feels less responsive, and it is the difference between a screen and one
+that can be trusted. One that painted itself would say `STOPPED` for having sent
+a stop that never arrived.
 
-## Por qué en C++
+## Why C++
 
-La versión de Python, ya retirada, no podía empotrar la vista 3D: RViz no tiene
-enlaces de Python para `RenderPanel`, así que había que lanzar un RViz aparte y
-reparentar su ventana por X. Funcionaba, y costaba un tercio de los fotogramas
-—de 30 fps a 19-21— además de dejar una ventana huérfana cuando algo salía mal.
+The 3D view is embedded in the window. RViz has no Python bindings for
+`RenderPanel`, so from Python the only way is a separate RViz whose window is
+reparented through X: it costs a third of the frames (from 30 fps to 19-21) and
+leaves an orphan window when something goes wrong. In C++ the embedding API is
+the native one.
 
-En C++ la API de empotrado es la de casa. Se midió con una sonda antes de
-migrar, no después.
+## The layout
 
-## La distribución
-
-La de bCNC, que es la interfaz en la que este proyecto piensa:
+bCNC's, which is the interface this project has in mind:
 
 ```
 ┌──────────────────────────────────────────────────┐
-│ [ic] Archivo Estado Movimiento Rutas Herram… ⋯   │
+│ [ic] File Status Motion Routes Tool…   ⋯         │
 ├────────────────────┬─────────────────────────────┤
 │ ╔════════════════╗ │                             │
-│ ║ modo           ║ │                             │
-│ ║ alarmas        ║ │      vista 3D               │
-│ ║ enlace         ║ │                             │
-│ ║ posición       ║ │                             │
-│ ║ juntas         ║ │                             │
-│ ║ [ ] avanzado   ║ │                             │
+│ ║ mode           ║ │                             │
+│ ║ alarms         ║ │      3D view                │
+│ ║ link           ║ │                             │
+│ ║ position       ║ │                             │
+│ ║ joints         ║ │                             │
+│ ║ [ ] advanced   ║ │                             │
 │ ╚════════════════╝ │                             │
-│ ──────────────────  ← la raya                    │
-│  HOME  PONER CERO  │                             │
+│ ──────────────────  ← the rule                   │
+│  HOME  SET ZERO    │                             │
 │  ┌──────────────┐  │                             │
-│  │     PARO     │  │                             │
+│  │     STOP     │  │                             │
 │  └──────────────┘  │                             │
-│  registro (8 líneas)                             │
+│  log (8 lines)                                   │
 │  > _                                             │
 ├────────────────────┴─────────────────────────────┤
-│ estado            X  123.4  Y ... mm     28 fps  │
+│ status            X  123.4  Y ... mm     28 fps  │
 └──────────────────────────────────────────────────┘
 ```
 
-Todo lo que hay **bajo la raya** es permanente: no cambia al cambiar de pestaña
-y no se desplaza con el scroll. Un paro que hay que ir a buscar en una pestaña
-no es un paro, y uno que se puede desplazar fuera de la vista tampoco.
+Everything **below the rule** is permanent: it does not change with the tab and
+it does not scroll. A stop that has to be looked for in a tab is not a stop, and
+neither is one that can be scrolled out of view.
 
-## Los dos hilos
+## The two threads
 
-Qt y `rclcpp` tienen cada uno el suyo, y ninguno puede meter la mano en el otro.
-Todo lo que cruza esa línea va por una de dos vías y ninguna más:
+Qt and `rclcpp` each have their own, and neither may reach into the other.
+Everything that crosses that line goes one of two ways and no other:
 
-| Sentido | Cómo |
+| Direction | How |
 |---|---|
-| ROS → Qt | una señal de Qt, emitida desde el callback de ROS |
-| Qt → ROS | una petición en una cola, vaciada por un temporizador |
+| ROS → Qt | a Qt signal, emitted from the ROS callback |
+| Qt → ROS | a request in a queue, drained by a timer |
 
-Las señales son seguras entre hilos por construcción: Qt las encola en el hilo
-de la GUI. La cola en el otro sentido existe por lo mismo al revés: **toda**
-llamada a `rclcpp` ocurre en el hilo del executor. Llamar a `rclcpp` desde Qt
-parece funcionar, y luego atasca el nodo bajo carga.
+Signals are thread-safe by construction: Qt queues them on the GUI thread. The
+queue in the other direction exists for the same reason the other way round:
+**every** call to `rclcpp` happens on the executor's thread. Calling `rclcpp`
+from Qt seems to work, and then stalls the node under load.
 
-Lo que cambia respecto a Python: las señales que cruzan hilos necesitan que su
-tipo esté registrado con `qRegisterMetaType`, o Qt descarta la llamada con un
-aviso y el panel se queda quieto sin que nada explote. Se registran en el
-constructor del puente.
+Signals that cross threads need their type registered with `qRegisterMetaType`,
+or Qt drops the call with a warning and the panel stays still without anything
+blowing up. They are registered in the bridge's constructor.
 
-## Los dos idiomas
+## The two languages
 
-Son dos mecanismos distintos, y la diferencia importa:
+They are two different mechanisms, and the difference matters:
 
-| Qué | Quién | Cómo |
+| What | Who | How |
 |---|---|---|
-| El texto de esta ventana | `textos.cpp` | tabla ES/EN compilada |
-| Lo que dicen los demás nodos | `barc_translator` | servicio `Translate` |
+| This window's own text | `texts.cpp` | compiled ES/EN table |
+| What the other nodes say | `barc_translator` | `Translate` service |
 
-Un nodo no tiene por qué saber en qué idioma está mirando alguien, así que
-redacta en el suyo y la traducción la pide quien va a mostrarlo. Se pide en
-lote, en segundo plano y con caché por `(texto, idioma)`; mientras no llega se
-enseña el original. Esperar congelaría la ventana cada vez que el sistema
-dijese algo nuevo.
+A node has no reason to know which language someone is looking at, so it writes
+in English and the translation is requested by whoever is going to show it. It
+is requested in batches, in the background, with a cache keyed on
+`(text, language)`; until it arrives the original is shown. Waiting would freeze
+the window every time the system said something new.
 
-Sin `barc_translator` en pie, el texto ajeno sale en su idioma original y no
-pasa nada más.
+Without `barc_translator` running, foreign text comes out in its original
+language and nothing else happens.
 
-En el registro se guarda **el original**, no lo mostrado: guardar lo mostrado
-dejaría medio panel en el idioma anterior al cambiar.
+The log keeps **the original**, not what was shown: keeping what was shown
+would leave half the panel in the previous language after a switch.
 
-## Lo que lee y lo que pide
+The language is switched live from **File > Language**; the `language`
+parameter only picks the one it opens with.
 
-| Topic | Para qué |
+### Bilingual comments in texts.* and translator.cpp
+
+Everything in this package is written in English except in three files:
+`include/barc_gui/texts.hpp`, `src/texts.cpp` and `src/translator.cpp`. Their
+comments are **bilingual**, each English block followed by the same text in
+Spanish. The reason is that these files are where the Spanish of the interface
+lives: the table holds every Spanish label the operator reads, and whoever
+checks or extends it has to judge wording in both languages side by side. The
+code in them (identifiers, keys) is English like the rest.
+
+## What it reads and what it asks for
+
+| Topic | What for |
 |---|---|
-| `/system_state` (enclavado) | modo, permisos, enlace, alarma levantada |
-| `/link_state` (enclavado) | el puerto, su fase, la sesión y lo que ofrece cada uno (panel de enlace, título, rótulo de la vista, vaciado por sesión) |
-| `/ui/event_log` | el registro |
-| `/active_alarms` (enclavado) | qué condiciones se ven ahora |
-| `/arm_fault` | qué dice el brazo del encoder de una junta |
-| `/node_heartbeat` | quién está vivo (panel avanzado) |
-| `/joint_states` | dónde está cada junta |
-| TF | dónde está la punta, de `base_frame` a `tcp_frame` |
+| `/system_state` (latched) | mode, permissions, link, raised alarm |
+| `/link_state` (latched) | the port, its phase, the session and what each one offers (link panel, title, view label, per-session clearing) |
+| `/ui/event_log` | the log |
+| `/active_alarms` (latched) | which conditions are visible now |
+| `/arm_fault` | what the arm says about a joint's encoder |
+| `/node_heartbeat` | who is alive (advanced panel) |
+| `/joint_states` | where each joint is |
+| TF | where the tip is, from `base_frame` to `tcp_frame` |
 
-| Servicio | Para qué |
+| Service | What for |
 |---|---|
-| `/input_router/ui_action` | todo lo que se pide: paro, home, cero, borrar alarma, `connect`/`disconnect`/`rescan` del puerto |
-| `/barc_translator/translate` | el texto de los demás nodos |
+| `/input_router/ui_action` | everything that is requested: stop, home, zero, clear alarm, the port's `connect`/`disconnect`/`rescan` |
+| `/barc_translator/translate` | the other nodes' text |
 
-`ui_action` responde «despachado», no «hecho»: las llamadas de detrás no se
-esperan. Un éxito significa que la petición salió.
+`ui_action` answers "dispatched", not "done": the calls behind it are not
+awaited. A success means the request went out.
 
-## El panel de enlace
+## The link panel
 
-En la pestaña Estado, entre Alarmas y Posición: por dónde se habla con el brazo,
-a qué, y si contesta. Es el panel de conexión de bCNC en **dos niveles**:
+In the Status tab, between Alarms and Position: which way the arm is reached,
+to what, and whether it answers. It is bCNC's connection panel on **two
+levels**:
 
-| Fila | Qué | Se rellena con |
+| Row | What | Filled with |
 |---|---|---|
-| **Conectar por:** | Simulador, USB o WiFi, y el botón Abrir/Cerrar | lo que `link_manager` dice que se puede abrir en esta máquina |
-| **A qué** | el mundo (Simulador), el puerto serie (USB) o el brazo en la red (WiFi), con ↻ para volver a buscar | la lista que `link_manager` encontró: mundos, dispositivos, brazos con su señal |
+| **Connect via:** | Simulator, USB or WiFi, and the Open/Close button | what `link_manager` says can be opened on this machine |
+| **To what** | the world (Simulator), the serial port (USB) or the arm on the network (WiFi), with ↻ to search again | the list `link_manager` found: worlds, devices, arms with their signal |
 
-Se elige, no se escribe: ni rutas, ni IPs, ni baudios. Lo no disponible sale en
-gris con su motivo al pasar el ratón, en las dos filas, porque ver qué falta
-dice qué cable mirar. La primera entrada de cada lista es «-- seleccionar --»:
-en la primera fila no deja abrir; en la segunda vale siempre, y la línea de
-ayuda dice qué se usa entonces (la opción por defecto la resuelve
-`link_manager`, no esta pantalla).
+It is chosen, not typed: no paths, no IPs, no baud rates. What is not available
+shows greyed out with its reason on hover, in both rows, because seeing what is
+missing tells which cable to check. The first entry of each list is
+"-- select --": in the first row it does not allow opening; in the second it is
+always valid, and the help line says what is used then (the default option is
+resolved by `link_manager`, not by this screen).
 
-Los dos desplegables son lo **único** que la pantalla compone en local, como
-unas coordenadas antes de mover. Con un puerto puesto enseñan el publicado
-(`active_option`, que `link_manager` ya manda resuelto: abierto con el de por
-defecto dice «arm_world.sdf», no «-- seleccionar --») y se apagan. Abrir manda
-`connect <modo> [opción]`, Cerrar `disconnect` y ↻ `rescan <modo>`, los tres
-por `ui_action`; el panel no cambia por pulsarlos, sino cuando `/link_state` lo
-dice. Lo único que hace el clic en local es **apagar Abrir/Cerrar** hasta que
-la fase cambia, o 3 s si no cambia porque la puerta lo rechazó, y nunca menos
-que el intervalo de doble clic: un doble clic mandaba dos pedidos y el segundo
-volvía como un rechazo rojo, o caía sobre el Cerrar recién encendido y
-cancelaba la conexión. El tooltip del
-botón va con cada caso —sin sistema, sin modo elegido, pedido enviado,
-cerrando, cancelar mientras conecta— y, si Cerrar está apagado por un
-movimiento en curso, dice «para el movimiento primero»: `link_manager` rechaza
-cerrar con el brazo moviéndose, porque cerrar no es parar. Debajo, la fase en
-su color —«Conectando por Simulador...» en ámbar con el paso en curso y una
-barra ocupada, «SIN ENLACE CON EL BRAZO (por X)» con «intento N de M» (la M es
-`max_attempts` de `LinkState`, el parámetro de `link_manager`), «Sin respuesta
-por X»— y lo que ya había: el botón físico, el marco, la edad del estado y cómo
-arreglarlo.
+The two drop-downs are the **only** thing the screen composes locally, like
+coordinates before a move. With a port up they show the published one
+(`active_option`, which `link_manager` sends already resolved: opened with the
+default it says "arm_world.sdf", not "-- select --") and are disabled. Open
+sends `connect <mode> [option]`, Close `disconnect` and ↻ `rescan <mode>`, all
+three through `ui_action`; the panel does not change because they are pressed,
+but when `/link_state` says so. The only local effect of the click is to
+**disable Open/Close** until the phase changes, or 3 s if it does not change
+because the door rejected it, and never less than the double-click interval: a
+double click would send two requests, and the second would come back as a red
+rejection or land on the freshly enabled Close and cancel the connection. The
+button's tooltip follows each case (no system, no mode chosen, request sent,
+closing, cancel while connecting) and, if Close is disabled by a motion in
+progress, it says "stop the motion first": `link_manager` refuses to close with
+the arm moving, because closing is not stopping. Below, the phase in its colour
+("Connecting via Simulator..." in amber with the current step and a busy bar,
+"NO LINK WITH THE ARM (via X)" with "attempt N of M", where M is `LinkState`'s
+`max_attempts`, the `link_manager` parameter, and "No response via X") and the
+rest of the panel: the physical button, the frame, the state's age and how to
+fix it.
 
-Si se corta `/system_state` (se reinicia la capa, un bache de DDS) el panel
-dice «SIN SISTEMA» pero **no olvida el puerto**: `/link_state` es de
-`link_manager`, sigue valiendo, y no se republica en un CONNECTED estable. Al
-volver el estado se repinta con la última, con sus botones y tooltips. Antes se
-borraba y el panel se quedaba en «SIN SISTEMA» con el sistema vivo.
+If `/system_state` drops (the layer restarts, a DDS hiccup) the panel says
+"NO SYSTEM" but **does not forget the port**: `/link_state` belongs to
+`link_manager`, is still valid, and is not republished during a stable
+CONNECTED. When the state returns the panel is repainted with the last one,
+buttons and tooltips included.
 
-**Carpeta...**, solo en el simulador, abre la carpeta de mundos propios
-(`robotic_arm_external/barc/worlds/`) en el explorador de archivos, para copiar
-un `.sdf` y pulsar ↻. Es lo único del panel que **no pasa por la puerta**: abrir
-una carpeta es cosa del escritorio, no del brazo, y la pantalla lo hace sola con
-`QDesktopServices`, sobre la ruta que `link_manager` publica en la entrada del
-simulador. No deja línea en `/ui/event_log`.
+**Folder...**, only with the simulator, opens the folder of custom worlds
+(`robotic_arm_external/barc/worlds/`) in the file manager, to copy an `.sdf`
+there and press ↻. It is the only thing in the panel that **does not go through
+the door**: opening a folder is a desktop matter, not an arm one, and the screen
+does it by itself with `QDesktopServices`, on the path `link_manager` publishes
+in the simulator entry. It leaves no line in `/ui/event_log`.
 
-Lo propio de cada puerto en la pantalla —su nombre, su palabra en la puerta, la
-etiqueta de la segunda fila, qué busca ↻, qué hacer si el enlace cae, si lleva
-Carpeta...— está en **una tabla**, al principio de la sección del panel en
-`paneles_estado.cpp`. La aplicación son tres modos de operación en un programa,
-uno por puerto; el resto del panel no pregunta por cuál es. Reordenar la
-pantalla por modo, si hace falta, empieza por esa tabla.
+What is specific to each port on screen (its name, its word at the door, the
+second row's label, what ↻ searches, what to do if the link drops, whether it
+has Folder...) is in **one table**, at the start of the link panel section in
+`status_panels.cpp`. The application is three operating modes in one program,
+one per port; the rest of the panel does not ask which one it is. Rearranging
+the screen per mode, if it is ever needed, starts at that table.
 
-Fuera de CONNECTED la vista 3D apaga el modelo y lleva encima un rótulo que
-dice por qué, uno por fase: «sin modelo: no hay puerto abierto», «conectando:
-el modelo llega con el enlace», «sin enlace con el brazo: la vista puede ir
-atrasada», «cerrando el puerto» y «sin respuesta por el puerto». Sin él, un
-visor con la rejilla y nada más parece roto; con un texto solo y el modelo
-debajo, decía algo falso en todas las fases menos una.
+Outside CONNECTED the 3D view hides the model and carries a label saying why,
+one per phase: "no model: no port open", "connecting: the model arrives with
+the link", "no link with the arm: the view may lag behind", "closing the port"
+and "no response from the port". Without it, a viewer with the grid and nothing
+else looks broken; a single text over the model would say something false in
+every phase but one.
 
-## Una conexión es una sesión (D16)
+## A connection is a session
 
-La interfaz no se reinicia con el puerto, y guarda cosas que dependen de su
-reloj: el buffer de TF de la Posición, el de RViz, las últimas juntas y el
-último fallo del brazo. Un puerto nuevo es un reloj nuevo debajo, y sin
-vaciarlas la Posición del TCP y el modelo se quedaban en la pose de la sesión
-anterior hasta que el reloj nuevo alcanzaba al viejo. La regla:
+The interface does not restart with the port, and it keeps things that depend
+on its clock: the Position TF buffer, RViz's, the last joints and the last arm
+fault. A new port is a new clock underneath, and without clearing them the TCP
+Position and the model would stay in the previous session's pose until the new
+clock caught up with the old one. The rule:
 
-**Lo que depende del tiempo se vacía con la sesión; lo que es una decisión la
-sobrevive.**
+**What depends on time is cleared with the session; what is a decision
+survives it.**
 
-- Cuando `session` de `/link_state` cambia (link_manager la sube cada vez que
-  llega a CONNECTED, ya con los nodos del reloj reiniciados), `Puente` vacía su
-  buffer de TF (`clear()`), olvida las juntas y el fallo del brazo, y emite
-  `sesionNueva`; la vista, por la cola de Qt, hace `resetTime()` de RViz y
-  después vuelve a encender el modelo. Las transformadas estáticas sobreviven
-  al `clear()`: tf2 las guarda aparte y no las borra.
-- Fuera de CONNECTED las cajas Juntas y Posición del TCP enseñan guiones, y al
-  salir de CONNECTED se vacía también. Se eligió esto y no caducar las juntas
-  tras un segundo sin `/joint_states`: TF no caduca solo (un lookup con tiempo
-  0 da lo último que tenga), y al Cerrar Gazebo sigue publicando hasta que la
-  pila baja, así que la caducidad daría unos segundos de números que parecen
-  vivos de un puerto que se está cerrando.
-- Nada de esto toca el paro, el modo, los ceros, la herramienta ni la
-  biblioteca: viven en nodos que tampoco se reinician, para sobrevivir (D6).
+- When `session` in `/link_state` changes (`link_manager` increments it each
+  time it reaches CONNECTED, with the clock nodes already restarted), `Bridge`
+  clears its TF buffer (`clear()`), forgets the joints and the arm fault, and
+  emits `sessionStarted`; the view, through the Qt queue, calls RViz's
+  `resetTime()` and then turns the model back on. Static transforms survive
+  `clear()`: tf2 keeps them apart and does not erase them.
+- Outside CONNECTED the Joints and TCP Position boxes show dashes, and leaving
+  CONNECTED clears them too. Expiring the joints after a second without
+  `/joint_states` would not do: TF does not expire by itself (a lookup at time
+  0 gives the latest it has), and on Close Gazebo keeps publishing until the
+  stack goes down, so expiry would give a few seconds of live-looking numbers
+  from a port that is closing.
+- None of this touches the stop, the mode, the zeros, the tool or the library:
+  they live in nodes that are not restarted either, so that they survive.
 
-## Parámetros
+## Parameters
 
-| Parámetro | Por defecto | Qué es |
+| Parameter | Default | What it is |
 |---|---|---|
-| `action_service` | `input_router/ui_action` | Por dónde se pide. |
-| `translate_service` | `barc_translator/translate` | Quién traduce lo ajeno. |
-| `language` | `es` | Con cuál abre. Se cambia en caliente por el menú. |
-| `arm_network` | `BrazoNet` | La red del brazo, para decir cómo conectarse. |
-| `base_frame` | `base_link` | Desde dónde se mide la punta. |
-| `tcp_frame` | `end_efector` | Y hasta dónde. El día que llegue una pinza, la punta se mueve. |
-| `state_timeout` | `3.0` | Sin estado durante este tiempo, se deja de afirmar que se sabe algo. |
-| `heartbeat_timeout` | `5.0` | Sin latido durante este tiempo, un nodo sale como ausente. |
-| `readout_rate` | `10.0` | Hz de lo continuo. Por encima no se aprecia. |
-| `stop_command` | *(vacío)* | Cómo se apaga esta instalación. |
-| `restart_command` | *(vacío)* | Cómo se reinicia la capa de aplicación. |
-| `gazebo_gui_command` | *(vacío)* | Cómo se abre la ventana del simulador (menú Extras). |
+| `action_service` | `input_router/ui_action` | Where requests go. |
+| `translate_service` | `barc_translator/translate` | Who translates the other nodes' text. |
+| `language` | `es` | The one it opens with. Switched live from the menu. |
+| `arm_network` | `BrazoNet` | The arm's network, to say how to connect. |
+| `base_frame` | `base_link` | Where the tip is measured from. |
+| `tcp_frame` | `end_efector` | And to where. The day a gripper arrives, the tip moves. |
+| `state_timeout` | `3.0` | Without state for this long, the window stops claiming to know anything. |
+| `heartbeat_timeout` | `5.0` | Without a heartbeat for this long, a node shows as missing. |
+| `readout_rate` | `10.0` | Hz of the continuous readouts. Faster is not noticeable. |
+| `jog_steps_mm` | `[0.5, 1, 5, 10, 50, 100]` | The linear steps on offer. |
+| `jog_steps_deg` | `[0.25, 0.5, 1, 5, 10, 45, 90]` | The angular steps on offer. |
+| `stop_command` | *(empty)* | How this installation is shut down. |
+| `restart_command` | *(empty)* | How the application layer is restarted. |
+| `gazebo_gui_command` | *(empty)* | How the simulator window is opened (Extras menu). |
 
-Los tres últimos vacíos significan **no se ofrece**: una instalación que no ha
-dicho cómo se apaga no debe ser adivinada.
+The last three empty mean **not offered**: an installation that has not said
+how it shuts down must not be guessed.
 
-## Decisiones que parecen detalles
+## Decisions that look like details
 
-**El banner es más pequeño que el paro.** Los dos son franjas de color en la
-misma columna; si compiten por la mirada pierde el que importa con prisa.
+**The banner is smaller than the stop.** Both are colour bands in the same
+column; if they compete for the eye, the one that matters in a hurry loses.
 
-**En ALARMA el banner dice la causa, no su número.** «ALARMA: encoder sin
-lectura», y no «ALARMA:7»: un número obliga a ir a buscar la tabla de
-`SystemState.msg` justo cuando hay prisa. El nombre es corto a propósito (una
-tabla aparte en `textos.cpp`, claves `causa_*`), porque la franja es estrecha
-y en el menú de movimiento va sola; el nombre largo y el detalle siguen en la
-burbuja de alarmas, y la junta y el porqué en la línea de debajo del banner.
-El número no se pierde: va en el tooltip del banner, para quien lo necesite al
-leer un log o hablar con quien tiene la tabla delante. Una causa que la GUI aún
-no conoce (un valor nuevo del mensaje) cae al texto con número, que es mejor
-que un nombre inventado.
+**In ALARM the banner names the cause, not its number.** "ALARM: encoder not
+reading", not "ALARM:7": a number sends the operator to look up the
+`SystemState.msg` table exactly when there is a hurry. The name is short on
+purpose (a separate table in `texts.cpp`, keys `cause_*`), because the band is
+narrow and in the Motion tab it stands alone; the long name and the detail stay
+in the alarm bubble, and the joint and the reason in the line below the banner.
+The number is not lost: it goes in the banner's tooltip, for whoever needs it
+when reading a log or talking to someone with the table at hand. A cause the
+GUI does not know yet (a new value of the message) falls back to the numbered
+text, which beats an invented name.
 
-**La burbuja de alarmas no es modal.** Un diálogo modal —o uno con `Qt::Popup`,
-que agarra el ratón— se come el primer clic que le llegue: el operador pulsaría
-el paro y sólo conseguiría cerrar esa ventana. Un paro a dos clics no es un
-paro.
+**The alarm bubble is not modal.** A modal dialog, or one with `Qt::Popup`,
+which grabs the mouse, eats the first click it gets: the operator would press
+the stop and only manage to close that window. A stop two clicks away is not a
+stop.
 
-**El recuadro de alarmas ocupa siempre el mismo sitio.** Uno que aparece y
-desaparece hace crecer la ventana hasta salirse de la pantalla justo cuando algo
-va mal, que es cuando menos falta hace ir persiguiendo bordes.
+**The alarm box always takes the same place.** One that appears and disappears
+grows the window off the screen exactly when something is going wrong, which is
+when chasing edges is least welcome.
 
-**Se muestran a la vez las condiciones y la alarma levantada.** Son cosas
-distintas: `/active_alarms` dice qué se ve *ahora*, `SystemState` dice cuál está
-*levantada*. Cuando la condición se va, la alarma sigue en pie esperando un
-`clear_alarm`, porque este sistema no da por visto un fallo sólo porque haya
-dejado de ocurrir.
+**Conditions and the raised alarm are shown together.** They are different
+things: `/active_alarms` says what is visible *now*, `SystemState` says which
+one is *raised*. When the condition goes away the alarm stays up waiting for a
+`clear_alarm`, because this system does not consider a fault seen just because
+it stopped happening.
 
-**El registro no tiene filtro.** Ocho líneas caben de sobra en la memoria de
-nadie, y un selector que se queda puesto en «sólo errores» esconde justo la
-línea que explicaba el error. Se limpia con `/clear`.
+**The log has no filter.** Eight lines fit easily in anyone's memory, and a
+selector left on "errors only" hides exactly the line that explained the error.
+It is cleared with `/clear`.
 
-**Los desplegables ignoran la rueda del ratón.** Dentro de un área que se
-desplaza, la rueda sobre un desplegable cambia *su* valor en vez de mover el
-panel. Pasó usándolo: se cambió el marco de referencia sin querer, y con él el
-significado de todos los números de al lado.
+**Drop-downs ignore the mouse wheel.** Inside a scrolling area, the wheel over a
+drop-down changes *its* value instead of moving the panel, which can change the
+reference frame by accident and with it the meaning of every number next to it.
 
-**«ok» en gris, no en verde.** En el panel de juntas, sin fallo reportado el
-encoder sale gris: gris es «sin noticias», y verde afirmaría una comprobación
-que no existe.
+**"ok" in grey, not green.** In the joints panel, with no fault reported the
+encoder shows grey: grey is "no news", and green would claim a check that does
+not exist.
 
-**Sin enlace se dice cómo arreglarlo, no se bloquea.** De bloquear ya se encarga
-`mode_manager`. El texto sigue al puerto puesto: en el simulador mandar al
-operador a buscar un WiFi sería mandarle a por algo que no existe.
+**Without a link the window says how to fix it; it does not block.**
+`mode_manager` already does the blocking. The text follows the port in use: in
+the simulator, sending the operator to look for a WiFi would send them after
+something that does not exist.
 
-**PONER CERO no es reversible.** Siempre poner, nunca quitar. Marcarlo otra vez
-lo redefine, que es lo que se hace de verdad.
+**SET ZERO is not reversible.** Always set, never unset. Marking it again
+redefines it, which is what is actually done.
 
-## Cómo se lanza
+## How it is launched
 
-Por el lanzador del simulador:
+Through the launcher:
 
 ```
 scripts/barc/launch_barc.sh --gui
 ```
 
-El lanzador sólo admite una de cada nodo, así que volver a pulsarlo
-con todo en pie no levanta un segundo sistema.
+The launcher allows only one of each node, so pressing it again with everything
+up does not raise a second system.
 
-A mano:
+By hand:
 
 ```
 ros2 run barc_gui barc_gui --ros-args -p language:=es
 ```
 
-**Su log es suyo: `/tmp/barc_gui.log`** (E-12 de la auditoría del selector).
-El lanzador la manda ahí y no al log común de los nodos, `/tmp/arm_launch.log`,
-y lo vacía al empezar como los otros dos. La interfaz es la única que escribe
-cientos de líneas de su toolkit, y en el común tapaban lo que decían los demás.
+**Its log is its own: `/tmp/barc_gui.log`.** The launcher sends it there and not
+to the nodes' common log, `/tmp/arm_launch.log`, and empties it at start like
+the other two. The interface is the only one that writes hundreds of lines from
+its toolkit, and in the common log they would bury what the others say.
 
-Lo de RViz sale por el log de ROS. `main.cpp` instala los manejadores de
-`rviz_common` (`set_logging_handlers`, y con
-`install_rviz_rendering_log_handlers` también los de `rviz_rendering`) hacia
-rcutils, con el logger `barc_gui.rviz`. Sin eso `rviz_common` escribía todo
-por la salida estándar, debug incluido: 53 líneas `[rviz_common:debug] Load
-pixmap ...` en cada arranque. Ahora el debug lo filtra el nivel de ROS, INFO
-por defecto, y lo demás sale como una línea más de ROS, con nivel y hora. Para
-verlo:
+RViz's output goes through the ROS log. `main.cpp` installs `rviz_common`'s
+handlers (`set_logging_handlers`, and with `install_rviz_rendering_log_handlers`
+also those of `rviz_rendering`) towards rcutils, under the logger
+`barc_gui.rviz`. Without that, `rviz_common` writes everything to standard
+output, debug included (53 `[rviz_common:debug] Load pixmap ...` lines on every
+start). With it, debug is filtered by the ROS level, INFO by default, and the
+rest comes out as one more ROS line, with level and time. To see it:
 
 ```
 ros2 run barc_gui barc_gui --ros-args --log-level barc_gui.rviz:=debug
 ```
 
-## Cómo se compila y se prueba
+## How it is built and tested
 
 ```
 colcon build --packages-select barc_gui --symlink-install
 colcon test --packages-select barc_gui
 ```
 
-Las pruebas de `test/` cubren dos cosas distintas.
+The tests in `test/` cover two different things.
 
-`test_textos` mira que la tabla sea **coherente consigo misma**, y sobre todo lo
-que sólo puede fallar al haber cambiado de lenguaje: los huecos de las frases
-pasaron de llevar nombre (`{qué}`) a llevar posición (`%1`), y un hueco mal
-convertido no revienta al compilar — revienta al sustituir, en un idioma,
-delante de quien lo eligió.
+`test_texts` checks that the table is **consistent with itself**: both
+languages for every key, and the same placeholders in each. Placeholders go by
+position (`%1`, `%2`), and a wrong one does not break at compile time; it breaks
+when substituted, in one language, in front of whoever chose it. It also pins
+the exact number of keys, so that a lost key shows.
 
-`test_claves` **lee las fuentes** y comprueba que la tabla y el código digan lo
-mismo, en las dos direcciones: que exista todo lo que se pide, y que no sobre
-nada sin declararlo. Existe por un fallo real — la ventana pintó
-`<lienzo_aparte?>` durante días, porque una clave que no está no da error al
-compilar ni al ejecutar; sólo se ve mirando. Está verificada reintroduciendo ese
-mismo fallo y comprobando que salta.
+`test_keys` **reads the sources** and checks that the table and the code say
+the same, in both directions: that everything requested exists, and that
+nothing is left over without saying so. A missing key raises no error at build
+or run time; it paints `<key?>` and is only seen by looking.
 
-Lo que sobra se puede guardar, pero hay que **decirlo**: `guardadas()` lleva las
-claves que se conservan a propósito, con el motivo. Si una deja de usarse y no
-está ahí, la prueba falla y hay que decidir. Así es como se quitaron 17 restos
-del porte desde Python.
+What is left over can be kept, but it has to be **said**: `kept()` lists the
+keys kept on purpose, with the reason. If one stops being used and is not
+there, the test fails and a decision is needed.
 
-## La vista 3D
+## The 3D view
 
-Un `rviz_common::RenderPanel` dentro del proceso, no un RViz aparte. Las capas
-—rejilla, modelo y árbol de TF— se crean en código; no hay fichero `.rviz` que
-leer, porque uno que ya no lee nadie es una invitación a editarlo y no entender
-por qué no pasa nada.
+An `rviz_common::RenderPanel` inside the process, not a separate RViz. The
+layers (grid, model and TF tree) are created in code; there is no `.rviz` file
+to read, because one nobody reads invites editing it and not understanding why
+nothing happens.
 
-**Mira, no toca.** La única herramienta montada es `MoveCamera`: ni `Interact`,
-ni metas, ni marcadores interactivos. Una vista desde la que se pudiera
-arrastrar el brazo sería una segunda mano sobre la máquina, saltándose el modo,
-los permisos y el paro.
+**It looks, it does not touch.** The only tool mounted is `MoveCamera`: no
+`Interact`, no goals, no interactive markers. A view from which the arm could be
+dragged would be a second hand on the machine, bypassing the mode, the
+permissions and the stop.
 
-Dos interruptores en la tira. **Ejes TCP** dibuja la terna de la herramienta —un
-display `Axes` anclado a su marco— y contesta «¿hacia dónde va el brazo si pulso
-+X?» sin tener que encender el árbol entero: con seis juntas hay siete ternas y
-la que importa es una.
+Two switches on the strip. **TCP axes** draws the tool triad (an `Axes` display
+anchored to its frame) and answers "where does the arm go if I press +X?"
+without turning on the whole tree: with six joints there are seven triads and
+the one that matters is one.
 
-El árbol de TF **arranca apagado** y se enciende con el otro interruptor:
-con seis juntas tapa el modelo, y lo que se quiere ver nada más abrir es el
-brazo. Sirve para entender por qué está donde está, que es una pregunta que se
-hace después. Apagado, además, la vista cuesta menos de la mitad de CPU.
+The TF tree **starts off** and is turned on with the other switch: with six
+joints it covers the model, and what one wants to see right after opening is
+the arm. It helps to understand why the arm is where it is, which is a question
+asked later. Off, the view also costs less than half the CPU.
 
-La cámara arranca en **isométrica** —45° de guiñada, 35° de cabeceo, foco a
-0,4 m— y no de frente: el brazo visto en horizontal se ve plano, los eslabones
-se solapan y no se sabe cuál está delante.
+The camera starts **isometric** (45° yaw, 35° pitch, focus at 0.4 m) and not
+head-on: the arm seen horizontally looks flat, the links overlap and it is not
+clear which one is in front.
 
-Los fotogramas por segundo salen en la esquina inferior derecha, del contador de
-cuadros de RViz y no de una estimación. Sirven para notar cuándo la vista se
-atasca, que es justo cuando uno duda de si se ha parado el brazo o sólo el
-dibujo.
+Frames per second show in the bottom right corner, from RViz's frame counter
+and not from an estimate. They tell when the view stalls, which is exactly when
+one wonders whether the arm stopped or only the drawing.
 
-Tres cosas que hay que respetar y no se ven leyendo el código:
+Three things that must be respected and do not show from reading the code:
 
-- `arrancarVista()` va **después** del `show()`. El render necesita una ventana
-  nativa de verdad, y antes de enseñarla no la hay: llamarlo en el constructor
-  deja un panel negro que no se recupera.
-- `soltar()` para el bucle de pintado **antes** de destruir el gestor, y cuelga
-  de `aboutToQuit`, no del destructor. Al revés, cuando Qt empieza a destruir
-  widgets todavía hay un frame a medio dibujar y el proceso muere en el cierre.
-- **No se toca `QT_XCB_GL_INTEGRATION`.** Ponerlo en `none` hacía falta mientras
-  se probaba a empotrar un servidor X anidado; ahora dejaría la vista pintando
-  por software.
+- `startView()` goes **after** `show()`. The renderer needs a real native
+  window, and there is none before showing it: calling it in the constructor
+  leaves a black panel that does not recover.
+- `release()` stops the paint loop **before** destroying the manager, and hangs
+  from `aboutToQuit`, not from the destructor. The other way round, when Qt
+  starts destroying widgets there is still a half-drawn frame and the process
+  dies on close.
+- **`QT_XCB_GL_INTEGRATION` is not touched.** Setting it to `none` makes the
+  view render in software.
 
-El nodo de la vista es propio (`/barc_gui_vista`): RViz lo quiere envuelto en su
-`RosNodeAbstraction`, que se construye el suyo y lo gira en su propio hilo. No
-manda nada, sólo se suscribe.
+The view's node is its own (`/barc_gui_vista`): RViz wants it wrapped in its
+`RosNodeAbstraction`, which builds its own and spins it on its own thread. It
+sends nothing, it only subscribes.
 
-## Las pestañas viven en la barra de arriba
+## The tabs live in the top bar
 
-No en una fila propia. Son navegación igual que Archivo o Ayuda, y tenerlas en
-dos alturas distintas parte la barra en dos cosas que hacen lo mismo. Van en
-grupo exclusivo y marcables, así que la barra además dice en cuál estás: un
-selector que no enseña lo seleccionado obliga a mirar el contenido para saber
-dónde estás.
+Not in a row of their own. They are navigation just like File or Help, and
+having them at two heights splits the bar into two things that do the same.
+They form an exclusive, checkable group, so the bar also says which one is
+shown: a selector that does not show the selection forces reading the content
+to know where one is.
 
-El que está puesto se dibuja como una **lengüeta de carpeta**. Una raya negra
-de un píxel recorre la tira entera —es el borde de la página— y **se rompe bajo
-la pestaña activa**, que además lleva raya arriba y a los lados. El resultado es
-que la lengüeta y el panel son una superficie continua, y las demás pestañas
-quedan detrás de la línea: se ve cuál estás mirando y se ve que las otras están
-debajo.
+The current one is drawn as a **folder tab**. A black one-pixel line runs along
+the whole strip (it is the page's edge) and **breaks under the active tab**,
+which also has a line on top and at the sides. The result is that the tab and
+the panel are one continuous surface, and the other tabs sit behind the line:
+one sees which one is being looked at and that the others are underneath.
 
-Esa raya se **dibuja a mano**, y no por gusto. Por hoja de estilos no sale:
-`border-bottom` en el `QToolBar` más `margin-bottom` negativo en el botón no
-funciona —la barra ignora el margen negativo, medido en una captura— y un
-`border-bottom` por botón deja la línea a trozos, cortada en los huecos y sin
-llegar al borde derecho. Pintarla son cuatro líneas y no depende del tema del
-escritorio.
+That line is **drawn by hand**, and not by taste. It cannot be done with a
+style sheet: `border-bottom` on the `QToolBar` plus a negative `margin-bottom`
+on the button does not work (the bar ignores the negative margin), and a
+`border-bottom` per button leaves the line in pieces, cut at the gaps and short
+of the right edge. Painting it is four lines and does not depend on the desktop
+theme.
 
-Un
-selector que no enseña lo seleccionado obliga a mirar el contenido para saber
-dónde estás, y con las pestañas en la misma barra que Archivo o Ayuda no hay ni
-siquiera una pestaña levantada que lo insinúe.
+The whole strip is a **`QToolBar`**, not the menu bar. What does **not** work,
+in case someone tries again:
 
-La tira entera es un **`QToolBar`**, no la barra de menús, y eso costó tres
-intentos. Lo que **no** funciona, por si alguien lo vuelve a intentar:
+1. A checkable `QAction` in `QMenuBar`. Qt's style sheets do not support
+   `:checked` on `QMenuBar::item` (only `:selected` and `:pressed`), so the
+   check shows while the mouse is over it and goes away on release.
+2. A `QToolButton` inside a `QWidgetAction` added to `QMenuBar`. It takes its
+   place and **is not painted**: it leaves a blank gap in the bar.
 
-1. Un `QAction` marcable en `QMenuBar`. La hoja de estilos de Qt no admite
-   `:checked` sobre `QMenuBar::item` — sólo `:selected` y `:pressed` — así que
-   el marcado se ve mientras el ratón está encima y se apaga al soltar.
-2. Un `QToolButton` dentro de un `QWidgetAction` añadido a `QMenuBar`. Ocupa su
-   sitio y **no se pinta**: deja un hueco en blanco en la barra.
+A `QToolBar` is made to carry `QToolButton`s, honours `:checked`, and the
+drop-downs are still `QMenu`s hanging from a button.
 
-Un `QToolBar` está hecho para llevar `QToolButton`, respeta `:checked`, y los
-desplegables siguen siendo `QMenu` colgados de un botón.
+The order is the order of work: how the arm is, moving it, what it is told to
+do by itself, and with what. The ones that do not exist yet are in place and
+empty on purpose: the place of each thing is decided once, and a tab that
+appears halfway moves all the others once the operator has learned where they
+were.
 
-El orden es el del trabajo: cómo está el brazo, moverlo, lo que se le manda
-hacer solo, y con qué. Las que aún no existen están puestas y vacías a
-propósito — el sitio de cada cosa se decide una vez, y una pestaña que aparece a
-mitad de camino mueve todas las demás cuando el operador ya se había aprendido
-dónde estaban.
+## Motion
 
-## Movimiento
+From top to bottom: **the mode, where the tip is, and what moves it**. That
+order answers the three questions in the order they are asked: can I move?,
+where am I?, move.
 
-De arriba abajo: **el modo, dónde está la punta, y con qué se mueve**. Ese orden
-contesta las tres preguntas en el orden en que se hacen: ¿puedo mover?, ¿dónde
-estoy?, muevo.
+**The first two are pinned**, outside the scrolling area. They are what must be
+visible *while* the arm moves, and both would scroll away exactly when going
+down to the buttons, which is when they are needed. The mode is compact, only
+the colour band: the question here is "can I move", not "what is going on", and
+the detail is in the Status tab.
 
-Las **dos primeras van ancladas**, fuera del área que se desplaza. Son lo que
-hay que poder mirar *mientras* se mueve el brazo, y las dos dejarían de verse
-justo al bajar a los botones, que es cuando hacen falta. El modo va en compacto,
-sólo la franja de color: la pregunta aquí es «puedo mover», no «qué pasa», y el
-detalle está en la pestaña de estado.
+**The coordinates are drawn, not written**, and untitled: the block explains
+itself and a title would collide with its neighbour. Six numbers with their axis
+in front, in two blocks (position and orientation) and each letter in the colour
+that axis has in the 3D view. It is not decoration: the operator looks at the
+arm and then at the number, and if X is red in one place and black in the other
+it has to be translated in the head every time. A line of running text fits in
+less space and reads worse: one has to count commas to find Y.
 
-**Las coordenadas se dibujan, no se escriben**, y sin título: el bloque se
-describe solo y la palabra se solapaba con lo de al lado. Seis números con su eje
-delante,
-en dos bloques —posición y orientación— y cada letra del color con el que sale
-ese eje en la vista 3D. No es adorno: el operador mira el brazo y luego el
-número, y si la X es roja en un sitio y negra en el otro tiene que traducir en
-la cabeza cada vez. Una línea de texto corrido cabe en menos sitio y se lee
-peor: hay que contar comas para saber cuál es la Y.
+**The joint angles go on one line**, below the coordinates. It is the third way
+of saying where the arm is (position, orientation and configuration) and the
+only one that says *which* of the infinite ways of reaching the same point it is
+using. One line because only the number is needed here; the per-joint detail,
+with its encoder, is in Status.
 
-**Los ángulos de junta van en una línea**, debajo de las coordenadas. Es la
-tercera forma de decir dónde está el brazo —posición, orientación y
-configuración— y la única que dice *cuál* de las infinitas maneras de llegar al
-mismo punto está usando. En una línea porque aquí sólo hace falta el número; el
-detalle por junta, con su encoder, está en Estado.
+**The workspace is chosen there**, because that is where its numbers show.
+Choosing it elsewhere would mean going back and forth to check the change did
+what was expected.
 
-**El espacio de trabajo se elige ahí**, porque es donde se ven sus números.
-Elegirlo en otro sitio obligaría a ir y volver para comprobar que el cambio hizo
-lo que se esperaba.
+**There is no frame selector.** Choosing between `base_link` and `end_efector`
+as if they were two places to work from makes no sense when the only thing
+that moves is the tip and the base never moves. It would leave the operator with
+two things called "reference" (the frame and the workspace) meaning different
+things, and a modal selector that silently changes what *every* other button
+does is exactly what this window avoids. What is chosen is the zero the
+coordinates are read from, and that is in its panel.
 
-**No hay selector de marco.** Estuvo, y sobraba. Pedía elegir entre `base_link`
-y `end_efector` como si fueran dos sitios desde los que trabajar, cuando lo único
-que se mueve es la punta y la base no se mueve nunca. Al operador le quedaban dos
-cosas llamadas «referencia» —el marco y el espacio de trabajo— que significaban
-cosas distintas, y un selector modal que cambia lo que hacen *todos* los demás
-botones sin decirlo es justo lo que esta ventana lleva evitando. Lo que sí se
-elige es el cero desde el que se leen las coordenadas, y eso está en su panel.
+The active frame is still **shown** in the Status tab: the gamepad can change it
+with its Y button, and something that can change by itself must be visible.
 
-El marco activo se sigue **enseñando** en la pestaña de estado: el mando puede
-cambiarlo con su botón Y, y algo que puede cambiar solo tiene que poder mirarse.
+**The step is a list, not a free box.** As in bCNC, and not to copy it: a
+continuous step lets anyone type 0.01 mm and **this arm cannot give it**. One
+microstep of J1 (the one with the lowest reduction, 3:1 by belt, and the longest
+lever, 344 mm) moves the tip 0.45 mm assuming 1/8 microstepping. Inverse
+kinematics would solve that 0.01 without complaint and the arm would not move,
+or something else would. The values and their derivation are in the
+`arm_description` README.
 
-**El paso es una lista, no una casilla libre.** Como en bCNC, y no por copiarlo:
-un paso continuo deja teclear 0,01 mm y **este brazo no puede darlo**. Un
-micropaso de J1 —la de menor reducción, 3:1 por correa, y mayor palanca, 344 mm—
-mueve la punta 0,45 mm suponiendo 1/8 de microstepping. La cinemática inversa
-resolvería ese 0,01 sin quejarse y el brazo no se movería, o se movería otra
-cosa. Los valores y su derivación están en el README de `arm_description`.
+The values are **parameters**, not constants: the 1/8 is an assumption nobody
+has fixed yet, and the day it is fixed the list changes without touching code.
 
-Los valores son **parámetros**, no constantes: el 1/8 es una suposición que
-nadie ha fijado todavía, y el día que se fije la lista cambia sin tocar código.
+**Controls are grouped by what they affect**: first the linear step with its
+multipliers, then the angular one with its unit, and a rule in between. With the
+four buttons in a row at the end there would be no telling that ×10 touches the
+millimetres and °/rad the degrees. And ×10 touches **only** the linear step:
+multiplying an angle by ten does not mean the same (from 5 to 50 degrees is half
+a wrist turn) and the angular list ends at 90, so it would overshoot almost
+always.
 
-**Los controles se agrupan por lo que afectan**: primero el paso lineal con sus
-multiplicadores, luego el angular con su unidad, y una raya entre medias. Con los
-cuatro botones seguidos al final no había forma de saber que el ×10 tocaba los
-milímetros y el °/rad los grados. Y el ×10 **sólo** toca el lineal: multiplicar
-por diez un ángulo no significa lo mismo —de 5 a 50 grados hay medio giro de
-muñeca— y la lista angular acaba en 90, así que se pasaba de largo casi siempre.
+**The step lives inside Jog, below the buttons.** It is set once and then many
+presses follow: on top it would take the first glance every time one comes back
+to the tab, when what is sought are the arrows.
 
-**El paso vive dentro del Jog, y debajo de los botones.** Se toca una vez y luego
-se pulsa muchas: arriba se llevaba la primera mirada cada vez que se vuelve a la
-pestaña, cuando lo que se busca son las flechas.
+**What is offered is what `input_router` can do, and not one thing more.** Its
+vocabulary is this window's specification: a button for something that is not
+there would have to bypass the node, and then there would be two doors to send
+the arm through. Hence three absences that are not oversights:
 
-**Lo que se ofrece es lo que `input_router` sabe hacer, y ni una cosa más.** Su
-vocabulario es la especificación de esta ventana: un botón para algo que no esté
-ahí tendría que saltarse el nodo, y entonces habría dos puertas por las que
-mandar al brazo. De ahí tres ausencias que no son olvidos:
+- **Cartesian only.** Cylindrical and spherical are **frozen** (see below).
+- **No speed control.** There is no `set_speed`.
+- **No diagonals on the cross.** A diagonal is *two* jog requests, and
+  `motion_controller` drops the second if the first is still running: the arm
+  would move along a single axis with nothing saying so. Worse than not
+  offering it.
 
-- **Sólo cartesianas.** Cilíndricas y esféricas están **congeladas** — ver más
-  abajo.
-- **No hay control de velocidad.** No existe `set_speed`.
-- **No hay diagonales en la cruceta.** Una diagonal son *dos* peticiones de jog,
-  y `motion_controller` descarta la segunda si la primera sigue corriendo: el
-  brazo se movería en un solo eje sin que nada lo dijera. Peor que no ofrecerlo.
+**The step goes in two boxes**, mm and degrees, because `input_router` keeps
+two. A single one would force choosing which one is being touched, and getting
+that wrong moves the arm ten times what was wanted. The multipliers scale both
+at once.
 
-**El paso va en dos casillas**, mm y grados, porque `input_router` lleva dos.
-Una sola obligaría a elegir cuál se está tocando, y equivocarse ahí mueve el
-brazo diez veces lo que se quería. Los multiplicadores escalan las dos a la vez.
+**The joint buttons sit next to their J**, with a vertical rule between triads.
+The leftover width goes to a stretch at the end, where it does not get in the
+way; a grid would spread it across its columns and separate exactly what belongs
+together.
 
-**Los botones de junta van pegados a su J**, con una raya vertical entre ternas.
-El hueco muerto que había entre la etiqueta y sus botones venía de la rejilla:
-sus columnas se reparten el ancho sobrante y separaban justo lo que tiene que ir
-junto. Ahora el sobrante se lo queda un stretch al final, que es donde no
-molesta.
+**Each joint has its angle box.** The buttons move one step; the box says
+*where* to go, which is what is needed when the number is known (a posture from
+a drawing, a manufacturer's zero) and counting it in increments would be doing
+the subtraction by hand. It goes on Enter, with no button: one per joint would be
+six buttons saying nothing the key does not already say.
 
-**Cada junta lleva su casilla de ángulo.** Los botones mueven un paso; la
-casilla dice *adónde* ir, que es lo que hace falta cuando el número se conoce —
-una postura de un plano, un cero de fabricante— y contarlo a incrementos sería
-hacer la resta a mano. Va por Enter, sin botón: uno por junta serían seis
-botones que no dicen nada que la tecla no diga ya.
+**Limits are checked before sending, and stated**: `joint_3 reaches from -29.0
+to 67.0 degrees; 200.0 is out`. `input_router` takes them from the
+`/robot_description` the system publishes, the same source the planner uses;
+limits copied by hand into a parameter go stale the day someone touches the
+model. Sending it and letting it fail downstream would give a rejection without
+numbers, when what the operator needs to know is how far they can ask.
 
-**Los límites se comprueban antes de mandar, y se dicen**: `joint_3 llega de
--29.0 a 67.0 grados; 200.0 se sale`. `input_router` los saca del `/robot_description`
-que publica el sistema, la misma fuente que usa el planificador — unos límites
-copiados a mano en un parámetro se quedan viejos el día que alguien toca el
-modelo. Mandarlo y dejar que falle abajo daría un rechazo sin números, cuando lo
-que el operador necesita saber es hasta dónde puede pedir.
+**Per-joint jog is not a luxury.** Against a joint limit inverse kinematics has
+no neighbouring solution, every Cartesian increment is rejected and the arm
+*looks frozen* for no visible reason. Getting out needs a joint motion, and this
+is the only way to ask for one from the screen.
 
-**El jog por junta no es un lujo.** Contra un tope articular la cinemática
-inversa no tiene solución vecina, se rechaza cada incremento cartesiano y el
-brazo *parece congelado* sin motivo visible. Salir de ahí exige un movimiento
-articular, y ésta es la única forma de pedirlo desde la pantalla.
+**Three position readouts, not a selector.** `MPos` is relative to machine
+zero, `WPos` to the work zero, and `BPos` the raw coordinates from the
+`base_link` origin: they are no use for operating, but they are the ones in TF,
+in the messages and in the logs, so when something does not add up they are the
+ones that must be comparable. All three at once. A selector between them would
+force remembering which one is set, and the number reads equally well in every
+case, which is exactly the problem. Showing them together also makes **SET ZERO
+visible**: the second line goes to zero in front of whoever pressed it. With no
+zero set, that line does not show three zeros but says there is no zero: three
+zeros are a position, and a false position is worse than a gap.
 
-**Tres lecturas de posición, no un selector.** `MPos` es respecto al cero
-máquina, `WPos` respecto al cero de trabajo, y `BPos` las coordenadas crudas
-desde el origen de `base_link` — no sirven para operar, pero son las que salen
-en TF, en los mensajes y en los logs, así que cuando algo no cuadra son las que
-hay que poder comparar. Las tres a la vez. Un selector entre ellas
-obligaría a recordar cuál está puesto, y el número se lee igual de bien en los
-dos casos — que es exactamente el problema. Enseñar las dos hace además que
-**PONER CERO se vea**: la segunda línea se pone a cero delante de quien lo pulsó.
-Sin cero puesto, ahí no salen tres ceros sino que se dice que no hay cero: tres
-ceros son una posición, y una posición falsa es peor que un hueco.
+**The frame is not the work zero.** The frame decides how a *motion* is
+interpreted (`base_link` absolute, `end_efector` along the tool) and the zero
+decides how a *position* is read. Setting the zero does not change the frame.
 
-**El marco no es el cero de trabajo.** El marco decide cómo se interpreta un
-*movimiento* — `base_link` absoluto, `end_efector` a lo largo de la herramienta —
-y el cero decide cómo se lee una *posición*. Poner el cero no cambia el marco.
+**The frame drop-down shows what the system says is active**, not what was
+requested. If `mode_manager` rejects the change, it goes back to the previous
+one by itself and the reason is in the log: the same rule that governs the rest
+of the window.
 
-**El desplegable de marco enseña lo que el sistema dice que está activo**, no lo
-que se pidió. Si `mode_manager` rechaza el cambio, vuelve solo al que había y el
-motivo está en el registro — la misma regla que gobierna el resto de la ventana.
+The buttons repeat while held, but spaced out: repeating faster than one step
+only throws requests away, because the controller drops those that arrive while
+another one runs.
 
-Los botones se repiten al mantenerlos pulsados, pero espaciados: repetir más
-rápido que un paso sólo tira peticiones al suelo, porque el controlador descarta
-las que llegan mientras otra corre.
+## Goals: a reserved place
 
-## Metas: retiradas para rehacerlas
+The Goals group is an empty box with what it has to offer written inside.
+Reserving the gap keeps everything above from moving when it arrives, and saying
+so keeps anyone from looking for it in another tab.
 
-El grupo se quitó y queda el sitio con lo que tiene que ofrecer escrito dentro.
-Reservar el hueco evita que al llegar mueva todo lo de arriba, y decirlo en voz
-alta evita que alguien lo busque en otra pestaña.
+What goes there: going to a point written in coordinates (with or without
+orientation, by free or straight path) and going to a taught point by its name.
+**The vocabulary exists and is tested** (`move` and `goto` in `input_router`);
+what is pending is how it is asked for, not what is asked for.
 
-Lo que va ahí: ir a un punto escrito en coordenadas —con o sin orientación, por
-camino libre o recto— y ir a un punto enseñado por su nombre. **El vocabulario
-ya existe y está probado** (`move` y `goto` en `input_router`); lo que se rehace
-es cómo se pide, no lo que se pide.
+A detail worth keeping in its design: the orientation boxes follow the tip while
+nobody is using them, and stop moving by themselves as soon as "orient" is
+ticked. That way the box says how the tool is *now*, and asking for a turn is
+correcting a number instead of finding it out.
 
-Un detalle que merece sobrevivir al rediseño: las casillas de orientación seguían
-a la punta mientras nadie las estuviera usando, y dejaban de moverse solas en
-cuanto se marcaba «orientar». Así la casilla decía cómo está la herramienta
-*ahora*, y pedir un giro era corregir un número en vez de averiguarlo.
+## Restarting the layer is not instantaneous
 
-## Reiniciar la capa no es instantáneo
+It takes between twenty and thirty seconds. Measured: the five nodes down at
+six, all of them back at thirty-six. Without company during that wait the
+interface goes silent and there is no telling whether it is working or hung,
+which is when people press the button again.
 
-Tarda entre veinte y treinta segundos. Medido: los cinco nodos caídos a los seis,
-todos de vuelta a los treinta y seis. Sin acompañar esa espera la interfaz se
-queda muda y no hay forma de saber si va o si se colgó, que es cuando la gente
-vuelve a pulsar el botón.
+So a window opens that ticks off the nodes as they come back. **Who to wait for
+is decided by looking at who is alive when pressed**, not with a list written in
+the code: the restart script may change who it brings down, and a copied list
+goes stale silently.
 
-Así que se abre una ventana que va tachando los nodos según vuelven. **A quién
-esperar se decide mirando quién está vivo al pulsar**, no con una lista escrita
-en el código: el guion del reinicio puede cambiar a quién baja, y una lista
-copiada se queda vieja en silencio.
+It closes by itself when all of them are back **and at least one was seen
+going down**. Without that second condition it would close on the first
+heartbeat, before the kill order arrives, and the operator would see a flicker
+instead of a wait. It is the same guard `system_watchdog` keeps so as not to
+raise an alarm for the restart it authorised itself.
 
-Se cierra sola cuando están todos **y además se ha visto caer a alguno**. Sin esa
-segunda condición se cerraría en el primer latido, antes de que la orden de matar
-llegue, y el operador vería un parpadeo en vez de una espera. Es el mismo guardia
-que lleva `system_watchdog` para no levantar una alarma por el reinicio que él
-mismo autorizó.
-
-No es modal, por lo mismo que la burbuja de alarmas: el paro tiene que seguir
-siendo un solo clic mientras se espera.
+It is not modal, for the same reason as the alarm bubble: the stop must stay a
+single click while waiting.
 
 ## Cylindrical and spherical
 
 Frozen: three coordinate systems in every layer triple the cost of each change,
-so this window offers cartesian only, and `input_router` and `motion_controller`
+so this window offers Cartesian only, and `input_router` and `motion_controller`
 refuse the other two.
 
-## El cero máquina, y por qué no es `base_link`
+## Machine zero, and why it is not `base_link`
 
-`base_link` está en el eje de la cintura, **dentro** de la máquina: no es un
-sitio al que el brazo pueda ir, así que medir desde ahí da números que no
-corresponden a nada que se pueda alcanzar ni comprobar.
+`base_link` is on the waist axis, **inside** the machine: it is not a place the
+arm can go, so measuring from there gives numbers that match nothing that can be
+reached or checked.
 
-El **cero máquina** sí: es donde cae la punta con las seis juntas en su cero, se
-llega pulsando HOME, y por eso es el origen del espacio absoluto — igual que en
-una fresadora. En este brazo cae en (344.1, 0.0, 426.2) mm, que sale de la
-cinemática directa con las juntas a cero, no de una lectura con ruido. Es un
-parámetro de `mode_manager`, como `home_position` lo es de `input_router`: una
-propiedad de la máquina. **Si cambia el URDF o el home, hay que volver a
-medirlo.**
+**Machine zero** is: it is where the tip falls with the six joints at their
+zero, it is reached by pressing HOME, and that is why it is the origin of the
+absolute space, as on a milling machine. On this arm it falls at
+(344.1, 0.0, 426.2) mm, which comes from forward kinematics with the joints at
+zero, not from a noisy reading. It is a `mode_manager` parameter, as
+`home_position` is an `input_router` one: a property of the machine. **If the
+URDF or the home changes, it has to be measured again.**
 
-Consecuencia que hubo que arreglar a la vez: **`move` suma el origen del espacio
-activo**. Antes lo ignoraba —el propio mensaje lo decía, «Motion does NOT use
-this yet»— y eso significaba leer en un espacio y escribir en otro. Ahora los
-números se escriben donde se leen, y si el espacio elegido no tiene cero puesto
-se rechaza en vez de caer en absoluto sin decirlo, que es lo que el mensaje
-pedía.
+**`move` adds the origin of the active space**, so numbers are written where
+they are read; if the chosen space has no zero set the request is rejected
+instead of silently falling back to absolute.
 
-## HOME va al origen desde el que estás midiendo
+## HOME goes to the origin you are measuring from
 
-Cuál sea ese origen lo decide el espacio elegido, y las dos formas son distintas
-de verdad, no una variante de la otra:
+Which origin that is depends on the chosen space, and the two forms are really
+different, not a variant of each other:
 
-| espacio | destino | cómo |
+| space | destination | how |
 |---|---|---|
-| absoluto | los ceros de junta | es una **postura**, va en espacio articular |
-| relativo N | el cero marcado en él | es un **punto**, va como meta cartesiana |
+| absolute | the joint zeros | it is a **posture**, in joint space |
+| relative N | the zero marked in it | it is a **point**, as a Cartesian goal |
 
-Con un espacio relativo puesto, la postura de reposo de la máquina no es el sitio
-del que cuelgan los números que se están leyendo, y volver ahí sería irse de la
-pieza.
+With a relative space set, the machine's rest posture is not the place the
+numbers being read hang from, and going there would leave the workpiece.
 
-**Ojo a lo que se pierde.** La versión articular era la única salida de un tope:
-contra un tope el jog cartesiano deja de funcionar —la IK no tiene solución
-vecina, cada incremento se rechaza y el brazo parece congelado sin motivo
-visible— y salir exige un movimiento articular. Con un espacio relativo puesto,
-HOME ya no lo es. La salida sigue existiendo: `joint jN:0` mueve una junta a un
-ángulo, en espacio articular, y está en la pantalla al lado de cada junta. Antes
-de que esa casilla existiera, este cambio habría dejado el terminal como única
-vía.
+**Mind what is given up.** The joint-space form is a way out of a joint limit:
+against a limit Cartesian jog stops working (IK has no neighbouring solution,
+every increment is rejected and the arm looks frozen for no visible reason) and
+getting out needs a joint motion. With a relative space set, HOME is not that.
+The way out still exists: `joint jN:0` moves one joint to an angle, in joint
+space, and it is on the screen next to each joint.
 
-## Varios espacios de trabajo
+## Several workspaces
 
-Como los G54..G59 de una fresadora, más el absoluto. Una pieza se amarra donde
-cabe, no donde la máquina tiene su cero, así que el operador marca un cero en la
-pieza y trabaja en números que puede medir sobre el plano. Con **uno solo** había
-que volver a marcar cada vez que se cambia de pieza o de cara, y quien tiene que
-volver a marcar acaba no marcando.
+Like a milling machine's G54..G59, plus the absolute one. A workpiece is clamped
+where it fits, not where the machine has its zero, so the operator marks a zero
+on the workpiece and works in numbers that can be measured on the drawing. With
+**a single one** it would have to be marked again at every change of workpiece
+or face, and whoever has to mark again ends up not marking.
 
-**El cero se puede marcar por ejes**: `X=0`, `Y=0`, `Z=0` debajo del botón de
-cero entero. Así se amarra una pieza de verdad —se toca una cara con la punta y
-se pone a cero sólo esa coordenada, luego otra cara y otro eje— en vez de obligar
-a colocar la punta en una esquina exacta que a menudo no existe ni se alcanza, y
-de ahí salen los ceros puestos a ojo.
+**The zero can be marked per axis**: `X=0`, `Y=0`, `Z=0` below the whole-zero
+button. That is how a real workpiece is set up (touch a face with the tip and
+zero only that coordinate, then another face and another axis) instead of
+forcing the tip onto an exact corner that often does not exist or cannot be
+reached, which is where eyeballed zeros come from.
 
-Hacen exactamente lo mismo que el botón grande, cada uno sobre su eje. Con una
-excepción que merece saberse: **la primera marca sobre un espacio virgen rellena
-los tres** desde la posición actual. Si sólo se pusiera el eje pedido, los otros
-dos valdrían cero, que no es «sin marcar» sino «marcado en la base» — y la base
-es un sitio al que el brazo no puede ir. A partir de ahí cada botón toca sólo el
-suyo.
+They do exactly what the big button does, each on its axis. With one exception
+worth knowing: **the first mark on a blank space fills all three** from the
+current position. If only the requested axis were set, the other two would be
+zero, which is not "unmarked" but "marked at the base", and the base is a place
+the arm cannot go. From then on each button touches only its own.
 
-**Elegir no es marcar**, y por eso son dos acciones. Elegir es barato y se hace a
-menudo; marcar mueve el origen de todo lo que se lea después, así que no puede
-caer por accidente al cambiar de espacio sólo para mirar. El cero de un espacio
-se pone con PONER CERO, y cae donde esté la punta.
+**Choosing is not marking**, and that is why they are two actions. Choosing is
+cheap and frequent; marking moves the origin of everything read afterwards, so
+it cannot happen by accident when switching space just to look. A space's zero
+is set with SET ZERO, and it lands where the tip is.
 
-**El absoluto no se marca ni se borra**: es el cero de la máquina y está donde
-está. Pedirlo se rechaza diciéndolo, en vez de no hacer nada — no hacer nada en
-silencio deja al operador creyendo que marcó algo.
+**The absolute space is neither marked nor cleared**: it is the machine's zero
+and it is where it is. Asking for it is rejected with a reason, instead of doing
+nothing; doing nothing silently leaves the operator believing something was
+marked.
 
-`mode_manager` guarda los tres y publica **el origen ya elegido**, para que quien
-haga cuentas no tenga que indexar nada; con el absoluto activo son tres ceros,
-que es exactamente lo que hay que restar.
+`mode_manager` keeps the three and publishes **the chosen origin**, so that
+whoever does arithmetic does not have to index anything; with the absolute space
+active it is three zeros, which is exactly what has to be subtracted.
 
-## El modo dura lo que dura el movimiento
+## The mode lasts as long as the motion
 
-`motion_controller` esperaba a que el controlador **admitiera** la trayectoria,
-no a que la terminara: `send_goal_async` se completa casi al instante. El estado
-JOG duraba entonces sólo el *linger*, y volvía a REPOSO con el brazo todavía en
-marcha. Con incrementos de un milímetro no se veía —el movimiento acaba antes que
-el linger— y con uno de cien saltaba a la vista. Ahora espera el resultado, con
-un límite de la duración calculada más un margen: un jog que se quedara agarrado
-bloquearía todos los siguientes, y eso es peor que un cartel que se apague pronto.
+`motion_controller` waits for the trajectory's **result**, not for the
+controller to accept it (`send_goal_async` completes almost at once), so JOG
+lasts as long as the arm is moving. The wait has a limit of the computed
+duration plus a margin: a jog that got stuck would block every following one,
+and that is worse than a banner that turns off early.
 
-Medido: **1.97 s en JOG** para un paso de 100 mm.
+Measured: **1.97 s in JOG** for a 100 mm step.
 
-El jog no lleva la espera posterior que sí lleva la meta. Es un movimiento corto
-y de uno en uno: un cartel de dos segundos detrás de cada incremento chocaría con
-los pasos pequeños, que es como se usa el 90 % del tiempo.
+Jog does not carry the hold that goals carry. It is a short motion, one at a
+time: a two-second banner after every increment would clash with small steps,
+which is how it is used 90 % of the time.
 
-## Llegar es un estado, no un cartel
+## Arriving is a state, not a banner
 
-Al terminar una meta el sistema pasa por `MODE_ARRIVED` un segundo y medio antes
-de volver a REPOSO, y **durante ese rato no autoriza nada**: ni jog, ni metas, ni
-rutas. Por eso es un estado de `mode_manager` y no algo que pinte la ventana — si
-la pantalla dijera «llegó» mientras el sistema sigue aceptando órdenes, estaría
-mintiendo sobre lo único que hace falta saber antes de tocar un botón.
+When a goal ends the system goes through `MODE_ARRIVED` for a second and a half
+before returning to IDLE, and **during that time it authorises nothing**: no
+jog, no goals, no routes. That is why it is a `mode_manager` state and not
+something the window paints: if the screen said "arrived" while the system kept
+accepting orders, it would be lying about the one thing that must be known
+before touching a button.
 
-Existe porque el final de un movimiento y el reposo se confundían: el brazo
-pasaba de MOVIENDO a REPOSO en un cuadro y no había forma de ver que la meta se
-había alcanzado en vez de cancelado. Y de paso impide encadenar un movimiento
-sobre otro sin haber visto terminar el primero.
+It separates the end of a motion from rest: without it the arm would go from
+MOVE to IDLE in one frame and there would be no way to see that the goal was
+reached rather than cancelled. It also prevents chaining one motion on top of
+another without having seen the first one end.
 
-Sólo al terminar **una meta**. Un jog acaba constantemente —cada incremento es
-una actividad que empieza y termina— y ponerlo en cada uno lo dejaría
-parpadeando y bloquearía el paso siguiente.
+Only at the end of **a goal**. A jog ends constantly (each increment is an
+activity that starts and ends) and holding on each one would leave it flickering
+and block the next step.
 
-Los colores del banner van con eso: **ocre** mientras se mueve (cuidado) y
-**azul** al llegar. Todos oscuros a propósito, para que el texto sea siempre
-blanco: uno que obligase a pasar a negro cambiaría el peso del cartel al cambiar
-de estado.
+The banner colours go with that: **ochre** while moving (caution) and **blue**
+on arrival. All dark on purpose, so that the text is always white: one that
+forced switching to black would change the banner's weight when the state
+changes.
 
-## Grados o radianes
+## Degrees or radians
 
-Un botón junto a los pasos, y cambia cómo se leen **y** cómo se escriben los
-ángulos en toda la ventana. Está ahí porque es donde se teclea un ángulo por
-primera vez, que es cuando uno se pregunta en qué unidad está.
+A button next to the steps, and it changes how angles are read **and** typed in
+the whole window. It is there because that is where an angle is typed for the
+first time, which is when one wonders which unit it is in.
 
-Las etiquetas dicen **grad** y **rad**, no «°» y «rad»: dos cosas que hay que
-comparar de un vistazo se comparan mejor si son de la misma clase.
+The labels say **grad** and **rad**, not "°" and "rad": two things to be
+compared at a glance compare better if they are of the same kind.
 
-**Por debajo siempre hay grados.** `input_router` habla en grados —`jog +rx:5`,
-`set_jog_step deg:5`, `joint j3:45`— y la unidad sólo cambia la pantalla.
-Convertir en la frontera significa que el registro, los rechazos y lo que se
-escribiría a mano en la línea de comando siguen diciendo lo mismo pase lo que
-pase. Y el paso angular se guarda en grados, no se reconvierte desde la casilla:
-la ida y vuelta iría acumulando redondeo.
+**Underneath it is always degrees.** `input_router` speaks degrees
+(`jog +rx:5`, `set_jog_step deg:5`, `joint j3:45`) and the unit only changes
+the screen. Converting at the edge means the log, the rejections and what one
+would type by hand on the command line say the same whatever happens. And the
+angular step is kept in degrees, not converted back from the box: the round trip
+would accumulate rounding.
 
-## El menú Extras
+## The Extras menu
 
-Lo que no es conducir el brazo pero se pide desde aquí. Hoy sólo la **ventana de
-Gazebo**, porque el simulador arranca sin ella: la interfaz va maximizada y no
-deja sitio para mirar las dos, y el servidor solo cuesta bastante menos máquina.
+What is not driving the arm but is asked for from here. For now only the
+**Gazebo window**, because the simulator starts without it: the interface runs
+maximised and leaves no room to look at both, and the server alone costs
+noticeably less machine.
 
-Cerrarla **no para la simulación**. Es un cliente; el servidor sigue publicando
-`/joint_states`, que es lo único por lo que el vigilante juzga si el brazo
-contesta — comprobado abriéndola y cerrándola con el sistema en marcha, sin que
-se levantase ninguna alarma. Se puede abrir y cerrar tantas veces como haga
-falta, y sólo se abre una: dos ventanas iguales una encima de la otra no dejan
-claro cuál se está mirando.
+Closing it **does not stop the simulation**. It is a client; the server keeps
+publishing `/joint_states`, which is the only thing the watchdog judges the arm
+by, so opening and closing it with the system running raises no alarm. It can
+be opened and closed as many times as needed, and only one opens: two identical
+windows on top of each other do not make clear which one is being looked at.
 
-## Lo que falta
+## What is missing
 
-Rutas y herramienta, que hoy son marcadores. Y en movimiento, la orientación
-libre del jog: hoy se pide una pose completa a `/compute_ik`, y eso rechaza
-poses que por posición sí serían alcanzables.
+Routes and tool, which are placeholders for now. And in motion, free
+orientation for jog: a full pose is requested from `/compute_ik`, and that
+rejects poses that would be reachable by position.

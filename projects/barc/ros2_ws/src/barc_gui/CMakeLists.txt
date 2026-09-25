@@ -7,12 +7,13 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-# Qt genera codigo para las senales: sin esto, cada clase con Q_OBJECT falla al
-# enlazar con un error que no menciona a Qt.
+# Qt generates code for signals: without this, every class with Q_OBJECT fails
+# to link with an error that does not mention Qt.
 set(CMAKE_AUTOMOC ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rcutils REQUIRED)
 find_package(Qt5 REQUIRED COMPONENTS Widgets)
 find_package(ament_index_cpp REQUIRED)
 find_package(barc_interfaces REQUIRED)
@@ -23,26 +24,26 @@ find_package(tf2_ros REQUIRED)
 find_package(rviz_common REQUIRED)
 find_package(rviz_rendering REQUIRED)
 
-# --- La biblioteca: todo menos el main, para que los tests puedan enlazarla.
-# Las CABECERAS van en la lista a proposito. AUTOMOC empareja `src/x.cpp` con
-# `src/x.hpp`; las nuestras viven en include/barc_gui/, otra ruta, asi que no
-# las miraba y moc no generaba nada. El sintoma es un error de enlace que habla
-# de vtables y de senales sin definir, y no menciona a Qt por ningun lado.
+# The library: everything but main, so that the tests can link it.
+# The HEADERS are in the list on purpose. AUTOMOC pairs `src/x.cpp` with
+# `src/x.hpp`; these live in include/barc_gui/, another path, so without them
+# listed moc generates nothing. The symptom is a link error about vtables and
+# undefined signals that does not mention Qt anywhere.
 add_library(barc_gui_lib
-  src/textos.cpp
-  src/traductor.cpp
-  src/unidades.cpp
-  src/puente.cpp
-  src/paneles.cpp
-  src/paneles_estado.cpp
-  src/pestanas.cpp
-  src/vista.cpp
-  src/ventana.cpp
-  include/barc_gui/puente.hpp
-  include/barc_gui/paneles_estado.hpp
-  include/barc_gui/pestanas.hpp
-  include/barc_gui/vista.hpp
-  include/barc_gui/ventana.hpp
+  src/texts.cpp
+  src/translator.cpp
+  src/units.cpp
+  src/bridge.cpp
+  src/panels.cpp
+  src/status_panels.cpp
+  src/tabs.cpp
+  src/view.cpp
+  src/window.cpp
+  include/barc_gui/bridge.hpp
+  include/barc_gui/status_panels.hpp
+  include/barc_gui/tabs.hpp
+  include/barc_gui/view.hpp
+  include/barc_gui/window.hpp
 )
 target_include_directories(barc_gui_lib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -59,12 +60,14 @@ ament_target_dependencies(barc_gui_lib PUBLIC
 
 add_executable(barc_gui src/main.cpp)
 target_link_libraries(barc_gui barc_gui_lib)
+# main.cpp routes rviz_common's own log through rcutils.
+ament_target_dependencies(barc_gui rcutils)
 
 install(TARGETS barc_gui DESTINATION lib/${PROJECT_NAME})
-# Los iconos son lo unico que este paquete lee en tiempo de ejecucion desde
-# share/: ventana.cpp los busca con get_package_share_directory. La vista 3D no
-# necesita compania -- vista.cpp la arma con createDisplay, no carga ningun
-# .rviz, y por eso aqui no se instala ningun directorio de configuracion.
+# The icons are the only thing this package reads at run time from share/:
+# window.cpp finds them with get_package_share_directory. The 3D view needs
+# nothing else -- view.cpp builds it with createDisplay and loads no .rviz, so
+# no configuration directory is installed here.
 install(DIRECTORY icons DESTINATION share/${PROJECT_NAME} OPTIONAL)
 
 install(TARGETS barc_gui_lib
@@ -76,16 +79,16 @@ install(DIRECTORY include/ DESTINATION include)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_textos test/test_textos.cpp)
-  target_link_libraries(test_textos barc_gui_lib)
+  ament_add_gtest(test_texts test/test_texts.cpp)
+  target_link_libraries(test_texts barc_gui_lib)
 
-  # Esta prueba LEE LAS FUENTES, asi que necesita saber donde estan. Se le pasa
-  # el directorio en vez de copiar los ficheros: una copia se queda vieja, y una
-  # prueba que mira una copia vieja pasa mientras el fallo esta en la de verdad.
-  ament_add_gtest(test_claves test/test_claves.cpp)
-  target_link_libraries(test_claves barc_gui_lib)
-  target_compile_definitions(test_claves PRIVATE
-    DIRECTORIO_FUENTE="${CMAKE_CURRENT_SOURCE_DIR}")
+  # This test READS THE SOURCES, so it needs to know where they are. It gets
+  # the directory instead of a copy of the files: a copy goes stale, and a test
+  # that looks at a stale copy passes while the fault is in the real one.
+  ament_add_gtest(test_keys test/test_keys.cpp)
+  target_link_libraries(test_keys barc_gui_lib)
+  target_compile_definitions(test_keys PRIVATE
+    SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
 ament_export_include_directories(include)

@@ -67,7 +67,7 @@ These six are the ones that travel to the real arm.
 
 | Package | What it is |
 |---------|-----------|
-| `barc_gui` | BARC — the operator interface, in C++. It embeds the RViz 3D view inside its own window, which is what the Python one could not do. Its README is in Spanish. |
+| `barc_gui` | BARC — the operator interface, in C++. It embeds the RViz 3D view inside its own window, which Python bindings cannot do. Its README is in English; `texts.*` and `translator.cpp` carry bilingual comments because the Spanish of the interface lives there. |
 | `gamepad_driver` | The pad and nothing else: axis indices, profiles, arming, how far a thumb has to push. It asks through `input_router` like any other peripheral and holds no privilege a screen does not. |
 | `barc_translator` | Translates the other nodes' text for whoever is displaying it. If it is absent, interfaces show the original wording — that is not a fault and is not alarmed on. |
 
@@ -95,8 +95,8 @@ command, so a forgotten build never turns into a mystery at run time.
 
 Three packages carry tests: `arm_description` (`test_urdf_sync.py`, which
 re-flattens the xacro and diffs it against the checked-in `arm_no_tool.urdf`),
-`mode_manager` (`test_estop_qos.py`) and `barc_gui` (`test_claves.cpp`,
-`test_textos.cpp`). A `colcon test` over the whole workspace exits **5**: the
+`mode_manager` (`test_estop_qos.py`) and `barc_gui` (`test_keys.cpp`,
+`test_texts.cpp`). A `colcon test` over the whole workspace exits **5**: the
 packages with no tests at all report "no tests collected". That return code is
 not a failure of the three suites.
 

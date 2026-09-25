@@ -501,7 +501,8 @@ a terminal:
   for it are thrown away, and the window cannot authenticate against a display
   that plainly exists. `ssh -X` is not a way to run `--gui`.
 - *OpenGL.* `barc_gui` builds an rviz `RenderPanel` inside its own window
-  (`barc_gui/src/vista.cpp:88`), which is OGRE, which needs a GL context; the
+  (`barc_gui/src/view.cpp`, where it builds the `rviz_common::RenderPanel`),
+  which is OGRE, which needs a GL context; the
   Gazebo window opened later from the Extras menu needs one too. A VM or a
   container with no acceleration is where this bites. `glxinfo -B` (from
   `mesa-utils`, not installed by the line above) answers it; a renderer reading
@@ -558,7 +559,7 @@ nodes carry exactly those names; `joint_state_broadcaster` is the name its
 spawner is called with. `--gui` adds `/barc_gui`, `/barc_translator` and
 `/barc_gui_vista` — that third one is the interface's own second node, built by
 its embedded 3D view because `rviz_common::ros_integration::RosNodeAbstraction`
-makes its own node and will not take one already running (`barc_gui/src/vista.cpp:85`),
+makes its own node and will not take one already running (`barc_gui/src/view.cpp`, `RosNodeAbstraction("barc_gui_vista")`),
 so one interface answers to two names. `--mando` adds `/gamepad_driver` and
 `/joy_node`. The two
 `controller_manager spawner` processes exit once they have done their job, so

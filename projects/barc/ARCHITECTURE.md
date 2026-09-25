@@ -301,9 +301,10 @@ returns four lines, one per topic, and every one of them is that topic's own
 `create_publisher` call. No subscription anywhere.
 
 This is a phase, not a fault. The Routes and Tool tabs of `barc_gui` are
-placeholders — `ventana.cpp:418-419` adds two `PestanaVacia` widgets, each
+placeholders — `window.cpp` adds two `EmptyTab` widgets, each
 showing its own title (Rutas / Herramienta) over one grey line saying the space
-is reserved so nothing else moves when the panel arrives (`textos.cpp:318-322`).
+is reserved so nothing else moves when the panel arrives (the `tab_pending` key
+in `texts.cpp`).
 Empty tabs are cheaper than moving tabs: one that arrives late shifts every
 other one out from under an operator who had already learnt where they were.
 The producing side was built first and deliberately: `route_manager` and

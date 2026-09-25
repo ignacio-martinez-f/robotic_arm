@@ -1,0 +1,21 @@
+The program icon.
+
+Variant:  15_real_sombra  (realistic render with a cast shadow)
+Source:   CAD/CAD_Final/STL/logo/iconos/realista/15_real_sombra/
+
+The file names here are NEUTRAL on purpose: they do not carry the variant name.
+Trying another variant means overwriting these files, not editing code or the
+.desktop file. If it changes, update the "Variant" line above and nothing else.
+
+ALL sizes are loaded and Qt picks the right one for each place. Handing it a
+single size and letting it scale blurs the edges of exactly the small ones,
+which are the ones seen most.
+
+The background is transparent and the shadow is semi-transparent pixels, so
+the same file serves the launcher and the menu bar: the shadow blends with
+whatever colour is behind it. On a dark bar it fades out and looks like the
+variant without a shadow, which is a degradation and not a fault.
+
+The taskbar may show the desktop's generic icon even with _NET_WM_ICON set;
+setWindowIcon is still called because it is the correct way and other desktops
+use it; one icon set only.

@@ -1,0 +1,131 @@
+// What the window needs to know, already digested.
+//
+// The bridge does not hand raw ROS messages to the panels: it hands THESE. A
+// panel that received a JointState would have to know that positions come in
+// radians, that `name` and `position` may differ in length, and that they must
+// be matched against /arm_fault to know whether a joint is in trouble. That is
+// the bridge's job; what reaches the panel is already in degrees and paired.
+//
+// REGISTERED AS METATYPES
+//   They travel by signal between threads, so the bridge constructor registers
+//   them as metatypes. Unregistered, Qt drops the call with a warning and the
+//   panel stays still without anything blowing up.
+
+#ifndef BARC_GUI__READINGS_HPP_
+#define BARC_GUI__READINGS_HPP_
+
+#include <cstdint>
+
+#include <QMetaType>
+#include <QString>
+#include <QVector>
+
+namespace barc_gui
+{
+
+/// A joint: where it is and what the arm said about its encoder.
+struct JointReading
+{
+  QString name;
+  double degrees {0.0};
+  /// What the arm reported about THIS joint. `false` does not mean "good": it
+  /// means "nobody has said anything about it", which is all that is known.
+  bool has_fault {false};
+  uint8_t fault {0};
+};
+
+/// A node of the system and its last heartbeat.
+struct NodeReading
+{
+  QString name;
+  uint8_t state {0};
+  QString detail;
+  /// A node that has beaten and stopped stays on the list marked as absent:
+  /// removing it would make it vanish just when it starts to matter.
+  bool alive {false};
+};
+
+/// Where the tip is, read from TF.
+struct TcpReading
+{
+  /// False while the TF buffer fills, and also false if nobody publishes TF.
+  /// Neither is a fault to report: the screen shows dashes and that is enough.
+  bool valid {false};
+  QString reference;
+  double x {0.0}, y {0.0}, z {0.0};        // mm
+  double rx {0.0}, ry {0.0}, rz {0.0};     // degrees
+};
+
+using JointReadings = QVector<JointReading>;
+using NodeReadings = QVector<NodeReading>;
+
+/// One entry of the second row of the link panel: a world, a serial port, an
+/// arm on the network. It is a LinkOption already turned into Qt: what
+/// link_manager found on this computer. It is chosen, not typed, and what goes
+/// back in `connect` is `value`, never `text`.
+struct PortOption
+{
+  QString value;          // what travels in connect
+  QString text;          // what is read
+  bool available {true};
+  QString reason;         // why not, when not
+  int signal_dbm {0};      // the signal the device sees (WiFi); 0 = unknown
+};
+
+/// The port and its phase, as link_manager publishes them on /link_state.
+/**
+ * The screen decides none of this: it paints it. The enums carry the same
+ * names and values as LinkState (PORT_* and PHASE_*), so that converting is
+ * copying and not translating.
+ *
+ * What goes per port (available, reason, options, default_label, help) is
+ * indexed like LinkState.ports: position = port - 1, that is 0 SIM, 1 USB,
+ * 2 WIFI. The three are always there, available or not, so that the ones that
+ * are not can be shown in grey with their reason.
+ */
+struct PortState
+{
+  enum Port : uint8_t {NONE = 0, SIM = 1, USB = 2, WIFI = 3};
+  enum Phase : uint8_t
+  {
+    NO_PORT = 0, CONNECTING = 1, CONNECTED = 2, LINK_LOST = 3,
+    CLOSING = 4, FAILED = 5
+  };
+  static constexpr int kPorts = 3;
+  /// The position of a port in the arrays below, or -1 if it is none.
+  static int index(uint8_t p) {return (p >= SIM && p <= WIFI) ? p - 1 : -1;}
+
+  uint8_t port {NONE};
+  uint8_t phase {NO_PORT};
+  uint8_t attempt {0};
+  /// The M of "attempt N of M": LinkState.max_attempts, the link_manager
+  /// parameter as it is. A number written here would lie the day someone
+  /// changed the parameter.
+  uint8_t max_attempts {0};
+  QString detail;
+  /// What THIS computer can offer for each port, and why not.
+  bool available[kPorts] {false, false, false};
+  QString reason[kPorts];
+  /// The second level. Per port, the options there are, what the default one
+  /// is called, and a help line already written.
+  QVector<PortOption> options[kPorts];
+  QString default_label[kPorts];
+  QString help[kPorts];
+  /// The simulator worlds folder (LinkState.ports[0].folder), which the
+  /// Folder... button opens in the file browser without going through the gate.
+  QString folder;
+  /// The option the current port was opened with, ALREADY RESOLVED by
+  /// link_manager: opened with the default one, it carries its name
+  /// ("arm_world.sdf"), not an empty string. Empty only with no port, or with a
+  /// stack adopted at startup, whose option nobody told link_manager.
+  QString active_option;
+};
+
+}  // namespace barc_gui
+
+Q_DECLARE_METATYPE(barc_gui::JointReadings)
+Q_DECLARE_METATYPE(barc_gui::NodeReadings)
+Q_DECLARE_METATYPE(barc_gui::TcpReading)
+Q_DECLARE_METATYPE(barc_gui::PortState)
+
+#endif  // BARC_GUI__READINGS_HPP_

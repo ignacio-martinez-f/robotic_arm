@@ -1,0 +1,321 @@
+// The window: what the operator sees, and only what the system reported.
+//
+// With bCNC's layout, the interface this project thinks in: one column with
+// the ribbon of contexts on top and, under a rule, the permanent block --
+// estop, event log, command line -- that does not change with the tab and
+// does not move with the scroll.
+//
+// NOTHING IS PAINTED FOR HAVING PRESSED A BUTTON. Every widget is filled from
+// a topic. Pressing sends a request and changes nothing on screen; the screen
+// changes when the system says something changed. It feels less responsive,
+// and it is the difference between a screen and one that can be trusted.
+
+#ifndef BARC_GUI__WINDOW_HPP_
+#define BARC_GUI__WINDOW_HPP_
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFrame>
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMainWindow>
+#include <QMenu>
+#include <QPushButton>
+#include <QStringList>
+#include <QTabWidget>
+#include <QTextEdit>
+#include <QToolButton>
+
+#include "barc_gui/bridge.hpp"
+#include "barc_gui/status_panels.hpp"
+#include "barc_gui/tabs.hpp"
+#include "barc_gui/view.hpp"
+
+namespace barc_gui
+{
+
+/// The typeface of the numbers that are read at a glance.
+/**
+ * Monospaced so the columns do not dance: with a proportional one, a -100.0
+ * and a 99.9 do not end in the same column and the eye has to reread each
+ * line instead of sweeping over them.
+ */
+QFont mono(int point = 9);
+
+/// A label that tells when it is pressed.
+class Clickable : public QLabel
+{
+  Q_OBJECT
+
+public:
+  using QLabel::QLabel;
+
+signals:
+  void pressed();
+
+protected:
+  void mousePressEvent(QMouseEvent * event) override;
+};
+
+/// What the arm is doing and what it will accept.
+/**
+ * The banner is deliberately smaller than the estop button. Both are bands of
+ * colour in the same column, and if they compete for the eye the one that
+ * matters in a hurry loses.
+ */
+class ModePanel : public QGroupBox
+{
+  Q_OBJECT
+
+public:
+  /// `foreign` translates what other nodes write. It comes in as a function
+  /// and not as a pointer to the bridge so the panel cannot talk to ROS: here
+  /// it only paints.
+  /// `compact` leaves ONLY the band of colour: neither the detail nor the
+  /// permissions.
+  /**
+   * That is how it goes in the motion menu, where the question is not "what
+   * is going on" but "can I move now". Repeating there the whole panel of the
+   * status tab would say the same thing twice and take room from the jog.
+   */
+  explicit ModePanel(std::function<QString(const QString &)> foreign,
+    bool compact = false);
+  void refresh(const Bridge::StateMsg & state);
+  void markDisconnected();
+  void retranslate();
+
+signals:
+  /// The banner can be pressed: it leads to the alarm that is blocking motion.
+  void pressed();
+
+private:
+  std::function<QString(const QString &)> foreign_;
+  bool compact_ {false};
+  void draw(const QString & text, const QString & color);
+
+  Clickable * banner_ {nullptr};
+  QLabel * detail_ {nullptr};
+  QLabel * permissions_ {nullptr};
+  bool has_state_ {false};
+  Bridge::StateMsg last_state_;
+};
+
+/// A combo box whose value the mouse wheel does not change.
+/**
+ * Inside a scrolling area, the wheel over a combo box changes ITS value
+ * instead of moving the panel. That changes the reference frame by accident,
+ * and with it the meaning of every number beside it. The event is IGNORED,
+ * not consumed, so it goes up to the area and the panel moves, which is what
+ * was being asked for.
+ *
+ * The same holds for the numeric boxes of the jog, which have the same
+ * problem.
+ */
+class NoWheelCombo : public QComboBox
+{
+  Q_OBJECT
+
+public:
+  using QComboBox::QComboBox;
+
+protected:
+  void wheelEvent(QWheelEvent * event) override;
+};
+
+/// The text box for commands, with history on the arrow keys.
+class CommandLine : public QLineEdit
+{
+  Q_OBJECT
+
+public:
+  CommandLine();
+
+protected:
+  void keyPressEvent(QKeyEvent * event) override;
+
+private:
+  QStringList history_;
+  int index_ {-1};
+  friend class Window;
+};
+
+/// What the system has been saying.
+/**
+ * EVERYTHING IS SHOWN, ALWAYS. No filter: eight lines fit easily in anyone's
+ * memory, the rest scrolls, and a selector left on "errors only" hides
+ * precisely the line that explained the error.
+ *
+ * Two kinds of line, kept apart on purpose: a line from another node arrives
+ * already written and THE ORIGINAL is stored; an own line is stored as key
+ * and arguments. Storing what was shown would leave half the panel in the
+ * previous language after a switch.
+ *
+ * A line from another node is shown through `foreign`, the bridge's translation
+ * cache: the nodes write in English and the operator may be reading Spanish.
+ * The first paint shows the original; when the translation arrives the window
+ * calls `retranslate()` and the panel is painted again.
+ */
+class LogPanel : public QWidget
+{
+  Q_OBJECT
+
+public:
+  explicit LogPanel(std::function<QString(const QString &)> foreign);
+  void addEvent(const Bridge::EventMsg & event);
+  void addOwn(int level, const QString & key,
+    const QString & a1, const QString & a2);
+  void wipe();
+  void retranslate();
+
+private:
+  struct LogLine
+  {
+    int level;
+    QString source;
+    QString text;     // from another node: the original
+    QString key;     // own: the key
+    QString a1, a2;
+  };
+
+  void writeLine(const LogLine & line);
+  void redraw();
+
+  std::function<QString(const QString &)> foreign_;
+  QTextEdit * view_ {nullptr};
+  std::vector<LogLine> lines_;
+};
+
+class Window : public QMainWindow
+{
+  Q_OBJECT
+
+public:
+  explicit Window(Bridge * bridge);
+
+  /// Builds the 3D view. Called AFTER `show()`: the RViz render needs a
+  /// native window, which does not exist until the window is shown.
+  void startView();
+
+  /// Called on the way out by any route, `app.quit()` included.
+  void releaseResources();
+
+public slots:
+  void onState(barc_interfaces::msg::SystemState::ConstSharedPtr state);
+  void onAlarms(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarms);
+  void onJoints(barc_gui::JointReadings joints);
+  void onTcp(barc_gui::TcpReading tcp);
+  void onNodes(barc_gui::NodeReadings nodes);
+  /// A new translation of foreign text arrived: whatever uses it is repainted.
+  void onTranslationsReady();
+  void onFpsChanged(double fps);
+  void onEvent(barc_interfaces::msg::EventLog::ConstSharedPtr event);
+  void onConnectionChanged(bool connected);
+  /// What link_manager publishes on /link_state.
+  void onPort(barc_gui::PortState port);
+  void onOwnLine(int level, QString key, QString a1, QString a2);
+
+protected:
+  void closeEvent(QCloseEvent * event) override;
+
+private:
+  QWidget * buildColumn();
+  QWidget * buildStatusTab();
+  static QWidget * withScroll(QWidget * content);
+  void buildMenus();
+  void retranslate();
+  void updateStatusBar();
+  void changeLanguage(Language language);
+  void estopPressed();
+  bool localCommand(const QString & text);
+  void sendCommand();
+  void launchDetached(const QString & command);
+  void restartLayer();
+  void showAbout();
+  void refreshAlarms();
+  void showAlarms();
+  void showBlockingAlarm();
+  void refreshPosition();
+  void openGazebo();
+  /// Opens the restart companion and notes whom to wait for.
+  void beginRestart(const NodeReadings & before);
+  /// Ticks nodes off as they come back. Closes itself when they are all back.
+  void followRestart(const NodeReadings & now);
+
+  Bridge * bridge_ {nullptr};
+  bool has_state_ {false};
+  /// The published port, for the title: BARC Sim with SIM, BARC with the rest.
+  uint8_t current_port_ {0};
+  /// The last /link_state, and whether any arrived: when /system_state comes
+  /// back it is repainted with it, because link_manager does not republish it.
+  PortState port_;
+  bool has_port_ {false};
+  Bridge::StateMsg last_state_;
+
+  QMenu * m_file_ {nullptr};
+  QMenu * m_language_ {nullptr};
+  QMenu * m_extras_ {nullptr};
+  QMenu * m_help_ {nullptr};
+  QAction * a_gazebo_ {nullptr};
+  /// The strip buttons that open each drop-down menu. Their text is what is
+  /// read on top; the QMenu's title is not shown anywhere.
+  QToolButton * b_file_ {nullptr};
+  QToolButton * b_extras_ {nullptr};
+  QToolButton * b_help_ {nullptr};
+  /// The tabs live in the top bar, not in a row of their own, and they are
+  /// BUTTONS and not menu actions. See buildMenus() for why.
+  std::vector<QToolButton *> contexts_;
+  QAction * a_quit_ {nullptr};
+  QAction * a_about_ {nullptr};
+  QAction * a_language_[kNumLanguages] {nullptr, nullptr};
+
+  QTabWidget * ribbon_ {nullptr};
+  MotionTab * motion_ {nullptr};
+  ModePanel * mode_ {nullptr};
+  AlarmsPanel * alarms_ {nullptr};
+  AlarmDialog * dialog_ {nullptr};
+  LinkPanel * link_ {nullptr};
+  PositionPanel * position_ {nullptr};
+  JointsPanel * joints_ {nullptr};
+  NodesPanel * nodes_ {nullptr};
+  QCheckBox * advanced_ {nullptr};
+  QLabel * corner_ {nullptr};
+  QLabel * fps_ {nullptr};
+
+  // The restart companion. Without it the interface goes silent for twenty to
+  // thirty seconds and there is no way to tell whether the restart is running
+  // or hung, which is when people press the button again.
+  QDialog * dlg_restart_ {nullptr};
+  QLabel * lbl_restart_ {nullptr};
+  QLabel * restart_list_ {nullptr};
+  QStringList expected_;
+  /// Whether anybody has been seen going down. The same guard the watchdog
+  /// uses: without it, the window closes itself on the first heartbeat --
+  /// before the kill order has arrived -- and it looks as if nothing happened.
+  bool restart_began_ {false};
+  qint64 restart_since_ {0};
+
+  // What is seen NOW and what is RAISED are two different lists, and the union
+  // of both has to be painted. See refreshAlarms().
+  std::vector<barc_interfaces::msg::Alarm> conditions_;
+  std::vector<barc_interfaces::msg::Alarm> active_;
+  TcpReading tcp_;
+  QPushButton * b_home_ {nullptr};
+  QPushButton * b_zero_ {nullptr};
+  /// X=0, Y=0, Z=0. The text is not translated -- it is notation, not language.
+  QPushButton * b_zero_axis_[3] {nullptr, nullptr, nullptr};
+  QPushButton * estop_ {nullptr};
+  bool estop_latched_ {false};
+  LogPanel * log_ {nullptr};
+  CommandLine * command_ {nullptr};
+  View * view_ {nullptr};
+};
+
+}  // namespace barc_gui
+
+#endif  // BARC_GUI__WINDOW_HPP_

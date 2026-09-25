@@ -1,0 +1,266 @@
+// The ROS half of the interface, and the only place where the two worlds
+// touch.
+//
+// Qt and rclcpp each have their own thread and neither may reach into the
+// other. Everything that crosses that line goes one of two ways and no other:
+//
+//     ROS  -> Qt    a Qt signal, emitted from the ROS callback
+//     Qt   -> ROS   a request in a queue, drained by a timer
+//
+// Signals are thread safe by construction: Qt queues them on the GUI thread.
+// The queue in the other direction exists for the same reason in reverse --
+// EVERY rclcpp call happens on the executor thread, never on the Qt one.
+// Calling rclcpp from Qt seems to work and then stalls the node under load.
+//
+// CROSS-THREAD SIGNALS NEED THEIR TYPES REGISTERED
+//   A signal that crosses threads needs its type registered with
+//   `qRegisterMetaType`, or Qt drops the call with a runtime warning and the
+//   panel stands still without anything blowing up. They are registered in
+//   the constructor.
+//
+// IT REPORTS WHAT THE SYSTEM SAYS, NOT WHAT IT ASKED FOR
+//   `ui_action` answers "dispatched", not "done": the calls behind it are not
+//   awaited, so a success means the request went out. A screen that took that
+//   as confirmation would show a route running that was rejected or -- the
+//   dangerous one -- would say STOPPED for having sent a stop that never
+//   arrived.
+//
+// ONE CONNECTION IS ONE SESSION
+//   This interface is not restarted with the port, and it keeps things that
+//   depend on the port's time: the TF buffer, the last joints, the last arm
+//   fault. A new port is a new clock underneath it, and without clearing them
+//   the TCP position would stay at the previous session's pose until the new
+//   clock caught up with the old one. So when `session` in /link_state
+//   changes, the three are cleared and `sessionStarted` is emitted, which the
+//   view uses for RViz's `resetTime()`. What is a decision (stop, mode, zeros,
+//   tool) does not live here: it lives in nodes that are not restarted
+//   either, precisely so that it survives.
+//
+//   Outside CONNECTED, the joints and the TCP show dashes as well: whatever
+//   was held belongs to an arm nobody is talking to, and showing it as valid
+//   would be a lie. It is also cleared on leaving CONNECTED, so nothing stale
+//   is kept even for an instant. This was chosen over expiring the joints
+//   after a second without /joint_states: expiry does not cover the TCP (TF
+//   does not expire by itself, a lookup at time 0 returns whatever it has)
+//   and, on Close, Gazebo keeps publishing until the stack comes down, so for
+//   a few seconds expiry would show live-looking numbers from a port that is
+//   already closing.
+
+#ifndef BARC_GUI__BRIDGE_HPP_
+#define BARC_GUI__BRIDGE_HPP_
+
+#include <atomic>
+#include <deque>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+
+#include <QObject>
+#include <QString>
+
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
+#include <tf2_ros/buffer.h>
+#include <tf2_ros/transform_listener.h>
+
+#include <barc_interfaces/msg/active_alarms.hpp>
+#include <barc_interfaces/msg/arm_fault.hpp>
+#include <barc_interfaces/msg/event_log.hpp>
+#include <barc_interfaces/msg/heartbeat.hpp>
+#include <barc_interfaces/msg/link_state.hpp>
+#include <barc_interfaces/msg/system_state.hpp>
+#include <barc_interfaces/srv/translate.hpp>
+#include <barc_interfaces/srv/trigger_action.hpp>
+
+#include "barc_gui/readings.hpp"
+#include "barc_gui/texts.hpp"
+
+namespace barc_gui
+{
+
+class Bridge : public QObject
+{
+  Q_OBJECT
+
+public:
+  using StateMsg = barc_interfaces::msg::SystemState;
+  using EventMsg = barc_interfaces::msg::EventLog;
+  using AlarmsMsg = barc_interfaces::msg::ActiveAlarms;
+
+  explicit Bridge(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+
+  rclcpp::Node::SharedPtr node() {return node_;}
+
+  /// Ask for something. Called from the Qt thread, run on the ROS one.
+  /**
+   * Returns nothing on purpose. There is no answer to show: a rejection
+   * reaches the operator through the log, and a success shows because the
+   * state changes.
+   */
+  void request(const QString & action, const QString & argument = QString());
+
+  /// How `original` is shown in the current language.
+  /**
+   * Called from the Qt thread while painting, so it does NOT talk to ROS: it
+   * looks in the cache and, on a miss, notes the phrase and returns the
+   * original. When the translation arrives `translationsReady` is emitted and
+   * whoever paints paints again. Waiting here would freeze the window every
+   * time the system said something new.
+   */
+  QString text(const QString & original);
+
+  /// The language foreign text is translated into from now on.
+  void setLanguage(Language language);
+
+  /// How long since the last state, or negative if none ever arrived.
+  double secondsSinceState() const;
+
+  QString armNetwork() const {return network_;}
+  /// The last thing link_manager published on /link_state, converted to Qt.
+  PortState port() const;
+  /// Opens the simulator's worlds folder in the file manager.
+  /**
+   * The only thing in the link panel that does NOT go through the door:
+   * opening a folder is a desktop matter, not an arm one. The path is not
+   * written here: it is the one link_manager publishes in the simulator
+   * entry.
+   */
+  void openWorldsFolder();
+  /// The frame everything is measured from, which is also the 3D view's.
+  std::string baseFrame() const {return base_frame_;}
+  /// The tip frame: where the tool triad is drawn.
+  std::string tcpFrame() const {return tcp_frame_;}
+  QString stopCommand() const {return stop_;}
+  QString restartCommand() const {return restart_;}
+  /// How the simulator window is opened. Empty: not offered.
+  QString gazeboCommand() const {return gazebo_;}
+  /// The jog steps on offer. They come by parameter because they depend on
+  /// the machine -- each joint's reduction and the microstepping -- and not
+  /// on this window.
+  std::vector<double> linearSteps() const {return steps_mm_;}
+  std::vector<double> angularSteps() const {return steps_deg_;}
+  Language initialLanguage() const {return initial_language_;}
+
+  /// Whether any state ever arrived. Tells "nobody has spoken yet" from
+  /// "spoke and went quiet": the bar says different things, and they are.
+  bool everConnected() const {return ever_connected_;}
+
+signals:
+  void stateReceived(barc_interfaces::msg::SystemState::ConstSharedPtr state);
+  void eventReceived(barc_interfaces::msg::EventLog::ConstSharedPtr event);
+  /// Emitted when nothing has been heard for a while. The window has to be
+  /// able to say "I do not know": showing IDLE because no state arrived would
+  /// be the screen inventing the most reassuring answer it has.
+  void connectionChanged(bool connected);
+  /// A line of the interface's own, with a KEY and arguments instead of
+  /// text, so it can be written again when the language changes.
+  void ownLine(int level, QString key, QString arg1, QString arg2);
+  void alarmsChanged(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarms);
+  void jointsChanged(barc_gui::JointReadings joints);
+  void tcpChanged(barc_gui::TcpReading tcp);
+  void nodesChanged(barc_gui::NodeReadings nodes);
+  /// A new translation arrived: whoever paints foreign text paints again.
+  void translationsReady();
+  /// /link_state changed: how the arm is being reached and how it is going.
+  void portChanged(barc_gui::PortState port);
+  /// `session` changed in /link_state: a new session starts. It goes out
+  /// BEFORE the `portChanged` of the same message, and both travel through
+  /// the Qt queue, so a listener to both sees the session first and then the
+  /// phase: the view does its `resetTime()` before turning the model back on.
+  void sessionStarted();
+
+private:
+  static PortState convertPort(const barc_interfaces::msg::LinkState & msg);
+  void onPort(const barc_interfaces::msg::LinkState & msg);
+  /// Forgets what depends on the port's time: TF, joints and fault.
+  void clearReadings();
+  void onState(StateMsg::ConstSharedPtr msg);
+  void onEvent(EventMsg::ConstSharedPtr msg);
+  void watchConnection();
+  void drainQueue();
+  void emitReadings();
+  void flushTranslations();
+  JointReadings jointReadings() const;
+  NodeReadings nodeReadings() const;
+  TcpReading tcpReading() const;
+  void localLine(int level, const std::string & key,
+    const QString & a1 = QString(), const QString & a2 = QString());
+  double now() const;
+
+  rclcpp::Node::SharedPtr node_;
+  rclcpp::Subscription<StateMsg>::SharedPtr sub_state_;
+  rclcpp::Subscription<EventMsg>::SharedPtr sub_event_;
+  rclcpp::Subscription<AlarmsMsg>::SharedPtr sub_alarms_;
+  rclcpp::Subscription<barc_interfaces::msg::ArmFault>::SharedPtr sub_fault_;
+  rclcpp::Subscription<barc_interfaces::msg::Heartbeat>::SharedPtr sub_heartbeat_;
+  rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joints_;
+  rclcpp::Subscription<barc_interfaces::msg::LinkState>::SharedPtr sub_link_;
+  // Arrives on the ROS thread and is read from the Qt one (the folder, on a
+  // click).
+  mutable std::mutex port_mutex_;
+  PortState port_;
+  // The session and phase of the last /link_state. Only touched on the ROS
+  // thread (the callback and the readings timer run on the same executor),
+  // so they carry no lock. They start at "no session" and NO_PORT, like
+  // mode_manager: without /link_state nothing is known about the arm to show.
+  uint32_t session_ {0};
+  uint8_t phase_ {PortState::NO_PORT};
+  rclcpp::Client<barc_interfaces::srv::Translate>::SharedPtr cli_translate_;
+  rclcpp::TimerBase::SharedPtr readings_timer_;
+  rclcpp::TimerBase::SharedPtr translations_timer_;
+
+  // TF is read, not computed: the number on screen comes from the same
+  // transform the planner uses, and the two cannot disagree about where the
+  // arm is.
+  std::shared_ptr<tf2_ros::Buffer> tf_;
+  std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
+  std::string base_frame_;
+  std::string tcp_frame_;
+
+  sensor_msgs::msg::JointState::ConstSharedPtr joints_;
+  barc_interfaces::msg::ArmFault::ConstSharedPtr arm_fault_;
+  struct NodeHeartbeat {double seen; uint8_t state; QString detail;};
+  std::map<QString, NodeHeartbeat> heartbeats_;
+  double heartbeat_timeout_ {5.0};
+
+  // The cache is keyed by (text, language): the same phrase in two languages
+  // is two entries, and switching language does not invalidate what was
+  // already translated into the other.
+  mutable std::mutex translation_mutex_;
+  std::map<std::pair<QString, Language>, QString> translations_;
+  std::set<QString> to_translate_;
+  bool translating_ {false};
+  Language language_ {Language::ES};
+  rclcpp::Client<barc_interfaces::srv::TriggerAction>::SharedPtr cli_action_;
+  rclcpp::TimerBase::SharedPtr queue_timer_;
+  rclcpp::TimerBase::SharedPtr connection_timer_;
+
+  std::mutex queue_mutex_;
+  std::deque<std::pair<QString, QString>> queue_;
+
+  bool connected_ {false};
+  // These two are written by the ROS thread (onState) and read by the Qt one
+  // (secondsSinceState, everConnected) once per reading. Without atomic they
+  // would be a data race: on x86 it does not show, but it is undefined
+  // behaviour. connected_ does not need it: only the executor touches it.
+  std::atomic<bool> ever_connected_ {false};
+  std::atomic<double> last_state_time_ {0.0};
+  double state_timeout_ {3.0};
+
+  QString network_;
+  QString stop_;
+  QString restart_;
+  QString gazebo_;
+  std::vector<double> steps_mm_;
+  std::vector<double> steps_deg_;
+  Language initial_language_ {Language::ES};
+};
+
+}  // namespace barc_gui
+
+Q_DECLARE_METATYPE(barc_interfaces::msg::SystemState::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::EventLog::ConstSharedPtr)
+
+#endif  // BARC_GUI__BRIDGE_HPP_

@@ -1,18 +1,3 @@
-// Arranca Qt, arranca ROS, y los mantiene separados.
-//
-// El executor corre en su propio hilo y Qt se queda con el principal, porque Qt
-// insiste en el principal y a rclcpp le da igual. Todo lo que cruza va por el
-// puente; aqui no se hace trabajo de nadie.
-//
-// El log de RViz va por el de ROS (E-12 de la auditoria del selector). Sin
-// manejadores propios, rviz_common escribe TODO por la salida estandar, debug
-// incluido: 53 lineas "[rviz_common:debug] Load pixmap ..." en cada arranque,
-// que acababan en el log de los nodos. Con los manejadores hacia rcutils, bajo
-// el logger "barc_gui.rviz", el debug lo filtra el nivel de ROS (INFO por
-// defecto; se ve con --log-level barc_gui.rviz:=debug) y lo demas sale como
-// una linea mas de ROS, con su nivel y su hora. Es lo que hace rviz2 con el
-// suyo.
-
 #include <string>
 #include <thread>
 
@@ -24,90 +9,103 @@
 #include <rcutils/logging.h>
 #include <rviz_common/logging.hpp>
 
-#include "barc_gui/puente.hpp"
-#include "barc_gui/ventana.hpp"
+#include "barc_gui/bridge.hpp"
+#include "barc_gui/window.hpp"
+
+// RViz's log goes through ROS's. Without handlers of its own, rviz_common
+// writes EVERYTHING to standard output, debug included: 53 lines of
+// "[rviz_common:debug] Load pixmap ..." on every start, which end up in the
+// nodes' log. With the handlers pointed at rcutils, under the logger
+// "barc_gui.rviz", debug is filtered by the ROS level (INFO by default; shown
+// with --log-level barc_gui.rviz:=debug) and the rest comes out as one more
+// ROS line, with its level and its time. It is what rviz2 does with its own.
 
 namespace
 {
 
 constexpr const char * LOGGER_RVIZ = "barc_gui.rviz";
 
-// Un manejador de rviz_common que escribe en rcutils con el nivel dado,
-// conservando el fichero y la linea de RViz, no los de aqui. El nivel se
-// mira aqui, como hacen las macros RCLCPP_*: sin eso, todo el debug se
-// formatearia para nada.
-rviz_common::LoggingHandler haciaRos(int nivel)
+// An rviz_common handler that writes to rcutils at the given level, keeping
+// RViz's file and line, not the ones here. The level is checked here, as the
+// RCLCPP_* macros do: without that, all the debug would be formatted for
+// nothing.
+rviz_common::LoggingHandler toRos(int level)
 {
-  return [nivel](const std::string & mensaje, const std::string & fichero, size_t linea) {
-           if (!rcutils_logging_logger_is_enabled_for(LOGGER_RVIZ, nivel)) {
+  return [level](const std::string & message, const std::string & file, size_t line) {
+           if (!rcutils_logging_logger_is_enabled_for(LOGGER_RVIZ, level)) {
              return;
            }
-           rcutils_log_location_t donde = {"", fichero.c_str(), linea};
-           rcutils_log(&donde, nivel, LOGGER_RVIZ, "%s", mensaje.c_str());
+           rcutils_log_location_t where = {"", file.c_str(), line};
+           rcutils_log(&where, level, LOGGER_RVIZ, "%s", message.c_str());
          };
 }
 
 }  // namespace
 
+// Starts Qt, starts ROS, and keeps them apart.
+//
+// The executor runs in its own thread and Qt keeps the main one, because Qt
+// insists on the main thread and rclcpp does not care. Everything that crosses
+// goes through the bridge; no work of anybody else's is done here.
 int main(int argc, char ** argv)
 {
-  // NO se toca QT_XCB_GL_INTEGRATION. Ponerlo en "none" hacia falta mientras se
-  // probaba a empotrar un servidor X anidado, y ahora seria justo lo contrario
-  // de lo que conviene: la vista 3D dibuja con OpenGL a traves de Ogre, y
-  // quitarle a Qt el visual de GLX la deja pintando por software.
+  // QT_XCB_GL_INTEGRATION is left alone. Setting it to "none" would take the
+  // GLX visual away from Qt, and the 3D view draws with OpenGL through Ogre:
+  // without GLX it falls back to software rendering.
   QApplication app(argc, argv);
   rclcpp::init(argc, argv);
-  // Antes de montar nada de RViz: sus primeras lineas salen al crear la vista.
-  // Y tambien hacia rviz_rendering, que tiene su propio juego de manejadores.
+  // Before anything of RViz is built: its first lines come out when the view
+  // is created. And also towards rviz_rendering, which has its own set of
+  // handlers.
   rviz_common::set_logging_handlers(
-    haciaRos(RCUTILS_LOG_SEVERITY_DEBUG), haciaRos(RCUTILS_LOG_SEVERITY_INFO),
-    haciaRos(RCUTILS_LOG_SEVERITY_WARN), haciaRos(RCUTILS_LOG_SEVERITY_ERROR));
+    toRos(RCUTILS_LOG_SEVERITY_DEBUG), toRos(RCUTILS_LOG_SEVERITY_INFO),
+    toRos(RCUTILS_LOG_SEVERITY_WARN), toRos(RCUTILS_LOG_SEVERITY_ERROR));
   rviz_common::install_rviz_rendering_log_handlers();
 
-  auto * puente = new barc_gui::Puente();
+  auto * bridge = new barc_gui::Bridge();
 
-  auto ventana = std::make_unique<barc_gui::Ventana>(puente);
-  // Maximizada. Con la vista 3D dentro, la ventana ES el puesto de trabajo, y
-  // dejarla a media pantalla obliga a agrandarla cada vez que se abre.
-  ventana->showMaximized();
-  // Despues del show(), nunca antes: el render de RViz necesita una ventana
-  // nativa de verdad, y hasta que no se ensena no la hay.
-  ventana->arrancarVista();
-  // Y se vuelve a pedir maximizada UNA VEZ EL BUCLE ESTA EN MARCHA. Montar el
-  // render de RViz crea una ventana nativa, y con ella el gestor de ventanas
-  // recalcula la geometria y se queda con la de `resize()` -- 1180x780 en una
-  // pantalla de 1920. Pedirlo otra vez en la misma linea no sirve: el gestor
-  // todavia no ha contestado. Con un disparo a cero se pide cuando ya lo hizo.
+  auto win = std::make_unique<barc_gui::Window>(bridge);
+  // Maximized. With the 3D view inside, the window IS the workstation, and
+  // leaving it at half the screen means enlarging it every time it opens.
+  win->showMaximized();
+  // After show(), never before: the RViz render needs a real native window,
+  // and until the window is shown there is none.
+  win->startView();
+  // And maximized is asked for again ONCE THE EVENT LOOP IS RUNNING. Building
+  // the RViz render creates a native window, and with it the window manager
+  // recomputes the geometry and keeps the one from `resize()` -- 1180x780 on a
+  // 1920 screen. Asking again on the next line does not help: the window
+  // manager has not answered yet. A zero-delay shot asks once it has.
   //
-  // Y hay que LIMPIAR el estado antes de volver a pedirlo: Qt se guarda que ya
-  // esta maximizada por la primera llamada, asi que la segunda no hace nada y
-  // la ventana se queda con la geometria de `resize()`. Se comprobo mirando
-  // _NET_WM_STATE de la ventana: no llevaba MAXIMIZED por ningun lado.
-  auto * v = ventana.get();
+  // And the state has to be CLEARED before asking again: Qt remembers it is
+  // already maximized from the first call, so the second does nothing and the
+  // window keeps the geometry from `resize()`. Checked by reading the window's
+  // _NET_WM_STATE: it carried no MAXIMIZED at all.
+  auto * v = win.get();
   QTimer::singleShot(0, v, [v]() {
       v->setWindowState(v->windowState() & ~Qt::WindowMaximized);
       v->showMaximized();
     });
 
-  // Se sueltan los recursos salga la ventana por donde salga: closeEvent cubre
-  // la X y Archivo -> Salir, pero no `app.quit()`.
+  // Resources are released whichever way the window goes: closeEvent covers
+  // the X and File -> Quit, but not `app.quit()`.
   QObject::connect(&app, &QApplication::aboutToQuit,
-    [&ventana]() {ventana->soltarRecursos();});
+    [&win]() {win->releaseResources();});
 
   rclcpp::executors::SingleThreadedExecutor executor;
-  executor.add_node(puente->nodo());
-  std::thread hilo([&executor]() {executor.spin();});
+  executor.add_node(bridge->node());
+  std::thread spin_thread([&executor]() {executor.spin();});
 
-  const int codigo = app.exec();
+  const int code = app.exec();
 
-  // Parar el executor ANTES de soltar el nodo: al reves, un callback en vuelo
-  // toca un nodo que ya no existe y el proceso muere en el cierre, que es una
-  // forma fea de terminar bien.
+  // Stop the executor BEFORE releasing the node: the other way round, a
+  // callback in flight touches a destroyed node and the process dies on
+  // shutdown, which is an ugly way to finish well.
   executor.cancel();
-  if (hilo.joinable()) {
-    hilo.join();
+  if (spin_thread.joinable()) {
+    spin_thread.join();
   }
-  delete puente;
+  delete bridge;
   rclcpp::shutdown();
-  return codigo;
+  return code;
 }

@@ -1,0 +1,1100 @@
+#include "barc_gui/window.hpp"
+
+#include <QActionGroup>
+#include <QApplication>
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QDateTime>
+#include <QDialog>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPainter>
+#include <QProcess>
+#include <QScrollArea>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QTabBar>
+#include <QToolBar>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <ament_index_cpp/get_package_share_directory.hpp>
+
+namespace barc_gui
+{
+
+namespace
+{
+constexpr int kMenuIconHeight = 18;
+
+// Slack for the column, shared between both sides.
+//
+// The width comes from the sizeHint, and a sizeHint is what a widget SAYS it
+// needs. Between saying it and painting it there is room for a font other than
+// the one here, a translation longer than the measured one -- English and
+// Spanish do not take the same room and the window switches language live --
+// or a vertical scroll bar that appears as the content grows and eats its own
+// width. Any of the three leaves the column a hair short, and a hair short
+// looks as bad as fifty pixels short.
+constexpr int kColumnSlack = 26;
+
+/// The side column: whatever its content asks for, plus the slack.
+/**
+ * Added in the sizeHint and not as a layout margin on purpose. As a margin it
+ * would be twenty-six pixels of visible gap around the panels; here the extra
+ * width goes INSIDE the tab, which is where it is needed, and the stretches
+ * each grid already has share it out.
+ *
+ * Also in minimumSizeHint: if it were only in the sizeHint, the splitter could
+ * shrink the column below it and bring the problem back.
+ */
+class Column : public QWidget
+{
+public:
+  using QWidget::QWidget;
+
+  QSize sizeHint() const override
+  {
+    QSize s = QWidget::sizeHint();
+    s.setWidth(s.width() + kColumnSlack);
+    return s;
+  }
+
+  QSize minimumSizeHint() const override
+  {
+    QSize s = QWidget::minimumSizeHint();
+    s.setWidth(s.width() + kColumnSlack);
+    return s;
+  }
+};
+
+/// The edge of the page: a one-pixel rule that breaks under the current tab.
+/**
+ * Drawn BY HAND because a style sheet cannot produce it. Two routes fail, so
+ * they are not worth trying again:
+ *
+ *   - `border-bottom` on the QToolBar plus a negative `margin-bottom` on the
+ *     checked button, so it covers the rule. The bar IGNORES the negative
+ *     margin: measured on a screenshot, the button still ends three pixels
+ *     above the rule.
+ *   - one `border-bottom` per button, so that together they form the rule. It
+ *     leaves the line in pieces: it breaks in the gap between buttons and does
+ *     not reach the right edge of the window, where there are no buttons.
+ *
+ * Painting it is four lines and does not depend on the desktop style.
+ */
+class PageRule : public QWidget
+{
+public:
+  PageRule(const std::vector<QToolButton *> & buttons, QWidget * parent)
+  : QWidget(parent), buttons_(buttons)
+  {
+    setFixedHeight(1);
+  }
+
+protected:
+  void paintEvent(QPaintEvent *) override
+  {
+    QPainter painter(this);
+    painter.fillRect(rect(), QColor(0, 0, 0));
+    for (auto * b : buttons_) {
+      if (!b->isChecked()) {
+        continue;
+      }
+      // The gap goes between the side borders of the tab, not over them: if
+      // they were eaten, the tab would be open at the sides and would stop
+      // reading as a tab.
+      const int x = b->mapTo(window(), QPoint(0, 0)).x()
+        - mapTo(window(), QPoint(0, 0)).x();
+      painter.fillRect(x + 1, 0, b->width() - 2, 1, palette().window());
+    }
+  }
+
+private:
+  std::vector<QToolButton *> buttons_;
+};
+
+/// A set of the package's icons, in every size there is.
+/**
+ * ALL of them are loaded and Qt picks the right one for each place. Giving it
+ * a single one and letting it scale smears the edges precisely on the small
+ * ones, which are the most looked at. If they are missing, an empty icon comes
+ * back: going without an icon is cosmetic, and an interface that does not
+ * start because of it would be far worse.
+ */
+QIcon programIcon()
+{
+  QIcon icon;
+  try {
+    const std::string folder =
+      ament_index_cpp::get_package_share_directory("barc_gui") + "/icons/";
+    for (int px : {16, 32, 48, 64, 128, 256, 512}) {
+      const QString path =
+        QString::fromStdString(folder) + QStringLiteral("brazo6dof_%1.png").arg(px);
+      if (QFile::exists(path)) {
+        icon.addFile(path, QSize(px, px));
+      }
+    }
+  } catch (const std::exception &) {
+    // No installed package: carry on without an icon.
+  }
+  return icon;
+}
+}  // namespace
+
+Window::Window(Bridge * bridge)
+: bridge_(bridge)
+{
+  // Set even though some desktops ignore it -- the taskbar keeps showing Qt's
+  // generic icon -- because it is the proper way to say which icon belongs to
+  // the window, and other desktops do use it. What is NOT done is chase it
+  // with more icon variants.
+  setWindowIcon(programIcon());
+
+  // Before building anything: widgets ask for their text when they are born.
+  t().change(bridge_->initialLanguage());
+
+  resize(1180, 780);
+  buildMenus();
+
+  auto * splitter = new QSplitter(Qt::Horizontal);
+  splitter->addWidget(buildColumn());
+
+  // The fixed frame of the view is the same one the tip is measured from: two
+  // different frames would have the number and the drawing talk about
+  // different origins without anything announcing it.
+  view_ = new View(bridge_->baseFrame(), bridge_->tcpFrame());
+  splitter->addWidget(view_);
+
+  // NO setSizes. The split comes from what each side asks for: the column
+  // stays at its sizeHint -- it is Fixed horizontally, so it does not stretch
+  // -- and the 3D view takes everything else through the stretch factor.
+  // Giving the column a starting width here would be a hand-written number,
+  // and it would lie as soon as a tab grew.
+  splitter->setStretchFactor(1, 1);
+  setCentralWidget(splitter);
+
+  connect(bridge_, &Bridge::stateReceived, this, &Window::onState);
+  connect(bridge_, &Bridge::eventReceived, this, &Window::onEvent);
+  connect(bridge_, &Bridge::connectionChanged, this, &Window::onConnectionChanged);
+  connect(bridge_, &Bridge::ownLine, this, &Window::onOwnLine);
+  connect(bridge_, &Bridge::alarmsChanged, this, &Window::onAlarms);
+  connect(bridge_, &Bridge::jointsChanged, this, &Window::onJoints);
+  connect(bridge_, &Bridge::tcpChanged, this, &Window::onTcp);
+  connect(bridge_, &Bridge::nodesChanged, this, &Window::onNodes);
+  connect(bridge_, &Bridge::translationsReady, this, &Window::onTranslationsReady);
+  connect(bridge_, &Bridge::portChanged, this, &Window::onPort);
+  // With no port connected there is no /robot_description to draw, and a
+  // black viewer with no explanation looks broken: the view says so itself.
+  connect(bridge_, &Bridge::portChanged, view_, &View::onPort);
+  // Each connection is a session: RViz resets its time. Through Qt's queue on
+  // purpose, like the connection step, so both arrive in the order Bridge
+  // emits them: first the session, then the step that turns the model on.
+  // resetTime() belongs to RViz and is only called on the Qt thread.
+  connect(bridge_, &Bridge::sessionStarted, view_, &View::onSessionStarted,
+    Qt::QueuedConnection);
+
+  // The alarm bubble is built now, even though it is not shown: creating it
+  // on the click would make it appear late precisely when time is short.
+  dialog_ = new AlarmDialog(this, bridge_, !bridge_->restartCommand().isEmpty());
+  connect(dialog_, &AlarmDialog::clearRequested, this,
+    [this]() {bridge_->request(QStringLiteral("clear_alarm"));});
+  connect(dialog_, &AlarmDialog::restartRequested, this, &Window::restartLayer);
+
+  // The corner repeats the position so it is in sight with any tab open, not
+  // only with the status one.
+  corner_ = new QLabel();
+  corner_->setFont(mono(9));
+  statusBar()->addPermanentWidget(corner_);
+
+  // At the far right, and the same colour as the coordinates beside it: in
+  // grey it could not be read. It shows when the view stalls, which is exactly
+  // when one wonders whether the arm stopped or only the drawing did.
+  fps_ = new QLabel();
+  fps_->setFont(mono(9));
+  statusBar()->addPermanentWidget(fps_);
+  connect(view_, &View::fpsChanged, this, &Window::onFpsChanged);
+
+  retranslate();
+}
+
+// ------------------------------------------------------------------ menus
+void Window::buildMenus()
+{
+  // ONE single strip on top with everything: the icon, the drop-down menus and
+  // the tabs.
+  //
+  // It is a QToolBar and not the menu bar. Two alternatives do not work, in
+  // case someone tries them again:
+  //
+  //   1. A checkable QAction in QMenuBar. Qt's style sheet does NOT accept
+  //      `:checked` on `QMenuBar::item` -- only `:selected` and `:pressed` --
+  //      so the check shows while the mouse is over it and goes out on
+  //      release, whatever one does with the style.
+  //   2. A QToolButton inside a QWidgetAction added to QMenuBar. It takes its
+  //      room and IS NOT PAINTED: the bar is left with a blank gap between
+  //      File and Extras.
+  //
+  // A QToolBar is made to carry QToolButton, honours `:checked` and gives
+  // exactly the strip wanted. The drop-down menus are still QMenu; the only
+  // thing that changes is who opens them.
+  auto * bar = new QToolBar(this);
+  bar->setObjectName(QStringLiteral("top_bar"));
+  bar->setMovable(false);
+  bar->setFloatable(false);
+  bar->setToolButtonStyle(Qt::ToolButtonTextOnly);
+  bar->setStyleSheet(QStringLiteral(
+      "QToolBar { border: none; spacing: 2px; padding: 3px 2px 0px 2px; }"
+      "QToolButton { padding: 5px 10px; border: 1px solid transparent;"
+      "  border-radius: 3px; background: transparent; }"
+      "QToolButton:hover { background: #e2e2e2; }"
+      // The checked one BREAKS that rule. Its bottom side is not missing: it
+      // is painted in the background colour and reaches one pixel further
+      // down -- the negative margin -- to cover the page edge right where it
+      // sits. That way the tab and the panel are one continuous surface and
+      // the others stay behind, which is what a folder tab does.
+      //
+      // Painting the background instead of leaving the side transparent
+      // matters: with transparent, the black rule would show underneath and
+      // the continuity would break exactly where it has to be whole.
+      "QToolButton:checked { background: palette(window);"
+      "  border: 1px solid #000000; border-bottom-color: palette(window);"
+      "  border-top-left-radius: 4px; border-top-right-radius: 4px;"
+      "  border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; }"
+      "QToolButton:checked:hover { background: palette(window); }"
+      "QToolButton::menu-indicator { image: none; }"));
+  // The strip is the bar PLUS the rule, stuck together with no spacing, placed
+  // where the menu bar would go. That way the rule sits right under the
+  // buttons and the tab can break it.
+  auto * strip = new QWidget();
+  auto * strip_col = new QVBoxLayout(strip);
+  strip_col->setContentsMargins(0, 0, 0, 0);
+  strip_col->setSpacing(0);
+  strip_col->addWidget(bar);
+  setMenuWidget(strip);
+
+  // The icon, at the far left and in the same row. The name is not repeated:
+  // the title bar already carries it.
+  auto * mark = new QLabel();
+  mark->setContentsMargins(6, 0, 8, 0);
+  const QPixmap pm = programIcon().pixmap(QSize(kMenuIconHeight, kMenuIconHeight));
+  if (!pm.isNull()) {
+    mark->setPixmap(pm);
+  }
+  bar->addWidget(mark);
+
+  // A drop-down menu of the strip: from outside it behaves like a menu entry.
+  auto attachMenu = [bar](QMenu * menu) {
+      auto * b = new QToolButton();
+      b->setMenu(menu);
+      b->setPopupMode(QToolButton::InstantPopup);
+      b->setAutoRaise(true);
+      b->setFocusPolicy(Qt::NoFocus);
+      bar->addWidget(b);
+      return b;
+    };
+
+  // ---------------------------------------------------------------- File
+  m_file_ = new QMenu(this);
+  b_file_ = attachMenu(m_file_);
+
+  m_language_ = m_file_->addMenu(QString());
+  auto * group = new QActionGroup(this);
+  group->setExclusive(true);
+  for (std::size_t i = 0; i < kNumLanguages; ++i) {
+    const auto language = static_cast<Language>(i);
+    auto * action = new QAction(name(language), this);
+    action->setCheckable(true);
+    action->setChecked(language == t().language());
+    connect(action, &QAction::triggered, this, [this, language]() {changeLanguage(language);});
+    group->addAction(action);
+    m_language_->addAction(action);
+    a_language_[i] = action;
+  }
+
+  a_quit_ = new QAction(this);
+  a_quit_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Q")));
+  connect(a_quit_, &QAction::triggered, this, &Window::close);
+  m_file_->addSeparator();
+  m_file_->addAction(a_quit_);
+
+  // ---------------------------------------------------------------- tabs
+  // They go HERE and not in a separate row: they are navigation just like
+  // File or Help, and having them at two heights splits the bar into two
+  // things that do the same job. The order is the order of the work: how the
+  // arm is, moving it, what it is told to do on its own, and with what.
+  //
+  // Checkable and in an exclusive group, so the strip says which one is
+  // current. A selector that does not show the selection forces a look at the
+  // content to find out.
+  auto * context_group = new QButtonGroup(this);
+  context_group->setExclusive(true);
+  for (int i = 0; i < 4; ++i) {
+    auto * b = new QToolButton();
+    b->setCheckable(true);
+    b->setAutoRaise(true);
+    b->setFocusPolicy(Qt::NoFocus);
+    context_group->addButton(b, i);
+    connect(b, &QToolButton::clicked, this, [this, i]() {ribbon_->setCurrentIndex(i);});
+    bar->addWidget(b);
+    contexts_.push_back(b);
+  }
+  contexts_[0]->setChecked(true);
+
+  // The rule goes AFTER the buttons are created: it needs to know which they
+  // are to leave the gap for the current one.
+  auto * line = new PageRule(contexts_, strip);
+  strip_col->addWidget(line);
+  for (auto * b : contexts_) {
+    connect(b, &QToolButton::toggled, line,
+      [line](bool) {line->update();});
+  }
+
+  // -------------------------------------------------------------- Extras
+  // What is not driving the arm but is asked for from here. Today only the
+  // Gazebo window; the place exists because there will be more.
+  m_extras_ = new QMenu(this);
+  b_extras_ = attachMenu(m_extras_);
+  a_gazebo_ = m_extras_->addAction(QString());
+  connect(a_gazebo_, &QAction::triggered, this, &Window::openGazebo);
+  // If the installation has not said how to open it, it is not offered. Same
+  // as shutdown and restart: nothing is guessed.
+  a_gazebo_->setEnabled(!bridge_->gazeboCommand().isEmpty());
+
+  // ---------------------------------------------------------------- Help
+  m_help_ = new QMenu(this);
+  b_help_ = attachMenu(m_help_);
+  a_about_ = new QAction(this);
+  connect(a_about_, &QAction::triggered, this, &Window::showAbout);
+  m_help_->addAction(a_about_);
+}
+
+// ---------------------------------------------------------------- column
+QWidget * Window::withScroll(QWidget * content)
+{
+  // The content of a tab scrolls; the frame does not grow. Without this, a
+  // panel that appears stretches the window, and the window ends up running
+  // off the screen precisely when something is going wrong.
+  auto * scroll = new QScrollArea();
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setWidget(content);
+  return scroll;
+}
+
+QWidget * Window::buildStatusTab()
+{
+  auto * w = new QWidget();
+  auto * col = new QVBoxLayout(w);
+  col->setContentsMargins(4, 6, 4, 4);
+  col->setSpacing(6);
+
+  mode_ = new ModePanel([this](const QString & s) {return bridge_->text(s);});
+  connect(mode_, &ModePanel::pressed, this, &Window::showBlockingAlarm);
+  col->addWidget(mode_);
+
+  alarms_ = new AlarmsPanel();
+  connect(alarms_, &AlarmsPanel::pressed, this, &Window::showAlarms);
+  col->addWidget(alarms_);
+
+  // The link goes before the position: this menu says HOW the arm is, and
+  // where it is comes second here.
+  link_ = new LinkPanel(bridge_->armNetwork(),
+    [this](const QString & s) {return bridge_->text(s);});
+  // Open, close and rescan are gate actions, like the estop. Nothing is
+  // painted for pressing them: the panel changes when /link_state says so.
+  connect(link_, &LinkPanel::openRequested, this, [this](int port, QString option) {
+      QString arg = portWord(port);
+      if (!option.isEmpty()) {
+        arg += QLatin1Char(' ') + option;
+      }
+      bridge_->request(QStringLiteral("connect"), arg);
+    });
+  connect(link_, &LinkPanel::closeRequested, this,
+    [this]() {bridge_->request(QStringLiteral("disconnect"));});
+  connect(link_, &LinkPanel::rescanRequested, this,
+    [this](int port) {bridge_->request(QStringLiteral("rescan"), portWord(port));});
+  // Opening the worlds folder is a desktop matter, not an arm one: the screen
+  // does it by itself, with the path link_manager publishes.
+  connect(link_, &LinkPanel::worldsRequested, this,
+    [this]() {bridge_->openWorldsFolder();});
+  col->addWidget(link_);
+
+  position_ = new PositionPanel();
+  col->addWidget(position_);
+
+  joints_ = new JointsPanel();
+  col->addWidget(joints_);
+
+  // The nodes are diagnostics: useful when something goes wrong, noise the
+  // rest of the time. Behind a switch rather than out of the program.
+  advanced_ = new QCheckBox();
+  col->addWidget(advanced_);
+  nodes_ = new NodesPanel([this](const QString & s) {return bridge_->text(s);});
+  nodes_->setVisible(false);
+  connect(advanced_, &QCheckBox::toggled, nodes_, &QWidget::setVisible);
+  col->addWidget(nodes_);
+
+  col->addStretch(1);
+  return w;
+}
+
+QWidget * Window::buildColumn()
+{
+  auto * w = new Column();
+  // NO WIDTH CAP, and that is the whole rule: the column asks for what its
+  // content needs. A hand-written cap has to be raised every time a tab grows,
+  // and the day it is not, the overflow is clipped without warning -- the
+  // goal grid of the Motion tab runs off the edge -- and there is no way to
+  // notice except by looking at the window.
+  //
+  // Fixed horizontally: the width IS the sizeHint, no more and no less. A
+  // QTabWidget takes the width of its WIDEST page, not of the one on show, and
+  // that suits here twice over -- the column does not change width when the
+  // tab changes, which would move the panels under the mouse of whoever is
+  // working; and Routes and Tool, placeholders today, will come in at the
+  // width they need without touching anything here.
+  w->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+  auto * col = new QVBoxLayout(w);
+  col->setContentsMargins(2, 2, 2, 2);
+  col->setSpacing(6);
+
+  ribbon_ = new QTabWidget();
+  ribbon_->setDocumentMode(true);
+  // Without its row of tabs: the top bar is what picks them. It stays for the
+  // stacking, which is all that was needed from it.
+  ribbon_->tabBar()->hide();
+  ribbon_->addTab(withScroll(buildStatusTab()), QString());
+  // NO withScroll: this tab carries its own scroll inside, because the mode
+  // banner is anchored outside it. Wrapping it in another would give two
+  // scrolling areas, one inside the other.
+  motion_ = new MotionTab(bridge_);
+  // The panel does not reach the event log on its own, and giving it one of
+  // its own would be a second place where messages come out.
+  connect(motion_, &MotionTab::notice, this,
+    [this](int level, QString key, QString a1, QString a2) {
+      log_->addOwn(level, key, a1, a2);
+    });
+  // Changing unit is like changing language: the whole window is repainted,
+  // because there are angles in the status tab and in the motion tab and both
+  // have to say the same.
+  connect(motion_, &MotionTab::unitChanged, this,
+    [this]() {retranslate();});
+  ribbon_->addTab(motion_, QString());
+  // Empty on purpose, and already in place: where each thing goes is decided
+  // once. A tab that appears halfway moves all the others once the operator
+  // has learnt where they were.
+  ribbon_->addTab(withScroll(new EmptyTab("tab_routes")), QString());
+  ribbon_->addTab(withScroll(new EmptyTab("tab_tool")), QString());
+  col->addWidget(ribbon_, 1);
+
+  // Everything below this rule is permanent: it does not change with the tab
+  // and does not move with the scroll. The rule says it without explaining it.
+  auto * rule = new QFrame();
+  rule->setFrameShape(QFrame::HLine);
+  rule->setFrameShadow(QFrame::Sunken);
+  col->addSpacing(2);
+  col->addWidget(rule);
+  col->addSpacing(2);
+
+  auto * buttons = new QHBoxLayout();
+  buttons->setSpacing(4);
+  b_home_ = new QPushButton();
+  connect(b_home_, &QPushButton::clicked, this,
+    [this]() {bridge_->request(QStringLiteral("home"));});
+  buttons->addWidget(b_home_);
+  b_zero_ = new QPushButton();
+  // Always set, never remove: pressing it again REDEFINES it, which is what is
+  // really done. Going back to absolute is not an operation.
+  connect(b_zero_, &QPushButton::clicked, this,
+    [this]() {bridge_->request(QStringLiteral("set_zero"));});
+  buttons->addWidget(b_zero_);
+  col->addLayout(buttons);
+
+  // One zero PER AXIS, under the whole zero and above the estop. That is how a
+  // real part is set up: touch one face with the tip and zero only that
+  // coordinate, then another face and another axis. Always setting all three
+  // would demand placing the tip on an exact corner that often does not exist
+  // or cannot be reached, and that is where eyeballed zeros come from.
+  //
+  // With milling-machine notation -- X=0 -- because it is already in people's
+  // heads and needs no explaining. They sit right next to the whole-zero
+  // button, which is what gives them context.
+  auto * zeros = new QHBoxLayout();
+  zeros->setSpacing(4);
+  static const char * const kZeroAxes[3] = {"x", "y", "z"};
+  for (int i = 0; i < 3; ++i) {
+    const QString axis = QString::fromLatin1(kZeroAxes[i]);
+    auto * b = new QPushButton(axis.toUpper() + QStringLiteral("=0"));
+    connect(b, &QPushButton::clicked, this,
+      [this, axis]() {bridge_->request(QStringLiteral("set_zero"), axis);});
+    b_zero_axis_[i] = b;
+    zeros->addWidget(b);
+  }
+  col->addLayout(zeros);
+
+  // Always visible, never disabled. An estop that can be switched off is not
+  // an estop, and neither is one you have to go and find in a tab.
+  estop_ = new QPushButton();
+  estop_->setMinimumHeight(56);
+  connect(estop_, &QPushButton::clicked, this, &Window::estopPressed);
+  col->addWidget(estop_);
+
+  log_ = new LogPanel([this](const QString & s) {return bridge_->text(s);});
+  col->addWidget(log_);
+
+  command_ = new CommandLine();
+  connect(command_, &QLineEdit::returnPressed, this, &Window::sendCommand);
+  col->addWidget(command_);
+
+  return w;
+}
+
+// ------------------------------------------------------------------ data
+void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
+{
+  last_state_ = *state;
+  has_state_ = true;
+  mode_->refresh(last_state_);
+  link_->refresh(last_state_);
+  // The work zero is set by the system, not by this window. Here it is only
+  // kept so it can be subtracted when the motion menu asks for relative.
+  motion_->refresh(last_state_);
+  position_->setMachineZero(last_state_.machine_origin[0] * 1000.0,
+    last_state_.machine_origin[1] * 1000.0, last_state_.machine_origin[2] * 1000.0);
+  position_->setOrigin(last_state_.work_origin[0] * 1000.0,
+    last_state_.work_origin[1] * 1000.0, last_state_.work_origin[2] * 1000.0,
+    last_state_.work_origin_set);
+  // The state carries the RAISED alarm, which may not be in /active_alarms.
+  refreshAlarms();
+
+  if (last_state_.estop_latched != estop_latched_) {
+    estop_latched_ = last_state_.estop_latched;
+    retranslate();
+  }
+  updateStatusBar();
+}
+
+void Window::onEvent(barc_interfaces::msg::EventLog::ConstSharedPtr event)
+{
+  log_->addEvent(*event);
+}
+
+void Window::onConnectionChanged(bool connected)
+{
+  if (!connected) {
+    has_state_ = false;
+    mode_->markDisconnected();
+    link_->markDisconnected();
+    updateStatusBar();
+    return;
+  }
+  // /system_state is back -- the layer restarted, or DDS hit a bump.
+  // /link_state is not republished on a steady CONNECTED, so no new one will
+  // come to repaint the panel and the view: they are repainted with the last.
+  // With none yet there is nothing to repaint, and nothing is made up.
+  if (has_port_) {
+    link_->refreshPort(port_);
+    view_->onPort(port_);
+  }
+}
+
+void Window::onPort(barc_gui::PortState port)
+{
+  port_ = port;
+  has_port_ = true;
+  link_->refreshPort(port);
+  // The title follows the port: BARC Sim with the simulator, BARC with the rest.
+  if (port.port != current_port_) {
+    current_port_ = port.port;
+    retranslate();
+  }
+}
+
+void Window::onAlarms(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarms)
+{
+  conditions_ = alarms->alarms;
+  refreshAlarms();
+}
+
+void Window::refreshAlarms()
+{
+  // What needs attention is TWO different things, and both are needed.
+  // /active_alarms says which conditions are seen at this instant;
+  // SystemState says which one is RAISED. When a condition goes away -- the
+  // missing node is relaunched -- the list empties but the alarm stays up
+  // waiting for a clear_alarm, because this system does not take a fault as
+  // seen just because it stopped happening.
+  //
+  // Feeding the box from the list alone would make it say "no alarms" with an
+  // alarm raised and the arm waiting for someone to clear it.
+  using E = barc_interfaces::msg::SystemState;
+  std::vector<barc_interfaces::msg::Alarm> present = conditions_;
+  if (has_state_ && last_state_.alarm_cause != E::ALARM_NONE) {
+    bool repeated = false;
+    for (const auto & a : present) {
+      if (a.cause == last_state_.alarm_cause) {
+        repeated = true;
+      }
+    }
+    if (!repeated) {
+      barc_interfaces::msg::Alarm raised;
+      raised.cause = last_state_.alarm_cause;
+      raised.severity = last_state_.alarm_severity;
+      raised.detail = last_state_.alarm_detail;
+      raised.action = last_state_.alarm_action;
+      present.push_back(raised);
+    }
+  }
+  active_ = present;
+  alarms_->refresh(present);
+  // If it is already open, it refreshes itself: an open bubble that does not
+  // notice the alarm changed is worse than not having it.
+  if (dialog_->isVisible()) {
+    dialog_->present(present);
+  }
+}
+
+void Window::showAlarms()
+{
+  dialog_->present(active_);
+  dialog_->show();
+  dialog_->raise();
+}
+
+void Window::showBlockingAlarm()
+{
+  // From the banner: only the one that is blocking motion. The others, if
+  // any, are in their box. Putting them all here would mix up "why does it
+  // not move" with "what else is going on".
+  using E = barc_interfaces::msg::SystemState;
+  std::vector<barc_interfaces::msg::Alarm> blocking;
+  for (const auto & a : active_) {
+    if (a.severity != E::SEVERITY_NOTICE) {
+      blocking.push_back(a);
+    }
+  }
+  dialog_->present(blocking.empty() ? active_ : blocking);
+  dialog_->show();
+  dialog_->raise();
+}
+
+void Window::onJoints(barc_gui::JointReadings joints)
+{
+  joints_->refresh(joints);
+  motion_->setJoints(joints);
+}
+
+void Window::onTcp(barc_gui::TcpReading tcp)
+{
+  tcp_ = tcp;
+  refreshPosition();
+}
+
+void Window::refreshPosition()
+{
+  // Computed once and painted in both places. The panel and the corner have
+  // to say the same; computing it twice is how they end up saying different
+  // things.
+  corner_->setText(position_->present(tcp_));
+  motion_->setTcp(tcp_);
+}
+
+void Window::onNodes(barc_gui::NodeReadings nodes)
+{
+  nodes_->refresh(nodes);
+  link_->setAge(bridge_->secondsSinceState());
+  followRestart(nodes);
+}
+
+void Window::onFpsChanged(double fps)
+{
+  fps_->setText(T("view_fps").arg(fps, 0, 'f', 0));
+}
+
+void Window::openGazebo()
+{
+  // Launched detached and not waited for: it is a simulator window, not an
+  // order to the arm. Closing it later does not stop the simulation -- the
+  // server keeps publishing /joint_states, which is all the watchdog looks at
+  // -- so it can be opened and closed as many times as needed.
+  log_->addOwn(0, QStringLiteral("extras_gazebo_launched"),
+    QString(), QString());
+  launchDetached(bridge_->gazeboCommand());
+}
+
+void Window::onTranslationsReady()
+{
+  // Only what paints foreign text. Repainting the whole window would work the
+  // same and would steal the focus from the command line every time the
+  // system said something new.
+  if (has_state_) {
+    mode_->refresh(last_state_);
+  }
+  if (dialog_->isVisible()) {
+    dialog_->present(active_);
+  }
+  log_->retranslate();
+  // The link and node panels also show link_manager's and the heartbeats'
+  // own words; both repaint without rebuilding their lists.
+  link_->redrawForeign();
+  nodes_->retranslate();
+}
+
+void Window::onOwnLine(int level, QString key, QString a1, QString a2)
+{
+  log_->addOwn(level, key, a1, a2);
+}
+
+// ----------------------------------------------------------- translation
+void Window::changeLanguage(Language language)
+{
+  if (!t().change(language)) {
+    return;
+  }
+  // The bridge has to know BEFORE repainting: its cache is keyed by (text,
+  // language), so the first pass requests whatever it lacks in the new
+  // language and the second -- the one translationsReady triggers -- finds it.
+  bridge_->setLanguage(language);
+  retranslate();
+}
+
+void Window::retranslate()
+{
+  // Against the simulator the program is called BARC Sim. It is not written
+  // here: the port published on /link_state says so, because this same
+  // program runs against the real arm and the port is chosen while running.
+  const char * title_key =
+    (current_port_ == PortState::SIM) ? "title_sim" : "title";
+  setWindowTitle(T(title_key));
+
+  m_file_->setTitle(T("menu_file"));
+  b_file_->setText(T("menu_file"));
+  m_language_->setTitle(T("menu_language"));
+  a_quit_->setText(T("menu_quit"));
+  m_extras_->setTitle(T("menu_extras"));
+  b_extras_->setText(T("menu_extras"));
+  a_gazebo_->setText(T("extras_gazebo"));
+  a_gazebo_->setToolTip(T("extras_gazebo_help"));
+  m_help_->setTitle(T("menu_help"));
+  b_help_->setText(T("menu_help"));
+  a_about_->setText(T("menu_about"));
+  a_language_[static_cast<std::size_t>(t().language())]->setChecked(true);
+
+  static const char * kContexts[] = {
+    "tab_status", "tab_motion", "tab_routes", "tab_tool"};
+  for (std::size_t i = 0; i < contexts_.size(); ++i) {
+    contexts_[i]->setText(T(kContexts[i]));
+    ribbon_->setTabText(static_cast<int>(i), T(kContexts[i]));
+  }
+  motion_->retranslate();
+  b_home_->setText(T("button_home"));
+  b_home_->setToolTip(T("home_help"));
+  b_zero_->setText(T("button_zero"));
+  b_zero_->setToolTip(T("zero_help"));
+  for (auto * b : b_zero_axis_) {
+    b->setToolTip(T("zero_axis_help"));
+  }
+
+  static const QString kRed = QStringLiteral(
+    "QPushButton { background: #a4161a; color: white; font-size: 14pt;"
+    " font-weight: bold; border: none; border-radius: 4px; }"
+    "QPushButton:hover { background: #c1272d; }");
+  static const QString kGreen = QStringLiteral(
+    "QPushButton { background: #2d6a4f; color: white; font-size: 14pt;"
+    " font-weight: bold; border: none; border-radius: 4px; }"
+    "QPushButton:hover { background: #3d8a66; }");
+  estop_->setText(estop_latched_ ? T("rearm") : T("estop_button"));
+  estop_->setStyleSheet(estop_latched_ ? kGreen : kRed);
+
+  command_->setPlaceholderText(T("cmd_hint"));
+  command_->setToolTip(T("cmd_help"));
+  view_->retranslate();
+  position_->retranslate();
+
+  advanced_->setText(T("advanced"));
+
+  mode_->retranslate();
+  alarms_->retranslate();
+  dialog_->retranslate();
+  link_->retranslate();
+  joints_->retranslate();
+  nodes_->retranslate();
+  log_->retranslate();
+  refreshPosition();
+  updateStatusBar();
+}
+
+void Window::updateStatusBar()
+{
+  if (!has_state_) {
+    statusBar()->showMessage(bridge_->everConnected() ? T("no_state") : T("waiting"));
+    return;
+  }
+  statusBar()->clearMessage();
+}
+
+// -------------------------------------------------------------- commands
+void Window::estopPressed()
+{
+  // One single command for both things: input_router looks at the state and
+  // decides whether this is a stop or a rearm. Deciding it here would be a
+  // second opinion on something already decided elsewhere.
+  bridge_->request(QStringLiteral("estop"));
+}
+
+bool Window::localCommand(const QString & text)
+{
+  // The slash belongs to the window. It is checked BEFORE sending anything, so
+  // a mistyped /whatever does not end up asking the arm for an order that does
+  // not exist.
+  if (!text.startsWith(QLatin1Char('/'))) {
+    return false;
+  }
+  const QString command_name = text.mid(1).trimmed().toLower();
+  if (command_name == QLatin1String("clear")) {
+    log_->wipe();
+    return true;
+  }
+  // The session points are deleted from here and not with a button. Deleting
+  // is rare -- it is done when all ten are used -- and a button next to the
+  // list gets pressed by mistake precisely when the intent was to pick one.
+  // The slash asks for the number to be typed, which is a deliberate step.
+  if (command_name.startsWith(QLatin1String("clear_point_"))) {
+    const QString which = command_name.mid(12);
+    if (which == QLatin1String("all")) {
+      motion_->deletePoint(0);
+      return true;
+    }
+    bool ok = false;
+    const int n = which.toInt(&ok);
+    if (ok) {
+      motion_->deletePoint(n);
+      return true;
+    }
+  }
+  log_->addOwn(1, QStringLiteral("cmd_local_unknown"), text, QString());
+  return true;
+}
+
+void Window::sendCommand()
+{
+  const QString text = command_->text().trimmed();
+  if (text.isEmpty()) {
+    return;
+  }
+  command_->history_.append(text);
+  while (command_->history_.size() > 100) {
+    command_->history_.removeFirst();
+  }
+  // The box is emptied because the text went out, which is all this window
+  // knows. If it is accepted it will show in the state; if rejected, in the
+  // event log.
+  command_->clear();
+  if (localCommand(text)) {
+    return;
+  }
+  const int cut = text.indexOf(QLatin1Char(' '));
+  const QString action = (cut < 0) ? text : text.left(cut);
+  const QString argument = (cut < 0) ? QString() : text.mid(cut + 1).trimmed();
+  bridge_->request(action, argument);
+}
+
+void Window::launchDetached(const QString & command)
+{
+  // Starts something that is going to kill whoever started it: without
+  // detaching it, the script that comes to shut the system down dies halfway
+  // when its parent dies, which is the first thing the script does.
+  QProcess::startDetached(QStringLiteral("bash"), {QStringLiteral("-lc"), command});
+}
+
+void Window::restartLayer()
+{
+  const QString cmd = bridge_->restartCommand();
+  if (cmd.isEmpty()) {
+    return;
+  }
+  QMessageBox notice(this);
+  notice.setWindowTitle(T("restart_title"));
+  notice.setText(T("restart_text").arg(cmd));
+  notice.setIcon(QMessageBox::Question);
+  auto * yes = notice.addButton(T("button_yes"), QMessageBox::YesRole);
+  notice.addButton(T("button_no"), QMessageBox::NoRole);
+  notice.exec();
+  if (notice.clickedButton() != yes) {
+    return;
+  }
+  launchDetached(cmd);
+  // Whom to wait for is decided NOW, by looking at who is alive, and not with
+  // a list written here: the restart script may change who goes down, and a
+  // copied list goes stale silently.
+  beginRestart(nodes_->latest());
+}
+
+void Window::beginRestart(const NodeReadings & before)
+{
+  expected_.clear();
+  for (const auto & n : before) {
+    if (n.alive) {
+      expected_ << n.name;
+    }
+  }
+  restart_began_ = false;
+  restart_since_ = QDateTime::currentMSecsSinceEpoch();
+
+  if (dlg_restart_ == nullptr) {
+    dlg_restart_ = new QDialog(this);
+    // Not modal, for the same reason as the alarm bubble: a modal dialog eats
+    // the first click, and the estop has to stay a single click while
+    // waiting.
+    dlg_restart_->setWindowFlags(Qt::Tool | Qt::WindowTitleHint);
+    dlg_restart_->setModal(false);
+    dlg_restart_->resize(340, 260);
+    auto * col = new QVBoxLayout(dlg_restart_);
+    lbl_restart_ = new QLabel();
+    lbl_restart_->setWordWrap(true);
+    col->addWidget(lbl_restart_);
+    restart_list_ = new QLabel();
+    restart_list_->setFont(mono(9));
+    restart_list_->setTextFormat(Qt::RichText);
+    restart_list_->setAlignment(Qt::AlignTop);
+    col->addWidget(restart_list_, 1);
+  }
+  dlg_restart_->setWindowTitle(T("restart_progress_title"));
+  lbl_restart_->setText(T("restart_progress_text"));
+  restart_list_->setText(QString());
+  dlg_restart_->show();
+  dlg_restart_->raise();
+  followRestart(nodes_->latest());
+}
+
+void Window::followRestart(const NodeReadings & now)
+{
+  if (dlg_restart_ == nullptr || !dlg_restart_->isVisible()) {
+    return;
+  }
+  int running = 0;
+  QStringList lines;
+  for (const QString & name : expected_) {
+    bool alive = false;
+    for (const auto & n : now) {
+      if (n.name == name) {
+        alive = n.alive;
+        break;
+      }
+    }
+    if (alive) {
+      ++running;
+    } else {
+      restart_began_ = true;   // somebody has been seen going down
+    }
+    lines << QStringLiteral("%1 <span style='color:%2'>%3</span>")
+      .arg(name.toHtmlEscaped(),
+      alive ? QStringLiteral("#2d6a4f") : QStringLiteral("#a06000"),
+      alive ? T("restart_node_ok") : T("restart_node_waiting"));
+  }
+
+  QString header = T("restart_count")
+    .arg(running).arg(expected_.size());
+  const qint64 elapsed_ms = QDateTime::currentMSecsSinceEpoch() - restart_since_;
+  if (elapsed_ms > 90000 && running < expected_.size()) {
+    header += QStringLiteral("\n") + T("restart_slow");
+  }
+  lbl_restart_->setText(T("restart_progress_text") + QStringLiteral("\n\n") + header);
+  restart_list_->setText(lines.join(QStringLiteral("<br>")));
+
+  // Close only when they are ALL back and somebody was also seen going down.
+  // Without that second condition the window closes on the first heartbeat,
+  // before the kill order arrives, and the operator sees a flicker instead of
+  // a wait.
+  if (restart_began_ && running == expected_.size() && !expected_.isEmpty()) {
+    log_->addOwn(0, QStringLiteral("restart_done"),
+      QString(), QString());
+    dlg_restart_->hide();
+  }
+}
+
+void Window::showAbout()
+{
+  // By hand and not QMessageBox::about: the buttons Qt adds come out in
+  // English whatever happens, because their catalogue is a .qm that is not
+  // installed here.
+  QMessageBox about(this);
+  about.setWindowTitle(T("about_title"));
+  about.setTextFormat(Qt::RichText);
+  about.setText(T("about_text"));
+  about.addButton(T("button_close"), QMessageBox::AcceptRole);
+  about.exec();
+}
+
+// ---------------------------------------------------------------- closing
+void Window::startView()
+{
+  view_->start();
+}
+
+void Window::releaseResources()
+{
+  // Hangs from `aboutToQuit` so it also holds when leaving through
+  // `app.quit()`, which does not go through closeEvent. Releasing RViz here
+  // and not in the destructor is what keeps the process from dying ON close:
+  // when Qt starts destroying widgets, the paint loop is still spinning.
+  view_->release();
+}
+
+void Window::closeEvent(QCloseEvent * event)
+{
+  const QString stop_cmd = bridge_->stopCommand();
+  if (stop_cmd.isEmpty()) {
+    // The installation has not said how to shut down. The window closes and
+    // that is all: guessing how to bring a system down is worse than not
+    // offering it.
+    releaseResources();
+    event->accept();
+    return;
+  }
+
+  QMessageBox notice(this);
+  notice.setWindowTitle(T("quit_title"));
+  notice.setIcon(QMessageBox::Question);
+  QString text = T("quit_question");
+  using E = barc_interfaces::msg::SystemState;
+  if (has_state_ &&
+    (last_state_.mode == E::MODE_JOG || last_state_.mode == E::MODE_MOVE ||
+    last_state_.mode == E::MODE_AUTO))
+  {
+    text += QStringLiteral("\n\n") + T("quit_moving");
+  }
+  notice.setText(text);
+  notice.setInformativeText(
+    QStringLiteral("%1\n\n%2").arg(T("quit_all_what"), T("quit_gui_only_what")));
+
+  // "Only this window" needs no script: closing the window ends this process
+  // and nothing else. The rest of the system does not depend on it.
+  auto * b_all = notice.addButton(T("quit_all"), QMessageBox::AcceptRole);
+  auto * b_gui = notice.addButton(T("quit_gui_only"), QMessageBox::DestructiveRole);
+  auto * cancel_button = notice.addButton(T("quit_cancel"), QMessageBox::RejectRole);
+  // Focus starts on Cancel: the usual choice is to close everything, but usual
+  // does not mean it should be fired by an Enter meant for something else.
+  notice.setDefaultButton(qobject_cast<QPushButton *>(cancel_button));
+  notice.exec();
+
+  auto * pressed = notice.clickedButton();
+  if (pressed == b_all) {
+    releaseResources();
+    launchDetached(stop_cmd);
+    event->accept();
+  } else if (pressed == b_gui) {
+    releaseResources();
+    event->accept();
+  } else {
+    event->ignore();
+  }
+}
+
+}  // namespace barc_gui
