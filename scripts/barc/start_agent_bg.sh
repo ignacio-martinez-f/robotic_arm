@@ -1,5 +1,5 @@
 #!/bin/bash
-# start_agent_bg.sh — Starts the micro-ROS agent over WiFi UDP in the
+# start_agent_bg.sh -- Starts the micro-ROS agent over WiFi UDP in the
 # background, surviving the ssh session.
 #
 #   start_agent_bg.sh [verbose_level]      (default 4)

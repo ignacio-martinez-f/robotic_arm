@@ -1,5 +1,5 @@
 #!/bin/bash
-# install_launcher.sh — Puts BARC on the desktop.
+# install_launcher.sh -- Puts BARC on the desktop.
 #
 # The .desktop file is GENERATED instead of shipped, and not for convenience:
 # the freedesktop specification requires `Exec` to be an absolute path or
@@ -28,7 +28,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # The icon of the SOURCE tree, not the installed one: `colcon build` rebuilds
 # install/ from scratch whenever it sees fit, and a desktop launcher left
 # without its icon after a build looks broken without being so.
-ICON="$REPO_ROOT/projects/barc/ros2_ws/src/barc_gui/icons/brazo6dof_256.png"
+ICON="$REPO_ROOT/projects/barc/ros2_ws/src/barc_gui/icons/arm6dof_256.png"
 [ -f "$ICON" ] || ICON=applications-engineering
 
 # A session in Spanish names the desktop folder Escritorio.

@@ -407,7 +407,7 @@ Three things that must be respected and do not show from reading the code:
 - **`QT_XCB_GL_INTEGRATION` is not touched.** Setting it to `none` makes the
   view render in software.
 
-The view's node is its own (`/barc_gui_vista`): RViz wants it wrapped in its
+The view's node is its own (`/barc_gui_view`): RViz wants it wrapped in its
 `RosNodeAbstraction`, which builds its own and spins it on its own thread. It
 sends nothing, it only subscribes.
 

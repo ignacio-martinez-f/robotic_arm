@@ -16,11 +16,17 @@ aquí; la que no, no. Si este nodo no está, las interfaces muestran el original
 en inglés: la misma pantalla que sin él, así que su ausencia no es un fallo y
 no se alarma.
 
-## What it offers / Qué ofrece
+## What it offers
 
-| | |
-|---|---|
-| `~/translate` | `barc_interfaces/Translate`: a batch of finished texts in, the same batch out / un lote de textos terminados entra y el mismo lote sale |
+## Qué ofrece
+
+| Service | Type | Does |
+|---|---|---|
+| `~/translate` | `barc_interfaces/Translate` | a batch of finished texts in, the same batch out |
+
+| Servicio | Tipo | Hace |
+|---|---|---|
+| `~/translate` | `barc_interfaces/Translate` | un lote de textos terminados entra y el mismo lote sale |
 
 ```
 string[] texts      exactly as they arrived from the emitting node
@@ -38,7 +44,9 @@ El lote existe para el único momento que no es estable: un operador que cambia
 de idioma, cuando se repinta de golpe todo lo acumulado. El resto del tiempo,
 quien guarda lo que ya ha preguntado no cuesta nada.
 
-## Only text comes here / Aquí solo llega texto
+## Only text comes here
+
+## Aquí solo llega texto
 
 The fields that carry words are `SystemState.status_message`, `.alarm_detail`,
 `.alarm_action`, `EventLog.text`, and the `message` and `detail` of service and
@@ -55,7 +63,9 @@ enclavado) es un número o un bool con un significado fijado en la definición
 del mensaje, y la interfaz lo pinta con sus propios textos. Así que aquí nunca
 llegan números.
 
-## How a text is matched / Cómo se casa un texto
+## How a text is matched
+
+## Cómo se casa un texto
 
 The key of each entry is the English text exactly as the node writes it, with
 `{}` where the node drops a value in. A code per message would be tidier to
@@ -116,7 +126,9 @@ it does not warn the operator. The caller shows the original.
 **Un texto sin entrada nunca es un error.** No es una llamada fallida, no
 bloquea y no avisa al operador. Quien pregunta muestra el original.
 
-## The table / La tabla
+## The table
+
+## La tabla
 
 `catalog.py`, one entry per message, grouped by the node that says it:
 
@@ -138,7 +150,9 @@ en cada uno, y solo ASCII; `test/test_catalog.py` lo llama. Un hueco que existe
 en un idioma y no en otro no falla donde se escribe: falla al sustituir, en ese
 idioma, delante de quien lo eligió.
 
-## What is deliberately left alone / Lo que se deja igual a propósito
+## What is deliberately left alone
+
+## Lo que se deja igual a propósito
 
 **The machine's vocabulary**: `IDLE`, `JOG`, `MOVE`, `ARRIVED`, `UNREACHABLE`,
 `AUTO`, `ESTOP`, `ALARM`, `TEACH`, `NO_PORT`, `DISCONNECTED`. A CNC says `Idle`
@@ -160,7 +174,9 @@ operator named.
 **Los nombres**: nodos, marcos, puertos (SIM, USB, WiFi), y las rutas y puntos
 que ha nombrado el operador.
 
-## Adding a language / Añadir un idioma
+## Adding a language
+
+## Añadir un idioma
 
 One more key in each entry and its code in `LANGUAGES`. No node is affected, no
 message is regenerated, nothing is relaunched but this node.
@@ -168,13 +184,21 @@ message is regenerated, nothing is relaunched but this node.
 Una clave más en cada entrada y su código en `LANGUAGES`. No se toca ningún
 nodo, no se regenera ningún mensaje y no se relanza nada salvo este nodo.
 
-## Parameters / Parámetros
+## Parameters
+
+## Parámetros
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `report_unknown` | true | Log each unrecognised text once / registra una vez cada texto no reconocido |
+| `report_unknown` | true | Log each unrecognised text once |
 
-## If you are extending this / Si vas a ampliarlo
+| Nombre | Por defecto | Notas |
+|--------|-------------|-------|
+| `report_unknown` | true | Registra una vez cada texto no reconocido |
+
+## If you are extending this
+
+## Si vas a ampliarlo
 
 **A message shows up untranslated**: it is in the log as `untranslated: '...'`.
 Copy that text into `catalog.py` as the key, with `{}` where the value goes, in

@@ -1,5 +1,5 @@
 #!/bin/bash
-# stop.sh — Brings the whole of BARC down: peripherals, application layer,
+# stop.sh -- Brings the whole of BARC down: peripherals, application layer,
 # Gazebo.
 #
 # This lives in a script and not in an alias for one concrete reason: `pkill -f`

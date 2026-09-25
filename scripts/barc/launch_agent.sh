@@ -1,5 +1,5 @@
 #!/bin/bash
-# launch_agent.sh — Starts the micro-ROS agent in the foreground, asking for
+# launch_agent.sh -- Starts the micro-ROS agent in the foreground, asking for
 # the transport.
 #
 # The agent is what stands behind the USB and WiFi ports: the bridge between

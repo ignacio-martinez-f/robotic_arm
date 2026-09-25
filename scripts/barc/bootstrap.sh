@@ -1,5 +1,5 @@
 #!/bin/bash
-# bootstrap.sh — Creates the out-of-git external tree for BARC.
+# bootstrap.sh -- Creates the out-of-git external tree for BARC.
 #
 # `git clone` only restores versioned files. Runtime state (routes, tools,
 # controller profiles, extra worlds) lives OUTSIDE git, as a sibling of the

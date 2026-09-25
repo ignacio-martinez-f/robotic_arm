@@ -25,17 +25,22 @@ sudo add-apt-repository -y universe
 ## 2. ROS 2 Jazzy
 
 ```bash
-sudo curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key \
-  -o /usr/share/keyrings/ros-archive-keyring.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] \
-http://packages.ros.org/ros2/ubuntu $(. /etc/os-release && echo $UBUNTU_CODENAME) main" \
-  | sudo tee /etc/apt/sources.list.d/ros2.list
+export ROS_APT_SOURCE_VERSION=$(curl -s https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest \
+  | grep -F "tag_name" | awk -F\" '{print $4}')
+curl -L -o /tmp/ros2-apt-source.deb \
+  "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo $UBUNTU_CODENAME)_all.deb"
+sudo dpkg -i /tmp/ros2-apt-source.deb
 sudo apt update
 sudo apt install -y ros-jazzy-desktop ros-dev-tools
 ```
 
-If the key or the source line has changed, follow the official ROS 2 Jazzy
-"Ubuntu (deb packages)" steps up to this point; nothing below changes. Install
+The `ros2-apt-source` package writes the key and the source
+(`/etc/apt/sources.list.d/ros2.sources`); it is the official ROS 2 Jazzy
+"Ubuntu (deb packages)" way, so if it changes, follow that page up to this
+point and nothing below changes. On a machine that already has
+`ros2.sources`, skip the first three commands: a second source for
+`packages.ros.org` with another key (a hand-written `ros2.list`) makes every
+`apt update` fail with `Conflicting values set for option Signed-By`. Install
 ROS in `/opt/ros/jazzy`: the scripts source `/opt/ros/jazzy/setup.bash`
 literally.
 
@@ -197,7 +202,7 @@ Checks, from a second terminal after
 
 - `ros2 node list` shows the seven application nodes (`/mode_manager`,
   `/system_watchdog`, `/link_manager`, `/tool_manager`, `/route_manager`,
-  `/input_router`, `/motion_controller`), plus `/barc_gui`, `/barc_gui_vista`
+  `/input_router`, `/motion_controller`), plus `/barc_gui`, `/barc_gui_view`
   and `/barc_translator` with `--gui`, and the stack's `/move_group`,
   `/robot_state_publisher` and `/controller_manager` once the port is open.
 - `ros2 action list` shows `/move_action`, `/sequence_move_group` and

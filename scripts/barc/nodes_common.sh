@@ -1,5 +1,5 @@
 #!/bin/bash
-# nodes_common.sh — How a node of this system is recognised, started and killed.
+# nodes_common.sh -- How a node of this system is recognised, started and killed.
 #
 # Sourced with `source`; never run on its own.
 #

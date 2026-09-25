@@ -4,7 +4,7 @@
   <name>barc_gui</name>
   <version>0.1.0</version>
   <description>
-    BARC — Bench Arm Remote Control. The operator interface: a peripheral like
+    BARC -- Bench Arm Remote Control. The operator interface: a peripheral like
     any other, commanding through input_router and reading the system's state
     from topics. Written in C++ because it embeds the RViz 3D view, which
     has no Python bindings.

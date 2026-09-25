@@ -34,13 +34,13 @@
 <!-- ================================================================= -->
 <robot name="arm">
   <!-- ===================== MATERIALS ===================== -->
-  <!-- Naranja de maquina, saturado a proposito: sobre el fondo oscuro de
-       RViz un tono apagado se confunde con la rejilla, y uno mas rojo se
-       acercaria al rojo de las alarmas de la interfaz (#a4161a), que es
-       lo ultimo que se quiere confundir con el brazo estando quieto.
-       Va en sRGB, que es lo que espera el <material> de un URDF.
-       NO es el mismo numero que sim_rgba de arm.gazebo.xacro, y ahora
-       tampoco es el mismo color: Gazebo conserva el suyo a proposito. -->
+  <!-- Machine orange, saturated on purpose: on RViz's dark background a
+       muted shade blends into the grid, and a redder one would come close
+       to the red of the interface's alarms (#a4161a), which is the last
+       thing a parked arm should be mistaken for.
+       It is in sRGB, which is what a URDF <material> expects.
+       It is NOT the same number as sim_rgba in arm.gazebo.xacro, nor the
+       same colour: Gazebo keeps its own on purpose. -->
   <material name="arm_body">
     <color rgba="1.000 0.420 0.000 1.0"/>
   </material>

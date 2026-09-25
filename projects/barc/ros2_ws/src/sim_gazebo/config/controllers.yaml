@@ -3,35 +3,24 @@
 # real arm with the same controller_manager).
 controller_manager:
   ros__parameters:
-    # 200 Hz, not the 1000 this started at. The rate is not free: it is the
-    # rate of joint_state_broadcaster, so /joint_states goes out at it and
-    # every subscriber pays per message. Its twin is the 4 ms physics step in
-    # sim_gazebo/worlds/arm_world.sdf (max_step_size), which sets the rate of
-    # /clock and so puts it at 250 Hz -- NOT at this 200. Two rates, cut
-    # together but not equal: read this number as the clock's and you will go
-    # looking for a load that is not where you think it is.
+    # 200 Hz. The rate is not free: it is the rate of joint_state_broadcaster,
+    # so /joint_states goes out at it and every subscriber pays per message.
+    # Its twin is the 4 ms physics step in sim_gazebo/worlds/arm_world.sdf
+    # (max_step_size), which sets the rate of /clock and so puts it at 250 Hz
+    # -- NOT at this 200. Two rates, cut together but not equal: read this
+    # number as the clock's and you will go looking for a load that is not
+    # where you think it is.
     #
-    # Measured on arthos-ix at 1000 Hz, route_manager and tool_manager each
-    # burned a full core doing nothing but timestamping, while mode_manager
-    # -- then the only node off simulated time -- sat at zero. Four saturated
-    # cores is most of this laptop, and the application layer has no need of
-    # millisecond control: the real arm drives steppers over CAN nowhere near
-    # this fast.
-    #
-    # Even at 200 Hz the bill is visible, and it is what the use_sim_time rule
-    # below is built on. Arm parked, no GUI and no gamepad, with route_manager
-    # still on simulated time: motion_controller 55 %, route_manager 49.6 %,
-    # tool_manager 43.2 %, gz sim 34.9 %, input_router 23.5 %,
-    # system_watchdog 22.5 %, move_group 13.5 %, mode_manager 5.6 % -- some
-    # 2.5 cores to stand still. Of that, /clock alone costs about 40 points
-    # per rclpy node: tool_manager does not even subscribe to /joint_states
-    # and still sat at 43 %. /joint_states adds roughly 20 more.
-    #
-    # Hence the rule: A NODE THAT DOES NOT DEAL WITH THE SIMULATOR DIRECTLY
-    # DOES NOT NEED ITS CLOCK. Which node carries which clock, and the one
-    # exception whose reason is not CPU at all, are in
-    # projects/barc/ARCHITECTURE.md under "The two clocks". The roster is
-    # not copied here: it changes when a node changes, and this file does not.
+    # Why not faster: the application layer has no need of millisecond
+    # control -- the real arm drives steppers over CAN nowhere near this fast
+    # -- and at 1000 Hz the nodes on simulated time spend whole cores doing
+    # nothing but timestamping. Even at 200 Hz the bill is visible, and it is
+    # what the use_sim_time rule rests on: A NODE THAT DOES NOT DEAL WITH THE
+    # SIMULATOR DIRECTLY DOES NOT NEED ITS CLOCK. The measured cost per node,
+    # which node carries which clock, and the one exception whose reason is
+    # not CPU at all are in projects/barc/ARCHITECTURE.md under "The two
+    # clocks". They are not copied here: they change when a node changes, and
+    # this file does not.
     update_rate: 200  # [Hz] controller_manager update loop
 
     joint_state_broadcaster:

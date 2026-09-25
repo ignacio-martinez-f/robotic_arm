@@ -145,7 +145,7 @@ there, is in the BARC README under *Commanding it with no screen*.
 | `motion_controller` | `motion_controller` | Turns an authorised request into motion. Serves `move_to_position` and `execute_route`. | yes (core) |
 | `gamepad_driver` | `gamepad_driver` | The pad, plus its `joy_node`. | on request |
 | `barc_translator` | `barc_translator` | Translates other nodes' strings for whoever displays them. | with a GUI |
-| `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_vista` for the 3D view. | on request |
+| `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_view` for the 3D view. | on request |
 
 Ten rows above; fifteen packages in `ros2_ws/src`. The other five build nothing
 that runs on its own, which is why they are not in the table — and why counting

@@ -1,5 +1,5 @@
 #!/bin/bash
-# reset_p4.sh — Firmware reset of last resort for the ESP32-P4.
+# reset_p4.sh -- Firmware reset of last resort for the ESP32-P4.
 #
 #   reset_p4.sh usb | wifi | both
 #

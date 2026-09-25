@@ -1,5 +1,5 @@
 #!/bin/bash
-# restart_clock_nodes.sh — Relaunches the two clock nodes on the clock asked for.
+# restart_clock_nodes.sh -- Relaunches the two clock nodes on the clock asked for.
 #
 #   restart_clock_nodes.sh sim     use_sim_time:=true, Gazebo's clock
 #   restart_clock_nodes.sh real    use_sim_time:=false, the wall clock
@@ -30,7 +30,7 @@
 # connection -- the virtual e-stop and the base mode live in its memory, and an
 # e-stop pressed with no port has to stay latched after connecting --, and
 # input_router and route_manager run on the wall clock and keep state (the
-# arm's owner, the library) there is no reason to lose.
+# peripheral holding the arm, the route library) there is no reason to lose.
 #
 # WHAT IT PROMISES
 # - With `sim`, before touching anything, it demands to hear /clock: it waits

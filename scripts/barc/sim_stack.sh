@@ -1,5 +1,5 @@
 #!/bin/bash
-# sim_stack.sh — The simulator port's stack: raise it, lower it, look at it.
+# sim_stack.sh -- The simulator port's stack: raise it, lower it, look at it.
 #
 #   sim_stack.sh up [--window] [world]
 #   sim_stack.sh down

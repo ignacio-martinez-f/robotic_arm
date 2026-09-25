@@ -175,11 +175,11 @@ bool View::start()
     // A node of its own, not the GUI's. RViz wants it wrapped in its
     // RosNodeAbstraction, which builds its node and spins it in its own
     // thread; it does not accept a ready-made one. It shows up as
-    // /barc_gui_vista in the node list, and the name says whose it is so that
+    // /barc_gui_view in the node list, and the name says whose it is so that
     // nobody takes it for a second client of the arm: it commands nothing, it
     // only subscribes.
     node_ = std::make_shared<rviz_common::ros_integration::RosNodeAbstraction>(
-      "barc_gui_vista");
+      "barc_gui_view");
 
     // The "no model" label moves to the main window, native, and BEFORE the
     // render is created: doing it afterwards forces Qt to rebuild the sibling

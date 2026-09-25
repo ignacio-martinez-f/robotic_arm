@@ -1,5 +1,5 @@
 #!/bin/bash
-# gazebo_gui.sh — Gazebo's window, apart from the server already running.
+# gazebo_gui.sh -- Gazebo's window, apart from the server already running.
 #
 # The simulator starts without a window: the interface runs maximised and
 # leaves no room to watch both, and a server with no window costs noticeably

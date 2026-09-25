@@ -1,5 +1,5 @@
 #!/bin/bash
-# launch_barc.sh — Brings up the arm's application layer and the peripherals
+# launch_barc.sh -- Brings up the arm's application layer and the peripherals
 # asked for. With --port, it also asks link_manager to open that port.
 #
 # IT CONNECTS TO NOTHING ON ITS OWN

@@ -134,7 +134,7 @@ QIcon programIcon()
       ament_index_cpp::get_package_share_directory("barc_gui") + "/icons/";
     for (int px : {16, 32, 48, 64, 128, 256, 512}) {
       const QString path =
-        QString::fromStdString(folder) + QStringLiteral("brazo6dof_%1.png").arg(px);
+        QString::fromStdString(folder) + QStringLiteral("arm6dof_%1.png").arg(px);
       if (QFile::exists(path)) {
         icon.addFile(path, QSize(px, px));
       }

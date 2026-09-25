@@ -1,5 +1,5 @@
 #!/bin/bash
-# restart_app.sh — Restarts ONLY the application layer.
+# restart_app.sh -- Restarts ONLY the application layer.
 #
 # It is the cure the node alarms name ("restart the layer") and what the GUI's
 # button runs. It leaves Gazebo, MoveIt, the peripherals and the watchdog up:

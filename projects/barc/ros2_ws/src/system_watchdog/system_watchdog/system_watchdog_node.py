@@ -197,7 +197,7 @@ class SystemWatchdog(Node):
         self._restart_began = False   # somebody has been seen leaving
         self._estop_commanded = False
         # The last phase of /link_state, or None while link_manager has not
-        # spoken. Only used to see the phase LEAVE CONNECTED (header).
+        # spoken. It serves only to see the phase LEAVE CONNECTED (header).
         self._link_phase = None
 
         self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
