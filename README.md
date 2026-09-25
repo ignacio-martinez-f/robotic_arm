@@ -106,7 +106,7 @@ So the guard passes, a broken overlay is sourced, `ros2 launch sim_gazebo ...`
 finds no such package, `move_action` never appears, and two minutes later the
 launcher gives up with
 
-    Gazebo/MoveIt no levantaron en 2 minutos. El log:
+    Gazebo/MoveIt did not come up in 2 minutes. The log:
 
 which reads like a slow machine and is a copied `install/`. If the tree did
 arrive by `rsync` or `cp`, then before anything else on the new machine, throw

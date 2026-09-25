@@ -394,7 +394,7 @@ than entering `ALARMA`, so on reconnecting the mode goes back to `REPOSO`. If
 any other node is degraded in the same check it stays `BLOCK` — that symptom is
 not one `DESCONECTADO` covers.
 
-Measured with `--puerto sim`, the restart window already expired: `move_group`
+Measured with `--port sim`, the restart window already expired: `move_group`
 killed while connected gives `ALARMA aviso (fault): link_manager: move_group se
 cerró, relanzando`, the link comes back 1.6 s later, and the mode goes
 `DESCONECTADO -> IDLE` with `/active_alarms` empty. Before, it went to `ALARMA`

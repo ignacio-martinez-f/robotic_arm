@@ -1,26 +1,31 @@
 #!/bin/bash
-# restart_app.sh — Reinicia SOLO la capa de aplicacion.
+# restart_app.sh — Restarts ONLY the application layer.
 #
-# Es el remedio que las alarmas de nodo nombran ("reiniciar la capa") y el que
-# el boton de la GUI ejecuta. Deja en pie Gazebo, MoveIt, los perifericos y el
-# vigilante: el que pulsa el boton es la GUI, y un remedio que mata a quien lo
-# pidio deja al operador mirando una pantalla muerta sin saber si funciono.
+# It is the cure the node alarms name ("restart the layer") and what the GUI's
+# button runs. It leaves Gazebo, MoveIt, the peripherals and the watchdog up:
+# the one pressing the button is the GUI, and a cure that kills whoever asked
+# for it leaves the operator looking at a dead screen with no way to know
+# whether it worked.
 #
-# EL BRAZO NO SE MUEVE POR ESTO. Ningun nodo de aqui manda al hardware por su
-# cuenta; lo que se pierde es lo que estuviera en marcha, que es justamente lo
-# que se quiere perder cuando la capa esta atascada.
+# THE ARM DOES NOT MOVE BECAUSE OF THIS. No node here commands the hardware on
+# its own; what is lost is whatever was running, which is exactly what should
+# be lost when the layer is stuck.
 #
-# Solo devuelve lo que estaba: si route_manager o tool_manager no se habian
-# levantado, no aparecen ahora. Un "reinicio" que ademas anade nodos cambia la
-# instalacion por la puerta de atras, y encima haria que el vigilante alarmase
-# por un nodo que su lista no espera. Y los devuelve en el reloj del puerto
-# abierto y con la herramienta que llevaban (abajo, "el puerto").
+# It only brings back what was there: if route_manager or tool_manager were
+# not up, they do not appear now. A "restart" that also adds nodes changes the
+# installation through the back door, and would make the watchdog raise an
+# alarm for a node its list does not expect. And it brings them back on the
+# open port's clock and with the tool they had on (below, "The port").
 #
-# NO SE CRUZA CON link_manager. Mientras un puerto se abre o se cierra,
-# link_manager reinicia motion_controller y tool_manager en el reloj nuevo
-# (restart_clock_nodes.sh); este guion se niega a hacer lo mismo a la vez y
-# lo dice. Salida: 0 capa reiniciada, 1 alguno no arranco, 2 negado sin tocar
-# nada.
+# IT DOES NOT RUN ACROSS link_manager. While a port opens or closes,
+# link_manager restarts motion_controller and tool_manager on the new clock
+# (restart_clock_nodes.sh); this script refuses to do the same at the same
+# time and says so.
+#
+# EXIT CODES
+#   0  layer restarted
+#   1  one of them did not start
+#   2  refused, nothing touched
 
 set -u
 
@@ -28,138 +33,146 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
 
-# Los setup.bash de ROS leen variables sin definir, asi que `set -u` los mata
-# nada mas empezar. Se afloja solo para eso y se vuelve a apretar.
+# ROS's setup.bash files read unset variables, so `set -u` would kill them on
+# their first line. It is loosened for that alone and tightened again.
 set +u
 source /opt/ros/jazzy/setup.bash
 source "$WS/install/setup.bash"
 set -u
 
-source "$SCRIPT_DIR/nodos_comun.sh"
+source "$SCRIPT_DIR/nodes_common.sh"
 
-# La herramienta de reserva: la misma que pone el lanzador.
-HERRAMIENTA_RESERVA=ar4_gripper
+# The fallback tool: the same one the launcher fits.
+FALLBACK_TOOL=ar4_gripper
 
-# negarse <motivo>: no se toca nada y se dice por que, aqui y en el log de los
-# nodos. Desde el boton de la GUI este guion va desapegado y nadie lee su
-# salida; en el log queda la razon de que la capa no se reiniciara.
-negarse() {
-    echo "NO reinicio la capa: $1"
-    echo "== restart_app.sh $(date -Iseconds): NO reinicio la capa: $1" >> "$LOG_NODOS"
+refuse() {   # refuse <reason>   -> exits 2, touching nothing
+    # Said here and in the nodes' log. From the GUI's button this script runs
+    # detached and nobody reads its output; the log keeps the reason the layer
+    # was not restarted.
+    echo "NOT restarting the layer: $1"
+    echo "== restart_app.sh $(date -Iseconds): NOT restarting the layer: $1" >> "$LOG_NODES"
     exit 2
 }
 
-# ---------------------------------------------------------------- el puerto
-# Todo se anota antes de matar, y ANTES de avisar al vigilante: cada lectura
-# de la CLI puede comerse su plazo entero, y el margen que da expect_restart
-# (35 s) tiene que quedar para matar y levantar, no para esperar respuestas.
+# ----------------------------------------------------------------------
+# The port
+# ----------------------------------------------------------------------
+# Everything is noted before killing, and BEFORE warning the watchdog: each
+# CLI reading can eat its whole timeout, and the margin expect_restart gives
+# (35 s) has to be left for killing and starting, not for waiting on answers.
 #
-# motion_controller y tool_manager viven en el reloj del puerto abierto:
-# simulado con SIM, de pared sin puerto o con el brazo real. Antes se
-# preguntaba a motion_controller en que reloj estaba (`ros2 param get`), y ese
-# es justo el nodo que puede estar colgado o muerto cuando se pulsa este boton:
-# sin respuesta volvia en pared con el simulador abierto, y el brazo dejaba de
-# moverse (E-23 de la auditoria del selector). El reloj sale ahora del PUERTO,
-# que lo publica link_manager, y link_manager no se reinicia aqui.
+# motion_controller and tool_manager live on the open port's clock: simulated
+# with SIM, wall with no port or with the real arm. motion_controller is not
+# asked which clock it is on: it is exactly the node that may be hung or dead
+# when this button is pressed, and with no answer it would come back on the
+# wall clock with the simulator open, and the arm would stop moving. The clock
+# comes from the PORT, which link_manager publishes, and link_manager is not
+# restarted here.
 #
-#   SIM en CONNECTED o LINK_LOST      use_sim_time=true (en LINK_LOST, cuando
-#                                     vuelva el /clock, link_manager pasa otra
-#                                     vez por el reinicio del reloj)
-#   CONNECTING o DISCONNECTING        se niega: link_manager esta a mitad de
-#                                     mover el reloj de estos mismos nodos, y
-#                                     dos reinicios cruzados dejan el que
-#                                     llegue ultimo, en el reloj que sea
-#   lo demas (sin puerto, USB, WIFI,  pared, el reloj que nunca deja a nadie
-#   FAILED, link_manager mudo)        mudo; al abrir el puerto link_manager los
-#                                     pasa al suyo
+#   SIM in CONNECTED or LINK_LOST      use_sim_time=true (in LINK_LOST, when
+#                                      /clock comes back, link_manager goes
+#                                      through the clock restart again)
+#   CONNECTING or DISCONNECTING        refused: link_manager is half-way
+#                                      through moving these same nodes'
+#                                      clock, and two crossed restarts leave
+#                                      whichever comes last, on whatever clock
+#   anything else (no port, USB,       wall, the clock that never leaves
+#   WIFI, FAILED, link_manager         anyone mute; when the port opens
+#   silent)                            link_manager moves them to its own
 #
-# Tambien se niega si restart_clock_nodes.sh esta corriendo, sea cual sea la
-# fase: es el mismo cruce, dicho por el proceso y no por el mensaje.
-if pgrep -f -- "$PATRON_AYUDA_RELOJ" >/dev/null 2>&1; then
-    negarse "restart_clock_nodes.sh esta cambiando de reloj a motion_controller y tool_manager; espera a que acabe y vuelve a pedirlo"
+# It also refuses while restart_clock_nodes.sh is running, whatever the phase:
+# the same crossing, told by the process and not by the message.
+if pgrep -f -- "$PATTERN_CLOCK_HELPER" >/dev/null 2>&1; then
+    refuse "restart_clock_nodes.sh is moving motion_controller and tool_manager to another clock; wait for it to finish and ask again"
 fi
-RELOJ_SIM=false
-if ! esta_activo link_manager; then
-    echo "   sin link_manager nadie dice el puerto: reloj de pared"
-elif ! leer_enlace; then
-    echo "   /link_state no contesta: reloj de pared"
+SIM_CLOCK=false
+if ! is_up link_manager; then
+    echo "   no link_manager to say the port: wall clock"
+elif ! read_link; then
+    echo "   /link_state does not answer: wall clock"
 else
-    case "$ENLACE_FASE" in
+    case "$LINK_PHASE" in
         CONNECTING)
-            negarse "el puerto${ENLACE_PUERTO:+ $ENLACE_PUERTO} se esta abriendo (CONNECTING) y link_manager va a reiniciar el mismo motion_controller y tool_manager; espera a CONNECTED y vuelve a pedirlo" ;;
+            refuse "the port${LINK_PORT:+ $LINK_PORT} is opening (CONNECTING) and link_manager is about to restart the same motion_controller and tool_manager; wait for CONNECTED and ask again" ;;
         DISCONNECTING)
-            negarse "el puerto${ENLACE_PUERTO:+ $ENLACE_PUERTO} se esta cerrando (DISCONNECTING) y link_manager va a reiniciar el mismo motion_controller y tool_manager; espera a que acabe y vuelve a pedirlo" ;;
+            refuse "the port${LINK_PORT:+ $LINK_PORT} is closing (DISCONNECTING) and link_manager is about to restart the same motion_controller and tool_manager; wait for it to finish and ask again" ;;
         CONNECTED|LINK_LOST)
-            [ "$ENLACE_PUERTO" = SIM ] && RELOJ_SIM=true ;;
+            [ "$LINK_PORT" = SIM ] && SIM_CLOCK=true ;;
     esac
-    echo "   enlace: ${ENLACE_PUERTO:-sin puerto}, fase $ENLACE_FASE"
+    echo "   link: ${LINK_PORT:-no port}, phase $LINK_PHASE"
 fi
-echo "   reloj de motion_controller y tool_manager: use_sim_time=$RELOJ_SIM"
+echo "   clock of motion_controller and tool_manager: use_sim_time=$SIM_CLOCK"
 
-# Se anota ANTES de matar: es la unica forma de devolver la capa como estaba.
-HABIA_RUTAS=""; esta_activo route_manager && HABIA_RUTAS=1
-HABIA_HERRAMIENTA=""; esta_activo tool_manager && HABIA_HERRAMIENTA=1
+# Noted BEFORE killing: the only way to bring the layer back as it was.
+HAD_ROUTES=""; is_up route_manager && HAD_ROUTES=1
+HAD_TOOL=""; is_up tool_manager && HAD_TOOL=1
 
-# The tool it had on, so it comes back with the same one (leer_herramienta,
-# nodos_comun.sh).
-HERRAMIENTA=""
-if [ -n "$HABIA_HERRAMIENTA" ]; then
-    leer_herramienta "$HERRAMIENTA_RESERVA"
+# The tool it had on, so it comes back with the same one (read_tool,
+# nodes_common.sh).
+TOOL=""
+if [ -n "$HAD_TOOL" ]; then
+    read_tool "$FALLBACK_TOOL"
 fi
 
-# Se avisa al vigilante ANTES de matar. Sin esto, el remedio de una alarma
-# generaba otra: al reiniciar, los nodos desaparecen unos segundos, el vigilante
-# los echa de menos y levanta una PARADA que bloquea el brazo justo despues de
-# haberlo arreglado. No apaga la vigilancia -- las condiciones se siguen
-# publicando -- solo dice que un nodo ausente ya esta explicado.
+# ----------------------------------------------------------------------
+# Down and up
+# ----------------------------------------------------------------------
+# The watchdog is warned BEFORE killing. Otherwise the cure for an alarm would
+# raise another: while restarting, the nodes vanish for a few seconds, the
+# watchdog misses them and raises a STOP that locks the arm right after it was
+# fixed. It does not switch the watching off -- the conditions keep being
+# published -- it only says that a missing node is accounted for.
 #
-# Si el vigilante no esta, esto falla y no pasa nada: no habria quien alarmase.
-timeout 10 ros2 service call /system_watchdog/expect_restart     std_srvs/srv/Trigger {} >/dev/null 2>&1 || true
+# If the watchdog is not there, this fails and nothing happens: there would be
+# nobody to raise an alarm.
+timeout 10 ros2 service call /system_watchdog/expect_restart std_srvs/srv/Trigger {} >/dev/null 2>&1 || true
 
-# El vigilante NO esta en esta lista, y no por olvido: lea nodos_comun.sh.
-bajar() {
-    local senal=$1
-    matar_nodo "$senal" input_router run
-    matar_nodo "$senal" motion_controller run
-    matar_nodo "$senal" route_manager launch
-    matar_nodo "$senal" tool_manager launch
-    matar_nodo "$senal" mode_manager run
+# The watchdog is NOT in this list, and not by oversight: see nodes_common.sh.
+stop_layer() {   # stop_layer <signal>
+    local signal=$1
+    kill_node "$signal" input_router run
+    kill_node "$signal" motion_controller run
+    kill_node "$signal" route_manager launch
+    kill_node "$signal" tool_manager launch
+    kill_node "$signal" mode_manager run
 }
 
 # TERM, and KILL only for what is still up after 3 s; 2 s more at most for
-# that to go. levantar() starts nothing over a survivor.
-CAPA="input_router motion_controller route_manager tool_manager mode_manager"
-bajar -TERM
-if ! esperar_bajada 30 $CAPA; then
-    bajar -KILL
-    esperar_bajada 20 $CAPA
+# that to go. start_node() starts nothing over a survivor.
+LAYER="input_router motion_controller route_manager tool_manager mode_manager"
+stop_layer -TERM
+if ! wait_down 30 $LAYER; then
+    stop_layer -KILL
+    wait_down 20 $LAYER
 fi
-for n in $CAPA; do
-    esta_activo "$n" && echo "   $n sobrevivio al cierre; no arranco otro encima"
+for n in $LAYER; do
+    is_up "$n" && echo "   $n survived the stop; not starting another on top"
 done
 
-# Mismo orden que el arranque: quien publica el estado primero, quien lo
-# consulta despues.
-levantar mode_manager 2 "$LOG_NODOS" -- ros2 run mode_manager mode_manager
-if [ -n "$HABIA_HERRAMIENTA" ]; then
-    # Sin herramienta no se pasa fitted_tool: el launch ya la deja vacia.
-    if [ -n "$HERRAMIENTA" ]; then
-        levantar tool_manager 3 "$LOG_NODOS" -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:="$HERRAMIENTA" use_sim_time:=$RELOJ_SIM
+# Same order as the start-up: whoever publishes the state first, whoever reads
+# it after.
+start_node mode_manager 2 "$LOG_NODES" -- ros2 run mode_manager mode_manager
+if [ -n "$HAD_TOOL" ]; then
+    # With no tool, fitted_tool is not passed: the launch leaves it empty.
+    if [ -n "$TOOL" ]; then
+        start_node tool_manager 3 "$LOG_NODES" -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:="$TOOL" use_sim_time:=$SIM_CLOCK
     else
-        levantar tool_manager 3 "$LOG_NODOS" -- ros2 launch tool_manager tool_manager.launch.py use_sim_time:=$RELOJ_SIM
+        start_node tool_manager 3 "$LOG_NODES" -- ros2 launch tool_manager tool_manager.launch.py use_sim_time:=$SIM_CLOCK
     fi
 fi
-[ -n "$HABIA_RUTAS" ] && levantar route_manager 3 "$LOG_NODOS" -- ros2 launch route_manager route_manager.launch.py
-levantar input_router 3 "$LOG_NODOS" -- ros2 run input_router input_router
-levantar motion_controller 3 "$LOG_NODOS" -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$RELOJ_SIM
+[ -n "$HAD_ROUTES" ] && start_node route_manager 3 "$LOG_NODES" -- ros2 launch route_manager route_manager.launch.py
+start_node input_router 3 "$LOG_NODES" -- ros2 run input_router input_router
+start_node motion_controller 3 "$LOG_NODES" -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$SIM_CLOCK
 
+# The last one started has had nobody's margin run after it: two seconds of its
+# own before the roll call, as in launch_barc.sh.
 sleep 2
-FALTAN=""
+MISSING=""
 for n in mode_manager input_router motion_controller; do
-    esta_activo "$n" || FALTAN="$FALTAN $n"
+    is_up "$n" || MISSING="$MISSING $n"
 done
-if [ -n "$FALTAN" ]; then
-    echo "capa reiniciada, pero NO arrancaron:$FALTAN  (mira $LOG_NODOS)"
+if [ -n "$MISSING" ]; then
+    echo "layer restarted, but these did NOT start:$MISSING  (see $LOG_NODES)"
     exit 1
 fi
-echo "capa de aplicacion reiniciada"
+echo "application layer restarted"

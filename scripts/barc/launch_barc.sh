@@ -1,624 +1,638 @@
 #!/bin/bash
-# launch_barc.sh — Levanta la capa de aplicacion del brazo y los nodos que se
-# elijan. Con --puerto, ademas, pide a link_manager que abra ese puerto.
+# launch_barc.sh — Brings up the arm's application layer and the peripherals
+# asked for. With --port, it also asks link_manager to open that port.
 #
-# NO CONECTA A NADA POR SU CUENTA
-# Hasta ahora el paso 1 de este lanzador era subir el simulador, y el resto de
-# la capa nacia en su reloj. Con el selector de puerto eso deja de ser asi: la
-# capa entera sube en reloj de pared y queda SIN PUERTO, y conectar es siempre
-# un acto posterior -- el selector de la interfaz, `connect` por la puerta, o
-# --puerto aqui, que es un atajo para hacer ese mismo acto nada mas subir. Un
-# solo camino para conectar, no dos: quien abre y cierra el puerto es
-# link_manager, con sim_stack.sh, y este script solo le dice cual con
-# initial_port. Sin --puerto, nada: ni Gazebo ni agente.
+# IT CONNECTS TO NOTHING ON ITS OWN
+# The whole layer comes up on the wall clock with NO PORT, and connecting is
+# always a later act -- the interface's port selector, `connect` through the
+# door, or --port here, which is a shortcut for that same act right after
+# start-up. One way to connect, not two: link_manager opens and closes the
+# port, with sim_stack.sh, and this script only tells it which one through
+# initial_port. Without --port, nothing: neither Gazebo nor the agent.
 #
-# Por eso motion_controller y tool_manager ya no llevan use_sim_time: sin nadie
-# publicando /clock, el reloj simulado se queda en cero, sus temporizadores no
-# disparan y nacen mudos. Nacen en pared, y link_manager los reinicia en el
-# reloj del puerto cuando lo abre (restart_clock_nodes.sh).
+# That is why motion_controller and tool_manager start without use_sim_time:
+# with nobody publishing /clock the simulated clock stays at zero, their
+# timers never fire and they are born mute. They are born on the wall clock,
+# and link_manager restarts them on the port's clock when it opens it
+# (restart_clock_nodes.sh).
 #
-# Los perifericos SON opcionales de verdad: el sistema entero funciona sin
-# ninguno. Poder elegirlos no es un capricho de arranque, es la consecuencia de
-# que input_router sea una puerta -- una instalacion sin pantalla que reciba
-# ordenes por HTTP, o un equipo remoto por ssh, no quiere ni GUI ni mando.
+# The peripherals ARE optional: the whole system works with none of them.
+# Choosing them follows from input_router being a door -- an installation with
+# no screen that takes orders over HTTP, or a remote machine over ssh, wants
+# neither GUI nor pad.
 #
-# NO LEVANTA NADA QUE YA ESTE EN PIE
-# Un lanzador que arranca a ciegas deja dos GUIs hablando con el mismo brazo, o
-# dos motion_controller mandando a la vez, y el segundo no falla: se pelea con
-# el primero. Aqui cada nodo se comprueba antes, y lo que ya corre se deja como
-# esta y se dice.
+# IT STARTS NOTHING THAT IS ALREADY UP
+# A launcher that starts blind leaves two GUIs talking to the same arm, or two
+# motion_controller commanding at once, and the second one does not fail: it
+# fights the first. Here every node is checked first, and whatever is already
+# running is left as it is and named.
 #
-# El efecto buscado es que para reiniciar algo haya que BAJARLO primero. Este
-# script no mata nada por su cuenta: eso es stop.sh, tambien cuando se cierra
-# el lanzador (abajo). Asi no hay forma de relanzar encima sin darse cuenta de
-# que lo anterior seguia vivo.
+# So restarting something means bringing it DOWN first. This script kills
+# nothing on its own: that is stop.sh, also when the launcher is closed
+# (below). There is no way to relaunch on top of something still alive
+# without noticing.
 #
-# CTRL+C CIERRA EL PROGRAMA ENTERO
-# Esta terminal es la consola del programa: Ctrl+C en ella, o cerrar su
-# ventana, baja TODO -- nodos, Gazebo, move_group --, durante el arranque y
-# despues. Decision del dueno: hasta ahora Ctrl+C cerraba solo al vigilante y
-# dejaba el resto en pie, y quien cierra la consola de un programa espera que
-# el programa se cierre. El cierre no es un SIGINT repartido a todos (antes de
-# que los nodos fueran con setsid, Gazebo y move_group ni siquiera caian con
-# el): el lanzador se CONVIERTE en stop.sh, que baja cada cosa en su orden y
-# comprueba que no queda nada (cerrar_todo(), justo antes del arranque).
+# CTRL+C CLOSES THE WHOLE PROGRAM
+# This terminal is the program's console: Ctrl+C in it, or closing its window,
+# brings EVERYTHING down -- nodes, Gazebo, move_group --, during start-up and
+# after. Whoever closes a program's console expects the program to close. The
+# close is not a SIGINT handed to everyone (the nodes run under setsid, and
+# Gazebo and move_group would not fall with it anyway): the launcher TURNS
+# INTO stop.sh, which brings each thing down in its order and checks that
+# nothing is left (close_all(), right before start-up).
 #
-# NI DA POR LEVANTADO LO QUE NO HA VISTO EN PIE
-# Lanzar no es levantar: lo que falla al arrancar se muere en el primer segundo
-# y el `&` se queda igual de contento. Por eso cada nodo se comprueba tambien
-# DESPUES, y el recuento del final nombra lo que no llego -- opcionales
-# incluidos -- y dice en que fichero esta escrito el porque.
+# NOR DOES IT CALL UP WHAT IT HAS NOT SEEN UP
+# Launching is not starting: whatever fails at start-up dies in the first
+# second and the `&` is none the wiser. So every node is also checked AFTER,
+# and the closing count names whatever did not make it -- optional ones
+# included -- and says which file holds the reason.
 #
-# Y haberlo visto en pie UNA vez tampoco basta. Cada nodo se apunta al vencer su
-# propio margen, que son dos o tres segundos, y por delante le queda todo el
-# arranque de los que vienen detras para morirse sin testigos. Por eso el
-# recuento del final no repasa solo a los que tardaban: rehace la lista de
-# levantados mirando quien sigue en pie AHORA.
+# Seeing it up ONCE is not enough either. Each node is noted when its own
+# margin runs out, two or three seconds, and ahead of it lies the start-up of
+# everything after it, time enough to die with nobody watching. So the
+# closing count does not only look again at the slow ones: it rebuilds the
+# list of started nodes from what is up NOW.
 #
-# TRES LOGS, UNO POR QUIEN ESCRIBE (E-11 y E-12 de la auditoria del selector)
-#   /tmp/arm_launch.log        los nodos: los que lanza este script y los que
-#                              lanzan los scripts (Gazebo, move_group, los dos
-#                              nodos del reloj)
-#   /tmp/arm_link_manager.log  lo que dicen los scripts que lanza link_manager
-#                              (sim_stack.sh, restart_clock_nodes.sh), cada uno
-#                              con su cabecera de hora
-#   /tmp/barc_gui.log          la interfaz, que es la unica que escribe cientos
-#                              de lineas de su toolkit y tapaba a los demas
-# Los tres se vacian al empezar: cada uno cuenta este lanzamiento y nada mas,
-# y los errores de link_manager nombran el que toca. El vigilante sigue en
-# esta terminal.
+# THREE LOGS, ONE PER WRITER (LOG_* in nodes_common.sh)
+#   /tmp/arm_launch.log        the nodes: those this script starts and those
+#                              the scripts start (Gazebo, move_group, the two
+#                              clock nodes)
+#   /tmp/arm_link_manager.log  what the scripts link_manager runs say
+#                              (sim_stack.sh, restart_clock_nodes.sh), each
+#                              under a header with its time
+#   /tmp/barc_gui.log          the interface, the only one that writes
+#                              hundreds of lines of its toolkit, which would
+#                              bury everyone else's
+# The three are emptied at start: each holds this launch and nothing else,
+# and link_manager's errors name the one that applies. The watchdog writes on
+# this terminal.
 
 set -u
 
-# Rutas relativas al propio script: asi el lanzador se mueve con el repo y no
-# hay que tocar nada al llevarlo a otra maquina.
+# Paths relative to the script itself: the launcher moves with the repo and
+# nothing has to be edited to take it to another machine.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
 
 if [ ! -f "$WS/install/setup.bash" ]; then
-    echo "No encuentro el workspace compilado en:"
+    echo "No built workspace found in:"
     echo "   $WS/install"
-    echo "Compilalo antes:  cd $WS && colcon build --symlink-install"
+    echo "Build it first:  cd $WS && colcon build --symlink-install"
     exit 1
 fi
 
-# Que se quiere en pie. Los cuatro que el vigilante trata como opcionales.
-QUIERO_GUI=""
-QUIERO_MANDO=""
-QUIERO_RUTAS=1
-QUIERO_HERRAMIENTA=1
-SOLO_ESTADO=""
-PREGUNTAR=1
-# El puerto que link_manager abre nada mas subir, y su opcion (en SIM, el
-# mundo). Vacio: ninguno, la capa queda SIN PUERTO. usb y wifi se aceptan aqui
-# sin mirar nada mas: si esta maquina no puede ofrecerlos, link_manager lo dice
-# con su motivo, que es el mismo que daria al pedirlo desde la interfaz.
-PUERTO_INICIAL=""
-OPCION_INICIAL=""
+# What is wanted up. The four the watchdog treats as optional.
+WANT_GUI=""
+WANT_PAD=""
+WANT_ROUTES=1
+WANT_TOOL=1
+STATUS_ONLY=""
+ASK=1
+# The port link_manager opens right after start-up, and its option (for SIM,
+# the world). Empty: none, the layer stays with NO PORT. usb and wifi are
+# accepted here without looking any further: if this machine cannot offer
+# them, link_manager says so with its reason, the same one it gives when they
+# are asked for from the interface.
+INITIAL_PORT=""
+INITIAL_OPTION=""
 
-ayuda() {
-    echo "uso: $(basename "$0") [opciones]"
+usage() {   # usage   -> prints the options
+    echo "usage: $(basename "$0") [options]"
     echo ""
-    echo "  --gui | --mando | --ambos | --ninguno   que perifericos se quieren"
-    echo "  --puerto sim[:mundo] | usb | wifi      abrir ese puerto nada mas subir"
-    echo "                                         (sin esto no se conecta a nada)"
-    echo "  --sin-rutas                            no levantar route_manager"
-    echo "  --sin-herramienta                      no levantar tool_manager"
-    echo "  --estado                               solo decir que hay en pie"
-    echo "  --ayuda"
+    echo "  --gui | --pad | --both | --none      which peripherals to start"
+    echo "  --port sim[:world] | usb | wifi      open that port right after start-up"
+    echo "                                       (without it, nothing is connected)"
+    echo "  --no-routes                          do not start route_manager"
+    echo "  --no-tool                            do not start tool_manager"
+    echo "  --status                             only say what is up"
+    echo "  --help, -h"
     echo ""
-    echo "Sin opciones de periferico, pregunta."
+    echo "With no peripheral option, it asks."
     echo ""
-    echo "Sin --puerto la capa sube en reloj de pared y queda SIN PUERTO: ni"
-    echo "Gazebo ni agente. Se conecta despues desde el selector de la interfaz o"
-    echo "por la puerta:  {action: connect, argument: 'sim'}"
-    echo "El mundo va detras de los dos puntos:  --puerto sim:arm_world_cubo.sdf"
+    echo "Without --port the layer comes up on the wall clock with NO PORT:"
+    echo "neither Gazebo nor the agent. Connect later from the interface's port"
+    echo "selector or through the door:  {action: connect, argument: 'sim'}"
+    echo "The world goes after the colon:  --port sim:arm_world_cubo.sdf"
     echo ""
-    echo "Gazebo abre siempre sin ventana. La ventana se abre despues desde el"
-    echo "menu Extras de la interfaz (gazebo_gui.sh), o con la pila a mano:"
-    echo "   $SCRIPT_DIR/sim_stack.sh up --ventana"
+    echo "Gazebo always starts without its window. The window opens later from"
+    echo "the interface's Extras menu (gazebo_gui.sh), or with the stack by hand:"
+    echo "   $SCRIPT_DIR/sim_stack.sh up --window"
     echo ""
-    echo "Lo que ya este corriendo NO se toca ni se duplica. Para reiniciar"
-    echo "algo, bajalo primero:  $SCRIPT_DIR/stop.sh"
-    echo "Ctrl+C en la terminal del lanzador, o cerrarla, lo baja todo igual."
+    echo "Whatever is already running is NOT touched or duplicated. To restart"
+    echo "something, bring it down first:  $SCRIPT_DIR/stop.sh"
+    echo "Ctrl+C in the launcher's terminal, or closing it, brings it all down too."
     echo ""
-    echo "ARM_LANG=es|en   idioma con el que abre la interfaz (por defecto es)"
+    echo "ARM_LANG=es|en   language the interface opens in (es by default)"
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --gui)             QUIERO_GUI=1; PREGUNTAR="" ;;
-        --mando)           QUIERO_MANDO=1; PREGUNTAR="" ;;
-        --ambos)           QUIERO_GUI=1; QUIERO_MANDO=1; PREGUNTAR="" ;;
-        --ninguno)         PREGUNTAR="" ;;
-        --puerto)
+        --gui)       WANT_GUI=1; ASK="" ;;
+        --pad)       WANT_PAD=1; ASK="" ;;
+        --both)      WANT_GUI=1; WANT_PAD=1; ASK="" ;;
+        --none)      ASK="" ;;
+        --port)
             if [ $# -lt 2 ]; then
-                echo "--puerto necesita un puerto: sim[:mundo], usb o wifi"; exit 1
+                echo "--port needs a port: sim[:world], usb or wifi"; exit 1
             fi
-            # sim:mundo se parte por el primer ':'. Sin ':' la opcion queda
-            # vacia, que para link_manager es "la de por defecto".
-            PUERTO_INICIAL="${2%%:*}"
-            OPCION_INICIAL=""
-            case "$2" in *:*) OPCION_INICIAL="${2#*:}" ;; esac
-            case "$PUERTO_INICIAL" in
+            # sim:world is split at the first ':'. Without ':' the option is
+            # empty, which link_manager reads as "the default one".
+            INITIAL_PORT="${2%%:*}"
+            INITIAL_OPTION=""
+            case "$2" in *:*) INITIAL_OPTION="${2#*:}" ;; esac
+            case "$INITIAL_PORT" in
                 sim|usb|wifi) ;;
-                *) echo "puerto no reconocido: $PUERTO_INICIAL  (sim, usb o wifi)"; exit 1 ;;
+                *) echo "unknown port: $INITIAL_PORT  (sim, usb or wifi)"; exit 1 ;;
             esac
             shift ;;
-        --sin-rutas)       QUIERO_RUTAS="" ;;
-        --sin-herramienta) QUIERO_HERRAMIENTA="" ;;
-        --estado)          SOLO_ESTADO=1; PREGUNTAR="" ;;
-        --ayuda|-h)        ayuda; exit 0 ;;
-        *) echo "argumento no reconocido: $1  (prueba --ayuda)"; exit 1 ;;
+        --no-routes) WANT_ROUTES="" ;;
+        --no-tool)   WANT_TOOL="" ;;
+        --status)    STATUS_ONLY=1; ASK="" ;;
+        --help|-h)   usage; exit 0 ;;
+        *) echo "unknown argument: $1  (try --help)"; exit 1 ;;
     esac
     shift
 done
 
-if [ -n "$PREGUNTAR" ]; then
+if [ -n "$ASK" ]; then
     echo ""
-    echo "Que perifericos arranco?"
-    echo "  1) GUI y mando"
-    echo "  2) solo la GUI"
-    echo "  3) solo el mando"
-    echo "  4) ninguno   (para mandar ordenes desde otro sitio: ssh, HTTP...)"
+    echo "Which peripherals should start?"
+    echo "  1) GUI and pad"
+    echo "  2) GUI only"
+    echo "  3) pad only"
+    echo "  4) none   (to send orders from elsewhere: ssh, HTTP...)"
     echo ""
-    read -rp "Opcion [1/2/3/4]: " opcion
-    case "$opcion" in
-        1) QUIERO_GUI=1; QUIERO_MANDO=1 ;;
-        2) QUIERO_GUI=1 ;;
-        3) QUIERO_MANDO=1 ;;
+    read -rp "Option [1/2/3/4]: " option
+    case "$option" in
+        1) WANT_GUI=1; WANT_PAD=1 ;;
+        2) WANT_GUI=1 ;;
+        3) WANT_PAD=1 ;;
         4) ;;
-        *) echo "opcion no valida"; exit 1 ;;
+        *) echo "not a valid option"; exit 1 ;;
     esac
 fi
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-# El sufijo cambia en cada inicio de sesion grafica, asi que se descubre.
+# The suffix changes with every graphical login, so it is discovered.
 XAUTH=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
 [ -n "$XAUTH" ] && export XAUTHORITY="$XAUTH"
 export DISPLAY="${DISPLAY:-:0}"
 export QT_QPA_PLATFORM=xcb
 
-# Los setup.bash de ROS leen variables sin definir, asi que `set -u` los mata
-# nada mas empezar. Se afloja solo para eso y se vuelve a apretar.
+# ROS's setup.bash files read unset variables, so `set -u` would kill them on
+# their first line. It is loosened for that alone and tightened again.
 set +u
 source /opt/ros/jazzy/setup.bash
 source "$WS/install/setup.bash"
 set -u
 
-source "$SCRIPT_DIR/nodos_comun.sh"
+source "$SCRIPT_DIR/nodes_common.sh"
 
-# ---------------------------------------------------------------- estado
-# link_manager es nucleo desde que el lanzador le delega la conexion: sin el
-# nadie abre un puerto.
-NODOS_APP='mode_manager link_manager motion_controller input_router'
-NODOS_OPC="route_manager tool_manager gamepad_driver barc_gui barc_translator"
+# ----------------------------------------------------------------------
+# Status
+# ----------------------------------------------------------------------
+# link_manager is core: without it nobody opens a port.
+APP_NODES='mode_manager link_manager motion_controller input_router'
+OPTIONAL_NODES="route_manager tool_manager gamepad_driver barc_gui barc_translator"
 
-# Lo que dice /link_state lo lee leer_enlace, de nodos_comun.sh: restart_app.sh
-# la necesita igual para saber en que reloj devolver la capa.
-
-estado() {
+status() {   # status   -> prints what is up, one line per node, and the link
+    local n count
     echo ""
-    echo "En pie ahora mismo:"
-    if esta_activo_sim; then
-        echo "   [si] simulador (Gazebo + MoveIt2)"
+    echo "Up right now:"
+    if is_sim_up; then
+        echo "   [yes] simulator (Gazebo + MoveIt2)"
     else
-        echo "   [no] simulador (Gazebo + MoveIt2)"
+        echo "   [no] simulator (Gazebo + MoveIt2)"
     fi
-    for n in $NODOS_APP $NODOS_OPC system_watchdog; do
-        local cuantos
-        cuantos=$(cuantos_activos "$n")
-        if [ "$cuantos" -eq 0 ]; then
+    for n in $APP_NODES $OPTIONAL_NODES system_watchdog; do
+        count=$(count_up "$n")
+        if [ "$count" -eq 0 ]; then
             echo "   [no] $n"
-        elif [ "$cuantos" -eq 1 ]; then
-            echo "   [si] $n"
+        elif [ "$count" -eq 1 ]; then
+            echo "   [yes] $n"
         else
-            echo "   [!!] $n  -- $cuantos instancias, deberia haber una"
+            echo "   [!!] $n  -- $count instances, there should be one"
         fi
     done
-    # El enlace en una linea: puerto, fase y detalle, tal como los publica
-    # link_manager. Sin link_manager no se pregunta: no habria quien contestase.
-    if ! esta_activo link_manager; then
-        echo "   enlace: sin link_manager, nadie publica /link_state"
-    elif leer_enlace; then
-        echo "   enlace: ${ENLACE_PUERTO:-sin puerto}, fase $ENLACE_FASE${ENLACE_DETALLE:+, \"$ENLACE_DETALLE\"}"
+    # The link in one line: port, phase and detail, as link_manager publishes
+    # them (read_link, nodes_common.sh). Without link_manager nobody is asked:
+    # there would be no one to answer.
+    if ! is_up link_manager; then
+        echo "   link: no link_manager, nobody publishes /link_state"
+    elif read_link; then
+        echo "   link: ${LINK_PORT:-no port}, phase $LINK_PHASE${LINK_DETAIL:+, \"$LINK_DETAIL\"}"
     else
-        echo "   enlace: /link_state no contesta"
+        echo "   link: /link_state does not answer"
     fi
     echo ""
 }
 
 
-# Un nodo por tipo, o ninguno. Dos motion_controller no fallan: se pelean, y el
-# sintoma no se parece a la causa. Esto no lo arregla -- no mata nada, nunca --
-# pero lo dice antes de que alguien pase media tarde buscandolo.
-avisar_duplicados() {
-    local n cuantos hay=""
-    for n in $NODOS_APP $NODOS_OPC system_watchdog; do
-        cuantos=$(cuantos_activos "$n")
-        [ "$cuantos" -gt 1 ] && hay="$hay $n($cuantos)"
+warn_duplicates() {   # warn_duplicates   -> names every node with more than one instance
+    # One node per kind, or none. Two motion_controller do not fail: they
+    # fight, and the symptom looks nothing like the cause. This does not fix
+    # it -- it kills nothing, ever -- but it says so before anyone spends an
+    # afternoon looking for it.
+    local n count found=""
+    for n in $APP_NODES $OPTIONAL_NODES system_watchdog; do
+        count=$(count_up "$n")
+        [ "$count" -gt 1 ] && found="$found $n($count)"
     done
-    [ -z "$hay" ] && return 0
+    [ -z "$found" ] && return 0
     echo ""
-    echo "   AVISO: hay mas de una instancia de:$hay"
-    echo "   Deberia haber una de cada. Bajalo todo y relanza:"
+    echo "   WARNING: more than one instance of:$found"
+    echo "   There should be one of each. Bring it all down and launch again:"
     echo "      $SCRIPT_DIR/stop.sh"
     echo ""
 }
 
-if [ -n "$SOLO_ESTADO" ]; then
-    estado
-    avisar_duplicados
-    echo "Para bajarlo todo:  $SCRIPT_DIR/stop.sh"
+if [ -n "$STATUS_ONLY" ]; then
+    status
+    warn_duplicates
+    echo "To bring it all down:  $SCRIPT_DIR/stop.sh"
     exit 0
 fi
 
-# ---------------------------------------------------------------- arranque
-SALTADOS=""
-LEVANTADOS=""
-# Lo que se lanzo y al vencer su margen todavia no se veia; lo que no llego a
-# aparecer nunca; lo que estaba en pie al empezar y ya no lo esta; y lo que se
-# vio en pie y se cayo despues. Las cuatro se reparten en el recuento del final,
-# y cada una tiene su propia cura, que es la razon de no juntarlas.
-PENDIENTES=""
-FALLIDOS=""
-CAIDOS=""
-MURIERON=""
+# ----------------------------------------------------------------------
+# Start-up
+# ----------------------------------------------------------------------
+SKIPPED=""
+STARTED=""
+# What was launched and was still not visible when its margin ran out; what
+# never showed up; what was up at the start and is gone; and what was seen up
+# and fell afterwards. The closing count reports the four apart, because
+# each has its own cure.
+PENDING=""
+FAILED=""
+LOST=""
+DIED=""
 
-start_and_count() {   # start_and_count <paquete> <texto> <segundos> [log] -- <orden...>
-    # levantar() (nodos_comun.sh) plus this launcher's bookkeeping: what was
-    # already up, what came up, what is still missing. Without [log], to
-    # LOG_NODOS.
-    local paquete=$1 texto=$2 margen=$3 log="$LOG_NODOS"
+start_and_count() {   # start_and_count <package> <text> <seconds> [log] -- <command...>
+    # start_node() (nodes_common.sh) plus this launcher's bookkeeping: what
+    # was already up, what came up, what is still missing. Without [log], to
+    # LOG_NODES.
+    local package=$1 text=$2 margin=$3 log="$LOG_NODES"
     shift 3
     if [ "$1" != "--" ]; then
         log=$1
         shift
     fi
     shift                         # the --
-    if esta_activo "$paquete"; then
-        echo "   ya en pie, no lo toco: $texto"
-        SALTADOS="$SALTADOS $paquete"
+    if is_up "$package"; then
+        echo "   already up, left alone: $text"
+        SKIPPED="$SKIPPED $package"
         return 0
     fi
-    echo "== $texto"
-    levantar "$paquete" "$margen" "$log" -- "$@"
-    # Un nodo lanzado NO es un nodo levantado. Lo que falla al arrancar -- una
-    # dependencia que no esta, un parametro mal escrito, una pantalla que no
-    # existe -- se muere en el primer segundo, y el `&` no se entera de nada.
-    # Apuntar aqui el paquete sin mirar es lo que hacia que el resumen final
-    # anunciara "Levantados: ... barc_gui" para una interfaz muerta un segundo
-    # antes, y sin una palabra mas.
+    echo "== $text"
+    start_node "$package" "$margin" "$log" -- "$@"
+    # A launched node is NOT a node that is up. Whatever fails at start-up --
+    # a missing dependency, a mistyped parameter, a display that does not
+    # exist -- dies in the first second, and the `&` learns nothing. Noting
+    # the package here without looking would announce "Started: ...
+    # barc_gui" for an interface that died a second earlier.
     #
-    # El margen, eso si, no es un plazo de diagnostico: se eligio por lo que el
-    # SIGUIENTE nodo necesita que este lleve andando. Lo que aun no se ve no se
-    # declara muerto aqui, se apunta y se vuelve a mirar al final, cuando por
-    # delante le han corrido ademas los margenes de todos los que vienen detras.
-    if esta_activo "$paquete"; then
-        LEVANTADOS="$LEVANTADOS $paquete"
+    # The margin is not a diagnosis deadline: it was chosen for what the NEXT
+    # node needs this one to have been running. What is not visible yet is not
+    # declared dead here; it is noted and looked at again at the end, once the
+    # margins of everything launched after it have gone by too.
+    if is_up "$package"; then
+        STARTED="$STARTED $package"
     else
-        PENDIENTES="$PENDIENTES $paquete"
+        PENDING="$PENDING $package"
     fi
 }
 
-# ---------------------------------------------------------------- cierre
-# Ctrl+C (INT), cerrar la ventana (HUP) o un TERM cierran el programa entero
-# (la cabecera). Se arma aqui, antes de levantar el primer nodo y no al final:
-# un Ctrl+C a media subida tambien tiene que dejarlo todo abajo, y sin trampa
-# el lanzador moria dejando en pie lo ya levantado, y a link_manager subiendo
-# la pila. Antes de aqui no hay nada que bajar, y Ctrl+C solo corta la
-# pregunta de perifericos.
+# ----------------------------------------------------------------------
+# Closing
+# ----------------------------------------------------------------------
+# Ctrl+C (INT), closing the window (HUP) or a TERM close the whole program
+# (see the header). The trap is armed here, before the first node and not at
+# the end: a Ctrl+C half-way through start-up must leave everything down too,
+# and without a trap the launcher would die leaving up whatever it had
+# started, and link_manager raising the stack. Before this point there is
+# nothing to bring down, and Ctrl+C only cuts the peripheral question.
 #
-# Con exec y no llamando a stop.sh: si el lanzador siguiera vivo esperandolo,
-# stop.sh lo cazaria como "un lanzador a medias" (E-15) y el cierre mataria a
-# quien lo pidio, dejando a stop.sh huerfano en una terminal que ya no le
-# espera. Con exec ya no hay lanzador: el proceso es "bash .../stop.sh", que
-# el patron de lanzadores de stop.sh no casa. Y la terminal ve la salida del
-# cierre y su codigo, como si se hubiera corrido stop.sh a mano. Si el
-# lanzador venia del icono, el `read -p 'Enter para cerrar...'` del envoltorio
-# espera despues (no muere con el Ctrl+C: bash solo se va detras de un hijo
-# que murio por el SIGINT, y stop.sh acaba por su pie).
+# With exec and not by calling stop.sh: if the launcher stayed alive waiting
+# for it, stop.sh would catch it as "a launcher half-way" (PATTERN_LAUNCHERS)
+# and the close would kill whoever asked for it, leaving stop.sh orphaned on a
+# terminal that has stopped waiting for it. After exec there is no launcher: the
+# process is "bash .../stop.sh", which the launcher pattern does not match.
+# And the terminal sees the close's output and exit code, as if stop.sh had
+# been run by hand. If the launcher came from the icon, the wrapper's
+# `read -p 'Press Enter to close...'` waits afterwards (it does not die with
+# the Ctrl+C: bash only follows a child that died of the SIGINT, and stop.sh
+# ends on its own).
 #
-# INT y HUP se ignoran en stop.sh (lo ignorado sobrevive al exec): un segundo
-# Ctrl+C impaciente, o el HUP que llega detras al morir el envoltorio del
-# icono, lo cortarian a medias, que es justo dejar cosas en pie. TERM no, para
-# que siga habiendo como pararlo.
+# INT and HUP are ignored in stop.sh (what is ignored survives exec): a
+# second, impatient Ctrl+C, or the HUP that follows when the icon's wrapper
+# dies, would cut it half-way, which is exactly leaving things up. Not TERM,
+# so there is still a way to stop it.
 #
-# Si ya hay un stop.sh en marcha, el TERM es suyo: stop.sh caza a los
-# lanzadores lo primero (E-15), sea a mano, desde el dialogo de la interfaz o
-# desde la accion Parar del icono. Ahi el lanzador sale sin mas, como antes;
-# otro stop.sh encima haria dos cierres a la vez. El patron casa con el
-# proceso del guion ("bash .../stop.sh"), no con el de este lanzador.
-PATRON_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
-cerrar_todo() {
-    if pgrep -f -- "$PATRON_STOP" >/dev/null 2>&1; then
+# If a stop.sh is already running, the TERM is its own: stop.sh takes the
+# launchers down first, whether it was run by hand, from the interface's
+# close dialog or from the icon's Stop action. Then the launcher just exits;
+# another stop.sh on top would make two closes at once. PATTERN_STOP matches
+# the process of that script, not this launcher.
+close_all() {   # close_all   -> never returns: exits, or becomes stop.sh
+    if pgrep -f -- "$PATTERN_STOP" >/dev/null 2>&1; then
         exit 0
     fi
     trap '' INT HUP
     echo ""
-    echo "== cerrando el programa entero (stop.sh)"
+    echo "== closing the whole program (stop.sh)"
     exec "$SCRIPT_DIR/stop.sh"
 }
-trap cerrar_todo INT TERM HUP
+trap close_all INT TERM HUP
 
-: > "$LOG_NODOS"
-: > "$LOG_ENLACE"
+: > "$LOG_NODES"
+: > "$LOG_LINK"
 [ -f "$LOG_GUI" ] && : > "$LOG_GUI"
-avisar_duplicados
+warn_duplicates
 echo ""
 
-# Orden: quien publica el estado primero, quien lo consulta despues.
+# Order: whoever publishes the state first, whoever reads it after.
 start_and_count mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 
-# ---------------------------------------------------------------- vigilante
-# El vigilante va SEGUNDO: detras de mode_manager y delante de link_manager
-# (E-09 de la auditoria del selector). Iba el ultimo, "para no juzgar un
-# sistema a medio levantar", detras de 21 s de margenes fijos. Pero es el unico
-# que publica /link_ok y el que atiende expect_restart, y con --puerto
-# link_manager no pasa al reinicio del reloj sin /link_ok: con la pila lista y
-# /joint_states llegando, esperaba al vigilante 9-15 s en cada arranque por el
-# icono (medido: 9,2 y 15,2 s).
+# ----------------------------------------------------------------------
+# Watchdog
+# ----------------------------------------------------------------------
+# The watchdog goes SECOND: after mode_manager and before link_manager. It is
+# the only publisher of /link_ok and the one that answers expect_restart, and
+# with --port link_manager does not move on to the clock restart without
+# /link_ok. Started last, behind about 21 s of fixed margins, it kept a ready
+# stack with /joint_states flowing waiting 9-15 s on every start from the icon
+# (measured: 9.2 and 15.2 s).
 #
-# Lo de no juzgar a medias ya lo hace el propio vigilante: durante su gracia de
-# arranque (startup_grace, 20 s) publica /link_ok pero no juzga a nadie, y los
-# nucleo que vienen detras -- link_manager, input_router, motion_controller --
-# se lanzan en los 12 s siguientes y laten antes de que acabe.
+# Not judging a half-started system is the watchdog's own job: during its
+# start-up grace (startup_grace, 20 s) it publishes /link_ok and judges
+# nobody, and the core nodes after it -- link_manager, input_router,
+# motion_controller -- are launched within the next 12 s and beat before it
+# ends.
 #
-# Su lista de opcionales ya no puede salir de MIRAR lo que hay, porque aun no
-# hay nada: sale de lo pedido, mas lo que ya estuviera en pie. Y un opcional
-# pedido que no llega a arrancar no le hace alarmar: el vigilante solo echa en
-# falta a un NUCLEO que no ha latido nunca, y de un opcional solo habla si latio
-# y se callo (_check_nodes en system_watchdog_node.py). Lo que no arranco lo
-# sigue nombrando el recuento del final.
+# Its list of optional nodes cannot come from LOOKING at what is up, because
+# nothing is up yet: it comes from what was asked for, plus whatever was
+# already running. And an optional node that was asked for and does not start
+# raises no alarm: the watchdog only misses a CORE node that never beat, and
+# of an optional one it speaks only if it beat and went quiet (_check_nodes in
+# system_watchdog_node.py). The closing count still names what did not start.
 #
-# Corre en segundo plano, con su salida en esta terminal como cuando iba en
-# primer plano, y el lanzador le espera al final. Es el UNICO nodo que se
-# queda en el grupo de procesos de la terminal (los demas van con setsid,
-# levantar()), asi que el SIGINT de Ctrl+C le llega a el ademas de al
-# lanzador; no estorba al cierre, que empieza por el de todos modos (stop.sh
-# lo baja el primero de los nodos).
-pedido() {   # pedido <paquete>   -> 0 si este lanzamiento lo levanta
+# It runs in the background, with its output on this terminal, and the
+# launcher waits on it at the end. It is the ONLY node that stays in the
+# terminal's process group (the others go with setsid, start_node()), so the
+# SIGINT of Ctrl+C reaches it as well as the launcher; that does not get in
+# the way of the close, which starts with it anyway (stop.sh takes it down
+# first of the nodes).
+requested() {   # requested <package>   -> 0 if this launch starts it
     case "$1" in
-        route_manager)            [ -n "$QUIERO_RUTAS" ] ;;
-        tool_manager)             [ -n "$QUIERO_HERRAMIENTA" ] ;;
-        gamepad_driver)           [ -n "$QUIERO_MANDO" ] ;;
-        barc_gui|barc_translator) [ -n "$QUIERO_GUI" ] ;;
+        route_manager)            [ -n "$WANT_ROUTES" ] ;;
+        tool_manager)             [ -n "$WANT_TOOL" ] ;;
+        gamepad_driver)           [ -n "$WANT_PAD" ] ;;
+        barc_gui|barc_translator) [ -n "$WANT_GUI" ] ;;
         *)                        return 1 ;;
     esac
 }
-OPCIONALES=""
-for n in $NODOS_OPC; do
-    if pedido "$n" || esta_activo "$n"; then
-        if [ -z "$OPCIONALES" ]; then OPCIONALES="$n"; else OPCIONALES="$OPCIONALES,$n"; fi
+WATCHDOG_OPTIONAL=""
+for n in $OPTIONAL_NODES; do
+    if requested "$n" || is_up "$n"; then
+        if [ -z "$WATCHDOG_OPTIONAL" ]; then WATCHDOG_OPTIONAL="$n"; else WATCHDOG_OPTIONAL="$WATCHDOG_OPTIONAL,$n"; fi
     fi
 done
-# Los nucleo salen de la misma lista que --estado, separados por comas.
-NUCLEO=$(echo $NODOS_APP | tr ' ' ',')
+# The core nodes come from the same list as --status, comma-separated.
+CORE=$(echo $APP_NODES | tr ' ' ',')
 
-PID_VIGILANTE=""
-if esta_activo system_watchdog; then
-    echo "   ya en pie, no lo toco: vigilante"
-    SALTADOS="$SALTADOS system_watchdog"
+WATCHDOG_PID=""
+if is_up system_watchdog; then
+    echo "   already up, left alone: watchdog"
+    SKIPPED="$SKIPPED system_watchdog"
 else
-    echo "== vigilante  (nucleo: [$NUCLEO]; opcionales: [$OPCIONALES])"
-    ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$NUCLEO]" -p optional_nodes:="[$OPCIONALES]" &
-    PID_VIGILANTE=$!
-    # Un segundo: link_manager no lo necesita hasta que su pila esta lista,
-    # a mas de diez segundos de aqui. Se comprueba como a los demas.
+    echo "== watchdog  (core: [$CORE]; optional: [$WATCHDOG_OPTIONAL])"
+    ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$CORE]" -p optional_nodes:="[$WATCHDOG_OPTIONAL]" &
+    WATCHDOG_PID=$!
+    # One second: link_manager does not need it until its stack is ready,
+    # more than ten seconds from here. It is checked like the rest.
     sleep 1
-    if esta_activo system_watchdog; then
-        LEVANTADOS="$LEVANTADOS system_watchdog"
+    if is_up system_watchdog; then
+        STARTED="$STARTED system_watchdog"
     else
-        PENDIENTES="$PENDIENTES system_watchdog"
+        PENDING="$PENDING system_watchdog"
     fi
 fi
 
-# link_manager justo detras del vigilante: con --puerto abre la pila nada mas
-# nacer, y Gazebo, que tarda lo que tarda, carga en paralelo con el resto de la
-# capa. El reinicio de reloj espera el solo a que existan los dos nodos que
-# reinicia, y para entonces el vigilante lleva mas de diez segundos en pie.
-# Los parametros solo se pasan con --puerto: un `-p initial_port:=`
-# vacio no es una cadena vacia para ROS, es un valor nulo.
-ARGS_ENLACE=()
-if [ -n "$PUERTO_INICIAL" ]; then
-    ARGS_ENLACE=(--ros-args -p "initial_port:=$PUERTO_INICIAL")
-    [ -n "$OPCION_INICIAL" ] && ARGS_ENLACE+=(-p "initial_option:=$OPCION_INICIAL")
+# link_manager right after the watchdog: with --port it opens the stack as
+# soon as it is born, and Gazebo, which takes what it takes, loads in parallel
+# with the rest of the layer. The clock restart waits by itself for the two
+# nodes it restarts to exist, and by then the watchdog has been up for more
+# than ten seconds. The parameters are only passed with --port: an empty
+# `-p initial_port:=` is not an empty string to ROS, it is a null value.
+LINK_ARGS=()
+if [ -n "$INITIAL_PORT" ]; then
+    LINK_ARGS=(--ros-args -p "initial_port:=$INITIAL_PORT")
+    [ -n "$INITIAL_OPTION" ] && LINK_ARGS+=(-p "initial_option:=$INITIAL_OPTION")
 fi
-start_and_count link_manager "link_manager${PUERTO_INICIAL:+ (abre $PUERTO_INICIAL)}" 2 -- ros2 run link_manager link_manager "${ARGS_ENLACE[@]}"
+start_and_count link_manager "link_manager${INITIAL_PORT:+ (opens $INITIAL_PORT)}" 2 -- ros2 run link_manager link_manager "${LINK_ARGS[@]}"
 
-# tool_manager y motion_controller nacen en reloj de pared: sin puerto no hay
-# /clock, y con use_sim_time sin /clock nacerian mudos. link_manager los pasa
-# al reloj del puerto cuando lo abre.
-if [ -n "$QUIERO_HERRAMIENTA" ]; then
+# tool_manager and motion_controller are born on the wall clock: with no port
+# there is no /clock, and with use_sim_time and no /clock they would be born
+# mute. link_manager moves them onto the port's clock when it opens it.
+if [ -n "$WANT_TOOL" ]; then
     start_and_count tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
 fi
 
-if [ -n "$QUIERO_RUTAS" ]; then
+if [ -n "$WANT_ROUTES" ]; then
     start_and_count route_manager "route_manager" 3 -- ros2 launch route_manager route_manager.launch.py
 fi
 
 start_and_count input_router "input_router" 3 -- ros2 run input_router input_router
 start_and_count motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller
 
-if [ -n "$QUIERO_MANDO" ]; then
-    start_and_count gamepad_driver "mando" 3 -- ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
+if [ -n "$WANT_PAD" ]; then
+    start_and_count gamepad_driver "pad" 3 -- ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
 fi
 
-if [ -n "$QUIERO_GUI" ]; then
-    # Va con la interfaz porque es de la interfaz: traduce lo que dicen los
-    # demas nodos para quien lo va a mostrar. Sin el, la GUI ensena el texto
-    # original y no pasa nada, asi que se lanza antes y sin esperarlo.
-    start_and_count barc_translator "traductor" 2 -- ros2 run barc_translator barc_translator
+if [ -n "$WANT_GUI" ]; then
+    # It goes with the interface because it belongs to the interface: it
+    # translates what the other nodes say for whoever shows it. Without it the
+    # GUI shows the original text and nothing breaks, so it is launched first
+    # and not waited for.
+    start_and_count barc_translator "translator" 2 -- ros2 run barc_translator barc_translator
 
-    # El boton "reiniciar la capa" de las alarmas necesita saber como se
-    # reinicia ESTA instalacion. Se le pasa el propio script.
+    # The interface's buttons run these scripts: "Restart the layer" in the
+    # alarms dialog needs to know how THIS installation restarts, and the
+    # close dialog and the Extras menu likewise. They are handed over as
+    # parameters.
     #
-    # El idioma sale del entorno y no de un fichero de ajustes escondido: quien
-    # quiera la interfaz en ingles pone ARM_LANG=en en su perfil y se acabo.
-    # Tambien se cambia en caliente desde el menu; esto solo decide con cual
-    # abre.
+    # The language comes from the environment and not from a hidden settings
+    # file: whoever wants the interface in English puts ARM_LANG=en in their
+    # profile. It can also be switched live from the menu; this only decides
+    # which one it opens in.
     #
-    # A su propio log: con el de los nodos compartido, sus lineas tapaban las
-    # de todos los demas (E-12).
-    start_and_count barc_gui "interfaz" 3 "$LOG_GUI" -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
+    # To its own log: sharing the nodes' log, its lines would bury everyone
+    # else's.
+    start_and_count barc_gui "interface" 3 "$LOG_GUI" -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
 fi
 
-# ---------------------------------------------------------------- recuento
-# Segunda mirada a TODO lo que se lanzo, no solo a lo que no se veia al vencer
-# su margen. Aqui ya ha pasado por delante todo lo que se lanzo despues, asi que
-# el lento ha tenido su oportunidad y lo que sigue sin aparecer es que no esta.
-if [ -n "$PENDIENTES" ]; then
-    # Al ultimo que se lanzo no le ha corrido detras el margen de nadie. Estos
-    # dos segundos son suyos y no retrasan el encadenado: cuelgan del final, y
-    # solo se pagan cuando falta algo. En un arranque limpio la lista esta
-    # vacia y aqui no se espera nada. restart_app.sh cierra igual, con su
-    # propio margen antes de pasar lista.
+# ----------------------------------------------------------------------
+# Roll call
+# ----------------------------------------------------------------------
+# A second look at EVERYTHING that was launched, not only at what was not
+# visible when its margin ran out. By now everything launched after it has gone
+# by, so a slow node has had its chance and whatever is still missing is not
+# there.
+if [ -n "$PENDING" ]; then
+    # The last one launched has had nobody's margin run after it. These two
+    # seconds are its own and do not delay the chain: they hang off the end,
+    # and are only paid when something is missing. On a clean start the list
+    # is empty and nothing is waited for here. restart_app.sh closes the same
+    # way, with its own margin before the roll call.
     sleep 2
 fi
-# Los ya apuntados como levantados se apuntaron al vencer SU margen, y ahi se
-# quedaban para siempre. mode_manager es el primero y tiene margen 2: en un
-# arranque completo le quedan por delante los veinte segundos de margenes de
-# todos los demas para morirse sin que nadie vuelva a mirar. Cuando pasaba, la
-# misma pantalla anunciaba "Levantados: mode_manager ..." y remataba con "Todo
-# arriba" teniendolo muerto. Asi que la lista se vacia y se rehace con quien
-# siga en pie ahora. No cuesta tiempo -- son comprobaciones de proceso, no
-# esperas.
-VISTOS="$LEVANTADOS"
-LEVANTADOS=""
-for n in $VISTOS; do
-    if esta_activo "$n"; then
-        LEVANTADOS="$LEVANTADOS $n"
+# The nodes already noted as started were noted when THEIR margin ran out,
+# and would stay noted for good. mode_manager is the first, with a margin of
+# 2: on a full start it has the twenty seconds of everybody else's margins to
+# die in with nobody looking again, and the screen would announce "Started:
+# mode_manager ..." and close with "All up" with it dead. So the list is
+# emptied and rebuilt from whoever is up now. It costs no time -- these are
+# process checks, not waits.
+SEEN="$STARTED"
+STARTED=""
+for n in $SEEN; do
+    if is_up "$n"; then
+        STARTED="$STARTED $n"
     else
-        MURIERON="$MURIERON $n"
+        DIED="$DIED $n"
     fi
 done
-for n in $PENDIENTES; do
-    if esta_activo "$n"; then
-        LEVANTADOS="$LEVANTADOS $n"
+for n in $PENDING; do
+    if is_up "$n"; then
+        STARTED="$STARTED $n"
     else
-        FALLIDOS="$FALLIDOS $n"
+        FAILED="$FAILED $n"
     fi
 done
-# Lo que ya estaba en pie tampoco se da por hecho. Si algo se cayo mientras se
-# levantaba el resto, quien lea "Ya estaban" se lo va a creer.
-for n in $SALTADOS; do
-    esta_activo "$n" || CAIDOS="$CAIDOS $n"
+# What was already up is not taken for granted either. If something fell while
+# the rest was coming up, whoever reads "Already up" will believe it.
+for n in $SKIPPED; do
+    is_up "$n" || LOST="$LOST $n"
 done
 
-# El recuento sale por las dos puertas de salida -- con vigilante y sin el --
-# asi que se escribe una sola vez: duplicado, una de las dos se acaba quedando
-# sin decir lo que falto.
-resumen() {
-    echo "Levantados: ${LEVANTADOS:-nada}"
-    echo "Ya estaban:${SALTADOS:- nada}"
-    if [ -n "$FALLIDOS" ]; then
+summary() {   # summary   -> prints the closing count
+    # Both ways out -- with a watchdog to wait on and without -- print it, so
+    # it is written once: duplicated, one of the two ends up not saying what
+    # was missing.
+    echo "Started: ${STARTED:-nothing}"
+    echo "Already up:${SKIPPED:- nothing}"
+    if [ -n "$FAILED" ]; then
         echo ""
-        echo "   NO ARRANCARON:$FALLIDOS"
-        echo "   Se lanzaron y no aparecieron, ni con los margenes de los demas"
-        echo "   por delante. El motivo esta en el log de este lanzamiento:"
-        echo "      $LOG_NODOS   (la interfaz: $LOG_GUI)"
+        echo "   DID NOT START:$FAILED"
+        echo "   They were launched and never showed up, not even with everyone"
+        echo "   else's margins ahead of them. The reason is in this launch's log:"
+        echo "      $LOG_NODES   (the interface: $LOG_GUI)"
     fi
-    if [ -n "$MURIERON" ]; then
+    if [ -n "$DIED" ]; then
         echo ""
-        echo "   ARRANCARON Y SE CAYERON:$MURIERON"
-        echo "   Se les vio en pie al vencer su margen y ya no estan: se murieron"
-        echo "   mientras se levantaba el resto. Los arranco este lanzamiento, asi"
-        echo "   que lo que dijeron al morir SI esta en el log:"
-        echo "      $LOG_NODOS   (la interfaz: $LOG_GUI)"
+        echo "   STARTED AND DIED:$DIED"
+        echo "   They were seen up when their margin ran out and are gone: they"
+        echo "   died while the rest was coming up. This launch started them, so"
+        echo "   what they said when they died IS in the log:"
+        echo "      $LOG_NODES   (the interface: $LOG_GUI)"
     fi
-    if [ -n "$CAIDOS" ]; then
+    if [ -n "$LOST" ]; then
         echo ""
-        echo "   SE CAYERON POR EL CAMINO:$CAIDOS"
-        echo "   Estaban en pie al empezar, asi que este lanzador no los toco"
-        echo "   ni los volvio a arrancar. Su rastro no esta en $LOG_NODOS ni en $LOG_GUI,"
-        echo "   que solo recogen lo de este lanzamiento: lo escribio quien los arranco."
-        echo "   Para volver a tenerlos, bajalo todo y relanza:"
+        echo "   FELL ON THE WAY:$LOST"
+        echo "   They were up when this launch began, so this launcher neither"
+        echo "   touched nor restarted them. Their trace is not in $LOG_NODES or"
+        echo "   $LOG_GUI, which only hold this launch: whoever started them wrote it."
+        echo "   To have them back, bring it all down and launch again:"
         echo "      $SCRIPT_DIR/stop.sh"
     fi
-    if [ -n "$NO_ABRIO" ]; then
+    if [ -n "$NOT_OPENED" ]; then
         echo ""
-        echo "   link_manager NO abrio $PUERTO_INICIAL: sigue sin puerto. El motivo esta"
-        echo "   en $LOG_NODOS y en /ui/event_log."
+        echo "   link_manager did NOT open $INITIAL_PORT: still no port. The reason"
+        echo "   is in $LOG_NODES and on /ui/event_log."
     fi
     return 0
 }
 
-# Donde esta cada log, en las dos salidas del final (ver la cabecera).
-donde_logs() {
-    echo "Logs:  nodos $LOG_NODOS"
-    echo "       scripts de link_manager (sim_stack.sh, reloj) $LOG_ENLACE"
-    [ -n "$QUIERO_GUI" ] && echo "       interfaz $LOG_GUI"
+
+where_logs() {   # where_logs   -> prints where each log is (see the header)
+    echo "Logs:  nodes $LOG_NODES"
+    echo "       link_manager's scripts (sim_stack.sh, clock) $LOG_LINK"
+    [ -n "$WANT_GUI" ] && echo "       interface $LOG_GUI"
     return 0
 }
 
-# What --puerto came to, told from what link_manager publishes and not from
+# What --port came to, told from what link_manager publishes and not from
 # what was asked: a port this machine cannot offer is refused with its reason
 # and the layer stays with no port, and a port that is already up is connected,
 # not connecting.
-QUE_PUERTO="sin puerto"
-NO_ABRIO=""
-if [ -n "$PUERTO_INICIAL" ]; then
-    if leer_enlace && [ "$ENLACE_FASE" = "NO_PORT" ]; then
-        NO_ABRIO=1
-    elif [ "$ENLACE_FASE" = "CONNECTED" ]; then
-        QUE_PUERTO="connected via $PUERTO_INICIAL"
+PORT_STATE="no port"
+NOT_OPENED=""
+if [ -n "$INITIAL_PORT" ]; then
+    if read_link && [ "$LINK_PHASE" = "NO_PORT" ]; then
+        NOT_OPENED=1
+    elif [ "$LINK_PHASE" = "CONNECTED" ]; then
+        PORT_STATE="connected via $INITIAL_PORT"
     else
-        QUE_PUERTO="connecting via $PUERTO_INICIAL"
+        PORT_STATE="connecting via $INITIAL_PORT"
     fi
 fi
 
-# ---------------------------------------------------------------- final
+# ----------------------------------------------------------------------
+# End
+# ----------------------------------------------------------------------
 echo ""
 
-if [ -z "$PID_VIGILANTE" ]; then
-    # No lo lanzo este lanzamiento: ya estaba, y no hay a quien esperar.
-    echo "   OJO: el vigilante ya estaba en pie y conserva la lista de opcionales"
-    echo "   con la que arranco, que puede no ser la de ahora ($OPCIONALES). Si"
-    echo "   has cambiado la seleccion, bajalo todo y relanza:  $SCRIPT_DIR/stop.sh"
+if [ -z "$WATCHDOG_PID" ]; then
+    # This launch did not start it: it was already up, and there is nobody to
+    # wait on.
+    echo "   NOTE: the watchdog was already up and keeps the list of optional"
+    echo "   nodes it started with, which may not be the current one"
+    echo "   ($WATCHDOG_OPTIONAL). If you changed the selection, bring it all down"
+    echo "   and launch again:  $SCRIPT_DIR/stop.sh"
     echo ""
-    resumen
+    summary
     echo ""
-    donde_logs
+    where_logs
     exit 0
 fi
 
-resumen
+summary
 echo ""
-# "Todo arriba" solo cuando lo esta: dicho con algo caido, tapa el aviso de
-# unas lineas mas arriba, que es justo lo unico que hay que leer.
-if [ -n "$FALLIDOS$CAIDOS$MURIERON" ]; then
-    echo "Arriba lo que dice el recuento, NO todo; $QUE_PUERTO."
+# "All up" only when it is: said with something down, it hides the warning a
+# few lines above, which is the only thing that needs reading.
+if [ -n "$FAILED$LOST$DIED" ]; then
+    echo "Up is what the count says, NOT everything; $PORT_STATE."
 else
-    echo "Todo arriba; $QUE_PUERTO."
+    echo "All up; $PORT_STATE."
 fi
-echo "Ctrl+C cierra el programa entero (stop.sh)."
-echo "Para parar todo:  $SCRIPT_DIR/stop.sh"
-donde_logs
+echo "Ctrl+C closes the whole program (stop.sh)."
+echo "To stop everything:  $SCRIPT_DIR/stop.sh"
+where_logs
 echo ""
 
-anything_up() {   # anything_up -> 0 if a program node, Gazebo or move_group is still up
+anything_up() {   # anything_up   -> 0 if a program node, Gazebo or move_group is still up
     local n
-    pgrep -f -- "$PATRON_GZ_SERVIDOR" >/dev/null 2>&1 && return 0
-    pgrep -f -- "$PATRON_MOVEIT" >/dev/null 2>&1 && return 0
-    for n in $NODOS_APP $NODOS_OPC system_watchdog; do
-        esta_activo "$n" && return 0
+    pgrep -f -- "$PATTERN_GZ_SERVER" >/dev/null 2>&1 && return 0
+    pgrep -f -- "$PATTERN_MOVEIT" >/dev/null 2>&1 && return 0
+    for n in $APP_NODES $OPTIONAL_NODES system_watchdog; do
+        is_up "$n" && return 0
     done
     return 1
 }
 
 # The launcher waits on the watchdog, so this terminal stays the program's
-# console. Ctrl+C, or closing the window, interrupts the wait and cerrar_todo()
+# console. Ctrl+C, or closing the window, interrupts the wait and close_all()
 # turns the launcher into stop.sh; a stop.sh from elsewhere makes it just leave
-# (see cerrar_todo()).
+# (see close_all()).
 #
 # The wait can also return with the trap never run: a launcher that inherited
 # SIGINT as ignored (started from a script with `&`) cannot trap it, and the
 # Ctrl+C then kills only the watchdog, whose rclpy sets its own handler. Or the
 # watchdog just dies. Either way, whatever is left up is a program with no
 # console and nobody watching it, so it is closed exactly as Ctrl+C closes it.
-wait "$PID_VIGILANTE"
+wait "$WATCHDOG_PID"
 if anything_up; then
-    cerrar_todo
+    close_all
 fi
 exit 0

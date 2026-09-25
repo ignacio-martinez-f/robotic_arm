@@ -118,17 +118,17 @@ things live that no individual `ros2 run` can know:
 own: the whole application layer comes up on the wall clock, `link_manager`
 included, and waits for someone to choose a port — no Gazebo, no agent.
 Connecting is always a later act, through the one path there is: the port
-selector, `connect` through the door, or `--puerto` here, which is a shortcut
+selector, `connect` through the door, or `--port` here, which is a shortcut
 for doing that same act right after start-up. `link_manager` then brings the
 port's stack up (`sim_stack.sh` for the simulator) and restarts
 `motion_controller` and `tool_manager` on the port's clock.
 
 ```
-scripts/barc/launch_barc.sh                      # asks which peripherals; no port
-scripts/barc/launch_barc.sh --ambos --puerto sim # GUI and pad, and open the simulator
-scripts/barc/launch_barc.sh --ninguno            # no peripherals, no port: connect later
-scripts/barc/launch_barc.sh --estado             # only say what is up, /link_state included
-scripts/barc/stop.sh                             # bring it all down
+scripts/barc/launch_barc.sh                    # asks which peripherals; no port
+scripts/barc/launch_barc.sh --both --port sim  # GUI and pad, and open the simulator
+scripts/barc/launch_barc.sh --none             # no peripherals, no port: connect later
+scripts/barc/launch_barc.sh --status           # only say what is up, /link_state included
+scripts/barc/stop.sh                           # bring it all down
 ```
 
 **It comes up with a tool fitted.** The launcher starts `tool_manager` with
@@ -136,7 +136,7 @@ scripts/barc/stop.sh                             # bring it all down
 second: `/tool_state` says so, `tcp` goes out on `/tf` 100 mm past
 `end_efector`, and `open` and `close` are actions the door will accept. A bare
 flange is the thing to ask for rather than the thing you get:
-`--sin-herramienta` leaves `tool_manager` down altogether, and with the node up
+`--no-tool` leaves `tool_manager` down altogether, and with the node up
 an empty `set_tool` takes the tool off. Fitting it moves nothing you aim at,
 though — every node that positions the arm still works to `end_efector`
 (`motion_controller`'s `tip_frame` and `mode_manager`'s `tcp_frame` both default
@@ -146,7 +146,7 @@ the library, what it would take to move the system onto `tcp`, and why
 `restart_app.sh` gives back the tool you had rather than the one the launcher
 would have fitted.
 
-`scripts/barc/instalar_lanzador.sh` puts a desktop entry on the desktop
+`scripts/barc/install_launcher.sh` puts a desktop entry on the desktop
 for the same launcher. It generates the `.desktop` file rather than shipping
 one, because freedesktop requires an absolute `Exec` path and a stored absolute
 path is this machine's, not the next one's.
@@ -155,15 +155,15 @@ path is this machine's, not the next one's.
 
 | Option | Effect |
 |--------|--------|
-| `--gui` / `--mando` / `--ambos` / `--ninguno` | Which peripherals. Without one of these, it asks. |
-| `--puerto sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--puerto sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` and `wifi` are accepted, and `link_manager` refuses them with its reason until phase 5. |
-| `--sin-rutas` | Do not start `route_manager`. |
-| `--sin-herramienta` | Do not start `tool_manager`. |
-| `--estado` | Only report what is running, then exit. |
-| `--ayuda`, `-h` | Usage. |
+| `--gui` / `--pad` / `--both` / `--none` | Which peripherals. Without one of these, it asks. |
+| `--port sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--port sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` and `wifi` are accepted, and `link_manager` refuses them with its reason until phase 5. |
+| `--no-routes` | Do not start `route_manager`. |
+| `--no-tool` | Do not start `tool_manager`. |
+| `--status` | Only report what is running, then exit. |
+| `--help`, `-h` | Usage. |
 | `ARM_LANG=es\|en` | Language the interface opens in. Default `es`; also changeable from its menu. |
 
-`--ninguno` is not a degraded mode. The whole system runs with no peripheral at
+`--none` is not a degraded mode. The whole system runs with no peripheral at
 all, and that is the consequence of `input_router` being a door rather than a
 GUI backend: an installation taking orders over ssh or HTTP wants neither a
 screen nor a pad.

@@ -131,8 +131,8 @@ there, is in the simulator README under *Commanding it with no screen*.
 | `mode_manager` | `mode_manager` | Publishes `/system_state`. Owns the estop latch, the alarm state, the reference frame and the work origins. | yes (core) |
 | `motion_controller` | `motion_controller` | Turns an authorised request into motion. Serves `move_to_position` and `execute_route`. | yes (core) |
 | `input_router` | `input_router` | The door. Validates, arbitrates between peripherals, and calls everything else. | yes (core) |
-| `route_manager` | `route_manager` | Stores and serves taught routes. Never moves anything. | yes (`--sin-rutas` to skip) |
-| `tool_manager` | `tool_manager` | The tool library, the tool actions, and the `tcp` frame on `/tf`. | yes (`--sin-herramienta` to skip) |
+| `route_manager` | `route_manager` | Stores and serves taught routes. Never moves anything. | yes (`--no-routes` to skip) |
+| `tool_manager` | `tool_manager` | The tool library, the tool actions, and the `tcp` frame on `/tf`. | yes (`--no-tool` to skip) |
 | `system_watchdog` | `system_watchdog` | Judges symptoms into alarms. The only node that talks to the arm about safety. | yes, and last |
 | `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_vista` for the 3D view. | on request |
 | `gamepad_driver` | `gamepad_driver` | The pad, plus its `joy_node`. | on request |
@@ -419,7 +419,7 @@ is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md).
 3. **`tool_manager`**, then **`route_manager`** — the two optional stores, up
    before anything can ask them for a tool or a route. `tool_manager` is started
    with `fitted_tool:=ar4_gripper`, so the arm is wearing the gripper from the
-   start and a bare flange is what you have to ask for: `--sin-herramienta`
+   start and a bare flange is what you have to ask for: `--no-tool`
    skips the node, an empty `set_tool` removes the tool from a node that is up.
 4. **`input_router`** — the door, open once there is something behind it.
 5. **`motion_controller`**, with `-p use_sim_time:=true`.

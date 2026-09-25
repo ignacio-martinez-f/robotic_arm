@@ -32,7 +32,7 @@ much the arm can carry. Changing tools changes both.
 | `use_sim_time` | `false` | The port's clock, set by `restart_clock_nodes.sh` on each connection. See *The clock and the TCP*. |
 
 `launch_barc.sh` starts this node with `fitted_tool:=ar4_gripper` unless
-you pass `--sin-herramienta`, so on a normal start a bare flange is something
+you pass `--no-tool`, so on a normal start a bare flange is something
 you ask for rather than what you get. `restart_app.sh` runs the same command,
 but only for a `tool_manager` that was already up: it notes what was running
 before it kills anything and puts back exactly that (`restart_app.sh:46` and

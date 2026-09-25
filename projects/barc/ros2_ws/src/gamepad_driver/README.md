@@ -79,7 +79,7 @@ ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
 ```
 
 which is exactly what `launch_barc.sh` runs when a pad is asked for
-(`--mando` or `--ambos`). Two arguments: `joy` (default `true`) also starts the
+(`--pad` or `--both`). Two arguments: `joy` (default `true`) also starts the
 `joy_node` that feeds this one, and `profiles_file` names a bindings file,
 empty meaning the external tree.
 

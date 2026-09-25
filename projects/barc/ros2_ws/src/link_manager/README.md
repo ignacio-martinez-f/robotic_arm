@@ -10,7 +10,7 @@ It is the only node that starts and stops an executor: the simulator today,
 the micro-ROS agent in phase 5. "Who raised Gazebo" is answered with one name,
 the way "who moved the arm" is.
 
-Why not the GUI: it is a peripheral and does not decide; a `--ninguno` install
+Why not the GUI: it is a peripheral and does not decide; a `--none` install
 driven over ssh has to be able to connect too. Why not the watchdog: it judges
 and does not execute, and a `ros2 launch` that hangs would stall its check
 loop.
@@ -72,8 +72,8 @@ one); does not talk to the firmware; does not know which peripheral asked
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | published (and read: C4 waits for the clock nodes to beat again) |
 | `/link_ok` | `std_msgs/Bool` | read; a sample older than 2 s counts as false, and no fresh sample at all as "no watchdog" |
 | `/system_state` | `barc_interfaces/SystemState` | read, latched QoS, for `motion_active` |
-| `/tool_state` | `barc_interfaces/ToolState` | read, latched QoS: the tool C3 puts back (`--herramienta=`) |
-| `/clock` | `rosgraph_msgs/Clock` | read, best effort, only while C3 waits for it (`--clock-oido`) |
+| `/tool_state` | `barc_interfaces/ToolState` | read, latched QoS: the tool C3 puts back (`--tool=`) |
+| `/clock` | `rosgraph_msgs/Clock` | read, best effort, only while C3 waits for it (`--clock-heard`) |
 | `~/set_port` | `barc_interfaces/SetPort` | open a port: `port` = `LinkState.SIM/USB/WIFI`, `option` empty = the default |
 | `~/disconnect` | `std_srvs/Trigger` | close the port |
 | `~/rescan` | `barc_interfaces/SetPort` | look again at what `port` offers (`option` ignored) |
@@ -110,7 +110,7 @@ up left up. With
 `motion_controller` exists (`detail` "esperando a motion_controller") — for
 it alone: `tool_manager` is optional, the launcher starts it before
 `motion_controller` when there is one, and the script restarts it only if it
-was up. Waiting for both left `--sin-herramienta` in `CONNECTING` forever (E-08
+was up. Waiting for both left `--no-tool` in `CONNECTING` forever (E-08
 of the selector audit). The wait has its own `stack_timeout`, counted from the
 moment the stack is ready: "motion_controller no apareció en 120 s; su salida,
 en /tmp/arm_launch.log", and a `motion_controller` that turns up later still
@@ -135,13 +135,13 @@ clock nodes are never started on simulated time to skip it. It cost about
 scratch (`sim_stack.sh` stops the daemon) and on fixed sleeps. This node has
 a warm participant, so it hands the script what it knows:
 
-- `--avisado`: it has just called `expect_restart` itself (if the service
+- `--warned`: it has just called `expect_restart` itself (if the service
   was there), so the script does not call it again — one "reinicio
   anunciado" in `/ui/event_log` per restart, not two. Closing does the same
   for `restart_clock_nodes.sh real`.
-- `--herramienta=NAME`: the tool on `/tool_state`, read by subscription
+- `--tool=NAME`: the tool on `/tool_state`, read by subscription
   (empty = none), instead of the script's `echo --once`.
-- `--clock-oido`: once everything else is ready, it listens to `/clock` for up
+- `--clock-heard`: once everything else is ready, it listens to `/clock` for up
   to `CLOCK_LISTEN` (3 s; `detail` "esperando /clock") and passes this on the
   first message, which cannot be a stale publisher or an unfinished discovery.
   Not heard in that time, the script runs without it and waits for `/clock`
@@ -171,7 +171,7 @@ from `FAILED`: the stack is fine, so "arriving late" would be true at once.
 
 **Closing** (P1-P4): `DISCONNECTING` with `port` = NONE and "cerrando el
 puerto SIM" in `detail`; `expect_restart`; `sim_stack.sh down`;
-`restart_clock_nodes.sh real --avisado`, ALWAYS; `NO_PORT`. While it lasts `set_port`
+`restart_clock_nodes.sh real --warned`, ALWAYS; `NO_PORT`. While it lasts `set_port`
 is refused. A failed `real` is a warning on `/ui/event_log` with the script's
 own last line ("los nodos de movimiento no volvieron en reloj de pared:
 restart_clock_nodes.sh salió con 1: ...; su salida, en
@@ -226,8 +226,8 @@ launch that brings both), never its window (`gz sim -g`, opened by
 `gazebo_gui.sh`). The pattern used to be plain `gz sim`, which matched the
 window too: with the window open and the server dead the stack looked alive
 and silent, the ladder said "¿simulador en pausa?" and relaunched nothing
-until it gave up (E-14). `procesos.PATRON_GZ_SERVIDOR` is a copy of the one in
-`scripts/barc/nodos_comun.sh`, which `esta_activo_sim` uses for the same
+until it gave up (E-14). `processes.PATTERN_GZ_SERVER` is a copy of the one in
+`scripts/barc/nodes_common.sh`, which `is_sim_up` uses for the same
 question.
 
 The ladder never moves the arm: an emergency stop latched when the link was

@@ -26,8 +26,8 @@ WHY
     reason() reads back its last useful line for `detail`.
 
 WHAT IT OWNS
-  The two process patterns, COPIES of scripts/barc/nodos_comun.sh
-  (PATTERN_GZ_SERVER and PATTERN_MOVEIT there under their bash names). Two
+  The two process patterns, COPIES of scripts/barc/nodes_common.sh
+  (PATTERN_GZ_SERVER and PATTERN_MOVEIT, under the same names). Two
   copies of a string is one too many, but a single consumer on the Python
   side does not justify a shared module; if a second one appears, these move
   to `barc` and the bash file points there. Why "gz sim" carries its space is
@@ -68,8 +68,9 @@ REASON_MAX = 64 * 1024
 # introduction, and what follows is not the script's words.
 QUOTE_END = "log:"
 
-# Copied from scripts/barc/nodos_comun.sh -- keep both in step. pgrep -f takes
-# an extended regular expression, so the | is an alternative, as there.
+# Copied from scripts/barc/nodes_common.sh -- keep both in step. pgrep -f
+# takes an extended regular expression, so the | is an alternative, as
+# there.
 PATTERN_GZ_SERVER = "gz sim -s|gz sim server"
 PATTERN_MOVEIT = "moveit_ros_move_group/move_group"
 

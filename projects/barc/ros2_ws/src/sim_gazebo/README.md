@@ -36,7 +36,7 @@ is looked up in this package's `worlds/` and then in
 `robotic_arm_external/barc/worlds/`, the operator's own worlds out of git,
 which the launch file creates if it is missing.
 Headless is the usual one: `sim_stack.sh up` runs that second form unless
-asked with `--ventana`, because the server without a window costs
+asked with `--window`, because the server without a window costs
 noticeably less machine and the scene can be opened afterwards with
 `scripts/barc/gazebo_gui.sh` — which is a client, so closing it does not
 stop the simulation.

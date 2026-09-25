@@ -1,105 +1,108 @@
 #!/bin/bash
-# sim_stack.sh — La pila del puerto simulador: subirla, bajarla, mirarla.
+# sim_stack.sh — The simulator port's stack: raise it, lower it, look at it.
 #
-#   sim_stack.sh up [--ventana] [mundo]
+#   sim_stack.sh up [--window] [world]
 #   sim_stack.sh down
-#   sim_stack.sh estado
+#   sim_stack.sh status
 #
-# La pila es lo que el simulador pone en el lugar del brazo: Gazebo con sus
-# controladores, robot_state_publisher, el puente de /clock y move_group. Todo
-# sale de un solo `sim_moveit.launch.py`.
+# The stack is what the simulator puts in the arm's place: Gazebo with its
+# controllers, robot_state_publisher, the /clock bridge and move_group. All of
+# it comes out of a single `sim_moveit.launch.py`.
 #
-# POR QUE ESTO ES UN SCRIPT APARTE
-# Hasta ahora subirla era el paso 1 de launch_barc.sh y bajarla era media lista
-# de AJENOS de stop.sh. Asi solo se podia tener simulador levantando o tirando
-# el sistema entero. Con el selector de puerto, el simulador pasa a ser uno de
-# los tres puertos, y abrirlo o cerrarlo es algo que se hace con el resto del
-# sistema en pie: lo llama link_manager al abrir o cerrar el puerto SIM, y lo
-# puede llamar una persona desde una consola. Los dos lanzan la misma orden y
-# esperan lo mismo, porque es este fichero y no una copia de el.
+# WHY THIS IS A SCRIPT OF ITS OWN
+# The simulator is one of the three ports, and opening or closing it is done
+# with the rest of the system up: link_manager calls this when it opens or
+# closes the SIM port, and a person can call it from a console. Both run the
+# same command and wait for the same thing, because it is this file and not a
+# copy of it.
 #
-# Los otros dos puertos, USB y WiFi, tendran su pareja (agent.sh) con los mismos
-# tres verbos. Quien los llama no necesita saber mas del puerto que eso.
+# The other two ports, USB and WiFi, will have their counterpart: a stack
+# script for the micro-ROS agent with the same three verbs. Whoever calls them
+# needs to know no more about the port than that.
 #
-# LO QUE PROMETE CADA VERBO
-# up     No sube nada encima de lo que ya esta: si el simulador esta en pie dice
-#        "ya en pie" y sale 0 sin tocarlo, igual que el lanzador con cada nodo.
-#        Si no, lanza y NO da la pila por subida hasta ver SERVIDAS las dos
-#        acciones de las que vive el movimiento: `move_action` (move_group, lo
-#        que esperaba el lanzador desde siempre) y
-#        `arm_controller/follow_joint_trajectory` (los controladores ya
-#        cargados dentro de Gazebo).
-#        Codigos de salida, para quien lo llama desde un programa:
-#          0  las dos con servidor (o ya estaba en pie)
-#          1  no aparecieron en 120 s; lo que se lanzo se queda como esta, para
-#             que el log y los procesos cuenten que paso. Bajarlo es `down`.
-#          2  el mundo pedido no existe; no se lanza nada
-# down   TERM y luego KILL sobre la parte de simulador de la lista de AJENOS de
-#        stop.sh, imprimiendo cada proceso con su PID antes de bajarlo. Sale 1
-#        si algo sobrevive a los dos.
-# estado Dice si el simulador esta en pie (la misma pregunta que el lanzador:
-#        esta_activo_sim) y los PID de cada proceso de la pila. No toca nada.
+# WHAT EACH VERB PROMISES
+# up      Raises nothing on top of what is already up: if the simulator is up
+#         it says "already up" and exits 0 without touching it, as the
+#         launcher does with each node. Otherwise it launches and does NOT
+#         take the stack as up until it sees SERVED the two actions movement
+#         lives on: `move_action` (move_group) and
+#         `arm_controller/follow_joint_trajectory` (the controllers loaded
+#         inside Gazebo).
+#         Exit codes, for a caller that is a program:
+#           0  both with a server (or it was already up)
+#           1  they did not appear in 120 s; what was launched is left as it
+#              is, so the log and the processes can tell what happened.
+#              Bringing it down is `down`.
+#           2  the world asked for does not exist; nothing is launched
+# down    TERM and then KILL on the simulator's processes, printing each one
+#         with its PID before bringing it down. Exits 1 if anything survives
+#         both.
+# status  Says whether the simulator is up (the same question the launcher
+#         asks: is_sim_up) and the PID of each process of the stack. Touches
+#         nothing.
 #
-# EL MUNDO
-# Un nombre suelto se busca en sim_gazebo/worlds y en
-# robotic_arm_external/barc/worlds, las dos carpetas que gazebo.launch.py pone
-# en GZ_SIM_RESOURCE_PATH. Se comprueba AQUI antes de lanzar porque Gazebo con
-# un mundo que no existe no falla deprisa: sale con un error enterrado en el log
-# y el que espera move_action se come los dos minutos enteros para nada.
+# THE WORLD
+# A bare name is looked up in sim_gazebo/worlds and in
+# robotic_arm_external/barc/worlds, the two folders gazebo.launch.py puts on
+# GZ_SIM_RESOURCE_PATH. It is checked HERE before launching because Gazebo
+# with a world that does not exist does not fail fast: it exits with an error
+# buried in the log and whoever waits for move_action eats the whole two
+# minutes for nothing.
 #
-# EL RELOJ NACE DEL DE PARED (D16.1)
-# `up` arranca Gazebo con initial_sim_time:=$(date +%s), con ventana y sin
-# ella: el reloj simulado empieza en el segundo de pared en que se abre el
-# puerto, no en cero. Los nodos que no se reinician con el puerto (la GUI,
-# mode_manager) guardan un buffer tf de una conexion a la siguiente, y con un
-# Gazebo que volvia a nacer en cero cada transformada nueva llevaba un sello
-# MENOR que la ultima que tenian: tf2 la tiraba (TF_OLD_DATA) y el brazo se
-# quedaba pintado en la pose de la sesion anterior (E-03 de la auditoria).
-# Naciendo del de pared, cada sesion sella despues que la anterior, y simulado y
-# pared quedan juntos salvo la deriva del factor de tiempo real. El reloj de
-# pared de la maquina NO se toca: es de todos y no es el problema.
+# THE CLOCK STARTS FROM THE WALL CLOCK
+# `up` starts Gazebo with initial_sim_time:=$(date +%s), with window and
+# without: the simulated clock starts at the wall second the port opens, not
+# at zero. The nodes that are not restarted with the port (the GUI,
+# mode_manager) keep a tf buffer from one connection to the next, and with a
+# Gazebo born at zero every time, each new transform would carry a stamp
+# OLDER than the last one they had: tf2 drops it (TF_OLD_DATA) and the arm
+# stays drawn in the previous session's pose. Starting from the wall clock,
+# each session stamps after the last one, and simulated and wall time stay
+# together but for the drift of the real-time factor. The machine's wall
+# clock is NOT touched: it belongs to everyone and is not the problem.
 #
-# RADIO DE ACCION
-# robot_state_publisher, rviz2 y parameter_bridge se matan por el nombre a
-# secas, y eso alcanza a los de OTROS workspaces de la maquina. Es lo mismo que
-# hacia stop.sh y la razon esta en su cabecera; por eso `down` lista cada
-# proceso ajeno con su PID antes de matarlo.
+# REACH
+# robot_state_publisher, rviz2 and parameter_bridge are killed by bare name,
+# and that reaches those of OTHER workspaces on the machine. The reason is in
+# stop.sh's header; that is why `down` lists every foreign process with its
+# PID before killing it.
 
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
-MUNDO_POR_DEFECTO=arm_world.sdf
-ESPERA_MAX=120
+DEFAULT_WORLD=arm_world.sdf
+UP_MAX=120
 
-source "$SCRIPT_DIR/nodos_comun.sh"
+source "$SCRIPT_DIR/nodes_common.sh"
 
-# La parte de simulador de AJENOS de stop.sh. Gazebo y MoveIt no salen de un
-# paquete de este repo, asi que van por patron propio; los dos primeros viven en
-# nodos_comun.sh para no tener la misma cadena escrita en dos sitios.
-PILA_SIM="$PATRON_GAZEBO|$PATRON_MOVEIT|sim_moveit.launch.py|robot_state_publisher|ros_gz_bridge|parameter_bridge|gz-sim-server|gz-sim-gui|rviz2"
+# The simulator's processes. Gazebo and MoveIt come out of no package of this
+# repo, so they go by patterns of their own; the first two live in
+# nodes_common.sh so the same string is not written in two places.
+SIM_STACK="$PATTERN_GAZEBO|$PATTERN_MOVEIT|sim_moveit.launch.py|robot_state_publisher|ros_gz_bridge|parameter_bridge|gz-sim-server|gz-sim-gui|rviz2"
 
-ayuda() {
-    echo "uso: $(basename "$0") up [--ventana] [mundo] | down | estado"
+usage() {   # usage   -> prints the verbs
+    echo "usage: $(basename "$0") up [--window] [world] | down | status"
     echo ""
-    echo "  up      sube Gazebo + MoveIt2 y espera move_action y el arm_controller (hasta ${ESPERA_MAX} s)"
-    echo "          --ventana   con la ventana de Gazebo (por defecto, sin ella)"
-    echo "          mundo       nombre en sim_gazebo/worlds o robotic_arm_external/barc/worlds,"
-    echo "                      o una ruta (por defecto $MUNDO_POR_DEFECTO)"
-    echo "  down    baja Gazebo, MoveIt2, robot_state_publisher, el puente y RViz"
-    echo "  estado  dice si el simulador esta en pie y con que PID"
+    echo "  up      raises Gazebo + MoveIt2 and waits for move_action and the arm_controller (up to ${UP_MAX} s)"
+    echo "          --window   with Gazebo's window (by default, without it)"
+    echo "          world      a name in sim_gazebo/worlds or robotic_arm_external/barc/worlds,"
+    echo "                     or a path (by default $DEFAULT_WORLD)"
+    echo "  down    brings down Gazebo, MoveIt2, robot_state_publisher, the bridge and RViz"
+    echo "  status  says whether the simulator is up and with which PIDs"
     echo ""
-    echo "Salida de up: 0 en pie, 1 no llego en ${ESPERA_MAX} s, 2 el mundo no existe."
+    echo "Exit of up: 0 up, 1 not up in ${UP_MAX} s, 2 the world does not exist."
 }
 
-# Los setup.bash de ROS leen variables sin definir, asi que `set -u` los mata
-# nada mas empezar. Se afloja solo para eso y se vuelve a apretar.
-cargar_ros() {
+
+load_ros() {   # load_ros   -> ROS and the workspace sourced, or exit 1
+    # ROS's setup.bash files read unset variables, so `set -u` would kill them
+    # on their first line. It is loosened for that alone and tightened again.
     if [ ! -f "$WS/install/setup.bash" ]; then
-        echo "No encuentro el workspace compilado en:"
+        echo "No built workspace found in:"
         echo "   $WS/install"
-        echo "Compilalo antes:  cd $WS && colcon build --symlink-install"
+        echo "Build it first:  cd $WS && colcon build --symlink-install"
         exit 1
     fi
     set +u
@@ -108,165 +111,173 @@ cargar_ros() {
     set -u
 }
 
-# Imprime cada proceso de la pila con su PID, con un prefijo que dice por que se
-# lista. Sin procesos no imprime nada.
-listar_pila() {   # listar_pila <prefijo>
-    pgrep -a -f -- "$PILA_SIM" 2>/dev/null | while read -r pid orden; do
-        echo "  $1 -> PID $pid: $orden"
+
+list_stack() {   # list_stack <prefix>
+    # Prints every process of the stack with its PID, behind a prefix that
+    # says why it is listed. With no processes it prints nothing.
+    pgrep -a -f -- "$SIM_STACK" 2>/dev/null | while read -r pid command; do
+        echo "  $1 -> PID $pid: $command"
     done
 }
 
-# ---------------------------------------------------------------- mundo
-# Devuelve 0 si el mundo existe. Con una barra dentro es una ruta y se mira tal
-# cual; si no, en las dos carpetas de mundos, en el mismo orden que
-# GZ_SIM_RESOURCE_PATH: la del paquete primero.
-existe_mundo() {   # existe_mundo <mundo>
-    local mundo=$1 share externa
-    case "$mundo" in
-        */*) [ -f "$mundo" ]; return ;;
+# ----------------------------------------------------------------------
+# The world
+# ----------------------------------------------------------------------
+world_exists() {   # world_exists <world>   -> 0 if the world exists
+    # With a slash in it, it is a path and is looked at as it is; otherwise,
+    # in the two world folders, in the same order as GZ_SIM_RESOURCE_PATH: the
+    # package's first.
+    local world=$1 share external
+    case "$world" in
+        */*) [ -f "$world" ]; return ;;
     esac
     share="$(ros2 pkg prefix sim_gazebo 2>/dev/null)/share/sim_gazebo/worlds"
-    [ -f "$share/$mundo" ] && return 0
-    # La carpeta externa sale de barc.paths, la misma funcion con la que la
-    # resuelve gazebo.launch.py: ARM_EXTERNAL_ROOT incluido. Escribirla aqui a
-    # mano seria la segunda copia de una ruta, y la primera en desincronizarse.
-    externa="$(python3 -c 'from barc.paths import external_path; print(external_path("barc", "worlds"))' 2>/dev/null)"
-    [ -n "$externa" ] && [ -f "$externa/$mundo" ]
+    [ -f "$share/$world" ] && return 0
+    # The external folder comes from barc.paths, the same function
+    # gazebo.launch.py resolves it with: ARM_EXTERNAL_ROOT included. Writing it
+    # here by hand would be a second copy of a path, and the first to drift.
+    external="$(python3 -c 'from barc.paths import external_path; print(external_path("barc", "worlds"))' 2>/dev/null)"
+    [ -n "$external" ] && [ -f "$external/$world" ]
 }
 
-# ---------------------------------------------------------------- verbos
-# 0 si la accion tiene al menos un servidor. Un cliente no cuenta: la razon
-# esta en subir(), junto a la espera.
-accion_servida() {   # accion_servida <accion>
+# ----------------------------------------------------------------------
+# The verbs
+# ----------------------------------------------------------------------
+action_served() {   # action_served <action>   -> 0 if the action has a server
+    # A client does not count: the reason is in stack_up(), beside the wait.
     ros2 action info "/$1" 2>/dev/null | grep -q "Action servers: [1-9]"
 }
 
-subir() {
-    local ventana="" mundo="$MUNDO_POR_DEFECTO"
+
+stack_up() {   # stack_up [--window] [world]   -> exits 1 or 2 on failure
+    local window="" world="$DEFAULT_WORLD"
     while [ $# -gt 0 ]; do
         case "$1" in
-            --ventana) ventana=1 ;;
-            -*) echo "argumento no reconocido: $1  (prueba --ayuda)"; exit 1 ;;
-            *)  mundo=$1 ;;
+            --window) window=1 ;;
+            -*) echo "unknown argument: $1  (try --help)"; exit 1 ;;
+            *)  world=$1 ;;
         esac
         shift
     done
 
-    if esta_activo_sim; then
-        echo "   ya en pie, no lo toco: simulador (Gazebo + MoveIt2)"
+    if is_sim_up; then
+        echo "   already up, left alone: simulator (Gazebo + MoveIt2)"
         return 0
     fi
 
-    cargar_ros
-    if ! existe_mundo "$mundo"; then
-        echo "   el mundo '$mundo' no existe: ni en sim_gazebo/worlds ni en la carpeta"
-        echo "   externa de mundos (robotic_arm_external/barc/worlds). No lanzo nada."
+    load_ros
+    if ! world_exists "$world"; then
+        echo "   the world '$world' does not exist: neither in sim_gazebo/worlds nor in the"
+        echo "   external worlds folder (robotic_arm_external/barc/worlds). Launching nothing."
         exit 2
     fi
 
-    echo "== Simulador (Gazebo + MoveIt2, mundo $mundo)"
-    # Desapegado con setsid: quien lo pide -- el lanzador, link_manager, una
-    # consola -- puede irse sin llevarse la pila. Se baja con `down`, nunca
-    # porque se cerro un terminal.
+    echo "== Simulator (Gazebo + MoveIt2, world $world)"
+    # Detached with setsid: whoever asks for it -- the launcher, link_manager,
+    # a console -- can go away without taking the stack with it. It comes down
+    # with `down`, never because a terminal was closed.
     #
-    # Sin ventana se pisa gz_args para pedir el servidor solo (-s). Con ventana
-    # NO se pasa gz_args: el del propio launch trae la ventana y su
-    # --gui-config, que es la que deja la escena encuadrada; escribirlo aqui
-    # seria la segunda copia de esa ruta.
+    # Without the window gz_args is overridden to ask for the server alone
+    # (-s). With the window gz_args is NOT passed: the launch's own brings the
+    # window and its --gui-config, which is what leaves the scene framed;
+    # writing it here would be a second copy of that path.
     #
-    # El inicio del reloj va en los dos: la razon esta en la cabecera (D16.1).
-    local inicio
-    inicio=$(date +%s)
-    echo "   reloj simulado desde el segundo de pared $inicio"
-    if [ -n "$ventana" ]; then
-        setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$mundo" \
-            initial_sim_time:="$inicio" >> "$LOG_NODOS" 2>&1 < /dev/null &
+    # The clock's start goes in both: the reason is in the header.
+    local start
+    start=$(date +%s)
+    echo "   simulated clock from wall second $start"
+    if [ -n "$window" ]; then
+        setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$world" \
+            initial_sim_time:="$start" >> "$LOG_NODES" 2>&1 < /dev/null &
     else
-        setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$mundo" \
-            gz_args:="-s -r -v1" initial_sim_time:="$inicio" >> "$LOG_NODOS" 2>&1 < /dev/null &
+        setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$world" \
+            gz_args:="-s -r -v1" initial_sim_time:="$start" >> "$LOG_NODES" 2>&1 < /dev/null &
     fi
 
-    # Se espera a que las dos acciones de las que vive el movimiento tengan
-    # SERVIDOR. Tres trampas medidas aqui, cada una con la pila sin subir y la
-    # espera saliendo 0 al primer vistazo:
+    # It waits for the two actions movement lives on to have a SERVER. Three
+    # traps measured here, each with the stack not up and the wait returning
+    # 0 at first glance:
     #
-    # - move_action sola no basta: move_group no depende de Gazebo. Con un
-    #   mundo roto, Gazebo se muere al leerlo, move_group sube igual y
-    #   move_action aparece a los 3 s. El servidor de
-    #   arm_controller/follow_joint_trajectory, en cambio, vive DENTRO de
-    #   Gazebo (gz_ros2_control) y solo existe cuando el spawner ha cargado los
-    #   controladores: verlo es ver que el brazo simulado existe.
-    # - `ros2 action list` no vale para eso: lista tambien las acciones que
-    #   solo tienen CLIENTE. move_group es cliente del arm_controller, asi que
-    #   con Gazebo muerto la accion salia listada igual. Y con el resto del
-    #   sistema en pie (link_manager abriendo el puerto) motion_controller es
-    #   cliente de move_action. Por eso `ros2 action info` y sus
+    # - move_action alone is not enough: move_group does not depend on Gazebo.
+    #   With a broken world, Gazebo dies reading it, move_group comes up all
+    #   the same and move_action appears after 3 s. The server of
+    #   arm_controller/follow_joint_trajectory, instead, lives INSIDE Gazebo
+    #   (gz_ros2_control) and only exists once the spawner has loaded the
+    #   controllers: seeing it is seeing that the simulated arm exists.
+    # - `ros2 action list` will not do for that: it also lists actions that
+    #   only have a CLIENT. move_group is a client of the arm_controller, so
+    #   with Gazebo dead the action would be listed all the same. And with the
+    #   rest of the system up (link_manager opening the port) motion_controller
+    #   is a client of move_action. Hence `ros2 action info` and its
     #   "Action servers".
-    # - El demonio de ros2 recuerda lo que vio aunque ya no exista: con la pila
-    #   recien bajada por `down` seguia contestando el arm_controller del
-    #   Gazebo matado con KILL. Se tira aqui, y el siguiente `ros2` lo vuelve a
-    #   arrancar limpio, con lo que ve la red de ahora.
+    # - The ros2 daemon remembers what it saw even after it is gone: with the
+    #   stack just brought down by `down` it kept answering for the
+    #   arm_controller of a Gazebo killed with KILL. It is dropped here, and
+    #   the next `ros2` starts it clean, seeing the network as it is.
     #
-    # El plazo se cuenta en reloj de pared (SECONDS) y no sumando los sleep:
-    # cada consulta tarda lo suyo, la primera tras tirar el demonio unos
-    # segundos, y sumando solo los sleep el tiempo anunciado sale menor que el
-    # que paso.
+    # The deadline is counted on the wall clock (SECONDS) and not by adding up
+    # the sleeps: each query takes its own time, the first after dropping the
+    # daemon a few seconds, and adding up only the sleeps would announce less
+    # time than went by.
     ros2 daemon stop >/dev/null 2>&1
-    local desde=$SECONDS
-    until accion_servida move_action &&
-          accion_servida arm_controller/follow_joint_trajectory; do
+    local since=$SECONDS
+    until action_served move_action &&
+          action_served arm_controller/follow_joint_trajectory; do
         sleep 2
-        if [ $((SECONDS - desde)) -ge "$ESPERA_MAX" ]; then
-            echo "   Gazebo/MoveIt no levantaron en $((ESPERA_MAX / 60)) minutos. El log:"
-            tail -20 "$LOG_NODOS"
+        if [ $((SECONDS - since)) -ge "$UP_MAX" ]; then
+            echo "   Gazebo/MoveIt did not come up in $((UP_MAX / 60)) minutes. The log:"
+            tail -20 "$LOG_NODES"
             exit 1
         fi
     done
-    echo "   simulador en pie: move_action y arm_controller servidos a los $((SECONDS - desde)) s"
+    echo "   simulator up: move_action and arm_controller served after $((SECONDS - since)) s"
     return 0
 }
 
-bajar_pila() {   # bajar_pila <senal>
-    local senal=$1 patron
-    # Se listan antes de matarlos: estos patrones casan con cualquier workspace
-    # de la maquina, y esta lista es la unica prueba de que se los llevo este
-    # script. La pasada de -KILL muestra ademas quien no obedecio al -TERM.
-    listar_pila "ajeno ${senal#-}"
-    echo "$PILA_SIM" | tr '|' '\n' | while read -r patron; do
-        [ -n "$patron" ] && pkill "$senal" -f -- "$patron" 2>/dev/null
+
+stop_stack_pass() {   # stop_stack_pass <signal>
+    local signal=$1 pattern
+    # Listed before they are killed: these patterns match any workspace on the
+    # machine, and this list is the only evidence that this script took them.
+    # The -KILL pass also shows who did not obey the -TERM.
+    list_stack "foreign ${signal#-}"
+    echo "$SIM_STACK" | tr '|' '\n' | while read -r pattern; do
+        [ -n "$pattern" ] && pkill "$signal" -f -- "$pattern" 2>/dev/null
     done
     sleep 2
     return 0
 }
 
-bajar() {
-    bajar_pila -TERM
-    # Lo que siga en pie despues de un SIGTERM no va a salir solo.
-    bajar_pila -KILL
-    # Se comprueba en vez de darlo por hecho, como en stop.sh.
-    if pgrep -f -- "$PILA_SIM" >/dev/null 2>&1; then
-        echo "NO se pudo bajar del todo el simulador, sigue en pie:"
-        listar_pila "queda"
+
+stack_down() {   # stack_down   -> exits 1 if anything survives
+    stop_stack_pass -TERM
+    # Whatever is still up after a SIGTERM is not going to leave by itself.
+    stop_stack_pass -KILL
+    # Checked rather than assumed, as in stop.sh.
+    if pgrep -f -- "$SIM_STACK" >/dev/null 2>&1; then
+        echo "Could NOT bring the simulator fully down, still up:"
+        list_stack "left"
         exit 1
     fi
-    echo "simulador abajo"
+    echo "simulator down"
 }
 
-estado() {
-    if esta_activo_sim; then
-        echo "   [si] simulador (Gazebo + MoveIt2)"
+
+stack_status() {   # stack_status   -> prints whether it is up and its processes
+    if is_sim_up; then
+        echo "   [yes] simulator (Gazebo + MoveIt2)"
     else
-        echo "   [no] simulador (Gazebo + MoveIt2)"
+        echo "   [no] simulator (Gazebo + MoveIt2)"
     fi
-    # Tambien con [no]: una pila a medias (Gazebo sin move_group, un
-    # robot_state_publisher huerfano) es justo lo que hay que ver.
-    listar_pila "pila"
+    # Also with [no]: a half stack (Gazebo without move_group, an orphaned
+    # robot_state_publisher) is exactly what needs to be seen.
+    list_stack "stack"
 }
 
 case "${1:-}" in
-    up)          shift; subir "$@" ;;
-    down)        bajar ;;
-    estado)      estado ;;
-    --ayuda|-h)  ayuda ;;
-    *)           ayuda; exit 1 ;;
+    up)          shift; stack_up "$@" ;;
+    down)        stack_down ;;
+    status)      stack_status ;;
+    --help|-h)   usage ;;
+    *)           usage; exit 1 ;;
 esac

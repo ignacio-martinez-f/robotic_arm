@@ -1,49 +1,54 @@
 #!/bin/bash
-# La ventana de Gazebo, aparte del servidor que ya esta corriendo.
+# gazebo_gui.sh — Gazebo's window, apart from the server already running.
 #
-# El simulador arranca sin ventana: la interfaz va maximizada y no deja sitio
-# para mirar las dos, ademas de que el servidor sin ventana cuesta bastante
-# menos maquina. Esta ventana se abre cuando hace falta ver la escena del
-# simulador -- colisiones, el mundo, la fisica -- y se cierra cuando no.
+# The simulator starts without a window: the interface runs maximised and
+# leaves no room to watch both, and a server with no window costs noticeably
+# less machine. This window is opened when the simulator's scene needs seeing
+# -- collisions, the world, the physics -- and closed when it does not.
 #
-# CERRARLA NO PARA LA SIMULACION. Es un cliente: el servidor sigue en pie
-# publicando /joint_states, que es lo unico por lo que el vigilante juzga si el
-# brazo contesta. Se puede abrir y cerrar tantas veces como haga falta.
-set -eu
+# CLOSING IT DOES NOT STOP THE SIMULATION. It is a client: the server stays up
+# publishing /joint_states, which is all the watchdog judges the arm by. It
+# can be opened and closed as many times as needed.
+#
+# EXIT CODES
+#   0  the window was launched, or one was already open
+#   1  no simulator server is running
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
+set -u
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
 
-# `source` de los setup de ROS pisa variables sin definir, y con `set -u` eso
-# aborta el script antes de llegar a ninguna parte.
+# ROS's setup.bash files read unset variables, so `set -u` would kill them on
+# their first line. It is loosened for that alone and tightened again.
 set +u
 source /opt/ros/jazzy/setup.bash
 [ -f "$WS/install/setup.bash" ] && source "$WS/install/setup.bash"
 set -u
 
-source "$SCRIPT_DIR/nodos_comun.sh"
+source "$SCRIPT_DIR/nodes_common.sh"
 
-# Una sola. Abrir una segunda no da error: da dos ventanas iguales encima de la
-# otra y a nadie le queda claro cual esta mirando.
-if pgrep -f -- "$PATRON_GZ_VENTANA" >/dev/null 2>&1; then
-    echo "la ventana de Gazebo ya esta abierta"
+# Only one. Opening a second gives no error: it gives two identical windows on
+# top of each other and nobody is sure which one they are looking at.
+if pgrep -f -- "$PATTERN_GZ_WINDOW" >/dev/null 2>&1; then
+    echo "Gazebo's window is already open"
     exit 0
 fi
 
-if ! pgrep -f -- "$PATRON_GZ_SERVIDOR" >/dev/null 2>&1; then
-    echo "el simulador no esta corriendo: no hay nada a lo que asomarse"
+if ! pgrep -f -- "$PATTERN_GZ_SERVER" >/dev/null 2>&1; then
+    echo "the simulator is not running: there is nothing to look at"
     exit 1
 fi
 
-# La misma configuracion de camara con la que arrancaba cuando traia ventana
-# propia, para que la escena aparezca encuadrada y no a lo lejos.
+# The camera configuration of sim_gazebo, so the scene appears framed and not
+# far away.
 CONFIG="$WS/install/sim_gazebo/share/sim_gazebo/config/gui.config"
 ARGS="-g --force-version 8"
 [ -f "$CONFIG" ] && ARGS="$ARGS --gui-config $CONFIG"
 
-# Desapegada del terminal que la lanzo: quien la abrio -- la interfaz, o una
-# consola -- puede cerrarse sin llevarse la ventana por delante.
+# Detached from the terminal that launched it: whoever opened it -- the
+# interface, or a console -- can close without taking the window with it.
 LOG="${TMPDIR:-/tmp}/gazebo_gui.log"
 setsid gz sim $ARGS >> "$LOG" 2>&1 < /dev/null &
-echo "ventana de Gazebo lanzada (registro en $LOG)"
+echo "Gazebo's window launched (log in $LOG)"

@@ -474,7 +474,7 @@ bench too.
 
 ```bash
 cd ~/arm/robotic_arm
-./scripts/barc/launch_barc.sh --gui      # or --ambos, --mando, --ninguno
+./scripts/barc/launch_barc.sh --gui      # or --both, --pad, --none
 ```
 
 The `cd` is not decoration: step 2 ends inside `ros2_ws`, and from there the
@@ -487,7 +487,7 @@ any shell. It is only the relative form typed above that assumes the repo root.
 If the workspace is not built the launcher says so and stops rather than
 half-starting.
 
-**`--gui` and `--ambos` want a graphical session logged in on THAT machine and a
+**`--gui` and `--both` want a graphical session logged in on THAT machine and a
 usable OpenGL stack.** Two separate requirements, and both are easy to miss from
 a terminal:
 
@@ -508,16 +508,16 @@ a terminal:
   `mesa-utils`, not installed by the line above) answers it; a renderer reading
   `llvmpipe` is software rendering — it draws, but it will not keep up.
 
-Neither applies to `--ninguno`, and `--ninguno` is not a degraded mode: it
+Neither applies to `--none`, and `--none` is not a degraded mode: it
 starts the entire system minus the two peripherals, and the launcher's own menu
-says what it is for — *"para mandar ordenes desde otro sitio: ssh, HTTP..."*.
+says what it is for — *"to send orders from elsewhere: ssh, HTTP..."*.
 Gazebo is started headless — `gz_args:="-s -r -v1 arm_world.sdf"`, and the `-s`
 there is *server only* — unless you ask for its window with `--con-ventana`,
 which passes no `gz_args` at all and lets `sim_moveit.launch.py` fall back to
 its own, the one that brings the window up. And `arm_world.sdf` declares no
 camera and no lidar and loads no `Sensors` system — its only plugins are
 `Physics`, `Contact`, `SceneBroadcaster` and `UserCommands` — so the physics
-server renders nothing and asks for no GL at all. Over ssh, `--ninguno` is the
+server renders nothing and asks for no GL at all. Over ssh, `--none` is the
 option.
 
 ### 5. Check that it came up
@@ -526,7 +526,8 @@ The launcher already waits for `move_action` to appear before it starts the
 application layer, and gives up after two minutes with the tail of the log. Then
 it prints
 
-    Todo arriba. Ctrl+C para cerrar el vigilante; el resto sigue en marcha.
+    All up; no port.
+    Ctrl+C closes the whole program (stop.sh).
 
 and **does not come back**. Its last line runs `system_watchdog` in the
 foreground, so on a machine that had nothing up — which is the machine this page
@@ -545,7 +546,7 @@ ros2 topic echo /joint_states --once
 
 `ros2 node list` must show the six application nodes, whichever peripherals you
 chose — `route_manager` and `tool_manager` are started unless you pass
-`--sin-rutas` or `--sin-herramienta`:
+`--no-routes` or `--no-tool`:
 
     /mode_manager   /motion_controller   /input_router
     /route_manager  /tool_manager        /system_watchdog
@@ -560,7 +561,7 @@ spawner is called with. `--gui` adds `/barc_gui`, `/barc_translator` and
 `/barc_gui_vista` — that third one is the interface's own second node, built by
 its embedded 3D view because `rviz_common::ros_integration::RosNodeAbstraction`
 makes its own node and will not take one already running (`barc_gui/src/view.cpp`, `RosNodeAbstraction("barc_gui_vista")`),
-so one interface answers to two names. `--mando` adds `/gamepad_driver` and
+so one interface answers to two names. `--pad` adds `/gamepad_driver` and
 `/joy_node`. The two
 `controller_manager spawner` processes exit once they have done their job, so
 their absence is normal.
@@ -577,7 +578,7 @@ lopsided: joint moves keep working while straight moves and routes do not. See
 
 `/joint_states` answering is the single signal `system_watchdog` reads as "the
 arm is there"; `--once` blocks until a message arrives, so a hang there is the
-answer rather than a missing one. After that, move it — `--estado` lists what is
+answer rather than a missing one. After that, move it — `--status` lists what is
 up at any moment, and everything every node said is in `/tmp/arm_launch.log`.
 
 ### 6. Stop it
@@ -597,7 +598,7 @@ relative to the repo root.
 interface runs when you close its window and answer "the whole system" — the
 launcher hands it to the GUI as its `stop_command` parameter. Answering "only
 this window" closes the interface and leaves Gazebo, MoveIt and the application
-layer running, because closing a screen does not stop an arm. Run `--ayuda` for
+layer running, because closing a screen does not stop an arm. Run `--help` for
 the whole list of options.
 
 Read `stop.sh`'s header before running it on a machine with other ROS

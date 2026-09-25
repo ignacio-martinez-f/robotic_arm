@@ -180,9 +180,9 @@ ASK_TIMEOUT = 5.0
 
 # The script's own flags, spelled as restart_clock_nodes.sh parses them; they
 # change together.
-FLAG_WARNED = "--avisado"
-FLAG_CLOCK_HEARD = "--clock-oido"
-FLAG_TOOL = "--herramienta="
+FLAG_WARNED = "--warned"
+FLAG_CLOCK_HEARD = "--clock-heard"
+FLAG_TOOL = "--tool="
 
 # How long the clock restart listens for a /clock message before running the
 # script without FLAG_CLOCK_HEARD. The bridge publishes /clock continuously and

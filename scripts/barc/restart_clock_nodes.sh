@@ -1,266 +1,280 @@
 #!/bin/bash
-# restart_clock_nodes.sh — Relanza los dos nodos del reloj en el reloj pedido.
+# restart_clock_nodes.sh — Relaunches the two clock nodes on the clock asked for.
 #
-#   restart_clock_nodes.sh sim     use_sim_time:=true, el reloj de Gazebo
-#   restart_clock_nodes.sh real    use_sim_time:=false, el reloj de pared
+#   restart_clock_nodes.sh sim     use_sim_time:=true, Gazebo's clock
+#   restart_clock_nodes.sh real    use_sim_time:=false, the wall clock
 #
-#   y detras, opcionales, lo que quien llama ya sabe (link_manager los pasa):
-#     --avisado              el vigilante ya tiene su expect_restart
-#     --clock-oido           ya se oyo un mensaje de /clock (solo con `sim`)
-#     --herramienta=NOMBRE   la que lleva tool_manager; vacio, ninguna
+#   and after it, optional, what the caller already knows (link_manager
+#   passes them):
+#     --warned         the watchdog already has its expect_restart
+#     --clock-heard    a /clock message was already heard (only with `sim`)
+#     --tool=NAME      the tool tool_manager has on; empty, none
 #
-# Baja y sube motion_controller y tool_manager, y NADA MAS.
+# It takes motion_controller and tool_manager down and up, and NOTHING ELSE.
 #
-# POR QUE HACE FALTA
-# Esos dos nodos viven en el reloj del ejecutor: con el simulador, en el tiempo
-# simulado que Gazebo publica en /clock; sin puerto o con el brazo real, en el
-# de pared. Con use_sim_time y sin nadie publicando /clock el reloj ROS se
-# queda en cero y sus temporizadores no disparan: el nodo esta vivo y no hace
-# nada (medido en la fase 1). Y conmutar use_sim_time en caliente deja buferes
-# de TF con sellos de dos relojes. Asi que el reloj no se cambia: se reinicia
-# el nodo con el nuevo. Cada vez que nace o muere un /clock -- abrir el puerto
-# SIM, cerrarlo, relanzar Gazebo -- alguien llama a esto con el reloj que toca.
-# Relanzar move_group o el agente no toca el reloj y no pasa por aqui.
+# WHY IT IS NEEDED
+# Those two nodes live on the executor's clock: with the simulator, on the
+# simulated time Gazebo publishes on /clock; with no port or with the real
+# arm, on the wall clock. With use_sim_time and nobody publishing /clock the
+# ROS clock stays at zero and their timers never fire: the node is alive and
+# does nothing (measured). And switching use_sim_time live leaves TF buffers
+# with stamps from two clocks. So the clock is not changed: the node is
+# restarted with the new one. Every time a /clock is born or dies -- opening
+# the SIM port, closing it, relaunching Gazebo -- someone calls this with the
+# right clock. Relaunching move_group or the agent does not touch the clock
+# and does not come through here.
 #
-# POR QUE NO ES UN FLAG DE restart_app.sh
-# El contrato de restart_app.sh es "los cinco de la capa", y este es el
-# contrario: solo los dos del reloj. mode_manager no se toca nunca por una
-# conexion -- el paro virtual y el modo base viven en su memoria, y un paro
-# pulsado sin puerto tiene que seguir enclavado despues de conectar --, e
-# input_router y route_manager van en pared y guardan estado (el dueno del
-# brazo, la biblioteca) que no hay motivo para perder.
+# WHY IT IS NOT A FLAG OF restart_app.sh
+# restart_app.sh's contract is "the five of the layer", and this is the
+# opposite: only the two of the clock. mode_manager is never touched by a
+# connection -- the virtual e-stop and the base mode live in its memory, and an
+# e-stop pressed with no port has to stay latched after connecting --, and
+# input_router and route_manager run on the wall clock and keep state (the
+# arm's owner, the library) there is no reason to lose.
 #
-# LO QUE PROMETE
-# - Con `sim`, antes de tocar nada, exige oir /clock: espera un mensaje, con
-#   plazo (RELOJ_INTENTOS x RELOJ_PLAZO s, 30 s como mucho). Si no llega
-#   ninguno sale 3 sin haber bajado a nadie: arrancar en tiempo simulado sin
-#   reloj es arrancar mudo, y el vigilante acabaria levantando una PARADA por
-#   un nodo sano. El 3 es reintentable: quien llama puede volver a pedirlo
-#   (link_manager lo hace, ver su README).
-# - Avisa al vigilante (expect_restart) antes de matar, como restart_app.sh,
-#   salvo que quien llama ya lo hiciera (--avisado): un aviso por reinicio.
-# - Devuelve lo que habia: tool_manager solo si estaba, y con la herramienta
-#   que llevaba puesta (la de --herramienta=, o leida de /tool_state antes de
-#   matar; si no se puede leer, ar4_gripper, la que pone el lanzador).
-#   motion_controller siempre: es un nodo de la capa base y sin el no se
-#   mueve nada.
-# - Si algo sobrevive al TERM y al KILL no arranca otro encima: dos
-#   motion_controller no fallan, se pelean.
+# WHAT IT PROMISES
+# - With `sim`, before touching anything, it demands to hear /clock: it waits
+#   for a message, with a deadline (CLOCK_TRIES x CLOCK_TIMEOUT s, 30 s at
+#   most). If none arrives it exits 3 without having taken anybody down:
+#   starting on simulated time with no clock is starting mute, and the
+#   watchdog would end up raising a STOP for a healthy node. The 3 can be
+#   retried: the caller may ask again (link_manager does, see its README).
+# - It warns the watchdog (expect_restart) before killing, like
+#   restart_app.sh, unless the caller already did (--warned): one warning per
+#   restart.
+# - It brings back what was there: tool_manager only if it was up, and with
+#   the tool it had on (the one in --tool=, or read from /tool_state before
+#   killing; if it cannot be read, ar4_gripper, the one the launcher fits).
+#   motion_controller always: it is a node of the base layer and nothing moves
+#   without it.
+# - If something survives TERM and KILL it does not start another on top: two
+#   motion_controller do not fail, they fight.
 #
-# LO QUE NO REPITE SI QUIEN LLAMA YA LO SABE
-# Este paso esta en el camino de cada conexion -- el arranque por el icono
-# pasa por el igual que Abrir desde el selector (D6) -- y costaba unos 20 s,
-# casi todos esperando (E-10 de la auditoria del selector):
-#   - comprobar /clock por la CLI, en frio: unos 6 s. sim_stack.sh para el
-#     demonio de ros2, asi que cada `ros2 ...` de aqui descubre el grafo desde
-#     cero;
-#   - expect_restart por la CLI, cuando link_manager ya lo habia pedido, y
-#     leer /tool_state con `echo --once`: unos 7,6 s entre los dos;
-#   - sleep 3 tras el TERM y sleep 2 tras el KILL, fijos: 5,2 s, con los dos
-#     nodos muertos en menos de un segundo.
-# link_manager tiene un participante vivo desde el arranque, con el grafo ya
-# descubierto: oye /clock y /tool_state al momento y ya ha avisado al
-# vigilante. Asi que lo dice con los flags de arriba y este script se salta lo
-# suyo. Sin flags -- a mano, o si link_manager no llego a oir algo -- hace lo
-# de siempre, CLI incluida: los flags ahorran tiempo, no cambian el resultado.
-# Y el cierre ya no duerme a ciegas: mira cada 0,2 s si queda alguno, con los
-# mismos 3 s y 2 s de antes como maximo.
+# WHAT IT DOES NOT REPEAT IF THE CALLER ALREADY KNOWS
+# This step is on the path of every connection -- the start from the icon goes
+# through it exactly like Open in the selector -- and alone it costs about
+# 20 s, almost all of it waiting:
+#   - checking /clock through the CLI, cold: about 6 s. sim_stack.sh stops the
+#     ros2 daemon, so every `ros2 ...` here discovers the graph from scratch;
+#   - expect_restart through the CLI, and reading /tool_state with
+#     `echo --once`: about 7.6 s between the two;
+#   - the wait for both nodes to go after the TERM.
+# link_manager has had a participant alive since start-up, with the graph
+# already discovered: it hears /clock and /tool_state at once and has already
+# warned the watchdog. So it says so with the flags above and this script
+# skips its own part. Without flags -- by hand, or if link_manager did not
+# manage to hear something -- it does all of it, CLI included: the flags save
+# time, they do not change the outcome. And the close does not sleep blind: it
+# looks every 0.2 s for anyone left, with 3 s and 2 s as the upper bounds.
 #
-# Codigos de salida, para quien lo llama desde un programa (link_manager):
-#   0  los dos (o motion_controller, si no habia tool_manager) en pie
-#   1  alguno no arranco; el log es /tmp/arm_launch.log
-#   2  argumento no reconocido
-#   3  `sim` y ningun mensaje de /clock en el plazo; no se ha tocado nada
+# EXIT CODES, for a caller that is a program (link_manager)
+#   0  both (or motion_controller, if there was no tool_manager) up
+#   1  one did not start; the log is /tmp/arm_launch.log
+#   2  unknown argument
+#   3  `sim` and no /clock message within the deadline; nothing touched
 #
-# EL BRAZO NO SE MUEVE POR ESTO, por lo mismo que en restart_app.sh: ninguno
-# de los dos manda al hardware por su cuenta.
+# THE ARM DOES NOT MOVE BECAUSE OF THIS, for the same reason as in
+# restart_app.sh: neither of the two commands the hardware on its own.
 
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
-# Lo que espera cada nodo a verse en `ps` despues de lanzarlo.
-ESPERA_MAX=20
-# La herramienta de reserva: la misma que pone el lanzador.
-HERRAMIENTA_RESERVA=ar4_gripper
+# How long each node gets to show in `ps` after being launched.
+START_MAX=20
+# The fallback tool: the same one the launcher fits.
+FALLBACK_TOOL=ar4_gripper
 
-ayuda() {
-    echo "uso: $(basename "$0") sim | real  [--avisado] [--clock-oido] [--herramienta=NOMBRE]"
+usage() {   # usage   -> prints the arguments
+    echo "usage: $(basename "$0") sim | real  [--warned] [--clock-heard] [--tool=NAME]"
     echo ""
-    echo "  sim   relanza motion_controller y tool_manager con use_sim_time:=true"
-    echo "        (espera oir /clock, hasta 30 s; si no, sale 3 sin tocar nada)"
-    echo "  real  los relanza con use_sim_time:=false, en reloj de pared"
+    echo "  sim   relaunches motion_controller and tool_manager with use_sim_time:=true"
+    echo "        (waits to hear /clock, up to 30 s; otherwise exits 3 touching nothing)"
+    echo "  real  relaunches them with use_sim_time:=false, on the wall clock"
     echo ""
-    echo "  --avisado             no llama a expect_restart: ya lo hizo quien llama"
-    echo "  --clock-oido          no espera /clock: quien llama ya oyo un mensaje"
-    echo "  --herramienta=NOMBRE  no lee /tool_state: repone esta (vacio, ninguna)"
+    echo "  --warned       does not call expect_restart: the caller already did"
+    echo "  --clock-heard  does not wait for /clock: the caller already heard a message"
+    echo "  --tool=NAME    does not read /tool_state: puts this one back (empty, none)"
     echo ""
-    echo "Salida: 0 en pie, 1 alguno no arranco, 2 argumento malo, 3 sim sin /clock."
+    echo "Exit: 0 up, 1 one did not start, 2 bad argument, 3 sim with no /clock."
 }
 
 case "${1:-}" in
-    sim)         RELOJ_SIM=true ;;
-    real)        RELOJ_SIM=false ;;
-    --ayuda|-h)  ayuda; exit 0 ;;
-    *)           ayuda; exit 2 ;;
+    sim)        SIM_CLOCK=true ;;
+    real)       SIM_CLOCK=false ;;
+    --help|-h)  usage; exit 0 ;;
+    *)          usage; exit 2 ;;
 esac
 shift
 
-# Lo que quien llama ya sabe. Vacio: se averigua aqui, como siempre.
-AVISADO=""
-CLOCK_OIDO=""
-HERRAMIENTA_DADA=""
-HERRAMIENTA_PASADA=""
+# What the caller already knows. Empty: found out here.
+WARNED=""
+CLOCK_HEARD=""
+TOOL_GIVEN=""
+TOOL_PASSED=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --avisado)        AVISADO=1 ;;
-        --clock-oido)     CLOCK_OIDO=1 ;;
-        # Con '=' y no como argumento aparte: "sin herramienta" es un nombre
-        # vacio, y un argumento vacio detras de --herramienta no se distingue
-        # de haberlo olvidado.
-        --herramienta=*)  HERRAMIENTA_DADA=1; HERRAMIENTA_PASADA="${1#*=}" ;;
-        *)                ayuda; exit 2 ;;
+        --warned)       WARNED=1 ;;
+        --clock-heard)  CLOCK_HEARD=1 ;;
+        # With '=' and not as a separate argument: "no tool" is an empty
+        # name, and an empty argument after --tool cannot be told from having
+        # forgotten it.
+        --tool=*)       TOOL_GIVEN=1; TOOL_PASSED="${1#*=}" ;;
+        *)              usage; exit 2 ;;
     esac
     shift
 done
 
-# Los setup.bash de ROS leen variables sin definir, asi que `set -u` los mata
-# nada mas empezar. Se afloja solo para eso y se vuelve a apretar.
+# ROS's setup.bash files read unset variables, so `set -u` would kill them on
+# their first line. It is loosened for that alone and tightened again.
 set +u
 source /opt/ros/jazzy/setup.bash
 source "$WS/install/setup.bash"
 set -u
 
-source "$SCRIPT_DIR/nodos_comun.sh"
+source "$SCRIPT_DIR/nodes_common.sh"
 
-# ---------------------------------------------------------------- /clock
-# Se espera un MENSAJE de /clock, con plazo, y no se cuentan publicadores.
-# Contarlos (`ros2 topic info /clock --no-daemon --spin-time 3`) daba falsos
-# negativos: con /clock publicado desde hacia 24 s, 2 de 12 comprobaciones
-# dijeron 0 publicadores, porque un participante nuevo no siempre descubre
-# todo el grafo en 3 s (E-01 de la auditoria del selector). Y un 0 falso aqui
-# era un FAILED sin reintento con la pila sana. Un mensaje recibido, en
-# cambio, no puede ser falso, y la espera dura lo que tarde el
-# descubrimiento: acerto 10 de 10.
-# Sin el demonio de ros2 y con el tipo dicho, por la misma razon que antes:
-# el demonio recuerda lo que vio aunque ya no exista (el puente de /clock de
-# un Gazebo muerto), la trampa que sim_stack.sh esquiva al esperar sus
-# acciones. Con un mensaje de por medio tampoco engana, pero asi no hay que
-# pensarlo.
-# Hasta RELOJ_INTENTOS esperas de RELOJ_PLAZO s cada una, cada una con un
-# proceso nuevo: solo cuando ninguna ha oido nada se sale con 3.
-# Lo oido es la linea que es SOLO un numero (los segundos del reloj), no la
-# primera: Fast DDS escribe sus errores por la salida estandar ("RTPS_
-# TRANSPORT_SHM Error ... open_and_lock_file failed", visto tras matar nodos
-# con KILL), y tomar la primera linea daba por oido un /clock que no llego.
-RELOJ_PLAZO=10
-RELOJ_INTENTOS=3
+# ----------------------------------------------------------------------
+# /clock
+# ----------------------------------------------------------------------
+# A /clock MESSAGE is waited for, with a deadline, and publishers are not
+# counted. Counting them (`ros2 topic info /clock --no-daemon --spin-time 3`)
+# gives false negatives: with /clock published for 24 s, 2 checks out of 12
+# said 0 publishers, because a new participant does not always discover the
+# whole graph in 3 s. And a false 0 here is a FAILED with no retry on a healthy
+# stack. A received message cannot be false, and the wait lasts as long as
+# discovery takes: 10 out of 10 right.
+#
+# Without the ros2 daemon and with the type given: the daemon remembers what
+# it saw even after it is gone (the /clock bridge of a dead Gazebo),
+# the trap sim_stack.sh avoids when waiting for its actions. With a message in
+# between it cannot fool anyone either, but this way it needs no thought.
+#
+# Up to CLOCK_TRIES waits of CLOCK_TIMEOUT s each, each with a new process:
+# only when none of them heard anything does it exit 3. What counts as heard
+# is the line that is ONLY a number (the clock's seconds), not the first one:
+# Fast DDS writes its errors on standard output ("RTPS_TRANSPORT_SHM Error ...
+# open_and_lock_file failed", seen after killing nodes with KILL), and taking
+# the first line would count as heard a /clock that never came.
+CLOCK_TIMEOUT=10
+CLOCK_TRIES=3
 
-oir_clock() {
-    timeout "$RELOJ_PLAZO" ros2 topic echo /clock rosgraph_msgs/msg/Clock \
+hear_clock() {   # hear_clock   -> prints the clock's seconds, or nothing
+    timeout "$CLOCK_TIMEOUT" ros2 topic echo /clock rosgraph_msgs/msg/Clock \
         --once --no-daemon --field clock.sec 2>/dev/null | grep -m1 -E '^[0-9]+$'
 }
 
-# Con --clock-oido no se espera nada: quien llama oyo un mensaje de /clock
-# desde un participante que lleva vivo todo el arranque, y un mensaje recibido
-# no puede ser falso (arriba). Es lo que ahorra estos segundos en cada
-# conexion; sin el flag se espera como siempre, reintento de 3 incluido.
-if [ "$RELOJ_SIM" = true ] && [ -n "$CLOCK_OIDO" ]; then
-    echo "   /clock oido por quien llama; no lo espero otra vez"
-elif [ "$RELOJ_SIM" = true ]; then
-    SEG=""
-    for intento in $(seq 1 "$RELOJ_INTENTOS"); do
-        SEG=$(oir_clock)
-        [ -n "$SEG" ] && break
-        echo "   /clock sin mensajes en ${RELOJ_PLAZO} s (intento $intento de $RELOJ_INTENTOS)"
+# With --clock-heard nothing is waited for: the caller heard a /clock message
+# from a participant that has been alive the whole start-up, and a received
+# message cannot be false (above). That is what saves these seconds on every
+# connection; without the flag it waits, retry with exit 3 included.
+if [ "$SIM_CLOCK" = true ] && [ -n "$CLOCK_HEARD" ]; then
+    echo "   /clock heard by the caller; not waiting for it again"
+elif [ "$SIM_CLOCK" = true ]; then
+    SEC=""
+    for try in $(seq 1 "$CLOCK_TRIES"); do
+        SEC=$(hear_clock)
+        [ -n "$SEC" ] && break
+        echo "   no /clock message in ${CLOCK_TIMEOUT} s (try $try of $CLOCK_TRIES)"
     done
-    if [ -z "$SEG" ]; then
-        echo "   nadie publica /clock: no relanzo nada en tiempo simulado"
-        echo "   (sube antes el simulador: $SCRIPT_DIR/sim_stack.sh up)"
+    if [ -z "$SEC" ]; then
+        echo "   nobody publishes /clock: relaunching nothing on simulated time"
+        echo "   (bring the simulator up first: $SCRIPT_DIR/sim_stack.sh up)"
         exit 3
     fi
-    echo "   /clock publicado (t=$SEG s)"
+    echo "   /clock published (t=$SEC s)"
 fi
 
-# ---------------------------------------------------------------- aviso
-# Se avisa al vigilante ANTES de matar: la razon esta en restart_app.sh. Si no
-# esta, falla y no pasa nada: no habria quien alarmase.
-# UNA vez por reinicio: con --avisado ya lo hizo quien llama (link_manager, en
-# el mismo instante en que lanza esto), y pedirlo otra vez solo costaba unos
-# segundos de CLI y un segundo "reinicio anunciado" en el registro.
-if [ -n "$AVISADO" ]; then
-    echo "   vigilante ya avisado por quien llama"
+# ----------------------------------------------------------------------
+# Warning the watchdog
+# ----------------------------------------------------------------------
+# The watchdog is warned BEFORE killing: the reason is in restart_app.sh. If it
+# is not there, this fails and nothing happens: there would be nobody to raise
+# an alarm. ONCE per restart: with --warned the caller already did it
+# (link_manager, the same instant it runs this), and asking again would only
+# cost a few seconds of CLI and a second "restart announced" in the log.
+if [ -n "$WARNED" ]; then
+    echo "   watchdog already warned by the caller"
 else
     timeout 10 ros2 service call /system_watchdog/expect_restart std_srvs/srv/Trigger {} >/dev/null 2>&1 || true
 fi
 
-# ---------------------------------------------------------------- anotar
-# Todo lo que haya que devolver se anota ANTES de matar.
-HABIA_HERRAMIENTA=""; esta_activo tool_manager && HABIA_HERRAMIENTA=1
-HERRAMIENTA=""
-if [ -n "$HABIA_HERRAMIENTA" ] && [ -n "$HERRAMIENTA_DADA" ]; then
-    # Quien llama la leyo de /tool_state por suscripcion, que es la misma
-    # fuente que el `echo --once` de abajo sin sus segundos de descubrimiento.
-    HERRAMIENTA=$HERRAMIENTA_PASADA
-    echo "   herramienta puesta (dicha por quien llama): ${HERRAMIENTA:-ninguna}"
-elif [ -n "$HABIA_HERRAMIENTA" ]; then
-    leer_herramienta "$HERRAMIENTA_RESERVA"
+# ----------------------------------------------------------------------
+# Noting what is there
+# ----------------------------------------------------------------------
+# Everything that has to be brought back is noted BEFORE killing.
+HAD_TOOL=""; is_up tool_manager && HAD_TOOL=1
+TOOL=""
+if [ -n "$HAD_TOOL" ] && [ -n "$TOOL_GIVEN" ]; then
+    # The caller read it from /tool_state by subscription, the same source as
+    # read_tool's `echo --once` without its seconds of discovery.
+    TOOL=$TOOL_PASSED
+    echo "   tool fitted (told by the caller): ${TOOL:-none}"
+elif [ -n "$HAD_TOOL" ]; then
+    read_tool "$FALLBACK_TOOL"
 fi
 
-# ---------------------------------------------------------------- bajar
-# Solo estos dos. matar_nodo caza por la ruta de instalacion, que no aparece en
-# la linea de ningun otro nodo: la razon esta en nodos_comun.sh.
-bajar() {
-    local senal=$1
-    matar_nodo "$senal" motion_controller run
-    matar_nodo "$senal" tool_manager launch
+# ----------------------------------------------------------------------
+# Down
+# ----------------------------------------------------------------------
+# Only these two. kill_node catches by install path, which does not appear on
+# any other node's line: the reason is in nodes_common.sh.
+stop_clock_nodes() {   # stop_clock_nodes <signal>
+    local signal=$1
+    kill_node "$signal" motion_controller run
+    kill_node "$signal" tool_manager launch
 }
 
-bajar -TERM
-if ! esperar_bajada 30 motion_controller tool_manager; then
-    echo "   alguno sigue en pie 3 s despues del TERM; KILL"
-    bajar -KILL
-    esperar_bajada 20 motion_controller tool_manager
+stop_clock_nodes -TERM
+if ! wait_down 30 motion_controller tool_manager; then
+    echo "   one of them is still up 3 s after the TERM; KILL"
+    stop_clock_nodes -KILL
+    wait_down 20 motion_controller tool_manager
 fi
 
-# ---------------------------------------------------------------- levantar
-# levantar() (nodos_comun.sh) starts nothing over a survivor; it is named here.
+# ----------------------------------------------------------------------
+# Up
+# ----------------------------------------------------------------------
+# start_node() (nodes_common.sh) starts nothing over a survivor; it is named
+# here.
 for n in motion_controller tool_manager; do
-    esta_activo "$n" && echo "   $n sobrevivio al cierre; no arranco otro encima"
+    is_up "$n" && echo "   $n survived the stop; not starting another on top"
 done
 
-echo "== motion_controller y tool_manager con use_sim_time=$RELOJ_SIM"
-if [ -n "$HABIA_HERRAMIENTA" ]; then
-    # Sin herramienta no se pasa fitted_tool: el launch ya la deja vacia.
-    if [ -n "$HERRAMIENTA" ]; then
-        levantar tool_manager 0 "$LOG_NODOS" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
-            fitted_tool:="$HERRAMIENTA" use_sim_time:=$RELOJ_SIM
+echo "== motion_controller and tool_manager with use_sim_time=$SIM_CLOCK"
+if [ -n "$HAD_TOOL" ]; then
+    # With no tool, fitted_tool is not passed: the launch leaves it empty.
+    if [ -n "$TOOL" ]; then
+        start_node tool_manager 0 "$LOG_NODES" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
+            fitted_tool:="$TOOL" use_sim_time:=$SIM_CLOCK
     else
-        levantar tool_manager 0 "$LOG_NODOS" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
-            use_sim_time:=$RELOJ_SIM
+        start_node tool_manager 0 "$LOG_NODES" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
+            use_sim_time:=$SIM_CLOCK
     fi
 fi
-levantar motion_controller 0 "$LOG_NODOS" --same-session -- ros2 run motion_controller motion_controller \
-    --ros-args -p use_sim_time:=$RELOJ_SIM
+start_node motion_controller 0 "$LOG_NODES" --same-session -- ros2 run motion_controller motion_controller \
+    --ros-args -p use_sim_time:=$SIM_CLOCK
 
-# ---------------------------------------------------------------- comprobar
-ESPERADOS="motion_controller"
-[ -n "$HABIA_HERRAMIENTA" ] && ESPERADOS="tool_manager $ESPERADOS"
-desde=$SECONDS
+# ----------------------------------------------------------------------
+# Check
+# ----------------------------------------------------------------------
+EXPECTED="motion_controller"
+[ -n "$HAD_TOOL" ] && EXPECTED="tool_manager $EXPECTED"
+since=$SECONDS
 while :; do
-    FALTAN=""
-    for n in $ESPERADOS; do
-        esta_activo "$n" || FALTAN="$FALTAN $n"
+    MISSING=""
+    for n in $EXPECTED; do
+        is_up "$n" || MISSING="$MISSING $n"
     done
-    [ -z "$FALTAN" ] && break
-    if [ $((SECONDS - desde)) -ge "$ESPERA_MAX" ]; then
-        echo "NO arrancaron:$FALTAN  (mira $LOG_NODOS)"
+    [ -z "$MISSING" ] && break
+    if [ $((SECONDS - since)) -ge "$START_MAX" ]; then
+        echo "did NOT start:$MISSING  (see $LOG_NODES)"
         exit 1
     fi
-    # 0,2 s y no 1: aparecen en `ps` en poco mas de un segundo, y cada vuelta
-    # de mas es tiempo de conexion que no hace nada.
+    # 0.2 s and not 1: they show in `ps` in little over a second, and every
+    # extra round is connection time spent doing nothing.
     sleep 0.2
 done
-echo "nodos del reloj en pie ($ESPERADOS), use_sim_time=$RELOJ_SIM"
+echo "clock nodes up ($EXPECTED), use_sim_time=$SIM_CLOCK"
 exit 0

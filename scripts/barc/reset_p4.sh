@@ -1,36 +1,39 @@
 #!/bin/bash
 # reset_p4.sh — Firmware reset of last resort for the ESP32-P4.
 #
-# The firmware self-heals the normal cases on its own: it rebuilds its micro-ROS
-# session when the agent/ROS 2 nodes restart, and re-creates the session at boot.
-# So a reset is NOT part of the normal startup path. It is needed only when the
-# P4 is genuinely hung and cannot reconnect by itself:
-#   - system_watchdog: invokes it after the link stays DOWN past its grace period
-#   - manual: run it by hand to force a reset while debugging
+#   reset_p4.sh usb | wifi | both
 #
-# The 'usb' and 'wifi' modes are explicit (no auto-detection); pick the one that
-# matches how the P4 is reachable.
+# The firmware heals the normal cases on its own: it rebuilds its micro-ROS
+# session when the agent or the ROS 2 nodes restart, and creates the session
+# again at boot. So a reset is NOT part of the normal start-up path. It is
+# needed only when the P4 is genuinely hung and cannot reconnect by itself,
+# and it is run by hand: nothing in BARC calls it.
 #
-# Modes:
-#   usb     toggle DTR/RTS on /dev/ttyACM0|ACM1 (P4 CH343P) or /dev/ttyUSB0 (S3 CP210x)
-#   wifi    UDP magic packet to the P4 candidate IP(s) (port 9999)
-#   both    try both (extreme diagnostics/recovery)
+# MODES
+# The mode is explicit (no auto-detection); pick the one that matches how the
+# P4 is reachable.
+#   usb     toggle DTR/RTS on /dev/ttyACM0|ACM1 (P4, CH343P) or /dev/ttyUSB0
+#           (S3, CP210x)
+#   wifi    UDP magic packet to the P4's candidate IPs (port 9999)
+#   both    try both (extreme diagnostics or recovery)
 #
-# WiFi: the firmware has two possible variants
+# WIFI
+# The firmware comes in two variants:
 #   - firmware_espidf_p4_softap: the P4 IS the AP, fixed IP 192.168.4.1
-#   - firmware_espidf_p4_wifi  : the P4 is a STA of the XIAO BrazoNet, DHCP -> 192.168.4.3
-# We fire the magic packet to ALL candidates — only the active firmware receives
-# it and resets, the rest is silently dropped (UDP fire-and-forget). This way the
+#   - firmware_espidf_p4_wifi  : the P4 is a STA of the XIAO BrazoNet, DHCP
+#                                -> 192.168.4.3
+# The magic packet goes to ALL candidates: only the active firmware receives
+# it and resets, the rest is dropped silently (UDP fire-and-forget). So the
 # same script serves both firmwares without auto-detection.
+#
+# A generic firmware-reset utility; each project keeps its own copy. Network
+# values are read from the environment if the caller exported them (the test
+# bench's launcher does, from config/test_bench/network.env); otherwise the
+# defaults below apply.
 
 set -u
 
-# Generic, reusable firmware-reset utility (each project keeps its own copy). Network
-# values are read from the environment if the caller exported them — the
-# test-bench launcher does, from config/test_bench/network.env — otherwise the
-# hard-coded defaults below apply.
-
-# CSV list of P4 candidate IPs. Override with: P4_IPS="1.2.3.4" reset_p4.sh wifi
+# CSV list of the P4's candidate IPs. Override with: P4_IPS="1.2.3.4" reset_p4.sh wifi
 P4_IPS=${P4_IPS:-192.168.4.1,192.168.4.3}
 
 P4_UDP_PORT=${P4_UDP_PORT:-9999}
@@ -38,14 +41,15 @@ MAGIC=${MAGIC:-RESET_NEMA_P4}
 BOOT_WAIT=${BOOT_WAIT:-5}
 WIFI_RETRIES=${WIFI_RETRIES:-5}
 
-usage() {
+usage() {   # usage   -> exits 1
     echo "usage: $0 [usb|wifi|both]" >&2
     exit 1
 }
 
-reset_usb() {
-    # Auto-pick the port. ACM0 is the common one; ACM1 was used before
-    # (depends on the CH343P enumeration order). ttyUSB0 = S3 fallback.
+
+reset_usb() {   # reset_usb   -> 1 if no serial port is enumerated
+    # The port is picked by what is enumerated: ACM0 or ACM1 for the P4,
+    # depending on the CH343P's enumeration order, and ttyUSB0 for the S3.
     local port=""
     if   [ -e /dev/ttyACM0 ]; then port=/dev/ttyACM0
     elif [ -e /dev/ttyACM1 ]; then port=/dev/ttyACM1
@@ -65,15 +69,17 @@ s.close()
 PY
 }
 
-reset_wifi() {
-    # UDP magic packet — the wifi_reset_listener task in the firmware receives it
+
+reset_wifi() {   # reset_wifi
+    # UDP magic packet: the firmware's wifi_reset_listener task receives it
     # and triggers esp_restart() with a delay. Independent of micro-ROS, so it
-    # keeps working even if the XRCE session is hung.
-    # We use Python instead of nc because openbsd-netcat with -u/-w1 does not send
-    # the payload reliably (it waits for a reply and drops the send).
-    # We send N redundant packets with 100ms gaps to each candidate IP: a P4 in a
-    # degraded state (uros in a reconnect loop, C6 saturated) may drop UDP; the
-    # candidate IPs that are not active fail silently.
+    # works even with the XRCE session hung.
+    # Python rather than nc: openbsd-netcat with -u/-w1 does not send the
+    # payload reliably (it waits for a reply and drops the send).
+    # N redundant packets 100 ms apart to each candidate IP: a P4 in a
+    # degraded state (uros in a reconnect loop, the WiFi coprocessor
+    # saturated) may drop UDP; the candidate IPs that are not active fail
+    # silently.
     echo "[reset_p4] WiFi: $WIFI_RETRIES magic packets to {$P4_IPS}:$P4_UDP_PORT..."
     python3 - <<PY
 import socket, time

@@ -1,0 +1,283 @@
+#!/bin/bash
+# nodes_common.sh — How a node of this system is recognised, started and killed.
+#
+# Sourced with `source`; never run on its own.
+#
+# It also holds what the launchers and the restart scripts do alike:
+# start_node, wait_down, read_tool, read_link (which port and which phase
+# link_manager says the system is in), the LOG_* paths and every process
+# pattern the scripts match on. One copy of each, so two scripts cannot drift
+# apart on how they look at the same process.
+#
+# THE PROBLEM IT SOLVES
+# `pgrep -f` and `pkill -f` match against the whole command line, and in ROS
+# the names of nodes turn up inside the command line of OTHER nodes. Measured:
+#
+#   ros2 run system_watchdog system_watchdog --ros-args
+#       -p optional_nodes:=[route_manager,tool_manager,barc_gui]
+#
+# Looking for "route_manager" finds the watchdog. Killing by that pattern
+# takes it down too -- restarting the application layer would kill the very
+# node that watches whether the layer comes back. And asking by that pattern
+# answers "yes, already up" when route_manager does not exist, so the launcher
+# would skip it.
+#
+# WHAT DOES TELL THEM APART
+# Each node runs from its own install path:
+#
+#   .../install/route_manager/lib/route_manager/route_manager
+#
+# `/lib/<package>/` only appears on that node's own line. The ros2 wrapper is
+# matched separately, with its verb in front ("run x", "launch x"), which does
+# not appear inside a parameter list either.
+#
+# The same holds for link_manager, the node that opens and closes the ports:
+# it runs from .../lib/link_manager/ like the rest, so is_up and kill_node
+# cover it with nothing of its own.
+#
+# None of this works for Gazebo or MoveIt: they come out of no package of this
+# repo. They carry patterns of their own, below. link_manager/processes.py
+# holds a copy of PATTERN_GZ_SERVER and PATTERN_MOVEIT to watch the SIM stack:
+# if they change here, they change there.
+#
+# THE BRACKETS
+# A pattern written as 'launch_bar[c]' matches the process "launch_barc.sh"
+# and not a command line that has the pattern itself written out (an
+# `ssh host 'pkill -f ...'`, a script that names it): the text "bar[c]" is
+# not "barc". Every pattern that could end up on such a line carries them.
+
+# ----------------------------------------------------------------------
+# Process patterns
+# ----------------------------------------------------------------------
+# Mind the space in "gz sim": plain "sim" matches gz sim and also sim_gazebo,
+# so a "sim" pattern would match the install path of more processes than
+# Gazebo's.
+#
+# PATTERN_GAZEBO matches the server AND the window, on purpose: it is the one
+# for bringing down and listing (sim_stack.sh's stack, whatever is left after
+# stop.sh), where the window has to go with the rest. It is NOT the one for
+# asking whether the simulator is up: that is the server, below.
+PATTERN_GAZEBO="gz sim"
+PATTERN_MOVEIT="moveit_ros_move_group/move_group"
+
+# Gazebo's server and window, apart. The window is opened and closed by hand
+# (gazebo_gui.sh), and plain "gz sim" matches both, so with that pattern there
+# is no asking whether the window is open without it answering yes because the
+# server is.
+#
+# Each has two shapes depending on how the simulator started. On its own it
+# shows as `gz sim -s` / `gz sim -g`; when the launch itself brings both, they
+# show as child processes called `gz sim server` / `gz sim gui`.
+PATTERN_GZ_SERVER="gz sim -s|gz sim server"
+PATTERN_GZ_WINDOW="gz sim -g|gz sim gui"
+
+# The micro-ROS agent, the stack of the USB and WiFi ports. Not of this repo
+# either. stop.sh brings it down with the other foreign processes. Nothing in
+# BARC starts it on its own: launch_agent.sh and start_agent_bg.sh are run by
+# hand, and PATTERN_AGENT_UDP is the one start_agent_bg.sh replaces.
+PATTERN_AGENT="micro_ros_agent"
+PATTERN_AGENT_UDP='micro_ros_agen[t] udp4'
+
+# The two scripts link_manager runs in their own session (processes.py), which
+# keep working even if link_manager dies: restart_clock_nodes.sh relaunches
+# motion_controller and tool_manager when its wait for /clock is over (up to
+# 30 s), and `sim_stack.sh up` keeps raising the stack. stop.sh brings them
+# down BEFORE the nodes, and restart_app.sh does not run across the first one.
+# "up" and not the bare script: `sim_stack.sh down` is exactly what stop.sh
+# runs afterwards.
+PATTERN_CLOCK_HELPER='restart_clock_node[s]\.sh'
+PATTERN_STACK_HELPER='sim_stack\.s[h] up'
+
+# The two launchers, launch_barc.sh and restart_app.sh, matched as the PROCESS
+# of the script ("bash .../launch_barc.sh"), not as their name anywhere in a
+# command line: the desktop icon runs them inside a `bash -c
+# ".../launch_barc.sh ...; read -p ..."` wrapper, and killing that wrapper
+# would close the terminal before anyone could read how it ended. A launcher
+# closed with Ctrl+C turns itself into stop.sh with exec (close_all() in
+# launch_barc.sh), and that process is "bash .../stop.sh", which this pattern
+# does not match: stop.sh never takes down whoever asked for it.
+PATTERN_LAUNCHERS='^[^ ]*bash [^ ]*(launch_bar[c]|restart_ap[p])\.sh'
+
+# stop.sh itself, as the process of the script. A launcher that gets a TERM
+# while one is running leaves the close to it (close_all() in launch_barc.sh).
+PATTERN_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
+
+# ----------------------------------------------------------------------
+# Logs
+# ----------------------------------------------------------------------
+# One per writer:
+#   LOG_NODES    the nodes: those the launchers start and those the scripts
+#                start (Gazebo, move_group, the two clock nodes)
+#   LOG_LINK     what the scripts link_manager runs say (sim_stack.sh,
+#                restart_clock_nodes.sh), each run under its own header
+#   LOG_GUI      the interface, whose toolkit writes hundreds of lines that
+#                would bury everyone else's
+# launch_barc.sh empties the three when it starts, so each holds one launch;
+# every other script only appends. link_manager/processes.py carries a copy of
+# the first two: if they change here, they change there.
+LOG_NODES=/tmp/arm_launch.log
+LOG_LINK=/tmp/arm_link_manager.log
+LOG_GUI=/tmp/barc_gui.log
+
+# ----------------------------------------------------------------------
+# Is it up
+# ----------------------------------------------------------------------
+is_up() {   # is_up <package>   -> 0 if the node is running
+    pgrep -f -- "/lib/$1/" >/dev/null 2>&1
+}
+
+
+count_up() {   # count_up <package>   -> how many INSTANCES are running
+    # `/lib/<package>/` matches one process per instance, no more and no
+    # less: the `ros2 run` wrapper does not carry that path. Measured with two
+    # GUIs at once, which is the case that needs counting.
+    #
+    # Not for Gazebo: there the pattern matches the sh that launches it and
+    # the real process, and they are one Gazebo.
+    #
+    # pgrep -c prints 0 itself when it finds nothing (and exits 1), so nothing
+    # is appended to its output: a second 0 would make two lines, and the
+    # caller's numeric comparison would break exactly when a node is missing.
+    local n
+    n=$(pgrep -c -f -- "/lib/$1/" 2>/dev/null)
+    echo "${n:-0}"
+}
+
+
+is_sim_up() {   # is_sim_up   -> 0 if Gazebo's server and move_group are up
+    # The SERVER of Gazebo, not plain "gz sim": with the window open and the
+    # server dead, "gz sim" still matches `gz sim -g`, and the simulator would
+    # read as up with nobody publishing /clock. link_manager looks the same way
+    # through its copy of the pattern.
+    pgrep -f -- "$PATTERN_GZ_SERVER" >/dev/null 2>&1 &&
+        pgrep -f -- "$PATTERN_MOVEIT" >/dev/null 2>&1
+}
+
+# ----------------------------------------------------------------------
+# Starting and stopping
+# ----------------------------------------------------------------------
+kill_node() {   # kill_node <signal> <package> [run|launch]
+    local signal=$1 package=$2 verb=${3:-run}
+    pkill "$signal" -f -- "/lib/$package/" 2>/dev/null
+    pkill "$signal" -f -- "ros2 $verb $package" 2>/dev/null
+    return 0
+}
+
+
+start_node() {   # start_node <package> <seconds> <log> [--same-session] -- <command...>  -> 1 if it was already up
+    # Starts <command> in the background, appending to <log>, and waits
+    # <seconds> before returning: the margin the NEXT node needs this one to
+    # have been running, not a diagnosis (whether it came up is the caller's
+    # to check). Nothing is started over a node that is already up: two
+    # motion_controller do not fail, they fight, and the symptom looks nothing
+    # like the cause. That case returns 1 and says nothing; what it means is
+    # the caller's to say.
+    #
+    # In a session of its own (setsid), out of the caller's terminal process
+    # group: a Ctrl+C there must not reach the nodes as a SIGINT to the whole
+    # group, where rclpy and ros2 launch set their own handlers and each would
+    # fall whenever and however it happened to. Taking them down is stop.sh's
+    # job, in order. The install path is still on the command line, so
+    # is_up and stop.sh find them the same way.
+    #
+    # --same-session leaves them in the caller's session. restart_clock_nodes.sh
+    # uses it: link_manager already starts that script in a session of its own
+    # (processes.py), which is where it runs in normal use.
+    local package=$1 margin=$2 log=$3 own_session=1
+    shift 3
+    if [ "$1" = "--same-session" ]; then
+        own_session=""
+        shift
+    fi
+    shift                         # the --
+    is_up "$package" && return 1
+    if [ -n "$own_session" ]; then
+        setsid "$@" >> "$log" 2>&1 &
+    else
+        "$@" >> "$log" 2>&1 &
+    fi
+    [ "$margin" = 0 ] || sleep "$margin"
+    return 0
+}
+
+
+wait_down() {   # wait_down <tenths> <package...>  -> 0 once none is up, 1 if time ran out
+    # Looks every 0.2 s until none of the packages is up -- the node by its
+    # install path, or the `ros2 run`/`ros2 launch` wrapper still holding it --
+    # for at most <tenths> tenths of a second. A node on TERM is usually gone
+    # in under a second, and a fixed sleep would pay the whole margin every
+    # time; the margin stays as the upper bound.
+    local tenths=$1 t=0 p up
+    shift
+    while :; do
+        up=""
+        for p in "$@"; do
+            if is_up "$p" ||
+                pgrep -f -- "ros2 (run|launch) $p( |\$)" >/dev/null 2>&1; then
+                up=1
+                break
+            fi
+        done
+        [ -z "$up" ] && return 0
+        [ "$t" -ge "$tenths" ] && return 1
+        sleep 0.2
+        t=$((t + 2))
+    done
+}
+
+# ----------------------------------------------------------------------
+# Reading the system
+# ----------------------------------------------------------------------
+read_tool() {   # read_tool <fallback>   -> TOOL set; 1 if <fallback> was used
+    # The tool tool_manager has on, in TOOL, so a restart puts back the same
+    # one. Needs ROS sourced (it uses the CLI), like its callers.
+    #
+    # /tool_state is latched, so the last sample arrives at once even when
+    # nobody is changing tools. With --field the output is the name and then
+    # '---'. The name is the line JUST BEFORE '---', not the first one: other
+    # text can come first on standard output (the echo's own "A message was
+    # lost!!!", a Fast DDS error), and taken as the name it would bring
+    # tool_manager back with that text as its tool, or not at all. No '---'
+    # means nothing was read in time; an empty name WITH '---' is a reading:
+    # no tool fitted, and it comes back without one.
+    local reading
+    reading=$(timeout 10 ros2 topic echo /tool_state --once --field name 2>/dev/null)
+    if printf '%s\n' "$reading" | grep -q '^---$'; then
+        TOOL=$(printf '%s\n' "$reading" |
+            awk '/^---$/ { print previous; exit } { previous = $0 }')
+        echo "   tool fitted: ${TOOL:-none}"
+        return 0
+    fi
+    TOOL=$1
+    echo "   could not read /tool_state; putting back the fallback: $TOOL"
+    return 1
+}
+
+
+read_link() {   # read_link   -> LINK_PORT, LINK_PHASE, LINK_DETAIL set; 1 if nobody answers
+    # What /link_state says, in three variables: LINK_PORT (SIM, USB, WIFI, or
+    # empty with no port), LINK_PHASE (NO_PORT, CONNECTING...) and LINK_DETAIL.
+    # The launcher uses it for --status and its closing count, restart_app.sh
+    # to know which clock to bring the layer back on. It is latched, so the
+    # last sample arrives at once; the timeout is only paid when link_manager
+    # is not there. Needs ROS sourced (it uses the CLI), like its callers.
+    #
+    # The numbers are LinkState's PORT_* and PHASE_* constants, copied: bash
+    # has no way to read them from the message.
+    local text p f
+    LINK_PORT=""; LINK_PHASE=""; LINK_DETAIL=""
+    text=$(timeout 8 ros2 topic echo /link_state barc_interfaces/msg/LinkState --once \
+        --qos-durability transient_local --qos-reliability reliable 2>/dev/null) || return 1
+    # Only the top-level keys: those of ports[] are indented or follow '- '.
+    p=$(printf '%s\n' "$text" | sed -n 's/^port: //p' | head -1)
+    f=$(printf '%s\n' "$text" | sed -n 's/^phase: //p' | head -1)
+    LINK_DETAIL=$(printf '%s\n' "$text" | sed -n 's/^detail: //p' | head -1)
+    LINK_DETAIL="${LINK_DETAIL#\'}"; LINK_DETAIL="${LINK_DETAIL%\'}"
+    case "$p" in 1) LINK_PORT=SIM ;; 2) LINK_PORT=USB ;; 3) LINK_PORT=WIFI ;; esac
+    case "$f" in
+        0) LINK_PHASE=NO_PORT ;; 1) LINK_PHASE=CONNECTING ;; 2) LINK_PHASE=CONNECTED ;;
+        3) LINK_PHASE=LINK_LOST ;; 4) LINK_PHASE=DISCONNECTING ;; 5) LINK_PHASE=FAILED ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
