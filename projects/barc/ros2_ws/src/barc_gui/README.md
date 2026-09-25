@@ -241,7 +241,7 @@ survives it.**
 | `action_service` | `input_router/ui_action` | Where requests go. |
 | `translate_service` | `barc_translator/translate` | Who translates the other nodes' text. |
 | `language` | `es` | The one it opens with. Switched live from the menu. |
-| `arm_network` | `BrazoNet` | The arm's network, to say how to connect. |
+| `arm_network` | `ArmNet` | The arm's network, to say how to connect. |
 | `base_frame` | `base_link` | Where the tip is measured from. |
 | `tcp_frame` | `end_efector` | And to where. The day a gripper arrives, the tip moves. |
 | `state_timeout` | `3.0` | Without state for this long, the window stops claiming to know anything. |

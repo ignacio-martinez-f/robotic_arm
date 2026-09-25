@@ -229,7 +229,7 @@ business, one module per port there.
 |------|---------|-------|
 | `jog_sources` | `~/ui_jog`, `/gamepad_driver/jog` | One topic per peripheral. See below. |
 | `owner_hold` | 0.5 | How long the last source to jog keeps the arm. |
-| `teach_route` | `ensenada` | Route a keyboardless peripheral teaches into. |
+| `teach_route` | `taught` | Route a keyboardless peripheral teaches into. |
 | `home_position` | the six joint zeros | Where `home` goes with the absolute space active. A parameter, not a taught point. |
 | `jog_step_mm` | 1.0 | What one `jog` press is worth. |
 | `jog_step_deg` | 1.0 | The same, for rotations and joints. |

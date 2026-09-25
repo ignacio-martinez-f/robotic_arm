@@ -114,7 +114,7 @@ class InputRouter(Node):
         self.declare_parameter("owner_hold", 0.5)
         # The route the PENDANT teaches into. It has no keyboard, so it
         # cannot name one; the GUI passes a name through TriggerAction.
-        self.declare_parameter("teach_route", "ensenada")
+        self.declare_parameter("teach_route", "taught")
         # A posture the arm can always be sent to, well clear of every limit.
         # Not a taught point: a taught point belongs to a route and can be
         # deleted, while this has to exist on a machine that has never been

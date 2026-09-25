@@ -20,7 +20,7 @@
 # WIFI
 # The firmware comes in two variants:
 #   - firmware_espidf_p4_softap: the P4 IS the AP, fixed IP 192.168.4.1
-#   - firmware_espidf_p4_wifi  : the P4 is a STA of the XIAO BrazoNet, DHCP
+#   - firmware_espidf_p4_wifi  : the P4 is a STA of the XIAO ArmNet, DHCP
 #                                -> 192.168.4.3
 # The magic packet goes to ALL candidates: only the active firmware receives
 # it and resets, the rest is dropped silently (UDP fire-and-forget). So the

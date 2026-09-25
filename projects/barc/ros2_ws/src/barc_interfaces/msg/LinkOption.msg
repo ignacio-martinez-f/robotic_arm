@@ -18,7 +18,7 @@
 string value              # identifier that travels back in SetPort.option
                           # ("arm_world_cubo.sdf", "/dev/ttyACM1", an address)
 string text               # label for the screen, in English
-                          # ("/dev/ttyACM1 (CH343P)", "brazo-p4  192.168.4.1")
+                          # ("/dev/ttyACM1 (CH343P)", "arm-p4  192.168.4.1")
 bool available            # false: listed in grey, and not openable
 string unavailable_reason # why not, for the tooltip. Empty while available.
 int16 signal_dbm          # the signal the DEVICE reports, for WiFi arms; drawn

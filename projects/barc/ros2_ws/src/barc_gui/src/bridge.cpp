@@ -46,7 +46,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::string>("action_service", "input_router/ui_action");
   node_->declare_parameter<double>("state_timeout", 3.0);
   node_->declare_parameter<std::string>("language", "es");
-  node_->declare_parameter<std::string>("arm_network", "BrazoNet");
+  node_->declare_parameter<std::string>("arm_network", "ArmNet");
   // How this installation is shut down and restarted. Empty: not offered. An
   // installation that has not said how it shuts down must not be guessed.
   node_->declare_parameter<std::string>("stop_command", "");

@@ -23,7 +23,7 @@ def generate_launch_description():
     teach_route = LaunchConfiguration("teach_route")
 
     return LaunchDescription([
-        DeclareLaunchArgument("teach_route", default_value="ensenada",
+        DeclareLaunchArgument("teach_route", default_value="taught",
                               description="route the pad teaches points into"),
 
         Node(
