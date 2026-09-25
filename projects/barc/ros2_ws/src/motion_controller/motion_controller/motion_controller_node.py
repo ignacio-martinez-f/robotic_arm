@@ -72,6 +72,7 @@ WHAT IT DOES NOT DO
 """
 
 import math
+import re
 import threading
 import time
 from xml.etree import ElementTree
@@ -116,10 +117,12 @@ from barc_interfaces.srv import LoadRoute, SetPlayback, ToolCommand
 # blink does not drop a healthy goal.
 SERVER_TIMEOUT = 2.0
 
-# One jog complaint, and one jog notice, every this many seconds at most [s].
-# The stick emits continuously, and a failing jog would otherwise fill the log
-# faster than it can be read.
-JOG_LOG_INTERVAL = 2.0
+# One jog notice every this many seconds at most [s]. A notice says a step
+# went ahead not quite as asked, and the stick would repeat it at 25 Hz. Only
+# notices: a REFUSAL is never braked by time (see _jog_refuse), because a
+# refusal that does not reach the log is a press that did nothing for no
+# reason anyone can see.
+JOG_NOTICE_INTERVAL = 2.0
 
 
 class ServerLost(Exception):
@@ -182,7 +185,8 @@ class MotionController(Node):
         # around 25 Hz, so a gap this long means the operator let go rather than
         # that two increments happened to be spaced out. Without it the reported
         # state would flicker IDLE<->JOG at the rate of the gesture; with it,
-        # releasing the stick is a single transition back to IDLE.
+        # releasing the stick is a single transition back to IDLE. The same gap
+        # tells a stick held against a refusal from a new press (_jog_refuse).
         self.declare_parameter("jog_idle_timeout", 0.3)
 
         # TURNING ABOUT THE AXIS OF A JOINT, without going through the IK.
@@ -249,6 +253,17 @@ class MotionController(Node):
         # False refuses the translation instead, like any other step that
         # needs the sweep.
         self.declare_parameter("jog_free_yaw_at_singularity", True)
+        # THE WRIST NEARLY STRAIGHT: bent less than this, and more than
+        # jog_axis_tol_deg, where it counts as straight and the yaw is let go.
+        #
+        # In between the orientation is kept whole, and keeping it through a
+        # sideways step takes J4 and J6 a turn far larger than the step:
+        # measured on this arm, at 5 degrees of J5 a 15 mm step in Y asks J6
+        # for 38 degrees, over the bound of that step, while 1 mm goes through.
+        # Neither the tolerance nor the bound moves for it. What changes is
+        # what the refusal says: why, and the two ways out -- shorter steps,
+        # or more bend with a joint jog of J5.
+        self.declare_parameter("jog_wrist_near_straight_deg", 10.0)
         # The arm's joints, in the order every joint vector here uses. A
         # parameter so that it matches the controller's list, not a guess.
         self.declare_parameter("joint_names", [
@@ -272,6 +287,7 @@ class MotionController(Node):
         self._jog_jump_per_m = g("jog_max_joint_jump_per_m").value
         self._jog_jump_per_rad = g("jog_max_joint_jump_per_rad").value
         self._jog_free_yaw = bool(g("jog_free_yaw_at_singularity").value)
+        self._jog_near_straight = math.radians(g("jog_wrist_near_straight_deg").value)
         self._joint_names = list(g("joint_names").value)
 
         # From /robot_description: joint name -> axis, child link and limits;
@@ -296,7 +312,12 @@ class MotionController(Node):
         self._jog_busy = False
         self._jog_dropped = 0
         self._jog_deadline = 0.0
-        self._jog_complaint = 0.0
+        # The last refusal, as its sentence with the numbers taken out, and
+        # when it was given; see _jog_refuse. Under a lock: refusals come from
+        # the executor threads and from the step's worker.
+        self._jog_refusal_key = ""
+        self._jog_refusal_t = 0.0
+        self._jog_refusal_lock = threading.Lock()
         self._jog_why = ""
         # True when the step is not made because of what it would move, not
         # because it could not be worked out. _jog_why is then the whole
@@ -306,8 +327,7 @@ class MotionController(Node):
         self._jog_refused = False
         # A step that goes ahead but not quite as asked -- the yaw let go at
         # the wrist singularity -- leaves its notice here for _run_jog, which
-        # logs it under the same brake as the complaints, on a clock of its
-        # own so that neither kind hides the other.
+        # logs it at most once every JOG_NOTICE_INTERVAL.
         self._jog_notice = ""
         self._jog_notice_t = 0.0
 
@@ -1551,45 +1571,73 @@ class MotionController(Node):
     # Jog
     # ------------------------------------------------------------------
     def _on_jog(self, msg: JogStep):
+        asked_at = time.monotonic()
+        # input_router refuses a jog the flags do not allow before it gets
+        # here; this one is the step that crossed a change of state on the way.
         why = self._permitted("jog")
         if why:
-            return                       # silent: the stick emits continuously
+            self._jog_refuse(f"jog refused: {why}", asked_at)
+            return
 
         if self._jog_busy:
-            # Dropped on purpose. The stick keeps emitting, so the operator
-            # never notices a missing step, and the arm cannot outrun the hand.
+            # Dropped on purpose, and not a refusal: the stick keeps emitting,
+            # so the operator never notices a missing step, and the arm cannot
+            # outrun the hand.
             self._jog_dropped += 1
             return
 
         if not self._claim(ExecutionState.ACTIVITY_JOG, "jog"):
-            return                       # a goal or a route has the arm
+            self._jog_refuse("jog refused: the arm is already busy", asked_at)
+            return
 
         self._jog_deadline = time.monotonic() + self._jog_linger
         self._jog_busy = True
-        threading.Thread(target=self._run_jog, args=(msg,), daemon=True).start()
+        threading.Thread(target=self._run_jog, args=(msg, asked_at),
+                         daemon=True).start()
 
-    def _run_jog(self, msg: JogStep):
+    def _jog_refuse(self, text: str, asked_at: float):
+        """Tell the operator a jog step was not made. Every time, once per gesture.
+
+        EVERY TIME, and not once every so many seconds: a brake by time eats
+        the refusal of the press that follows another within it, and that
+        press looks like one that did nothing. That is exactly what an
+        operator cannot tell apart from a dead system.
+
+        ONCE PER GESTURE, because a stick held against the same wall asks
+        again at 25 Hz and the log would fill faster than it can be read. A
+        refusal is the same gesture as the one before when it says the same
+        thing -- the sentence with its numbers taken out, which drift with
+        the settling of the arm -- and its step was asked for less than
+        jog_idle_timeout after that refusal: the stick never let go. Two
+        presses of a button are two gestures, and each one gets its line.
+        """
+        key = re.sub(r"[-+]?\d+(?:\.\d+)?", "#", text)
+        with self._jog_refusal_lock:
+            same = (key == self._jog_refusal_key
+                    and asked_at - self._jog_refusal_t < self._jog_linger)
+            self._jog_refusal_key = key
+            self._jog_refusal_t = time.monotonic()
+        if not same:
+            self._log(EventLog.LEVEL_WARN, text)
+
+    def _run_jog(self, msg: JogStep, asked_at: float):
         """One jog step, in a worker thread: resolve, send, wait for the end.
 
-        Complaints and notices are throttled to one every JOG_LOG_INTERVAL.
-        The step is released when the controller reports the end of the
-        motion, or when its computed duration plus a margin has passed.
+        A step that is not made says why, through _jog_refuse; a notice, at
+        most once every JOG_NOTICE_INTERVAL. The step is released when the
+        controller reports the end of the motion, or when its computed
+        duration plus a margin has passed.
         """
         try:
             targets = self._jog_targets(msg)
             if targets is None:
-                # Throttled, because the stick emits continuously and a failing
-                # jog would otherwise fill the log faster than it can be read.
-                now = time.monotonic()
-                if now - self._jog_complaint > JOG_LOG_INTERVAL:
-                    self._jog_complaint = now
-                    self._log(EventLog.LEVEL_WARN,
-                              self._jog_why if self._jog_refused else
-                              f"could not work out the jog ({self._jog_why})")
+                self._jog_refuse(self._jog_why if self._jog_refused else
+                                 f"could not work out the jog ({self._jog_why})",
+                                 asked_at)
                 return
             if self._jog_notice:
                 now = time.monotonic()
-                if now - self._jog_notice_t > JOG_LOG_INTERVAL:
+                if now - self._jog_notice_t > JOG_NOTICE_INTERVAL:
                     self._jog_notice_t = now
                     self._log(EventLog.LEVEL_WARN, self._jog_notice)
             cur = self._current_positions() or targets
@@ -1605,6 +1653,8 @@ class MotionController(Node):
             traj.points = [pt]
 
             if not self._traj_client.wait_for_server(timeout_sec=1.0):
+                self._jog_refuse("could not send the jog: the trajectory "
+                                 "controller is not answering", asked_at)
                 return
             goal = FollowJointTrajectory.Goal()
             goal.trajectory = traj
@@ -1696,6 +1746,7 @@ class MotionController(Node):
 
         cur_pose = self._tcp_pose()
         if cur_pose is None:
+            self._jog_why = "no TF for the arm's current pose"
             return None
 
         R = quat_to_matrix(cur_pose.orientation)
@@ -1845,11 +1896,9 @@ class MotionController(Node):
             worst = max(range(len(jumps)), key=lambda k: jumps[k])
             if jumps[worst] > bound:
                 self._jog_refused = True
-                self._jog_why = (
-                    f"jog refused: the IK moves {self._joint_names[worst]} "
-                    f"{math.degrees(jumps[worst]):.0f} degrees and this step allows "
-                    f"{math.degrees(bound):.0f}. That is not an increment: it is "
-                    f"another posture of the arm, or a singularity nearby")
+                self._jog_why = self._jump_refusal(
+                    worst, jumps[worst], bound, float(np.linalg.norm(d)), turn,
+                    culprit in self._joint_names)
                 return None
         # Shown with one decimal: a yaw that rounds to zero is no news.
         if abs(math.degrees(yaw)) >= 0.05:
@@ -1857,6 +1906,79 @@ class MotionController(Node):
                 f"jog with free yaw: the wrist is straight; the tool turns "
                 f"{math.degrees(yaw):+.1f} degrees with the base")
         return goal
+
+    def _jump_refusal(self, worst, jump, bound, dist, turn, singular):
+        """The sentence for a step whose answer moves a joint past its bound.
+
+        `worst` is the index of that joint, `jump` and `bound` [rad] how far it
+        would go and how far this step allows, `dist` [m] and `turn` [rad] the
+        size of the step, `singular` whether the wrist is straight.
+
+        The general sentence says it is another posture or a singularity
+        nearby, which is true and leaves the operator nowhere. With the wrist
+        NEARLY straight -- bent, but less than jog_wrist_near_straight_deg --
+        and the joint being one of the wrist's, the cause is known and so are
+        the ways out, and the sentence says them: a shorter step, or more bend.
+        """
+        name = self._joint_names[worst]
+        bend = None if singular else self._wrist_bend()
+        if bend is not None:
+            middle, angle = bend
+            k = self._joint_names.index(middle)
+            if angle < self._jog_near_straight and abs(worst - k) <= 1:
+                cur = self._current_positions()
+                at = math.degrees(cur[k]) if cur is not None else math.degrees(angle)
+                size = (f"{dist * 1000.0:.0f} mm" if dist * 1000.0 >= 0.5
+                        else f"{math.degrees(turn):.0f} degrees")
+                return (f"jog refused: the wrist is nearly straight ({middle} at "
+                        f"{at:.0f} degrees) and a step of {size} would turn {name} "
+                        f"{math.degrees(jump):.0f} degrees, where this step allows "
+                        f"{math.degrees(bound):.0f}; try a shorter step, or move "
+                        f"{middle} further from zero with a joint jog first")
+        return (f"jog refused: the IK moves {name} {math.degrees(jump):.0f} degrees "
+                f"and this step allows {math.degrees(bound):.0f}. That is not an "
+                f"increment: it is another posture of the arm, or a singularity "
+                f"nearby")
+
+    def _wrist_bend(self):
+        """(middle joint, bend [rad]) of the wrist, or None if it cannot be seen.
+
+        The wrist is the pair of joints two apart whose axes MEET, the outer
+        one passing through the TCP -- J4 and J6 on this arm, J5 between them.
+        The bend is the angle between those two axes, zero when the wrist is
+        straight (`_wrist_singular`). Found from the model and TF, like
+        `_wrist_singular` and for the same reason: it stays true if the model
+        changes. Looked for from the tip, where a wrist is.
+        """
+        if not self._urdf:
+            return None
+        tip = self._tcp_pose()
+        if tip is None:
+            return None
+        p_tcp = np.array([tip.position.x, tip.position.y, tip.position.z])
+        lines = [self._axis_in_base(name) for name in self._joint_names]
+
+        def off_line(p, line):
+            v = p - line[1]
+            return float(np.linalg.norm(v - float(np.dot(v, line[0])) * line[0]))
+
+        for i in range(len(lines) - 3, -1, -1):
+            inner, outer = lines[i], lines[i + 2]
+            if inner is None or outer is None:
+                continue
+            if off_line(p_tcp, outer) > self._jog_axis_dist:
+                continue
+            normal = np.cross(inner[0], outer[0])
+            n = float(np.linalg.norm(normal))
+            # Apart by the distance between the two lines; parallel, by how
+            # far a point of one is from the other.
+            apart = (abs(float(np.dot(outer[1] - inner[1], normal))) / n if n > 1e-6
+                     else off_line(inner[1], outer))
+            if apart > self._jog_axis_dist:
+                continue
+            bend = math.acos(min(1.0, abs(float(np.dot(inner[0], outer[0])))))
+            return self._joint_names[i + 1], bend
+        return None
 
     def _jog_per_axis(self, axis_asked, ang, cur_pos):
         """A turn that lies on the axis of a joint is made by turning THAT joint.

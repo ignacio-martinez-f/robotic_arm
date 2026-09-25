@@ -67,3 +67,27 @@ def test_refusal():
     # Without a reason.
     # Sin motivo.
     assert tr("clear_alarm: refused", "es") == ("clear_alarm: rechazado", True)
+
+
+def test_motion_refusals():
+    tr = Translator()
+    # A motion refused at the door, framed by the caller.
+    # Un movimiento rechazado en la puerta, enmarcado por quien lo pidio.
+    assert tr("jog refused: no port is open: choose one and open it first", "es") == (
+        "jog rechazado: no hay puerto abierto: elige uno y abrelo primero", True)
+    assert tr("goto refused: the arm has just arrived: wait until it is IDLE again",
+              "es") == ("goto rechazado: el brazo acaba de llegar: espera a que vuelva "
+                        "a IDLE", True)
+    # motion_controller: a step it could not make, with the mode's reason nested.
+    # motion_controller: un paso que no pudo dar, con el motivo del modo dentro.
+    assert tr("jog refused: jog not allowed in the current mode", "es") == (
+        "jog rechazado: jog no se permite en el modo actual", True)
+    # The wrist nearly straight: why, and the two ways out.
+    # La muneca casi recta: por que, y las dos salidas.
+    assert tr("jog refused: the wrist is nearly straight (joint_5 at 5 degrees) and a "
+              "step of 15 mm would turn joint_6 38 degrees, where this step allows 29; "
+              "try a shorter step, or move joint_5 further from zero with a joint jog "
+              "first", "es") == (
+        "jog rechazado: la muneca esta casi recta (joint_5 a 5 grados) y un paso de "
+        "15 mm giraria joint_6 38 grados, cuando este paso admite 29; prueba un paso "
+        "mas corto, o saca mas joint_5 de cero con un jog articular antes", True)

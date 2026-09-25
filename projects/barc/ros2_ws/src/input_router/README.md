@@ -49,6 +49,7 @@ and being a little behind.
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/system_state` | `barc_interfaces/SystemState` | **Latched.** Gates what may be asked for. |
+| `/link_state` | `barc_interfaces/LinkState` | **Latched.** Whether there is a port, and an arm answering through it, before anything that moves is sent. |
 | every topic in `jog_sources` | `barc_interfaces/JogStep` | One per peripheral asking for an increment. |
 | `/joint_states` | `sensor_msgs/JointState` | Where the joints are, so `joint` moves one and leaves five alone. |
 | `/robot_description` | `std_msgs/String` | **Latched.** Joint limits, read from the same model the planner uses. |
@@ -350,8 +351,43 @@ A screen passes a route name through `TriggerAction.argument`. A pad cannot
 reads `/system_state` like everyone else and asks. `motion_controller` executes,
 `mode_manager` authorises.
 
+**But it answers no when what it already holds says no.** A motion request —
+`jog`, `joint`, `home`, `goto`, `move`, `run_route` — is refused at the door,
+`success` false and the reason in `message`, when there is no port open, when
+the port is open and the arm is not answering through it, or when the
+`allow_jog` / `allow_goal` / `allow_route` flag of its kind is down. The flags
+are the policy, and they are `mode_manager`'s; the mode only picks the words:
+
+| Situation | Answer |
+|---|---|
+| no `/link_state`, or no port | `no port is open: choose one and open it first` |
+| port chosen, still connecting | `the arm is not connected yet: wait for CONNECTED` |
+| link lost | `the link to the arm is lost: wait for it to come back, or close the port` |
+| connection given up | `the connection gave up: close the port and open it again` |
+| ARRIVED / UNREACHABLE hold | `the arm has just arrived: wait until it is IDLE again` / `the last goal could not be reached: ...` |
+| ESTOP | `the stop is latched: rearm first` |
+| ALARM | `alarm active: <detail>` |
+| busy with a jog, a goal or a route | `the arm is busy jogging` / `with a goal` / `with a route` |
+| a route in TEACH | `routes do not run in TEACH: leave TEACH first` |
+
+The port and the link are looked at before the flag although the flag already
+says no without them: the reason to act on is "not connected", not the mode
+that follows from it, and `/link_state` can arrive before the `/system_state`
+derived from it. What only `motion_controller` knows — whether the IK has an
+answer, how far a joint would jump — is not waited for: that would couple the
+two nodes and put a round trip inside every press. `motion_controller` writes
+each of those refusals to `/ui/event_log` itself.
+
+A refusal given at the door goes back to whoever asked, and the caller writes
+it in the operator's log: `barc_gui` in its pane, `gamepad_driver` on
+`/ui/event_log` as `<action> refused: <reason>`. Writing it here as well would
+put every refusal on the screen twice. A jog from a peripheral's topic that
+the door refuses is dropped without a word: the stick emits continuously, and
+the screen already says why nothing moves.
+
 **Service calls are dispatched, not awaited.** `~/ui_action` answering
-`success` means the request **left**, not that it worked: the calls behind it
+`success` means the request passed what the door checks and **left**, not that
+it worked: the calls behind it
 run inside that same callback, and awaiting one on a round trip would hold the
 callback while the next press waits behind it. What actually happened arrives
 where the operator is already watching — `/system_state` for the outcome,

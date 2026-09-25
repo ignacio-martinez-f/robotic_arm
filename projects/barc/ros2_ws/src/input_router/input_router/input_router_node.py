@@ -26,6 +26,8 @@ WHAT IT OWNS
 
 WHAT IT READS
   /system_state (latched), to know what is allowed before asking.
+  /link_state (latched), to know whether there is a port and an arm behind
+  it before sending anything that moves.
   /joint_states and /robot_description, to check a joint target against the
   URDF limits before sending it.
   One jog topic per peripheral, listed in `jog_sources`.
@@ -44,10 +46,23 @@ COMMANDS THROUGH THE DOOR, DATA THROUGH TOPICS
   /tool_state, /playback_state and /ui/event_log directly, and stays current
   instead of polling and being a little behind.
 
+WHAT IT ANSWERS AND WHAT IT CANNOT
+  A motion request is answered with a refusal, and its reason, when what this
+  node already holds says it cannot go: the mode does not allow that kind of
+  motion (the allow_* flags of /system_state, which mode_manager derives), or
+  there is no port open, or no arm answering behind it. That much needs
+  nobody else, so a caller is not told "requested" for an order that is
+  going nowhere. What only motion_controller knows -- whether the IK has an
+  answer, whether a joint would go past what a step allows -- is settled
+  after the answer, and motion_controller writes each of those refusals to
+  /ui/event_log itself. Waiting for its verdict here would couple the two
+  nodes and put a round trip inside every press.
+
 WHAT IT DOES NOT DO
   It never moves the arm and never decides whether a request is allowed. It
   reads /system_state like everyone else and asks; motion_controller executes,
-  mode_manager authorises.
+  mode_manager authorises. The reasons it gives for a refusal explain the
+  flags, they are not a second policy: the flags alone decide.
 
   It knows nothing about any particular device. Axis indices, button layouts,
   arming and profiles belong to the peripheral: gamepad_driver is one, and this
@@ -98,6 +113,31 @@ PORT_BY_WORD = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WI
 # is still logged here: that one the server cannot write.
 SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
                                   "link_rescan"})
+
+# Why a motion is refused while its allow_* flag is down, by mode. Only the
+# words: which modes refuse is mode_manager's, read from the flags, and a mode
+# missing here still refuses, with the generic sentence.
+REFUSED_IN_MODE = {
+    SystemState.MODE_ESTOP: "the stop is latched: rearm first",
+    SystemState.MODE_ARRIVED: "the arm has just arrived: wait until it is IDLE again",
+    SystemState.MODE_UNREACHABLE: ("the last goal could not be reached: wait until "
+                                   "it is IDLE again"),
+    SystemState.MODE_JOG: "the arm is busy jogging",
+    SystemState.MODE_MOVE: "the arm is busy with a goal",
+    SystemState.MODE_AUTO: "the arm is busy with a route",
+    SystemState.MODE_NO_PORT: "no port is open: choose one and open it first",
+    SystemState.MODE_DISCONNECTED: "the arm is not connected",
+}
+
+# Why a motion is refused when the port is chosen and the arm is not there, by
+# phase of /link_state. The way out differs, so the sentence does too.
+REFUSED_IN_PHASE = {
+    LinkState.PHASE_CONNECTING: "the arm is not connected yet: wait for CONNECTED",
+    LinkState.PHASE_LINK_LOST: ("the link to the arm is lost: wait for it to come "
+                                "back, or close the port"),
+    LinkState.PHASE_FAILED: ("the connection gave up: close the port and open "
+                             "it again"),
+}
 
 
 class InputRouter(Node):
@@ -164,6 +204,9 @@ class InputRouter(Node):
         self._seed_token = 0
 
         self._state = None
+        # None until link_manager has published: no /link_state is no port,
+        # which is how mode_manager reads it too.
+        self._link = None
         self._holder = ""
         self._held_at = 0.0
 
@@ -188,6 +231,10 @@ class InputRouter(Node):
         # Latched like its publisher, mode_manager: a state is what a reader
         # that starts later needs first.
         self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
+                                 callback_group=cb)
+        # Latched like its publisher, link_manager, for the same reason; a
+        # subscription with another QoS would silently receive nothing.
+        self.create_subscription(LinkState, "/link_state", self._on_link, LATCHED,
                                  callback_group=cb)
         for topic in self._sources:
             self.create_subscription(
@@ -278,6 +325,9 @@ class InputRouter(Node):
     def _on_state(self, msg: SystemState):
         self._state = msg
 
+    def _on_link(self, msg: LinkState):
+        self._link = msg
+
     def _on_joints(self, msg: JointState):
         self._joints = msg
 
@@ -321,7 +371,9 @@ class InputRouter(Node):
         """
         if not self._claim(source):
             return
-        if self._state is None or not self._state.allow_jog:
+        # Dropped without a word: the stick emits continuously, and the
+        # screen already shows why nothing moves.
+        if self._motion_refused("jog") is not None:
             return
         self._jog_pub.publish(msg)
 
@@ -347,12 +399,19 @@ class InputRouter(Node):
     def _srv_action(self, req, res):
         """Run an action for whoever called ~/ui_action.
 
-        `success` means the request was DISPATCHED, not that it worked. The
+        `success` means the request passed every check this node can make on
+        its own -- the mode allows it, there is a port and an arm behind it
+        (_motion_refused) -- and was DISPATCHED, not that it worked. The
         calls behind it are not awaited -- see _call -- so this cannot promise
         an outcome without blocking, and blocking here would put the GUI on the
         same thread that has to keep up with the pad. What actually happened
         arrives on /ui/event_log and /system_state, which is where the GUI is
         watching anyway.
+
+        A refusal given here goes back in `message` to whoever asked, and it is
+        the caller that writes it in the operator's log (barc_gui in its pane,
+        gamepad_driver on /ui/event_log). Writing it here as well would put
+        every refusal on the screen twice.
         """
         ok, why = self._run(req.action, "gui", req.argument)
         res.success = ok
@@ -370,6 +429,42 @@ class InputRouter(Node):
         if fn is None:
             return False, f"unknown action '{action}'"
         return fn(source, argument)
+
+    def _motion_refused(self, kind: str):
+        """Why a motion of this kind cannot start now, or None if it can.
+
+        `kind` is "jog", "goal" or "route", the three allow_* flags of
+        /system_state. Only what this node already holds is looked at, so the
+        answer costs nothing and waits for nobody:
+
+          port    no /link_state yet, or no port chosen: nothing to move.
+          link    a port chosen and the arm not answering through it.
+          flag    the allow_* flag mode_manager publishes for this kind. It is
+                  the whole policy; the mode only picks the words.
+
+        The port and the link are looked at before the flag, although the flag
+        already says no without them, for the sake of the reason: "the arm is
+        not connected" is what to act on, not the mode that follows from it.
+        And /link_state can arrive before the /system_state derived from it,
+        so an order sent in that instant is refused rather than let through
+        on a flag that is about to fall.
+        """
+        st = self._state
+        if st is None:
+            return "no system state yet"
+        link = self._link
+        if link is None or link.port == LinkState.PORT_NONE:
+            return REFUSED_IN_MODE[SystemState.MODE_NO_PORT]
+        if link.phase != LinkState.PHASE_CONNECTED:
+            return REFUSED_IN_PHASE.get(link.phase,
+                                        REFUSED_IN_MODE[SystemState.MODE_DISCONNECTED])
+        if getattr(st, f"allow_{kind}"):
+            return None
+        if st.mode == SystemState.MODE_ALARM:
+            return f"alarm active: {st.alarm_detail or 'fault'}"
+        if st.mode == SystemState.MODE_TEACH and kind == "route":
+            return "routes do not run in TEACH: leave TEACH first"
+        return REFUSED_IN_MODE.get(st.mode, "moving is not allowed right now")
 
     def _call(self, name, request):
         """Fire a service call without blocking, and report what came back.
@@ -599,6 +694,9 @@ class InputRouter(Node):
         """
         if not argument:
             return False, "the route name is missing"
+        why = self._motion_refused("route")
+        if why:
+            return False, why
         if not self._route_cli.server_is_ready():
             return False, "execute_route is not answering"
         # Cyclic playback is a real mode of operation, not a debug switch: a
@@ -720,15 +818,16 @@ class InputRouter(Node):
         except ValueError:
             return False, f"'{value}' is not an angle"
 
+        # Before the joint readings: with no arm connected there are none, and
+        # "not known yet" would hide the reason that matters.
+        why = self._motion_refused("goal")
+        if why:
+            return False, why
         msg = self._joints
         if msg is None or not msg.name:
             return False, "joint positions not known yet"
         if not 1 <= index <= len(msg.name):
             return False, f"there is no joint {index}; there are {len(msg.name)}"
-
-        st = self._state
-        if st is None or not st.allow_goal:
-            return False, "moving is not allowed right now"
 
         target = degrees * DEG
         joint = msg.name[index - 1]
@@ -808,8 +907,9 @@ class InputRouter(Node):
                     return False, f"'{name_i}' appears twice"
                 combo[name_i] = sign_i
             st = self._state
-            if st is None or not st.allow_jog:
-                return False, "moving is not allowed right now"
+            why = self._motion_refused("jog")
+            if why:
+                return False, why
             step = float(size) / 1000.0 if size else self._step_mm / 1000.0
             msg = JogStep()
             msg.header.stamp = self.get_clock().now().to_msg()
@@ -838,8 +938,9 @@ class InputRouter(Node):
             amount = self._step_mm if linear else self._step_deg
 
         st = self._state
-        if st is None or not st.allow_jog:
-            return False, "moving is not allowed right now"
+        why = self._motion_refused("jog")
+        if why:
+            return False, why
         if linear and amount > self._step_warn:
             self._log(EventLog.LEVEL_WARN,
                       f"{amount:.0f} mm step: a jog does not plan, so the TCP "
@@ -931,6 +1032,9 @@ class InputRouter(Node):
         it takes one joint to an angle in joint space, and the screen has it
         next to every joint.
         """
+        why = self._motion_refused("goal")
+        if why:
+            return False, why
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position is not answering"
 
@@ -978,6 +1082,9 @@ class InputRouter(Node):
         if "/" not in argument:
             return False, (f"'{argument}' does not say which route; use route/point, "
                            "because two routes can have a point with that name")
+        why = self._motion_refused("goal")
+        if why:
+            return False, why
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position is not answering"
         goal = MoveToPosition.Goal()
@@ -1079,8 +1186,9 @@ class InputRouter(Node):
                 return False, f"unknown option '{extra}'; use rpy:, lin or ptp"
 
         st = self._state
-        if st is None or not st.allow_goal:
-            return False, "moving is not allowed right now"
+        why = self._motion_refused("goal")
+        if why:
+            return False, why
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position is not answering"
 

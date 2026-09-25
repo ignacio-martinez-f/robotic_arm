@@ -79,13 +79,14 @@ used by jogging and by the inheritance chain in routes.
 | `jog_max_joint_accel` | 1.0 | rad/s². Deliberately below the design profile: a jog happens with somebody standing next to the arm. |
 | `jog_min_duration` | 0.005 | A floor for VALIDITY, not for shaping: one controller tick. |
 | `planning_attempts` | 5 | |
-| `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. See below. |
+| `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. Also what tells a stick held against the same refusal from a new press. See below. |
 | `jog_axis_tol_deg` | 2.0 | How close to a joint's axis a rotation has to be to count as that joint's. |
 | `jog_axis_dist` | 0.005 | m. And how close that axis has to pass to the TCP. |
 | `jog_max_joint_jump` | 0.35 | rad (20°). The floor of the per-step bound: an IK answer that moves a joint further than the bound is not the increment that was asked for. At a wrist singularity it is the whole bound for the two parallel wrist joints. See the singularity section. |
 | `jog_max_joint_jump_per_m` | 10.0 | rad per metre of TCP travel, added to the bound, so a 100 mm step may cost the 43° of J3 it really needs. |
 | `jog_max_joint_jump_per_rad` | 2.0 | rad per radian of TCP rotation, added to the bound. |
 | `jog_free_yaw_at_singularity` | true | With the wrist straight (J5 at zero), a cartesian translation keeps pitch and roll and lets the tool yaw with J1, saying so in `/ui/event_log`. False refuses that translation instead. Read at startup. See the singularity section. |
+| `jog_wrist_near_straight_deg` | 10.0 | Wrist bent less than this and more than `jog_axis_tol_deg`: a step refused by the bound says the wrist is nearly straight and suggests a shorter step or more J5. Only the sentence changes. See the singularity section. |
 | `joint_names` | `joint_1..6` | |
 
 The two `jog_axis_*` tolerances cannot be zero — the
@@ -119,9 +120,9 @@ on simulation time — the `FollowJointTrajectory` goals, the MoveIt plans, the
 `/playback_state`, all taken from `self.get_clock()`.
 
 **And everything that measures a person, or a timeout, runs on
-`time.monotonic()`**: the jog idle deadline, the two-second throttle on a
-repeated jog complaint, and the loops that poll a future rather than spinning on
-it. Those measure how long a hand has been off a stick, or how long the
+`time.monotonic()`**: the jog idle deadline, the gap that tells a stick held
+against a refusal from a new press, the two-second brake on a repeated jog
+notice, and the loops that poll a future rather than spinning on it. Those measure how long a hand has been off a stick, or how long the
 controller has had to answer, and neither has anything to do with simulation
 time. On the node clock a paused Gazebo would freeze every one of them, and the
 system would report JOG for as long as the pause lasted.
@@ -215,7 +216,7 @@ Both **refuse rather than approximate**:
 
 | Asked for as | Where it is refused | What the caller sees |
 |--------------|--------------------|----------------------|
-| a jog step in `SPACE_CYLINDRICAL` / `SPACE_SPHERICAL` | `_jog_targets` | `could not work out the jog (curvilinear coordinates are frozen)` on `/ui/event_log`, throttled to one every two seconds |
+| a jog step in `SPACE_CYLINDRICAL` / `SPACE_SPHERICAL` | `_jog_targets` | `could not work out the jog (curvilinear coordinates are frozen)` on `/ui/event_log`, once per gesture |
 | a goal in `COORD_CYLINDRICAL` / `COORD_SPHERICAL` | `_pose_in_cartesian` returns `None` | the goal is rejected as `unknown coordinate system <n>` |
 | a route point stored in either | `_point_position` returns `None` | the point is named in the up-front check as `'<name>': unknown coordinate system`, and the **whole route is refused at load** |
 | `PATH_CIRC` on a `move_to_position` goal | `_resolve_targets` | `the arc is frozen; use ptp or lin` |
@@ -563,11 +564,33 @@ pair, but this check stays behind as a net. Its refusal reaches
     with a joint jog and try again
 
 and that of a big jump away from the singularity, as
-`jog refused: the IK moves <joint> N degrees and this step allows M ...`. Both
-go with the same brake of one every two seconds as the rest of the jog's
-complaints. The door's answer (`/input_router/ui_action`) cannot say it: the
-jog travels over a topic and `input_router` answers when it publishes it,
-before the IK is solved here.
+`jog refused: the IK moves <joint> N degrees and this step allows M ...`.
+
+With the wrist **nearly** straight — bent more than `jog_axis_tol_deg` and
+less than `jog_wrist_near_straight_deg` — the orientation is kept whole, and a
+sideways step pays for it in the wrist: at 5° of J5 a 15 mm step in Y asks J6
+for 38°, over the 29° that step allows, while 1 mm goes through. Neither the
+tolerance nor the bound moves for it. The sentence does, and says why and the
+two ways out:
+
+    jog refused: the wrist is nearly straight (joint_5 at 5 degrees) and a
+    step of 15 mm would turn joint_6 38 degrees, where this step allows 29;
+    try a shorter step, or move joint_5 further from zero with a joint jog first
+
+`_wrist_bend()` finds the wrist the way `_wrist_singular()` does, from the model
+and TF: the two joints two apart whose axes meet, the outer one through the TCP.
+
+**Every jog refusal reaches `/ui/event_log`, every time it is asked for.** A
+brake by time would eat the refusal of a press that follows another within it,
+and that press would look like one that reached a dead system. What is
+collapsed is a gesture: the same sentence, numbers aside, asked for again less
+than `jog_idle_timeout` after the last refusal — a stick held against the same
+wall, asking at 25 Hz. Two presses of a button are two lines.
+
+The door's answer (`/input_router/ui_action`) cannot give these: the jog
+travels over a topic and `input_router` answers when it publishes it, before
+the IK is solved here. What the door can check on its own — the mode, the
+port, the link — it refuses there, with the reason in its answer.
 
 **Four: full orientation if the wrist can; if not, the plane.** That is the
 rule of the cartesian jog, and the geometry that explains it fits in two
@@ -590,7 +613,7 @@ So, depending on where the wrist is:
   model the offset is zero). So J4 and J6 do not move and J5 only picks up the
   minimal pitch that J2 and J3 introduce. The IK is seeded from the current
   posture and the bound of point two is still behind. Each such step leaves a
-  notice line, with the same two-second brake:
+  notice line, at most one every two seconds:
 
       jog with free yaw: the wrist is straight; the tool turns +2.5 degrees
       with the base
@@ -635,7 +658,7 @@ zero except where stated, with the largest joint jump of each case:
 | joints at zero | +rx 5° / +ry 5° | done | J6 5.0° / J5 7.9° |
 | rest posture (`home`) | +x 15 mm | done, full orientation except 0.004° of yaw | J3 4.7° |
 | J5 at 30° | +y 15 mm | done, full orientation, no notice | J6 7.8°, J4 6.7° |
-| J5 at 5° | +y 15 mm | refused, step bound 29° | 0° (it asked 38° of J6) |
+| J5 at 5° | +y 15 mm | refused, step bound 29°, with the nearly-straight sentence | 0° (it asked 38° of J6) |
 | J5 at 5° | +y 1 mm | done, full orientation | J4/J6 3.0° |
 
 The `home` row is the door's action, which leaves J5 a tenth of a degree off

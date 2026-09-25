@@ -361,6 +361,16 @@ ENTRIES = [
        "y J{}; saca la muneca de recta con un jog de J{} y repite"),
     _e("the turn lies on the axis of {}, at the end of its travel that way",
        "el giro cae sobre el eje de {}, al final de su recorrido por ese lado"),
+    _e("jog refused: the wrist is nearly straight ({} at {} degrees) and a step of {} "
+       "would turn {} {} degrees, where this step allows {}; try a shorter step, or "
+       "move {} further from zero with a joint jog first",
+       "jog rechazado: la muneca esta casi recta ({} a {} grados) y un paso de {} "
+       "giraria {} {} grados, cuando este paso admite {}; prueba un paso mas corto, o "
+       "saca mas {} de cero con un jog articular antes"),
+    _e("jog refused: the arm is already busy", "jog rechazado: el brazo ya esta ocupado"),
+    _e("jog refused: {}", "jog rechazado: {}"),
+    _e("could not send the jog: the trajectory controller is not answering",
+       "no se pudo mandar el jog: el controlador de trayectorias no responde"),
 
     # ----------------------------------------------------------------------
     # input_router
@@ -376,6 +386,28 @@ ENTRIES = [
     _e("another peripheral holds the arm right now", "otro periferico tiene el brazo ahora mismo"),
     _e("no system state yet", "todavia sin estado del sistema"),
     _e("moving is not allowed right now", "no se permite mover ahora mismo"),
+
+    # motion refused at the door, by mode, port or link
+    # movimiento rechazado en la puerta, por modo, puerto o enlace
+    _e("the stop is latched: rearm first", "el paro esta enclavado: rearma primero"),
+    _e("the arm has just arrived: wait until it is IDLE again",
+       "el brazo acaba de llegar: espera a que vuelva a IDLE"),
+    _e("the last goal could not be reached: wait until it is IDLE again",
+       "la ultima meta no se pudo alcanzar: espera a que vuelva a IDLE"),
+    _e("the arm is busy jogging", "el brazo esta ocupado con un jog"),
+    _e("the arm is busy with a goal", "el brazo esta ocupado con una meta"),
+    _e("the arm is busy with a route", "el brazo esta ocupado con una ruta"),
+    _e("no port is open: choose one and open it first",
+       "no hay puerto abierto: elige uno y abrelo primero"),
+    _e("the arm is not connected", "el brazo no esta conectado"),
+    _e("the arm is not connected yet: wait for CONNECTED",
+       "el brazo todavia no esta conectado: espera a CONNECTED"),
+    _e("the link to the arm is lost: wait for it to come back, or close the port",
+       "se perdio el enlace con el brazo: espera a que vuelva, o cierra el puerto"),
+    _e("the connection gave up: close the port and open it again",
+       "la conexion se rindio: cierra el puerto y vuelve a abrirlo"),
+    _e("routes do not run in TEACH: leave TEACH first",
+       "las rutas no corren en TEACH: sal de TEACH primero"),
 
     # jog: reading the argument
     # jog: leer el argumento
