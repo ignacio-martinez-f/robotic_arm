@@ -50,19 +50,18 @@ that decides what that means: `$ARM_EXTERNAL_ROOT` if it is set, otherwise a
 path derived from where this workspace is installed. Nothing here works it out
 for itself: path arithmetic that is one directory off still returns a string, so
 nothing raises and the operator is simply told there are no routes. The
-derivation and its history are in `barc`'s README.
+derivation is explained in `barc`'s README.
 
-The node keeps its own fallback for being run bare, `ros2 run` with no
-parameter: `$ARM_ROUTES_DIR`, and then the literal path
-`~/tesis_robotic_arm/robotic_arm_external/barc/routes`. That last one is a
-guess about somebody's home directory and is **only right on a machine laid out
-that way** — through the launch file it never gets used.
+Run bare, `ros2 run` with no parameter, the node falls back to
+`$ARM_ROUTES_DIR` and then to the external tree derived by `barc.paths`, the
+same derivation every node uses (`_resolve_default_path`, through
+`barc.paths.resolve()`).
 
 **A missing or empty folder is not an error.** The library is scanned at
 startup and the count goes to the log:
 
 ```
-route library /home/…/robotic_arm_external/barc/routes: 6 route(s)
+route_manager ready; library /home/…/robotic_arm_external/barc/routes: 6 route(s)
 ```
 
 Read that line before believing routes are lost. `0 route(s)` against a path
@@ -76,21 +75,21 @@ clock: all this one stamps is the header of an `EventLog` and of a
 `RouteCatalogue`, and nothing it writes to disk comes off the node's clock at
 all. The times a route does carry are of another kind — `dwell_time` is a
 duration, and `recorded_at` and `taught_at` are calendar dates written with
-`datetime.now()` (`route_manager_node.py:101` and `:414`). Those are an argument
+`datetime.now()` (in `Route.__init__` and `_srv_save`). Those are an argument
 for leaving the simulator's clock alone, not against it: a date that jumps back
 to zero every time the simulator restarts dates nothing.
 
-Subscribing to `/clock` is not free, and this node was near the top of the bill
-before it came off: `route_manager.launch.py:27-32` keeps the reading beside the
-parameter it is an argument about. The rates, the measurement and the rule they
-produced are in [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two
-clocks*, and deliberately not repeated here: the two rates were changed
-together once already, and a figure written into every package README is a
-figure that gets updated in one of them.
+Subscribing to `/clock` is not free: on simulated time this node would burn
+about half a core on nothing else, and `route_manager.launch.py` keeps that
+reading beside the parameter it is an argument about. The rates, the
+measurement and the rule they produced are in
+[`ARCHITECTURE.md`](../../../ARCHITECTURE.md) under *The two clocks*, and
+deliberately not repeated here: a figure written into every package README is
+a figure that gets updated in one of them.
 
 What that leaves behind: this node's `EventLog` stamps are wall clock while
-`motion_controller`'s, which does keep the simulator's, are simulation seconds.
-Nothing compares them today — the GUI's log panel keeps level, source and text
+`motion_controller`'s, which follows the port's clock, are simulation seconds
+while the simulator port is open. Nothing compares them — the GUI's log panel keeps level, source and text
 and never looks at the stamp — but anything that starts ordering the log by
 stamp has to reckon with that first.
 
@@ -115,19 +114,19 @@ system never read.
 
 ```yaml
 name: pick                     # the file is <name>.yaml
-description: recogida de la pieza
+description: picking the part
 velocity_scaling: 0.2          # stored and reported, but NOT wired to the
 acceleration_scaling: 0.2      # planner -- see "What sets the speed"
 recorded_at: '2026-08-27T15:39:32'
 points:
-  - name: aprox                # a MOVE step, programmed
+  - name: approach             # a MOVE step, programmed
     motion: PTP                # PTP | LIN | CIRC
     coordinates: CARTESIAN     # the only one that flies; see below
     position: {x: 0.37, y: 0.11, z: 0.25}
     orientation_rpy: {roll: 0, pitch: 54, yaw: 17}
     blend_radius: 0.02         # [m] 0 stops on the point
     dwell_time: 0.0            # [s] pause on arrival
-  - name: descenso
+  - name: descent
     motion: PTP
     position: {x: 0.35, y: 0.11, z: 0.14}
     # no orientation: INHERITED from the previous point
@@ -145,7 +144,7 @@ reads them, but `motion_controller` converts neither: a route holding a point
 written that way is refused whole, before it moves, with
 
 ```
-route cannot be flown: 'aprox': unknown coordinate system
+route cannot be flown: 'approach': unknown coordinate system
 ```
 
 Refusing is the intent — better not to leave than to leave for somewhere else —
@@ -156,7 +155,7 @@ failure arrives at playback. Write programmed points in cartesian.
 `orientation_rpy` — nobody reasons in roll-pitch-yaw in radians while typing a
 route, and everything in ROS works in radians, so the conversion happens when
 the file is read. It is also `phi` under `CYLINDRICAL` and `theta`/`phi` under
-`SPHERICAL` (`route_manager_node.py:688-693`), which still get converted even
+`SPHERICAL` (`_to_msg`), which still get converted even
 though nothing downstream will fly them. **`joint_positions` is the one thing
 that is radians on disk**: those are written by teaching and read back against
 the joint limits, never typed.
@@ -201,33 +200,33 @@ they are tried in this order:
 | Where | Who fills it | Wins when |
 |-------|--------------|-----------|
 | the point's own `velocity_scaling` / `acceleration_scaling` | the YAML by hand, or `OP_UPDATE_POINT` | it is not 0 |
-| the `ExecuteRoute` goal | `input_router`, from the fourth field of `ruta:ciclica:desde:velocidad` | the point's is 0 |
+| the `ExecuteRoute` goal | `input_router`, from the fourth field of `route:cyclic:from:velocity` | the point's is 0 |
 | `motion_controller`'s `default_velocity_scaling` / `default_acceleration_scaling`, both 0.2 | the node's own parameters | the other two are 0 |
 
-The order is one line, `motion_controller_node.py:1373`:
+The order is one line, in `motion_controller`'s `_do_segment`:
 `s.point.velocity_scaling or req.velocity_scaling or self._def_vel`. Teaching
-writes every point with `velocity_scaling: 0.0` (`route_manager_node.py:411`),
+writes every point with `velocity_scaling: 0.0` (`_srv_save`),
 so a freshly taught route runs at 0.2 until the file is edited or the fourth
 field is typed. And `input_router` is the only client of `execute_route` there
 is, so that middle row only ever gets filled by hand.
 
 **The route-level keys are not in that chain.** They are read
-(`route_manager_node.py:122`), kept, and copied onto every `RouteSummary`, which
-is why they come back from `list_routes` and ride on `/route_catalogue`. But the
-only thing that could carry them to `motion_controller` is `LoadRoute`'s
-`summary` field, and `_fetch_route` returns `list(res.steps)` and drops the
-summary on the floor: `motion_controller_node.py:1236`, and
+(`Route.from_yaml`), kept, and copied onto every `RouteSummary` (`_summary`),
+which is why they come back from `list_routes` and ride on `/route_catalogue`.
+But the only thing that could carry them to `motion_controller` is
+`LoadRoute`'s `summary` field, and `motion_controller`'s `_fetch_route` returns
+the steps and drops the summary on the floor:
 `grep -rn '\.summary' motion_controller/` finds nothing. **A route whose file says
 `velocity_scaling: 0.05` flies at 0.2.** The example above uses 0.2 for both,
 which is exactly the node default — running it as written cannot show the
 difference, which is the whole reason this is easy to miss.
 
 Two message comments describe the wiring that is missing rather than the one
-that exists: `Waypoint.msg:57`, "Zero means 'use the route default'", and
-`ExecuteRoute.action:22`, "overrides the route default; 0 keeps it". Until
-`_fetch_route` passes the summary through, read "the route default" as "the
-node's default", and treat the route-level keys as documentation of intent that
-the catalogue happens to display.
+that exists: `Waypoint.msg`, "Zero means 'use the route default'", and
+`ExecuteRoute.action`, "overrides the route default; 0 keeps it". While
+`_fetch_route` does not pass the summary through, read "the route default" as
+"the node's default", and treat the route-level keys as documentation of
+intent that the catalogue happens to display.
 
 ## Validation
 
@@ -272,15 +271,15 @@ CPU. Freshly started it works.
 Not diagnosed. Ruled out by measurement: not the `MultiThreadedExecutor` and not
 the `ReentrantCallbackGroup` (a bare node with both sits at 0 %), and a minimal
 node with `use_sim_time` plus a `/joint_states` subscription survived 90 s with
-no symptom. `motion_controller` once wedged the same way for a different and now
-fixed reason — `rclpy.spin_until_future_complete()` called from a worker thread,
-which adds the node to the global executor while another already owns it — so
-the shape can have more than one cause.
+no symptom. The same shape has another known cause —
+`rclpy.spin_until_future_complete()` called from a worker thread, which adds
+the node to the global executor while another already owns it (see
+`motion_controller`'s README) — so it can have more than one.
 
-Most of the CPU in that description has since been accounted for: the node ran
-on the simulator's clock when it was measured, and `/clock` is most of what a
-node in that state pays for. It does not run on it any more. **That explains the
-burn, not the silence** — do not read a quiet `top` as this being fixed.
+The CPU in that description was measured with the node on the simulator's
+clock, and `/clock` is most of what a node in that state pays for; it runs on
+the wall clock. **That explains the burn, not the silence** — do not read a
+quiet `top` as this being fixed.
 
 **If something downstream behaves strangely, restart the application layer
 before hunting the fault anywhere else.** A caller that fires and forgets, as

@@ -29,7 +29,7 @@ setup files. The two installation scripts, `bootstrap.sh` and
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog**. Its terminal is the program's console: Ctrl+C there, or closing that window, brings the **whole program** down, in order, by turning the launcher into `stop.sh` (`exec`) — during start-up too (see the end of *Recipes*). It connects to nothing: without `--port` the layer stays in NO PORT; with `--port sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there and where each of the three logs is. `--status` reports and exits without starting anything. |
+| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog**. Its terminal is the program's console: Ctrl+C there, or closing that window, brings the **whole program** down, in order, by turning the launcher into `stop.sh` (`exec`) — during start-up too (see the end of *Recipes*). It connects to nothing: without `--port` the layer stays in NO_PORT; with `--port sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there and where each of the three logs is. `--status` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Stop"; `launch_barc.sh` becomes it (`exec`) on Ctrl+C or when its terminal is closed | The only script that brings the whole thing down: first the scripts that start nodes on their own — the helpers `link_manager` runs in their own session (`restart_clock_nodes.sh`, `sim_stack.sh up`), which outlive `link_manager`, and a `launch_barc.sh` or `restart_app.sh` still half-way — which would otherwise relaunch nodes or keep raising the stack after the stop (the launchers are matched as the script's own process, never the desktop entry's `bash -c` wrapper, so its terminal still waits for Enter; a launcher that has turned into `stop.sh` does not match, so the stop never kills itself); then peripherals, application layer (`link_manager` included), and last the simulator through `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** — `link_manager` and the two helpers too — and exits non-zero if anything survived. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more: `motion_controller` and `tool_manager` on the clock of the open port as `/link_state` gives it (simulated for SIM in CONNECTED or LINK_LOST, wall otherwise, wall too if `link_manager` does not answer), never asked of `motion_controller`, which may be the hung node; `tool_manager` with the tool it had on, read from `/tool_state` (`ar4_gripper` if it cannot be read). Refuses, touching nothing and saying why (exit 2, also written to `arm_launch.log`), while the port is CONNECTING or DISCONNECTING or `restart_clock_nodes.sh` is running: `link_manager` is restarting those same two nodes then. The arm does not move because of it. |
 | `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched | Restarts only the two nodes that live on the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--warned` (the watchdog was told), `--clock-heard` (a `/clock` message was heard), `--tool=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or the arm's owner. |
@@ -292,19 +292,20 @@ not free to get wrong: what it costs is in
 beside the node it was measured on.
 
 **The interface opens on the machine's own screen, never on your terminal.**
-Before starting anything the launcher exports `DISPLAY=:0`,
-`QT_QPA_PLATFORM=xcb`, and replaces `XAUTHORITY` with the newest
-`$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*` — GNOME's cookie, whose suffix changes
-with every graphical login, which is why it is discovered rather than written
-down. So `--gui` needs a graphical session logged in on that machine, and
-`ssh -X` is not a way to get one: `projects/barc/dependencies.md`, step 4,
-has the shape that failure takes.
+Before starting anything the launcher sets `DISPLAY` to `:0` if it is unset,
+exports `QT_QPA_PLATFORM=xcb`, and replaces `XAUTHORITY` with the newest
+`$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*` when there is one — GNOME's cookie,
+whose suffix changes with every graphical login, which is why it is discovered
+rather than written down. So `--gui` needs a graphical session logged in on
+that machine, and `ssh -X` is not a way to get one: the forwarded `DISPLAY`
+survives while its credentials are replaced
+(`projects/barc/dependencies.md`, section 6).
 
 **The watchdog starts second, before `link_manager`**, not last. It is the only
 publisher of `/link_ok` and the one that answers `expect_restart`, and with
-`--port sim` `link_manager` cannot restart the clock nodes without both: with
-the watchdog last, behind about 21 s of fixed margins, a ready stack with
-`/joint_states` flowing waited 9-15 s for it on every start from the icon. Not
+`--port sim` `link_manager` cannot restart the clock nodes without both: last,
+behind about 21 s of fixed margins, it would keep a ready stack with
+`/joint_states` flowing waiting 9-15 s on every start from the icon. Not
 judging a half-started system is the watchdog's own job: for its
 `startup_grace` (20 s) it publishes `/link_ok` and judges nobody, and the core
 nodes launched after it beat well within that.
@@ -366,7 +367,7 @@ find themselves.
 
 The rest of the options: `--pad` (pad only), `--port sim[:world]|usb|wifi`
 (have `link_manager` open that port on start-up; without it the layer stays in
-NO PORT), `--help`.
+NO_PORT), `--help`.
 `ARM_LANG=es|en` picks the language the interface opens in, `es` by default; it
 can also be changed from its menu once open.
 
@@ -409,10 +410,10 @@ to close: `stop.sh` is the way down, as always.
 
 ## On a machine that has never run this
 
-**The install recipe lives in `projects/barc/dependencies.md`, section "From
-nothing to a moving arm".** Follow it there, start to finish: it opens with the
-`apt` line — the part no reading of these scripts can give you — and does not
-stop until the system is up, checked node by node, and brought down again. Not
+**The install recipe lives in `projects/barc/dependencies.md`.** Follow it
+there, start to finish: it opens with the `apt` lines — the part no reading of
+these scripts can give you — and does not stop until the system is up and
+checked. Not
 repeated here, not even as a summary: an order written in two places drifts
 apart, and a pointer cannot.
 

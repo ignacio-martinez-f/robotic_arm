@@ -1,13 +1,14 @@
 # Robotic Arm
 
-Repository for the robotic arm project (Mechanical Engineering thesis).
+Repository for the robotic arm project.
 Monorepo grouping the subprojects of the system.
 
 ## Structure
 
 - `projects/`
   - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
-  - `barc/` — digital twin of the arm (Gazebo + MoveIt2) and its application layer.
+  - `barc/` — BARC, the program that drives the arm: its application layer and
+    the digital twin (Gazebo + MoveIt2) that is one of its ports.
   - `arm_control/` — full arm control (future).
 - `scripts/` — launch scripts, one folder per project (`barc/`, `test_bench/`, …).
   Each folder is self-contained: it carries its own copy of the tools it needs
@@ -41,10 +42,10 @@ the machine that already has the tree, with nothing installed or served there:
 
 ```bash
 # Clone over ssh, from the machine that has it
-git clone ssh://<host>/~/tesis_robotic_arm/robotic_arm robotic_arm
+git clone ssh://<host>/~/<path-to>/robotic_arm robotic_arm
 
 # The scp-like spelling of the same thing, if you prefer it
-git clone <host>:tesis_robotic_arm/robotic_arm robotic_arm
+git clone <host>:<path-to>/robotic_arm robotic_arm
 ```
 
 When the two machines are never up at the same time — a USB stick, an
@@ -53,7 +54,7 @@ commit, in a single file:
 
 ```bash
 # on the machine that has the repo (read-only: it changes nothing there)
-git bundle create /tmp/robotic_arm.bundle --all      # 3.8 MB
+git bundle create /tmp/robotic_arm.bundle --all
 
 # on the new machine, once the file is across
 git clone /tmp/robotic_arm.bundle robotic_arm
@@ -65,8 +66,8 @@ git remote remove origin    # it points at the bundle file, which is not a repo
 ### Do not copy the working tree
 
 Both commands above rebuild the tree out of what is *versioned*, and that is
-most of the point. What is versioned is a few megabytes across some three
-hundred files; the directory holding it measures two gigabytes. Three commands
+most of the point. What is versioned is a few megabytes across a few hundred
+files; the directory holding it measures two gigabytes. Three commands
 say so on whatever the tree looks like the day you read this:
 
     git ls-files | wc -l                          # files under version control
@@ -76,20 +77,18 @@ say so on whatever the tree looks like the day you read this:
 The middle figure is deliberately not transcribed here: every commit moves it,
 this paragraph included, so a pasted total would be wrong by the time anyone
 read it. The gap between the second and the third is what matters and does not
-move — build output and one editor's source index, none of it versioned. The
-clone from the bundle above came out at 11 MB, history included.
+move — build output and one editor's source index, none of it versioned. A
+clone from the bundle above is a few megabytes, history included.
 
 Size is not the reason to avoid `rsync`, though. The reason is
 `projects/barc/ros2_ws/install/`. `colcon build --symlink-install` fills it
 with symlinks whose targets are **absolute paths on the machine that built it**:
 
     $ find projects/barc/ros2_ws/install -type l | wc -l
-    833
     $ find projects/barc/ros2_ws/install -type l -lname '/home/*' | wc -l
-    821
 
 Copying carries the links across unchanged: after a `cp -a` of that directory,
-821 of the 833 still aim at the tree they came from, a path that on the new
+all but a handful still aim at the tree they came from, a path that on the new
 machine belongs to nobody. Among them is the entry that makes each package
 visible to ROS at all:
 
@@ -102,13 +101,15 @@ exactly this and nothing else:
 
     if [ ! -f "$WS/install/setup.bash" ]; then
 
-So the guard passes, a broken overlay is sourced, `ros2 launch sim_gazebo ...`
-finds no such package, `move_action` never appears, and two minutes later the
-launcher gives up with
+So the guard passes, a broken overlay is sourced, and the launcher starts. The
+failure shows up when the simulator port opens: `ros2 launch sim_gazebo ...`
+finds no such package, `move_action` never appears, `sim_stack.sh` gives up
+after two minutes with
 
     Gazebo/MoveIt did not come up in 2 minutes. The log:
 
-which reads like a slow machine and is a copied `install/`. If the tree did
+and `link_manager` goes to FAILED and names `/tmp/arm_link_manager.log`. That
+reads like a slow machine and is a copied `install/`. If the tree did
 arrive by `rsync` or `cp`, then before anything else on the new machine, throw
 the build output away and let it be built there:
 
@@ -121,14 +122,14 @@ reason cloning is the supported route.
 
 ## Where to start
 
-With the tree in place, the simulator has one document that goes from a bare
+With the tree in place, BARC has one document that goes from a bare
 Ubuntu 24.04 to a moving arm in the order things have to happen:
-[`projects/barc/dependencies.md`](projects/barc/dependencies.md),
-section **"From nothing to a moving arm"**. Follow that one, top to bottom. The
-order of the steps is written there and summarised nowhere, this page included.
+[`projects/barc/dependencies.md`](projects/barc/dependencies.md).
+Follow that one, top to bottom. The order of the steps is written there and
+summarised nowhere, this page included.
 
-[`projects/barc/README.md`](projects/barc/README.md) is what the
-simulator *is* — its packages and what each of them does — and
+[`projects/barc/README.md`](projects/barc/README.md) is what
+BARC *is* — its packages and what each of them does — and
 [`projects/barc/ARCHITECTURE.md`](projects/barc/ARCHITECTURE.md) is how
 they fit together. For the bench,
 [`projects/test_bench/dependencies.md`](projects/test_bench/dependencies.md).
@@ -137,7 +138,8 @@ they fit together. For the bench,
 
 Third-party code and toolchains (the micro-ROS agent, ESP-IDF, Pico SDK) are not
 vendored. Each subproject lists what it needs and how to obtain it in its own
-`dependencies.md` — e.g. `projects/test_bench/dependencies.md`.
+`dependencies.md` — `projects/barc/dependencies.md`,
+`projects/test_bench/dependencies.md`.
 
 ## Using a single subproject
 

@@ -1,6 +1,6 @@
 # barc_interfaces
 
-Message, service and action definitions shared by the simulator's application
+Message, service and action definitions shared by BARC's application
 nodes. **Definitions only** — no nodes, no logic. Every application node depends
 on this package so they all speak the same vocabulary and can be written and
 tested independently of one another.
@@ -130,14 +130,14 @@ anywhere else.
 
 Either source raises the latch; neither lowers it. So the ordinary state of a
 stop somebody has already untwisted is **`hw` false, `sw` false, `latched`
-true**, mode ESTOP, `status_message` *"boton liberado; rearma para continuar"*.
+true**, mode ESTOP, `status_message` *"button released; rearm to continue"*.
 Anybody recomputing `hw || sw` from these reads "safe" in exactly the state that
 demands a rearm.
 
 **`rearm` while the button is still down refuses, and clears `estop_sw` on the
 way out** — the software half is not left standing when it is not what is
-holding the arm — then says *"el paro fisico sigue activo: libera el boton de
-emergencia en el brazo"*. A screen that could clear a physical latch would
+holding the arm — then says *"the physical stop is still engaged: release the
+emergency button on the arm"*. A screen that could clear a physical latch would
 report a ready machine with the mushroom pressed. `rearm` also refuses while a
 **blocking** alarm stands, redirecting to `clear_alarm`; a `NOTICE` does not
 count, because a severity that restricts nothing must not restrict this either.
@@ -153,14 +153,14 @@ and UNREACHABLE fall through to `SOURCE_NONE`, and **`SOURCE_JOY` is emitted by
 nobody in this workspace**.
 
 The arbitration between the pendant and the screen is real and it works, but it
-lives in `input_router._owner` — last active source wins, and holds the arm for
+lives in `input_router._claim` — last active source wins, and holds the arm for
 `owner_hold` after the last step — and it never leaves that node, which is also
 the only one that can see which peripheral is being touched. Nor could this
 field carry it as things stand: `TriggerAction` has no origin field, so every
 action arriving through `~/ui_action` is one and the same claimant, pendant
 buttons included.
 
-Nothing reads the field today. Treat it as reserved: making it true means giving
+Nothing reads the field. Treat it as reserved: making it true means giving
 requests an origin and having `input_router` publish who holds the arm, and the
 constants are kept as they are so the numbers are still free when that happens.
 
@@ -191,12 +191,12 @@ together or not at all.
 
 ## The link
 
-The program has three modes of operation, one per **port**: the simulator, USB
+The program reaches the arm through one of three **ports**: the simulator, USB
 and WiFi. Which one is in force is decided at run time, from the port selector,
 not by which repository or launcher was used. `link_manager` is the only node
-that starts and stops an executor -- Gazebo, or the micro-ROS agent -- so "who
-brought the simulator up" is answered with one name, the same way "who moved
-the arm" is.
+that starts and stops a port's stack -- Gazebo, or the micro-ROS agent -- so
+"who brought the simulator up" is answered with one name, the same way "who
+moved the arm" is.
 
 | Definition | What it is |
 |---|---|
@@ -243,7 +243,7 @@ only with no port, and for a stack adopted at birth, whose option nobody told
 the port is taken when Close is pressed, so closing reads as "no port, closing
 X", not as disconnected.
 
-**One connection is one session** (D16). `session` is 0 until the first
+**One connection is one session.** `session` is 0 until the first
 connection and `link_manager` adds 1 every time the phase reaches
 `CONNECTED`, after the clock nodes were restarted on the port's clock. The
 nodes that are not restarted with the port keep state derived from time
@@ -253,7 +253,7 @@ empties what depends on time, and keeps what is a decision: the stop latch,
 the base mode, the work zeros, the tool, the route library. Compare for a
 change, not for growth: a `link_manager` that restarts counts from 0 again.
 
-### Why `SystemState` gains two modes
+### Why `SystemState` has two link modes
 
 ```
 NO_PORT       nobody chose a port             -> choose one and open it
@@ -334,12 +334,14 @@ srv/   SetMode              request an operating mode
        SetPort              open a port (~/set_port), or rescan it (~/rescan)
 
 action/ MoveToPosition   one destination, and how to travel to it
-        ExecuteRoute     play back a stored route, with lookahead
+        ExecuteRoute     play back a stored route
 ```
 
 ## Localisation
 
-Every `message` field travels **already localised**. The emitting node resolves
-the language, since it is the one that knows the context of the event; the GUI
-appends what it receives. Numeric `error_code` fields stay machine-readable so
-a caller can branch on the failure without parsing text.
+Every text field (`message`, `detail`, `status_message`, `alarm_detail`,
+`alarm_action`, `EventLog.text`) travels **in English**, exactly as the
+emitting node wrote it. An interface that shows another language asks
+`barc_translator` (`Translate`), which matches that text; no node knows it
+exists. Numeric `error_code` fields stay machine-readable so a caller can
+branch on the failure without parsing text.

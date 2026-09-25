@@ -35,8 +35,8 @@ alarm or a dead link refuse every request, and that refusal is the authority.
 is answered before the check as a courtesy to callers that only know `set_mode`
 — a stop button should use `~/estop`. Asking for JOG, MOVE or AUTO is refused
 with the way to actually enter it — `"MOVE is not requested, it is reported:
-send a goal to move_to_position"` — so a caller written against the old model is
-told what replaced it instead of getting a bare rejection. ARRIVED and
+send a goal to move_to_position"` — so a caller that asks for a state is told
+which work enters it instead of getting a bare rejection. ARRIVED and
 UNREACHABLE have no entry in `HOW_TO_ENTER` and simply cannot be asked for.
 
 ## No port, and disconnected: the two modes of the link
@@ -48,8 +48,8 @@ modes from it:
 
 | Mode | When | What it means | Way out |
 |------|------|---------------|---------|
-| `MODE_NO_PORT` (9), **SIN PUERTO** | no `/link_state` received yet, or `port = PORT_NONE` | nobody has chosen a port. Nothing is missing and nothing failed | choose one: `connect` through the gate |
-| `MODE_DISCONNECTED` (10), **DESCONECTADO** | a port is set and `phase != PHASE_CONNECTED` | it was asked for and the arm does not answer through it: still coming (`CONNECTING`), lost (`LINK_LOST`) or given up (`FAILED`) | wait for the reconnection, fix the cable, or close the port and try another |
+| `MODE_NO_PORT` (9) | no `/link_state` received yet, or `port = PORT_NONE` | nobody has chosen a port. Nothing is missing and nothing failed | choose one: `connect` through the door |
+| `MODE_DISCONNECTED` (10) | a port is set and `phase != PHASE_CONNECTED` | it was asked for and the arm does not answer through it: still coming (`CONNECTING`), lost (`LINK_LOST`) or given up (`FAILED`) | wait for the reconnection, fix the cable, or close the port and try another |
 
 **Why two and not one.** For the same reason ESTOP and ALARM are two with the
 same permissions: what tells them apart is who caused it and what the way out
@@ -68,7 +68,7 @@ NO_PORT or DISCONNECTED  >  ALARM  >  ESTOP  >  activity  >  arrival  >  base
 Without a link nothing is known about the arm, and reporting ESTOP or ALARM
 would be claiming something that cannot be seen. The latch and the alarm are
 **kept underneath** and show again the moment the link comes back: a stop
-pressed in SIN PUERTO reconnects as ESTOP. Meanwhile `status_message` says so,
+pressed in NO_PORT reconnects as ESTOP. Meanwhile `status_message` says so,
 and the alarm box of the GUI reads `alarm_cause` apart from the mode. A
 **Close the operator asked for** is the one exception, and only for the
 alarms whose source was the port — next section.
@@ -76,20 +76,20 @@ alarms whose source was the port — next section.
 ### What survives closing the port
 
 **An alarm lives as long as its source; the stop lives as long as the
-operator decides** (D17). Closing the port is not a verdict on the arm, so
+operator decides.** Closing the port is not a verdict on the arm, so
 when `/link_state` arrives at `NO_PORT` **from `DISCONNECTING` or `FAILED`**
 this node sorts the standing alarm by where it came from:
 
 | Standing | On a requested Close | Why |
 |----------|----------------------|-----|
 | `estop_sw`, `estop_latched`, `estop_hw` | **kept** | a stop is a decision, not a report; it is lowered by `rearm`, with the arm in sight. The physical button is read again from the arm on reconnecting |
-| the arm's: `ENCODER_MISMATCH`, `ENCODER_LOST`, `ENCODER_BUS`, `JOINT_LIMIT`, `HOMING_FAILED`, `TILT`, `DRIVER_FAULT`, at any severity, `DEENERGISE` included | dropped | their source is no longer connected. If the fault is still there, the arm reports it again on the next port and the watchdog mirrors it (D5). In Gazebo it does not come back: the virtual arm is restarted whole |
+| the arm's: `ENCODER_MISMATCH`, `ENCODER_LOST`, `ENCODER_BUS`, `JOINT_LIMIT`, `HOMING_FAILED`, `TILT`, `DRIVER_FAULT`, at any severity, `DEENERGISE` included | dropped | their source is disconnected. If the fault is still there, the arm reports it again on the next port and the watchdog mirrors it. In Gazebo it does not come back: the virtual arm is restarted whole |
 | the port stack's: `ALARM_OTHER` from `link_manager` (every part of the detail `link_manager: ...`) | dropped | it goes with the stack |
-| the system's: `ROUTE_INVALID`, any other `ALARM_OTHER` (`no esta corriendo`, `dejo de responder`, `sin /system_state`, an unnamed arm fault, which cannot be told apart by its number) | **kept** | its cause does not depend on the port. Also kept when a milder alarm has since overwritten cause and detail on top of a latched one (below) |
+| the system's: `ROUTE_INVALID`, any other `ALARM_OTHER` (`not running: ...`, `stopped responding: ...`, `no /system_state: nobody is authorising`, an unnamed arm fault, which cannot be told apart by its number) | **kept** | its cause does not depend on the port. Also kept when a milder alarm has since overwritten cause and detail on top of a latched one (below) |
 
 **The system mark.** One alarm slot holds whatever came last, and a milder
 alarm overwrites cause and detail even when it does not lower the severity:
-a `no esta corriendo` covered by an arm notice would read as a `TILT`, and
+a `not running` covered by an arm notice would read as a `TILT`, and
 the Close would take it. So `raise_alarm` remembers, until the next
 `clear_alarm`, whether a latching (not `NOTICE`) system alarm has been raised;
 while it is set, a Close drops nothing and a notice going away does not
@@ -97,55 +97,55 @@ withdraw it. A system `NOTICE` (an optional node that went quiet) is not
 latched: it is kept on a Close, and withdrawn like any notice.
 
 A `LINK_LOST` is not a Close: the port is still set, nothing is dropped, and
-everything shows again when the link comes back. Before E-05 a lost encoder
-outlived the Close: `1 activa(s)` in SIN PUERTO, `DESCONECTADO -> ALARM` and
-`ALARMA:7` on reconnecting, with `/active_alarms` empty. Until D17 the tilt,
-the driver and any `DEENERGISE` were kept out of prudence, and a
-`ROUTE_INVALID` was dropped. The watchdog does its half by forgetting the
-arm's last `/arm_fault` and its joints when the phase leaves CONNECTED, so
-`/active_alarms` does not carry them either.
+everything shows again when the link comes back. A requested Close takes the
+arm's alarms with it: their source is gone, and a real arm that still has the
+fault reports it again when it comes back. An arm alarm kept across a Close
+would reconnect as `DISCONNECTED -> ALARM` with `/active_alarms` empty. The
+watchdog does its half by forgetting the arm's last `/arm_fault` and its
+joints when the phase leaves CONNECTED, so `/active_alarms` does not carry
+them either.
 
 **`status_message` follows the phase**, rebuilt from `/link_state` on every
 publication, because the phase moves on without calling anything here:
 
 | Phase | `status_message` |
 |-------|------------------|
-| none received, `NO_PORT` | `sin puerto: elige uno y pulsa Abrir` |
-| `DISCONNECTING` | `detail` as it comes (`cerrando el puerto SIM`) |
-| `CONNECTING` | `conectando por X: <detail>` |
-| `LINK_LOST` | `enlace perdido por X; reintentando` |
-| `FAILED` | `sin respuesta por X: <detail>`, the reason `link_manager` gave; with `detail` empty, or when it is the ladder giving up, `sin respuesta por X; cierra el puerto y prueba otro` |
+| none received, `NO_PORT` | `no port: choose one and press Open` |
+| `DISCONNECTING` | `detail` as it comes (`closing the SIM port`) |
+| `CONNECTING` | `connecting over X: <detail>` |
+| `LINK_LOST` | `link lost over X; retrying` |
+| `FAILED` | `no answer over X: <detail>`, the reason `link_manager` gave; with `detail` empty, or when it is the ladder giving up, `no answer over X; close the port and try another` |
 
 with `X` the port (SIM, USB, WIFI) and, when the estop is latched underneath,
-the suffix `; paro enclavado, rearma al reconectar`.
+the suffix `; stop latched, rearm on reconnecting`.
 
 **Permissions are all false**, and it is said in `_permissions()` itself rather
 than left to `/link_ok`: with no watchdog running, or with
-`require_link_for_motion` off, `link_ok` reads true, and a jog asked for in SIN
-PUERTO was measured going through the gate as authorised.
+`require_link_for_motion` off, `link_ok` reads true, and a jog asked for in
+NO_PORT would go through the door as authorised.
 
 **What is refused.** `set_mode TEACH` answers `no port open` (IDLE is still
-accepted). `rearm` answers `sin enlace con el brazo: no se puede rearmar`, even
+accepted). `rearm` answers `no link to the arm: cannot rearm`, even
 with nothing latched: rearming asserts the arm is fit to move, and it cannot be
 seen. `estop` is **never** refused — stopping needs no link.
 
 **Losing the arm drops the base to IDLE.** When `/link_state` goes from
 CONNECTED to anything else, `base_mode` becomes IDLE: a teaching session does
 not survive losing the arm, just as it does not survive a stop. Coming back is
-REPOSO, and entering TEACH is a decision again.
+IDLE, and entering TEACH is a decision again.
 
-**A new session empties the tf buffer, and nothing else** (D16: one
-connection is one session). `link_manager` adds 1 to `session` in
+**A new session empties the tf buffer, and nothing else**: one
+connection is one session. `link_manager` adds 1 to `session` in
 `/link_state` every time it reaches CONNECTED; when this node sees it change
 it calls `clear()` on the tf buffer that `set_zero` looks the tip up in.
 That buffer is the only state here derived from time, and it outlives the
-port: without emptying it, a lookup right after reconnecting answered with
-the last transform of the previous session, and the zero would have been
-marked where the arm no longer was. The static transforms survive the
+port: without emptying it, a lookup right after reconnecting would answer
+with the last transform of the previous session, and the zero would be
+marked where the arm is not. The static transforms survive the
 `clear()` (tf2 keeps them in a cache that `clear()` does not empty). The stop
 latch, the base mode and the work zeros are decisions and are never emptied:
 they live here, in a node that is not restarted with the port, precisely so
-that they survive it (D6). The alarms follow their source: the arm's and the
+that they survive it. The alarms follow their source: the arm's and the
 port stack's go, only on a requested Close, and the system's stay (above).
 
 ## The end of a goal is a state, and it takes itself down
@@ -171,12 +171,12 @@ it.
 
 **The hold ends with nobody calling anything**, and that is why the change of
 mode is detected in `_publish_state()` against `_last_mode` rather than in the
-callbacks. `_en_llegada()` simply goes false on some tick, and while the
-detection lived in `_on_execution` no callback ever ran to notice: measured,
-fourteen seconds after an unreachable goal the published state was already IDLE
-with the permissions open, while `status_message` still said UNREACHABLE and the
-log never recorded the return. `barc_gui` prints that text on its detail line,
-so the window was describing an arm waiting for something long finished.
+callbacks. `_holding()` simply goes false on some tick, and no callback runs
+to notice: detected in `_on_execution`, the published state would go back to
+IDLE with the permissions open while `status_message` still said UNREACHABLE
+and the log never recorded the return. `barc_gui` prints that text on its
+detail line, so the window would describe an arm waiting for something long
+finished.
 
 Whoever changes the mode on purpose calls `_transition_explained()` first, which
 takes credit for the transition it is about to cause. Without it the same change
@@ -194,7 +194,7 @@ other does not have to change.
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/system_state` | `barc_interfaces/SystemState` | **Latched** (`TRANSIENT_LOCAL`) and republished at `publish_rate`. |
-| `/ui/event_log` | `barc_interfaces/EventLog` | State changes, estops, alarms. Already localised. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | State changes, estops, alarms, in English; `barc_translator` gives the Spanish. |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | Through `barc.heartbeat`, like every Python node in this layer. `barc_gui` is the one that only listens. |
 
 `/system_state` is latched so a node or GUI starting later gets the current
@@ -208,8 +208,8 @@ for ever if this node died, and a watchdog needs to notice that.
 | `/execution_state` | `barc_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. |
 | `/link_ok` | `std_msgs/Bool` | default (**volatile**) | See `require_link_for_motion` below. |
 | `/estop_button` | `std_msgs/Bool` | **latched** | Is the **physical** button engaged. Mirrored, never written. |
-| `/link_state` | `barc_interfaces/LinkState` | **latched** | SIN PUERTO: nobody chose a port. Published by `link_manager` on change only, so it is latched for the same reason as `/estop_button`. A change of `session` empties the tf buffer `set_zero` reads (D16). Arriving at `NO_PORT` from `DISCONNECTING` or `FAILED` drops the session's alarm (see *What survives closing the port*). |
-| `/active_alarms` | `barc_interfaces/ActiveAlarms` | **latched** | A standing `NOTICE` stays until the list says otherwise. Read only to withdraw a `NOTICE` whose cause is no longer listed; it never raises anything. |
+| `/link_state` | `barc_interfaces/LinkState` | **latched** | NO_PORT: nobody chose a port. Published by `link_manager` on change only, so it is latched for the same reason as `/estop_button`. A change of `session` empties the tf buffer `set_zero` reads. Arriving at `NO_PORT` from `DISCONNECTING` or `FAILED` drops the session's alarm (see *What survives closing the port*). |
+| `/active_alarms` | `barc_interfaces/ActiveAlarms` | **latched** | A standing `NOTICE` stays until the list says otherwise. Read only to withdraw a `NOTICE` whose cause the list does not carry; it never raises anything. |
 
 ### The two subscriptions have opposite QoS, and both are right
 
@@ -336,7 +336,7 @@ what a jog along +X means, so it belongs with the jog panel, not with a readout.
 **Motion is measured from it**, and `input_router` is where that happens. The
 numbers of a cartesian goal are written in the space that is active, and
 `_act_move` adds `work_origin` to **the axes that were actually named** —
-`[v + o if m else v for v, o, m in zip(valores, st.work_origin, mascara[:3])]`.
+`[v + o if m else v for v, o, m in zip(values, st.work_origin, mask[:3])]`.
 Adding it to the rest would turn an axis nobody mentioned into a request to
 travel to that space's zero, which is the opposite of having said nothing about
 it. `_act_home` does the same from the other end: with a relative space active,
@@ -349,16 +349,16 @@ The absolute space is not a special case in that arithmetic. Its `work_origin`
 the tip and no branch is needed for it.
 
 **A relative space with no zero refuses; it never falls back to absolute.**
-`move` answers *"el espacio de trabajo elegido no tiene cero puesto; ponlo con
-set_zero o cambia a absoluto"*, and HOME says the same naming the space. Falling
+`move` answers *"the selected work space has no zero set; set it with
+set_zero or switch to abs"*, and HOME says the same naming the space. Falling
 back would be the worst of the three available behaviours: the arm moves, it
 goes somewhere nobody asked for, and the screen shows the numbers that were
 typed.
 
 The numbers come back in the same space. `motion_controller` subtracts
 `work_origin` before it reports a goal it cannot reach, and names the space it
-subtracted — *"fuera de alcance: (...) en relativo 2 se pasa ... mm de lo que el
-brazo estira"* — so what the operator reads in the refusal is written in the
+subtracted — *"out of reach: (...) in relative 2 is ... mm beyond what the arm
+can stretch"* — so what the operator reads in the refusal is written in the
 same numbers they would have to retype to fix it.
 
 ## `mode` and `base_mode` are different questions
@@ -381,7 +381,7 @@ authorised", not "may one start this instant".
 segments of a route, before every jog increment — so the flag belonging to
 whatever holds the arm stays true. Clearing it because the arm is busy makes a
 running route withdraw its own authority at the first segment boundary and abort
-itself, which is exactly what happened when it was written the other way.
+itself.
 
 The other two go false, so the flags still say what is on offer. **Whether a
 second request of the same kind may start is settled inside
@@ -394,7 +394,7 @@ arm.** It is a lookup in `SOURCE_FOR_MODE`, so JOG, MOVE and TEACH all publish
 `SOURCE_GUI` whatever peripheral caused them, ARRIVED and UNREACHABLE fall
 through to `SOURCE_NONE`, and `SOURCE_JOY` is emitted by nobody. The real
 arbitration between the pendant and the screen exists, but it lives in
-`input_router._owner` — last active source wins and holds the arm for
+`input_router._claim` — last active source wins and holds the arm for
 `owner_hold` — because that is the only node that can see which one is being
 touched. Nothing in the workspace reads this field yet; treat it as reserved.
 
@@ -403,7 +403,7 @@ touched. Nothing in the workspace reads this field yet; treat it as reserved.
 **Wall clock**, and this node needs less of the simulator's time than anything
 else in the layer: besides not taking `/clock`, it never subscribes to
 `/joint_states` either. Where the tip is comes off the TF chain
-(`mode_manager_node.py:245-247`), on purpose — that is the same chain the
+(`_srv_set_zero`, with `lookup_transform`), on purpose — that is the same chain the
 planner uses, so the two cannot disagree — and its lookups ask for `Time()`,
 latest available, which needs no shared clock to answer. Subscribing to neither
 topic is why it sits at the bottom of the cost table in
@@ -411,7 +411,7 @@ topic is why it sits at the bottom of the cost table in
 measurement live.
 
 The arrival hold uses `time.monotonic()` and not the ROS clock even so
-(`_reloj()`), because it measures **how long a sign has been on a screen**, not
+(`_now()`), because it measures **how long a sign has been on a screen**, not
 how much simulated time has passed — under `use_sim_time` those are two
 different quantities, and a paused simulator would freeze the sign.
 
@@ -421,12 +421,12 @@ different quantities, and a paused simulator would freeze the sign.
 `colcon test --packages-select mode_manager`. It constructs the node and looks
 at the subscriptions it built, so nothing else has to be running.
 
-`test/test_alarma_sesion.py` pins what a Close does to the alarm and that a
+`test/test_session_alarms.py` pins what a Close does to the alarm and that a
 `NOTICE` is not latched, by calling the callbacks by hand with the
 `/link_state` and `/active_alarms` messages a real session sends: a Close
 drops every arm alarm (`ENCODER_*`, `HOMING_FAILED`, a `TILT`, a
 `DRIVER_FAULT`, a `DEENERGISE`) and keeps a stop, which reconnects as ESTOP;
-a Close keeps the system's (`no esta corriendo`, `dejo de responder`,
+a Close keeps the system's (`not running`, `stopped responding`,
 `ROUTE_INVALID`), also when an arm notice has covered one, and
 `clear_alarm` lowers that mark; a `LINK_LOST` drops nothing; a `NOTICE` goes
 when the list stops carrying it -- a tilt raised as notice too -- and a
@@ -435,8 +435,8 @@ domain as the QoS test.
 
 `setup.py` carries `extras_require={"test": ["pytest"]}`, and **that line is
 load-bearing**: without it colcon falls back to the `setup.py test` runner,
-which never looks in `test/` and reports zero tests without failing. That is how
-this test went unexecuted the first time with nothing saying so.
+which never looks in `test/` and reports zero tests without failing, so a test
+can go unexecuted with nothing saying so.
 
 ## The rules, and why
 
@@ -469,8 +469,8 @@ latch stays, and the arm waits for a deliberate reset.
 **`rearm` is the only thing that lowers the latch**, and there is exactly one
 latch, not one per source. With the button still down it refuses — clearing
 `estop_sw` on the way out, so the software half is not left standing when it is
-not what is holding the arm — and says where to go: *"el paro fisico sigue
-activo: libera el boton de emergencia en el brazo"*. A screen that could clear a
+not what is holding the arm — and says where to go: *"the physical stop is
+still engaged: release the emergency button on the arm"*. A screen that could clear a
 physical latch would report a ready machine with the mushroom pressed, which is
 the one failure this whole arrangement exists to prevent.
 
@@ -479,19 +479,19 @@ before an operator is standing there wondering. A **blocking** alarm sends the
 caller to `clear_alarm` instead — a `NOTICE` does not, because a severity that
 restricts nothing must not restrict this either. And a link that forbids motion
 forbids rearming: with `require_link_for_motion` on and no `system_watchdog`
-publishing, `rearm` answers *"no se puede rearmar: no link report yet..."*, which
+publishing, `rearm` answers *"cannot rearm: no link report yet..."*, which
 is a missing node and not a hardware fault, and the message says so.
 
 **The task at the arm is identical either way** — de-energise and stop — and
 only the propagation differs:
 
 ```
-fisico    boton --> firmware                    (sin ROS)
-                    firmware --> watchdog --> mode_manager: enclava
+physical  button --> firmware                   (no ROS)
+                     firmware --> watchdog --> mode_manager: latches
 
-virtual   intent --> mode_manager: enclava
+virtual   intent --> mode_manager: latches
                      --> watchdog --> firmware
-                     firmware --> watchdog --> mode_manager: confirma
+                     firmware --> watchdog --> mode_manager: confirms
 ```
 
 So **the fast path never passes through ROS, and the ROS path never has to be
@@ -582,18 +582,17 @@ that the alarm state means nothing in particular.
 
 **A `NOTICE` is not latched either.** It is shown for as long as
 `/active_alarms` carries its cause, and withdrawn on its own when the watchdog
-stops listing it, with a line `aviso retirado, su causa ya no esta (...)` in
+stops listing it, with a line `notice withdrawn, its cause is gone (...)` in
 the log and `base_mode` untouched. There is nothing to acknowledge in
-something that blocked nothing, and latching it left `alarm_cause` standing
-with severity *aviso* until somebody called `clear_alarm` — after every
-`move_group` restart, `link_manager: move_group se cerró, relanzando` for the
-rest of the session (the residue of E-06). `HALT`, `BLOCK` and `DEENERGISE`
-stay latched until `clear_alarm`, as above: the condition going away is not
-the operator having seen it. A tilt raised as `NOTICE` is withdrawn like any
-other notice (until D17 the safety causes were latched at any severity). What
-a notice cannot withdraw is a latched system alarm it has covered: when it
-repeats the cause (`link_manager`'s `ALARM_OTHER` on top of a `dejo de
-responder`) the severity reads `NOTICE`, and the system mark keeps the dead
+something that blocked nothing, and latched it would leave `alarm_cause`
+standing with severity `NOTICE` until somebody called `clear_alarm` -- after
+every `move_group` restart, `link_manager: move_group closed, relaunching`
+for the rest of the session. `HALT`, `BLOCK` and `DEENERGISE` stay latched
+until `clear_alarm`, as above: the condition going away is not the operator
+having seen it. A tilt raised as `NOTICE` is withdrawn like any other notice.
+What a notice cannot withdraw is a latched system alarm it has covered: when
+it repeats the cause (`link_manager`'s `ALARM_OTHER` on top of a `stopped
+responding`) the severity reads `NOTICE`, and the system mark keeps the dead
 node's alarm standing.
 
 ## If you are extending this
@@ -612,7 +611,7 @@ constant and a `MODE_NAMES` entry, decide its place in the precedence chain of
 `_mode()`, and give it a branch in `_permissions()`. Do not add logging for it
 anywhere but `_publish_state()`: a state whose end nobody calls is only visible
 by comparing against `_last_mode` on the tick, and putting the detection in a
-callback is exactly the bug the arrival hold used to have.
+callback misses the moment the hold runs out.
 
 **To add an alarm cause**: add the constant to `SystemState.msg`, a label to
 `ALARM_NAMES` and a remedy to `ALARM_ACTIONS`. Detection belongs in

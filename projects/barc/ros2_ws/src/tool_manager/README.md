@@ -34,11 +34,11 @@ much the arm can carry. Changing tools changes both.
 `launch_barc.sh` starts this node with `fitted_tool:=ar4_gripper` unless
 you pass `--no-tool`, so on a normal start a bare flange is something
 you ask for rather than what you get. `restart_app.sh` runs the same command,
-but only for a `tool_manager` that was already up: it notes what was running
-before it kills anything and puts back exactly that (`restart_app.sh:46` and
-`:80`). Restarting the application layer therefore gives you the tool you had,
-not the tool the launcher would have fitted — if you started without one, you
-still have none afterwards.
+but only for a `tool_manager` that was already up: before it kills anything it
+reads the tool on `/tool_state` (`read_tool` in `nodes_common.sh`) and puts
+back exactly that (`HAD_TOOL`, `TOOL`). Restarting the application layer
+therefore gives you the tool you had, not the tool the launcher would have
+fitted — if you had none, you still have none afterwards.
 
 ## Where the library lives
 
@@ -49,9 +49,9 @@ the routes in the project's out-of-git external tree — the one
 same answer `route_manager` gets for its routes and for the same reason: one
 derivation, in `barc.paths`, so the two cannot drift apart.
 
-Run bare, with no parameter, the node falls back to `$ARM_TOOL_LIBRARY` and then
-to the literal `~/tesis_robotic_arm/robotic_arm_external/barc/tools.yaml`,
-which is only correct on a machine laid out that way.
+Run bare, the node falls back to `$ARM_TOOL_LIBRARY` and then to the external
+tree derived by `barc.paths`, the same derivation every node uses
+(`_resolve_library`, through `barc.paths.resolve()`).
 
 A **starter library is written on first run** if the file is not there, parent
 directories included, and the log says where it went:
@@ -102,28 +102,26 @@ its reading publishes on its own topic.
 ## The TCP is a static transform, sent again when the tool changes
 
 `end_efector -> tcp` goes out on `/tf_static` **once at startup and once per
-change of tool** — every fit, every removal — and at no other time (D16 in the
-link protocol note). Static transforms hold for all time, so the stamp does not
-matter, and `/tf_static` is latched, so anyone who starts listening later gets
-the current TCP without waiting for anything.
+change of tool** — every fit, every removal — and at no other time. Static
+transforms hold for all time, so the stamp does not matter, and `/tf_static`
+is latched, so anyone who starts listening later gets the current TCP without
+waiting for anything.
 
-It used to be a dynamic transform on a 20 Hz timer stamped with this node's
-clock, and that was the fault: this node changes clock on every connection
-(`link_manager` restarts it with the port's clock), so every buffer that
-outlived the change — `move_group`, RViz, the GUI — held `tcp` on two timelines.
-The result was `TF_OLD_DATA` for `tcp` for the whole session, about 160 log
-lines a second, and a `tcp` frame the planner and RViz placed wrong (E-07 of
-the selector audit).
+Static, not a 20 Hz dynamic transform, because this node changes clock on
+every connection (`link_manager` restarts it with the port's clock): a dynamic
+`tcp` would sit on two timelines in every buffer that outlives the change
+(`move_group`, RViz, the GUI) and come out as `TF_OLD_DATA` and a misplaced
+`tcp`.
 
-The timer was there because a static TCP "never moved when the tool changed".
-**That was not tf2**, which replaces a static transform with the next one for
-the same child. It is rclpy's `StaticTransformBroadcaster` in Jazzy: it only
-appends a `child_frame_id` it has not seen before and otherwise republishes the
-**first** message it got for that child, so sending a new `TransformStamped`
-for `tcp` changes nothing. The node therefore keeps one message for its whole
-life and rewrites it in place before each send; the broadcaster holds that same
-object, so what it republishes is always the tool fitted now. Build a fresh
-message per send and you are back to a TCP that never moves.
+A static TCP does move when the tool changes, with one care. tf2 replaces a
+static transform with the next one for the same child, but rclpy's
+`StaticTransformBroadcaster` in Jazzy only appends a `child_frame_id` it has
+not seen before and otherwise republishes the **first** message it got for
+that child, so sending a new `TransformStamped` for `tcp` changes nothing. The
+node therefore keeps one message for its whole life and rewrites it in place
+before each send (`_publish_tcp`); the broadcaster holds that same object, so
+what it republishes is always the tool fitted at that moment. Build a fresh
+message per send and the TCP never moves.
 
 Going through TF rather than baking the tool into the URDF is what makes it
 swappable at runtime: jogging in the tool frame and tool-relative goals both
@@ -135,33 +133,32 @@ and nothing downstream has to special-case a bare arm.
 
 This node runs on the port's clock: it is one of the two nodes `link_manager`
 restarts after connecting (`restart_clock_nodes.sh`), simulated time for SIM
-and wall time otherwise. What still reads that clock here is the simulated
-driver — `wait_for_completion` sleeps the action's `duration` on it — and the
-stamps of `/tool_state` and `/ui/event_log`.
+and wall time otherwise. What reads that clock here is the simulated driver
+— a `command` with `wait_for_completion` sleeps the action's `duration` on it
+— and the stamps of `/tool_state` and `/ui/event_log`.
 
-**The TCP no longer does.** While it went out on `/tf` it had to share a
-timeline with `robot_state_publisher`, because a lookup of `base_link -> tcp`
-composes those links with this one and TF cares that the stamps line up. On the
-wrong clock the chain stopped resolving:
+**The TCP does not.** A dynamic transform would have to share a timeline with
+`robot_state_publisher`, because a lookup of `base_link -> tcp` composes those
+links with this one and TF cares that the stamps line up. On the wrong clock
+the chain stops resolving:
 
 ```
 Lookup would require extrapolation into the past. Requested time 453.784000
 but the earliest data is at time 1788225129.767125
 ```
 
-and on a clock that changed under a running buffer it went stale instead (see
-above). A static transform holds for all time, so neither can happen to `tcp`
-now. The rule that stays: **a node here that publishes a dynamic transform
-inherits the port's clock for it**; a static one does not.
+and on a clock that changes under a running buffer it goes stale instead (see
+above). A static transform holds for all time, so neither can happen to
+`tcp`. The rule: **a node here that publishes a dynamic transform inherits the
+port's clock for it**; a static one does not.
 
-**Nothing in the system asks for `tcp` by name today.** `mode_manager` and
-`barc_gui` declare a `tcp_frame` parameter that still defaults to
-`end_efector`, and `mode_manager`'s `available_frames` — the list the
-operator's reference frame toggles through — is `base_link` and `end_efector`.
-So the frame this node adds is the one the design is built on and the one
-nothing has switched over to yet: a tool-frame jog, a route point with
-`work_frame: tcp`, `tcp` added to `available_frames`. The check is one command
-against a running simulator:
+**Nothing in the system asks for `tcp` by name.** `mode_manager` and
+`barc_gui` declare a `tcp_frame` parameter that defaults to `end_efector`, and
+`mode_manager`'s `available_frames` — the list the operator's reference frame
+toggles through — is `base_link` and `end_efector`. So the frame this node
+adds is the one the design is built on and the one nothing uses yet: a
+tool-frame jog, a route point with `work_frame: tcp`, `tcp` added to
+`available_frames`. The check is one command against a running simulator:
 
 ```
 ros2 run tf2_ros tf2_echo base_link tcp

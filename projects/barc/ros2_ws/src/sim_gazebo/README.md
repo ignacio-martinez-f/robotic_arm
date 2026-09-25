@@ -17,8 +17,8 @@ its own encoder/ESP32 hardware layer and no physics engine.
 - `config/gui.config` — camera and panels of the Gazebo window.
 - `launch/gazebo.launch.py` — Gazebo, the arm and the controllers, nothing else.
 - `launch/sim_moveit.launch.py` — the above **plus** MoveIt2 `move_group` and
-  RViz with the MotionPlanning plugin. This is the entry point everything else
-  starts from, `scripts/barc/launch_barc.sh` included.
+  RViz with the MotionPlanning plugin. This is what `scripts/barc/sim_stack.sh`
+  starts when `link_manager` opens the SIM port.
 
 ## Run
 
@@ -31,7 +31,7 @@ ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
      gz_args:="-s -r -v1" world:=my_world.sdf                     # another world
 ```
 The world is its own argument, `world` (default `arm_world.sdf`), appended by
-`gazebo.launch.py` after `gz_args`; `gz_args` no longer names it. A bare name
+`gazebo.launch.py` after `gz_args`; `gz_args` does not name it. A bare name
 is looked up in this package's `worlds/` and then in
 `robotic_arm_external/barc/worlds/`, the operator's own worlds out of git,
 which the launch file creates if it is missing.
@@ -45,12 +45,13 @@ The simulated clock starts where `initial_sim_time` says (seconds, default
 `0`, which is Gazebo's own start); `gazebo.launch.py` adds it to `gz_args` as
 `--initial-sim-time`, and `sim_moveit.launch.py` hands it down like `world`.
 `sim_stack.sh up` passes the wall time of that moment (`date +%s`), with and
-without the window (D16 of the protocol note): the nodes that outlive the port
-— the GUI, mode_manager — keep tf buffers across connections, and a clock that
-started again from zero stamped every new transform as older than the last
-one they held, so tf2 threw them away and the arm froze in the previous pose.
-Started from the wall time, each Gazebo stamps later than the one before, and
-simulated and wall time stay together apart from the real-time factor's drift.
+without the window, so each Gazebo stamps later than the last and no buffer
+that outlives the port sees time go backwards. The nodes that outlive the
+port — the GUI, mode_manager — keep tf buffers across connections, and a
+clock that started again from zero would stamp every new transform as older
+than the last one they held: tf2 would throw them away and the arm would
+freeze in the previous pose. Simulated and wall time stay together apart from
+the real-time factor's drift.
 ```
 ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false \
      gz_args:="-s -r -v1" initial_sim_time:=$(date +%s)          # as sim_stack.sh
@@ -113,12 +114,12 @@ behind the door, and the door's own interface, are in
 
 `sim_moveit.launch.py` declares an argument called `rviz` and includes
 `gazebo.launch.py`. An included launch file inherits the parent's launch
-configurations, so while this file's argument was also called `rviz`, asking
-the parent for RViz reached the child as well and opened a second identical
+configurations, so if this file's argument were also called `rviz`, asking the
+parent for RViz would reach the child as well and open a second identical
 window.
 
-**Do not rename it back**, and be careful copying the old spelling out of an
-older note: `ros2 launch` accepts an argument that no launch file declares. It
+**Do not rename it to `rviz`**, and be careful with that spelling for
+`gazebo.launch.py`: `ros2 launch` accepts an argument that no launch file declares. It
 does not warn, it does not fail, it ignores it and exits 0. So
 `gazebo.launch.py rviz:=true` starts Gazebo without RViz and reports success —
 which reads as a broken RViz rather than a wrong argument.
@@ -131,7 +132,7 @@ ros2 launch sim_gazebo gazebo.launch.py --show-args
 
 `gz_rviz` also appears in `sim_moveit.launch.py --show-args`, because launch
 introspects the include. Passing it there still opens that second window. The
-rename did not remove the possibility; it removed the accident.
+distinct name does not remove the possibility; it removes the accident.
 
 ## Numbers that are decisions, not defaults
 

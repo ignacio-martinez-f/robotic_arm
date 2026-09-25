@@ -6,8 +6,9 @@ moves. Nothing else in the system knows any of it.
 
 ## Why it is its own node
 
-This used to live inside `input_router`, which made the pad a **resident** and
-the GUI a **visitor** — and the next peripheral would have had to pick which of
+A separate node, not part of `input_router`, so the pad is a peer with no
+privilege a GUI lacks. Inside `input_router` the pad would be a **resident**
+and the GUI a **visitor** — and the next peripheral would have to pick which of
 the two to imitate.
 
 There is no reason a pad should sit closer to the system than a screen does.
@@ -253,7 +254,7 @@ shows the change without being told.
 **`space_next` also reaches the two frozen curvilinear spaces.** `SPACES` is
 cartesian → joint → cylindrical → spherical, and `motion_controller` refuses a
 step in either curvilinear one —
-`no se pudo calcular el jog (las coordenadas curvilineas estan congeladas)` on
+`could not work out the jog (curvilinear coordinates are frozen)` on
 the event log — so one press past joint leaves the sticks moving nothing.
 
 ### Binding something else

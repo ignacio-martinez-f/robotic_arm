@@ -1,4 +1,4 @@
-# Simulator architecture
+# BARC architecture
 
 Every package README explains its own node. This is the page that explains how
 they add up: which processes exist, what each channel between them carries, and
@@ -10,6 +10,7 @@ which of the decisions below are load-bearing rather than habit.
 +---------------------------------------------------------------------------+
 | APPLICATION   mode_manager   motion_controller   input_router              |
 |               route_manager  tool_manager        system_watchdog           |
+|               link_manager   (opens and closes the port below)             |
 |               peripherals:   barc_gui   gamepad_driver   barc_translator    |
 +----------------------------------|----------------------------------------+
     /move_action   /sequence_move_group   /compute_ik
@@ -31,6 +32,11 @@ which of the decisions below are load-bearing rather than habit.
                     (back up to both layers above)
 ```
 
+The two lower layers are the **SIM port's stack**. They are not started by the
+launcher: `link_manager` raises them with `scripts/barc/sim_stack.sh` when the
+simulator port is opened, and lowers them when it is closed. The application
+layer comes up first, on the wall clock, with no port.
+
 The bottom layer is the one that is not real, and the whole design exists to
 keep it that way. From `sim_gazebo/urdf/arm.ros2_control.xacro`:
 
@@ -47,15 +53,16 @@ The model is layered the same way. `sim_gazebo/urdf/arm.gazebo.xacro` includes
 paint job. And `ros2_ws/src/arm_description` holds the same model the real arm
 and the MATLAB sizing study use, not a copy of it.
 
-## Who authorises, who moves, who is the door
+## Who authorises, who moves, who is the door, who owns the port
 
 | | |
 |---|---|
 | **`mode_manager` authorises, and never commands** | It publishes `/system_state`: what is allowed right now. It has no publisher and no client that can cause motion. |
 | **`motion_controller` is the only node that moves the arm** | It is the only holder of a `FollowJointTrajectory`, `MoveGroup` or `MoveGroupSequence` client anywhere in the workspace. |
-| **`input_router` is the only door an operator command comes through** | The only client a peripheral holds that can reach the system is `TriggerAction` on `/input_router/ui_action`. Neither the GUI nor the pad knows `mode_manager` or `motion_controller` exists. |
+| **`input_router` is the only door an operator command comes through** | The only client a peripheral holds that can reach the system is `TriggerAction` on `input_router/ui_action`. Neither the GUI nor the pad knows `mode_manager` or `motion_controller` exists. |
+| **`link_manager` is the only node that opens and closes a port** | It publishes `/link_state` and runs the port's stack script. It watches the stack's processes and never talks to `move_group`. |
 
-Each row is one grep, run from `projects/barc/ros2_ws/src`:
+The first three rows are one grep each, run from `projects/barc/ros2_ws/src`:
 
 ```sh
 # row 1: no output. mode_manager holds no client of any kind.
@@ -86,12 +93,12 @@ ros2 service call /input_router/ui_action barc_interfaces/srv/TriggerAction \
 ```
 
 The whole vocabulary, and what to read to learn whether the arm actually got
-there, is in the simulator README under *Commanding it with no screen*.
+there, is in the BARC README under *Commanding it with no screen*.
 
 ```
    barc_gui ----.                          Neither peripheral can reach
                 |  TriggerAction           mode_manager or motion_controller.
-   gamepad_ ----+--> /input_router/ui_action
+   gamepad_ ----+--> input_router/ui_action
    driver  |
            `--- JogStep on /gamepad_driver/jog
                      |
@@ -100,9 +107,10 @@ there, is in the simulator README under *Commanding it with no screen*.
              |  input_router  |   THE ONLY DOOR
              +----------------+
                |      |      |
-   16 service  |      |      |  /jog_step  (validated against the URDF limits
+   19 service  |      |      |  /jog_step  (validated against the URDF limits
    clients <---+      |      |              it read from /robot_description)
-                      |      +--------------------------.
+   (mode_manager,     |      +--------------------------.
+    link_manager...)  |                                 |
       MoveToPosition  |                                 |
       ExecuteRoute    v                                 v
               +----------------------------------------------+
@@ -114,40 +122,41 @@ there, is in the simulator README under *Commanding it with no screen*.
                 |   | Sequence  +---------------+  +--------------+
                 v   |           | route_manager |  | tool_manager |
       +--------------+          +---------------+  +--------------+
-      | mode_manager |                                    |
-      |  AUTHORISES  |                                    v
-      +--------------+                              /tf   (the tcp frame)
+      | mode_manager |  <-- /link_state --  link_manager       |
+      |  AUTHORISES  |                      (the port)         v
+      +--------------+                              /tf_static  (the tcp frame)
              |
              |  /system_state, latched
              v
       read by motion_controller, input_router, gamepad_driver,
-      system_watchdog and the GUI.  Nobody is COMMANDED by it.
+      system_watchdog, link_manager and the GUI.  Nobody is COMMANDED by it.
 ```
 
 ## The nodes
 
 | Node | Package | Role | Brought up by default |
 |---|---|---|---|
-| `mode_manager` | `mode_manager` | Publishes `/system_state`. Owns the estop latch, the alarm state, the reference frame and the work origins. | yes (core) |
-| `motion_controller` | `motion_controller` | Turns an authorised request into motion. Serves `move_to_position` and `execute_route`. | yes (core) |
-| `input_router` | `input_router` | The door. Validates, arbitrates between peripherals, and calls everything else. | yes (core) |
+| `mode_manager` | `mode_manager` | Publishes `/system_state`. Owns the estop latch, the alarm state, the reference frame and the work origins; derives `NO_PORT` and `DISCONNECTED` from `/link_state`. | yes (core) |
+| `system_watchdog` | `system_watchdog` | Judges symptoms into alarms. The only node that talks to the arm about safety, and the only publisher of `/link_ok`. | yes, second |
+| `link_manager` | `link_manager` | Owns the port: publishes `/link_state` (latched), opens and closes the port's stack (`sim_stack.sh`), restarts the clock nodes on the port's clock, and walks the reconnection ladder. | yes (core) |
+| `tool_manager` | `tool_manager` | The tool library, the tool actions, and the `tcp` frame on `/tf_static`. | yes (`--no-tool` to skip) |
 | `route_manager` | `route_manager` | Stores and serves taught routes. Never moves anything. | yes (`--no-routes` to skip) |
-| `tool_manager` | `tool_manager` | The tool library, the tool actions, and the `tcp` frame on `/tf`. | yes (`--no-tool` to skip) |
-| `system_watchdog` | `system_watchdog` | Judges symptoms into alarms. The only node that talks to the arm about safety. | yes, and last |
-| `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_vista` for the 3D view. | on request |
+| `input_router` | `input_router` | The door. Validates, arbitrates between peripherals, and calls everything else. | yes (core) |
+| `motion_controller` | `motion_controller` | Turns an authorised request into motion. Serves `move_to_position` and `execute_route`. | yes (core) |
 | `gamepad_driver` | `gamepad_driver` | The pad, plus its `joy_node`. | on request |
 | `barc_translator` | `barc_translator` | Translates other nodes' strings for whoever displays them. | with a GUI |
+| `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_vista` for the 3D view. | on request |
 
-Nine rows above; fifteen packages in `ros2_ws/src`. The other five build nothing
-that runs, which is why they are not in the table — and why counting packages
-and expecting processes is the first way to get lost here. Two of them are
-shared code — `barc`, which holds the two answers every node has to reach
-identically (the heartbeat, and where the out-of-git external tree is:
-`barc/barc/paths.py`, imported as `barc.paths`), and
-`barc_interfaces`, the message vocabulary the rest is written in. Three are
-resources with no Python or C++ at all: `arm_description` (the model),
-`sim_gazebo` (`urdf/`, `worlds/`, `config/`,
-`launch/`) and `arm_moveit_config` (the planning model).
+Ten rows above; fifteen packages in `ros2_ws/src`. The other five build nothing
+that runs on its own, which is why they are not in the table — and why counting
+packages and expecting processes is the first way to get lost here. Two of them
+are shared code — `barc`, which holds what every node has to do identically
+(the heartbeat, the event log line, the latched QoS, where the repo and the
+out-of-git external tree are, the rotation convention), and `barc_interfaces`,
+the message vocabulary the rest is written in. Three are resources with no
+Python or C++ at all: `arm_description` (the model), `sim_gazebo` (`urdf/`,
+`worlds/`, `config/`, `launch/`) and `arm_moveit_config` (the planning model).
+The last two are what the SIM port's stack is made of.
 
 `system_watchdog` treats `route_manager`, `tool_manager` and `gamepad_driver` as
 optional: absent, they raise nothing. **Optional buys silence about never
@@ -158,41 +167,42 @@ crash, and is still reported.
 
 QoS is the ROS default (VOLATILE, `depth` as shown) unless the row says
 LATCHED, which throughout this system means exactly
-`KeepLast(1) + RELIABLE + TRANSIENT_LOCAL`.
+`KeepLast(1) + RELIABLE + TRANSIENT_LOCAL` (`barc.qos.LATCHED`).
 
 | Topic | Type | Published by | Read by | QoS | For |
 |---|---|---|---|---|---|
-| `/system_state` | `barc_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `barc_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
+| `/system_state` | `barc_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `link_manager`, `barc_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
+| `/link_state` | `barc_interfaces/LinkState` | `link_manager` | `mode_manager`, `system_watchdog`, `barc_gui` | **LATCHED** | The port, its phase and session, and what each port offers; on change only. |
 | `/execution_state` | `barc_interfaces/ExecutionState` | `motion_controller` | `mode_manager` | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. |
 | `/jog_step` | `barc_interfaces/JogStep` | `input_router` | `motion_controller` | 10 | One increment, already checked against the joint limits. |
 | `/gamepad_driver/jog` | `barc_interfaces/JogStep` | `gamepad_driver` | `input_router` | 10 | The pad's raw increment, before validation. |
-| `/input_router/ui_jog` | `barc_interfaces/JogStep` | nobody today | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. The GUI jogs through the door service instead, so nothing publishes here. |
+| `/input_router/ui_jog` | `barc_interfaces/JogStep` | nobody | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. The GUI jogs through the door service instead, so nothing publishes here; it is reserved. |
 | `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster` (Gazebo) | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui` | 10 | Where the joints are. Also the simulator's stand-in for "the arm is reachable". |
 | `/robot_description` | `std_msgs/String` | `robot_state_publisher` | `motion_controller`, `input_router`, `barc_gui`'s RViz view | **LATCHED** | The model. Joint limits and joint AXES are read from here rather than copied into parameters, so they cannot go stale behind the planner. |
-| `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher`, and `tool_manager` for `tcp` | `motion_controller`, `mode_manager`, `barc_gui` | tf2's own | The live TCP pose, and the frames a jog can be expressed in. |
-| `/clock` | `rosgraph_msgs/Clock` | `ros_gz_bridge` | every node with `use_sim_time` | 10 | Simulated time. See "The two clocks". |
-| `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — all nine — via `barc.heartbeat`; not `barc_gui` | `system_watchdog`, `barc_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
-| `/ui/event_log` | `barc_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver` | `barc_gui` | 20 pub / 50 sub | One line for the operator's log pane, already localised by whoever emitted it. |
-| `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken. |
-| `/estop_button` | `std_msgs/Bool` | `system_watchdog` here; the firmware bridge on the real arm | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below — this is the one that bit. |
-| `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager` | 10, VOLATILE **on purpose** | The arm is reachable — here, that `/joint_states` is arriving. Published on every check whether or not it changed, so there is nothing to retain. |
+| `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher`; `tool_manager` for `tcp`, on `/tf_static` | `motion_controller`, `mode_manager`, `barc_gui` | tf2's own | The live TCP pose, and the frames a jog can be expressed in. |
+| `/clock` | `rosgraph_msgs/Clock` | `ros_gz_bridge` | every node with `use_sim_time`; `link_manager` only while the clock restart waits for it | 10 | Simulated time. See "The two clocks". |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — all nine — via `barc.heartbeat`; not `barc_gui` | `system_watchdog`, `link_manager`, `barc_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver`, `link_manager`, `barc_translator` (its start-up line) | `barc_gui` | 20 pub / 50 sub | One line for the operator's log pane, in English; the GUI asks `barc_translator` for the Spanish. |
+| `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui`, `mode_manager` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken; `mode_manager` reads it only to withdraw a `NOTICE` whose cause is gone. |
+| `/estop_button` | `std_msgs/Bool` | `system_watchdog` here; the firmware bridge on the real arm | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below. |
+| `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager`, `link_manager` | 10, VOLATILE **on purpose** | The arm is reachable — here, that `/joint_states` is arriving. Published on every check whether or not it changed, so there is nothing to retain. |
 | `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only while `simulated_arm_faults` is true; the firmware on the real arm | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
-| `/route_catalogue` | `barc_interfaces/RouteCatalogue` | `route_manager` | **nobody today** | **LATCHED** | The route list. |
-| `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | **nobody today** | **LATCHED** | Where the running route is, for observers that did not start it. |
-| `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | **nobody today** | **LATCHED** | What tool is fitted and whether it is busy. |
-| `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | **nobody today** | **LATCHED** | What each control on the pad does in the current profile. |
+| `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back) | **LATCHED** | What tool is fitted and whether it is busy. |
+| `/route_catalogue` | `barc_interfaces/RouteCatalogue` | `route_manager` | **nobody** | **LATCHED** | The route list. |
+| `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | **nobody** | **LATCHED** | Where the running route is, for observers that did not start it. |
+| `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | **nobody** | **LATCHED** | What each control on the pad does in the current profile. |
 | `/joy` | `sensor_msgs/Joy` | `joy_node` | `gamepad_driver` | 10 | The raw pad. `joy`, never `joy_linux`: `joy_linux` does not reconnect over Bluetooth. |
 
 `barc_gui` never appears in a "Published by" column above, and that is not an
 omission: `grep -rn create_publisher barc_gui/` returns nothing. It subscribes,
 and everything it does it does through a service call. The heartbeat goes with
 the rest: the watchdog never hears from the interface. That is quiet rather than
-noisy because a node with no beat on record and not in `core_nodes` is skipped
-(`system_watchdog_node.py:490-491`), and `launch_barc.sh` does list
-`barc_gui` in `optional_nodes` when it is up — it is one of the names in
-`NODOS_OPC`. A GUI that was never opened and a GUI that was closed therefore
-look the same from the watchdog's seat, which is the right answer for a screen
-and would be the wrong one for anything that moves.
+noisy because an optional node with no beat on record is skipped
+(`_check_nodes` in `system_watchdog_node.py`), and `launch_barc.sh` does list
+`barc_gui` in `optional_nodes` when it is asked for — it is one of the names in
+`OPTIONAL_NODES`. A GUI that was never opened and a GUI that was closed
+therefore look the same from the watchdog's seat, which is the right answer for
+a screen and would be the wrong one for anything that moves.
 
 ## Services
 
@@ -209,9 +219,12 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/set_zero` | `SetZero` | `mode_manager` | `input_router` | Mark the active work origin where the tip IS, read from TF. Per-axis. |
 | `/mode_manager/clear_zero` | `Trigger` | `mode_manager` | `input_router` | Unmark it. |
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
-| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down. |
+| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. |
 | `/mode_manager/clear_alarm` | `Trigger` | `mode_manager` | `input_router` | Clear a detected fault. Whatever detected it raises it again on the next check. |
 | `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other eight all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
+| `/link_manager/set_port` | `SetPort` | `link_manager` | `input_router` (`connect`) | Open a port with an option (for SIM, the world). Only from `NO_PORT`. |
+| `/link_manager/disconnect` | `Trigger` | `link_manager` | `input_router` (`disconnect`) | Close the port. Refused while the arm is moving, except in `LINK_LOST` and `FAILED`. |
+| `/link_manager/rescan` | `SetPort` | `link_manager` | `input_router` (`rescan`) | Look again at what a port offers: the worlds folder, the serial devices, the arms on the network. |
 | `/motion_controller/set_playback` | `SetPlayback` | `motion_controller` | `input_router` | Play / pause / stop the running route. STOP here is an operating decision, not an estop. |
 | `/route_manager/save_waypoint` | `SaveWaypoint` | `route_manager` | `input_router` | Teach the current position. |
 | `/route_manager/load_route` | `LoadRoute` | `route_manager` | `motion_controller` | Fetch a route's points, at the moment of running it. |
@@ -221,7 +234,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/tool_manager/command` | `ToolCommand` | `tool_manager` | `input_router`, `motion_controller` | Act on the fitted tool. `motion_controller` calls it between route segments, with the arm already still. |
 | `/tool_manager/set_tool` | `SetTool` | `tool_manager` | `input_router` | Fit or remove a tool. Changes the `tcp` frame. |
 | `/barc_translator/translate` | `Translate` | `barc_translator` | `barc_gui` | Translate a string for display. Without it a GUI shows the original text and nothing else breaks, which is why it is launched without being waited for. |
-| `/system_watchdog/expect_restart` | `Trigger` | `system_watchdog` | `restart_app.sh` | "I am about to kill nodes on purpose." Called BEFORE the kill, so the cure for an alarm does not raise one. |
+| `/system_watchdog/expect_restart` | `Trigger` | `system_watchdog` | `restart_app.sh`, `restart_clock_nodes.sh`, `link_manager` | "I am about to kill nodes on purpose." Called BEFORE the kill, so the cure for an alarm does not raise one. |
 | `/system_watchdog/simulate_estop_button` | `SetBool` | `system_watchdog` | `input_router` | Press or release the mushroom that the simulator does not have. Exists only while `simulated_estop_button` is true, which is false on real hardware. |
 | `/system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog` | by hand (`ros2 service call`) | Make the arm report a fault, to exercise the whole path. Simulator only. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | `move_group` | `motion_controller` | Poses become joint values — for goals, and for every cartesian jog step. |
@@ -237,14 +250,19 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/arm_controller/follow_joint_trajectory` | `control_msgs/FollowJointTrajectory` | `ros2_control` JTC, inside Gazebo | `motion_controller`, `move_group` | The one call that is identical in simulation and on the real arm. |
 
 `move_to_position` and `execute_route` are written **without a leading slash on
-both sides** — server and client. In the default namespace they are still
+both sides** — server and client. In the default namespace they are
 `/move_to_position` and `/execute_route`, but relative names mean the two sides
-travel together the day the simulator is launched inside a namespace. Absolute,
-the servers would move under the namespace and the clients would stay at the
-root: nothing raises, and the symptom is actions that never answer.
+travel together the day the application layer is launched inside a namespace.
+Absolute, the servers would move under the namespace and the clients would stay
+at the root: nothing raises, and the symptom is actions that never answer.
 
-The sixteen SERVICE clients in `input_router` are still absolute. That is known
-and marked in the code as undecided, not overlooked.
+The service clients in `input_router` are relative too, so the whole layer
+moves together under a namespace. So are the other clients of the layer's own
+services (`motion_controller`'s `route_manager/load_route` and
+`tool_manager/command`, `system_watchdog`'s `mode_manager/raise_alarm`,
+`link_manager`'s `system_watchdog/expect_restart`, the peripherals' door).
+What stays absolute is MoveIt's (`/move_action`, `/sequence_move_group`,
+`/compute_ik`): the planner is part of the port's stack, not of the layer.
 
 Two paths reach the arm on purpose. A destination goes through `move_group`:
 free planning, collision aware, seconds of work. A jog step does not — half a
@@ -254,10 +272,11 @@ and go **straight to `/arm_controller/follow_joint_trajectory`**.
 
 ## The latched-QoS trap
 
-Eight topics are latched: `/system_state`, `/active_alarms`, `/estop_button`,
-`/route_catalogue`, `/playback_state`, `/tool_state`, `/controller_bindings` and
-`/robot_description`. They are latched because each is a STATE, and a state that
-only speaks when it changes leaves whoever arrives later with nothing.
+Nine topics are latched: `/system_state`, `/link_state`, `/active_alarms`,
+`/estop_button`, `/route_catalogue`, `/playback_state`, `/tool_state`,
+`/controller_bindings` and `/robot_description`. They are latched because each
+is a STATE, and a state that only speaks when it changes leaves whoever arrives
+later with nothing. `barc.qos.LATCHED` is the one profile, on both ends.
 
 **A subscriber with the default QoS on one of those does not get the retained
 sample.** DDS lets the connection form — a TRANSIENT_LOCAL writer satisfies a
@@ -265,21 +284,22 @@ VOLATILE reader — so there is no error, no warning, and no clue. The subscribe
 simply waits for the next change, and on a topic that only speaks on change,
 that next change may be hours away or may never come.
 
-This is not hypothetical. `/estop_button` is published on change and only on
+`/estop_button` is where that costs most. It is published on change and only on
 change. A `mode_manager` subscribing to it VOLATILE and restarted with the
-mushroom down came back believing `estop_hw` was false, reported IDLE, and
-published `allow_jog`, `allow_goal` and `allow_route` true — it authorised
-moving the arm with the emergency stop engaged. `restart_app.sh` with the button
-down is the short path to that symptom. The subscription now carries the same
-latched profile as the publisher (`mode_manager_node.py:320`), and
-`mode_manager/test/test_estop_qos.py` fails if anyone changes it back.
+mushroom down would come back believing `estop_hw` false, report IDLE, and
+publish `allow_jog`, `allow_goal` and `allow_route` true — authorising motion
+with the emergency stop engaged. `restart_app.sh` with the button down is the
+short path to that symptom. The subscription carries the same latched profile
+as the publisher (in `ModeManager.__init__`), and
+`mode_manager/test/test_estop_qos.py` fails if anyone changes it.
 
 **The mistake also runs the other way, and that one is louder.** A
 TRANSIENT_LOCAL *reader* against a VOLATILE *writer* is an incompatible pair:
 the link never forms at all. `/link_ok` is exactly that case — the watchdog
-republishes it every cycle from a VOLATILE publisher, so `mode_manager`
-subscribes to it with the default QoS deliberately. Asking for TRANSIENT_LOCAL
-there would silently disconnect the one topic that gates all motion.
+republishes it every cycle from a VOLATILE publisher, so `mode_manager` and
+`link_manager` subscribe to it with the default QoS deliberately. Asking for
+TRANSIENT_LOCAL there would silently disconnect the one topic that gates all
+motion.
 
 The rule that comes out of it: **match the publisher.** When a panel for Routes
 or for the Tool is written, its subscriptions to `/route_catalogue`,
@@ -289,27 +309,26 @@ and it will look like the panel's bug.
 
 ## Published, and nobody reads it yet
 
-`/route_catalogue`, `/playback_state`, `/tool_state` and `/controller_bindings`
-have **zero subscribers** in the whole workspace today:
+`/route_catalogue`, `/playback_state` and `/controller_bindings` have **zero
+subscribers** in the whole workspace, and `/tool_state` has one, `link_manager`,
+which reads only the tool's name:
 
 ```sh
 grep -rn '"/route_catalogue"\|"/playback_state"\|"/tool_state"\|"/controller_bindings"' \
      --include='*.py' --include='*.cpp' . | grep -v __pycache__
 ```
 
-returns four lines, one per topic, and every one of them is that topic's own
-`create_publisher` call. No subscription anywhere.
+returns five lines: one `create_publisher` per topic, and `link_manager`'s
+subscription to `/tool_state`.
 
-This is a phase, not a fault. The Routes and Tool tabs of `barc_gui` are
-placeholders — `window.cpp` adds two `EmptyTab` widgets, each
-showing its own title (Rutas / Herramienta) over one grey line saying the space
-is reserved so nothing else moves when the panel arrives (the `tab_pending` key
-in `texts.cpp`).
-Empty tabs are cheaper than moving tabs: one that arrives late shifts every
-other one out from under an operator who had already learnt where they were.
-The producing side was built first and deliberately: `route_manager` and
-`tool_manager` are complete and serve their services today, so the panels are a
-display job and not a system job. Reading them from the command line works now:
+The Routes and Tool tabs of `barc_gui` are placeholders — `window.cpp` adds two
+`EmptyTab` widgets (`tabs.cpp`), each showing its own title over one grey line
+saying the space is reserved so nothing else moves when the panel arrives (the
+`tab_pending` key in `texts.cpp`). Empty tabs are cheaper than moving tabs: one
+that arrives late shifts every other one out from under an operator who had
+already learnt where they were. The producing side is complete: `route_manager`
+and `tool_manager` serve their services, so the panels are a display job and
+not a system job. Reading them from the command line works:
 
 ```sh
 ros2 topic echo /tool_state --once
@@ -319,9 +338,8 @@ ros2 topic echo /route_catalogue --once
 Those return immediately only because the topics are latched — `--once` on a
 volatile topic that speaks on change hangs. Note that `ros2 topic echo` is not
 proof your own subscriber will work: it inspects the publishers first and
-switches itself to TRANSIENT_LOCAL when they all are
-(`ros2topic/verb/echo.py:157-159`). A hand-written subscriber does no such
-thing.
+switches itself to TRANSIENT_LOCAL when they all are (the QoS negotiation in
+`ros2topic`'s `echo` verb). A hand-written subscriber does no such thing.
 
 ## The two clocks
 
@@ -329,112 +347,134 @@ thing.
 alone costs about **40 points of a core per rclpy node** — spent entirely on
 timestamping. Subscribing to `/joint_states` adds about 20 more.
 
-Two files set those two rates, and both were lowered from the 1 kHz they started
-at: `sim_gazebo/worlds/arm_world.sdf` (`max_step_size` 4 ms, so `/clock` ticks at
-250 Hz) and `sim_gazebo/config/controllers.yaml` (`update_rate: 200`, the
+Two files set those two rates: `sim_gazebo/worlds/arm_world.sdf`
+(`max_step_size` 4 ms, so `/clock` ticks at 250 Hz) and
+`sim_gazebo/config/controllers.yaml` (`update_rate: 200`, the
 `controller_manager` loop and with it `/joint_states`).
 
-These are the figures at those two rates, measured on this machine at rest: arm
-parked, no GUI and no pad, and with `route_manager` still on simulated time —
-the one node in the table that has moved to wall time since, and nothing has been
-re-measured since it did. The comment above `update_rate` in
-`sim_gazebo/config/controllers.yaml` keeps the same numbers beside the parameter
-that produced them, which is where to look if this page and the code ever
-disagree:
+These are the figures at those two rates, measured with `top` on an 8-core
+machine at rest: `launch_barc.sh --none --port sim`, CONNECTED, arm parked, no
+GUI and no pad:
 
-| Process | Core % |
-|---|---|
-| `motion_controller` | 55 |
-| `route_manager` | 49.6 |
-| `tool_manager` | 43.2 |
-| `gz sim` | 34.9 |
-| `input_router` | 23.5 |
-| `system_watchdog` | 22.5 |
-| `move_group` | 13.5 |
-| `mode_manager` | 5.6 |
+| Process | Core % | `/clock` | `/joint_states` |
+|---|---|---|---|
+| `motion_controller` | 54.8 | yes | yes |
+| `tool_manager` | 43.3 | yes | no |
+| `gz sim` | 33.7 | (source) | (source) |
+| `system_watchdog` | 23.7 | no | yes |
+| `input_router` | 23.7 | no | yes |
+| `route_manager` | 19.2 | no | yes |
+| `move_group` | 13.4 | yes | yes |
+| `parameter_bridge` (`/clock`) | 4.9 | | |
+| `robot_state_publisher` | 4.1 | yes | yes |
+| `mode_manager` | 4.1 | no | no |
+| `link_manager` | 2.1 | no | no |
 
-About 2.5 cores, for a system doing nothing. Read the table as two groups.
-`tool_manager` at 43.2 does not even subscribe to `/joint_states`, so all of it
-is `/clock`; `route_manager` at 49.6 was carrying `/clock` and `/joint_states`
-both, which is what put it top of the list of nodes with no business being
-there. Below them, the nodes already on wall time: `input_router` at 23.5 and
-`system_watchdog` at 22.5 pay for `/joint_states` and not for `/clock`, and
-`mode_manager` at 5.6 subscribes to neither — it reads poses off the TF chain,
-never off `/joint_states` (`mode_manager_node.py:246`). That bottom row is the
+About 2.3 cores, for a system doing nothing. Read the table as groups.
+`tool_manager` at 43.3 does not even subscribe to `/joint_states`, so nearly
+all of it is `/clock`. `motion_controller` pays for both. Below them, the nodes
+on wall time: `system_watchdog`, `input_router` and `route_manager`, around 20
+each, pay for `/joint_states` and not for `/clock`, and `mode_manager` and
+`link_manager` subscribe to neither — `mode_manager` reads poses off the TF
+chain, never off `/joint_states` (`_srv_set_zero`). That bottom row is the
 whole argument in one number: same language, same framework, same machine, one
-twentieth of the bill.
+tenth of the bill.
 
-`route_manager`'s launch file records the 49.6 % as the reason it came off the
-simulated clock (`route_manager.launch.py:27-32`). So the table is the bill with
-the rule half applied, not the bill for having applied it: one row of it is the
-symptom, and the rest is what the system costs anyway.
-
-At the original 1 kHz, `route_manager` and `tool_manager` each burned a **full**
-core, while `mode_manager` — then the only node off simulated time — sat at
-zero. Four saturated cores is most of this laptop, and the application layer has
-no need of millisecond control — the arm tops out near 2 rad/s and 2.25 rad/s².
+At 1 kHz for both rates, a node on simulated time burns a full core on
+timestamping alone, and the application layer has no need of millisecond
+control — the arm tops out near 2 rad/s and 2.25 rad/s².
 
 **The rule: a node that does not interact with the simulator directly does not
-need its clock.**
+need its clock.** The launcher starts every node on the wall clock; the two
+that need the port's clock are restarted on it by `link_manager` when a port
+opens, and on the wall clock again when it closes
+(`scripts/barc/restart_clock_nodes.sh`).
 
-| Node | `use_sim_time` | Why |
+| Node | `use_sim_time` with SIM open | Why |
 |---|---|---|
 | `motion_controller` | **true** | It stamps the trajectories the controller executes and reads TF against simulated time. It is also the node that has to hold BOTH clocks at once: the jog-release deadline is `time.monotonic()` on purpose, because it measures how long a hand has been off a stick — under `use_sim_time` a paused Gazebo would freeze that deadline and leave the system reporting JOG for the length of the pause. |
-| `tool_manager` | **true** | It PUBLISHES TF. |
-| Gazebo, `robot_state_publisher`, `move_group`, RViz | **true** | Set in `gazebo.launch.py` and `sim_moveit.launch.py`. |
-| `route_manager` | false | Stamps `EventLog` and `RouteCatalogue`; the points it stores carry no time at all. Its launch file says so in a comment, next to the 49.6 % of a core it was costing when it did carry the clock. |
-| `mode_manager` | false | Its only timing is how long a sign has been on screen, which is wall time by definition (`_reloj()` uses `time.monotonic`). Its TF lookups ask for `Time()` — latest available — so they do not need a shared clock. |
+| `tool_manager` | **true** | Its simulated driver sleeps an action's `duration` on its clock, and it stamps `/tool_state` and `/ui/event_log`. |
+| Gazebo, `robot_state_publisher`, `move_group`, RViz | **true** | Set in `gazebo.launch.py` and `sim_moveit.launch.py`: part of the port's stack. |
+| `route_manager` | false | Stamps `EventLog` and `RouteCatalogue`; the points it stores carry no time at all. Its launch file says so in a comment, next to the half core it would cost on simulated time. |
+| `mode_manager` | false | Its only timing is how long a sign has been on screen, which is wall time by definition (`_now()` uses `time.monotonic`). Its TF lookups ask for `Time()` — latest available — so they do not need a shared clock. |
 | `input_router` | false | Validates and forwards. |
 | `system_watchdog` | false | Ages heartbeats. A watchdog on a clock that Gazebo can pause is a watchdog that stops watching. |
+| `link_manager` | false | Watches processes and ages `/link_ok`; it opens the port, it does not live on it. |
 
-`tool_manager` is the one that looks like it belongs in the second group and
-does not. It was tried on wall clock, and the transform it publishes stopped
-resolving:
+**A node that publishes a dynamic transform inherits the port's clock for it**,
+because a TF lookup composes the chain and TF cares that the stamps line up:
 
 ```
 Lookup would require extrapolation into the past. Requested time 453.784000
 but the earliest data is at time 1788225129.767125
 ```
 
-453 s is simulated time; 1788225129 s is the wall clock. A node that publishes
-TF has to stamp in the same clock as everyone who reads the chain, or the chain
-breaks at its joint — and `tcp` is the last link before the tool. Publishing TF
-is the test, not "does it touch Gazebo".
+453 s is simulated time; 1788225129 s is the wall clock. `tool_manager`'s `tcp`
+sidesteps that by being a **static** transform, which holds for all time: a
+dynamic one would also sit on two timelines in every buffer that outlives a
+change of port.
+
+## One connection is one session
+
+The nodes that are not restarted with the port — `barc_gui`, `mode_manager`,
+`system_watchdog` — keep state derived from time: tf buffers, RViz's clock,
+the last joints, the last arm fault. `link_manager` adds 1 to `session` in
+`/link_state` every time it reaches `CONNECTED`, after the clock nodes were
+restarted on the port's clock, and each of those nodes empties what depends on
+time when it sees `session` change. What is a decision — the stop latch, the
+base mode, the work zeros, the tool, the route library — lives in nodes that
+are not restarted precisely so that it survives. `sim_stack.sh` starts each
+Gazebo at the wall time (`initial_sim_time`), so a new session never stamps
+earlier than the last one did.
+
+Alarms follow their source: a Close the operator asked for drops the arm's
+alarms and the port stack's, and keeps the system's; the stop stays until
+rearm. `mode_manager`'s README has the table.
 
 ## Bring-up, and why in that order
 
 `scripts/barc/launch_barc.sh`. It **never kills anything** and never
 launches on top of what is already running; to restart something you take it
 down first, with `stop.sh`. What a second instance of a node does to this graph
-is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md).
+is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md). Every
+node starts on the wall clock, and the launcher connects to nothing on its own.
 
-1. **Gazebo + MoveIt** — `ros2 launch sim_gazebo sim_moveit.launch.py
-   rviz:=false`. The script then blocks until `ros2 action list` shows
-   `move_action`, up to two minutes. Headless by default
-   (`gz_args:="-s -r -v1 arm_world.sdf"`): the 3D view lives inside the
-   interface, and the server alone costs far less machine.
-2. **`mode_manager`** — *who publishes the state first, who consults it after.*
+1. **`mode_manager`** — *who publishes the state first, who consults it after.*
    Everything downstream refuses to act without a `SystemState`, because no
    authority has to mean no motion rather than free motion.
-3. **`tool_manager`**, then **`route_manager`** — the two optional stores, up
+2. **`system_watchdog`**, second, in the background with its output on the
+   launcher's terminal. It is the only publisher of `/link_ok` and the one that
+   answers `expect_restart`, and `link_manager` needs both before the clock
+   restart. Its `startup_grace` (20 s) keeps it from judging a half-started
+   system: during it, it publishes `/link_ok` and judges nobody. Its list of
+   optional nodes is what this launch asks for plus whatever was already up.
+3. **`link_manager`** — with `--port`, it opens the port at once
+   (`initial_port`), so Gazebo and MoveIt load in parallel with the rest of the
+   layer; the clock restart waits by itself for `motion_controller` to exist.
+4. **`tool_manager`**, then **`route_manager`** — the two optional stores, up
    before anything can ask them for a tool or a route. `tool_manager` is started
    with `fitted_tool:=ar4_gripper`, so the arm is wearing the gripper from the
    start and a bare flange is what you have to ask for: `--no-tool`
    skips the node, an empty `set_tool` removes the tool from a node that is up.
-4. **`input_router`** — the door, open once there is something behind it.
-5. **`motion_controller`**, with `-p use_sim_time:=true`.
-6. **The peripherals** that were asked for: `gamepad_driver`, then
+5. **`input_router`** — the door, open once there is something behind it.
+6. **`motion_controller`**.
+7. **The peripherals** that were asked for: `gamepad_driver`, then
    `barc_translator` and the interface, `barc_gui`.
-7. **`system_watchdog`, last, and in the foreground.** Judging a system that is
-   half up is judging it wrong. Its list of optional nodes is built by LOOKING
-   at what actually came up, not at what was requested: a node that was asked
-   for and failed to start must not be listed as expected, or the watchdog
-   alarms about an absence nobody knows the origin of.
 
-`restart_app.sh` restarts steps 2-5 in exactly that order and nothing else. It
-calls `/system_watchdog/expect_restart` first so the remedy does not raise its
-own alarm, and it puts back only what was already up — a "restart" that also
-adds nodes changes the installation by the back door.
+Opening the SIM port, from the selector, the door or `--port`: `link_manager`
+runs `sim_stack.sh up <world>` (Gazebo headless, the controllers, `move_group`),
+waits for `move_action`, `/link_ok` and a `/clock` message, restarts
+`motion_controller` and `tool_manager` with `use_sim_time:=true`
+(`restart_clock_nodes.sh sim`), and reaches `CONNECTED` once both beat again —
+about 25 s from the launcher's start. Closing mirrors it:
+`sim_stack.sh down` and `restart_clock_nodes.sh real`.
+
+`restart_app.sh` restarts the application layer's own nodes — `mode_manager`,
+`tool_manager`, `route_manager`, `input_router`, `motion_controller`, the ones
+that were up — in that order and nothing else, on the clock of the open port.
+It calls `system_watchdog/expect_restart` first so the remedy does not raise
+its own alarm, and it puts back only what was already up — a "restart" that
+also adds nodes changes the installation by the back door.
 
 ## Taking it to the real arm
 
@@ -450,18 +490,21 @@ needing a tether.
 The **deferred** one is **per-cycle, over USB**: a custom `hardware_interface`
 in place of `GazeboSimSystem`, streaming one setpoint per control cycle with the
 stock JTC untouched above it. Sound over USB, where there is no loss and no
-latency worth the name. It is not built, and not for being hard — supporting
-both means a connection module in the interface and the whole cascade of
-integration behind it. Time, not difficulty.
+latency worth the name.
+
+The connection module exists (the port selector, `link_manager`); what is not
+built is the USB and WiFi stack behind it: an agent start `link_manager` can
+call, and the host bridge or `hardware_interface`. Until then `link_manager`
+publishes USB and WiFi as not available, with that reason.
 
 | Replaced | Kept |
 |---|---|
 | The executor: `GazeboSimSystem` **and** the host-side JTC → a host bridge that hands the whole trajectory to the P4, which runs it locally. (On the deferred USB path only `GazeboSimSystem` goes, and the JTC stays.) | The **contract**: the `FollowJointTrajectory` action and `/joint_states`. Whoever serves that action owns the arm |
 | `joint_state_broadcaster` on the host → the P4 reports the joint state itself | The model, the joints, and the command and state interfaces they declare |
 | Gazebo physics | `controllers.yaml` as the record of what the JTC was configured to do |
-| `/clock` from `ros_gz_bridge`, and `use_sim_time` everywhere it is set | Wall time on the nodes that already use it (see above) — those need no change at all |
+| `/clock` from `ros_gz_bridge` | `use_sim_time`: nothing to change; `link_manager` restarts the clock nodes on wall time for any port whose clock is real |
 | `system_watchdog`'s `simulated_estop_button: true` → **false**, and `simulated_arm_faults` with it | `/estop_button` and `/arm_fault` themselves: the firmware drives them instead of a service |
-| `barc_gui`'s `deployment:=sim` | The whole application layer, byte for byte |
+| | The whole application layer, byte for byte; `barc_gui` names itself from the port on `/link_state` |
 
 Nothing above the executor knows which arm it is driving, or over which wire.
 `motion_controller` sends `FollowJointTrajectory` either way; stopping issues

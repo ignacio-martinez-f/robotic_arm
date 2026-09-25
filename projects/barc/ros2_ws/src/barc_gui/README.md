@@ -133,8 +133,11 @@ code in them (identifiers, keys) is English like the rest.
 
 | Service | What for |
 |---|---|
-| `/input_router/ui_action` | everything that is requested: stop, home, zero, clear alarm, the port's `connect`/`disconnect`/`rescan` |
-| `/barc_translator/translate` | the other nodes' text |
+| `input_router/ui_action` | everything that is requested: stop, home, zero, clear alarm, the port's `connect`/`disconnect`/`rescan` |
+| `barc_translator/translate` | the other nodes' text |
+
+Both names are relative, like every client in the layer, so they follow the
+node's namespace.
 
 `ui_action` answers "dispatched", not "done": the calls behind it are not
 awaited. A success means the request went out.
@@ -161,20 +164,20 @@ The two drop-downs are the **only** thing the screen composes locally, like
 coordinates before a move. With a port up they show the published one
 (`active_option`, which `link_manager` sends already resolved: opened with the
 default it says "arm_world.sdf", not "-- select --") and are disabled. Open
-sends `connect <mode> [option]`, Close `disconnect` and ↻ `rescan <mode>`, all
+sends `connect <port> [option]`, Close `disconnect` and ↻ `rescan <port>`, all
 three through `ui_action`; the panel does not change because they are pressed,
 but when `/link_state` says so. The only local effect of the click is to
 **disable Open/Close** until the phase changes, or 3 s if it does not change
 because the door rejected it, and never less than the double-click interval: a
 double click would send two requests, and the second would come back as a red
 rejection or land on the freshly enabled Close and cancel the connection. The
-button's tooltip follows each case (no system, no mode chosen, request sent,
+button's tooltip follows each case (no system, no port chosen, request sent,
 closing, cancel while connecting) and, if Close is disabled by a motion in
 progress, it says "stop the motion first": `link_manager` refuses to close with
 the arm moving, because closing is not stopping. Below, the phase in its colour
-("Connecting via Simulator..." in amber with the current step and a busy bar,
-"NO LINK WITH THE ARM (via X)" with "attempt N of M", where M is `LinkState`'s
-`max_attempts`, the `link_manager` parameter, and "No response via X") and the
+("Connecting over Simulator..." in amber with the current step and a busy bar,
+"NO LINK TO THE ARM (over X)" with "attempt N of M", where M is `LinkState`'s
+`max_attempts`, the `link_manager` parameter, and "No answer over X") and the
 rest of the panel: the physical button, the frame, the state's age and how to
 fix it.
 
@@ -194,14 +197,14 @@ in the simulator entry. It leaves no line in `/ui/event_log`.
 What is specific to each port on screen (its name, its word at the door, the
 second row's label, what ↻ searches, what to do if the link drops, whether it
 has Folder...) is in **one table**, at the start of the link panel section in
-`status_panels.cpp`. The application is three operating modes in one program,
-one per port; the rest of the panel does not ask which one it is. Rearranging
-the screen per mode, if it is ever needed, starts at that table.
+`status_panels.cpp`. The application is one program with three ports; the rest
+of the panel does not ask which one it is. Rearranging the screen per port, if
+it is ever needed, starts at that table.
 
 Outside CONNECTED the 3D view hides the model and carries a label saying why,
-one per phase: "no model: no port open", "connecting: the model arrives with
-the link", "no link with the arm: the view may lag behind", "closing the port"
-and "no response from the port". Without it, a viewer with the grid and nothing
+one per phase: "no model: no port is open", "connecting: the model arrives with
+the link", "no link to the arm: the view may be behind", "closing the port"
+and "no answer over the port". Without it, a viewer with the grid and nothing
 else looks broken; a single text over the model would say something false in
 every phase but one.
 
@@ -394,7 +397,7 @@ one wonders whether the arm stopped or only the drawing.
 
 Three things that must be respected and do not show from reading the code:
 
-- `startView()` goes **after** `show()`. The renderer needs a real native
+- `View::start()` goes **after** `show()`. The renderer needs a real native
   window, and there is none before showing it: calling it in the constructor
   leaves a black panel that does not recover.
 - `release()` stops the paint loop **before** destroying the manager, and hangs
@@ -490,8 +493,8 @@ with its Y button, and something that can change by itself must be visible.
 
 **The step is a list, not a free box.** As in bCNC, and not to copy it: a
 continuous step lets anyone type 0.01 mm and **this arm cannot give it**. One
-microstep of J1 (the one with the lowest reduction, 3:1 by belt, and the longest
-lever, 344 mm) moves the tip 0.45 mm assuming 1/8 microstepping. Inverse
+microstep of J1 (the one with the lowest reduction, 1.5:1 by belt, and the
+longest lever, 344 mm) moves the tip 0.90 mm assuming 1/8 microstepping. Inverse
 kinematics would solve that 0.01 without complaint and the arm would not move,
 or something else would. The values and their derivation are in the
 `arm_description` README.
@@ -758,6 +761,7 @@ windows on top of each other do not make clear which one is being looked at.
 
 ## What is missing
 
-Routes and tool, which are placeholders for now. And in motion, free
-orientation for jog: a full pose is requested from `/compute_ik`, and that
-rejects poses that would be reachable by position.
+Routes and tool, which are placeholders. And in motion, free orientation for
+jog beyond the free yaw at the wrist singularity (see `motion_controller`'s
+README): a full pose is requested from `/compute_ik`, and that rejects poses
+that would be reachable by position.

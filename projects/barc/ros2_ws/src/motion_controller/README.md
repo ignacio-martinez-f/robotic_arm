@@ -35,14 +35,14 @@ confirms.
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/execution_state` | `barc_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
-| `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup. A transport panel opened while the arm is idle was blank until somebody happened to run a route. |
+| `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup, so a transport panel opened while the arm is idle is not blank until somebody runs a route. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc.heartbeat`. |
 
 ### Subscribes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/system_state` | `barc_interfaces/SystemState` | Read before **every** request. |
+| `/system_state` | `barc_interfaces/SystemState` | **Latched.** Read before **every** request. |
 | `/joint_states` | `sensor_msgs/JointState` | Current configuration, and the IK seed. |
 | `/jog_step` | `barc_interfaces/JogStep` | One increment. Dropped if one is already running. |
 | `/robot_description` | `std_msgs/String` | **Latched.** The joint **axes**, for the singularity handling at the end of this file. |
@@ -61,9 +61,9 @@ used by jogging and by the inheritance chain in routes.
 | `/move_action` | `moveit_msgs/MoveGroup` | Single goals (OMPL, collision aware). |
 | `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | Route segments, blended by Pilz. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | Poses become joint values. |
-| `/arm_controller/follow_joint_trajectory` | `control_msgs/FollowJointTrajectory` | Jog steps, straight to the controller. |
-| `/route_manager/load_route` | `barc_interfaces/LoadRoute` | Fetch a route or a waypoint. |
-| `/tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. |
+| `controller_action` | `control_msgs/FollowJointTrajectory` | Jog steps and the stop order, straight to the controller. |
+| `route_manager/load_route` | `barc_interfaces/LoadRoute` | Fetch a route or a waypoint. Relative name. |
+| `tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. Relative name. |
 
 ## Parameters
 
@@ -92,13 +92,15 @@ The two `jog_axis_*` tolerances cannot be zero — the
 arm is never exactly where it thinks it is, and in the simulator the settling
 error alone is a couple of millimetres.
 
-## It carries the simulator's clock, and it is the node that has to hold both
+## It carries the port's clock, and it is the node that has to hold both
 
-`launch_barc.sh` starts this one with `--ros-args -p use_sim_time:=true`,
-and it is one of only **two application nodes** that get it. The other is
-`tool_manager`, for a reason of its own — it publishes TF, and the chain breaks
-at its joint on any other clock. That one is written up in
-`tool_manager/README.md`, beside the code it constrains.
+`launch_barc.sh` starts it on the wall clock; `link_manager` restarts it with
+`use_sim_time:=true` when the simulator port opens, and on the wall clock
+again when the port closes (`restart_clock_nodes.sh`). It is one of only
+**two application nodes** that follow the port's clock. The other is
+`tool_manager`, for reasons of its own — its simulated driver sleeps the
+action's duration, and it stamps `/tool_state` and `/ui/event_log`. That one is
+written up in `tool_manager/README.md`, beside the code it constrains.
 
 **Application** is doing work in that sentence. The layer underneath sets
 `use_sim_time` as well, and is right to: `move_group`, `robot_state_publisher`
@@ -183,7 +185,7 @@ work:
 **The orientation the delta is carried through is always `tip_frame`'s**, not
 the message's. `_tcp_pose` looks up `base_frame -> tip_frame` and nothing else,
 so `header.frame_id` chooses *absolute or relative* and does not name where the
-rotation comes from. Today the two agree, which is why it works: both publishers
+rotation comes from. The two agree, which is why it works: both publishers
 stamp the step with `active_frame`, `mode_manager` will only accept an
 `active_frame` from its `available_frames` — `base_link` and `end_efector` —
 and `tip_frame` is `end_efector`. The only relative frame that can arrive is
@@ -191,20 +193,19 @@ therefore the one the arithmetic already uses. Jogging along the flange axes is
 what an operator lining a part up actually wants, and no code here knows
 anything about tools to provide it.
 
-What it does **not** do yet is follow the fitted tool. `tool_manager` publishes
+What it does **not** do is follow the fitted tool. `tool_manager` publishes
 `end_efector -> tcp`, moving the TCP by the tool's offset, and neither
 `tip_frame` nor `available_frames` mentions `tcp` — so a fitted gripper changes
 where the tool point is without changing the frame the jog rotates through. The
 missing piece is `tip_frame`: it is a fixed parameter here, this node never
 reads which tool is fitted, and pointing it at `tcp` is all the arithmetic above
-needs. Until that happens, read the table as flange-relative, not
-tool-relative.
+needs. Read the table as flange-relative, not tool-relative.
 
 **A step is finished when the arm has finished it**, not when the controller
 accepts it. `send_goal_async` completes as soon as the trajectory is admitted,
-which is almost immediately; releasing there left the system reporting IDLE with
-the arm still moving. Invisible at one millimetre — the move ends before the
-linger does — and obvious at a hundred. There is still a ceiling: if the result
+which is almost immediately; releasing there would leave the system reporting
+IDLE with the arm still moving. Invisible at one millimetre — the move ends
+before the linger does — and obvious at a hundred. There is still a ceiling: if the result
 never arrives, the step is released anyway after its own computed duration plus
 two seconds, because a jog that stays stuck blocks every one after it.
 
@@ -214,17 +215,17 @@ Both **refuse rather than approximate**:
 
 | Asked for as | Where it is refused | What the caller sees |
 |--------------|--------------------|----------------------|
-| a jog step in `SPACE_CYLINDRICAL` / `SPACE_SPHERICAL` | `_jog_targets` | `no se pudo calcular el jog (las coordenadas curvilineas estan congeladas)` on `/ui/event_log`, throttled to one every two seconds |
+| a jog step in `SPACE_CYLINDRICAL` / `SPACE_SPHERICAL` | `_jog_targets` | `could not work out the jog (curvilinear coordinates are frozen)` on `/ui/event_log`, throttled to one every two seconds |
 | a goal in `COORD_CYLINDRICAL` / `COORD_SPHERICAL` | `_pose_in_cartesian` returns `None` | the goal is rejected as `unknown coordinate system <n>` |
 | a route point stored in either | `_point_position` returns `None` | the point is named in the up-front check as `'<name>': unknown coordinate system`, and the **whole route is refused at load** |
-| `PATH_CIRC` on a `move_to_position` goal | `_resolve_targets` | `el arco esta congelado; usa ptp o lin` |
+| `PATH_CIRC` on a `move_to_position` goal | `_resolve_targets` | `the arc is frozen; use ptp or lin` |
 
 The curvilinear systems are frozen because three coordinate systems in every
 layer triple the cost of each change, and a `d_rho` read as a `dx` would send the
 arm somewhere nobody asked for. The single-goal arc is frozen because from the
 rest posture the wrist is singular and no arc leaves it. A route step of type
 `MOTION_CIRC` is not affected: `_do_segment` still gives it `planner_id = "CIRC"`
-and its interim point through `_restriccion_arco`.
+and its interim point through `_arc_constraint`.
 
 ## Authority
 
@@ -239,8 +240,8 @@ raised mid-route stops it at the next boundary rather than at the end.
 long and a goal longer, and a stop that waits for the current motion to finish
 is not a stop — so `_on_state` watches for the transition into ESTOP or ALARM
 and issues the stop order immediately. Measured, the arm is still 0.018 s after
-the service returns; before this existed, a software estop mid-goal did nothing
-at all until the goal completed on its own.
+the service returns; without it, a software estop mid-goal would do nothing at
+all until the goal completed on its own.
 
 On a **physical** estop the arm has already stopped by the time the state
 arrives: the button is wired to the firmware and resolved there, without ROS,
@@ -251,8 +252,7 @@ that whatever was running is **abandoned rather than resumed** when the arm
 comes back.
 
 A motion killed by an estop reports `ERROR_ESTOP`, not a generic execution
-failure. The constant existed from the start and nothing ever set it, which sent
-anyone debugging a stopped route to look at the planner.
+failure, so nobody debugging a stopped route goes looking at the planner.
 
 ## Jog is a stream, so the state lingers
 
@@ -304,14 +304,12 @@ Bringing the arm to rest is the **driver's** job. On the real arm that is the
 firmware, which pauses by scaling its own playback clock from one to zero and so
 holds the programmed path exactly. This node only says *stop*.
 
-That means **the simulated arm stops abruptly**, and that is deliberate. An
-earlier version built a deceleration ramp here and it worked -- measured, a
-clean monotonic decay from 0.256 rad/s to zero in 0.25 s -- but it was code that
-could only ever run in simulation, in the node whose whole purpose is to be the
-same on the bench. A ramp computed here extrapolates the current joint
-velocities and therefore leaves the path, so pausing needed a replan to resume,
-while the real arm just lets its clock run again. One node, one behaviour. See
-commit `93e782f` if the ramp is ever wanted back for a demonstration.
+That means **the simulated arm stops abruptly**, and that is deliberate. A
+deceleration ramp built here would be code that can only ever run in
+simulation, in the node whose whole purpose is to be the same on the bench. A
+ramp computed here extrapolates the current joint velocities and therefore
+leaves the path, so pausing would need a replan to resume, while the real arm
+just lets its clock run again. One node, one behaviour.
 
 **The stop order is "hold where you are"**: a single trajectory point at the
 current position. No profile, no limits, nothing about how the arm comes to
@@ -326,73 +324,74 @@ dropped on the floor mid-motion. Only a new goal preempts the running one.
 
 **Cancelling the planner is not enough.** Cancelling a `/move_action` goal does
 stop the arm. Cancelling a `/sequence_move_group` goal does **not**: measured
-against Gazebo, the route carried on for six seconds, accelerating, and ended
-only when it ran out of points. Pilz keeps feeding the controller regardless. So
+against Gazebo, the route carries on for six seconds, accelerating, and ends
+only when it runs out of points. Pilz keeps feeding the controller regardless. So
 the order goes to the controller first, and the cancel afterwards is what lets
 the action report that it was stopped.
 
 With both right, stop takes 0.05 s to return the system to IDLE and the arm is
 still 0.027 s after the press.
 
-## Lo que no hace: juzgar a sus servidores. Lo que sí: no quedarse colgado
+## What it does not do: judge its servers. What it does: not hang
 
-**No juzga a sus servidores.** Un `move_group` ausente no se informa aquí como
-`degraded`: sin puerto abierto es lo esperado, y una alarma encima del estado
-esperado enseña que las alarmas son ruido. Quien sabe si la pila debería estar
-es `link_manager`, que la vigila y relanza lo que muere (D11 de la nota del
-protocolo de conexión).
+**It does not judge its servers.** A missing `move_group` is not reported here
+as `degraded`: with no port open it is what is expected, and an alarm on top of
+the expected state teaches that alarms are noise. Whoever knows whether the
+stack should be there is `link_manager`, which watches it and relaunches what
+dies: motion_controller is the only client of move_group, and link_manager
+watches the stack without ever talking to it.
 
-**Pero no espera para siempre.** Si `move_group` muere con una meta o un tramo de
-ruta en marcha, o `tool_manager` con una acción de herramienta, el resultado no
-llega nunca: el cliente de rclpy no ve irse al servidor. El nodo se quedaba con
-la meta "en curso", `motion_active` en verdadero, el modo en MOVE o AUTO y
-Cerrar rechazado hasta reiniciarlo a mano, aunque `link_manager` ya hubiera
-relanzado `move_group` y el enlace hubiera vuelto a CONNECTED.
+**But it does not wait for ever.** If `move_group` dies with a goal or a route
+segment under way, or `tool_manager` with a tool action, the result never
+arrives: the rclpy client does not see the server go. Waiting on it would
+leave the goal "under way", `motion_active` true, the mode in MOVE or AUTO and
+Close refused until somebody restarted this node by hand, even with
+`link_manager` having relaunched `move_group` and the link back in CONNECTED.
 
-Ahora cada espera a un servidor (el envío de la meta, su resultado, la
-respuesta de `tool_manager`) queda a la vista del latido de 1 Hz. Si su servidor
-lleva **2 s** fuera del grafo (`server_is_ready()` o `service_is_ready()` en
-falso), la espera se da por perdida:
+So every wait on a server (sending the goal, its result, `tool_manager`'s
+answer) is in view of the 1 Hz heartbeat. If its server has been out of the
+graph for **2 s** (`server_is_ready()` or `service_is_ready()` false), the wait
+is given up as failed:
 
-- se manda la orden de parar al controlador, como en cualquier parada: sin
-  `move_group` nadie vigila la trayectoria que ya tenía el controlador;
-- sale una línea de error en `/ui/event_log` ("move_group desaparecio con la
-  respuesta pendiente...");
-- la meta acaba como `ENDED_FAILED`, "move_group desaparecio", suelta el brazo y
-  el modo vuelve a su base.
+- the stop order goes to the controller, as in any stop: without `move_group`
+  nobody watches the trajectory the controller already had;
+- an error line goes to `/ui/event_log` ("move_group disappeared with the
+  answer pending...");
+- the goal ends as `ENDED_FAILED`, "move_group disappeared", the arm is
+  released and the mode goes back to its base.
 
-Un **Parar** con el servidor ya ausente no espera al plazo: nadie va a contestar
-la cancelación, así que la espera se da por perdida en el acto.
+A **Stop** with the server already gone does not wait for the margin: nobody
+will answer the cancel, so the wait is given up at once.
 
-**Y un servidor que está pero no contesta a una parada tampoco retiene el
-brazo.** Medido: un `SIGTERM` a `move_group` con un tramo de Pilz en marcha lo
-deja colgado al cerrarse, con el proceso vivo y su acción en el grafo, sin
-contestar ni al resultado ni a la cancelación. Ni `link_manager` (que mira el
-proceso) ni el grafo lo ven morir, y la ruta se quedaba en AUTO aunque se
-pulsara Parar o el paro. Ahora, si 2 s después de pedir parar no ha llegado el
-resultado, la espera se da por perdida igual ("move_group no contesto a la
-parada"). La orden al controlador ya salió con la parada, así que el brazo está
-quieto.
+**And a server that is there but does not answer a stop does not hold the arm
+either.** Measured: a `SIGTERM` to `move_group` with a Pilz segment under way
+leaves it hung on its way out, with the process alive and its action in the
+graph, answering neither the result nor the cancel. Neither `link_manager`
+(which looks at the process) nor the graph sees it die. So if 2 s after asking
+to stop the result has not arrived, the wait is given up all the same
+("move_group did not answer the stop"). The order to the controller already
+went out with the stop, so the arm is still.
 
-Los 2 s son de pared, no del reloj del nodo, por la misma razón que el resto de
-plazos de este fichero, y bastan para que un parpadeo del descubrimiento no
-tumbe una meta sana.
+The 2 s are wall time, not the node's clock, for the same reason as every other
+margin in this file, and they are enough for a blink of discovery not to bring
+down a healthy goal.
 
-**El servidor que cuenta es el que recibió la meta**, no uno cualquiera con ese
-nombre. Medido: `link_manager` relanza `move_group` y el nuevo sirve
-`/move_action` 3,3 s después de matar al viejo, un segundo más tarde que el
-plazo. Con `server_is_ready()` a secas el nuevo taparía al muerto y la meta
-volvería a quedarse colgada, porque el nuevo no sabe nada de ella. Por eso se
-apuntan los GID de los publicadores de `<acción>/_action/status` al mandar la
-meta, y la espera vale mientras quede alguno de ellos (`_mismo_servidor`).
-`tool_manager` es un servicio y rclpy no da los GID de un servidor de servicio;
-ahí vale `service_is_ready()`.
+**The server that counts is the one that received the goal**, not any one with
+that name. Measured: `link_manager` relaunches `move_group` and the new one
+serves `/move_action` 3.3 s after the old one was killed, a second past the
+margin. With plain `server_is_ready()` the new one would hide the dead one and
+the goal would hang again, because the new one knows nothing about it. So the
+GIDs of the publishers of `<action>/_action/status` are noted when the goal is
+sent, and the wait holds while any of them remains (`_same_server`).
+`tool_manager` is a service and rclpy does not give the GIDs of a service
+server; there `service_is_ready()` is what counts.
 
-Un proceso matado con `SIGKILL` no se despide: su rastro sigue en el grafo hasta
-que DDS lo da por muerto, y la meta acaba ese tiempo más tarde. Acaba igual.
+A process killed with `SIGKILL` does not say goodbye: its trace stays in the
+graph until DDS declares it dead, and the goal ends that much later. It ends
+all the same.
 
-Esto no es un veredicto sobre el servidor: es solo el final de una petición, y
-la siguiente encuentra lo que `link_manager` haya traído de vuelta.
+This is not a verdict on the server: it is only the end of one request, and the
+next one finds whatever `link_manager` has brought back.
 
 ## Why the default scaling is 0.2
 
@@ -419,8 +418,8 @@ there and the rest works unchanged.
 `_plan_and_move` for a single goal. The two differ: a route segment always goes
 through `pipeline_id = "pilz_industrial_motion_planner"`, while a single goal
 only switches pipeline for `LIN` and `CIRC` and leaves `PTP` with the default
-planner. Setting one side and not the other is how "straight" quietly planned a
-free path once before, with the log saying otherwise.
+planner. Setting one side and not the other makes "straight" quietly plan a
+free path, with the log saying otherwise.
 
 **To drive a different arm**: change `controller_action`, `group_name` and the
 frames. Nothing else here is specific to this robot — the real arm swaps the
@@ -441,213 +440,216 @@ completes it either way.
 the arm, add it as a request served here; that invariant is what makes the
 system diagnosable.
 
-## El suelo no existe para el brazo, y eso se deja así
+## The floor does not exist for the arm, and that is left as it is
 
-Baja el brazo lo suficiente y en Gazebo choca contra el suelo. El controlador no
-lo impide, y **no es un descuido**: es la demostración más directa de un límite
-del diseño actual.
+Lower the arm far enough and in Gazebo it hits the floor. The controller does
+not prevent it, and **that is not an oversight**: it is the most direct
+demonstration of a limit of the design.
 
-Este brazo **no percibe nada**. No hay sensor que vea el suelo, ni la mesa, ni la
-pieza, ni una mano. Lo único que conoce son sus propios límites articulares y su
-propia geometría. Que Gazebo tenga suelo es correcto —esa es su misión, simular
-la realidad— pero que el controlador no pueda reflejarlo no es un fallo del
-controlador: es lo que se puede saber con lo que el robot lleva encima.
+This arm **senses nothing**. No sensor sees the floor, the table, the part or a
+hand. All it knows are its own joint limits and its own geometry. Gazebo having
+a floor is right — that is its job, to simulate reality — but the controller
+not reflecting it is not a fault of the controller: it is what can be known
+with what the robot carries.
 
-### Se probó a meterlo, y se retiró
+### It was tried, and taken out
 
-`move_group` acepta un objeto de colisión de suelo por `/apply_planning_scene`, y
-las peticiones de IK de este nodo ya llevan `avoid_collisions`, así que la
-restricción se respetaría sola y —esto importa— **valdría igual en el brazo
-real**, porque MoveIt va en los dos sitios. No era un truco del simulador.
+`move_group` accepts a floor collision object through `/apply_planning_scene`,
+and this node's IK requests already carry `avoid_collisions`, so the constraint
+would be honoured on its own and — this matters — **would hold the same on the
+real arm**, because MoveIt runs in both places. It was not a simulator trick.
 
-Se implementó, el objeto quedó registrado en la escena, y aun así **no se pudo
-demostrar que restringiera nada**: en todas las posturas alcanzadas el brazo se
-detenía en el mismo punto con el suelo puesto y sin él, porque sus propios
-límites articulares atan antes. Una protección que nunca se ha visto actuar es
-peor que ninguna — invita a confiar en algo que no se ha ganado esa confianza.
+It was implemented, the object was registered in the scene, and even so **it
+could not be shown to restrict anything**: in every posture reached the arm
+stopped at the same point with the floor and without it, because its own joint
+limits bind first. A protection that has never been seen to act is worse than
+none — it invites trust in something that has not earned it.
 
-Lo que queda aprendido, para quien lo retome:
+What is learnt, for whoever takes it up:
 
-- `avoid_collisions` ya está encendido en las peticiones de IK.
-- `/apply_planning_scene` funciona y el objeto persiste; se lee con
-  `GetPlanningScene` pidiendo `components: 24`, no con `3` — con `3` no salen los
-  objetos del mundo y parece que no se aplicó.
-- La vía razonable no es una plancha, sino **una cota mínima de altura, entrada a
-  mano**: es directamente verificable, y no depende de que la geometría del
-  entorno esté modelada.
+- `avoid_collisions` is already on in the IK requests.
+- `/apply_planning_scene` works and the object persists; it is read with
+  `GetPlanningScene` asking for `components: 24`, not `3` — with `3` the world
+  objects do not come out and it looks as if it was not applied.
+- The reasonable route is not a plate but **a minimum height, entered by
+  hand**: it is directly verifiable, and does not depend on the geometry of the
+  surroundings being modelled.
 
-### Lo que esto significa al operar
+### What this means when operating
 
-El brazo hará exactamente lo que se le pida mientras sus juntas lo permitan,
-incluido meter la herramienta donde no cabe. La vista 3D y el simulador están
-para verlo venir; el controlador no lo va a impedir.
+The arm will do exactly what it is asked while its joints allow it, including
+putting the tool where it does not fit. The 3D view and the simulator are there
+to see it coming; the controller will not prevent it.
 
-## La singularidad de muñeca, y por qué el jog no siempre pasa por la IK
+## The wrist singularity, and why the jog does not always go through the IK
 
-En la postura de reposo, y en cualquier otra con **J5 en cero**, los ejes de J4 y
-J6 quedan alineados: las dos giran sobre la misma recta. Es la singularidad de
-muñeca clásica. Con los ejes del modelo (`joint_4` y `joint_6` sobre `1 0 0`,
-`joint_5` sobre `0 -1 0`) esa recta es la X de la base, y pasa por el TCP.
+In the rest posture, and in any other with **J5 at zero**, the axes of J4 and
+J6 line up: both turn about the same line. It is the classic wrist
+singularity. With the model's axes (`joint_4` and `joint_6` about `1 0 0`,
+`joint_5` about `0 -1 0`) that line is the base's X, and it passes through the
+TCP.
 
-Eso deja **infinitas soluciones** para el mismo giro: cualquier par `J4 + J6`
-que sume lo pedido vale. La cinemática inversa de KDL — la que trae el
-`kinematics.yaml` de este paquete — no busca la solución más cercana a donde
-está el brazo, busca una cualquiera, arrancando de semillas al azar. Medido
-contra este brazo, pidiendo girar **un grado** sobre X desde reposo:
+That leaves **infinitely many solutions** for the same turn: any pair
+`J4 + J6` that adds up to what was asked is valid. KDL's inverse kinematics —
+the one in this package's `kinematics.yaml` — does not look for the solution
+closest to where the arm is, it looks for any, starting from random seeds.
+Measured against this arm, asking to turn **one degree** about X from rest:
 
-| se pidió | contestó | J4 | J6 |
+| asked | answer | J4 | J6 |
 |---|---|---|---|
-| RX +1° | solución | −154.3° | +155.4° |
-| RX +5° | sin solución (−31) | | |
-| RX +5°, con 5 s | solución | −125.7° | +130.8° |
-| RX +30° | sin solución (−31) | | |
-| RX +90° | solución | +112.7° | −22.6° |
+| RX +1° | solution | −154.3° | +155.4° |
+| RX +5° | no solution (−31) | | |
+| RX +5°, with 5 s | solution | −125.7° | +130.8° |
+| RX +30° | no solution (−31) | | |
+| RX +90° | solution | +112.7° | −22.6° |
 
-Las dos cosas son malas. Que falle deja al operador sin un movimiento que el
-brazo puede hacer sobrado. Que acierte es peor: la suma sale, pero el brazo
-barre 150° de muñeca por haber pulsado una flecha una vez.
+Both are bad. Failing leaves the operator without a movement the arm can
+easily make. Succeeding is worse: the sum comes out right, but the arm sweeps
+150° of wrist for one press of an arrow.
 
-### Lo que hace el controlador
+### What the controller does
 
-**Uno: el giro que cae sobre el eje de una junta se resuelve girando esa junta.**
-Antes de preguntar a la IK, `_jog_por_eje` mira si el giro pedido es sobre un
-solo eje y si ese eje es el de alguna junta **que además pasa por el TCP**. Si
-lo es, girar esa junta da exactamente la rotación pedida y deja la punta donde
-estaba, así que se hace y ya está. Los ejes salen del URDF publicado, no de
-parámetros: copiarlos a mano los dejaría viejos el día que se toque el modelo.
+**One: a turn that falls on a joint's axis is solved by turning that joint.**
+Before asking the IK, `_jog_per_axis` checks whether the turn asked for is
+about a single axis and whether that axis is the axis of some joint **that
+also passes through the TCP**. If it is, turning that joint gives exactly the
+rotation asked for and leaves the tip where it was, so that is done. The axes
+come from the published URDF, not from parameters: copied by hand they would
+go stale the day the model is touched.
 
-La condición de que el eje **pase por el TCP** es la que separa esto de un atajo
-peligroso. J5 también gira sobre un eje limpio, pero lo tiene a 125 mm de la
-punta: girarla arrastra el TCP, y eso ya no es «gira sobre Y». Ese caso se deja
-para la IK, que es quien sabe coordinar varias juntas.
+The condition that the axis **passes through the TCP** is what separates this
+from a dangerous shortcut. J5 also turns about a clean axis, but it is 125 mm
+from the tip: turning it drags the TCP, and that is not "turn about Y".
+That case is left to the IK, which is what knows how to coordinate several
+joints.
 
-Se prueban de la punta hacia la base. La última junta es la que menos brazo
-mueve, y en la singularidad es la que se espera que gire. Cuando se le acaba el
-recorrido entra la siguiente que cumple la condición — aquí **J4, no J5** — y
-entre las dos salen los **360°** de giro sobre X que el brazo tiene de verdad:
-±180° de J6 más ±180° de J4. Agotadas las dos, se dice cuáles y por qué.
+They are tried from the tip towards the base. The last joint moves the least
+arm, and at the singularity it is the one expected to turn. When it runs out
+of travel the next one that meets the condition comes in — here **J4, not J5**
+— and between the two they give the **360°** of turn about X the arm really
+has: ±180° of J6 plus ±180° of J4. With both spent, it says which and why.
 
-**Dos: una solución de IK que mueva una junta más de lo que el paso justifica no
-es un jog.** Un incremento pequeño tiene que resolverse cerca de donde está el
-brazo. Si la IK contesta con un salto grande, lo que ha encontrado no es el
-incremento pedido sino otra postura que acaba mirando igual, o el precio de
-estar junto a una singularidad. Se rechaza diciéndolo, en vez de ejecutarlo.
+**Two: an IK solution that moves a joint more than the step justifies is not a
+jog.** A small increment has to be solved close to where the arm is. If the IK
+answers with a big jump, what it has found is not the increment asked for but
+another posture that ends up looking the same, or the price of being next to a
+singularity. It is refused, saying so, instead of being executed.
 
-El tope es **de cada paso**, no uno para todos:
+The bound is **per step**, not one for all:
 
-    tope = jog_max_joint_jump                          20°
-         + jog_max_joint_jump_per_m   · |desplazamiento|   10 rad/m
-         + jog_max_joint_jump_per_rad · |giro|              2 rad/rad
+    bound = jog_max_joint_jump                          20°
+          + jog_max_joint_jump_per_m   · |translation|   10 rad/m
+          + jog_max_joint_jump_per_rad · |rotation|       2 rad/rad
 
-Un tope único no puede servir a un paso de 1 mm y a uno de 100: o deja pasar un
-barrido de muñeca en el pequeño o rechaza el trabajo normal del grande. El suelo
-de 20° no lo necesita ningún incremento de botón o de palanca; la parte
-proporcional deja pasar lo medido como trabajo normal, los 43° de J3 de un jog
-de 100 mm en Z (tope de ese paso: 77°).
+A single bound cannot serve a 1 mm step and a 100 mm one: either it lets a
+wrist sweep through in the small one or it refuses the normal work of the big
+one. No button or stick increment needs the 20° floor; the proportional part
+lets through what was measured as normal work, the 43° of J3 of a 100 mm jog
+in Z (bound of that step: 77°).
 
-**Tres: con la muñeca singular, el par de la muñeca no cobra la parte
-proporcional.** Antes de mandar un paso cartesiano que ha pasado por la IK se
-consulta `_muneca_singular()` — la misma que explica los arcos imposibles —, y
-si dice que la muñeca ha perdido un eje, las dos juntas paralelas (aquí J4 y J6)
-se quedan con el suelo solo. Ahí cualquier paso que pida cambiar la orientación
-en el plano perdido, por pequeño que sea, solo sale girando ese par cerca de un
-cuarto de vuelta; lo que no la toca, como un +x desde reposo, queda muy por
-debajo. Con el punto cuatro una traslación ya no le pide ese giro al par, pero
-este control se queda detrás como red. Su rechazo llega a `/ui/event_log`:
+**Three: with the wrist singular, the wrist pair does not get the proportional
+part.** Before sending a cartesian step that went through the IK,
+`_wrist_singular()` is consulted — the same one that explains the impossible
+arcs — and if it says the wrist has lost an axis, the two parallel joints
+(here J4 and J6) keep the floor alone. There, any step that asks to change the
+orientation in the lost plane, however small, only comes out by turning that
+pair close to a quarter turn; what does not touch it, like a +x from rest,
+stays well below. With point four a translation does not ask that turn of the
+pair, but this check stays behind as a net. Its refusal reaches
+`/ui/event_log`:
 
-    jog rechazado: cerca de una singularidad, la muneca giraria 90 grados
-    (joint_4 y joint_6; el tope es 20). joint_5 esta en cero: sacala con un
-    jog articular y repite
+    jog refused: near a singularity the wrist would turn 90 degrees
+    (joint_4, joint_6; the limit is 20). joint_5 is at zero: move it off zero
+    with a joint jog and try again
 
-y el de un salto grande fuera de la singularidad, como
-`jog rechazado: la IK mueve <junta> N grados y este paso admite M ...`. Los dos
-van con el mismo freno de uno cada dos segundos que el resto de quejas del jog.
-La respuesta de la puerta (`/input_router/ui_action`) no lo puede decir: el jog
-viaja por un tópico y `input_router` contesta al publicarlo, antes de que aquí
-se resuelva la IK.
+and that of a big jump away from the singularity, as
+`jog refused: the IK moves <joint> N degrees and this step allows M ...`. Both
+go with the same brake of one every two seconds as the rest of the jog's
+complaints. The door's answer (`/input_router/ui_action`) cannot say it: the
+jog travels over a topic and `input_router` answers when it publishes it,
+before the IK is solved here.
 
-**Cuatro: orientación completa si la muñeca puede; si no, el plano.** Esa es la
-regla del jog cartesiano, y la geometría que la explica cabe en dos frases. En
-reposo el brazo está estirado en X, la herramienta apunta en X, J4 y J6 giran
-sobre X y J5 es el cabeceo sobre Y, así que con J5 en cero a la muñeca no le
-queda ningún eje vertical y no puede girar en guiñada (yaw). Mover la punta en
-Y exige girar J1, y J1 gira la herramienta con ella `atan(dy / alcance)` —
-unos 2,5° por 15 mm desde reposo —: conservar la orientación entera desde ahí
-solo sale con J4 a +90°, J5 haciendo la guiñada y J6 a −90°, el barrido que no
-se quiere.
+**Four: full orientation if the wrist can; if not, the plane.** That is the
+rule of the cartesian jog, and the geometry that explains it fits in two
+sentences. At rest the arm is stretched along X, the tool points along X, J4
+and J6 turn about X and J5 is the pitch about Y, so with J5 at zero the wrist
+has no vertical axis left and cannot turn in yaw. Moving the tip in Y needs J1
+to turn, and J1 turns the tool with it by `atan(dy / reach)` — about 2.5° per
+15 mm from rest —: keeping the whole orientation from there only comes out
+with J4 at +90°, J5 doing the yaw and J6 at −90°, the sweep nobody wants.
 
-Así que, según dónde esté la muñeca:
+So, depending on where the wrist is:
 
-- **Fuera de la singularidad** (J5 fuera de la tolerancia de
-  `_muneca_singular()`): orientación completa, como siempre.
-- **En la singularidad, una traslación** conserva cabeceo y alabeo y suelta
-  solo la guiñada. El objetivo de orientación es la actual girada sobre el eje
-  de J1 lo mismo que va a girar J1: la diferencia de acimut del plano del brazo
-  entre el punto de destino y el actual (`atan2` en planta, menos
-  `asin(offset / radio)` si el plano no pasa por el eje de J1; en este modelo
-  el offset es cero). Así J4 y J6 no se mueven y J5 solo recoge el cabeceo
-  mínimo que meten J2 y J3. La IK se siembra desde la postura actual y el tope
-  del punto dos sigue detrás. Cada paso así deja una línea de aviso, con el
-  mismo freno de dos segundos:
+- **Away from the singularity** (J5 outside the tolerance of
+  `_wrist_singular()`): full orientation, as always.
+- **At the singularity, a translation** keeps pitch and roll and frees only
+  the yaw. The orientation target is the current one turned about J1's axis by
+  as much as J1 is going to turn: the difference in azimuth of the arm's plane
+  between the target point and the current one (`atan2` in plan view, minus
+  `asin(offset / radius)` if the plane does not pass through J1's axis; in this
+  model the offset is zero). So J4 and J6 do not move and J5 only picks up the
+  minimal pitch that J2 and J3 introduce. The IK is seeded from the current
+  posture and the bound of point two is still behind. Each such step leaves a
+  notice line, with the same two-second brake:
 
-      jog con orientacion libre en yaw: la muneca esta recta; la herramienta
-      gira +2.5 grados con la base
+      jog with free yaw: the wrist is straight; the tool turns +2.5 degrees
+      with the base
 
-  Un paso cuya guiñada redondea a cero (un +x o un +z desde reposo) no avisa:
-  su orientación es la completa.
-- **En la singularidad, un giro que pida guiñada** (un +rz desde reposo) se
-  rechaza: no tiene más respuesta que el barrido.
+  A step whose yaw rounds to zero (a +x or a +z from rest) gives no notice:
+  its orientation is the full one.
+- **At the singularity, a turn that asks for yaw** (a +rz from rest) is
+  refused: it has no answer but the sweep.
 
-      jog rechazado: con la muneca recta, girar en yaw exige un cuarto de
-      vuelta de J4 y J6; saca la muneca de recta con un jog de J5 y repite
+      jog refused: with the wrist straight, a yaw turn takes a quarter turn of
+      J4 and J6; bend the wrist with a jog of J5 and try again
 
-  RX y RY no cambian: son J6 (por el punto uno) y J5 (por la IK).
+  RX and RY do not change: they are J6 (by point one) and J5 (by the IK).
 
-`jog_free_yaw_at_singularity` (verdadero por defecto) enciende la segunda
-rama; en falso la traslación vuelve a quedarse con la orientación completa y
-la rechaza el punto tres. Se lee al arrancar el nodo.
+`jog_free_yaw_at_singularity` (true by default) switches on the second branch;
+false, the translation keeps the full orientation and point three refuses it.
+It is read when the node starts.
 
-El jog articular no pasa por nada de esto: es la salida de la singularidad.
+The joint jog goes through none of this: it is the way out of the singularity.
 
-### Lo que esto significa al operar
+### What this means when operating
 
-Desde reposo, girar sobre **X** funciona y es barato: una junta, el ángulo
-pedido, 360° de recorrido. Girar sobre **Y** pasa por la IK y sale normal, igual
-que mover la punta en X o en Z, con la orientación completa.
+From rest, turning about **X** works and is cheap: one joint, the angle asked
+for, 360° of travel. Turning about **Y** goes through the IK and comes out
+normally, as does moving the tip in X or Z, with the full orientation.
 
-Mover la punta en **Y** sale en línea recta sobre la base, y la herramienta
-gira en guiñada con J1: el plano, no la orientación completa, y se avisa.
-Girar sobre **Z** pide a la muñeca recta el giro que ha perdido, y se rechaza.
-Medido en el simulador por la puerta, desde las juntas a cero salvo donde se
-dice, con el máximo salto articular de cada caso:
+Moving the tip in **Y** comes out in a straight line over the base, and the
+tool turns in yaw with J1: the plane, not the full orientation, and a notice
+says so. Turning about **Z** asks the straight wrist for the turn it has lost,
+and is refused. Measured in the simulator through the door, from all joints at
+zero except where stated, with the largest joint jump of each case:
 
-| desde | se pidió | resultado | mayor salto |
+| from | asked | result | largest jump |
 |---|---|---|---|
-| juntas a cero | +y 15 mm | hecho, aviso de guiñada +2.5°; Y +15,00, X y Z iguales, cabeceo y alabeo iguales, guiñada +2.50° | J1 2.5°, J2/J3 0.1°, J4/J5/J6 0.00° |
-| juntas a cero | −y 15 mm | simétrico, guiñada −2.50° | J1 −2.5° |
-| juntas a cero | +y 15 mm cinco veces | Y +75,00, X y Z iguales; guiñada acumulada 12.30° = J1 | J1 2.4° por paso, J5 0.05° en total |
-| juntas a cero | +x 15 mm | hecho, orientación completa, sin aviso | J3 4.7° |
-| juntas a cero | +z 10 mm | hecho, orientación completa, sin aviso | J3 3.1°, J5 2.7° |
-| juntas a cero | +z 100 mm | hecho, tope del paso 77° | J3 42.5° |
-| juntas a cero | +rz 5° | rechazado, muñeca recta | 0° |
-| juntas a cero | +rx 5° / +ry 5° | hechos | J6 5.0° / J5 7.9° |
-| postura de reposo (`home`) | +x 15 mm | hecho, orientación completa salvo 0.004° de guiñada | J3 4.7° |
-| J5 a 30° | +y 15 mm | hecho, orientación completa, sin aviso | J6 7.8°, J4 6.7° |
-| J5 a 5° | +y 15 mm | rechazado, tope del paso 29° | 0° (pedía 38° de J6) |
-| J5 a 5° | +y 1 mm | hecho, orientación completa | J4/J6 3.0° |
+| joints at zero | +y 15 mm | done, yaw notice +2.5°; Y +15.00, X and Z unchanged, pitch and roll unchanged, yaw +2.50° | J1 2.5°, J2/J3 0.1°, J4/J5/J6 0.00° |
+| joints at zero | −y 15 mm | symmetric, yaw −2.50° | J1 −2.5° |
+| joints at zero | +y 15 mm five times | Y +75.00, X and Z unchanged; accumulated yaw 12.30° = J1 | J1 2.4° per step, J5 0.05° in total |
+| joints at zero | +x 15 mm | done, full orientation, no notice | J3 4.7° |
+| joints at zero | +z 10 mm | done, full orientation, no notice | J3 3.1°, J5 2.7° |
+| joints at zero | +z 100 mm | done, step bound 77° | J3 42.5° |
+| joints at zero | +rz 5° | refused, straight wrist | 0° |
+| joints at zero | +rx 5° / +ry 5° | done | J6 5.0° / J5 7.9° |
+| rest posture (`home`) | +x 15 mm | done, full orientation except 0.004° of yaw | J3 4.7° |
+| J5 at 30° | +y 15 mm | done, full orientation, no notice | J6 7.8°, J4 6.7° |
+| J5 at 5° | +y 15 mm | refused, step bound 29° | 0° (it asked 38° of J6) |
+| J5 at 5° | +y 1 mm | done, full orientation | J4/J6 3.0° |
 
-La fila de `home` es la de la acción de la puerta, que deja J5 a una décima de
-grado y la punta a medio milímetro de Y = 0: sigue siendo la muñeca recta, y un
-+x ahí mueve J1 unas milésimas de grado. Con la orientación completa esa
-guiñada minúscula la tendría que dar la muñeca casi singular, y la IK no
-converge (`-31`); con la guiñada libre la da J1.
+The `home` row is the door's action, which leaves J5 a tenth of a degree off
+and the tip half a millimetre from Y = 0: it is still the straight wrist, and
+a +x there moves J1 a few thousandths of a degree. With the full orientation
+that tiny yaw would have to come from the almost singular wrist, and the IK
+does not converge (`-31`); with the yaw free, J1 gives it.
 
-Los dos últimos son el borde: a 5° de J5 la muñeca ya no cuenta como singular
-para `_muneca_singular()` (su tolerancia es la de `jog_axis_tol_deg`), así que
-el paso lleva la orientación completa, y el grande lo para el tope
-proporcional; el de un milímetro pasa, y con la palanca eso es la muñeca
-girando de a pocos grados, a la velocidad del jog y mirándola.
+The last two are the edge: at 5° of J5 the wrist does not count as singular
+for `_wrist_singular()` (its tolerance is `jog_axis_tol_deg`), so the step
+carries the full orientation, and the big one is stopped by the proportional
+bound; the one-millimetre one goes through, and with the stick that is the
+wrist turning a few degrees at a time, at jog speed and in sight.
 
-La forma de salir de la singularidad es la de siempre: **mover J5**. Con la
-muñeca doblada, J4 y J6 dejan de ser el mismo eje y los tres giros vuelven a
-costar lo que deben.
+The way out of the singularity is the usual one: **move J5**. With the wrist
+bent, J4 and J6 stop being the same axis and the three turns cost what they
+should again.

@@ -25,7 +25,6 @@ not being tuned.** Raising them does not make the arm faster; it
 makes MoveIt plan motions the arm cannot perform, and the failure lands at
 execution rather than at planning.
 
-The Assistant's flat 2.0 was in force for months and did exactly that.
 
 **`motion_controller` runs at 0.2 velocity scaling because of these limits**,
 not out of caution. Blending adds deceleration on top of the move, and at 0.3
@@ -35,9 +34,9 @@ load-bearing: change one and run a blended route.
 
 ## The collision matrix was verified, not trusted
 
-`config/arm.srdf` disables 18 pairs. After the v3 URDF the matrix was checked
-independently rather than regenerated: **20 000 random poses inside the joint
-limits, zero real collisions.**
+`config/arm.srdf` disables 18 pairs. The matrix was checked independently
+against the current URDF rather than regenerated: **20 000 random poses inside
+the joint limits, zero real collisions.**
 
 The three pairs the Assistant enabled — `base_link` against `forearm`, `wrist`
 and `end_efector` — are exactly the three that come closest without touching.
@@ -76,7 +75,9 @@ Not needed to work on this package, and here so that changing them is a decision
 rather than an edit.
 
 The accelerations are an output of the arm's sizing study, which lives outside
-the simulator in the project's MATLAB work (`arm_config.m`, `cfg.jointAccel`).
+BARC in the project's MATLAB work (`arm_config.m`, `cfg.jointAccel`, in
+`docs/matlab_sizing/matlab_en/` at the repository root, not installed with
+BARC).
 That study is the authority; this file is a copy, and **if the two drift apart
 the simulated arm and the sized arm stop being the same machine** — which is the
 one thing a digital twin cannot afford.

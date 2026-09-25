@@ -15,11 +15,11 @@ It is also what keeps the input layer replaceable. This node knows how to ask
 things; **no peripheral does**. Adding one is writing something that calls
 `~/ui_action`.
 
-The gamepad used to live inside this node, which made the pad a resident and a
-screen a visitor — and the next peripheral would have had to pick which of the
-two to imitate. It is now `gamepad_driver`, a peer with no privilege a GUI does
-not also have. That split is what makes this a door rather than a house with a
-side entrance.
+The gamepad is a separate node, `gamepad_driver`, not part of this one, so the
+pad is a peer with no privilege a GUI does not also have. Inside, it would be a
+resident and a screen a visitor, and the next peripheral would have to pick
+which of the two to imitate. That split is what makes this a door rather than
+a house with a side entrance.
 
 ## Commands through the door, data through topics
 
@@ -48,13 +48,13 @@ and being a little behind.
 ### Subscribes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/system_state` | `barc_interfaces/SystemState` | Gates what may be asked for. |
+| `/system_state` | `barc_interfaces/SystemState` | **Latched.** Gates what may be asked for. |
 | every topic in `jog_sources` | `barc_interfaces/JogStep` | One per peripheral asking for an increment. |
 | `/joint_states` | `sensor_msgs/JointState` | Where the joints are, so `joint` moves one and leaves five alone. |
 | `/robot_description` | `std_msgs/String` | **Latched.** Joint limits, read from the same model the planner uses. |
 
 Reading is not a hole in the one-door rule. Two commands could put two hands on
-the arm; two subscriptions cannot, and the limits used to **validate** a request
+the arm; two subscriptions cannot, and the limits that **validate** a request
 before sending it have to come from somewhere. They come from the URDF rather
 than from a parameter because a copy goes stale the day somebody edits the
 model, and the symptom would be a move accepted here and refused below.
@@ -74,29 +74,25 @@ model, and the symptom would be a move accepted here and refused below.
 | `system_watchdog` | `simulate_estop_button` |
 | `link_manager` | `set_port`, `disconnect`, `rescan` |
 
-### The two actions are asked for by RELATIVE name
+### Every client is asked for by RELATIVE name
 
 `move_to_position` and `execute_route` are the two long-running things the arm
 does, so they are actions and not services. Both clients are created **without a
 leading slash**, because `motion_controller` creates both servers with relative
 names too: a relative name resolves against the node's own namespace, so the two
-sides travel together the day the simulator is launched inside one to hold two
-arms. Absolute, the servers would move under the namespace and these clients
-would stay pointing at the root — nothing raises, and the symptom is actions
-that never answer. In the default namespace they are still `/move_to_position`
+sides travel together the day the application layer is launched inside one to
+hold two arms. Absolute, the servers would move under the namespace and these
+clients would stay pointing at the root — nothing raises, and the symptom is
+actions that never answer. In the default namespace they are `/move_to_position`
 and `/execute_route`, which `ros2 action list` confirms.
 
-**The sixteen service clients are still absolute**, and that is a known
-loose end rather than a decision: `/mode_manager/estop` and the rest are written
-out in `self._cli`. They have the same trap, it just has not been paid yet
-because nothing has been namespaced. **The work is entirely in this file**:
-drop the leading slash from those sixteen names — `mode_manager/estop` instead
-of `/mode_manager/estop` — and they resolve against this node's namespace like
-the two actions do. The other side is already correct and needs no touching:
-`mode_manager`, `route_manager`, `tool_manager` and `system_watchdog` declare
-every one of these with a **private** name, `~/estop` and the rest, which under
-a namespace `/arm1` becomes `/arm1/mode_manager/estop` on its own. The client
-here is the only thing that would stay pointing at the root.
+**The nineteen service clients in `self._cli` are relative too** —
+`mode_manager/estop`, not `/mode_manager/estop` — so the whole layer moves
+together under a namespace. The other side matches: `mode_manager`,
+`motion_controller`, `route_manager`, `tool_manager`, `system_watchdog` and
+`link_manager` declare every one of these with a **private** name, `~/estop`
+and the rest, which under a namespace `/arm1` becomes
+`/arm1/mode_manager/estop` on its own.
 
 **`set_zero` takes no POSITION**, and that is the rule and not an omission: the
 work origin is where the arm IS. Accepting a typed one would accept a zero in a
@@ -108,7 +104,7 @@ everyone, is `mode_manager`.
 
 ## The vocabulary is the specification
 
-Dispatch is by method name: `_run("goto")` looks up `_act_goto`. So the table
+Dispatch is by method name: `_run` looks `goto` up as `_act_goto`. So the table
 below **is** the code — the two cannot drift apart, and an unknown action fails
 by name instead of doing nothing at all. What is not in it is something a
 peripheral cannot do, and would therefore have to reach around this node to do,
@@ -168,14 +164,14 @@ refused rather than quietly meaning the other thing.
 |--------|----------|----------|
 | `teach_toggle` | optional route name | Enter or leave TEACH. The name is how a screen picks the route a pad cannot name. |
 | `save_point` | `[route][:point]`, or empty | Append the next `pN`, or re-teach a point by name. TEACH only. |
-| `route_edit` | `op:route[:point[:extra]]` | Six operations: `borrar`, `mover`, `renombrar`, `vaciar`, `borrar_ruta`, `renombrar_ruta`. |
+| `route_edit` | `op:route[:point[:extra]]` | Six operations: `delete`, `move`, `rename`, `clear`, `delete_route`, `rename_route`. |
 | `set_library` | a directory | Point `route_manager` at another route library; it is created if missing. |
 | `run_route` | `route[:cyclic[:from[:velocity]]]` | **Start** a stored route. |
 | `play` · `pause` · `stop` | — | Act on whatever is running, a goal or a route. |
 
 `run_route` and `play` are not the same button: one starts a route, the other
-resumes one already loaded. Until `run_route` existed there was no way to start
-one through this node at all, and a GUI would have had to reach past it to the
+resumes one already loaded. Without `run_route` there would be no way to start
+one through this node at all, and a GUI would have to reach past it to the
 action server.
 
 `route_edit` exposes six of `EditRoute`'s eight operations. The two left out —
@@ -205,17 +201,17 @@ able to open the jaws, place the part and close them before saving the point.
 
 **None of the three looks at a permission**, like the stop: opening or closing a
 port moves nothing, and the one who refuses is `link_manager` — a port already
-open ("cierra el puerto primero"), a port not available on this machine (its
+open ("close the port first"), a port not available on this machine (its
 `unavailable_reason`), a world that does not exist, a disconnect while the arm
-is moving ("para primero"). `link_manager` writes that refusal to
-`/ui/event_log` itself, once — `connect rechazado: ...`, `disconnect
-rechazado: ...`, `rescan rechazado: ...` — so this node does not repeat it
-(`SE_REGISTRAN_SOLOS`; it used to, and every refusal read twice). The answer
-still goes back to whoever asked, and a call with no answer at all is still
-logged here. A word that is not a port is refused here, before asking anyone:
-`puerto desconocido: lpt1`.
+is moving ("stop first"). `link_manager` writes that refusal to
+`/ui/event_log` itself, once — `connect refused: ...`, `disconnect
+refused: ...`, `rescan refused: ...` — so this node does not repeat it
+(`SELF_LOGGING_CLIENTS`), and every refusal reads once. The answer still goes
+back to whoever asked, and a call with no answer at all is still logged here.
+A word that is not a port is refused here, before asking anyone:
+`unknown port: lpt1`.
 
-This node turns the word into a number through one table, `PUERTO_DE`, and
+This node turns the word into a number through one table, `PORT_BY_WORD`, and
 knows nothing else about ports. What each port needs is `link_manager`'s
 business, one module per port there.
 
@@ -224,8 +220,8 @@ business, one module per port there.
 | Wrote | Answer |
 |-------|--------|
 | `jog +rho`, `+phi`, `+r`, `+theta` | not an axis: the curvilinear systems are frozen, because three coordinate systems in every layer triple the cost of each change. `motion_controller` refuses a curvilinear `JogStep` too. |
-| `move cyl:...`, `sph:...` | `'cyl' no es un sistema; hoy solo cart`, for the same reason. |
-| `move cart:...;circ:90,0` | `el arco esta congelado; usa ptp o lin`: from the rest posture the wrist is singular and no arc leaves it. |
+| `move cyl:...`, `sph:...` | `'cyl' is not a coordinate system; only cart is supported`, for the same reason. |
+| `move cart:...;circ:90,0` | `the arc is frozen; use ptp or lin`: from the rest posture the wrist is singular and no arc leaves it. |
 
 ## Parameters
 
@@ -305,7 +301,7 @@ time: it comes out of the distance and the speed and acceleration bounds, so a
 small step is quick because it is small. A fixed duration would force every
 increment into the same time and therefore command whatever speed that implied
 -- measured, a 60 mm step turns the wrist 0.457 rad, and in the 0.12 s a 1 mm
-step used to get that is 3.8 rad/s, nearly eight times the bound. It now takes
+step takes that would be 3.8 rad/s, nearly eight times the bound. It takes
 912 ms, which is 0.457 / 0.5 to the millisecond.
 
 ## Arbitration: last active source wins

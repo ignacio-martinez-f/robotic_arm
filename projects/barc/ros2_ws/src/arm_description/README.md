@@ -39,7 +39,7 @@ The name is not a local matter of this package. It is the `tip_link` of the
 `arm` planning group in `arm_moveit_config/config/arm.srdf` and appears in five
 of its `disable_collisions` pairs; it is the default of `tool_manager`'s
 `flange_frame` parameter and of `motion_controller`'s `tip_frame`; it is one of
-the two entries in `mode_manager`'s `available_frames`; the GUIs read it as
+the two entries in `mode_manager`'s `available_frames`; the GUI reads it as
 `tcp_frame`; and it is written into the message and service documentation of
 `barc_interfaces`. The STL is named after it too. Before touching it, see the
 whole list, from the repository root:
@@ -53,7 +53,7 @@ Renaming the link here and nowhere else breaks two things that do not point
 back at this file. The SRDF would name a tip link that does not exist, so the
 `arm` group stops being the chain it declares; and `tool_manager` would go on
 publishing `end_efector -> tcp` from its parameter default, hanging the TCP off
-a frame that is not in the tree, so `base_link -> tcp` no longer resolves. Both
+a frame that is not in the tree, so `base_link -> tcp` does not resolve. Both
 read as a MoveIt or TF problem.
 
 The spelling stays until there is a reason to change all of those at once.
@@ -93,9 +93,23 @@ the flat file is never edited by hand.
 
 ## Joint limits (from arm_config.m)
 
-> Actualizado el 2026-09-05 a las transmisiones definitivas del Cap. 4.6 y del BOM
-> (J1 y J5 con correa 30T→44T, relación NOMINAL 1.5, antes 3 y 2). Tabla de referencia en
-> [`docs/transmisiones.md`](../../docs/transmisiones.md).
+`arm_config.m` is the MATLAB sizing study of the arm, in
+`docs/matlab_sizing/matlab_en/` at the repository root; it is not part of BARC
+and is not installed with it, so the values this package uses are copied here.
+
+Transmissions: J1 and J5 are belt-driven, 30T → 44T, declared with their
+NOMINAL ratio 1.5 (44/30 = 1.467 by teeth; the 2-3 % difference changes no
+conclusion).
+
+| Joint | motor | gearbox | belt | total reduction |
+|---|---|---|---|---|
+| joint_1 | 23HS30-2804S (NEMA 23) | — | HTD 3M, 30T → 44T | **1.5** |
+| joint_2 | 24HS34-3008D (NEMA 24) | EG23-G20-D8, 20:1 | 44T → 44T | **20** |
+| joint_3 | 23HS22-2804D (NEMA 23) | EG23-G20-D8, 20:1 | 32T → 32T | **20** |
+| joint_4 | 17HS15-1684S-PG27 (NEMA 17) | PG27, exactly 26.85 | — | **26.85** |
+| joint_5 | 23HS22-1504S (NEMA 23) | — | HTD 3M, 30T → 44T | **1.5** |
+| joint_6 | 17HS24-2104S (NEMA 17) | — | — | **1** |
+
 `effort = motor_op_torque * reduction * efficiency`, `velocity = op_rpm / reduction`.
 
 | Joint | reduction | effort [N·m] | velocity [rad/s] | position [rad] | position [°] |
@@ -107,8 +121,7 @@ the flat file is never edited by hand.
 | joint_5 | 1.5 | 1.43 | 2.094 | ±2.007129 | ±115 |
 | joint_6 | 1     | 0.49  | 2.094 | ±3.141593 | ±180 |
 
-J3's upper limit is the mechanical travel allowed by the final CAD geometry
-(previously 1.221730 rad / 70°).
+J3's upper limit is the mechanical travel allowed by the final CAD geometry.
 
 ## Inertials
 Masses are the prototype ones (structure + drivetrain hardware, **16.947 kg**
@@ -133,34 +146,35 @@ ros2 launch arm_description display.launch.py
 ```
 For the Gazebo digital twin see `sim_gazebo` in `projects/barc`.
 
-## Hasta dónde llega el brazo: resolución y paso mínimo
+## How far the arm reaches: resolution and minimum step
 
-**Estimación temprana, no una medida.** No hay brazo físico que calibrar, así que
-esto sale de la cadena de transmisión declarada en `arm_config.m` y de la
-geometría del URDF. Sirve para no ofrecer en pantalla pasos que la máquina no
-puede dar; **no** sirve para declarar una repetibilidad en el informe.
+**An early estimate, not a measurement.** There is no physical arm to
+calibrate, so this comes from the transmission chain declared in `arm_config.m`
+and from the URDF geometry. It serves to avoid offering on screen steps the
+machine cannot make; it does **not** serve to declare a repeatability of the
+arm.
 
-### De dónde salen los números
+### Where the numbers come from
 
-Reducción total = reductora × correa, de `arm_config.m`:
+Total reduction = gearbox × belt, from `arm_config.m`:
 
 | | J1 | J2 | J3 | J4 | J5 | J6 |
 |---|---|---|---|---|---|---|
-| reductora | — | 20 | 20 | 26.85 | — | — |
-| correa | 1.5 | — | — | — | 1.5 | — |
+| gearbox | — | 20 | 20 | 26.85 | — | — |
+| belt | 1.5 | — | — | — | 1.5 | — |
 | **total** | **1.5** | **20** | **20** | **26.85** | **1.5** | **1** |
 
-Motor de **1.8°/paso** (los cuatro modelos del BOM lo son) y **1/8 de
-microstepping**. Ese 1/8 es una **suposición**: `arm_config.m` no lo declara
-—es un ajuste del driver, no de la mecánica— y los DM542 llegan a 1/128. Con
-otro valor, todo lo de abajo escala en proporción.
+A **1.8°/step** motor (all four models in the BOM are) and **1/8
+microstepping**. That 1/8 is an **assumption**: `arm_config.m` does not declare
+it — it is a driver setting, not mechanics — and the DM542 go down to 1/128.
+With another value, everything below scales in proportion.
 
-La palanca es la distancia perpendicular del TCP al eje de cada junta, medida
-por cinemática directa en la postura de home.
+The lever is the perpendicular distance from the TCP to each joint's axis,
+measured by forward kinematics in the home posture.
 
-### Resolución
+### Resolution
 
-| | reducción | paso de junta (1/8) | palanca | paso del TCP |
+| | reduction | joint step (1/8) | lever | TCP step |
 |---|---|---|---|---|
 | J1 | 1.5 | 0.1500° | 344.1 mm | **0.901 mm** |
 | J2 | 20 | 0.0112° | 400.0 mm | 0.079 mm |
@@ -169,42 +183,45 @@ por cinemática directa en la postura de home.
 | J5 | 1.5 | 0.1500° | 124.6 mm | 0.326 mm |
 | J6 | 1 | **0.2250°** | 0 mm | 0 mm |
 
-Peor caso, con todas las contribuciones en fase: **1.37 mm** a 1/8, **0.69 mm**
-a 1/16.
+Worst case, with every contribution in phase: **1.37 mm** at 1/8, **0.69 mm**
+at 1/16.
 
-### Lo que estos números dicen
+### What these numbers say
 
-**Manda J1, y no por donde uno miraría.** Tiene la reducción más baja de todas
-—1.5:1 por correa, sin reductora— y a la vez la palanca más larga. Un micropaso
-suyo mueve la punta 0.90 mm, más de diez veces lo que J2 y J3 juntas, que tienen la
-misma palanca pero 20:1. Si algún día hay que afinar la resolución lineal, es
-ahí donde se gana.
+**J1 rules, and not where one would look.** It has the lowest reduction of all
+— 1.5:1 by belt, no gearbox — and at the same time the longest lever. One
+microstep of it moves the tip 0.90 mm, more than ten times J2 and J3 together,
+which have the same lever but 20:1. If the linear resolution ever has to be
+refined, that is where it is gained.
 
-**J4 y J6 no mueven la punta, la orientan.** En home el TCP está *sobre* sus
-ejes, así que su resolución no aparece en milímetros. La de J6 es la peor en
-ángulo —0.225° por micropaso, sin reducción ninguna— y ésa sí se nota al pedir
-una orientación.
+**J4 and J6 do not move the tip, they orient it.** At home the TCP is *on*
+their axes, so their resolution does not show in millimetres. J6's is the
+worst in angle — 0.225° per microstep, with no reduction at all — and that one
+does show when asking for an orientation.
 
-**El paso lineal útil empieza en medio milímetro.** Por debajo se está pidiendo
-un desplazamiento más fino que un micropaso de la muñeca; la cinemática inversa
-lo resolverá, y el brazo no se moverá o se moverá otra cosa.
+**The useful linear step starts at half a millimetre.** Below it, the request
+is a displacement finer than one microstep of the wrist; the inverse
+kinematics will solve it, and the arm will not move, or will move something
+else.
 
 ### Backlash
 
-Sólo hay una holgura declarada que **no** se puede corregir:
+Only one declared backlash **cannot** be corrected:
 
-- **J2 y J3**: 20′ (0.33°) de la reductora, pero el encoder está en la salida,
-  así que el lazo la ve y la compensa.
-- **J4**: 180′ = **3° del PG27, con el encoder en el eje del motor**. El lazo es
-  ciego a ella. En home no mueve la punta —está sobre el eje— pero es un error
-  de orientación de tres grados, y en otras posturas sí desplaza.
-- **J1, J5, J6**: sin reductora. El juego de las correas **no está
-  caracterizado** en `arm_config.m`, y J1 es justo la que manda en resolución:
-  es el hueco más grande de esta estimación.
+- **J2 and J3**: 20′ (0.33°) from the gearbox, but the encoder is on the
+  output, so the loop sees it and compensates.
+- **J4**: 180′ = **3° from the PG27, with the encoder on the motor shaft**. The
+  loop is blind to it. At home it does not move the tip — the tip is on the
+  axis — but it is a three-degree orientation error, and in other postures it
+  does displace.
+- **J1, J5, J6**: no gearbox. The belt play is **not characterised** in
+  `arm_config.m`, and J1 is exactly the one that rules resolution: it is the
+  biggest gap in this estimate.
 
-### Qué falta para convertir esto en un dato
+### What is missing to turn this into data
 
-1. Fijar el microstepping de los DM542 y anotarlo en `arm_config.m`.
-2. Caracterizar el juego de las correas de J1 y J5.
-3. Medir sobre el brazo montado: resolución, repetibilidad unidireccional y
-   bidireccional. Son tres cosas distintas y esto sólo estima la primera.
+1. Fix the DM542 microstepping and record it in `arm_config.m`.
+2. Characterise the belt play of J1 and J5.
+3. Measure on the assembled arm: resolution, unidirectional and bidirectional
+   repeatability. They are three different things, and this only estimates
+   the first.
