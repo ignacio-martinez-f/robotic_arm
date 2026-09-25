@@ -71,22 +71,32 @@ PATTERN_MOVEIT="moveit_ros_move_group/move_group"
 PATTERN_GZ_SERVER="gz sim -s|gz sim server"
 PATTERN_GZ_WINDOW="gz sim -g|gz sim gui"
 
-# The micro-ROS agent, the stack of the USB and WiFi ports. Not of this repo
-# either. stop.sh brings it down with the other foreign processes. Nothing in
-# BARC starts it on its own: launch_agent.sh and start_agent_bg.sh are run by
-# hand, and PATTERN_AGENT_UDP is the one start_agent_bg.sh replaces.
-PATTERN_AGENT="micro_ros_agent"
-PATTERN_AGENT_UDP='micro_ros_agen[t] udp4'
+# The real arm's stack, for the USB and WiFi ports: the micro-ROS agent (not
+# of this repo either) and, beside it, robot_state_publisher and move_group
+# from link_manager's real_stack.launch.py. arm_stack.sh raises and lowers it,
+# and stop.sh goes through `arm_stack.sh down`.
+#
+# The agent goes by bare name: any agent is in the way of another on the same
+# device or UDP port, whoever started it. robot_state_publisher and move_group
+# have the same command line as the simulator's, so the real stack's carry a
+# mark, `barc_stack:=real` (real_stack.launch.py says why), and the REAL
+# patterns ask for it. PATTERN_RSP is any robot_state_publisher, by its install
+# path: it is how arm_stack.sh finds one that is NOT the real stack's.
+PATTERN_AGENT='micro_ros_agen[t]'
+PATTERN_REAL_LAUNCH='real_stack\.launch\.p[y]'
+PATTERN_RSP='robot_state_publisher/robot_state_publishe[r]'
+PATTERN_REAL_RSP='robot_state_publisher/robot_state_publisher .*barc_stack:=rea[l]'
+PATTERN_REAL_MOVEIT='moveit_ros_move_group/move_group .*barc_stack:=rea[l]'
 
 # The two scripts link_manager runs in their own session (processes.py), which
 # keep working even if link_manager dies: restart_clock_nodes.sh relaunches
 # motion_controller and tool_manager when its wait for /clock is over (up to
-# 30 s), and `sim_stack.sh up` keeps raising the stack. stop.sh brings them
-# down BEFORE the nodes, and restart_app.sh does not run across the first one.
-# "up" and not the bare script: `sim_stack.sh down` is exactly what stop.sh
-# runs afterwards.
+# 30 s), and a stack script's `up` (sim_stack.sh, arm_stack.sh) keeps raising
+# its stack. stop.sh brings them down BEFORE the nodes, and restart_app.sh
+# does not run across the first one. "up" and not the bare script: their
+# `down` is exactly what stop.sh runs afterwards.
 PATTERN_CLOCK_HELPER='restart_clock_node[s]\.sh'
-PATTERN_STACK_HELPER='sim_stack\.s[h] up'
+PATTERN_STACK_HELPER='(sim|arm)_stack\.s[h] up'
 
 # The two launchers, launch_barc.sh and restart_app.sh, matched as the PROCESS
 # of the script ("bash .../launch_barc.sh"), not as their name anywhere in a
@@ -112,12 +122,16 @@ PATTERN_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
 #                restart_clock_nodes.sh), each run under its own header
 #   LOG_GUI      the interface, whose toolkit writes hundreds of lines that
 #                would bury everyone else's
-# launch_barc.sh empties the three when it starts, so each holds one launch;
-# every other script only appends. link_manager/processes.py carries a copy of
-# the first two: if they change here, they change there.
+#   LOG_AGENT    the micro-ROS agent arm_stack.sh starts: the arm's sessions,
+#                apart from the nodes
+# launch_barc.sh empties the first three when it starts, so each holds one
+# launch; every other script only appends. The agent's log is not emptied:
+# each `arm_stack.sh up` opens its part with a header. link_manager/processes.py
+# carries a copy of the first two: if they change here, they change there.
 LOG_NODES=/tmp/arm_launch.log
 LOG_LINK=/tmp/arm_link_manager.log
 LOG_GUI=/tmp/barc_gui.log
+LOG_AGENT=/tmp/arm_agent.log
 
 # ----------------------------------------------------------------------
 # Is it up

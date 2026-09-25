@@ -16,9 +16,9 @@
 # same command and wait for the same thing, because it is this file and not a
 # copy of it.
 #
-# The other two ports, USB and WiFi, will have their counterpart: a stack
-# script for the micro-ROS agent with the same three verbs. Whoever calls them
-# needs to know no more about the port than that.
+# The other two ports, USB and WiFi, have their counterpart, arm_stack.sh,
+# with the same three verbs. Whoever calls them needs to know no more about
+# the port than that.
 #
 # WHAT EACH VERB PROMISES
 # up      Raises nothing on top of what is already up: if the simulator is up

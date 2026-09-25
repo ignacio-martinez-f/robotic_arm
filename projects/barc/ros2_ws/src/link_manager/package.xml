@@ -21,8 +21,12 @@
   <exec_depend>ament_index_python</exec_depend>
   <!-- The SIM port: the shipped worlds, and the move_group piece of the
        simulator's stack that is relaunched on its own
-       (launch/sim_move_group.launch.py). -->
+       (launch/sim_move_group.launch.py); and the USB and WiFi ports'
+       robot_state_publisher and move_group (launch/real_stack.launch.py:
+       the plain URDF from arm_description). -->
   <exec_depend>sim_gazebo</exec_depend>
+  <exec_depend>arm_description</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>arm_moveit_config</exec_depend>
   <exec_depend>moveit_configs_utils</exec_depend>
   <exec_depend>moveit_ros_move_group</exec_depend>

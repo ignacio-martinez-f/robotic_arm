@@ -1,8 +1,8 @@
 """USB and WiFi: ports that exist and cannot be opened from here yet.
 
-launch_agent.sh, which starts the micro-ROS agent, is interactive, and there
-is no host bridge to serve /joint_states from the arm, so link_manager has
-nothing it could raise behind either port.
+Neither has a module of its own yet, so link_manager raises nothing behind
+them: the real arm's stack (scripts/barc/arm_stack.sh) is only started by
+hand.
 
 WHY
   Each port gets its own module with the same interface (see stack_sim.py for

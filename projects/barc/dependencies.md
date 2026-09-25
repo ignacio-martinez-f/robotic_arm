@@ -218,9 +218,9 @@ menu, `./scripts/barc/gazebo_gui.sh` or `sim_stack.sh up --window`.
 
 ## 7. Optional: the micro-ROS agent (USB and WiFi ports)
 
-Not needed for the simulator port. `scripts/barc/launch_agent.sh` and
-`start_agent_bg.sh` run `micro_ros_agent` from `$MICROROS_WS` (default
-`~/microros_ws`, set in `config/barc/paths.env`):
+Not needed for the simulator port. `scripts/barc/arm_stack.sh` runs
+`micro_ros_agent` from `$MICROROS_WS` (default `~/microros_ws`, set in
+`config/barc/paths.env`):
 
 ```bash
 mkdir -p ~/microros_ws/src && cd ~/microros_ws

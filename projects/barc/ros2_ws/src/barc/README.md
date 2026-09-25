@@ -8,6 +8,7 @@ The little that every node in this system does **the same way**.
 | `eventlog.py` | what a line for the operator looks like on the wire |
 | `qos.py` | the profile a state topic travels with, on both ends |
 | `paths.py` | where the repo and `robotic_arm_external` are on this machine |
+| `link_env.py` | what `config/barc/link.env` says: serial chips, the agent's UDP port, the arm's network |
 | `rotations.py` | how roll/pitch/yaw turn into a rotation |
 
 Shared rather than copied, and the reason is not tidiness. Every one of these

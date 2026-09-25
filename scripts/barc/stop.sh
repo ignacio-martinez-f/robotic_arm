@@ -1,6 +1,6 @@
 #!/bin/bash
 # stop.sh -- Brings the whole of BARC down: peripherals, application layer,
-# Gazebo.
+# the port's stack.
 #
 # This lives in a script and not in an alias for one concrete reason: `pkill -f`
 # matches against the WHOLE command line of each process, and the line of the
@@ -44,13 +44,13 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
-# The foreign processes that are not the simulator. The simulator's part
-# (Gazebo, MoveIt, robot_state_publisher, the bridge, RViz) is brought down
-# by sim_stack.sh, at the end: it is the SIM port's stack, and bringing it
-# down is its job also when the port is closed with the rest of the system
-# up. The micro-ROS agent is the stack of USB and WiFi: nothing in BARC
-# starts it on its own, but a full stop has to take it when it is up.
-FOREIGN="joy_node|$PATTERN_AGENT"
+# The foreign processes that are not a port's stack. The simulator's (Gazebo,
+# MoveIt, robot_state_publisher, the bridge, RViz) is brought down by
+# sim_stack.sh and the real arm's (the micro-ROS agent, robot_state_publisher,
+# move_group) by arm_stack.sh, both at the end: each is a port's stack, and
+# bringing it down is its script's job also when the port is closed with the
+# rest of the system up.
+FOREIGN="joy_node"
 
 # The scripts that start nodes on their own, FIRST on every pass. They are not
 # nodes, kill_node does not see them, and they do not die with whoever
@@ -58,8 +58,8 @@ FOREIGN="joy_node|$PATTERN_AGENT"
 #   - the two link_manager runs in their own session (processes.py): a
 #     restart_clock_nodes.sh caught while the clock is being set would go on
 #     waiting for /clock and relaunch motion_controller and tool_manager some
-#     19 s later, with everything else already down; a `sim_stack.sh up`
-#     half-way would go on raising the stack;
+#     19 s later, with everything else already down; a `sim_stack.sh up` or
+#     `arm_stack.sh up` half-way would go on raising its stack;
 #   - the two launchers, launch_barc.sh and restart_app.sh, if half-way: a
 #     stop during start-up (with --port, the stack comes up while the launcher
 #     is still on its margins) would leave input_router and motion_controller
@@ -67,7 +67,7 @@ FOREIGN="joy_node|$PATTERN_AGENT"
 # Before the nodes, because what they relaunch are nodes; and on both passes,
 # because link_manager stays alive until half-way through the first and could
 # launch another. Whatever they had already started falls with the nodes, and
-# the stack with `sim_stack.sh down` at the end.
+# the stacks with their `down` at the end.
 #
 # The launchers are matched by PATTERN_LAUNCHERS (nodes_common.sh), which is
 # also why a stop.sh started by a closing launcher does not take itself down.
@@ -95,8 +95,8 @@ stop_pass() {   # stop_pass <signal>
     kill_node "$signal" motion_controller run
     kill_node "$signal" route_manager launch
     kill_node "$signal" tool_manager launch
-    # link_manager before its stack (sim_stack.sh, at the end): if it saw the
-    # stack fall while alive, it would start relaunching it.
+    # link_manager before its stack (the stack scripts, at the end): if it saw
+    # the stack fall while alive, it would start relaunching it.
     kill_node "$signal" link_manager run
     kill_node "$signal" mode_manager run
     sleep 1
@@ -121,10 +121,11 @@ stop_pass -TERM
 # Whatever is still up after a SIGTERM is not going to leave by itself.
 stop_pass -KILL
 
-# The simulator, last: whatever used it is already down. It does its own TERM
-# and KILL and prints every foreign process with its PID before bringing it
-# down. Its exit code is not looked at here: the check below asks for Gazebo
-# and move_group itself.
+# The ports' stacks, last: whatever used them is already down. Each script
+# does its own TERM and KILL and prints every process with its PID before
+# bringing it down. Their exit codes are not looked at here: the check below
+# asks for Gazebo, move_group and the agent itself.
+"$SCRIPT_DIR/arm_stack.sh" down
 "$SCRIPT_DIR/sim_stack.sh" down
 
 # The daemon caches dead nodes and then `ros2 node list` lies for minutes.
@@ -139,9 +140,10 @@ for n in mode_manager link_manager motion_controller input_router route_manager 
     is_up "$n" && LEFT="$LEFT $n"
 done
 pgrep -f -- "$PATTERN_CLOCK_HELPER" >/dev/null 2>&1 && LEFT="$LEFT restart_clock_nodes.sh"
-pgrep -f -- "$PATTERN_STACK_HELPER" >/dev/null 2>&1 && LEFT="$LEFT sim_stack.sh(up)"
+pgrep -f -- "$PATTERN_STACK_HELPER" >/dev/null 2>&1 && LEFT="$LEFT stack_script(up)"
 pgrep -f -- "$PATTERN_GAZEBO" >/dev/null 2>&1 && LEFT="$LEFT gazebo"
 pgrep -f -- "$PATTERN_MOVEIT" >/dev/null 2>&1 && LEFT="$LEFT move_group"
+pgrep -f -- "$PATTERN_AGENT" >/dev/null 2>&1 && LEFT="$LEFT micro-ROS_agent"
 
 if [ -n "$LEFT" ]; then
     echo "Could NOT bring everything down, still up:$LEFT"
