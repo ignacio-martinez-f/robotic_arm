@@ -6,16 +6,18 @@ Usage::
 
     env = load()
     env.agent_udp_port            # 8888
+    env.agent_address             # "192.168.4.2"
     env.arm_network               # "ArmNet"
     env.serial_chips["1a86:55d3"] # SerialChip(vid_pid, chip, baud, stty)
 
 WHY
-  The serial chips' baud rates, the agent's UDP port and the arm's network
-  are facts about the hardware and the firmware. scripts/barc/arm_stack.sh
-  sources the file to start the agent; a node that offers or explains the
-  USB and WiFi ports has to reach the same numbers, and a second copy of
-  them in Python would drift from the first without anything raising: the
-  symptom is an agent at one baud rate and a screen promising another.
+  The serial chips' baud rates, the agent's UDP port and address and the
+  arm's network are facts about the hardware and the firmware.
+  scripts/barc/arm_stack.sh sources the file to start the agent; a node
+  that offers or explains the USB and WiFi ports has to reach the same
+  numbers, and a second copy of them in Python would drift from the first
+  without anything raising: the symptom is an agent at one baud rate and a
+  screen promising another.
 
 WHAT IT OWNS
   link_env_path()   the file, config/barc/link.env in this repo
@@ -36,10 +38,11 @@ from barc.paths import repo_root
 
 
 SerialChip = namedtuple("SerialChip", "vid_pid chip baud stty")
-LinkEnv = namedtuple("LinkEnv", "agent_udp_port arm_network serial_chips")
+LinkEnv = namedtuple("LinkEnv",
+                     "agent_udp_port agent_address arm_network serial_chips")
 
 # The keys load() needs; the file may carry more.
-KEYS = ("SERIAL_CHIPS", "AGENT_UDP_PORT", "ARM_NETWORK")
+KEYS = ("SERIAL_CHIPS", "AGENT_UDP_PORT", "ARM_NETWORK", "AGENT_ADDRESS")
 
 
 def link_env_path():
@@ -104,6 +107,7 @@ def load(path=None):
         raise ValueError(f"{path}: missing {', '.join(missing)}")
     return LinkEnv(
         agent_udp_port=int(values["AGENT_UDP_PORT"]),
+        agent_address=values["AGENT_ADDRESS"],
         arm_network=values["ARM_NETWORK"],
         serial_chips=_chips(values["SERIAL_CHIPS"], path),
     )

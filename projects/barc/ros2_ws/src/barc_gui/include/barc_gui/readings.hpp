@@ -59,17 +59,17 @@ struct TcpReading
 using JointReadings = QVector<JointReading>;
 using NodeReadings = QVector<NodeReading>;
 
-/// One entry of the second row of the link panel: a world, a serial port, an
-/// arm on the network. It is a LinkOption already turned into Qt: what
-/// link_manager found on this computer. It is chosen, not typed, and what goes
-/// back in `connect` is `value`, never `text`.
+/// One entry of the second row of the link panel: a world, a serial port, the
+/// WiFi network this computer is on. It is a LinkOption already turned into
+/// Qt: what link_manager found on this computer. It is chosen, not typed, and
+/// what goes back in `connect` is `value`, never `text`.
 struct PortOption
 {
   QString value;          // what travels in connect
   QString text;          // what is read
   bool available {true};
   QString reason;         // why not, when not
-  int signal_dbm {0};      // the signal the device sees (WiFi); 0 = unknown
+  int signal_dbm {0};      // the WiFi link's signal; 0 = unknown
 };
 
 /// The port and its phase, as link_manager publishes them on /link_state.

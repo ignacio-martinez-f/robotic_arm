@@ -513,9 +513,9 @@ class InputRouter(Node):
 
         Only exists because the simulator has no mushroom. It is what makes the
         ISO 13850 sequence demonstrable end to end -- press, watch rearm be
-        refused, release, rearm -- and on the real arm the service behind it is
-        not there at all, because releasing a physical latch from a screen is
-        the one thing that protocol forbids.
+        refused, release, rearm -- and over USB and WiFi the service behind it
+        refuses, saying why: there the button is the arm's own, and releasing a
+        physical latch from a screen is the one thing that protocol forbids.
         """
         st = self._state
         down = (argument.lower() not in ("0", "false", "off", "no")
@@ -1325,9 +1325,9 @@ class InputRouter(Node):
     def _act_rescan(self, source, argument="sim"):
         """Look again at what a port offers: `rescan sim` (the default).
 
-        The worlds folder, the serial devices, the arms on the network --
-        whatever that port's second row lists. link_manager republishes
-        /link_state only if the list changed.
+        The worlds folder, the serial devices, the WiFi network this
+        computer is on -- whatever that port's second row lists.
+        link_manager republishes /link_state only if the list changed.
         """
         port_word = argument.strip() or "sim"
         if port_word.lower() not in PORT_BY_WORD:

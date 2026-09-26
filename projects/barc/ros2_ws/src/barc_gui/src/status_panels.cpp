@@ -450,7 +450,7 @@ const PortSide kPortSides[] = {
     "link_how_sim", true},
   {PortState::USB, "usb", "port_usb", "option_port", "rescan_ports",
     "link_how_usb", false},
-  {PortState::WIFI, "wifi", "port_wifi", "option_device", "rescan_devices",
+  {PortState::WIFI, "wifi", "port_wifi", "option_network", "rescan_network",
     "link_how_wifi", false},
 };
 
@@ -759,8 +759,26 @@ void LinkPanel::drawPort()
         }
       }
     }
+    // Left unchosen, link_manager opens the default -- and with every entry of
+    // the list in grey there is none it could open: WiFi with this computer
+    // off the arm's network. The button goes dim and says why, with the
+    // reason of the first entry, instead of letting it be pressed to read a
+    // rejection.
+    QString blocked;
+    if (ok && op.isEmpty() && !port_state_.options[k].empty()) {
+      bool any = false;
+      for (const auto & o : port_state_.options[k]) {
+        any = any || o.available;
+      }
+      if (!any) {
+        ok = false;
+        blocked = T("port_unavailable").arg(foreign_(port_state_.options[k].front().reason));
+      }
+    }
     if (in_flight) {
       open_->setToolTip(T("port_requested_help"));
+    } else if (!blocked.isEmpty()) {
+      open_->setToolTip(blocked);
     } else {
       open_->setToolTip(ok ? T("port_open_help") : T("port_open_choose"));
     }
@@ -881,6 +899,21 @@ void LinkPanel::drawHelp()
   if (!default_label.isEmpty() && !help.contains(default_label)) {
     help = (help.isEmpty() ? QString() : help + QLatin1Char(' '))
       + T("option_unchosen").arg(default_label);
+  }
+  // The signal of what an empty choice opens, when it has one: on WiFi, this
+  // computer's own link to the arm's access point. It is read before pressing
+  // Open, with the list still on "-- select --", so it goes on the help line
+  // too and not only inside the closed drop-down.
+  if (has_port_ && !default_label.isEmpty()) {
+    for (const auto & o : port_state_.options[k]) {
+      if (o.value == default_label || o.text == default_label) {
+        const QString signal_strength = signalText(o.signal_dbm);
+        if (!signal_strength.isEmpty()) {
+          help += QStringLiteral("   ") + signal_strength;
+        }
+        break;
+      }
+    }
   }
   help_->setText(help);
   help_->setVisible(no_port && !help.isEmpty());

@@ -672,31 +672,91 @@ ENTRIES = [
     _e("{} exited with {}: {}; its output is in {}", "{} salio con {}: {}; su salida, en {}"),
     _e("{} exited with {}; its output is in {}", "{} salio con {}; su salida, en {}"),
 
-    # the USB and WiFi ports
-    # los puertos USB y WiFi
-    _e("serial ports", "puertos serie"),
-    _e("arms on the network", "brazos en la red"),
-    _e("not supported yet: no micro-ROS agent start that link_manager can call, and no "
-       "host bridge",
-       "todavia no se admite: no hay un arranque del agente micro-ROS que link_manager "
-       "pueda llamar, ni puente de host"),
-    _e("serial ports: {}; not supported yet: no micro-ROS agent start that link_manager "
-       "can call, and no host bridge",
-       "puertos serie: {}; todavia no se admite: no hay un arranque del agente micro-ROS "
-       "que link_manager pueda llamar, ni puente de host"),
-    _e("arms on the network: {}; not supported yet: no micro-ROS agent start that "
-       "link_manager can call, and no host bridge",
-       "brazos en la red: {}; todavia no se admite: no hay un arranque del agente "
-       "micro-ROS que link_manager pueda llamar, ni puente de host"),
-    _e("serial ports: {}; not supported yet: no micro-ROS agent start that link_manager "
-       "can call, and no host bridge; USB list unchanged",
-       "puertos serie: {}; todavia no se admite: no hay un arranque del agente micro-ROS "
-       "que link_manager pueda llamar, ni puente de host; lista de USB sin cambios"),
-    _e("arms on the network: {}; not supported yet: no micro-ROS agent start that "
-       "link_manager can call, and no host bridge; WiFi list unchanged",
-       "brazos en la red: {}; todavia no se admite: no hay un arranque del agente "
-       "micro-ROS que link_manager pueda llamar, ni puente de host; lista de WiFi sin "
-       "cambios"),
+    # the USB and WiFi ports: the real arm's stack
+    # los puertos USB y WiFi: la pila del brazo real
+    _e("the arm's stack did not come up: {}", "la pila del brazo no levanto: {}"),
+    _e("the arm's stack did not come up: {} exited with {}: {}; its output is in {}",
+       "la pila del brazo no levanto: {} salio con {}: {}; su salida, en {}"),
+    _e("the arm's stack did not come up: {} exited with {}; its output is in {}",
+       "la pila del brazo no levanto: {} salio con {}; su salida, en {}"),
+    _e("the arm's stack did not come up in {} s: {}", "la pila del brazo no levanto en {} s: {}"),
+    _e("agent up, waiting for the arm's session", "agente en pie, esperando la sesion del brazo"),
+    _e("attempt {} of {}: agent up, waiting for the arm's session, waiting",
+       "intento {} de {}: agente en pie, esperando la sesion del brazo"),
+    _e("micro-ROS agent closed, relaunching", "el agente micro-ROS se cerro, relanzando"),
+    _e("relaunching the micro-ROS agent", "relanzando el agente micro-ROS"),
+    _e("robot_state_publisher closed, relaunching",
+       "robot_state_publisher se cerro, relanzando"),
+    _e("robot_state_publisher and move_group closed, relaunching",
+       "robot_state_publisher y move_group se cerraron, relanzando"),
+    _e("relaunching robot_state_publisher", "relanzando robot_state_publisher"),
+    _e("relaunching robot_state_publisher and move_group",
+       "relanzando robot_state_publisher y move_group"),
+    _e("starting the micro-ROS agent", "arrancando el agente micro-ROS"),
+    _e("agent up, starting robot_state_publisher and move_group",
+       "agente en pie, arrancando robot_state_publisher y move_group"),
+    _e("the arm's session is open; waiting for arm_stack.sh to finish",
+       "la sesion del brazo esta abierta; esperando a que termine arm_stack.sh"),
+    _e("the micro-ROS agent is not up; its output is in {}",
+       "el agente micro-ROS no esta en pie; su salida, en {}"),
+    _e("robot_state_publisher not up; their output is in {}",
+       "robot_state_publisher sin levantar; su salida, en {}"),
+    _e("move_group not up; their output is in {}",
+       "move_group sin levantar; su salida, en {}"),
+    _e("robot_state_publisher and move_group not up; their output is in {}",
+       "robot_state_publisher y move_group sin levantar; su salida, en {}"),
+    _e("no move_action; move_group's output is in {}",
+       "sin move_action; la salida de move_group, en {}"),
+    _e("the arm's session is open and /joint_states is not arriving; the agent's output "
+       "is in {}",
+       "la sesion del brazo esta abierta y no llega /joint_states; la salida del agente, "
+       "en {}"),
+    _e("no session from the arm: {}; the agent's output is in {}",
+       "sin sesion del brazo: {}; la salida del agente, en {}"),
+
+    # the USB port
+    # el puerto USB
+    _e("The baud rate goes with the chip, from config/barc/link.env",
+       "Los baudios van con el chip, segun config/barc/link.env"),
+    _e("its chip ({}) is not in config/barc/link.env: its baud rate is unknown",
+       "su chip ({}) no esta en config/barc/link.env: no se saben sus baudios"),
+    _e("no USB ids", "sin ids USB"),
+    _e("no serial device of a known chip: {}", "ningun dispositivo serie de un chip conocido: {}"),
+    _e("no serial device plugged in", "no hay ningun dispositivo serie enchufado"),
+    _e("serial devices: {}, {} of a known chip",
+       "dispositivos serie: {}, {} de un chip conocido"),
+    _e("serial devices: {}, {} of a known chip; USB list updated",
+       "dispositivos serie: {}, {} de un chip conocido; lista de USB actualizada"),
+    _e("serial devices: {}, {} of a known chip; USB list unchanged",
+       "dispositivos serie: {}, {} de un chip conocido; lista de USB sin cambios"),
+    _e("{} is not plugged in", "{} no esta enchufado"),
+    _e("is the arm on, and does it run the firmware for the serial line?",
+       "esta encendido el brazo, y lleva el firmware para la linea serie?"),
+
+    # the WiFi port
+    # el puerto WiFi
+    _e("NetworkManager (nmcli) is not installed: the network this PC is on cannot be read",
+       "NetworkManager (nmcli) no esta instalado: no se puede leer en que red esta este "
+       "equipo"),
+    _e("could not read the WiFi network: {}", "no se pudo leer la red WiFi: {}"),
+    _e("NetworkManager did not answer in {} s", "NetworkManager no contesto en {} s"),
+    _e("nmcli exited with {}: {}", "nmcli salio con {}: {}"),
+    _e("this PC is on no WiFi network, not on '{}'",
+       "este equipo no esta en ninguna red WiFi, ni en '{}'"),
+    _e("This PC is on no WiFi network; the arm's is '{}'",
+       "Este equipo no esta en ninguna red WiFi; la del brazo es '{}'"),
+    _e("this PC is on '{}', not on '{}'", "este equipo esta en '{}', no en '{}'"),
+    _e("This PC is on '{}', not on the arm's network '{}'",
+       "Este equipo esta en '{}', no en la red del brazo '{}'"),
+    _e("this PC has {} on '{}', and the arm sends its session to {}",
+       "este equipo tiene {} en '{}', y el brazo manda su sesion a {}"),
+    _e("no address", "ninguna direccion"),
+    _e("This PC is on '{}', the arm's network", "Este equipo esta en '{}', la red del brazo"),
+    _e("WiFi network: {}", "red WiFi: {}"),
+    _e("WiFi network: {}; WiFi list updated", "red WiFi: {}; lista de WiFi actualizada"),
+    _e("WiFi network: {}; WiFi list unchanged", "red WiFi: {}; lista de WiFi sin cambios"),
+    _e("is the arm on, does it run the firmware for WiFi, and is this PC still on '{}'?",
+       "esta encendido el brazo, lleva el firmware para WiFi, y sigue este equipo en '{}'?"),
 
     # ----------------------------------------------------------------------
     # system_watchdog
@@ -733,6 +793,29 @@ ENTRIES = [
        "[sim] se enviaria al brazo: liberacion del paro (sin firmware conectado)"),
     _e("STOP", "PARO"),
     _e("stop release", "liberacion del paro"),
+    _e("STOP not sent to the arm over {}: no bridge to its firmware is running",
+       "PARO no enviado al brazo por {}: no hay puente con su firmware en marcha"),
+    _e("stop release not sent to the arm over {}: no bridge to its firmware is running",
+       "liberacion del paro no enviada al brazo por {}: no hay puente con su firmware en "
+       "marcha"),
+
+    # who drives the button and the faults
+    # quien lleva el boton y los fallos
+    _e("the stop button is the arm's own over {}: its firmware reports it, and it is not "
+       "simulated",
+       "el boton de paro es el del propio brazo por {}: lo informa su firmware, y no se "
+       "simula"),
+    _e("an arm fault is the arm's own over {}: its firmware reports it, and it is not "
+       "simulated",
+       "los fallos del brazo son del propio brazo por {}: los informa su firmware, y no "
+       "se simulan"),
+    _e("over {} the stop button and the arm faults come from the arm's firmware: not "
+       "simulated",
+       "por {} el boton de paro y los fallos del brazo vienen de su firmware: no se "
+       "simulan"),
+    _e("without the arm's firmware, the stop button and the arm faults are simulated again",
+       "sin el firmware del brazo, el boton de paro y los fallos del brazo vuelven a "
+       "simularse"),
 
     # the link and the arm's faults
     # el enlace y los fallos del brazo

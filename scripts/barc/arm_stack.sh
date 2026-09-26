@@ -86,7 +86,8 @@ AGENT_VERBOSITY=4
 source "$SCRIPT_DIR/nodes_common.sh"
 # MICROROS_WS, the agent's workspace.
 source "$CONFIG_DIR/paths.env"
-# SERIAL_CHIPS, AGENT_UDP_PORT, ARM_NETWORK.
+# SERIAL_CHIPS, AGENT_UDP_PORT, ARM_NETWORK (and AGENT_ADDRESS, which only
+# link_manager reads).
 source "$CONFIG_DIR/link.env"
 
 # Every process of this stack, for listing and bringing down.

@@ -2,7 +2,8 @@
 
 This node is the only one that knows which port is chosen -- simulator, USB or
 WiFi -- and the only one that raises and lowers what stands behind it: the
-simulator's stack, and the micro-ROS agent once USB and WiFi have a stack.
+simulator's stack, and the real arm's -- the micro-ROS agent and its wall-clock
+companions -- behind USB and WiFi.
 Every other part of the system learns about ports from /link_state and from
 nowhere else: mode_manager derives NO_PORT / DISCONNECTED from it, the GUI
 paints the selector from it.
@@ -23,11 +24,11 @@ WHY
 
 WHAT IT OWNS
   - the chosen port, its phase and the session, on /link_state
-  - the port's stack, raised and lowered by its own script (sim_stack.sh
-    up|down). What is specific to a port lives in its own module behind one
-    interface (stack_sim.py; stack_pending.py for USB and WiFi while they
-    have no stack): this file never asks which port it is dealing with, it
-    asks the stack
+  - the port's stack, raised and lowered by its own script (sim_stack.sh or
+    arm_stack.sh, up|down). What is specific to a port lives in its own
+    module behind one interface (stack_sim.py, stack_usb.py, stack_wifi.py;
+    the last two share stack_arm.py): this file never asks which port it is
+    dealing with, it asks the stack
   - the clock restart: the two clock nodes (motion_controller, tool_manager)
     restarted on the port's clock after every connection and on the wall
     clock after every disconnection (restart_clock_nodes.sh sim|real), with
@@ -107,8 +108,9 @@ from barc_interfaces.msg import (EventLog, Heartbeat as HeartbeatMsg,
 from barc_interfaces.srv import SetPort
 
 from link_manager import processes
-from link_manager.stack_pending import StackPending
 from link_manager.stack_sim import StackSim
+from link_manager.stack_usb import StackUsb
+from link_manager.stack_wifi import StackWifi
 
 
 PHASE_NAMES = {
@@ -264,10 +266,8 @@ class LinkManager(Node):
         # LinkState constant, so ports[port - 1] is stacks[port].entry().
         self._stacks = {
             LinkState.SIM: StackSim(self, scripts),
-            LinkState.USB: StackPending(self, LinkState.USB, "usb", "USB", 3.0,
-                                        "serial ports"),
-            LinkState.WIFI: StackPending(self, LinkState.WIFI, "wifi", "WiFi",
-                                         10.0, "arms on the network"),
+            LinkState.USB: StackUsb(self, scripts),
+            LinkState.WIFI: StackWifi(self, scripts),
         }
 
         # What /link_state says.

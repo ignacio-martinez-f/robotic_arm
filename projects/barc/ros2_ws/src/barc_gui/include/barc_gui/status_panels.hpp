@@ -176,7 +176,8 @@ QString portWord(int port);
  * The bCNC connection panel, adapted, in two levels. The first row is THROUGH
  * WHAT: Simulator, USB or WiFi, with the Open/Close button. The second is TO
  * WHAT, and it changes with the first: the world in the simulator, the serial
- * device on USB, the arm on the network on WiFi. Both are filled with what
+ * device on USB, the network this computer is on on WiFi (one entry, with its
+ * signal; available only when it is the arm's). Both are filled with what
  * link_manager found on this computer; they are chosen, not typed. Below, the
  * rest: whether there is a link, the physical button, the frame, the age of
  * the state and how to fix it when it is missing.
@@ -217,8 +218,9 @@ signals:
   void openRequested(int port, QString option);
   void closeRequested();
   /// Search again in the second row of the chosen port: on SIM it rereads the
-  /// worlds folder (and restores the default one if missing); on USB and
-  /// WiFi it scans again.
+  /// worlds folder (and restores the default one if missing); on USB it looks
+  /// for serial devices again; on WiFi it reads again which network this
+  /// computer is on.
   void rescanRequested(int port);
   /// Open the worlds folder in the file browser: a desktop matter.
   void worldsRequested();

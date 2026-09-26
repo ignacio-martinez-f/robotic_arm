@@ -21,8 +21,9 @@ WHY IT WATCHES HEARTBEATS AT ALL
 
 WHAT IT READS
   /node_heartbeat, /joint_states, /system_state (estop_sw, latched),
-  /arm_fault (what the arm says about itself) and /link_state (latched, to
-  see the phase LEAVE CONNECTED).
+  /arm_fault (what the arm says about itself) and /link_state (latched: to
+  see the phase LEAVE CONNECTED, and the port, which decides whether the
+  button and the faults are simulated).
 
 WHAT IT PUBLISHES
   /link_ok says the arm is reachable. In simulation the arm's stand-in is the
@@ -32,7 +33,9 @@ WHAT IT PUBLISHES
   /estop_button carries the state of the PHYSICAL button, latched and ON
   CHANGE, never on a timer: a node repeating "not pressed" twice a second
   would be asserting something it cannot know, and would fight anything else
-  driving the topic. Silence means nobody has said otherwise.
+  driving the topic. Silence means nobody has said otherwise. This node
+  publishes it only while it simulates the button (below); over USB and WiFi
+  the arm's firmware publishes it.
 
   /active_alarms, latched: everything that is wrong right now, not only the
   alarm raised. /ui/event_log and /node_heartbeat, like every node.
@@ -42,14 +45,24 @@ WHAT IT SERVES
   first, and a node that goes quiet inside that window is not an alarm.
 
   ~/simulate_estop_button and ~/simulate_arm_fault, the seams. What differs
-  between the bench and the simulator is only who drives the button and the
-  faults: the firmware bridge on the real arm, and here a service, so the
-  whole ISO 13850 sequence can be shown without a mushroom to twist -- press,
-  watch rearm be refused, release, rearm. simulated_estop_button is the whole
-  difference: true here, false with real hardware, where the firmware drives
-  the topic and no service may fake it. Faking an ENGAGE is harmless; faking
-  a RELEASE would clear a physical latch from software, which is the one
-  thing the protocol exists to prevent. See mode_manager's README.
+  between the real arm and the simulator is only who drives the button and
+  the faults: the arm's firmware over USB and WiFi, and on the simulator a
+  service, so the whole ISO 13850 sequence can be shown without a mushroom
+  to twist -- press, watch rearm be refused, release, rearm.
+
+  THE PORT DECIDES WHEN THEY APPLY. simulated_estop_button and
+  simulated_arm_faults say whether this install has the seams at all; the
+  port in /link_state says when. While it is USB or WiFi the firmware drives
+  /estop_button (latched, like this node) and /arm_fault, and no service may
+  fake them: a second voice on /estop_button would be software able to
+  contradict the mushroom, and faking a RELEASE would clear a physical latch
+  from software, which is the one thing the protocol exists to prevent. So on
+  those ports this node lets go of /estop_button -- its publisher is
+  destroyed, not just silenced, so that its last latched sample is not
+  handed to a reader that joins later -- and both services refuse, saying
+  why. With the simulator, or with no port, nobody else can drive them, and
+  the simulated button takes the topic back in the position it was left in.
+  See mode_manager's README.
 
 WHAT IT FORGETS WHEN THE ARM GOES
   What the arm said about itself belongs to the connection it was said over:
@@ -69,6 +82,7 @@ WHAT IT DOES NOT DO
   policy.
 """
 
+import threading
 import time
 
 import rclpy
@@ -161,8 +175,11 @@ class SystemWatchdog(Node):
         self.declare_parameter("joint_limit_margin", 0.02)
         # Faults the arm can be simulated into reporting, for the same reason
         # the estop button can: so the whole path is exercisable without one.
+        # Whether this install has the seam at all; it only applies while the
+        # port is not USB or WiFi, where the firmware reports (see the header).
         self.declare_parameter("simulated_arm_faults", True)
-        # True here, false with real hardware. See the header.
+        # The same for the stop button, and with the same limit: over USB and
+        # WiFi the button is the arm's own. See the header.
         self.declare_parameter("simulated_estop_button", True)
 
         g = self.get_parameter
@@ -199,6 +216,12 @@ class SystemWatchdog(Node):
         # The last phase of /link_state, or None while link_manager has not
         # spoken. It serves only to see the phase LEAVE CONNECTED (header).
         self._link_phase = None
+        # The port of the last /link_state, or None before the first. Over
+        # USB and WiFi the firmware drives the button and the faults.
+        self._port = None
+        # The button's publisher is swapped from the /link_state callback
+        # while a service call may be using it, on another thread.
+        self._button_lock = threading.Lock()
 
         self._link_pub = self.create_publisher(Bool, "/link_ok", 10)
         self._log = EventLogger(self).log
@@ -209,7 +232,7 @@ class SystemWatchdog(Node):
             ActiveAlarms, "/active_alarms", LATCHED)
         # Latched: a mode_manager that starts later must learn the button is
         # down, and a topic that only speaks on change would leave it believing
-        # the arm is safe to move.
+        # the arm is safe to move. None while the firmware drives the topic.
         self._button_pub = self.create_publisher(
             Bool, "/estop_button", LATCHED)
         self._button_down = False
@@ -274,6 +297,10 @@ class SystemWatchdog(Node):
         from a screen, which is precisely what ISO 13850 forbids and what the
         asymmetry in mode_manager.rearm is built to stop.
         """
+        why = self._not_simulated("the stop button")
+        if why:
+            res.success, res.message = False, why
+            return res
         self._set_button(req.data)
         res.success = True
         res.message = ("stop button (simulated) PRESSED" if req.data
@@ -281,13 +308,59 @@ class SystemWatchdog(Node):
         return res
 
     def _set_button(self, down: bool):
-        if down == self._button_down:
-            return
-        self._button_down = down
-        self._button_pub.publish(Bool(data=down))
+        with self._button_lock:
+            if down == self._button_down or self._button_pub is None:
+                return
+            self._button_down = down
+            self._button_pub.publish(Bool(data=down))
         self._log(EventLog.LEVEL_ERROR if down else EventLog.LEVEL_WARN,
                   "stop button PRESSED" if down
                   else "stop button released; it still needs rearming")
+
+    # ------------------------------------------------------------------
+    # Who drives the button and the faults
+    # ------------------------------------------------------------------
+    def _real_port(self, port=None):
+        """The port's name if the firmware drives them over it, else ''."""
+        port = self._port if port is None else port
+        return {LinkState.USB: "USB", LinkState.WIFI: "WiFi"}.get(port, "")
+
+    def _not_simulated(self, what):
+        """Why `what` cannot be simulated now, or '' if it can."""
+        name = self._real_port()
+        if name:
+            return (f"{what} is the arm's own over {name}: its firmware "
+                    "reports it, and it is not simulated")
+        return ""
+
+    def _follow_port(self, port):
+        """Hand /estop_button over to the firmware, or take it back.
+
+        Over USB and WiFi the publisher is destroyed, so its latched sample
+        goes with it; back on the simulator or no port it is created again and
+        the simulated button republished as it was left.
+        """
+        before, now = self._real_port(), self._real_port(port)
+        self._port = port
+        if bool(before) == bool(now):
+            return
+        if self._simulated_button:
+            with self._button_lock:
+                if now and self._button_pub is not None:
+                    self.destroy_publisher(self._button_pub)
+                    self._button_pub = None
+                elif not now and self._button_pub is None:
+                    self._button_pub = self.create_publisher(
+                        Bool, "/estop_button", LATCHED)
+                    self._button_pub.publish(Bool(data=self._button_down))
+        if now:
+            self._log(EventLog.LEVEL_INFO,
+                      f"over {now} the stop button and the arm faults come "
+                      "from the arm's firmware: not simulated")
+        elif self._simulated_button or self._simulated_faults:
+            self._log(EventLog.LEVEL_INFO,
+                      "without the arm's firmware, the stop button and the "
+                      "arm faults are simulated again")
 
     # ------------------------------------------------------------------
     # Inputs
@@ -311,7 +384,10 @@ class SystemWatchdog(Node):
         self._arm_fault = msg if msg.fault != ArmFault.FAULT_NONE else None
 
     def _on_link_state(self, msg: LinkState):
-        """Forget what the arm said when the connection it was said over ends.
+        """Follow the port, and forget what the arm said when its connection ends.
+
+        The port decides who drives /estop_button and /arm_fault
+        (_follow_port, and the header).
 
         WHAT IT DOES: on the way OUT of CONNECTED -- to LINK_LOST,
         DISCONNECTING or anything else -- it drops the last /arm_fault and the
@@ -332,6 +408,7 @@ class SystemWatchdog(Node):
         re-raising JOINT_LIMIT from the old session's last sample, in NO_PORT,
         every RERAISE_EVERY checks.
         """
+        self._follow_port(msg.port)
         leaving = (self._link_phase == LinkState.PHASE_CONNECTED
                    and msg.phase != LinkState.PHASE_CONNECTED)
         self._link_phase = msg.phase
@@ -375,6 +452,15 @@ class SystemWatchdog(Node):
         turn a safety stop into a fall.
         """
         what = "STOP" if engage else "stop release"
+        name = self._real_port()
+        if name:
+            # The order has no way to the firmware from this node: carrying
+            # it is the job of the host bridge beside the firmware, and none
+            # is part of this system.
+            self._log(EventLog.LEVEL_WARN,
+                      f"{what} not sent to the arm over {name}: no bridge to "
+                      "its firmware is running")
+            return
         self._log(EventLog.LEVEL_WARN,
                   f"[sim] would be sent to the arm: {what} (no firmware "
                   "connected)")
@@ -540,8 +626,13 @@ class SystemWatchdog(Node):
 
         The same seam as the estop button, and there for the same reason: the
         whole path -- fault, severity, what it does to a route in flight -- has
-        to be exercisable before there is an arm to break.
+        to be exercisable before there is an arm to break. Over USB and WiFi
+        the faults are the firmware's, and this refuses.
         """
+        why = self._not_simulated("an arm fault")
+        if why:
+            res.success, res.message = False, why
+            return res
         msg = ArmFault()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.fault = req.fault

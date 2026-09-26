@@ -7,7 +7,7 @@ that on `/link_state`, latched, and every other part of the system learns
 about ports from there and nowhere else.
 
 It is the only node that starts and stops a port's stack: the simulator, and
-the micro-ROS agent once USB and WiFi have a stack. "Who raised Gazebo" is
+the real arm's micro-ROS agent behind USB and WiFi. "Who raised Gazebo" is
 answered with one name, the way "who moved the arm" is.
 
 Why not the GUI: it is a peripheral and does not decide; a `--none` install
@@ -22,8 +22,9 @@ loop.
    "One connection, one session" below).
 2. **Raises and lowers the port's stack**: `sim_stack.sh up|down`, and with it
    Gazebo, gz_ros2_control, robot_state_publisher, the `/clock` bridge and
-   move_group. USB and WiFi will have an agent stack script, the counterpart
-   of `sim_stack.sh`.
+   move_group; for USB and WiFi, `arm_stack.sh up|down`, the counterpart of
+   `sim_stack.sh`: the micro-ROS agent, and robot_state_publisher and
+   move_group on the wall clock.
 3. **Restarts the two clock nodes** (`motion_controller`, `tool_manager`) on
    the port's clock after every connection, and on the wall clock after every
    disconnection (`restart_clock_nodes.sh sim|real`), telling the watchdog
@@ -290,10 +291,18 @@ is a new clock under them. Two pieces keep them coherent:
 ## The ports
 
 One module per port, with the same interface towards the common part:
-`stack_sim.py` for the simulator; `stack_pending.py` for USB and WiFi while
-they have no stack, published as not available with "not supported yet: no
-micro-ROS agent start that link_manager can call, and no host bridge". The
-node never asks which port it is dealing with, it asks the stack.
+`stack_sim.py` for the simulator, `stack_usb.py` and `stack_wifi.py` for the
+real arm, both on `stack_arm.py`, which raises and watches `arm_stack.sh`'s
+stack. The node never asks which port it is dealing with, it asks the stack.
+
+**USB's option is the serial device**, by its `/dev/serial/by-id` link, with
+its chip looked up by USB ids in `config/barc/link.env`; the default is the
+first device of a known chip, and with none the port is not available.
+**WiFi has one entry**: the network this machine is on, read from
+NetworkManager, with the signal of its own link; it can be opened only when
+it is the arm's network (`arm_network`, `ARM_NETWORK` in `link.env`) and this
+machine holds the address the firmware sends its session to
+(`AGENT_ADDRESS`). Nothing searches for the arm: the agent waits for it.
 
 **SIM's option is the world**: every `*.sdf` in
 `robotic_arm_external/barc/worlds/` (the folder is created if missing and
@@ -302,8 +311,9 @@ published in `folder`), and always `arm_world.sdf`, copied back from
 `~/rescan`, on entering `NO_PORT` and every `rescan_period` s while there;
 `/link_state` is republished only if it changed. A `~/rescan` asked for leaves
 one INFO line in `/ui/event_log` whether the list changed or not, "worlds: 2
-in the folder; SIM list unchanged" (`summary()` of the stack: "serial ports:
-N", "arms on the network: N" for the others); the periodic one does not.
+in the folder; SIM list unchanged" (`summary()` of the stack: "serial devices:
+1, 1 of a known chip" for USB, "WiFi network: ArmNet" for WiFi); the
+periodic one does not.
 
 `active_option` in `/link_state` is the option already resolved: opened with
 the default, it says `arm_world.sdf`, not an empty string. `max_attempts`
@@ -314,7 +324,7 @@ of M".
 
 | Name | Default | |
 |---|---|---|
-| `initial_port` | `''` | `sim` opens it at birth (usb/wifi are refused with their reason) |
+| `initial_port` | `''` | `sim`, `usb` or `wifi` opens it at birth; a port that is not available is refused with its reason |
 | `initial_option` | `''` | its option; empty = the default |
 | `link_grace_sim` / `_usb` / `_wifi` | 5.0 / 3.0 / 10.0 | rung 1 of the ladder, s |
 | `max_attempts` | 3 | |

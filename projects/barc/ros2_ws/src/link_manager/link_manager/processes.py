@@ -1,11 +1,11 @@
 """The processes of a port's stack, seen from outside ROS.
 
 link_manager raises and lowers stacks it did not write -- Gazebo, move_group,
-and for the real arm the micro-ROS agent -- and has to know whether they are
-still there. None of them is a node of this repo that could be asked over ROS,
-and asking over ROS is exactly what fails when the thing is hung. So they are
-looked at the way the scripts look at them: as processes, by their command
-line.
+and for the real arm the micro-ROS agent and its robot_state_publisher and
+move_group -- and has to know whether they are still there. None of them is a
+node of this repo that could be asked over ROS, and asking over ROS is exactly
+what fails when the thing is hung. So they are looked at the way the scripts
+look at them: as processes, by their command line.
 
 WHY
   - Everything is launched in its own session (start_new_session). A stack
@@ -26,12 +26,16 @@ WHY
     reason() reads back its last useful line for `detail`.
 
 WHAT IT OWNS
-  The two process patterns, COPIES of scripts/barc/nodes_common.sh
-  (PATTERN_GZ_SERVER and PATTERN_MOVEIT, under the same names). Two
-  copies of a string is one too many, but a single consumer on the Python
+  The process patterns, COPIES of scripts/barc/nodes_common.sh under the same
+  names: PATTERN_GZ_SERVER and PATTERN_MOVEIT for the simulator,
+  PATTERN_AGENT, PATTERN_REAL_RSP and PATTERN_REAL_MOVEIT for the real arm.
+  Two copies of a string is one too many, but a single consumer on the Python
   side does not justify a shared module; if a second one appears, these move
   to `barc` and the bash file points there. Why "gz sim" carries its space is
-  explained there.
+  explained there. The copies here carry no brackets: the bracket is for a
+  pattern that can end up written on a shell's command line, and these are
+  only ever an argument of the pgrep this module runs, which does not match
+  itself.
 
   Gazebo is its SERVER, never the window: plain "gz sim" also matches
   `gz sim -g`, the window gazebo_gui.sh opens on demand, and with the window
@@ -58,6 +62,8 @@ import subprocess
 LOG = "/tmp/arm_link_manager.log"
 # Where the nodes write, the stack's included. Only named, never written here.
 NODES_LOG = "/tmp/arm_launch.log"
+# Where the micro-ROS agent writes: the arm's sessions. Only named here.
+AGENT_LOG = "/tmp/arm_agent.log"
 
 # How the header of a launch starts; reason() stops reading at the next one.
 HEADER = "== link_manager "
@@ -73,6 +79,11 @@ QUOTE_END = "log:"
 # there.
 PATTERN_GZ_SERVER = "gz sim -s|gz sim server"
 PATTERN_MOVEIT = "moveit_ros_move_group/move_group"
+# The real arm's stack: any micro-ROS agent, and robot_state_publisher and
+# move_group with the real stack's mark (link_manager's real_stack.launch.py).
+PATTERN_AGENT = "micro_ros_agent"
+PATTERN_REAL_RSP = "robot_state_publisher/robot_state_publisher .*barc_stack:=real"
+PATTERN_REAL_MOVEIT = "moveit_ros_move_group/move_group .*barc_stack:=real"
 
 MOVE_ACTION_STATUS = "/move_action/_action/status"
 
@@ -154,6 +165,17 @@ def alive(pattern):
         ["pgrep", "-f", "--", pattern],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     ).returncode == 0
+
+
+def command_lines(pattern):
+    """The full command lines of the processes that match pattern (pgrep -a -f).
+
+    For telling apart two processes of the same program by their arguments:
+    a micro-ROS agent on a serial device from one on UDP.
+    """
+    r = subprocess.run(["pgrep", "-a", "-f", "--", pattern],
+                       capture_output=True, text=True)
+    return [line.partition(" ")[2] for line in r.stdout.splitlines()]
 
 
 def terminate(proc):

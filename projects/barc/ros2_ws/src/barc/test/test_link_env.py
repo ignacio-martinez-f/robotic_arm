@@ -18,6 +18,7 @@ SHIPPED = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 def test_shipped_file():
     env = load(SHIPPED)
     assert env.agent_udp_port == 8888
+    assert env.agent_address == "192.168.4.2"
     assert env.arm_network == "ArmNet"
     ch343 = env.serial_chips["1a86:55d3"]
     assert (ch343.chip, ch343.baud, ch343.stty) == ("CH343", 115200, "-hupcl")
@@ -42,7 +43,8 @@ def test_unclosed_quote_raises(tmp_path):
 def test_bad_chip_row_raises(tmp_path):
     f = tmp_path / "link.env"
     f.write_text('SERIAL_CHIPS="\n1a86:55d3 CH343 fast -\n"\n'
-                 'AGENT_UDP_PORT=8888\nARM_NETWORK=ArmNet\n')
+                 'AGENT_UDP_PORT=8888\nARM_NETWORK=ArmNet\n'
+                 'AGENT_ADDRESS=192.168.4.2\n')
     with pytest.raises(ValueError, match="SERIAL_CHIPS row"):
         load(str(f))
 

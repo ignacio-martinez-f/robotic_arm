@@ -3,7 +3,7 @@
 The application is three modes of operation in one program, one per port:
 simulator, USB and WiFi. What is SPECIFIC to a port lives in its own module
 with the same interface towards the common part -- this file for SIM,
-stack_pending.py standing in for USB and WiFi while they have no stack -- and
+stack_usb.py and stack_wifi.py for the real arm, both on stack_arm.py -- and
 link_manager_node.py only ever talks to that interface. No `if port == SIM` in
 the node: when it needs something that differs between ports, it asks the
 stack.

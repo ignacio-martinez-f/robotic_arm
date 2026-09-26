@@ -6,9 +6,9 @@
 #                refused, with the reason, while another port is open or when
 #                the port is not available on this machine.
 #   ~/rescan     re-read the second row of `port` (the worlds folder, the
-#                serial devices, the arms on the network). `option` is sent
-#                empty and ignored. /link_state is republished only if the
-#                list changed.
+#                serial devices, the WiFi network this machine is on).
+#                `option` is sent empty and ignored. /link_state is
+#                republished only if the list changed.
 #
 # Closing is NOT this service with PORT_NONE: it is ~/disconnect, a separate
 # Trigger, for the same reason estop and rearm are two services and not a

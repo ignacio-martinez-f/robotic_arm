@@ -37,8 +37,9 @@
 #
 # None of this works for Gazebo or MoveIt: they come out of no package of this
 # repo. They carry patterns of their own, below. link_manager/processes.py
-# holds a copy of PATTERN_GZ_SERVER and PATTERN_MOVEIT to watch the SIM stack:
-# if they change here, they change there.
+# holds a copy of PATTERN_GZ_SERVER and PATTERN_MOVEIT to watch the SIM stack,
+# and of PATTERN_AGENT, PATTERN_REAL_RSP and PATTERN_REAL_MOVEIT to watch the
+# real arm's: if they change here, they change there.
 #
 # THE BRACKETS
 # A pattern written as 'launch_bar[c]' matches the process "launch_barc.sh"
@@ -127,7 +128,8 @@ PATTERN_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
 # launch_barc.sh empties the first three when it starts, so each holds one
 # launch; every other script only appends. The agent's log is not emptied:
 # each `arm_stack.sh up` opens its part with a header. link_manager/processes.py
-# carries a copy of the first two: if they change here, they change there.
+# carries a copy of the first two and of LOG_AGENT: if they change here, they
+# change there.
 LOG_NODES=/tmp/arm_launch.log
 LOG_LINK=/tmp/arm_link_manager.log
 LOG_GUI=/tmp/barc_gui.log
