@@ -36,7 +36,8 @@ WHAT IT OWNS
   - the two rules: a port is opened only from NO_PORT, and closed only with
     motion_active false (always, in LINK_LOST and FAILED)
   - the reconnection ladder in LINK_LOST, by layers: wait, relaunch the part
-    that died, relaunch the stack
+    that died, relaunch the stack; and the same ladder when a start fails:
+    lower the stack, wait, raise it again (see _start_failed)
   - which ports this machine can offer, and why not the others
 
 WHAT IT READS
@@ -55,7 +56,9 @@ WHAT IT PUBLISHES
 PHASES (LinkState.PHASE_*)
   NO_PORT        nobody chose; rescans every rescan_period s while here
   CONNECTING     stack coming up -> ready -> clock restart -> both clock
-                 nodes beating again -> CONNECTED (see _bringup)
+                 nodes beating again -> CONNECTED (see _bringup); a stack
+                 that does not come up is lowered and raised again, "attempt
+                 N of M", before FAILED (see _start_failed)
   CONNECTED      stack up and /link_ok true
   LINK_LOST      port still chosen, walking the ladder back through it
                  (see _tick_lost)
@@ -218,6 +221,9 @@ CLOCK_TRIES = 3
 # LINK_LOST: [down ->] up -> ready -> clock -> beats.
 BRINGUP = ("down", "up", "ready", "clock", "beats")
 RUNNING, DONE = "running", "done"
+# Steps of a start that failed, before it runs BRINGUP again from "up":
+# lowering the stack, then waiting grace x attempt.
+RETRY = ("retry_down", "retry_wait")
 
 
 def default_scripts_dir():
@@ -234,16 +240,26 @@ class LinkManager(Node):
         self.declare_parameter("initial_port", "")
         # The option of that port (the world, for sim); empty is its default.
         self.declare_parameter("initial_option", "")
-        # Attempts of the ladder before LINK_LOST gives up into FAILED.
-        # Published in /link_state, so the screen can say "attempt N of M".
+        # Attempts of the ladder before LINK_LOST, or a start that does not
+        # come up, gives up into FAILED. Published in /link_state, so the
+        # screen can say "attempt N of M".
         self.declare_parameter("max_attempts", 3)
         # A bound in time as well as in count: attempts wait grace x attempt,
         # and a count alone could keep the operator waiting for minutes.
+        # Counted from the loss of the link, or from the first failure of a
+        # start.
         self.declare_parameter("give_up_after", 120.0)
         # How long a stack gets to come up, and "ready" to see motion_controller.
         # A cold Gazebo and move_group take tens of seconds, so a hang is only
         # declared well past that.
         self.declare_parameter("stack_timeout", 120.0)
+        # How long a stack that is ready (move_action served, the watchdog
+        # heard) gets for /link_ok to turn true. Once the simulator's stack
+        # is up its controllers are loaded and /joint_states flows within a
+        # second; a controller spawner that died leaves move_action up and
+        # no /joint_states for good, and waiting the whole stack_timeout for
+        # that would only delay the next attempt.
+        self.declare_parameter("link_up_timeout", 30.0)
         # The tick. Every long step is a detached process polled here, so this
         # is how soon a finished step is noticed; 5 Hz is quick next to steps
         # of seconds and costs nothing.
@@ -260,6 +276,7 @@ class LinkManager(Node):
         self._max_attempts = int(g("max_attempts").value)
         self._give_up_after = float(g("give_up_after").value)
         self._stack_timeout = float(g("stack_timeout").value)
+        self._link_up_timeout = float(g("link_up_timeout").value)
         self._restart_cmd = g("restart_clock_cmd").value
 
         # One module per port, all behind the same interface. The index is the
@@ -297,6 +314,8 @@ class LinkManager(Node):
         self._warned = False          # expect_restart went out for this run
         self._wait_clock_nodes = False
         self._motion_wait_at = 0.0    # "ready" began waiting for it
+        self._silent_at = 0.0         # stack ready and /link_ok false since
+        self._stack_fault = False     # the last failure was the stack's own
         self._adopted = False         # ask use_sim_time before restarting
         self._ask = None              # {node: [client, future]} while asking
         self._ask_at = 0.0
@@ -722,6 +741,7 @@ class LinkManager(Node):
         self._adopted = False
         self._drop_ask()
         self._motion_wait_at = 0.0
+        self._silent_at = 0.0
         self._step, self._step_at = "up", time.monotonic()
 
     # ------------------------------------------------------------------
@@ -846,6 +866,14 @@ class LinkManager(Node):
         Returns RUNNING, DONE, or the text of the failure.
 
         "ready" is the stack serving what motion needs and /link_ok true.
+        Two things end it early as a failure of the stack: a piece of the
+        stack found dead once up() is done (it does not come back by
+        waiting), and a stack that is ready with the watchdog saying false
+        for link_up_timeout s (move_action served and no /joint_states: a
+        controller that never became active). Every failure that is the
+        stack's own sets _stack_fault, which is what a start retries (see
+        _start_failed); the watchdog, motion_controller and the clock step
+        are not the stack, and relaunching it would not bring them.
         When the clock nodes come up after this node (initial_port), "ready"
         also waits for motion_controller -- for it alone: tool_manager is
         optional, and waiting for both would hang CONNECTING forever
@@ -855,6 +883,7 @@ class LinkManager(Node):
         so in `detail`. "beats" waits for the restarted nodes to beat again.
         """
         s = self._stack
+        self._stack_fault = False
         if self._step == "down":
             if self._down is not None and self._down.poll() is None:
                 return RUNNING
@@ -865,22 +894,35 @@ class LinkManager(Node):
             rc = up.poll() if up is not None else 0
             if rc is None:
                 if now - self._step_at > self._stack_timeout:
-                    return s.why_failed(self, up, None, now - self._step_at)
+                    return self._stack_failed(up, None, now)
                 return RUNNING
             self._up = None
             if rc != 0:
-                return s.why_failed(self, up, rc, now - self._step_at)
+                return self._stack_failed(up, rc, now)
             self._step, self._step_at = "ready", now
+            self._silent_at = 0.0
         if self._step == "ready":
-            if not (s.ready(self) and self._link()):
+            if s.check()[0] != "ok":
+                return self._stack_failed(None, None, now)
+            ready = s.ready(self)
+            if not (ready and self._link()):
+                if ready and self._link_heard():
+                    # Ready, and the watchdog there saying false.
+                    if not self._silent_at:
+                        self._silent_at = now
+                    elif now - self._silent_at > self._link_up_timeout:
+                        return self._stack_failed(None, None, now)
+                else:
+                    self._silent_at = 0.0
                 if now - self._step_at > self._stack_timeout:
-                    if s.ready(self) and not self._link_heard():
+                    if ready and not self._link_heard():
                         # The stack is fine; who is missing is the watchdog.
                         # Not a clock failure: a late /link_ok is still
                         # listened for from FAILED.
                         return NO_WATCHDOG
-                    return s.why_failed(self, None, None, now - self._step_at)
+                    return self._stack_failed(None, None, now)
                 return RUNNING
+            self._silent_at = 0.0
             if self._wait_clock_nodes and not self._motion_up():
                 # motion_controller alone: tool_manager is optional, and the
                 # launcher starts it BEFORE motion_controller, so when there
@@ -931,7 +973,7 @@ class LinkManager(Node):
             self._expect_restart()
             self._clock_proc = processes.launch(self._clock_cmd(s.clock, heard))
             self._step, self._step_at = "clock", now
-            self._set(detail=self._clock_detail())
+            self._set(detail=self._attempt_detail(self._clock_detail()))
             return RUNNING
         if self._step == "clock":
             proc = self._clock_proc
@@ -978,6 +1020,11 @@ class LinkManager(Node):
             return RUNNING
         return RUNNING
 
+    def _stack_failed(self, proc, rc, now):
+        """The stack's own failure, as the stack words it; marks _stack_fault."""
+        self._stack_fault = True
+        return self._stack.why_failed(self, proc, rc, now - self._step_at)
+
     def _clock_fail(self, why):
         """The text of a failed clock step: CLOCK_FAIL and the reason.
 
@@ -1010,14 +1057,81 @@ class LinkManager(Node):
         return self._clock_detail()
 
     def _tick_connecting(self, now):
+        if self._step in RETRY:
+            self._tick_retry(now)
+            return
         r = self._bringup(now)
         if r == DONE:
             self._connected()
         elif r != RUNNING:
-            self._fail(r)
+            self._start_failed(now, r)
         elif now - self._last_detail_at >= 1.0:
             self._last_detail_at = now
-            self._set(detail=self._connecting_detail())
+            self._set(detail=self._attempt_detail(self._connecting_detail()))
+
+    def _attempt_detail(self, text):
+        """`detail` of a start past its first try: "attempt N of M: ...".
+
+        Only in CONNECTING: in LINK_LOST the screen puts the attempt in front
+        of `detail` itself, from `attempt`.
+        """
+        if not self._attempt or self._phase != LinkState.PHASE_CONNECTING:
+            return text
+        return f"attempt {self._attempt} of {self._max_attempts}: {text}"
+
+    # ------------------------------------------------------------------
+    # A start that fails: the ladder, from CONNECTING
+    # ------------------------------------------------------------------
+    def _start_failed(self, now, text):
+        """The stack did not come up: the reconnection ladder, not FAILED at once.
+
+        The same ladder as LINK_LOST's, for a start: lower the stack, wait
+        grace x attempt, raise it again, "attempt N of M" in `detail` and in
+        /ui/event_log, up to max_attempts or give_up_after (counted from the
+        first failure of this start); then FAILED with the reason of the last
+        attempt, stack left up, listening as ever. A start fails the way a
+        link is lost -- a spawner that died in a loaded Gazebo, an agent that
+        fell while the arm opened its session -- and one more start is what
+        brings it back.
+
+        Only the stack's own failures (_stack_fault) climb it. The watchdog
+        missing, motion_controller not appearing and a failed clock step go
+        to FAILED at once: relaunching the stack would not bring any of them.
+        """
+        if not self._stack_fault:
+            self._fail(text)
+            return
+        if not self._attempt:
+            self._lost_at = now
+        if self._exhausted(now):
+            self._fail(text)
+            return
+        s = self._stack
+        attempt = self._attempt + 1
+        relaunch = (f"attempt {attempt} of {self._max_attempts}: relaunching "
+                    f"the {s.name} stack")
+        self._log(EventLog.LEVEL_WARN, text)
+        self._log(EventLog.LEVEL_WARN, relaunch)
+        self._stop_clock()
+        processes.terminate(self._up)
+        self._up = None
+        self._down = s.down()
+        self._step, self._step_at = RETRY[0], now
+        self._set(attempt=attempt, detail=relaunch)
+
+    def _tick_retry(self, now):
+        """Lower the stack, wait grace x attempt, raise it again."""
+        s = self._stack
+        if self._step == RETRY[0]:
+            if self._down is not None and self._down.poll() is None:
+                return
+            self._down = None
+            self._wait_until = now + s.grace * self._attempt
+            self._step = RETRY[1]
+        if now < self._wait_until:
+            return
+        self._start_up()
+        self._set(detail=self._attempt_detail(s.progress(self)))
 
     def _connected(self):
         text = ("link recovered" if self._recovering
@@ -1232,7 +1346,8 @@ class LinkManager(Node):
             self._clock_try = 0
             self._motion_wait_at = 0.0
             self._step, self._step_at = "ready", now
-            self._set(phase=LinkState.PHASE_CONNECTING, detail=CLOCK_DETAIL)
+            self._set(phase=LinkState.PHASE_CONNECTING, detail=CLOCK_DETAIL,
+                      attempt=0)
         else:
             self._recovering = True
             self._connected()

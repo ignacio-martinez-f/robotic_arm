@@ -51,7 +51,8 @@ WHY WAITING FOR THE SESSION IS NOT A FAILURE
   this machine. So "agent up and no session" is what CONNECTING says while it
   waits, what LINK_LOST says while the processes live and the arm is silent
   (silent_detail; the screen puts the attempt in front of it), and only past
-  stack_timeout what FAILED says -- with the questions that fit the port,
+  stack_timeout a failed start -- the stack relaunched as one more attempt,
+  and in the end what FAILED says -- with the questions that fit the port,
   because the most likely cause is not in this machine at all.
 
 WHY IT SAYS WHERE THE FAILURE IS WRITTEN

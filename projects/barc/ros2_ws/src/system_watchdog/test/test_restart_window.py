@@ -1,6 +1,9 @@
 """The expect_restart window expires, and a degraded link_manager does not stop.
 
-Two properties of the watchdog that hide each other, and so go together:
+Two properties of the watchdog that hide each other, and so go together, and
+two more that live in the same window -- a node quiet inside it is not listed
+on /active_alarms until it expires, and the window is not over until the last
+node of the restart beats again:
 
   The window of expect_restart is measured with time.monotonic(): on the ROS
   clock a node on use_sim_time would make it last whatever Gazebo says, and
@@ -110,6 +113,74 @@ def test_restart_window_expires_even_if_nobody_leaves(node):
     assert cause == SystemState.ALARM_OTHER
     assert severity == SystemState.SEVERITY_BLOCK
     assert detail == "not running: motion_controller"
+
+
+def test_quiet_node_inside_the_window_is_not_listed(node):
+    """A node restarted on purpose is not "stopped responding" until the window expires."""
+    published = []
+    node._publish_alarms = lambda active: published.append(
+        [detail for _, _, detail, _ in active])
+    states = {n: (HeartbeatMsg.STATUS_OK, "") for n in node._core}
+    states["tool_manager"] = (HeartbeatMsg.STATUS_OK, "")
+    _beat(node, states)
+    # tool_manager killed by a clock restart: its last beat is old.
+    stale = time.monotonic() - node._hb_timeout - 1.0
+    node._beats["tool_manager"] = (stale, HeartbeatMsg.STATUS_OK, "")
+
+    node._srv_expect_restart(Trigger.Request(), Trigger.Response())
+    _beat(node, {n: (HeartbeatMsg.STATUS_OK, "") for n in node._core})
+    node._check()
+    assert published[-1] == [], "a node quiet inside the window is listed"
+
+    # Past the deadline it is listed again, with its usual words.
+    time.sleep(RESTART_GRACE + 0.2)
+    _beat(node, {n: (HeartbeatMsg.STATUS_OK, "") for n in node._core})
+    node._check()
+    assert published[-1] == ["stopped responding: tool_manager"]
+
+
+def test_window_waits_for_the_last_node_back(node):
+    """The first node back does not close the window on the one still starting."""
+    node.set_parameters([Parameter("restart_grace", value=30.0)])
+    everybody = {n: (HeartbeatMsg.STATUS_OK, "") for n in node._core}
+    everybody["tool_manager"] = (HeartbeatMsg.STATUS_OK, "")
+    _beat(node, everybody)
+    node._srv_expect_restart(Trigger.Request(), Trigger.Response())
+
+    # A degraded node is not a departure: the window stays, not "over".
+    _beat(node, dict(everybody, motion_controller=(
+        HeartbeatMsg.STATUS_DEGRADED, "no /system_state: nobody is authorising")))
+    node._check()
+    _beat(node, everybody)
+    node._check()
+    assert node._restarting(time.monotonic()), "closed with nobody gone"
+
+    # Both killed; motion_controller back, still settling, and tool_manager's
+    # last beat 2 s old: younger than the heartbeat timeout, older than a
+    # beat and a half.
+    published = []
+    node._publish_alarms = lambda active: published.append(
+        [detail for _, _, detail, _ in active])
+    now = time.monotonic()
+    node._beats["motion_controller"] = (now - node._hb_timeout - 1.0,
+                                        HeartbeatMsg.STATUS_OK, "")
+    node._check()
+    assert node._restart_began
+    _beat(node, {n: s for n, s in everybody.items() if n != "tool_manager"})
+    _beat(node, {"motion_controller": (
+        HeartbeatMsg.STATUS_DEGRADED, "no /system_state: nobody is authorising")})
+    node._beats["tool_manager"] = (time.monotonic() - 2.0,
+                                   HeartbeatMsg.STATUS_OK, "")
+    node._check()
+    assert node._restarting(time.monotonic()), "closed before tool_manager was back"
+    # Neither the restarted node settling nor the one still starting is listed.
+    assert published[-1] == []
+
+    # tool_manager beats again: now it is over.
+    _beat(node, everybody)
+    node._check()
+    assert not node._restarting(time.monotonic())
+    assert node.raised == []
 
 
 def test_degraded_link_manager_alone_is_a_notice(node):

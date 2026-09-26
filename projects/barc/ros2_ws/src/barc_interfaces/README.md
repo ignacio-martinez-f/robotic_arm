@@ -225,7 +225,7 @@ Nothing is typed: no path, no IP, no baud rate.
 | `phase` | Value | Meaning |
 |---|---|---|
 | `PHASE_NO_PORT` | 0 | nobody chose a port. Not a failure |
-| `PHASE_CONNECTING` | 1 | the port's stack is coming up, or waiting for the arm |
+| `PHASE_CONNECTING` | 1 | the port's stack is coming up, or waiting for the arm; after a start that did not come up, raising it again (`attempt`) |
 | `PHASE_CONNECTED` | 2 | stack up **and** `/link_ok` true |
 | `PHASE_LINK_LOST` | 3 | was connected, lost it, retrying through the same port (`attempt`) |
 | `PHASE_DISCONNECTING` | 4 | closing; `port` is already `PORT_NONE` and `detail` names the port |
@@ -233,7 +233,7 @@ Nothing is typed: no path, no IP, no baud rate.
 
 What the screen needs is published, not guessed. `max_attempts` is
 `link_manager`'s parameter of the same name, so "attempt N of M" in
-`LINK_LOST` carries the real M. `active_option` is the option already
+`LINK_LOST`, and in a start raised again, carries the real M. `active_option` is the option already
 resolved: a port opened with the default says which one (`arm_world.sdf`),
 not an empty string the screen would paint as "nothing chosen". It is empty
 only with no port, and for a stack adopted at birth, whose option nobody told

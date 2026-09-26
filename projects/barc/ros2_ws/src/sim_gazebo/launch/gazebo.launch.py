@@ -2,7 +2,8 @@
 
 Brings up Gazebo (the world named by the `world` argument, arm_world.sdf by
 default), robot_state_publisher (sim time), the arm entity, a /clock bridge,
-and the joint_state_broadcaster + arm_controller.
+and the joint_state_broadcaster + arm_controller (their spawners with long
+timeouts; the reason is beside them).
 The robot_description is the simulation assembly (arm.gazebo.xacro), which
 pulls the shared model from arm_description and adds the Gazebo layer.
 
@@ -94,10 +95,29 @@ def generate_launch_description():
     clock_bridge = Node(
         package="ros_gz_bridge", executable="parameter_bridge", output="screen",
         arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"])
+    # The spawners get time. Jazzy's spawner waits --service-call-timeout
+    # (10 s by default) for each answer of the controller manager and then
+    # CALLS AGAIN. While Gazebo, move_group and the rest start at once,
+    # load_controller can take longer than that: the second call then finds
+    # the controller already loaded ("A controller named ... was already
+    # loaded"), the spawner exits 1 and the controller stays loaded and
+    # inactive -- for the broadcaster, move_action up and no /joint_states
+    # for good. A call timeout well past any load leaves one call per
+    # service. --controller-manager-timeout bounds the wait for the
+    # manager's services to appear (0, the default, waits for ever): long,
+    # because they appear with the arm's entity, and bounded, so that a
+    # Gazebo that never loads its plugin ends the spawner instead of leaving
+    # it hanging. What still goes wrong -- a spawner that dies anyway --
+    # link_manager sees as a stack with move_action and no /joint_states,
+    # and relaunches it.
+    spawner_args = ["--controller-manager-timeout", "120",
+                    "--service-call-timeout", "60"]
     jsb = Node(package="controller_manager", executable="spawner",
-               arguments=["joint_state_broadcaster"], output="screen")
+               arguments=["joint_state_broadcaster"] + spawner_args,
+               output="screen")
     arm_ctrl = Node(package="controller_manager", executable="spawner",
-                    arguments=["arm_controller"], output="screen")
+                    arguments=["arm_controller"] + spawner_args,
+                    output="screen")
     rviz = Node(package="rviz2", executable="rviz2", output="screen",
                 condition=IfCondition(start_rviz),
                 arguments=["-d", PathJoinSubstitution([desc_pkg, "rviz", "arm.rviz"])],

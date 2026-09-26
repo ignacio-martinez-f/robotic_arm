@@ -46,9 +46,13 @@ uint8 PHASE_FAILED=5        # the active attempt gave up. The stack is LEFT UP,
                             # gives up is the attempt, not the listening.
 uint8 phase
 
-uint8 attempt             # reconnection attempt in progress; 0 outside LINK_LOST
-uint8 max_attempts        # link_manager's max_attempts parameter: LINK_LOST
-                          # gives up into FAILED after this many. Published so
+uint8 attempt             # attempt of the reconnection ladder in progress:
+                          # in LINK_LOST, and in CONNECTING once a start did
+                          # not come up and the stack is being raised again;
+                          # 0 otherwise
+uint8 max_attempts        # link_manager's max_attempts parameter: LINK_LOST,
+                          # or a start that does not come up, gives up into
+                          # FAILED after this many. Published so
                           # the screen can say "attempt N of M" without a
                           # hard-coded M that lies the day the parameter
                           # changes.

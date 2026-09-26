@@ -613,6 +613,7 @@ ENTRIES = [
     _e("attempt {} of {}: relaunching move_group", "intento {} de {}: relanzando move_group"),
     _e("attempt {} of {}: simulator paused?, waiting",
        "intento {} de {}: simulador en pausa?, esperando"),
+    _e("relaunching the {} stack", "relanzando la pila de {}"),
     _e("attempt {} of {}: setting the clock of the motion nodes again",
        "intento {} de {}: ajustando el reloj de los nodos de movimiento de nuevo"),
 

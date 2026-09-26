@@ -36,9 +36,9 @@ loop.
    `FAILED`, where closing is always accepted (nothing ROS can see is moving).
 5. **Watches what it raised**, at `check_rate` (5 Hz): the processes, the
    start-up progressing, `/link_ok`. From that come `CONNECTING`, `CONNECTED`,
-   `LINK_LOST` and `FAILED`; in `LINK_LOST` it works its way back through the
-   same port with the reconnection ladder below, until it gets there, gives
-   up or somebody closes the port.
+   `LINK_LOST` and `FAILED`; in `LINK_LOST`, and when a start does not come
+   up, it works its way back through the same port with the reconnection
+   ladder below, until it gets there, gives up or somebody closes the port.
 6. **Says which ports this machine can offer**, and why not the others.
 7. **Starts by looking, not by assuming.** A stack found up at birth is
    adopted, never duplicated, and its clock nodes are restarted only if they
@@ -92,11 +92,13 @@ refused: ...", and `input_router` does not repeat it.
 ## Phases
 
 ```
+          +-- stack did not come up: down, wait, up, "attempt N of M" --+
+          v                                                            |
 NO_PORT --set_port--> CONNECTING --stack up, /link_ok, clock nodes back--> CONNECTED
                           |                                                  |
-                          +--stack never came up, or   --> FAILED   /link_ok lost or a piece died
-                             the clock restart spent       ^                 v
-                             its tries                     +-- ladder spent -- LINK_LOST
+                          +--ladder spent, the clock   --> FAILED   /link_ok lost or a piece died
+                             restart spent its tries,      ^                 v
+                             or no watchdog/motion         +-- ladder spent -- LINK_LOST
 any phase but NO_PORT --disconnect--> DISCONNECTING (port already NONE) --> NO_PORT
 ```
 
@@ -105,9 +107,31 @@ any phase but NO_PORT --disconnect--> DISCONNECTING (port already NONE) --> NO_P
 `/link_ok` is true and a `/clock` message is heard: `expect_restart`,
 `restart_clock_nodes.sh sim`, `detail` "setting the clock of the motion
 nodes"; once both clock nodes beat again: `CONNECTED`. If the stack does not
-come up: `FAILED` with the reason and the file that holds it (see "Why it
-failed, and where it is written" below), port still set, whatever came up
-left up.
+come up it is lowered and raised again, with the ladder below; when the
+ladder is spent: `FAILED` with the reason of the last attempt and the file
+that holds it (see "Why it failed, and where it is written" below), port
+still set, whatever came up left up.
+
+**A start that does not come up climbs the ladder too.** A stack fails to
+come up for the same kind of reasons a link is lost -- a controller spawner
+that died while Gazebo was loading, an agent that fell while the arm opened
+its session -- and one more start is what brings it back. So a failure of the
+stack itself (its script exited with an error, `stack_timeout` spent, a piece
+of it found dead once its script is done, or the stack ready and `/link_ok`
+still false after `link_up_timeout`, which is `move_action` served and no
+`/joint_states`) is not `FAILED` at once:
+
+1. the reason goes to `/ui/event_log` as a warning, and then "attempt N of M:
+   relaunching the SIM stack";
+2. the stack is lowered (`sim_stack.sh down`, or `arm_stack.sh down`),
+   `link_grace_<port>` x N is waited, and it is raised again from `up`, with
+   `detail` "attempt N of M: <the step>" all the way;
+3. at `max_attempts`, or `give_up_after` s after the first failure of this
+   start, `FAILED` with the reason of the last attempt.
+
+The watchdog missing, `motion_controller` not appearing and a failed clock
+restart are not failures of the stack: relaunching it would not bring them,
+and they go straight to `FAILED`.
 
 With `initial_port` the stack starts at birth and the clock restart waits
 until `motion_controller` exists (`detail` "waiting for motion_controller")
@@ -188,7 +212,7 @@ failure carries its reason and names the right file:
 |---|---|
 | `sim_stack.sh up` exited 2 | "the simulator did not come up: sim_stack.sh exited with 2: world X does not exist; its output is in /tmp/arm_link_manager.log" |
 | `sim_stack.sh up` exited with anything else | "the simulator did not come up: sim_stack.sh exited with N: <its last useful line>; its output is in /tmp/arm_link_manager.log" |
-| `stack_timeout` spent waiting (script still running, or up and not ready) | "the simulator did not come up in 120 s: <the missing piece>; Gazebo's and move_group's output is in /tmp/arm_launch.log"; the piece is "Gazebo is not up", "move_group is not up", "no move_action" or "move_action up and no /joint_states" |
+| `stack_timeout` spent waiting (script still running, or up and not ready), a piece found dead once the script is done, or `link_up_timeout` spent with the stack ready and `/link_ok` false | "the simulator did not come up in 120 s: <the missing piece>; Gazebo's and move_group's output is in /tmp/arm_launch.log"; the piece is "Gazebo is not up", "move_group is not up", "no move_action" or "move_action up and no /joint_states" (the seconds are those since the script was done, or since it started while it runs) |
 | `restart_clock_nodes.sh` exited 1 | as in the clock restart above: its last line, and this file |
 
 "Its last useful line" is read back from the log by `processes.reason()`: the
@@ -327,9 +351,10 @@ of M".
 | `initial_port` | `''` | `sim`, `usb` or `wifi` opens it at birth; a port that is not available is refused with its reason |
 | `initial_option` | `''` | its option; empty = the default |
 | `link_grace_sim` / `_usb` / `_wifi` | 5.0 / 3.0 / 10.0 | rung 1 of the ladder, s |
-| `max_attempts` | 3 | |
-| `give_up_after` | 120.0 | s since the link was lost |
+| `max_attempts` | 3 | relaunches of the ladder, in `LINK_LOST` and in a start that does not come up |
+| `give_up_after` | 120.0 | s since the link was lost, or since the first failure of a start |
 | `stack_timeout` | 120.0 | s for a stack to come up |
+| `link_up_timeout` | 30.0 | s for `/link_ok` to turn true once the stack is ready and the watchdog is heard; past it the attempt failed |
 | `check_rate` | 5.0 | Hz |
 | `rescan_period` | 5.0 | s, while in `NO_PORT` |
 | `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc.paths.external_path` |

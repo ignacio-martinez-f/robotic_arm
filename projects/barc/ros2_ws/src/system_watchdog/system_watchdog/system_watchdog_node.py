@@ -108,6 +108,12 @@ from barc_interfaces.srv import RaiseAlarm, SimulateFault
 # keeps the alarm true while the condition holds without burying the log.
 RERAISE_EVERY = 20
 
+# How recent every node's last heartbeat has to be for a restart to count as
+# over: a beat and a half of barc.heartbeat's one-second period. A node killed
+# with the others shows up here within 1.5 s, long before the heartbeat
+# timeout would call it silent (see _check).
+BACK_FRESH = 1.5
+
 
 class SystemWatchdog(Node):
 
@@ -212,6 +218,7 @@ class SystemWatchdog(Node):
         self._raised = None           # the cause currently raised, or None
         self._restart_until = 0.0     # until when (monotonic) an absence is explained
         self._restart_began = False   # somebody has been seen leaving
+        self._left = set()            # who, inside this window (BACK_FRESH)
         self._estop_commanded = False
         # The last phase of /link_state, or None while link_manager has not
         # spoken. It serves only to see the phase LEAVE CONNECTED (header).
@@ -494,16 +501,36 @@ class SystemWatchdog(Node):
         limits = self._check_joint_limits()
         nodes = self._check_nodes(now)
 
-        active = [f for f in (arm, limits, nodes) if f is not None]
         # EVERYTHING is published, during a restart too: the window silences
-        # the alarm, not the fact.
+        # the alarm, not the fact... except the nodes being restarted. A node
+        # quiet inside the window, or back from it and still settling (the
+        # relaunched motion_controller says "no /system_state" until the
+        # latched state reaches it), is not a fact yet: listing it would put
+        # "stopped responding" on every screen for the seconds between its
+        # kill and its first heartbeat -- after every Close, link_manager
+        # says NO_PORT before the relaunched tool_manager beats. If it does
+        # not come back, or does not settle, the window expires and it is
+        # listed, and raised, as ever. `nodes` keeps them: whether somebody
+        # has left is what tells when the restart began and ended (below).
+        restarting = self._restarting(now)
+        if restarting:
+            self._left.update(
+                name for name in self._expected if name in self._beats
+                and now - self._beats[name][0] > BACK_FRESH)
+        shown = (self._check_nodes(now, restarted=self._left) if restarting
+                 else nodes)
+        active = [f for f in (arm, limits, shown) if f is not None]
         self._publish_alarms(active)
 
-        if self._restarting(now):
-            if nodes is not None:
-                # Somebody has gone: the restart is really under way.
+        if restarting:
+            if self._quiet(now, self._hb_timeout):
+                # Somebody has gone: the restart is really under way. Gone,
+                # not unhappy: a node that says it is degraded is still there,
+                # and taking that for a departure would let the window close
+                # as soon as it recovers, before anybody was killed.
                 self._restart_began = True
-            elif self._restart_began:
+            elif (self._restart_began and nodes is None
+                  and not self._quiet(now, BACK_FRESH)):
                 # And they are all back: it is over, and there is no reason to
                 # stay blind for the rest of the window. The window is a limit
                 # of patience, not a duration: running it out would turn every
@@ -516,8 +543,17 @@ class SystemWatchdog(Node):
                 # without this condition the window would close by itself
                 # before what it came to cover began, and the alarm would come
                 # anyway.
+                #
+                # And "all back" is judged on BACK_FRESH, not on the
+                # heartbeat timeout. The nodes of one restart are killed
+                # together and come back one by one: with the timeout, the
+                # first to beat again would close the window while the last
+                # beat of the one still starting is younger than the timeout,
+                # and that one would read as "stopped responding" a moment
+                # later, with the window already shut.
                 self._restart_until = 0.0
                 self._restart_began = False
+                self._left.clear()
                 self._log(EventLog.LEVEL_INFO,
                           "the layer is back; watching again")
 
@@ -663,7 +699,7 @@ class SystemWatchdog(Node):
                         "alarm")
         return None
 
-    def _check_nodes(self, now):
+    def _check_nodes(self, now, restarted=None):
         """Missing or unhappy nodes.
 
         A node that never appeared is reported differently from one that stopped:
@@ -673,6 +709,10 @@ class SystemWatchdog(Node):
 
         The detail of a degraded alarm is "<node>: <detail>", one per node
         joined with "; ": mode_manager tells link_manager's own apart by it.
+
+        `restarted` is given while the expect_restart window is open (see
+        _check): the nodes seen leaving inside it. Then no node that stopped
+        beating is listed, and none of those is listed as degraded.
         """
         silent, missing, degraded, degraded_names = [], [], [], []
         for name in self._expected:
@@ -681,8 +721,11 @@ class SystemWatchdog(Node):
                 if name in self._core:
                     missing.append(name)
             elif now - beat[0] > self._hb_timeout:
-                silent.append(name)
+                if restarted is None:
+                    silent.append(name)
             elif beat[1] == HeartbeatMsg.STATUS_DEGRADED:
+                if restarted is not None and name in restarted:
+                    continue
                 degraded.append(f"{name}: {beat[2]}")
                 degraded_names.append(name)
 
@@ -784,6 +827,10 @@ class SystemWatchdog(Node):
         rest of the session. test/test_restart_window.py pins it.
         """
         grace = self.get_parameter("restart_grace").value
+        if not self._restarting(time.monotonic()):
+            # A notice inside an open window extends it and keeps who left:
+            # they are still part of a restart that has not ended.
+            self._left = set()
         self._restart_until = time.monotonic() + grace
         self._restart_began = False
         self._log(EventLog.LEVEL_INFO,
@@ -791,6 +838,11 @@ class SystemWatchdog(Node):
                   "absent nodes")
         res.success, res.message = True, "notice received"
         return res
+
+    def _quiet(self, now, older_than):
+        """Whether a watched node that has beaten before has not for `older_than` s."""
+        return any(now - self._beats[name][0] > older_than
+                   for name in self._expected if name in self._beats)
 
     def _restarting(self, now):
         """Whether the expect_restart window is still open.

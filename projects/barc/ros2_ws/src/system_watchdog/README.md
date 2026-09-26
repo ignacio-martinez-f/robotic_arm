@@ -335,8 +335,16 @@ So whoever is about to kill nodes says so first, through **`~/expect_restart`**.
 they kill anything.
 
 **It does not turn the watching off.** Conditions are still evaluated and still
-published on `/active_alarms`, so nothing is hidden. The only thing that stops
-is a missing node becoming an *alarm* while the window lasts.
+published on `/active_alarms`. What stops is a missing node becoming an
+*alarm* while the window lasts, and the nodes being restarted are not listed
+either: a node that stopped beating inside the window, and one seen leaving
+it (a beat and a half without a heartbeat) that is back and still settling --
+the relaunched `motion_controller` says "no /system_state" until the latched
+state reaches it. They are not facts yet, and listing them would put "stopped
+responding" on every screen for the seconds between the kill and the first
+heartbeat -- after every Close, `link_manager` says `NO_PORT` before the
+relaunched `tool_manager` beats. If one does not come back, or does not
+settle, the window expires and it is listed, and raised, as ever.
 
 **Only nodes go quiet.** An arm fault or a joint outside its travel still alarms
 during a restart, and that is the point of doing it per-check instead of with a
@@ -351,7 +359,16 @@ die with nobody saying so.
 It closes only after it has **seen** somebody leave. The announcement arrives
 *before* the kill, so for the first seconds everything is still alive; without
 that condition the window would shut itself before the thing it exists to
-cover had begun.
+cover had begun. Leaving is going quiet: a node that reports itself degraded
+is still there, and taking that for a departure would close the window as
+soon as it recovered, before anybody was killed.
+
+And **back means every node beating within a beat and a half** (1.5 s), not
+within the heartbeat timeout. The nodes of one restart are killed together
+and come back one by one; judged on the timeout, the first one back would
+close the window while the last beat of the one still starting is younger
+than 3 s, and that one would read as "stopped responding" a moment later,
+with the window already shut.
 
 **And when nobody leaves, the timer closes it.** After `restart_grace`
 seconds the window expires whatever has happened, and a core node that is
