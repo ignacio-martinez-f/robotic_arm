@@ -828,11 +828,13 @@ ENTRIES = [
        "[sim] se enviaria al brazo: liberacion del paro (sin firmware conectado)"),
     _e("STOP", "PARO"),
     _e("stop release", "liberacion del paro"),
-    _e("STOP not sent to the arm over {}: no bridge to its firmware is running",
-       "PARO no enviado al brazo por {}: no hay puente con su firmware en marcha"),
-    _e("stop release not sent to the arm over {}: no bridge to its firmware is running",
-       "liberacion del paro no enviada al brazo por {}: no hay puente con su firmware en "
-       "marcha"),
+    _e("STOP not sent to the arm over {}: its contract has no de-energise order; "
+       "the motion is held through arm_control",
+       "PARO no enviado al brazo por {}: su contrato no tiene orden de desenergizar; "
+       "el movimiento se retiene a traves de arm_control"),
+    _e("stop release not sent to the arm over {}: its contract has no de-energise order",
+       "liberacion del paro no enviada al brazo por {}: su contrato no tiene orden de "
+       "desenergizar"),
 
     # who drives the button and the faults
     # quien lleva el boton y los fallos

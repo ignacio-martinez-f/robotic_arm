@@ -3,30 +3,22 @@
 <!-- ros2_control system + Gazebo (gz_ros2_control) plugin.            -->
 <!--                                                                   -->
 <!-- This is where the simulated arm and the real one part company.    -->
-<!-- Here the hardware is GazeboSimSystem. On the real arm there are    -->
-<!-- two ways down, and they are NOT equal in rank.                     -->
+<!-- Here the hardware is GazeboSimSystem. On the real arm             -->
+<!-- ros2_control does not execute at all, over USB and over WiFi      -->
+<!-- alike: arm_control, on the host, resamples each planned           -->
+<!-- trajectory at a fixed period and ships it in chunks into a ring   -->
+<!-- on the ESP32-P4, which plays it back with its own clock and       -->
+<!-- reports the joint state. The link carries samples ahead of the    -->
+<!-- motion, not live set-points, so neither the cable nor the network -->
+<!-- has to keep up with a control loop, and a link that drops mid     -->
+<!-- motion stops the arm on its path instead of leaving it without    -->
+<!-- orders.                                                           -->
 <!--                                                                   -->
-<!--   PRIMARY, buffered, over WiFi. ros2_control does not execute at   -->
-<!--   all: the planned trajectory travels WHOLE to the ESP32-P4, which -->
-<!--   interpolates it, tracks it locally and reports the joint state   -->
-<!--   back. The network therefore carries a PLAN and not live          -->
-<!--   commands, so only the one time transfer has to arrive and a link -->
-<!--   that drops mid motion costs nothing. That is what keeps the      -->
-<!--   wireless decision from needing a tether.                         -->
-<!--                                                                   -->
-<!--   DEFERRED, per cycle, over USB. A custom hardware_interface takes -->
-<!--   this file's place and streams one setpoint per control cycle,    -->
-<!--   with the stock JointTrajectoryController untouched above it.     -->
-<!--   Sound over USB, where there is no loss and no latency worth the  -->
-<!--   name. It is not built, and not for being hard: supporting BOTH   -->
-<!--   means a connection module in the interface and the whole cascade -->
-<!--   of integration behind it. Time, not difficulty.                  -->
-<!--                                                                   -->
-<!-- So what survives the swap is not this plugin, it is the CONTRACT   -->
-<!-- above it: the FollowJointTrajectory action and /joint_states.      -->
-<!-- Whoever serves that action owns the arm, and nothing above it      -->
-<!-- (kinematics, planning, application layer) learns which arm it is   -->
-<!-- driving, or over which wire.                                       -->
+<!-- So what survives the swap is not this plugin, it is the CONTRACT  -->
+<!-- above it: the FollowJointTrajectory action and /joint_states.     -->
+<!-- Whoever serves that action owns the arm, and nothing above it     -->
+<!-- (kinematics, planning, application layer) learns which arm it is  -->
+<!-- driving, or over which wire.                                      -->
 <!--                                                                   -->
 <!-- Command interface = position (the JointTrajectoryController drives  -->
 <!-- joint positions); state interfaces = position + velocity + effort.  -->

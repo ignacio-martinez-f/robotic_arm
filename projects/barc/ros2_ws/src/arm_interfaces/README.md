@@ -37,8 +37,9 @@ only, and a layout that changed on one side still connects and is read wrong.
    position and velocity per joint, so the firmware only advances an index
    with its own clock and interpolates between two neighbouring samples.
 2. It sends the samples in chunks of 32, and a chunk only when `ExecStatus`
-   says the ring has room for a whole one; there is no retransmission of its
-   own, because the reliable topics resend while the session lives and a
+   says the ring has room for a whole one. Beyond sending again from
+   `loaded_index` when a chunk is plainly lost, there is no retransmission of
+   its own, because the reliable topics resend while the session lives and a
    dead session empties the ring, which ends the goal like any other failure.
 3. The last chunk carries the end mark, which also starts playback of a
    trajectory too short to reach the start fill, and tells the firmware that
@@ -50,7 +51,8 @@ only, and a layout that changed on one side still connects and is read wrong.
    firmware policy with no ramp.
 
 What the host does after a stop is its own business and not in the contract:
-a paused goal resumes as a new trajectory planned from where the arm stands.
+a paused goal or route resumes as a new trajectory planned from where the arm
+stands (`motion_controller`'s README, *Stop and pause*).
 
 ## Layout of a chunk
 
@@ -81,3 +83,13 @@ value. A chunk that is not the next one expected is dropped without
 complaint, and the host sends again from `loaded_index`: a lost chunk costs
 one status period. A goal is done when `executed_index` reaches the
 trajectory's length and the state is back at `HOLDING` with `ERROR_NONE`.
+
+## In the firmware
+
+The firmware builds this package into its micro-ROS library as an extra
+package, from a copy of this folder, and nothing else of BARC:
+[`dependencies.md`](../../../dependencies.md), section 7, has the step.
+After any change here the copy is replaced and the library rebuilt, on
+every build of the firmware; a firmware built from an older copy still
+connects and reads the new layout wrong, which is what
+`test/test_contract.py` exists to make a deliberate act.

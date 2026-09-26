@@ -1932,10 +1932,10 @@ class MotionController(Node):
             self._log(EventLog.LEVEL_ERROR,
                       f"{reason} with the answer pending "
                       f"({missing:.1f} s missing from the graph): given up as failed")
-        # THE ORDER TO HOLD, like any stop. Without move_group nobody watches
-        # the trajectory the controller already had, and the arm would carry on
-        # to its end with the system saying there is no motion. Only from the
-        # heartbeat: from _interrupt the order has already gone out.
+        # THE ORDER TO HOLD, like any stop: whichever server went, whatever
+        # the controller already had must not carry on with the system saying
+        # there is no motion. Only from the heartbeat: from _interrupt the
+        # order has already gone out.
         if not immediate:
             self._send_hold()
         future.set_exception(ServerLost(reason))

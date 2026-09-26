@@ -1,12 +1,12 @@
 """The trajectory server of the real arm, over the USB and WiFi ports.
 
 WHY
-  MoveIt executes through /arm_controller/follow_joint_trajectory, the action
-  moveit_controllers.yaml names, and motion_controller sends its jog steps and
-  its hold order to the same action. With the simulator, gz_ros2_control's
-  joint trajectory controller serves it; with the real arm, this node does.
-  Neither MoveIt nor motion_controller knows which of the two is at the other
-  end.
+  motion_controller executes through /arm_controller/follow_joint_trajectory
+  everything it moves the arm with: the trajectories MoveIt plans for it, its
+  jog steps and its hold order. It is the action moveit_controllers.yaml
+  names too. With the simulator, gz_ros2_control's joint trajectory
+  controller serves it; with the real arm, this node does. Neither MoveIt nor
+  motion_controller knows which of the two is at the other end.
 
   Neither the cable nor WiFi can carry a control loop at motor rate, so the
   arm is not sent set-points. Its firmware keeps a ring of samples and plays
@@ -124,8 +124,8 @@ class ArmControl(Node):
     def __init__(self):
         super().__init__("arm_control")
 
-        # The action the planner and motion_controller execute through. It is
-        # the name moveit_controllers.yaml gives (arm_controller with action_ns
+        # The action motion_controller executes through. It is the name
+        # moveit_controllers.yaml gives (arm_controller with action_ns
         # follow_joint_trajectory), the same the simulator's controller serves.
         self.declare_parameter("action_name", "/arm_controller/follow_joint_trajectory")
         # The firmware's node: its three topics are private to it

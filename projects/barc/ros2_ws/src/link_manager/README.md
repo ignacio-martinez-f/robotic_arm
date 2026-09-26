@@ -7,7 +7,7 @@ that on `/link_state`, latched, and every other part of the system learns
 about ports from there and nowhere else.
 
 It is the only node that starts and stops a port's stack: the simulator, and
-the real arm's micro-ROS agent behind USB and WiFi. "Who raised Gazebo" is
+the real arm's micro-ROS agent and trajectory server behind USB and WiFi. "Who raised Gazebo" is
 answered with one name, the way "who moved the arm" is.
 
 Why not the GUI: it is a peripheral and does not decide; a `--none` install
@@ -23,8 +23,8 @@ loop.
 2. **Raises and lowers the port's stack**: `sim_stack.sh up|down`, and with it
    Gazebo, gz_ros2_control, robot_state_publisher, the `/clock` bridge and
    move_group; for USB and WiFi, `arm_stack.sh up|down`, the counterpart of
-   `sim_stack.sh`: the micro-ROS agent, and robot_state_publisher and
-   move_group on the wall clock.
+   `sim_stack.sh`: the micro-ROS agent, and robot_state_publisher, move_group
+   and arm_control (the server of the trajectory action) on the wall clock.
 3. **Restarts the two clock nodes** (`motion_controller`, `tool_manager`) on
    the port's clock after every connection, and on the wall clock after every
    disconnection (`restart_clock_nodes.sh sim|real`), telling the watchdog
@@ -237,13 +237,13 @@ failure carries its reason and names the right file:
 | `stack_timeout` spent waiting (script still running, or up and not ready), a piece found dead once the script is done, or `link_up_timeout` spent with the stack ready and `/link_ok` false | "the simulator did not come up in 120 s: <the missing piece>; Gazebo's and move_group's output is in /tmp/arm_launch.log"; the piece is "Gazebo is not up", "move_group is not up", "no move_action" or "move_action up and no /joint_states" (the seconds are those since the script was done, or since it started while it runs) |
 | `restart_clock_nodes.sh` exited 1 | as in the clock restart above: its last line, and this file |
 | `arm_stack.sh up` exited with an error | "the arm's stack did not come up: arm_stack.sh exited with N: <its last useful line>; its output is in /tmp/arm_link_manager.log" -- 2 no such device, 3 the agent is not built, 4 a chip not in `link.env`, 5 the device, the UDP port or the place taken by something else (its header) |
-| `stack_timeout` spent on USB or WiFi | "the arm's stack did not come up in 120 s: <the missing piece>", which is the agent ("its output is in /tmp/arm_agent.log"), `robot_state_publisher` or `move_group` ("their output is in /tmp/arm_launch.log"), `move_action`, or "no session from the arm: <the question for that port>; the agent's output is in /tmp/arm_agent.log" |
+| `stack_timeout` spent on USB or WiFi | "the arm's stack did not come up in 120 s: <the missing piece>", which is the agent ("its output is in /tmp/arm_agent.log"), `robot_state_publisher`, `move_group` or `arm_control` ("their output is in /tmp/arm_launch.log"), `move_action`, or "no session from the arm: <the question for that port>; the agent's output is in /tmp/arm_agent.log" |
 
 For USB and WiFi the three files are `/tmp/arm_link_manager.log` for what
 `arm_stack.sh` says, `/tmp/arm_agent.log` for the agent (each `up` under a
 header with its time and transport: whether the arm opened a session is read
-there), and `/tmp/arm_launch.log` for `robot_state_publisher` and
-`move_group`.
+there), and `/tmp/arm_launch.log` for `robot_state_publisher`, `move_group`
+and `arm_control`.
 
 "Its last useful line" is read back from the log by `processes.reason()`: the
 Popen remembers where its own output starts, reading stops at the next
@@ -265,9 +265,9 @@ Gazebo) is left out.
    repaired at once: waiting does not bring it back. On USB and WiFi:
    processes alive and no data is "agent up, waiting for the arm's session",
    and nothing is relaunched -- the firmware pings the agent and opens its
-   session again by itself; a dead agent, `robot_state_publisher` or
-   `move_group` is relaunched alone (`arm_stack.sh up` again, which starts only
-   what is missing), with `degraded` in the heartbeat. The arm has no
+   session again by itself; a dead agent, `robot_state_publisher`,
+   `move_group` or `arm_control` is relaunched alone (`arm_stack.sh up` again,
+   which starts only what is missing), with `degraded` in the heartbeat. The arm has no
    `/clock`, so nothing there is ever the clock source dying. A relaunched
    agent counts as back only when `/joint_states` samples arrive that came
    after the relaunch: the graph keeps the dead agent's publisher for a while,
@@ -327,7 +327,7 @@ wall time next to a simulated `move_group`, where every plan fails. So:
 
 The real arm's stack is adopted the same way: the agent on one transport,
 with `robot_state_publisher` and `move_group` carrying the real stack's mark
-(`real_stack.launch.py`), is that port's stack, and for USB the device is the
+(`real_stack.launch.py`) and `arm_control` up, is that port's stack, and for USB the device is the
 one the running agent has open, so a relaunch of the agent opens it again.
 
 ## One connection, one session
@@ -367,7 +367,7 @@ Three ports, one program: the simulator, and the real arm over a serial line
 | Port | Its stack | Its option | Its clock |
 |---|---|---|---|
 | SIM | `sim_stack.sh`: Gazebo with `gz_ros2_control`, `robot_state_publisher`, the `/clock` bridge, `move_group` | the world | simulated, from Gazebo |
-| USB | `arm_stack.sh up usb <device>`: the micro-ROS agent on the serial device, `robot_state_publisher` with the plain URDF, `move_group` | the serial device | the wall clock |
+| USB | `arm_stack.sh up usb <device>`: the micro-ROS agent on the serial device, `robot_state_publisher` with the plain URDF, `move_group`, `arm_control` | the serial device | the wall clock |
 | WiFi | `arm_stack.sh up wifi`: the same, with the agent on UDP | the network this machine is on | the wall clock |
 
 **The module contract.** One module per port, with the same interface
@@ -444,38 +444,47 @@ of M".
 
 ## Trying USB and WiFi without the arm
 
-A test firmware for the arm's controller board (an ESP32-P4) does the link
-and nothing else: no motors, no encoders, no commands, no services. It is
-not part of this repository and nothing here needs it; it lives in its own
-ESP-IDF project, `barc_link_mock`, with one build per transport:
+A test firmware for the arm's controller board (an ESP32-P4) speaks the
+controller's side of both ports with no motors and no encoders. It opens the
+micro-ROS session, and it executes trajectories the way the real controller
+does: `arm_control` feeds its ring, it plays the samples with its own clock
+and reports the sample it plays as its joint states, so the model on the
+screen follows the planned path. It is not part of this repository and
+nothing here needs it; it lives in its own ESP-IDF project, `barc_link_mock`,
+with one build per transport:
 
 | Variant | Transport | Network |
 |---|---|---|
 | `usb` | micro-ROS serial on the board's USB-UART bridge (a CH343, `1a86:55d3`), 921600 baud; nothing else goes out on that line | none |
 | `wifi` | micro-ROS UDP to `192.168.4.2:8888` | the board is the access point `ArmNet` (192.168.4.1); it also restarts on a UDP packet to port 9999, the one `reset_p4.sh wifi` sends |
 
-What it publishes, as node `barc_link_mock`:
+What it speaks, as node `barc_link_mock` (the default of `arm_control`'s
+`firmware_node`):
 
-| Topic | Type | Rate | QoS |
-|---|---|---|---|
-| `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6`, a slow sine of ±0.3 rad each, stamped with the board's own clock | 25 Hz | RELIABLE, VOLATILE |
-| `/estop_button` | `std_msgs/Bool`, always `false` | 2 Hz | RELIABLE, TRANSIENT_LOCAL: it matches `mode_manager`'s latched subscription |
+| Topic | Type | Direction | Rate | QoS |
+|---|---|---|---|---|
+| `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6`: the sample being played, and before the first trajectory a slow sine of ±0.3 rad each; stamped on this machine's time, which the board asks the agent for | up | 25 Hz | RELIABLE, VOLATILE |
+| `/estop_button` | `std_msgs/Bool` | up | 2 Hz, and at once on a change | RELIABLE, TRANSIENT_LOCAL: it matches `mode_manager`'s latched subscription |
+| `~/exec_status` | `arm_interfaces/ExecStatus` | up | 20 Hz, and at once on a change | RELIABLE |
+| `~/trajectory_chunk`, `~/exec_command` | `arm_interfaces/TrajectoryChunk`, `ExecCommand` | down | | RELIABLE |
+| `~/test_knob` | `std_msgs/UInt8` | down | | the test scenarios: 1 drop the next chunk, 2 run the ring dry now, 3 press or release the physical stop, 4 publish no status for 3 s |
 
-It publishes no `/arm_fault` and subscribes to nothing, so no arm fault ever
-arrives; and, as with any firmware on these ports, the watchdog's STOP order
-has no way to it (`system_watchdog` logs it as not sent). Its session loop is the
-real firmware's: it pings the agent until it answers, creates its entities,
-and destroys and creates them again when the agent stops answering, so a
-relaunched agent or a reset board brings the session back by itself.
+It publishes no `/arm_fault`, so no arm fault ever arrives. As with any
+firmware on these ports, the watchdog's STOP order has no way to it
+(`system_watchdog` logs it as not sent); the motion itself is stopped by
+`motion_controller`'s hold, which `arm_control` turns into the firmware's
+STOP. Its session loop is the real firmware's: it pings the agent until it
+answers, creates its entities, and destroys and creates them again when the
+agent stops answering, so a relaunched agent or a reset board brings the
+session back by itself; the ring and its playback outlive the session.
 
-With it the whole path up to `CONNECTED` can be exercised: USB and WiFi
-open (about 12 s from Open to `CONNECTED`), `/joint_states` flows at 25 Hz
-and the model moves on the screen, the watchdog stops simulating the button
-and its services refuse, and an agent killed with SIGKILL is `LINK_LOST`
-within 0.2 s and `CONNECTED` again 5 to 6 s later, through the ladder alone.
-The arm does not move: executing needs a server of
-`/arm_controller/follow_joint_trajectory` beside the firmware, and there is
-none on these ports.
+With it the whole path can be exercised. USB and WiFi open (12 to 15 s from
+Open to `CONNECTED`), `/joint_states` flows at 25 Hz and the model moves on
+the screen, the watchdog stops simulating the button and its services
+refuse, and an agent killed with SIGKILL is `LINK_LOST` within 0.2 s and
+`CONNECTED` again 3 to 6 s later, through the ladder alone. And the arm
+moves: goals, jog, routes, a pause in the middle of a move, stop, and the
+failures of the ring, with `arm_control`'s README holding the measurements.
 
 The value repeated at 2 Hz is the test firmware's shortcut: a real button is
 reported on change, latched (see `system_watchdog`'s README).
@@ -507,7 +516,7 @@ Output of everything it launches goes to `/tmp/arm_link_manager.log`,
 appended, each run under a header with its local time and command line
 (`== link_manager <ISO time>: .../sim_stack.sh up arm_world.sdf`);
 `launch_barc.sh` empties it at every launch, like `/tmp/arm_launch.log`. The
-stack's nodes (Gazebo, `robot_state_publisher`, `move_group`) and the clock
+stack's nodes (Gazebo, `robot_state_publisher`, `move_group`, `arm_control`) and the clock
 nodes log to `/tmp/arm_launch.log`, with every other node; the micro-ROS agent
 logs to `/tmp/arm_agent.log`.
 

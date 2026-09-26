@@ -14,8 +14,9 @@ without a second copy of the ones left standing.
 
 THE CONTROLLER
 arm_control serves /arm_controller/follow_joint_trajectory, the action
-move_group executes through and motion_controller jogs and holds through: the
-role the joint trajectory controller plays inside Gazebo. It feeds the
+motion_controller executes every planned trajectory, jog step and hold order
+through, and the one moveit_controllers.yaml names: the role the joint
+trajectory controller plays inside Gazebo. It feeds the
 trajectories to the firmware's playback ring (its package says how).
 
 THE WALL CLOCK

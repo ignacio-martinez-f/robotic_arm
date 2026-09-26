@@ -32,7 +32,7 @@ setup files. The two installation scripts, `bootstrap.sh` and
 | `restart_clock_nodes.sh` | by hand; from `link_manager` on every connection and every close: `sim` when the simulator port opens or Gazebo is relaunched, `real` when it closes and when USB or WiFi opens or closes | Restarts only the two nodes that live on the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--warned` (the watchdog was told), `--clock-heard` (a `/clock` message was heard), `--tool=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or which peripheral holds the arm. |
 | `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Does nothing if a window is already open, and refuses if no server is running. Closing the window does not stop the simulation. |
 | `sim_stack.sh` | from `link_manager` when the simulator port opens or closes; from `stop.sh` (`down`); by hand | The simulator port's stack on its own: `up [--window] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--window`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `already up` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `status` reports and starts nothing. |
-| `arm_stack.sh` | from `link_manager` when the USB or WiFi port opens or closes, and to relaunch a piece of it that died; from `stop.sh` (`down`); by hand | The real arm's stack, for the USB and WiFi ports: `up usb <device>` or `up wifi` starts, detached with `setsid`, the micro-ROS agent (serial at the baud rate and `stty` flags `config/barc/link.env` gives the device's chip, looked up by its USB `VID:PID`; or UDP on the port from the same file), and `link_manager`'s `real_stack.launch.py`: `robot_state_publisher` with the plain URDF and `move_group`, both on the wall clock and marked `barc_stack:=real`. Starts only the pieces that are missing, and waits up to 60 s for `move_action` to have a server; it does not wait for the arm's session. Exit 0 up, 1 not up, 2 no such device, 3 agent not built, 4 chip not in `link.env`, 5 taken (device open elsewhere, UDP port bound, an agent on the other transport, the simulator's stack up). `down` is `-TERM` then `-KILL` on the agent and the two marked pieces, printing each PID first. `status` reports each piece and whether `/joint_states` has a publisher. |
+| `arm_stack.sh` | from `link_manager` when the USB or WiFi port opens or closes, and to relaunch a piece of it that died; from `stop.sh` (`down`); by hand | The real arm's stack, for the USB and WiFi ports: `up usb <device>` or `up wifi` starts, detached with `setsid`, the micro-ROS agent (serial at the baud rate and `stty` flags `config/barc/link.env` gives the device's chip, looked up by its USB `VID:PID`; or UDP on the port from the same file), and `link_manager`'s `real_stack.launch.py`: `robot_state_publisher` with the plain URDF and `move_group`, both marked `barc_stack:=real`, and `arm_control`, the server of `/arm_controller/follow_joint_trajectory`, all three on the wall clock. Starts only the pieces that are missing, and waits up to 60 s for `move_action` and the trajectory action to have a server; it does not wait for the arm's session. Exit 0 up, 1 not up, 2 no such device, 3 agent not built, 4 chip not in `link.env`, 5 taken (device open elsewhere, UDP port bound, an agent on the other transport, the simulator's stack up). `down` is `-TERM` then `-KILL` on the agent and the three pieces, printing each PID first. `status` reports each piece and whether `/joint_states` has a publisher. |
 | `nodes_common.sh` | `source`d by the scripts above — never executed | Every process pattern (`PATTERN_*`) and the functions everything else is built on: `is_up`, `count_up`, `is_sim_up`, `kill_node`, `start_node`, `wait_down`. Also `read_link` (port, phase and detail from `/link_state`, for `launch_barc.sh` and `restart_app.sh`), `read_tool` (the tool on `/tool_state`, for the two restart scripts) and the paths of the logs (`LOG_NODES`, `LOG_LINK`, `LOG_GUI`, `LOG_AGENT`). |
 | `install_launcher.sh` | once, by hand | Writes `barc.desktop` into `~/Desktop` (or `~/Escritorio` if that is what exists), with right-click actions for each peripheral selection and one for stopping. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
 
@@ -112,7 +112,7 @@ each error sends you to the file that holds its reason.
 
 | File | Who writes to it | Look here for |
 |------|------------------|---------------|
-| **`/tmp/arm_launch.log`** | every node: the ones the launcher starts, and the ones the scripts start (Gazebo and `move_group` from `sim_stack.sh`, `robot_state_publisher` and `move_group` from `arm_stack.sh`, the two clock nodes from `restart_clock_nodes.sh`, the layer from `restart_app.sh`) | why a node died |
+| **`/tmp/arm_launch.log`** | every node: the ones the launcher starts, and the ones the scripts start (Gazebo and `move_group` from `sim_stack.sh`, `robot_state_publisher`, `move_group` and `arm_control` from `arm_stack.sh`, the two clock nodes from `restart_clock_nodes.sh`, the layer from `restart_app.sh`) | why a node died |
 | **`/tmp/arm_link_manager.log`** | the scripts `link_manager` runs (`sim_stack.sh up` and `down`, `arm_stack.sh up` and `down`, `restart_clock_nodes.sh sim` and `real`, the `move_group` relaunch), each run under a header with its local time and its command line: `== link_manager <ISO local time>: .../sim_stack.sh up arm_world.sdf` | why a port did not open or close; `link_manager`'s `detail` quotes the script's last useful line and names this file |
 | **`/tmp/arm_agent.log`** | the micro-ROS agent `arm_stack.sh` starts, each `up` under a header with its local time and transport; only appended, never truncated | whether the arm opened a session, and why the agent did not stay up |
 | **`/tmp/barc_gui.log`** | the interface, alone; RViz's own messages go through ROS logging under `barc_gui.rviz`, so its debug is filtered at INFO like everybody's | why the interface did not come up or what it complained about |
@@ -326,22 +326,25 @@ already up, the launcher cannot change its list, so it says so and tells you to
 `arm_stack.sh` is `sim_stack.sh`'s counterpart for USB and WiFi. Where the
 simulator puts Gazebo, the real arm puts the **micro-ROS agent**, the bridge
 between the arm's firmware (XRCE-DDS over a serial line or over UDP) and ROS 2;
-beside it, `robot_state_publisher` with the plain URDF and `move_group`, both on
-the wall clock, from `link_manager`'s `real_stack.launch.py`. There is no
-controller in it: `/arm_controller/follow_joint_trajectory` belongs to whoever
-drives the real joints beside the firmware, so with this stack up the arm is
-seen and planned for, not moved.
+beside it, `robot_state_publisher` with the plain URDF, `move_group` and
+`arm_control`, all on the wall clock, from `link_manager`'s
+`real_stack.launch.py`. `arm_control` is the controller of this stack: it
+serves `/arm_controller/follow_joint_trajectory`, the role of the controller
+inside Gazebo, and feeds each trajectory to the firmware, which plays it
+(`arm_control`'s README says how).
 
 - **`up` does not wait for the arm.** It is done when the agent is still alive
-  2 s after starting, `robot_state_publisher` runs and `move_action` has a
-  server; the arm's session, and `/joint_states`, are `link_manager`'s to wait
-  for. Run again, it starts only the pieces that are missing, which is how
-  `link_manager` relaunches the one that died.
+  2 s after starting, `robot_state_publisher` runs and `move_action` and the
+  trajectory action have a server; the arm's session, and `/joint_states`,
+  are `link_manager`'s to wait for. Run again, it starts only the pieces
+  that are missing, which is how `link_manager` relaunches the one that died.
 - **Its pieces carry a mark.** `robot_state_publisher` and `move_group` are
   started with `barc_stack:=real` on their command line, because otherwise they
   look exactly like the simulator's; `PATTERN_REAL_RSP` and
   `PATTERN_REAL_MOVEIT` in `nodes_common.sh` match it, and `down` takes only
-  those. The agent has no such mark: `PATTERN_AGENT` is its bare name, and
+  those. `arm_control` needs none: it is a node of this repo that only this
+  stack runs, found by its install path (`PATTERN_ARM_CONTROL`). The agent has
+  no such mark: `PATTERN_AGENT` is its bare name, and
   `down` lists it with its PID first, like `stop.sh` does.
 - **The agent comes from outside the repo**, from the workspace `MICROROS_WS`
   names in `config/barc/paths.env` (`~/microros_ws` by default). Not built

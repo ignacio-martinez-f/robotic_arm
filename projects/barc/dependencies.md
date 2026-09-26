@@ -4,7 +4,7 @@ Everything BARC needs outside its three folders (`projects/barc`,
 `scripts/barc`, `config/barc`), in the order it has to be done. Third-party
 code is not vendored: every item below is a distribution package or an
 external workspace, and no file in the repo has to be edited afterwards.
-Checked from a clean sparse clone: the 15 packages build from scratch in about
+Checked from a clean sparse clone: the 17 packages build from scratch in about
 two minutes, `colcon test` passes, and the simulator port connects in about
 25 s.
 
@@ -206,7 +206,8 @@ Checks, from a second terminal after
   and `/barc_translator` with `--gui`, and the stack's `/move_group`,
   `/robot_state_publisher` and `/controller_manager` once the port is open.
 - `ros2 action list` shows `/move_action`, `/sequence_move_group` and
-  `/arm_controller/follow_joint_trajectory` once the simulator port is open.
+  `/arm_controller/follow_joint_trajectory` once a port is open: served by
+  Gazebo's controller with the simulator, by `arm_control` with USB or WiFi.
   Without `/sequence_move_group`, Pilz is missing (section 3).
 - `./scripts/barc/launch_barc.sh --status` lists what is up and the link state.
 
@@ -216,7 +217,7 @@ menu, `./scripts/barc/gazebo_gui.sh` or `sim_stack.sh up --window`.
 (the nodes), `/tmp/arm_link_manager.log` (the port's stack scripts),
 `/tmp/barc_gui.log` (the GUI); the watchdog writes on the launcher's terminal.
 
-## 7. Optional: the micro-ROS agent (USB and WiFi ports)
+## 7. Optional: the micro-ROS agent and the arm's firmware (USB and WiFi ports)
 
 Not needed for the simulator port. The USB and WiFi ports talk to the arm's
 firmware through the micro-ROS agent, which `scripts/barc/arm_stack.sh` runs
@@ -274,20 +275,71 @@ Two things outside the workspace:
 The agent writes to `/tmp/arm_agent.log`, one header per start; that is
 where to look to learn whether the arm opened a session.
 
-### Optional: a test firmware for the link
+### The arm's firmware: `arm_interfaces` in its micro-ROS library
 
-To try USB and WiFi without the arm, a firmware for the arm's controller
-board (an ESP32-P4) does the link and nothing else: it publishes
-`/joint_states` and `/estop_button` and reopens its session by itself. It is
-not part of this repository, and nothing in BARC needs it: it is an ESP-IDF
-project of its own, kept in its own folder, `barc_link_mock/`, with one build
-per transport (`usb`, `wifi`) and a `flash.sh usb|wifi` that writes the
-prebuilt images with esptool. What it publishes, and what it lets you
-exercise, is in `link_manager`'s README (*Trying USB and WiFi without the
-arm*).
+The firmware speaks `arm_interfaces` — the trajectory chunks, the status, the
+stop — so its micro-ROS library has to be built with that package inside.
+With micro-ROS for ESP-IDF (`micro_ros_espidf_component`, which the
+controller board's firmware builds on), a package placed in the component's
+`extra_packages/` folder is built into `libmicroros.a` with the rest:
 
-- Building it needs ESP-IDF v5.3 (`. ~/esp/esp-idf/export.sh`), several
-  minutes per variant; flashing needs only the images in its `bins/`.
+```bash
+cd <firmware>/<path of the component>/micro_ros_espidf_component
+rm -rf extra_packages/arm_interfaces
+cp -r ~/arm/robotic_arm/projects/barc/ros2_ws/src/arm_interfaces extra_packages/
+make -f libmicroros.mk clean
+cd <firmware> && idf.py build
+```
+
+- Checked on the USB build of the test firmware below (ESP-IDF v5.3.5,
+  ESP32-P4, micro-ROS on its Jazzy branches): every step exits 0, and the
+  build takes about three minutes on an 8-core machine. It needs the
+  network: `clean` also removes the micro-ROS sources, and the build clones
+  them again. colcon builds 75 packages in the component, `arm_interfaces`
+  among them in about 20 s, with nothing on its stderr but rosidl's
+  deprecation warning. The headers land in the component's
+  `include/arm_interfaces/arm_interfaces/msg/` (`trajectory_chunk.h`,
+  `exec_status.h`, `exec_command.h`), and `libmicroros.a` carries the three
+  type supports
+  (`rosidl_typesupport_c__get_message_type_support_handle__arm_interfaces__msg__TrajectoryChunk`
+  and its two siblings).
+- **The clean is not optional.** The component copies `extra_packages/` into
+  its micro-ROS workspace only when it creates that workspace, and ESP-IDF
+  does not clean a make-based component, so a changed copy is otherwise
+  built from the old one. Do it after every change of `arm_interfaces`, in
+  every build of the firmware (one per transport, if it has several): a
+  firmware with an older copy still connects, because the agent matches
+  topics by type name only, and reads the new layout wrong.
+- **A chunk is about 1.5 KB**, more than one XRCE-DDS frame, so the reliable
+  streams of the firmware's session have to hold a fragmented message. In
+  the component's `colcon.meta`, `RMW_UXRCE_STREAM_HISTORY_INPUT` and
+  `RMW_UXRCE_STREAM_HISTORY_OUTPUT` at 16: with the 512-byte frames a chunk
+  is four of them, and the agent sends up to 16 before it waits for an
+  acknowledgement. The entity limits in the same file
+  (`RMW_UXRCE_MAX_PUBLISHERS`, `RMW_UXRCE_MAX_SUBSCRIPTIONS`) have to count
+  the three topics of the contract on top of the firmware's own.
+
+### Optional: a test firmware for the arm's controller board
+
+To try USB and WiFi without the arm, a firmware for its controller board (an
+ESP32-P4) with no motors and no encoders speaks the controller's side of
+both ports: it opens the micro-ROS session, publishes `/joint_states` and
+`/estop_button`, honours `arm_interfaces` and plays each trajectory with its
+own clock, reporting the sample it plays as its joint states, so goals, jog,
+routes, pause and stop can be exercised end to end; test scenarios on
+`~/test_knob` drop a chunk, run the ring dry, press the physical stop or
+silence the status. It is not part of this repository, and nothing in BARC
+needs it: it is an ESP-IDF project of its own, kept in its own folder,
+`barc_link_mock/`, with one build per transport (`usb` at 921600 baud, the
+rate `link.env` gives the CH343; `wifi`) and a `flash.sh usb|wifi` that
+writes the prebuilt images with esptool. What it speaks, and what it lets
+you exercise, is in `link_manager`'s README (*Trying USB and WiFi without
+the arm*); what `arm_control` measured with it, in `arm_control`'s README.
+
+- Building it needs ESP-IDF v5.3 (`. ~/esp/esp-idf/export.sh`), a few
+  minutes per variant; each variant carries its own copy of the micro-ROS
+  component, with `arm_interfaces` in its `extra_packages/` as above.
+  Flashing needs only the images in its `bins/`.
 - Flash with the port closed and the agent down: only one process can hold
   the serial device.
 - After flashing the `wifi` build the board is the access point `ArmNet`;

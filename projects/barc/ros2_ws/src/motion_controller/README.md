@@ -58,12 +58,22 @@ used by jogging and by the inheritance chain in routes.
 ### Calls
 | Target | Type | Used for |
 |--------|------|----------|
-| `/move_action` | `moveit_msgs/MoveGroup` | Single goals (OMPL, collision aware). |
-| `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | Route segments, blended by Pilz. |
+| `/move_action` | `moveit_msgs/MoveGroup` | Single goals (OMPL, collision aware), planned only. |
+| `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | Route segments, blended by Pilz, planned only. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | Poses become joint values. |
-| `controller_action` | `control_msgs/FollowJointTrajectory` | Jog steps and the stop order, straight to the controller. |
+| `/compute_fk` | `moveit_msgs/GetPositionFK` | The TCP of a point given in joints, for a route paused partway. |
+| `controller_action` | `control_msgs/FollowJointTrajectory` | Every planned trajectory, the jog steps and the stop order. |
 | `route_manager/load_route` | `barc_interfaces/LoadRoute` | Fetch a route or a waypoint. Relative name. |
 | `tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. Relative name. |
+
+**MoveIt plans, this node executes.** Goals and route segments go to
+`move_group` with `plan_only`, and the planned trajectory goes from here to
+the controller. Two things need it. A pause partway through a route has to
+know how far along the plan the arm got, which only whoever holds the plan
+can tell (see *Stop and pause*). And when the controller gives up on a
+trajectory, its reason travels in the result — the arm's ring ran dry, its
+status went quiet — where through `move_group` it would arrive as a bare
+"control failed".
 
 ## Parameters
 
@@ -71,7 +81,7 @@ used by jogging and by the inheritance chain in routes.
 |------|---------|-------|
 | `group_name` | `arm` | Planning group in the SRDF. |
 | `base_frame` / `tip_frame` | `base_link` / `end_efector` | |
-| `controller_action` | `/arm_controller/follow_joint_trajectory` | Swap this for the real arm. |
+| `controller_action` | `/arm_controller/follow_joint_trajectory` | The same on every port: Gazebo's controller serves it with the simulator, `arm_control` with USB and WiFi. |
 | `planning_time` | 5.0 | |
 | `default_velocity_scaling` | 0.2 | See below: blending, not caution, sets this. |
 | `default_acceleration_scaling` | 0.2 | |
@@ -133,8 +143,8 @@ question to ask of any new timer added here.
 ## Two paths, on purpose
 
 ```
-goal  ->  IK if it came as a pose  ->  MoveGroup (OMPL, collisions)  ->  execute
-jog   ->  IK  ->  one-point trajectory  ->  JTC          (no planner at all)
+goal  ->  IK if it came as a pose  ->  MoveGroup (OMPL, collisions, plan only)  ->  controller
+jog   ->  IK  ->  one-point trajectory  ->  controller          (no planner at all)
 ```
 
 Half a millimetre of jog does not need obstacle avoidance, and spending tens of
@@ -286,18 +296,68 @@ started in order to stop it.
 own — the activity ends, so the reported state follows. An operator pressing
 stop does not mean "stop at the next convenient point".
 
-**Pause differs between the two, for a reason that is not arbitrary.** A goal
-holds where it is and `play` replans from there, because a goal has no point
-along the way to stop at. A route holds at the end of the segment in flight:
-Pilz plans a blended run as **one** motion and reports no progress inside it, so
-a mid-segment pause could stop the arm correctly but could not resume correctly
-— nothing says which of its points are done. Holding at a segment boundary also
-leaves the arm on a taught point rather than between two.
+**Pause holds where the arm is, on every port, and `play` replans the rest.**
+A goal replans from there to the same target. A route replans the rest of
+the run of moves it was in, along the same path. A pause asked for while a
+plan is being made or a tool action runs holds when that ends, before the
+next motion: interrupting those would only cut short work that has to be
+done again.
 
-**The real arm will not have that limit.** The firmware knows where it is in its
-own table, so it can hold mid-path and carry on. This is the planner's
-constraint, not the machine's, and it is one of the few places where the
-simulator is the more restricted of the two.
+### A route paused partway through a run
+
+Pilz plans a run of blended moves as **one** trajectory and reports nothing
+about progress inside it. Holding the plan is what answers the one question
+a pause leaves open, which of the run's points are behind the arm; that is
+why this node executes what MoveIt plans. The decisions are in `resume.py`,
+plain numpy with its own tests (`test/test_resume.py`):
+
+1. **Hold, then wait for rest.** The hold order goes to the controller, and
+   the arm counts as still when no joint moves more than 0.5 mrad in 0.2 s
+   (3 s at most). The real arm brakes along its path for a while after the
+   order, and a plan made while it still moves would start from the wrong
+   place.
+2. **Where it stopped along the plan**: the sample of the planned trajectory
+   the arm rests at, the first local minimum of the distance in joint space,
+   looked for from 1 s before the pause was asked for, because a run may pass
+   the same place twice.
+3. **Which moves are behind**: where the plan passes each move's destination,
+   looked for in joint space and, if the plan never comes near one, by where
+   the tool is (within that move's blend radius plus 5 mm, through
+   `/compute_fk`), because the plan may reach a point in the other wrist
+   posture than the one its joint values were written in. The first
+   destination ahead of the stop is the point being travelled to, and
+   `/playback_state` says so; one within 1 mrad of where the arm rests counts
+   as passed, because going on to it would be a move of nothing.
+4. **On `play`, the rest of the run is planned from where the arm is**: that
+   move with its own type to its own destination, and the ones after it
+   blended as they were planned. A straight move keeps its line by going from
+   a point of it to the same end; a free move just goes there; an arc is
+   asked for by the centre of its original circle, worked out from its start,
+   its `aux_position` and its end, while less than 170° remain, and through
+   the point halfway along what remains beyond that (by its centre an arc is
+   ambiguous at half a turn). The blend of the first move is kept below half
+   of what is left of it. Pausing again does the same on the new plan.
+
+The IK of each route point starts from the joints of the move before it, the
+first one's from where the arm is. The same pose is reached with the wrist
+one way round or the other, and a straight move or an arc keeps the posture
+it starts in; solved from anywhere else, a point may come out in the other
+posture, and a pause could not tell whether it was behind.
+
+Measured with a route of a free move, a 148 mm straight move, a 150° arc of
+70 mm radius and a free move given in joints, paused at about half of the
+straight move, of the arc and of the last free move, and resumed each time:
+
+| | simulator | USB, test firmware |
+|---|---|---|
+| travel after the order | 0.00 mm on the line and on the arc; 5.9 to 7.1 mm on the free move | 14, 8.5 and 24 mm in about 0.65 s, along the path |
+| where it rests | 0.022 mm off the line, 0.041 mm inside the circle | 0.005 to 0.031 mm off the line, 0.003 to 0.094 mm off the radius, 0.000 mm off the plane |
+| the whole route, before and after the pauses | line within 0.042 mm, radius within 0.093 mm, plane 0.000 mm | line within 0.041 mm, radius within 0.115 mm, plane 0.000 mm |
+| from `play` to motion | 0.17 to 0.26 s | 0.22 to 0.36 s |
+| the end of the route | 0.000 mm from its last point | 0.000 mm |
+
+The cost of resuming is the new plan, a few tenths of a second, on every
+port. What changes between ports is only how the arm brakes (below).
 
 ## Stopping issues an order, it does not shape the motion
 
@@ -307,10 +367,13 @@ holds the programmed path exactly. This node only says *stop*.
 
 That means **the simulated arm stops abruptly**, and that is deliberate. A
 deceleration ramp built here would be code that can only ever run in
-simulation, in the node whose whole purpose is to be the same on the bench. A
-ramp computed here extrapolates the current joint velocities and therefore
-leaves the path, so pausing would need a replan to resume, while the real arm
-just lets its clock run again. One node, one behaviour.
+simulation, in the node whose whole purpose is to be the same on the bench.
+And a ramp computed here extrapolates the current joint velocities and
+therefore leaves the path: a paused arm would come to rest off the line or
+the circle it was on, and the rest of it could not be flown from there. The
+firmware's ramp slows its playback clock along the samples it already has,
+so the real arm brakes on its path, and the pause above works the same on
+both. One node, one behaviour.
 
 **The stop order is "hold where you are"**: a single trajectory point at the
 current position. No profile, no limits, nothing about how the arm comes to
@@ -323,15 +386,18 @@ wrong:
 action goal is active, so the empty trajectory that normally means "stop" is
 dropped on the floor mid-motion. Only a new goal preempts the running one.
 
-**Cancelling the planner is not enough.** Cancelling a `/move_action` goal does
-stop the arm. Cancelling a `/sequence_move_group` goal does **not**: measured
-against Gazebo, the route carries on for six seconds, accelerating, and ends
-only when it runs out of points. Pilz keeps feeding the controller regardless. So
-the order goes to the controller first, and the cancel afterwards is what lets
-the action report that it was stopped.
+**The hold goes first, whoever sent the trajectory running.** Cancelling a
+planner does not always stop what it sent: measured against Gazebo, a
+cancelled `/sequence_move_group` execution carried on for six seconds,
+accelerating, until it ran out of points. The hold stops the arm whatever put
+it in motion. The cancel of the trajectory goal this node sent comes after,
+and is what lets the action report that it was stopped: on the real arm,
+`arm_control` ends it CANCELED once the firmware holds.
 
-With both right, stop takes 0.05 s to return the system to IDLE and the arm is
-still 0.027 s after the press.
+With both right, stop takes 0.05 s to return the system to IDLE and the
+simulated arm is still 0.027 s after the press. With the test firmware on the
+controller board the ramp and the link bring the arm to rest within 1.4 s,
+after 30 mm or so of TCP along its path at route speed.
 
 ## What it does not do: judge its servers. What it does: not hang
 
@@ -342,22 +408,26 @@ stack should be there is `link_manager`, which watches it and relaunches what
 dies: motion_controller is the only client of move_group, and link_manager
 watches the stack without ever talking to it.
 
-**But it does not wait for ever.** If `move_group` dies with a goal or a route
-segment under way, or `tool_manager` with a tool action, the result never
-arrives: the rclpy client does not see the server go. Waiting on it would
-leave the goal "under way", `motion_active` true, the mode in MOVE or AUTO and
-Close refused until somebody restarted this node by hand, even with
-`link_manager` having relaunched `move_group` and the link back in CONNECTED.
+**But it does not wait for ever.** If a server dies with an answer pending —
+`move_group` while it plans a goal or a route segment, the controller's
+action (Gazebo's, or `arm_control`) with a trajectory under way, or
+`tool_manager` with a tool action — the result never arrives: the rclpy
+client does not see the server go. Waiting on it would leave the goal "under
+way", `motion_active` true, the mode in MOVE or AUTO and Close refused until
+somebody restarted this node by hand, even with `link_manager` having
+relaunched the dead piece and the link back in CONNECTED.
+
+`move_group` only plans, so killed while a trajectory executes it takes
+nothing with it: the controller has the trajectory, and the goal arrives.
 
 So every wait on a server (sending the goal, its result, `tool_manager`'s
 answer) is in view of the 1 Hz heartbeat. If its server has been out of the
 graph for **2 s** (`server_is_ready()` or `service_is_ready()` false), the wait
 is given up as failed:
 
-- the stop order goes to the controller, as in any stop: without `move_group`
-  nobody watches the trajectory the controller already had;
+- the stop order goes to the controller, as in any stop;
 - an error line goes to `/ui/event_log` ("move_group disappeared with the
-  answer pending...");
+  answer pending...", or "arm_controller disappeared ...");
 - the goal ends as `ENDED_FAILED`, "move_group disappeared", the arm is
   released and the mode goes back to its base.
 
@@ -394,6 +464,27 @@ all the same.
 This is not a verdict on the server: it is only the end of one request, and the
 next one finds whatever `link_manager` has brought back.
 
+## When the controller gives up
+
+The controller's reason reaches the operator. A trajectory the controller
+ends ABORTED ends the goal as `ERROR_EXECUTION_FAILED` with its
+`error_string` inside, in the lines this node writes to `/ui/event_log` and
+translates through `barc_translator`'s catalogue:
+
+| Where | The line |
+|---|---|
+| a goal | `goal failed: arm_controller aborted the trajectory: <the controller's reason>` |
+| a route | `route '<name>' failed: arm_controller aborted the trajectory: <the controller's reason>` |
+| a jog step | `jog step failed: arm_controller aborted the trajectory: <the controller's reason>` |
+| no reason given | `arm_controller aborted the trajectory (<error_code>)` in place of the reason |
+| the action not there, or the goal refused | `arm_controller not available`, `arm_controller refused the trajectory` |
+
+On the real arm the reasons are `arm_control`'s (its README lists them): the
+ring ran dry, the physical stop was pressed, a chunk was refused, the status
+went quiet. A trajectory ended by a hold from this node — a stop, a pause or
+an estop — is not a failure and says nothing here; a jog step ended that way
+neither.
+
 ## Why the default scaling is 0.2
 
 Single moves manage 0.3 comfortably. **Blending does not.** Cutting a corner
@@ -428,7 +519,8 @@ controller, not this node.
 
 **To stop through a driver that has its own stop command**: replace the hold
 goal in `_interrupt` with that command. That one method is the whole of the
-difference between stopping here and stopping on the real arm.
+difference between stopping here and stopping through another driver. The
+real arm needs none: `arm_control` takes the hold as the firmware's STOP.
 
 **Do not call `rclpy.spin_until_future_complete()` from a worker thread here.**
 It adds this node to the *global* executor while the `MultiThreadedExecutor` in

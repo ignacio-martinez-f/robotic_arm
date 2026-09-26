@@ -452,7 +452,10 @@ class SystemWatchdog(Node):
         does what the physical button does in hardware: cut the drivers and
         stop. Over USB and WiFi it has no way there from this node (below),
         so it is logged as not sent; in simulation there is nothing to send
-        it to, so it is logged and no more.
+        it to, so it is logged and no more. The MOTION stops either way:
+        motion_controller holds the arm on the estop edge, and on the real
+        arm arm_control turns that hold into the firmware's STOP, which
+        brakes along the path.
 
         The order says STOP. It does not say which joints to de-energise -- that
         is firmware policy and must never travel as a ROS message. J2 and J3
@@ -462,12 +465,15 @@ class SystemWatchdog(Node):
         what = "STOP" if engage else "stop release"
         name = self._real_port()
         if name:
-            # The order has no way to the firmware from this node: carrying
-            # it is the job of the host bridge beside the firmware, and none
-            # is part of this system.
+            # The order has no way to the firmware from this node. The arm's
+            # contract (arm_interfaces) carries trajectories and their STOP,
+            # not an order to cut the drivers, and nothing else of this
+            # system reaches the firmware.
+            reason = "its contract has no de-energise order"
+            if engage:
+                reason += "; the motion is held through arm_control"
             self._log(EventLog.LEVEL_WARN,
-                      f"{what} not sent to the arm over {name}: no bridge to "
-                      "its firmware is running")
+                      f"{what} not sent to the arm over {name}: {reason}")
             return
         self._log(EventLog.LEVEL_WARN,
                   f"[sim] would be sent to the arm: {what} (no firmware "

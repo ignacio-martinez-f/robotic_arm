@@ -10,11 +10,12 @@ only. `motion_controller` is the same on the three ports and does not change.
 
 ## Why
 
-MoveIt executes through `/arm_controller/follow_joint_trajectory`, the action
-`arm_moveit_config/config/moveit_controllers.yaml` names, and
-`motion_controller` sends its jog steps and its hold order to the same action.
-Serving that action on the real ports is what lets both of them work without
-knowing which arm is at the other end.
+`motion_controller` executes everything through
+`/arm_controller/follow_joint_trajectory`: the trajectories MoveIt plans for
+it, its jog steps and its hold order. It is also the action
+`arm_moveit_config/config/moveit_controllers.yaml` names, so `move_group`
+would execute through it too. Serving that action on the real ports is what
+lets all of them work without knowing which arm is at the other end.
 
 Neither the USB cable nor WiFi can carry a control loop at motor rate, so the
 arm is not sent set-points. Its firmware keeps a ring of samples and plays them
@@ -27,8 +28,8 @@ node is the host side of it.
 - **The trajectory on the arm**: at most one executing, and at most one goal
   waiting for it to stop. A new goal **preempts** the one executing: STOP, wait
   for the firmware to hold, then execute the new one. The preempted goal ends
-  CANCELED if its client had asked to cancel it (what `move_group` does when
-  `motion_controller` stops it) and ABORTED otherwise.
+  CANCELED if its client had asked to cancel it (what `motion_controller`
+  does right after its hold order, to stop or pause) and ABORTED otherwise.
 - **The trajectory ids**: growing, never 0, and always above the one the
   firmware reports, so an id it still holds is never reused (the firmware
   takes the chunks of a held id as repeats).
@@ -102,6 +103,14 @@ still is executed like any other goal: it holds where it is.
 ended, or it was left playing by an earlier run of this node — is stopped.
 Nothing here would ever end it.
 
+**What the operator reads.** Every result that is not SUCCESSFUL goes to
+`/ui/event_log` as "trajectory aborted: <reason>" or "trajectory cancelled
+at sample N of M", and travels in `error_string` to the client.
+`motion_controller` puts it into its own line ("arm_controller aborted the
+trajectory: the arm's ring ran dry at sample 125 of 248: the chunks did not
+arrive in time"), so a goal or a route that fails on the real arm says why in
+the words of the arm, not as a bare execution failure.
+
 ## Parameters
 
 | Name | Default | Why |
@@ -123,7 +132,33 @@ Nothing here would ever end it.
 `link_manager` counts it as one more piece of the real arm's stack: if it dies,
 `arm_stack.sh up` relaunches it alone. `arm_stack.sh down` and `stop.sh` bring
 it down with the rest of that stack. With the simulator there is no
-`arm_control`: Gazebo's controller serves the action.
+`arm_control`: Gazebo's controller serves the action. Its output goes to
+`/tmp/arm_launch.log` with the other nodes'.
+
+`firmware_node` names the firmware's node, whose three topics are private to
+it. Its default is the node of the test firmware for the controller board;
+a firmware of another name is one more entry in the node's `parameters` in
+`real_stack.launch.py`, and nothing else changes.
+
+## Measured
+
+With the test firmware on the controller board (an ESP32-P4 with no motors,
+which plays the samples and reports them as its joint states), through the
+door, with the GUI up:
+
+| | USB (921600 baud) | WiFi |
+|---|---|---|
+| a goal (`goto demo/P1`) | reached, 3.6 s | reached, 3.0 s |
+| the route `demo` | finished, 5.8 s | finished, 5.8 s |
+| each `/joint_states` sample while playing, against the polyline of the samples sent | 0.00000° at most, 348 samples | 0.00000° at most |
+| jog `+x`, `-x`, `+j1`, `-j1` | back to the same TCP, 0.00 mm | |
+| stop 0.3 s into the route | "cancelled at sample 150 of 566", still 1.4 s after the order, 2.66° of joint travel and 30.5 mm of TCP along the path while braking | "cancelled at sample 156 of 567", 2.92°, 32.9 mm |
+| ring emptied by the firmware 0.3 s into a goal | ABORTED, "the arm's ring ran dry at sample 125 of 248: the chunks did not arrive in time"; the next goal reached | |
+| a route paused in the middle of a straight move, an arc and a free move | braked 14, 8.5 and 24 mm along the path in about 0.65 s, stayed within 0.031 mm of the line and 0.094 mm of the circle's radius, moved again 0.22 to 0.36 s after play, and ended 0.000 mm from its last point | |
+
+The braking is the firmware's 300 ms ramp plus the link: the hold order goes
+out when the stop is asked for, and the arm comes to rest a little further
+along its path.
 
 ## What it does not do
 

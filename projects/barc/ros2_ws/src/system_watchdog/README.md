@@ -159,6 +159,8 @@ The task at the arm is identical whichever way it starts — de-energise and sto
 physical  button --> firmware (no ROS) --> /estop_button --> mode_manager: latches
                      (HERE instead, simulated, with SIM or no port)
 virtual   mode_manager latches --> HERE --> firmware --> confirms
+                                   (over USB and WiFi: logged as not sent;
+                                    motion_controller's hold stops the motion)
 ```
 
 **Inbound**: `/estop_button` carries the physical button: the firmware
@@ -418,8 +420,8 @@ that `not running: motion_controller` is raised once the window runs out.
 
 `link_manager` reports itself **degraded** only in `LINK_LOST`, while it
 relaunches a piece of the open port that died — `move_group` with the
-simulator; the micro-ROS agent, `robot_state_publisher` or `move_group` over
-USB and WiFi — and says which in its detail. That arrives here like any other
+simulator; the micro-ROS agent, `robot_state_publisher`, `move_group` or
+`arm_control` over USB and WiFi — and says which in its detail. That arrives here like any other
 degraded heartbeat, but a `BLOCK` would block nothing new: with `/link_state`
 out of `CONNECTED`, `mode_manager` is already `DISCONNECTED` and has already
 taken every permission away.
@@ -581,9 +583,13 @@ machine that has stopped for reasons of its own.
 firmware drives `/estop_button` and `/arm_fault` and this node stops
 simulating them (*The port decides who drives them*). What is left is the
 outbound order: `_command_arm_estop` only logs "STOP not sent to the arm over
-USB: no bridge to its firmware is running", because carrying it is the job of
-a host bridge beside the firmware, and none is part of this system. That body
-is the one point to change; nothing above it does.
+USB: its contract has no de-energise order; the motion is held through
+arm_control". The contract the firmware speaks (`arm_interfaces`) carries
+trajectories and their STOP, not an order to cut the drivers. The motion
+stops all the same: `motion_controller` holds the arm on the estop edge, and
+`arm_control` turns the hold into the firmware's STOP, which brakes along the
+path. What is left is the de-energise order, for a firmware that takes one:
+that body is the one point to change; nothing above it does.
 
 **Do not** call `mode_manager/raise_alarm` from anywhere else. Nodes report
 symptoms through their heartbeat; the debouncing that keeps a single bad reading
