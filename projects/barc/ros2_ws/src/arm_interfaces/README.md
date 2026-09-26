@@ -1,0 +1,83 @@
+# arm_interfaces
+
+The contract between the host and the arm's firmware for executing a
+trajectory on the real arm, through the USB and WiFi ports. Three messages
+and nothing else — no nodes, no logic.
+
+| Message | Direction | Topic (firmware node) | What it carries |
+|---------|-----------|-----------------------|-----------------|
+| `TrajectoryChunk` | host → firmware | `~/trajectory_chunk` | up to 32 resampled samples of one trajectory, with the end mark |
+| `ExecStatus` | firmware → host | `~/exec_status` | what is loaded, what is played, room left, state, why it ended |
+| `ExecCommand` | host → firmware | `~/exec_command` | `STOP` and `CLEAR` for the trajectory held |
+
+All three are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
+What the arm already reports — `/joint_states`, `/estop_button`,
+`/arm_fault` — is not part of this package and does not change with it.
+
+The host side is `arm_control`, the node that serves
+`/arm_controller/follow_joint_trajectory` for the two real ports, the role the
+Gazebo controller plays with the simulator. MoveIt and `motion_controller`
+hand it trajectories without knowing which of the three is on the other end.
+
+## Why a package of its own
+
+The firmware compiles these messages inside its micro-ROS build, so every
+change here means rebuilding that build and reflashing the arm.
+`barc_interfaces` changes whenever the application does, and if the firmware
+depended on it, every new service for the GUI would be a reflash. So this
+package is small, meant to stay put, and depends on no other message package:
+whatever it depended on, the firmware would have to compile too.
+`test/test_contract.py` pins the fields, their order, their types and the
+constants' values, because the micro-ROS agent matches topics by type name
+only, and a layout that changed on one side still connects and is read wrong.
+
+## The flow
+
+1. The host resamples the planned trajectory to a fixed period (10 ms), with
+   position and velocity per joint, so the firmware only advances an index
+   with its own clock and interpolates between two neighbouring samples.
+2. It sends the samples in chunks of 32, and a chunk only when `ExecStatus`
+   says the ring has room for a whole one; there is no retransmission of its
+   own, because the reliable topics resend while the session lives and a
+   dead session empties the ring, which ends the goal like any other failure.
+3. The last chunk carries the end mark, which also starts playback of a
+   trajectory too short to reach the start fill, and tells the firmware that
+   an empty ring afterwards is the end and not an underrun.
+4. Every way of stopping — stop, pause, an empty ring, a lost session —
+   is the same one in the firmware: a velocity ramp from 1 to 0 over the
+   samples it already has, so the arm brakes along its path, then the ring is
+   emptied and the position held; the physical stop is the one exception,
+   firmware policy with no ramp.
+
+What the host does after a stop is its own business and not in the contract:
+a paused goal resumes as a new trajectory planned from where the arm stands.
+
+## Layout of a chunk
+
+`position` and `velocity` are flat arrays, sample-major, joints `joint_1` to
+`joint_6` in that order and always all six:
+
+```
+position[s * 6 + j]      sample s = 0..count-1, joint j = 0..5   (rad, rad/s)
+```
+
+They are fixed at 192 (`SAMPLES_PER_CHUNK` 32 × `JOINT_COUNT` 6) because
+micro-ROS allocates statically: a fixed array is a buffer the firmware
+reserves once at boot, with no length to check. A short last chunk still
+travels whole and the unused tail is ignored. One chunk is about 1.5 KB,
+more than one micro-ROS transport frame, so the firmware's reliable stream has
+to be able to hold a fragmented message.
+
+At 10 ms per sample a chunk is 0.32 s of motion, and the ring holds at least
+2 s (200 samples): about six chunks ahead, which rides out a WiFi hiccup
+without the host having to send faster than about three chunks a second.
+
+## Indices are counts
+
+`executed_index` and `loaded_index` count samples of `trajectory_id`: the
+first is the index of the next sample to play, the second the `first_index`
+the next chunk must carry. They start at 0, so they need no "nothing yet"
+value. A chunk that is not the next one expected is dropped without
+complaint, and the host sends again from `loaded_index`: a lost chunk costs
+one status period. A goal is done when `executed_index` reaches the
+trajectory's length and the state is back at `HOLDING` with `ERROR_NONE`.
