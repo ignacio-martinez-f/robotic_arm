@@ -1,4 +1,6 @@
-# What the ARM says is wrong with itself. Published by the firmware bridge.
+# What the ARM says is wrong with itself. Published by the arm's firmware over
+# USB and WiFi; with the simulator, by system_watchdog when a fault is injected
+# (~/simulate_arm_fault).
 #
 # It names the fault. It does not carry the measurement behind it, and that is
 # the point: the thresholds are FIRMWARE POLICY, for the same reason the list of

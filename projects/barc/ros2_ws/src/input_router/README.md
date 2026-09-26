@@ -198,7 +198,7 @@ able to open the jaws, place the part and close them before saving the point.
 |--------|----------|----------|
 | `connect` | `sim`, `usb` or `wifi`, then optionally the option: `sim arm_world_cubo.sdf` | `link_manager/set_port`. Empty option = the port's default, which `link_manager` announces in `LinkPort.help`. |
 | `disconnect` | — | `link_manager/disconnect`: close whichever port is open. |
-| `rescan` | `sim` (the default), `usb` or `wifi` | `link_manager/rescan`: look again at what that port offers — the worlds folder, the serial devices, the arms on the network. |
+| `rescan` | `sim` (the default), `usb` or `wifi` | `link_manager/rescan`: look again at what that port offers — the worlds folder, the serial devices, the network this PC is on. |
 
 **None of the three looks at a permission**, like the stop: opening or closing a
 port moves nothing, and the one who refuses is `link_manager` — a port already

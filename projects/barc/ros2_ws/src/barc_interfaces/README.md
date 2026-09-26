@@ -210,7 +210,7 @@ Trigger, for the same reason estop and rearm are two services and not a toggle
 -- a network retry must never close the port it meant to open.
 
 The selector has **two levels**: by where (the port) and to what (the option:
-a world file, a serial device, an arm on the network). The second level is
+a world file, a serial device, the network this PC is on). The second level is
 filled with what `link_manager` found on this machine and travels as data, so
 the screen draws the list it is given and sends back `value`, never `text`.
 Nothing is typed: no path, no IP, no baud rate.
@@ -329,7 +329,7 @@ srv/   SetMode              request an operating mode
        ToolCommand          ask the fitted tool to do something
        SetTool              fit a tool, or remove the one fitted
        TriggerAction        run a pendant action from somewhere else
-       SimulateFault        make the arm report a fault. Simulator only
+       SimulateFault        make the arm report a fault. SIM or no port only
        Translate            translate finished operator text for an interface
        SetPort              open a port (~/set_port), or rescan it (~/rescan)
 

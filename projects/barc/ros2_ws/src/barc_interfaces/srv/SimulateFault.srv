@@ -1,9 +1,10 @@
 # Make the arm report a fault, standing in for the firmware.
 #
-# SIMULATOR ONLY, and the same seam as ~/simulate_estop_button: the whole path
-# -- fault, severity, what it does to a route in flight -- has to be
-# exercisable before there is an arm to break. On the bench this service does
-# not exist and the firmware bridge publishes /arm_fault directly.
+# The same seam as ~/simulate_estop_button: the whole path -- fault,
+# severity, what it does to a route in flight -- has to be exercisable before
+# there is an arm to break. Only with the simulator or no port: while USB or
+# WiFi is open the faults are the arm's own, published on /arm_fault by its
+# firmware, and this service answers success false with the reason.
 
 uint8 fault          # ArmFault.FAULT_*. FAULT_NONE clears.
 string joint         # which joint, when the fault is about one

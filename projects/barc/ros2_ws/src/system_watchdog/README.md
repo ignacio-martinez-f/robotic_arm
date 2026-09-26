@@ -1,8 +1,9 @@
 # system_watchdog
 
 **Watches the other nodes, and bridges the arm's own safety.** It is the only
-node that talks to the arm about the emergency stop — in both directions — and
-the only one that decides whether a symptom is a fault.
+node that talks to the arm about the emergency stop — it stands in for the
+arm's button while there is no arm, and carries the stop order towards it —
+and the only one that decides whether a symptom is a fault.
 
 Everything else reports. This judges. `mode_manager` is told.
 
@@ -33,10 +34,10 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 |-------|------|-------|
 | `/active_alarms` | `barc_interfaces/ActiveAlarms` | **Latched.** Everything wrong right now, not just the worst. Republished on every check, empty list included. |
 | `/link_ok` | `std_msgs/Bool` | **Volatile**, and republished on every check. Is the arm reachable. |
-| `/estop_button` | `std_msgs/Bool` | **Latched.** The physical button. On change only. |
+| `/estop_button` | `std_msgs/Bool` | **Latched.** The physical button. On change only. Only while it simulates the button: with USB or WiFi open the publisher is destroyed and the arm's firmware publishes the topic. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | Its own. It is not exempt. |
-| `/arm_fault` | `barc_interfaces/ArmFault` | Only while `simulated_arm_faults` is true, standing in for the firmware. It then subscribes to its own topic, which is the point: the path is identical to the real one. |
+| `/arm_fault` | `barc_interfaces/ArmFault` | Only while `simulated_arm_faults` is true and a fault is injected with SIM or no port, standing in for the firmware. It then subscribes to its own topic, which is the point: the path is identical to the real one. |
 
 ### Subscribes
 | Topic | Type | Used for |
@@ -45,14 +46,14 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `/joint_states` | `sensor_msgs/JointState` | Link health, and joint travel. |
 | `/system_state` | `barc_interfaces/SystemState` | Commanding the virtual estop. |
 | `/arm_fault` | `barc_interfaces/ArmFault` | What the arm says is wrong with itself. Kept until the arm says otherwise **or the phase leaves CONNECTED**. |
-| `/link_state` | `barc_interfaces/LinkState` | **Latched**, like `mode_manager`. Only to see the phase leave CONNECTED and forget the arm's last fault and joint positions. See *What the arm said belongs to its session*. |
+| `/link_state` | `barc_interfaces/LinkState` | **Latched**, like `mode_manager`. For two things: the port, which decides who drives the button and the faults (see *The port decides who drives them*), and the phase leaving CONNECTED, to forget the arm's last fault and joint positions (see *What the arm said belongs to its session*). |
 
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
 | `~/expect_restart` | `std_srvs/Trigger` | "I am about to kill nodes on purpose." See below. |
-| `~/simulate_estop_button` | `std_srvs/SetBool` | Press or release the button by hand. **Simulator only.** |
-| `~/simulate_arm_fault` | `barc_interfaces/SimulateFault` | Make the arm report a fault. **Simulator only.** |
+| `~/simulate_estop_button` | `std_srvs/SetBool` | Press or release the button by hand. **SIM or no port only**: refused, saying why, while USB or WiFi is open. |
+| `~/simulate_arm_fault` | `barc_interfaces/SimulateFault` | Make the arm report a fault. **SIM or no port only**, like the button. |
 
 ### Calls
 `mode_manager/raise_alarm`
@@ -74,7 +75,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `joint_limits_upper` | from the URDF | |
 | `joint_names` | `joint_1..6` | |
 | `joint_limit_margin` | 0.02 | A joint parked on its stop is not a fault. |
-| `simulated_estop_button` | true | **The seam.** False with real hardware. |
+| `simulated_estop_button` | true | **The seam**: whether this install can simulate the button at all. When it can, the port decides when: never over USB or WiFi. |
 | `simulated_arm_faults` | true | The same seam for `/arm_fault`. |
 
 **`startup_grace` is not politeness.** `launch_barc.sh` brings the nodes up
@@ -127,8 +128,10 @@ to `stop.sh` first.
 
 ## `/link_ok`
 
-Says whether the arm is talking. In simulation the arm's stand-in is the
-simulator, so it means `/joint_states` is arriving.
+Says whether the arm is talking: `/joint_states` is arriving, fresher than
+`joint_state_timeout`. In simulation the arm's stand-in is the simulator; over
+USB and WiFi the samples are the firmware's, through the micro-ROS agent. The
+same test serves the three ports.
 
 `mode_manager` gates every motion on this. `launch_barc.sh` runs `mode_manager`
 with its default `require_link_for_motion` (true), with no parameters at all.
@@ -153,11 +156,13 @@ The task at the arm is identical whichever way it starts — de-energise and sto
 13850, is in `mode_manager`'s README. This node is the half that touches the arm.
 
 ```
-physical  button --> firmware (no ROS) --> HERE --> mode_manager: latches
+physical  button --> firmware (no ROS) --> /estop_button --> mode_manager: latches
+                     (HERE instead, simulated, with SIM or no port)
 virtual   mode_manager latches --> HERE --> firmware --> confirms
 ```
 
-**Inbound**: `/estop_button` carries the physical button. It is published **on
+**Inbound**: `/estop_button` carries the physical button: the firmware
+publishes it over USB and WiFi, and this node with the simulator or no port. It is published **on
 change, never on a timer** — a node repeating "not pressed" twice a second would
 be asserting something it cannot know, and would fight anything else driving the
 topic. It is latched, so a `mode_manager` that starts later learns the button is
@@ -183,16 +188,38 @@ firmware policy and must never travel as a ROS message. J2 and J3 hold the arm
 against gravity, and a stale config that dropped them would turn a safety stop
 into a fall.
 
-### `simulated_estop_button` is the whole difference
+### The port decides who drives them
 
-True here, false on the bench. It is what makes the entire ISO 13850 sequence
-demonstrable without a mushroom to twist: press, watch `rearm` be refused,
-release, rearm.
+With the simulator, or with no port, nobody else can drive `/estop_button` or
+`/arm_fault`, so this node does: the button through `~/simulate_estop_button`,
+which is what makes the entire ISO 13850 sequence demonstrable without a
+mushroom to twist -- press, watch `rearm` be refused, release, rearm -- and
+the faults through `~/simulate_arm_fault`.
 
 **Faking an engage is harmless; faking a release is not.** Releasing a physical
-latch from software is exactly what the protocol exists to prevent, so on the
-real arm the service does not exist at all and the firmware drives the topic.
-Going to real hardware is flipping this parameter.
+latch from software is exactly what the protocol exists to prevent. So the
+moment `/link_state` says USB or WiFi, the button and the faults are the arm's
+own, reported by its firmware through the micro-ROS agent, and this node lets
+go of them:
+
+- its `/estop_button` publisher is **destroyed**, not just silenced, so that
+  its last latched sample is not handed to a reader that joins later -- a
+  second voice on that topic would be software able to contradict the
+  mushroom;
+- both services still exist and **refuse**, saying why: "the stop button is
+  the arm's own over USB: its firmware reports it, and it is not simulated";
+- one INFO line in `/ui/event_log` says so ("over USB the stop button and the
+  arm faults come from the arm's firmware: not simulated").
+
+Back on the simulator or with no port, the publisher is created again and the
+simulated button is republished in the position it was left in, with a line
+saying so. `simulated_estop_button` and `simulated_arm_faults` say whether an
+install has the seams at all; the port says when they apply, and nobody flips
+a parameter to go to the real arm.
+
+The firmware's `/estop_button` has to be what this node's was: `std_msgs/Bool`,
+RELIABLE and TRANSIENT_LOCAL, so that `mode_manager`'s latched subscription
+receives it, including the sample already published when it joins.
 
 ## What it works out, and what it is told
 
@@ -332,7 +359,11 @@ ALARM halt (fault): stopped responding:
 
 So whoever is about to kill nodes says so first, through **`~/expect_restart`**.
 `restart_app.sh`, `restart_clock_nodes.sh` and `link_manager` call it before
-they kill anything.
+they kill anything. `link_manager` does it on every connection and every
+close, on all three ports: each of them restarts `motion_controller` and
+`tool_manager` on the port's clock (`restart_clock_nodes.sh sim`, or `real`
+for USB, WiFi and the close), and the two go quiet for the seconds that
+takes.
 
 **It does not turn the watching off.** Conditions are still evaluated and still
 published on `/active_alarms`. What stops is a missing node becoming an
@@ -386,8 +417,9 @@ that `not running: motion_controller` is raised once the window runs out.
 ## A lost link is not an alarm here
 
 `link_manager` reports itself **degraded** only in `LINK_LOST`, while it
-relaunches a piece of the open port that died — `move_group`, with the
-simulator — and says which in its detail. That arrives here like any other
+relaunches a piece of the open port that died — `move_group` with the
+simulator; the micro-ROS agent, `robot_state_publisher` or `move_group` over
+USB and WiFi — and says which in its detail. That arrives here like any other
 degraded heartbeat, but a `BLOCK` would block nothing new: with `/link_state`
 out of `CONNECTED`, `mode_manager` is already `DISCONNECTED` and has already
 taken every permission away.
@@ -545,10 +577,13 @@ decides which one is *raised*, and everything in it is *reported*. Give it an
 `action` an operator can actually perform — an alarm without a way out is a
 machine that has stopped for reasons of its own.
 
-**To connect real hardware**: set `simulated_estop_button` to false, drive
-`/estop_button` from the firmware bridge, and replace the body of
-`_command_arm_estop` with the outbound message. Nothing above those two points
-changes.
+**To connect real hardware**: nothing to set. With USB or WiFi open the
+firmware drives `/estop_button` and `/arm_fault` and this node stops
+simulating them (*The port decides who drives them*). What is left is the
+outbound order: `_command_arm_estop` only logs "STOP not sent to the arm over
+USB: no bridge to its firmware is running", because carrying it is the job of
+a host bridge beside the firmware, and none is part of this system. That body
+is the one point to change; nothing above it does.
 
 **Do not** call `mode_manager/raise_alarm` from anywhere else. Nodes report
 symptoms through their heartbeat; the debouncing that keeps a single bad reading

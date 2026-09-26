@@ -76,6 +76,7 @@ one); does not talk to the firmware; does not know which peripheral asked
 | `/system_state` | `barc_interfaces/SystemState` | read, latched QoS, for `motion_active` |
 | `/tool_state` | `barc_interfaces/ToolState` | read, latched QoS: the tool the clock restart puts back (`--tool=`) |
 | `/clock` | `rosgraph_msgs/Clock` | read, best effort, only while the clock restart waits for it (`--clock-heard`) |
+| `/joint_states` | `sensor_msgs/JointState` | read, best effort, only while USB or WiFi is in use: whether the arm's samples arrive after the last start of the agent |
 | `~/set_port` | `barc_interfaces/SetPort` | open a port: `port` = `LinkState.SIM/USB/WIFI`, `option` empty = the default |
 | `~/disconnect` | `std_srvs/Trigger` | close the port |
 | `~/rescan` | `barc_interfaces/SetPort` | look again at what `port` offers (`option` ignored) |
@@ -112,17 +113,36 @@ ladder is spent: `FAILED` with the reason of the last attempt and the file
 that holds it (see "Why it failed, and where it is written" below), port
 still set, whatever came up left up.
 
-**A start that does not come up climbs the ladder too.** A stack fails to
-come up for the same kind of reasons a link is lost -- a controller spawner
-that died while Gazebo was loading, an agent that fell while the arm opened
-its session -- and one more start is what brings it back. So a failure of the
-stack itself (its script exited with an error, `stack_timeout` spent, a piece
-of it found dead once its script is done, or the stack ready and `/link_ok`
-still false after `link_up_timeout`, which is `move_action` served and no
-`/joint_states`) is not `FAILED` at once:
+**Opening USB or WiFi**: `arm_stack.sh up usb <device>` or `arm_stack.sh up
+wifi` detached, which starts the micro-ROS agent on the serial device or on
+UDP, and `robot_state_publisher` and `move_group` on the wall clock. `detail`
+follows the stack as it comes: "starting the micro-ROS agent", "agent up,
+starting robot_state_publisher and move_group", and then "agent up, waiting
+for the arm's session" -- the agent is a server, and the session is the
+firmware's to open. The stack is ready when its three pieces are up,
+`move_action` is served and `/joint_states` samples arrive that came after
+this start (see "Why ready listens to /joint_states itself" in
+`stack_arm.py`); with `/link_ok` true it is `expect_restart`,
+`restart_clock_nodes.sh real` -- the port's clock is the wall clock, and the
+clock nodes are restarted all the same, because opening is one path for the
+three ports -- and `CONNECTED` once both beat again. With the arm on and
+the firmware for that transport, `CONNECTED` comes some 12 s after Open. An
+agent waiting with no session is not a failure until `stack_timeout` is
+spent; then the stack goes down and up again as one more attempt, and the
+last reason asks what fits the port ("no session from the arm: is the arm
+on, and does it run the firmware for the serial line?").
+
+**A start that does not come up climbs the ladder too**, on every port. A
+stack fails to come up for the same kind of reasons a link is lost -- a
+controller spawner that died while Gazebo was loading, an agent that fell
+while the arm opened its session -- and one more start is what brings it
+back. So a failure of the stack itself (its script exited with an error,
+`stack_timeout` spent, a piece of it found dead once its script is done, or
+the stack ready and `/link_ok` still false after `link_up_timeout`, which is
+`move_action` served and no `/joint_states`) is not `FAILED` at once:
 
 1. the reason goes to `/ui/event_log` as a warning, and then "attempt N of M:
-   relaunching the SIM stack";
+   relaunching the SIM stack" (or the USB or WiFi stack);
 2. the stack is lowered (`sim_stack.sh down`, or `arm_stack.sh down`),
    `link_grace_<port>` x N is waited, and it is raised again from `up`, with
    `detail` "attempt N of M: <the step>" all the way;
@@ -196,7 +216,8 @@ restart") -- and none of them is listened for from `FAILED`: the stack is
 fine, so "arriving late" would be true at once.
 
 **Closing**: `DISCONNECTING` with `port` = NONE and "closing the SIM port" in
-`detail`; `expect_restart`; `sim_stack.sh down`; `restart_clock_nodes.sh real
+`detail`; `expect_restart`; `sim_stack.sh down` (`arm_stack.sh down` for USB
+and WiFi, which lets go of the serial device); `restart_clock_nodes.sh real
 --warned`, ALWAYS, because closing mirrors opening; `NO_PORT`. While it lasts
 `set_port` is refused. A failed `real` is a warning on `/ui/event_log` with
 the script's own last line ("the motion nodes did not come back on the wall
@@ -214,6 +235,14 @@ failure carries its reason and names the right file:
 | `sim_stack.sh up` exited with anything else | "the simulator did not come up: sim_stack.sh exited with N: <its last useful line>; its output is in /tmp/arm_link_manager.log" |
 | `stack_timeout` spent waiting (script still running, or up and not ready), a piece found dead once the script is done, or `link_up_timeout` spent with the stack ready and `/link_ok` false | "the simulator did not come up in 120 s: <the missing piece>; Gazebo's and move_group's output is in /tmp/arm_launch.log"; the piece is "Gazebo is not up", "move_group is not up", "no move_action" or "move_action up and no /joint_states" (the seconds are those since the script was done, or since it started while it runs) |
 | `restart_clock_nodes.sh` exited 1 | as in the clock restart above: its last line, and this file |
+| `arm_stack.sh up` exited with an error | "the arm's stack did not come up: arm_stack.sh exited with N: <its last useful line>; its output is in /tmp/arm_link_manager.log" -- 2 no such device, 3 the agent is not built, 4 a chip not in `link.env`, 5 the device, the UDP port or the place taken by something else (its header) |
+| `stack_timeout` spent on USB or WiFi | "the arm's stack did not come up in 120 s: <the missing piece>", which is the agent ("its output is in /tmp/arm_agent.log"), `robot_state_publisher` or `move_group` ("their output is in /tmp/arm_launch.log"), `move_action`, or "no session from the arm: <the question for that port>; the agent's output is in /tmp/arm_agent.log" |
+
+For USB and WiFi the three files are `/tmp/arm_link_manager.log` for what
+`arm_stack.sh` says, `/tmp/arm_agent.log` for the agent (each `up` under a
+header with its time and transport: whether the arm opened a session is read
+there), and `/tmp/arm_launch.log` for `robot_state_publisher` and
+`move_group`.
 
 "Its last useful line" is read back from the log by `processes.reason()`: the
 Popen remembers where its own output starts, reading stops at the next
@@ -232,14 +261,24 @@ Gazebo) is left out.
    `degraded` in the heartbeat. Gazebo dead: `expect_restart` in the same tick
    it is seen, then `sim_stack.sh down` + `up <world>` +
    `restart_clock_nodes.sh sim` -- a new `/clock` is born. A dead process is
-   repaired at once: waiting does not bring it back.
+   repaired at once: waiting does not bring it back. On USB and WiFi:
+   processes alive and no data is "agent up, waiting for the arm's session",
+   and nothing is relaunched -- the firmware pings the agent and opens its
+   session again by itself; a dead agent, `robot_state_publisher` or
+   `move_group` is relaunched alone (`arm_stack.sh up` again, which starts only
+   what is missing), with `degraded` in the heartbeat. The arm has no
+   `/clock`, so nothing there is ever the clock source dying. A relaunched
+   agent counts as back only when `/joint_states` samples arrive that came
+   after the relaunch: the graph keeps the dead agent's publisher for a while,
+   and the watchdog's `/link_ok` stays true for a second after the last
+   sample.
 3. **Count the attempt** ("attempt N of M: ..."), waiting grace x attempt
    between attempts. A relaunched Gazebo whose clock restart failed is back
    with a `/clock` the clock nodes never moved to: when `/link_ok` returns
    that is NOT "link recovered" but one more attempt, which runs the clock
    restart again. Only a clock restart that ends well goes to `CONNECTED`.
 4. **Give up** at `max_attempts` or `give_up_after`: `FAILED` "no answer over
-   SIM; close the port and try another", stack left up -- or, if what is
+   SIM; close the port and try another" (USB, WiFi), stack left up -- or, if what is
    missing is the clock restart, the clock failure with its reason. A late
    `/link_ok` still counts and goes to `CONNECTED`; there are no retries from
    `FAILED`. A late arrival on a clock nobody moved to yet goes back to
@@ -285,6 +324,11 @@ wall time next to a simulated `move_group`, where every plan fails. So:
    too, which waits for it ("waiting for the watchdog (/link_ok)"), rather
    than logging "link lost" and "link recovered" with nothing lost.
 
+The real arm's stack is adopted the same way: the agent on one transport,
+with `robot_state_publisher` and `move_group` carrying the real stack's mark
+(`real_stack.launch.py`), is that port's stack, and for USB the device is the
+one the running agent has open, so a relaunch of the agent opens it again.
+
 ## One connection, one session
 
 **A connection is a session; what depends on time is emptied with it, what is
@@ -309,24 +353,77 @@ is a new clock under them. Two pieces keep them coherent:
 - **The port's clock starts from the wall clock**: `sim_stack.sh up` starts
   Gazebo with `initial_sim_time:=$(date +%s)`, so each session stamps later
   than the one before and the buffers accept the new data instead of
-  discarding it as old (`TF_OLD_DATA`). USB and WiFi will do the same by
-  construction: the host bridge stamps with the wall clock.
+  discarding it as old (`TF_OLD_DATA`). Over USB and WiFi the arm's
+  `/joint_states` carry the firmware's own stamps, and its clock starts again
+  when it restarts. A restart drops the link, and the session that follows
+  it empties those buffers.
 
 ## The ports
 
-One module per port, with the same interface towards the common part:
-`stack_sim.py` for the simulator, `stack_usb.py` and `stack_wifi.py` for the
-real arm, both on `stack_arm.py`, which raises and watches `arm_stack.sh`'s
-stack. The node never asks which port it is dealing with, it asks the stack.
+Three ports, one program: the simulator, and the real arm over a serial line
+(USB) or over its own WiFi network. What stands behind each:
 
-**USB's option is the serial device**, by its `/dev/serial/by-id` link, with
-its chip looked up by USB ids in `config/barc/link.env`; the default is the
-first device of a known chip, and with none the port is not available.
-**WiFi has one entry**: the network this machine is on, read from
-NetworkManager, with the signal of its own link; it can be opened only when
-it is the arm's network (`arm_network`, `ARM_NETWORK` in `link.env`) and this
-machine holds the address the firmware sends its session to
-(`AGENT_ADDRESS`). Nothing searches for the arm: the agent waits for it.
+| Port | Its stack | Its option | Its clock |
+|---|---|---|---|
+| SIM | `sim_stack.sh`: Gazebo with `gz_ros2_control`, `robot_state_publisher`, the `/clock` bridge, `move_group` | the world | simulated, from Gazebo |
+| USB | `arm_stack.sh up usb <device>`: the micro-ROS agent on the serial device, `robot_state_publisher` with the plain URDF, `move_group` | the serial device | the wall clock |
+| WiFi | `arm_stack.sh up wifi`: the same, with the agent on UDP | the network this machine is on | the wall clock |
+
+**The module contract.** One module per port, with the same interface
+towards the common part: `stack_sim.py` for the simulator, `stack_usb.py` and
+`stack_wifi.py` for the real arm, both on `stack_arm.py`, which raises and
+watches `arm_stack.sh`'s stack. The node never asks which port it is dealing
+with, it asks the stack. The interface is listed in full in `stack_sim.py`'s
+header; in short, a port module gives:
+
+- `port`, `key`, `name`, `clock`: its `LinkState` constant, the suffix of its
+  parameters (`link_grace_<key>`), its name for the operator, and the
+  argument for `restart_clock_nodes.sh` (`sim` or `real`);
+- `grace`: rung 1 of the ladder;
+- `entry()`, `rescan()`, `summary()`: what it offers, as a `LinkPort` for
+  `/link_state`; looking again, saying whether it changed; and one line of
+  what was found, for `/ui/event_log`;
+- `option_error(option)`, `label(option)`: why an option cannot be opened
+  (empty if it can), and what an empty option resolves to;
+- `up(option)`, `down()`, `repair_part()`: the stack's own script, detached;
+- `alive()`, `check()`, `ready(node)`: the whole stack up (to adopt it); what
+  died (`ok`, `part` for a piece that can be relaunched alone, `clock` for
+  the source of `/clock`); and whether it serves what motion needs;
+- `progress(node)`, `silent_detail`, `why_failed(...)`: what `detail` says
+  while connecting, while alive and silent, and when the stack never came
+  up, with the file that holds the reason.
+
+**USB's option is the serial device**, by its `/dev/serial/by-id` link, which
+survives replugging, with its chip looked up by USB ids in the
+`SERIAL_CHIPS` table of `config/barc/link.env`: the baud rate and the line
+flags go with the chip and are never chosen. The default is the first device
+of a known chip; a device whose chip is not in the table is listed in grey
+(its rate is unknown), and with none of a known chip the port is not
+available, with what was found as the reason.
+
+**WiFi has one entry, and the network is the system's.** The arm's
+controller is the access point of its own network (`arm_network`, by default
+`ARM_NETWORK` in `link.env`), and joining it is the operating system's
+business, done in its own network settings: this node reads which network
+this machine is on from NetworkManager (`nmcli`) and never joins, leaves or
+scans. The second row shows that one network with the signal of this
+machine's own link to the access point -- which, with the arm as the access
+point, is the arm's signal -- in dBm; the help line says which network this
+machine is on. The entry is available when it is the arm's network and this
+machine holds the agent's address there; otherwise it is in grey with the
+reason ("this PC is on 'Home', not on 'ArmNet'"), Open stays dim, and a
+`connect wifi` is refused with the same words. ↻ reads NetworkManager
+again.
+
+**The firmware carries the agent's address.** The session is opened by the
+firmware, towards a fixed address and UDP port written in its own build
+configuration: the address the access point hands to the first machine that
+joins, and the port the agent listens on. `link.env` holds the same two
+values (`AGENT_ADDRESS`, `AGENT_UDP_PORT`) so the two ends cannot disagree
+unnoticed: `arm_stack.sh` starts the agent on that port, and this node checks
+the address before opening. Nothing searches for the arm: the agent waits
+for it, and a machine that holds another address would wait for a session
+that goes somewhere else.
 
 **SIM's option is the world**: every `*.sdf` in
 `robotic_arm_external/barc/worlds/` (the folder is created if missing and
@@ -344,6 +441,44 @@ the default, it says `arm_world.sdf`, not an empty string. `max_attempts`
 travels in `/link_state` too, so the screen shows the real M of "attempt N
 of M".
 
+## Trying USB and WiFi without the arm
+
+A test firmware for the arm's controller board (an ESP32-P4) does the link
+and nothing else: no motors, no encoders, no commands, no services. It is
+not part of this repository and nothing here needs it; it lives in its own
+ESP-IDF project, `barc_link_mock`, with one build per transport:
+
+| Variant | Transport | Network |
+|---|---|---|
+| `usb` | micro-ROS serial on the board's USB-UART bridge (a CH343, `1a86:55d3`), 115200 baud; nothing else goes out on that line | none |
+| `wifi` | micro-ROS UDP to `192.168.4.2:8888` | the board is the access point `ArmNet` (192.168.4.1); it also restarts on a UDP packet to port 9999, the one `reset_p4.sh wifi` sends |
+
+What it publishes, as node `barc_link_mock`:
+
+| Topic | Type | Rate | QoS |
+|---|---|---|---|
+| `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6`, a slow sine of ±0.3 rad each, stamped with the board's own clock | 25 Hz | RELIABLE, VOLATILE |
+| `/estop_button` | `std_msgs/Bool`, always `false` | 2 Hz | RELIABLE, TRANSIENT_LOCAL: it matches `mode_manager`'s latched subscription |
+
+It publishes no `/arm_fault` and subscribes to nothing, so no arm fault ever
+arrives; and, as with any firmware on these ports, the watchdog's STOP order
+has no way to it (`system_watchdog` logs it as not sent). Its session loop is the
+real firmware's: it pings the agent until it answers, creates its entities,
+and destroys and creates them again when the agent stops answering, so a
+relaunched agent or a reset board brings the session back by itself.
+
+With it the whole path up to `CONNECTED` can be exercised: USB and WiFi
+open (about 12 s from Open to `CONNECTED`), `/joint_states` flows at 25 Hz
+and the model moves on the screen, the watchdog stops simulating the button
+and its services refuse, and an agent killed with SIGKILL is `LINK_LOST`
+within 0.2 s and `CONNECTED` again 5 to 6 s later, through the ladder alone.
+The arm does not move: executing needs a server of
+`/arm_controller/follow_joint_trajectory` beside the firmware, and there is
+none on these ports.
+
+The value repeated at 2 Hz is the test firmware's shortcut: a real button is
+reported on change, latched (see `system_watchdog`'s README).
+
 ## Parameters
 
 | Name | Default | |
@@ -358,14 +493,22 @@ of M".
 | `check_rate` | 5.0 | Hz |
 | `rescan_period` | 5.0 | s, while in `NO_PORT` |
 | `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc.paths.external_path` |
-| `sim_stack_cmd`, `restart_clock_cmd` | `scripts/barc/...` | the scripts it calls |
+| `arm_network` | `ARM_NETWORK` in `config/barc/link.env` (`ArmNet`) | the network the arm opens; WiFi can be opened only on it |
+| `sim_stack_cmd`, `arm_stack_cmd`, `restart_clock_cmd` | `scripts/barc/...` | the scripts it calls |
+
+The rest of what USB and WiFi need is not a parameter: the serial chips, the
+agent's UDP port and address are facts of the firmware, read from
+`config/barc/link.env` through `barc.link_env`, the same file `arm_stack.sh`
+sources. Without that file both ports are not available, and the reason
+says it cannot be read.
 
 Output of everything it launches goes to `/tmp/arm_link_manager.log`,
 appended, each run under a header with its local time and command line
 (`== link_manager <ISO time>: .../sim_stack.sh up arm_world.sdf`);
 `launch_barc.sh` empties it at every launch, like `/tmp/arm_launch.log`. The
-stack's nodes (Gazebo, `move_group`) and the clock nodes log to
-`/tmp/arm_launch.log`, with every other node.
+stack's nodes (Gazebo, `robot_state_publisher`, `move_group`) and the clock
+nodes log to `/tmp/arm_launch.log`, with every other node; the micro-ROS agent
+logs to `/tmp/arm_agent.log`.
 
 ## Running it
 
@@ -377,4 +520,6 @@ ros2 run link_manager link_manager
 ros2 topic echo /link_state --once
 ros2 service call /link_manager/disconnect std_srvs/srv/Trigger
 ros2 service call /link_manager/set_port barc_interfaces/srv/SetPort "{port: 1, option: ''}"
+ros2 service call /link_manager/set_port barc_interfaces/srv/SetPort "{port: 2, option: ''}"   # USB, the default device
+ros2 service call /link_manager/set_port barc_interfaces/srv/SetPort "{port: 3, option: ''}"   # WiFi
 ```

@@ -37,6 +37,37 @@ launcher: `link_manager` raises them with `scripts/barc/sim_stack.sh` when the
 simulator port is opened, and lowers them when it is closed. The application
 layer comes up first, on the wall clock, with no port.
 
+With **USB or WiFi** the application layer is the same, byte for byte, and
+what stands below it is the real arm's stack, raised by
+`scripts/barc/arm_stack.sh`:
+
+```
++---------------------------------------------------------------------------+
+| APPLICATION   the same nodes, the same door, the same /link_state          |
++----------------------------------|----------------------------------------+
+    /move_action   /sequence_move_group   /compute_ik
++----------------------------------v----------------------------------------+
+| PLANNING      move_group            robot_state_publisher (plain URDF)     |
+|               both on the wall clock, from link_manager's                  |
+|               real_stack.launch.py                                         |
++---------------------------------------------------------------------------+
+    /arm_controller/follow_joint_trajectory: nobody serves it on these ports
++---------------------------------------------------------------------------+
+| AGENT         micro_ros_agent: serial on the USB device, or udp4          |
++----------------------------------|----------------------------------------+
+    XRCE-DDS over the serial line, or over the arm's own WiFi network
++----------------------------------v----------------------------------------+
+| FIRMWARE      the arm's controller (an ESP32-P4)                           |
+|               publishes /joint_states and /estop_button through the agent  |
++---------------------------------------------------------------------------+
+```
+
+There is no `/clock` below the application layer here: the real arm runs on
+the wall clock, and so does everything that talks to it. What this stack
+gives is an arm that is **seen** and **planned for** — its joints arrive,
+the model moves on the screen, `move_group` plans — but not moved: see
+*Taking it to the real arm* at the end.
+
 The bottom layer is the one that is not real, and the whole design exists to
 keep it that way. From `sim_gazebo/urdf/arm.ros2_control.xacro`:
 
@@ -138,7 +169,7 @@ there, is in the BARC README under *Commanding it with no screen*.
 |---|---|---|---|
 | `mode_manager` | `mode_manager` | Publishes `/system_state`. Owns the estop latch, the alarm state, the reference frame and the work origins; derives `NO_PORT` and `DISCONNECTED` from `/link_state`. | yes (core) |
 | `system_watchdog` | `system_watchdog` | Judges symptoms into alarms. The only node that talks to the arm about safety, and the only publisher of `/link_ok`. | yes, second |
-| `link_manager` | `link_manager` | Owns the port: publishes `/link_state` (latched), opens and closes the port's stack (`sim_stack.sh`), restarts the clock nodes on the port's clock, and walks the reconnection ladder. | yes (core) |
+| `link_manager` | `link_manager` | Owns the port: publishes `/link_state` (latched), opens and closes the port's stack (`sim_stack.sh` for SIM, `arm_stack.sh` for USB and WiFi), restarts the clock nodes on the port's clock, and walks the reconnection ladder. | yes (core) |
 | `tool_manager` | `tool_manager` | The tool library, the tool actions, and the `tcp` frame on `/tf_static`. | yes (`--no-tool` to skip) |
 | `route_manager` | `route_manager` | Stores and serves taught routes. Never moves anything. | yes (`--no-routes` to skip) |
 | `input_router` | `input_router` | The door. Validates, arbitrates between peripherals, and calls everything else. | yes (core) |
@@ -157,6 +188,11 @@ the message vocabulary the rest is written in. Three are resources with no
 Python or C++ at all: `arm_description` (the model), `sim_gazebo` (`urdf/`,
 `worlds/`, `config/`, `launch/`) and `arm_moveit_config` (the planning model).
 The last two are what the SIM port's stack is made of.
+
+The ports' stacks are not in the table either, because the launcher starts
+none of them: Gazebo, `robot_state_publisher`, the `/clock` bridge and
+`move_group` for SIM; the micro-ROS agent, `robot_state_publisher` and
+`move_group` for USB and WiFi. `link_manager` starts and stops them.
 
 `system_watchdog` treats `route_manager`, `tool_manager` and `gamepad_driver` as
 optional: absent, they raise nothing. **Optional buys silence about never
@@ -177,16 +213,16 @@ LATCHED, which throughout this system means exactly
 | `/jog_step` | `barc_interfaces/JogStep` | `input_router` | `motion_controller` | 10 | One increment, already checked against the joint limits. |
 | `/gamepad_driver/jog` | `barc_interfaces/JogStep` | `gamepad_driver` | `input_router` | 10 | The pad's raw increment, before validation. |
 | `/input_router/ui_jog` | `barc_interfaces/JogStep` | nobody | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. The GUI jogs through the door service instead, so nothing publishes here; it is reserved. |
-| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster` (Gazebo) | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui` | 10 | Where the joints are. Also the simulator's stand-in for "the arm is reachable". |
-| `/robot_description` | `std_msgs/String` | `robot_state_publisher` | `motion_controller`, `input_router`, `barc_gui`'s RViz view | **LATCHED** | The model. Joint limits and joint AXES are read from here rather than copied into parameters, so they cannot go stale behind the planner. |
+| `/joint_states` | `sensor_msgs/JointState` | `joint_state_broadcaster` (Gazebo) with SIM; the arm's firmware, through the micro-ROS agent, with USB and WiFi | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui`; `link_manager` while USB or WiFi is in use | 10 | Where the joints are. Also what "the arm is reachable" is judged by, on every port. |
+| `/robot_description` | `std_msgs/String` | `robot_state_publisher` of the port's stack (Gazebo's URDF with SIM, the plain one with USB and WiFi: the same joints and limits) | `motion_controller`, `input_router`, `barc_gui`'s RViz view | **LATCHED** | The model. Joint limits and joint AXES are read from here rather than copied into parameters, so they cannot go stale behind the planner. |
 | `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher`; `tool_manager` for `tcp`, on `/tf_static` | `motion_controller`, `mode_manager`, `barc_gui` | tf2's own | The live TCP pose, and the frames a jog can be expressed in. |
-| `/clock` | `rosgraph_msgs/Clock` | `ros_gz_bridge` | every node with `use_sim_time`; `link_manager` only while the clock restart waits for it | 10 | Simulated time. See "The two clocks". |
+| `/clock` | `rosgraph_msgs/Clock` | `ros_gz_bridge`, with SIM only | every node with `use_sim_time`; `link_manager` only while the clock restart waits for it | 10 | Simulated time. See "The two clocks". |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — all nine — via `barc.heartbeat`; not `barc_gui` | `system_watchdog`, `link_manager`, `barc_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver`, `link_manager`, `barc_translator` (its start-up line) | `barc_gui` | 20 pub / 50 sub | One line for the operator's log pane, in English; the GUI asks `barc_translator` for the Spanish. |
 | `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui`, `mode_manager` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken; `mode_manager` reads it only to withdraw a `NOTICE` whose cause is gone. |
-| `/estop_button` | `std_msgs/Bool` | `system_watchdog` here; the firmware bridge on the real arm | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below. |
-| `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager`, `link_manager` | 10, VOLATILE **on purpose** | The arm is reachable — here, that `/joint_states` is arriving. Published on every check whether or not it changed, so there is nothing to retain. |
-| `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only while `simulated_arm_faults` is true; the firmware on the real arm | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
+| `/estop_button` | `std_msgs/Bool` | `system_watchdog` with SIM or no port; the arm's firmware, through the agent, with USB and WiFi (the watchdog destroys its own publisher then) | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below. |
+| `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager`, `link_manager` | 10, VOLATILE **on purpose** | The arm is reachable: `/joint_states` is arriving, on any port. Published on every check whether or not it changed, so there is nothing to retain. |
+| `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only with SIM or no port and a fault injected; the arm's firmware with USB and WiFi | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
 | `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back) | **LATCHED** | What tool is fitted and whether it is busy. |
 | `/route_catalogue` | `barc_interfaces/RouteCatalogue` | `route_manager` | **nobody** | **LATCHED** | The route list. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | **nobody** | **LATCHED** | Where the running route is, for observers that did not start it. |
@@ -224,7 +260,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other eight all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
 | `/link_manager/set_port` | `SetPort` | `link_manager` | `input_router` (`connect`) | Open a port with an option (for SIM, the world). Only from `NO_PORT`. |
 | `/link_manager/disconnect` | `Trigger` | `link_manager` | `input_router` (`disconnect`) | Close the port. Refused while the arm is moving, except in `LINK_LOST` and `FAILED`. |
-| `/link_manager/rescan` | `SetPort` | `link_manager` | `input_router` (`rescan`) | Look again at what a port offers: the worlds folder, the serial devices, the arms on the network. |
+| `/link_manager/rescan` | `SetPort` | `link_manager` | `input_router` (`rescan`) | Look again at what a port offers: the worlds folder, the serial devices, the network this machine is on. |
 | `/motion_controller/set_playback` | `SetPlayback` | `motion_controller` | `input_router` | Play / pause / stop the running route. STOP here is an operating decision, not an estop. |
 | `/route_manager/save_waypoint` | `SaveWaypoint` | `route_manager` | `input_router` | Teach the current position. |
 | `/route_manager/load_route` | `LoadRoute` | `route_manager` | `motion_controller` | Fetch a route's points, at the moment of running it. |
@@ -235,8 +271,8 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/tool_manager/set_tool` | `SetTool` | `tool_manager` | `input_router` | Fit or remove a tool. Changes the `tcp` frame. |
 | `/barc_translator/translate` | `Translate` | `barc_translator` | `barc_gui` | Translate a string for display. Without it a GUI shows the original text and nothing else breaks, which is why it is launched without being waited for. |
 | `/system_watchdog/expect_restart` | `Trigger` | `system_watchdog` | `restart_app.sh`, `restart_clock_nodes.sh`, `link_manager` | "I am about to kill nodes on purpose." Called BEFORE the kill, so the cure for an alarm does not raise one. |
-| `/system_watchdog/simulate_estop_button` | `SetBool` | `system_watchdog` | `input_router` | Press or release the mushroom that the simulator does not have. Exists only while `simulated_estop_button` is true, which is false on real hardware. |
-| `/system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog` | by hand (`ros2 service call`) | Make the arm report a fault, to exercise the whole path. Simulator only. |
+| `/system_watchdog/simulate_estop_button` | `SetBool` | `system_watchdog` | `input_router` | Press or release the mushroom that the simulator does not have. Exists while `simulated_estop_button` is true (the default); with USB or WiFi open it refuses, saying why: the button is the firmware's. |
+| `/system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog` | by hand (`ros2 service call`) | Make the arm report a fault, to exercise the whole path. Refused with USB or WiFi open, like the button. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | `move_group` | `motion_controller` | Poses become joint values — for goals, and for every cartesian jog step. |
 
 ## Actions
@@ -247,7 +283,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `execute_route` | `barc_interfaces/ExecuteRoute` | `motion_controller` | `input_router` | Play back a stored route. |
 | `/move_action` | `moveit_msgs/MoveGroup` | `move_group` | `motion_controller` | Free planning for a single destination. |
 | `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | `move_group` (Pilz capability) | `motion_controller` | A run of route moves as ONE blended sequence, so the arm does not halt at every taught point. |
-| `/arm_controller/follow_joint_trajectory` | `control_msgs/FollowJointTrajectory` | `ros2_control` JTC, inside Gazebo | `motion_controller`, `move_group` | The one call that is identical in simulation and on the real arm. |
+| `/arm_controller/follow_joint_trajectory` | `control_msgs/FollowJointTrajectory` | `ros2_control` JTC, inside Gazebo, with SIM; nobody with USB and WiFi | `motion_controller`, `move_group` | The one call that is identical in simulation and on the real arm, whoever serves it. |
 
 `move_to_position` and `execute_route` are written **without a leading slash on
 both sides** — server and client. In the default namespace they are
@@ -390,11 +426,22 @@ that need the port's clock are restarted on it by `link_manager` when a port
 opens, and on the wall clock again when it closes
 (`scripts/barc/restart_clock_nodes.sh`).
 
+**The clock comes with the executor.** Each port's stack brings the clock the
+arm behind it lives on: Gazebo publishes `/clock` and its stack runs on it;
+the real arm has no `/clock`, and its stack — the agent,
+`robot_state_publisher`, `move_group` — runs on the wall clock. So opening a
+port is always the same act, whichever it is: raise the stack, then restart
+the two clock nodes on the port's clock (`sim` or `real`), and only then
+`CONNECTED`. With USB or WiFi that restart lands on the clock they were
+already on, and it is done all the same: one path for three ports, and a
+clock that is never switched under a running node.
+
 | Node | `use_sim_time` with SIM open | Why |
 |---|---|---|
 | `motion_controller` | **true** | It stamps the trajectories the controller executes and reads TF against simulated time. It is also the node that has to hold BOTH clocks at once: the jog-release deadline is `time.monotonic()` on purpose, because it measures how long a hand has been off a stick — under `use_sim_time` a paused Gazebo would freeze that deadline and leave the system reporting JOG for the length of the pause. |
 | `tool_manager` | **true** | Its simulated driver sleeps an action's `duration` on its clock, and it stamps `/tool_state` and `/ui/event_log`. |
 | Gazebo, `robot_state_publisher`, `move_group`, RViz | **true** | Set in `gazebo.launch.py` and `sim_moveit.launch.py`: part of the port's stack. |
+| `robot_state_publisher`, `move_group` with USB or WiFi | false | Set in `real_stack.launch.py`: the real arm's stack, and it has no `/clock` to wait on. |
 | `route_manager` | false | Stamps `EventLog` and `RouteCatalogue`; the points it stores carry no time at all. Its launch file says so in a comment, next to the half core it would cost on simulated time. |
 | `mode_manager` | false | Its only timing is how long a sign has been on screen, which is wall time by definition (`_now()` uses `time.monotonic`). Its TF lookups ask for `Time()` — latest available — so they do not need a shared clock. |
 | `input_router` | false | Validates and forwards. |
@@ -469,6 +516,19 @@ waits for `move_action`, `/link_ok` and a `/clock` message, restarts
 about 25 s from the launcher's start. Closing mirrors it:
 `sim_stack.sh down` and `restart_clock_nodes.sh real`.
 
+Opening USB or WiFi is the same path with the other stack: `link_manager`
+runs `arm_stack.sh up usb <device>` or `up wifi` (the micro-ROS agent, then
+`robot_state_publisher` and `move_group` on the wall clock), waits for
+`move_action` and for `/joint_states` samples from the arm, which arrive once
+its firmware has opened a session with the agent, then for `/link_ok`,
+restarts the clock nodes with `restart_clock_nodes.sh real`, and reaches
+`CONNECTED` once both beat again — about 12 s from Open with the arm on.
+WiFi is offered only when this machine is already on the arm's network and
+holds the address the firmware sends its session to: joining that network is
+the operating system's business, and nothing in BARC searches for the arm.
+Closing is `arm_stack.sh down` and `restart_clock_nodes.sh real`, which
+leaves the serial device free.
+
 `restart_app.sh` restarts the application layer's own nodes — `mode_manager`,
 `tool_manager`, `route_manager`, `input_router`, `motion_controller`, the ones
 that were up — in that order and nothing else, on the clock of the open port.
@@ -478,32 +538,53 @@ also adds nodes changes the installation by the back door.
 
 ## Taking it to the real arm
 
-There are two ways down, and they are not equal in rank.
+The real arm is reached through two ports, and they differ only below the
+agent. Above it — `robot_state_publisher`, `move_group`, the whole
+application layer — USB and WiFi are the same stack, raised by the same
+script, watched by the same module (`link_manager/stack_arm.py`).
 
-The **primary** one is **buffered, over WiFi**. `ros2_control` does not execute
-at all: the planned trajectory travels whole to the ESP32-P4, and the P4
-interpolates it, tracks it and reports back. The network carries a plan rather
-than live commands, so only the one-time transfer has to arrive and a link that
-drops mid-motion costs nothing. That is what keeps the wireless decision from
-needing a tether.
+| | USB | WiFi |
+|---|---|---|
+| The line | the controller board's USB-serial bridge, named by its `/dev/serial/by-id` link | the arm's own network: its controller is the access point |
+| The agent | `micro_ros_agent serial`, at the baud rate and `stty` flags `config/barc/link.env` gives the chip, looked up by its USB ids | `micro_ros_agent udp4`, on `AGENT_UDP_PORT` from the same file |
+| What must be true beforehand | a device of a known chip is plugged in | this machine is on `ARM_NETWORK` and holds `AGENT_ADDRESS`, the address the firmware sends its session to; joining is done in the operating system's network settings |
+| The second row of the selector | the serial devices, each with its chip | one entry: the network this machine is on, with its signal in dBm, in grey with the reason when it is not the arm's |
+| Rung 1 of the reconnection ladder | 3 s: a serial line does not blink | 10 s: a WiFi link blinks, and relaunching for a blink is worse than the blink |
 
-The **deferred** one is **per-cycle, over USB**: a custom `hardware_interface`
-in place of `GazeboSimSystem`, streaming one setpoint per control cycle with the
-stock JTC untouched above it. Sound over USB, where there is no loss and no
-latency worth the name.
+In both, the session is the firmware's to open: it pings the agent until it
+answers, and after a relaunched agent or a restarted board it opens a new one
+by itself. So `link_manager` waits for the arm rather than looks for it, and
+a lost link is repaired on this side only — the agent relaunched if it died,
+never the firmware reset: a firmware that restarts lets go of the drivers,
+and on the arm J2 and J3 hold it against gravity.
 
-The connection module exists (the port selector, `link_manager`); what is not
-built is the USB and WiFi stack behind it: an agent start `link_manager` can
-call, and the host bridge or `hardware_interface`. Until then `link_manager`
-publishes USB and WiFi as not available, with that reason.
+**What reaches each end of each channel**, per port:
 
-| Replaced | Kept |
+| Channel | Client | Server with SIM | Server with USB or WiFi | With no port |
+|---|---|---|---|---|
+| `/move_action`, `/sequence_move_group`, `/compute_ik` | `motion_controller` | `move_group` of the SIM stack, simulated clock | `move_group` of the real stack, wall clock | none; `mode_manager` authorises nothing, so nobody asks |
+| `/arm_controller/follow_joint_trajectory` | `motion_controller` (jog), `move_group` (goals and routes) | the JTC inside `gz_ros2_control` | **none** | none |
+| `/joint_states` | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui` | `joint_state_broadcaster` | the firmware, through the agent | none, so `/link_ok` is false |
+| `/robot_description` (latched) | `input_router`, `motion_controller`, the GUI's RViz | `robot_state_publisher`, Gazebo's URDF | `robot_state_publisher`, the plain URDF | none; the nodes start without it and read it when it arrives |
+| `/clock` | the nodes on `use_sim_time` | `ros_gz_bridge` | does not exist | does not exist, which is why the layer starts on the wall clock |
+| `/estop_button`, `/arm_fault` | `mode_manager`, `system_watchdog` | `system_watchdog`, simulating them | the firmware, through the agent | `system_watchdog`, simulating them |
+
+**What is missing is the executor.** Nothing on the USB and WiFi ports serves
+`/arm_controller/follow_joint_trajectory`, so with the real arm connected
+the joints arrive, the model moves on the screen and `move_group` plans, but
+the arm does not move: a goal fails when it is executed, and a jog step finds
+no server. The piece that closes the gap is a host bridge beside the firmware
+that serves that action under that name and carries the trajectory to the
+controller; it is not part of this system. Nothing above it has to change
+for it: `moveit_controllers.yaml` names `arm_controller` and
+`follow_joint_trajectory`, and whoever serves that name is the arm.
+
+| Replaced on USB and WiFi | Kept |
 |---|---|
-| The executor: `GazeboSimSystem` **and** the host-side JTC → a host bridge that hands the whole trajectory to the P4, which runs it locally. (On the deferred USB path only `GazeboSimSystem` goes, and the JTC stays.) | The **contract**: the `FollowJointTrajectory` action and `/joint_states`. Whoever serves that action owns the arm |
-| `joint_state_broadcaster` on the host → the P4 reports the joint state itself | The model, the joints, and the command and state interfaces they declare |
-| Gazebo physics | `controllers.yaml` as the record of what the JTC was configured to do |
-| `/clock` from `ros_gz_bridge` | `use_sim_time`: nothing to change; `link_manager` restarts the clock nodes on wall time for any port whose clock is real |
-| `system_watchdog`'s `simulated_estop_button: true` → **false**, and `simulated_arm_faults` with it | `/estop_button` and `/arm_fault` themselves: the firmware drives them instead of a service |
+| Gazebo, `gz_ros2_control` and the JTC → the firmware, behind the agent; the executor, when there is one, is the host bridge | The **contract**: the `FollowJointTrajectory` action and `/joint_states`. Whoever serves that action owns the arm |
+| `joint_state_broadcaster` → the firmware publishes `/joint_states` itself | The model, the joints and their limits: the plain URDF is the one the simulated model builds on |
+| `/clock` from `ros_gz_bridge` → no clock at all: everything on the wall clock | `use_sim_time`: nothing to change; `link_manager` restarts the clock nodes on wall time for any port whose clock is real |
+| `system_watchdog` simulating `/estop_button` and `/arm_fault` → the firmware publishes them, and the watchdog's services refuse | The topics themselves, their types and QoS: `/estop_button` latched, `/arm_fault` on change |
 | | The whole application layer, byte for byte; `barc_gui` names itself from the port on `/link_state` |
 
 Nothing above the executor knows which arm it is driving, or over which wire.
@@ -513,7 +594,14 @@ real arm is the firmware and its playback clock.
 
 Two seams are worth naming because they are safety, not plumbing. The physical
 estop is resolved **in hardware** and never travels the ROS path: the button
-reaches the firmware directly, and `/estop_button` only reports it. And **which
+reaches the firmware directly, and `/estop_button` only reports it. The
+virtual stop goes the other way — `system_watchdog` watching `estop_sw` —
+and on these ports it has no way to the firmware: the watchdog logs it as
+not sent, because carrying it is the same host bridge's job. And **which
 joints de-energise is firmware policy** — J2 and J3 hold the arm against
 gravity, and a stale ROS config that dropped them would turn a safety stop into
 a fall.
+
+A test firmware that does only the link, for trying both ports without the
+arm, is described in `link_manager`'s README (*Trying USB and WiFi without
+the arm*).

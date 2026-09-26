@@ -219,7 +219,7 @@ subscription this node builds — no other node has to be running to check it.
 
 | | who publishes it | how often | so the reader must be |
 |---|---|---|---|
-| `/estop_button` | `system_watchdog`, latched | **on change only** | `TRANSIENT_LOCAL` |
+| `/estop_button` | `system_watchdog` with SIM or no port; the arm's firmware over USB and WiFi; latched | **on change only** | `TRANSIENT_LOCAL` |
 | `/link_ok` | `system_watchdog`, volatile | every check tick | `VOLATILE` |
 | `/link_state` | `link_manager`, latched | **on change only** | `TRANSIENT_LOCAL` (pinned by the same test) |
 
@@ -487,7 +487,8 @@ only the propagation differs:
 
 ```
 physical  button --> firmware                   (no ROS)
-                     firmware --> watchdog --> mode_manager: latches
+                     firmware --> /estop_button --> mode_manager: latches
+                     (with SIM or no port the watchdog simulates it)
 
 virtual   intent --> mode_manager: latches
                      --> watchdog --> firmware

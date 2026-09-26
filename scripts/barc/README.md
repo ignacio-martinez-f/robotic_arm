@@ -26,13 +26,13 @@ setup files. The two installation scripts, `bootstrap.sh` and
 
 | File | Invoked | What it does |
 |------|---------|--------------|
-| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog**. Its terminal is the program's console: Ctrl+C there, or closing that window, brings the **whole program** down, in order, by turning the launcher into `stop.sh` (`exec`) — during start-up too (see the end of *Recipes*). It connects to nothing: without `--port` the layer stays in NO_PORT; with `--port sim[:world]` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there and where each of the three logs is. `--status` reports and exits without starting anything. |
+| `launch_barc.sh` | by hand, or from the desktop entry | Brings up `mode_manager`, then `system_watchdog` (in the background, output on the terminal, with `link_manager` among its core nodes), then `link_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller` (all on the wall clock), then the peripherals you asked for, and finally **waits on the watchdog**. Its terminal is the program's console: Ctrl+C there, or closing that window, brings the **whole program** down, in order, by turning the launcher into `stop.sh` (`exec`) — during start-up too (see the end of *Recipes*). It connects to nothing: without `--port` the layer stays in NO_PORT; with `--port sim[:world]`, `usb` or `wifi` it hands the port to `link_manager` as `initial_port`, and `link_manager` raises the stack. Skips whatever is already running, checks each node after starting it, takes the roll call again at the end, and closes by naming everything that is not there and where each of the three logs is. `--status` reports and exits without starting anything. |
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Stop"; `launch_barc.sh` becomes it (`exec`) on Ctrl+C or when its terminal is closed | The only script that brings the whole thing down: first the scripts that start nodes on their own — the helpers `link_manager` runs in their own session (`restart_clock_nodes.sh`, `sim_stack.sh up`, and an `arm_stack.sh up` half-way), which outlive `link_manager`, and a `launch_barc.sh` or `restart_app.sh` still half-way — which would otherwise relaunch nodes or keep raising the stack after the stop (the launchers are matched as the script's own process, never the desktop entry's `bash -c` wrapper, so its terminal still waits for Enter; a launcher that has turned into `stop.sh` does not match, so the stop never kills itself); then peripherals, application layer (`link_manager` included), and last the ports' stacks through `arm_stack.sh down` and `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** — `link_manager`, the stack helpers and the micro-ROS agent too — and exits non-zero if anything survived. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more: `motion_controller` and `tool_manager` on the clock of the open port as `/link_state` gives it (simulated for SIM in CONNECTED or LINK_LOST, wall otherwise, wall too if `link_manager` does not answer), never asked of `motion_controller`, which may be the hung node; `tool_manager` with the tool it had on, read from `/tool_state` (`ar4_gripper` if it cannot be read). Refuses, touching nothing and saying why (exit 2, also written to `arm_launch.log`), while the port is CONNECTING or DISCONNECTING or `restart_clock_nodes.sh` is running: `link_manager` is restarting those same two nodes then. The arm does not move because of it. |
-| `restart_clock_nodes.sh` | by hand; from `link_manager` when a `/clock` is born or dies: the simulator port opens or closes, Gazebo is relaunched | Restarts only the two nodes that live on the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--warned` (the watchdog was told), `--clock-heard` (a `/clock` message was heard), `--tool=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or which peripheral holds the arm. |
+| `restart_clock_nodes.sh` | by hand; from `link_manager` on every connection and every close: `sim` when the simulator port opens or Gazebo is relaunched, `real` when it closes and when USB or WiFi opens or closes | Restarts only the two nodes that live on the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--warned` (the watchdog was told), `--clock-heard` (a `/clock` message was heard), `--tool=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or which peripheral holds the arm. |
 | `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Does nothing if a window is already open, and refuses if no server is running. Closing the window does not stop the simulation. |
 | `sim_stack.sh` | from `link_manager` when the simulator port opens or closes; from `stop.sh` (`down`); by hand | The simulator port's stack on its own: `up [--window] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--window`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `already up` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `status` reports and starts nothing. |
-| `arm_stack.sh` | by hand; from `stop.sh` (`down`) | The real arm's stack, for the USB and WiFi ports: `up usb <device>` or `up wifi` starts, detached with `setsid`, the micro-ROS agent (serial at the baud rate and `stty` flags `config/barc/link.env` gives the device's chip, looked up by its USB `VID:PID`; or UDP on the port from the same file), and `link_manager`'s `real_stack.launch.py`: `robot_state_publisher` with the plain URDF and `move_group`, both on the wall clock and marked `barc_stack:=real`. Starts only the pieces that are missing, and waits up to 60 s for `move_action` to have a server; it does not wait for the arm's session. Exit 0 up, 1 not up, 2 no such device, 3 agent not built, 4 chip not in `link.env`, 5 taken (device open elsewhere, UDP port bound, an agent on the other transport, the simulator's stack up). `down` is `-TERM` then `-KILL` on the agent and the two marked pieces, printing each PID first. `status` reports each piece and whether `/joint_states` has a publisher. |
+| `arm_stack.sh` | from `link_manager` when the USB or WiFi port opens or closes, and to relaunch a piece of it that died; from `stop.sh` (`down`); by hand | The real arm's stack, for the USB and WiFi ports: `up usb <device>` or `up wifi` starts, detached with `setsid`, the micro-ROS agent (serial at the baud rate and `stty` flags `config/barc/link.env` gives the device's chip, looked up by its USB `VID:PID`; or UDP on the port from the same file), and `link_manager`'s `real_stack.launch.py`: `robot_state_publisher` with the plain URDF and `move_group`, both on the wall clock and marked `barc_stack:=real`. Starts only the pieces that are missing, and waits up to 60 s for `move_action` to have a server; it does not wait for the arm's session. Exit 0 up, 1 not up, 2 no such device, 3 agent not built, 4 chip not in `link.env`, 5 taken (device open elsewhere, UDP port bound, an agent on the other transport, the simulator's stack up). `down` is `-TERM` then `-KILL` on the agent and the two marked pieces, printing each PID first. `status` reports each piece and whether `/joint_states` has a publisher. |
 | `nodes_common.sh` | `source`d by the scripts above — never executed | Every process pattern (`PATTERN_*`) and the functions everything else is built on: `is_up`, `count_up`, `is_sim_up`, `kill_node`, `start_node`, `wait_down`. Also `read_link` (port, phase and detail from `/link_state`, for `launch_barc.sh` and `restart_app.sh`), `read_tool` (the tool on `/tool_state`, for the two restart scripts) and the paths of the logs (`LOG_NODES`, `LOG_LINK`, `LOG_GUI`, `LOG_AGENT`). |
 | `install_launcher.sh` | once, by hand | Writes `barc.desktop` into `~/Desktop` (or `~/Escritorio` if that is what exists), with right-click actions for each peripheral selection and one for stopping. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
 
@@ -49,6 +49,8 @@ Call graph:
 launch_barc.sh  --> link_manager         (initial_port with --port)
 launch_barc.sh  ==> stop.sh              (exec: Ctrl+C or closing its terminal)
 link_manager    --> sim_stack.sh up|down (opening or closing the SIM port)
+link_manager    --> arm_stack.sh up|down (opening or closing USB or WiFi;
+                                          `up` again relaunches a dead piece)
 link_manager    --> restart_clock_nodes.sh sim|real
 stop.sh         --> arm_stack.sh down    (last, after every node)
 stop.sh         --> sim_stack.sh down    (last, after every node)
@@ -102,22 +104,22 @@ The same rule holds inside `restart_app.sh` and `restart_clock_nodes.sh`: if a
 node survives both `-TERM` and `-KILL`, they print `survived the stop; not
 starting another on top` and leave it.
 
-## When something does not come up: three logs
+## When something does not come up: the logs
 
-Everything the launcher starts is started in the background with its output
-redirected to a file, and there are three of them, one per kind of writer, so
+Everything the launcher and the port's scripts start is started in the
+background with its output redirected to a file, one per kind of writer, so
 each error sends you to the file that holds its reason.
 
 | File | Who writes to it | Look here for |
 |------|------------------|---------------|
-| **`/tmp/arm_launch.log`** | every node: the ones the launcher starts, and the ones the scripts start (Gazebo and `move_group` from `sim_stack.sh`, the two clock nodes from `restart_clock_nodes.sh`, the layer from `restart_app.sh`) | why a node died |
-| **`/tmp/arm_link_manager.log`** | the scripts `link_manager` runs (`sim_stack.sh up` and `down`, `restart_clock_nodes.sh sim` and `real`, the `move_group` relaunch), each run under a header with its local time and its command line: `== link_manager <ISO local time>: .../sim_stack.sh up arm_world.sdf` | why a port did not open or close; `link_manager`'s `detail` quotes the script's last useful line and names this file |
+| **`/tmp/arm_launch.log`** | every node: the ones the launcher starts, and the ones the scripts start (Gazebo and `move_group` from `sim_stack.sh`, `robot_state_publisher` and `move_group` from `arm_stack.sh`, the two clock nodes from `restart_clock_nodes.sh`, the layer from `restart_app.sh`) | why a node died |
+| **`/tmp/arm_link_manager.log`** | the scripts `link_manager` runs (`sim_stack.sh up` and `down`, `arm_stack.sh up` and `down`, `restart_clock_nodes.sh sim` and `real`, the `move_group` relaunch), each run under a header with its local time and its command line: `== link_manager <ISO local time>: .../sim_stack.sh up arm_world.sdf` | why a port did not open or close; `link_manager`'s `detail` quotes the script's last useful line and names this file |
 | **`/tmp/arm_agent.log`** | the micro-ROS agent `arm_stack.sh` starts, each `up` under a header with its local time and transport; only appended, never truncated | whether the arm opened a session, and why the agent did not stay up |
 | **`/tmp/barc_gui.log`** | the interface, alone; RViz's own messages go through ROS logging under `barc_gui.rviz`, so its debug is filtered at INFO like everybody's | why the interface did not come up or what it complained about |
 
 The paths are set once, in `nodes_common.sh` (`LOG_NODES`, `LOG_LINK`,
-`LOG_GUI`, `LOG_AGENT`); `link_manager/processes.py` carries a copy of the
-first two.
+`LOG_GUI`, `LOG_AGENT`); `link_manager/processes.py` carries a copy of
+`LOG_NODES`, `LOG_LINK` and `LOG_AGENT`.
 
 The watchdog is the exception: it writes on the launcher's own terminal. So is
 Gazebo's window: `gazebo_gui.sh` outlives the launcher, and logs to
@@ -319,6 +321,60 @@ then went quiet. The closing roll call still names it. If the watchdog is
 already up, the launcher cannot change its list, so it says so and tells you to
 `stop.sh` first.
 
+## The real arm's stack, and `config/barc/link.env`
+
+`arm_stack.sh` is `sim_stack.sh`'s counterpart for USB and WiFi. Where the
+simulator puts Gazebo, the real arm puts the **micro-ROS agent**, the bridge
+between the arm's firmware (XRCE-DDS over a serial line or over UDP) and ROS 2;
+beside it, `robot_state_publisher` with the plain URDF and `move_group`, both on
+the wall clock, from `link_manager`'s `real_stack.launch.py`. There is no
+controller in it: `/arm_controller/follow_joint_trajectory` belongs to whoever
+drives the real joints beside the firmware, so with this stack up the arm is
+seen and planned for, not moved.
+
+- **`up` does not wait for the arm.** It is done when the agent is still alive
+  2 s after starting, `robot_state_publisher` runs and `move_action` has a
+  server; the arm's session, and `/joint_states`, are `link_manager`'s to wait
+  for. Run again, it starts only the pieces that are missing, which is how
+  `link_manager` relaunches the one that died.
+- **Its pieces carry a mark.** `robot_state_publisher` and `move_group` are
+  started with `barc_stack:=real` on their command line, because otherwise they
+  look exactly like the simulator's; `PATTERN_REAL_RSP` and
+  `PATTERN_REAL_MOVEIT` in `nodes_common.sh` match it, and `down` takes only
+  those. The agent has no such mark: `PATTERN_AGENT` is its bare name, and
+  `down` lists it with its PID first, like `stop.sh` does.
+- **The agent comes from outside the repo**, from the workspace `MICROROS_WS`
+  names in `config/barc/paths.env` (`~/microros_ws` by default). Not built
+  there: exit 3, launching nothing. Building it is section 7 of
+  [`projects/barc/dependencies.md`](../../projects/barc/dependencies.md).
+- **Its log is `/tmp/arm_agent.log`**, appended, one header per `up` with the
+  time and the transport; the launcher does not truncate it.
+
+`config/barc/link.env` holds what the agent needs that is a fact of the
+hardware and the firmware, not of this program, written once so the script and
+the nodes cannot disagree. `arm_stack.sh` sources it; the nodes parse the same
+file through `barc.link_env`, which is why it is plain `KEY=value` with no
+shell expansion at all.
+
+| Key | What | Used by |
+|---|---|---|
+| `SERIAL_CHIPS` | one line per USB-serial chip: `VID:PID`, a name, the baud rate its firmware speaks, and extra `stty` flags (`-` for none) | `arm_stack.sh up usb` looks the device's chip up by the ids `udevadm` reports and starts the agent at that rate, after `stty raw -echo` plus the flags; `link_manager` lists the devices with their chip, and a device of an unknown chip in grey |
+| `AGENT_UDP_PORT` | the UDP port the agent listens on | `arm_stack.sh up wifi` |
+| `ARM_NETWORK` | the network the arm opens as its access point | `link_manager`: WiFi can be opened only on it (parameter `arm_network`) |
+| `AGENT_ADDRESS` | the address the firmware sends its session to | `link_manager`: this machine has to hold it on the arm's network |
+
+No device path is written in it: the device is named by whoever opens the port,
+by its `/dev/serial/by-id` link, which survives replugging where
+`/dev/ttyACM0` can come back as `ttyACM1`. The CH343 line carries `-hupcl` for
+a reason worth keeping: on that board DTR and RTS drive the chip's reset and
+boot pins, and a hang-up every time the agent stops would restart the firmware
+under the arm. `AGENT_UDP_PORT` and `AGENT_ADDRESS` are also in the firmware's
+own build configuration: changing one end means changing the other.
+
+Nothing here joins a network. Which WiFi this machine is on is the operating
+system's business, set in its own network settings; `link_manager` only reads
+it from NetworkManager and says whether it is the arm's.
+
 ## Recipes
 
 Run them from this folder, or with the full path — it makes no difference, they
@@ -343,6 +399,11 @@ find themselves.
 # The same with another world
 ./launch_barc.sh --gui --port sim:arm_world_cubo.sdf
 
+# Interface, and open the real arm over USB (the first device of a known chip)
+# or over WiFi (this machine must already be on the arm's network)
+./launch_barc.sh --gui --port usb
+./launch_barc.sh --gui --port wifi
+
 # What is up right now. Starts nothing, safe at any moment
 ./launch_barc.sh --status
 
@@ -364,11 +425,26 @@ find themselves.
 ./sim_stack.sh up --window my_world.sdf
 ./sim_stack.sh status
 ./sim_stack.sh down
+
+# The real arm's stack alone: the agent on a serial device or on UDP, what is
+# up (and whether the arm publishes /joint_states), down
+./arm_stack.sh up usb /dev/serial/by-id/usb-1a86_USB_Single_Serial_<serial>-if00
+./arm_stack.sh up wifi
+./arm_stack.sh status
+./arm_stack.sh down
 ```
+
+`arm_stack.sh` by hand is for looking at the stack, not for connecting: the
+port is `link_manager`'s, and a stack raised by hand is only adopted by a
+`link_manager` that starts after it. `arm_stack.sh up` refuses to start beside
+the simulator's stack (exit 5); `sim_stack.sh up` does not look for the agent,
+so do not raise it by hand while the real arm's stack is up: `arm_stack.sh down`
+first.
 
 The rest of the options: `--pad` (pad only), `--port sim[:world]|usb|wifi`
 (have `link_manager` open that port on start-up; without it the layer stays in
-NO_PORT), `--help`.
+NO_PORT; a port this machine cannot offer is refused with its reason and the
+layer stays in NO_PORT), `--help`.
 `ARM_LANG=es|en` picks the language the interface opens in, `es` by default; it
 can also be changed from its menu once open.
 

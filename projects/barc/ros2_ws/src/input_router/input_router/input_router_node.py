@@ -1292,7 +1292,7 @@ class InputRouter(Node):
         """Open a port: `sim`, or `sim arm_world_cubo.sdf`.
 
         The first word is the port and the rest, if any, the option on its
-        second row (a world, a serial device, an arm on the network). Empty is
+        second row (a world, a serial device, the arm's network). Empty is
         the port's default, which link_manager resolves and announces in
         LinkPort.help -- this node does not know it and should not.
 

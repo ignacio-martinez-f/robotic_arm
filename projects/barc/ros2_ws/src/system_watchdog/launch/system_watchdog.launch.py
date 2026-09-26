@@ -19,8 +19,9 @@ def generate_launch_description():
         DeclareLaunchArgument("startup_grace", default_value="20.0",
                               description="seconds before judging starts"),
         DeclareLaunchArgument("simulated_estop_button", default_value="true",
-                              description="false only with a real bridge to "
-                                          "the firmware"),
+                              description="whether the button can be "
+                                          "simulated at all; never over USB "
+                                          "or WiFi, whatever this says"),
         Node(
             package="system_watchdog", executable="system_watchdog",
             name="system_watchdog",

@@ -151,14 +151,20 @@ levels**:
 | Row | What | Filled with |
 |---|---|---|
 | **Connect via:** | Simulator, USB or WiFi, and the Open/Close button | what `link_manager` says can be opened on this machine |
-| **To what** | the world (Simulator), the serial port (USB) or the arm on the network (WiFi), with ↻ to search again | the list `link_manager` found: worlds, devices, arms with their signal |
+| **To what** | the world (Simulator), the serial port (USB) or the network this PC is on (WiFi), with ↻ to look again | the list `link_manager` found: worlds; serial devices with their chip; for WiFi one entry, the network, with the signal of this PC's link to it |
 
 It is chosen, not typed: no paths, no IPs, no baud rates. What is not available
 shows greyed out with its reason on hover, in both rows, because seeing what is
 missing tells which cable to check. The first entry of each list is
 "-- select --": in the first row it does not allow opening; in the second it is
 always valid, and the help line says what is used then (the default option is
-resolved by `link_manager`, not by this screen).
+resolved by `link_manager`, not by this screen). When every entry of the list
+is greyed out -- WiFi with this PC off the arm's network -- there is nothing an
+empty choice could open: Open goes dim and its tooltip gives the reason of
+the first entry, instead of letting it be pressed to read a rejection. With
+WiFi the help line says which network this PC is on and, beside it, the signal
+in bars and dBm, readable before opening the list. Joining the arm's network is
+done in the operating system's own network settings, not here.
 
 The two drop-downs are the **only** thing the screen composes locally, like
 coordinates before a move. With a port up they show the published one

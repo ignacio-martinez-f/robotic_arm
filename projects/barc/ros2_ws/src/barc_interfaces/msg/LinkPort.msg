@@ -3,7 +3,7 @@
 #
 # The application is three modes of operation in one program, one per port:
 # simulator, USB and WiFi. Each port is its own world -- a world file, a
-# serial device, an arm on the network -- and this message is the one shape
+# serial device, the arm's network -- and this message is the one shape
 # all three share, so the screen can draw the second row of any of them
 # without knowing which one it is drawing. LinkState carries one per port.
 #
@@ -14,9 +14,10 @@
 
 bool available            # can this port be opened on this machine at all
 string unavailable_reason # why not, in English; empty while available
-LinkOption[] options      # the second row, in the order to show it. May be
-                          # empty: WiFi with nobody answering still opens,
-                          # because the agent is a server and waits.
+LinkOption[] options      # the second row, in the order to show it. Empty
+                          # when the port is not available. WiFi has one:
+                          # the network this PC is on, in grey with its
+                          # reason when it is not the arm's.
 string default_label      # what an empty SetPort.option resolves to, for the
                           # screen, e.g. "arm_world.sdf"
 string help               # the line under the second row, in English, e.g.

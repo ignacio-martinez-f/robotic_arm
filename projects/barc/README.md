@@ -26,6 +26,14 @@ file. The header of `sim_gazebo/urdf/arm.ros2_control.xacro` states it:
 | Hardware | `gz_ros2_control/GazeboSimSystem` | a host bridge handing the whole trajectory to the ESP32-P4 over micro-ROS |
 | Application layer | the seven nodes below | unchanged — that is the point |
 
+Behind USB and WiFi this program raises the micro-ROS agent, which carries the
+firmware's topics into ROS 2, with `robot_state_publisher` and `move_group` on
+the wall clock: the real arm is seen, its model moves on the screen and
+`move_group` plans for it. The executor in the right-hand column is the host
+bridge's, and that bridge is not part of this program, so on those ports the
+arm does not move; [`ARCHITECTURE.md`](ARCHITECTURE.md), *Taking it to the
+real arm*, has what reaches each end of each channel on every port.
+
 `barc_gui` is called **BARC Sim** while the simulator port is open and **BARC**
 on USB or WiFi, decided by `/link_state`, because the same binary serves every
 port.
@@ -52,7 +60,7 @@ These seven are the ones that travel to the real arm.
 |---------|-----------|---|
 | `mode_manager` | Authority. Publishes `/system_state` (latched): what the system is doing and what it will accept. Authorises, never commands. | yes (core) |
 | `system_watchdog` | Judges whether a symptom is a fault, and is the only node that talks to the arm about the emergency stop. | yes |
-| `link_manager` | Owns the port: publishes `/link_state` (latched), opens and closes the port's stack (`sim_stack.sh`), restarts the clock nodes on the port's clock, and walks the reconnection ladder. | yes (core) |
+| `link_manager` | Owns the port: publishes `/link_state` (latched), opens and closes the port's stack (`sim_stack.sh` for SIM, `arm_stack.sh` for USB and WiFi), restarts the clock nodes on the port's clock, and walks the reconnection ladder. | yes (core) |
 | `motion_controller` | The only node that moves the arm. Serves goals and jog steps, plans through MoveIt and executes on the joint trajectory controller. | yes (core) |
 | `input_router` | The single door every operator command comes through, so nothing downstream learns which peripheral asked. | yes (core) |
 | `route_manager` | The route library: stores, serves and edits taught routes. Never moves the arm, and does not know whether one is running. | yes (`--no-routes` to skip) |
@@ -132,12 +140,13 @@ and waits for someone to choose a port — no Gazebo, no agent. Connecting is
 always a later act, through the one path there is: the port selector,
 `connect` through the door, or `--port` here, which is a shortcut for doing
 that same act right after start-up. `link_manager` then brings the port's stack
-up (`sim_stack.sh` for the simulator) and restarts `motion_controller` and
-`tool_manager` on the port's clock.
+up (`sim_stack.sh` for the simulator, `arm_stack.sh` for USB and WiFi) and
+restarts `motion_controller` and `tool_manager` on the port's clock.
 
 ```
 scripts/barc/launch_barc.sh                    # asks which peripherals; no port
 scripts/barc/launch_barc.sh --both --port sim  # GUI and pad, and open the simulator
+scripts/barc/launch_barc.sh --gui --port usb   # GUI, and the real arm over its serial device
 scripts/barc/launch_barc.sh --none             # no peripherals, no port: connect later
 scripts/barc/launch_barc.sh --status           # only say what is up, /link_state included
 scripts/barc/stop.sh                           # bring it all down
@@ -171,7 +180,7 @@ path is this machine's, not the next one's.
 | Option | Effect |
 |--------|--------|
 | `--gui` / `--pad` / `--both` / `--none` | Which peripherals. Without one of these, it asks. |
-| `--port sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--port sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` and `wifi` are accepted, and `link_manager` refuses them with its reason while this machine has no agent start it can call and no host bridge. |
+| `--port sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--port sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` opens the first serial device of a known chip, `wifi` the arm's network, which this machine has to be on already; a port this machine cannot offer is refused by `link_manager` with its reason, and the layer stays in NO_PORT. |
 | `--no-routes` | Do not start `route_manager`. |
 | `--no-tool` | Do not start `tool_manager`. |
 | `--status` | Only report what is running and the link, then exit. |
@@ -382,5 +391,6 @@ when it opens or closes the port (`scripts/barc/restart_clock_nodes.sh`):
 | [`dependencies.md`](dependencies.md) | What has to be installed before this builds and runs, in order. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The node graph and the channels between the nodes. |
 | [`../../scripts/barc/README.md`](../../scripts/barc/README.md) | What each script does, and when to reach for which. |
+| [`../../config/barc/link.env`](../../config/barc/link.env) | How the real arm is reached: the serial chips the USB port knows, the agent's UDP port and address, and the network the arm opens. Facts of the hardware and the firmware, read by `arm_stack.sh` and `link_manager`. |
 | [`../../config/barc/paths.env`](../../config/barc/paths.env) | The little this machine has to say for itself: where the external tree is (`ARM_EXTERNAL_ROOT`) and which language the interface opens in (`ARM_LANG`). Nothing sources it — the nodes read the environment, so those lines belong in the shell that runs the launcher. |
 | each package's own `README.md` | Why that package is the way it is. `barc_interfaces` is the one to read first: it is the vocabulary everything else is written in. |

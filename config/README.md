@@ -12,7 +12,7 @@ config/
                network.env          # SoftAP/agent/reset values
                apply_config.sh      # sync network.env -> firmware build config
   barc/        paths.env            # external tree location, interface language; repo root, agent ws
-               link.env             # serial chips (VID:PID -> baud, stty), agent UDP port, arm network
+               link.env             # serial chips (VID:PID -> baud, stty), agent UDP port and address, arm network
   arm_control/ (placeholder)
 ```
 
@@ -22,7 +22,7 @@ config/
 | `test_bench/network.env`  | SoftAP SSID/password/channel/IP, agent IP/port, firmware-reset IPs | `scripts/test_bench/launch_nema_bench.sh` (exports them for `reset_p4.sh`) and the ESP32-P4 firmware (via `apply_config.sh`) |
 | `test_bench/apply_config.sh` | syncs `network.env` into the firmware build config (`sdkconfig`, `sdkconfig.defaults`) | run by hand after editing `network.env` |
 | `barc/paths.env`          | where the out-of-git external tree lives (`ARM_EXTERNAL_ROOT`), and the language the interface opens in | **the launcher, never.** The nodes read the `ARM_*` values out of the environment they inherit, so it is you who `source`s the file in the shell that runs `scripts/barc/launch_barc.sh`; those lines ship commented out, and a clone that kept the bootstrap layout never needs them. The block at the end (repo root, `MICROROS_WS`) is BARC's own copy for `scripts/barc/bootstrap.sh` and `scripts/barc/arm_stack.sh` |
-| `barc/link.env`           | the serial chips the USB port knows (USB `VID:PID` to chip name, baud rate and `stty` flags), the micro-ROS agent's UDP port and the network the arm opens | `scripts/barc/arm_stack.sh` (`source`) and the nodes through `barc.link_env`, which parses the same file. Plain `KEY=value` with no expansion, so Python reads it without a shell |
+| `barc/link.env`           | the serial chips the USB port knows (USB `VID:PID` to chip name, baud rate and `stty` flags), the micro-ROS agent's UDP port, the network the arm opens and the address its firmware sends the session to. The UDP port and the address are also in the firmware's build configuration: change both ends together | `scripts/barc/arm_stack.sh` (`source`) and `link_manager` through `barc.link_env`, which parses the same file. Plain `KEY=value` with no expansion, so Python reads it without a shell |
 
 The `*.env` files are shell fragments you `source`. Two are plain
 `KEY=value` (`test_bench/network.env`, and `barc/link.env`, which is written
@@ -71,6 +71,11 @@ inherit, so it has to be sourced into the shell that launches them:
 source config/barc/paths.env
 scripts/barc/launch_barc.sh
 ```
+
+`config/barc/link.env` is edited only for other hardware: a USB-serial chip
+that is not in its table (the USB port lists that device in grey, with the
+reason), or an arm whose firmware opens another network or sends its session
+to another address or port.
 
 ## Before publishing the repo
 

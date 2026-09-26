@@ -298,11 +298,11 @@ class SystemWatchdog(Node):
         """Drive /estop_button by hand, standing in for the mushroom.
 
         The seam that makes the whole safety sequence demonstrable without
-        hardware. On the real arm this service does not exist -- the firmware
-        drives the topic -- and that is deliberate: engaging a stop from
-        software is harmless, but RELEASING one would clear a physical latch
-        from a screen, which is precisely what ISO 13850 forbids and what the
-        asymmetry in mode_manager.rearm is built to stop.
+        hardware. Over USB and WiFi this service refuses, saying why -- the
+        firmware drives the topic -- and that is deliberate: engaging a stop
+        from software is harmless, but RELEASING one would clear a physical
+        latch from a screen, which is precisely what ISO 13850 forbids and
+        what the asymmetry in mode_manager.rearm is built to stop.
         """
         why = self._not_simulated("the stop button")
         if why:
@@ -448,10 +448,11 @@ class SystemWatchdog(Node):
     def _command_arm_estop(self, engage: bool):
         """Tell the arm to de-energise and stop, or release it.
 
-        THE SEAM. On the real arm this sends the order over the link to the
-        firmware, which does what the physical button does in hardware: cut the
-        drivers and stop. In simulation there is nothing to send it to, so it is
-        logged and no more.
+        THE SEAM. On the real arm the order has to reach the firmware, which
+        does what the physical button does in hardware: cut the drivers and
+        stop. Over USB and WiFi it has no way there from this node (below),
+        so it is logged as not sent; in simulation there is nothing to send
+        it to, so it is logged and no more.
 
         The order says STOP. It does not say which joints to de-energise -- that
         is firmware policy and must never travel as a ROS message. J2 and J3

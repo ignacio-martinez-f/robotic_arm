@@ -218,19 +218,78 @@ menu, `./scripts/barc/gazebo_gui.sh` or `sim_stack.sh up --window`.
 
 ## 7. Optional: the micro-ROS agent (USB and WiFi ports)
 
-Not needed for the simulator port. `scripts/barc/arm_stack.sh` runs
-`micro_ros_agent` from `$MICROROS_WS` (default `~/microros_ws`, set in
-`config/barc/paths.env`):
+Not needed for the simulator port. The USB and WiFi ports talk to the arm's
+firmware through the micro-ROS agent, which `scripts/barc/arm_stack.sh` runs
+from `$MICROROS_WS` (default `~/microros_ws`, set in `config/barc/paths.env`).
+It is built from source with `micro_ros_setup`, on its Jazzy branch, in a
+workspace of its own outside the repo:
 
 ```bash
 mkdir -p ~/microros_ws/src && cd ~/microros_ws
 git clone -b jazzy https://github.com/micro-ROS/micro_ros_setup.git src/micro_ros_setup
 source /opt/ros/jazzy/setup.bash
 rosdep install --from-paths src --ignore-src -y
-colcon build && source install/local_setup.bash
+colcon build
+source install/local_setup.bash
 ros2 run micro_ros_setup create_agent_ws.sh
 ros2 run micro_ros_setup build_agent.sh
 ```
 
-`link_manager` refuses USB and WiFi with its reason: there is no agent start
-it can call and no host bridge yet.
+- Checked step by step in an empty workspace on an 8-core machine: about a
+  minute and a half in all, 70 s of it `build_agent.sh`. Every step exits 0.
+- `create_agent_ws.sh` clones the agent's sources into `src/uros/`
+  (`micro-ROS-Agent` and `micro_ros_msgs` on their `jazzy` branches, and
+  `drive_base`) and runs rosdep over them itself. With section 3 installed,
+  both rosdep calls answer "All required rosdeps installed successfully" and
+  ask for nothing.
+- `build_agent.sh` builds `micro_ros_msgs` and `micro_ros_agent`, and the
+  second downloads eProsima's Micro XRCE-DDS Agent (v2.4.3) and `spdlog`
+  while it builds: this step needs the network too. colcon reports "1 package
+  had stderr output: micro_ros_agent"; that output is those two `git clone`s,
+  not an error.
+- The result is the file `arm_stack.sh` looks for,
+  `~/microros_ws/install/micro_ros_agent/lib/micro_ros_agent/micro_ros_agent`.
+  Without it `arm_stack.sh up` exits 3, launches nothing, and `link_manager`
+  quotes that when USB or WiFi fails to open.
+
+Check it by hand, and stop it before opening a port (only one agent may hold
+the UDP port or the serial device):
+
+```bash
+source ~/microros_ws/install/local_setup.bash
+ros2 run micro_ros_agent micro_ros_agent udp4 --port 8888   # "running... | port: 8888"; Ctrl+C
+```
+
+Two things outside the workspace:
+
+- **The serial device belongs to the `dialout` group**, so USB needs the user
+  in it: `sudo usermod -aG dialout $USER`, then log in again.
+- **WiFi needs NetworkManager** (`nmcli`, present on Ubuntu desktop), which
+  `link_manager` reads to learn which network this machine is on. Joining the
+  arm's network is done in the system's own network settings: its name is
+  `ARM_NETWORK` in `config/barc/link.env` (`ArmNet`), and this machine has to
+  hold `AGENT_ADDRESS` there (`192.168.4.2`, which the arm's access point
+  hands to the first machine that joins).
+
+The agent writes to `/tmp/arm_agent.log`, one header per start; that is
+where to look to learn whether the arm opened a session.
+
+### Optional: a test firmware for the link
+
+To try USB and WiFi without the arm, a firmware for the arm's controller
+board (an ESP32-P4) does the link and nothing else: it publishes
+`/joint_states` and `/estop_button` and reopens its session by itself. It is
+not part of this repository, and nothing in BARC needs it: it is an ESP-IDF
+project of its own, kept in its own folder, `barc_link_mock/`, with one build
+per transport (`usb`, `wifi`) and a `flash.sh usb|wifi` that writes the
+prebuilt images with esptool. What it publishes, and what it lets you
+exercise, is in `link_manager`'s README (*Trying USB and WiFi without the
+arm*).
+
+- Building it needs ESP-IDF v5.3 (`. ~/esp/esp-idf/export.sh`), several
+  minutes per variant; flashing needs only the images in its `bins/`.
+- Flash with the port closed and the agent down: only one process can hold
+  the serial device.
+- After flashing the `wifi` build the board is the access point `ArmNet`;
+  join it from the system's network settings (NetworkManager does not always
+  rejoin by itself after the board restarts) before opening WiFi.
