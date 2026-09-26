@@ -1,16 +1,17 @@
 # arm_interfaces
 
 The contract between the host and the arm's firmware for executing a
-trajectory on the real arm, through the USB and WiFi ports. Three messages
-and nothing else — no nodes, no logic.
+trajectory on the real arm, and for stopping it, through the USB and WiFi
+ports. Four messages and nothing else — no nodes, no logic.
 
 | Message | Direction | Topic (firmware node) | What it carries |
 |---------|-----------|-----------------------|-----------------|
 | `TrajectoryChunk` | host → firmware | `~/trajectory_chunk` | up to 32 resampled samples of one trajectory, with the end mark |
-| `ExecStatus` | firmware → host | `~/exec_status` | what is loaded, what is played, room left, state, why it ended |
+| `ExecStatus` | firmware → host | `~/exec_status` | what is loaded, what is played, room left, state, why it ended, the arm's stop and whether its drives are powered |
 | `ExecCommand` | host → firmware | `~/exec_command` | `STOP` and `CLEAR` for the trajectory held |
+| `Estop` | host → firmware | `~/estop` | the host's emergency stop and its release, repeated twice a second while it holds |
 
-All three are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
+All four are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
 What the arm already reports — `/joint_states`, `/estop_button`,
 `/arm_fault` — is not part of this package and does not change with it.
 
@@ -44,15 +45,43 @@ only, and a layout that changed on one side still connects and is read wrong.
 3. The last chunk carries the end mark, which also starts playback of a
    trajectory too short to reach the start fill, and tells the firmware that
    an empty ring afterwards is the end and not an underrun.
-4. Every way of stopping — stop, pause, an empty ring, a lost session —
-   is the same one in the firmware: a velocity ramp from 1 to 0 over the
-   samples it already has, so the arm brakes along its path, then the ring is
-   emptied and the position held; the physical stop is the one exception,
-   firmware policy with no ramp.
+4. Every way of cutting a trajectory short — stop, pause, an empty ring, a
+   lost session — is the same one in the firmware: a velocity ramp from 1 to
+   0 over the samples it already has, so the arm brakes along its path, then
+   the ring is emptied and the position held. The emergency stop is the one
+   exception (below).
 
 What the host does after a stop is its own business and not in the contract:
 a paused goal or route resumes as a new trajectory planned from where the arm
 stands (`motion_controller`'s README, *Stop and pause*).
+
+## The emergency stop
+
+`ExecCommand` STOP and `Estop` both empty the ring; only the emergency stop
+also de-energises the motors and has to be rearmed. They differ in three more
+ways, and each is why `Estop` is a message of its own and not a third command:
+
+- **Priority.** The firmware sets a flag from `Estop` and its player reads it
+  on every tick before it takes the next sample, so the stop acts within one
+  period (10 ms) however many chunks are queued. On the topic of the
+  trajectory's commands it would wait its turn.
+- **No ramp.** The arm stops where it is and its drives are cut. Which drives
+  is the firmware's policy and never travels in the message: J2 and J3 hold
+  the arm against gravity.
+- **Latched.** It holds until it is released, and while it holds every chunk
+  is dropped. `ExecStatus.stop` says who holds it: `STOP_BUTTON` (the
+  physical button), `STOP_HOST` (`Estop`) or `STOP_BOTH`. Each source
+  releases only its own: an `Estop` with `engage` false never clears the
+  button. With `stop` back at `STOP_NONE` the drives are powered again
+  (`energised`) and the arm waits in `IDLE`; nothing resumes on its own.
+
+The two stops travel in opposite directions. The physical button acts in the
+firmware first and is reported up (`/estop_button`, and `ExecStatus`); the
+host's stop is decided in ROS and sent down. `seq` grows with every new
+order, and the firmware ignores one lower than the last it obeyed, so a
+release delayed on the way cannot undo a stop sent after it. The host sends
+the stop again twice a second while it holds, because a micro-ROS
+subscription keeps nothing across a session that is rebuilt.
 
 ## Layout of a chunk
 

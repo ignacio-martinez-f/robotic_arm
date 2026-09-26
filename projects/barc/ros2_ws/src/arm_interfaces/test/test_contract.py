@@ -1,4 +1,4 @@
-"""Pin the three messages to the layout the arm's firmware was built with.
+"""Pin the four messages to the layout the arm's firmware was built with.
 
 The host and the firmware each compile their own copy of these definitions:
 the host from this package, the firmware inside its micro-ROS build. Nothing
@@ -41,10 +41,16 @@ FIELDS = {
         ("uint8", "state"),
         ("uint8", "error"),
         ("uint16", "period_ms"),
+        ("uint8", "stop"),
+        ("bool", "energised"),
     ],
     "ExecCommand": [
         ("uint8", "command"),
         ("uint32", "trajectory_id"),
+    ],
+    "Estop": [
+        ("bool", "engage"),
+        ("uint32", "seq"),
     ],
 }
 
@@ -64,11 +70,16 @@ CONSTANTS = {
         "ERROR_STOPPED": 2,
         "ERROR_ESTOP": 3,
         "ERROR_REJECTED": 4,
+        "STOP_NONE": 0,
+        "STOP_BUTTON": 1,
+        "STOP_HOST": 2,
+        "STOP_BOTH": 3,
     },
     "ExecCommand": {
         "COMMAND_STOP": 0,
         "COMMAND_CLEAR": 1,
     },
+    "Estop": {},
 }
 
 
@@ -77,9 +88,9 @@ def _parse(name):
         PACKAGE.name, str(PACKAGE / "msg" / f"{name}.msg"))
 
 
-def test_only_the_three_messages():
-    # A fourth message is a fourth thing the firmware has to compile and
-    # handle; it belongs in the contract only on purpose.
+def test_only_the_contract_messages():
+    # Every message is one more thing the firmware has to compile and handle;
+    # one belongs in the contract only on purpose.
     found = sorted(p.stem for p in (PACKAGE / "msg").glob("*.msg"))
     assert found == sorted(FIELDS), (
         f"msg/ holds {found}, the contract is {sorted(FIELDS)}")
@@ -135,3 +146,13 @@ def test_chunk_arrays_hold_whole_samples():
             assert field.type.array_size == size, (
                 f"TrajectoryChunk.{field.name} holds "
                 f"{field.type.array_size} values, {size} expected")
+
+
+def test_stop_values_are_bits():
+    # The firmware latches the button and the host's stop apart and reports
+    # them in one field; BOTH is the two together, so either side can be
+    # tested with a mask and released without touching the other.
+    constants = {c.name: c.value for c in _parse("ExecStatus").constants}
+    assert constants["STOP_BUTTON"] & constants["STOP_HOST"] == 0
+    assert (constants["STOP_BUTTON"] | constants["STOP_HOST"]
+            == constants["STOP_BOTH"])

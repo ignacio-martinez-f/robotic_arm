@@ -91,3 +91,20 @@ def test_motion_refusals():
         "jog rechazado: la muneca esta casi recta (joint_5 a 5 grados) y un paso de "
         "15 mm giraria joint_6 38 grados, cuando este paso admite 29; prueba un paso "
         "mas corto, o saca mas joint_5 de cero con un jog articular antes", True)
+
+
+def test_arm_stop():
+    tr = Translator()
+    # The goal's result framed by arm_control, the reason nested in its hole,
+    # and the source nested in the reason's.
+    # El resultado de la meta enmarcado por arm_control, el motivo anidado en
+    # su hueco, y el origen anidado en el del motivo.
+    assert tr("trajectory aborted: the arm is stopped (host stop)", "es") == (
+        "trayectoria abortada: el brazo esta parado (paro del host)", True)
+    assert tr("trajectory refused: the arm is stopped: rearm first", "es") == (
+        "trayectoria rechazada: el brazo esta parado: rearma primero", True)
+    assert tr("arm_control: the arm is stopped (physical button and host stop)",
+              "es") == ("arm_control: el brazo esta parado (boton fisico y paro "
+                        "del host)", True)
+    assert tr("STOP sent to the arm over USB", "es") == (
+        "PARO enviado al brazo por USB", True)

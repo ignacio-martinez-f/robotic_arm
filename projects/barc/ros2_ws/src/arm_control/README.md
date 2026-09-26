@@ -35,12 +35,15 @@ node is the host side of it.
   takes the chunks of a held id as repeats).
 - **What is in flight**: a chunk goes out only when the last status leaves room
   for a whole one after what was sent and not yet loaded.
+- **The host's emergency stop on its way to the arm**: this is the only node
+  that talks to the firmware, so the stop `system_watchdog` orders goes out
+  from here (*The emergency stop*, below).
 
 ## Reads
 
 | Topic | Type | What for |
 |---|---|---|
-| `<firmware_node>/exec_status` | `arm_interfaces/ExecStatus` | flow control, progress and the end. Silence longer than `status_timeout` ends the goal |
+| `<firmware_node>/exec_status` | `arm_interfaces/ExecStatus` | flow control, progress and the end. Silence longer than `status_timeout` ends the goal. `stop` and `energised`: the arm's emergency stop and its drives |
 | `/joint_states` | `sensor_msgs/JointState` | where the arm is: the start of a trajectory whose first point is not at t = 0, and the feedback's `actual` |
 
 ## Serves
@@ -50,13 +53,18 @@ node is the host side of it.
 | Result | When |
 |---|---|
 | SUCCESSFUL | the firmware played the last sample and holds, with no error |
-| ABORTED, with `error_string` | the ring ran dry, the physical stop was pressed, a chunk was refused, the status went quiet, the goal was preempted, or the goal could not be executed |
+| ABORTED, with `error_string` | the arm is stopped (its physical button, the host's stop, or both), the ring ran dry, a chunk was refused, the status went quiet, the goal was preempted, or the goal could not be executed |
 | CANCELED | after a cancel, once the firmware holds |
 
 A goal whose joints are not the arm's six, or whose times do not grow, is
-refused before it can preempt anything. The feedback, once per status, carries
-the sample being played (`desired`), the last `/joint_states` (`actual`) and
-their difference.
+refused before it can preempt anything, and so is every goal while the arm is
+stopped ("the arm is stopped: rearm first"). The feedback, once per status,
+carries the sample being played (`desired`), the last `/joint_states`
+(`actual`) and their difference.
+
+`~/estop`, `std_srvs/SetBool`: `true` engages the host's stop, `false`
+releases it. `system_watchdog` calls it; it answers at once, once the order
+has gone out.
 
 ## Publishes
 
@@ -64,8 +72,9 @@ their difference.
 |---|---|---|
 | `<firmware_node>/trajectory_chunk` | `arm_interfaces/TrajectoryChunk` | RELIABLE; only while a goal executes |
 | `<firmware_node>/exec_command` | `arm_interfaces/ExecCommand` | RELIABLE; STOP only |
-| `/ui/event_log` | `barc_interfaces/EventLog` | startup, and every result that is not SUCCESSFUL, with its reason |
-| `/node_heartbeat` | `barc_interfaces/Heartbeat` | busy while a trajectory executes |
+| `<firmware_node>/estop` | `arm_interfaces/Estop` | RELIABLE; on every order of `~/estop`, and every `estop_repeat` while the stop holds |
+| `/ui/event_log` | `barc_interfaces/EventLog` | startup, every result that is not SUCCESSFUL, with its reason, and every change of the arm's stop or of its drives, as the arm reports them |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | busy while a trajectory executes; degraded while the arm is stopped ("the arm is stopped (host stop)") or its drives are de-energised |
 
 ## What a goal becomes
 
@@ -111,12 +120,46 @@ trajectory: the arm's ring ran dry at sample 125 of 248: the chunks did not
 arrive in time"), so a goal or a route that fails on the real arm says why in
 the words of the arm, not as a bare execution failure.
 
+## The emergency stop
+
+The firmware has two ways to stop, and both empty the ring. `ExecCommand`
+STOP is about a trajectory: the arm brakes along its path and stays powered.
+`Estop` is about the arm: the firmware stops it within one period, without
+the ramp, cuts its drives and stays stopped until the stop is released
+(`arm_interfaces`, *The emergency stop*). The host's stop is decided in
+`mode_manager` (`estop_sw`) and `system_watchdog` turns it into a call to
+`~/estop`; this node only carries it.
+
+- **Engage.** An `Estop` with `engage` true goes out at once and again every
+  `estop_repeat` while it holds: a micro-ROS subscription keeps nothing
+  across a session that is rebuilt, and a firmware that comes back learns it
+  is stopped from the next one.
+- **Release.** One `Estop` with `engage` false. It is sent also when this node
+  holds no stop, so a stop left in the firmware by an earlier run of it goes
+  with the next rearm. The physical button is never released from here: the
+  firmware clears `STOP_BUTTON` only when the button is.
+- **`seq`** grows with every new order and never falls below the wall clock
+  in seconds, so a restarted node starts above what the one before it sent
+  and the firmware does not take its orders for old ones.
+- **While the arm is stopped** — this node's own order, or `stop` in a fresh
+  status — the goal executing and the one waiting end ABORTED, "trajectory
+  aborted: the arm is stopped (physical button)", "(host stop)" or
+  "(physical button and host stop)", and new goals are refused. The heartbeat
+  says the same, degraded, until the stop is released, and says "the arm's
+  drives are de-energised" while the arm reports so without a stop.
+
+It never engages or releases a stop on its own: it starts with no stop of its
+own, and a restart of it does not release one the firmware holds.
+`motion_controller` still sends its hold order on the estop edge; with the
+stop in place it is refused or aborted like any other goal, and the arm is
+already still.
+
 ## Parameters
 
 | Name | Default | Why |
 |---|---|---|
 | `action_name` | `/arm_controller/follow_joint_trajectory` | the name MoveIt's controller configuration gives, the same as the simulator's |
-| `firmware_node` | `/barc_link_mock` | the firmware's node; its three topics are private to it |
+| `firmware_node` | `/barc_link_mock` | the firmware's node; its topics are private to it |
 | `joint_names` | `joint_1` .. `joint_6` | the order a chunk carries them |
 | `period_ms` | 10 | close to MoveIt's curves between straight segments; a chunk is then 0.32 s of motion, a few chunks a second |
 | `status_timeout` | 1.0 s | the status comes at 20 Hz: a second is the link, not a slow message |
@@ -124,6 +167,7 @@ the words of the arm, not as a bare execution failure.
 | `stop_timeout` | 2.0 s | a STOP takes the 300 ms ramp plus the link both ways; past this the goal waiting behind it is aborted |
 | `stop_repeat` | 0.2 s | a STOP that overtook the first chunk is ignored by the firmware, so it is repeated while the trajectory still plays |
 | `start_tolerance` | 0.05 rad | the first sample of a trajectory at t = 0 is played in one period: farther than this, it would be a jump |
+| `estop_repeat` | 0.5 s | how often the host's stop goes out again while it holds: well inside the seconds a session takes to come back |
 
 ## Where it runs
 
@@ -135,7 +179,7 @@ it down with the rest of that stack. With the simulator there is no
 `arm_control`: Gazebo's controller serves the action. Its output goes to
 `/tmp/arm_launch.log` with the other nodes'.
 
-`firmware_node` names the firmware's node, whose three topics are private to
+`firmware_node` names the firmware's node, whose topics are private to
 it. Its default is the node of the test firmware for the controller board;
 a firmware of another name is one more entry in the node's `parameters` in
 `real_stack.launch.py`, and nothing else changes.
@@ -163,10 +207,12 @@ along its path.
 ## What it does not do
 
 **It does not decide.** It knows nothing of modes, jog, routes or IK, and it
-never moves the arm on its own: with no goal it sends nothing at all.
+never moves the arm on its own: with no goal it sends no trajectory. The
+emergency stop is `mode_manager`'s and `system_watchdog`'s; this node carries
+it and does not engage or release it by itself.
 
 **It does not build a ramp.** Stopping is the firmware's, along the samples it
-already has; the physical stop is the firmware's too, without a ramp. The host
+already has; the emergency stop is the firmware's too, without a ramp. The host
 cannot brake without the link's latency.
 
 **It does not replan.** A goal that fails fails; what comes next (replanning

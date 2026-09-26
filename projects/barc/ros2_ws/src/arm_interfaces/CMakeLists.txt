@@ -11,6 +11,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrajectoryChunk.msg"
   "msg/ExecStatus.msg"
   "msg/ExecCommand.msg"
+  "msg/Estop.msg"
 )
 
 if(BUILD_TESTING)

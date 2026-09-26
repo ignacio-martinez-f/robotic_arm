@@ -6,9 +6,10 @@
   <description>
     The contract between the host and the arm's firmware for executing a
     trajectory: chunks of resampled samples going down, the playback status
-    coming up, and the stop and clear orders. Definitions only. Kept apart
-    from barc_interfaces because the firmware compiles it into its micro-ROS
-    build, and every change here means rebuilding and reflashing the arm.
+    coming up, the stop and clear orders, and the emergency stop. Definitions
+    only. Kept apart from barc_interfaces because the firmware compiles it
+    into its micro-ROS build, and every change here means rebuilding and
+    reflashing the arm.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
   <license>Apache-2.0</license>

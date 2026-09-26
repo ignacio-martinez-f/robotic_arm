@@ -114,6 +114,12 @@ RERAISE_EVERY = 20
 # timeout would call it silent (see _check).
 BACK_FRESH = 1.5
 
+# How long arm_control may take to answer an order of the emergency stop [s].
+# It answers as soon as the order has gone out towards the firmware, in
+# milliseconds; a second without an answer is a node that is not there or not
+# turning, and saying so then beats waiting on it.
+ARM_ESTOP_TIMEOUT = 1.0
+
 
 class SystemWatchdog(Node):
 
@@ -220,6 +226,15 @@ class SystemWatchdog(Node):
         self._restart_began = False   # somebody has been seen leaving
         self._left = set()            # who, inside this window (BACK_FRESH)
         self._estop_commanded = False
+        # The power cut this node orders by itself, on a DEENERGISE alarm and
+        # outside estop_sw, and whether mode_manager has shown that alarm
+        # since: it is released when the alarm goes (_follow_power_cut).
+        self._power_cut = False
+        self._power_cut_seen = False
+        # A STOP the arm has not confirmed: the port to the firmware opened
+        # with the stop already on, arm_control was not there, or it did not
+        # answer. _check sends it again as soon as arm_control is there.
+        self._arm_estop_pending = False
         # The last phase of /link_state, or None while link_manager has not
         # spoken. It serves only to see the phase LEAVE CONNECTED (header).
         self._link_phase = None
@@ -266,6 +281,11 @@ class SystemWatchdog(Node):
         # namespace, it stays pointed at mode_manager if both run inside one.
         self._alarm_cli = self.create_client(
             RaiseAlarm, "mode_manager/raise_alarm", callback_group=cb)
+        # The emergency stop's way to the arm over USB and WiFi: arm_control
+        # is the only node that talks to the firmware. Relative for the same
+        # reason as the one above.
+        self._arm_estop_cli = self.create_client(
+            SetBool, "arm_control/estop", callback_group=cb)
 
         # Whoever is going to restart the layer says so BEFORE killing anything.
         self.create_service(Trigger, "~/expect_restart",
@@ -349,6 +369,9 @@ class SystemWatchdog(Node):
         """
         before, now = self._real_port(), self._real_port(port)
         self._port = port
+        if now and not before and self._arm_stop_wanted():
+            # The stop was put on before there was a firmware to send it to.
+            self._arm_estop_pending = True
         if bool(before) == bool(now):
             return
         if self._simulated_button:
@@ -432,6 +455,7 @@ class SystemWatchdog(Node):
 
     def _on_state(self, msg: SystemState):
         self._state = msg
+        cut_over = self._follow_power_cut(msg)
         # The other half of the estop protocol: a virtual stop is COMMANDED by
         # watching estop_sw here, not by a service call. Going through the state
         # topic is what keeps the hardware and the reported state from
@@ -440,22 +464,76 @@ class SystemWatchdog(Node):
         # where they must not.
         if msg.estop_sw != self._estop_commanded:
             self._estop_commanded = msg.estop_sw
-            self._command_arm_estop(msg.estop_sw)
+            # Rearming does not undo a power cut whose alarm still stands.
+            if msg.estop_sw or not self._power_cut:
+                self._command_arm_estop(msg.estop_sw)
+        elif cut_over and not msg.estop_sw:
+            self._command_arm_estop(False)
+
+    def _follow_power_cut(self, msg):
+        """Whether the power cut of a DEENERGISE alarm has just ended.
+
+        It ends when mode_manager stops showing the alarm (cleared, or dropped
+        with the port) after having shown it, or on a rearm. Having shown it
+        first matters: a state published before mode_manager took the alarm
+        would otherwise release the arm right after cutting it.
+        """
+        if not self._power_cut:
+            return False
+        if msg.alarm_severity == SystemState.SEVERITY_DEENERGISE:
+            self._power_cut_seen = True
+            return False
+        rearmed = self._estop_commanded and not msg.estop_sw
+        if not (self._power_cut_seen or rearmed):
+            return False
+        self._power_cut = self._power_cut_seen = False
+        return True
+
+    def _arm_stop_wanted(self):
+        """Whether the arm should be held stopped: estop_sw, or a power cut."""
+        return self._estop_commanded or self._power_cut
+
+    def _retry_arm_estop(self):
+        """Send again a STOP the arm has not confirmed, once it can be.
+
+        An arm_control that is not there -- not started yet on a port just
+        opened, or restarting -- starts with no stop of its own, so its
+        absence is enough to send the stop again when it comes back.
+        """
+        if not (self._real_port() and self._arm_stop_wanted()):
+            self._arm_estop_pending = False
+            return
+        if not self._arm_estop_cli.service_is_ready():
+            self._arm_estop_pending = True
+            return
+        if self._arm_estop_pending:
+            self._arm_estop_pending = False
+            self._command_arm_estop(True, again=True)
 
     # ------------------------------------------------------------------
     # The bridge to the arm
     # ------------------------------------------------------------------
-    def _command_arm_estop(self, engage: bool):
+    def _command_arm_estop(self, engage: bool, again=False):
         """Tell the arm to de-energise and stop, or release it.
 
         THE SEAM. On the real arm the order has to reach the firmware, which
-        does what the physical button does in hardware: cut the drivers and
-        stop. Over USB and WiFi it has no way there from this node (below),
-        so it is logged as not sent; in simulation there is nothing to send
-        it to, so it is logged and no more. The MOTION stops either way:
-        motion_controller holds the arm on the estop edge, and on the real
-        arm arm_control turns that hold into the firmware's STOP, which
-        brakes along the path.
+        does what the physical button does in hardware: stop without a ramp,
+        empty its ring, cut the drivers, and stay stopped until released.
+        Over USB and WiFi it goes through arm_control's ~/estop, because
+        arm_control is the only node that talks to the firmware; it sends the
+        order as arm_interfaces/Estop and repeats it while it holds. In
+        simulation there is nothing to send it to, so it is logged and no
+        more.
+
+        It never blocks: the call goes out with call_async, and the line is
+        written when arm_control answers, or ARM_ESTOP_TIMEOUT later saying it
+        did not. Unanswered, the MOTION still stops: motion_controller holds
+        the arm on the estop edge, and mode_manager refuses every motion until
+        the rearm. The power cut waits: _check sends the STOP again as soon as
+        arm_control is there, for as long as the stop stands, and `again`
+        keeps those retries quiet until one is answered. A release that goes
+        unanswered leaves the arm stopped, and arm_control refuses every goal
+        saying so until the next stop and rearm.
 
         The order says STOP. It does not say which joints to de-energise -- that
         is firmware policy and must never travel as a ROS message. J2 and J3
@@ -464,20 +542,59 @@ class SystemWatchdog(Node):
         """
         what = "STOP" if engage else "stop release"
         name = self._real_port()
-        if name:
-            # The order has no way to the firmware from this node. The arm's
-            # contract (arm_interfaces) carries trajectories and their STOP,
-            # not an order to cut the drivers, and nothing else of this
-            # system reaches the firmware.
-            reason = "its contract has no de-energise order"
-            if engage:
-                reason += "; the motion is held through arm_control"
+        if not name:
             self._log(EventLog.LEVEL_WARN,
-                      f"{what} not sent to the arm over {name}: {reason}")
+                      f"[sim] would be sent to the arm: {what} (no firmware "
+                      "connected)")
             return
+        if not self._arm_estop_cli.service_is_ready():
+            self._arm_estop_unanswered(what, name, engage, again)
+            return
+        future = self._arm_estop_cli.call_async(SetBool.Request(data=engage))
+        # The answer and the timeout race on different threads; the first one
+        # writes the line and the other one stays quiet.
+        claimed = threading.Lock()
+
+        def answered(fut):
+            if fut.cancelled() or not claimed.acquire(blocking=False):
+                return
+            res = fut.result()
+            if res is None or not res.success:
+                if engage:
+                    self._arm_estop_pending = True
+                if again:
+                    return
+                why = res.message if res is not None else "no answer"
+                self._log(EventLog.LEVEL_WARN,
+                          f"{what} not sent to the arm over {name}: {why}")
+            elif engage:
+                self._log(EventLog.LEVEL_WARN, f"{what} sent to the arm over {name}")
+            else:
+                self._log(EventLog.LEVEL_INFO, f"{what} sent to the arm over {name}")
+
+        def expired():
+            if future.done() or not claimed.acquire(blocking=False):
+                return
+            self._arm_estop_cli.remove_pending_request(future)
+            self._arm_estop_unanswered(what, name, engage, again)
+
+        future.add_done_callback(answered)
+        timer = threading.Timer(ARM_ESTOP_TIMEOUT, expired)
+        timer.daemon = True
+        timer.start()
+
+    def _arm_estop_unanswered(self, what, name, engage, again=False):
+        if engage:
+            self._arm_estop_pending = True
+        if again:
+            return
+        if engage:
+            then = "the motion is held through motion_controller"
+        else:
+            then = "the arm stays stopped: stop and rearm again"
         self._log(EventLog.LEVEL_WARN,
-                  f"[sim] would be sent to the arm: {what} (no firmware "
-                  "connected)")
+                  f"{what} not sent to the arm over {name}: arm_control did not "
+                  f"answer; {then}")
 
     # ------------------------------------------------------------------
     # Judging
@@ -499,6 +616,7 @@ class SystemWatchdog(Node):
         starting = (now - self._started) < self._grace
 
         self._update_link(now)
+        self._retry_arm_estop()
 
         if starting:
             self._hb.busy("startup grace period")
@@ -902,8 +1020,11 @@ class SystemWatchdog(Node):
         # THE ONE AUTOMATIC POWER CUT. Everything else in this node stops the
         # arm and leaves it holding; this is the case where holding is a
         # fiction. It goes out here rather than through estop_sw because it is
-        # a fault the system detected, not a stop anybody asked for.
+        # a fault the system detected, not a stop anybody asked for, and it is
+        # released from _on_state when the alarm goes (_follow_power_cut).
         if severity == SystemState.SEVERITY_DEENERGISE:
+            if self._real_port():
+                self._power_cut = True
             self._command_arm_estop(True)
 
         if first:

@@ -1,11 +1,15 @@
 # An order from the host about the trajectory the arm holds. Host ->
 # firmware, topic ~/exec_command of the firmware's node, RELIABLE.
 #
-# There is deliberately no pause, resume or slow-down. Pause, stop, the
-# physical stop, an empty ring and a lost session all end the same way in the
-# firmware (the stop ramp, then HOLDING, see ExecStatus); what differs is what
-# the host does next, and that is not the firmware's business. Resuming is a
-# new trajectory planned from where the arm stands.
+# There is deliberately no pause, resume or slow-down. Pause, stop, an empty
+# ring and a lost session all end the same way in the firmware (the stop ramp,
+# then HOLDING, see ExecStatus); what differs is what the host does next, and
+# that is not the firmware's business. Resuming is a new trajectory planned
+# from where the arm stands.
+#
+# Nor is there an emergency stop here. That one cuts the drives, skips the
+# ramp and has to be rearmed, and it must not queue behind anything about a
+# trajectory: it is Estop, on a topic of its own.
 
 uint8 COMMAND_STOP=0      # brake along the path with the ramp, empty the
                           # ring, hold. Ends as HOLDING with ERROR_STOPPED.

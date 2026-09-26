@@ -23,9 +23,17 @@ WHAT IT OWNS
   flight: a chunk goes out only when the last status leaves room for a whole
   one after what was sent and not yet loaded.
 
+  The host's emergency stop on its way to the firmware. It is the only node
+  that talks to the firmware, so the stop system_watchdog orders goes out
+  from here: Estop, with a seq that grows also across restarts, repeated
+  every estop_repeat while it holds. While the arm is stopped, by that order
+  or by its physical button, the goal executing is aborted and new ones are
+  refused: the firmware drops every chunk until the stop is released.
+
 READS
   <firmware_node>/exec_status   arm_interfaces/ExecStatus: flow control,
                                 progress and the end. Its silence ends the goal.
+                                stop and energised: the arm's emergency stop.
   /joint_states                 where the arm is: the start of a trajectory
                                 whose first point is not at t = 0, and the
                                 feedback's actual.
@@ -33,20 +41,31 @@ READS
 SERVES
   /arm_controller/follow_joint_trajectory   control_msgs/FollowJointTrajectory
       SUCCESSFUL  the firmware played the last sample and holds, with no error
-      ABORTED     with error_string: the ring ran dry, the physical stop, a
-                  chunk refused, the status silent, preempted, a bad goal
+      ABORTED     with error_string: the arm stopped (its button or the
+                  host's stop), the ring ran dry, a chunk refused, the status
+                  silent, preempted, a bad goal
       CANCELED    after a cancel, once the firmware holds
+  ~/estop   std_srvs/SetBool: true engages the host's stop, false releases it.
+            system_watchdog calls it; it answers at once.
 
 PUBLISHES
   <firmware_node>/trajectory_chunk   arm_interfaces/TrajectoryChunk
   <firmware_node>/exec_command       arm_interfaces/ExecCommand: STOP only
-  /ui/event_log                      startup and every result that is not
-                                     SUCCESSFUL
-  /node_heartbeat                    busy while a trajectory executes
+  <firmware_node>/estop              arm_interfaces/Estop, while the host's
+                                     stop holds and on its release
+  /ui/event_log                      startup, every result that is not
+                                     SUCCESSFUL, and every change of the
+                                     arm's stop or of its drives
+  /node_heartbeat                    busy while a trajectory executes,
+                                     degraded while the arm is stopped or
+                                     de-energised
 
 WHAT IT DOES NOT DO
   Decide. It knows nothing of modes, jog, routes or IK, and never moves the
-  arm on its own: with no goal it sends nothing at all. It builds no ramp:
+  arm on its own: with no goal it sends no trajectory. It never engages or
+  releases the stop on its own either: it starts with no stop of its own and
+  forwards what it is told, so a restart of this node never releases a stop
+  the firmware still holds. It builds no ramp:
   stopping is the firmware's, along the samples it already has. It keeps no
   copy of the ring and retransmits nothing of its own beyond sending again
   from loaded_index when a chunk is plainly lost; a session that drops ends
@@ -64,10 +83,11 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.task import Future
 
-from arm_interfaces.msg import ExecCommand, ExecStatus, TrajectoryChunk
+from arm_interfaces.msg import Estop, ExecCommand, ExecStatus, TrajectoryChunk
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from sensor_msgs.msg import JointState
+from std_srvs.srv import SetBool
 
 from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
@@ -80,6 +100,13 @@ BUSY = (ExecStatus.STATE_FILLING, ExecStatus.STATE_PLAYING, ExecStatus.STATE_STO
 # Results, as _finish() takes them.
 SUCCEEDED, CANCELED, ABORTED = "succeeded", "canceled", "aborted"
 ID_MAX = 0xFFFFFFFF
+# Who holds the arm's stop, as ExecStatus.stop says it, in the words of the
+# goal's result, the heartbeat and the log.
+STOP_WHY = {
+    ExecStatus.STOP_BUTTON: "physical button",
+    ExecStatus.STOP_HOST: "host stop",
+    ExecStatus.STOP_BOTH: "physical button and host stop",
+}
 
 
 class Run:
@@ -128,7 +155,7 @@ class ArmControl(Node):
         # moveit_controllers.yaml gives (arm_controller with action_ns
         # follow_joint_trajectory), the same the simulator's controller serves.
         self.declare_parameter("action_name", "/arm_controller/follow_joint_trajectory")
-        # The firmware's node: its three topics are private to it
+        # The firmware's node: its topics are private to it
         # (arm_interfaces). A parameter because the name is the firmware's.
         self.declare_parameter("firmware_node", "/barc_link_mock")
         # The arm's joints in the order a chunk carries them, always all six
@@ -165,6 +192,12 @@ class ArmControl(Node):
         # refuses to execute beyond 0.01 on its side; past this, the
         # trajectory was planned for somewhere else.
         self.declare_parameter("start_tolerance", 0.05)
+        # How often the host's stop is sent again while it holds [s]. A
+        # micro-ROS subscription keeps nothing across a session that is
+        # rebuilt, so a firmware that reconnects or reboots learns it is
+        # stopped from the next repetition. Twice a second is well inside the
+        # seconds a session takes to come back, and a few bytes on the link.
+        self.declare_parameter("estop_repeat", 0.5)
 
         g = self.get_parameter
         self._names = list(g("joint_names").value)
@@ -175,7 +208,9 @@ class ArmControl(Node):
         self._stop_timeout = float(g("stop_timeout").value)
         self._stop_repeat = float(g("stop_repeat").value)
         self._start_tolerance = float(g("start_tolerance").value)
+        self._estop_repeat = float(g("estop_repeat").value)
         firmware = g("firmware_node").value.rstrip("/")
+        self._firmware = firmware
 
         # What the firmware says, and when it arrived (monotonic): judged by
         # arrival, never by stamp, as the watchdog does.
@@ -192,6 +227,12 @@ class ArmControl(Node):
         # The last STOP sent for a trajectory the firmware plays and no goal
         # here owns: its id and when (see _pump).
         self._orphan_stop = (0, 0.0)
+        # The host's stop: whether it holds, and the seq of the last order.
+        # It starts released, and only _srv_estop changes it.
+        self._estop = False
+        self._estop_seq = 0
+        # (stop, energised) of the last status, for the line on a change.
+        self._arm_stop = None
 
         reliable = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
         # Room for every chunk the ring can take at once, and the resend.
@@ -200,6 +241,8 @@ class ArmControl(Node):
             TrajectoryChunk, f"{firmware}/trajectory_chunk", chunks)
         self._command_pub = self.create_publisher(
             ExecCommand, f"{firmware}/exec_command", reliable)
+        self._estop_pub = self.create_publisher(
+            Estop, f"{firmware}/estop", reliable)
         self.create_subscription(ExecStatus, f"{firmware}/exec_status",
                                  self._on_status, reliable)
         # Best effort takes a publisher of either reliability.
@@ -214,10 +257,12 @@ class ArmControl(Node):
             execute_callback=self._execute,
             goal_callback=self._on_goal,
             cancel_callback=self._on_cancel)
+        self.create_service(SetBool, "~/estop", self._srv_estop)
         # The flow of chunks follows the status; this timer covers what has
         # to happen between two of them: the first chunk, a lost chunk, a
         # STOP to repeat, a silence to notice.
         self.create_timer(0.02, self._pump)
+        self.create_timer(self._estop_repeat, self._repeat_estop)
 
         self._log(EventLog.LEVEL_INFO,
                   f"arm_control ready: trajectories go to {firmware} at "
@@ -229,6 +274,7 @@ class ArmControl(Node):
     def _on_status(self, msg):
         self._status = msg
         self._status_at = time.monotonic()
+        self._note_arm_stop(msg)
         self._pump()
 
     def _on_joints(self, msg):
@@ -254,6 +300,12 @@ class ArmControl(Node):
             Trajectory(self._names, request.trajectory)
         except BadTrajectory as exc:
             self._log(EventLog.LEVEL_WARN, f"trajectory refused: {exc}")
+            return GoalResponse.REJECT
+        # The firmware drops every chunk while it is stopped, so a goal
+        # accepted now could only wait and fail. Refused, it says why at once.
+        if self._stop_why(time.monotonic()) is not None:
+            self._log(EventLog.LEVEL_WARN,
+                      "trajectory refused: the arm is stopped: rearm first")
             return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
@@ -284,6 +336,14 @@ class ArmControl(Node):
     def _pump(self):
         now = time.monotonic()
         silent = self._status is None or now - self._status_at > self._status_timeout
+        why = self._stop_why(now)
+        if why is not None:
+            # Stopped: the firmware has emptied the ring, or is about to, and
+            # drops every chunk until the stop is released. Both goals end
+            # here, saying so; the arm is still, or stopping without a ramp.
+            for run in (self._run, self._waiting):
+                if run is not None:
+                    self._finish(run, ABORTED, f"the arm is stopped ({why})")
         run = self._run
         if run is not None:
             if silent:
@@ -307,10 +367,79 @@ class ArmControl(Node):
                 self._send_stop(st.trajectory_id, now)
         if self._run is None and self._waiting is not None:
             self._start(self._waiting, now, silent)
-        if self._run is not None:
+        if why is not None:
+            self._hb.degraded(f"the arm is stopped ({why})")
+        elif not silent and not self._status.energised:
+            self._hb.degraded("the arm's drives are de-energised")
+        elif self._run is not None:
             self._hb.busy(f"executing trajectory {self._run.id}")
         else:
             self._hb.ok()
+
+    # ------------------------------------------------------------------
+    # The emergency stop
+    # ------------------------------------------------------------------
+    def _srv_estop(self, req, res):
+        """Engage (true) or release (false) the host's stop on the arm.
+
+        Forwarded, never decided here: system_watchdog calls it from
+        mode_manager's estop_sw. A new order gets a new seq; engaging a stop
+        that already holds sends it again with the same one. A release is
+        always sent, also with no stop held here: a stop left in the firmware
+        by an earlier run of this node goes with the next rearm.
+        """
+        engage = bool(req.data)
+        if engage != self._estop or not engage:
+            # Above the last one, and never below the wall clock in seconds:
+            # a restarted node starts above every seq the one before it sent,
+            # unless that one sent more than one order a second.
+            self._estop_seq = max(self._estop_seq + 1, int(time.time())) & ID_MAX
+        self._estop = engage
+        self._send_estop()
+        what = "stop" if engage else "stop release"
+        self.get_logger().info(f"{what} sent to {self._firmware} (seq {self._estop_seq})")
+        # The goals end now, not when the firmware reports the stop.
+        self._pump()
+        res.success = True
+        res.message = f"{what} sent to {self._firmware}"
+        return res
+
+    def _repeat_estop(self):
+        if self._estop:
+            self._send_estop()
+
+    def _send_estop(self):
+        self._estop_pub.publish(Estop(engage=self._estop, seq=self._estop_seq))
+
+    def _stop_why(self, now):
+        """Who holds the arm stopped, in words, or None if nobody does.
+
+        The host's own order counts from the moment it is given; the
+        firmware's word only while its status is fresh: a silent link is
+        reported as silence, not as a stop.
+        """
+        stop = ExecStatus.STOP_HOST if self._estop else ExecStatus.STOP_NONE
+        if self._status is not None and now - self._status_at <= self._status_timeout:
+            stop |= self._status.stop
+        if stop == ExecStatus.STOP_NONE:
+            return None
+        return STOP_WHY.get(stop, f"stop code {stop}")
+
+    def _note_arm_stop(self, st):
+        """A line when the arm's stop or its drives change, as it reports them."""
+        before = self._arm_stop or (ExecStatus.STOP_NONE, True)
+        self._arm_stop = (st.stop, st.energised)
+        if st.stop != before[0]:
+            if st.stop == ExecStatus.STOP_NONE:
+                self._log(EventLog.LEVEL_INFO, "the arm's stop is released")
+            else:
+                why = STOP_WHY.get(st.stop, f"stop code {st.stop}")
+                self._log(EventLog.LEVEL_WARN, f"the arm is stopped ({why})")
+        if st.energised != before[1]:
+            if st.energised:
+                self._log(EventLog.LEVEL_INFO, "the arm's drives are energised")
+            else:
+                self._log(EventLog.LEVEL_WARN, "the arm's drives are de-energised")
 
     def _start(self, run, now, silent):
         """Put the waiting goal on the arm, once the arm is still."""

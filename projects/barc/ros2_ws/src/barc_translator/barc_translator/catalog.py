@@ -828,13 +828,19 @@ ENTRIES = [
        "[sim] se enviaria al brazo: liberacion del paro (sin firmware conectado)"),
     _e("STOP", "PARO"),
     _e("stop release", "liberacion del paro"),
-    _e("STOP not sent to the arm over {}: its contract has no de-energise order; "
-       "the motion is held through arm_control",
-       "PARO no enviado al brazo por {}: su contrato no tiene orden de desenergizar; "
-       "el movimiento se retiene a traves de arm_control"),
-    _e("stop release not sent to the arm over {}: its contract has no de-energise order",
-       "liberacion del paro no enviada al brazo por {}: su contrato no tiene orden de "
-       "desenergizar"),
+    _e("STOP sent to the arm over {}", "PARO enviado al brazo por {}"),
+    _e("stop release sent to the arm over {}", "liberacion del paro enviada al brazo por {}"),
+    _e("STOP not sent to the arm over {}: arm_control did not answer; the motion is "
+       "held through motion_controller",
+       "PARO no enviado al brazo por {}: arm_control no contesto; el movimiento se "
+       "retiene a traves de motion_controller"),
+    _e("stop release not sent to the arm over {}: arm_control did not answer; the arm "
+       "stays stopped: stop and rearm again",
+       "liberacion del paro no enviada al brazo por {}: arm_control no contesto; el "
+       "brazo sigue parado: vuelve a parar y a rearmar"),
+    _e("STOP not sent to the arm over {}: {}", "PARO no enviado al brazo por {}: {}"),
+    _e("stop release not sent to the arm over {}: {}",
+       "liberacion del paro no enviada al brazo por {}: {}"),
 
     # who drives the button and the faults
     # quien lleva el boton y los fallos
@@ -1036,6 +1042,18 @@ ENTRIES = [
        "sustituida por una trayectoria nueva antes de empezar"),
     _e("replaced by a newer trajectory before it started",
        "sustituida por otra mas nueva antes de empezar"),
+
+    # the arm's emergency stop, as the firmware reports it
+    # el paro de emergencia del brazo, tal y como lo informa el firmware
+    _e("the arm is stopped: rearm first", "el brazo esta parado: rearma primero"),
+    _e("the arm is stopped ({})", "el brazo esta parado ({})"),
+    _e("physical button", "boton fisico"),
+    _e("host stop", "paro del host"),
+    _e("physical button and host stop", "boton fisico y paro del host"),
+    _e("stop code {}", "paro de codigo {}"),
+    _e("the arm's stop is released", "el paro del brazo se ha liberado"),
+    _e("the arm's drives are de-energised", "los drivers del brazo estan desenergizados"),
+    _e("the arm's drives are energised", "los drivers del brazo estan energizados"),
 
     # ----------------------------------------------------------------------
     # barc_translator

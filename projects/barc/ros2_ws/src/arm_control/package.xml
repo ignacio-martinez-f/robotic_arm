@@ -7,7 +7,7 @@
     The trajectory server of the real arm: serves
     /arm_controller/follow_joint_trajectory on the USB and WiFi ports,
     resamples each trajectory to a fixed period and feeds it in chunks to the
-    firmware's playback ring.
+    firmware's playback ring, and carries the host's emergency stop to it.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
   <license>Apache-2.0</license>
@@ -17,6 +17,7 @@
   <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_srvs</exec_depend>
   <exec_depend>trajectory_msgs</exec_depend>
   <exec_depend>arm_interfaces</exec_depend>
   <exec_depend>barc_interfaces</exec_depend>
