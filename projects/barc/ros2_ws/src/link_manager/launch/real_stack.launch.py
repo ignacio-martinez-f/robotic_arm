@@ -1,18 +1,25 @@
-"""The real arm's stack on this side of the agent: robot_state_publisher and move_group.
+"""The real arm's stack on this side of the agent: robot_state_publisher, move_group
+and arm_control.
 
 What scripts/barc/arm_stack.sh raises beside the micro-ROS agent for the USB
 and WiFi ports, the counterpart of the simulator's sim_moveit.launch.py
 without Gazebo:
 
-  ros2 launch link_manager real_stack.launch.py                    # both
-  ros2 launch link_manager real_stack.launch.py rsp:=false         # move_group alone
-  ros2 launch link_manager real_stack.launch.py move_group:=false  # rsp alone
+  ros2 launch link_manager real_stack.launch.py                    # all three
+  ros2 launch link_manager real_stack.launch.py rsp:=false move_group:=false
+                                                                   # arm_control alone
 
-The two switches exist so a piece that died can be relaunched on its own,
-without a second copy of the one left standing.
+The three switches exist so a piece that died can be relaunched on its own,
+without a second copy of the ones left standing.
+
+THE CONTROLLER
+arm_control serves /arm_controller/follow_joint_trajectory, the action
+move_group executes through and motion_controller jogs and holds through: the
+role the joint trajectory controller plays inside Gazebo. It feeds the
+trajectories to the firmware's playback ring (its package says how).
 
 THE WALL CLOCK
-Both run with use_sim_time false. A real arm has no /clock: with simulated
+All three run with use_sim_time false. A real arm has no /clock: with simulated
 time and nobody publishing it, robot_state_publisher's transforms and
 move_group's current state would wait on a clock that never starts.
 
@@ -25,17 +32,18 @@ port. move_group takes its description from arm_moveit_config, as it does on
 the simulator, so planning does not change with the port.
 
 THE MARK
-Both nodes carry `barc_stack:=real` on their command line (a parameter
-neither of them uses). robot_state_publisher and move_group are foreign
-processes with the same command line as the simulator's; the mark is how
-arm_stack.sh tells ITS pieces apart, to report them, to refuse to start
-beside the simulator's, and to take down only its own
-(PATTERN_REAL_RSP and PATTERN_REAL_MOVEIT in nodes_common.sh).
+robot_state_publisher and move_group carry `barc_stack:=real` on their
+command line (a parameter neither of them uses). They are foreign processes
+with the same command line as the simulator's; the mark is how arm_stack.sh
+tells ITS pieces apart, to report them, to refuse to start beside the
+simulator's, and to take down only its own (PATTERN_REAL_RSP and
+PATTERN_REAL_MOVEIT in nodes_common.sh). arm_control needs none: it is a node
+of this repo, found by its own install path (PATTERN_ARM_CONTROL), and it only
+ever runs in this stack.
 
 WHAT IT DOES NOT DO
-Serve /arm_controller/follow_joint_trajectory. That action belongs to whoever
-drives the real joints, beside the firmware; move_group plans here and
-executes through it.
+Talk to the arm. The micro-ROS agent is the bridge to the firmware, and
+arm_stack.sh starts it on its own.
 """
 
 import os
@@ -48,8 +56,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
-# On the command line of both nodes: see THE MARK above. arm_stack.sh matches
-# this exact text.
+# On the command line of robot_state_publisher and move_group: see THE MARK
+# above. arm_stack.sh matches this exact text.
 MARK = ["-p", "barc_stack:=real"]
 
 
@@ -77,11 +85,18 @@ def generate_launch_description():
         parameters=[moveit_config.to_dict(), wall_clock],
         ros_arguments=MARK,
     )
+    arm_control = Node(
+        package="arm_control", executable="arm_control",
+        output="screen", condition=IfCondition(LaunchConfiguration("arm_control")),
+        parameters=[wall_clock],
+    )
 
     return LaunchDescription([
         DeclareLaunchArgument("rsp", default_value="true",
                               description="Start robot_state_publisher"),
         DeclareLaunchArgument("move_group", default_value="true",
                               description="Start move_group"),
-        rsp, move_group,
+        DeclareLaunchArgument("arm_control", default_value="true",
+                              description="Start arm_control"),
+        rsp, move_group, arm_control,
     ])

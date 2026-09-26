@@ -2,8 +2,8 @@
 
 Shared, hardware-agnostic description of the 6-DOF arm (Usach prototype): the
 URDF/xacro model, meshes, inertials and real joint limits. This is the **single
-shared model** used by both the simulator (Gazebo) and the real arm
-(`projects/arm_control`, encoder-driven RViz2 visualization). It carries **no
+shared model** used by both the simulator (Gazebo) and the real arm (BARC's
+USB and WiFi ports, through `link_manager`'s real stack). It carries **no
 Gazebo or ros2_control** content — the Gazebo layer lives in
 `projects/barc/.../sim_gazebo`.
 

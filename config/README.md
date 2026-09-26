@@ -13,7 +13,6 @@ config/
                apply_config.sh      # sync network.env -> firmware build config
   barc/        paths.env            # external tree location, interface language; repo root, agent ws
                link.env             # serial chips (VID:PID -> baud, stty), agent UDP port and address, arm network
-  arm_control/ (placeholder)
 ```
 
 | File | Holds | Consumed by |

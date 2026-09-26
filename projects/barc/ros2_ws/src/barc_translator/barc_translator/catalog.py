@@ -693,9 +693,22 @@ ENTRIES = [
     _e("relaunching robot_state_publisher", "relanzando robot_state_publisher"),
     _e("relaunching robot_state_publisher and move_group",
        "relanzando robot_state_publisher y move_group"),
+    _e("arm_control closed, relaunching", "arm_control se cerro, relanzando"),
+    _e("relaunching arm_control", "relanzando arm_control"),
+    _e("robot_state_publisher and arm_control closed, relaunching",
+       "robot_state_publisher y arm_control se cerraron, relanzando"),
+    _e("relaunching robot_state_publisher and arm_control",
+       "relanzando robot_state_publisher y arm_control"),
+    _e("move_group and arm_control closed, relaunching",
+       "move_group y arm_control se cerraron, relanzando"),
+    _e("relaunching move_group and arm_control", "relanzando move_group y arm_control"),
+    _e("robot_state_publisher and move_group and arm_control closed, relaunching",
+       "robot_state_publisher, move_group y arm_control se cerraron, relanzando"),
+    _e("relaunching robot_state_publisher and move_group and arm_control",
+       "relanzando robot_state_publisher, move_group y arm_control"),
     _e("starting the micro-ROS agent", "arrancando el agente micro-ROS"),
-    _e("agent up, starting robot_state_publisher and move_group",
-       "agente en pie, arrancando robot_state_publisher y move_group"),
+    _e("agent up, starting robot_state_publisher, move_group and arm_control",
+       "agente en pie, arrancando robot_state_publisher, move_group y arm_control"),
     _e("the arm's session is open; waiting for arm_stack.sh to finish",
        "la sesion del brazo esta abierta; esperando a que termine arm_stack.sh"),
     _e("the micro-ROS agent is not up; its output is in {}",
@@ -706,6 +719,13 @@ ENTRIES = [
        "move_group sin levantar; su salida, en {}"),
     _e("robot_state_publisher and move_group not up; their output is in {}",
        "robot_state_publisher y move_group sin levantar; su salida, en {}"),
+    _e("arm_control not up; their output is in {}", "arm_control sin levantar; su salida, en {}"),
+    _e("robot_state_publisher and arm_control not up; their output is in {}",
+       "robot_state_publisher y arm_control sin levantar; su salida, en {}"),
+    _e("move_group and arm_control not up; their output is in {}",
+       "move_group y arm_control sin levantar; su salida, en {}"),
+    _e("robot_state_publisher and move_group and arm_control not up; their output is in {}",
+       "robot_state_publisher, move_group y arm_control sin levantar; su salida, en {}"),
     _e("no move_action; move_group's output is in {}",
        "sin move_action; la salida de move_group, en {}"),
     _e("the arm's session is open and /joint_states is not arriving; the agent's output "
@@ -939,6 +959,69 @@ ENTRIES = [
     _e("touch probe, no actuation", "palpador, sin actuacion"),
 
     # ----------------------------------------------------------------------
+    # arm_control
+    # ----------------------------------------------------------------------
+    _e("arm_control ready: trajectories go to {} at {} ms per sample",
+       "arm_control listo: las trayectorias van a {} a {} ms por muestra"),
+    _e("executing trajectory {}", "ejecutando la trayectoria {}"),
+    _e("trajectory refused: {}", "trayectoria rechazada: {}"),
+    _e("trajectory aborted: {}", "trayectoria abortada: {}"),
+    _e("trajectory cancelled at sample {} of {}",
+       "trayectoria cancelada en la muestra {} de {}"),
+    _e("trajectory cancelled before it started", "trayectoria cancelada antes de empezar"),
+    _e("cancelled at sample {} of {}", "cancelada en la muestra {} de {}"),
+    _e("cancelled before it started", "cancelada antes de empezar"),
+
+    # a goal that is not a motion of this arm
+    # una meta que no es un movimiento de este brazo
+    _e("the joints are {}, and this arm's are {}",
+       "las juntas son {}, y las de este brazo son {}"),
+    _e("the trajectory has no points", "la trayectoria no tiene puntos"),
+    _e("point {} has {} positions for {} joints",
+       "el punto {} tiene {} posiciones para {} juntas"),
+    _e("point {} has {} velocities for {} joints",
+       "el punto {} tiene {} velocidades para {} juntas"),
+    _e("the times do not grow at point {}", "los tiempos no crecen en el punto {}"),
+    _e("the trajectory holds a value that is not a number",
+       "la trayectoria tiene un valor que no es un numero"),
+    _e("the trajectory starts {} rad from where the arm is; the most allowed is {}",
+       "la trayectoria empieza a {} rad de donde esta el brazo; lo mas que se admite "
+       "es {}"),
+    _e("no /joint_states from the arm: where it is is unknown",
+       "sin /joint_states del brazo: no se sabe donde esta"),
+
+    # why a trajectory ended
+    # por que termino una trayectoria
+    _e("the arm's ring ran dry at sample {} of {}: the chunks did not arrive in time",
+       "el anillo del brazo se vacio en la muestra {} de {}: los paquetes no llegaron "
+       "a tiempo"),
+    _e("the arm's physical stop was pressed at sample {} of {}",
+       "se pulso el paro fisico del brazo en la muestra {} de {}"),
+    _e("the arm refused a chunk at sample {} of {}",
+       "el brazo rechazo un paquete en la muestra {} de {}"),
+    _e("the arm stopped at sample {} of {} on a stop this node did not send",
+       "el brazo paro en la muestra {} de {} por una parada que este nodo no mando"),
+    _e("the arm holds at sample {} of {} with error {}",
+       "el brazo se detuvo en la muestra {} de {} con el error {}"),
+    _e("the arm dropped the trajectory at sample {} of {}: it now reports trajectory {}",
+       "el brazo solto la trayectoria en la muestra {} de {}: ahora informa de la "
+       "trayectoria {}"),
+    _e("the arm's status went quiet for {} s at sample {} of {}",
+       "el estado del brazo callo {} s en la muestra {} de {}"),
+    _e("no status from the arm in {} s: is its session open?",
+       "sin estado del brazo en {} s: esta abierta su sesion?"),
+    _e("the arm did not stop the trajectory it held in {} s",
+       "el brazo no paro en {} s la trayectoria que tenia"),
+    _e("another trajectory is playing on the arm and does not stop",
+       "hay otra trayectoria en marcha en el brazo y no para"),
+    _e("preempted by a new trajectory at sample {} of {}",
+       "sustituida por una trayectoria nueva en la muestra {} de {}"),
+    _e("preempted by a new trajectory before it started",
+       "sustituida por una trayectoria nueva antes de empezar"),
+    _e("replaced by a newer trajectory before it started",
+       "sustituida por otra mas nueva antes de empezar"),
+
+    # ----------------------------------------------------------------------
     # barc_translator
     # ----------------------------------------------------------------------
     _e("barc_translator ready; {} entries, languages: {}",
@@ -975,7 +1058,7 @@ for _word in MACHINE_WORDS:
 # Los nodos que envian latido.
 BEATING_NODES = ("link_manager", "mode_manager", "motion_controller", "input_router",
                  "route_manager", "tool_manager", "gamepad_driver", "barc_gui",
-                 "barc_translator")
+                 "barc_translator", "arm_control")
 
 for _node in BEATING_NODES:
     # "link_manager: move_group closed, relaunching", the detail of the

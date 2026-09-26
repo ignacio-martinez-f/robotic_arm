@@ -38,8 +38,9 @@
 # None of this works for Gazebo or MoveIt: they come out of no package of this
 # repo. They carry patterns of their own, below. link_manager/processes.py
 # holds a copy of PATTERN_GZ_SERVER and PATTERN_MOVEIT to watch the SIM stack,
-# and of PATTERN_AGENT, PATTERN_REAL_RSP and PATTERN_REAL_MOVEIT to watch the
-# real arm's: if they change here, they change there.
+# and of PATTERN_AGENT, PATTERN_REAL_RSP, PATTERN_REAL_MOVEIT and
+# PATTERN_ARM_CONTROL to watch the real arm's: if they change here, they change
+# there.
 #
 # THE BRACKETS
 # A pattern written as 'launch_bar[c]' matches the process "launch_barc.sh"
@@ -73,9 +74,9 @@ PATTERN_GZ_SERVER="gz sim -s|gz sim server"
 PATTERN_GZ_WINDOW="gz sim -g|gz sim gui"
 
 # The real arm's stack, for the USB and WiFi ports: the micro-ROS agent (not
-# of this repo either) and, beside it, robot_state_publisher and move_group
-# from link_manager's real_stack.launch.py. arm_stack.sh raises and lowers it,
-# and stop.sh goes through `arm_stack.sh down`.
+# of this repo either) and, beside it, robot_state_publisher, move_group and
+# arm_control from link_manager's real_stack.launch.py. arm_stack.sh raises and
+# lowers it, and stop.sh goes through `arm_stack.sh down`.
 #
 # The agent goes by bare name: any agent is in the way of another on the same
 # device or UDP port, whoever started it. robot_state_publisher and move_group
@@ -83,11 +84,14 @@ PATTERN_GZ_WINDOW="gz sim -g|gz sim gui"
 # mark, `barc_stack:=real` (real_stack.launch.py says why), and the REAL
 # patterns ask for it. PATTERN_RSP is any robot_state_publisher, by its install
 # path: it is how arm_stack.sh finds one that is NOT the real stack's.
+# arm_control is a node of this repo that only this stack runs, so its install
+# path is enough, as is_up does for every node.
 PATTERN_AGENT='micro_ros_agen[t]'
 PATTERN_REAL_LAUNCH='real_stack\.launch\.p[y]'
 PATTERN_RSP='robot_state_publisher/robot_state_publishe[r]'
 PATTERN_REAL_RSP='robot_state_publisher/robot_state_publisher .*barc_stack:=rea[l]'
 PATTERN_REAL_MOVEIT='moveit_ros_move_group/move_group .*barc_stack:=rea[l]'
+PATTERN_ARM_CONTROL='/lib/arm_contro[l]/'
 
 # The two scripts link_manager runs in their own session (processes.py), which
 # keep working even if link_manager dies: restart_clock_nodes.sh relaunches

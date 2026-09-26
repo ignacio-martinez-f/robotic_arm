@@ -9,33 +9,32 @@
 #
 # The counterpart of sim_stack.sh. Where the simulator puts Gazebo, the real
 # arm puts the micro-ROS agent: the bridge between the arm's firmware
-# (XRCE-DDS, over a serial line or over UDP) and ROS 2. Beside it, the two
+# (XRCE-DDS, over a serial line or over UDP) and ROS 2. Beside it, the three
 # pieces of this side that are the same whatever the arm is reached through:
-# robot_state_publisher with the plain URDF and move_group, both on the wall
-# clock, from link_manager's real_stack.launch.py (its header says why each).
-#
-# There is no controller here: /arm_controller/follow_joint_trajectory is
-# served by whoever drives the real joints, beside the firmware. With this
-# stack up the arm is SEEN (its /joint_states arrive through the agent) and
-# move_group can plan; executing needs that server.
+# robot_state_publisher with the plain URDF, move_group, and arm_control, the
+# server of /arm_controller/follow_joint_trajectory that feeds the planned
+# trajectories to the firmware (the role of the controller inside Gazebo), all
+# on the wall clock, from link_manager's real_stack.launch.py (its header says
+# why each).
 #
 # WHAT EACH VERB PROMISES
 # up      Starts only the pieces that are not up. Run again after one died, it
-#         relaunches that one and leaves the rest alone; with the three up it
+#         relaunches that one and leaves the rest alone; with the four up it
 #         says "already up" and exits 0 without touching anything. It takes
 #         the stack as up when the agent is still alive AGENT_SETTLE s after
 #         starting (a device it cannot open, a port it cannot bind, and it is
-#         gone by then), robot_state_publisher is running and move_action has
-#         a SERVER. It does NOT wait for the arm: an agent with no session is
-#         a stack that is up and an arm that has not answered yet, and waiting
-#         for it (/joint_states) is the caller's business.
+#         gone by then), robot_state_publisher is running, and move_action and
+#         arm_controller/follow_joint_trajectory have a SERVER. It does NOT
+#         wait for the arm: an agent with no session is a stack that is up
+#         and an arm that has not answered yet, and waiting for it
+#         (/joint_states) is the caller's business.
 #         Exit codes, for a caller that is a program:
 #           0  up (or it already was)
 #           1  not up: the agent died on starting, or robot_state_publisher
-#              or move_action were not there in UP_MAX s. What was launched is
-#              left as it is, so the logs and the processes can tell what
-#              happened; bringing it down is `down`. Also a bad argument, or
-#              BARC's workspace not built.
+#              or one of the two actions was not there in UP_MAX s. What was
+#              launched is left as it is, so the logs and the processes can
+#              tell what happened; bringing it down is `down`. Also a bad
+#              argument, or BARC's workspace not built.
 #           2  usb: the device does not exist
 #           3  the micro-ROS agent is not built (MICROROS_WS in
 #              config/barc/paths.env)
@@ -47,7 +46,7 @@
 #              simulator's stack (Gazebo, or a robot_state_publisher or
 #              move_group without this stack's mark) is up
 #         Nothing is launched on 2 to 5.
-# down    TERM and then KILL on the agent and the two pieces, printing each
+# down    TERM and then KILL on the agent and the three pieces, printing each
 #         with its PID before bringing it down. Exits 1 if anything survives
 #         both. Any micro-ROS agent counts, whoever started it: two on one
 #         device or one UDP port fight over it.
@@ -63,15 +62,16 @@
 # AGENT_UDP_PORT from the same file.
 #
 # LOGS
-# The agent writes to LOG_AGENT (/tmp/arm_agent.log), robot_state_publisher
-# and move_group to LOG_NODES with every other node. Each `up` opens the agent
-# log with a header saying when and on what.
+# The agent writes to LOG_AGENT (/tmp/arm_agent.log), robot_state_publisher,
+# move_group and arm_control to LOG_NODES with every other node. Each `up`
+# opens the agent log with a header saying when and on what.
 #
 # REACH
 # The agent is killed by bare name, like stop.sh does: that reaches an agent of
 # another workspace too, which is why `down` lists every process with its PID
 # first. robot_state_publisher and move_group are only taken when they carry
-# this stack's mark.
+# this stack's mark; arm_control by its install path, which only this stack
+# runs.
 
 set -u
 
@@ -91,17 +91,19 @@ source "$CONFIG_DIR/paths.env"
 source "$CONFIG_DIR/link.env"
 
 # Every process of this stack, for listing and bringing down.
-ARM_STACK="$PATTERN_AGENT|$PATTERN_REAL_LAUNCH|$PATTERN_REAL_RSP|$PATTERN_REAL_MOVEIT"
+ARM_STACK="$PATTERN_AGENT|$PATTERN_REAL_LAUNCH|$PATTERN_REAL_RSP|$PATTERN_REAL_MOVEIT|$PATTERN_ARM_CONTROL"
 
 usage() {   # usage   -> prints the verbs
     echo "usage: $(basename "$0") up usb <device> | up wifi | down | status"
     echo ""
     echo "  up usb <device>  the micro-ROS agent on the serial device (a /dev/serial/by-id"
     echo "                   link is best), at the rate link.env gives its chip, plus"
-    echo "                   robot_state_publisher and move_group on the wall clock;"
-    echo "                   waits for move_action (up to ${UP_MAX} s)"
+    echo "                   robot_state_publisher, move_group and arm_control on the"
+    echo "                   wall clock; waits for move_action and the trajectory action"
+    echo "                   (up to ${UP_MAX} s)"
     echo "  up wifi          the same with the agent on UDP port $AGENT_UDP_PORT"
-    echo "  down             brings down the agent, robot_state_publisher and move_group"
+    echo "  down             brings down the agent, robot_state_publisher, move_group and"
+    echo "                   arm_control"
     echo "  status           says what is up, piece by piece"
     echo ""
     echo "Exit of up: 0 up, 1 not up, 2 no such device, 3 agent not built,"
@@ -268,7 +270,7 @@ warn_network() {   # warn_network   -> says so if this machine is not on ARM_NET
 
 
 stack_up() {   # stack_up usb <device> | wifi   -> exits 1 to 5 on failure
-    local transport=${1:-} device=${2:-} agent="" rsp="" move_group=""
+    local transport=${1:-} device=${2:-} agent="" rsp="" move_group="" control=""
     case "$transport" in
         usb)  [ -n "$device" ] || { usage; exit 1; } ;;
         wifi) [ -z "$device" ] || { usage; exit 1; } ;;
@@ -315,8 +317,9 @@ stack_up() {   # stack_up usb <device> | wifi   -> exits 1 to 5 on failure
     fi
     pgrep -f -- "$PATTERN_REAL_RSP" >/dev/null 2>&1 || rsp=1
     pgrep -f -- "$PATTERN_REAL_MOVEIT" >/dev/null 2>&1 || move_group=1
+    pgrep -f -- "$PATTERN_ARM_CONTROL" >/dev/null 2>&1 || control=1
 
-    if [ -z "$agent$rsp$move_group" ]; then
+    if [ -z "$agent$rsp$move_group$control" ]; then
         echo "   already up, left alone: the arm's stack ($transport)"
         return 0
     fi
@@ -328,14 +331,15 @@ stack_up() {   # stack_up usb <device> | wifi   -> exits 1 to 5 on failure
     else
         echo "   micro-ROS agent: already up, left alone"
     fi
-    if [ -n "$rsp$move_group" ]; then
-        # The launch file's two switches: only the missing pieces start.
-        local rsp_arg=false move_group_arg=false
+    if [ -n "$rsp$move_group$control" ]; then
+        # The launch file's three switches: only the missing pieces start.
+        local rsp_arg=false move_group_arg=false control_arg=false
         [ -n "$rsp" ] && rsp_arg=true
         [ -n "$move_group" ] && move_group_arg=true
-        echo "   starting on the wall clock:${rsp:+ robot_state_publisher}${move_group:+ move_group}"
+        [ -n "$control" ] && control_arg=true
+        echo "   starting on the wall clock:${rsp:+ robot_state_publisher}${move_group:+ move_group}${control:+ arm_control}"
         setsid ros2 launch link_manager real_stack.launch.py \
-            rsp:="$rsp_arg" move_group:="$move_group_arg" \
+            rsp:="$rsp_arg" move_group:="$move_group_arg" arm_control:="$control_arg" \
             >> "$LOG_NODES" 2>&1 < /dev/null &
     fi
 
@@ -344,13 +348,17 @@ stack_up() {   # stack_up usb <device> | wifi   -> exits 1 to 5 on failure
     # next `ros2` starts it clean. The deadline counts wall time, not sleeps.
     ros2 daemon stop >/dev/null 2>&1
     local since=$SECONDS
-    until pgrep -f -- "$PATTERN_REAL_RSP" >/dev/null 2>&1 && action_served move_action; do
+    until pgrep -f -- "$PATTERN_REAL_RSP" >/dev/null 2>&1 && action_served move_action &&
+          action_served arm_controller/follow_joint_trajectory; do
         sleep 1
         if [ $((SECONDS - since)) -ge "$UP_MAX" ]; then
-            if pgrep -f -- "$PATTERN_REAL_RSP" >/dev/null 2>&1; then
-                echo "   move_action had no server in $UP_MAX s. The log:"
-            else
+            if ! pgrep -f -- "$PATTERN_REAL_RSP" >/dev/null 2>&1; then
                 echo "   robot_state_publisher did not stay up in $UP_MAX s. The log:"
+            elif action_served move_action; then
+                echo "   arm_controller/follow_joint_trajectory (arm_control) had no" \
+                     "server in $UP_MAX s. The log:"
+            else
+                echo "   move_action had no server in $UP_MAX s. The log:"
             fi
             tail -20 "$LOG_NODES"
             exit 1
@@ -361,8 +369,9 @@ stack_up() {   # stack_up usb <device> | wifi   -> exits 1 to 5 on failure
         tail -5 "$LOG_AGENT"
         exit 1
     fi
-    echo "   the arm's stack up: agent, robot_state_publisher and move_action after" \
-         "$((SECONDS - since)) s; the arm's session is the firmware's to open"
+    echo "   the arm's stack up: agent, robot_state_publisher, move_action and" \
+         "arm_control after $((SECONDS - since)) s; the arm's session is the firmware's" \
+         "to open"
     return 0
 }
 
@@ -412,6 +421,7 @@ stack_status() {   # stack_status   -> prints each piece, the arm and the proces
     esac
     piece "$PATTERN_REAL_RSP" "robot_state_publisher (plain URDF, wall clock)"
     piece "$PATTERN_REAL_MOVEIT" "move_group (wall clock)"
+    piece "$PATTERN_ARM_CONTROL" "arm_control (the trajectory server, wall clock)"
     # The arm itself, only with an agent to bring it: without one, whatever
     # publishes /joint_states is not the arm.
     if [ -n "$line" ]; then

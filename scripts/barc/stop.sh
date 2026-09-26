@@ -47,9 +47,9 @@ source "$SCRIPT_DIR/nodes_common.sh"
 # The foreign processes that are not a port's stack. The simulator's (Gazebo,
 # MoveIt, robot_state_publisher, the bridge, RViz) is brought down by
 # sim_stack.sh and the real arm's (the micro-ROS agent, robot_state_publisher,
-# move_group) by arm_stack.sh, both at the end: each is a port's stack, and
-# bringing it down is its script's job also when the port is closed with the
-# rest of the system up.
+# move_group, arm_control) by arm_stack.sh, both at the end: each is a port's
+# stack, and bringing it down is its script's job also when the port is
+# closed with the rest of the system up.
 FOREIGN="joy_node"
 
 # The scripts that start nodes on their own, FIRST on every pass. They are not
@@ -136,7 +136,7 @@ ros2 daemon stop >/dev/null 2>&1
 # up is how things end up relaunched on top. link_manager too: one alive after
 # the stop is exactly the one that raises the stack again.
 LEFT=""
-for n in mode_manager link_manager motion_controller input_router route_manager tool_manager gamepad_driver barc_gui barc_translator system_watchdog; do
+for n in mode_manager link_manager motion_controller input_router route_manager tool_manager gamepad_driver barc_gui barc_translator system_watchdog arm_control; do
     is_up "$n" && LEFT="$LEFT $n"
 done
 pgrep -f -- "$PATTERN_CLOCK_HELPER" >/dev/null 2>&1 && LEFT="$LEFT restart_clock_nodes.sh"

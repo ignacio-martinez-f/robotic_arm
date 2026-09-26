@@ -7,9 +7,10 @@ Monorepo grouping the subprojects of the system.
 
 - `projects/`
   - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
-  - `barc/` — BARC, the program that drives the arm: its application layer and
-    the digital twin (Gazebo + MoveIt2) that is one of its ports.
-  - `arm_control/` — full arm control (future).
+  - `barc/` — BARC, the program that drives the arm: its application layer,
+    the digital twin (Gazebo + MoveIt2) that is one of its ports, and the real
+    arm's ports (USB and WiFi), with `arm_control` feeding the firmware the
+    trajectories MoveIt plans.
 - `scripts/` — launch scripts, one folder per project (`barc/`, `test_bench/`, …).
   Each folder is self-contained: it carries its own copy of the tools it needs
   (bootstrap, micro-ROS agent, firmware reset).

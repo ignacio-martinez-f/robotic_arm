@@ -21,7 +21,7 @@ def test_shipped_file():
     assert env.agent_address == "192.168.4.2"
     assert env.arm_network == "ArmNet"
     ch343 = env.serial_chips["1a86:55d3"]
-    assert (ch343.chip, ch343.baud, ch343.stty) == ("CH343", 115200, "-hupcl")
+    assert (ch343.chip, ch343.baud, ch343.stty) == ("CH343", 921600, "-hupcl")
     cp210x = env.serial_chips["10c4:ea60"]
     assert (cp210x.chip, cp210x.baud, cp210x.stty) == ("CP210x", 921600, "")
 

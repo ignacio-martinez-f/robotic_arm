@@ -2,12 +2,13 @@
 
 Where the simulator puts Gazebo, the real arm puts the micro-ROS agent: the
 bridge between the arm's firmware (XRCE-DDS, over a serial line or over UDP)
-and ROS 2. Beside it stand robot_state_publisher with the plain URDF and
-move_group, both on the wall clock. scripts/barc/arm_stack.sh raises, lowers
-and relaunches the three; USB and WiFi differ only in how the agent reaches
-the firmware and in what their second row lists, so each is a subclass of
-StackArm (stack_usb.py, stack_wifi.py) that says only that. The interface
-towards the node is stack_sim.py's, listed there.
+and ROS 2. Beside it stand robot_state_publisher with the plain URDF,
+move_group and arm_control (the trajectory server), all on the wall clock.
+scripts/barc/arm_stack.sh raises, lowers and relaunches the four; USB and
+WiFi differ only in how the agent reaches the firmware and in what their
+second row lists, so each is a subclass of StackArm (stack_usb.py,
+stack_wifi.py) that says only that. The interface towards the node is
+stack_sim.py's, listed there.
 
 WHAT IT OWNS
   The stack, through arm_stack.sh: `up usb <device>` or `up wifi`, `down`.
@@ -18,14 +19,14 @@ WHAT IT OWNS
   How the stack is judged:
     alive()    the agent on THIS port's transport, robot_state_publisher and
                move_group of the real stack (their mark, see
-               real_stack.launch.py). An agent on the other transport is the
-               other port's.
+               real_stack.launch.py) and arm_control. An agent on the other
+               transport is the other port's.
     check()    a dead agent is 'part': the firmware opens its session again by
                itself when the agent is back (it pings it), so the agent is
-               relaunched alone. robot_state_publisher or move_group dead is
-               'part' too. Never 'clock': the real arm has no /clock, and the
-               wall clock does not die with anything.
-    ready()    the three pieces up, move_action served, and FRESH
+               relaunched alone. robot_state_publisher, move_group or
+               arm_control dead is 'part' too. Never 'clock': the real arm
+               has no /clock, and the wall clock does not die with anything.
+    ready()    the four pieces up, move_action served, and FRESH
                /joint_states samples that arrived after the last start of the
                stack or of a piece of it (see below).
 
@@ -57,10 +58,10 @@ WHY WAITING FOR THE SESSION IS NOT A FAILURE
 
 WHY IT SAYS WHERE THE FAILURE IS WRITTEN
   What arm_stack.sh says goes to /tmp/arm_link_manager.log, the agent's own
-  output to /tmp/arm_agent.log, robot_state_publisher's and move_group's to
-  /tmp/arm_launch.log. why_failed() names the file that holds the reason:
-  the script's last line when it exited with an error, else the piece that
-  is missing and where that piece writes.
+  output to /tmp/arm_agent.log, robot_state_publisher's, move_group's and
+  arm_control's to /tmp/arm_launch.log. why_failed() names the file that
+  holds the reason: the script's last line when it exited with an error,
+  else the piece that is missing and where that piece writes.
 
 WHAT IT DOES NOT DO
   Reset the firmware. reset_p4.sh restarts it, and a firmware that restarts
@@ -190,10 +191,11 @@ class StackArm:
                    for line in processes.command_lines(processes.PATTERN_AGENT))
 
     def _missing_nodes(self):
-        """robot_state_publisher and move_group of the real stack that are not up."""
+        """The pieces of the real stack beside the agent that are not up."""
         return [name for name, pattern in (
             ("robot_state_publisher", processes.PATTERN_REAL_RSP),
-            ("move_group", processes.PATTERN_REAL_MOVEIT))
+            ("move_group", processes.PATTERN_REAL_MOVEIT),
+            ("arm_control", processes.PATTERN_ARM_CONTROL))
             if not processes.alive(pattern)]
 
     def alive(self):
@@ -222,7 +224,7 @@ class StackArm:
         if not self._agent_up():
             return "starting the micro-ROS agent"
         if self._missing_nodes() or not processes.move_action_visible(node):
-            return "agent up, starting robot_state_publisher and move_group"
+            return "agent up, starting robot_state_publisher, move_group and arm_control"
         if not self._fresh():
             return WAIT_SESSION
         # Everything is there as the node sees it, and arm_stack.sh up is

@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>arm_control</name>
+  <version>0.1.0</version>
+  <description>
+    The trajectory server of the real arm: serves
+    /arm_controller/follow_joint_trajectory on the USB and WiFi ports,
+    resamples each trajectory to a fixed period and feeds it in chunks to the
+    firmware's playback ring.
+  </description>
+  <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>arm_interfaces</exec_depend>
+  <exec_depend>barc_interfaces</exec_depend>
+  <exec_depend>barc</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-flake8</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

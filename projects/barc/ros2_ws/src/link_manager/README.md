@@ -115,11 +115,12 @@ still set, whatever came up left up.
 
 **Opening USB or WiFi**: `arm_stack.sh up usb <device>` or `arm_stack.sh up
 wifi` detached, which starts the micro-ROS agent on the serial device or on
-UDP, and `robot_state_publisher` and `move_group` on the wall clock. `detail`
-follows the stack as it comes: "starting the micro-ROS agent", "agent up,
-starting robot_state_publisher and move_group", and then "agent up, waiting
-for the arm's session" -- the agent is a server, and the session is the
-firmware's to open. The stack is ready when its three pieces are up,
+UDP, and `robot_state_publisher`, `move_group` and `arm_control` (the
+trajectory server) on the wall clock. `detail` follows the stack as it comes:
+"starting the micro-ROS agent", "agent up, starting robot_state_publisher,
+move_group and arm_control", and then "agent up, waiting for the arm's
+session" -- the agent is a server, and the session is the firmware's to open.
+The stack is ready when its four pieces are up,
 `move_action` is served and `/joint_states` samples arrive that came after
 this start (see "Why ready listens to /joint_states itself" in
 `stack_arm.py`); with `/link_ok` true it is `expect_restart`,
@@ -450,7 +451,7 @@ ESP-IDF project, `barc_link_mock`, with one build per transport:
 
 | Variant | Transport | Network |
 |---|---|---|
-| `usb` | micro-ROS serial on the board's USB-UART bridge (a CH343, `1a86:55d3`), 115200 baud; nothing else goes out on that line | none |
+| `usb` | micro-ROS serial on the board's USB-UART bridge (a CH343, `1a86:55d3`), 921600 baud; nothing else goes out on that line | none |
 | `wifi` | micro-ROS UDP to `192.168.4.2:8888` | the board is the access point `ArmNet` (192.168.4.1); it also restarts on a UDP packet to port 9999, the one `reset_p4.sh wifi` sends |
 
 What it publishes, as node `barc_link_mock`:

@@ -5,7 +5,8 @@ and for the real arm the micro-ROS agent and its robot_state_publisher and
 move_group -- and has to know whether they are still there. None of them is a
 node of this repo that could be asked over ROS, and asking over ROS is exactly
 what fails when the thing is hung. So they are looked at the way the scripts
-look at them: as processes, by their command line.
+look at them: as processes, by their command line; arm_control, the one node
+of this repo in a stack, with them.
 
 WHY
   - Everything is launched in its own session (start_new_session). A stack
@@ -28,7 +29,8 @@ WHY
 WHAT IT OWNS
   The process patterns, COPIES of scripts/barc/nodes_common.sh under the same
   names: PATTERN_GZ_SERVER and PATTERN_MOVEIT for the simulator,
-  PATTERN_AGENT, PATTERN_REAL_RSP and PATTERN_REAL_MOVEIT for the real arm.
+  PATTERN_AGENT, PATTERN_REAL_RSP, PATTERN_REAL_MOVEIT and PATTERN_ARM_CONTROL
+  for the real arm.
   Two copies of a string is one too many, but a single consumer on the Python
   side does not justify a shared module; if a second one appears, these move
   to `barc` and the bash file points there. Why "gz sim" carries its space is
@@ -79,11 +81,13 @@ QUOTE_END = "log:"
 # there.
 PATTERN_GZ_SERVER = "gz sim -s|gz sim server"
 PATTERN_MOVEIT = "moveit_ros_move_group/move_group"
-# The real arm's stack: any micro-ROS agent, and robot_state_publisher and
-# move_group with the real stack's mark (link_manager's real_stack.launch.py).
+# The real arm's stack: any micro-ROS agent, robot_state_publisher and
+# move_group with the real stack's mark (link_manager's real_stack.launch.py),
+# and arm_control by its install path.
 PATTERN_AGENT = "micro_ros_agent"
 PATTERN_REAL_RSP = "robot_state_publisher/robot_state_publisher .*barc_stack:=real"
 PATTERN_REAL_MOVEIT = "moveit_ros_move_group/move_group .*barc_stack:=real"
+PATTERN_ARM_CONTROL = "/lib/arm_control/"
 
 MOVE_ACTION_STATUS = "/move_action/_action/status"
 

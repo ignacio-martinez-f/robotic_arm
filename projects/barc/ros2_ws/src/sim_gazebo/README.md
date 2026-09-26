@@ -2,8 +2,9 @@
 
 Gazebo Harmonic simulation layer for the 6-DOF arm. Gazebo provides the physics
 used by the dynamic studies; this package is **exclusive to the simulator** — the
-real arm (`projects/arm_control`) reuses the shared `arm_description` model with
-its own encoder/ESP32 hardware layer and no physics engine.
+real arm (BARC's USB and WiFi ports) reuses the shared `arm_description` model
+with its firmware and `arm_control` in place of the physics engine and its
+controller.
 
 ## Contents
 - `urdf/arm.gazebo.xacro` — simulation assembly: includes the shared model from
