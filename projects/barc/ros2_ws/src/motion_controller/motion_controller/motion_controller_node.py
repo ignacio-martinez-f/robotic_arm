@@ -28,14 +28,25 @@ TWO PATHS ON PURPOSE
   action then happens with the arm still, which it has to be to close a gripper
   on something. Pilz plans the run together, so there is no lookahead here.
 
+MOVEIT PLANS, THIS NODE EXECUTES
+  Goals and runs are planned only, and the planned trajectory goes from here
+  to the controller. Two things need it. A pause partway through a run has to
+  know how far along the plan the arm got, which only whoever holds the plan
+  can tell (see resume.py). And when the controller gives up on a trajectory
+  its reason travels in the result -- the arm's ring ran dry, its status went
+  quiet -- which through move_group arrives as a bare "control failed".
+
 WHAT IT OWNS
   * the arm: _claim()/_release() decide which one request runs
   * the stop order: a hold goal to the trajectory controller; the deceleration
     ramp belongs to the driver (the firmware on the real arm)
+  * the pause: hold where the arm is, and play replans the rest along the
+    same path
 
 READS
   * /system_state        latched; no permission flag, no motion
-  * /joint_states        the seed of every IK request and every step
+  * /joint_states        the seed of a goal's IK, of a route's first point
+                         and of every step
   * /jog_step            increments from input_router
   * /robot_description   latched; the joint axes and limits the jog maths use
   * TF                   the live TCP pose and the joint frames
@@ -52,8 +63,10 @@ PUBLISHES
   * /node_heartbeat      for system_watchdog
 
 CALLS
-  * /move_action, /sequence_move_group, /compute_ik   MoveIt
-  * the controller_action parameter                   FollowJointTrajectory
+  * /move_action, /sequence_move_group   MoveIt, planning only
+  * /compute_ik, /compute_fk             MoveIt
+  * the controller_action parameter      FollowJointTrajectory: every planned
+                                         trajectory, the jog steps and the hold
   * route_manager/load_route, tool_manager/command    relative names
 
 WHAT IT DOES NOT DO
@@ -87,14 +100,15 @@ from rclpy.duration import Duration as RclDuration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
-from builtin_interfaces.msg import Duration
+from action_msgs.msg import GoalStatus
+from builtin_interfaces.msg import Duration, Time
 from control_msgs.action import FollowJointTrajectory
 from geometry_msgs.msg import Pose, PoseStamped
 from moveit_msgs.action import MoveGroup, MoveGroupSequence
 from moveit_msgs.msg import MotionSequenceItem, MotionSequenceRequest
 from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
                              PositionConstraint, RobotState)
-from moveit_msgs.srv import GetPositionIK
+from moveit_msgs.srv import GetPositionFK, GetPositionIK
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener, TransformException
@@ -111,6 +125,8 @@ from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
                                 SystemState, Waypoint)
 from barc_interfaces.srv import LoadRoute, SetPlayback, ToolCommand
 
+from motion_controller import resume
+
 # How long a server may be missing from the graph, or silent after a stop,
 # before the request waiting on it is given up [s]. Wall time: it measures the
 # graph, and a paused Gazebo must not freeze it. Long enough that a discovery
@@ -123,6 +139,29 @@ SERVER_TIMEOUT = 2.0
 # refusal that does not reach the log is a press that did nothing for no
 # reason anyone can see.
 JOG_NOTICE_INTERVAL = 2.0
+
+# THE ARM AT REST AFTER A HOLD: no joint moving more than SETTLE_TOL [rad] for
+# SETTLE_WINDOW [s], waited for at most SETTLE_TIMEOUT [s]. A pause is worked
+# out from where the arm ends up, not from where it was when the pause was
+# asked for: the real arm brakes along its path for a while after the order,
+# and a plan made while it still moves starts from the wrong place. Wall
+# time, like SERVER_TIMEOUT.
+SETTLE_TOL = 5e-4
+SETTLE_WINDOW = 0.2
+SETTLE_TIMEOUT = 3.0
+
+# How far before the pause, along the plan, the arm may be found to have
+# stopped [s]. The order goes out when the pause is asked for and the arm
+# stops at or after that point; the margin covers the goal starting later on
+# the controller than it was accepted here.
+PAUSE_LOOKBACK = 1.0
+
+# How much further than its blend radius the TCP may pass from a move's
+# destination for the pass to count, when the destination is looked for by
+# where the tool is [m]. A corner blended by Pilz is cut inside a sphere of
+# that radius about the point and never leaves it by more than the planner's
+# own tolerance; a pass further out is the trajectory going somewhere else.
+TCP_NEAR = 0.005
 
 
 class ServerLost(Exception):
@@ -389,11 +428,27 @@ class MotionController(Node):
 
         self._move_client = ActionClient(self, MoveGroup, "/move_action",
                                          callback_group=cb)
+        self._controller_action = g("controller_action").value
         self._traj_client = ActionClient(self, FollowJointTrajectory,
-                                         g("controller_action").value,
+                                         self._controller_action,
                                          callback_group=cb)
         self._ik_client = self.create_client(GetPositionIK, "/compute_ik",
                                              callback_group=cb)
+        # The TCP of a destination given in joints: where an arc began, when
+        # one paused partway has to go on along its circle.
+        self._fk_client = self.create_client(GetPositionFK, "/compute_fk",
+                                             callback_group=cb)
+
+        # THE TRAJECTORY ON THE CONTROLLER, for the pause. True while one sent
+        # from here executes: a pause then holds the arm where it is, while
+        # during planning or a tool action it waits for the end of that. When
+        # it started and when the pause was asked for, node clock, tell where
+        # along the plan to look for the arm. And every hold sent is counted,
+        # so a jog step ended by one is not reported as a failure.
+        self._executing = False
+        self._exec_t0 = None
+        self._pause_t = None
+        self._holds = 0
 
         self._seq_client = ActionClient(self, MoveGroupSequence,
                                         "/sequence_move_group", callback_group=cb)
@@ -581,8 +636,8 @@ class MotionController(Node):
         """Resolve the target, plan and move, and say how it ended.
 
         The target becomes joint values first, so an unreachable one ends here
-        as ENDED_UNREACHABLE before anything is planned. A pause cancels the
-        trajectory and play replans from where the arm stopped.
+        as ENDED_UNREACHABLE before anything is planned. A pause holds the arm
+        where it is and play replans from where it stopped.
         """
         req = handle.request
         result = MoveToPosition.Result()
@@ -604,9 +659,8 @@ class MotionController(Node):
             fb.phase = MoveToPosition.Feedback.PHASE_PLANNING
             handle.publish_feedback(fb)
 
-            # A goal has no segment boundary to pause at, so pausing one cancels
-            # the trajectory and holds where the arm stopped; play replans from
-            # there to the same target. That is why this is a loop rather than a
+            # Pausing a goal holds the arm where it is; play replans from there
+            # to the same target. That is why this is a loop rather than a
             # single call, and why resuming is a fresh plan and not a resumed
             # one: the arm is not where the original plan assumed.
             while True:
@@ -621,6 +675,7 @@ class MotionController(Node):
                     # cancelled it, and retrying would fight them.
                     ok, code, detail = False, MoveToPosition.Result.ERROR_CANCELLED, "cancelled"
                     break
+                self._wait_still()
                 self._log(EventLog.LEVEL_INFO, "paused; play replans from here")
                 self._pb_paused.wait()
                 if self._pb_stop:
@@ -752,10 +807,17 @@ class MotionController(Node):
         # Curvilinear systems are frozen: carrying three through every layer triples each change.
         return None
 
-    async def _solve_ik(self, pose_stamped: PoseStamped, timeout=1.0):
+    async def _solve_ik(self, pose_stamped: PoseStamped, timeout=1.0, seed=None):
+        """Joint values for a pose, or None.
+
+        The search starts from `seed`, where the arm is if none is given, and
+        answers with the solution it finds near it: of the postures that
+        reach the same pose, the one the seed is in.
+        """
         if not self._ik_client.wait_for_service(timeout_sec=2.0):
             return None
-        seed = self._current_positions()
+        if seed is None:
+            seed = self._current_positions()
         if seed is None:
             return None
 
@@ -833,16 +895,16 @@ class MotionController(Node):
                 return self._joint_names[i + 1]
         return None
 
-    def _arc_constraint(self, midpoint):
-        """The interim point, in the form Pilz expects it.
+    def _arc_constraint(self, midpoint, kind="interim"):
+        """The interim point, or the centre, in the form Pilz expects it.
 
         It does not travel as a field of its own but inside `path_constraints`,
-        with the name "interim" saying it is a point passed through and not the
-        centre. That is the only way to give it, and without it a CIRC is
-        refused.
+        with the name saying which of the two it is: "interim" a point passed
+        through, "center" the centre of the circle. That is the only way to
+        give it, and without it a CIRC is refused.
         """
         c = Constraints()
-        c.name = "interim"
+        c.name = kind
         pc = PositionConstraint()
         pc.header.frame_id = self._base
         pc.link_name = self._tip
@@ -857,11 +919,11 @@ class MotionController(Node):
         return c
 
     async def _plan_and_move(self, req, targets):
-        """Plan to the joint targets with move_group and execute.
+        """Plan to the joint targets with move_group, and execute the plan.
 
-        Returns (ok, error_code, detail). detail is "preempted" when the goal
-        was cancelled from here, so the caller can tell a pause from a stop;
-        otherwise it is the sentence the operator reads.
+        Returns (ok, error_code, detail). detail is "preempted" when a pause or
+        a stop from here ended it, so the caller can tell which; otherwise it
+        is the sentence the operator reads.
         """
         if not self._move_client.wait_for_server(timeout_sec=3.0):
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group not available"
@@ -894,7 +956,9 @@ class MotionController(Node):
             goal.request.planner_id = (
                 "LIN" if req.path_type == MoveToPosition.Goal.PATH_LIN else "CIRC")
 
-        goal.planning_options.plan_only = False
+        # Planned only: the trajectory is executed from here (see the module
+        # docstring).
+        goal.planning_options.plan_only = True
 
         ready = self._same_server("/move_action", self._move_client)
         try:
@@ -905,9 +969,7 @@ class MotionController(Node):
         if not handle.accepted:
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group rejected the goal"
 
-        # Kept where pause and stop can reach it. Without this they could only
-        # take effect once the trajectory ended, which for a single goal means
-        # "stop when you arrive" and is not a stop at all.
+        # Kept where pause and stop can reach it while planning.
         self._inflight = handle
         try:
             res = await self._await_server(handle.get_result_async(), ready, "move_group")
@@ -917,7 +979,15 @@ class MotionController(Node):
             self._inflight = None
         val = res.result.error_code.val
         if val == MoveItErrorCodes.SUCCESS:
-            return True, MoveToPosition.Result.ERROR_NONE, "goal reached"
+            if self._pb_stop or not self._pb_paused.is_set():
+                # Asked for while planning: nothing has moved yet.
+                return False, MoveToPosition.Result.ERROR_CANCELLED, "preempted"
+            outcome, text = await self._execute(res.result.planned_trajectory.joint_trajectory)
+            if outcome == "done":
+                return True, MoveToPosition.Result.ERROR_NONE, "goal reached"
+            if outcome == "preempted":
+                return False, MoveToPosition.Result.ERROR_CANCELLED, "preempted"
+            return False, MoveToPosition.Result.ERROR_EXECUTION_FAILED, text
         if val == MoveItErrorCodes.PREEMPTED:
             # Cancelled by us. The caller decides whether that was a pause to
             # replan from or a stop to give up on.
@@ -1015,6 +1085,7 @@ class MotionController(Node):
             self._pb_route = req.route_name
             self._pb_total = sum(1 for s in steps if s.kind == RouteStep.KIND_MOVE)
             self._pb_laps = 0
+            self._pb_index = 0
             self._set_playback(PlaybackState.STATE_PLAYING)
 
             laps = 0
@@ -1030,6 +1101,13 @@ class MotionController(Node):
                         if st is not None and st.estop_latched
                         else ExecuteRoute.Result.ERROR_CANCELLED if self._pb_stop
                         else ExecuteRoute.Result.ERROR_EXECUTION_FAILED)
+                    # SAID OUT LOUD, like a goal that fails: the action result
+                    # is read by nobody, and a route that ends halfway with no
+                    # line reads as a route that finished. A stop or an estop
+                    # already has its own.
+                    if result.error_code == ExecuteRoute.Result.ERROR_EXECUTION_FAILED:
+                        self._log(EventLog.LEVEL_WARN,
+                                  f"route '{req.route_name}' failed: {msg}")
                     handle.abort()
                     return result
                 laps += 1
@@ -1082,9 +1160,19 @@ class MotionController(Node):
         move" or "do not turn". The missing half comes from the PREVIOUS point
         rather than from the planner, so the same file flies the same way twice;
         letting the planner choose could reach a point with the tool rolled
-        differently on another run."""
+        differently on another run.
+
+        THE IK OF EACH POINT STARTS FROM THE JOINTS OF THE MOVE BEFORE IT, the
+        first one's from where the arm is. The same pose is reached with the
+        wrist one way round or the other, and a straight move or an arc keeps
+        the posture it starts in all along its path. Solved from anywhere
+        else, a point may come out in the other posture: the plan gets there
+        in the one it started in all the same, but the joint values kept for
+        the point are not the ones the trajectory passes, and a pause could
+        not tell whether it was behind."""
         resolved = {}
         bad = []
+        prev = None                      # the joints of the move before
 
         pose = self._tcp_pose()          # where the arm is, for the first point
         if pose is None:
@@ -1103,6 +1191,7 @@ class MotionController(Node):
                     bad.append(f"'{label}': wrong number of joint values")
                     continue
                 resolved[i] = list(w.joint_positions)
+                prev = resolved[i]
                 # A taught point moves the arm somewhere this loop cannot know
                 # without forward kinematics, so inheritance restarts from the
                 # next pose the route states explicitly.
@@ -1125,11 +1214,12 @@ class MotionController(Node):
             target.pose.orientation.z = qz
             target.pose.orientation.w = qw
 
-            joints = await self._solve_ik(target)
+            joints = await self._solve_ik(target, seed=prev)
             if joints is None:
                 bad.append(f"'{label}': no IK solution")
                 continue
             resolved[i] = joints
+            prev = joints
             cur_pos, cur_rot = pos, rot
 
         return resolved, bad
@@ -1163,13 +1253,18 @@ class MotionController(Node):
 
     async def _run_once(self, handle, steps, resolved, req):
         done = 0
+        # Every lap heads for its first point again, and so does a route
+        # started after another one: the index is the point being travelled
+        # to, not the last one reached.
+        self._pb_index = 0
+        self._publish_playback()
         for kind, idx in self._segments(steps):
             if self._pb_stop or handle.is_cancel_requested:
                 return False, "stopped", done
 
-            # Pausing holds BETWEEN segments, not mid-trajectory: interrupting a
-            # planned motion would leave the arm somewhere the plan never
-            # described.
+            # A pause asked for during a tool action, or at the very end of a
+            # run, holds here, before the next one starts. One during a run
+            # holds inside it (_do_segment).
             self._pb_paused.wait()
 
             if self._permitted("route"):
@@ -1182,7 +1277,7 @@ class MotionController(Node):
                     return False, msg, done
                 continue
 
-            ok, msg = await self._do_segment(steps, resolved, idx, req)
+            ok, msg = await self._do_segment(steps, resolved, idx, req, done)
             if not ok:
                 return False, msg, done
             done += len(idx)
@@ -1192,14 +1287,79 @@ class MotionController(Node):
 
         return True, "", done
 
-    async def _do_segment(self, steps, resolved, idx, req):
+    async def _do_segment(self, steps, resolved, idx, req, done):
         """Fly one run of consecutive moves as a single Pilz sequence.
 
         Returns (ok, message). Each item takes its own planner (PTP, LIN,
-        CIRC) and speed, and blends into the next one except the last.
+        CIRC) and speed, and blends into the next one except the last. `done`
+        is how many points of the lap came before the run, for the index of
+        the playback.
+
+        A PAUSE HOLDS WHERE THE ARM IS, partway through the run. The plan is
+        this node's, so it can say how far along it the arm got: the first
+        move whose destination the trajectory had not passed is the point
+        being travelled to. Play plans the rest from where the arm is: that
+        move with its own type to its own destination -- a straight move on
+        the same line, an arc on the same circle, asked for by its centre --
+        and the ones after it blended as they were planned. Pausing again
+        does the same on the new plan; how many moves are behind adds up in
+        `first`.
+        """
+        # Where the first move starts: the beginning of its arc, if it is one.
+        start = self._tcp_position()
+        first, lead = 0, None
+        while True:
+            ok, msg, traj = await self._plan_run(steps, resolved, idx[first:], req, lead)
+            if not ok:
+                return False, msg
+            if self._pb_stop:
+                return False, "stopped"
+            if not self._pb_paused.is_set():
+                # Paused while planning: nothing moved, so the same plan is
+                # made again on play, from the same place.
+                self._pb_paused.wait()
+                if self._pb_stop:
+                    return False, "stopped"
+                continue
+
+            outcome, text = await self._execute(traj)
+            if outcome == "done":
+                return True, ""
+            if self._pb_stop:
+                return False, "stopped"
+            if outcome == "failed":
+                return False, text
+
+            here = self._wait_still()
+            passed = await self._moves_passed(
+                traj, [resolved[i] for i in idx[first:]],
+                [float(steps[i].blend_radius) for i in idx[first:]], here)
+            if passed is None:
+                return False, "could not tell where the run paused"
+            first += passed
+            self._pb_index = done + first
+            self._publish_playback()
+            self._log(EventLog.LEVEL_INFO, "paused; play replans from here")
+            self._pb_paused.wait()
+            if self._pb_stop:
+                return False, "stopped"
+            if self._permitted("route"):
+                return False, "authority withdrawn mid-route"
+            if first >= len(idx):
+                return True, ""
+            lead, msg = await self._resume_lead(steps, resolved, idx, first, start)
+            if lead is None:
+                return False, msg
+
+    async def _plan_run(self, steps, resolved, idx, req, lead=None):
+        """Plan the moves `idx` as one blended sequence, from where the arm is.
+
+        Returns (ok, message, trajectory). `lead`, for a run going on after a
+        pause, changes its first move: the largest blend it may take, and for
+        an arc how to keep to its circle (see _resume_lead).
         """
         if not self._seq_client.wait_for_server(timeout_sec=3.0):
-            return False, "/sequence_move_group is not available"
+            return False, "/sequence_move_group is not available", None
 
         seq = MotionSequenceRequest()
         for n, i in enumerate(idx):
@@ -1228,40 +1388,277 @@ class MotionController(Node):
             item.req.goal_constraints = [c]
 
             # AND THE INTERIM POINT, if the leg is an arc: Pilz refuses a CIRC
-            # that does not say where it passes.
+            # that does not say where it passes. Or its centre, going on after
+            # a pause.
             if s.motion_type == RouteStep.MOTION_CIRC:
-                item.req.path_constraints = self._arc_constraint(
-                    [s.aux_position.x, s.aux_position.y, s.aux_position.z])
+                if n == 0 and lead is not None and lead.get("arc") is not None:
+                    kind, point = lead["arc"]
+                    item.req.path_constraints = self._arc_constraint(point, kind)
+                else:
+                    item.req.path_constraints = self._arc_constraint(
+                        [s.aux_position.x, s.aux_position.y, s.aux_position.z])
 
             # The LAST item of a sequence must not blend: there is no following
             # motion to blend into, and Pilz rejects the sequence if it does.
-            item.blend_radius = 0.0 if n == len(idx) - 1 else float(s.blend_radius)
+            # Nor may a blend take more than what is left of a move cut short;
+            # what is left of it under a millimetre is no blend at all.
+            radius = 0.0 if n == len(idx) - 1 else float(s.blend_radius)
+            if n == 0 and lead is not None:
+                radius = min(radius, lead["blend"])
+                if radius < 0.001:
+                    radius = 0.0
+            item.blend_radius = radius
             seq.items.append(item)
 
         goal = MoveGroupSequence.Goal()
         goal.request = seq
+        # Planned only: the trajectory is executed from here (see the module
+        # docstring).
+        goal.planning_options.plan_only = True
         ready = self._same_server("/sequence_move_group", self._seq_client)
         try:
             gh = await self._await_server(
                 self._seq_client.send_goal_async(goal), ready, "move_group")
         except ServerLost as exc:
-            return False, str(exc)
+            return False, str(exc), None
         if not gh.accepted:
-            return False, "sequence rejected by move_group"
+            return False, "sequence rejected by move_group", None
 
         self._inflight = gh
         try:
             res = await self._await_server(gh.get_result_async(), ready, "move_group")
         except ServerLost as exc:
-            return False, str(exc)
+            return False, str(exc), None
         finally:
             self._inflight = None
         val = res.result.response.error_code.val
         if val == MoveItErrorCodes.PREEMPTED:
-            return False, "stopped"
+            return False, "stopped", None
         if val != MoveItErrorCodes.SUCCESS:
-            return False, f"segment failed ({val})"
-        return True, ""
+            return False, f"segment failed ({val})", None
+        parts = [t.joint_trajectory for t in res.result.response.planned_trajectories
+                 if t.joint_trajectory.points]
+        if not parts:
+            return False, "move_group planned no trajectory", None
+        return True, "", self._joined(parts)
+
+    @staticmethod
+    def _joined(parts):
+        """One trajectory out of the pieces Pilz returns, end after end.
+
+        A sequence in one planning group comes back as one piece; this only
+        makes sure the executor never sees more than one. Each piece starts
+        where the previous one ended, so that first point is left out.
+        """
+        out = JointTrajectory()
+        out.joint_names = list(parts[0].joint_names)
+        offset = 0.0
+        for part in parts:
+            end = offset
+            for j, p in enumerate(part.points):
+                if out.points and j == 0:
+                    continue
+                t = offset + p.time_from_start.sec + p.time_from_start.nanosec * 1e-9
+                q = JointTrajectoryPoint()
+                q.positions = list(p.positions)
+                q.velocities = list(p.velocities)
+                q.accelerations = list(p.accelerations)
+                q.time_from_start = Duration(sec=int(t), nanosec=int((t % 1) * 1e9))
+                out.points.append(q)
+                end = t
+            offset = end
+        return out
+
+    async def _moves_passed(self, traj, destinations, radii, here):
+        """How many of the run's moves the arm got past before it stopped.
+
+        Returns that number, or None when the plan does not tell. Where it
+        stopped along the plan is looked for from a little before the time
+        the pause was asked for (PAUSE_LOOKBACK): a run may pass the same
+        place twice, and the pass that counts is the one it was on. A move
+        whose destination is within reach of where the arm rests counts as
+        done too: going on to it would be a move of nothing, which the
+        planner refuses.
+
+        Where each destination is passed is looked for in joint space, and by
+        where the tool is (TCP_NEAR beyond each blend radius, `radii`) if the
+        plan does not come near one of them: the plan may reach a point in
+        another posture than the one its joint values were written in.
+        """
+        points = [list(p.positions) for p in traj.points]
+        times = [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9
+                 for p in traj.points]
+        hint = 0.0
+        if self._exec_t0 is not None and self._pause_t is not None:
+            hint = (self._pause_t - self._exec_t0).nanoseconds / 1e9
+        begin = next((i for i, t in enumerate(times) if t >= hint - PAUSE_LOOKBACK), 0)
+        stop = resume.first_pass(points, here, begin)
+        by = "joints"
+        try:
+            dest = resume.destination_indices(points, destinations)
+        except resume.NotPassed:
+            by = "TCP"
+            dest = await self._tcp_destination_indices(points, destinations, radii)
+            if dest is None:
+                return None
+        passed = resume.next_unreached(dest, stop)
+        while passed < len(destinations) and max(
+                abs(a - b) for a, b in zip(destinations[passed], here)) < 1e-3:
+            passed += 1
+        self.get_logger().info(
+            f"paused at sample {stop} of {len(points)} ({times[stop]:.2f} s into the "
+            f"plan, asked at {hint:.2f} s): {passed} of {len(destinations)} moves behind "
+            f"(destinations by {by})")
+        return passed
+
+    async def _tcp_destination_indices(self, points, destinations, radii):
+        """Where the plan passes each destination by the TCP; None if it does not tell.
+
+        Both postures of a pose have the same TCP, so this finds a destination
+        whatever posture its joint values are in. It costs a /compute_fk call
+        per sample, which is why it is only the fallback.
+        """
+        tcp = []
+        for q in list(points) + list(destinations):
+            p = await self._fk_position(q)
+            if p is None:
+                self.get_logger().warning("no answer from /compute_fk for the paused plan")
+                return None
+            tcp.append(p)
+        near = [r + TCP_NEAR for r in radii]
+        try:
+            return resume.destination_indices(tcp[:len(points)], tcp[len(points):], near)
+        except resume.NotPassed as exc:
+            self.get_logger().warning(f"paused plan, by the TCP: {exc}")
+            return None
+
+    async def _resume_lead(self, steps, resolved, idx, first, start):
+        """What the first move left needs to keep to its path from here.
+
+        Returns (lead, message): the lead for _plan_run, or None and why not.
+        A straight move keeps its line on its own, going from a point of it to
+        the same destination; an arc gets the centre of its circle, worked
+        out from the three points it was asked with (resume.resume_arc). The
+        blend it may take is kept below half of what is left of it.
+        """
+        s = steps[idx[first]]
+        name = s.point.name or f"step {idx[first]}"
+        here = self._tcp_position()
+        goal = await self._fk_position(resolved[idx[first]])
+        if here is None:
+            return None, "no TF for the arm's current pose"
+        if goal is None:
+            return None, f"could not resume the move to '{name}': no answer from /compute_fk"
+        lead = {"blend": 0.5 * float(np.linalg.norm(goal - here)), "arc": None}
+        if s.motion_type != RouteStep.MOTION_CIRC:
+            return lead, ""
+        arc_start = (start if first == 0
+                     else await self._fk_position(resolved[idx[first - 1]]))
+        if arc_start is None:
+            return None, f"could not resume the move to '{name}': no answer from /compute_fk"
+        via = [s.aux_position.x, s.aux_position.y, s.aux_position.z]
+        try:
+            kind, point, left = resume.resume_arc(arc_start, via, goal, here)
+        except ValueError as exc:
+            return None, f"could not resume the arc to '{name}': {exc}"
+        self.get_logger().info(
+            f"arc to '{name}' goes on by its {kind} ({point[0]:.4f}, {point[1]:.4f}, "
+            f"{point[2]:.4f}), {math.degrees(left):.1f} degrees left")
+        lead["arc"] = (kind, point)
+        return lead, ""
+
+    async def _fk_position(self, joints):
+        """The TCP position for these joint values, base frame; None without an answer."""
+        if not self._fk_client.wait_for_service(timeout_sec=2.0):
+            return None
+        req = GetPositionFK.Request()
+        req.header.frame_id = self._base
+        req.fk_link_names = [self._tip]
+        req.robot_state.joint_state.name = list(self._joint_names)
+        req.robot_state.joint_state.position = [float(v) for v in joints]
+        res = await self._fk_client.call_async(req)
+        if (res is None or res.error_code.val != MoveItErrorCodes.SUCCESS
+                or not res.pose_stamped):
+            return None
+        p = res.pose_stamped[0].pose.position
+        return np.array([p.x, p.y, p.z])
+
+    def _tcp_position(self):
+        pose = self._tcp_pose()
+        if pose is None:
+            return None
+        return np.array([pose.position.x, pose.position.y, pose.position.z])
+
+    def _wait_still(self):
+        """Wait for the arm to come to rest; its joint positions then.
+
+        See SETTLE_TOL. Polled like the jog: the executor completes the
+        joint_states callbacks on its other threads meanwhile.
+        """
+        ref = self._current_positions()
+        since = end = time.monotonic()
+        end += SETTLE_TIMEOUT
+        while time.monotonic() < end:
+            time.sleep(0.02)
+            cur = self._current_positions()
+            if cur is None:
+                continue
+            if ref is None or max(abs(a - b) for a, b in zip(cur, ref)) > SETTLE_TOL:
+                ref, since = cur, time.monotonic()
+            elif time.monotonic() - since >= SETTLE_WINDOW:
+                break
+        return self._current_positions() or ref
+
+    async def _execute(self, traj):
+        """Hand a planned trajectory to the controller and wait for its end.
+
+        Returns (outcome, text): "done"; "preempted" when a pause, a stop or
+        an estop from here ended it; "failed" with the sentence the operator
+        reads, which carries the controller's own reason when it gave one.
+        """
+        if not self._traj_client.wait_for_server(timeout_sec=3.0):
+            return "failed", "arm_controller not available"
+        # From now: a stamp from the planner's clock could be the wall clock
+        # against a controller on simulated time.
+        traj.header.stamp = Time()
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory = traj
+        ready = self._same_server(self._controller_action, self._traj_client)
+        try:
+            gh = await self._await_server(
+                self._traj_client.send_goal_async(goal), ready, "arm_controller")
+        except ServerLost as exc:
+            return "failed", str(exc)
+        if not gh.accepted:
+            return "failed", "arm_controller refused the trajectory"
+
+        self._inflight = gh
+        self._exec_t0 = self.get_clock().now()
+        self._executing = True
+        # A pause or a stop that came while the goal was on its way found
+        # nothing executing to hold: it is acted on now.
+        if self._pb_stop or not self._pb_paused.is_set():
+            self._interrupt()
+        try:
+            res = await self._await_server(gh.get_result_async(), ready, "arm_controller")
+        except ServerLost as exc:
+            return "failed", str(exc)
+        finally:
+            self._executing = False
+            self._inflight = None
+        if (res.status == GoalStatus.STATUS_SUCCEEDED
+                and res.result.error_code == FollowJointTrajectory.Result.SUCCESSFUL):
+            return "done", ""
+        if self._pb_stop or not self._pb_paused.is_set():
+            return "preempted", ""
+        return "failed", self._controller_failure(res.result)
+
+    @staticmethod
+    def _controller_failure(result):
+        """The sentence for a trajectory the controller gave up on, its reason inside."""
+        if result.error_string:
+            return f"arm_controller aborted the trajectory: {result.error_string}"
+        return f"arm_controller aborted the trajectory ({result.error_code})"
 
     async def _do_tool(self, step):
         if not self._tool_client.wait_for_service(timeout_sec=3.0):
@@ -1306,18 +1703,20 @@ class MotionController(Node):
             return res
 
         if req.command == SetPlayback.Request.CMD_PAUSE:
+            self._pause_t = self.get_clock().now()
             self._pb_paused.clear()
             if route:
-                # A route holds at the end of the segment in flight. Pilz plans
-                # a blended run as ONE motion and reports no progress inside it,
-                # so stopping partway through could not be resumed correctly:
-                # nothing says which of its points are done. The real arm has no
-                # such limit -- the firmware knows where it is in its own table
-                # -- so this is the planner's constraint, not the arm's.
+                # A route holds where the arm is if a trajectory is executing,
+                # and play replans the rest of the run along the same path
+                # (_do_segment). During planning or a tool action nothing is
+                # moving: it holds when that ends, before the next motion.
+                # Interrupting those would only cut short work that has to be
+                # done again.
                 self._set_playback(PlaybackState.STATE_PAUSED)
+                if self._executing:
+                    self._interrupt()
             else:
-                # A goal has no point along the way to hold at, so it holds
-                # where it is and play replans from there.
+                # A goal holds where it is and play replans from there.
                 self._interrupt()
             res.success, res.message = True, "paused"
         elif req.command == SetPlayback.Request.CMD_PLAY:
@@ -1360,11 +1759,11 @@ class MotionController(Node):
         holds the programmed path exactly instead of braking off it.
 
         The ramp is not built here. A ramp computed in this node extrapolates
-        the current joint velocities and therefore leaves the path, so a pause
-        would need a replan to resume, while the real arm resumes by letting
-        its clock run again. It would be code that only ever runs in the
-        simulator, in the node whose whole purpose is to behave the same in
-        both.
+        the current joint velocities and therefore leaves the path: a paused
+        arm would come to rest off the line or the circle it was on, and the
+        rest of it could not be flown from there. It would also be code that
+        only ever runs in the simulator, in the node whose whole purpose is
+        to behave the same in both.
 
         So the simulated arm stops abruptly: the controller holds position and
         Gazebo does the rest. That is honest about where the ramp lives rather
@@ -1381,11 +1780,11 @@ class MotionController(Node):
         # active, so the empty trajectory that normally means "stop" is dropped
         # on the floor mid-motion; only a new goal preempts the running one.
         #
-        # And cancelling the planner is not enough on its own. Measured against
-        # Gazebo, cancelling a /move_action goal does stop the arm, but
-        # cancelling a /sequence_move_group goal does NOT: the route carried on
-        # for six seconds, accelerating, and ended only when it ran out of
-        # points. Pilz keeps feeding the controller regardless of the cancel.
+        # And it goes whoever sent the trajectory running. Cancelling the one
+        # this node sent would do on its own, but cancelling a planner does
+        # not always stop what it sent: measured against Gazebo, a cancelled
+        # /sequence_move_group execution carried on for six seconds. The hold
+        # stops the arm whatever put it in motion.
         self._send_hold()
 
         # NO SERVER, NOBODY TO CANCEL. If move_group is gone the cancel goes out
@@ -1431,6 +1830,7 @@ class MotionController(Node):
             hold.points = [pt]
             goal = FollowJointTrajectory.Goal()
             goal.trajectory = hold
+            self._holds += 1
             self._traj_client.send_goal_async(goal)
 
     # ------------------------------------------------------------------
@@ -1658,6 +2058,7 @@ class MotionController(Node):
                 return
             goal = FollowJointTrajectory.Goal()
             goal.trajectory = traj
+            holds = self._holds
             future = self._traj_client.send_goal_async(goal)
 
             # Polled, never spun. rclpy.spin_until_future_complete() would add
@@ -1689,6 +2090,14 @@ class MotionController(Node):
                 t1 = time.monotonic()
                 while not result.done() and time.monotonic() - t1 < dt + 2.0:
                     time.sleep(0.01)
+                # A step the controller gave up on says why -- the arm's ring
+                # ran dry, its status went quiet -- unless a hold from here
+                # ended it, which is a stop and not a failure.
+                res = result.result() if result.done() else None
+                if (res is not None and res.status == GoalStatus.STATUS_ABORTED
+                        and holds == self._holds):
+                    self._log(EventLog.LEVEL_WARN,
+                              f"jog step failed: {self._controller_failure(res.result)}")
         finally:
             # Counted from the END of the step, not its start: the operator has
             # not let go until the arm has finished the increment they asked for.
