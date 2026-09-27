@@ -278,7 +278,7 @@ where to look to learn whether the arm opened a session.
 ### The arm's firmware: `arm_interfaces` in its micro-ROS library
 
 The firmware speaks `arm_interfaces` — the trajectory chunks, the status, the
-stop — so its micro-ROS library has to be built with that package inside.
+stop of a trajectory, the emergency stop — so its micro-ROS library has to be built with that package inside.
 With micro-ROS for ESP-IDF (`micro_ros_espidf_component`, which the
 controller board's firmware builds on), a package placed in the component's
 `extra_packages/` folder is built into `libmicroros.a` with the rest:
@@ -299,10 +299,10 @@ cd <firmware> && idf.py build
   among them in about 20 s, with nothing on its stderr but rosidl's
   deprecation warning. The headers land in the component's
   `include/arm_interfaces/arm_interfaces/msg/` (`trajectory_chunk.h`,
-  `exec_status.h`, `exec_command.h`), and `libmicroros.a` carries the three
-  type supports
+  `exec_status.h`, `exec_command.h`, `estop.h`), and `libmicroros.a`
+  carries the four type supports
   (`rosidl_typesupport_c__get_message_type_support_handle__arm_interfaces__msg__TrajectoryChunk`
-  and its two siblings).
+  and its three siblings).
 - **The clean is not optional.** The component copies `extra_packages/` into
   its micro-ROS workspace only when it creates that workspace, and ESP-IDF
   does not clean a make-based component, so a changed copy is otherwise
@@ -317,7 +317,7 @@ cd <firmware> && idf.py build
   is four of them, and the agent sends up to 16 before it waits for an
   acknowledgement. The entity limits in the same file
   (`RMW_UXRCE_MAX_PUBLISHERS`, `RMW_UXRCE_MAX_SUBSCRIPTIONS`) have to count
-  the three topics of the contract on top of the firmware's own.
+  the four topics of the contract on top of the firmware's own.
 
 ### Optional: a test firmware for the arm's controller board
 

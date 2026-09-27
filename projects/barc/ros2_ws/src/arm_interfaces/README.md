@@ -75,6 +75,24 @@ ways, and each is why `Estop` is a message of its own and not a third command:
   button. With `stop` back at `STOP_NONE` the drives are powered again
   (`energised`) and the arm waits in `IDLE`; nothing resumes on its own.
 
+Side by side, as the firmware has to honour them:
+
+| | `ExecCommand` STOP | `Estop` |
+|---|---|---|
+| About | the trajectory held | the arm |
+| Topic | `~/exec_command`, in its turn with what the host sent before it | `~/estop`, its own |
+| Acts | when the firmware reads it | on the next tick, before the next sample: within one period |
+| The arm | brakes along its path, the ramp over about 300 ms | stops where it is, no ramp |
+| The ring | emptied | emptied, and every chunk dropped while it holds |
+| The drives | powered | cut, as the firmware's policy says (`energised` false) |
+| The status | `HOLDING`, `ERROR_STOPPED` | `HOLDING`, `ERROR_ESTOP`, `stop` `STOP_HOST`, or `STOP_BOTH` with the button |
+| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, drives on and `IDLE` |
+| Sent again | while the trajectory still plays | twice a second while it holds |
+| On the host | `arm_control`, for `motion_controller`'s stop, pause and hold, and for a goal over a running one | `arm_control`, when `system_watchdog` calls its `~/estop` |
+
+The physical button is the same stop as `Estop` inside the firmware, with
+`STOP_BUTTON` for its source, and only the button releases it.
+
 The two stops travel in opposite directions. The physical button acts in the
 firmware first and is reported up (`/estop_button`, and `ExecStatus`); the
 host's stop is decided in ROS and sent down. `seq` grows with every new

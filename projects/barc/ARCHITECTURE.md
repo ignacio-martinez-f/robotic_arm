@@ -54,10 +54,12 @@ what stands below it is the real arm's stack, raised by
 +---------------------------------------------------------------------------+
 | CONTROLLER    arm_control: resamples each trajectory to 10 ms and feeds    |
 |               it to the firmware's ring in chunks of 32 samples            |
+|               and carries the host's emergency stop down to it             |
 |               (this box and the one above: the wall clock, from            |
 |               link_manager's real_stack.launch.py)                         |
 +----------------------------------|----------------------------------------+
-    arm_interfaces: ~/trajectory_chunk and ~/exec_command down, ~/exec_status up
+    arm_interfaces: ~/trajectory_chunk, ~/exec_command and ~/estop down,
+                    ~/exec_status up
 +----------------------------------v----------------------------------------+
 | AGENT         micro_ros_agent: serial on the USB device, or udp4           |
 +----------------------------------|----------------------------------------+
@@ -65,6 +67,7 @@ what stands below it is the real arm's stack, raised by
 +----------------------------------v----------------------------------------+
 | FIRMWARE      the arm's controller (an ESP32-P4): plays the ring with its  |
 |               own clock; publishes /joint_states and /estop_button         |
+|               stops at once and cuts the drives on its button or ~/estop   |
 +---------------------------------------------------------------------------+
 ```
 
@@ -176,7 +179,7 @@ there, is in the BARC README under *Commanding it with no screen*.
 | Node | Package | Role | Brought up by default |
 |---|---|---|---|
 | `mode_manager` | `mode_manager` | Publishes `/system_state`. Owns the estop latch, the alarm state, the reference frame and the work origins; derives `NO_PORT` and `DISCONNECTED` from `/link_state`. | yes (core) |
-| `system_watchdog` | `system_watchdog` | Judges symptoms into alarms. The only node that talks to the arm about safety, and the only publisher of `/link_ok`. | yes, second |
+| `system_watchdog` | `system_watchdog` | Judges symptoms into alarms. The only node that orders the arm's emergency stop (over USB and WiFi through `arm_control`, which carries it to the firmware), and the only publisher of `/link_ok`. | yes, second |
 | `link_manager` | `link_manager` | Owns the port: publishes `/link_state` (latched), opens and closes the port's stack (`sim_stack.sh` for SIM, `arm_stack.sh` for USB and WiFi), restarts the clock nodes on the port's clock, and walks the reconnection ladder. | yes (core) |
 | `tool_manager` | `tool_manager` | The tool library, the tool actions, and the `tcp` frame on `/tf_static`. | yes (`--no-tool` to skip) |
 | `route_manager` | `route_manager` | Stores and serves taught routes. Never moves anything. | yes (`--no-routes` to skip) |
@@ -193,7 +196,7 @@ lost here. Three of them are shared code and vocabulary — `barc`, which holds
 what every node has to do identically (the heartbeat, the event log line, the
 latched QoS, where the repo and the out-of-git external tree are, the
 rotation convention), `barc_interfaces`, the message vocabulary the rest is
-written in, and `arm_interfaces`, the three messages the arm's firmware
+written in, and `arm_interfaces`, the four messages the arm's firmware
 speaks, kept apart so that the firmware does not have to be rebuilt with
 every change of the application. Three are resources with no Python or C++
 at all: `arm_description` (the model), `sim_gazebo` (`urdf/`, `worlds/`,
@@ -243,7 +246,8 @@ LATCHED, which throughout this system means exactly
 | `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | **nobody** | **LATCHED** | What each control on the pad does in the current profile. |
 | `/joy` | `sensor_msgs/Joy` | `joy_node` | `gamepad_driver` | 10 | The raw pad. `joy`, never `joy_linux`: `joy_linux` does not reconnect over Bluetooth. |
 | `<firmware>/trajectory_chunk`, `<firmware>/exec_command` | `arm_interfaces/TrajectoryChunk`, `ExecCommand` | `arm_control` | the arm's firmware | RELIABLE | The samples of a trajectory, and STOP. With USB and WiFi only; see *Taking it to the real arm*. |
-| `<firmware>/exec_status` | `arm_interfaces/ExecStatus` | the arm's firmware | `arm_control` | RELIABLE | What the ring holds and plays, 20 Hz and on change. |
+| `<firmware>/estop` | `arm_interfaces/Estop` | `arm_control` | the arm's firmware | RELIABLE | The host's emergency stop and its release, repeated twice a second while it holds. With USB and WiFi only. |
+| `<firmware>/exec_status` | `arm_interfaces/ExecStatus` | the arm's firmware | `arm_control` | RELIABLE | What the ring holds and plays, who holds the arm stopped and whether its drives are powered; 20 Hz and on change. |
 
 `barc_gui` never appears in a "Published by" column above, and that is not an
 omission: `grep -rn create_publisher barc_gui/` returns nothing. It subscribes,
@@ -289,6 +293,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/system_watchdog/expect_restart` | `Trigger` | `system_watchdog` | `restart_app.sh`, `restart_clock_nodes.sh`, `link_manager` | "I am about to kill nodes on purpose." Called BEFORE the kill, so the cure for an alarm does not raise one. |
 | `/system_watchdog/simulate_estop_button` | `SetBool` | `system_watchdog` | `input_router` | Press or release the mushroom that the simulator does not have. Exists while `simulated_estop_button` is true (the default); with USB or WiFi open it refuses, saying why: the button is the firmware's. |
 | `/system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog` | by hand (`ros2 service call`) | Make the arm report a fault, to exercise the whole path. Refused with USB or WiFi open, like the button. |
+| `/arm_control/estop` | `SetBool` | `arm_control` | `system_watchdog` | Engage (`true`) or release (`false`) the host's emergency stop on the arm. Exists with USB and WiFi only, with the rest of the real arm's stack. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | `move_group` | `motion_controller` | Poses become joint values — for goals, and for every cartesian jog step. |
 | `/compute_fk` | `moveit_msgs/GetPositionFK` | `move_group` | `motion_controller` | Joint values become a TCP position, for a route paused partway through a run. |
 
@@ -590,7 +595,8 @@ and on the arm J2 and J3 hold it against gravity.
 |---|---|---|---|---|
 | `/move_action`, `/sequence_move_group`, `/compute_ik`, `/compute_fk` | `motion_controller` | `move_group` of the SIM stack, simulated clock | `move_group` of the real stack, wall clock | none; `mode_manager` authorises nothing, so nobody asks |
 | `/arm_controller/follow_joint_trajectory` | `motion_controller`: goals, routes, jog, the hold | the JTC inside `gz_ros2_control` | `arm_control` | none |
-| `<firmware>/trajectory_chunk`, `exec_command`, `exec_status` | `arm_control` | does not exist | the firmware, through the agent | none |
+| `<firmware>/trajectory_chunk`, `exec_command`, `estop`, `exec_status` | `arm_control` | does not exist | the firmware, through the agent | none |
+| `/arm_control/estop` | `system_watchdog` | does not exist: the watchdog logs the stop as "[sim] would be sent" | `arm_control` | none |
 | `/joint_states` | `motion_controller`, `input_router`, `route_manager`, `system_watchdog`, `barc_gui`; `link_manager` and `arm_control` with USB or WiFi | `joint_state_broadcaster` | the firmware, through the agent | none, so `/link_ok` is false |
 | `/robot_description` (latched) | `input_router`, `motion_controller`, the GUI's RViz | `robot_state_publisher`, Gazebo's URDF | `robot_state_publisher`, the plain URDF | none; the nodes start without it and read it when it arrives |
 | `/clock` | the nodes on `use_sim_time` | `ros_gz_bridge` | does not exist | does not exist, which is why the layer starts on the wall clock |
@@ -610,30 +616,56 @@ firmware has to honour on this side:
 | Topic | Type | Way | What the firmware does |
 |---|---|---|---|
 | `~/trajectory_chunk` | `arm_interfaces/TrajectoryChunk`: id, first index, period, `last`, count, 32 samples × 6 joints of position and velocity | host → arm, RELIABLE | appends it to the ring when it is the next one expected, drops it without a word otherwise; a new id starts only while it is idle or holding, and only at sample 0 |
-| `~/exec_status` | `arm_interfaces/ExecStatus`: id, executed and loaded index, free slots, capacity, state, error, period | arm → host, RELIABLE, 20 Hz and on every change | says what it holds and plays; the host sends a chunk only when a whole one fits, and a status quiet for 1 s ends the goal |
-| `~/exec_command` | `arm_interfaces/ExecCommand`: `STOP` or `CLEAR`, for the id it holds | host → arm, RELIABLE | STOP is the one stop (below); CLEAR on a still arm goes back to `IDLE` |
+| `~/exec_status` | `arm_interfaces/ExecStatus`: id, executed and loaded index, free slots, capacity, state, error, period, `stop`, `energised` | arm → host, RELIABLE, 20 Hz and on every change | says what it holds and plays, who holds the arm stopped (`STOP_BUTTON`, `STOP_HOST`, `STOP_BOTH`) and whether its drives are powered; the host sends a chunk only when a whole one fits, and a status quiet for 1 s ends the goal |
+| `~/exec_command` | `arm_interfaces/ExecCommand`: `STOP` or `CLEAR`, for the id it holds | host → arm, RELIABLE | STOP brakes the trajectory along its path (below); CLEAR on a still arm goes back to `IDLE` |
+| `~/estop` | `arm_interfaces/Estop`: `engage`, `seq` | host → arm, RELIABLE, again every 0.5 s while it holds | the emergency stop: on the next tick, before the next sample, it stops the arm without a ramp, empties the ring, cuts the drives and drops every chunk until it is released; an order whose `seq` is lower than the last one obeyed is ignored |
 | `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6` | arm → host | where the joints are: on the real arm the encoders, stamped on the host's time |
 | `/estop_button` | `std_msgs/Bool` | arm → host, latched, on change | the physical stop, resolved in the firmware |
 | `/arm_fault` | `barc_interfaces/ArmFault` | arm → host | what the machine says about itself |
 
 `~` is the firmware's node, which `arm_control` knows by its `firmware_node`
 parameter. Playback starts with 50 samples loaded (0.5 s), or at the `last`
-mark if the trajectory is shorter, and the ring holds at least 2 s. There is
-one way to stop, whatever asks for it — STOP, a ring run dry before the
-`last` mark (a lost session ends that way), a refused chunk: the playback
-clock ramps from 1 to 0 over the samples already loaded, so the arm brakes
-along its path, then the ring is emptied and the position held. The physical stop is the
-exception, firmware policy with no ramp. The ring and the playback outlive
-the micro-ROS session. `arm_interfaces`' README has the fields, and
+mark if the trajectory is shorter, and the ring holds at least 2 s. A
+trajectory is cut short one way, whatever asks for it — STOP, a ring run
+dry before the `last` mark (a lost session ends that way), a refused
+chunk: the playback clock ramps from 1 to 0 over the samples already
+loaded, so the arm brakes along its path, then the ring is emptied and the
+position held. The emergency stop is the other way, and it is about the
+arm, not the trajectory (below). The ring and the playback outlive the
+micro-ROS session. `arm_interfaces`' README has the fields, and
 `arm_control`'s the host side and its measurements.
+
+**Who carries each stop, and which way.** The arm stops three ways, and
+they differ in who decides, which way the order travels and what it takes
+to move again. The two emergency stops do the same to the arm; they come
+from opposite ends:
+
+| | Decided by | Travels | In the firmware | Reported | Released by |
+|---|---|---|---|---|---|
+| The physical button | the operator, at the arm | nowhere: the button is wired to the firmware, which acts on it without ROS | at once and without a ramp: the ring emptied, the drives cut, every chunk dropped; `stop` `STOP_BUTTON` | up: `/estop_button` (latched) to `mode_manager`, which latches the stop; `ExecStatus` to `arm_control`, which ends the goal | the button released, then the rearm in `mode_manager`, refused while the button is down |
+| The host's stop: the door's `estop`, or a `DEENERGISE` alarm | `mode_manager` (`estop_sw`); `system_watchdog` for the alarm | down: `system_watchdog` sees `estop_sw` on `/system_state` and calls `arm_control`'s `~/estop`; `arm_control` publishes `Estop` on `<firmware>/estop` and repeats it every 0.5 s while it holds | the same, within one period (10 ms) however many chunks are queued; `stop` `STOP_HOST`, `STOP_BOTH` with the button | `ExecStatus.stop` and `energised` to `arm_control`, which ends the goal, refuses new ones and reports degraded until the release; "STOP sent to the arm over USB" from the watchdog | the rearm in `mode_manager` (clearing the alarm, for the alarm): the watchdog calls `~/estop` with `false`, and `arm_control` sends one `Estop` with `engage` false. It clears `STOP_HOST` only |
+| A trajectory's STOP: stop, pause, a goal over a running one, the hold | `motion_controller`; `arm_control` for a goal that preempts another | down: `ExecCommand` STOP on `<firmware>/exec_command` | the ramp, about 300 ms along the path; the drives stay powered | `ExecStatus`: `HOLDING` with `ERROR_STOPPED` | nothing: the next trajectory plays |
+
+`motion_controller` still holds the arm on the estop edge, whichever stop
+it is, and `mode_manager` refuses every motion until the rearm. If
+`arm_control` does not answer, the watchdog says so (a WARN in the event
+log), sends the stop again as soon as `arm_control` is back, and the motion
+stays held meanwhile. With the simulator there is no firmware to send it
+to, and the watchdog logs the order as "[sim] would be sent".
 
 **What is left for the real arm is the firmware with motors.** Everything on
 this side is in place and measured end to end against a test firmware on the
 controller board that plays each trajectory as its joint states: goals, jog,
 routes, a pause in the middle of a move and its resume, stop, a ring run dry,
-the status going quiet. A firmware that drives the motors from its ring and
-reports its encoders, honouring the contract above, is the arm; nothing above
-it changes, `moveit_controllers.yaml` included. It builds `arm_interfaces`
+the status going quiet, the emergency stop from the door with its rearm,
+and the button on top of it. A firmware that drives the motors from its
+ring and reports its encoders, honouring the contract above, is the arm;
+nothing above it changes, `moveit_controllers.yaml` included. On either
+emergency stop, the button or `Estop`, it has to cut the drivers itself, at
+once and without a ramp, the ones its own policy names, and take no
+trajectory until every source that stopped it is released: the test
+firmware only reports `energised`, a firmware with motors switches the
+drivers and reports what they are. It builds `arm_interfaces`
 into its micro-ROS library ([`dependencies.md`](dependencies.md), section 7),
 and its node name goes in `arm_control`'s `firmware_node`.
 
@@ -653,14 +685,12 @@ real arm is the firmware and its playback clock.
 Two seams are worth naming because they are safety, not plumbing. The physical
 estop is resolved **in hardware** and never travels the ROS path: the button
 reaches the firmware directly, and `/estop_button` only reports it. The
-virtual stop goes the other way — `system_watchdog` watching `estop_sw` —
-and on these ports the order to de-energise has no way to the firmware: the
-contract carries none, and the watchdog logs it as not sent. The motion
-stops all the same, because `motion_controller` holds the arm on the estop
-edge and `arm_control` turns the hold into the firmware's STOP. And **which
-joints de-energise is firmware policy** — J2 and J3 hold the arm against
-gravity, and a stale ROS config that dropped them would turn a safety stop into
-a fall.
+virtual stop goes the other way — `system_watchdog` watching `estop_sw`,
+`arm_control` carrying it as `Estop` — and the firmware obeys it the same
+way, ahead of anything queued for the trajectory. And **which joints
+de-energise is firmware policy** — J2 and J3 hold the arm against gravity,
+and a stale ROS config that dropped them would turn a safety stop into a
+fall: `Estop` says stop, never which joints.
 
 A test firmware for the controller board, with no motors, that honours the
 contract and reports the samples it plays as its joint states, for trying

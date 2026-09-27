@@ -467,13 +467,15 @@ What it speaks, as node `barc_link_mock` (the default of `arm_control`'s
 | `/estop_button` | `std_msgs/Bool` | up | 2 Hz, and at once on a change | RELIABLE, TRANSIENT_LOCAL: it matches `mode_manager`'s latched subscription |
 | `~/exec_status` | `arm_interfaces/ExecStatus` | up | 20 Hz, and at once on a change | RELIABLE |
 | `~/trajectory_chunk`, `~/exec_command` | `arm_interfaces/TrajectoryChunk`, `ExecCommand` | down | | RELIABLE |
+| `~/estop` | `arm_interfaces/Estop` | down | `arm_control` repeats it at 2 Hz while it holds | RELIABLE |
 | `~/test_knob` | `std_msgs/UInt8` | down | | the test scenarios: 1 drop the next chunk, 2 run the ring dry now, 3 press or release the physical stop, 4 publish no status for 3 s |
 
-It publishes no `/arm_fault`, so no arm fault ever arrives. As with any
-firmware on these ports, the watchdog's STOP order has no way to it
-(`system_watchdog` logs it as not sent); the motion itself is stopped by
-`motion_controller`'s hold, which `arm_control` turns into the firmware's
-STOP. Its session loop is the real firmware's: it pings the agent until it
+It publishes no `/arm_fault`, so no arm fault ever arrives. The host's
+emergency stop reaches it as `Estop`, from `arm_control`: it stops the
+playback within one period, without the ramp, reports `stop` and
+`energised` false, and drops every chunk until the release, and scenario 3
+does the same as the physical button. It has no drives to cut: `energised`
+is what a firmware with motors would report. Its session loop is the real firmware's: it pings the agent until it
 answers, creates its entities, and destroys and creates them again when the
 agent stops answering, so a relaunched agent or a reset board brings the
 session back by itself; the ring and its playback outlive the session.

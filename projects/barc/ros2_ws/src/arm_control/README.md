@@ -154,6 +154,22 @@ own, and a restart of it does not release one the firmware holds.
 stop in place it is refused or aborted like any other goal, and the arm is
 already still.
 
+**What the operator reads on a stop.** The stop from the door shows in the
+event log from four nodes. `mode_manager` latches it ("ESTOP: emergency stop
+requested"); `motion_controller` drops what was running ("emergency stop:
+whatever was running is abandoned", then "goal failed: stopped"); this
+node ends the goal it was executing ("trajectory aborted: the arm is
+stopped (host stop)") and refuses the hold order that follows ("trajectory
+refused: the arm is stopped: rearm first"); and `system_watchdog` says the
+order went out ("STOP sent to the arm over USB", or WiFi). Then the arm's
+own report, as this node reads it in the status: "the arm is stopped (host
+stop)" and "the arm's drives are de-energised". The button pressed on top
+of it gives "the arm is stopped (physical button and host stop)", and
+released, "(host stop)" again: only the rearm clears the host's stop. The
+rearm reads "stop released; IDLE" (`mode_manager`), "stop release sent
+to the arm over USB" (`system_watchdog`), and here "the arm's stop is
+released" and "the arm's drives are energised".
+
 ## Parameters
 
 | Name | Default | Why |
@@ -199,6 +215,14 @@ door, with the GUI up:
 | stop 0.3 s into the route | "cancelled at sample 150 of 566", still 1.4 s after the order, 2.66° of joint travel and 30.5 mm of TCP along the path while braking | "cancelled at sample 156 of 567", 2.92°, 32.9 mm |
 | ring emptied by the firmware 0.3 s into a goal | ABORTED, "the arm's ring ran dry at sample 125 of 248: the chunks did not arrive in time"; the next goal reached | |
 | a route paused in the middle of a straight move, an arc and a free move | braked 14, 8.5 and 24 mm along the path in about 0.65 s, stayed within 0.031 mm of the line and 0.094 mm of the circle's radius, moved again 0.22 to 0.36 s after play, and ended 0.000 mm from its last point | |
+| the door's `estop` 0.8 s into a goal (`goto demo/P3`) | `Estop` out 5 to 12 ms after the door, again every 0.5 s; `HOLDING`/`ESTOP`, `stop` `HOST`, `energised` false 5 to 13 ms after it; the arm stopped 0.19 to 1.02 samples past the order by the stamps of `/joint_states`, from full speed to still with nothing in between; the goal ended, "trajectory aborted: the arm is stopped (host stop)" | `Estop` 6 to 9 ms after the door; the status 20 to 39 ms after it; 0.00 samples past the order on the board's own count (0.44 to 2.74 by the stamps, which carry the link) |
+| the rearm through the door | `stop` `NONE`, `energised` true, `IDLE` 17 to 30 ms after the door; the next goal reached | 13 to 45 ms; reached |
+| the physical button (test scenario 3) on top of the host's stop | `BOTH`; the door's rearm refused ("the physical stop is still pressed: release the button on the arm"); the button released leaves `HOST`; the rearm clears it | |
+
+Measured over five runs on USB and five on WiFi. On the board the order
+acts before the next sample: over WiFi the firmware's console counts the
+samples it played between taking the order and holding the arm, and it
+is 0.00 every time.
 
 The braking is the firmware's 300 ms ramp plus the link: the hold order goes
 out when the stop is asked for, and the arm comes to rest a little further

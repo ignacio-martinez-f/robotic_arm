@@ -2,7 +2,8 @@
 
 **Watches the other nodes, and bridges the arm's own safety.** It is the only
 node that talks to the arm about the emergency stop — it stands in for the
-arm's button while there is no arm, and carries the stop order towards it —
+arm's button while there is no arm, and orders the arm's stop, which
+`arm_control` carries to the firmware over USB and WiFi —
 and the only one that decides whether a symptom is a fault.
 
 Everything else reports. This judges. `mode_manager` is told.
@@ -56,7 +57,10 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `~/simulate_arm_fault` | `barc_interfaces/SimulateFault` | Make the arm report a fault. **SIM or no port only**, like the button. |
 
 ### Calls
-`mode_manager/raise_alarm`
+| Service | Type | Purpose |
+|---------|------|---------|
+| `mode_manager/raise_alarm` | `barc_interfaces/RaiseAlarm` | The alarm it judged. |
+| `arm_control/estop` | `std_srvs/SetBool` | The arm's emergency stop over USB and WiFi: `true` engages it, `false` releases it. See *The emergency stop, both directions*. |
 
 ## Parameters
 
@@ -158,9 +162,9 @@ The task at the arm is identical whichever way it starts — de-energise and sto
 ```
 physical  button --> firmware (no ROS) --> /estop_button --> mode_manager: latches
                      (HERE instead, simulated, with SIM or no port)
-virtual   mode_manager latches --> HERE --> firmware --> confirms
-                                   (over USB and WiFi: logged as not sent;
-                                    motion_controller's hold stops the motion)
+virtual   mode_manager latches --> HERE --> arm_control ~/estop --> firmware
+                                   firmware --> ExecStatus.stop --> arm_control
+                                   (with SIM or no port: logged, no more)
 ```
 
 **Inbound**: `/estop_button` carries the physical button: the firmware
@@ -189,6 +193,35 @@ the one situation where they must not.
 firmware policy and must never travel as a ROS message. J2 and J3 hold the arm
 against gravity, and a stale config that dropped them would turn a safety stop
 into a fall.
+
+**Over USB and WiFi the order goes through `arm_control`**, the only node
+that talks to the firmware: `_command_arm_estop` calls its `~/estop`
+(`std_srvs/SetBool`) with `estop_sw`, `true` when the stop is latched and
+`false` on the rearm, and `arm_control` publishes it as
+`arm_interfaces/Estop`, repeated twice a second while it holds. The firmware
+stops the arm within one period, without a ramp, cuts the drives and drops
+every trajectory until the release; it reports that in `ExecStatus.stop`
+and `energised`, which `arm_control` puts in its heartbeat and the event
+log. The call never blocks this node: it goes out with `call_async`, and
+one line says how it went:
+
+| What happened | The line in `/ui/event_log` |
+|---|---|
+| `arm_control` took the stop | WARN "STOP sent to the arm over USB" (or WiFi) |
+| `arm_control` took the release | INFO "stop release sent to the arm over USB" |
+| `arm_control` is not there, or did not answer within 1 s | WARN "STOP not sent to the arm over USB: arm_control did not answer; the motion is held through motion_controller" |
+| the same for a release | WARN "stop release not sent to the arm over USB: arm_control did not answer; the arm stays stopped: stop and rearm again" |
+| with the simulator or no port | WARN "[sim] would be sent to the arm: STOP (no firmware connected)" |
+
+An unanswered stop is sent again, quietly, as soon as `arm_control`'s
+service is there, for as long as the stop stands: an `arm_control` that
+starts or restarts holds no stop of its own. Meanwhile the motion is held
+anyway: `motion_controller` holds the arm on the estop edge and
+`mode_manager` refuses every motion until the rearm.
+
+**The rearm stays `mode_manager`'s.** A release from here clears only the
+host's stop in the firmware; with the physical button down, `rearm` is
+refused and the firmware keeps `STOP_BUTTON` until the button is released.
 
 ### The port decides who drives them
 
@@ -581,15 +614,12 @@ machine that has stopped for reasons of its own.
 
 **To connect real hardware**: nothing to set. With USB or WiFi open the
 firmware drives `/estop_button` and `/arm_fault` and this node stops
-simulating them (*The port decides who drives them*). What is left is the
-outbound order: `_command_arm_estop` only logs "STOP not sent to the arm over
-USB: its contract has no de-energise order; the motion is held through
-arm_control". The contract the firmware speaks (`arm_interfaces`) carries
-trajectories and their STOP, not an order to cut the drivers. The motion
-stops all the same: `motion_controller` holds the arm on the estop edge, and
-`arm_control` turns the hold into the firmware's STOP, which brakes along the
-path. What is left is the de-energise order, for a firmware that takes one:
-that body is the one point to change; nothing above it does.
+simulating them (*The port decides who drives them*), and the outbound
+order goes to the firmware through `arm_control`'s `~/estop` (*The
+emergency stop, both directions*). A firmware that honours
+`arm_interfaces`, `Estop` included, is all the arm needs on its side;
+`_command_arm_estop` is the one point here that knows how the order
+travels.
 
 **Do not** call `mode_manager/raise_alarm` from anywhere else. Nodes report
 symptoms through their heartbeat; the debouncing that keeps a single bad reading
