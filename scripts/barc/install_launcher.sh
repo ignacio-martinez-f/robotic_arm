@@ -10,10 +10,10 @@
 # So the repo holds no absolute path and the desktop does, which is where it
 # belongs.
 #
-# Every entry carries --port sim: the launcher connects to nothing on its own
-# (without --port the layer stays with NO PORT), and a double click is meant
-# to open the system with the simulator. Starting with no port is done from a
-# console.
+# No entry opens a port: BARC starts in NO PORT, its base state, and the
+# operator chooses simulator, USB or WiFi in the link panel of the interface.
+# Which arm to talk to is the operator's choice, and a double click is not a
+# choice. `launch_barc.sh --port ...` is still there for a console.
 #
 # AN INSTALLATION SCRIPT: `set -e`
 # It runs once, by hand, and writes one file. Any failed step leaves a
@@ -42,7 +42,7 @@ Version=1.0
 Type=Application
 Name=BARC
 Comment=Bench Arm Remote Control: Gazebo + MoveIt2 and the application layer
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --port sim; read -p 'Press Enter to close...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh; read -p 'Press Enter to close...'"
 Path=$SCRIPT_DIR
 Terminal=true
 Icon=$ICON
@@ -51,19 +51,19 @@ Actions=Both;GuiOnly;PadOnly;None;Stop;
 
 [Desktop Action Both]
 Name=GUI and pad
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --both --port sim; read -p 'Press Enter to close...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --both; read -p 'Press Enter to close...'"
 
 [Desktop Action GuiOnly]
 Name=GUI only
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --gui --port sim; read -p 'Press Enter to close...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --gui; read -p 'Press Enter to close...'"
 
 [Desktop Action PadOnly]
 Name=Pad only
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --pad --port sim; read -p 'Press Enter to close...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --pad; read -p 'Press Enter to close...'"
 
 [Desktop Action None]
 Name=No peripherals
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --none --port sim; read -p 'Press Enter to close...'"
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --none; read -p 'Press Enter to close...'"
 
 [Desktop Action Stop]
 Name=Stop
