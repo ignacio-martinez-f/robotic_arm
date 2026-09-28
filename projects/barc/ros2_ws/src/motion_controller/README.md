@@ -179,6 +179,29 @@ from where the arm is.
 **The last item of every sequence is forced to zero blend radius.** There is no
 following motion to blend into, and Pilz rejects the whole sequence otherwise.
 
+**The speed of each move** is the point's own scaling if it sets one, and
+otherwise one speed for the whole route, chosen when it starts: the
+`ExecuteRoute` goal's, then the route's own (the keys at the top of its file,
+which arrive on `LoadRoute`'s `summary`), then `default_velocity_scaling` and
+`default_acceleration_scaling`. The same order for acceleration.
+`route_manager`'s README has the table.
+
+**A route can start partway**, at `start_index`: an index into the steps as
+`load_route` returns them, 0 for the first, which is also the row an
+interface shows. Only the first lap starts there; a cyclic route's next laps
+start at step 0. The whole route is still resolved first, so a bad point
+before the start refuses it all the same: the next lap would reach it.
+
+The first move of such a lap is **flown as PTP**, whatever the route says it
+is. A straight move or an arc is defined by the point before it, and the arm
+is not there but wherever it was left, so flown as written a line would start
+somewhere the route never passes and an arc would bend through its auxiliary
+point on a circle nobody asked for. A free move to the point is the approach;
+every move after it flies as written. A pause before the approach arrives
+keeps it a free move, since a free move has no path to keep. `/playback_state`
+counts the moves before the start as behind, so its index keeps numbering the
+route's points and not the lap's.
+
 ## Jog
 
 Steps that arrive while one is running are **dropped, never queued**. A queue

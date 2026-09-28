@@ -18,12 +18,18 @@
 string route_name
 
 bool loop                          # repeat until cancelled
-uint32 start_index                 # resume from a point other than the first.
-                                   # motion_controller does not read it: a
-                                   # route always starts at its first point.
+uint32 start_index                 # the step the first lap starts at: an index
+                                   # into LoadRoute's steps[], 0 for the first.
+                                   # Its first move is flown as PTP, since a
+                                   # line or an arc needs the point before it
+                                   # and the arm is elsewhere. Later laps start
+                                   # at step 0.
 
-float64 velocity_scaling           # overrides the route default; 0 keeps it
-float64 acceleration_scaling       # overrides the route default; 0 keeps it
+# The speed of a point that sets none. A point's own scaling wins over these;
+# 0 here falls back to the route's own (RouteSummary), and 0 there to
+# motion_controller's default.
+float64 velocity_scaling
+float64 acceleration_scaling
 
 ---
 # =========================== RESULT ===========================

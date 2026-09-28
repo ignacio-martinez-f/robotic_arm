@@ -115,8 +115,8 @@ system never read.
 ```yaml
 name: pick                     # the file is <name>.yaml
 description: picking the part
-velocity_scaling: 0.2          # stored and reported, but NOT wired to the
-acceleration_scaling: 0.2      # planner -- see "What sets the speed"
+velocity_scaling: 0.2          # for the points that set none; see
+acceleration_scaling: 0.2      # "What sets the speed"
 recorded_at: '2026-08-27T15:39:32'
 points:
   - name: approach             # a MOVE step, programmed
@@ -194,39 +194,24 @@ the only honest way to say so.
 
 ## What sets the speed
 
-Three places can name a scaling factor. Only two of them reach the planner, and
-they are tried in this order:
+Four places can name a scaling factor, tried in this order:
 
 | Where | Who fills it | Wins when |
 |-------|--------------|-----------|
 | the point's own `velocity_scaling` / `acceleration_scaling` | the YAML by hand, or `OP_UPDATE_POINT` | it is not 0 |
 | the `ExecuteRoute` goal | `input_router`, from the fourth field of `route:cyclic:from:velocity` | the point's is 0 |
-| `motion_controller`'s `default_velocity_scaling` / `default_acceleration_scaling`, both 0.2 | the node's own parameters | the other two are 0 |
+| the route's own `velocity_scaling` / `acceleration_scaling`, the keys at the top of the file | the YAML by hand | the two above are 0 |
+| `motion_controller`'s `default_velocity_scaling` / `default_acceleration_scaling`, both 0.2 | the node's own parameters | the other three are 0 |
 
-The order is one line, in `motion_controller`'s `_do_segment`:
-`s.point.velocity_scaling or req.velocity_scaling or self._def_vel`. Teaching
-writes every point with `velocity_scaling: 0.0` (`_srv_save`),
-so a freshly taught route runs at 0.2 until the file is edited or the fourth
-field is typed. And `input_router` is the only client of `execute_route` there
-is, so that middle row only ever gets filled by hand.
+The route's keys reach `motion_controller` on `LoadRoute`'s `summary`, the
+same `RouteSummary` that `list_routes` and `/route_catalogue` carry. The
+choice is made in two places there: the three route-wide sources are folded
+into one speed when the route starts (`_execute_route`), and each point's own
+beats it when its move is planned (`_plan_run`).
 
-**The route-level keys are not in that chain.** They are read
-(`Route.from_yaml`), kept, and copied onto every `RouteSummary` (`_summary`),
-which is why they come back from `list_routes` and ride on `/route_catalogue`.
-But the only thing that could carry them to `motion_controller` is
-`LoadRoute`'s `summary` field, and `motion_controller`'s `_fetch_route` returns
-the steps and drops the summary on the floor:
-`grep -rn '\.summary' motion_controller/` finds nothing. **A route whose file says
-`velocity_scaling: 0.05` flies at 0.2.** The example above uses 0.2 for both,
-which is exactly the node default — running it as written cannot show the
-difference, which is the whole reason this is easy to miss.
-
-Two message comments describe the wiring that is missing rather than the one
-that exists: `Waypoint.msg`, "Zero means 'use the route default'", and
-`ExecuteRoute.action`, "overrides the route default; 0 keeps it". While
-`_fetch_route` does not pass the summary through, read "the route default" as
-"the node's default", and treat the route-level keys as documentation of
-intent that the catalogue happens to display.
+Teaching writes every point with `velocity_scaling: 0.0` (`_srv_save`), and a
+route created by teaching gets 0.0 at the top too, so a freshly taught route
+runs at 0.2 until the file is edited or the fourth field is typed.
 
 ## Validation
 

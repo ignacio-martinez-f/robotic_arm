@@ -50,7 +50,8 @@ geometry_msgs/Vector3 orientation_rpy    # [rad] roll, pitch, yaw
 bool has_position
 bool has_orientation
 
-# --- Timing. Zero means "use the route default" ---
+# --- Timing. A zero scaling falls back on the ExecuteRoute goal, then on the
+# route's own (RouteSummary), then on motion_controller's default ---
 float64 velocity_scaling          # (0, 1]
 float64 acceleration_scaling      # (0, 1]
 float64 dwell_time                # [s] pause on arrival

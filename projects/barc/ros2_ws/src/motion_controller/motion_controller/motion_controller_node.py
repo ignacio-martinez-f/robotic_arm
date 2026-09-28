@@ -1064,10 +1064,31 @@ class MotionController(Node):
         t0 = self.get_clock().now()
 
         try:
-            steps = await self._fetch_route(req.route_name, result)
-            if steps is None:
+            fetched = await self._fetch_route(req.route_name, result)
+            if fetched is None:
                 handle.abort()
                 return result
+            steps, summary = fetched
+
+            # WHERE THE FIRST LAP STARTS: an index into the steps as load_route
+            # returns them, which is also the row an interface shows. Later
+            # laps start at the first step, like a route started from there.
+            start = int(req.start_index)
+            if start >= len(steps):
+                result.error_code = ExecuteRoute.Result.ERROR_EMPTY_ROUTE
+                result.message = (f"route '{req.route_name}' has {len(steps)} step(s), "
+                                  f"none at index {start}")
+                self._log(EventLog.LEVEL_WARN, result.message)
+                handle.abort()
+                return result
+
+            # THE SPEED OF A POINT THAT NAMES NONE: the goal's, then the route's
+            # own, then this node's default. A point's own scaling beats all
+            # three (_plan_run). The route's comes from its summary, so a file
+            # that says velocity_scaling: 0.05 flies at 0.05.
+            speed = (
+                req.velocity_scaling or summary.velocity_scaling or self._def_vel,
+                req.acceleration_scaling or summary.acceleration_scaling or self._def_acc)
 
             # Resolve every move to joint values BEFORE starting. A route that
             # cannot be flown should say so up front, with all its bad points at
@@ -1085,12 +1106,21 @@ class MotionController(Node):
             self._pb_route = req.route_name
             self._pb_total = sum(1 for s in steps if s.kind == RouteStep.KIND_MOVE)
             self._pb_laps = 0
-            self._pb_index = 0
+            # Where the first lap starts, already in the first message: an
+            # interface following the index would otherwise light the first
+            # row for an instant on a route started partway.
+            self._pb_index = sum(1 for s in steps[:start] if s.kind == RouteStep.KIND_MOVE)
             self._set_playback(PlaybackState.STATE_PLAYING)
+            if start:
+                s = steps[start]
+                label = s.point.name if s.kind == RouteStep.KIND_MOVE else s.action
+                self._log(EventLog.LEVEL_INFO,
+                          f"route '{req.route_name}' starts at step {start}, '{label}'")
 
             laps = 0
             while True:
-                ok, msg, idx = await self._run_once(handle, steps, resolved, req)
+                ok, msg, idx = await self._run_once(handle, steps, resolved, speed,
+                                                    start if laps == 0 else 0)
                 if not ok:
                     result.success = False
                     result.message = msg
@@ -1131,6 +1161,10 @@ class MotionController(Node):
             self._release()
 
     async def _fetch_route(self, name, result):
+        """The route's steps and its summary, or None with the reason in `result`.
+
+        The summary travels with the steps because it carries the route's own
+        speed, the one its points fall back on."""
         if not self._route_client.wait_for_service(timeout_sec=3.0):
             result.error_code = ExecuteRoute.Result.ERROR_UNKNOWN_ROUTE
             result.message = "route_manager is not running"
@@ -1151,7 +1185,7 @@ class MotionController(Node):
             result.error_code = ExecuteRoute.Result.ERROR_EMPTY_ROUTE
             result.message = f"route '{name}' has no steps"
             return None
-        return list(res.steps)
+        return list(res.steps), res.summary
 
     async def _resolve_steps(self, steps):
         """Turn every move into joint values, carrying the inheritance forward.
@@ -1233,13 +1267,14 @@ class MotionController(Node):
         return None
 
     @staticmethod
-    def _segments(steps):
-        """Cut the route at every tool action.
+    def _segments(steps, start=0):
+        """Cut the route at every tool action, from the step `start` on.
 
         Consecutive moves fly as one blended sequence; an action ends a segment
         because the arm has to be still for it."""
         out, run = [], []
-        for i, s in enumerate(steps):
+        for i in range(start, len(steps)):
+            s = steps[i]
             if s.kind == RouteStep.KIND_TOOL:
                 if run:
                     out.append(("move", run))
@@ -1251,14 +1286,27 @@ class MotionController(Node):
             out.append(("move", run))
         return out
 
-    async def _run_once(self, handle, steps, resolved, req):
-        done = 0
+    async def _run_once(self, handle, steps, resolved, speed, start=0):
+        """Fly the route once, from the step `start` on.
+
+        A LAP STARTED PARTWAY APPROACHES WITH A FREE MOVE. A straight move or
+        an arc is defined by the point before it, and the arm is not there: it
+        is wherever the operator left it. So the first move of such a lap is
+        flown as PTP to its own destination, and every move after it as the
+        route says. Flown as written, a straight line would run from wherever
+        the arm stood, and an arc would bend through its auxiliary point on a
+        circle the route never asked for.
+        """
+        # The moves before `start` count as behind, so the index keeps
+        # numbering the route's points and not the lap's.
+        done = sum(1 for s in steps[:start] if s.kind == RouteStep.KIND_MOVE)
+        approach = start > 0
         # Every lap heads for its first point again, and so does a route
         # started after another one: the index is the point being travelled
         # to, not the last one reached.
-        self._pb_index = 0
+        self._pb_index = done
         self._publish_playback()
-        for kind, idx in self._segments(steps):
+        for kind, idx in self._segments(steps, start):
             if self._pb_stop or handle.is_cancel_requested:
                 return False, "stopped", done
 
@@ -1277,9 +1325,10 @@ class MotionController(Node):
                     return False, msg, done
                 continue
 
-            ok, msg = await self._do_segment(steps, resolved, idx, req, done)
+            ok, msg = await self._do_segment(steps, resolved, idx, speed, done, approach)
             if not ok:
                 return False, msg, done
+            approach = False
             done += len(idx)
             self._pb_index = done
             self._publish_playback()
@@ -1287,13 +1336,14 @@ class MotionController(Node):
 
         return True, "", done
 
-    async def _do_segment(self, steps, resolved, idx, req, done):
+    async def _do_segment(self, steps, resolved, idx, speed, done, approach=False):
         """Fly one run of consecutive moves as a single Pilz sequence.
 
         Returns (ok, message). Each item takes its own planner (PTP, LIN,
         CIRC) and speed, and blends into the next one except the last. `done`
         is how many points of the lap came before the run, for the index of
-        the playback.
+        the playback. `approach` flies the first move as PTP, for a lap
+        started partway (_run_once); a pause before it is reached keeps it so.
 
         A PAUSE HOLDS WHERE THE ARM IS, partway through the run. The plan is
         this node's, so it can say how far along it the arm got: the first
@@ -1309,7 +1359,8 @@ class MotionController(Node):
         start = self._tcp_position()
         first, lead = 0, None
         while True:
-            ok, msg, traj = await self._plan_run(steps, resolved, idx[first:], req, lead)
+            ok, msg, traj = await self._plan_run(steps, resolved, idx[first:], speed, lead,
+                                                 approach and first == 0)
             if not ok:
                 return False, msg
             if self._pb_stop:
@@ -1347,16 +1398,19 @@ class MotionController(Node):
                 return False, "authority withdrawn mid-route"
             if first >= len(idx):
                 return True, ""
-            lead, msg = await self._resume_lead(steps, resolved, idx, first, start)
+            lead, msg = await self._resume_lead(steps, resolved, idx, first, start,
+                                                approach and first == 0)
             if lead is None:
                 return False, msg
 
-    async def _plan_run(self, steps, resolved, idx, req, lead=None):
+    async def _plan_run(self, steps, resolved, idx, speed, lead=None, approach=False):
         """Plan the moves `idx` as one blended sequence, from where the arm is.
 
-        Returns (ok, message, trajectory). `lead`, for a run going on after a
-        pause, changes its first move: the largest blend it may take, and for
-        an arc how to keep to its circle (see _resume_lead).
+        Returns (ok, message, trajectory). `speed` is the (velocity,
+        acceleration) scaling of a point that names none. `lead`, for a run
+        going on after a pause, changes its first move: the largest blend it
+        may take, and for an arc how to keep to its circle (see _resume_lead).
+        `approach` flies the first move as PTP (see _run_once).
         """
         if not self._seq_client.wait_for_server(timeout_sec=3.0):
             return False, "/sequence_move_group is not available", None
@@ -1367,13 +1421,14 @@ class MotionController(Node):
             item = MotionSequenceItem()
             item.req.group_name = self._group
             item.req.allowed_planning_time = self._plan_time
-            item.req.max_velocity_scaling_factor = (
-                s.point.velocity_scaling or req.velocity_scaling or self._def_vel)
+            item.req.max_velocity_scaling_factor = s.point.velocity_scaling or speed[0]
             item.req.max_acceleration_scaling_factor = (
-                s.point.acceleration_scaling or req.acceleration_scaling or self._def_acc)
+                s.point.acceleration_scaling or speed[1])
+            motion = (RouteStep.MOTION_PTP if n == 0 and approach
+                      else s.motion_type)
             item.req.planner_id = {RouteStep.MOTION_PTP: "PTP",
                                    RouteStep.MOTION_LIN: "LIN",
-                                   RouteStep.MOTION_CIRC: "CIRC"}.get(s.motion_type, "PTP")
+                                   RouteStep.MOTION_CIRC: "CIRC"}.get(motion, "PTP")
             item.req.pipeline_id = "pilz_industrial_motion_planner"
 
             c = Constraints()
@@ -1390,7 +1445,7 @@ class MotionController(Node):
             # AND THE INTERIM POINT, if the leg is an arc: Pilz refuses a CIRC
             # that does not say where it passes. Or its centre, going on after
             # a pause.
-            if s.motion_type == RouteStep.MOTION_CIRC:
+            if motion == RouteStep.MOTION_CIRC:
                 if n == 0 and lead is not None and lead.get("arc") is not None:
                     kind, point = lead["arc"]
                     item.req.path_constraints = self._arc_constraint(point, kind)
@@ -1532,14 +1587,16 @@ class MotionController(Node):
             self.get_logger().warning(f"paused plan, by the TCP: {exc}")
             return None
 
-    async def _resume_lead(self, steps, resolved, idx, first, start):
+    async def _resume_lead(self, steps, resolved, idx, first, start, approach=False):
         """What the first move left needs to keep to its path from here.
 
         Returns (lead, message): the lead for _plan_run, or None and why not.
         A straight move keeps its line on its own, going from a point of it to
         the same destination; an arc gets the centre of its circle, worked
         out from the three points it was asked with (resume.resume_arc). The
-        blend it may take is kept below half of what is left of it.
+        blend it may take is kept below half of what is left of it. An
+        approach (`approach`, see _run_once) is a free move, and a free move
+        has no path to keep.
         """
         s = steps[idx[first]]
         name = s.point.name or f"step {idx[first]}"
@@ -1550,7 +1607,7 @@ class MotionController(Node):
         if goal is None:
             return None, f"could not resume the move to '{name}': no answer from /compute_fk"
         lead = {"blend": 0.5 * float(np.linalg.norm(goal - here)), "arc": None}
-        if s.motion_type != RouteStep.MOTION_CIRC:
+        if s.motion_type != RouteStep.MOTION_CIRC or approach:
             return lead, ""
         arc_start = (start if first == 0
                      else await self._fk_position(resolved[idx[first - 1]]))
