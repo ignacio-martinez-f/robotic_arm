@@ -1114,8 +1114,10 @@ class MotionController(Node):
             if start:
                 s = steps[start]
                 label = s.point.name if s.kind == RouteStep.KIND_MOVE else s.action
+                # Counted from 1, as an operator counts the rows of a route:
+                # start_index 3 is the fourth step.
                 self._log(EventLog.LEVEL_INFO,
-                          f"route '{req.route_name}' starts at step {start}, '{label}'")
+                          f"route '{req.route_name}' starts at step {start + 1}, '{label}'")
 
             laps = 0
             while True:

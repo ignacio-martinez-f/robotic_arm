@@ -959,6 +959,7 @@ ENTRIES = [
     _e("{} at {} deg, outside [{}, {}]", "{} a {} grados, fuera de [{}, {}]"),
     _e("says neither where to go nor how to turn", "no dice ni adonde ir ni como girar"),
     _e("{} coordinates are not supported", "las coordenadas {} no estan soportadas"),
+    _e("'{}': {} coordinates are not supported", "'{}': las coordenadas {} no estan soportadas"),
     _e("'{}' cannot be read: {}", "'{}' no se puede leer: {}"),
     _e("the file holds no keys, so it is not a route",
        "el fichero no tiene claves, asi que no es una ruta"),

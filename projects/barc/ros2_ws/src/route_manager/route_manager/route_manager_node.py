@@ -599,7 +599,11 @@ class RouteManager(Node):
                 res.success = True          # it still loads, so it can be repaired
                 res.message = (f"'{route.name}' loaded with {len(bad_idx)} step(s) "
                                "that will not work")
-                self._log(EventLog.LEVEL_WARN, f"{res.message}: {'; '.join(bad_why)}")
+                # NOT LOGGED. Reading is not an event: the Routes tab reads
+                # every route in the list to mark the ones that cannot run,
+                # and a line per read would bury the log. The reasons travel
+                # in the answer, and motion_controller says it out loud when
+                # such a route is actually asked to run.
                 return res
 
         res.success = True
