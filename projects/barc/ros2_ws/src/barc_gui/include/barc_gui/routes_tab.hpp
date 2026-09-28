@@ -1,8 +1,12 @@
 // The Routes tab: see the library, see a route's steps, run one and follow it.
 //
 // Top to bottom, in the order the questions come: can I run (the mode, anchored
-// like in the motion tab), which route (the library), what does it do (its
-// steps, with the ones that cannot be flown in red), and run it.
+// like in the motion tab), which route (a drop-down of the library), what does
+// it do (its steps, with the ones that cannot be flown in red), and run it.
+//
+// TWO SUB-TABS UNDER THE MODE: Library, which is all of the above, and Teach,
+// reserved for teaching points and routes. The mode stays above both because
+// it answers the first question of either.
 //
 // IT DOES NOT EDIT. The steps table is read-only: teaching and editing are a
 // separate piece of work, and a table that looks editable and is not is worse
@@ -32,7 +36,9 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QTabWidget>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QWidget>
 
 #include "barc_gui/bridge.hpp"
@@ -40,7 +46,9 @@
 namespace barc_gui
 {
 
-class ModePanel;  // in window.hpp
+class ModePanel;     // in window.hpp
+class NoWheelCombo;  // in window.hpp
+class EmptyTab;      // in tabs.hpp
 
 class RoutesTab : public QWidget
 {
@@ -65,10 +73,14 @@ private:
   void onPlayback(Playback::ConstSharedPtr playback);
   void onLoaded(QString name, Loaded response);
 
-  /// The route chosen in the list, or empty.
+  /// The route chosen in the drop-down, or empty.
   QString selected() const;
   void select(const QString & name);
   void fillRoutes();
+  /// What the drop-down says of a route: the name, with a warning sign in
+  /// front if it cannot run, and in the tooltip why, how long and when.
+  void describeRoute(int index, const barc_interfaces::msg::RouteSummary & s);
+  void openFolder();
   void fillSteps();
   void fillProblems();
   /// Lights the run in progress, if it is the route on show.
@@ -91,10 +103,13 @@ private:
   Bridge * bridge_ {nullptr};
   ModePanel * mode_ {nullptr};
 
-  QLabel * library_ {nullptr};
-  QPushButton * reload_ {nullptr};
-  QGroupBox * g_routes_ {nullptr};
-  QTableWidget * routes_ {nullptr};
+  QTabWidget * pages_ {nullptr};
+  EmptyTab * teach_ {nullptr};
+
+  QLabel * e_route_ {nullptr};
+  NoWheelCombo * routes_ {nullptr};
+  QToolButton * reload_ {nullptr};
+  QToolButton * folder_ {nullptr};
   QLabel * description_ {nullptr};
   QGroupBox * g_steps_ {nullptr};
   QTableWidget * steps_ {nullptr};
@@ -121,6 +136,10 @@ private:
   /// The row of each move of the route on show, in order: /playback_state's
   /// index counts moves, and this turns it into a row.
   std::vector<int> move_rows_;
+  /// The row the table was last scrolled to for the run in progress. It
+  /// scrolls when the run moves on, not on every message, so the operator can
+  /// still scroll away to read another row.
+  int followed_row_ {-1};
 
   barc_interfaces::msg::SystemState state_;
   bool has_state_ {false};

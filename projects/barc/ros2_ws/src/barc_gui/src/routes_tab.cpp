@@ -4,11 +4,14 @@
 #include <cmath>
 
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QSignalBlocker>
+#include <QUrl>
 #include <QVBoxLayout>
 
+#include "barc_gui/tabs.hpp"
 #include "barc_gui/units.hpp"
 #include "barc_gui/window.hpp"
 
@@ -36,8 +39,7 @@ QTableWidgetItem * cell(const QString & text, Qt::Alignment align = Qt::AlignLef
   return item;
 }
 
-/// A table set up the way both of this tab's are: whole rows, one at a time,
-/// no grid, the last column taking the spare width.
+/// A read-only table of whole rows, one at a time, with no grid.
 QTableWidget * table(int columns)
 {
   auto * t = new QTableWidget(0, columns);
@@ -74,58 +76,76 @@ RoutesTab::RoutesTab(Bridge * bridge)
   mode_ = new ModePanel([this](const QString & s) {return bridge_->text(s);}, true);
   out->addWidget(mode_);
 
-  // ------------------------------------------------------------ the library
-  g_routes_ = new QGroupBox();
-  auto * cr = new QVBoxLayout(g_routes_);
-  cr->setSpacing(4);
-  auto * top = new QHBoxLayout();
-  library_ = new QLabel();
-  library_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
-  // The path can be long; the label must not widen the column for it, so it
-  // is cut and the whole path is in the tooltip.
-  library_->setMinimumWidth(10);
-  library_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-  reload_ = new QPushButton();
-  connect(reload_, &QPushButton::clicked, this, [this]() {
-      if (!selected().isEmpty()) {
-        bridge_->loadRoute(selected());
-      }
-    });
-  top->addWidget(library_, 1);
-  top->addWidget(reload_);
-  cr->addLayout(top);
+  // Library and Teach, each with the whole space under the mode. Teach is in
+  // place before it has anything, so the bar does not change when it arrives.
+  pages_ = new QTabWidget();
+  pages_->setDocumentMode(true);
+  auto * library = new QWidget();
+  teach_ = new EmptyTab("tab_teach");
+  pages_->addTab(library, QString());
+  pages_->addTab(teach_, QString());
+  out->addWidget(pages_, 1);
 
-  routes_ = table(3);
-  routes_->setMinimumHeight(6 * 20 + 26);
-  routes_->setMaximumHeight(6 * 20 + 26);
-  routes_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-  routes_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-  routes_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-  routes_->horizontalHeader()->setStretchLastSection(false);
-  connect(routes_, &QTableWidget::itemSelectionChanged, this, [this]() {
+  auto * lib = new QVBoxLayout(library);
+  lib->setContentsMargins(0, 4, 0, 0);
+  lib->setSpacing(6);
+
+  // ------------------------------------------------------------ the library
+  // The same row as the world one in the link panel: pick from a drop-down,
+  // read it again, open the folder it comes from. The steps below say what
+  // the chosen route does, so the list itself needs no more than the names.
+  auto * top = new QHBoxLayout();
+  top->setSpacing(4);
+  e_route_ = new QLabel();
+  top->addWidget(e_route_);
+  routes_ = new NoWheelCombo();
+  routes_->setFocusPolicy(Qt::StrongFocus);
+  connect(routes_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
       const QString name = selected();
       if (!name.isEmpty()) {
         // What is known is shown at once, and asked again: the file is the
         // truth and it may have changed since.
         bridge_->loadRoute(name);
       }
+      // The closed box does not show an item's tooltip: it carries the
+      // chosen one's itself.
+      routes_->setToolTip(routes_->currentData(Qt::ToolTipRole).toString());
       fillSteps();
     });
-  cr->addWidget(routes_);
+  top->addWidget(routes_, 1);
+  reload_ = new QToolButton();
+  reload_->setText(QString::fromUtf8("↻"));
+  reload_->setAutoRaise(true);
+  connect(reload_, &QToolButton::clicked, this, [this]() {
+      if (!selected().isEmpty()) {
+        bridge_->loadRoute(selected());
+      }
+    });
+  top->addWidget(reload_);
+  // Opening a folder is a desktop matter, not an arm one: it does not go
+  // through the door. The path is the one route_manager publishes.
+  folder_ = new QToolButton();
+  folder_->setAutoRaise(true);
+  connect(folder_, &QToolButton::clicked, this, &RoutesTab::openFolder);
+  top->addWidget(folder_);
+  lib->addLayout(top);
+
   description_ = new QLabel();
   description_->setWordWrap(true);
-  description_->setStyleSheet(QStringLiteral("color: #555;"));
-  cr->addWidget(description_);
-  out->addWidget(g_routes_);
+  description_->setStyleSheet(QStringLiteral("color: #888;"));
+  lib->addWidget(description_);
 
   // -------------------------------------------------------------- the steps
+  // What can be read at a glance: number, name, type. Where each step goes,
+  // its blend, dwell and speed are numbers read one row at a time, and they
+  // are in the row's tooltip.
   g_steps_ = new QGroupBox();
   auto * cs = new QVBoxLayout(g_steps_);
   cs->setSpacing(4);
-  steps_ = table(7);
+  steps_ = table(3);
   auto * h = steps_->horizontalHeader();
   h->setSectionResizeMode(QHeaderView::ResizeToContents);
-  h->setSectionResizeMode(3, QHeaderView::Stretch);
+  h->setSectionResizeMode(1, QHeaderView::Stretch);
   h->setStretchLastSection(false);
   connect(steps_, &QTableWidget::itemSelectionChanged, this, [this]() {updateButtons();});
   cs->addWidget(steps_, 1);
@@ -139,7 +159,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
       " border-radius: 3px; padding: 3px;"));
   problems_->setVisible(false);
   cs->addWidget(problems_);
-  out->addWidget(g_steps_, 1);
+  lib->addWidget(g_steps_, 1);
 
   // ---------------------------------------------------------------- running
   g_run_ = new QGroupBox();
@@ -228,7 +248,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
   r3->addWidget(status_, 1);
   r3->addWidget(show_running_);
   cp->addLayout(r3);
-  out->addWidget(g_run_);
+  lib->addWidget(g_run_);
 
   connect(bridge_, &Bridge::catalogueChanged, this, &RoutesTab::onCatalogue);
   connect(bridge_, &Bridge::playbackChanged, this, &RoutesTab::onPlayback);
@@ -290,22 +310,14 @@ void RoutesTab::onLoaded(QString name, Loaded response)
 // --------------------------------------------------------------- the list
 QString RoutesTab::selected() const
 {
-  const auto rows = routes_->selectionModel()->selectedRows();
-  if (rows.isEmpty()) {
-    return QString();
-  }
-  auto * item = routes_->item(rows.first().row(), 0);
-  return item ? item->data(Qt::UserRole).toString() : QString();
+  return routes_->currentData().toString();
 }
 
 void RoutesTab::select(const QString & name)
 {
-  for (int r = 0; r < routes_->rowCount(); ++r) {
-    auto * item = routes_->item(r, 0);
-    if (item && item->data(Qt::UserRole).toString() == name) {
-      routes_->selectRow(r);
-      return;
-    }
+  const int i = routes_->findData(name);
+  if (i >= 0) {
+    routes_->setCurrentIndex(i);
   }
 }
 
@@ -322,74 +334,104 @@ const barc_interfaces::msg::RouteSummary * RoutesTab::summary(const QString & na
   return nullptr;
 }
 
+void RoutesTab::describeRoute(int index, const barc_interfaces::msg::RouteSummary & s)
+{
+  const QString name = QString::fromStdString(s.name);
+  QStringList tip;
+  bool warn = false;
+  if (!s.problem.empty()) {
+    warn = true;
+    tip << T("routes_broken").arg(bridge_->text(QString::fromStdString(s.problem)));
+  } else {
+    auto it = loaded_.find(name);
+    if (it != loaded_.end() && it->second && !it->second->invalid_indices.empty()) {
+      warn = true;
+      tip << T("routes_invalid_count").arg(it->second->invalid_indices.size());
+    }
+    if (!s.description.empty()) {
+      tip << QString::fromStdString(s.description);
+    }
+    tip << T("routes_item_steps").arg(s.point_count);
+  }
+  // recorded_at zero is "nobody wrote it down": no date rather than 1970.
+  if (s.recorded_at.sec != 0) {
+    tip << T("routes_item_date").arg(QDateTime::fromSecsSinceEpoch(s.recorded_at.sec)
+      .toString(QStringLiteral("yyyy-MM-dd")));
+  }
+  // The sign in front of the name and the reason on hover. The steps table
+  // says the rest once the route is chosen.
+  routes_->setItemText(index, warn ? QStringLiteral("⚠ ") + name : name);
+  routes_->setItemData(index, warn ? QVariant(QColor(0x9b, 0x1c, 0x1c)) : QVariant(),
+    Qt::ForegroundRole);
+  routes_->setItemData(index, wrapped(tip.join(QStringLiteral("\n"))), Qt::ToolTipRole);
+}
+
 void RoutesTab::fillRoutes()
 {
+  const bool have = catalogue_ && !catalogue_->routes.empty();
+  QStringList names;
   if (catalogue_) {
-    const QString path = QString::fromStdString(catalogue_->library_path);
-    library_->setText(T("routes_library").arg(path));
-    library_->setToolTip(path);
-  } else {
-    library_->setText(T("routes_library_none"));
-    library_->setToolTip(QString());
+    for (const auto & s : catalogue_->routes) {
+      names << QString::fromStdString(s.name);
+    }
+  }
+  QStringList shown;
+  for (int i = 0; i < routes_->count(); ++i) {
+    shown << routes_->itemData(i).toString();
   }
 
-  // Rebuilt whole and the choice put back BY NAME: a route that appears
-  // before it in the list must not move the selection onto another one.
   const QString keep = selected();
   {
     const QSignalBlocker block(routes_);
-    routes_->setRowCount(0);
-    if (catalogue_) {
-      for (const auto & s : catalogue_->routes) {
-        const QString name = QString::fromStdString(s.name);
-        const int r = routes_->rowCount();
-        routes_->insertRow(r);
-        auto * c0 = cell(name);
-        c0->setData(Qt::UserRole, name);
-        QString tip;
-        bool warn = false;
-        if (!s.problem.empty()) {
-          warn = true;
-          tip = T("routes_broken").arg(bridge_->text(QString::fromStdString(s.problem)));
-        } else {
-          auto it = loaded_.find(name);
-          if (it != loaded_.end() && it->second && !it->second->invalid_indices.empty()) {
-            warn = true;
-            tip = T("routes_invalid_count").arg(it->second->invalid_indices.size());
-          }
-        }
-        if (warn) {
-          // The sign in front of the name, and the reason on hover. The
-          // steps table says the rest once the route is picked.
-          c0->setText(QStringLiteral("⚠ ") + name);
-          c0->setForeground(QColor(0x9b, 0x1c, 0x1c));
-        }
-        if (!tip.isEmpty()) {
-          c0->setToolTip(wrapped(tip));
-        } else if (!s.description.empty()) {
-          c0->setToolTip(wrapped(QString::fromStdString(s.description)));
-        }
-        routes_->setItem(r, 0, c0);
-        routes_->setItem(r, 1, cell(s.problem.empty() ? QString::number(s.point_count) :
-          T("no_data"), Qt::AlignRight));
-        // recorded_at zero is "nobody wrote it down", and says so with dashes.
-        QString date = T("no_data");
-        if (s.recorded_at.sec != 0) {
-          date = QDateTime::fromSecsSinceEpoch(s.recorded_at.sec)
-            .toString(QStringLiteral("yyyy-MM-dd"));
-        }
-        routes_->setItem(r, 2, cell(date, Qt::AlignRight));
+    // Rebuilt only when the names change. Every answer of the library passes
+    // through here, and clearing the list would close it under the mouse of
+    // whoever has it open.
+    if (!have || names != shown) {
+      routes_->clear();
+      for (const auto & name : names) {
+        routes_->addItem(name, name);
+      }
+      if (!have) {
+        // A single row saying why the list is empty, with no route behind it.
+        routes_->addItem(catalogue_ ? T("routes_empty") : T("routes_library_none"));
       }
     }
-    if (routes_->rowCount() == 0) {
-      routes_->setRowCount(1);
-      auto * none = cell(catalogue_ ? T("routes_empty") : T("routes_library_none"));
-      none->setFlags(Qt::NoItemFlags);
-      routes_->setItem(0, 0, none);
+    if (catalogue_) {
+      for (int i = 0; i < static_cast<int>(catalogue_->routes.size()); ++i) {
+        describeRoute(i, catalogue_->routes[i]);
+      }
     }
-    select(keep);
+    // The choice is put back BY NAME: a route that appears before it must not
+    // move the choice onto another one. With nothing to put back, the first.
+    const int i = routes_->findData(keep);
+    routes_->setCurrentIndex(i >= 0 ? i : 0);
+  }
+  routes_->setToolTip(routes_->currentData(Qt::ToolTipRole).toString());
+  if (selected() != keep && !selected().isEmpty()) {
+    bridge_->loadRoute(selected());
+  }
+
+  if (catalogue_) {
+    const QString path = QString::fromStdString(catalogue_->library_path);
+    folder_->setEnabled(!path.isEmpty());
+    folder_->setToolTip(wrapped(T("routes_folder_help").arg(path)));
+  } else {
+    folder_->setEnabled(false);
+    folder_->setToolTip(wrapped(T("routes_library_none")));
   }
   fillSteps();
+}
+
+void RoutesTab::openFolder()
+{
+  if (!catalogue_ || catalogue_->library_path.empty()) {
+    return;
+  }
+  const QString path = QString::fromStdString(catalogue_->library_path);
+  if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+    RCLCPP_WARN(bridge_->node()->get_logger(),
+      "could not open %s in the file manager", qUtf8Printable(path));
+  }
 }
 
 // -------------------------------------------------------------- the steps
@@ -428,12 +470,14 @@ QString RoutesTab::stepTip(const Step & s) const
     if (s.value != 0.0) {
       lines << T("step_tip_value").arg(s.value);
     }
+    lines << stepTarget(s);
     return lines.join(QStringLiteral("\n"));
   }
   const auto & w = s.point;
   if (!w.description.empty()) {
     lines << QString::fromStdString(w.description);
   }
+  lines << T("step_tip_target").arg(stepTarget(s));
   const QString unit = units().suffix();
   if (w.target_kind == barc_interfaces::msg::Waypoint::TARGET_JOINTS) {
     QStringList joints;
@@ -469,6 +513,18 @@ QString RoutesTab::stepTip(const Step & s) const
       .arg(s.aux_position.y * 1000.0, 0, 'f', 1)
       .arg(s.aux_position.z * 1000.0, 0, 'f', 1);
   }
+  // Only what the step sets: a blend or a dwell of zero is none, and says
+  // nothing. A speed of zero is not "stand still" but "not given", and that
+  // one is said, since which speed applies then is not obvious.
+  if (s.blend_radius != 0.0) {
+    lines << T("step_tip_blend").arg(s.blend_radius * 1000.0, 0, 'f', 0);
+  }
+  if (w.dwell_time != 0.0) {
+    lines << T("step_tip_dwell").arg(w.dwell_time, 0, 'f', 1);
+  }
+  lines << (w.velocity_scaling != 0.0 ?
+    T("step_tip_speed").arg(w.velocity_scaling * 100.0, 0, 'f', 0) :
+    T("step_speed_default"));
   return lines.join(QStringLiteral("\n"));
 }
 
@@ -482,6 +538,9 @@ void RoutesTab::fillSteps()
 
   const int keep = pickedStep();
   move_rows_.clear();
+  // A new table has not been followed yet: the run in progress, if any, is
+  // brought into view again.
+  followed_row_ = -1;
   {
     const QSignalBlocker block(steps_);
     steps_->setRowCount(0);
@@ -499,25 +558,9 @@ void RoutesTab::fillSteps()
         steps_->setItem(r, 0, cell(QString::number(r + 1), Qt::AlignRight));
         steps_->setItem(r, 1, cell(QString::fromStdString(tool ? st.action : st.point.name)));
         steps_->setItem(r, 2, cell(stepType(st)));
-        steps_->setItem(r, 3, cell(stepTarget(st)));
-        const QString dash = T("no_data");
-        steps_->setItem(r, 4, cell(tool || st.blend_radius == 0.0 ? dash :
-          QStringLiteral("%1 mm").arg(st.blend_radius * 1000.0, 0, 'f', 0), Qt::AlignRight));
-        steps_->setItem(r, 5, cell(tool || st.point.dwell_time == 0.0 ? dash :
-          QStringLiteral("%1 s").arg(st.point.dwell_time, 0, 'f', 1), Qt::AlignRight));
-        steps_->setItem(r, 6, cell(tool || st.point.velocity_scaling == 0.0 ? dash :
-          QStringLiteral("%1 %").arg(st.point.velocity_scaling * 100.0, 0, 'f', 0),
-          Qt::AlignRight));
         const QString tip = wrapped(stepTip(st));
         for (int c = 0; c < steps_->columnCount(); ++c) {
           steps_->item(r, c)->setToolTip(tip);
-        }
-      }
-      // The dash of the speed column means "the one of the route or of the
-      // order", which is not obvious from a dash.
-      for (int r = 0; r < steps_->rowCount(); ++r) {
-        if (steps_->item(r, 6)->text() == T("no_data")) {
-          steps_->item(r, 6)->setToolTip(wrapped(T("step_speed_default")));
         }
       }
     }
@@ -604,6 +647,15 @@ void RoutesTab::paintProgress()
       steps_->item(r, c)->setBackground(bg.isValid() ? QBrush(bg) : QBrush());
     }
   }
+
+  // The lit stretch is kept in view in a route longer than the table. Its
+  // last row first and then its first, so that a stretch taller than the
+  // table shows where it starts.
+  if (from >= 0 && from != followed_row_) {
+    steps_->scrollToItem(steps_->item(to, 0), QAbstractItemView::EnsureVisible);
+    steps_->scrollToItem(steps_->item(from, 0), QAbstractItemView::EnsureVisible);
+  }
+  followed_row_ = from;
 }
 
 // ---------------------------------------------------------------- buttons
@@ -724,14 +776,14 @@ void RoutesTab::updateStatus()
 void RoutesTab::retranslate()
 {
   mode_->retranslate();
-  g_routes_->setTitle(T("routes_title"));
-  reload_->setText(T("routes_reload"));
+  pages_->setTabText(0, T("tab_library"));
+  pages_->setTabText(1, T("tab_teach"));
+  teach_->retranslate();
+  e_route_->setText(T("routes_route"));
   reload_->setToolTip(wrapped(T("routes_reload_help")));
-  routes_->setHorizontalHeaderLabels(
-    {T("routes_col_name"), T("routes_col_steps"), T("routes_col_date")});
+  folder_->setText(T("routes_folder"));
   steps_->setHorizontalHeaderLabels(
-    {QStringLiteral("#"), T("step_col_name"), T("step_col_type"), T("step_col_target"),
-      T("step_col_blend"), T("step_col_dwell"), T("step_col_speed")});
+    {QStringLiteral("#"), T("step_col_name"), T("step_col_type")});
   g_run_->setTitle(T("run_title"));
   run_->setText(T("run_button"));
   loop_->setText(T("run_loop"));

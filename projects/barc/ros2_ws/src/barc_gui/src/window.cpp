@@ -491,8 +491,8 @@ QWidget * Window::buildColumn()
   // Tool is empty on purpose, and already in place: where each thing goes is
   // decided once. A tab that appears halfway moves all the others once the
   // operator has learnt where they were.
-  // NO withScroll either: the mode is anchored on top here too, and the two
-  // tables scroll on their own.
+  // NO withScroll either: the mode is anchored on top here too, and the
+  // steps table scrolls on its own.
   routes_ = new RoutesTab(bridge_);
   ribbon_->addTab(routes_, QString());
   ribbon_->addTab(withScroll(new EmptyTab("tab_tool")), QString());

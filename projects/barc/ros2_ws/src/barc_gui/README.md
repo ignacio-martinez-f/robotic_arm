@@ -592,8 +592,22 @@ another one runs.
 ## Routes
 
 The library, a route's steps, and running one. Top to bottom in the order the
-questions come: the mode, anchored like in Motion (can I run); the library
-(which route); the steps (what it does); and the run controls.
+questions come: the mode, anchored like in Motion (can I run); the route
+drop-down (which route); the steps (what it does); and the run controls.
+
+**Two sub-tabs under the mode: Library and Teach.** Library is everything
+below. Teach is reserved, with its title and a pending line, for teaching
+points and routes: it is in place before it has anything, so the bar does not
+change when it arrives. The mode stays above both.
+
+**The route row is the world one of the link panel**: `Route:`, a drop-down,
+a small ↻ and **Folder...**. The drop-down lists the library; a route that
+cannot run carries ⚠ before its name and the reason in the item's tooltip,
+with its number of steps and the date it was recorded. The route's
+description goes under the row, in grey. ↻ reads the chosen route from its
+file again. **Folder...** opens the library folder in the file manager: a
+desktop matter, not an arm one, so it does not go through the door, and the
+path is the one `/route_catalogue` publishes (in the button's tooltip).
 
 **It does not edit.** The steps table is read-only. Teaching and editing are
 their own piece of work, and a table that looks editable and is not is worse
@@ -606,22 +620,25 @@ progress from `/playback_state`. Run, pause, resume, stop and go-to are
 enabled here can still be refused, and the reason reaches the log with the
 request's name in front.
 
-**Every route in the list is read, not only the one on show.** That is how the
-list marks with ⚠ the routes that cannot run before they are opened: a step
+**Every route in the library is read, not only the one on show.** That is how
+the drop-down marks with ⚠ the routes that cannot run before they are chosen: a step
 out of its joint limits, a point in frozen coordinates, or a file that does
 not parse, which stays in the list with the reason (`route_manager` lists it
 instead of dropping it). The reads go one at a time through the bridge, and
-none of them writes to the log. Picking a route reads it again, and so does a
-run that starts or ends: the file is the truth, and the table must say what
-the next run will do. **Reload** is for a file edited by hand without changing
-its number of steps, which the catalogue does not notice.
+none of them writes to the log. Choosing a route reads it again, and so does
+a run that starts or ends: the file is the truth, and the table must say what
+the next run will do. **↻** is for a file edited by hand without changing its
+number of steps, which the catalogue does not notice.
 
-**The steps table**: number, name, type (`PTP`, `LIN`, `CIRC`, or `TOOL` for a
-tool action), what the target is (joints for a taught point, a pose, or the
-half that is given with the other inherited), blend, dwell and the point's own
-speed. The numbers are in the tooltip, angles in the window's unit. A step
-that cannot be flown is red, and the reasons are written under the table as
-well: a red row alone makes the operator hover to learn why.
+**The steps table**: number, name and type (`PTP`, `LIN`, `CIRC`, or `TOOL`
+for a tool action), what can be read at a glance. The rest is in the row's
+tooltip: what the target is (joints for a taught point, a pose, or the half
+that is given with the other inherited) with its numbers, angles in the
+window's unit, and the blend, dwell and the point's own speed when it sets
+them. A step that cannot be flown is red, and the reasons are written under
+the table as well: a red row alone makes the operator hover to learn why.
+While a route runs, the table scrolls by itself to keep the lit stretch in
+view.
 
 **Run** starts at the first step; **From step N** at the step picked in the
 table (`start_index`), whose first move is flown PTP whatever it says, since a
