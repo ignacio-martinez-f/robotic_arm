@@ -262,28 +262,39 @@ operator is correcting where it is, not what it is for.
 are re-taught from the arm rather than trusted from a caller that may hold stale
 numbers.
 
-## Known defect: it stops answering
+## One callback at a time on the library
 
-After a while under use this node **stops serving its services** — `list_routes`
-and `save_waypoint` never return — while the process stays alive and burning
-CPU. Freshly started it works.
+Every service and the 2 s sweep of the folder read and rewrite the same
+dictionary of routes, and the sweep empties and refills it whenever a file
+appears or vanishes. Side by side, a service could walk that dictionary while
+the sweep cleared it, or answer "no route named" for a route that was only
+being reloaded. So the five services, the sweep and the heartbeat share **one
+mutually exclusive callback group**, and `/joint_states` has one of its own,
+so that a point taught right after a move reads where the arm is now.
 
-Not diagnosed. Ruled out by measurement: not the `MultiThreadedExecutor` and not
-the `ReentrantCallbackGroup` (a bare node with both sits at 0 %), and a minimal
-node with `use_sim_time` plus a `/joint_states` subscription survived 90 s with
-no symptom. The same shape has another known cause —
-`rclpy.spin_until_future_complete()` called from a worker thread, which adds
-the node to the global executor while another already owns it (see
-`motion_controller`'s README) — so it can have more than one.
+**The heartbeat is in the library's group on purpose.** It beats only while
+the library is being served: a call that never ended would silence it, and
+`system_watchdog` would raise "stopped responding: route_manager" instead of
+the fault staying invisible. That matters because `input_router` fires and
+forgets, and a caller like that reads a service that never answers as one
+that succeeded.
 
-The CPU in that description was measured with the node on the simulator's
-clock, and `/clock` is most of what a node in that state pays for; it runs on
-the wall clock. **That explains the burn, not the silence** — do not read a
-quiet `top` as this being fixed.
+Measured on a copy of the library, three callers alternating `list_routes`
+and `load_route` as fast as they could, with `/joint_states` at 100 Hz:
 
-**If something downstream behaves strangely, restart the application layer
-before hunting the fault anywhere else.** A caller that fires and forgets, as
-`input_router` does, sees a service that never answers as one that succeeded.
+| | calls | over 0.5 s | unanswered in 5 s |
+|---|---|---|---|
+| 60 s | 41 457 | 0 | 0 |
+| 90 s, a file appearing or vanishing every 0.3 s | 2 566 | 0 | 0 |
+
+With files coming and going every call rereads the folder, which is why the
+second row is slower; the calls queue instead of overlapping, and none waits.
+Nor does a simulated clock jumping back to zero change anything: the node
+does not follow it.
+
+**It runs on the wall clock, and that is also about CPU.** Left alone it uses
+nothing measurable; the same node subscribed to a 1 kHz `/clock` spends about
+70 % of a core doing nothing else.
 
 ## If you are extending this
 

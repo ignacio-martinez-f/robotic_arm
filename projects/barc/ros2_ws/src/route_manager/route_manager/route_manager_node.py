@@ -18,6 +18,19 @@ WHY IT VALIDATES ON LOAD
   halfway through, months later, for no visible reason. Checking on load turns
   that into a marked row instead of a mystery.
 
+WHY THE LIBRARY IS SERVED ONE CALLBACK AT A TIME
+  Every service and the 2 s sweep read and rewrite the same dictionary of
+  routes, and the sweep empties and refills it whenever a file appears or
+  vanishes. Run side by side, a service could iterate it while the sweep
+  cleared it, or answer "no route named" for a route that was being
+  reloaded. So they share one mutually exclusive group, and so does the
+  heartbeat: it beats only while the library is being served, and a call
+  that never ends silences it and turns into an alarm naming this node,
+  instead of a service a fire-and-forget caller takes for one that
+  succeeded. Every call is a few milliseconds of file reading, so queueing
+  them costs nothing measurable. /joint_states has a group of its own, so a
+  point taught right after a move reads where the arm is now.
+
 WHAT IT OWNS
   * the route library on disk, one YAML file per route
   * teaching: SaveWaypoint reads /joint_states itself and stores where the arm
@@ -54,7 +67,7 @@ import yaml
 
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
-from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
@@ -195,7 +208,10 @@ class RouteManager(Node):
         self._joints_stamp = None
         self._lock = threading.Lock()
 
-        cb = ReentrantCallbackGroup()
+        # One callback at a time on the library, the heartbeat among them (see
+        # the module docstring); the arm's joints on their own.
+        cb = MutuallyExclusiveCallbackGroup()
+        joints_cb = MutuallyExclusiveCallbackGroup()
         self._hb = Heartbeat(self, callback_group=cb)
 
         # Latched: a panel that opens later gets the list at once instead of
@@ -205,7 +221,7 @@ class RouteManager(Node):
             LATCHED)
         self._catalogue_seen = None
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
-                                 callback_group=cb)
+                                 callback_group=joints_cb)
         self._log = EventLogger(self).log
 
         self.create_service(SaveWaypoint, "~/save_waypoint", self._srv_save, callback_group=cb)
