@@ -301,7 +301,7 @@ msg/   SystemState    what is allowed and what is happening
        EventLog       one line for the operator's log pane
        Waypoint       one stored point: taught joints, or a programmed pose
        RouteStep      one step of a route: a move, or a tool action
-       RouteSummary   route metadata, without its points
+       RouteSummary   route metadata, without its points; why a file does not read
        RouteCatalogue what routes exist. Published, latched, not asked for
        ToolState      what tool is fitted and what it can do
        Heartbeat      a node saying it is alive, and reporting its symptoms

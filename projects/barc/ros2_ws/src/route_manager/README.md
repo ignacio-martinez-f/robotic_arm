@@ -216,13 +216,28 @@ runs at 0.2 until the file is edited or the fourth field is typed.
 ## Validation
 
 `load_route` checks **what arithmetic can settle**: joint values against the
-current limits. A route is taught against the model of the day, and when the
-model changes nothing on disk records it — a joint limit tightened by three
-degrees leaves a route that looks fine and stalls halfway through, months later,
-for no visible reason.
+current limits, and a programmed position written in a frozen coordinate
+system (`CYLINDRICAL`, `SPHERICAL`), which `motion_controller` would refuse
+when the route starts. A route is taught against the model of the day, and
+when the model changes nothing on disk records it — a joint limit tightened by
+three degrees leaves a route that looks fine and stalls halfway through,
+months later, for no visible reason.
 
 The route still loads so it can be repaired, with the offending steps in
-`invalid_indices` and a reason naming the point and the angle.
+`invalid_indices` and a reason naming the point: the angle and its limits, or
+`'aprox': CYLINDRICAL coordinates are not supported`. The Routes tab paints
+those rows red before anybody presses play, and `motion_controller` refuses a
+route that has any.
+
+**A file that does not read is listed, not dropped.** One colon too many in a
+hand-written description is enough to break the YAML, and a route that
+vanishes from the list reads as a route lost. So it stays in the catalogue
+with an empty body and `problem` on its `RouteSummary`, saying what is wrong
+and at which line (`mapping values are not allowed here at line 10`);
+`load_route` refuses it with the same words. Nothing writes over it —
+teaching into it, editing it, or renaming another route onto its name is
+refused — because the file on disk is the only copy of whatever it held. Fix
+the file and the next sweep reads it again.
 
 **Two things it deliberately does not check.** Whether a *programmed* pose is
 reachable needs the kinematics, which this node does not have;

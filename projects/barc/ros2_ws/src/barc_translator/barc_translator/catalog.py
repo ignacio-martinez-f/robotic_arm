@@ -958,6 +958,13 @@ ENTRIES = [
     _e("has {} joint values, the model has {}", "tiene {} valores de junta y el modelo tiene {}"),
     _e("{} at {} deg, outside [{}, {}]", "{} a {} grados, fuera de [{}, {}]"),
     _e("says neither where to go nor how to turn", "no dice ni adonde ir ni como girar"),
+    _e("{} coordinates are not supported", "las coordenadas {} no estan soportadas"),
+    _e("'{}' cannot be read: {}", "'{}' no se puede leer: {}"),
+    _e("the file holds no keys, so it is not a route",
+       "el fichero no tiene claves, asi que no es una ruta"),
+    # The reason of one step, named by its point: "'p3': joint_2 at ...".
+    # La razon de un paso, con su punto delante: "'p3': joint_2 a ...".
+    _e("'{}': {}", "'{}': {}"),
     _e("'{}' updated at index {} in '{}'", "'{}' actualizado en el indice {} de '{}'"),
     _e("'{}' appended at index {} in '{}'", "'{}' anadido en el indice {} de '{}'"),
     _e("'{}' inserted at index {} in '{}'", "'{}' insertado en el indice {} de '{}'"),

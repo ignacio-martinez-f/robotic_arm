@@ -31,6 +31,14 @@ WHY THE LIBRARY IS SERVED ONE CALLBACK AT A TIME
   them costs nothing measurable. /joint_states has a group of its own, so a
   point taught right after a move reads where the arm is now.
 
+WHY A BROKEN FILE IS LISTED
+  A file that does not parse -- one colon too many in a hand-written
+  description is enough -- would otherwise just be missing from the list, and
+  a route that vanishes reads as a route lost. So it stays in the catalogue
+  with `problem` saying why and at which line, load_route refuses it with the
+  same words, and nothing writes over it: teaching into it or editing it is
+  refused, since the file on disk is the only copy of whatever it held.
+
 WHAT IT OWNS
   * the route library on disk, one YAML file per route
   * teaching: SaveWaypoint reads /joint_states itself and stores where the arm
@@ -119,6 +127,25 @@ def _time_from_iso(text):
     return Time(sec=sec, nanosec=int((epoch - sec) * 1e9))
 
 
+def _read_route(path):
+    """The route a file holds, or ValueError saying why it holds none."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+    except yaml.MarkedYAMLError as exc:
+        # PyYAML's own text runs to four lines with the file name repeated;
+        # what the operator needs is what is wrong and where.
+        mark = exc.problem_mark or exc.context_mark
+        what = exc.problem or exc.context or "not valid YAML"
+        where = f" at line {mark.line + 1}" if mark else ""
+        raise ValueError(f"{what}{where}") from exc
+    except (OSError, yaml.YAMLError) as exc:
+        raise ValueError(str(exc)) from exc
+    if not isinstance(data, dict):
+        raise ValueError("the file holds no keys, so it is not a route")
+    return Route.from_yaml(data)
+
+
 class Route:
     """One route in memory. Mirrors the YAML on disk one to one."""
 
@@ -204,6 +231,9 @@ class RouteManager(Node):
         self._path = self._default_path
 
         self._routes = {}                   # name -> Route
+        # name -> (why, mtime): files that do not hold a route. Listed, never
+        # written over (see the module docstring).
+        self._broken = {}
         self._joints = {}                   # name -> position
         self._joints_stamp = None
         self._lock = threading.Lock()
@@ -257,25 +287,43 @@ class RouteManager(Node):
         """Load every route in the library. Called on start and on a path change."""
         with self._lock:
             self._routes.clear()
+            self._broken.clear()
             if not os.path.isdir(self._path):
                 return 0
             for fn in sorted(os.listdir(self._path)):
                 if not fn.endswith(".yaml"):
                     continue
                 full = os.path.join(self._path, fn)
+                stem = os.path.splitext(fn)[0]
                 try:
-                    with open(full, encoding="utf-8") as fh:
-                        data = yaml.safe_load(fh) or {}
-                    route = Route.from_yaml(data)
+                    route = _read_route(full)
                     if not route.name:
-                        route.name = os.path.splitext(fn)[0]
+                        route.name = stem
                     route.mtime = os.path.getmtime(full)
                     route.file = full
                     self._routes[route.name] = route
                 except Exception as exc:
-                    # One unreadable file must not cost the whole library.
-                    self.get_logger().error(f"cannot read {fn}: {exc}")
+                    # One unreadable file must not cost the whole library,
+                    # and it must not vanish from it either.
+                    self._mark_broken(stem, full, exc)
             return len(self._routes)
+
+    def _mark_broken(self, name, path, exc):
+        why = str(exc)
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            mtime = 0.0
+        self._broken[name] = (why, mtime)
+        self.get_logger().error(f"cannot read {os.path.basename(path)}: {why}")
+
+    def _refuse_broken(self, name, res):
+        """Refuse to touch a route whose file does not read. True if refused."""
+        if name not in self._broken:
+            return False
+        res.success = False
+        res.message = f"'{name}' cannot be read: {self._broken[name][0]}"
+        return True
 
     def _file_for(self, name):
         return os.path.join(self._path, f"{name}.yaml")
@@ -288,8 +336,8 @@ class RouteManager(Node):
         an interface redrawing a list twice a second for no reason is worse than
         one that redraws when something happened.
         """
-        names = sorted(self._routes)
-        fingerprint = tuple((n, len(self._routes[n].points)) for n in names)
+        summaries = self._summaries()
+        fingerprint = tuple((s.name, s.point_count, s.problem) for s in summaries)
         if not force and fingerprint == self._catalogue_seen:
             return
         self._catalogue_seen = fingerprint
@@ -297,8 +345,18 @@ class RouteManager(Node):
         msg = RouteCatalogue()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.library_path = self._path
-        msg.routes = [self._summary(self._routes[n]) for n in names]
+        msg.routes = summaries
         self._catalogue_pub.publish(msg)
+
+    def _summaries(self):
+        """Every file in the library by name, the broken ones included."""
+        out = [self._summary(r) for r in self._routes.values()]
+        for name, (why, _) in self._broken.items():
+            s = RouteSummary()
+            s.name = name
+            s.problem = why
+            out.append(s)
+        return sorted(out, key=lambda s: s.name)
 
     def _watch_library(self):
         """Notice files appearing, changing or vanishing on their own.
@@ -321,10 +379,13 @@ class RouteManager(Node):
         if not os.path.isdir(self._path):
             return
         on_disk = {f[:-5] for f in os.listdir(self._path) if f.endswith(".yaml")}
-        known = set(self._routes)
+        known = set(self._routes) | set(self._broken)
 
-        # A file that appeared or vanished changes the catalogue.
-        if on_disk != known:
+        # A file that appeared or vanished changes the catalogue, and so does
+        # a broken one written again: it may read now.
+        if on_disk != known or any(
+                self._mtime(self._file_for(n)) != mtime
+                for n, (_, mtime) in self._broken.items()):
             self._rescan()
             return
 
@@ -333,19 +394,30 @@ class RouteManager(Node):
             route = self._routes.get(n)
             if route is None:
                 continue
+            if self._mtime(route.file) <= route.mtime:
+                continue
             try:
-                if os.path.getmtime(route.file) <= route.mtime:
-                    continue
-                with open(route.file, encoding="utf-8") as fh:
-                    data = yaml.safe_load(fh) or {}
-                fresh = Route.from_yaml(data)
-                fresh.name = fresh.name or n
-                fresh.mtime = os.path.getmtime(route.file)
-                fresh.file = route.file
-                self._routes[fresh.name] = fresh
-                self.get_logger().info(f"'{fresh.name}' reloaded: the file changed")
+                fresh = _read_route(route.file)
             except Exception as exc:
-                self.get_logger().error(f"cannot reload '{n}': {exc}")
+                # Edited into something that does not read: the file is the
+                # truth, so the copy in memory goes and the file is listed as
+                # broken instead of the old version being served.
+                del self._routes[n]
+                self._mark_broken(os.path.splitext(os.path.basename(route.file))[0],
+                                  route.file, exc)
+                continue
+            fresh.name = fresh.name or n
+            fresh.mtime = self._mtime(route.file)
+            fresh.file = route.file
+            self._routes[fresh.name] = fresh
+            self.get_logger().info(f"'{fresh.name}' reloaded: the file changed")
+
+    @staticmethod
+    def _mtime(path):
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return 0.0
 
     def _write(self, route):
         """Write a route atomically.
@@ -414,6 +486,12 @@ class RouteManager(Node):
         if not positions:
             if d.get("position") is None and d.get("orientation_rpy") is None:
                 return "says neither where to go nor how to turn"
+            # The curvilinear systems are frozen: motion_controller converts
+            # neither and refuses the route when it starts. Said here, the
+            # point shows as unusable before anybody presses play.
+            system = str(d.get("coordinates", "CARTESIAN")).upper()
+            if d.get("position") is not None and system != "CARTESIAN":
+                return f"{system} coordinates are not supported"
             return ""
 
         if len(positions) != len(self._joint_names):
@@ -436,6 +514,8 @@ class RouteManager(Node):
             res.success, res.message = False, f"invalid point name '{req.point_name}'"
             return res
 
+        if self._refuse_broken(req.route_name, res):
+            return res
         positions, why = self._live_positions()
         if positions is None:
             res.success, res.message = False, f"cannot teach: {why}"
@@ -493,6 +573,10 @@ class RouteManager(Node):
 
     def _srv_load(self, req, res):
         self._refresh(req.route_name)
+        if self._refuse_broken(req.route_name, res):
+            res.summary.name = req.route_name
+            res.summary.problem = self._broken[req.route_name][0]
+            return res
         route = self._routes.get(req.route_name)
         if route is None:
             res.success, res.message = False, f"no route named '{req.route_name}'"
@@ -524,11 +608,10 @@ class RouteManager(Node):
 
     def _srv_list(self, req, res):
         self._refresh()
-        names = sorted(self._routes)
+        res.routes = self._summaries()
         if req.name_filter:
             f = req.name_filter.lower()
-            names = [n for n in names if f in n.lower()]
-        res.routes = [self._summary(self._routes[n]) for n in names]
+            res.routes = [s for s in res.routes if f in s.name.lower()]
         res.success = True
         res.message = f"{len(res.routes)} route(s)"
         return res
@@ -540,6 +623,8 @@ class RouteManager(Node):
         means the file already holds it: the file is the truth, and a reply
         that ran ahead of it would describe a route nobody can reload.
         """
+        if self._refuse_broken(req.route_name, res):
+            return res
         route = self._routes.get(req.route_name)
         if route is None:
             res.success, res.message = False, f"no route named '{req.route_name}'"
@@ -561,7 +646,7 @@ class RouteManager(Node):
                 if not SAFE_NAME.match(req.new_name or ""):
                     res.success, res.message = False, f"invalid name '{req.new_name}'"
                     return res
-                if req.new_name in self._routes:
+                if req.new_name in self._routes or req.new_name in self._broken:
                     res.success, res.message = False, f"'{req.new_name}' already exists"
                     return res
                 old_file = self._file_for(route.name)
