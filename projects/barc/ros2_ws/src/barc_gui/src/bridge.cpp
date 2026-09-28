@@ -37,6 +37,12 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   qRegisterMetaType<barc_gui::NodeReadings>("barc_gui::NodeReadings");
   qRegisterMetaType<barc_gui::TcpReading>("barc_gui::TcpReading");
   qRegisterMetaType<barc_gui::PortState>("barc_gui::PortState");
+  qRegisterMetaType<barc_interfaces::msg::RouteCatalogue::ConstSharedPtr>(
+    "barc_interfaces::msg::RouteCatalogue::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::PlaybackState::ConstSharedPtr>(
+    "barc_interfaces::msg::PlaybackState::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::srv::LoadRoute::Response::SharedPtr>(
+    "barc_interfaces::srv::LoadRoute::Response::SharedPtr");
 
   node_ = std::make_shared<rclcpp::Node>("barc_gui", options);
 
@@ -77,8 +83,13 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // noticeable, and slower shows the jump when the arm moves.
   node_->declare_parameter<double>("readout_rate", 10.0);
   node_->declare_parameter<double>("heartbeat_timeout", 5.0);
+  node_->declare_parameter<std::string>("load_route_service", "route_manager/load_route");
+  // [s] How long a route's steps may take to arrive. route_manager answers in
+  // milliseconds; past this it is not there, and the tab says so.
+  node_->declare_parameter<double>("load_timeout", 3.0);
 
   state_timeout_ = node_->get_parameter("state_timeout").as_double();
+  load_timeout_ = node_->get_parameter("load_timeout").as_double();
   heartbeat_timeout_ = node_->get_parameter("heartbeat_timeout").as_double();
   base_frame_ = node_->get_parameter("base_frame").as_string();
   tcp_frame_ = node_->get_parameter("tcp_frame").as_string();
@@ -142,6 +153,17 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       onPort(*msg);
     });
 
+  // The route library and the route in progress. Both latched, so a window
+  // opened after they were published still has them.
+  sub_catalogue_ = node_->create_subscription<CatalogueMsg>(
+    "/route_catalogue", latched(),
+    [this](CatalogueMsg::ConstSharedPtr msg) {emit catalogueChanged(msg);});
+  sub_playback_ = node_->create_subscription<PlaybackMsg>(
+    "/playback_state", latched(),
+    [this](PlaybackMsg::ConstSharedPtr msg) {emit playbackChanged(msg);});
+  cli_load_ = node_->create_client<LoadRouteSrv>(
+    node_->get_parameter("load_route_service").as_string());
+
   // With the node's wall clock, which never jumps: the one that jumps is the
   // port's, and the clearing on a session change takes care of that.
   tf_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
@@ -153,7 +175,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     node_->get_parameter("translate_service").as_string());
 
   queue_timer_ = node_->create_wall_timer(
-    std::chrono::milliseconds(50), [this]() {drainQueue();});
+    std::chrono::milliseconds(50), [this]() {drainQueue(); drainLoads();});
   connection_timer_ = node_->create_wall_timer(
     std::chrono::milliseconds(500), [this]() {watchConnection();});
 
@@ -517,6 +539,56 @@ void Bridge::drainQueue()
         }
       });
   }
+}
+
+void Bridge::loadRoute(const QString & name)
+{
+  std::lock_guard<std::mutex> lock(load_mutex_);
+  if (std::find(loads_.begin(), loads_.end(), name) == loads_.end()) {
+    loads_.push_back(name);
+  }
+}
+
+void Bridge::drainLoads()
+{
+  if (load_sent_ >= 0.0) {
+    if (now() - load_sent_ <= load_timeout_) {
+      return;
+    }
+    // Given up on. An answer that still arrives carries an old ticket and is
+    // dropped: the tab has already been told there was none.
+    emit routeLoaded(load_name_, nullptr);
+    load_sent_ = -1.0;
+  }
+
+  QString name;
+  {
+    std::lock_guard<std::mutex> lock(load_mutex_);
+    if (loads_.empty()) {
+      return;
+    }
+    name = loads_.front();
+    loads_.pop_front();
+  }
+  if (!cli_load_->service_is_ready()) {
+    emit routeLoaded(name, nullptr);
+    return;
+  }
+
+  auto req = std::make_shared<LoadRouteSrv::Request>();
+  req->route_name = name.toStdString();
+  load_name_ = name;
+  load_sent_ = now();
+  const uint64_t ticket = ++load_ticket_;
+  cli_load_->async_send_request(
+    req,
+    [this, name, ticket](rclcpp::Client<LoadRouteSrv>::SharedFuture future) {
+      if (ticket != load_ticket_ || load_sent_ < 0.0) {
+        return;
+      }
+      load_sent_ = -1.0;
+      emit routeLoaded(name, future.get());
+    });
 }
 
 void Bridge::localLine(int level, const std::string & key,

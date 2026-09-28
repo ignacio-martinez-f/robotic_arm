@@ -45,6 +45,14 @@
 //   and, on Close, Gazebo keeps publishing until the stack comes down, so for
 //   a few seconds expiry would show live-looking numbers from a port that is
 //   already closing.
+//
+// READING ROUTES DOES NOT GO THROUGH THE DOOR
+//   input_router is there so that two hands cannot command the arm at once.
+//   Reading a route cannot move it, so the Routes tab reads the way this
+//   bridge already reads /system_state: /route_catalogue and /playback_state
+//   by subscription, and a route's steps straight from route_manager's
+//   load_route. Running, pausing and stopping one still go through
+//   `request()`, like every other order.
 
 #ifndef BARC_GUI__BRIDGE_HPP_
 #define BARC_GUI__BRIDGE_HPP_
@@ -70,7 +78,10 @@
 #include <barc_interfaces/msg/event_log.hpp>
 #include <barc_interfaces/msg/heartbeat.hpp>
 #include <barc_interfaces/msg/link_state.hpp>
+#include <barc_interfaces/msg/playback_state.hpp>
+#include <barc_interfaces/msg/route_catalogue.hpp>
 #include <barc_interfaces/msg/system_state.hpp>
+#include <barc_interfaces/srv/load_route.hpp>
 #include <barc_interfaces/srv/translate.hpp>
 #include <barc_interfaces/srv/trigger_action.hpp>
 
@@ -88,6 +99,9 @@ public:
   using StateMsg = barc_interfaces::msg::SystemState;
   using EventMsg = barc_interfaces::msg::EventLog;
   using AlarmsMsg = barc_interfaces::msg::ActiveAlarms;
+  using CatalogueMsg = barc_interfaces::msg::RouteCatalogue;
+  using PlaybackMsg = barc_interfaces::msg::PlaybackState;
+  using LoadRouteSrv = barc_interfaces::srv::LoadRoute;
 
   explicit Bridge(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
@@ -100,6 +114,15 @@ public:
    * state changes.
    */
   void request(const QString & action, const QString & argument = QString());
+
+  /// Ask route_manager for a route's steps. Called from the Qt thread.
+  /**
+   * The answer comes back as `routeLoaded`, one per name asked for, in order.
+   * A name already waiting is not queued twice. Loads go one at a time: the
+   * library serves one call at a time anyway, and a tab asking for the whole
+   * catalogue would otherwise fire them all at once.
+   */
+  void loadRoute(const QString & name);
 
   /// How `original` is shown in the current language.
   /**
@@ -170,6 +193,15 @@ signals:
   /// the Qt queue, so a listener to both sees the session first and then the
   /// phase: the view does its `resetTime()` before turning the model back on.
   void sessionStarted();
+  /// /route_catalogue: the routes in the library, broken files included.
+  void catalogueChanged(barc_interfaces::msg::RouteCatalogue::ConstSharedPtr catalogue);
+  /// /playback_state: the route in progress, whoever started it.
+  void playbackChanged(barc_interfaces::msg::PlaybackState::ConstSharedPtr playback);
+  /// The answer to `loadRoute(name)`. Null when route_manager is not there or
+  /// did not answer within `load_timeout`: the tab says so instead of waiting
+  /// on a table that will never fill.
+  void routeLoaded(QString name,
+    barc_interfaces::srv::LoadRoute::Response::SharedPtr response);
 
 private:
   static PortState convertPort(const barc_interfaces::msg::LinkState & msg);
@@ -180,6 +212,9 @@ private:
   void onEvent(EventMsg::ConstSharedPtr msg);
   void watchConnection();
   void drainQueue();
+  /// Sends the next queued load when none is out, and gives up on one that
+  /// has been out longer than `load_timeout_`.
+  void drainLoads();
   void emitReadings();
   void flushTranslations();
   JointReadings jointReadings() const;
@@ -240,6 +275,21 @@ private:
   std::mutex queue_mutex_;
   std::deque<std::pair<QString, QString>> queue_;
 
+  rclcpp::Subscription<CatalogueMsg>::SharedPtr sub_catalogue_;
+  rclcpp::Subscription<PlaybackMsg>::SharedPtr sub_playback_;
+  rclcpp::Client<LoadRouteSrv>::SharedPtr cli_load_;
+  // Filled from the Qt thread, drained on the ROS one.
+  std::mutex load_mutex_;
+  std::deque<QString> loads_;
+  // The load that is out. Only touched on the ROS thread -- the drain timer
+  // and the answer run on the same single-threaded executor -- so no lock.
+  // The ticket tells an answer that arrives after its timeout from the one
+  // being waited for.
+  QString load_name_;
+  double load_sent_ {-1.0};
+  uint64_t load_ticket_ {0};
+  double load_timeout_ {3.0};
+
   bool connected_ {false};
   // These two are written by the ROS thread (onState) and read by the Qt one
   // (secondsSinceState, everConnected) once per reading. Without atomic they
@@ -262,5 +312,8 @@ private:
 
 Q_DECLARE_METATYPE(barc_interfaces::msg::SystemState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::EventLog::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::RouteCatalogue::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::PlaybackState::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::srv::LoadRoute::Response::SharedPtr)
 
 #endif  // BARC_GUI__BRIDGE_HPP_
