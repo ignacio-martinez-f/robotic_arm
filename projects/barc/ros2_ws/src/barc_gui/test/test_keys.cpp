@@ -43,10 +43,6 @@ const std::set<std::string> & kept()
   static const std::set<std::string> kKept = {
     // The coordinate-system selector label, frozen with the curvilinear systems.
     "mov_system",
-    // The taught point is not in Goals: a taught point is picked from a list,
-    // which is the Routes tab, not typed as "route/point" by hand. Its texts
-    // are kept for that tab.
-    "mov_taught", "mov_point_hint",
     // The arc, frozen: from the rest posture the wrist is singular and no arc leaves it.
     "mov_circ_sweep_help", "mov_circ_alpha_help", "mov_circ_turn_help",
     // The short label of the port selector. The first row of the link panel

@@ -130,13 +130,16 @@ code in them (identifiers, keys) is English like the rest.
 | `/node_heartbeat` | who is alive (advanced panel) |
 | `/joint_states` | where each joint is |
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
+| `/route_catalogue` (latched) | the route library, broken files included (Routes tab) |
+| `/playback_state` (latched) | the route in progress, whoever started it (Routes tab) |
 
 | Service | What for |
 |---|---|
 | `input_router/ui_action` | everything that is requested: stop, home, zero, clear alarm, the port's `connect`/`disconnect`/`rescan` |
 | `barc_translator/translate` | the other nodes' text |
+| `route_manager/load_route` | a route's steps and the ones that cannot be flown (Routes tab). Read directly: reading cannot move the arm, so it does not need the door |
 
-Both names are relative, like every client in the layer, so they follow the
+The names are relative, like every client in the layer, so they follow the
 node's namespace.
 
 `ui_action` answers "dispatched", not "done": the calls behind it are not
@@ -252,6 +255,8 @@ survives it.**
 | `tcp_frame` | `end_efector` | And to where. The day a gripper arrives, the tip moves. |
 | `state_timeout` | `3.0` | Without state for this long, the window stops claiming to know anything. |
 | `heartbeat_timeout` | `5.0` | Without a heartbeat for this long, a node shows as missing. |
+| `load_route_service` | `route_manager/load_route` | Where a route's steps are read. |
+| `load_timeout` | `3.0` | s. A route's steps not back by then: the tab says route_manager is not answering. |
 | `readout_rate` | `10.0` | Hz of the continuous readouts. Faster is not noticeable. |
 | `jog_steps_mm` | `[0.5, 1, 5, 10, 50, 100]` | The linear steps on offer. |
 | `jog_steps_deg` | `[0.25, 0.5, 1, 5, 10, 45, 90]` | The angular steps on offer. |
@@ -584,6 +589,63 @@ The buttons repeat while held, but spaced out: repeating faster than one step
 only throws requests away, because the controller drops those that arrive while
 another one runs.
 
+## Routes
+
+The library, a route's steps, and running one. Top to bottom in the order the
+questions come: the mode, anchored like in Motion (can I run); the library
+(which route); the steps (what it does); and the run controls.
+
+**It does not edit.** The steps table is read-only. Teaching and editing are
+their own piece of work, and a table that looks editable and is not is worse
+than one that plainly is not.
+
+**Reading is direct, orders go through the door.** The list comes from
+`/route_catalogue`, the steps from `route_manager/load_route`, the run in
+progress from `/playback_state`. Run, pause, resume, stop and go-to are
+`input_router` actions (`run_route`, `pause`, `play`, `stop`, `goto`): a button
+enabled here can still be refused, and the reason reaches the log with the
+request's name in front.
+
+**Every route in the list is read, not only the one on show.** That is how the
+list marks with ⚠ the routes that cannot run before they are opened: a step
+out of its joint limits, a point in frozen coordinates, or a file that does
+not parse, which stays in the list with the reason (`route_manager` lists it
+instead of dropping it). The reads go one at a time through the bridge, and
+none of them writes to the log. Picking a route reads it again, and so does a
+run that starts or ends: the file is the truth, and the table must say what
+the next run will do. **Reload** is for a file edited by hand without changing
+its number of steps, which the catalogue does not notice.
+
+**The steps table**: number, name, type (`PTP`, `LIN`, `CIRC`, or `TOOL` for a
+tool action), what the target is (joints for a taught point, a pose, or the
+half that is given with the other inherited), blend, dwell and the point's own
+speed. The numbers are in the tooltip, angles in the window's unit. A step
+that cannot be flown is red, and the reasons are written under the table as
+well: a red row alone makes the operator hover to learn why.
+
+**Run** starts at the first step; **From step N** at the step picked in the
+table (`start_index`), whose first move is flown PTP whatever it says, since a
+line or an arc starts at the point before it and the arm is not there. **Loop**
+repeats until stopped. **Speed** is empty by default, shown as "the route's",
+and then the goal carries none: the route's own speed applies, or the default.
+A value is sent as a fraction and beats the route's, but not a point's own.
+
+**Go to point** only for a taught point: `motion_controller` resolves `goto`
+for those, and a programmed one is a pose it will not guess the frame of.
+
+**Every disabled button says why on hover**: no route picked, steps that
+cannot be flown, a route already running, TEACH, or the system not allowing
+routes right now. The enabling follows what the system publishes and nothing
+more; the decision is still `input_router`'s.
+
+**Progress is lit by runs, not by points.** `/playback_state` counts moves and
+advances once per run of blended moves, because Pilz plans the run as one
+trajectory and reports nothing inside it. So the whole run is lit, from the
+move being travelled to up to the next tool action: green while it plays,
+amber when paused. The line under the buttons counts in rows of the table,
+not in moves, so a route with a tool action does not say "4 of 5" beside six
+rows. When the route running is not the one on show, **Show** picks it.
+
 ## Goals: a reserved place
 
 The Goals group is an empty box with what it has to offer written inside.
@@ -767,7 +829,8 @@ windows on top of each other do not make clear which one is being looked at.
 
 ## What is missing
 
-Routes and tool, which are placeholders. And in motion, free orientation for
+The tool tab, a placeholder; teaching and editing routes from the Routes tab.
+And in motion, free orientation for
 jog beyond the free yaw at the wrist singularity (see `motion_controller`'s
 README): a full pose is requested from `/compute_ik`, and that rejects poses
 that would be reachable by position.

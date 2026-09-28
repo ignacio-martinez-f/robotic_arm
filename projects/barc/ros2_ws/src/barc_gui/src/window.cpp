@@ -457,8 +457,8 @@ QWidget * Window::buildColumn()
   // QTabWidget takes the width of its WIDEST page, not of the one on show, and
   // that suits here twice over -- the column does not change width when the
   // tab changes, which would move the panels under the mouse of whoever is
-  // working; and Routes and Tool, placeholders today, will come in at the
-  // width they need without touching anything here.
+  // working; and Tool, a placeholder today, will come in at the width it
+  // needs without touching anything here.
   w->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
   auto * col = new QVBoxLayout(w);
   col->setContentsMargins(2, 2, 2, 2);
@@ -486,10 +486,13 @@ QWidget * Window::buildColumn()
   connect(motion_, &MotionTab::unitChanged, this,
     [this]() {retranslate();});
   ribbon_->addTab(motion_, QString());
-  // Empty on purpose, and already in place: where each thing goes is decided
-  // once. A tab that appears halfway moves all the others once the operator
-  // has learnt where they were.
-  ribbon_->addTab(withScroll(new EmptyTab("tab_routes")), QString());
+  // Tool is empty on purpose, and already in place: where each thing goes is
+  // decided once. A tab that appears halfway moves all the others once the
+  // operator has learnt where they were.
+  // NO withScroll either: the mode is anchored on top here too, and the two
+  // tables scroll on their own.
+  routes_ = new RoutesTab(bridge_);
+  ribbon_->addTab(routes_, QString());
   ribbon_->addTab(withScroll(new EmptyTab("tab_tool")), QString());
   col->addWidget(ribbon_, 1);
 
@@ -565,6 +568,7 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
   // The work zero is set by the system, not by this window. Here it is only
   // kept so it can be subtracted when the motion menu asks for relative.
   motion_->refresh(last_state_);
+  routes_->refresh(last_state_);
   position_->setMachineZero(last_state_.machine_origin[0] * 1000.0,
     last_state_.machine_origin[1] * 1000.0, last_state_.machine_origin[2] * 1000.0);
   position_->setOrigin(last_state_.work_origin[0] * 1000.0,
@@ -733,6 +737,7 @@ void Window::onTranslationsReady()
   // Only what paints foreign text. Repainting the whole window would work the
   // same and would steal the focus from the command line every time the
   // system said something new.
+  routes_->repaintForeign();
   if (has_state_) {
     mode_->refresh(last_state_);
   }
@@ -793,6 +798,7 @@ void Window::retranslate()
     ribbon_->setTabText(static_cast<int>(i), T(kContexts[i]));
   }
   motion_->retranslate();
+  routes_->retranslate();
   b_home_->setText(T("button_home"));
   b_home_->setToolTip(T("home_help"));
   b_zero_->setText(T("button_zero"));

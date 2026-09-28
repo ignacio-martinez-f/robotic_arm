@@ -1,0 +1,134 @@
+// The Routes tab: see the library, see a route's steps, run one and follow it.
+//
+// Top to bottom, in the order the questions come: can I run (the mode, anchored
+// like in the motion tab), which route (the library), what does it do (its
+// steps, with the ones that cannot be flown in red), and run it.
+//
+// IT DOES NOT EDIT. The steps table is read-only: teaching and editing are a
+// separate piece of work, and a table that looks editable and is not is worse
+// than one that plainly is not.
+//
+// READING IS DIRECT, ORDERS GO THROUGH THE DOOR. The library comes from
+// /route_catalogue, the steps from route_manager's load_route and the route in
+// progress from /playback_state, all through the bridge. Run, pause, resume,
+// stop and go-to are input_router actions like everything else, and whether
+// they are allowed is decided there: a button enabled here can still be
+// refused, and the reason reaches the log with the request's name in front.
+//
+// WHAT THE SYSTEM KNOWS ABOUT PROGRESS IS WHAT IS PAINTED. /playback_state
+// counts moves, not steps, and advances once per run of blended moves: Pilz
+// plans the run as one trajectory and reports nothing inside it. So the whole
+// run is lit, from the move being travelled to up to the next tool action,
+// rather than a single row the system cannot vouch for.
+
+#ifndef BARC_GUI__ROUTES_TAB_HPP_
+#define BARC_GUI__ROUTES_TAB_HPP_
+
+#include <map>
+#include <vector>
+
+#include <QCheckBox>
+#include <QGroupBox>
+#include <QLabel>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTableWidget>
+#include <QWidget>
+
+#include "barc_gui/bridge.hpp"
+
+namespace barc_gui
+{
+
+class ModePanel;  // in window.hpp
+
+class RoutesTab : public QWidget
+{
+  Q_OBJECT
+
+public:
+  explicit RoutesTab(Bridge * bridge);
+
+  void refresh(const barc_interfaces::msg::SystemState & state);
+  void retranslate();
+  /// Repaints only what other nodes wrote -- the reasons a step or a file
+  /// fails -- when their translation arrives.
+  void repaintForeign();
+
+private:
+  using Catalogue = barc_interfaces::msg::RouteCatalogue;
+  using Playback = barc_interfaces::msg::PlaybackState;
+  using Loaded = barc_interfaces::srv::LoadRoute::Response::SharedPtr;
+  using Step = barc_interfaces::msg::RouteStep;
+
+  void onCatalogue(Catalogue::ConstSharedPtr catalogue);
+  void onPlayback(Playback::ConstSharedPtr playback);
+  void onLoaded(QString name, Loaded response);
+
+  /// The route chosen in the list, or empty.
+  QString selected() const;
+  void select(const QString & name);
+  void fillRoutes();
+  void fillSteps();
+  void fillProblems();
+  /// Lights the run in progress, if it is the route on show.
+  void paintProgress();
+  void updateButtons();
+  void updateStatus();
+
+  /// The summary of a route in the last catalogue, or null.
+  const barc_interfaces::msg::RouteSummary * summary(const QString & name) const;
+  /// The row of the step picked in the table, or -1.
+  int pickedStep() const;
+  /// Why the route on show cannot be run from here, or empty if it can.
+  QString runBlocked() const;
+
+  // What a step says, for its cells and its tooltip.
+  QString stepType(const Step & s) const;
+  QString stepTarget(const Step & s) const;
+  QString stepTip(const Step & s) const;
+
+  Bridge * bridge_ {nullptr};
+  ModePanel * mode_ {nullptr};
+
+  QLabel * library_ {nullptr};
+  QPushButton * reload_ {nullptr};
+  QGroupBox * g_routes_ {nullptr};
+  QTableWidget * routes_ {nullptr};
+  QLabel * description_ {nullptr};
+  QGroupBox * g_steps_ {nullptr};
+  QTableWidget * steps_ {nullptr};
+  QLabel * problems_ {nullptr};
+
+  QGroupBox * g_run_ {nullptr};
+  QPushButton * run_ {nullptr};
+  QPushButton * run_from_ {nullptr};
+  QCheckBox * loop_ {nullptr};
+  QLabel * e_speed_ {nullptr};
+  QSpinBox * speed_ {nullptr};
+  QPushButton * pause_ {nullptr};
+  QPushButton * resume_ {nullptr};
+  QPushButton * stop_ {nullptr};
+  QPushButton * goto_ {nullptr};
+  QLabel * status_ {nullptr};
+  QPushButton * show_running_ {nullptr};
+
+  Catalogue::ConstSharedPtr catalogue_;
+  Playback::ConstSharedPtr playback_;
+  /// The last answer for each route. A null entry is a load that got no
+  /// answer; a missing one, a route not asked for yet.
+  std::map<QString, Loaded> loaded_;
+  /// The row of each move of the route on show, in order: /playback_state's
+  /// index counts moves, and this turns it into a row.
+  std::vector<int> move_rows_;
+
+  barc_interfaces::msg::SystemState state_;
+  bool has_state_ {false};
+  /// So as not to reload the route on show on every playback message, only
+  /// when a run starts or ends.
+  uint8_t last_play_state_ {Playback::STATE_IDLE};
+};
+
+}  // namespace barc_gui
+
+#endif  // BARC_GUI__ROUTES_TAB_HPP_

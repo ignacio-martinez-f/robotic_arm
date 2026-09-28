@@ -385,14 +385,14 @@ grep -rn '"/route_catalogue"\|"/playback_state"\|"/tool_state"\|"/controller_bin
 returns five lines: one `create_publisher` per topic, and `link_manager`'s
 subscription to `/tool_state`.
 
-The Routes and Tool tabs of `barc_gui` are placeholders — `window.cpp` adds two
-`EmptyTab` widgets (`tabs.cpp`), each showing its own title over one grey line
-saying the space is reserved so nothing else moves when the panel arrives (the
-`tab_pending` key in `texts.cpp`). Empty tabs are cheaper than moving tabs: one
+The Tool tab of `barc_gui` is a placeholder — `window.cpp` adds an `EmptyTab`
+(`tabs.cpp`) showing its title over one grey line saying the space is reserved
+so nothing else moves when the panel arrives (the `tab_pending` key in
+`texts.cpp`). The Routes tab (`routes_tab.cpp`) arrived in the place reserved
+for it. Empty tabs are cheaper than moving tabs: one
 that arrives late shifts every other one out from under an operator who had
-already learnt where they were. The producing side is complete: `route_manager`
-and `tool_manager` serve their services, so the panels are a display job and
-not a system job. Reading them from the command line works:
+already learnt where they were. The producing side is complete: `tool_manager`
+serves its services, so that panel is a display job and not a system job. Reading them from the command line works:
 
 ```sh
 ros2 topic echo /tool_state --once

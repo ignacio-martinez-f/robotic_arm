@@ -37,11 +37,13 @@ add_library(barc_gui_lib
   src/panels.cpp
   src/status_panels.cpp
   src/tabs.cpp
+  src/routes_tab.cpp
   src/view.cpp
   src/window.cpp
   include/barc_gui/bridge.hpp
   include/barc_gui/status_panels.hpp
   include/barc_gui/tabs.hpp
+  include/barc_gui/routes_tab.hpp
   include/barc_gui/view.hpp
   include/barc_gui/window.hpp
 )
