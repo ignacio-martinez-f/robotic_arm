@@ -15,6 +15,11 @@
 # Which arm to talk to is the operator's choice, and a double click is not a
 # choice. `launch_barc.sh --port ...` is still there for a console.
 #
+# Nor does any entry choose peripherals: the launcher opens the interface
+# alone, and the pad is switched on from its Extras menu the day it is
+# wanted. So the right-click actions are two, BARC and Stop BARC; starting
+# without a screen is a terminal's business (barc_headless.sh, TERMINAL.md).
+#
 # AN INSTALLATION SCRIPT: `set -e`
 # It runs once, by hand, and writes one file. Any failed step leaves a
 # launcher that is wrong in ways nobody would notice until the double click,
@@ -47,26 +52,14 @@ Path=$SCRIPT_DIR
 Terminal=true
 Icon=$ICON
 Categories=Development;Engineering;
-Actions=Both;GuiOnly;PadOnly;None;Stop;
+Actions=Barc;Stop;
 
-[Desktop Action Both]
-Name=GUI and pad
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --both; read -p 'Press Enter to close...'"
-
-[Desktop Action GuiOnly]
-Name=GUI only
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --gui; read -p 'Press Enter to close...'"
-
-[Desktop Action PadOnly]
-Name=Pad only
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --pad; read -p 'Press Enter to close...'"
-
-[Desktop Action None]
-Name=No peripherals
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh --none; read -p 'Press Enter to close...'"
+[Desktop Action Barc]
+Name=BARC
+Exec=bash -c "$SCRIPT_DIR/launch_barc.sh; read -p 'Press Enter to close...'"
 
 [Desktop Action Stop]
-Name=Stop
+Name=Stop BARC
 Exec=bash -c "$SCRIPT_DIR/stop.sh; read -p 'Press Enter to close...'"
 DESKTOP
 
@@ -76,4 +69,4 @@ chmod +x "$TARGET"
 gio set "$TARGET" metadata::trusted true 2>/dev/null || true
 
 echo "launcher installed in: $TARGET"
-echo "right-click it to choose the peripherals without being asked."
+echo "double-click it for BARC with its interface; right-click it for Stop BARC."

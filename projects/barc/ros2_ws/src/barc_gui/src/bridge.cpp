@@ -58,6 +58,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::string>("stop_command", "");
   node_->declare_parameter<std::string>("restart_command", "");
   node_->declare_parameter<std::string>("gazebo_gui_command", "");
+  node_->declare_parameter<std::string>("gamepad_command", "");
   // THE STEPS ON OFFER, and only those. A continuous step lets anyone ask for
   // 0.01 mm and this arm cannot give it: one microstep of J1 -- the one with
   // the lowest reduction and the longest lever -- moves the tip 0.45 mm
@@ -97,6 +98,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   stop_ = QString::fromStdString(node_->get_parameter("stop_command").as_string());
   restart_ = QString::fromStdString(node_->get_parameter("restart_command").as_string());
   gazebo_ = QString::fromStdString(node_->get_parameter("gazebo_gui_command").as_string());
+  pad_ = QString::fromStdString(node_->get_parameter("gamepad_command").as_string());
   steps_mm_ = node_->get_parameter("jog_steps_mm").as_double_array();
   steps_deg_ = node_->get_parameter("jog_steps_deg").as_double_array();
 

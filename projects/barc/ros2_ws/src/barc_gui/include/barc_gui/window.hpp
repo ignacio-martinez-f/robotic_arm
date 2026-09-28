@@ -243,6 +243,8 @@ private:
   void showBlockingAlarm();
   void refreshPosition();
   void openGazebo();
+  /// Switches the pad the other way from what its heartbeat says.
+  void togglePad();
   /// Opens the restart companion and notes whom to wait for.
   void beginRestart(const NodeReadings & before);
   /// Ticks nodes off as they come back. Closes itself when they are all back.
@@ -263,6 +265,10 @@ private:
   QMenu * m_extras_ {nullptr};
   QMenu * m_help_ {nullptr};
   QAction * a_gazebo_ {nullptr};
+  /// Checkable; its mark is gamepad_driver's heartbeat, not the last click.
+  QAction * a_pad_ {nullptr};
+  /// Whether gamepad_driver is beating, as the node panel reads it.
+  bool pad_on_ {false};
   /// The strip buttons that open each drop-down menu. Their text is what is
   /// read on top; the QMenu's title is not shown anywhere.
   QToolButton * b_file_ {nullptr};

@@ -21,6 +21,12 @@
 # no screen that takes orders over HTTP, or a remote machine over ssh, wants
 # neither GUI nor pad.
 #
+# WITH NO PERIPHERAL OPTION, THE INTERFACE ALONE, WITHOUT ASKING
+# That is what a double click on the desktop icon wants, and a question on a
+# terminal is one more step between the click and the arm. The pad is switched
+# on later from the interface's Extras menu (gamepad.sh), the day it is
+# wanted; with no screen at all, barc_headless.sh starts this with --none.
+#
 # IT STARTS NOTHING THAT IS ALREADY UP
 # A launcher that starts blind leaves two GUIs talking to the same arm, or two
 # motion_controller commanding at once, and the second one does not fail: it
@@ -82,13 +88,15 @@ if [ ! -f "$WS/install/setup.bash" ]; then
     exit 1
 fi
 
-# What is wanted up. The four the watchdog treats as optional.
+# What is wanted up. Of these, the pad is on-demand to the watchdog and the
+# rest optional. PERIPHERALS_CHOSEN is whether an option said which
+# peripherals; without one, the interface alone.
 WANT_GUI=""
 WANT_PAD=""
 WANT_ROUTES=1
 WANT_TOOL=1
 STATUS_ONLY=""
-ASK=1
+PERIPHERALS_CHOSEN=""
 # The port link_manager opens right after start-up, and its option (for SIM,
 # the world). Empty: none, the layer stays with NO PORT. usb and wifi are
 # accepted here without looking any further: if this machine cannot offer
@@ -108,7 +116,9 @@ usage() {   # usage   -> prints the options
     echo "  --status                             only say what is up"
     echo "  --help, -h"
     echo ""
-    echo "With no peripheral option, it asks."
+    echo "With no peripheral option, the interface alone. The pad is switched on"
+    echo "later from the interface's Extras menu, or with:  $SCRIPT_DIR/barc_cmd.sh pad on"
+    echo "Without any screen, from a terminal:  $SCRIPT_DIR/barc_headless.sh sim"
     echo ""
     echo "Without --port the layer comes up on the wall clock with NO PORT:"
     echo "neither Gazebo nor the agent. Connect later from the interface's port"
@@ -128,10 +138,10 @@ usage() {   # usage   -> prints the options
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --gui)       WANT_GUI=1; ASK="" ;;
-        --pad)       WANT_PAD=1; ASK="" ;;
-        --both)      WANT_GUI=1; WANT_PAD=1; ASK="" ;;
-        --none)      ASK="" ;;
+        --gui)       WANT_GUI=1; PERIPHERALS_CHOSEN=1 ;;
+        --pad)       WANT_PAD=1; PERIPHERALS_CHOSEN=1 ;;
+        --both)      WANT_GUI=1; WANT_PAD=1; PERIPHERALS_CHOSEN=1 ;;
+        --none)      PERIPHERALS_CHOSEN=1 ;;
         --port)
             if [ $# -lt 2 ]; then
                 echo "--port needs a port: sim[:world], usb or wifi"; exit 1
@@ -148,37 +158,14 @@ while [ $# -gt 0 ]; do
             shift ;;
         --no-routes) WANT_ROUTES="" ;;
         --no-tool)   WANT_TOOL="" ;;
-        --status)    STATUS_ONLY=1; ASK="" ;;
+        --status)    STATUS_ONLY=1 ;;
         --help|-h)   usage; exit 0 ;;
         *) echo "unknown argument: $1  (try --help)"; exit 1 ;;
     esac
     shift
 done
 
-if [ -n "$ASK" ]; then
-    echo ""
-    echo "Which peripherals should start?"
-    echo "  1) GUI and pad"
-    echo "  2) GUI only"
-    echo "  3) pad only"
-    echo "  4) none   (to send orders from elsewhere: ssh, HTTP...)"
-    echo ""
-    read -rp "Option [1/2/3/4]: " option
-    case "$option" in
-        1) WANT_GUI=1; WANT_PAD=1 ;;
-        2) WANT_GUI=1 ;;
-        3) WANT_PAD=1 ;;
-        4) ;;
-        *) echo "not a valid option"; exit 1 ;;
-    esac
-fi
-
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-# The suffix changes with every graphical login, so it is discovered.
-XAUTH=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
-[ -n "$XAUTH" ] && export XAUTHORITY="$XAUTH"
-export DISPLAY="${DISPLAY:-:0}"
-export QT_QPA_PLATFORM=xcb
+[ -z "$PERIPHERALS_CHOSEN" ] && WANT_GUI=1
 
 # ROS's setup.bash files read unset variables, so `set -u` would kill them on
 # their first line. It is loosened for that alone and tightened again.
@@ -189,12 +176,16 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
+display_env
+
 # ----------------------------------------------------------------------
 # Status
 # ----------------------------------------------------------------------
-# link_manager is core: without it nobody opens a port.
+# link_manager is core: without it nobody opens a port. The pad is on-demand:
+# switched on and off from the interface while the rest runs (gamepad.sh).
 APP_NODES='mode_manager link_manager motion_controller input_router'
-OPTIONAL_NODES="route_manager tool_manager gamepad_driver barc_gui barc_translator"
+OPTIONAL_NODES="route_manager tool_manager barc_gui barc_translator"
+ON_DEMAND_NODES="gamepad_driver"
 
 status() {   # status   -> prints what is up, one line per node, and the link
     local n count
@@ -205,7 +196,7 @@ status() {   # status   -> prints what is up, one line per node, and the link
     else
         echo "   [no] simulator (Gazebo + MoveIt2)"
     fi
-    for n in $APP_NODES $OPTIONAL_NODES system_watchdog; do
+    for n in $APP_NODES $OPTIONAL_NODES $ON_DEMAND_NODES system_watchdog; do
         count=$(count_up "$n")
         if [ "$count" -eq 0 ]; then
             echo "   [no] $n"
@@ -235,7 +226,7 @@ warn_duplicates() {   # warn_duplicates   -> names every node with more than one
     # it -- it kills nothing, ever -- but it says so before anyone spends an
     # afternoon looking for it.
     local n count found=""
-    for n in $APP_NODES $OPTIONAL_NODES system_watchdog; do
+    for n in $APP_NODES $OPTIONAL_NODES $ON_DEMAND_NODES system_watchdog; do
         count=$(count_up "$n")
         [ "$count" -gt 1 ] && found="$found $n($count)"
     done
@@ -311,7 +302,7 @@ start_and_count() {   # start_and_count <package> <text> <seconds> [log] -- <com
 # the end: a Ctrl+C half-way through start-up must leave everything down too,
 # and without a trap the launcher would die leaving up whatever it had
 # started, and link_manager raising the stack. Before this point there is
-# nothing to bring down, and Ctrl+C only cuts the peripheral question.
+# nothing to bring down, and Ctrl+C just ends the launcher.
 #
 # With exec and not by calling stop.sh: if the launcher stayed alive waiting
 # for it, stop.sh would catch it as "a launcher half-way" (PATTERN_LAUNCHERS)
@@ -331,7 +322,7 @@ start_and_count() {   # start_and_count <package> <text> <seconds> [log] -- <com
 #
 # If a stop.sh is already running, the TERM is its own: stop.sh takes the
 # launchers down first, whether it was run by hand, from the interface's
-# close dialog or from the icon's Stop action. Then the launcher just exits;
+# close dialog or from the icon's Stop BARC action. Then the launcher just exits;
 # another stop.sh on top would make two closes at once. PATTERN_STOP matches
 # the process of that script, not this launcher.
 close_all() {   # close_all   -> never returns: exits, or becomes stop.sh
@@ -377,6 +368,11 @@ start_and_count mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_mana
 # of an optional one it speaks only if it beat and went quiet (_check_nodes in
 # system_watchdog_node.py). The closing count still names what did not start.
 #
+# The pad is not in that list whether it was asked for or not: it is
+# ON-DEMAND, switched on and off while the rest runs (gamepad.sh), so the
+# watchdog is always told so. Switching it off announces the stop first and
+# raises nothing; a pad that dies on its own is a NOTICE.
+#
 # It runs in the background, with its output on this terminal, and the
 # launcher waits on it at the end. It is the ONLY node that stays in the
 # terminal's process group (the others go with setsid, start_node()), so the
@@ -387,7 +383,6 @@ requested() {   # requested <package>   -> 0 if this launch starts it
     case "$1" in
         route_manager)            [ -n "$WANT_ROUTES" ] ;;
         tool_manager)             [ -n "$WANT_TOOL" ] ;;
-        gamepad_driver)           [ -n "$WANT_PAD" ] ;;
         barc_gui|barc_translator) [ -n "$WANT_GUI" ] ;;
         *)                        return 1 ;;
     esac
@@ -398,16 +393,18 @@ for n in $OPTIONAL_NODES; do
         if [ -z "$WATCHDOG_OPTIONAL" ]; then WATCHDOG_OPTIONAL="$n"; else WATCHDOG_OPTIONAL="$WATCHDOG_OPTIONAL,$n"; fi
     fi
 done
-# The core nodes come from the same list as --status, comma-separated.
+# The core and on-demand nodes come from the same lists as --status,
+# comma-separated.
 CORE=$(echo $APP_NODES | tr ' ' ',')
+ON_DEMAND=$(echo $ON_DEMAND_NODES | tr ' ' ',')
 
 WATCHDOG_PID=""
 if is_up system_watchdog; then
     echo "   already up, left alone: watchdog"
     SKIPPED="$SKIPPED system_watchdog"
 else
-    echo "== watchdog  (core: [$CORE]; optional: [$WATCHDOG_OPTIONAL])"
-    ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$CORE]" -p optional_nodes:="[$WATCHDOG_OPTIONAL]" &
+    echo "== watchdog  (core: [$CORE]; optional: [$WATCHDOG_OPTIONAL]; on demand: [$ON_DEMAND])"
+    ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$CORE]" -p optional_nodes:="[$WATCHDOG_OPTIONAL]" -p on_demand_nodes:="[$ON_DEMAND]" &
     WATCHDOG_PID=$!
     # One second: link_manager does not need it until its stack is ready,
     # more than ten seconds from here. It is checked like the rest.
@@ -447,7 +444,7 @@ start_and_count input_router "input_router" 3 -- ros2 run input_router input_rou
 start_and_count motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller
 
 if [ -n "$WANT_PAD" ]; then
-    start_and_count gamepad_driver "pad" 3 -- ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true
+    start_and_count gamepad_driver "pad" 3 -- "${PAD_COMMAND[@]}"
 fi
 
 if [ -n "$WANT_GUI" ]; then
@@ -457,19 +454,12 @@ if [ -n "$WANT_GUI" ]; then
     # and not waited for.
     start_and_count barc_translator "translator" 2 -- ros2 run barc_translator barc_translator
 
-    # The interface's buttons run these scripts: "Restart the layer" in the
-    # alarms dialog needs to know how THIS installation restarts, and the
-    # close dialog and the Extras menu likewise. They are handed over as
-    # parameters.
-    #
-    # The language comes from the environment and not from a hidden settings
-    # file: whoever wants the interface in English puts ARM_LANG=en in their
-    # profile. It can also be switched live from the menu; this only decides
-    # which one it opens in.
-    #
-    # To its own log: sharing the nodes' log, its lines would bury everyone
-    # else's.
-    start_and_count barc_gui "interface" 3 "$LOG_GUI" -- ros2 run barc_gui barc_gui --ros-args -p restart_command:="$SCRIPT_DIR/restart_app.sh" -p language:="${ARM_LANG:-es}" -p stop_command:="$SCRIPT_DIR/stop.sh" -p gazebo_gui_command:="$SCRIPT_DIR/gazebo_gui.sh"
+    # The interface's buttons run the scripts of this folder, handed over as
+    # parameters; the language comes from ARM_LANG (gui_command,
+    # nodes_common.sh). To its own log: sharing the nodes' log, its lines
+    # would bury everyone else's.
+    gui_command "$SCRIPT_DIR"
+    start_and_count barc_gui "interface" 3 "$LOG_GUI" -- "${GUI_COMMAND[@]}"
 fi
 
 # ----------------------------------------------------------------------
@@ -615,7 +605,7 @@ anything_up() {   # anything_up   -> 0 if a program node, Gazebo or move_group i
     local n
     pgrep -f -- "$PATTERN_GZ_SERVER" >/dev/null 2>&1 && return 0
     pgrep -f -- "$PATTERN_MOVEIT" >/dev/null 2>&1 && return 0
-    for n in $APP_NODES $OPTIONAL_NODES system_watchdog; do
+    for n in $APP_NODES $OPTIONAL_NODES $ON_DEMAND_NODES system_watchdog; do
         is_up "$n" && return 0
     done
     return 1

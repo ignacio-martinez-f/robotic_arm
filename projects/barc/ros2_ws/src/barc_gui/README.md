@@ -263,8 +263,9 @@ survives it.**
 | `stop_command` | *(empty)* | How this installation is shut down. |
 | `restart_command` | *(empty)* | How the application layer is restarted. |
 | `gazebo_gui_command` | *(empty)* | How the simulator window is opened (Extras menu). |
+| `gamepad_command` | *(empty)* | How the pad is switched on and off, as `<command> start` and `<command> stop` (Extras menu). |
 
-The last three empty mean **not offered**: an installation that has not said
+The last four empty mean **not offered**: an installation that has not said
 how it shuts down must not be guessed.
 
 ## Decisions that look like details
@@ -323,8 +324,11 @@ redefines it, which is what is actually done.
 Through the launcher:
 
 ```
-scripts/barc/launch_barc.sh --gui
+scripts/barc/launch_barc.sh
 ```
+
+or, on a system already running without it, `scripts/barc/barc_cmd.sh gui`,
+which starts it with the same parameters.
 
 The launcher allows only one of each node, so pressing it again with everything
 up does not raise a second system.
@@ -854,8 +858,18 @@ would accumulate rounding.
 
 ## The Extras menu
 
-What is not driving the arm but is asked for from here. For now only the
-**Gazebo window**, because the simulator starts without it: the interface runs
+What is not driving the arm but is asked for from here: the Gazebo window and
+the pad.
+
+The **Pad** entry is checkable and switches the pad on and off while the rest
+runs, through `scripts/barc/gamepad.sh start|stop`. Its mark says what the
+system says, not what was clicked: it is on while `gamepad_driver`'s heartbeat
+arrives, so a pad asked for that did not start, or that died, reads as off.
+Switching it off raises no alarm (the script announces the stop to the
+watchdog first); with no pad plugged in, the log says so. Without
+`gamepad_command` the entry is not shown.
+
+The **Gazebo window** is there because the simulator starts without it: the interface runs
 maximised and leaves no room to look at both, and the server alone costs
 noticeably less machine.
 

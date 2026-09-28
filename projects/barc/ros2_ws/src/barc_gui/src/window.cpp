@@ -357,15 +357,25 @@ void Window::buildMenus()
   }
 
   // -------------------------------------------------------------- Extras
-  // What is not driving the arm but is asked for from here. Today only the
-  // Gazebo window; the place exists because there will be more.
+  // What is not driving the arm but is asked for from here: the Gazebo window
+  // and the pad. A QMenu hides its tooltips unless told otherwise, and each
+  // entry's says what switching it does.
   m_extras_ = new QMenu(this);
+  m_extras_->setToolTipsVisible(true);
   b_extras_ = attachMenu(m_extras_);
   a_gazebo_ = m_extras_->addAction(QString());
   connect(a_gazebo_, &QAction::triggered, this, &Window::openGazebo);
   // If the installation has not said how to open it, it is not offered. Same
   // as shutdown and restart: nothing is guessed.
   a_gazebo_->setEnabled(!bridge_->gazeboCommand().isEmpty());
+  // The pad, switched on and off while the rest runs. Its mark follows
+  // gamepad_driver's heartbeat (onNodes), not the click: a pad asked for
+  // and not started must not look on. Without the script it is not offered
+  // at all, rather than offered disabled: there is nothing to explain.
+  a_pad_ = m_extras_->addAction(QString());
+  a_pad_->setCheckable(true);
+  a_pad_->setVisible(!bridge_->padCommand().isEmpty());
+  connect(a_pad_, &QAction::triggered, this, &Window::togglePad);
 
   // ---------------------------------------------------------------- Help
   m_help_ = new QMenu(this);
@@ -730,6 +740,15 @@ void Window::onNodes(barc_gui::NodeReadings nodes)
 {
   nodes_->refresh(nodes);
   link_->setAge(bridge_->secondsSinceState());
+  // The pad's mark says what the system says: on while gamepad_driver beats.
+  pad_on_ = false;
+  for (const auto & n : nodes) {
+    if (n.name == QLatin1String("gamepad_driver")) {
+      pad_on_ = n.alive;
+      break;
+    }
+  }
+  a_pad_->setChecked(pad_on_);
   followRestart(nodes);
 }
 
@@ -747,6 +766,20 @@ void Window::openGazebo()
   log_->addOwn(0, QStringLiteral("extras_gazebo_launched"),
     QString(), QString());
   launchDetached(bridge_->gazeboCommand());
+}
+
+void Window::togglePad()
+{
+  // The other way from what the heartbeat says, not from the mark Qt has
+  // just flipped: the mark goes back to the heartbeat at once and moves when
+  // gamepad_driver starts or stops beating. The script announces a stop to
+  // the watchdog before killing, so switching it off raises no alarm.
+  const bool on = !pad_on_;
+  a_pad_->setChecked(pad_on_);
+  log_->addOwn(0, QString::fromLatin1(on ? "extras_pad_on" : "extras_pad_off"),
+    QString(), QString());
+  launchDetached(QStringLiteral("\"%1\" %2")
+    .arg(bridge_->padCommand(), on ? QStringLiteral("start") : QStringLiteral("stop")));
 }
 
 void Window::onTranslationsReady()
@@ -803,6 +836,8 @@ void Window::retranslate()
   b_extras_->setText(T("menu_extras"));
   a_gazebo_->setText(T("extras_gazebo"));
   a_gazebo_->setToolTip(T("extras_gazebo_help"));
+  a_pad_->setText(T("extras_pad"));
+  a_pad_->setToolTip(T("extras_pad_help"));
   m_help_->setTitle(T("menu_help"));
   b_help_->setText(T("menu_help"));
   a_about_->setText(T("menu_about"));

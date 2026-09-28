@@ -5,7 +5,8 @@ package to use is not obvious: `joy`, never `joy_linux`. joy_linux does not
 reconnect over Bluetooth, so the pad dies silently the first time it sleeps.
 
 Nothing else depends on this launching. The system runs without a pad, and
-system_watchdog has gamepad_driver in its OPTIONAL list for that reason.
+system_watchdog has gamepad_driver in its ON-DEMAND list for that reason: it
+is switched on and off while the rest runs (scripts/barc/gamepad.sh).
 """
 
 from launch import LaunchDescription

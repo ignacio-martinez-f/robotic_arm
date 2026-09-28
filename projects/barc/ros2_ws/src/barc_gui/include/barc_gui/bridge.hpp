@@ -159,6 +159,9 @@ public:
   QString restartCommand() const {return restart_;}
   /// How the simulator window is opened. Empty: not offered.
   QString gazeboCommand() const {return gazebo_;}
+  /// How the pad is switched on and off (`<command> start|stop`). Empty: not
+  /// offered.
+  QString padCommand() const {return pad_;}
   /// The jog steps on offer. They come by parameter because they depend on
   /// the machine -- each joint's reduction and the microstepping -- and not
   /// on this window.
@@ -303,6 +306,7 @@ private:
   QString stop_;
   QString restart_;
   QString gazebo_;
+  QString pad_;
   std::vector<double> steps_mm_;
   std::vector<double> steps_deg_;
   Language initial_language_ {Language::ES};

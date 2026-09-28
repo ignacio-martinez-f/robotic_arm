@@ -91,10 +91,14 @@ neither: two files each starting a `joy_node` leaves two of them publishing on
 `/joy`, which fails without an error — just duplicated messages and a pad that
 looks like it is sticking.
 
-Nothing depends on this launching. The system runs without a pad, which is why
-`system_watchdog` keeps `gamepad_driver` in its `optional_nodes` list. Optional
-buys silence about never appearing, not about going quiet after it has been
-seen.
+Nothing depends on this launching. The system runs without a pad, and it is
+switched on and off while the rest runs: from the interface's Extras menu
+("Pad"), or `barc_cmd.sh pad on|off`, both through `scripts/barc/gamepad.sh`.
+So `system_watchdog` keeps `gamepad_driver` in its `on_demand_nodes` list:
+never appearing is not missing, a stop announced through
+`/system_watchdog/expect_stop/gamepad_driver` (which `gamepad.sh stop` does
+before killing) raises nothing, and a pad that goes quiet without that notice
+died on its own and is reported as a `NOTICE`, which blocks nothing.
 
 It runs on the **wall clock**: no `use_sim_time` here or in the launch file. This
 node never touches Gazebo — it reads a joystick and asks `input_router` — and a

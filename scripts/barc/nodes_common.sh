@@ -5,7 +5,8 @@
 #
 # It also holds what the launchers and the restart scripts do alike:
 # start_node, wait_down, read_tool, read_link (which port and which phase
-# link_manager says the system is in), the LOG_* paths and every process
+# link_manager says the system is in), the peripherals' command lines
+# (PAD_COMMAND, gui_command, display_env), the LOG_* paths and every process
 # pattern the scripts match on. One copy of each, so two scripts cannot drift
 # apart on how they look at the same process.
 #
@@ -93,6 +94,13 @@ PATTERN_REAL_RSP='robot_state_publisher/robot_state_publisher .*barc_stack:=rea[
 PATTERN_REAL_MOVEIT='moveit_ros_move_group/move_group .*barc_stack:=rea[l]'
 PATTERN_ARM_CONTROL='/lib/arm_contro[l]/'
 
+# The pad's joy_node, by its install path. Not of this repo, so it says
+# nothing about WHOSE it is: stop_pad narrows it to the pad's own session.
+# And the pad's `ros2 launch`, which outlives a driver that died and keeps
+# its joy_node alive.
+PATTERN_JOY='/lib/joy/joy_nod[e]'
+PATTERN_PAD_LAUNCH='ros2 launch gamepad_drive[r]'
+
 # The two scripts link_manager runs in their own session (processes.py), which
 # keep working even if link_manager dies: restart_clock_nodes.sh relaunches
 # motion_controller and tool_manager when its wait for /clock is over (up to
@@ -129,6 +137,9 @@ PATTERN_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
 #                would bury everyone else's
 #   LOG_AGENT    the micro-ROS agent arm_stack.sh starts: the arm's sessions,
 #                apart from the nodes
+#   LOG_HEADLESS the launcher's own terminal when barc_headless.sh starts it
+#                with no terminal: its roll call and the watchdog's lines.
+#                barc_headless.sh empties it on every start
 # launch_barc.sh empties the first three when it starts, so each holds one
 # launch; every other script only appends. The agent's log is not emptied:
 # each `arm_stack.sh up` opens its part with a header. link_manager/processes.py
@@ -138,6 +149,7 @@ LOG_NODES=/tmp/arm_launch.log
 LOG_LINK=/tmp/arm_link_manager.log
 LOG_GUI=/tmp/barc_gui.log
 LOG_AGENT=/tmp/arm_agent.log
+LOG_HEADLESS=/tmp/barc_headless.log
 
 # ----------------------------------------------------------------------
 # Is it up
@@ -221,6 +233,39 @@ start_node() {   # start_node <package> <seconds> <log> [--same-session] -- <com
 }
 
 
+pad_present() {   # pad_present   -> 0 if the driver, or the launch that holds its joy_node, is up
+    is_up gamepad_driver || pgrep -f -- "$PATTERN_PAD_LAUNCH" >/dev/null 2>&1
+}
+
+
+stop_pad() {   # stop_pad   -> 0 once gamepad_driver and ITS joy_node are down, 1 if something survived
+    # The pad is two processes under one `ros2 launch`, and killing the
+    # launch does not reliably take joy_node with it: measured, a TERM to the
+    # launch and the driver left joy_node orphaned and still publishing /joy,
+    # and the next pad switched on would add a second one -- duplicated
+    # messages and a pad that looks like it sticks. joy_node belongs to no
+    # package of this repo and a bare-name kill would reach any workspace's,
+    # so it is found by the SESSION the pad runs in: start_node starts it with
+    # setsid, and only its own joy_node shares that session. The session is
+    # read from the driver, or from the launch if the driver already died.
+    local pid sid=""
+    pid=$(pgrep -f -- "/lib/gamepad_driver/" 2>/dev/null | head -1)
+    [ -z "$pid" ] && pid=$(pgrep -f -- "$PATTERN_PAD_LAUNCH" 2>/dev/null | head -1)
+    [ -n "$pid" ] && sid=$(ps -o sid= -p "$pid" 2>/dev/null | tr -d ' ')
+    kill_node -TERM gamepad_driver launch
+    if ! wait_down 30 gamepad_driver; then
+        kill_node -KILL gamepad_driver launch
+        wait_down 20 gamepad_driver
+    fi
+    if [ -n "$sid" ]; then
+        pkill -TERM -s "$sid" -f -- "$PATTERN_JOY" 2>/dev/null
+        sleep 0.5
+        pkill -KILL -s "$sid" -f -- "$PATTERN_JOY" 2>/dev/null
+    fi
+    ! pad_present
+}
+
+
 wait_down() {   # wait_down <tenths> <package...>  -> 0 once none is up, 1 if time ran out
     # Looks every 0.2 s until none of the packages is up -- the node by its
     # install path, or the `ros2 run`/`ros2 launch` wrapper still holding it --
@@ -243,6 +288,52 @@ wait_down() {   # wait_down <tenths> <package...>  -> 0 once none is up, 1 if ti
         sleep 0.2
         t=$((t + 2))
     done
+}
+
+# ----------------------------------------------------------------------
+# The peripherals' command lines
+# ----------------------------------------------------------------------
+# Each peripheral is started from more than one place -- the pad by the
+# launcher, gamepad.sh and restart_app.sh; the interface by the launcher and
+# `barc_cmd.sh gui` -- and two copies of a command line drift apart one
+# parameter at a time: an interface opened later without restart_command
+# would lose its "Restart the layer" button with nothing saying why.
+#
+# The pad goes with joy_node, from its launch file (gamepad_driver.launch.py
+# says why `joy` and never `joy_linux`).
+PAD_COMMAND=(ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true)
+
+gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
+    # The interface's buttons run the scripts of THIS installation, handed
+    # over as parameters: "Restart the layer" in the alarms dialog, the close
+    # dialog, and the Extras menu's Gazebo window and pad. Without one, its
+    # control is not offered: an installation that has not said how it stops
+    # must not be guessed. The language comes from the environment (ARM_LANG),
+    # not from a hidden settings file; it can be switched live from the menu,
+    # and this only decides which one it opens in.
+    local dir=$1
+    GUI_COMMAND=(ros2 run barc_gui barc_gui --ros-args
+        -p restart_command:="$dir/restart_app.sh"
+        -p language:="${ARM_LANG:-es}"
+        -p stop_command:="$dir/stop.sh"
+        -p gazebo_gui_command:="$dir/gazebo_gui.sh"
+        -p gamepad_command:="$dir/gamepad.sh")
+}
+
+
+display_env() {   # display_env   -> DISPLAY, XAUTHORITY and QT_QPA_PLATFORM set for the interface
+    # The screen the interface opens on: the DISPLAY inherited, or the
+    # machine's own (:0), with GNOME's cookie when there is one. Its suffix
+    # changes with every graphical login, so it is discovered, not written
+    # down. Shared by the launcher and `barc_cmd.sh gui`, so an interface
+    # opened later lands where the launcher's would have.
+    local xauth
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    xauth=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
+    [ -n "$xauth" ] && export XAUTHORITY="$xauth"
+    export DISPLAY="${DISPLAY:-:0}"
+    export QT_QPA_PLATFORM=xcb
+    return 0
 }
 
 # ----------------------------------------------------------------------

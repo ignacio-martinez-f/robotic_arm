@@ -53,6 +53,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | Service | Type | Purpose |
 |---------|------|---------|
 | `~/expect_restart` | `std_srvs/Trigger` | "I am about to kill nodes on purpose." See below. |
+| `~/expect_stop/<node>` | `std_srvs/Trigger` | One per on-demand node: "I am about to stop this one on purpose." See *On-demand nodes*. |
 | `~/simulate_estop_button` | `std_srvs/SetBool` | Press or release the button by hand. **SIM or no port only**: refused, saying why, while USB or WiFi is open. |
 | `~/simulate_arm_fault` | `barc_interfaces/SimulateFault` | Make the arm report a fault. **SIM or no port only**, like the button. |
 
@@ -67,7 +68,8 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | Name | Default | Notes |
 |------|---------|-------|
 | `core_nodes` | `mode_manager`, `link_manager`, `motion_controller`, `input_router` | Must be there. Absent is an alarm. `input_router` is core because it is the only door: without it no command from anybody gets in. `link_manager` is core because without it no port is opened or closed. |
-| `optional_nodes` | `route_manager`, `tool_manager`, `gamepad_driver` | May simply not have been launched. **The launcher overrides this**, see below. |
+| `optional_nodes` | `route_manager`, `tool_manager` | May simply not have been launched. **The launcher overrides this**, see below. |
+| `on_demand_nodes` | `gamepad_driver` | Switched on and off while the rest runs. See *On-demand nodes*. A node listed here and in `optional_nodes` is on-demand; one in `core_nodes` is never on-demand. |
 | `restart_hint` | `""` | Appended to the remedy, if the installation has one. |
 | `check_rate` | 2.0 | Hz. |
 | `restart_grace` | 35.0 | The limit of patience of `expect_restart`, not its length. Past it, the window expires. |
@@ -95,7 +97,7 @@ before `link_manager`, and by hand rather than through
 `launch/system_watchdog.launch.py`:
 
 ```
-ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[...]" -p optional_nodes:="[...]"
+ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[...]" -p optional_nodes:="[...]" -p on_demand_nodes:="[gamepad_driver]"
 ```
 
 Second because it is the only publisher of `/link_ok` and the one that answers
@@ -111,8 +113,9 @@ to compute, which is why that path is not used.
 cannot come from **looking at what is running**, because nothing is running
 yet: it is what this launch asks for, plus whatever was already up. The
 launcher's candidates are wider than this package's default:
-`route_manager tool_manager gamepad_driver barc_gui barc_translator`, so the
-interface normally ends up on the watched list too. A requested optional node
+`route_manager tool_manager barc_gui barc_translator`, so the
+interface normally ends up on the watched list too. The pad is never among
+them: the launcher always passes it as on-demand, asked for or not. A requested optional node
 that fails to start raises nothing -- an optional node is only spoken of once
 it has beaten and gone quiet (`_check_nodes`) -- and the launcher's closing
 count names it instead.
@@ -325,6 +328,26 @@ arm keeps working while the operator reads it.
 
 An optional node that never existed raises nothing; the same node killed while
 running raises in about 4 s (`heartbeat_timeout` plus the debounce), naming it.
+
+### On-demand nodes
+
+An **on-demand** node is switched on and off while the rest runs — the pad,
+from the interface's Extras menu or `barc_cmd.sh pad on|off`, both through
+`scripts/barc/gamepad.sh`. For it, going away is not a fault in itself either,
+and this node cannot tell a stop that was asked for from a crash: both are a
+heartbeat that stops. So whoever stops it says so first, through
+`~/expect_stop/<node>`, as a restart does through `~/expect_restart`:
+
+| What happens | What this node does |
+|--------------|---------------------|
+| Never switched on | Nothing: it is not missing, like an optional node |
+| Stopped after its notice | Forgotten as soon as it has been quiet for `BACK_FRESH` (1.5 s), before the heartbeat timeout could call it silent: nothing listed, nothing raised, and a line `<node> stopped on request` on `/ui/event_log`. Watched again from its first beat when switched back on |
+| Quiet with no notice | It died on its own: listed and raised as an optional node is, `NOTICE`, which blocks nothing |
+| Notice, and still beating after `restart_grace` | The notice is dropped and it is watched as ever |
+
+A notice for a node that is already quiet forgets it too: switching off a pad
+that died is the operator saying it is not wanted, and its `NOTICE` goes.
+`test/test_on_demand.py` pins the four rows.
 
 ### The remedy for a core node is always "restart the layer"
 
@@ -599,9 +622,10 @@ inbound heartbeat or the service call it makes.
 
 ## If you are extending this
 
-**To watch a new node**: add it to `core_nodes` or `optional_nodes`. It only
-needs to construct a `Heartbeat`; nothing else is required of it. If it is
-optional, `launch_barc.sh` also has to know about it (`OPTIONAL_NODES`) — the
+**To watch a new node**: add it to `core_nodes`, `optional_nodes` or
+`on_demand_nodes`. It only needs to construct a `Heartbeat`; nothing else is
+required of it. If it is optional or on-demand, `launch_barc.sh` also has to
+know about it (`OPTIONAL_NODES`, `ON_DEMAND_NODES`) — the
 list it passes is built there, and the parameter default never reaches the
 real system. A new core node goes in its `APP_NODES`.
 

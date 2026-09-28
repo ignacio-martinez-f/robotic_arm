@@ -2,10 +2,15 @@
 # restart_app.sh -- Restarts ONLY the application layer.
 #
 # It is the cure the node alarms name ("restart the layer") and what the GUI's
-# button runs. It leaves Gazebo, MoveIt, the peripherals and the watchdog up:
+# button runs. It leaves Gazebo, MoveIt, the interface and the watchdog up:
 # the one pressing the button is the GUI, and a cure that kills whoever asked
 # for it leaves the operator looking at a dead screen with no way to know
 # whether it worked.
+#
+# The pad, if it was on, IS restarted with the layer: it asks through
+# input_router like the GUI, but unlike the GUI it is not the one asking for
+# the cure, and a wedged pad is cured by the same button as the rest. It
+# comes back on; one that was off stays off.
 #
 # THE ARM DOES NOT MOVE BECAUSE OF THIS. No node here commands the hardware on
 # its own; what is lost is whatever was running, which is exactly what should
@@ -106,6 +111,7 @@ echo "   clock of motion_controller and tool_manager: use_sim_time=$SIM_CLOCK"
 # Noted BEFORE killing: the only way to bring the layer back as it was.
 HAD_ROUTES=""; is_up route_manager && HAD_ROUTES=1
 HAD_TOOL=""; is_up tool_manager && HAD_TOOL=1
+HAD_PAD=""; is_up gamepad_driver && HAD_PAD=1
 
 # The tool it had on, so it comes back with the same one (read_tool,
 # nodes_common.sh).
@@ -126,6 +132,13 @@ fi
 # If the watchdog is not there, this fails and nothing happens: there would be
 # nobody to raise an alarm.
 timeout 10 ros2 service call /system_watchdog/expect_restart std_srvs/srv/Trigger {} >/dev/null 2>&1 || true
+
+# The pad first, as in stop.sh: those that ask before those that obey. With
+# its own joy_node (stop_pad, nodes_common.sh), and inside the expect_restart
+# window, so its silence raises nothing either.
+if [ -n "$HAD_PAD" ] && ! stop_pad; then
+    echo "   gamepad_driver survived the stop; not starting another on top"
+fi
 
 # The watchdog is NOT in this list, and not by oversight: see nodes_common.sh.
 stop_layer() {   # stop_layer <signal>
@@ -163,6 +176,8 @@ fi
 [ -n "$HAD_ROUTES" ] && start_node route_manager 3 "$LOG_NODES" -- ros2 launch route_manager route_manager.launch.py
 start_node input_router 3 "$LOG_NODES" -- ros2 run input_router input_router
 start_node motion_controller 3 "$LOG_NODES" -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$SIM_CLOCK
+# The pad last, as the launcher starts it: after the door it asks through.
+[ -n "$HAD_PAD" ] && start_node gamepad_driver 3 "$LOG_NODES" -- "${PAD_COMMAND[@]}"
 
 # The last one started has had nobody's margin run after it: two seconds of its
 # own before the roll call, as in launch_barc.sh.
@@ -171,6 +186,9 @@ MISSING=""
 for n in mode_manager input_router motion_controller; do
     is_up "$n" || MISSING="$MISSING $n"
 done
+if [ -n "$HAD_PAD" ] && ! is_up gamepad_driver; then
+    MISSING="$MISSING gamepad_driver"
+fi
 if [ -n "$MISSING" ]; then
     echo "layer restarted, but these did NOT start:$MISSING  (see $LOG_NODES)"
     exit 1

@@ -44,6 +44,10 @@ WHAT IT SERVES
   ~/expect_restart: whoever is about to restart nodes on purpose says so
   first, and a node that goes quiet inside that window is not an alarm.
 
+  ~/expect_stop/<node>, one per on-demand node: whoever is about to stop that
+  node on purpose says so first, and its silence is then forgotten instead
+  of reported (see _forget_stopped).
+
   ~/simulate_estop_button and ~/simulate_arm_fault, the seams. What differs
   between the real arm and the simulator is only who drives the button and
   the faults: the arm's firmware over USB and WiFi, and on the simulator a
@@ -140,10 +144,17 @@ class SystemWatchdog(Node):
         # it nobody opens or closes a port.
         self.declare_parameter("core_nodes", [
             "mode_manager", "link_manager", "motion_controller", "input_router"])
-        # gamepad_driver is optional because it is a peripheral, and the system
-        # works with none connected.
         self.declare_parameter("optional_nodes", [
-            "route_manager", "tool_manager", "gamepad_driver"])
+            "route_manager", "tool_manager"])
+        # On-demand nodes are switched on and off while the system runs -- the
+        # pad, from the interface's Extras menu -- so neither never appearing
+        # nor going away is a fault in itself. Whoever stops one on purpose
+        # says so first through ~/expect_stop/<node>, and its silence is then
+        # forgotten; one that goes quiet WITHOUT that notice died on its own
+        # and is reported as an optional node is, NOTICE, blocking nothing.
+        # gamepad_driver is one because it is a peripheral, and the system
+        # works with none connected.
+        self.declare_parameter("on_demand_nodes", ["gamepad_driver"])
         # Shown to the operator when a node is gone. RESTARTING THE LAYER, not
         # launching the one node: a node that is wedged rather than dead is
         # still holding its topics, and launching another on top gives two
@@ -196,8 +207,17 @@ class SystemWatchdog(Node):
 
         g = self.get_parameter
         self._core = list(g("core_nodes").value)
-        self._optional = list(g("optional_nodes").value)
-        self._expected = self._core + self._optional
+        # A node is in one list only. On-demand wins over optional, because
+        # its stop has to be announceable, and core over both, because a core
+        # node that is simply switched off is still a system that cannot work.
+        self._on_demand = [n for n in g("on_demand_nodes").value
+                           if n and n not in self._core]
+        self._optional = [n for n in g("optional_nodes").value
+                          if n and n not in self._on_demand]
+        self._expected = self._core + self._optional + self._on_demand
+        # On-demand node -> until when (monotonic) its announced stop is
+        # awaited. See _forget_stopped.
+        self._stopping = {}
         self._restart_hint = g("restart_hint").value
         self._rate = g("check_rate").value
         self._hb_timeout = g("heartbeat_timeout").value
@@ -290,6 +310,14 @@ class SystemWatchdog(Node):
         # Whoever is going to restart the layer says so BEFORE killing anything.
         self.create_service(Trigger, "~/expect_restart",
                             self._srv_expect_restart, callback_group=cb)
+        # And whoever is going to stop an on-demand node, one service each:
+        # a Trigger carries no argument, and the name in the service is what
+        # says which node the notice is for.
+        for name in self._on_demand:
+            self.create_service(
+                Trigger, f"~/expect_stop/{name}",
+                lambda req, res, name=name: self._srv_expect_stop(name, res),
+                callback_group=cb)
 
         if self._simulated_button:
             self.create_service(SetBool, "~/simulate_estop_button",
@@ -622,6 +650,7 @@ class SystemWatchdog(Node):
             self._hb.busy("startup grace period")
             return
 
+        self._forget_stopped(now)
         arm = self._check_arm_fault()
         limits = self._check_joint_limits()
         nodes = self._check_nodes(now)
@@ -862,7 +891,8 @@ class SystemWatchdog(Node):
         # arm: with it gone, nothing is driving anything and stopping is moot,
         # but saying HALT keeps the reported state honest.
         #
-        # AND LOSING AN OPTIONAL NODE ONLY WARNS. It holds no privilege over the
+        # AND LOSING AN OPTIONAL NODE ONLY WARNS, an on-demand one included
+        # when it dies without notice. It holds no privilege over the
         # arm: a screen or a pendant that goes away takes nothing with it --
         # closing the interface's window stops nothing. Blocking on it would
         # make closing the GUI leave the arm refusing every command, which is
@@ -963,6 +993,51 @@ class SystemWatchdog(Node):
                   "absent nodes")
         res.success, res.message = True, "notice received"
         return res
+
+    # ------------------------------------------------------------------
+    # On-demand nodes
+    # ------------------------------------------------------------------
+    def _srv_expect_stop(self, name, res):
+        """Notice that the on-demand node `name` is about to be stopped.
+
+        Switching the pad off from the interface is an order, not a crash, and
+        this node cannot tell the two apart by itself: both are a heartbeat
+        that stops. So whoever stops it says so first, as with expect_restart,
+        and the silence that follows is forgotten instead of reported.
+
+        The notice lasts restart_grace seconds, a limit of patience like the
+        restart window's: a stop that was announced and never happened leaves
+        the node watched as ever once it runs out.
+        """
+        grace = self.get_parameter("restart_grace").value
+        self._stopping[name] = time.monotonic() + grace
+        res.success, res.message = True, "notice received"
+        return res
+
+    def _forget_stopped(self, now):
+        """Forget the on-demand nodes that went quiet after their notice.
+
+        Forgotten means dropped from the heartbeats, as if it had never
+        beaten: a node that never appeared raises nothing unless it is core,
+        and it is watched again from its first beat, when it is switched back
+        on. Quiet means BACK_FRESH without a beat, well inside the heartbeat
+        timeout, so an announced stop is forgotten before _check_nodes could
+        call it silent.
+        """
+        for name, until in list(self._stopping.items()):
+            beat = self._beats.get(name)
+            if beat is None or now - beat[0] > BACK_FRESH:
+                del self._stopping[name]
+                if beat is not None:
+                    del self._beats[name]
+                    self._log(EventLog.LEVEL_INFO,
+                              f"{name} stopped on request; watched again when "
+                              "it beats")
+            elif now > until:
+                del self._stopping[name]
+                self._log(EventLog.LEVEL_WARN,
+                          f"{name} was announced as stopping and is still "
+                          "beating; watched as ever")
 
     def _quiet(self, now, older_than):
         """Whether a watched node that has beaten before has not for `older_than` s."""

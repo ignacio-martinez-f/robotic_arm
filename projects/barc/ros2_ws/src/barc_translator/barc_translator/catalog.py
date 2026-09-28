@@ -914,6 +914,10 @@ ENTRIES = [
     _e("restart announced: {} s without alarming on absent nodes",
        "reinicio anunciado: {} s sin alarmar por nodos ausentes"),
     _e("notice received", "aviso recibido"),
+    _e("{} stopped on request; watched again when it beats",
+       "{} parado a peticion; se vigila de nuevo cuando lata"),
+    _e("{} was announced as stopping and is still beating; watched as ever",
+       "{} se anuncio como parado y sigue latiendo; se vigila como siempre"),
     _e("{} (mode_manager is not answering to raise it)",
        "{} (mode_manager no responde para alarmar)"),
 

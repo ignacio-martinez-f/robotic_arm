@@ -619,6 +619,22 @@ const std::map<std::string, Entry> & table()
     {"extras_gazebo_launched",
       {QStringLiteral("abriendo la ventana de Gazebo"),
        QStringLiteral("opening the Gazebo window")}},
+    {"extras_pad",
+      {QStringLiteral("Mando"),
+       QStringLiteral("Pad")}},
+    {"extras_pad_help",
+      {QStringLiteral("Enciende o apaga el mando. La marca dice si el mando "
+       "esta en marcha, no lo que se pidio. Apagarlo no levanta alarmas; si "
+       "no hay mando conectado, lo dice el registro."),
+       QStringLiteral("Switches the pad on or off. The mark says whether the "
+       "pad is running, not what was asked for. Switching it off raises no "
+       "alarm; if no pad is plugged in, the log says so.")}},
+    {"extras_pad_on",
+      {QStringLiteral("encendiendo el mando"),
+       QStringLiteral("switching the pad on")}},
+    {"extras_pad_off",
+      {QStringLiteral("apagando el mando"),
+       QStringLiteral("switching the pad off")}},
     {"waiting",
       {QStringLiteral("esperando al sistema..."),
        QStringLiteral("waiting for the system...")}},
