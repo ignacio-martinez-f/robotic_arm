@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -21,8 +22,8 @@ namespace barc_gui
 namespace
 {
 // Backgrounds of a row. Red for a step that cannot be flown; green for the run
-// in progress and amber for one on hold, the colours the mode banner uses for
-// the same ideas.
+// in progress and amber for one on hold, light tints of the run panel's
+// colours.
 const QColor kInvalid(0xf8, 0xd7, 0xda);
 const QColor kPlaying(0xd4, 0xf4, 0xdd);
 const QColor kPaused(0xff, 0xf3, 0xcd);
@@ -161,61 +162,129 @@ RoutesTab::RoutesTab(Bridge * bridge)
   cs->addWidget(problems_);
   lib->addWidget(g_steps_, 1);
 
-  // ---------------------------------------------------------------- running
+  // ---------------------------------------------------------- the run panel
+  // Read from across the room, while the arm is watched: a band in the colour
+  // of the state with the route and its lap, the step in large letters, and a
+  // bar of the table's rows. It is always there, grey when nothing runs, so
+  // the table above does not jump when a run starts.
+  panel_ = new QFrame();
+  panel_->setObjectName(QStringLiteral("runPanel"));
+  auto * pv = new QVBoxLayout(panel_);
+  pv->setContentsMargins(0, 0, 0, 6);
+  pv->setSpacing(4);
+
+  band_ = new QFrame();
+  band_->setObjectName(QStringLiteral("runBand"));
+  auto * bh = new QHBoxLayout(band_);
+  bh->setContentsMargins(8, 3, 4, 3);
+  QFont bold;
+  bold.setPointSize(11);
+  bold.setBold(true);
+  band_state_ = new QLabel();
+  band_state_->setFont(bold);
+  band_route_ = new QLabel();
+  band_route_->setFont(bold);
+  band_route_->setTextFormat(Qt::PlainText);
+  show_running_ = new QPushButton();
+  show_running_->setVisible(false);
+  connect(show_running_, &QPushButton::clicked, this, [this]() {
+      if (playback_) {
+        select(QString::fromStdString(playback_->route_name));
+      }
+    });
+  bh->addWidget(band_state_);
+  bh->addStretch(1);
+  bh->addWidget(band_route_);
+  bh->addWidget(show_running_);
+  band_->setMinimumHeight(32);
+  pv->addWidget(band_);
+
+  auto * big = new QHBoxLayout();
+  big->setContentsMargins(8, 0, 8, 0);
+  big->setSpacing(16);
+  QFont large;
+  large.setPointSize(18);
+  large.setBold(true);
+  QFont medium;
+  medium.setPointSize(16);
+  panel_step_ = new QLabel();
+  panel_step_->setFont(large);
+  panel_name_ = new QLabel();
+  panel_name_->setFont(medium);
+  panel_name_->setTextFormat(Qt::PlainText);
+  panel_type_ = new QLabel();
+  panel_type_->setFont(medium);
+  panel_type_->setStyleSheet(QStringLiteral("color: #666;"));
+  big->addWidget(panel_step_);
+  big->addWidget(panel_name_, 1);
+  big->addWidget(panel_type_);
+  pv->addLayout(big);
+
+  // By rows of the table, not by moves, the same count as the large line.
+  panel_bar_ = new QProgressBar();
+  panel_bar_->setTextVisible(false);
+  panel_bar_->setFixedHeight(12);
+  auto * bar = new QHBoxLayout();
+  bar->setContentsMargins(8, 0, 8, 0);
+  bar->addWidget(panel_bar_);
+  pv->addLayout(bar);
+  lib->addWidget(panel_);
+
+  // ------------------------------------------------------------- controls
   g_run_ = new QGroupBox();
   auto * cp = new QVBoxLayout(g_run_);
-  cp->setSpacing(4);
+  cp->setSpacing(6);
 
-  auto * r1 = new QHBoxLayout();
-  run_ = new QPushButton();
-  run_from_ = new QPushButton();
-  loop_ = new QCheckBox();
-  e_speed_ = new QLabel();
-  // 0 is "not given": the goal carries 0 and the route's own speed, or the
-  // node's default, applies. Shown as a word, not as 0 %, because 0 % would
-  // read as "do not move".
-  speed_ = new QSpinBox();
-  speed_->setRange(0, 100);
-  speed_->setSingleStep(5);
-  speed_->setValue(0);
-  speed_->setSuffix(QStringLiteral(" %"));
-  r1->addWidget(run_);
-  r1->addWidget(run_from_);
-  r1->addWidget(loop_);
-  r1->addStretch(1);
-  r1->addWidget(e_speed_);
-  r1->addWidget(speed_);
-  cp->addLayout(r1);
-
-  // `route:loop:from:speed`, input_router's run_route. The speed travels as a
-  // fraction, and only when one was given.
+  // `route:loop:from:speed`, input_router's run_route. The speed always
+  // travels, as a fraction: the slider has no "not given" position.
   auto send_run = [this](int from) {
-      QString arg = selected() + QStringLiteral(":") +
-        (loop_->isChecked() ? QStringLiteral("loop") : QStringLiteral("once")) +
-        QStringLiteral(":") + QString::number(from);
-      if (speed_->value() > 0) {
-        arg += QStringLiteral(":") + QString::number(speed_->value() / 100.0, 'f', 2);
-      }
-      bridge_->request(QStringLiteral("run_route"), arg);
+      bridge_->request(QStringLiteral("run_route"),
+      selected() + QStringLiteral(":") +
+      (loop_->isChecked() ? QStringLiteral("loop") : QStringLiteral("once")) +
+      QStringLiteral(":") + QString::number(from) +
+      QStringLiteral(":") + QString::number(speed_->value() / 100.0, 'f', 2));
     };
-  connect(run_, &QPushButton::clicked, this, [send_run]() {send_run(0);});
+
+  // The three symbols of any player, icon only, large enough to hit without
+  // aiming. What each does is in its tooltip.
+  auto transport = [this](QStyle::StandardPixmap icon) {
+      auto * b = new QToolButton();
+      b->setIcon(style()->standardIcon(icon));
+      b->setIconSize(QSize(28, 28));
+      b->setMinimumSize(48, 40);
+      return b;
+    };
+  play_ = transport(QStyle::SP_MediaPlay);
+  pause_ = transport(QStyle::SP_MediaPause);
+  stop_ = transport(QStyle::SP_MediaStop);
+  // Play is run or resume, by the state: a route on hold is resumed, never
+  // started again over itself, and with nothing on hold the chosen one
+  // starts from its first step.
+  connect(play_, &QToolButton::clicked, this, [this, send_run]() {
+      if (playback_ && playback_->state == Playback::STATE_PAUSED) {
+        bridge_->request(QStringLiteral("play"));
+      } else {
+        send_run(0);
+      }
+    });
+  connect(pause_, &QToolButton::clicked, this,
+    [this]() {bridge_->request(QStringLiteral("pause"));});
+  connect(stop_, &QToolButton::clicked, this,
+    [this]() {bridge_->request(QStringLiteral("stop"));});
+
+  run_from_ = new QPushButton();
+  run_from_->setMinimumHeight(40);
   connect(run_from_, &QPushButton::clicked, this, [this, send_run]() {
       if (pickedStep() >= 0) {
         send_run(pickedStep());
       }
     });
-
-  auto * r2 = new QHBoxLayout();
-  pause_ = new QPushButton();
-  resume_ = new QPushButton();
-  stop_ = new QPushButton();
+  // A switch, not an order: it says how the next run will go.
+  loop_ = new QPushButton();
+  loop_->setCheckable(true);
+  loop_->setMinimumHeight(40);
   goto_ = new QPushButton();
-  connect(pause_, &QPushButton::clicked, this,
-    [this]() {bridge_->request(QStringLiteral("pause"));});
-  connect(resume_, &QPushButton::clicked, this,
-    [this]() {bridge_->request(QStringLiteral("play"));});
-  connect(stop_, &QPushButton::clicked, this,
-    [this]() {bridge_->request(QStringLiteral("stop"));});
+  goto_->setMinimumHeight(40);
   connect(goto_, &QPushButton::clicked, this, [this]() {
       const int row = pickedStep();
       auto it = loaded_.find(selected());
@@ -228,26 +297,49 @@ RoutesTab::RoutesTab(Bridge * bridge)
       selected() + QStringLiteral("/") +
       QString::fromStdString(it->second->steps[row].point.name));
     });
-  r2->addWidget(pause_);
-  r2->addWidget(resume_);
-  r2->addWidget(stop_);
-  r2->addStretch(1);
-  r2->addWidget(goto_);
-  cp->addLayout(r2);
 
-  auto * r3 = new QHBoxLayout();
-  status_ = new QLabel();
-  status_->setWordWrap(true);
-  show_running_ = new QPushButton();
-  show_running_->setVisible(false);
-  connect(show_running_, &QPushButton::clicked, this, [this]() {
-      if (playback_) {
-        select(QString::fromStdString(playback_->route_name));
+  auto * r1 = new QHBoxLayout();
+  r1->setSpacing(4);
+  r1->addWidget(play_);
+  r1->addWidget(pause_);
+  r1->addWidget(stop_);
+  r1->addSpacing(16);
+  r1->addWidget(run_from_);
+  r1->addWidget(loop_);
+  r1->addStretch(1);
+  r1->addWidget(goto_);
+  cp->addLayout(r1);
+
+  // From 5 %, not from 0: at 0 the planner cannot move the arm, and
+  // input_router reads a 0 as "not given". Kept while the window is open.
+  auto * r2 = new QHBoxLayout();
+  e_speed_ = new QLabel();
+  speed_ = new QSlider(Qt::Horizontal);
+  speed_->setRange(5, 100);
+  speed_->setSingleStep(5);
+  speed_->setPageStep(10);
+  speed_->setTickInterval(5);
+  speed_->setTickPosition(QSlider::TicksBelow);
+  speed_->setValue(50);
+  speed_value_ = new QLabel();
+  speed_value_->setMinimumWidth(speed_value_->fontMetrics().horizontalAdvance(
+      QStringLiteral("100 %")) + 4);
+  speed_value_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  speed_value_->setText(QStringLiteral("50 %"));
+  // A drag lands anywhere: it is put back on the 5 % grid, the steps the
+  // arrows and the value beside it use.
+  connect(speed_, &QSlider::valueChanged, this, [this](int v) {
+      const int snapped = qRound(v / 5.0) * 5;
+      if (snapped != v) {
+        speed_->setValue(snapped);
+        return;
       }
+      speed_value_->setText(QStringLiteral("%1 %").arg(v));
     });
-  r3->addWidget(status_, 1);
-  r3->addWidget(show_running_);
-  cp->addLayout(r3);
+  r2->addWidget(e_speed_);
+  r2->addWidget(speed_, 1);
+  r2->addWidget(speed_value_);
+  cp->addLayout(r2);
   lib->addWidget(g_run_);
 
   connect(bridge_, &Bridge::catalogueChanged, this, &RoutesTab::onCatalogue);
@@ -295,7 +387,7 @@ void RoutesTab::onPlayback(Playback::ConstSharedPtr playback)
   last_play_state_ = playback->state;
   paintProgress();
   updateButtons();
-  updateStatus();
+  updatePanel();
 }
 
 void RoutesTab::onLoaded(QString name, Loaded response)
@@ -571,7 +663,7 @@ void RoutesTab::fillSteps()
   fillProblems();
   paintProgress();
   updateButtons();
-  updateStatus();
+  updatePanel();
 }
 
 void RoutesTab::fillProblems()
@@ -705,19 +797,31 @@ void RoutesTab::updateButtons()
   // decides, and a refusal still reaches the log. Disabled buttons say why on
   // hover, so a grey button is never a mystery.
   const QString blocked = runBlocked();
-  run_->setEnabled(blocked.isEmpty());
-  run_->setToolTip(wrapped(blocked.isEmpty() ? T("run_help") : blocked));
+  const uint8_t play = playback_ ? playback_->state : Playback::STATE_IDLE;
+  const QString running = playback_ ? QString::fromStdString(playback_->route_name) : QString();
+
+  if (play == Playback::STATE_PAUSED) {
+    play_->setEnabled(true);
+    play_->setToolTip(wrapped(T("play_resume_help").arg(running)));
+  } else {
+    play_->setEnabled(blocked.isEmpty());
+    play_->setToolTip(wrapped(blocked.isEmpty() ? T("run_help") : blocked));
+  }
+  pause_->setEnabled(play == Playback::STATE_PLAYING);
+  pause_->setToolTip(wrapped(
+      play == Playback::STATE_PLAYING ? T("play_pause_help") :
+      play == Playback::STATE_PAUSED ? T("play_blocked_paused") : T("play_blocked_idle")));
+  stop_->setEnabled(play != Playback::STATE_IDLE);
+  stop_->setToolTip(wrapped(
+      play != Playback::STATE_IDLE ? T("play_stop_help") : T("play_blocked_idle")));
 
   const int step = pickedStep();
   run_from_->setText(step >= 0 ? T("run_from").arg(step + 1) : T("run_from_none"));
-  run_from_->setEnabled(blocked.isEmpty() && step >= 0);
+  const QString from_blocked = !blocked.isEmpty() ? blocked :
+    (step < 0 ? T("pick_step_first") : QString());
+  run_from_->setEnabled(from_blocked.isEmpty());
   run_from_->setToolTip(wrapped(T("run_from_help") +
-    (blocked.isEmpty() ? QString() : QStringLiteral("\n\n") + blocked)));
-
-  const uint8_t play = playback_ ? playback_->state : Playback::STATE_IDLE;
-  pause_->setEnabled(play == Playback::STATE_PLAYING);
-  resume_->setEnabled(play == Playback::STATE_PAUSED);
-  stop_->setEnabled(play != Playback::STATE_IDLE);
+    (from_blocked.isEmpty() ? QString() : QStringLiteral("\n\n") + from_blocked)));
 
   // Taught points only: motion_controller resolves `goto` for those, and a
   // programmed one is a pose against a frame it will not guess.
@@ -730,27 +834,30 @@ void RoutesTab::updateButtons()
     taught = st.kind == Step::KIND_MOVE &&
       st.point.target_kind == barc_interfaces::msg::Waypoint::TARGET_JOINTS;
   }
-  const bool can_goto = taught && has_state_ && state_.allow_goal &&
-    play == Playback::STATE_IDLE;
-  goto_->setEnabled(can_goto);
-  goto_->setToolTip(wrapped(taught ? T("goto_help") : T("goto_only_taught")));
+  QString goto_blocked;
+  if (step < 0) {
+    goto_blocked = T("pick_step_first");
+  } else if (!taught) {
+    goto_blocked = T("goto_only_taught");
+  } else if (play != Playback::STATE_IDLE) {
+    goto_blocked = T("goto_blocked_running");
+  } else if (!has_state_ || !state_.allow_goal) {
+    goto_blocked = T("goto_blocked_mode");
+  }
+  goto_->setEnabled(goto_blocked.isEmpty());
+  goto_->setToolTip(wrapped(goto_blocked.isEmpty() ? T("goto_help") :
+    T("goto_help") + QStringLiteral("\n\n") + goto_blocked));
 }
 
-void RoutesTab::updateStatus()
+uint32_t RoutesTab::runningRow(const QString & route, uint32_t * rows) const
 {
-  if (!playback_ || playback_->state == Playback::STATE_IDLE) {
-    status_->setText(T("play_idle"));
-    show_running_->setVisible(false);
-    return;
-  }
-  const QString name = QString::fromStdString(playback_->route_name);
   // IN ROWS OF THE TABLE, not in moves. /playback_state counts moves, and a
-  // route with a tool action would say "point 4 of 5" beside a table of six
+  // route with a tool action would say "step 4 of 5" beside a table of six
   // rows. The running route's steps are known -- every route in the list is
   // loaded -- so the move is turned into its row; without them, the moves.
   uint32_t at = playback_->current_index;
-  uint32_t of = playback_->total_points;
-  auto it = loaded_.find(name);
+  *rows = playback_->total_points;
+  auto it = loaded_.find(route);
   if (it != loaded_.end() && it->second) {
     const auto & steps = it->second->steps;
     uint32_t moves = 0;
@@ -762,14 +869,71 @@ void RoutesTab::updateStatus()
       }
     }
     at = row;
-    of = static_cast<uint32_t>(steps.size());
+    *rows = static_cast<uint32_t>(steps.size());
   }
+  return at;
+}
+
+void RoutesTab::updatePanel()
+{
+  const bool idle = !playback_ || playback_->state == Playback::STATE_IDLE;
+  const bool paused = !idle && playback_->state == Playback::STATE_PAUSED;
+  // The green, amber and grey of the mode banner, and white text on all of
+  // them, like there: the panel weighs the same whatever it says.
+  const QString color = idle ? QStringLiteral("#6c757d") :
+    paused ? QStringLiteral("#a06000") : QStringLiteral("#2d6a4f");
+  panel_->setStyleSheet(QStringLiteral(
+      "#runPanel { border: 2px solid %1; border-radius: 4px; }"
+      " #runBand { background: %1; border-radius: 2px; }"
+      " #runBand QLabel { color: white; }"
+      " QProgressBar { border: 1px solid #bbb; border-radius: 3px; background: #eee; }"
+      " QProgressBar::chunk { background: %1; }").arg(color));
+
+  if (idle) {
+    // With nothing running, the chosen route's length: the same line the run
+    // will fill, so the panel does not change shape when it starts.
+    band_state_->setText(T("panel_idle"));
+    band_route_->clear();
+    show_running_->setVisible(false);
+    const int rows = steps_->rowCount();
+    panel_step_->setText(T("panel_step").arg(QStringLiteral("–")).arg(rows));
+    panel_step_->setStyleSheet(QStringLiteral("color: #999;"));
+    panel_name_->clear();
+    panel_type_->clear();
+    panel_bar_->setRange(0, std::max(rows, 1));
+    panel_bar_->setValue(0);
+    return;
+  }
+
+  const QString name = QString::fromStdString(playback_->route_name);
+  uint32_t of = 0;
+  const uint32_t at = runningRow(name, &of);
+  // THE FIRST STEP OF THE RUN IN PROGRESS. /playback_state moves on once per
+  // run of blended moves, when Pilz starts flying it, and reports nothing
+  // inside it: the step named here is where that run began, and the bar
+  // moves by runs. Naming a later step would be a guess.
+  const uint32_t shown = std::min(at + 1, of);
+  band_state_->setText(T(paused ? "panel_paused" : "panel_running"));
   // Counted from 1 like the rows; the lap from 1 as well, since "lap 0"
   // reads as none.
-  const uint32_t shown = std::min(at + 1, of);
-  status_->setText(T(playback_->state == Playback::STATE_PAUSED ? "play_paused" : "play_running")
-    .arg(name).arg(shown).arg(of).arg(playback_->laps_completed + 1));
+  band_route_->setText(T("panel_route").arg(name).arg(playback_->laps_completed + 1));
   show_running_->setVisible(name != selected());
+  show_running_->setToolTip(wrapped(T("play_show_help").arg(name)));
+  panel_step_->setText(T("panel_step").arg(shown).arg(of));
+  panel_step_->setStyleSheet(QString());
+
+  QString step_name;
+  QString step_type;
+  auto it = loaded_.find(name);
+  if (it != loaded_.end() && it->second && at < it->second->steps.size()) {
+    const auto & st = it->second->steps[at];
+    step_name = QString::fromStdString(st.kind == Step::KIND_TOOL ? st.action : st.point.name);
+    step_type = stepType(st);
+  }
+  panel_name_->setText(step_name);
+  panel_type_->setText(step_type);
+  panel_bar_->setRange(0, std::max<int>(of, 1));
+  panel_bar_->setValue(static_cast<int>(shown));
 }
 
 // ------------------------------------------------------------ translation
@@ -785,17 +949,13 @@ void RoutesTab::retranslate()
   steps_->setHorizontalHeaderLabels(
     {QStringLiteral("#"), T("step_col_name"), T("step_col_type")});
   g_run_->setTitle(T("run_title"));
-  run_->setText(T("run_button"));
-  loop_->setText(T("run_loop"));
+  loop_->setText(QString::fromUtf8("⟳ ") + T("run_loop"));
   loop_->setToolTip(wrapped(T("run_loop_help")));
   e_speed_->setText(T("run_speed"));
-  speed_->setSpecialValueText(T("run_speed_route"));
-  speed_->setToolTip(wrapped(T("run_speed_help")));
-  pause_->setText(T("play_pause"));
-  pause_->setToolTip(wrapped(T("play_pause_help")));
-  resume_->setText(T("play_resume"));
-  stop_->setText(T("play_stop"));
-  stop_->setToolTip(wrapped(T("play_stop_help")));
+  const QString speed_help = wrapped(T("run_speed_help"));
+  e_speed_->setToolTip(speed_help);
+  speed_->setToolTip(speed_help);
+  speed_value_->setToolTip(speed_help);
   goto_->setText(T("goto_button"));
   show_running_->setText(T("play_show"));
   fillRoutes();

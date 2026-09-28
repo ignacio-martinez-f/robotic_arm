@@ -30,13 +30,13 @@ TEST(Texts, key_count_is_exact)
   // The exact count of keys. If it drops, a key was lost; if it rises, one
   // was added on purpose and the number is updated with it.
   //
-  // 308 keys: the window's own, the link panel (the NO_PORT and DISCONNECTED
+  // 312 keys: the window's own, the link panel (the NO_PORT and DISCONNECTED
   // modes, the selector rows, the link phases), one view label per phase, one
   // alarm cause name per code, one Open/Close tooltip per branch, and the
-  // Routes tab with its Library and Teach sub-tabs and a reason for every
-  // button it can leave disabled. The window has no jog stick, so its keys
+  // Routes tab with its Library and Teach sub-tabs, its run panel and a
+  // reason for every button it can leave disabled. The window has no jog stick, so its keys
   // are not in the table.
-  EXPECT_EQ(barc_gui::table().size(), 308u);
+  EXPECT_EQ(barc_gui::table().size(), 312u);
 }
 
 TEST(Texts, changing_language_changes_the_text)
