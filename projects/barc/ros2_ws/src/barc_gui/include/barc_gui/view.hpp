@@ -23,6 +23,13 @@
 //   empties its TF buffer and resets the displays) before the model is
 //   switched back on: otherwise the arm would be drawn where it was in the
 //   previous session.
+//
+// A WHEEL WHILE SOMETHING IS UNDER WAY
+//   Connecting, closing and a lost link that link_manager is retrying are
+//   phases that end on their own, and the label carries a spinning wheel on
+//   its left to say so. With no port, or once the port gave no answer,
+//   nothing is under way and the label stands still: a wheel there would ask
+//   the operator to wait for something that is not coming.
 
 #ifndef BARC_GUI__VIEW_HPP_
 #define BARC_GUI__VIEW_HPP_
@@ -51,6 +58,8 @@ class RosNodeAbstraction;
 
 namespace barc_gui
 {
+
+class Spinner;
 
 class View : public QWidget
 {
@@ -104,6 +113,10 @@ private:
   void placeNoModel();
   /// The label text for the current phase; empty in CONNECTED.
   QString noModelText() const;
+  /// True in the phases that end on their own: the label carries the wheel.
+  bool underWay() const;
+  /// The label's stylesheet, with room on the left for the wheel or without.
+  static QString labelStyle(bool wheel);
 
   QCheckBox * tree_ {nullptr};
   QCheckBox * axes_ {nullptr};
@@ -112,6 +125,10 @@ private:
   /// with the grid and nothing else looks broken. QPointer: once mounted it
   /// hangs from the main window, which decides when it is destroyed.
   QPointer<QLabel> no_model_;
+  /// The wheel on the label's left while a phase is under way. A child of the
+  /// label, so it lives in the label's own X window and stays above the
+  /// render with it; a sibling would need raising of its own.
+  Spinner * wheel_ {nullptr};
   /// The /link_state phase. With none received, NO_PORT: without a port there
   /// is nothing to know about the arm.
   uint8_t phase_ {PortState::NO_PORT};

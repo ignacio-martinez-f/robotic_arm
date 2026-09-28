@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QHBoxLayout>
+#include <QPainter>
 #include <QResizeEvent>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -20,6 +21,74 @@
 
 namespace barc_gui
 {
+
+namespace
+{
+// The wheel's side, in pixels: about the height of the label's text, so it
+// reads as part of the line and not as a second element beside it.
+constexpr int kWheelSide = 18;
+// Room between the wheel and the text, and the label's own side padding,
+// which the stylesheet below also uses.
+constexpr int kWheelGap = 10;
+constexpr int kLabelPadding = 14;
+}  // namespace
+
+/// A spinning arc, drawn by hand.
+/**
+ * Painted with QPainter and not taken from an animated image: there is no file
+ * to ship or to lose, and it is drawn in the label's own colours. The timer runs only
+ * while the wheel is on screen; a hidden wheel that keeps ticking wakes the
+ * GUI thirty times a second for nothing.
+ */
+class Spinner : public QWidget
+{
+public:
+  explicit Spinner(QWidget * parent)
+  : QWidget(parent)
+  {
+    setFixedSize(kWheelSide, kWheelSide);
+    // About 30 Hz and twelve degrees a frame, one turn a second: smooth to the
+    // eye and slow enough not to look like an alarm.
+    timer_.setInterval(33);
+    QObject::connect(&timer_, &QTimer::timeout, this, [this]() {
+        angle_ = (angle_ + 12) % 360;
+        update();
+      });
+  }
+
+protected:
+  void showEvent(QShowEvent * event) override
+  {
+    QWidget::showEvent(event);
+    timer_.start();
+  }
+
+  void hideEvent(QHideEvent * event) override
+  {
+    QWidget::hideEvent(event);
+    timer_.stop();
+  }
+
+  void paintEvent(QPaintEvent *) override
+  {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const qreal pen = 2.5;
+    const QRectF box = QRectF(rect()).adjusted(pen, pen, -pen, -pen);
+    // A faint full ring as the track, and three quarters of it bright on top:
+    // the gap is what the eye follows round.
+    p.setPen(QPen(QColor(0x5a, 0x5a, 0x5a), pen));
+    p.drawEllipse(box);
+    p.setPen(QPen(QColor(0xdd, 0xdd, 0xdd), pen, Qt::SolidLine, Qt::RoundCap));
+    // Qt counts angles counter-clockwise in sixteenths of a degree; the
+    // negative start makes the wheel turn clockwise.
+    p.drawArc(box, -angle_ * 16, 270 * 16);
+  }
+
+private:
+  QTimer timer_;
+  int angle_ {0};
+};
 
 View::View(const std::string & fixed_frame, const std::string & tcp_frame,
   QWidget * parent)
@@ -78,9 +147,12 @@ View::View(const std::string & fixed_frame, const std::string & tcp_frame,
   // main window, raised, it is a sibling of the render in X and stays on top.
   no_model_ = new QLabel(this);
   no_model_->setAlignment(Qt::AlignCenter);
-  no_model_->setStyleSheet(QStringLiteral(
-      "color: #ddd; background: #3c3c3c; border: 1px solid #5a5a5a; padding: 8px 14px;"));
+  no_model_->setStyleSheet(labelStyle(false));
   no_model_->hide();
+  // Hidden until a phase under way asks for it. It follows the label when the
+  // label changes parent, as any child does.
+  wheel_ = new Spinner(no_model_);
+  wheel_->hide();
 
   retranslate();
 }
@@ -110,6 +182,25 @@ void View::onSessionStarted()
   if (manager_) {
     manager_->resetTime();
   }
+}
+
+bool View::underWay() const
+{
+  // LINK_LOST counts: link_manager is retrying on its own, and the link comes
+  // back or the phase changes without anyone pressing anything.
+  return phase_ == PortState::CONNECTING || phase_ == PortState::CLOSING ||
+         phase_ == PortState::LINK_LOST;
+}
+
+QString View::labelStyle(bool wheel)
+{
+  // With the wheel, the text moves right to leave it room on its left.
+  const int left = wheel ? kLabelPadding + kWheelSide + kWheelGap : kLabelPadding;
+  // Scoped to QLabel: the wheel is a child and paints itself, and an
+  // unscoped rule would reach it too.
+  return QStringLiteral(
+    "QLabel { color: #ddd; background: #3c3c3c; border: 1px solid #5a5a5a; "
+    "padding: 8px %1px 8px %2px; }").arg(kLabelPadding).arg(left);
 }
 
 QString View::noModelText() const
@@ -147,8 +238,18 @@ void View::placeNoModel()
     no_model_->hide();
     return;
   }
+  const bool wheel = underWay();
+  // The stylesheet only when it changes: setting it repolishes the label, and
+  // this runs on every resize.
+  if (wheel != wheel_->isVisibleTo(no_model_)) {
+    no_model_->setStyleSheet(labelStyle(wheel));
+  }
+  wheel_->setVisible(wheel);
   QWidget * primary = window();
   no_model_->adjustSize();
+  // Inside the border, on the padding the stylesheet leaves on the left, and
+  // centred on the text's height.
+  wheel_->move(kLabelPadding + 1, (no_model_->height() - kWheelSide) / 2);
   const QRect zone(panel_->mapTo(primary, QPoint(0, 0)), panel_->size());
   no_model_->move(zone.center() - no_model_->rect().center());
   no_model_->show();

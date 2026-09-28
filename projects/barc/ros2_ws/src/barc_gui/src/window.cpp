@@ -24,6 +24,8 @@
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
+#include "barc_gui/units.hpp"
+
 namespace barc_gui
 {
 
@@ -205,8 +207,8 @@ Window::Window(Bridge * bridge)
     [this]() {bridge_->request(QStringLiteral("clear_alarm"));});
   connect(dialog_, &AlarmDialog::restartRequested, this, &Window::restartLayer);
 
-  // The corner repeats the position so it is in sight with any tab open, not
-  // only with the status one.
+  // The corner repeats the position and the orientation so they are in sight
+  // with any tab open, not only with the status one.
   corner_ = new QLabel();
   corner_->setFont(mono(9));
   statusBar()->addPermanentWidget(corner_);
@@ -705,7 +707,22 @@ void Window::refreshPosition()
   // Computed once and painted in both places. The panel and the corner have
   // to say the same; computing it twice is how they end up saying different
   // things.
-  corner_->setText(position_->present(tcp_));
+  const QString where = position_->present(tcp_);
+  if (!tcp_.valid) {
+    corner_->setText(where);
+  } else {
+    // The orientation follows the position: where the tip is says little
+    // without how it is turned. Angles in the window's unit, like every other
+    // angle on screen, and seven characters wide in both units ("-180.00",
+    // " -3.142"), so the line keeps its length when the unit or a sign changes
+    // and the numbers do not jump sideways under the eye.
+    const int dec = units().decimals();
+    corner_->setText(QStringLiteral("%1   R %2  P %3  Y %4")
+      .arg(where)
+      .arg(units().present(tcp_.rx), 7, 'f', dec)
+      .arg(units().present(tcp_.ry), 7, 'f', dec)
+      .arg(units().present(tcp_.rz), 7, 'f', dec));
+  }
   motion_->setTcp(tcp_);
 }
 
