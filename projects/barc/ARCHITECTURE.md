@@ -101,7 +101,7 @@ and the MATLAB sizing study use, not a copy of it.
 |---|---|
 | **`mode_manager` authorises, and never commands** | It publishes `/system_state`: what is allowed right now. It has no publisher and no client that can cause motion. |
 | **`motion_controller` is the only node that moves the arm** | It is the only holder of a `FollowJointTrajectory`, `MoveGroup` or `MoveGroupSequence` client anywhere in the workspace. |
-| **`input_router` is the only door an operator command comes through** | The only client a peripheral holds that can reach the system is `TriggerAction` on `input_router/ui_action`. Neither the GUI nor the pad knows `mode_manager` or `motion_controller` exists. |
+| **`input_router` is the only door an operator command comes through** | The only client a peripheral holds that can change anything is `TriggerAction` on `input_router/ui_action`; its other clients read (a translation, a route's steps). Neither the GUI nor the pad knows `mode_manager` or `motion_controller` exists. |
 | **`link_manager` is the only node that opens and closes a port** | It publishes `/link_state` and runs the port's stack script. It watches the stack's processes and never talks to `move_group`. |
 
 The first three rows are one grep each, run from `projects/barc/ros2_ws/src`:
@@ -115,8 +115,10 @@ grep -n 'create_client\|ActionClient' mode_manager/mode_manager/mode_manager_nod
 grep -rn 'ActionClient(' --include='*.py' --include='*.cpp' . \
   | grep -v __pycache__ | grep 'MoveGroup\|FollowJointTrajectory'
 
-# row 3: three hits. Two are TriggerAction; the third is Translate,
-# to barc_translator, which turns a string into another string for display.
+# row 3: four hits. Two are TriggerAction. The other two are the GUI's and
+# only read: Translate, to barc_translator, which turns a string into another
+# string for display, and LoadRoute, to route_manager, which hands back a
+# route's steps for the Routes tab to show.
 grep -rn 'create_client\|ActionClient' --include='*.py' --include='*.cpp' \
      barc_gui/ gamepad_driver/ | grep -v __pycache__
 ```
@@ -124,7 +126,10 @@ grep -rn 'create_client\|ActionClient' --include='*.py' --include='*.cpp' \
 The peripherals are peripherals. `launch_barc.sh` will bring the system up
 with neither of them, and that is not a debugging convenience: an installation
 with no screen that takes its orders over ssh wants no GUI and no pad, and the
-door is what makes that the same system rather than a second one.
+door is what makes that the same system rather than a second one. With no
+option the launcher starts the interface alone; the pad is switched on and off
+while the rest runs (the interface's Extras menu, `gamepad.sh`), and
+`barc_headless.sh` starts the system with neither.
 
 The door is a service that takes two strings, so a shell is a peripheral like
 any other:
@@ -135,7 +140,9 @@ ros2 service call /input_router/ui_action barc_interfaces/srv/TriggerAction \
 ```
 
 The whole vocabulary, and what to read to learn whether the arm actually got
-there, is in the BARC README under *Commanding it with no screen*.
+there, is in the BARC README under *Commanding it with no screen*;
+`scripts/barc/barc_cmd.sh` makes this call from a terminal, and
+`scripts/barc/TERMINAL.md` is its guide.
 
 ```
    barc_gui ----.                          Neither peripheral can reach
@@ -241,8 +248,8 @@ LATCHED, which throughout this system means exactly
 | `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager`, `link_manager` | 10, VOLATILE **on purpose** | The arm is reachable: `/joint_states` is arriving, on any port. Published on every check whether or not it changed, so there is nothing to retain. |
 | `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only with SIM or no port and a fault injected; the arm's firmware with USB and WiFi | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
 | `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back) | **LATCHED** | What tool is fitted and whether it is busy. |
-| `/route_catalogue` | `barc_interfaces/RouteCatalogue` | `route_manager` | **nobody** | **LATCHED** | The route list. |
-| `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | **nobody** | **LATCHED** | Where the running route is, for observers that did not start it. |
+| `/route_catalogue` | `barc_interfaces/RouteCatalogue` | `route_manager` | `barc_gui` | **LATCHED** | The route list, and the library folder it was read from. |
+| `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | `barc_gui` | **LATCHED** | Where the running route is, for observers that did not start it. |
 | `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | **nobody** | **LATCHED** | What each control on the pad does in the current profile. |
 | `/joy` | `sensor_msgs/Joy` | `joy_node` | `gamepad_driver` | 10 | The raw pad. `joy`, never `joy_linux`: `joy_linux` does not reconnect over Bluetooth. |
 | `<firmware>/trajectory_chunk`, `<firmware>/exec_command` | `arm_interfaces/TrajectoryChunk`, `ExecCommand` | `arm_control` | the arm's firmware | RELIABLE | The samples of a trajectory, and STOP. With USB and WiFi only; see *Taking it to the real arm*. |
@@ -283,7 +290,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/link_manager/rescan` | `SetPort` | `link_manager` | `input_router` (`rescan`) | Look again at what a port offers: the worlds folder, the serial devices, the network this machine is on. |
 | `/motion_controller/set_playback` | `SetPlayback` | `motion_controller` | `input_router` | Play / pause / stop the running route. STOP here is an operating decision, not an estop. |
 | `/route_manager/save_waypoint` | `SaveWaypoint` | `route_manager` | `input_router` | Teach the current position. |
-| `/route_manager/load_route` | `LoadRoute` | `route_manager` | `motion_controller` | Fetch a route's points, at the moment of running it. |
+| `/route_manager/load_route` | `LoadRoute` | `route_manager` | `motion_controller`, `barc_gui` | Fetch a route's points: `motion_controller` at the moment of running it, the GUI to show its steps and which of them cannot run. |
 | `/route_manager/list_routes` | `ListRoutes` | `route_manager` | `input_router` | Catalogue, summaries only. |
 | `/route_manager/edit_route` | `EditRoute` | `route_manager` | `input_router` | Rename, delete, reorder points. |
 | `/route_manager/set_library_path` | `SetLibraryPath` | `route_manager` | `input_router` | Point the library somewhere else at runtime. |
@@ -291,6 +298,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/tool_manager/set_tool` | `SetTool` | `tool_manager` | `input_router` | Fit or remove a tool. Changes the `tcp` frame. |
 | `/barc_translator/translate` | `Translate` | `barc_translator` | `barc_gui` | Translate a string for display. Without it a GUI shows the original text and nothing else breaks, which is why it is launched without being waited for. |
 | `/system_watchdog/expect_restart` | `Trigger` | `system_watchdog` | `restart_app.sh`, `restart_clock_nodes.sh`, `link_manager` | "I am about to kill nodes on purpose." Called BEFORE the kill, so the cure for an alarm does not raise one. |
+| `/system_watchdog/expect_stop/<node>` | `Trigger` | `system_watchdog`, one per on-demand node (`gamepad_driver`) | `gamepad.sh stop` | "I am about to stop this one on purpose." Called BEFORE the kill, so switching the pad off raises nothing. |
 | `/system_watchdog/simulate_estop_button` | `SetBool` | `system_watchdog` | `input_router` | Press or release the mushroom that the simulator does not have. Exists while `simulated_estop_button` is true (the default); with USB or WiFi open it refuses, saying why: the button is the firmware's. |
 | `/system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog` | by hand (`ros2 service call`) | Make the arm report a fault, to exercise the whole path. Refused with USB or WiFi open, like the button. |
 | `/arm_control/estop` | `SetBool` | `arm_control` | `system_watchdog` | Engage (`true`) or release (`false`) the host's emergency stop on the arm. Exists with USB and WiFi only, with the rest of the real arm's stack. |
@@ -365,34 +373,36 @@ republishes it every cycle from a VOLATILE publisher, so `mode_manager` and
 TRANSIENT_LOCAL there would silently disconnect the one topic that gates all
 motion.
 
-The rule that comes out of it: **match the publisher.** When a panel for Routes
-or for the Tool is written, its subscriptions to `/route_catalogue`,
-`/playback_state` and `/tool_state` must be latched, or the panel will open
-blank and stay blank until somebody happens to run a route or change a tool —
-and it will look like the panel's bug.
+The rule that comes out of it: **match the publisher.** The Routes tab
+subscribes to `/route_catalogue` and `/playback_state` latched (`bridge.cpp`),
+which is why it opens with the library and a run already in progress on
+screen. A Tool panel reading `/tool_state` has to do the same, or it will open
+blank and stay blank until somebody happens to change a tool — and it will
+look like the panel's bug.
 
-## Published, and nobody reads it yet
+## Published, and barely read
 
-`/route_catalogue`, `/playback_state` and `/controller_bindings` have **zero
-subscribers** in the whole workspace, and `/tool_state` has one, `link_manager`,
-which reads only the tool's name:
+`/controller_bindings` has **zero subscribers** in the whole workspace,
+`/tool_state` has one, `link_manager`, which reads only the tool's name, and
+`/route_catalogue` and `/playback_state` have one each, the interface's Routes
+tab:
 
 ```sh
 grep -rn '"/route_catalogue"\|"/playback_state"\|"/tool_state"\|"/controller_bindings"' \
      --include='*.py' --include='*.cpp' . | grep -v __pycache__
 ```
 
-returns five lines: one `create_publisher` per topic, and `link_manager`'s
-subscription to `/tool_state`.
+returns seven lines: one `create_publisher` per topic, `link_manager`'s
+subscription to `/tool_state`, and `barc_gui`'s two in `bridge.cpp`.
 
 The Tool tab of `barc_gui` is a placeholder — `window.cpp` adds an `EmptyTab`
 (`tabs.cpp`) showing its title over one grey line saying the space is reserved
 so nothing else moves when the panel arrives (the `tab_pending` key in
-`texts.cpp`). The Routes tab (`routes_tab.cpp`) arrived in the place reserved
-for it. Empty tabs are cheaper than moving tabs: one
-that arrives late shifts every other one out from under an operator who had
-already learnt where they were. The producing side is complete: `tool_manager`
-serves its services, so that panel is a display job and not a system job. Reading them from the command line works:
+`texts.cpp`); the Routes tab keeps one of its own for Teach. Empty tabs are
+cheaper than moving tabs: one that arrives late shifts every other one out
+from under an operator who had already learnt where they were. The producing
+side is complete: `tool_manager` serves its services, so that panel is a
+display job and not a system job. Reading them from the command line works:
 
 ```sh
 ros2 topic echo /tool_state --once
@@ -523,7 +533,9 @@ node starts on the wall clock, and the launcher connects to nothing on its own.
    answers `expect_restart`, and `link_manager` needs both before the clock
    restart. Its `startup_grace` (20 s) keeps it from judging a half-started
    system: during it, it publishes `/link_ok` and judges nobody. Its list of
-   optional nodes is what this launch asks for plus whatever was already up.
+   optional nodes is what this launch asks for plus whatever was already up;
+   the pad is on-demand instead, switched on and off while the rest runs, and
+   a stop announced through `expect_stop` raises nothing.
 3. **`link_manager`** — with `--port`, it opens the port at once
    (`initial_port`), so Gazebo and MoveIt load in parallel with the rest of the
    layer; the clock restart waits by itself for `motion_controller` to exist.
@@ -534,8 +546,9 @@ node starts on the wall clock, and the launcher connects to nothing on its own.
    skips the node, an empty `set_tool` removes the tool from a node that is up.
 5. **`input_router`** — the door, open once there is something behind it.
 6. **`motion_controller`**.
-7. **The peripherals** that were asked for: `gamepad_driver`, then
-   `barc_translator` and the interface, `barc_gui`.
+7. **The peripherals** that were asked for — with no option, the interface
+   alone: `gamepad_driver`, then `barc_translator` and the interface,
+   `barc_gui`.
 
 Opening the SIM port, from the selector, the door or `--port`: `link_manager`
 runs `sim_stack.sh up <world>` (Gazebo headless, the controllers, `move_group`),

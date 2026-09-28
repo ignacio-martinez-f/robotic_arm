@@ -146,7 +146,10 @@ things live that no individual `ros2 run` can know:
   reports; its optional list is what this launch asks for plus whatever was
   already up. An optional node that was asked for and never started raises no
   alarm — the watchdog only speaks of an optional node that beat and went
-  quiet — and the launcher's closing count names it instead.
+  quiet — and the launcher's closing count names it instead. The pad is
+  neither: it is **on-demand**, switched on and off while the rest runs, so
+  a stop announced by `gamepad.sh` raises nothing and a pad that dies on its
+  own is a NOTICE that blocks nothing.
 
 **It starts with NO_PORT.** The launcher connects to nothing on its own: the
 whole application layer comes up on the wall clock, `link_manager` included,
@@ -158,13 +161,19 @@ up (`sim_stack.sh` for the simulator, `arm_stack.sh` for USB and WiFi) and
 restarts `motion_controller` and `tool_manager` on the port's clock.
 
 ```
-scripts/barc/launch_barc.sh                    # asks which peripherals; no port
+scripts/barc/launch_barc.sh                    # the interface alone; no port
 scripts/barc/launch_barc.sh --both --port sim  # GUI and pad, and open the simulator
-scripts/barc/launch_barc.sh --gui --port usb   # GUI, and the real arm over its serial device
+scripts/barc/launch_barc.sh --port usb         # GUI, and the real arm over its serial device
 scripts/barc/launch_barc.sh --none             # no peripherals, no port: connect later
 scripts/barc/launch_barc.sh --status           # only say what is up, /link_state included
+scripts/barc/barc_headless.sh sim              # no screen: start, open the simulator, wait for CONNECTED
 scripts/barc/stop.sh                           # bring it all down
 ```
+
+With no peripheral option the launcher starts the interface alone and asks
+nothing, which is what the desktop entry runs. The pad is a peripheral that is
+wanted on some days and not on others, so it is switched on and off while the
+rest runs: from the interface's Extras menu, or `barc_cmd.sh pad on|off`.
 
 The launcher's terminal is the program's console: it waits there, and Ctrl+C
 in it, or closing it, closes the whole program through `stop.sh`.
@@ -185,7 +194,8 @@ the library, what it would take to move the system onto `tcp`, and why
 would have fitted.
 
 `scripts/barc/install_launcher.sh` puts a desktop entry on the desktop
-for the same launcher. It generates the `.desktop` file rather than shipping
+for the same launcher, with no options, and two right-click actions: **BARC**
+and **Stop BARC**. It generates the `.desktop` file rather than shipping
 one, because freedesktop requires an absolute `Exec` path and a stored absolute
 path is this machine's, not the next one's.
 
@@ -193,7 +203,7 @@ path is this machine's, not the next one's.
 
 | Option | Effect |
 |--------|--------|
-| `--gui` / `--pad` / `--both` / `--none` | Which peripherals. Without one of these, it asks. |
+| `--gui` / `--pad` / `--both` / `--none` | Which peripherals. Without one of these, the interface alone. |
 | `--port sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--port sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` opens the first serial device of a known chip, `wifi` the arm's network, which this machine has to be on already; a port this machine cannot offer is refused by `link_manager` with its reason, and the layer stays in NO_PORT. |
 | `--no-routes` | Do not start `route_manager`. |
 | `--no-tool` | Do not start `tool_manager`. |
@@ -204,7 +214,12 @@ path is this machine's, not the next one's.
 `--none` is not a degraded mode. The whole system runs with no peripheral at
 all, and that is the consequence of `input_router` being a door rather than a
 GUI backend: an installation taking orders over ssh or HTTP wants neither a
-screen nor a pad.
+screen nor a pad. `scripts/barc/barc_headless.sh` is that installation's
+entry point: it requires the port, runs `launch_barc.sh --none --port ...` and
+waits for CONNECTED; `scripts/barc/barc_cmd.sh` then gives the orders, and can
+still open the interface (`gui`) or switch the pad (`pad on|off`) on the
+running system. [`../../scripts/barc/TERMINAL.md`](../../scripts/barc/TERMINAL.md)
+is the guide to both, with every order and an example of each.
 
 Gazebo always starts headless (`sim_stack.sh up`, called by `link_manager`).
 The launcher has no window option: it does not raise Gazebo. Headless because
@@ -228,6 +243,11 @@ list of what can be asked for:
 grep -n 'def _act_' \
   projects/barc/ros2_ws/src/input_router/input_router/input_router_node.py
 ```
+
+`scripts/barc/barc_cmd.sh <action> [argument]` makes that call and prints the
+answer, and `barc_cmd.sh help` lists the same vocabulary with what each action
+does. The raw call is shown below because it is what any other client — a
+script, another node, an HTTP bridge — has to send.
 
 The calling shell has to have the workspace on it. `launch_barc.sh` sources
 ROS and the workspace for the nodes it starts, not for your terminal, and a
@@ -331,9 +351,10 @@ already running twice. What a duplicate costs, and what that warning looks like,
 is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md).
 
 Two more scripts finish the set. `restart_app.sh` restarts only the application
-layer's own nodes, leaving the port's stack, `link_manager`, the peripherals and
-the watchdog up — the button that calls it lives in the GUI, and a remedy that
-kills whoever asked for it leaves the operator staring at a dead screen.
+layer's own nodes, and the pad if it was on, leaving the port's stack,
+`link_manager`, the interface and the watchdog up — the button that calls it
+lives in the GUI, and a remedy that kills whoever asked for it leaves the
+operator staring at a dead screen.
 `restart_clock_nodes.sh` restarts `motion_controller` and `tool_manager` on the
 port's clock; `link_manager` runs it on every connection and disconnection.
 

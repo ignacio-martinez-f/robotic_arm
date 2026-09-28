@@ -180,7 +180,7 @@ the shell that runs the launcher (see `config/barc/paths.env`).
 ```bash
 cd ~/arm/robotic_arm
 ./scripts/barc/install_launcher.sh              # optional: desktop icon
-./scripts/barc/launch_barc.sh --gui --port sim
+./scripts/barc/launch_barc.sh --port sim
 ```
 
 The layer comes up on wall time with no port. `link_manager` then opens the
@@ -188,10 +188,13 @@ simulator port (Gazebo and MoveIt, through `sim_stack.sh`), and CONNECTED
 arrives about 25 s after the start. That terminal is the program's console:
 the launcher waits there, and Ctrl+C in it, or closing it, closes the whole
 program through `stop.sh`. Without `--port` nothing is connected: choose a port
-in the link panel and press Open. `--none` starts the whole system without GUI
-or pad, which is the option over ssh.
+in the link panel and press Open. With no peripheral option, as here or from
+the desktop entry, the launcher starts the interface alone; the pad is
+switched on from its Extras menu. Over ssh, with no screen,
+`./scripts/barc/barc_headless.sh sim` starts the whole system without GUI or
+pad and waits for CONNECTED (`scripts/barc/TERMINAL.md`).
 
-`--gui` wants a graphical session logged in on that machine and working
+The interface wants a graphical session logged in on that machine and working
 OpenGL. The launcher sets `DISPLAY` to `:0` if it is unset and takes
 `XAUTHORITY` from the newest `$XDG_RUNTIME_DIR/.mutter-Xwaylandauth.*`, so
 `ssh -X` is not a way to run it. The 3D view is OGRE inside `barc_gui` and
@@ -203,7 +206,7 @@ Checks, from a second terminal after
 - `ros2 node list` shows the seven application nodes (`/mode_manager`,
   `/system_watchdog`, `/link_manager`, `/tool_manager`, `/route_manager`,
   `/input_router`, `/motion_controller`), plus `/barc_gui`, `/barc_gui_view`
-  and `/barc_translator` with `--gui`, and the stack's `/move_group`,
+  and `/barc_translator` with the interface, and the stack's `/move_group`,
   `/robot_state_publisher` and `/controller_manager` once the port is open.
 - `ros2 action list` shows `/move_action`, `/sequence_move_group` and
   `/arm_controller/follow_joint_trajectory` once a port is open: served by

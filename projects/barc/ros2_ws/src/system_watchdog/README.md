@@ -115,10 +115,11 @@ yet: it is what this launch asks for, plus whatever was already up. The
 launcher's candidates are wider than this package's default:
 `route_manager tool_manager barc_gui barc_translator`, so the
 interface normally ends up on the watched list too. The pad is never among
-them: the launcher always passes it as on-demand, asked for or not. A requested optional node
-that fails to start raises nothing -- an optional node is only spoken of once
-it has beaten and gone quiet (`_check_nodes`) -- and the launcher's closing
-count names it instead.
+them: the launcher always passes it as on-demand, asked for or not, because
+it can be switched on later from the interface or a terminal (see
+*On-demand nodes*). A requested optional node that fails to start raises
+nothing -- an optional node is only spoken of once it has beaten and gone
+quiet (`_check_nodes`) -- and the launcher's closing count names it instead.
 
 **Of those, `barc_gui` is the one that never beats.** It subscribes to
 `/node_heartbeat` to draw the panel and publishes nothing on it;

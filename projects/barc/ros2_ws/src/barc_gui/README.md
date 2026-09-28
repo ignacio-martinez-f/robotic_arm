@@ -57,13 +57,23 @@ bCNC's, which is the interface this project has in mind:
 │  log (8 lines)                                   │
 │  > _                                             │
 ├────────────────────┴─────────────────────────────┤
-│ status            X  123.4  Y ... mm     28 fps  │
+│ status    X Y Z ... mm   R P Y ...       28 fps  │
 └──────────────────────────────────────────────────┘
 ```
 
 Everything **below the rule** is permanent: it does not change with the tab and
 it does not scroll. A stop that has to be looked for in a tab is not a stop, and
 neither is one that can be scrolled out of view.
+
+**The status bar's corner repeats where the tip is and how it is turned**:
+the TCP's position as the Position box writes it (X Y Z, or the cylindrical
+or spherical coordinates when those are chosen) and its R P Y, so both are in
+sight with any tab open, not only with the Status one. The position is
+computed once and painted in both places, so the two cannot disagree. The
+angles are in the window's unit (degrees or radians, the unit button's) and
+each is seven characters wide in either unit, so the line keeps its length
+when the unit or a sign changes and the numbers do not jump sideways under
+the eye. With no TCP to read it says so, as the Position box does.
 
 ## The two threads
 
@@ -127,7 +137,7 @@ code in them (identifiers, keys) is English like the rest.
 | `/ui/event_log` | the log |
 | `/active_alarms` (latched) | which conditions are visible now |
 | `/arm_fault` | what the arm says about a joint's encoder |
-| `/node_heartbeat` | who is alive (advanced panel) |
+| `/node_heartbeat` | who is alive (advanced panel), and whether the pad is on (its mark in Extras) |
 | `/joint_states` | where each joint is |
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
 | `/route_catalogue` (latched) | the route library, broken files included (Routes tab) |
@@ -216,6 +226,18 @@ the link", "no link to the arm: the view may be behind", "closing the port"
 and "no answer over the port". Without it, a viewer with the grid and nothing
 else looks broken; a single text over the model would say something false in
 every phase but one.
+
+**While a phase is under way the label carries a spinning wheel on its left**:
+connecting, closing, and a lost link, which `link_manager` is retrying on its
+own. With no port, or after "no answer over the port", it stands still,
+because nothing is in progress and a wheel would say there is. The wheel is
+drawn by hand (`Spinner` in `view.cpp`, an arc turned by a `QTimer` at about
+30 Hz), so there is no image file to ship, and it is a **child of the label**:
+RViz's render is a native window hung from the main window above the whole
+widget tree, so the label is itself a native child of the main window, raised
+over the render, and anything inside the label stays on top with it, where a
+widget of the view would be drawn under the render. Its timer runs only while
+it is shown.
 
 ## A connection is a session
 
@@ -866,8 +888,11 @@ runs, through `scripts/barc/gamepad.sh start|stop`. Its mark says what the
 system says, not what was clicked: it is on while `gamepad_driver`'s heartbeat
 arrives, so a pad asked for that did not start, or that died, reads as off.
 Switching it off raises no alarm (the script announces the stop to the
-watchdog first); with no pad plugged in, the log says so. Without
-`gamepad_command` the entry is not shown.
+watchdog first); with no pad plugged in, the driver starts all the same and
+takes the pad when it appears, and the script writes so in the nodes' log,
+`/tmp/arm_launch.log`. **Restart the layer** brings the pad back if it was on,
+and leaves it off if it was off. Without `gamepad_command` the entry is not
+shown: there is nothing to explain, so it is not offered disabled either.
 
 The **Gazebo window** is there because the simulator starts without it: the interface runs
 maximised and leaves no room to look at both, and the server alone costs
