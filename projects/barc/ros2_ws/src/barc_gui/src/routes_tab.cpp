@@ -1033,6 +1033,26 @@ void RoutesTab::updatePanel()
   }
 }
 
+// ---------------------------------------------------------------- keys
+void RoutesTab::togglePlayback()
+{
+  if (!playback_) {
+    return;
+  }
+  if (playback_->state == Playback::STATE_PLAYING) {
+    bridge_->request(QStringLiteral("pause"));
+  } else if (playback_->state == Playback::STATE_PAUSED) {
+    bridge_->request(QStringLiteral("play"));
+  }
+}
+
+void RoutesTab::stopPlayback()
+{
+  if (playback_ && playback_->state != Playback::STATE_IDLE) {
+    bridge_->request(QStringLiteral("stop"));
+  }
+}
+
 // ------------------------------------------------------------ translation
 void RoutesTab::retranslate()
 {

@@ -403,7 +403,7 @@ if is_up system_watchdog; then
     echo "   already up, left alone: watchdog"
     SKIPPED="$SKIPPED system_watchdog"
 else
-    echo "== watchdog  (core: [$CORE]; optional: [$WATCHDOG_OPTIONAL]; on demand: [$ON_DEMAND])"
+    echo "== watchdog"
     ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$CORE]" -p optional_nodes:="[$WATCHDOG_OPTIONAL]" -p on_demand_nodes:="[$ON_DEMAND]" &
     WATCHDOG_PID=$!
     # One second: link_manager does not need it until its stack is ready,
@@ -512,6 +512,17 @@ summary() {   # summary   -> prints the closing count
     # was missing.
     echo "Started: ${STARTED:-nothing}"
     echo "Already up:${SKIPPED:- nothing}"
+    # Which nodes the watchdog was told to watch, and how, as a note of its
+    # own: on the line that starts it, among the nodes coming up, it made the
+    # start-up hard to read. Only when this launch started it: one that was
+    # already up keeps the lists it started with, and the NOTE below says so.
+    if [ -n "$WATCHDOG_PID" ]; then
+        echo ""
+        echo "The watchdog watches:"
+        echo "   core       ${CORE//,/, }"
+        echo "   optional   ${WATCHDOG_OPTIONAL//,/, }"
+        echo "   on demand  ${ON_DEMAND//,/, }"
+    fi
     if [ -n "$FAILED" ]; then
         echo ""
         echo "   DID NOT START:$FAILED"

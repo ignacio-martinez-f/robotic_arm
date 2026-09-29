@@ -64,6 +64,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <QObject>
 #include <QString>
@@ -262,6 +263,7 @@ private:
   struct NodeHeartbeat {double seen; uint8_t state; QString detail;};
   std::map<QString, NodeHeartbeat> heartbeats_;
   double heartbeat_timeout_ {5.0};
+  std::vector<std::string> known_nodes_;
 
   // The cache is keyed by (text, language): the same phrase in two languages
   // is two entries, and switching language does not invalidate what was

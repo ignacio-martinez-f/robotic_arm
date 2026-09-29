@@ -73,8 +73,10 @@ computed once and painted in both places, so the two cannot disagree. The
 angles are in the window's unit (degrees or radians, the unit button's) and
 each is seven characters wide in either unit, so the line keeps its length
 when the unit or a sign changes and the numbers do not jump sideways under
-the eye. A bar stands between every two values: with twelve figures on one
-line, spaces alone let a value run into the next label. With no TCP to read it says so, as the Position box does.
+the eye. A bar stands in front of every value, and in front of the fps
+beside them (`| X 0.0 | Y -0.0 | ... | 31 fps`): with twelve figures on one
+line, spaces alone let a value run into the next label. With no TCP to read
+it says so, as the Position box does.
 
 ## The two threads
 
@@ -138,7 +140,7 @@ code in them (identifiers, keys) is English like the rest.
 | `/ui/event_log` | the log |
 | `/active_alarms` (latched) | which conditions are visible now |
 | `/arm_fault` | what the arm says about a joint's encoder |
-| `/node_heartbeat` | who is alive (advanced panel), and whether the pad is on (its mark in Extras) |
+| `/node_heartbeat` | who is alive (advanced panel: the running nodes first, the rest of `known_nodes` greyed below them, so a node that starts climbs and one that stops goes down), and whether the pad is on (its mark in Extras) |
 | `/joint_states` | where each joint is |
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
 | `/route_catalogue` (latched) | the route library, broken files included (Routes tab) |
@@ -277,7 +279,8 @@ survives it.**
 | `base_frame` | `base_link` | Where the tip is measured from. |
 | `tcp_frame` | `end_efector` | And to where. The day a gripper arrives, the tip moves. |
 | `state_timeout` | `3.0` | Without state for this long, the window stops claiming to know anything. |
-| `heartbeat_timeout` | `5.0` | Without a heartbeat for this long, a node shows as missing. |
+| `heartbeat_timeout` | `5.0` | Without a heartbeat for this long, a node shows as inactive. |
+| `known_nodes` | every node that beats | The nodes the advanced list shows even when they are not running: one that never started has no heartbeat to be listed by. |
 | `load_route_service` | `route_manager/load_route` | Where a route's steps are read. |
 | `load_timeout` | `3.0` | s. A route's steps not back by then: the tab says route_manager is not answering. |
 | `readout_rate` | `10.0` | Hz of the continuous readouts. Faster is not noticeable. |
@@ -698,6 +701,13 @@ their words: **From step N** starts at the step picked in the table
 or an arc starts at the point before it and the arm is not there; **⟳ Loop**,
 a switch that repeats the next run until stopped ("Ciclico" in Spanish,
 for what it does rather than a word-for-word "loop"); and **Go to point**.
+
+**The route in progress from the keyboard**, with any tab open: **P** or
+**Space** pause it and resume it, like one button, and **M** stops it (beside
+Space, under the thumb). No key starts a route: one pressed by accident must
+not move the arm. Typing in the command line or in a number box keeps its
+letters and spaces, since those widgets take the keys before a shortcut
+does.
 
 **Speed and acceleration**, each a slider with a box beside it, from 5 to
 100 %. Moving the slider changes the box and typing in the box moves the

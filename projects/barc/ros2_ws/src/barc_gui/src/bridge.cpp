@@ -84,6 +84,14 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // noticeable, and slower shows the jump when the arm moves.
   node_->declare_parameter<double>("readout_rate", 10.0);
   node_->declare_parameter<double>("heartbeat_timeout", 5.0);
+  // Every node of the system that beats, so the list of nodes shows the ones
+  // not running as well: a node that never started has no heartbeat to be
+  // listed by. The interface itself is not here: it does not beat, and it is
+  // the one showing the list.
+  node_->declare_parameter<std::vector<std::string>>("known_nodes", {
+      "mode_manager", "system_watchdog", "link_manager", "input_router",
+      "motion_controller", "route_manager", "tool_manager", "gamepad_driver",
+      "barc_translator"});
   node_->declare_parameter<std::string>("load_route_service", "route_manager/load_route");
   // [s] How long a route's steps may take to arrive. route_manager answers in
   // milliseconds; past this it is not there, and the tab says so.
@@ -92,6 +100,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   state_timeout_ = node_->get_parameter("state_timeout").as_double();
   load_timeout_ = node_->get_parameter("load_timeout").as_double();
   heartbeat_timeout_ = node_->get_parameter("heartbeat_timeout").as_double();
+  known_nodes_ = node_->get_parameter("known_nodes").as_string_array();
   base_frame_ = node_->get_parameter("base_frame").as_string();
   tcp_frame_ = node_->get_parameter("tcp_frame").as_string();
   network_ = QString::fromStdString(node_->get_parameter("arm_network").as_string());
@@ -341,6 +350,15 @@ NodeReadings Bridge::nodeReadings() const
     n.detail = entry_pair.second.detail;
     n.alive = (t_now - entry_pair.second.seen) <= heartbeat_timeout_;
     out.push_back(n);
+  }
+  // And the known ones that never beat, as not alive.
+  for (const auto & name : known_nodes_) {
+    const QString q = QString::fromStdString(name);
+    if (heartbeats_.find(q) == heartbeats_.end()) {
+      NodeReading n;
+      n.name = q;
+      out.push_back(n);
+    }
   }
   return out;
 }

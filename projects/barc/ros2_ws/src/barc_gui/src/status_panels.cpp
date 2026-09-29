@@ -1,5 +1,6 @@
 #include "barc_gui/status_panels.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include <QApplication>
@@ -394,17 +395,32 @@ void NodesPanel::draw()
     lines_->setText(T("no_data"));
     return;
   }
+  // THE NODES RUNNING FIRST, the others greyed below them, each group by
+  // name. A node that comes up -- the pad, switched on from Extras -- climbs
+  // into the first group, and goes back down when it stops: the list says at
+  // a glance what is running now. A core node that goes quiet is greyed too;
+  // what that means is the watchdog's to say, with an alarm.
+  NodeReadings order = latest_;
+  std::stable_sort(order.begin(), order.end(),
+    [](const NodeReading & a, const NodeReading & b) {
+      if (a.alive != b.alive) {
+        return a.alive;
+      }
+      return a.name < b.name;
+    });
   QStringList out;
-  for (const auto & n : latest_) {
+  for (const auto & n : order) {
     QString key, color;
+    QString name = escapeHtml(n.name);
     if (n.alive) {
       nodeStatus(n.state, &key, &color);
     } else {
       key = QStringLiteral("node_absent");
-      color = QStringLiteral("#a4161a");
+      color = QStringLiteral("#999999");
+      name = QStringLiteral("<span style='color:#999999'>%1</span>").arg(name);
     }
     QString line = QStringLiteral("%1 <span style='color:%2'>%3</span>")
-      .arg(escapeHtml(n.name), color, T(key));
+      .arg(name, color, T(key));
     if (n.alive && !n.detail.isEmpty()) {
       line += QStringLiteral(" <span style='color:#888'>%1</span>")
         .arg(escapeHtml(foreign_(n.detail)));

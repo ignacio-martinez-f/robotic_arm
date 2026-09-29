@@ -40,8 +40,9 @@ struct NodeReading
   QString name;
   uint8_t state {0};
   QString detail;
-  /// A node that has beaten and stopped stays on the list marked as absent:
-  /// removing it would make it vanish just when it starts to matter.
+  /// Not alive: a node that has beaten and stopped, which stays on the list
+  /// rather than vanish just when it starts to matter, or a known node that
+  /// never beat.
   bool alive {false};
 };
 

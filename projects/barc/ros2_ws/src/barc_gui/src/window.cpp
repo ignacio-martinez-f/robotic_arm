@@ -16,6 +16,7 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabBar>
@@ -224,6 +225,19 @@ Window::Window(Bridge * bridge)
   fps_->setFont(mono(9));
   statusBar()->addPermanentWidget(fps_);
   connect(view_, &View::fpsChanged, this, &Window::onFpsChanged);
+
+  // THE ROUTE IN PROGRESS FROM THE KEYBOARD, with any tab open: P or Space
+  // pause it and resume it, like one button, and M stops it, beside Space
+  // under the thumb. None of them starts a route: a key pressed by accident
+  // must not move the arm, and starting is the play button's. Typing in the
+  // command line or in a number box keeps its letters and its spaces: those
+  // widgets take the keys before a shortcut does.
+  for (const auto key : {Qt::Key_P, Qt::Key_Space}) {
+    auto * s = new QShortcut(QKeySequence(key), this);
+    connect(s, &QShortcut::activated, routes_, &RoutesTab::togglePlayback);
+  }
+  auto * stop_key = new QShortcut(QKeySequence(Qt::Key_M), this);
+  connect(stop_key, &QShortcut::activated, routes_, &RoutesTab::stopPlayback);
 
   retranslate();
 }
@@ -723,21 +737,21 @@ void Window::refreshPosition()
   // things.
   const QString where = position_->present(tcp_);
   if (!tcp_.valid) {
-    corner_->setText(where);
+    corner_->setText(QStringLiteral("|  ") + where);
   } else {
     // The orientation follows the position: where the tip is says little
     // without how it is turned. Angles in the window's unit, like every other
     // angle on screen, and seven characters wide in both units ("-180.00",
     // " -3.142"), so the line keeps its length when the unit or a sign changes
     // and the numbers do not jump sideways under the eye.
-    // A bar between every two values, the position's included: with twelve
-    // figures on one line, spaces alone let a value run into the next
-    // label.
+    // A bar in front of every value, the position's included, and in front
+    // of the fps beside it: with twelve figures on one line, spaces alone let
+    // a value run into the next label.
     QString line = where;
     line.replace(QRegularExpression(QStringLiteral("\\s{2,}(?=[A-Za-z])")),
       QStringLiteral("  |  "));
     const int dec = units().decimals();
-    corner_->setText(QStringLiteral("%1  |  R %2  |  P %3  |  Y %4")
+    corner_->setText(QStringLiteral("|  %1  |  R %2  |  P %3  |  Y %4")
       .arg(line)
       .arg(units().present(tcp_.rx), 7, 'f', dec)
       .arg(units().present(tcp_.ry), 7, 'f', dec)
@@ -764,7 +778,7 @@ void Window::onNodes(barc_gui::NodeReadings nodes)
 
 void Window::onFpsChanged(double fps)
 {
-  fps_->setText(T("view_fps").arg(fps, 0, 'f', 0));
+  fps_->setText(QStringLiteral("|  ") + T("view_fps").arg(fps, 0, 'f', 0));
 }
 
 void Window::openGazebo()

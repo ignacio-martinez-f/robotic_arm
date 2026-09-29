@@ -73,6 +73,11 @@ public:
   /// Repaints only what other nodes wrote -- the reasons a step or a file
   /// fails -- when their translation arrives.
   void repaintForeign();
+  /// Pauses the route in progress, or resumes it if it is on hold, like one
+  /// button. Nothing with no route running: a key does not start a route.
+  void togglePlayback();
+  /// Stops the route in progress, if there is one.
+  void stopPlayback();
 
 private:
   using Catalogue = barc_interfaces::msg::RouteCatalogue;
