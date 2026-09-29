@@ -73,7 +73,8 @@ computed once and painted in both places, so the two cannot disagree. The
 angles are in the window's unit (degrees or radians, the unit button's) and
 each is seven characters wide in either unit, so the line keeps its length
 when the unit or a sign changes and the numbers do not jump sideways under
-the eye. With no TCP to read it says so, as the Position box does.
+the eye. A bar stands between every two values: with twelve figures on one
+line, spaces alone let a value run into the next label. With no TCP to read it says so, as the Position box does.
 
 ## The two threads
 
@@ -667,31 +668,48 @@ the table as well: a red row alone makes the operator hover to learn why.
 While a route runs, the table scrolls by itself to keep the lit stretch in
 view.
 
-**The run panel sits between the steps and the controls**, large enough to
-read from across the room. A band in the colour of the state (green running,
-amber paused, grey with "No route running": the mode banner's colours) carries
-the route's name and lap; under it, in large letters, "Step N of M", the
-step's name and its type; under that, a bar of the table's rows. When the
-route running is not the one on show, the band names it and **Show** picks
-it. With nothing running it keeps its shape, with the chosen route's length,
-so the table does not jump when a run starts.
+**A route's description** shows under the drop-down in three lines at most,
+the last one cut with an ellipsis, and the whole of it on hover: it is free
+text written by hand, and a long one would push the table off the tab. It is
+the description of the last read of the route, the file as it is, so ↻ also
+brings a description edited by hand.
+
+**The run panel sits between the steps and the controls**, readable from a
+step back and smaller than the emergency stop below it, which is the one
+thing on screen that must be the largest. A band in the colour of the state
+(green running, amber paused, grey with "No route running") carries the
+route's name and lap; under it, in larger letters, **"Action N of M"**, what
+the action is ("inicio → arco" for a run of moves, the tool action's name),
+its kind, and how far along it is: a percentage and the time for a run of
+moves, the time alone for a tool action, which reports only when it ends and
+whose bar runs without a value. When the route running is not the one on
+show, the band names it and **Show** picks it. With nothing running it keeps
+its shape, with the chosen route's number of actions, so the table does not
+jump when a run starts.
 
 **Transport by icon**: play, pause and stop, the three symbols of any player,
-one button each and with no text, what each does in its tooltip. **Play**
+one button each and with no text, what each does in its tooltip (one short
+sentence, as in every tooltip of the tab). **Play**
 runs the chosen route from its first step, or resumes the one on hold: the
 two never apply at once. **Pause** holds where it is and keeps its place;
 **Stop** ends the route (it is not an emergency stop). Beside them, with
 their words: **From step N** starts at the step picked in the table
 (`start_index`), whose first move is flown PTP whatever it says, since a line
 or an arc starts at the point before it and the arm is not there; **⟳ Loop**,
-a switch that repeats the next run until stopped; and **Go to point**.
+a switch that repeats the next run until stopped ("Ciclico" in Spanish,
+for what it does rather than a word-for-word "loop"); and **Go to point**.
 
-**Speed is a slider from 5 to 100 %**, in steps of 5, at 50 % when the window
-opens and kept while it stays open. Not from 0: at 0 the planner cannot move
-the arm, and `input_router` reads a 0 as "not given". It is **always sent**
-with the run, as a fraction, so from this window the speed in the route's
-file does not apply. A point's own speed still beats it: that is
-`motion_controller`'s order (point, then goal, then route, then its default).
+**Speed and acceleration**, each a slider with a box beside it, from 5 to
+100 %. Moving the slider changes the box and typing in the box moves the
+slider; a value under 5 is raised to 5. Not from 0: at 0 the planner cannot
+move the arm, and `input_router` reads a 0 as "not given". Speed starts at
+50 % and acceleration at 20 %, `motion_controller`'s own default for it,
+since blending adds deceleration on top of each move and more than that makes
+the planner refuse ordinary routes. Both are **always sent** with the run
+(`run_route route:loop:from:speed:acceleration`), so from this window the
+scalings in the route's file do not apply. A point's own speed still beats
+them: that is `motion_controller`'s order (point, then goal, then route, then
+its default).
 
 **Go to point** only for a taught point: `motion_controller` resolves `goto`
 for those, and a programmed one is a pose it will not guess the frame of.
@@ -702,13 +720,15 @@ TEACH, or the system not allowing routes or goals right now. The enabling
 follows what the system publishes and nothing more; the decision is still
 `input_router`'s.
 
-**Progress is lit by runs, not by points.** `/playback_state` counts moves and
-advances once per run of blended moves, because Pilz plans the run as one
-trajectory and reports nothing inside it. So the whole run is lit, from the
-move being travelled to up to the next tool action: green while it plays,
-amber when paused. The panel names the first step of that run and its bar
-moves by runs. Both count in rows of the table, not in moves, so a route with
-a tool action does not say "4 of 5" beside six rows.
+**Progress is counted in actions.** `motion_controller` flies a route as a
+sequence of actions -- a run of consecutive moves, planned and executed as one
+blended trajectory, or a tool action between two runs -- and
+`/playback_state` says which one is in progress, which rows it spans and how
+far along it is (by trajectory time). That is the unit the system can vouch
+for: inside a run the planner reports nothing per point. So the rows of the
+action in progress are lit, green while it plays and amber when paused, and
+the panel counts actions, which also takes in tool actions and whatever kind
+of action a route may hold later.
 
 ## Goals: a reserved place
 

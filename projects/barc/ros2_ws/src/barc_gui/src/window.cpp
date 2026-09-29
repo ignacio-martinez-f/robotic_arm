@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSplitter>
 #include <QStatusBar>
@@ -211,6 +212,9 @@ Window::Window(Bridge * bridge)
   // with any tab open, not only with the status one.
   corner_ = new QLabel();
   corner_->setFont(mono(9));
+  // Room before the fps beside it, which would otherwise read as one more
+  // value of the line.
+  corner_->setContentsMargins(0, 0, 16, 0);
   statusBar()->addPermanentWidget(corner_);
 
   // At the far right, and the same colour as the coordinates beside it: in
@@ -726,9 +730,15 @@ void Window::refreshPosition()
     // angle on screen, and seven characters wide in both units ("-180.00",
     // " -3.142"), so the line keeps its length when the unit or a sign changes
     // and the numbers do not jump sideways under the eye.
+    // A bar between every two values, the position's included: with twelve
+    // figures on one line, spaces alone let a value run into the next
+    // label.
+    QString line = where;
+    line.replace(QRegularExpression(QStringLiteral("\\s{2,}(?=[A-Za-z])")),
+      QStringLiteral("  |  "));
     const int dec = units().decimals();
-    corner_->setText(QStringLiteral("%1   R %2  P %3  Y %4")
-      .arg(where)
+    corner_->setText(QStringLiteral("%1  |  R %2  |  P %3  |  Y %4")
+      .arg(line)
       .arg(units().present(tcp_.rx), 7, 'f', dec)
       .arg(units().present(tcp_.ry), 7, 'f', dec)
       .arg(units().present(tcp_.rz), 7, 'f', dec));
@@ -1117,6 +1127,12 @@ void Window::closeEvent(QCloseEvent * event)
     return;
   }
 
+  // CLOSING THE WINDOW CLOSES BARC. Running without the interface is its own
+  // way of starting the system, from a terminal (barc_headless.sh), and that
+  // is also where the interface alone is closed with the system left up
+  // (barc_cmd.sh gui off). So the window asks one thing only: whether to
+  // stop everything, with Cancel as the default, since stopping mid-motion
+  // leaves the arm wherever it is.
   QMessageBox notice(this);
   notice.setWindowTitle(T("quit_title"));
   notice.setIcon(QMessageBox::Question);
@@ -1129,26 +1145,14 @@ void Window::closeEvent(QCloseEvent * event)
     text += QStringLiteral("\n\n") + T("quit_moving");
   }
   notice.setText(text);
-  notice.setInformativeText(
-    QStringLiteral("%1\n\n%2").arg(T("quit_all_what"), T("quit_gui_only_what")));
-
-  // "Only this window" needs no script: closing the window ends this process
-  // and nothing else. The rest of the system does not depend on it.
   auto * b_all = notice.addButton(T("quit_all"), QMessageBox::AcceptRole);
-  auto * b_gui = notice.addButton(T("quit_gui_only"), QMessageBox::DestructiveRole);
   auto * cancel_button = notice.addButton(T("quit_cancel"), QMessageBox::RejectRole);
-  // Focus starts on Cancel: the usual choice is to close everything, but usual
-  // does not mean it should be fired by an Enter meant for something else.
   notice.setDefaultButton(qobject_cast<QPushButton *>(cancel_button));
   notice.exec();
 
-  auto * pressed = notice.clickedButton();
-  if (pressed == b_all) {
+  if (notice.clickedButton() == b_all) {
     releaseResources();
     launchDetached(stop_cmd);
-    event->accept();
-  } else if (pressed == b_gui) {
-    releaseResources();
     event->accept();
   } else {
     event->ignore();

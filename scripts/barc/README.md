@@ -278,12 +278,13 @@ guessed:
 | Parameter | Script | Where it is in the interface |
 |-----------|--------|------------------------------|
 | `restart_command` | `restart_app.sh` | alarms dialog, "Restart the layer" |
-| `stop_command` | `stop.sh` | close dialog, "The whole system" |
+| `stop_command` | `stop.sh` | closing the window: its dialog, "Close BARC" |
 | `gazebo_gui_command` | `gazebo_gui.sh` | Extras menu, "Gazebo window" |
 | `gamepad_command` | `gamepad.sh` | Extras menu, "Pad": checkable, and its mark follows `gamepad_driver`'s heartbeat, not the click. Without the parameter the entry is not shown |
 
-"This window only", in the same close dialog, needs no script: closing the
-window ends the interface's own process and nothing else.
+Closing the window closes BARC: the whole system comes down, after one
+question with Cancel as the default. The interface alone is closed from a
+terminal, with the system left up: `barc_cmd.sh gui off` (see TERMINAL.md).
 
 This is why an installation that launches the interface by hand, without those
 parameters, gets an interface that closes its own window and nothing more. That

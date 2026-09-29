@@ -124,8 +124,9 @@ up.
 | Command | What it does | Example |
 |---------|--------------|---------|
 | `help` (or no command) | lists everything below, with `input_router`'s actions read from its code | `./barc_cmd.sh help` |
-| `status` | the mode (and the base mode under it), the stop and the alarm if there is one, the port and its phase, the route in progress (move N of M, lap, progress), and whether the interface and the pad are on | `./barc_cmd.sh status` |
-| `gui` | opens the interface on the running system, on this machine's screen, with the same parameters the launcher gives it; says so if it is already open | `./barc_cmd.sh gui` |
+| `status` | the mode (and the base mode under it), the stop and the alarm if there is one, the port and its phase, the route in progress (action N of M, its kind and steps, progress and time, lap), and whether the interface and the pad are on | `./barc_cmd.sh status` |
+| `gui` (or `gui on`) | opens the interface on the running system, on this machine's screen, with the same parameters the launcher gives it; says so if it is already open | `./barc_cmd.sh gui` |
+| `gui off` | closes the interface and leaves the rest of the system up. Closing the interface's window instead stops the whole system | `./barc_cmd.sh gui off` |
 | `pad on` | switches the pad on (`gamepad.sh start`); if no pad is plugged in it says so, starts the driver anyway (it takes the pad when it appears) and writes the line to `/tmp/arm_launch.log` | `./barc_cmd.sh pad on` |
 | `pad off` | switches the pad off (`gamepad.sh stop`), announcing it to the watchdog first, so it raises no alarm | `./barc_cmd.sh pad off` |
 | `pad status` | says whether the pad is on, and whether a pad is plugged in | `./barc_cmd.sh pad status` |
@@ -135,12 +136,13 @@ An example of `status` with a route running:
 ```
 mode:    AUTO (base IDLE) -- AUTO: demo
 port:    SIM, phase CONNECTED
-route:   demo, PLAYING, move 1 of 2, lap 2, 0 %
+route:   demo, PLAYING, action 1 of 1 (move, steps 1-2), 42 %, 1.8 s, lap 2
 peripherals: interface off, pad off
 ```
 
-The route counts **moves**, as `/playback_state` does: a tool action is a step
-of the route but not a move.
+The route counts **actions**, as the interface does: a run of consecutive
+moves, flown as one trajectory, is one action, and a tool action is another.
+The percentage is that action's; a tool action has none, only its time.
 
 An interface opened with `gui` on a system started headless is not on the
 watchdog's list of optional nodes (the launcher did not ask for it), so it is
@@ -177,7 +179,7 @@ degrees.
 |--------|----------|--------------|---------|
 | `teach_toggle` | a route, optional | Enters TEACH, teaching into that route if given, or leaves it. | `./barc_cmd.sh teach_toggle pick` |
 | `save_point` | none, `route`, or `route:point` | In TEACH, saves where the tip is as the next point (`p1`, `p2`...) of the route being taught, or of `route`; `route:point` re-teaches that point. | `./barc_cmd.sh save_point pick:p3` |
-| `run_route` | `route[:loop[:from[:speed]]]` | Runs a stored route. `loop` (or `1`, `true`, `yes`) repeats it until stopped, `once` (or anything else) runs it once; `from` is the step it starts at, counted from 0; `speed` is the scaling 0..1 for the points that set none, 0 for the route's own. | `./barc_cmd.sh run_route demo:once:0:0.5` |
+| `run_route` | `route[:loop[:from[:speed[:accel]]]]` | Runs a stored route. `loop` (or `1`, `true`, `yes`) repeats it until stopped, `once` (or anything else) runs it once; `from` is the step it starts at, counted from 0; `speed` and `accel` are the scalings 0..1 for the points that set none, 0 for the route's own. | `./barc_cmd.sh run_route demo:once:0:0.5:0.2` |
 | `route_edit` | `operation:route[:point[:extra]]` | Edits a stored route. Operations: `delete:route:point`, `move:route:point:index`, `rename:route:point:new`, `clear:route` (keeps it, drops its points), `delete_route:route`, `rename_route:route:new`. | `./barc_cmd.sh route_edit rename:pick:p3:base` |
 | `set_library` | a folder | Points `route_manager` at another route library, creating the folder if it does not exist. | `./barc_cmd.sh set_library ~/routes_test` |
 | `play` | none | Resumes the route or goal that is paused. | `./barc_cmd.sh play` |
@@ -219,11 +221,12 @@ command: `./barc_cmd.sh move "cart:250,0,300;lin"`.
 ./barc_headless.sh sim                    # up and connected
 ./barc_cmd.sh status                      # IDLE, SIM CONNECTED
 ./barc_cmd.sh run_route demo:loop:0:0.3   # accepted: route 'demo', cycling
-./barc_cmd.sh status                      # AUTO, route demo, move 1 of 2 ...
+./barc_cmd.sh status                      # AUTO, route demo, action 1 of 1 ...
 ./barc_cmd.sh jog +z                      # refused: the arm is busy with a route
 ./barc_cmd.sh pause                       # accepted
 ./barc_cmd.sh play                        # accepted
 ./barc_cmd.sh gui                         # the interface, on the machine's screen
+./barc_cmd.sh gui off                     # and closed again, the system still up
 ./stop.sh                                 # everything down
 ```
 

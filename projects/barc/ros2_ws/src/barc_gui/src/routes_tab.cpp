@@ -5,10 +5,13 @@
 
 #include <QDateTime>
 #include <QDesktopServices>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QStyle>
+#include <QTextLayout>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -63,6 +66,69 @@ QString wrapped(const QString & text)
 {
   return QStringLiteral("<p style='white-space:pre-wrap'>%1</p>").arg(text.toHtmlEscaped());
 }
+
+/// A label that shows at most a few lines of its text, the last one cut with
+/// an ellipsis, and the whole of it on hover.
+/**
+ * A route's description is free text written by hand, and one long enough
+ * would push the steps table off the tab. Laid out again on every resize,
+ * since how much fits depends on the width.
+ */
+class ClampedLabel : public QLabel
+{
+public:
+  explicit ClampedLabel(int lines)
+  : lines_(lines) {setWordWrap(false);}
+
+  void setFullText(const QString & text)
+  {
+    full_ = text;
+    setToolTip(text.isEmpty() ? QString() : wrapped(text));
+    relayout();
+  }
+
+protected:
+  void resizeEvent(QResizeEvent * event) override
+  {
+    QLabel::resizeEvent(event);
+    relayout();
+  }
+
+private:
+  void relayout()
+  {
+    const int width = std::max(contentsRect().width(), 40);
+    QTextLayout layout(full_, font());
+    layout.beginLayout();
+    QStringList shown;
+    bool cut = false;
+    for (;;) {
+      QTextLine line = layout.createLine();
+      if (!line.isValid()) {
+        break;
+      }
+      line.setLineWidth(width);
+      if (shown.size() == lines_) {
+        cut = true;
+        break;
+      }
+      shown << full_.mid(line.textStart(), line.textLength()).trimmed();
+    }
+    layout.endLayout();
+    if (cut && !shown.isEmpty()) {
+      // The rest of the text goes after the last line shown, so the ellipsis
+      // lands where the text really goes on, not at a word that happened to
+      // end the line.
+      const int start = full_.indexOf(shown.last());
+      shown.last() = fontMetrics().elidedText(
+        full_.mid(start < 0 ? 0 : start).simplified(), Qt::ElideRight, width);
+    }
+    QLabel::setText(shown.join(QStringLiteral("\n")));
+  }
+
+  int lines_;
+  QString full_;
+};
 }  // namespace
 
 RoutesTab::RoutesTab(Bridge * bridge)
@@ -131,9 +197,10 @@ RoutesTab::RoutesTab(Bridge * bridge)
   top->addWidget(folder_);
   lib->addLayout(top);
 
-  description_ = new QLabel();
-  description_->setWordWrap(true);
+  // Three lines at most; the whole of it on hover.
+  description_ = new ClampedLabel(3);
   description_->setStyleSheet(QStringLiteral("color: #888;"));
+  description_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   lib->addWidget(description_);
 
   // -------------------------------------------------------------- the steps
@@ -163,22 +230,24 @@ RoutesTab::RoutesTab(Bridge * bridge)
   lib->addWidget(g_steps_, 1);
 
   // ---------------------------------------------------------- the run panel
-  // Read from across the room, while the arm is watched: a band in the colour
-  // of the state with the route and its lap, the step in large letters, and a
-  // bar of the table's rows. It is always there, grey when nothing runs, so
-  // the table above does not jump when a run starts.
+  // Read from a step back, while the arm is watched: a band in the colour of
+  // the state with the route and its lap, the action in larger letters with
+  // how far along it is, and a bar of that action. It is always there, grey
+  // when nothing runs, so the table above does not jump when a run starts.
+  // Smaller than the emergency stop below it, which is the one thing on
+  // screen that must be the largest.
   panel_ = new QFrame();
   panel_->setObjectName(QStringLiteral("runPanel"));
   auto * pv = new QVBoxLayout(panel_);
-  pv->setContentsMargins(0, 0, 0, 6);
-  pv->setSpacing(4);
+  pv->setContentsMargins(0, 0, 0, 4);
+  pv->setSpacing(2);
 
   band_ = new QFrame();
   band_->setObjectName(QStringLiteral("runBand"));
   auto * bh = new QHBoxLayout(band_);
-  bh->setContentsMargins(8, 3, 4, 3);
+  bh->setContentsMargins(6, 1, 4, 1);
   QFont bold;
-  bold.setPointSize(11);
+  bold.setPointSize(9);
   bold.setBold(true);
   band_state_ = new QLabel();
   band_state_->setFont(bold);
@@ -196,17 +265,17 @@ RoutesTab::RoutesTab(Bridge * bridge)
   bh->addStretch(1);
   bh->addWidget(band_route_);
   bh->addWidget(show_running_);
-  band_->setMinimumHeight(32);
+  band_->setMinimumHeight(22);
   pv->addWidget(band_);
 
   auto * big = new QHBoxLayout();
-  big->setContentsMargins(8, 0, 8, 0);
-  big->setSpacing(16);
+  big->setContentsMargins(6, 0, 6, 0);
+  big->setSpacing(10);
   QFont large;
-  large.setPointSize(18);
+  large.setPointSize(13);
   large.setBold(true);
   QFont medium;
-  medium.setPointSize(16);
+  medium.setPointSize(11);
   panel_step_ = new QLabel();
   panel_step_->setFont(large);
   panel_name_ = new QLabel();
@@ -215,15 +284,19 @@ RoutesTab::RoutesTab(Bridge * bridge)
   panel_type_ = new QLabel();
   panel_type_->setFont(medium);
   panel_type_->setStyleSheet(QStringLiteral("color: #666;"));
+  // How far along the action is, and for how long it has been at it.
+  panel_done_ = new QLabel();
+  panel_done_->setFont(medium);
   big->addWidget(panel_step_);
   big->addWidget(panel_name_, 1);
   big->addWidget(panel_type_);
+  big->addWidget(panel_done_);
   pv->addLayout(big);
 
-  // By rows of the table, not by moves, the same count as the large line.
+  // The action in progress, not the route: that one is the large count.
   panel_bar_ = new QProgressBar();
   panel_bar_->setTextVisible(false);
-  panel_bar_->setFixedHeight(12);
+  panel_bar_->setFixedHeight(8);
   auto * bar = new QHBoxLayout();
   bar->setContentsMargins(8, 0, 8, 0);
   bar->addWidget(panel_bar_);
@@ -235,23 +308,24 @@ RoutesTab::RoutesTab(Bridge * bridge)
   auto * cp = new QVBoxLayout(g_run_);
   cp->setSpacing(6);
 
-  // `route:loop:from:speed`, input_router's run_route. The speed always
-  // travels, as a fraction: the slider has no "not given" position.
+  // `route:loop:from:speed:acceleration`, input_router's run_route. Both
+  // scalings always travel, as fractions: neither box has a "not given".
   auto send_run = [this](int from) {
       bridge_->request(QStringLiteral("run_route"),
       selected() + QStringLiteral(":") +
       (loop_->isChecked() ? QStringLiteral("loop") : QStringLiteral("once")) +
       QStringLiteral(":") + QString::number(from) +
-      QStringLiteral(":") + QString::number(speed_->value() / 100.0, 'f', 2));
+      QStringLiteral(":") + QString::number(speed_->value() / 100.0, 'f', 2) +
+      QStringLiteral(":") + QString::number(accel_->value() / 100.0, 'f', 2));
     };
 
-  // The three symbols of any player, icon only, large enough to hit without
-  // aiming. What each does is in its tooltip.
+  // The three symbols of any player, icon only. What each does is in its
+  // tooltip.
   auto transport = [this](QStyle::StandardPixmap icon) {
       auto * b = new QToolButton();
       b->setIcon(style()->standardIcon(icon));
-      b->setIconSize(QSize(28, 28));
-      b->setMinimumSize(48, 40);
+      b->setIconSize(QSize(20, 20));
+      b->setMinimumSize(38, 30);
       return b;
     };
   play_ = transport(QStyle::SP_MediaPlay);
@@ -273,7 +347,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
     [this]() {bridge_->request(QStringLiteral("stop"));});
 
   run_from_ = new QPushButton();
-  run_from_->setMinimumHeight(40);
+  run_from_->setMinimumHeight(30);
   connect(run_from_, &QPushButton::clicked, this, [this, send_run]() {
       if (pickedStep() >= 0) {
         send_run(pickedStep());
@@ -282,9 +356,9 @@ RoutesTab::RoutesTab(Bridge * bridge)
   // A switch, not an order: it says how the next run will go.
   loop_ = new QPushButton();
   loop_->setCheckable(true);
-  loop_->setMinimumHeight(40);
+  loop_->setMinimumHeight(30);
   goto_ = new QPushButton();
-  goto_->setMinimumHeight(40);
+  goto_->setMinimumHeight(30);
   connect(goto_, &QPushButton::clicked, this, [this]() {
       const int row = pickedStep();
       auto it = loaded_.find(selected());
@@ -310,36 +384,26 @@ RoutesTab::RoutesTab(Bridge * bridge)
   r1->addWidget(goto_);
   cp->addLayout(r1);
 
-  // From 5 %, not from 0: at 0 the planner cannot move the arm, and
-  // input_router reads a 0 as "not given". Kept while the window is open.
-  auto * r2 = new QHBoxLayout();
+  // Speed and acceleration, each a slider with a box beside it. Speed starts
+  // at 50 % and acceleration at 20 %, motion_controller's own default for it:
+  // blending adds deceleration on top of each move, and more than that makes
+  // the planner refuse ordinary routes (see motion_controller's README). Both
+  // kept while the window is open.
+  auto * grid = new QGridLayout();
+  grid->setHorizontalSpacing(6);
+  grid->setVerticalSpacing(2);
   e_speed_ = new QLabel();
-  speed_ = new QSlider(Qt::Horizontal);
-  speed_->setRange(5, 100);
-  speed_->setSingleStep(5);
-  speed_->setPageStep(10);
-  speed_->setTickInterval(5);
-  speed_->setTickPosition(QSlider::TicksBelow);
-  speed_->setValue(50);
-  speed_value_ = new QLabel();
-  speed_value_->setMinimumWidth(speed_value_->fontMetrics().horizontalAdvance(
-      QStringLiteral("100 %")) + 4);
-  speed_value_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-  speed_value_->setText(QStringLiteral("50 %"));
-  // A drag lands anywhere: it is put back on the 5 % grid, the steps the
-  // arrows and the value beside it use.
-  connect(speed_, &QSlider::valueChanged, this, [this](int v) {
-      const int snapped = qRound(v / 5.0) * 5;
-      if (snapped != v) {
-        speed_->setValue(snapped);
-        return;
-      }
-      speed_value_->setText(QStringLiteral("%1 %").arg(v));
-    });
-  r2->addWidget(e_speed_);
-  r2->addWidget(speed_, 1);
-  r2->addWidget(speed_value_);
-  cp->addLayout(r2);
+  scale(&speed_, &speed_box_, 50);
+  e_accel_ = new QLabel();
+  scale(&accel_, &accel_box_, 20);
+  grid->addWidget(e_speed_, 0, 0);
+  grid->addWidget(speed_, 0, 1);
+  grid->addWidget(speed_box_, 0, 2);
+  grid->addWidget(e_accel_, 1, 0);
+  grid->addWidget(accel_, 1, 1);
+  grid->addWidget(accel_box_, 1, 2);
+  grid->setColumnStretch(1, 1);
+  cp->addLayout(grid);
   lib->addWidget(g_run_);
 
   connect(bridge_, &Bridge::catalogueChanged, this, &RoutesTab::onCatalogue);
@@ -347,6 +411,51 @@ RoutesTab::RoutesTab(Bridge * bridge)
   connect(bridge_, &Bridge::routeLoaded, this, &RoutesTab::onLoaded);
 
   retranslate();
+}
+
+void RoutesTab::scale(QSlider ** slider, QSpinBox ** box, int initial)
+{
+  // From 5 %, not from 0: at 0 the planner cannot move the arm, and
+  // input_router reads a 0 as "not given". The box takes any whole number in
+  // range, and a value below 5 is raised to 5 when it is left.
+  auto * s = new QSlider(Qt::Horizontal);
+  s->setRange(5, 100);
+  s->setSingleStep(5);
+  s->setPageStep(10);
+  s->setValue(initial);
+  auto * b = new QSpinBox();
+  b->setRange(5, 100);
+  b->setSuffix(QStringLiteral(" %"));
+  b->setValue(initial);
+  b->setKeyboardTracking(false);
+  // Each follows the other. The blocker keeps the echo from coming back:
+  // without it, a value typed in the box would bounce off the slider.
+  connect(s, &QSlider::valueChanged, b, [b](int v) {
+      const QSignalBlocker block(b);
+      b->setValue(v);
+    });
+  connect(b, QOverload<int>::of(&QSpinBox::valueChanged), s, [s](int v) {
+      const QSignalBlocker block(s);
+      s->setValue(v);
+    });
+  *slider = s;
+  *box = b;
+}
+
+int RoutesTab::actionCount(const std::vector<Step> & steps)
+{
+  int n = 0;
+  bool in_run = false;
+  for (const auto & s : steps) {
+    if (s.kind == Step::KIND_TOOL) {
+      ++n;
+      in_run = false;
+    } else if (!in_run) {
+      ++n;
+      in_run = true;
+    }
+  }
+  return n;
 }
 
 // ------------------------------------------------------------------- input
@@ -624,12 +733,18 @@ void RoutesTab::fillSteps()
 {
   const QString name = selected();
   g_steps_->setTitle(name.isEmpty() ? T("steps_title_none") : T("steps_title").arg(name));
+  // The description of the last read of the route, which is the file as it
+  // is; the catalogue's is only republished when the list changes, and a
+  // description edited by hand does not change it.
   const auto * s = summary(name);
-  description_->setText(s ? QString::fromStdString(s->description) : QString());
-  description_->setVisible(!description_->text().isEmpty());
+  auto read = loaded_.find(name);
+  const QString description = (read != loaded_.end() && read->second) ?
+    QString::fromStdString(read->second->summary.description) :
+    s ? QString::fromStdString(s->description) : QString();
+  static_cast<ClampedLabel *>(description_)->setFullText(description);
+  description_->setVisible(!description.isEmpty());
 
   const int keep = pickedStep();
-  move_rows_.clear();
   // A new table has not been followed yet: the run in progress, if any, is
   // brought into view again.
   followed_row_ = -1;
@@ -644,9 +759,6 @@ void RoutesTab::fillSteps()
         const int r = steps_->rowCount();
         steps_->insertRow(r);
         const bool tool = st.kind == Step::KIND_TOOL;
-        if (!tool) {
-          move_rows_.push_back(r);
-        }
         steps_->setItem(r, 0, cell(QString::number(r + 1), Qt::AlignRight));
         steps_->setItem(r, 1, cell(QString::fromStdString(tool ? st.action : st.point.name)));
         steps_->setItem(r, 2, cell(stepType(st)));
@@ -710,22 +822,16 @@ void RoutesTab::paintProgress()
     }
   }
 
-  // The run in progress, if it is this route: from the move being travelled
-  // to up to the next tool action, which is the stretch the system flies as
-  // one trajectory (see the header).
+  // The action in progress, if it is this route: the rows motion_controller
+  // says it spans (see the header).
   int from = -1;
   int to = -1;
   const bool on_show = playback_ && playback_->state != Playback::STATE_IDLE &&
-    QString::fromStdString(playback_->route_name) == selected();
-  if (on_show && playback_->current_index < move_rows_.size()) {
-    from = move_rows_[playback_->current_index];
-    to = from;
-    auto res = it->second;
-    while (to + 1 < steps_->rowCount() &&
-      res->steps[to + 1].kind != Step::KIND_TOOL)
-    {
-      ++to;
-    }
+    QString::fromStdString(playback_->route_name) == selected() &&
+    playback_->action_count > 0;
+  if (on_show && static_cast<int>(playback_->action_last_step) < steps_->rowCount()) {
+    from = static_cast<int>(playback_->action_first_step);
+    to = static_cast<int>(playback_->action_last_step);
   }
   const QColor lit = (on_show && playback_->state == Playback::STATE_PAUSED) ?
     kPaused : kPlaying;
@@ -798,11 +904,10 @@ void RoutesTab::updateButtons()
   // hover, so a grey button is never a mystery.
   const QString blocked = runBlocked();
   const uint8_t play = playback_ ? playback_->state : Playback::STATE_IDLE;
-  const QString running = playback_ ? QString::fromStdString(playback_->route_name) : QString();
 
   if (play == Playback::STATE_PAUSED) {
     play_->setEnabled(true);
-    play_->setToolTip(wrapped(T("play_resume_help").arg(running)));
+    play_->setToolTip(wrapped(T("play_resume_help")));
   } else {
     play_->setEnabled(blocked.isEmpty());
     play_->setToolTip(wrapped(blocked.isEmpty() ? T("run_help") : blocked));
@@ -820,8 +925,7 @@ void RoutesTab::updateButtons()
   const QString from_blocked = !blocked.isEmpty() ? blocked :
     (step < 0 ? T("pick_step_first") : QString());
   run_from_->setEnabled(from_blocked.isEmpty());
-  run_from_->setToolTip(wrapped(T("run_from_help") +
-    (from_blocked.isEmpty() ? QString() : QStringLiteral("\n\n") + from_blocked)));
+  run_from_->setToolTip(wrapped(from_blocked.isEmpty() ? T("run_from_help") : from_blocked));
 
   // Taught points only: motion_controller resolves `goto` for those, and a
   // programmed one is a pose against a frame it will not guess.
@@ -845,41 +949,15 @@ void RoutesTab::updateButtons()
     goto_blocked = T("goto_blocked_mode");
   }
   goto_->setEnabled(goto_blocked.isEmpty());
-  goto_->setToolTip(wrapped(goto_blocked.isEmpty() ? T("goto_help") :
-    T("goto_help") + QStringLiteral("\n\n") + goto_blocked));
-}
-
-uint32_t RoutesTab::runningRow(const QString & route, uint32_t * rows) const
-{
-  // IN ROWS OF THE TABLE, not in moves. /playback_state counts moves, and a
-  // route with a tool action would say "step 4 of 5" beside a table of six
-  // rows. The running route's steps are known -- every route in the list is
-  // loaded -- so the move is turned into its row; without them, the moves.
-  uint32_t at = playback_->current_index;
-  *rows = playback_->total_points;
-  auto it = loaded_.find(route);
-  if (it != loaded_.end() && it->second) {
-    const auto & steps = it->second->steps;
-    uint32_t moves = 0;
-    uint32_t row = static_cast<uint32_t>(steps.size());
-    for (uint32_t r = 0; r < steps.size(); ++r) {
-      if (steps[r].kind == Step::KIND_MOVE && moves++ == at) {
-        row = r;
-        break;
-      }
-    }
-    at = row;
-    *rows = static_cast<uint32_t>(steps.size());
-  }
-  return at;
+  goto_->setToolTip(wrapped(goto_blocked.isEmpty() ? T("goto_help") : goto_blocked));
 }
 
 void RoutesTab::updatePanel()
 {
   const bool idle = !playback_ || playback_->state == Playback::STATE_IDLE;
   const bool paused = !idle && playback_->state == Playback::STATE_PAUSED;
-  // The green, amber and grey of the mode banner, and white text on all of
-  // them, like there: the panel weighs the same whatever it says.
+  // Green running, amber on hold, grey idle; white text on all of them, so
+  // the panel weighs the same whatever it says.
   const QString color = idle ? QStringLiteral("#6c757d") :
     paused ? QStringLiteral("#a06000") : QStringLiteral("#2d6a4f");
   panel_->setStyleSheet(QStringLiteral(
@@ -889,51 +967,70 @@ void RoutesTab::updatePanel()
       " QProgressBar { border: 1px solid #bbb; border-radius: 3px; background: #eee; }"
       " QProgressBar::chunk { background: %1; }").arg(color));
 
-  if (idle) {
-    // With nothing running, the chosen route's length: the same line the run
-    // will fill, so the panel does not change shape when it starts.
-    band_state_->setText(T("panel_idle"));
+  if (idle || playback_->action_count == 0) {
+    // With nothing running, the chosen route's number of actions: the same
+    // line the run will fill, so the panel does not change shape when it
+    // starts.
+    int actions = 0;
+    auto it = loaded_.find(selected());
+    if (it != loaded_.end() && it->second) {
+      actions = actionCount(it->second->steps);
+    }
+    band_state_->setText(T(idle ? "panel_idle" : paused ? "panel_paused" : "panel_running"));
     band_route_->clear();
     show_running_->setVisible(false);
-    const int rows = steps_->rowCount();
-    panel_step_->setText(T("panel_step").arg(QStringLiteral("–")).arg(rows));
+    panel_step_->setText(T("panel_action").arg(QStringLiteral("–")).arg(actions));
     panel_step_->setStyleSheet(QStringLiteral("color: #999;"));
     panel_name_->clear();
     panel_type_->clear();
-    panel_bar_->setRange(0, std::max(rows, 1));
+    panel_done_->clear();
+    panel_bar_->setRange(0, 1000);
     panel_bar_->setValue(0);
     return;
   }
 
   const QString name = QString::fromStdString(playback_->route_name);
-  uint32_t of = 0;
-  const uint32_t at = runningRow(name, &of);
-  // THE FIRST STEP OF THE RUN IN PROGRESS. /playback_state moves on once per
-  // run of blended moves, when Pilz starts flying it, and reports nothing
-  // inside it: the step named here is where that run began, and the bar
-  // moves by runs. Naming a later step would be a guess.
-  const uint32_t shown = std::min(at + 1, of);
   band_state_->setText(T(paused ? "panel_paused" : "panel_running"));
-  // Counted from 1 like the rows; the lap from 1 as well, since "lap 0"
-  // reads as none.
+  // Counted from 1, the action and the lap: "lap 0" reads as none.
   band_route_->setText(T("panel_route").arg(name).arg(playback_->laps_completed + 1));
   show_running_->setVisible(name != selected());
   show_running_->setToolTip(wrapped(T("play_show_help").arg(name)));
-  panel_step_->setText(T("panel_step").arg(shown).arg(of));
+  panel_step_->setText(T("panel_action")
+    .arg(playback_->action_index + 1).arg(playback_->action_count));
   panel_step_->setStyleSheet(QString());
 
-  QString step_name;
-  QString step_type;
+  // What the action is, by the steps it spans: a run from its first point to
+  // its last, or the tool action by name.
+  const bool tool = playback_->action_kind == Playback::ACTION_TOOL;
+  QString what;
   auto it = loaded_.find(name);
-  if (it != loaded_.end() && it->second && at < it->second->steps.size()) {
-    const auto & st = it->second->steps[at];
-    step_name = QString::fromStdString(st.kind == Step::KIND_TOOL ? st.action : st.point.name);
-    step_type = stepType(st);
+  if (it != loaded_.end() && it->second &&
+    playback_->action_last_step < it->second->steps.size())
+  {
+    const auto & st = it->second->steps;
+    const auto & first = st[playback_->action_first_step];
+    const auto & last = st[playback_->action_last_step];
+    const QString a = QString::fromStdString(tool ? first.action : first.point.name);
+    const QString b = QString::fromStdString(last.point.name);
+    what = (tool || playback_->action_first_step == playback_->action_last_step) ?
+      a : a + QStringLiteral(" → ") + b;
   }
-  panel_name_->setText(step_name);
-  panel_type_->setText(step_type);
-  panel_bar_->setRange(0, std::max<int>(of, 1));
-  panel_bar_->setValue(static_cast<int>(shown));
+  panel_name_->setText(what);
+  panel_type_->setText(T(tool ? "panel_tool" : "panel_move"));
+
+  // How far along: a percentage where it can be known, the time always. A
+  // tool action reports only when it ends, so its bar runs without a value.
+  const QString elapsed = QStringLiteral("%1 s").arg(playback_->action_elapsed, 0, 'f', 1);
+  if (playback_->action_progress < 0.0) {
+    panel_done_->setText(elapsed);
+    panel_bar_->setRange(0, 0);
+  } else {
+    const int permille = static_cast<int>(std::lround(
+        std::min(1.0, playback_->action_progress) * 1000.0));
+    panel_done_->setText(QStringLiteral("%1 %  ·  %2").arg(permille / 10).arg(elapsed));
+    panel_bar_->setRange(0, 1000);
+    panel_bar_->setValue(permille);
+  }
 }
 
 // ------------------------------------------------------------ translation
@@ -955,7 +1052,12 @@ void RoutesTab::retranslate()
   const QString speed_help = wrapped(T("run_speed_help"));
   e_speed_->setToolTip(speed_help);
   speed_->setToolTip(speed_help);
-  speed_value_->setToolTip(speed_help);
+  speed_box_->setToolTip(speed_help);
+  e_accel_->setText(T("run_accel"));
+  const QString accel_help = wrapped(T("run_accel_help"));
+  e_accel_->setToolTip(accel_help);
+  accel_->setToolTip(accel_help);
+  accel_box_->setToolTip(accel_help);
   goto_->setText(T("goto_button"));
   show_running_->setText(T("play_show"));
   fillRoutes();

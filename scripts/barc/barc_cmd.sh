@@ -3,7 +3,8 @@
 #
 #   barc_cmd.sh <action> [argument...]   one of input_router's actions
 #   barc_cmd.sh status                   mode, port and phase, route in progress
-#   barc_cmd.sh gui                      open the interface on the running system
+#   barc_cmd.sh gui [on|off]             open the interface on the running system,
+#                                        or close it and leave the system up
 #   barc_cmd.sh pad on|off|status        switch the pad (gamepad.sh)
 #   barc_cmd.sh help                     all of it, with input_router's vocabulary
 #
@@ -59,7 +60,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         set_frame)      echo "set_frame <frame>|choose the reference frame by name" ;;
         teach_toggle)   echo "teach_toggle [route]|enter TEACH, teaching into <route> if given, or leave it" ;;
         save_point)     echo "save_point [route[:point]]|in TEACH, save where the tip is as the next point, or re-teach route:point" ;;
-        run_route)      echo "run_route route[:loop[:from[:speed]]]|run a stored route; loop is loop or once, from the step index (0 first), speed 0..1 (0: the route's own)" ;;
+        run_route)      echo "run_route route[:loop[:from[:speed[:accel]]]]|run a stored route; loop is loop or once, from the step index (0 first), speed and accel 0..1 (0: the route's own)" ;;
         route_edit)     echo "route_edit op:route[:point[:extra]]|edit a stored route; op is delete, move, rename, clear, delete_route or rename_route" ;;
         set_library)    echo "set_library <folder>|point route_manager at another route library (created if missing)" ;;
         play)           echo "play|resume the route or goal that is paused" ;;
@@ -90,7 +91,8 @@ usage() {   # usage   -> prints every command this script takes
     echo ""
     echo "This script's own commands:"
     echo "  status               mode, port and phase, the route in progress, the peripherals"
-    echo "  gui                  open the interface on the system that is running"
+    echo "  gui [on|off]         open the interface on the system that is running, or"
+    echo "                       close it (off) and leave the rest of the system up"
     echo "  pad on|off|status    switch the pad on or off, or say whether it is on"
     echo "  help                 this list"
     echo ""
@@ -234,13 +236,15 @@ def status(node):
         print("route:   none in progress")
     else:
         state = names(PlaybackState, "STATE_").get(pb.state, pb.state)
-        # Moves, not steps: /playback_state counts the moves of the route,
-        # and a tool action is a step with no move. Counted from 1 like the
-        # interface does, the lap too.
-        print(f"route:   {pb.route_name}, {state}, move "
-              f"{min(pb.current_index + 1, pb.total_points)} of "
-              f"{pb.total_points}, lap {pb.laps_completed + 1}, "
-              f"{pb.route_progress * 100:.0f} %")
+        # In actions, as the interface counts them: a run of moves flown as
+        # one trajectory, or a tool action. Counted from 1, the lap too. The
+        # progress is the action's; a tool action reports only when it ends.
+        kind = "tool" if pb.action_kind == PlaybackState.ACTION_TOOL else "move"
+        done = (f"{pb.action_progress * 100:.0f} %, " if pb.action_progress >= 0 else "")
+        print(f"route:   {pb.route_name}, {state}, action "
+              f"{pb.action_index + 1} of {pb.action_count} ({kind}, steps "
+              f"{pb.action_first_step + 1}-{pb.action_last_step + 1}), "
+              f"{done}{pb.action_elapsed:.1f} s, lap {pb.laps_completed + 1}")
     return 0
 
 
@@ -273,7 +277,27 @@ status)
     exit 0 ;;
 
 gui)
-    [ $# -eq 1 ] || { usage; exit 2; }
+    [ $# -le 2 ] || { usage; exit 2; }
+    case "${2:-on}" in
+    on) ;;
+    off)
+        # The interface alone. Closing its window stops the whole system, so
+        # this is the way to leave the system up without it. The translator
+        # stays: it is cheap, it serves any interface opened again, and it is
+        # watched as an optional node.
+        if ! is_up barc_gui; then
+            echo "the interface is not open"
+            exit 0
+        fi
+        kill_node -TERM barc_gui
+        if ! wait_down 50 barc_gui; then
+            kill_node -KILL barc_gui
+            wait_down 20 barc_gui || { echo "the interface did NOT close"; exit 1; }
+        fi
+        echo "interface closed; the rest of the system is still up"
+        exit 0 ;;
+    *)  usage; exit 2 ;;
+    esac
     if ! is_up input_router; then
         echo "BARC is not up: there is nothing for the interface to show."
         echo "Start it with its interface:  $SCRIPT_DIR/launch_barc.sh"

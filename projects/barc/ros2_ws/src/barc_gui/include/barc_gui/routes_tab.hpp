@@ -20,17 +20,19 @@
 // they are allowed is decided there: a button enabled here can still be
 // refused, and the reason reaches the log with the request's name in front.
 //
-// WHAT THE SYSTEM KNOWS ABOUT PROGRESS IS WHAT IS PAINTED. /playback_state
-// counts moves, not steps, and advances once per run of blended moves: Pilz
-// plans the run as one trajectory and reports nothing inside it. So the whole
-// run is lit, from the move being travelled to up to the next tool action,
-// rather than a single row the system cannot vouch for, and the panel names
-// the first step of that run.
+// PROGRESS IS COUNTED IN ACTIONS. motion_controller flies a route as a
+// sequence of actions: a run of consecutive moves, planned and executed as one
+// blended trajectory, or a tool action between two runs. /playback_state says
+// which action is in progress, which rows it spans and how far along it is,
+// so that is what the panel shows and the table lights: the unit the system
+// can vouch for, which also takes in tool actions and whatever kind of action
+// a route may hold later.
 //
 // TRANSPORT BY ICON. Play, pause and stop are the three symbols every player
 // uses, one button each, so the one to press is recognised without reading.
 // Play starts the chosen route or resumes the one on hold: the two never
-// apply at once. The speed is a slider that is always sent with the run.
+// apply at once. Speed and acceleration are always sent with the run, each
+// set with a slider or typed in the box beside it, the two kept together.
 
 #ifndef BARC_GUI__ROUTES_TAB_HPP_
 #define BARC_GUI__ROUTES_TAB_HPP_
@@ -44,6 +46,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSlider>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
@@ -103,9 +106,12 @@ private:
   int pickedStep() const;
   /// Why the route on show cannot be run from here, or empty if it can.
   QString runBlocked() const;
-  /// The row of `route` where the run in progress is, and in `rows` how many
-  /// the route has. Without its steps, the move and the moves.
-  uint32_t runningRow(const QString & route, uint32_t * rows) const;
+  /// How many actions a route's steps make: each run of consecutive moves is
+  /// one, and each tool action another, the way motion_controller flies it.
+  static int actionCount(const std::vector<Step> & steps);
+  /// A slider and a box for one scaling, 5 to 100 %, kept together: moving
+  /// either moves the other.
+  void scale(QSlider ** slider, QSpinBox ** box, int initial);
 
   // What a step says, for its cells and its tooltip.
   QString stepType(const Step & s) const;
@@ -135,6 +141,7 @@ private:
   QLabel * panel_step_ {nullptr};
   QLabel * panel_name_ {nullptr};
   QLabel * panel_type_ {nullptr};
+  QLabel * panel_done_ {nullptr};
   QProgressBar * panel_bar_ {nullptr};
 
   QGroupBox * g_run_ {nullptr};
@@ -146,16 +153,16 @@ private:
   QPushButton * goto_ {nullptr};
   QLabel * e_speed_ {nullptr};
   QSlider * speed_ {nullptr};
-  QLabel * speed_value_ {nullptr};
+  QSpinBox * speed_box_ {nullptr};
+  QLabel * e_accel_ {nullptr};
+  QSlider * accel_ {nullptr};
+  QSpinBox * accel_box_ {nullptr};
 
   Catalogue::ConstSharedPtr catalogue_;
   Playback::ConstSharedPtr playback_;
   /// The last answer for each route. A null entry is a load that got no
   /// answer; a missing one, a route not asked for yet.
   std::map<QString, Loaded> loaded_;
-  /// The row of each move of the route on show, in order: /playback_state's
-  /// index counts moves, and this turns it into a row.
-  std::vector<int> move_rows_;
   /// The row the table was last scrolled to for the run in progress. It
   /// scrolls when the run moves on, not on every message, so the operator can
   /// still scroll away to read another row.
