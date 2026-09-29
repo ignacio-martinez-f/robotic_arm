@@ -140,7 +140,7 @@ code in them (identifiers, keys) is English like the rest.
 | `/ui/event_log` | the log |
 | `/active_alarms` (latched) | which conditions are visible now |
 | `/arm_fault` | what the arm says about a joint's encoder |
-| `/node_heartbeat` | who is alive (advanced panel: the running nodes first, the rest of `known_nodes` greyed below them, so a node that starts climbs and one that stops goes down), and whether the pad is on (its mark in Extras) |
+| `/node_heartbeat` | who is alive (advanced panel, in four groups: the running nodes; the ones **starting**, in yellow, already in the ROS graph with no heartbeat yet; the core nodes that went quiet, **down** in red; and the rest of `known_nodes`, inactive in grey. A node that starts climbs, one that stops goes down. The nodes of a port's own stack, such as `arm_control`, are forgotten when another port opens), and whether the pad is on (its mark in Extras) |
 | `/joint_states` | where each joint is |
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
 | `/route_catalogue` (latched) | the route library, broken files included (Routes tab) |
@@ -281,6 +281,7 @@ survives it.**
 | `state_timeout` | `3.0` | Without state for this long, the window stops claiming to know anything. |
 | `heartbeat_timeout` | `5.0` | Without a heartbeat for this long, a node shows as inactive. |
 | `known_nodes` | every node that beats | The nodes the advanced list shows even when they are not running: one that never started has no heartbeat to be listed by. |
+| `core_nodes` | the launcher's core list | The nodes shown DOWN in red, not merely inactive, when they go quiet: the system cannot work without them. |
 | `load_route_service` | `route_manager/load_route` | Where a route's steps are read. |
 | `load_timeout` | `3.0` | s. A route's steps not back by then: the tab says route_manager is not answering. |
 | `readout_rate` | `10.0` | Hz of the continuous readouts. Faster is not noticeable. |
@@ -328,6 +329,15 @@ it stopped happening.
 **The log has no filter.** Eight lines fit easily in anyone's memory, and a
 selector left on "errors only" hides exactly the line that explained the error.
 It is cleared with `/clear`.
+
+**The command line takes the system's orders and the window's own.** A line
+without a slash goes to `input_router`, the same vocabulary as
+`barc_cmd.sh <action>` from a terminal. A line with one belongs to this
+window and never reaches the arm: `/clear` empties the log, `/status` writes
+the mode, the port and its phase, the route in progress and the pad as lines
+of the log, `/gui_off` closes this window alone and leaves the system up
+(closing it from its X stops everything), and `/pad on|off` switches the pad
+as Extras does (`/pad` alone says whether it is on).
 
 **Drop-downs ignore the mouse wheel.** Inside a scrolling area, the wheel over a
 drop-down changes *its* value instead of moving the panel, which can change the

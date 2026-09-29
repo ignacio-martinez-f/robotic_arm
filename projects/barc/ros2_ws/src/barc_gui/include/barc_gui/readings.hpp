@@ -44,6 +44,17 @@ struct NodeReading
   /// rather than vanish just when it starts to matter, or a known node that
   /// never beat.
   bool alive {false};
+  /// Not alive yet, but already in the ROS graph: the process is up and the
+  /// node is being built, and its first heartbeat has not arrived. What a
+  /// node that joins -- the pad switched on, a clock node restarted -- shows
+  /// for the seconds it takes.
+  bool starting {false};
+  /// One of the nodes the system cannot work without (`core_nodes`, the
+  /// launcher's list for the watchdog).
+  bool core {false};
+  /// Heard in this session. A core node heard and gone quiet is DOWN; one
+  /// never heard is only not there yet.
+  bool heard {false};
 };
 
 /// Where the tip is, read from TF.

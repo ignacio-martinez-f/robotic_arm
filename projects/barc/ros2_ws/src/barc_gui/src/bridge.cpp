@@ -92,6 +92,11 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       "mode_manager", "system_watchdog", "link_manager", "input_router",
       "motion_controller", "route_manager", "tool_manager", "gamepad_driver",
       "barc_translator"});
+  // The nodes the system cannot work without: the same list the launcher
+  // gives the watchdog as its core (APP_NODES in launch_barc.sh). One of them
+  // gone quiet is shown DOWN, in red, and not merely inactive.
+  node_->declare_parameter<std::vector<std::string>>("core_nodes", {
+      "mode_manager", "link_manager", "motion_controller", "input_router"});
   node_->declare_parameter<std::string>("load_route_service", "route_manager/load_route");
   // [s] How long a route's steps may take to arrive. route_manager answers in
   // milliseconds; past this it is not there, and the tab says so.
@@ -101,6 +106,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   load_timeout_ = node_->get_parameter("load_timeout").as_double();
   heartbeat_timeout_ = node_->get_parameter("heartbeat_timeout").as_double();
   known_nodes_ = node_->get_parameter("known_nodes").as_string_array();
+  core_nodes_ = node_->get_parameter("core_nodes").as_string_array();
   base_frame_ = node_->get_parameter("base_frame").as_string();
   tcp_frame_ = node_->get_parameter("tcp_frame").as_string();
   network_ = QString::fromStdString(node_->get_parameter("arm_network").as_string());
@@ -196,6 +202,18 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     [this]() {emitReadings();});
   translations_timer_ = node_->create_wall_timer(
     std::chrono::milliseconds(200), [this]() {flushTranslations();});
+  // Who is in the ROS graph, for the nodes that are starting: once a second
+  // is enough for a list read by eye, and asking the graph is not free.
+  graph_timer_ = node_->create_wall_timer(
+    std::chrono::seconds(1), [this]() {
+      std::set<QString> names;
+      for (const auto & full : node_->get_node_names()) {
+        const auto cut = full.rfind('/');
+        names.insert(QString::fromStdString(
+          cut == std::string::npos ? full : full.substr(cut + 1)));
+      }
+      graph_ = std::move(names);
+    });
 }
 
 PortState Bridge::convertPort(const barc_interfaces::msg::LinkState & msg)
@@ -246,6 +264,20 @@ void Bridge::onPort(const barc_interfaces::msg::LinkState & msg)
     (phase_ == PortState::CONNECTED && msg.phase != PortState::CONNECTED);
   if (new_session || leaves_connected) {
     clearReadings();
+  }
+  // A new port brings its own stack, and the nodes that only belonged to the
+  // last one -- arm_control on USB and WiFi -- are forgotten with it: kept,
+  // they would sit in the list as inactive for a port no longer open. The
+  // nodes of the system itself stay, whatever the port.
+  if (new_session) {
+    for (auto it = heartbeats_.begin(); it != heartbeats_.end(); ) {
+      const std::string name = it->first.toStdString();
+      if (std::find(known_nodes_.begin(), known_nodes_.end(), name) == known_nodes_.end()) {
+        it = heartbeats_.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
   session_ = msg.session;
   phase_ = msg.phase;
@@ -349,6 +381,7 @@ NodeReadings Bridge::nodeReadings() const
     n.state = entry_pair.second.state;
     n.detail = entry_pair.second.detail;
     n.alive = (t_now - entry_pair.second.seen) <= heartbeat_timeout_;
+    n.heard = true;
     out.push_back(n);
   }
   // And the known ones that never beat, as not alive.
@@ -359,6 +392,11 @@ NodeReadings Bridge::nodeReadings() const
       n.name = q;
       out.push_back(n);
     }
+  }
+  for (auto & n : out) {
+    n.starting = !n.alive && graph_.count(n.name) > 0;
+    n.core = std::find(core_nodes_.begin(), core_nodes_.end(),
+        n.name.toStdString()) != core_nodes_.end();
   }
   return out;
 }

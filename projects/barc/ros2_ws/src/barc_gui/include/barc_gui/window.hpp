@@ -49,6 +49,9 @@ namespace barc_gui
  */
 QFont mono(int point = 9);
 
+/// The word for a mode, as the mode banner writes it, in the current language.
+QString modeWord(uint8_t mode);
+
 /// A label that tells when it is pressed.
 class Clickable : public QLabel
 {
@@ -234,6 +237,9 @@ private:
   void changeLanguage(Language language);
   void estopPressed();
   bool localCommand(const QString & text);
+  /// /status: the mode, the port, the route in progress and the pad, as
+  /// lines of the log.
+  void printStatus();
   void sendCommand();
   void launchDetached(const QString & command);
   void restartLayer();
@@ -269,6 +275,8 @@ private:
   QAction * a_pad_ {nullptr};
   /// Whether gamepad_driver is beating, as the node panel reads it.
   bool pad_on_ {false};
+  /// Set by /gui_off: the window closes alone and the system stays up.
+  bool alone_ {false};
   /// The strip buttons that open each drop-down menu. Their text is what is
   /// read on top; the QMenu's title is not shown anywhere.
   QToolButton * b_file_ {nullptr};

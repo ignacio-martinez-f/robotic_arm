@@ -264,6 +264,11 @@ private:
   std::map<QString, NodeHeartbeat> heartbeats_;
   double heartbeat_timeout_ {5.0};
   std::vector<std::string> known_nodes_;
+  std::vector<std::string> core_nodes_;
+  /// The node names in the ROS graph, refreshed every second. Only touched
+  /// on the ROS thread, like the heartbeats.
+  std::set<QString> graph_;
+  rclcpp::TimerBase::SharedPtr graph_timer_;
 
   // The cache is keyed by (text, language): the same phrase in two languages
   // is two entries, and switching language does not invalidate what was

@@ -78,6 +78,9 @@ public:
   void togglePlayback();
   /// Stops the route in progress, if there is one.
   void stopPlayback();
+  /// The route in progress in one line -- name, state, action -- or empty
+  /// with none.
+  QString runningSummary() const;
 
 private:
   using Catalogue = barc_interfaces::msg::RouteCatalogue;

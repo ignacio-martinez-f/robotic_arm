@@ -1046,6 +1046,21 @@ void RoutesTab::togglePlayback()
   }
 }
 
+QString RoutesTab::runningSummary() const
+{
+  if (!playback_ || playback_->state == Playback::STATE_IDLE) {
+    return QString();
+  }
+  QString line = QStringLiteral("%1 · %2").arg(
+    QString::fromStdString(playback_->route_name),
+    T(playback_->state == Playback::STATE_PAUSED ? "panel_paused" : "panel_running"));
+  if (playback_->action_count > 0) {
+    line += QStringLiteral(" · ") + T("panel_action")
+      .arg(playback_->action_index + 1).arg(playback_->action_count);
+  }
+  return line;
+}
+
 void RoutesTab::stopPlayback()
 {
   if (playback_ && playback_->state != Playback::STATE_IDLE) {

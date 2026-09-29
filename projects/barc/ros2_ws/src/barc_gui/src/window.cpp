@@ -960,8 +960,73 @@ bool Window::localCommand(const QString & text)
       return true;
     }
   }
+  // What `barc_cmd.sh` does from a terminal, for the terminal of this window:
+  // the state in one look, closing the window alone, and the pad.
+  if (command_name == QLatin1String("status")) {
+    printStatus();
+    return true;
+  }
+  if (command_name == QLatin1String("gui_off")) {
+    // The window alone. Closing it from its X stops the whole system; this
+    // is the way to leave the system up, as `barc_cmd.sh gui off` is from a
+    // terminal.
+    alone_ = true;
+    close();
+    return true;
+  }
+  if (command_name == QLatin1String("pad") || command_name.startsWith(QLatin1String("pad "))) {
+    const QString arg = command_name.mid(3).trimmed();
+    if (bridge_->padCommand().isEmpty()) {
+      log_->addOwn(1, QStringLiteral("cmd_pad_not_offered"), QString(), QString());
+    } else if (arg.isEmpty()) {
+      log_->addOwn(0, QStringLiteral("cmd_status_pad"),
+        T(pad_on_ ? "status_on" : "status_off"), QString());
+    } else if ((arg == QLatin1String("on")) != pad_on_ &&
+      (arg == QLatin1String("on") || arg == QLatin1String("off")))
+    {
+      togglePad();
+    } else if (arg == QLatin1String("on") || arg == QLatin1String("off")) {
+      log_->addOwn(0, QStringLiteral("cmd_status_pad"),
+        T(pad_on_ ? "status_on" : "status_off"), QString());
+    } else {
+      log_->addOwn(1, QStringLiteral("cmd_local_unknown"), text, QString());
+    }
+    return true;
+  }
   log_->addOwn(1, QStringLiteral("cmd_local_unknown"), text, QString());
   return true;
+}
+
+void Window::printStatus()
+{
+  if (has_state_) {
+    log_->addOwn(0, QStringLiteral("cmd_status_mode"), modeWord(last_state_.mode),
+      bridge_->text(QString::fromStdString(last_state_.status_message)));
+  } else {
+    log_->addOwn(1, QStringLiteral("cmd_status_mode"), T("no_system"), QString());
+  }
+  // The port by the words of the link panel, and its phase.
+  static const char * kPort[] = {"port_sim", "port_usb", "port_wifi"};
+  static const char * kPhase[] = {"status_phase_none", "status_phase_connecting",
+    "status_phase_connected", "status_phase_lost", "status_phase_closing",
+    "status_phase_failed"};
+  const int port = PortState::index(port_.port);
+  if (!has_port_ || port < 0) {
+    log_->addOwn(0, QStringLiteral("cmd_status_no_port"), QString(), QString());
+  } else {
+    log_->addOwn(0, QStringLiteral("cmd_status_port"), T(kPort[port]),
+      T(port_.phase <= PortState::FAILED ? kPhase[port_.phase] : "no_data"));
+  }
+  const QString route = routes_->runningSummary();
+  if (route.isEmpty()) {
+    log_->addOwn(0, QStringLiteral("cmd_status_no_route"), QString(), QString());
+  } else {
+    log_->addOwn(0, QStringLiteral("cmd_status_route"), route, QString());
+  }
+  if (!bridge_->padCommand().isEmpty()) {
+    log_->addOwn(0, QStringLiteral("cmd_status_pad"),
+      T(pad_on_ ? "status_on" : "status_off"), QString());
+  }
 }
 
 void Window::sendCommand()
@@ -1132,7 +1197,7 @@ void Window::releaseResources()
 void Window::closeEvent(QCloseEvent * event)
 {
   const QString stop_cmd = bridge_->stopCommand();
-  if (stop_cmd.isEmpty()) {
+  if (alone_ || stop_cmd.isEmpty()) {
     // The installation has not said how to shut down. The window closes and
     // that is all: guessing how to bring a system down is worse than not
     // offering it.

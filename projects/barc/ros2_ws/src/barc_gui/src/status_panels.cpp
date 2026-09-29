@@ -395,16 +395,27 @@ void NodesPanel::draw()
     lines_->setText(T("no_data"));
     return;
   }
-  // THE NODES RUNNING FIRST, the others greyed below them, each group by
-  // name. A node that comes up -- the pad, switched on from Extras -- climbs
-  // into the first group, and goes back down when it stops: the list says at
-  // a glance what is running now. A core node that goes quiet is greyed too;
-  // what that means is the watchdog's to say, with an alarm.
+  // FOUR GROUPS, each by name: the nodes running; the ones starting, already
+  // in the ROS graph with no heartbeat yet, in yellow; the core nodes that
+  // were running and went quiet, DOWN in red, since the system cannot work
+  // without them; and the rest, inactive, in grey. A node that comes up --
+  // the pad, switched on from Extras -- goes from grey to yellow to the
+  // first group, and back down when it stops: the list says at a glance
+  // what is running now and what is on its way.
+  auto rank = [](const NodeReading & n) {
+      if (n.alive) {
+        return 0;
+      }
+      if (n.starting) {
+        return 1;
+      }
+      return (n.core && n.heard) ? 2 : 3;
+    };
   NodeReadings order = latest_;
   std::stable_sort(order.begin(), order.end(),
-    [](const NodeReading & a, const NodeReading & b) {
-      if (a.alive != b.alive) {
-        return a.alive;
+    [&rank](const NodeReading & a, const NodeReading & b) {
+      if (rank(a) != rank(b)) {
+        return rank(a) < rank(b);
       }
       return a.name < b.name;
     });
@@ -412,12 +423,23 @@ void NodesPanel::draw()
   for (const auto & n : order) {
     QString key, color;
     QString name = escapeHtml(n.name);
-    if (n.alive) {
-      nodeStatus(n.state, &key, &color);
-    } else {
-      key = QStringLiteral("node_absent");
-      color = QStringLiteral("#999999");
-      name = QStringLiteral("<span style='color:#999999'>%1</span>").arg(name);
+    switch (rank(n)) {
+      case 0:
+        nodeStatus(n.state, &key, &color);
+        break;
+      case 1:
+        key = QStringLiteral("node_starting");
+        color = QStringLiteral("#b8860b");
+        break;
+      case 2:
+        key = QStringLiteral("node_down");
+        color = QStringLiteral("#a4161a");
+        break;
+      default:
+        key = QStringLiteral("node_absent");
+        color = QStringLiteral("#999999");
+        name = QStringLiteral("<span style='color:#999999'>%1</span>").arg(name);
+        break;
     }
     QString line = QStringLiteral("%1 <span style='color:%2'>%3</span>")
       .arg(name, color, T(key));

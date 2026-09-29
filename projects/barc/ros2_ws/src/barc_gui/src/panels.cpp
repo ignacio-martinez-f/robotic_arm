@@ -110,6 +110,12 @@ const std::map<int, std::pair<const char *, const char *>> & levels()
 
 }  // namespace
 
+QString modeWord(uint8_t mode)
+{
+  auto it = modes().find(mode);
+  return it != modes().end() ? T(it->second.first) : QString::number(mode);
+}
+
 QFont mono(int point)
 {
   QFont f(QStringLiteral("monospace"), point);
