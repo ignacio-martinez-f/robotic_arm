@@ -21,3 +21,21 @@ uint32 current_index    # point being travelled to
 uint32 total_points
 uint32 laps_completed
 float64 route_progress  # [0, 1]
+
+# THE ROUTE AS ACTIONS. motion_controller flies a route as a sequence of
+# actions: a run of consecutive moves, planned and executed as ONE blended
+# trajectory, or a tool action between two runs. That is the unit it can
+# vouch for -- inside a run the planner reports nothing per point -- so it is
+# what an observer is told: which action, which steps of the route it spans,
+# and how far along it is.
+uint8 ACTION_MOVE=0
+uint8 ACTION_TOOL=1
+uint32 action_index       # the action in progress, 0 for the first
+uint32 action_count       # actions in the whole route
+uint8 action_kind
+uint32 action_first_step  # the steps it spans, as indices into LoadRoute's
+uint32 action_last_step   # steps[] (the rows an interface shows)
+float64 action_progress   # [0, 1] along a run of moves, by the time of its
+                          # trajectory; -1 when it cannot be known (a tool
+                          # action reports only when it ends)
+float64 action_elapsed    # [s] since the action started, pauses included

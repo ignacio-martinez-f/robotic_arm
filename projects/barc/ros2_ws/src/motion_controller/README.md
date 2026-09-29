@@ -35,7 +35,7 @@ confirms.
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/execution_state` | `barc_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
-| `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup, so a transport panel opened while the arm is idle is not blank until somebody runs a route. |
+| `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup, so a transport panel opened while the arm is idle is not blank until somebody runs a route. While a route is loaded it is republished at 5 Hz, since the progress of the action in progress moves between events. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc.heartbeat`. |
 
@@ -178,6 +178,16 @@ from where the arm is.
 
 **The last item of every sequence is forced to zero blend radius.** There is no
 following motion to blend into, and Pilz rejects the whole sequence otherwise.
+
+**A route is flown as actions**, and `/playback_state` reports it that way:
+each run of consecutive moves (one Pilz sequence, one trajectory) is an
+action, and each tool action another. It says which action is in progress,
+the steps it spans, and how far along it is. For a run, by trajectory time:
+the time since execution started over the plan's length, because the
+controller follows the plan's timing. A pause replans the rest as a new
+trajectory, so what was made before it is kept and the new plan fills what is
+left. A tool action reports only when it ends, so its progress is -1 and only
+its time since it started is given.
 
 **The speed of each move** is the point's own scaling if it sets one, and
 otherwise one speed for the whole route, chosen when it starts: the

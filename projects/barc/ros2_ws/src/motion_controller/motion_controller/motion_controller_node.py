@@ -492,12 +492,26 @@ class MotionController(Node):
         self._pb_stop = False
         self._pb_paused = threading.Event()
         self._pb_paused.set()          # set = running, clear = paused
+        # The route as actions (PlaybackState.msg): (kind, first step, last
+        # step) of each, and which one is in progress.
+        self._pb_actions = []
+        self._pb_action = 0
+        self._act_t0 = None            # when the action in progress started
+        # Its progress along a run of moves, by trajectory time. A pause
+        # replans the rest as a new trajectory, so what was made before it
+        # is kept in the base and the new plan fills what is left.
+        self._act_base = 0.0
+        self._act_dur = 0.0            # [s] of the trajectory executing now; 0 when none
 
         self._hb = Heartbeat(self, callback_group=cb)
 
         self._publish_activity()
         self._publish_playback()
         self.create_timer(1.0, self._publish_activity, callback_group=cb)
+        # The progress of the action in progress moves between events, so it
+        # is republished while a route is loaded: 5 Hz reads as continuous
+        # on a bar and costs nothing when idle.
+        self.create_timer(0.2, self._tick_playback, callback_group=cb)
         # Fast enough that letting go of the stick feels immediate, cheap enough
         # to leave running: it does nothing unless a jog is expiring.
         self.create_timer(0.1, self._expire_jog, callback_group=cb)
@@ -1106,6 +1120,8 @@ class MotionController(Node):
             self._pb_route = req.route_name
             self._pb_total = sum(1 for s in steps if s.kind == RouteStep.KIND_MOVE)
             self._pb_laps = 0
+            self._pb_actions = [(kind, idx[0], idx[-1]) for kind, idx in self._segments(steps)]
+            self._start_action(start)
             # Where the first lap starts, already in the first message: an
             # interface following the index would otherwise light the first
             # row for an instant on a route started partway.
@@ -1320,6 +1336,7 @@ class MotionController(Node):
             if self._permitted("route"):
                 return False, "authority withdrawn mid-route", done
 
+            self._start_action(idx[0])
             if kind == "tool":
                 s = steps[idx[0]]
                 ok, msg = await self._do_tool(s)
@@ -1693,6 +1710,7 @@ class MotionController(Node):
 
         self._inflight = gh
         self._exec_t0 = self.get_clock().now()
+        self._act_dur = self._duration(traj)
         self._executing = True
         # A pause or a stop that came while the goal was on its way found
         # nothing executing to hold: it is acted on now.
@@ -1703,6 +1721,10 @@ class MotionController(Node):
         except ServerLost as exc:
             return "failed", str(exc)
         finally:
+            # What this trajectory made of the action stays in the base: a
+            # pause replans the rest, and the new plan starts from here.
+            self._act_base = self._act_progress()
+            self._act_dur = 0.0
             self._executing = False
             self._inflight = None
         if (res.status == GoalStatus.STATUS_SUCCEEDED
@@ -2004,6 +2026,44 @@ class MotionController(Node):
         self._pb_state = state
         self._publish_playback()
 
+    def _start_action(self, step):
+        """The action that holds `step` is now the one in progress."""
+        for n, (_, first, last) in enumerate(self._pb_actions):
+            if first <= step <= last:
+                self._pb_action = n
+                break
+        self._act_t0 = self.get_clock().now()
+        self._act_base = 0.0
+        self._act_dur = 0.0
+        self._publish_playback()
+
+    @staticmethod
+    def _duration(traj):
+        """[s] from the start of a trajectory to its last point."""
+        if not traj.points:
+            return 0.0
+        t = traj.points[-1].time_from_start
+        return t.sec + t.nanosec * 1e-9
+
+    def _act_progress(self):
+        """[0, 1] along the run of moves in progress, or -1 for a tool action.
+
+        By trajectory time: the controller follows the plan's timing, so the
+        time since execution started over the plan's length is how far along
+        it the arm is, and it needs nothing from the arm to know it."""
+        if not self._pb_actions:
+            return 0.0
+        if self._pb_actions[self._pb_action][0] == "tool":
+            return -1.0
+        if not self._executing or self._act_dur <= 0.0:
+            return self._act_base
+        t = (self.get_clock().now() - self._exec_t0).nanoseconds / 1e9
+        return self._act_base + (1.0 - self._act_base) * min(1.0, max(0.0, t / self._act_dur))
+
+    def _tick_playback(self):
+        if self._pb_state != PlaybackState.STATE_IDLE:
+            self._publish_playback()
+
     def _playback_msg(self):
         m = PlaybackState()
         m.header.stamp = self.get_clock().now().to_msg()
@@ -2013,6 +2073,17 @@ class MotionController(Node):
         m.total_points = self._pb_total
         m.laps_completed = self._pb_laps
         m.route_progress = (self._pb_index / self._pb_total) if self._pb_total else 0.0
+        if self._pb_state != PlaybackState.STATE_IDLE and self._pb_actions:
+            kind, first, last = self._pb_actions[self._pb_action]
+            m.action_index = self._pb_action
+            m.action_count = len(self._pb_actions)
+            m.action_kind = (PlaybackState.ACTION_TOOL if kind == "tool"
+                             else PlaybackState.ACTION_MOVE)
+            m.action_first_step = first
+            m.action_last_step = last
+            m.action_progress = float(self._act_progress())
+            if self._act_t0 is not None:
+                m.action_elapsed = (self.get_clock().now() - self._act_t0).nanoseconds / 1e9
         return m
 
     def _publish_playback(self):

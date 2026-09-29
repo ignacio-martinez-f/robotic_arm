@@ -494,6 +494,7 @@ ENTRIES = [
     _e("the route name is missing", "hace falta el nombre de la ruta"),
     _e("execute_route is not answering", "execute_route no responde"),
     _e("'{}' is not a speed", "'{}' no es una velocidad"),
+    _e("'{}' is not an acceleration", "'{}' no es una aceleracion"),
     _e("route '{}' started, cycling", "ruta '{}' lanzada en ciclo"),
     _e("route '{}' started", "ruta '{}' lanzada"),
     _e("route '{}'", "ruta '{}'"),

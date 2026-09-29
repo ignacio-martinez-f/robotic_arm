@@ -685,7 +685,10 @@ class InputRouter(Node):
         return ok, why
 
     def _act_run_route(self, source, argument=""):
-        """Start a stored route: `route[:loop[:from[:speed]]]`.
+        """Start a stored route: `route[:loop[:from[:speed[:acceleration]]]]`.
+
+        Speed and acceleration are scaling factors in (0, 1]; either left out
+        or 0 falls back on the route's own, then on motion_controller's.
 
         Distinct from `play`, which RESUMES one already loaded. Starting one has
         to be an action here like everything else, or the GUI would reach past
@@ -714,6 +717,11 @@ class InputRouter(Node):
                 goal.velocity_scaling = float(parts[3])
             except ValueError:
                 return False, f"'{parts[3]}' is not a speed"
+        if len(parts) > 4:
+            try:
+                goal.acceleration_scaling = float(parts[4])
+            except ValueError:
+                return False, f"'{parts[4]}' is not an acceleration"
         self._route_cli.send_goal_async(goal)
         if goal.loop:
             self._log(EventLog.LEVEL_INFO, f"route '{goal.route_name}' started, cycling")
