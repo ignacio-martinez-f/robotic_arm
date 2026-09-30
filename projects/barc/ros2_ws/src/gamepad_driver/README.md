@@ -163,10 +163,22 @@ because they are different gestures.
 **Yaw is the odd one out** because `L1`/`R1` are buttons on this pad — there is
 no third stick — so it moves at half a full deflection.
 
-**A trigger counts for nothing until it has moved once.** The pad reports `+1` at
-rest and `-1` fully pressed, but one untouched since connecting reports a flat
-`0`, which reads as *half pressed*. Without that guard, a freshly connected pad
-commands Z the moment it is armed.
+**An analogue axis counts for nothing until it has been seen in mid travel.** A
+pad that has just connected reports what it has not measured. A trigger rests at
+`+1` and reads `-1` fully pressed, but one untouched since connecting reports a
+flat `0`, which reads as *half pressed*. A stick is worse: in the messages that
+carry a button it reports a flat `+1`, full deflection, until it is first moved
+(measured on this pad, `glap.play p/1`). Armed, the first button pressed on a
+freshly connected pad would jog full speed along both sticks and Z. A real
+movement always passes through values strictly between `0` and `1`, and those
+two are exactly what the pad makes up, so each axis becomes live the first time
+it is seen between them.
+
+**And again after every reconnection**, which makes the same values up.
+`joy` repeats its message at 20 Hz while the pad is there (the launch file's
+`autorepeat_rate`), so more than a second without one is a pad that went away,
+and every axis is dead again until it moves. A launch without the autorepeat
+would reset the guard after every quiet second: keep the two together.
 
 **The sticks are reported, not bound.** They travel on `/controller_bindings`
 alongside the buttons — as `STICK_L`, `STICK_R`, `L2 / R2`, `L1 / R1` and the
@@ -232,13 +244,20 @@ This is what ships, and what the starter file contains:
 
 | Control | `idle` | `teach` | `auto` | `estop` | `alarm` |
 |---------|--------|---------|--------|---------|---------|
-| `A` | `play` | `save_point` | `pause` | | |
+| `A` | | `save_point` | `pause` | | |
 | `B` | *`space_next`* | *`space_next`* | `play` | | |
 | `X` | `teach_toggle` | `teach_toggle` | `stop` | | |
-| `Y` | `frame_next` | `frame_next` | | | `clear_alarm` |
-| `L3` | *`speed_down`* | *`speed_down`* | | | |
-| `R3` | *`speed_up`* | *`speed_up`* | | | |
-| `HOME` | `estop` | `estop` | `estop` | `estop` | `estop` |
+| `Y` | | | | | `clear_alarm` |
+| `HOME` | `home` | `home` | | | |
+| `SELECT` (`-`) | `estop` | `estop` | `estop` | `estop` (rearm) | `estop` |
+| `PAD_UP` | *`speed_up`* | *`speed_up`* | | | |
+| `PAD_DOWN` | *`speed_down`* | *`speed_down`* | | | |
+
+**HOME goes home**, the word on the key, and the **emergency stop is on
+`SELECT`** in every profile: the same key whatever the state, and it works
+armed or not. The **speed of the sticks is on the d-pad**, not on the stick
+clicks, because pressing a stick while jogging moves it. There is no key for
+the reference frame: the pad jogs in the frame the system has active.
 
 ### The three in italics never leave this node
 
@@ -251,26 +270,24 @@ side.
 They stay here because **the jog space and the step scale are properties of this
 pad, not of the arm**. A GUI jogging at the same time has its own space and its
 own step; asking the system to hold one shared value would make two interfaces
-fight over a setting neither of them owns. `space_next` cycles `SPACES`;
+fight over a setting neither of them owns. `space_next` switches between the
+two `SPACES`, cartesian and joints, the two the interface's jog has: joints
+stay because the way out of a straight wrist, where a cartesian turn of the
+tool is refused, is a jog of J5;
 `speed_up`/`speed_down` walk `SPEEDS` — 0.25 · 0.5 · 1.0 · 1.5 · 2.0, starting
 at 1.0 and clamped at both ends — which multiplies the three rates in the
 parameter table. Both publish a fresh `/controller_bindings`, so the screen
 shows the change without being told.
 
-**`space_next` also reaches the two frozen curvilinear spaces.** `SPACES` is
-cartesian → joint → cylindrical → spherical, and `motion_controller` refuses a
-step in either curvilinear one —
-`could not work out the jog (curvilinear coordinates are frozen)` on
-the event log — so one press past joint leaves the sticks moving nothing.
-
 ### Binding something else
 
 The control names a profile may use are the keys of `BUTTONS` — `A`, `B`, `X`,
-`Y`, `L1`, `R1`, `L2D`, `R2D`, `CAP`, `PLAY`, `L3`, `R3`, `HOME` — plus the four
+`Y`, `L1`, `R1`, `L2D`, `R2D`, `SELECT`, `PLAY`, `L3`, `R3`, `HOME` — plus the four
 the d-pad produces: `PAD_LEFT`, `PAD_RIGHT`, `PAD_UP`, `PAD_DOWN`. The d-pad
 arrives as two axes and is turned into four buttons here, because pressing a
-direction is one action and not a stream. **`L2D`, `R2D`, `CAP` and the four
-d-pad names are bindable and bound to nothing** in the shipped profiles.
+direction is one action and not a stream. **`L1`/`R1` as buttons, `L2D`,
+`R2D`, `L3`, `R3`, `PAD_LEFT` and `PAD_RIGHT` are bindable and bound to
+nothing** in the shipped profiles.
 
 `PLAY` is the exception: it is the `arm_button`, handled before the profile is
 consulted, so binding it does nothing while it holds that job.

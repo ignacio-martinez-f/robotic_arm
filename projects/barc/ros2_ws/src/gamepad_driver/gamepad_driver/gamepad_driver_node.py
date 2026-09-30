@@ -96,18 +96,19 @@ BUTTONS = {
     "A": 0, "B": 1, "X": 3, "Y": 4,
     "L1": 6, "R1": 7,
     "L2D": 8, "R2D": 9,
-    "CAP": 10, "PLAY": 11,
+    "SELECT": 10, "PLAY": 11,     # the pad's "-" and "+"
     "L3": 13, "R3": 14,
     "HOME": 15,
 }
 
-# The jog spaces `space_next` cycles through, with the word the log shows.
-# Cylindrical and spherical are frozen: motion_controller refuses those steps.
+# The jog spaces `space_next` switches between, with the word the log shows:
+# the two the interface's jog has. Cartesian is where the pad starts. Joints
+# stay because the way out of a straight wrist -- where a cartesian turn of
+# the tool is refused -- is a jog of J5, and the pad must be able to take it.
+# Cylindrical and spherical are frozen, and not offered.
 SPACES = [
     (JogStep.SPACE_CARTESIAN, "cartesian"),
     (JogStep.SPACE_JOINT, "joint"),
-    (JogStep.SPACE_CYLINDRICAL, "cylindrical"),
-    (JogStep.SPACE_SPHERICAL, "spherical"),
 ]
 
 # Multipliers on the stick rates, stepped by `speed_up` and `speed_down`.
@@ -129,38 +130,42 @@ ALWAYS_ALLOWED = {"estop"}
 
 # The profiles written to the profiles file the first time the node runs, and
 # used whenever that file cannot be read.
+#
+# HOME goes home, the word on the key. The emergency stop is on SELECT ("-"),
+# in every profile: always the same key, whatever the state, armed or not.
+# The speed of the sticks is on the d-pad, up and down, and not on the stick
+# clicks: pressing a stick while jogging moves it.
 DEFAULT_PROFILES = {
     "profiles": {
         "idle": {
-            "X":    {"action": "teach_toggle", "label": "Enter teach"},
-            "A":    {"action": "play",         "label": "Play route"},
-            "B":    {"action": "space_next",   "label": "Jog space"},
-            "Y":    {"action": "frame_next",   "label": "Reference frame"},
-            "L3":   {"action": "speed_down",   "label": "Step -"},
-            "R3":   {"action": "speed_up",     "label": "Step +"},
-            "HOME": {"action": "estop",        "label": "Emergency STOP"},
+            "X":        {"action": "teach_toggle", "label": "Enter teach"},
+            "B":        {"action": "space_next",   "label": "Cartesian / joints"},
+            "HOME":     {"action": "home",         "label": "Home"},
+            "PAD_UP":   {"action": "speed_up",     "label": "Speed +"},
+            "PAD_DOWN": {"action": "speed_down",   "label": "Speed -"},
+            "SELECT":   {"action": "estop",        "label": "Emergency STOP"},
         },
         "teach": {
-            "A":    {"action": "save_point",   "label": "Save point"},
-            "X":    {"action": "teach_toggle", "label": "Leave teach"},
-            "B":    {"action": "space_next",   "label": "Jog space"},
-            "Y":    {"action": "frame_next",   "label": "Reference frame"},
-            "L3":   {"action": "speed_down",   "label": "Step -"},
-            "R3":   {"action": "speed_up",     "label": "Step +"},
-            "HOME": {"action": "estop",        "label": "Emergency STOP"},
+            "A":        {"action": "save_point",   "label": "Save point"},
+            "X":        {"action": "teach_toggle", "label": "Leave teach"},
+            "B":        {"action": "space_next",   "label": "Cartesian / joints"},
+            "HOME":     {"action": "home",         "label": "Home"},
+            "PAD_UP":   {"action": "speed_up",     "label": "Speed +"},
+            "PAD_DOWN": {"action": "speed_down",   "label": "Speed -"},
+            "SELECT":   {"action": "estop",        "label": "Emergency STOP"},
         },
         "auto": {
-            "A":    {"action": "pause",        "label": "Pause"},
-            "B":    {"action": "play",         "label": "Resume"},
-            "X":    {"action": "stop",         "label": "Stop and release"},
-            "HOME": {"action": "estop",        "label": "Emergency STOP"},
+            "A":        {"action": "pause",        "label": "Pause"},
+            "B":        {"action": "play",         "label": "Resume"},
+            "X":        {"action": "stop",         "label": "Stop the route"},
+            "SELECT":   {"action": "estop",        "label": "Emergency STOP"},
         },
         "estop": {
-            "HOME": {"action": "estop",        "label": "Rearm"},
+            "SELECT":   {"action": "estop",        "label": "Rearm"},
         },
         "alarm": {
-            "Y":    {"action": "clear_alarm",  "label": "Clear alarm"},
-            "HOME": {"action": "estop",        "label": "Emergency STOP"},
+            "Y":        {"action": "clear_alarm",  "label": "Clear alarm"},
+            "SELECT":   {"action": "estop",        "label": "Emergency STOP"},
         },
     }
 }
@@ -229,10 +234,24 @@ class GamepadDriver(Node):
         self._buttons = []
         self._btn_prev = {}
         self._btn_at = {}
-        # Triggers rest at +1 and read a spurious 0 until they are first moved,
-        # so each is ignored until it has been seen to move once. Without this a
-        # pad that has just connected commands full Z the moment it is armed.
-        self._trigger_live = {AXIS_L2: False, AXIS_R2: False}
+        # AN ANALOGUE AXIS COUNTS FOR NOTHING UNTIL IT HAS BEEN SEEN IN MID
+        # TRAVEL. A pad that has just connected reports what it has not
+        # measured: a trigger reads a flat 0 (half pressed, since it rests at
+        # +1), and a stick a flat +1 -- full deflection -- in the messages that
+        # carry a button, until that stick is first moved (measured on this
+        # pad). Armed, the first button pressed would jog full speed along
+        # both sticks and Z. A real movement always passes through values
+        # strictly between 0 and 1, and those two are exactly what the pad
+        # makes up, so an axis becomes live the first time it is seen between
+        # them (_on_joy).
+        self._live = {ax: False for ax in
+                      (AXIS_LX, AXIS_LY, AXIS_RX, AXIS_RY, AXIS_L2, AXIS_R2)}
+        # And again on every reconnection, which makes the same values up.
+        # `joy` repeats its message at 20 Hz while the pad is there (the
+        # launch file's autorepeat_rate), so a silence longer than this is a
+        # pad that went away, and what comes next is a new connection.
+        self._joy_at = None
+        self._reconnect_gap = 1.0     # [s]
 
         # What the pad is working in. Its own, not the system's: a GUI jogging
         # at the same time has its own space and its own step.
@@ -342,10 +361,14 @@ class GamepadDriver(Node):
         self._axes = list(msg.axes)
         self._buttons = list(msg.buttons)
 
-        for ax in (AXIS_L2, AXIS_R2):
-            if not self._trigger_live.get(ax) and ax < len(self._axes) \
-                    and abs(self._axes[ax]) > 1e-3:
-                self._trigger_live[ax] = True
+        now = time.monotonic()
+        if self._joy_at is None or now - self._joy_at > self._reconnect_gap:
+            self._live = {ax: False for ax in self._live}
+        self._joy_at = now
+        for ax in self._live:
+            if not self._live[ax] and ax < len(self._axes) \
+                    and 1e-3 < abs(self._axes[ax]) < 0.99:
+                self._live[ax] = True
 
         for control, idx in BUTTONS.items():
             if idx < len(self._buttons):
@@ -440,7 +463,7 @@ class GamepadDriver(Node):
 
     def _change_speed(self, step):
         self._speed = min(max(self._speed + step, 0), len(SPEEDS) - 1)
-        self._log(EventLog.LEVEL_INFO, f"step x{SPEEDS[self._speed]}")
+        self._log(EventLog.LEVEL_INFO, f"speed x{SPEEDS[self._speed]}")
         self._publish_bindings()
 
     # ------------------------------------------------------------------
@@ -473,7 +496,7 @@ class GamepadDriver(Node):
         return (abs(v) - self._deadzone) / (1.0 - self._deadzone) * (1 if v > 0 else -1)
 
     def _axis(self, idx, invert=False):
-        if idx >= len(self._axes):
+        if idx >= len(self._axes) or not self._live.get(idx, True):
             return 0.0
         v = self._dz(self._axes[idx])
         return -v if invert else v
@@ -483,9 +506,9 @@ class GamepadDriver(Node):
 
         The pad reports +1 at rest and -1 fully pressed, but a trigger that has
         never been touched since connecting reports a flat 0 -- which would read
-        as half pressed. So it counts for nothing until it has moved once.
+        as half pressed. So it counts for nothing until it is live (_on_joy).
         """
-        if not self._trigger_live.get(idx) or idx >= len(self._axes):
+        if not self._live.get(idx) or idx >= len(self._axes):
             return 0.0
         return max(0.0, min(1.0, (1.0 - self._axes[idx]) / 2.0))
 

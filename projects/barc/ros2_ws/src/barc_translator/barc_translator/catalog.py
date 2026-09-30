@@ -521,7 +521,7 @@ ENTRIES = [
     _e("jog joint", "jog articular"),
     _e("jog cylindrical", "jog cilindrico"),
     _e("jog spherical", "jog esferico"),
-    _e("step x{}", "paso x{}"),
+    _e("speed x{}", "velocidad x{}"),
     _e("pad armed; it disarms itself after {} s unused",
        "mando armado; se desarma solo tras {} s sin uso"),
     _e("pad disarmed", "mando desarmado"),
