@@ -38,4 +38,5 @@ uint32 action_last_step   # steps[] (the rows an interface shows)
 float64 action_progress   # [0, 1] along a run of moves, by the time of its
                           # trajectory; -1 when it cannot be known (a tool
                           # action reports only when it ends)
-float64 action_elapsed    # [s] since the action started, pauses included
+float64 action_elapsed    # [s] the action has been at work: since it started,
+                          # its time on hold left out

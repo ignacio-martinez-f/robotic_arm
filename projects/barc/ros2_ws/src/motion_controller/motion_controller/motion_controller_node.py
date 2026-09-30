@@ -497,6 +497,11 @@ class MotionController(Node):
         self._pb_actions = []
         self._pb_action = 0
         self._act_t0 = None            # when the action in progress started
+        # Its time on hold, left out of its elapsed time: what the panel shows
+        # is how long the action has been at work, the figure that traces what
+        # the arm did. The hold in progress, if any, counts from _act_hold_t0.
+        self._act_held = 0.0
+        self._act_hold_t0 = None
         # Its progress along a run of moves, by trajectory time. A pause
         # replans the rest as a new trajectory, so what was made before it
         # is kept in the base and the new plan fills what is left.
@@ -1786,6 +1791,8 @@ class MotionController(Node):
         if req.command == SetPlayback.Request.CMD_PAUSE:
             self._pause_t = self.get_clock().now()
             self._pb_paused.clear()
+            if self._act_hold_t0 is None:
+                self._act_hold_t0 = self._pause_t
             if route:
                 # A route holds where the arm is if a trajectory is executing,
                 # and play replans the rest of the run along the same path
@@ -1801,6 +1808,9 @@ class MotionController(Node):
                 self._interrupt()
             res.success, res.message = True, "paused"
         elif req.command == SetPlayback.Request.CMD_PLAY:
+            if self._act_hold_t0 is not None:
+                self._act_held += (self.get_clock().now() - self._act_hold_t0).nanoseconds / 1e9
+                self._act_hold_t0 = None
             self._pb_paused.set()
             if route:
                 self._set_playback(PlaybackState.STATE_PLAYING)
@@ -2033,6 +2043,8 @@ class MotionController(Node):
                 self._pb_action = n
                 break
         self._act_t0 = self.get_clock().now()
+        self._act_held = 0.0
+        self._act_hold_t0 = None if self._pb_paused.is_set() else self._act_t0
         self._act_base = 0.0
         self._act_dur = 0.0
         self._publish_playback()
@@ -2083,7 +2095,11 @@ class MotionController(Node):
             m.action_last_step = last
             m.action_progress = float(self._act_progress())
             if self._act_t0 is not None:
-                m.action_elapsed = (self.get_clock().now() - self._act_t0).nanoseconds / 1e9
+                now = self.get_clock().now()
+                held = self._act_held
+                if self._act_hold_t0 is not None:
+                    held += (now - self._act_hold_t0).nanoseconds / 1e9
+                m.action_elapsed = max(0.0, (now - self._act_t0).nanoseconds / 1e9 - held)
         return m
 
     def _publish_playback(self):

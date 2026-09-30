@@ -187,7 +187,8 @@ the time since execution started over the plan's length, because the
 controller follows the plan's timing. A pause replans the rest as a new
 trajectory, so what was made before it is kept and the new plan fills what is
 left. A tool action reports only when it ends, so its progress is -1 and only
-its time since it started is given.
+its time is given. The time of an action is how long it has been at work: the
+time it spends on hold is left out, so the figure traces what the arm did.
 
 **The speed of each move** is the point's own scaling if it sets one, and
 otherwise one speed for the whole route, chosen when it starts: the
