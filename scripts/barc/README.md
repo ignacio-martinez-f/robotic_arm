@@ -281,7 +281,7 @@ guessed:
 | `stop_command` | `stop.sh` | closing the window: its dialog, "Close BARC" |
 | `gazebo_gui_command` | `gazebo_gui.sh` | Utilities menu, "Gazebo window" |
 | `gamepad_command` | `gamepad.sh` | Utilities menu, "Pad": checkable, and its mark follows `gamepad_driver`'s heartbeat, not the click. Without the parameter the entry is not shown |
-| `repo_root`, `log_folder`, `version` | none: read by `gui_command` | File and Help menus: the repository whose documentation Help opens, the folder of these logs, and the branch and commit shown in About |
+| `log_folder`, `version` | none: read by `gui_command` | File menu and About: the folder of these logs, and the branch and commit of this tree |
 
 Closing the window closes BARC: the whole system comes down, after one
 question with Cancel as the default. The interface alone is closed from a

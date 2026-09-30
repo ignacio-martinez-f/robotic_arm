@@ -291,7 +291,7 @@ survives it.**
 | `restart_command` | *(empty)* | How the application layer is restarted. |
 | `gazebo_gui_command` | *(empty)* | How the simulator window is opened (Utilities menu). |
 | `gamepad_command` | *(empty)* | How the pad is switched on and off, as `<command> start` and `<command> stop` (Utilities menu). |
-| `repo_root` | *(empty)* | The repository the interface runs from: Help opens its documentation. Empty: those entries are not shown. |
+| `docs_url` | `https://github.com/ignacio-martinez-f/robotic_arm/blob/main` | Where the documentation is published: Help opens the guide and terminal use there, in the browser. Empty: those entries are not shown. |
 | `log_folder` | *(empty)* | Where the launcher writes its logs (File > Open logs folder). |
 | `version` | *(empty)* | Branch and commit, shown in About. The launcher reads them from the tree it runs. |
 
@@ -929,9 +929,10 @@ place that has them all), the language, and leaving, which closes BARC as the
 window's X does. **Utilities** does something in the system without driving
 the arm: the Gazebo window and the pad. Not "Tools", which in Spanish would
 sit beside the Tool tab of the gripper. **Help** explains and never acts: the
-repository's own documentation (the BARC guide, `projects/barc/README.md`,
-and terminal use, `scripts/barc/TERMINAL.md`, opened with the desktop's
-program), the shortcuts and the window's `/` commands, and About, which gives
+repository's published documentation on GitHub (the BARC guide,
+`projects/barc/README.md`, and terminal use, `scripts/barc/TERMINAL.md`, in the
+branch `main`: the one kept up to date and the one anybody can be sent to),
+opened in the browser), the shortcuts and the window's `/` commands, and About, which gives
 the branch and commit and says it is a beta: what whoever reports a problem
 has to say first.
 

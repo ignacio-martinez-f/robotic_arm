@@ -59,10 +59,12 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::string>("restart_command", "");
   node_->declare_parameter<std::string>("gazebo_gui_command", "");
   node_->declare_parameter<std::string>("gamepad_command", "");
-  // For the File and Help menus: the repository the documentation is read
-  // from, the folder the logs are written to, and the version shown in
-  // About. Empty: the entry is not offered, or About says it is not known.
-  node_->declare_parameter<std::string>("repo_root", "");
+  // For the File and Help menus: where the documentation is published, the
+  // folder the logs are written to, and the version shown in About. The
+  // documentation is the published one, not the copy on this disk: it is
+  // the one kept up to date, and the one anybody can be sent to. Empty: the
+  // entry is not offered, or About says it is not known.
+  node_->declare_parameter<std::string>("docs_url", "https://github.com/ignacio-martinez-f/robotic_arm/blob/main");
   node_->declare_parameter<std::string>("log_folder", "");
   node_->declare_parameter<std::string>("version", "");
   // THE STEPS ON OFFER, and only those. A continuous step lets anyone ask for
@@ -120,7 +122,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   restart_ = QString::fromStdString(node_->get_parameter("restart_command").as_string());
   gazebo_ = QString::fromStdString(node_->get_parameter("gazebo_gui_command").as_string());
   pad_ = QString::fromStdString(node_->get_parameter("gamepad_command").as_string());
-  repo_root_ = QString::fromStdString(node_->get_parameter("repo_root").as_string());
+  docs_url_ = QString::fromStdString(node_->get_parameter("docs_url").as_string());
   log_folder_ = QString::fromStdString(node_->get_parameter("log_folder").as_string());
   version_ = QString::fromStdString(node_->get_parameter("version").as_string());
   steps_mm_ = node_->get_parameter("jog_steps_mm").as_double_array();

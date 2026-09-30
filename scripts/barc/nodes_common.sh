@@ -312,8 +312,9 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # not from a hidden settings file; it can be switched live from the menu,
     # and this only decides which one it opens in.
     local dir=$1
-    # Where the documentation is, where the logs go, and which version this
-    # is (branch and commit), for the File and Help menus. The version is
+    # Where the logs go, and which version this is (branch and commit), for
+    # the File menu and About. Where the documentation is published is the
+    # interface's own default (docs_url). The version is
     # read now, from the tree the interface runs from; outside a git tree it
     # is empty and About says so.
     local root version
@@ -326,7 +327,6 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
         -p stop_command:="$dir/stop.sh"
         -p gazebo_gui_command:="$dir/gazebo_gui.sh"
         -p gamepad_command:="$dir/gamepad.sh"
-        -p repo_root:="$root"
         -p log_folder:="$(dirname "$LOG_NODES")"
         -p version:="$version")
 }

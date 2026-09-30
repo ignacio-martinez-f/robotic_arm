@@ -249,6 +249,8 @@ private:
   /// Opens a folder or a file with the desktop's own program. A desktop
   /// matter, not an arm one: it does not go through the door.
   void openPath(const QString & path);
+  /// And a web address, in the desktop's browser.
+  void openUrl(const QString & url);
   void refreshAlarms();
   void showAlarms();
   void showBlockingAlarm();

@@ -418,20 +418,20 @@ void Window::buildMenus()
   // ---------------------------------------------------------------- Help
   // WHAT EXPLAINS, never what acts: the documentation, the keys and
   // commands, and which version this is. The documentation is the
-  // repository's own, opened with the desktop's program.
+  // published one, opened in the browser.
   m_help_ = new QMenu(this);
   m_help_->setToolTipsVisible(true);
   b_help_ = attachMenu(m_help_);
-  const bool docs = !bridge_->repoRoot().isEmpty();
+  const bool docs = !bridge_->docsUrl().isEmpty();
   a_guide_ = m_help_->addAction(QString());
   a_guide_->setVisible(docs);
   connect(a_guide_, &QAction::triggered, this, [this]() {
-      openPath(bridge_->repoRoot() + QStringLiteral("/projects/barc/README.md"));
+      openUrl(bridge_->docsUrl() + QStringLiteral("/projects/barc/README.md"));
     });
   a_terminal_ = m_help_->addAction(QString());
   a_terminal_->setVisible(docs);
   connect(a_terminal_, &QAction::triggered, this, [this]() {
-      openPath(bridge_->repoRoot() + QStringLiteral("/scripts/barc/TERMINAL.md"));
+      openUrl(bridge_->docsUrl() + QStringLiteral("/scripts/barc/TERMINAL.md"));
     });
   a_shortcuts_ = m_help_->addAction(QString());
   connect(a_shortcuts_, &QAction::triggered, this, &Window::showShortcuts);
@@ -1243,6 +1243,13 @@ void Window::openPath(const QString & path)
 {
   if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
     log_->addOwn(1, QStringLiteral("file_open_failed"), path, QString());
+  }
+}
+
+void Window::openUrl(const QString & url)
+{
+  if (!QDesktopServices::openUrl(QUrl(url))) {
+    log_->addOwn(1, QStringLiteral("file_open_failed"), url, QString());
   }
 }
 
