@@ -36,9 +36,9 @@ TEST(Texts, key_count_is_exact)
   // alarm cause name per code, one Open/Close tooltip per branch, and the
   // Routes tab with its Library and Teach sub-tabs, its run panel and a
   // reason for every button it can leave disabled, and the window's own
-  // commands (/status, /pad). The window has no jog stick, so its keys are
-  // not in the table.
-  EXPECT_EQ(barc_gui::table().size(), 334u);
+  // commands (/status, /pad), and the File and Help menus. The window has
+  // no jog stick, so its keys are not in the table.
+  EXPECT_EQ(barc_gui::table().size(), 346u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

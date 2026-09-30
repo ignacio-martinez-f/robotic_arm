@@ -190,7 +190,7 @@ the launcher waits there, and Ctrl+C in it, or closing it, closes the whole
 program through `stop.sh`. Without `--port` nothing is connected: choose a port
 in the link panel and press Open. With no peripheral option, as here or from
 the desktop entry, the launcher starts the interface alone; the pad is
-switched on from its Extras menu. Over ssh, with no screen,
+switched on from its Utilities menu. Over ssh, with no screen,
 `./scripts/barc/barc_headless.sh sim` starts the whole system without GUI or
 pad and waits for CONNECTED (`scripts/barc/TERMINAL.md`).
 
@@ -214,7 +214,7 @@ Checks, from a second terminal after
   Without `/sequence_move_group`, Pilz is missing (section 3).
 - `./scripts/barc/launch_barc.sh --status` lists what is up and the link state.
 
-Gazebo runs as a server only; its window comes from the interface's Extras
+Gazebo runs as a server only; its window comes from the interface's Utilities
 menu, `./scripts/barc/gazebo_gui.sh` or `sim_stack.sh up --window`.
 `./scripts/barc/stop.sh` stops everything (10-15 s). Logs: `/tmp/arm_launch.log`
 (the nodes), `/tmp/arm_link_manager.log` (the port's stack scripts),

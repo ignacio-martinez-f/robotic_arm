@@ -244,6 +244,11 @@ private:
   void launchDetached(const QString & command);
   void restartLayer();
   void showAbout();
+  /// Help > Shortcuts: the keys and the window's own commands.
+  void showShortcuts();
+  /// Opens a folder or a file with the desktop's own program. A desktop
+  /// matter, not an arm one: it does not go through the door.
+  void openPath(const QString & path);
   void refreshAlarms();
   void showAlarms();
   void showBlockingAlarm();
@@ -287,6 +292,12 @@ private:
   std::vector<QToolButton *> contexts_;
   QAction * a_quit_ {nullptr};
   QAction * a_about_ {nullptr};
+  QAction * a_routes_folder_ {nullptr};
+  QAction * a_worlds_folder_ {nullptr};
+  QAction * a_logs_folder_ {nullptr};
+  QAction * a_guide_ {nullptr};
+  QAction * a_terminal_ {nullptr};
+  QAction * a_shortcuts_ {nullptr};
   QAction * a_language_[kNumLanguages] {nullptr, nullptr};
 
   QTabWidget * ribbon_ {nullptr};

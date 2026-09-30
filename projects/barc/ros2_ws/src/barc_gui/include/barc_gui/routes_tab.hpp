@@ -81,6 +81,9 @@ public:
   /// The route in progress in one line -- name, state, action -- or empty
   /// with none.
   QString runningSummary() const;
+  /// Opens the route library's folder in the file browser. False when
+  /// route_manager has not said where it is yet.
+  bool openFolder();
 
 private:
   using Catalogue = barc_interfaces::msg::RouteCatalogue;
@@ -99,7 +102,6 @@ private:
   /// What the drop-down says of a route: the name, with a warning sign in
   /// front if it cannot run, and in the tooltip why, how long and when.
   void describeRoute(int index, const barc_interfaces::msg::RouteSummary & s);
-  void openFolder();
   void fillSteps();
   void fillProblems();
   /// Lights the run in progress, if it is the route on show.

@@ -94,7 +94,7 @@ neither: two files each starting a `joy_node` leaves two of them publishing on
 looks like it is sticking.
 
 Nothing depends on this launching. The system runs without a pad, and it is
-switched on and off while the rest runs: from the interface's Extras menu
+switched on and off while the rest runs: from the interface's Utilities menu
 ("Pad"), or `barc_cmd.sh pad on|off`, both through `scripts/barc/gamepad.sh`.
 So `system_watchdog` keeps `gamepad_driver` in its `on_demand_nodes` list:
 never appearing is not missing, a stop announced through

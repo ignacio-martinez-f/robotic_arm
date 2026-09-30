@@ -163,6 +163,13 @@ public:
   /// How the pad is switched on and off (`<command> start|stop`). Empty: not
   /// offered.
   QString padCommand() const {return pad_;}
+  /// The repository the interface runs from, for its documentation. Empty:
+  /// not known.
+  QString repoRoot() const {return repo_root_;}
+  /// Where the launcher writes its logs. Empty: not known.
+  QString logFolder() const {return log_folder_;}
+  /// Branch and commit of the tree the interface runs from.
+  QString version() const {return version_;}
   /// The jog steps on offer. They come by parameter because they depend on
   /// the machine -- each joint's reduction and the microstepping -- and not
   /// on this window.
@@ -314,6 +321,9 @@ private:
   QString restart_;
   QString gazebo_;
   QString pad_;
+  QString repo_root_;
+  QString log_folder_;
+  QString version_;
   std::vector<double> steps_mm_;
   std::vector<double> steps_deg_;
   Language initial_language_ {Language::ES};

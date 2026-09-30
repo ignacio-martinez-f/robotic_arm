@@ -193,7 +193,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
   // through the door. The path is the one route_manager publishes.
   folder_ = new QToolButton();
   folder_->setAutoRaise(true);
-  connect(folder_, &QToolButton::clicked, this, &RoutesTab::openFolder);
+  connect(folder_, &QToolButton::clicked, this, [this]() {openFolder();});
   top->addWidget(folder_);
   lib->addLayout(top);
 
@@ -623,16 +623,17 @@ void RoutesTab::fillRoutes()
   fillSteps();
 }
 
-void RoutesTab::openFolder()
+bool RoutesTab::openFolder()
 {
   if (!catalogue_ || catalogue_->library_path.empty()) {
-    return;
+    return false;
   }
   const QString path = QString::fromStdString(catalogue_->library_path);
   if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
     RCLCPP_WARN(bridge_->node()->get_logger(),
       "could not open %s in the file manager", qUtf8Printable(path));
   }
+  return true;
 }
 
 // -------------------------------------------------------------- the steps

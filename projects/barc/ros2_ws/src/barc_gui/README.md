@@ -140,7 +140,7 @@ code in them (identifiers, keys) is English like the rest.
 | `/ui/event_log` | the log |
 | `/active_alarms` (latched) | which conditions are visible now |
 | `/arm_fault` | what the arm says about a joint's encoder |
-| `/node_heartbeat` | who is alive (advanced panel, in four groups: the running nodes; the ones **starting**, in yellow, already in the ROS graph with no heartbeat yet; the core nodes that went quiet, **down** in red; and the rest of `known_nodes`, inactive in grey. A node that starts climbs, one that stops goes down. The nodes of a port's own stack, such as `arm_control`, are forgotten when another port opens), and whether the pad is on (its mark in Extras) |
+| `/node_heartbeat` | who is alive (advanced panel, in four groups: the running nodes; the ones **starting**, in yellow, already in the ROS graph with no heartbeat yet; the core nodes that went quiet, **down** in red; and the rest of `known_nodes`, inactive in grey. A node that starts climbs, one that stops goes down. The nodes of a port's own stack, such as `arm_control`, are forgotten when another port opens), and whether the pad is on (its mark in Utilities) |
 | `/joint_states` | where each joint is |
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
 | `/route_catalogue` (latched) | the route library, broken files included (Routes tab) |
@@ -289,8 +289,11 @@ survives it.**
 | `jog_steps_deg` | `[0.25, 0.5, 1, 5, 10, 45, 90]` | The angular steps on offer. |
 | `stop_command` | *(empty)* | How this installation is shut down. |
 | `restart_command` | *(empty)* | How the application layer is restarted. |
-| `gazebo_gui_command` | *(empty)* | How the simulator window is opened (Extras menu). |
-| `gamepad_command` | *(empty)* | How the pad is switched on and off, as `<command> start` and `<command> stop` (Extras menu). |
+| `gazebo_gui_command` | *(empty)* | How the simulator window is opened (Utilities menu). |
+| `gamepad_command` | *(empty)* | How the pad is switched on and off, as `<command> start` and `<command> stop` (Utilities menu). |
+| `repo_root` | *(empty)* | The repository the interface runs from: Help opens its documentation. Empty: those entries are not shown. |
+| `log_folder` | *(empty)* | Where the launcher writes its logs (File > Open logs folder). |
+| `version` | *(empty)* | Branch and commit, shown in About. The launcher reads them from the tree it runs. |
 
 The last four empty mean **not offered**: an installation that has not said
 how it shuts down must not be guessed.
@@ -337,7 +340,7 @@ window and never reaches the arm: `/clear` empties the log, `/status` writes
 the mode, the port and its phase, the route in progress and the pad as lines
 of the log, `/gui_off` closes this window alone and leaves the system up
 (closing it from its X stops everything), and `/pad on|off` switches the pad
-as Extras does (`/pad` alone says whether it is on).
+as Utilities does (`/pad` alone says whether it is on).
 
 **Drop-downs ignore the mouse wheel.** Inside a scrolling area, the wheel over a
 drop-down changes *its* value instead of moving the panel, which can change the
@@ -918,10 +921,21 @@ would type by hand on the command line say the same whatever happens. And the
 angular step is kept in degrees, not converted back from the box: the round trip
 would accumulate rounding.
 
-## The Extras menu
+## The menus
 
-What is not driving the arm but is asked for from here: the Gazebo window and
-the pad.
+One role each. **File** acts on files and folders: open the routes, worlds
+and logs folders (the tabs keep their own folder buttons; this is the one
+place that has them all), the language, and leaving, which closes BARC as the
+window's X does. **Utilities** does something in the system without driving
+the arm: the Gazebo window and the pad. Not "Tools", which in Spanish would
+sit beside the Tool tab of the gripper. **Help** explains and never acts: the
+repository's own documentation (the BARC guide, `projects/barc/README.md`,
+and terminal use, `scripts/barc/TERMINAL.md`, opened with the desktop's
+program), the shortcuts and the window's `/` commands, and About, which gives
+the branch and commit and says it is a beta: what whoever reports a problem
+has to say first.
+
+### Utilities
 
 The **Pad** entry is checkable and switches the pad on and off while the rest
 runs, through `scripts/barc/gamepad.sh start|stop`. Its mark says what the

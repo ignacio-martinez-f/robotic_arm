@@ -128,7 +128,7 @@ with neither of them, and that is not a debugging convenience: an installation
 with no screen that takes its orders over ssh wants no GUI and no pad, and the
 door is what makes that the same system rather than a second one. With no
 option the launcher starts the interface alone; the pad is switched on and off
-while the rest runs (the interface's Extras menu, `gamepad.sh`), and
+while the rest runs (the interface's Utilities menu, `gamepad.sh`), and
 `barc_headless.sh` starts the system with neither.
 
 The door is a service that takes two strings, so a shell is a peripheral like

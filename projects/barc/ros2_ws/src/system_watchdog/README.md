@@ -333,7 +333,7 @@ running raises in about 4 s (`heartbeat_timeout` plus the debounce), naming it.
 ### On-demand nodes
 
 An **on-demand** node is switched on and off while the rest runs — the pad,
-from the interface's Extras menu or `barc_cmd.sh pad on|off`, both through
+from the interface's Utilities menu or `barc_cmd.sh pad on|off`, both through
 `scripts/barc/gamepad.sh`. For it, going away is not a fault in itself either,
 and this node cannot tell a stop that was asked for from a crash: both are a
 heartbeat that stops. So whoever stops it says so first, through

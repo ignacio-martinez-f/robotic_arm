@@ -312,12 +312,23 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # not from a hidden settings file; it can be switched live from the menu,
     # and this only decides which one it opens in.
     local dir=$1
+    # Where the documentation is, where the logs go, and which version this
+    # is (branch and commit), for the File and Help menus. The version is
+    # read now, from the tree the interface runs from; outside a git tree it
+    # is empty and About says so.
+    local root version
+    root=$(cd "$dir/../.." && pwd)
+    version=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null)
+    [ -n "$version" ] && version="$version $(git -C "$root" rev-parse --short HEAD 2>/dev/null)"
     GUI_COMMAND=(ros2 run barc_gui barc_gui --ros-args
         -p restart_command:="$dir/restart_app.sh"
         -p language:="${ARM_LANG:-es}"
         -p stop_command:="$dir/stop.sh"
         -p gazebo_gui_command:="$dir/gazebo_gui.sh"
-        -p gamepad_command:="$dir/gamepad.sh")
+        -p gamepad_command:="$dir/gamepad.sh"
+        -p repo_root:="$root"
+        -p log_folder:="$(dirname "$LOG_NODES")"
+        -p version:="$version")
 }
 
 

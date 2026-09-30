@@ -6,6 +6,7 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -22,6 +23,7 @@
 #include <QTabBar>
 #include <QToolBar>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
@@ -319,8 +321,26 @@ void Window::buildMenus()
     };
 
   // ---------------------------------------------------------------- File
+  // WHAT ACTS ON FILES AND FOLDERS, by convention: the folders the system
+  // reads and writes, then the language, then leaving. The folder buttons of
+  // the tabs stay where they are; this is the one place that has them all.
   m_file_ = new QMenu(this);
+  m_file_->setToolTipsVisible(true);
   b_file_ = attachMenu(m_file_);
+  a_routes_folder_ = m_file_->addAction(QString());
+  connect(a_routes_folder_, &QAction::triggered, this, [this]() {
+      if (!routes_->openFolder()) {
+        log_->addOwn(1, QStringLiteral("file_folder_unknown"), QString(), QString());
+      }
+    });
+  a_worlds_folder_ = m_file_->addAction(QString());
+  connect(a_worlds_folder_, &QAction::triggered, this,
+    [this]() {bridge_->openWorldsFolder();});
+  a_logs_folder_ = m_file_->addAction(QString());
+  a_logs_folder_->setVisible(!bridge_->logFolder().isEmpty());
+  connect(a_logs_folder_, &QAction::triggered, this,
+    [this]() {openPath(bridge_->logFolder());});
+  m_file_->addSeparator();
 
   m_language_ = m_file_->addMenu(QString());
   auto * group = new QActionGroup(this);
@@ -374,9 +394,9 @@ void Window::buildMenus()
       [line](bool) {line->update();});
   }
 
-  // -------------------------------------------------------------- Extras
-  // What is not driving the arm but is asked for from here: the Gazebo window
-  // and the pad. A QMenu hides its tooltips unless told otherwise, and each
+  // ----------------------------------------------------------- Utilities
+  // What does something in the system without driving the arm: the Gazebo
+  // window and the pad. Not "Tools": that is the tab of the gripper. A QMenu hides its tooltips unless told otherwise, and each
   // entry's says what switching it does.
   m_extras_ = new QMenu(this);
   m_extras_->setToolTipsVisible(true);
@@ -396,8 +416,26 @@ void Window::buildMenus()
   connect(a_pad_, &QAction::triggered, this, &Window::togglePad);
 
   // ---------------------------------------------------------------- Help
+  // WHAT EXPLAINS, never what acts: the documentation, the keys and
+  // commands, and which version this is. The documentation is the
+  // repository's own, opened with the desktop's program.
   m_help_ = new QMenu(this);
+  m_help_->setToolTipsVisible(true);
   b_help_ = attachMenu(m_help_);
+  const bool docs = !bridge_->repoRoot().isEmpty();
+  a_guide_ = m_help_->addAction(QString());
+  a_guide_->setVisible(docs);
+  connect(a_guide_, &QAction::triggered, this, [this]() {
+      openPath(bridge_->repoRoot() + QStringLiteral("/projects/barc/README.md"));
+    });
+  a_terminal_ = m_help_->addAction(QString());
+  a_terminal_->setVisible(docs);
+  connect(a_terminal_, &QAction::triggered, this, [this]() {
+      openPath(bridge_->repoRoot() + QStringLiteral("/scripts/barc/TERMINAL.md"));
+    });
+  a_shortcuts_ = m_help_->addAction(QString());
+  connect(a_shortcuts_, &QAction::triggered, this, &Window::showShortcuts);
+  m_help_->addSeparator();
   a_about_ = new QAction(this);
   connect(a_about_, &QAction::triggered, this, &Window::showAbout);
   m_help_->addAction(a_about_);
@@ -854,6 +892,13 @@ void Window::retranslate()
 
   m_file_->setTitle(T("menu_file"));
   b_file_->setText(T("menu_file"));
+  a_routes_folder_->setText(T("file_routes_folder"));
+  a_worlds_folder_->setText(T("file_worlds_folder"));
+  a_logs_folder_->setText(T("file_logs_folder"));
+  a_logs_folder_->setToolTip(bridge_->logFolder());
+  a_guide_->setText(T("help_guide"));
+  a_terminal_->setText(T("help_terminal"));
+  a_shortcuts_->setText(T("help_shortcuts"));
   m_language_->setTitle(T("menu_language"));
   a_quit_->setText(T("menu_quit"));
   m_extras_->setTitle(T("menu_extras"));
@@ -1174,9 +1219,31 @@ void Window::showAbout()
   QMessageBox about(this);
   about.setWindowTitle(T("about_title"));
   about.setTextFormat(Qt::RichText);
-  about.setText(T("about_text"));
+  // The version it is, and that it is a beta: what whoever reports a
+  // problem has to say first.
+  const QString ros = QString::fromLocal8Bit(qgetenv("ROS_DISTRO"));
+  about.setText(T("about_text") + QStringLiteral("<br><br>") + T("about_version")
+    .arg(bridge_->version().isEmpty() ? T("about_unknown") : bridge_->version().toHtmlEscaped(),
+    ros.isEmpty() ? T("about_unknown") : ros.toHtmlEscaped()));
   about.addButton(T("button_close"), QMessageBox::AcceptRole);
   about.exec();
+}
+
+void Window::showShortcuts()
+{
+  QMessageBox keys(this);
+  keys.setWindowTitle(T("shortcuts_title"));
+  keys.setTextFormat(Qt::RichText);
+  keys.setText(T("shortcuts_text"));
+  keys.addButton(T("button_close"), QMessageBox::AcceptRole);
+  keys.exec();
+}
+
+void Window::openPath(const QString & path)
+{
+  if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+    log_->addOwn(1, QStringLiteral("file_open_failed"), path, QString());
+  }
 }
 
 // ---------------------------------------------------------------- closing

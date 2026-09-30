@@ -235,5 +235,5 @@ command: `./barc_cmd.sh move "cart:250,0,300;lin"`.
 - **With the interface from the start**: `./launch_barc.sh`, which is what the
   desktop icon runs; the port is chosen in the interface's link panel, or with
   `--port sim` here. Options and details: [README.md](README.md).
-- **The pad** is switched on and off from the interface's Extras menu as well
+- **The pad** is switched on and off from the interface's Utilities menu as well
   as with `barc_cmd.sh pad on|off`; both run `gamepad.sh start|stop`.

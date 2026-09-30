@@ -173,7 +173,7 @@ scripts/barc/stop.sh                           # bring it all down
 With no peripheral option the launcher starts the interface alone and asks
 nothing, which is what the desktop entry runs. The pad is a peripheral that is
 wanted on some days and not on others, so it is switched on and off while the
-rest runs: from the interface's Extras menu, or `barc_cmd.sh pad on|off`.
+rest runs: from the interface's Utilities menu, or `barc_cmd.sh pad on|off`.
 
 The launcher's terminal is the program's console: it waits there, and Ctrl+C
 in it, or closing it, closes the whole program through `stop.sh`.
@@ -225,7 +225,7 @@ Gazebo always starts headless (`sim_stack.sh up`, called by `link_manager`).
 The launcher has no window option: it does not raise Gazebo. Headless because
 the 3D view is already inside the interface — with `barc_gui` maximised the
 Gazebo window has nowhere to fit, and the server alone costs noticeably less
-machine. Open the window later from the interface's Extras menu, which runs
+machine. Open the window later from the interface's Utilities menu, which runs
 `scripts/barc/gazebo_gui.sh`. Closing it does not stop the simulation: it is a
 client, and the server keeps publishing `/joint_states`, which is what the
 watchdog judges the arm by.

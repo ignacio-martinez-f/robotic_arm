@@ -34,8 +34,8 @@ setup files. The two installation scripts, `bootstrap.sh` and
 | `stop.sh` | by hand; from the interface's close dialog ("The whole system"); desktop action "Stop BARC"; `launch_barc.sh` becomes it (`exec`) on Ctrl+C or when its terminal is closed | The only script that brings the whole thing down: first the scripts that start nodes on their own — the helpers `link_manager` runs in their own session (`restart_clock_nodes.sh`, `sim_stack.sh up`, and an `arm_stack.sh up` half-way), which outlive `link_manager`, and a `launch_barc.sh` or `restart_app.sh` still half-way — which would otherwise relaunch nodes or keep raising the stack after the stop (the launchers are matched as the script's own process, never the desktop entry's `bash -c` wrapper, so its terminal still waits for Enter; a launcher that has turned into `stop.sh` does not match, so the stop never kills itself); then peripherals, application layer (`link_manager` included), and last the ports' stacks through `arm_stack.sh down` and `sim_stack.sh down`. `-TERM` first, then `-KILL`, then `ros2 daemon stop`, then it **checks** — `link_manager`, the stack helpers and the micro-ROS agent too — and exits non-zero if anything survived. |
 | `restart_app.sh` | from the interface's alarms dialog, button "Restart the layer"; by hand | Restarts only the five application nodes (`mode_manager`, `tool_manager`, `route_manager`, `input_router`, `motion_controller`), and the pad with its `joy_node` if it was on (it comes back on). Calls `/system_watchdog/expect_restart` first, so the cure does not raise its own alarm. Puts back exactly what was up, never more: `motion_controller` and `tool_manager` on the clock of the open port as `/link_state` gives it (simulated for SIM in CONNECTED or LINK_LOST, wall otherwise, wall too if `link_manager` does not answer), never asked of `motion_controller`, which may be the hung node; `tool_manager` with the tool it had on, read from `/tool_state` (`ar4_gripper` if it cannot be read). Refuses, touching nothing and saying why (exit 2, also written to `arm_launch.log`), while the port is CONNECTING or DISCONNECTING or `restart_clock_nodes.sh` is running: `link_manager` is restarting those same two nodes then. The arm does not move because of it. |
 | `restart_clock_nodes.sh` | by hand; from `link_manager` on every connection and every close: `sim` when the simulator port opens or Gazebo is relaunched, `real` when it closes and when USB or WiFi opens or closes | Restarts only the two nodes that live on the executor's clock, `motion_controller` and `tool_manager`: `sim` with `use_sim_time:=true`, `real` with the wall clock. `sim` first waits for a `/clock` message (up to 3 x 10 s) and exits 3 without touching anything if none arrives (with simulated time and no `/clock` their timers never fire). Calls `/system_watchdog/expect_restart` first, brings `tool_manager` back only if it was up and with the tool it had on (read from `/tool_state`; `ar4_gripper` if it cannot be read). The caller can say what it already knows and skip those CLI round trips: `--warned` (the watchdog was told), `--clock-heard` (a `/clock` message was heard), `--tool=NAME` (the tool; empty for none) — `link_manager` passes all three. After `-TERM` it polls every 0.2 s until both are gone (3 s at most, then `-KILL` and 2 s more). Exit 0 up, 1 one did not come up, 2 bad argument, 3 no `/clock`. `mode_manager`, `input_router` and `route_manager` are never touched: a connection must not lose the virtual e-stop or which peripheral holds the arm. |
-| `gazebo_gui.sh` | from the interface, Extras menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Does nothing if a window is already open, and refuses if no server is running. Closing the window does not stop the simulation. |
-| `gamepad.sh` | from the interface, Extras menu → "Pad"; from `barc_cmd.sh pad on\|off\|status`; by hand | `start`, `stop` or `status` of the pad (`gamepad_driver` with its `joy_node`) while the rest runs. `start` says so when no pad is plugged in (no `/dev/input/js*`) and writes the line to `arm_launch.log`, and starts the driver anyway: `joy_node` takes the pad when it appears. `stop` first calls `/system_watchdog/expect_stop/gamepad_driver`, so switching it off raises no alarm, then brings down the driver and the `joy_node` of **its own session** (`stop_pad`), never another workspace's. A pad that dies on its own gets no notice: a `NOTICE` that blocks nothing, which `stop` also clears. Exit 0 done, 1 did not start or stop, 2 bad argument. |
+| `gazebo_gui.sh` | from the interface, Utilities menu → "Gazebo window"; by hand | Attaches Gazebo's own 3D window to the server that is already running, detached with `setsid` so it outlives whoever opened it. Does nothing if a window is already open, and refuses if no server is running. Closing the window does not stop the simulation. |
+| `gamepad.sh` | from the interface, Utilities menu → "Pad"; from `barc_cmd.sh pad on\|off\|status`; by hand | `start`, `stop` or `status` of the pad (`gamepad_driver` with its `joy_node`) while the rest runs. `start` says so when no pad is plugged in (no `/dev/input/js*`) and writes the line to `arm_launch.log`, and starts the driver anyway: `joy_node` takes the pad when it appears. `stop` first calls `/system_watchdog/expect_stop/gamepad_driver`, so switching it off raises no alarm, then brings down the driver and the `joy_node` of **its own session** (`stop_pad`), never another workspace's. A pad that dies on its own gets no notice: a `NOTICE` that blocks nothing, which `stop` also clears. Exit 0 done, 1 did not start or stop, 2 bad argument. |
 | `barc_headless.sh` | by hand, from a terminal | BARC with no interface and no pad: `sim [world]`, `usb [device]` or `wifi` is **required** (without it, the usage and exit 1). Runs `launch_barc.sh --none --port ...` detached (its output in `/tmp/barc_headless.log`) and waits for CONNECTED, printing each node started and each step of `/link_state`. Exit 0 connected, 1 not connected (the reason printed), 2 BARC was already up and nothing was started. See [TERMINAL.md](TERMINAL.md). |
 | `barc_cmd.sh` | by hand, from a terminal | Orders to a running BARC: `<action> [argument]` calls `/input_router/ui_action` and prints `accepted` or `refused` with the reason, then the `/ui/event_log` lines of the next moment; `status` (mode, port and phase, route in progress, peripherals); `gui` (the interface on the running system, with the launcher's parameters); `pad on\|off\|status` (`gamepad.sh`); `help` (all of it, with `input_router`'s vocabulary read from its `_act_*` methods). See [TERMINAL.md](TERMINAL.md). |
 | `sim_stack.sh` | from `link_manager` when the simulator port opens or closes; from `stop.sh` (`down`); by hand | The simulator port's stack on its own: `up [--window] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--window`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `already up` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `status` reports and starts nothing. |
@@ -72,8 +72,8 @@ launch_barc.sh, or barc_cmd.sh gui
 barc_gui
    +--> restart_app.sh    alarms dialog, "Restart the layer"
    +--> stop.sh           close dialog, "The whole system"
-   +--> gazebo_gui.sh     Extras menu, "Gazebo window"
-   +--> gamepad.sh        Extras menu, "Pad" (start / stop)
+   +--> gazebo_gui.sh     Utilities menu, "Gazebo window"
+   +--> gamepad.sh        Utilities menu, "Pad" (start / stop)
 
 nodes_common.sh  is sourced by launch_barc.sh, stop.sh, restart_app.sh,
                  restart_clock_nodes.sh, gazebo_gui.sh, gamepad.sh,
@@ -279,8 +279,9 @@ guessed:
 |-----------|--------|------------------------------|
 | `restart_command` | `restart_app.sh` | alarms dialog, "Restart the layer" |
 | `stop_command` | `stop.sh` | closing the window: its dialog, "Close BARC" |
-| `gazebo_gui_command` | `gazebo_gui.sh` | Extras menu, "Gazebo window" |
-| `gamepad_command` | `gamepad.sh` | Extras menu, "Pad": checkable, and its mark follows `gamepad_driver`'s heartbeat, not the click. Without the parameter the entry is not shown |
+| `gazebo_gui_command` | `gazebo_gui.sh` | Utilities menu, "Gazebo window" |
+| `gamepad_command` | `gamepad.sh` | Utilities menu, "Pad": checkable, and its mark follows `gamepad_driver`'s heartbeat, not the click. Without the parameter the entry is not shown |
+| `repo_root`, `log_folder`, `version` | none: read by `gui_command` | File and Help menus: the repository whose documentation Help opens, the folder of these logs, and the branch and commit shown in About |
 
 Closing the window closes BARC: the whole system comes down, after one
 question with Cancel as the default. The interface alone is closed from a
@@ -403,7 +404,7 @@ Run them from this folder, or with the full path — it makes no difference, the
 find themselves.
 
 ```bash
-# The interface alone, as the desktop icon does; the pad from its Extras menu
+# The interface alone, as the desktop icon does; the pad from its Utilities menu
 ./launch_barc.sh
 
 # Everything, interface and pad
@@ -480,7 +481,7 @@ can also be changed from its menu once open.
 
 **With no peripheral option the launcher starts the interface alone** and
 asks nothing, so a double click goes straight to the arm and a script needs no
-option. The pad is switched on later, from the interface's Extras menu or with
+option. The pad is switched on later, from the interface's Utilities menu or with
 `barc_cmd.sh pad on`; with no screen at all, `barc_headless.sh` passes `--none`.
 
 The launcher stays waiting on `system_watchdog` at the end of the launch, with
