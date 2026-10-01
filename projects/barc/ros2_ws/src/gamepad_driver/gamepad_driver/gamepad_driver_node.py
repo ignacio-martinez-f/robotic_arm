@@ -556,12 +556,32 @@ class GamepadDriver(Node):
         else:
             lr = self._lin_rate * scale * dt
             ar = self._ang_rate * scale * dt
-            msg.linear.x = lx * lr
-            msg.linear.y = ly * lr
+            # THE SAME STEPS THE INTERFACE'S JOG ASKS FOR. A turn goes on ONE
+            # axis at a time, the one pushed furthest, and on its own, with no
+            # translation in the same step: that is a step motion_controller
+            # makes by turning the joint whose axis passes through the tip
+            # (_jog_per_axis), which keeps working with the wrist straight. Two
+            # turns at once, or a turn with a translation, go to the general
+            # IK, which refuses a yaw with the wrist straight and loses its way
+            # near it. A stick is seldom pushed along one axis only, so without
+            # this the pad hit the singularity the interface steps around.
+            # Translations do combine: a diagonal of the left stick is one
+            # straight move, as the corners of the interface's pad are.
+            turns = [rx, ry, yaw]
+            if any(turns):
+                k = max(range(3), key=lambda i: abs(turns[i]))
+                turns = [turns[i] if i == k else 0.0 for i in range(3)]
+                lx = ly = up = 0.0
+            # The left stick as the interface's pad is laid out: up and down
+            # is X, left and right is Y, with +Y to the left, as it is seen
+            # from behind the arm looking along +X. lx is positive to the
+            # right (it is read inverted, see above).
+            msg.linear.x = ly * lr
+            msg.linear.y = -lx * lr
             msg.linear.z = up * lr
-            msg.angular.x = rx * ar
-            msg.angular.y = ry * ar
-            msg.angular.z = yaw * ar
+            msg.angular.x = turns[0] * ar
+            msg.angular.y = turns[1] * ar
+            msg.angular.z = turns[2] * ar
 
         self._jog_pub.publish(msg)
 
@@ -590,7 +610,7 @@ class GamepadDriver(Node):
         # bound: the GUI tab should show the whole pendant, not only the half an
         # operator can rearrange.
         for control, label in (
-                ("STICK_L", "X / Y"),
+                ("STICK_L", "Y / X"),
                 ("STICK_R", "roll / pitch"),
                 ("L2 / R2", "Z up / down"),
                 ("L1 / R1", "yaw - / +"),

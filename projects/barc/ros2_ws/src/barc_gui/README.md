@@ -542,8 +542,14 @@ things, and a modal selector that silently changes what *every* other button
 does is exactly what this window avoids. What is chosen is the zero the
 coordinates are read from, and that is in its panel.
 
-The active frame is still **shown** in the Status tab: the gamepad can change it
-with its Y button, and something that can change by itself must be visible.
+The active frame is still **shown** in the Status tab: it can be changed from
+the command line (`frame_next`, `set_frame`), and something that can change
+without this window must be visible.
+
+**The pad is laid out as the arm is seen from behind**, looking along +X: up and
+down is X, left and right is Y, with **+Y to the left**, so each arrow points
+where the tip goes. The corners combine both. The gamepad's left stick is laid
+out the same way, and the two point alike.
 
 **The step is a list, not a free box.** As in bCNC, and not to copy it: a
 continuous step lets anyone type 0.01 mm and **this arm cannot give it**. One
@@ -575,10 +581,10 @@ the arm through. Hence three absences that are not oversights:
 
 - **Cartesian only.** Cylindrical and spherical are **frozen** (see below).
 - **No speed control.** There is no `set_speed`.
-- **No diagonals on the cross.** A diagonal is *two* jog requests, and
-  `motion_controller` drops the second if the first is still running: the arm
-  would move along a single axis with nothing saying so. Worse than not
-  offering it.
+- **A diagonal is one request, never two.** The corners send both axes in a
+  single jog step: as two requests, `motion_controller` would drop the second
+  while the first ran and the arm would move along one axis with nothing
+  saying so. In one step the diagonal is solved once and comes out straight.
 
 **The step goes in two boxes**, mm and degrees, because `input_router` keeps
 two. A single one would force choosing which one is being touched, and getting

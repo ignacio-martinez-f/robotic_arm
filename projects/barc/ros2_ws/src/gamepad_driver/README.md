@@ -150,10 +150,23 @@ and it holds across every state.
 
 | control | cartesian | joint |
 |---------|-----------|-------|
-| left stick | X / Y | J1 / J2 |
+| left stick | Y (left +) / X (up +) | J1 / J2 |
 | L2 / R2 | Z up / down | J3 |
 | right stick | roll / pitch | J4 / J5 |
 | L1 / R1 | yaw − / + | J6 |
+
+**The left stick is laid out as the interface's pad**: up and down is X,
+left and right is Y, with +Y to the left, as it is seen from behind the arm
+looking along +X. The pad and the screen point the same way.
+
+**A turn goes on one axis at a time, and on its own**, as the interface's jog
+asks for it: of the right stick and L1/R1, only the axis pushed furthest, and
+no translation in the same step. Such a step is made by turning the joint
+whose axis passes through the tip, which keeps working with the wrist
+straight; two turns at once, or a turn with a translation, go to the general
+inverse kinematics, which refuses a yaw with the wrist straight. A stick is
+seldom pushed along one axis only. Translations do combine: a diagonal of the
+left stick is one straight move.
 
 **A stick is a speed control, not a position one**: the increment is
 `rate × deflection × dt`. The GUI's buttons are the other model — a distance per

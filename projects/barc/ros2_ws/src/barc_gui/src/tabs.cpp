@@ -456,15 +456,17 @@ QPushButton * MotionTab::jogButton(const QString & label, const QString & axis)
 QWidget * MotionTab::buildJogPad()
 {
   // The bCNC pad, with corners, HOME in the middle and the rotations on the
-  // right. The axis of symmetry is the X row: its two buttons lead, and the
-  // rest hangs from them.
+  // right. X goes up and down and Y left and right, with +Y to the LEFT: the
+  // arm as it is seen from behind, looking along +X, so the arrow points
+  // where the tip goes. The pad's left stick is laid out the same way
+  // (gamepad_driver), and the two point alike.
   //
   // THE ROTATIONS GO IN THIS SAME GRID, not in a widget beside it. Set apart
   // they would have to be centred against the pad by eye, and they would not
   // line up: the label row on top lowers the pad's centre by ten pixels, so
-  // RY would sit above the X. Sharing the grid they align by themselves -- RX
-  // on the +Y row, RY on the X row, RZ on the -Y row -- and stay aligned the
-  // day a button changes size.
+  // RY would sit above the middle row. Sharing the grid they align by
+  // themselves -- RX on the +X row, RY on the Y row, RZ on the -X row -- and
+  // stay aligned the day a button changes size.
   auto * w = new QWidget();
   auto * box = new QHBoxLayout(w);
   box->setContentsMargins(0, 0, 0, 0);
@@ -506,11 +508,9 @@ QWidget * MotionTab::buildJogPad()
   slot_idx->setFixedWidth(14);
   grid->addWidget(slot_idx, 2, 2);
 
-  // Columns 3..5: the X and Y pad, with X as the axis of symmetry.
-  // The Y signs share a column with the +X button, which is wide, so they
-  // stick to the LEFT edge of that cell to sit as close to their button as
-  // the Z ones do to theirs. Aligning is cheaper than splitting the grid into
-  // one more column, and it does not upset the symmetry of the X.
+  // Columns 3..5: the X and Y pad. The X signs share a column with the -Y
+  // button, so they stick to the LEFT edge of that cell to sit as close to
+  // their button as the Z ones do to theirs.
   //
   // The nine-button pad. The CORNERS send both axes in ONE SINGLE JogStep: as
   // two requests they would not work, because motion_controller drops the
@@ -518,30 +518,31 @@ QWidget * MotionTab::buildJogPad()
   // with nothing saying so. The message carries a Vector3, so the diagonal
   // fits whole, is solved with a single inverse kinematics and comes out as a
   // straight move -- not a staircase.
-  grid->addWidget(label(QStringLiteral("Y"), 1), 0, 4);
-  grid->addWidget(jogButton(QStringLiteral("◤"), QStringLiteral("-x+y")), 1, 3);
-  grid->addWidget(jogButton(QStringLiteral("▲"), QStringLiteral("+y")), 1, 4);
-  grid->addWidget(jogButton(QStringLiteral("◥"), QStringLiteral("+x+y")), 1, 5);
+  grid->addWidget(label(QStringLiteral("X"), 0), 0, 4);
+  grid->addWidget(jogButton(QStringLiteral("◤"), QStringLiteral("+x+y")), 1, 3);
+  grid->addWidget(jogButton(QStringLiteral("▲"), QStringLiteral("+x")), 1, 4);
+  grid->addWidget(jogButton(QStringLiteral("◥"), QStringLiteral("+x-y")), 1, 5);
   grid->addWidget(signLabel(QStringLiteral("+")), 1, 6, Qt::AlignLeft | Qt::AlignVCenter);
 
-  grid->addWidget(signLabel(QStringLiteral("−")), 2, 2);
-  grid->addWidget(jogButton(QStringLiteral("◀"), QStringLiteral("-x")), 2, 3);
+  grid->addWidget(signLabel(QStringLiteral("+")), 2, 2);
+  grid->addWidget(jogButton(QStringLiteral("◀"), QStringLiteral("+y")), 2, 3);
   grid->addWidget(homeButton(), 2, 4);
-  grid->addWidget(jogButton(QStringLiteral("▶"), QStringLiteral("+x")), 2, 5);
-  grid->addWidget(signLabel(QStringLiteral("+")), 2, 6);
+  grid->addWidget(jogButton(QStringLiteral("▶"), QStringLiteral("-y")), 2, 5);
+  grid->addWidget(signLabel(QStringLiteral("−")), 2, 6);
 
-  grid->addWidget(jogButton(QStringLiteral("◣"), QStringLiteral("-x-y")), 3, 3);
-  grid->addWidget(jogButton(QStringLiteral("▼"), QStringLiteral("-y")), 3, 4);
-  grid->addWidget(jogButton(QStringLiteral("◢"), QStringLiteral("+x-y")), 3, 5);
+  grid->addWidget(jogButton(QStringLiteral("◣"), QStringLiteral("-x+y")), 3, 3);
+  grid->addWidget(jogButton(QStringLiteral("▼"), QStringLiteral("-x")), 3, 4);
+  grid->addWidget(jogButton(QStringLiteral("◢"), QStringLiteral("-x-y")), 3, 5);
   grid->addWidget(signLabel(QStringLiteral("−")), 3, 6, Qt::AlignLeft | Qt::AlignVCenter);
 
-  // The X goes OUTSIDE the pad. In the middle it would be unclear whether it
+  // The Y goes OUTSIDE the pad. In the middle it would be unclear whether it
   // names the horizontal or the vertical arrows, and that cell belongs to
-  // HOME anyway. It sits at the POSITIVE end of its axis, which is where the
-  // Y and the Z sit on theirs too: the label marks the growing direction.
-  auto * axis_x = label(QStringLiteral("X"), 0);
-  axis_x->setContentsMargins(4, 0, 0, 0);
-  grid->addWidget(axis_x, 2, 7);
+  // HOME anyway. It sits on the side of the row away from the Z column, as
+  // the X sits on top of its own: the sign beside each button says which way
+  // grows.
+  auto * axis_y = label(QStringLiteral("Y"), 1);
+  axis_y->setContentsMargins(4, 0, 0, 0);
+  grid->addWidget(axis_y, 2, 7);
 
   addRotations(grid);
   return w;
