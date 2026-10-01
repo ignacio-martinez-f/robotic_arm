@@ -113,8 +113,8 @@ SPACES = [
 ]
 
 # Multipliers on the steps, stepped by `speed_up` and `speed_down`. At x4 a
-# full deflection asks for 4 mm, or 4 degrees, per step.
-SPEEDS = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0]
+# full deflection asks for 4 mm, or 4 degrees, per step; at x10, 10.
+SPEEDS = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0]
 
 # A minor component of the right stick under this fraction of the major one is
 # the thumb's drift, not a second turn: it is dropped, so a turn pushed roughly

@@ -184,7 +184,8 @@ axis is left out`. The sticks cannot clash: one stick, one axis, one sign.
 and drops whatever arrives while it is busy, so the arm's speed is the size of
 each step over the time the arm takes on it, not the publish rate. A step
 twice as long takes about √2 times longer, since short moves are ruled by the
-acceleration: x4 is roughly three times faster than x1, not four. The GUI's
+acceleration: x4 is roughly two to three times faster than x1, not four,
+and x10 about three to four. The GUI's
 buttons are the other model — one distance per press — and ask `input_router`
 for it by name.
 
@@ -300,7 +301,7 @@ fight over a setting neither of them owns. `space_next` switches between the
 two `SPACES`, cartesian and joints, the two the interface's jog has: joints
 stay because the way out of a straight wrist, where a cartesian turn of the
 tool is refused, is a jog of J5;
-`speed_up`/`speed_down` walk `SPEEDS` — 0.25 · 0.5 · 1 · 2 · 3 · 4, starting
+`speed_up`/`speed_down` walk `SPEEDS` — 0.25 · 0.5 · 1 · 2 · 3 · 4 · 5 · 6 · 8 · 10, starting
 at 1 and clamped at both ends — which multiplies the three steps in the
 parameter table; the log says the step it gives (`speed x4 (4 mm, 4 degrees
 per step)`). Both publish a fresh `/controller_bindings`, so the screen
