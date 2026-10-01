@@ -198,7 +198,8 @@ stop button's action, a hold where the arm is that preempts the step — and onl
 if the system says JOG, so a stick let go never stops a route or a goal. The
 interface's jog buttons keep whole steps: a press is a distance.
 In the simulator the hold is reached in 50 ms. On the arm, `arm_control` sends
-the firmware a STOP: it brakes along the path on a 300 ms ramp and holds, and
+the firmware a STOP: it brakes along the path as hard as each joint's braking
+acceleration allows (a jog step stops in about 0.1 to 0.3 s) and holds, and
 the next press waits for that to end.
 
 **Yaw is all or nothing**, because `L1`/`R1` are buttons on this pad — there is

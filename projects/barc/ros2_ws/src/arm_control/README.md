@@ -180,7 +180,7 @@ released" and "the arm's drives are energised".
 | `period_ms` | 10 | close to MoveIt's curves between straight segments; a chunk is then 0.32 s of motion, a few chunks a second |
 | `status_timeout` | 1.0 s | the status comes at 20 Hz: a second is the link, not a slow message |
 | `resend_after` | 0.5 s | above the time a burst of chunks takes down the serial line, below the seconds the ring holds ahead |
-| `stop_timeout` | 2.0 s | a STOP takes the 300 ms ramp plus the link both ways; past this the goal waiting behind it is aborted |
+| `stop_timeout` | 4.0 s | a STOP takes the firmware's braking plus the link both ways; the braking is \|v\|/a per joint, up to about 2.3 s for J2 at its top speed; past this the goal waiting behind it is aborted |
 | `stop_repeat` | 0.2 s | a STOP that overtook the first chunk is ignored by the firmware, so it is repeated while the trajectory still plays |
 | `start_tolerance` | 0.05 rad | the first sample of a trajectory at t = 0 is played in one period: farther than this, it would be a jump |
 | `estop_repeat` | 0.5 s | how often the host's stop goes out again while it holds: well inside the seconds a session takes to come back |
@@ -224,9 +224,12 @@ acts before the next sample: over WiFi the firmware's console counts the
 samples it played between taking the order and holding the arm, and it
 is 0.00 every time.
 
-The braking is the firmware's 300 ms ramp plus the link: the hold order goes
-out when the stop is asked for, and the arm comes to rest a little further
-along its path.
+The braking is the firmware's plus the link: the hold order goes out when the
+stop is asked for, and the arm comes to rest further along its path, each
+joint braking at most at 90 % of its studied acceleration limit. There is no
+fixed time: a slow motion stops in tenths of a second, a fast one takes longer.
+The measurements above were taken with the old fixed 300 ms ramp (before
+2026-10-01).
 
 ## What it does not do
 

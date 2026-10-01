@@ -82,7 +82,7 @@ Side by side, as the firmware has to honour them:
 | About | the trajectory held | the arm |
 | Topic | `~/exec_command`, in its turn with what the host sent before it | `~/estop`, its own |
 | Acts | when the firmware reads it | on the next tick, before the next sample: within one period |
-| The arm | brakes along its path, the ramp over about 300 ms | stops where it is, no ramp |
+| The arm | brakes along its path, each joint at most at 90 % of its studied acceleration limit: a slow motion stops in tenths of a second, a fast one in up to about 2.3 s | stops where it is, no ramp |
 | The ring | emptied | emptied, and every chunk dropped while it holds |
 | The drives | powered | cut, as the firmware's policy says (`energised` false) |
 | The status | `HOLDING`, `ERROR_STOPPED` | `HOLDING`, `ERROR_ESTOP`, `stop` `STOP_HOST`, or `STOP_BOTH` with the button |

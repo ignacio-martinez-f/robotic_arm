@@ -574,7 +574,8 @@ class GamepadDriver(Node):
 
         What the hold costs, by port: in the simulator the controller jumps to
         it in 50 ms; on the arm, arm_control sends the firmware a STOP, which
-        brakes along the path on a 300 ms ramp and then holds.
+        brakes along the path as hard as each joint's braking acceleration
+        allows (a jog step stops in about 0.1 to 0.3 s) and then holds.
         """
         self._jogging = False
         st = self._state

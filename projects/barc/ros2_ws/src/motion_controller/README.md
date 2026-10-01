@@ -434,7 +434,9 @@ and is what lets the action report that it was stopped: on the real arm,
 With both right, stop takes 0.05 s to return the system to IDLE and the
 simulated arm is still 0.027 s after the press. With the test firmware on the
 controller board the ramp and the link bring the arm to rest within 1.4 s,
-after 30 mm or so of TCP along its path at route speed.
+after 30 mm or so of TCP along its path at route speed (measured with the
+firmware's old fixed 300 ms ramp; it now brakes by acceleration, see
+`arm_interfaces`).
 
 ## What it does not do: judge its servers. What it does: not hang
 

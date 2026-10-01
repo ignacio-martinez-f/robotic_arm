@@ -31,12 +31,15 @@ uint16 ring_capacity      # size of the ring, in samples, fixed at boot.
                           # Reported so the host does not hard-code it.
 
 # One trajectory goes IDLE -> FILLING -> PLAYING -> HOLDING, through STOPPING
-# when it is cut short. There is one way to cut a trajectory short: a
-# velocity ramp from 1 to 0 applied to the playback clock over the samples
-# already in the ring, so the arm brakes ALONG its path; then the ring is
-# emptied and the position held. The ramp lives here and not on the host
-# because only the firmware can apply it without the link's latency. The
-# emergency stop is the one exception, with no ramp: see `stop` below.
+# when it is cut short. There is one way to cut a trajectory short: the
+# playback clock slows down over the samples already in the ring, so the arm
+# brakes ALONG its path, as fast as each joint's braking acceleration allows
+# and no faster -- 90 % of the limits in BARC's joint_limits.yaml, a table
+# the firmware keeps. No fixed time: a slow motion stops sooner, a fast one
+# takes longer. Then the ring is emptied and the position held. The braking
+# lives here and not on the host because only the firmware can apply it
+# without the link's latency. The emergency stop is the one exception, with
+# no ramp: see `stop` below.
 uint8 STATE_IDLE=0        # nothing loaded: after boot, after CLEAR, or once
                           # a stop is released
 uint8 STATE_FILLING=1     # samples arriving, below the start fill and no

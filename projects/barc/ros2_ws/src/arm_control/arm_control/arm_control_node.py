@@ -178,9 +178,12 @@ class ArmControl(Node):
         # well below the seconds of motion the ring holds ahead.
         self.declare_parameter("resend_after", 0.5)
         # How long a STOP may take to leave the firmware holding [s]: the
-        # 300 ms ramp plus the link both ways. Past it the goal waiting
-        # behind the stop is aborted: the arm did not answer.
-        self.declare_parameter("stop_timeout", 2.0)
+        # braking plus the link both ways. The firmware brakes each joint at
+        # 90 % of its studied acceleration limit, so the braking takes |v|/a:
+        # up to about 2.3 s for J2 at its top speed (2.09 rad/s at 0.9
+        # rad/s^2). Past it the goal waiting behind the stop is aborted: the
+        # arm did not answer.
+        self.declare_parameter("stop_timeout", 4.0)
         # How often a STOP is repeated while the firmware still plays the
         # trajectory [s]. Commands and chunks travel on different topics with
         # no order between them, and a STOP that overtakes the first chunk
