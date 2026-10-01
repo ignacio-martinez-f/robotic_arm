@@ -43,6 +43,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "barc_interfaces::msg::PlaybackState::ConstSharedPtr");
   qRegisterMetaType<barc_interfaces::srv::LoadRoute::Response::SharedPtr>(
     "barc_interfaces::srv::LoadRoute::Response::SharedPtr");
+  qRegisterMetaType<barc_gui::PadState>("barc_gui::PadState");
+  qRegisterMetaType<barc_gui::PadInput>("barc_gui::PadInput");
 
   node_ = std::make_shared<rclcpp::Node>("barc_gui", options);
 
@@ -109,9 +111,14 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // [s] How long a route's steps may take to arrive. route_manager answers in
   // milliseconds; past this it is not there, and the tab says so.
   node_->declare_parameter<double>("load_timeout", 3.0);
+  // The pad, for Help > Pad map: the topic joy_node publishes on, and how
+  // often its controls reach the map [s].
+  node_->declare_parameter<std::string>("joy_topic", "/joy");
+  node_->declare_parameter<double>("pad_input_period", 0.03);
 
   state_timeout_ = node_->get_parameter("state_timeout").as_double();
   load_timeout_ = node_->get_parameter("load_timeout").as_double();
+  pad_input_period_ = node_->get_parameter("pad_input_period").as_double();
   heartbeat_timeout_ = node_->get_parameter("heartbeat_timeout").as_double();
   known_nodes_ = node_->get_parameter("known_nodes").as_string_array();
   core_nodes_ = node_->get_parameter("core_nodes").as_string_array();
@@ -191,6 +198,39 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     [this](PlaybackMsg::ConstSharedPtr msg) {emit playbackChanged(msg);});
   cli_load_ = node_->create_client<LoadRouteSrv>(
     node_->get_parameter("load_route_service").as_string());
+
+  // The pad. What it does, latched like gamepad_driver publishes it; and its
+  // controls as they are, read only to light them up on the map.
+  sub_bindings_ = node_->create_subscription<barc_interfaces::msg::ControllerBindings>(
+    "/controller_bindings", latched(),
+    [this](barc_interfaces::msg::ControllerBindings::ConstSharedPtr msg) {
+      PadState pad;
+      pad.received = true;
+      pad.profile = QString::fromStdString(msg->profile);
+      pad.for_mode = msg->for_mode;
+      pad.armed = msg->armed;
+      pad.disarm_in = msg->disarm_in;
+      pad.speed = msg->speed;
+      pad.space = msg->space;
+      for (const auto & b : msg->bindings) {
+        pad.bindings.push_back(PadBinding{QString::fromStdString(b.control),
+            QString::fromStdString(b.action), QString::fromStdString(b.label)});
+      }
+      emit padChanged(pad);
+    });
+  sub_joy_ = node_->create_subscription<sensor_msgs::msg::Joy>(
+    node_->get_parameter("joy_topic").as_string(), 10,
+    [this](sensor_msgs::msg::Joy::ConstSharedPtr msg) {
+      const double t = now();
+      if (pad_input_sent_ >= 0.0 && t - pad_input_sent_ < pad_input_period_) {
+        return;
+      }
+      pad_input_sent_ = t;
+      PadInput input;
+      input.axes = QVector<float>(msg->axes.begin(), msg->axes.end());
+      input.buttons = QVector<int>(msg->buttons.begin(), msg->buttons.end());
+      emit padInput(input);
+    });
 
   // With the node's wall clock, which never jumps: the one that jumps is the
   // port's, and the clearing on a session change takes care of that.

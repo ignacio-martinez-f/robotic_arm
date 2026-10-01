@@ -133,8 +133,39 @@ struct PortState
   QString active_option;
 };
 
+/// One control of the pad and what it does now: a ControllerBinding in Qt.
+struct PadBinding
+{
+  QString control;        // "A", "PAD_UP", "STICK_L", "L1 / R1"...
+  QString action;         // empty for a control reported, not bound
+  QString label;          // gamepad_driver's words, in English or the profile's
+};
+
+/// What the pad does right now, from /controller_bindings.
+struct PadState
+{
+  /// False until the first message: nothing known yet.
+  bool received {false};
+  QString profile;        // idle, teach, auto, estop, alarm
+  uint8_t for_mode {0};
+  bool armed {false};
+  double disarm_in {0.0}; // s
+  double speed {1.0};     // multiplier on the stick steps
+  uint8_t space {0};      // JogStep.SPACE_*
+  QVector<PadBinding> bindings;
+};
+
+/// The pad's controls as they are now, from /joy: raw, in joy's indices.
+struct PadInput
+{
+  QVector<float> axes;
+  QVector<int> buttons;
+};
+
 }  // namespace barc_gui
 
+Q_DECLARE_METATYPE(barc_gui::PadState)
+Q_DECLARE_METATYPE(barc_gui::PadInput)
 Q_DECLARE_METATYPE(barc_gui::JointReadings)
 Q_DECLARE_METATYPE(barc_gui::NodeReadings)
 Q_DECLARE_METATYPE(barc_gui::TcpReading)

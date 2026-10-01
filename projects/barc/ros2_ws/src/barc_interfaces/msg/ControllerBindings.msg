@@ -16,4 +16,10 @@ uint8 for_mode            # the state it was chosen for. SystemState.MODE_*
 bool armed
 float32 disarm_in         # [s] left before it disarms itself. 0 when disarmed.
 
+# What the sticks do, which is the pendant's own and not the system's: a GUI
+# jogging at the same time has its own. Fields, not words in a label, so the
+# GUI can say them in its language and draw the sticks for the space.
+float32 speed             # the multiplier on the stick steps, x0.25..x10
+uint8 space               # the jog space: JogStep.SPACE_CARTESIAN or SPACE_JOINT
+
 ControllerBinding[] bindings

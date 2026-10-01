@@ -71,11 +71,13 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <sensor_msgs/msg/joy.hpp>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
 #include <barc_interfaces/msg/active_alarms.hpp>
 #include <barc_interfaces/msg/arm_fault.hpp>
+#include <barc_interfaces/msg/controller_bindings.hpp>
 #include <barc_interfaces/msg/event_log.hpp>
 #include <barc_interfaces/msg/heartbeat.hpp>
 #include <barc_interfaces/msg/link_state.hpp>
@@ -213,6 +215,13 @@ signals:
   /// on a table that will never fill.
   void routeLoaded(QString name,
     barc_interfaces::srv::LoadRoute::Response::SharedPtr response);
+  /// /controller_bindings: what the pad does right now. Latched, so the map
+  /// is right as soon as it opens.
+  void padChanged(barc_gui::PadState pad);
+  /// /joy: the pad's controls as they are, for the map to light them up. At
+  /// most every `pad_input_period`: joy publishes on every change of a stick,
+  /// and a map read by eye does not need more.
+  void padInput(barc_gui::PadInput input);
 
 private:
   static PortState convertPort(const barc_interfaces::msg::LinkState & msg);
@@ -243,6 +252,11 @@ private:
   rclcpp::Subscription<barc_interfaces::msg::Heartbeat>::SharedPtr sub_heartbeat_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joints_;
   rclcpp::Subscription<barc_interfaces::msg::LinkState>::SharedPtr sub_link_;
+  rclcpp::Subscription<barc_interfaces::msg::ControllerBindings>::SharedPtr sub_bindings_;
+  rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr sub_joy_;
+  // Only touched on the ROS thread: the joy callback.
+  double pad_input_sent_ {-1.0};
+  double pad_input_period_ {0.03};
   // Arrives on the ROS thread and is read from the Qt one (the folder, on a
   // click).
   mutable std::mutex port_mutex_;

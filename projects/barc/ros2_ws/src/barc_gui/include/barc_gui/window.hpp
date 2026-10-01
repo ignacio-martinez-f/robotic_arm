@@ -33,6 +33,7 @@
 #include <QToolButton>
 
 #include "barc_gui/bridge.hpp"
+#include "barc_gui/pad_map.hpp"
 #include "barc_gui/routes_tab.hpp"
 #include "barc_gui/status_panels.hpp"
 #include "barc_gui/tabs.hpp"
@@ -246,6 +247,8 @@ private:
   void showAbout();
   /// Help > Shortcuts: the keys and the window's own commands.
   void showShortcuts();
+  /// Help > Pad map: shows the map, which lives from the start (pad_map_).
+  void showPadMap();
   /// Opens a folder or a file with the desktop's own program. A desktop
   /// matter, not an arm one: it does not go through the door.
   void openPath(const QString & path);
@@ -300,6 +303,11 @@ private:
   QAction * a_guide_ {nullptr};
   QAction * a_terminal_ {nullptr};
   QAction * a_shortcuts_ {nullptr};
+  QAction * a_pad_map_ {nullptr};
+  /// Built with the window and hidden, connected to the bridge from the
+  /// start: /controller_bindings is latched and arrives once, so a map built
+  /// on the first click would wait for the next change to show anything.
+  PadMap * pad_map_ {nullptr};
   QAction * a_language_[kNumLanguages] {nullptr, nullptr};
 
   QTabWidget * ribbon_ {nullptr};

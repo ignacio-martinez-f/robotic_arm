@@ -211,6 +211,11 @@ Window::Window(Bridge * bridge)
     [this]() {bridge_->request(QStringLiteral("clear_alarm"));});
   connect(dialog_, &AlarmDialog::restartRequested, this, &Window::restartLayer);
 
+  pad_map_ = new PadMap(this);
+  connect(bridge_, &Bridge::padChanged, pad_map_, &PadMap::setPad);
+  connect(bridge_, &Bridge::padInput, pad_map_, &PadMap::setInput);
+  connect(bridge_, &Bridge::nodesChanged, pad_map_, &PadMap::setNodes);
+
   // The corner repeats the position and the orientation so they are in sight
   // with any tab open, not only with the status one.
   corner_ = new QLabel();
@@ -433,6 +438,8 @@ void Window::buildMenus()
   connect(a_terminal_, &QAction::triggered, this, [this]() {
       openUrl(bridge_->docsUrl() + QStringLiteral("/scripts/barc/TERMINAL.md"));
     });
+  a_pad_map_ = m_help_->addAction(QString());
+  connect(a_pad_map_, &QAction::triggered, this, &Window::showPadMap);
   a_shortcuts_ = m_help_->addAction(QString());
   connect(a_shortcuts_, &QAction::triggered, this, &Window::showShortcuts);
   m_help_->addSeparator();
@@ -899,6 +906,10 @@ void Window::retranslate()
   a_guide_->setText(T("help_guide"));
   a_terminal_->setText(T("help_terminal"));
   a_shortcuts_->setText(T("help_shortcuts"));
+  a_pad_map_->setText(T("help_pad_map"));
+  if (pad_map_ != nullptr) {
+    pad_map_->retranslate();
+  }
   m_language_->setTitle(T("menu_language"));
   a_quit_->setText(T("menu_quit"));
   m_extras_->setTitle(T("menu_extras"));
@@ -1237,6 +1248,13 @@ void Window::showShortcuts()
   keys.setText(T("shortcuts_text"));
   keys.addButton(T("button_close"), QMessageBox::AcceptRole);
   keys.exec();
+}
+
+void Window::showPadMap()
+{
+  pad_map_->show();
+  pad_map_->raise();
+  pad_map_->activateWindow();
 }
 
 void Window::openPath(const QString & path)

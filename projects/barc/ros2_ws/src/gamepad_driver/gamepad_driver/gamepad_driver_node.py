@@ -700,6 +700,8 @@ class GamepadDriver(Node):
         msg.disarm_in = float(
             max(0.0, self._disarm_after - (time.monotonic() - self._last_input))
             if self._armed else 0.0)
+        msg.speed = float(SPEEDS[self._speed])
+        msg.space = SPACES[self._space][0]
 
         for control, binding in self._profile().items():
             b = ControllerBinding()
@@ -720,7 +722,7 @@ class GamepadDriver(Node):
             b = ControllerBinding()
             b.control = control
             b.action = ""
-            b.label = f"{label}  [{SPACES[self._space][1]}]" if "STICK" in control else label
+            b.label = label
             msg.bindings.append(b)
 
         self._bind_pub.publish(msg)

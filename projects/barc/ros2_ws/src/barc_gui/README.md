@@ -294,6 +294,8 @@ survives it.**
 | `docs_url` | `https://github.com/ignacio-martinez-f/robotic_arm/blob/main` | Where the documentation is published: Help opens the guide and terminal use there, in the browser. Empty: those entries are not shown. |
 | `log_folder` | *(empty)* | Where the launcher writes its logs (File > Open logs folder). |
 | `version` | *(empty)* | Branch and commit, shown in About. The launcher reads them from the tree it runs. |
+| `joy_topic` | `/joy` | Where joy_node publishes the pad, for the pad map's live view. |
+| `pad_input_period` | 0.03 | s. How often the pad's controls reach the pad map, at most. |
 
 The last four empty mean **not offered**: an installation that has not said
 how it shuts down must not be guessed.
@@ -938,7 +940,7 @@ sit beside the Tool tab of the gripper. **Help** explains and never acts: the
 repository's published documentation on GitHub (the BARC guide,
 `projects/barc/README.md`, and terminal use, `scripts/barc/TERMINAL.md`, in the
 branch `main`: the one kept up to date and the one anybody can be sent to),
-opened in the browser), the shortcuts and the window's `/` commands, and About, which gives
+opened in the browser), the pad map (below), the shortcuts and the window's `/` commands, and About, which gives
 the branch and commit and says it is a beta: what whoever reports a problem
 has to say first.
 
@@ -964,6 +966,35 @@ publishing `/joint_states`, which is the only thing the watchdog judges the arm
 by, so opening and closing it with the system running raises no alarm. It can
 be opened and closed as many times as needed, and only one opens: two identical
 windows on top of each other do not make clear which one is being looked at.
+
+### Help > Pad map
+
+The pad drawn, with what each control does **now**, in a window that stays
+open beside the main one. It is built with the window and hidden, connected
+from the start: `/controller_bindings` is latched and arrives once, and a map
+built on the first click would wait for the next change to show anything.
+
+- **What it shows comes from the pad.** `gamepad_driver` publishes on
+  `/controller_bindings` the active profile, whether it is armed and for how
+  long, the speed and the jog space, and what each control does. The profile
+  follows the system's state, so the map changes by itself on entering TEACH,
+  a route, the stop. A profile rearranged in its YAML file shows as it is.
+- **What it says is said here**, by action (`pad_act_*` in `texts.cpp`), so it
+  follows the interface's language; the label in the message is the fallback
+  for an action the map does not know. One literal `T("...")` per key, never
+  a key built at run time, so `test_keys` sees them in use. The sticks,
+  triggers and bumpers are drawn for the jog space (X/Y/Z/RX/RY/RZ or J1..J6),
+  and grey outside the profiles where the sticks jog (idle and teach).
+- **Live.** `/joy` lights up what is pressed: buttons fill, the sticks' knobs
+  move, the triggers fill as far as they go. At most every
+  `pad_input_period`. An analogue axis counts for nothing until it has been
+  seen in mid travel, as in `gamepad_driver`: a freshly connected pad reports
+  sticks at full deflection and triggers half pressed that nobody touched.
+- **Without a pad** it says so: the driver off (and how to switch it on), or
+  the driver running with no `/joy` for a second and a half (plug the pad in).
+- **The layout is this pad's**, the `glap.play p/1`: the positions (`kSpots`
+  in `pad_map.cpp`) and the joy indices, which mirror `gamepad_driver`'s
+  tables. Another pad is another table.
 
 ## What is missing
 

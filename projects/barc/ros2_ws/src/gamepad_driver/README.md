@@ -224,8 +224,9 @@ would reset the guard after every quiet second: keep the two together.
 
 **The sticks are reported, not bound.** They travel on `/controller_bindings`
 alongside the buttons — as `STICK_L`, `STICK_R`, `L2 / R2`, `L1 / R1` and the
-arming button, with the current jog space appended to the stick labels — with an
-empty `action`, because there is no action to run. A pendant tab that showed only
+arming button — with an empty `action`, because there is no action to run. The
+jog space and the speed travel as fields of their own (`space`, `speed`), so
+the GUI says them in its language and draws the sticks for the space. A pendant tab that showed only
 the half an operator can rearrange would be showing half a pendant.
 
 **The increments come from this node's own timer**, not from the arrival of a
