@@ -68,7 +68,7 @@ why each peripheral gets its own name in `jog_sources`.
 | `deadzone` | 0.15 | Rescaled, so usable travel still spans 0..1. |
 | `arm_button` | `PLAY` | The "menu" key on this pad. |
 | `disarm_timeout` | 30.0 | Seconds of quiet before it disarms itself. |
-| `linear_rate` · `angular_rate` · `joint_rate` | 0.05 · 0.30 · 0.30 | At full deflection. |
+| `linear_step` · `angular_step` · `joint_step` | 0.001 m · 1.0° · 1.0° | One step at full deflection and x1. |
 | `button_debounce` | 0.25 | |
 | `jog_topic` | `/gamepad_driver/jog` | Must match an entry in `input_router`'s `jog_sources`. |
 | `action_service` | `input_router/ui_action` | The door. Relative, so it resolves in this node's namespace. |
@@ -159,22 +159,37 @@ and it holds across every state.
 left and right is Y, with +Y to the left, as it is seen from behind the arm
 looking along +X. The pad and the screen point the same way.
 
-**A turn goes on one axis at a time, and on its own**, as the interface's jog
-asks for it: of the right stick and L1/R1, only the axis pushed furthest, and
-no translation in the same step. Such a step is made by turning the joint
-whose axis passes through the tip, which keeps working with the wrist
-straight; two turns at once, or a turn with a translation, go to the general
-inverse kinematics, which refuses a yaw with the wrist straight. A stick is
-seldom pushed along one axis only. Translations do combine: a diagonal of the
-left stick is one straight move.
+**Turns combine, and so do translations, but not one with the other.** The
+three translations go together: a diagonal of the left stick with a trigger is
+one straight move. The three turns go together too: both axes of the right
+stick, and L1/R1 on top. A translation held during a turn is left out, and the
+log says so once (`a turn and a translation at once: only the turn is made`).
 
-**A stick is a speed control, not a position one**: the increment is
-`rate × deflection × dt`. The GUI's buttons are the other model — a distance per
-press — and ask `input_router` for it by name. Neither replaces the other,
-because they are different gestures.
+**The right stick snaps.** A turn about one axis alone, with no translation, is
+made by turning the joint whose axis passes through the tip, which keeps
+working with the wrist straight; anything else goes to the general inverse
+kinematics, which refuses a yaw with the wrist straight. A thumb seldom pushes
+along one axis only, so a minor component under `SNAP` (35 %) of the major one
+is dropped as drift. Pushed clearly diagonal, the stick turns about both.
 
-**Yaw is the odd one out** because `L1`/`R1` are buttons on this pad — there is
-no third stick — so it moves at half a full deflection.
+**Two controls pulling one axis both ways leave it out.** Both triggers (`+Z`
+and `-Z`) or both bumpers (`+RZ` and `-RZ`; `J3` and `J6` jogging joints) are a
+hand that does not know which way it wants, and netting them would move the arm
+by the difference of two pressures nobody is judging. The axis stays still and
+the log says it once per gesture: `L1 and R1 at once ask for +RZ and -RZ: that
+axis is left out`. The sticks cannot clash: one stick, one axis, one sign.
+
+**A deflection asks for a step, not a speed**: full deflection at x1 is 1 mm, or
+1 degree, and the d-pad scales it. `motion_controller` makes one step at a time
+and drops whatever arrives while it is busy, so the arm's speed is the size of
+each step over the time the arm takes on it, not the publish rate. A step
+twice as long takes about √2 times longer, since short moves are ruled by the
+acceleration: x4 is roughly three times faster than x1, not four. The GUI's
+buttons are the other model — one distance per press — and ask `input_router`
+for it by name.
+
+**Yaw is all or nothing**, because `L1`/`R1` are buttons on this pad — there is
+no third stick — so pressed, it is a full step.
 
 **An analogue axis counts for nothing until it has been seen in mid travel.** A
 pad that has just connected reports what it has not measured. A trigger rests at
@@ -202,9 +217,7 @@ the half an operator can rearrange would be showing half a pendant.
 **The increments come from this node's own timer**, not from the arrival of a
 `/joy` message: `_tick` runs at `publish_rate` and reads the last axes it was
 given, so a stick held still off centre keeps producing increments even though
-nothing new is arriving. That is also why `dt` is `1 / publish_rate` and not a
-measured interval — the two are the same by construction, and the feel does not
-change if the rate does.
+nothing new is arriving.
 
 `joy`, never `joy_linux`: the latter does not reconnect over Bluetooth, so the
 pad dies silently the first time it sleeps. The launch file gives it
@@ -287,9 +300,10 @@ fight over a setting neither of them owns. `space_next` switches between the
 two `SPACES`, cartesian and joints, the two the interface's jog has: joints
 stay because the way out of a straight wrist, where a cartesian turn of the
 tool is refused, is a jog of J5;
-`speed_up`/`speed_down` walk `SPEEDS` — 0.25 · 0.5 · 1.0 · 1.5 · 2.0, starting
-at 1.0 and clamped at both ends — which multiplies the three rates in the
-parameter table. Both publish a fresh `/controller_bindings`, so the screen
+`speed_up`/`speed_down` walk `SPEEDS` — 0.25 · 0.5 · 1 · 2 · 3 · 4, starting
+at 1 and clamped at both ends — which multiplies the three steps in the
+parameter table; the log says the step it gives (`speed x4 (4 mm, 4 degrees
+per step)`). Both publish a fresh `/controller_bindings`, so the screen
 shows the change without being told.
 
 ### Binding something else

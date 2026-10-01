@@ -59,6 +59,7 @@ WHAT IT DOES NOT DO
   not know they exist.
 """
 
+import math
 import os
 import time
 
@@ -111,8 +112,14 @@ SPACES = [
     (JogStep.SPACE_JOINT, "joint"),
 ]
 
-# Multipliers on the stick rates, stepped by `speed_up` and `speed_down`.
-SPEEDS = [0.25, 0.5, 1.0, 1.5, 2.0]
+# Multipliers on the steps, stepped by `speed_up` and `speed_down`. At x4 a
+# full deflection asks for 4 mm, or 4 degrees, per step.
+SPEEDS = [0.25, 0.5, 1.0, 2.0, 3.0, 4.0]
+
+# A minor component of the right stick under this fraction of the major one is
+# the thumb's drift, not a second turn: it is dropped, so a turn pushed roughly
+# along one axis is a turn about that axis alone (see _tick).
+SNAP = 0.35
 
 # Which profile serves which state. JOG and MOVE are absent on purpose: they are
 # folded back into base_mode before the lookup, so the buttons do not change
@@ -182,8 +189,7 @@ class GamepadDriver(Node):
         self.declare_parameter("profiles_file", "")
         # The topic joy_node publishes on; a second pad needs a second one.
         self.declare_parameter("joy_topic", "/joy")
-        # How often the sticks are turned into jog steps. The increment is
-        # rate * dt, so changing this changes smoothness, not speed.
+        # How often the sticks are turned into jog steps.
         self.declare_parameter("publish_rate", 25.0)
         # Stick travel ignored around the centre, as a fraction of full
         # deflection: a stick at rest never reads exactly zero, and without it
@@ -195,13 +201,15 @@ class GamepadDriver(Node):
         # to interrupt someone thinking between moves, short enough that a pad
         # put down is inert by the time anyone else picks it up.
         self.declare_parameter("disarm_timeout", 30.0)
-        # Rates at FULL deflection. A stick is a speed control, not a position
-        # one, so the increment is rate * dt and the feel does not change if the
-        # publish rate does. The GUI's buttons are the other model -- a distance
-        # per press -- and ask input_router for it by name.
-        self.declare_parameter("linear_rate", 0.05)      # [m/s]
-        self.declare_parameter("angular_rate", 0.30)     # [rad/s]
-        self.declare_parameter("joint_rate", 0.30)       # [rad/s]
+        # One step at FULL deflection and x1, scaled by SPEEDS. A STEP, not a
+        # rate: motion_controller makes one step at a time and drops whatever
+        # arrives while it is busy, so how fast the arm goes is how big each
+        # step is and how long the arm takes over it, never how often this
+        # node publishes. A millimetre and a degree, so the same speed reads
+        # the same number in both.
+        self.declare_parameter("linear_step", 0.001)     # [m]
+        self.declare_parameter("angular_step", 1.0)      # [deg]
+        self.declare_parameter("joint_step", 1.0)        # [deg]
         # Seconds a button is deaf after a press: a worn or bouncing contact
         # would otherwise fire an action twice, and a toggle twice is no toggle.
         self.declare_parameter("button_debounce", 0.25)
@@ -219,9 +227,9 @@ class GamepadDriver(Node):
         self._deadzone = g("deadzone").value
         self._arm_button = g("arm_button").value
         self._disarm_after = g("disarm_timeout").value
-        self._lin_rate = g("linear_rate").value
-        self._ang_rate = g("angular_rate").value
-        self._joint_rate = g("joint_rate").value
+        self._lin_step = g("linear_step").value
+        self._ang_step = math.radians(g("angular_step").value)
+        self._joint_step = math.radians(g("joint_step").value)
         self._debounce = g("button_debounce").value
 
         self._profiles_file = self._resolve_profiles(g("profiles_file").value)
@@ -257,6 +265,9 @@ class GamepadDriver(Node):
         # at the same time has its own space and its own step.
         self._space = 0
         self._speed = 2               # index into SPEEDS; 1.0
+        # The clashes being held right now (_clashes), each said once when it
+        # starts and not again until it is let go.
+        self._clashing = set()
         self._state = None
         self._profile_name = "idle"
 
@@ -463,7 +474,10 @@ class GamepadDriver(Node):
 
     def _change_speed(self, step):
         self._speed = min(max(self._speed + step, 0), len(SPEEDS) - 1)
-        self._log(EventLog.LEVEL_INFO, f"speed x{SPEEDS[self._speed]}")
+        s = SPEEDS[self._speed]
+        self._log(EventLog.LEVEL_INFO,
+                  f"speed x{s:g} ({self._lin_step * 1000.0 * s:g} mm, "
+                  f"{math.degrees(self._ang_step) * s:g} degrees per step)")
         self._publish_bindings()
 
     # ------------------------------------------------------------------
@@ -512,33 +526,70 @@ class GamepadDriver(Node):
             return 0.0
         return max(0.0, min(1.0, (1.0 - self._axes[idx]) / 2.0))
 
+    def _pressed(self, name):
+        i = BUTTONS[name]
+        return i < len(self._buttons) and bool(self._buttons[i])
+
+    def _clashes(self, clashes, joint):
+        """Say each clash once, when it starts.
+
+        `clashes` is what is being held against itself right now -- "z" for
+        both triggers, "yaw" for both bumpers -- and `joint` whether the pad
+        is jogging joints, which names the axis differently. Held, it is not
+        said again; let go and pressed again, it is a new gesture and it is.
+        """
+        for c in clashes - self._clashing:
+            controls, axis = {
+                "z":   ("L2 and R2", "J3" if joint else "Z"),
+                "yaw": ("L1 and R1", "J6" if joint else "RZ"),
+            }[c]
+            self._log(EventLog.LEVEL_WARN,
+                      f"{controls} at once ask for +{axis} and -{axis}: "
+                      f"that axis is left out")
+        # "mixed", a turn held with a translation, is kept: it is only known
+        # further on, in the cartesian branch of _tick, which updates it.
+        self._clashing = clashes | (self._clashing & {"mixed"})
+
     def _tick(self):
         if not self._armed or not self._axes:
+            self._clashing = set()
             return
         st = self._state
         if st is None or not st.allow_jog:
+            self._clashing = set()
             return
 
-        dt = 1.0 / self._rate
         scale = SPEEDS[self._speed]
+        joint = SPACES[self._space][0] == JogStep.SPACE_JOINT
 
         # Sticks for the two planes, triggers for the vertical, bumpers for
-        # yaw. Yaw is the odd one out because L1/R1 are buttons on this pad --
-        # there is no third stick -- so it moves at half of a full deflection:
-        # fast enough to be useful, slow enough not to feel like a different
-        # control.
+        # yaw. L1/R1 are buttons on this pad -- there is no third stick -- so
+        # yaw is all or nothing, a full step.
         lx = self._axis(AXIS_LX, invert=True)   # this pad reports LX inverted
         ly = self._axis(AXIS_LY)
         rx = self._axis(AXIS_RX)
         ry = self._axis(AXIS_RY)
-        up = self._trigger(AXIS_L2) - self._trigger(AXIS_R2)
-        yaw = 0.0
-        if BUTTONS["R1"] < len(self._buttons) and self._buttons[BUTTONS["R1"]]:
-            yaw += 0.5
-        if BUTTONS["L1"] < len(self._buttons) and self._buttons[BUTTONS["L1"]]:
-            yaw -= 0.5
+        l2, r2 = self._trigger(AXIS_L2), self._trigger(AXIS_R2)
+        l1, r1 = self._pressed("L1"), self._pressed("R1")
+
+        # TWO CONTROLS PULLING ONE AXIS BOTH WAYS are not a move: they are a
+        # hand that does not know which way it wants, and netting them out
+        # would move the arm by the difference of two pressures nobody is
+        # judging. The axis is left out and the log says why. The sticks
+        # cannot clash -- one stick, one axis, one sign -- so only the paired
+        # controls can: the triggers and the bumpers.
+        clashes = set()
+        up = l2 - r2
+        if l2 > 0.0 and r2 > 0.0:
+            clashes.add("z")
+            up = 0.0
+        yaw = (1.0 if r1 else 0.0) - (1.0 if l1 else 0.0)
+        if l1 and r1:
+            clashes.add("yaw")
+        self._clashes(clashes, joint)
 
         if not any((lx, ly, rx, ry, up, yaw)):
+            self._clashing.discard("mixed")
             return
         self._last_input = time.monotonic()
 
@@ -551,27 +602,40 @@ class GamepadDriver(Node):
         if space == JogStep.SPACE_JOINT:
             # Six joints on the same six controls, in order. Nothing clever:
             # the operator learns one layout and it holds across spaces.
-            r = self._joint_rate * scale * dt
+            r = self._joint_step * scale
             msg.joint_delta = [lx * r, ly * r, up * r, rx * r, ry * r, yaw * r]
         else:
-            lr = self._lin_rate * scale * dt
-            ar = self._ang_rate * scale * dt
-            # THE SAME STEPS THE INTERFACE'S JOG ASKS FOR. A turn goes on ONE
-            # axis at a time, the one pushed furthest, and on its own, with no
-            # translation in the same step: that is a step motion_controller
-            # makes by turning the joint whose axis passes through the tip
-            # (_jog_per_axis), which keeps working with the wrist straight. Two
-            # turns at once, or a turn with a translation, go to the general
-            # IK, which refuses a yaw with the wrist straight and loses its way
-            # near it. A stick is seldom pushed along one axis only, so without
-            # this the pad hit the singularity the interface steps around.
-            # Translations do combine: a diagonal of the left stick is one
-            # straight move, as the corners of the interface's pad are.
+            lr = self._lin_step * scale
+            ar = self._ang_step * scale
+            # TURNS COMBINE, AND SO DO TRANSLATIONS, BUT NOT ONE WITH THE
+            # OTHER. A turn about one axis alone, with no translation, is a
+            # step motion_controller makes by turning the joint whose axis
+            # passes through the tip (_jog_per_axis), which keeps working with
+            # the wrist straight. Anything else goes to the general IK, which
+            # refuses a yaw with the wrist straight and loses its way near it.
+            #
+            # So the right stick SNAPS: a minor component under SNAP of the
+            # major one is the thumb's drift and is dropped, and a turn pushed
+            # roughly along one axis is that turn alone. Pushed clearly
+            # diagonal, it is the two turns at once, as asked; and the bumpers
+            # add yaw on top. A translation held during a turn is left out,
+            # and said once: a turn about a point that moves is not a gesture
+            # anyone judges by eye.
+            if rx and ry:
+                if abs(rx) < SNAP * abs(ry):
+                    rx = 0.0
+                elif abs(ry) < SNAP * abs(rx):
+                    ry = 0.0
             turns = [rx, ry, yaw]
-            if any(turns):
-                k = max(range(3), key=lambda i: abs(turns[i]))
-                turns = [turns[i] if i == k else 0.0 for i in range(3)]
+            mixed = any(turns) and any((lx, ly, up))
+            if mixed:
                 lx = ly = up = 0.0
+                if "mixed" not in self._clashing:
+                    self._log(EventLog.LEVEL_WARN,
+                              "a turn and a translation at once: only the turn "
+                              "is made")
+            self._clashing = (self._clashing | {"mixed"} if mixed
+                              else self._clashing - {"mixed"})
             # The left stick as the interface's pad is laid out: up and down
             # is X, left and right is Y, with +Y to the left, as it is seen
             # from behind the arm looking along +X. lx is positive to the
