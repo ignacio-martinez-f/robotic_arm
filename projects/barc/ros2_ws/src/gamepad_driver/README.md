@@ -189,6 +189,18 @@ and x10 about three to four. The GUI's
 buttons are the other model — one distance per press — and ask `input_router`
 for it by name.
 
+**Letting go of the stick stops the arm at once.** A step is a whole motion,
+from rest to rest, and the arm finishes the one in flight: at x10, letting go a
+quarter of the way into a step left it moving about half a second longer, and
+up to 10 mm or 10 degrees further. So when every control goes back to rest
+after a gesture that sent steps, the pad asks input_router for `stop` — the
+stop button's action, a hold where the arm is that preempts the step — and only
+if the system says JOG, so a stick let go never stops a route or a goal. The
+interface's jog buttons keep whole steps: a press is a distance.
+In the simulator the hold is reached in 50 ms. On the arm, `arm_control` sends
+the firmware a STOP: it brakes along the path on a 300 ms ramp and holds, and
+the next press waits for that to end.
+
 **Yaw is all or nothing**, because `L1`/`R1` are buttons on this pad — there is
 no third stick — so pressed, it is a full step.
 

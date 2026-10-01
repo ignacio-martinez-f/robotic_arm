@@ -268,6 +268,9 @@ class GamepadDriver(Node):
         # The clashes being held right now (_clashes), each said once when it
         # starts and not again until it is let go.
         self._clashing = set()
+        # Whether this gesture has sent a step: letting go of the stick after
+        # one brakes the step in flight (_brake).
+        self._jogging = False
         self._state = None
         self._profile_name = "idle"
 
@@ -438,17 +441,19 @@ class GamepadDriver(Node):
     # ------------------------------------------------------------------
     # Asking, through the door
     # ------------------------------------------------------------------
-    def _ask(self, action: str, argument: str = ""):
+    def _ask(self, action: str, argument: str = "", quiet: bool = False):
         """Send one action to input_router and forget it.
 
         Not awaited: this runs in a joy callback at pad rate, and blocking on a
         round trip would stall the next frame of input. The refusal comes back
         on a callback and goes to the event log, so a button that did nothing
         says why -- which is the whole difference between not awaiting a result
-        and not reading one.
+        and not reading one. `quiet` keeps a refusal off the log, for what
+        the pad asks by itself rather than at a press (_brake).
         """
         if not self._action_cli.service_is_ready():
-            self._log(EventLog.LEVEL_WARN, "input_router is not answering")
+            if not quiet:
+                self._log(EventLog.LEVEL_WARN, "input_router is not answering")
             return
 
         req = TriggerAction.Request()
@@ -457,7 +462,7 @@ class GamepadDriver(Node):
 
         def done(fut):
             res = fut.result()
-            if res is not None and not res.success:
+            if res is not None and not res.success and not quiet:
                 self._log(EventLog.LEVEL_WARN,
                           f"{action} refused: {res.message}" if res.message
                           else f"{action}: refused")
@@ -550,13 +555,42 @@ class GamepadDriver(Node):
         # further on, in the cartesian branch of _tick, which updates it.
         self._clashing = clashes | (self._clashing & {"mixed"})
 
+    def _brake(self):
+        """Letting go of the stick stops the arm NOW, not at the end of a step.
+
+        A step is a whole motion that starts and ends at rest, and the arm
+        finishes the one in flight: measured at x10, letting go a quarter of
+        the way into a step left the arm moving for about half a second and
+        10 mm or 10 degrees further. The interface's buttons keep that -- a
+        press is a distance, and it is made whole -- but a stick is a hand
+        that is holding on, and letting go means stop.
+
+        So the pad asks for `stop`, the same action as the stop button: a hold
+        where the arm is, which preempts the step. Through the door, like any
+        other action, and nothing new on the way. Only if the system says
+        JOG, so a stick let go never stops anything else -- a route or a goal
+        someone else started. Quiet: it is not a press, and a refusal (the
+        estop came first) is no news.
+
+        What the hold costs, by port: in the simulator the controller jumps to
+        it in 50 ms; on the arm, arm_control sends the firmware a STOP, which
+        brakes along the path on a 300 ms ramp and then holds.
+        """
+        self._jogging = False
+        st = self._state
+        if st is not None and st.mode == SystemState.MODE_JOG:
+            self._ask("stop", quiet=True)
+
     def _tick(self):
         if not self._armed or not self._axes:
             self._clashing = set()
+            if self._jogging:
+                self._brake()       # disarmed with the stick still pushed
             return
         st = self._state
         if st is None or not st.allow_jog:
             self._clashing = set()
+            self._jogging = False
             return
 
         scale = SPEEDS[self._speed]
@@ -590,6 +624,8 @@ class GamepadDriver(Node):
 
         if not any((lx, ly, rx, ry, up, yaw)):
             self._clashing.discard("mixed")
+            if self._jogging:
+                self._brake()
             return
         self._last_input = time.monotonic()
 
@@ -648,6 +684,7 @@ class GamepadDriver(Node):
             msg.angular.z = turns[2] * ar
 
         self._jog_pub.publish(msg)
+        self._jogging = True
 
     # ------------------------------------------------------------------
     # What the pad does right now
