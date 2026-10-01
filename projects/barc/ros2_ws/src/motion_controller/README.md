@@ -86,7 +86,10 @@ status went quiet — where through `move_group` it would arrive as a bare
 | `default_velocity_scaling` | 0.2 | See below: blending, not caution, sets this. |
 | `default_acceleration_scaling` | 0.2 | |
 | `jog_max_joint_speed` | 0.5 | rad/s. With the next one, decides how long a jog takes. |
-| `jog_max_joint_accel` | 1.0 | rad/s². Deliberately below the design profile: a jog happens with somebody standing next to the arm. |
+| `jog_max_joint_accel` | 1.5 | rad/s². Per joint, capped at `jog_accel_fraction` of that joint's limit in `joint_limits.yaml`: a jog happens with somebody standing next to the arm, and never reaches, nor equals, the limits studied for it. J2 and J3 (limit 1.0) jog at 0.9; the rest (2.0 and up) at 1.5. |
+| `jog_accel_fraction` | 0.9 | Of each joint's studied acceleration limit. |
+| `jog_accel_fallback` | 0.5 | rad/s². For a joint the limits file does not limit, or with no file. |
+| `joint_limits_file` | `""` | Empty is `arm_moveit_config/config/joint_limits.yaml`. |
 | `jog_min_duration` | 0.005 | A floor for VALIDITY, not for shaping: one controller tick. |
 | `planning_attempts` | 5 | |
 | `jog_idle_timeout` | 0.3 | Quiet time before the JOG state is dropped. Also what tells a stick held against the same refusal from a new press. See below. |

@@ -85,12 +85,16 @@ WHAT IT DOES NOT DO
 """
 
 import math
+import os
 import re
 import threading
 import time
 from xml.etree import ElementTree
 
 import numpy as np
+import yaml
+from ament_index_python.packages import (PackageNotFoundError,
+                                         get_package_share_directory)
 
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
@@ -215,7 +219,17 @@ class MotionController(Node):
         # happens with a person standing next to the arm. A goal or a route runs
         # against the design profile in joint_limits.yaml; this does not.
         self.declare_parameter("jog_max_joint_speed", 0.5)    # [rad/s]
-        self.declare_parameter("jog_max_joint_accel", 1.0)    # [rad/s^2]
+        # The acceleration is PER JOINT: this, or jog_accel_fraction of that
+        # joint's limit in joint_limits.yaml, whichever is lower. The limits
+        # there are the ones studied for the arm, and a jog never reaches
+        # them, not even equals them: J2 and J3, limited to 1.0, jog at 0.9;
+        # the wrist and the base, limited to 2.0 or more, at 1.5. Without the
+        # file, every joint gets jog_accel_fallback, below every limit in it.
+        self.declare_parameter("jog_max_joint_accel", 1.5)    # [rad/s^2]
+        self.declare_parameter("jog_accel_fraction", 0.9)
+        self.declare_parameter("jog_accel_fallback", 0.5)     # [rad/s^2]
+        # Where the studied limits are; empty is arm_moveit_config's own.
+        self.declare_parameter("joint_limits_file", "")
         # A floor for VALIDITY, not for shaping: a trajectory point at time zero
         # is an instantaneous jump, and the controller cannot act between its
         # own update ticks anyway. One tick at 200 Hz.
@@ -318,6 +332,9 @@ class MotionController(Node):
         self._def_acc = g("default_acceleration_scaling").value
         self._jog_v = g("jog_max_joint_speed").value
         self._jog_a = g("jog_max_joint_accel").value
+        self._jog_a_fraction = g("jog_accel_fraction").value
+        self._jog_a_fallback = g("jog_accel_fallback").value
+        self._limits_file = g("joint_limits_file").value
         self._jog_min_dt = g("jog_min_duration").value
         self._jog_linger = g("jog_idle_timeout").value
         self._jog_axis_cos = math.cos(math.radians(g("jog_axis_tol_deg").value))
@@ -2187,8 +2204,7 @@ class MotionController(Node):
                     self._jog_notice_t = now
                     self._log(EventLog.LEVEL_WARN, self._jog_notice)
             cur = self._current_positions() or targets
-            reach = max((abs(t - c) for t, c in zip(targets, cur)), default=0.0)
-            dt = self._jog_duration(reach)
+            dt = self._jog_duration([abs(t - c) for t, c in zip(targets, cur)])
 
             traj = JointTrajectory()
             traj.joint_names = list(self._joint_names)
@@ -2250,12 +2266,17 @@ class MotionController(Node):
             self._jog_deadline = time.monotonic() + self._jog_linger
             self._jog_busy = False
 
-    def _jog_duration(self, reach):
-        """How long the furthest joint needs, given the speed and acceleration.
+    def _jog_duration(self, reaches):
+        """How long the slowest joint needs, given the speed and acceleration.
 
-        The shortest time that honours BOTH bounds, starting and ending at rest.
-        Short moves never reach the speed limit and are ruled by acceleration
-        alone; long ones cruise:
+        `reaches` [rad] is how far each joint goes, in the order of
+        joint_names. Each joint has its own acceleration (_jog_accels); the
+        step takes the longest of their times, so no joint is asked for more
+        than its own.
+
+        For one joint, the shortest time that honours BOTH bounds, starting
+        and ending at rest. Short moves never reach the speed limit and are
+        ruled by acceleration alone; long ones cruise:
 
             d <= v^2/a     triangular    t = 2*sqrt(d/a)
             otherwise      trapezoidal   t = d/v + v/a
@@ -2267,12 +2288,53 @@ class MotionController(Node):
         can only meet by exceeding the limits, which is exactly what a fixed
         duration does.
         """
-        v, a = max(self._jog_v, 1e-6), max(self._jog_a, 1e-6)
-        if reach <= v * v / a:
-            t = 2.0 * math.sqrt(reach / a)
-        else:
-            t = reach / v + v / a
-        return max(t, self._jog_min_dt)
+        v = max(self._jog_v, 1e-6)
+        worst = 0.0
+        for reach, a in zip(reaches, self._jog_accels()):
+            a = max(a, 1e-6)
+            if reach <= v * v / a:
+                t = 2.0 * math.sqrt(reach / a)
+            else:
+                t = reach / v + v / a
+            worst = max(worst, t)
+        return max(worst, self._jog_min_dt)
+
+    def _jog_accels(self):
+        """The jog acceleration of each joint [rad/s^2], in joint_names order.
+
+        Read once, the first time a jog needs it: jog_max_joint_accel, capped
+        at jog_accel_fraction of the joint's studied limit (joint_limits.yaml).
+        A joint the file does not limit, or no file at all, gets
+        jog_accel_fallback: a jog never runs on a limit nobody wrote down.
+        """
+        if getattr(self, "_jog_a_joint", None) is not None:
+            return self._jog_a_joint
+        limits = {}
+        path = self._limits_file
+        try:
+            if not path:
+                path = os.path.join(get_package_share_directory("arm_moveit_config"),
+                                    "config", "joint_limits.yaml")
+            with open(path, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            for name, lim in (data.get("joint_limits") or {}).items():
+                if lim.get("has_acceleration_limits") and lim.get("max_acceleration"):
+                    limits[name] = float(lim["max_acceleration"])
+        except (OSError, PackageNotFoundError, yaml.YAMLError, AttributeError) as exc:
+            self._log(EventLog.LEVEL_WARN,
+                      f"no joint limits for the jog ({exc}); every joint jogs at "
+                      f"{self._jog_a_fallback} rad/s^2")
+        accels = []
+        for name in self._joint_names:
+            if name in limits:
+                accels.append(min(self._jog_a, self._jog_a_fraction * limits[name]))
+            else:
+                accels.append(min(self._jog_a, self._jog_a_fallback))
+        self.get_logger().info(
+            "jog acceleration per joint: " + ", ".join(
+                f"{n} {a:.2f}" for n, a in zip(self._joint_names, accels)))
+        self._jog_a_joint = accels
+        return accels
 
     def _jog_targets(self, msg: JogStep):
         """Joint values for one increment, resolved in the requested frame.
