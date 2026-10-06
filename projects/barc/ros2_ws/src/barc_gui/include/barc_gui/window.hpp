@@ -247,7 +247,8 @@ private:
   void showAbout();
   /// Help > Shortcuts: the keys and the window's own commands.
   void showShortcuts();
-  /// Help > Pad map: shows the map, which lives from the start (pad_map_).
+  /// Help > Pad map: shows or hides the map, which lives from the start
+  /// (pad_map_), in the top right corner of the 3D view.
   void showPadMap();
   /// Opens a folder or a file with the desktop's own program. A desktop
   /// matter, not an arm one: it does not go through the door.

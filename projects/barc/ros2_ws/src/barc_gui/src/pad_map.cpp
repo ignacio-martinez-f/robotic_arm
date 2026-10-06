@@ -4,10 +4,13 @@
 #include <cmath>
 
 #include <QDateTime>
+#include <QEvent>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "barc_gui/texts.hpp"
@@ -19,12 +22,18 @@ namespace
 {
 
 // The drawing is laid out on a fixed canvas and scaled to the widget: the
-// left column of labels, the pad in the middle, the right column.
-constexpr double kWidth = 1300.0;
-constexpr double kHeight = 560.0;
-constexpr double kLeftColumn = 310.0;     // left labels end here
-constexpr double kRightColumn = 990.0;    // right labels start here
-constexpr double kFont = 15.0;
+// left column of labels, the pad in the middle, the right column. The pad is
+// small and the words large on purpose: the box is read from where the arm
+// is being watched, and what matters in it is what each control does.
+constexpr double kWidth = 1034.0;
+// The left column is the wider one: the longest label, the emergency stop,
+// is on that side. Everything below is laid out from this offset.
+constexpr double kShift = 34.0;
+constexpr double kHeight = 372.0;
+constexpr double kLeftColumn = 246.0;     // left labels end here
+constexpr double kRightColumn = 754.0;    // right labels start here
+constexpr double kFont = 23.0;            // the labels
+constexpr double kNameFont = 14.0;        // what is written on a control
 
 const QColor kAccent(0x2b, 0x6c, 0xb0);
 const QColor kStop(0xa4, 0x16, 0x1a);
@@ -54,36 +63,29 @@ struct Spot
   int button;
 };
 
-// The glap.play p/1 seen from the front, triggers drawn above the body.
+// An Xbox pad seen from the front, triggers drawn above the body: the left
+// stick above the d-pad, the right stick below the four buttons, Y on top
+// and A at the bottom.
 const Spot kSpots[] = {
-  {"L2", "L2", Shape::Trigger, 360, 20, 160, 36, -1, 38, 8},
-  {"L1", "L1", Shape::Bumper, 360, 66, 160, 30, -1, 81, 6},
-  {"R2", "R2", Shape::Trigger, 780, 20, 160, 36, +1, 38, 9},
-  {"R1", "R1", Shape::Bumper, 780, 66, 160, 30, +1, 81, 7},
-  {"SELECT", "−", Shape::Small, 575, 165, 13, 13, -1, 135, 10},
-  {"PLAY", "+", Shape::Small, 725, 165, 13, 13, +1, 130, 11},
-  {"HOME", "⌂", Shape::Round, 690, 235, 15, 15, +1, 305, 15},
-  {"CAPTURE", "", Shape::Square, 610, 235, 11, 11, 0, 0, -1},
-  {"STICK_L", "L", Shape::Stick, 440, 200, 50, 50, -1, 200, 13},
-  {"STICK_R", "R", Shape::Stick, 775, 330, 50, 50, +1, 345, 14},
-  {"PAD_UP", "↑", Shape::Arrow, 535, 302, 14, 14, -1, 280, -1},
-  {"PAD_LEFT", "←", Shape::Arrow, 507, 330, 14, 14, -1, 312, -1},
-  {"PAD_RIGHT", "→", Shape::Arrow, 563, 330, 14, 14, -1, 344, -1},
-  {"PAD_DOWN", "↓", Shape::Arrow, 535, 358, 14, 14, -1, 376, -1},
-  {"X", "X", Shape::Round, 870, 160, 19, 19, +1, 165, 3},
-  {"Y", "Y", Shape::Round, 830, 200, 19, 19, +1, 200, 4},
-  {"A", "A", Shape::Round, 910, 200, 19, 19, +1, 235, 0},
-  {"B", "B", Shape::Round, 870, 240, 19, 19, +1, 270, 1},
+  {"L2", "L2", Shape::Trigger, 290, 14, 110, 30, -1, 29, 8},
+  {"L1", "L1", Shape::Bumper, 290, 50, 110, 24, -1, 62, 6},
+  {"R2", "R2", Shape::Trigger, 600, 14, 110, 30, +1, 29, 9},
+  {"R1", "R1", Shape::Bumper, 600, 50, 110, 24, +1, 62, 7},
+  {"SELECT", "−", Shape::Small, 452, 160, 11, 11, -1, 104, 10},
+  {"PLAY", "+", Shape::Small, 548, 160, 11, 11, +1, 132, 11},
+  {"HOME", "⌂", Shape::Round, 500, 122, 13, 13, +1, 98, 15},
+  {"CAPTURE", "", Shape::Square, 500, 196, 9, 9, 0, 0, -1},
+  {"STICK_L", "L", Shape::Stick, 345, 160, 36, 36, -1, 160, 13},
+  {"STICK_R", "R", Shape::Stick, 590, 252, 36, 36, +1, 332, 14},
+  {"PAD_UP", "↑", Shape::Arrow, 410, 228, 11, 11, -1, 216, -1},
+  {"PAD_LEFT", "←", Shape::Arrow, 387, 251, 11, 11, -1, 250, -1},
+  {"PAD_RIGHT", "→", Shape::Arrow, 433, 251, 11, 11, -1, 284, -1},
+  {"PAD_DOWN", "↓", Shape::Arrow, 410, 274, 11, 11, -1, 318, -1},
+  {"Y", "Y", Shape::Round, 655, 126, 15, 15, +1, 166, 4},
+  {"B", "B", Shape::Round, 689, 160, 15, 15, +1, 200, 1},
+  {"X", "X", Shape::Round, 621, 160, 15, 15, +1, 234, 3},
+  {"A", "A", Shape::Round, 655, 194, 15, 15, +1, 268, 0},
 };
-
-/// Where a label's leader line meets the control: its near edge.
-QPointF anchor(const Spot & s)
-{
-  if (s.shape == Shape::Trigger || s.shape == Shape::Bumper) {
-    return QPointF(s.side < 0 ? s.x : s.x + s.w, s.y + s.h / 2.0);
-  }
-  return QPointF(s.x + s.side * s.w, s.y);
-}
 
 }  // namespace
 
@@ -94,8 +96,8 @@ PadCanvas::PadCanvas(QWidget * parent)
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
-QSize PadCanvas::sizeHint() const {return QSize(980, 420);}
-QSize PadCanvas::minimumSizeHint() const {return QSize(650, 280);}
+QSize PadCanvas::sizeHint() const {return QSize(700, 260);}
+QSize PadCanvas::minimumSizeHint() const {return QSize(400, 150);}
 
 const PadBinding * PadCanvas::binding(const QString & control) const
 {
@@ -186,19 +188,22 @@ void PadCanvas::paintEvent(QPaintEvent *)
   const double s = std::min(width() / kWidth, height() / kHeight);
   p.translate((width() - kWidth * s) / 2.0, (height() - kHeight * s) / 2.0);
   p.scale(s, s);
+  p.translate(kShift, 0.0);
 
   QFont font = p.font();
   font.setPixelSize(static_cast<int>(kFont));
-  p.setFont(font);
+  QFont small = font;
+  small.setPixelSize(static_cast<int>(kNameFont));
+  p.setFont(small);
   const QColor text = palette().color(QPalette::WindowText);
 
   // ---- the body: a rounded slab with two grips.
   // One outline: united, not three shapes drawn over each other.
   QPainterPath slab;
-  slab.addRoundedRect(QRectF(330, 110, 640, 290), 70, 70);
+  slab.addRoundedRect(QRectF(262, 86, 476, 214), 60, 60);
   QPainterPath grips;
-  grips.addEllipse(QPointF(420, 420), 95, 100);
-  grips.addEllipse(QPointF(880, 420), 95, 100);
+  grips.addEllipse(QPointF(322, 300), 62, 66);
+  grips.addEllipse(QPointF(678, 300), 62, 66);
   const QPainterPath body = slab.united(grips);
   p.setPen(QPen(kBodyLine, 2));
   p.setBrush(kBodyFill);
@@ -206,8 +211,24 @@ void PadCanvas::paintEvent(QPaintEvent *)
   // The d-pad's cross, under its four arms.
   p.setPen(Qt::NoPen);
   p.setBrush(kIdleFill.darker(105));
-  p.drawRoundedRect(QRectF(521, 288, 28, 84), 4, 4);
-  p.drawRoundedRect(QRectF(493, 316, 84, 28), 4, 4);
+  p.drawRoundedRect(QRectF(399, 217, 22, 68), 4, 4);
+  p.drawRoundedRect(QRectF(376, 240, 68, 22), 4, 4);
+
+  // THE LEADERS FIRST, under the controls: a line from a label to a control
+  // in the middle of the pad has to pass others on its way, and drawn on
+  // top it would strike them through.
+  for (const auto & spot : kSpots) {
+    if (spot.side == 0 || textFor(QString::fromLatin1(spot.control)).isEmpty()) {
+      continue;
+    }
+    const double lx = spot.side < 0 ? kLeftColumn : kRightColumn;
+    p.setPen(QPen(live_ ? kBodyLine : kGrey.lighter(120), 1.0));
+    p.drawLine(QPointF(lx + spot.side * -5.0, spot.label_y), QPointF(spot.x +
+      ((spot.shape == Shape::Trigger || spot.shape == Shape::Bumper) ?
+      (spot.side < 0 ? 0.0 : spot.w) : 0.0),
+      spot.y + ((spot.shape == Shape::Trigger || spot.shape == Shape::Bumper) ?
+      spot.h / 2.0 : 0.0)));
+  }
 
   const float pad_x = axis(kAxisPadX);
   const float pad_y = axis(kAxisPadY);
@@ -249,11 +270,11 @@ void PadCanvas::paintEvent(QPaintEvent *)
       case Shape::Bumper: {
           const QRectF r(spot.x, spot.y, spot.w, spot.h);
           p.setBrush(fill);
-          p.drawRoundedRect(r, 10, 10);
+          p.drawRoundedRect(r, 8, 8);
           if (amount > 0.0) {
             p.setPen(Qt::NoPen);
             p.setBrush(lit);
-            p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * amount, r.height()), 10, 10);
+            p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * amount, r.height()), 8, 8);
           }
           p.setPen(amount > 0.5 ? Qt::white : (active ? text : kGrey));
           p.drawText(r, Qt::AlignCenter, QString::fromLatin1(spot.name));
@@ -265,12 +286,12 @@ void PadCanvas::paintEvent(QPaintEvent *)
           // The knob where the stick is: joy reads left and up positive.
           const int ax = control == QLatin1String("STICK_L") ? kAxisLX : kAxisRX;
           const int ay = control == QLatin1String("STICK_L") ? kAxisLY : kAxisRY;
-          const QPointF knob(spot.x - axis(ax) * 26.0, spot.y - axis(ay) * 26.0);
+          const QPointF knob(spot.x - axis(ax) * 18.0, spot.y - axis(ay) * 18.0);
           p.setBrush(amount > 0.0 ? lit : (active ? kAccent.lighter(170) : kIdleFill.darker(110)));
           p.setPen(QPen(line, 1.5));
-          p.drawEllipse(knob, 20, 20);
+          p.drawEllipse(knob, 16, 16);
           p.setPen(amount > 0.0 ? Qt::white : (active ? text : kGrey));
-          p.drawText(QRectF(knob.x() - 20, knob.y() - 20, 40, 40), Qt::AlignCenter,
+          p.drawText(QRectF(knob.x() - 16, knob.y() - 16, 32, 32), Qt::AlignCenter,
             QString::fromLatin1(spot.name));
           break;
         }
@@ -300,20 +321,20 @@ void PadCanvas::paintEvent(QPaintEvent *)
         }
     }
 
-    if (spot.side == 0) {
+    // A LABEL ONLY FOR WHAT DOES SOMETHING NOW. A control with no function
+    // in this profile is drawn grey and says nothing: a column of dashes is
+    // noise around the few lines that matter.
+    if (spot.side == 0 || what.isEmpty()) {
       continue;
     }
     // ---- the label, in its column, with a leader to the control.
     const double lx = spot.side < 0 ? kLeftColumn : kRightColumn;
-    const QPointF from(lx + spot.side * -5.0, spot.label_y);
-    p.setPen(QPen(active ? kBodyLine : kGrey.lighter(120), 1.0));
-    p.drawLine(from, anchor(spot));
 
     QString name = QString::fromUtf8(spot.name);
     if (spot.shape == Shape::Stick) {
       name = control == QLatin1String("STICK_L") ? QStringLiteral("L") : QStringLiteral("R");
     }
-    QString words = what.isEmpty() ? QStringLiteral("—") : what;
+    QString words = what;
     // A stick's click, if it is bound to something.
     if (spot.shape == Shape::Stick) {
       const PadBinding * click = binding(control == QLatin1String("STICK_L") ?
@@ -335,26 +356,44 @@ void PadCanvas::paintEvent(QPaintEvent *)
     p.drawText(QPointF(x, y), name);
     p.setFont(font);
     p.drawText(QPointF(x + name_w, y), words);
+    p.setFont(small);
   }
 }
 
 // ---------------------------------------------------------------- window
 PadMap::PadMap(QWidget * parent)
-: QDialog(parent)
+: QFrame(parent, Qt::Tool | Qt::FramelessWindowHint)
 {
-  setModal(false);
+  // It shows without taking the keyboard: P, Space and M of the main window
+  // keep working with the map open.
+  setAttribute(Qt::WA_ShowWithoutActivating);
+  setFocusPolicy(Qt::NoFocus);
+  setFrameShape(QFrame::Box);
+  setLineWidth(1);
+  setAutoFillBackground(true);
+
   header_ = new QLabel(this);
   header_->setTextFormat(Qt::RichText);
   header_->setWordWrap(true);
+  header_->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
+  auto * close = new QToolButton(this);
+  close->setText(QStringLiteral("×"));
+  close->setAutoRaise(true);
+  close->setFocusPolicy(Qt::NoFocus);
+  connect(close, &QToolButton::clicked, this, [this]() {hide(); emit closed();});
   canvas_ = new PadCanvas(this);
-  note_ = new QLabel(this);
-  note_->setWordWrap(true);
-  note_->setStyleSheet(QStringLiteral("color: #666;"));
 
+  auto * top = new QHBoxLayout();
+  // As wide as the close button, on the other side: the header is centred
+  // on the box and not on what the button leaves.
+  top->addSpacing(close->sizeHint().width());
+  top->addWidget(header_, 1);
+  top->addWidget(close, 0, Qt::AlignTop);
   auto * layout = new QVBoxLayout(this);
-  layout->addWidget(header_);
+  layout->setContentsMargins(8, 6, 8, 6);
+  layout->setSpacing(4);
+  layout->addLayout(top);
   layout->addWidget(canvas_, 1);
-  layout->addWidget(note_);
 
   // The countdown and the pad going away are seen without a message: twice
   // a second is enough for a number of seconds.
@@ -363,16 +402,59 @@ PadMap::PadMap(QWidget * parent)
   timer_->start(500);
 
   axis_live_ = QVector<bool>(8, false);
-  resize(1000, 520);
   retranslate();
 }
 
 void PadMap::retranslate()
 {
   setWindowTitle(T("padmap_title"));
-  note_->setText(T("padmap_note"));
   refresh();
   canvas_->update();
+}
+
+void PadMap::anchorTo(QWidget * view)
+{
+  view_ = view;
+  // The view moves with its window and is resized with it and with the
+  // splitter beside it: the box follows all three.
+  view_->installEventFilter(this);
+  view_->window()->installEventFilter(this);
+  place();
+}
+
+bool PadMap::eventFilter(QObject * watched, QEvent * event)
+{
+  const auto type = event->type();
+  if (type == QEvent::Move || type == QEvent::Resize || type == QEvent::Show ||
+    type == QEvent::WindowStateChange)
+  {
+    place();
+  }
+  return QFrame::eventFilter(watched, event);
+}
+
+void PadMap::showEvent(QShowEvent * event)
+{
+  QFrame::showEvent(event);
+  place();
+}
+
+void PadMap::place()
+{
+  if (view_ == nullptr || !view_->isVisible()) {
+    return;
+  }
+  // Six tenths of the view, between a width where the words can still be
+  // read and one that does not hide the arm.
+  const int margin = 8;
+  const int width = std::clamp(view_->width() * 6 / 10, 560, 860);
+  const auto m = layout()->contentsMargins();
+  const int inner = width - m.left() - m.right() - 2 * frameWidth();
+  canvas_->setFixedSize(inner, static_cast<int>(inner * kHeight / kWidth));
+  setFixedWidth(width);
+  adjustSize();
+  const QPoint corner = view_->mapToGlobal(QPoint(view_->width(), 0));
+  move(corner.x() - width - margin, corner.y() + margin);
 }
 
 void PadMap::setPad(barc_gui::PadState pad)
@@ -440,6 +522,7 @@ void PadMap::refresh()
       parts << T("padmap_waiting");
     }
     header_->setText(parts.join(QStringLiteral("<br>")));
+    adjustSize();
     return;
   }
 
@@ -459,6 +542,7 @@ void PadMap::refresh()
   state << (pad_.space == 1 ? T("padmap_space_joint") : T("padmap_space_cart"));
   parts << state.join(QStringLiteral(" &nbsp;·&nbsp; "));
   header_->setText(parts.join(QStringLiteral("<br>")));
+  adjustSize();
 }
 
 }  // namespace barc_gui

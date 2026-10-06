@@ -1,5 +1,12 @@
 // Help > Pad map: the pad drawn, with what each control does right now.
 //
+// A BOX IN THE TOP RIGHT CORNER OF THE 3D VIEW
+//   Not a window to place by hand: it opens there, follows the view when
+//   the main window moves or is resized, and takes no focus, so the keys of
+//   the main window keep working with it open. It is a frameless tool window
+//   and not a child widget of the view: the view is a native OpenGL window,
+//   and a widget laid over one is not reliably painted.
+//
 // WHAT IT SHOWS COMES FROM THE PAD, NOT FROM HERE
 //   gamepad_driver publishes on /controller_bindings what each control does
 //   in the active profile -- and the profile follows the system's state --
@@ -19,18 +26,21 @@
 //   reach the system.
 //
 // THE LAYOUT IS THIS PAD'S
-//   The positions in pad_map.cpp (kSpots) are those of the "glap.play p/1",
-//   the pad of BARC, and so are the joy indices (kButtons, kAxis*), which
-//   mirror gamepad_driver's tables. Another pad is another table.
+//   The positions in pad_map.cpp (kSpots) are those of an Xbox pad, which is
+//   how the "glap.play p/1", the pad of BARC, is laid out: left stick above
+//   the d-pad, the right stick below the four buttons, Y on top and A at the
+//   bottom. The joy indices mirror gamepad_driver's tables. Another pad is
+//   another table.
 
 #ifndef BARC_GUI__PAD_MAP_HPP_
 #define BARC_GUI__PAD_MAP_HPP_
 
-#include <QDialog>
+#include <QFrame>
 #include <QWidget>
 
 #include "barc_gui/readings.hpp"
 
+class QEvent;
 class QLabel;
 class QTimer;
 
@@ -72,14 +82,24 @@ private:
   bool live_ {false};
 };
 
-/// The window: a line of state on top, the drawing, a note below.
-class PadMap : public QDialog
+/// The box: a line of state on top, centred, and the drawing.
+class PadMap : public QFrame
 {
   Q_OBJECT
 
 public:
   explicit PadMap(QWidget * parent = nullptr);
   void retranslate();
+  /// The widget whose top right corner the box sits in: the 3D view.
+  void anchorTo(QWidget * view);
+
+signals:
+  /// Closed from its own button: the menu entry unchecks itself.
+  void closed();
+
+protected:
+  bool eventFilter(QObject * watched, QEvent * event) override;
+  void showEvent(QShowEvent * event) override;
 
 public slots:
   void setPad(barc_gui::PadState pad);
@@ -89,9 +109,11 @@ public slots:
 
 private:
   void refresh();
+  /// Sizes the box for the view and puts it in its top right corner.
+  void place();
 
+  QWidget * view_ {nullptr};
   QLabel * header_ {nullptr};
-  QLabel * note_ {nullptr};
   PadCanvas * canvas_ {nullptr};
   QTimer * timer_ {nullptr};
 

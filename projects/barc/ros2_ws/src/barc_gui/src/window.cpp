@@ -212,6 +212,8 @@ Window::Window(Bridge * bridge)
   connect(dialog_, &AlarmDialog::restartRequested, this, &Window::restartLayer);
 
   pad_map_ = new PadMap(this);
+  pad_map_->anchorTo(view_);
+  connect(pad_map_, &PadMap::closed, this, [this]() {a_pad_map_->setChecked(false);});
   connect(bridge_, &Bridge::padChanged, pad_map_, &PadMap::setPad);
   connect(bridge_, &Bridge::padInput, pad_map_, &PadMap::setInput);
   connect(bridge_, &Bridge::nodesChanged, pad_map_, &PadMap::setNodes);
@@ -439,6 +441,7 @@ void Window::buildMenus()
       openUrl(bridge_->docsUrl() + QStringLiteral("/scripts/barc/TERMINAL.md"));
     });
   a_pad_map_ = m_help_->addAction(QString());
+  a_pad_map_->setCheckable(true);
   connect(a_pad_map_, &QAction::triggered, this, &Window::showPadMap);
   a_shortcuts_ = m_help_->addAction(QString());
   connect(a_shortcuts_, &QAction::triggered, this, &Window::showShortcuts);
@@ -1252,9 +1255,13 @@ void Window::showShortcuts()
 
 void Window::showPadMap()
 {
-  pad_map_->show();
-  pad_map_->raise();
-  pad_map_->activateWindow();
+  // A box in the top right corner of the 3D view, on or off from the menu.
+  if (a_pad_map_->isChecked()) {
+    pad_map_->show();
+    pad_map_->raise();
+  } else {
+    pad_map_->hide();
+  }
 }
 
 void Window::openPath(const QString & path)

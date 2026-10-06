@@ -940,7 +940,7 @@ sit beside the Tool tab of the gripper. **Help** explains and never acts: the
 repository's published documentation on GitHub (the BARC guide,
 `projects/barc/README.md`, and terminal use, `scripts/barc/TERMINAL.md`, in the
 branch `main`: the one kept up to date and the one anybody can be sent to),
-opened in the browser), the pad map (below), the shortcuts and the window's `/` commands, and About, which gives
+opened in the browser), the pad map (below; the one entry that shows something in the window instead of explaining in another), the shortcuts and the window's `/` commands, and About, which gives
 the branch and commit and says it is a beta: what whoever reports a problem
 has to say first.
 
@@ -969,10 +969,23 @@ windows on top of each other do not make clear which one is being looked at.
 
 ### Help > Pad map
 
-The pad drawn, with what each control does **now**, in a window that stays
-open beside the main one. It is built with the window and hidden, connected
-from the start: `/controller_bindings` is latched and arrives once, and a map
-built on the first click would wait for the next change to show anything.
+The pad drawn, with what each control does **now**, in a box in the top right
+corner of the 3D view: the entry is checkable, and the box has its own close
+button. It is not a window to place by hand: it opens there, follows the view
+when the main window moves or is resized (six tenths of the view's width,
+between 560 and 860 px), and takes no focus, so P, Space and M keep working
+with it open. It is a frameless tool window and not a widget laid over the
+view, which is a native OpenGL window where an overlay is not reliably
+painted. It is built with the window and hidden, connected from the start:
+`/controller_bindings` is latched and arrives once, and a map built on the
+first click would wait for the next change to show anything.
+
+A line of state on top, centred, and the drawing; no other text. The pad is
+drawn small and the words large: the box is read while watching the arm, and
+what matters in it is what each control does. **Only what does something now
+has a label**; a control with no function in the profile is drawn grey and
+says nothing. The leaders are drawn under the controls, so a line to a
+control in the middle of the pad does not strike through the ones it passes.
 
 - **What it shows comes from the pad.** `gamepad_driver` publishes on
   `/controller_bindings` the active profile, whether it is armed and for how
@@ -992,9 +1005,11 @@ built on the first click would wait for the next change to show anything.
   sticks at full deflection and triggers half pressed that nobody touched.
 - **Without a pad** it says so: the driver off (and how to switch it on), or
   the driver running with no `/joy` for a second and a half (plug the pad in).
-- **The layout is this pad's**, the `glap.play p/1`: the positions (`kSpots`
-  in `pad_map.cpp`) and the joy indices, which mirror `gamepad_driver`'s
-  tables. Another pad is another table.
+- **The layout is an Xbox pad's**, which is how the `glap.play p/1` is laid
+  out: the left stick above the d-pad, the right stick below the four
+  buttons, Y on top and A at the bottom. The positions (`kSpots` in
+  `pad_map.cpp`) and the joy indices mirror `gamepad_driver`'s tables.
+  Another pad is another table.
 
 ## What is missing
 
