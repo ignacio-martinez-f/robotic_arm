@@ -992,12 +992,21 @@ control in the middle of the pad does not strike through the ones it passes.
   long, the speed and the jog space, and what each control does. The profile
   follows the system's state, so the map changes by itself on entering TEACH,
   a route, the stop. A profile rearranged in its YAML file shows as it is.
+- **One thing per label: what the press does now.** A control that toggles
+  says the side it leads to and not the pair -- "Switch to joints" in
+  cartesian, "Arm the pad" while disarmed, "Leave teach" in TEACH, "Rearm"
+  with the stop latched -- so every label changes with the state, and reading
+  it tells what state that is.
 - **What it says is said here**, by action (`pad_act_*` in `texts.cpp`), so it
   follows the interface's language; the label in the message is the fallback
   for an action the map does not know. One literal `T("...")` per key, never
   a key built at run time, so `test_keys` sees them in use. The sticks,
   triggers and bumpers are drawn for the jog space (X/Y/Z/RX/RY/RZ or J1..J6),
   and grey outside the profiles where the sticks jog (idle and teach).
+- **It only watches.** It reads two topics and asks for nothing: it sends no
+  action, publishes nothing and takes no focus, so the pad works the same
+  with the map open or closed. `/joy` is read best effort, so the map can
+  never hold back the topic `gamepad_driver` moves the arm from.
 - **Live.** `/joy` lights up what is pressed: buttons fill, the sticks' knobs
   move, the triggers fill as far as they go. At most every
   `pad_input_period`. An analogue axis counts for nothing until it has been

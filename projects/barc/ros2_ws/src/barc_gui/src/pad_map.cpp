@@ -131,7 +131,11 @@ QString PadCanvas::actionText(const PadBinding & b) const
   if (a == QLatin1String("play")) {
     return p == QLatin1String("auto") ? T("pad_act_resume") : T("pad_act_play");
   }
-  if (a == QLatin1String("space_next")) {return T("pad_act_space");}
+  if (a == QLatin1String("space_next")) {
+    // ONE of the two, the one the press leads to: with both written the
+    // label says the same in either space and tells nothing about now.
+    return pad_.space == 1 ? T("pad_act_to_cart") : T("pad_act_to_joint");
+  }
   if (a == QLatin1String("home")) {return T("pad_act_home");}
   if (a == QLatin1String("speed_up")) {return T("pad_act_speed_up");}
   if (a == QLatin1String("speed_down")) {return T("pad_act_speed_down");}
@@ -154,7 +158,9 @@ QString PadCanvas::textFor(const QString & control) const
   // Reported, not bound: the arming button and the jog controls, whose
   // meaning depends on the space.
   if (b != nullptr && control == QLatin1String("PLAY")) {
-    return T("pad_act_arm");
+    // Like every label here: what the press does NOW, one thing and not
+    // the pair it toggles between.
+    return pad_.armed ? T("pad_act_disarm") : T("pad_act_arm");
   }
   if (control == QLatin1String("STICK_L")) {
     return joint ? QStringLiteral("J1 ←→   J2 ↑↓")

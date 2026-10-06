@@ -218,8 +218,12 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }
       emit padChanged(pad);
     });
+  // BEST EFFORT, on purpose. The map only watches: a reliable reader that
+  // fell behind could hold joy_node back, and gamepad_driver reads the same
+  // topic to move the arm. A best-effort one can only lose a sample of its
+  // own, which here is a frame of a drawing.
   sub_joy_ = node_->create_subscription<sensor_msgs::msg::Joy>(
-    node_->get_parameter("joy_topic").as_string(), 10,
+    node_->get_parameter("joy_topic").as_string(), rclcpp::SensorDataQoS(),
     [this](sensor_msgs::msg::Joy::ConstSharedPtr msg) {
       const double t = now();
       if (pad_input_sent_ >= 0.0 && t - pad_input_sent_ < pad_input_period_) {
