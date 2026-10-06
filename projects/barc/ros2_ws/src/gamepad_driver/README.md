@@ -63,6 +63,7 @@ why each peripheral gets its own name in `jog_sources`.
 | Name | Default | Notes |
 |------|---------|-------|
 | `profiles_file` | empty → the external tree | See the next section for the whole order. |
+| `state_file` | empty → nothing kept | Where the speed and the jog space are kept between starts of the driver. See "The settings outlive the driver, not the session". |
 | `joy_topic` | `/joy` | |
 | `publish_rate` | 25.0 | Hz the jog is emitted at. |
 | `deadzone` | 0.15 | Rescaled, so usable travel still spans 0..1. |
@@ -320,6 +321,25 @@ at 1 and clamped at both ends — which multiplies the three steps in the
 parameter table; the log says the step it gives (`speed x4 (4 mm, 4 degrees
 per step)`). Both publish a fresh `/controller_bindings`, so the screen
 shows the change without being told.
+
+### The settings outlive the driver, not the session
+
+The speed and the jog space are the pad's own, and they live in the driver:
+switched off and on again -- from Utilities, from the terminal, by the pad map
+-- it used to come back at x1 and cartesian, in the middle of a job done at
+another speed. With `state_file` it writes both on every change and reads
+them when it starts, and says so in the log (`pad settings restored: speed
+x4, jog joint`).
+
+**The memory is the session's.** BARC's scripts name the file
+(`PAD_STATE`, `/tmp/barc_pad_state.json`, in `nodes_common.sh`) and delete it
+wherever a session begins or ends: `stop.sh`, `restart_app.sh` (Restart the
+layer) and `launch_barc.sh` when it starts a system that was not up. So
+restarting the whole network of nodes starts from the defaults, and only the
+pad switched off and on by itself comes back as it was. A file that cannot
+be read, or that names a speed or a space this driver does not have, is
+ignored whole. Without the parameter -- a driver run by hand, a probe --
+nothing is kept.
 
 ### Binding something else
 

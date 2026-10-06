@@ -342,6 +342,12 @@ trap close_all INT TERM HUP
 warn_duplicates
 echo ""
 
+# A system that was not up is a new session: whatever the pad of an earlier
+# one left -- a session that died without stop.sh -- is not this one's
+# (PAD_STATE, nodes_common.sh). With mode_manager already up the session is
+# the one running, and its file is left alone.
+is_up mode_manager || rm -f "$PAD_STATE"
+
 # Order: whoever publishes the state first, whoever reads it after.
 start_and_count mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
 

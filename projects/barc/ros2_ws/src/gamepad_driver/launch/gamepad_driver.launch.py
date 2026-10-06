@@ -19,6 +19,7 @@ from launch_ros.actions import Node
 def generate_launch_description():
     joy = LaunchConfiguration("joy")
     profiles = LaunchConfiguration("profiles_file")
+    state = LaunchConfiguration("state_file")
 
     return LaunchDescription([
         DeclareLaunchArgument("joy", default_value="true",
@@ -26,6 +27,9 @@ def generate_launch_description():
         DeclareLaunchArgument("profiles_file", default_value="",
                               description="pad profiles file; empty: "
                                           "ARM_CONTROLLER_PROFILES, then the external tree"),
+        DeclareLaunchArgument("state_file", default_value="",
+                              description="where the speed and the jog space are "
+                                          "kept between starts; empty: not kept"),
         Node(
             package="joy", executable="joy_node", name="joy_node",
             condition=IfCondition(joy),
@@ -34,6 +38,6 @@ def generate_launch_description():
         Node(
             package="gamepad_driver", executable="gamepad_driver",
             name="gamepad_driver",
-            parameters=[{"profiles_file": profiles}],
+            parameters=[{"profiles_file": profiles, "state_file": state}],
         ),
     ])

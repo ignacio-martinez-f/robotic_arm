@@ -980,7 +980,7 @@ painted. It is built with the window and hidden, connected from the start:
 `/controller_bindings` is latched and arrives once, and a map built on the
 first click would wait for the next change to show anything.
 
-The box's background is 80 % opaque (`kBoxOpacity`), so the arm behind it
+The box's background is 60 % opaque (`kBoxOpacity`), so the arm behind it
 can still be made out; the words and the drawing are fully opaque.
 
 **Opening it switches the pad on**, if it is off, as Utilities > Pad does: a

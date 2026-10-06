@@ -59,6 +59,7 @@ WHAT IT DOES NOT DO
   not know they exist.
 """
 
+import json
 import math
 import os
 import time
@@ -187,6 +188,13 @@ class GamepadDriver(Node):
         # ARM_CONTROLLER_PROFILES and then to the external tree, so rearranging
         # the buttons is editing a file outside git, not the package.
         self.declare_parameter("profiles_file", "")
+        # Where the speed and the jog space are kept, so a driver switched off
+        # and on again comes back as it was left. Empty: nothing is kept, and
+        # every start is x1 and cartesian -- a driver run by hand, a test.
+        # WHOSE MEMORY IT IS: the session's, not the pad's. The launcher
+        # names the file and the scripts that start, stop and restart BARC
+        # delete it, so a new session starts from the defaults.
+        self.declare_parameter("state_file", "")
         # The topic joy_node publishes on; a second pad needs a second one.
         self.declare_parameter("joy_topic", "/joy")
         # How often the sticks are turned into jog steps.
@@ -281,6 +289,8 @@ class GamepadDriver(Node):
         self._bind_pub = self.create_publisher(ControllerBindings,
                                                "/controller_bindings", LATCHED)
         self._log = EventLogger(self).log
+        self._state_file = g("state_file").value
+        self._restore_settings()
 
         self.create_subscription(Joy, self._joy_topic, self._on_joy, 10,
                                  callback_group=cb)
@@ -472,9 +482,46 @@ class GamepadDriver(Node):
     # ------------------------------------------------------------------
     # The pad's own settings
     # ------------------------------------------------------------------
+    def _restore_settings(self):
+        """Take the speed and the space the last driver of this session left.
+
+        A file that is not there is a new session; one that cannot be read,
+        or that names a speed or a space this driver does not have, is
+        ignored whole and said once: half a setting restored is a pad that
+        does something nobody chose.
+        """
+        if not self._state_file or not os.path.exists(self._state_file):
+            return
+        try:
+            with open(self._state_file, encoding="utf-8") as f:
+                data = json.load(f)
+            speed = SPEEDS.index(float(data["speed"]))
+            space = [name for _, name in SPACES].index(data["space"])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self._log(EventLog.LEVEL_WARN,
+                      f"pad settings not restored ({exc}); starting at x1, cartesian")
+            return
+        self._speed, self._space = speed, space
+        self._log(EventLog.LEVEL_INFO,
+                  f"pad settings restored: speed x{SPEEDS[speed]:g}, "
+                  f"jog {SPACES[space][1]}")
+
+    def _save_settings(self):
+        """Write the speed and the space for the next driver of this session."""
+        if not self._state_file:
+            return
+        try:
+            with open(self._state_file, "w", encoding="utf-8") as f:
+                json.dump({"speed": SPEEDS[self._speed],
+                           "space": SPACES[self._space][1]}, f)
+        except OSError as exc:
+            self.get_logger().warning(f"could not save the pad settings: {exc}",
+                                      throttle_duration_sec=30.0)
+
     def _cycle_space(self):
         self._space = (self._space + 1) % len(SPACES)
         self._log(EventLog.LEVEL_INFO, f"jog {SPACES[self._space][1]}")
+        self._save_settings()
         self._publish_bindings()
 
     def _change_speed(self, step):
@@ -483,6 +530,7 @@ class GamepadDriver(Node):
         self._log(EventLog.LEVEL_INFO,
                   f"speed x{s:g} ({self._lin_step * 1000.0 * s:g} mm, "
                   f"{math.degrees(self._ang_step) * s:g} degrees per step)")
+        self._save_settings()
         self._publish_bindings()
 
     # ------------------------------------------------------------------

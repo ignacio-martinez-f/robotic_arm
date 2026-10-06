@@ -145,6 +145,10 @@ pgrep -f -- "$PATTERN_GAZEBO" >/dev/null 2>&1 && LEFT="$LEFT gazebo"
 pgrep -f -- "$PATTERN_MOVEIT" >/dev/null 2>&1 && LEFT="$LEFT move_group"
 pgrep -f -- "$PATTERN_AGENT" >/dev/null 2>&1 && LEFT="$LEFT micro-ROS_agent"
 
+# The session is over: the pad's speed and jog space go with it (PAD_STATE,
+# nodes_common.sh).
+rm -f "$PAD_STATE"
+
 if [ -n "$LEFT" ]; then
     echo "Could NOT bring everything down, still up:$LEFT"
     exit 1

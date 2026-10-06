@@ -34,9 +34,9 @@ constexpr double kLeftColumn = 246.0;     // left labels end here
 constexpr double kRightColumn = 754.0;    // right labels start here
 constexpr double kFont = 23.0;            // the labels
 // How opaque the box's background is. The box sits on the 3D view, and at
-// eight tenths the arm behind it can still be made out; the words and the
+// six tenths the arm behind it is seen through it; the words and the
 // drawing stay fully opaque.
-constexpr double kBoxOpacity = 0.8;
+constexpr double kBoxOpacity = 0.6;
 constexpr double kNameFont = 14.0;        // what is written on a control
 
 const QColor kAccent(0x2b, 0x6c, 0xb0);

@@ -177,6 +177,9 @@ fi
 start_node input_router 3 "$LOG_NODES" -- ros2 run input_router input_router
 start_node motion_controller 3 "$LOG_NODES" -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$SIM_CLOCK
 # The pad last, as the launcher starts it: after the door it asks through.
+# A restarted layer is a new session for the pad's settings too: it comes back
+# at its defaults (PAD_STATE, nodes_common.sh).
+rm -f "$PAD_STATE"
 [ -n "$HAD_PAD" ] && start_node gamepad_driver 3 "$LOG_NODES" -- "${PAD_COMMAND[@]}"
 
 # The last one started has had nobody's margin run after it: two seconds of its

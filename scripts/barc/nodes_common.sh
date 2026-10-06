@@ -301,7 +301,14 @@ wait_down() {   # wait_down <tenths> <package...>  -> 0 once none is up, 1 if ti
 #
 # The pad goes with joy_node, from its launch file (gamepad_driver.launch.py
 # says why `joy` and never `joy_linux`).
-PAD_COMMAND=(ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true)
+#
+# PAD_STATE is where the driver keeps its speed and its jog space, so a pad
+# switched off and on again comes back as it was left. It is the SESSION's
+# memory: stop.sh, restart_app.sh and launch_barc.sh (when it starts a system
+# that was not up) delete it, so restarting the whole network of nodes starts
+# from the defaults.
+PAD_STATE=/tmp/barc_pad_state.json
+PAD_COMMAND=(ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true state_file:="$PAD_STATE")
 
 gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # The interface's buttons run the scripts of THIS installation, handed
