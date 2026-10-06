@@ -89,6 +89,9 @@ DEFAULT_LIBRARY = {
                 "open":  {"duration": 0.6, "description": "servo to 55 deg"},
                 "close": {"duration": 0.6, "description": "servo to 0 deg"},
             },
+            # What one press of "the tool" does, with no action named: the
+            # two it alternates between, the first being the one from rest.
+            "toggle": ["close", "open"],
         },
         "probe": {
             "description": "touch probe, no actuation",
@@ -271,6 +274,16 @@ class ToolManager(Node):
             return res
 
         actions = self._library.get(self._fitted, {}).get("actions", {}) or {}
+        if not req.action:
+            # No action named: the tool's own, chosen HERE. The caller only
+            # says "the tool", and which action that is depends on the tool
+            # fitted and on what it did last, both of which this node knows.
+            own, why = self._own_action(actions)
+            if own is None:
+                res.success, res.message = False, why
+                res.supported = sorted(actions)
+                return res
+            req.action = own
         if req.action not in actions:
             res.success = False
             res.message = f"'{self._fitted}' does not support '{req.action}'"
@@ -300,6 +313,26 @@ class ToolManager(Node):
                 self._busy = False
             self._publish_state()
         return res
+
+    def _own_action(self, actions):
+        """The action one press of "the tool" means now: (name, None) or (None, why).
+
+        A tool that declares `toggle` alternates between its two: the other
+        one from the last it did, the first one from rest. A tool with a
+        single action does that one. A tool with none has nothing to actuate,
+        and one with several and no `toggle` cannot be guessed: both refuse
+        and say why.
+        """
+        spec = self._library.get(self._fitted, {}) or {}
+        toggle = [a for a in (spec.get("toggle") or []) if a in actions]
+        if len(toggle) == 2:
+            return (toggle[1] if self._last_action == toggle[0] else toggle[0]), None
+        if len(actions) == 1:
+            return next(iter(actions)), None
+        if not actions:
+            return None, f"'{self._fitted}' has nothing to actuate"
+        return None, (f"'{self._fitted}' has no action of its own: say which "
+                      f"({', '.join(sorted(actions))})")
 
     # ------------------------------------------------------------------
     # State

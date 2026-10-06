@@ -218,6 +218,14 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }
       emit padChanged(pad);
     });
+  // What the pad asks of this window: its own buttons, pressed from the
+  // pad. Being subscribed is also how gamepad_driver knows there is an
+  // interface to ask: with none it says so instead of sending.
+  sub_pad_request_ = node_->create_subscription<std_msgs::msg::String>(
+    "/gamepad_driver/ui_request", 10,
+    [this](std_msgs::msg::String::ConstSharedPtr msg) {
+      emit padRequest(QString::fromStdString(msg->data));
+    });
   // BEST EFFORT, on purpose. The map only watches: a reliable reader that
   // fell behind could hold joy_node back, and gamepad_driver reads the same
   // topic to move the arm. A best-effort one can only lose a sample of its

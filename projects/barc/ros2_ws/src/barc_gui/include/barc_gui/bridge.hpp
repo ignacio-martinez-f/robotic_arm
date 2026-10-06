@@ -72,6 +72,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/joy.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
@@ -222,6 +223,9 @@ signals:
   /// most every `pad_input_period`: joy publishes on every change of a stick,
   /// and a map read by eye does not need more.
   void padInput(barc_gui::PadInput input);
+  /// The pad pressing one of the interface's own buttons: `point_save`,
+  /// `point_prev`, `point_next`, `point_go` (gamepad_driver's GUI_ACTIONS).
+  void padRequest(QString what);
 
 private:
   static PortState convertPort(const barc_interfaces::msg::LinkState & msg);
@@ -254,6 +258,7 @@ private:
   rclcpp::Subscription<barc_interfaces::msg::LinkState>::SharedPtr sub_link_;
   rclcpp::Subscription<barc_interfaces::msg::ControllerBindings>::SharedPtr sub_bindings_;
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr sub_joy_;
+  rclcpp::Subscription<std_msgs::msg::String>::SharedPtr sub_pad_request_;
   // Only touched on the ROS thread: the joy callback.
   double pad_input_sent_ {-1.0};
   double pad_input_period_ {0.03};

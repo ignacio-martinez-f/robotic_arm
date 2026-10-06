@@ -8,7 +8,9 @@
 # an action the fitted tool does not declare, this fails with a list of what it
 # does support, rather than silently doing nothing.
 
-string action              # from ToolState.actions
+string action              # from ToolState.actions. EMPTY: the tool's own
+                           # action, which tool_manager chooses for the
+                           # fitted tool and the state it is in
 float64 value              # opening, force, whatever the action takes
 bool wait_for_completion   # block until the tool reports it finished
 ---

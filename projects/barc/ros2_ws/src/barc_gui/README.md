@@ -967,6 +967,18 @@ by, so opening and closing it with the system running raises no alarm. It can
 be opened and closed as many times as needed, and only one opens: two identical
 windows on top of each other do not make clear which one is being looked at.
 
+### The pad presses the Goals box's buttons
+
+The saved points of the Goals box belong to this window's session, so the
+pad's keys for them do not go through the door: `gamepad_driver` publishes on
+`/gamepad_driver/ui_request` and `MotionTab::padRequest` does what the box's
+own buttons do. `point_save` is Take and +; `point_prev` and `point_next`
+choose in the list, loading the point into the fields as choosing it by hand
+does; `point_go` is Go for the chosen point, reloaded first so it is the point
+as saved and not what the fields were left holding. Each answers in the log,
+and the motion itself goes through the door from here like any Go. Being
+subscribed is also how the driver knows there is an interface to ask.
+
 ### Help > Pad map
 
 The pad drawn, with what each control does **now**, in a box in the top right

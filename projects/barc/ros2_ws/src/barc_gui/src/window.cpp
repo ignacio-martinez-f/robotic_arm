@@ -216,6 +216,8 @@ Window::Window(Bridge * bridge)
   connect(pad_map_, &PadMap::closed, this, [this]() {a_pad_map_->setChecked(false);});
   connect(bridge_, &Bridge::padChanged, pad_map_, &PadMap::setPad);
   connect(bridge_, &Bridge::padInput, pad_map_, &PadMap::setInput);
+  // The pad pressing the Goals box's buttons.
+  connect(bridge_, &Bridge::padRequest, motion_, &MotionTab::padRequest);
   connect(bridge_, &Bridge::nodesChanged, pad_map_, &PadMap::setNodes);
 
   // The corner repeats the position and the orientation so they are in sight

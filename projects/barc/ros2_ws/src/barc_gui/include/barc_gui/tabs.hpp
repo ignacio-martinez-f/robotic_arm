@@ -105,6 +105,12 @@ public:
   /// Deletes a saved point. 0 deletes them all. Called by the command line.
   void deletePoint(int slot_idx);
 
+public slots:
+  /// The pad pressing this tab's own buttons, the Goals box's: `point_save`
+  /// is Take and +, `point_prev` and `point_next` choose in the list, and
+  /// `point_go` is Go for the chosen point.
+  void padRequest(QString what);
+
 signals:
   /// The angle unit changed. Nothing is repainted from here: the window is in
   /// charge, being the only one that can reach every panel.
@@ -210,6 +216,9 @@ private:
   };
   static constexpr int kMaxPoints = 10;
   SavedPoint saved_[kMaxPoints];
+  /// The slot savePoint last filled, or -1 if it saved nothing: how the
+  /// pad's "save" knows which point to leave chosen.
+  int last_saved_ {-1};
 
   /// How one component of a point is written in the fields.
   /**

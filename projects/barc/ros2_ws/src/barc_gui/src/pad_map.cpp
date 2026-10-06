@@ -144,6 +144,12 @@ QString PadCanvas::actionText(const PadBinding & b) const
   if (a == QLatin1String("speed_up")) {return T("pad_act_speed_up");}
   if (a == QLatin1String("speed_down")) {return T("pad_act_speed_down");}
   if (a == QLatin1String("save_point")) {return T("pad_act_save_point");}
+  if (a == QLatin1String("point_save")) {return T("pad_act_save_point");}
+  if (a == QLatin1String("point_prev")) {return T("pad_act_point_prev");}
+  if (a == QLatin1String("point_next")) {return T("pad_act_point_next");}
+  if (a == QLatin1String("point_go")) {return T("pad_act_point_go");}
+  if (a == QLatin1String("tool")) {return T("pad_act_tool");}
+  if (a == QLatin1String("set_zero")) {return T("pad_act_set_zero");}
   if (a == QLatin1String("pause")) {return T("pad_act_pause");}
   if (a == QLatin1String("stop")) {return T("pad_act_stop");}
   if (a == QLatin1String("clear_alarm")) {return T("pad_act_clear_alarm");}
@@ -387,6 +393,30 @@ void PadCanvas::paintEvent(QPaintEvent *)
     p.setPen(active ? (is_stop ? kStop : text) : kGrey);
     p.drawText(QPointF(x + name_w, y), words);
     p.setFont(small);
+  }
+
+  // TWO CONTROLS PRESSED TOGETHER ("L3+R3") have no place of their own on the
+  // pad, so they are written under it, between the grips: the pair and what
+  // it does.
+  double chord_y = 336.0;
+  for (const auto & b : pad_.bindings) {
+    if (!b.control.contains(QLatin1Char('+')) || b.action.isEmpty()) {
+      continue;
+    }
+    QFont bold = font;
+    bold.setBold(true);
+    const QString name = QString(b.control).replace(QLatin1Char('+'), QStringLiteral(" + "))
+      + QStringLiteral("  ");
+    const QString words = actionText(b);
+    const double name_w = QFontMetricsF(bold).horizontalAdvance(name);
+    const double x = 500.0 - (name_w + QFontMetricsF(font).horizontalAdvance(words)) / 2.0;
+    p.setPen(live_ ? text : name_off);
+    p.setFont(bold);
+    p.drawText(QPointF(x, chord_y), name);
+    p.setFont(font);
+    p.setPen(live_ ? text : kGrey);
+    p.drawText(QPointF(x + name_w, chord_y), words);
+    chord_y += kFont + 6.0;
   }
 }
 

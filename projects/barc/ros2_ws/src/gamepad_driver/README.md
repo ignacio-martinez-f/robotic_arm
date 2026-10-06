@@ -341,6 +341,28 @@ be read, or that names a speed or a space this driver does not have, is
 ignored whole. Without the parameter -- a driver run by hand, a probe --
 nothing is kept.
 
+### The pad reaches what the menus have, and adds nothing
+
+Every binding is a shortcut to something the interface already offers. In
+`idle`, the profile for jogging: `A` is the tool (`tool` with no argument:
+tool_manager decides what the fitted tool does), `Y` saves a point, the
+d-pad's left and right walk the saved points and `X` goes to the chosen one,
+and `L3+R3` sets the zero of the active work space. TEACH is not entered from
+the pad: it is entered on purpose, from its menu.
+
+**The points are the interface's.** They live in the Goals box of the Motion
+tab, for its session, so `point_save`, `point_prev`, `point_next` and
+`point_go` (`GUI_ACTIONS`) do not go through the door: they travel on
+`~/ui_request` and the interface does what its own button does -- Take and +,
+choosing in the list, Go -- and what moves the arm goes through the door from
+there. **With no interface open they do nothing and say so** in the log
+(`'Save point' needs the interface, and it is not open`): there is no list to
+act on.
+
+**A control with a `+` is two pressed together**, `L3+R3`. Its press is the
+moment the second one lands. The zero is a deliberate act, and one stick is
+clicked by accident while jogging; two at once are not.
+
 ### Binding something else
 
 The control names a profile may use are the keys of `BUTTONS` — `A`, `B`, `X`,

@@ -1275,8 +1275,13 @@ class InputRouter(Node):
         no actions at all, and is refused by tool_manager with the list of what
         it does have rather than failing silently.
         """
-        if not argument:
-            return False, "the tool action is missing"
+        # WITH NO NAME, THE TOOL'S OWN ACTION: tool_manager decides what the
+        # fitted tool does with one press -- a gripper closes or opens,
+        # another tool whatever it declares, one with nothing to do refuses
+        # and says so. That is what a key that is always "the tool" asks for.
+        st = self._state
+        if st is not None and st.estop_latched:
+            return False, "the stop is latched: rearm first"
         req = ToolCommand.Request()
         req.action = argument
         req.wait_for_completion = True

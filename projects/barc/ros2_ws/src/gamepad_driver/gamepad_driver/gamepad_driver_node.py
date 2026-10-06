@@ -73,6 +73,7 @@ from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
 
 from sensor_msgs.msg import Joy
+from std_msgs.msg import String
 
 from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
@@ -136,8 +137,26 @@ PROFILE_FOR_MODE = {
 # An emergency stop is not subject to arming, to arbitration, or to the profile.
 ALWAYS_ALLOWED = {"estop"}
 
+# WHAT THE PAD ASKS OF THE INTERFACE, not of the system. The points of the
+# Goals box live in the interface -- they are its session's -- so saving one,
+# walking them and going to one are the interface's own buttons, and these
+# actions press them: they travel on ~/ui_request, the interface does what its
+# button does, and whatever moves the arm goes through the door from there.
+# With no interface open they have nothing to press, and say so.
+GUI_ACTIONS = {"point_save", "point_prev", "point_next", "point_go"}
+
 # The profiles written to the profiles file the first time the node runs, and
 # used whenever that file cannot be read.
+#
+# THE PAD REACHES WHAT THE MENUS ALREADY HAVE; it adds nothing of its own.
+# Every binding here is a shortcut to something the interface offers: the
+# tool's action, the Goals box's points (GUI_ACTIONS), the zero of the work
+# space. TEACH is not entered from the pad: it is entered on purpose, from
+# its menu in the interface.
+#
+# A control named with a "+" is two pressed together ("L3+R3"): the zero is a
+# deliberate act, and a stick is clicked by accident while jogging -- two at
+# once are not.
 #
 # HOME goes home, the word on the key. The emergency stop is on SELECT ("-"),
 # in every profile: always the same key, whatever the state, armed or not.
@@ -146,7 +165,12 @@ ALWAYS_ALLOWED = {"estop"}
 DEFAULT_PROFILES = {
     "profiles": {
         "idle": {
-            "X":        {"action": "teach_toggle", "label": "Enter teach"},
+            "A":         {"action": "tool",        "label": "Tool"},
+            "Y":         {"action": "point_save",  "label": "Save point"},
+            "X":         {"action": "point_go",    "label": "Go to the point"},
+            "PAD_LEFT":  {"action": "point_prev",  "label": "Previous point"},
+            "PAD_RIGHT": {"action": "point_next",  "label": "Next point"},
+            "L3+R3":     {"action": "set_zero",    "label": "Set zero"},
             "B":        {"action": "space_next",   "label": "Cartesian / joints"},
             "HOME":     {"action": "home",         "label": "Home"},
             "PAD_UP":   {"action": "speed_up",     "label": "Speed +"},
@@ -155,7 +179,6 @@ DEFAULT_PROFILES = {
         },
         "teach": {
             "A":        {"action": "save_point",   "label": "Save point"},
-            "X":        {"action": "teach_toggle", "label": "Leave teach"},
             "B":        {"action": "space_next",   "label": "Cartesian / joints"},
             "HOME":     {"action": "home",         "label": "Home"},
             "PAD_UP":   {"action": "speed_up",     "label": "Speed +"},
@@ -286,6 +309,8 @@ class GamepadDriver(Node):
         self._hb = Heartbeat(self, callback_group=cb)
 
         self._jog_pub = self.create_publisher(JogStep, g("jog_topic").value, 10)
+        # What the pad asks of the interface (GUI_ACTIONS).
+        self._ui_pub = self.create_publisher(String, "~/ui_request", 10)
         self._bind_pub = self.create_publisher(ControllerBindings,
                                                "/controller_bindings", LATCHED)
         self._log = EventLogger(self).log
@@ -405,6 +430,13 @@ class GamepadDriver(Node):
             self._edge("PAD_RIGHT", px < -0.5)
             self._edge("PAD_UP", py > 0.5)
             self._edge("PAD_DOWN", py < -0.5)
+        # Two controls pressed together, bound as one ("L3+R3"). After the
+        # single ones, whose state this reads: the pair is down while every
+        # one of its parts is, and its press is the moment the last one lands.
+        for control in self._profile():
+            if "+" in control:
+                self._edge(control, all(self._btn_prev.get(part, False)
+                                        for part in control.split("+")))
 
     def _edge(self, control: str, down: bool):
         """A press, once: act on the rising edge, debounced, if the profile binds it."""
@@ -445,8 +477,29 @@ class GamepadDriver(Node):
             self._change_speed(+1)
         elif action == "speed_down":
             self._change_speed(-1)
+        elif action in GUI_ACTIONS:
+            self._ask_interface(action, binding.get("label", action))
         else:
             self._ask(action, binding.get("argument", ""))
+
+    # ------------------------------------------------------------------
+    # Asking the interface
+    # ------------------------------------------------------------------
+    def _ask_interface(self, action: str, label: str):
+        """Press one of the interface's own buttons (GUI_ACTIONS).
+
+        The interface is the only reader of ~/ui_request. With none, the
+        button has nothing to press, and it says so every time: a key that
+        does nothing without a word is what an operator cannot tell from a
+        dead pad.
+        """
+        if self._ui_pub.get_subscription_count() == 0:
+            self._log(EventLog.LEVEL_WARN,
+                      f"'{label}' needs the interface, and it is not open")
+            return
+        msg = String()
+        msg.data = action
+        self._ui_pub.publish(msg)
 
     # ------------------------------------------------------------------
     # Asking, through the door

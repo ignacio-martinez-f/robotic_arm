@@ -18,6 +18,7 @@ find_package(Qt5 REQUIRED COMPONENTS Widgets)
 find_package(ament_index_cpp REQUIRED)
 find_package(barc_interfaces REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
@@ -59,7 +60,7 @@ target_link_libraries(barc_gui_lib PUBLIC
   rviz_rendering::rviz_rendering)
 ament_target_dependencies(barc_gui_lib PUBLIC
   rclcpp barc_interfaces ament_index_cpp
-  sensor_msgs geometry_msgs tf2 tf2_ros
+  sensor_msgs std_msgs geometry_msgs tf2 tf2_ros
   rviz_common rviz_rendering)
 
 add_executable(barc_gui src/main.cpp)

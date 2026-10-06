@@ -905,9 +905,77 @@ void MotionTab::savePoint()
 
   fresh.used = true;
   saved_[slot_idx] = fresh;
+  last_saved_ = slot_idx;
   rebuildPoints();
   emit notice(0, QStringLiteral("mov_point_saved"),
     pointName(slot_idx), QString());
+}
+
+void MotionTab::padRequest(QString what)
+{
+  // THE SAME BUTTONS, PRESSED FROM THE PAD. Nothing here is the pad's own:
+  // each request does what a button of the Goals box does, so what the pad
+  // saves is in the list, what it chooses shows in the fields, and where it
+  // goes is what Go would send.
+  if (what == QLatin1String("point_save")) {
+    if (!last_tcp_.valid) {
+      emit notice(1, QStringLiteral("mov_pad_no_tcp"), QString(), QString());
+      return;
+    }
+    last_saved_ = -1;
+    takeCurrent();
+    savePoint();
+    // The one just saved is the chosen one: the next "go" or "next" starts
+    // from it. Told by savePoint and not found by comparing the fields: a
+    // "-0.00" read back as "0.00" is the same point and a different text.
+    if (last_saved_ >= 0) {
+      points_->setCurrentIndex(points_->findData(last_saved_));
+    }
+    return;
+  }
+
+  QVector<int> used;
+  for (int k = 0; k < kMaxPoints; ++k) {
+    if (saved_[k].used) {
+      used.push_back(k);
+    }
+  }
+  if (used.isEmpty()) {
+    emit notice(1, QStringLiteral("mov_pad_no_points"), QString(), QString());
+    return;
+  }
+  const int current = points_->currentData().toInt();
+
+  if (what == QLatin1String("point_next") || what == QLatin1String("point_prev")) {
+    const int step = what == QLatin1String("point_next") ? 1 : -1;
+    int at = used.indexOf(current);
+    // From "choose one", next is the first and previous the last.
+    at = at < 0 ? (step > 0 ? 0 : used.size() - 1)
+                : (at + step + used.size()) % used.size();
+    points_->setCurrentIndex(points_->findData(used[at]));
+    loadPoint(used[at]);
+    emit notice(0, QStringLiteral("mov_pad_selected"), pointName(used[at]), QString());
+    return;
+  }
+
+  if (what == QLatin1String("point_go")) {
+    if (current < 0) {
+      emit notice(1, QStringLiteral("mov_pad_choose"), QString(), QString());
+      return;
+    }
+    // The point as it was saved, not what the fields were left holding: on
+    // screen Go sends what is typed, but the pad's key says "the point".
+    if (matchingPoint() != current) {
+      loadPoint(current);
+    }
+    // Loading a point of another work space asks for the change and disables
+    // Go until it arrives (loadPoint): sending now would add the wrong origin.
+    if (!goal_go_->isEnabled()) {
+      emit notice(1, QStringLiteral("mov_pad_wait"), pointName(current), QString());
+      return;
+    }
+    sendGoal();
+  }
 }
 
 void MotionTab::loadPoint(int slot_idx)
