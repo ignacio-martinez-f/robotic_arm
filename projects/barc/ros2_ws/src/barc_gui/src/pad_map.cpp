@@ -206,6 +206,13 @@ void PadCanvas::paintEvent(QPaintEvent *)
   small.setPixelSize(static_cast<int>(kNameFont));
   p.setFont(small);
   const QColor text = palette().color(QPalette::WindowText);
+  // WITH NO PAD, THE NAMES AND THE LEADERS STAY DARK. Everything grey on a
+  // translucent box is a drawing nobody can read; the names of the controls
+  // and the lines to their labels in black keep the pad legible, and the
+  // fills and the words stay grey, so it still does not look connected.
+  // With a pad, grey is for the control that does nothing in this profile.
+  const QColor name_off = live_ ? kGrey : text;
+  const QColor leader = live_ ? kBodyLine : text;
 
   // ---- the body: a rounded slab with two grips.
   // One outline: united, not three shapes drawn over each other.
@@ -244,7 +251,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
       continue;
     }
     const double lx = spot.side < 0 ? kLeftColumn : kRightColumn;
-    p.setPen(QPen(live_ ? kBodyLine : kGrey.lighter(120), 1.0));
+    p.setPen(QPen(leader, 1.0));
     p.drawLine(QPointF(lx + spot.side * -5.0, spot.label_y), QPointF(spot.x +
       ((spot.shape == Shape::Trigger || spot.shape == Shape::Bumper) ?
       (spot.side < 0 ? 0.0 : spot.w) : 0.0),
@@ -298,7 +305,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
             p.setBrush(lit);
             p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * amount, r.height()), 8, 8);
           }
-          p.setPen(amount > 0.5 ? Qt::white : (active ? text : kGrey));
+          p.setPen(amount > 0.5 ? Qt::white : (active ? text : name_off));
           p.drawText(r, Qt::AlignCenter, QString::fromLatin1(spot.name));
           break;
         }
@@ -312,7 +319,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
           p.setBrush(amount > 0.0 ? lit : (active ? kAccent.lighter(170) : kIdleFill.darker(110)));
           p.setPen(QPen(line, 1.5));
           p.drawEllipse(knob, 16, 16);
-          p.setPen(amount > 0.0 ? Qt::white : (active ? text : kGrey));
+          p.setPen(amount > 0.0 ? Qt::white : (active ? text : name_off));
           p.drawText(QRectF(knob.x() - 16, knob.y() - 16, 32, 32), Qt::AlignCenter,
             QString::fromLatin1(spot.name));
           break;
@@ -327,7 +334,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
           const QRectF r(spot.x - spot.w, spot.y - spot.h, 2 * spot.w, 2 * spot.h);
           p.setBrush(amount > 0.0 ? lit : fill);
           p.drawRoundedRect(r, 4, 4);
-          p.setPen(amount > 0.0 ? Qt::white : (active ? text : kGrey));
+          p.setPen(amount > 0.0 ? Qt::white : (active ? text : name_off));
           p.drawText(r, Qt::AlignCenter, QString::fromUtf8(spot.name));
           break;
         }
@@ -336,7 +343,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
           const QPointF c(spot.x, spot.y);
           p.setBrush(amount > 0.0 ? lit : fill);
           p.drawEllipse(c, spot.w, spot.h);
-          p.setPen(amount > 0.0 ? Qt::white : (active ? text : kGrey));
+          p.setPen(amount > 0.0 ? Qt::white : (active ? text : name_off));
           p.drawText(QRectF(c.x() - spot.w, c.y() - spot.h, 2 * spot.w, 2 * spot.h),
             Qt::AlignCenter, QString::fromUtf8(spot.name));
           break;
@@ -374,9 +381,10 @@ void PadCanvas::paintEvent(QPaintEvent *)
     const double y = spot.label_y + kFont * 0.35;
     double x = spot.side < 0 ? lx - name_w - words_w - 10.0 : lx + 5.0;
     p.setFont(bold);
-    p.setPen(active ? (is_stop ? kStop : text) : kGrey);
+    p.setPen(active ? (is_stop ? kStop : text) : name_off);
     p.drawText(QPointF(x, y), name);
     p.setFont(font);
+    p.setPen(active ? (is_stop ? kStop : text) : kGrey);
     p.drawText(QPointF(x + name_w, y), words);
     p.setFont(small);
   }

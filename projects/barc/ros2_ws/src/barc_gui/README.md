@@ -1020,6 +1020,9 @@ control in the middle of the pad does not strike through the ones it passes.
   `pad_input_period`. An analogue axis counts for nothing until it has been
   seen in mid travel, as in `gamepad_driver`: a freshly connected pad reports
   sticks at full deflection and triggers half pressed that nobody touched.
+- **Without a pad the names and the leaders stay dark**, and only the fills
+  and the words go grey: all grey on a translucent box cannot be read, and
+  this way the pad is legible without looking connected.
 - **Without a pad** it says so: the driver off (and how to switch it on), or
   the driver running with no `/joy` for a second and a half (plug the pad in).
 - **The layout is an Xbox pad's**, which is how the `glap.play p/1` is laid
