@@ -156,7 +156,10 @@ GUI_ACTIONS = {"point_save", "point_prev", "point_next", "point_go"}
 #
 # A control named with a "+" is two pressed together ("L3+R3"): the zero is a
 # deliberate act, and a stick is clicked by accident while jogging -- two at
-# once are not.
+# once are not. Each of the two, alone, walks the work spaces, as the d-pad
+# walks the points. A control that is also half of a pair acts when it is LET
+# GO, and only if the pair was not made meanwhile (_edge_shared): acting on
+# the press, every zero would first change the space it was meant for.
 #
 # HOME goes home, the word on the key. The emergency stop is on SELECT ("-"),
 # in every profile: always the same key, whatever the state, armed or not.
@@ -170,6 +173,8 @@ DEFAULT_PROFILES = {
             "X":         {"action": "point_go",    "label": "Go to the point"},
             "PAD_LEFT":  {"action": "point_prev",  "label": "Previous point"},
             "PAD_RIGHT": {"action": "point_next",  "label": "Next point"},
+            "L3":        {"action": "work_space_prev", "label": "Previous work space"},
+            "R3":        {"action": "work_space_next", "label": "Next work space"},
             "L3+R3":     {"action": "set_zero",    "label": "Set zero"},
             "B":        {"action": "space_next",   "label": "Cartesian / joints"},
             "HOME":     {"action": "home",         "label": "Home"},
@@ -299,6 +304,9 @@ class GamepadDriver(Node):
         # The clashes being held right now (_clashes), each said once when it
         # starts and not again until it is let go.
         self._clashing = set()
+        # The halves of a pair that was made while they were held: let go,
+        # they are not presses of their own (_edge_shared).
+        self._in_pair = set()
         # Whether this gesture has sent a step: letting go of the stick after
         # one brakes the step in flight (_brake).
         self._jogging = False
@@ -419,9 +427,14 @@ class GamepadDriver(Node):
                     and 1e-3 < abs(self._axes[ax]) < 0.99:
                 self._live[ax] = True
 
+        pairs = [c for c in self._profile() if "+" in c]
+        shared = {part for c in pairs for part in c.split("+")}
         for control, idx in BUTTONS.items():
             if idx < len(self._buttons):
-                self._edge(control, self._buttons[idx] > 0)
+                if control in shared:
+                    self._edge_shared(control, self._buttons[idx] > 0)
+                else:
+                    self._edge(control, self._buttons[idx] > 0)
         # The d-pad arrives as two axes but behaves like four buttons, so it is
         # treated as four: pressing a direction is one action, not a stream.
         if len(self._axes) > AXIS_PADY:
@@ -433,10 +446,25 @@ class GamepadDriver(Node):
         # Two controls pressed together, bound as one ("L3+R3"). After the
         # single ones, whose state this reads: the pair is down while every
         # one of its parts is, and its press is the moment the last one lands.
-        for control in self._profile():
-            if "+" in control:
-                self._edge(control, all(self._btn_prev.get(part, False)
-                                        for part in control.split("+")))
+        for control in pairs:
+            parts = control.split("+")
+            down = all(self._btn_prev.get(part, False) for part in parts)
+            if down:
+                self._in_pair.update(parts)
+            self._edge(control, down)
+
+    def _edge_shared(self, control: str, down: bool):
+        """A control that is also half of a pair: it acts on the way UP.
+
+        Pressed, it waits: the other half may be about to land. Let go without
+        the pair having been made, it is a press of its own.
+        """
+        was = self._btn_prev.get(control, False)
+        self._btn_prev[control] = down
+        if down and not was:
+            self._in_pair.discard(control)
+        elif was and not down and control not in self._in_pair:
+            self._press(control)
 
     def _edge(self, control: str, down: bool):
         """A press, once: act on the rising edge, debounced, if the profile binds it."""
@@ -444,7 +472,10 @@ class GamepadDriver(Node):
         self._btn_prev[control] = down
         if not down or was:
             return
+        self._press(control)
 
+    def _press(self, control: str):
+        """One press of a control: debounced, and done if the profile binds it."""
         now = time.monotonic()
         if now - self._btn_at.get(control, 0.0) < self._debounce:
             return

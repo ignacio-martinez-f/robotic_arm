@@ -347,7 +347,8 @@ Every binding is a shortcut to something the interface already offers. In
 `idle`, the profile for jogging: `A` is the tool (`tool` with no argument:
 tool_manager decides what the fitted tool does), `Y` saves a point, the
 d-pad's left and right walk the saved points and `X` goes to the chosen one,
-and `L3+R3` sets the zero of the active work space. TEACH is not entered from
+`L3` and `R3` walk the work spaces (absolute, 1, 2, 3) back and forth, and
+`L3+R3` sets the zero of the active one. TEACH is not entered from
 the pad: it is entered on purpose, from its menu.
 
 **The points are the interface's.** They live in the Goals box of the Motion
@@ -361,7 +362,10 @@ act on.
 
 **A control with a `+` is two pressed together**, `L3+R3`. Its press is the
 moment the second one lands. The zero is a deliberate act, and one stick is
-clicked by accident while jogging; two at once are not.
+clicked by accident while jogging; two at once are not. **A control that is
+also half of a pair acts when it is let go**, and only if the pair was not
+made meanwhile: `L3` alone changes the work space on the way up, so pressing
+`L3+R3` for the zero does not first change the space it is meant for.
 
 ### Binding something else
 

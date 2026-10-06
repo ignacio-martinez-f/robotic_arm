@@ -1027,6 +1027,9 @@ control in the middle of the pad does not strike through the ones it passes.
   action, publishes nothing and takes no focus, so the pad works the same
   with the map open or closed. `/joy` is read best effort, so the map can
   never hold back the topic `gamepad_driver` moves the arm from.
+- **The sticks' clicks and the pairs** (`L3`, `R3`, `L3+R3`) are written under
+  the pad, one line each: a click has no place of its own on the drawing --
+  the stick's label says what the stick jogs -- and a pair has none at all.
 - **Live.** `/joy` lights up what is pressed: buttons fill, the sticks' knobs
   move, the triggers fill as far as they go. At most every
   `pad_input_period`. An analogue axis counts for nothing until it has been

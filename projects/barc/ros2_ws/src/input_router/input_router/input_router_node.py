@@ -577,6 +577,30 @@ class InputRouter(Node):
         req.space = space
         return self._call("set_work_space", req)
 
+    def _work_space_step(self, step):
+        """The work space next to the active one, round the whole list."""
+        st = self._state
+        if st is None:
+            return False, "no system state yet"
+        # Absolute and the relative ones mode_manager has: the count comes
+        # from its message, not from a number written here.
+        count = 1 + len(st.work_space_set)
+        req = SetWorkSpace.Request()
+        req.space = (st.active_work_space + step) % count
+        return self._call("set_work_space", req)
+
+    def _act_work_space_next(self, source, argument=""):
+        """Switch to the next work space: absolute, 1, 2, 3 and round again.
+
+        The cycling version suits a thumb, as `frame_next` does; a dropdown
+        wants to say which, and that is `set_work_space`.
+        """
+        return self._work_space_step(+1)
+
+    def _act_work_space_prev(self, source, argument=""):
+        """Switch to the previous work space: the other way round the same list."""
+        return self._work_space_step(-1)
+
     def _act_clear_zero(self, source, argument=""):
         return self._call("clear_zero", Trigger.Request())
 

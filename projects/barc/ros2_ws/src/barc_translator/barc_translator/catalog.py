@@ -513,6 +513,8 @@ ENTRIES = [
     _e("Previous point", "Punto anterior"),
     _e("Next point", "Punto siguiente"),
     _e("Set zero", "Poner cero"),
+    _e("Previous work space", "Espacio anterior"),
+    _e("Next work space", "Espacio siguiente"),
     _e("the port is missing: {}", "hace falta el puerto: {}"),
     _e("unknown port: {}", "puerto desconocido: {}"),
 

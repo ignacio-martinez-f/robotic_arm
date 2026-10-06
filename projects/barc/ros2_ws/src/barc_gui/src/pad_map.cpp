@@ -29,7 +29,7 @@ constexpr double kWidth = 1034.0;
 // The left column is the wider one: the longest label, the emergency stop,
 // is on that side. Everything below is laid out from this offset.
 constexpr double kShift = 34.0;
-constexpr double kHeight = 372.0;
+constexpr double kHeight = 462.0;
 constexpr double kLeftColumn = 246.0;     // left labels end here
 constexpr double kRightColumn = 754.0;    // right labels start here
 constexpr double kFont = 23.0;            // the labels
@@ -150,6 +150,8 @@ QString PadCanvas::actionText(const PadBinding & b) const
   if (a == QLatin1String("point_go")) {return T("pad_act_point_go");}
   if (a == QLatin1String("tool")) {return T("pad_act_tool");}
   if (a == QLatin1String("set_zero")) {return T("pad_act_set_zero");}
+  if (a == QLatin1String("work_space_prev")) {return T("pad_act_space_prev");}
+  if (a == QLatin1String("work_space_next")) {return T("pad_act_space_next");}
   if (a == QLatin1String("pause")) {return T("pad_act_pause");}
   if (a == QLatin1String("stop")) {return T("pad_act_stop");}
   if (a == QLatin1String("clear_alarm")) {return T("pad_act_clear_alarm");}
@@ -370,14 +372,6 @@ void PadCanvas::paintEvent(QPaintEvent *)
       name = control == QLatin1String("STICK_L") ? QStringLiteral("L") : QStringLiteral("R");
     }
     QString words = what;
-    // A stick's click, if it is bound to something.
-    if (spot.shape == Shape::Stick) {
-      const PadBinding * click = binding(control == QLatin1String("STICK_L") ?
-        QStringLiteral("L3") : QStringLiteral("R3"));
-      if (click != nullptr && !click->action.isEmpty()) {
-        words += QStringLiteral(" · ") + actionText(*click);
-      }
-    }
     QFont bold = font;
     bold.setBold(true);
     const QFontMetricsF mb(bold);
@@ -395,12 +389,14 @@ void PadCanvas::paintEvent(QPaintEvent *)
     p.setFont(small);
   }
 
-  // TWO CONTROLS PRESSED TOGETHER ("L3+R3") have no place of their own on the
-  // pad, so they are written under it, between the grips: the pair and what
-  // it does.
-  double chord_y = 336.0;
+  // THE STICKS' CLICKS AND THE PAIRS ("L3", "R3", "L3+R3") are written under
+  // the pad, one line each: a click has no place of its own on the drawing --
+  // the stick's label is taken by what the stick jogs -- and a pair has none
+  // at all.
+  double chord_y = 394.0;
   for (const auto & b : pad_.bindings) {
-    if (!b.control.contains(QLatin1Char('+')) || b.action.isEmpty()) {
+    const bool click = b.control == QLatin1String("L3") || b.control == QLatin1String("R3");
+    if ((!click && !b.control.contains(QLatin1Char('+'))) || b.action.isEmpty()) {
       continue;
     }
     QFont bold = font;

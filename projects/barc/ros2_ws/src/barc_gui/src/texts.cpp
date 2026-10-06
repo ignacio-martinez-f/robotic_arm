@@ -1273,6 +1273,12 @@ const std::map<std::string, Entry> & table()
     {"mov_pad_wait",
       {QStringLiteral("mando: %1 cambia de espacio de trabajo; repite cuando termine"),
        QStringLiteral("pad: %1 is changing work space; press again when it is done")}},
+    {"pad_act_space_prev",
+      {QStringLiteral("Espacio anterior"),
+       QStringLiteral("Previous work space")}},
+    {"pad_act_space_next",
+      {QStringLiteral("Espacio siguiente"),
+       QStringLiteral("Next work space")}},
   };
   return TEXTS;
 }
