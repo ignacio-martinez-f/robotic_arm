@@ -27,6 +27,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/LinkOption.msg"
   "msg/LinkPort.msg"
   "msg/LinkState.msg"
+  "msg/TeachState.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
@@ -45,6 +46,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SimulateFault.srv"
   "srv/Translate.srv"
   "srv/SetPort.srv"
+  "srv/TeachCommand.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoute.action"

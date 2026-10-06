@@ -306,6 +306,9 @@ class ToolManager(Node):
                     seconds=int(duration), nanoseconds=int((duration % 1) * 1e9)))
             self._last_action, self._last_ok = req.action, True
             res.success = True
+            # Which one ran: with no action named it was chosen here, and a
+            # caller teaching a route has to write down which.
+            res.action = req.action
             res.message = f"'{req.action}' done on '{self._fitted}'"
             self._log(EventLog.LEVEL_INFO, res.message)
         finally:

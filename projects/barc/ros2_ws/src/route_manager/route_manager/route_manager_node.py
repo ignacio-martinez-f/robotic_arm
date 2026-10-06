@@ -39,8 +39,20 @@ WHY A BROKEN FILE IS LISTED
   same words, and nothing writes over it: teaching into it or editing it is
   refused, since the file on disk is the only copy of whatever it held.
 
+WHY TEACHING WORKS ON A DRAFT
+  A teaching session does not write into a route: it writes into a draft, a
+  file of its own outside the library, and the draft becomes a route only
+  when the session is finished -- which is when its name and folder are
+  asked for. Discarded, it is deleted and nothing else changed. So a session
+  can always be thrown away whole, teaching over an existing route never
+  leaves it half rewritten, and a session cut short (the window closed, the
+  nodes stopped) is still on disk to be resumed. The session and its cursor
+  live here and are published on /teach_state, so the pad and the screen
+  act on the same one. See TeachState.msg.
+
 WHAT IT OWNS
   * the route library on disk, one YAML file per route
+  * the teaching session: its draft and its cursor
   * teaching: SaveWaypoint reads /joint_states itself and stores where the arm
     actually is
   * editing: delete, reorder, rename, retime
@@ -52,10 +64,11 @@ READS
 
 SERVES
   ~/save_waypoint  ~/load_route  ~/list_routes  ~/edit_route
-  ~/set_library_path
+  ~/set_library_path  ~/teach
 
 PUBLISHES
   /route_catalogue     RouteCatalogue, latched, only when the library changes
+  /teach_state         TeachState, latched, on every change of the session
   /node_heartbeat, /ui/event_log
 
 WHAT IT DOES NOT DO
@@ -87,7 +100,9 @@ from barc.eventlog import EventLogger
 from barc.heartbeat import Heartbeat
 from barc.paths import resolve
 from barc.qos import LATCHED
-from barc_interfaces.msg import EventLog, RouteCatalogue, RouteStep, RouteSummary, Waypoint
+from barc_interfaces.msg import (EventLog, RouteCatalogue, RouteStep, RouteSummary,
+                                 TeachState, Waypoint)
+from barc_interfaces.srv import TeachCommand
 from barc_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
                                 SetLibraryPath)
 
@@ -125,6 +140,12 @@ def _time_from_iso(text):
     if not -2147483648 <= sec <= 2147483647:
         return Time()
     return Time(sec=sec, nanosec=int((epoch - sec) * 1e9))
+
+
+# The name load_route serves the draft under, so motion_controller can go to
+# one of its points like to any taught point ("_draft/p3"). NOT a SAFE_NAME,
+# on purpose: no route of the library can be called this.
+DRAFT_NAME = "_draft"
 
 
 def _read_route(path):
@@ -230,6 +251,20 @@ class RouteManager(Node):
         self._default_path = self._resolve_default_path(g("library_path").value)
         self._path = self._default_path
 
+        # Where the teaching session's draft is kept. Empty: beside the
+        # library's default folder, not inside it -- a draft is in no
+        # catalogue, and it must not move when the library is pointed
+        # somewhere else in the middle of a session.
+        self.declare_parameter("draft_file", "")
+        self._draft_file = (g("draft_file").value or os.path.join(
+            os.path.dirname(os.path.abspath(self._default_path)), "teach_draft.yaml"))
+        # The session. `_draft` is the Route being taught, None with no
+        # session open; the origin is the route it was copied from.
+        self._draft = None
+        self._cursor = -1
+        self._origin_name = ""
+        self._origin_folder = ""
+
         self._routes = {}                   # name -> Route
         # name -> (why, mtime): files that do not hold a route. Listed, never
         # written over (see the module docstring).
@@ -260,6 +295,9 @@ class RouteManager(Node):
         self.create_service(EditRoute, "~/edit_route", self._srv_edit, callback_group=cb)
         self.create_service(SetLibraryPath, "~/set_library_path", self._srv_set_path,
                             callback_group=cb)
+        self.create_service(TeachCommand, "~/teach", self._srv_teach, callback_group=cb)
+        self._teach_pub = self.create_publisher(TeachState, "/teach_state", LATCHED)
+        self._publish_teach()
 
         # Every 2 s: cheap, and it is what makes a file edited by hand show up
         # in the list without anybody calling anything.
@@ -572,6 +610,18 @@ class RouteManager(Node):
         return res
 
     def _srv_load(self, req, res):
+        if req.route_name == DRAFT_NAME:
+            # The draft, served like a route: going to one of its points is
+            # going to a taught point.
+            if self._draft is None:
+                res.success, res.message = False, "no teaching session is open"
+                return res
+            res.summary = self._summary(self._draft)
+            res.summary.name = DRAFT_NAME
+            res.steps = [self._to_msg(p) for p in self._draft.points]
+            res.success = True
+            res.message = f"the draft: {len(self._draft.points)} step(s)"
+            return res
         self._refresh(req.route_name)
         if self._refuse_broken(req.route_name, res):
             res.summary.name = req.route_name
@@ -743,6 +793,293 @@ class RouteManager(Node):
             res.success, res.message = False, f"unknown operation {op}"
 
         return res
+
+    # ------------------------------------------------------------------
+    # Teaching: the session and its draft
+    # ------------------------------------------------------------------
+    def _publish_teach(self):
+        msg = TeachState()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.active = self._draft is not None
+        msg.pending = self._draft is None and os.path.exists(self._draft_file)
+        msg.origin_name = self._origin_name
+        msg.origin_folder = self._origin_folder
+        msg.library_path = self._path
+        msg.cursor = self._cursor if self._draft is not None else -1
+        if self._draft is not None:
+            msg.steps = [self._to_msg(p) for p in self._draft.points]
+        self._teach_pub.publish(msg)
+
+    def _write_file(self, data, target):
+        """Write a YAML file atomically: elsewhere, then renamed (see _write)."""
+        folder = os.path.dirname(target)
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=folder, suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                yaml.safe_dump(data, fh, sort_keys=False, allow_unicode=True,
+                               default_flow_style=False)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, target)
+        except Exception:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+
+    def _draft_save(self):
+        """The draft to disk, with what a resumed session needs besides the
+        route: where it came from and where the cursor was."""
+        data = self._draft.to_yaml()
+        data["origin"] = {"name": self._origin_name, "folder": self._origin_folder}
+        data["cursor"] = int(self._cursor)
+        self._write_file(data, self._draft_file)
+
+    def _draft_close(self):
+        """The session is over: no draft in memory and none on disk."""
+        if os.path.exists(self._draft_file):
+            os.unlink(self._draft_file)
+        self._draft = None
+        self._cursor = -1
+        self._origin_name = self._origin_folder = ""
+
+    def _next_point_name(self):
+        """p1, p2... the first number no point of the draft has."""
+        used = {p.get("name") for p in self._draft.points if not p.get("action")}
+        n = 1
+        while f"p{n}" in used:
+            n += 1
+        return f"p{n}"
+
+    @staticmethod
+    def _step_label(step):
+        return (f"'{step.get('action')}' (tool)" if step.get("action")
+                else f"'{step.get('name', '')}'")
+
+    def _srv_teach(self, req, res):
+        """One operation on the teaching session. See TeachCommand.srv.
+
+        Every change is on disk before the reply goes out, like every edit of
+        a route: the draft that survives a power cut is the one last
+        confirmed. The state is published after every call, refused or not,
+        so a screen that asked and one that did not show the same thing.
+        """
+        op = req.operation
+        Op = TeachCommand.Request
+        try:
+            self._teach(req, res, op, Op)
+        except Exception as exc:
+            res.success, res.message = False, f"teaching failed: {exc}"
+        self._publish_teach()
+        if res.success:
+            self._log(EventLog.LEVEL_INFO, res.message)
+        return res
+
+    def _teach(self, req, res, op, Op):
+        if op == Op.OP_START:
+            if self._draft is not None:
+                res.success, res.message = False, "a teaching session is already open"
+                return
+            if os.path.exists(self._draft_file):
+                res.success = False
+                res.message = "an unfinished draft was left: resume it or discard it"
+                return
+            draft = Route(name=DRAFT_NAME)
+            self._origin_name = self._origin_folder = ""
+            if req.name:
+                self._refresh(req.name)
+                if self._refuse_broken(req.name, res):
+                    return
+                origin = self._routes.get(req.name)
+                if origin is None:
+                    res.success, res.message = False, f"no route named '{req.name}'"
+                    return
+                # A COPY: the route itself is not touched until the session
+                # is finished, and not at all if it is discarded.
+                draft.description = origin.description
+                draft.velocity_scaling = origin.velocity_scaling
+                draft.acceleration_scaling = origin.acceleration_scaling
+                draft.points = [dict(p) for p in origin.points]
+                self._origin_name, self._origin_folder = origin.name, self._path
+            self._draft = draft
+            self._cursor = len(draft.points) - 1
+            self._draft_save()
+            res.success = True
+            res.message = (f"teaching started on a copy of '{req.name}'" if req.name
+                           else "teaching started on a new route")
+            return
+
+        if op == Op.OP_RESUME:
+            if self._draft is not None:
+                res.success, res.message = True, "the teaching session is open"
+                return
+            if not os.path.exists(self._draft_file):
+                res.success, res.message = False, "there is no draft to resume"
+                return
+            with open(self._draft_file, encoding="utf-8") as fh:
+                data = yaml.safe_load(fh) or {}
+            draft = Route.from_yaml(data)
+            draft.name = DRAFT_NAME
+            origin = data.get("origin") or {}
+            self._origin_name = str(origin.get("name") or "")
+            self._origin_folder = str(origin.get("folder") or "")
+            self._draft = draft
+            # Where it was left, if that still exists; else the last step.
+            last = len(draft.points) - 1
+            cursor = data.get("cursor")
+            self._cursor = cursor if isinstance(cursor, int) and -1 < cursor <= last else last
+            res.success = True
+            res.message = f"teaching resumed: the draft has {len(draft.points)} step(s)"
+            return
+
+        if op == Op.OP_DISCARD:
+            if self._draft is None and not os.path.exists(self._draft_file):
+                res.success, res.message = False, "there is no draft to discard"
+                return
+            self._draft_close()
+            res.success, res.message = True, "the draft was discarded"
+            return
+
+        # Everything below works on an open session.
+        if self._draft is None:
+            res.success, res.message = False, "no teaching session is open"
+            return
+        points = self._draft.points
+
+        if op == Op.OP_SAVE_POINT or op == Op.OP_RETEACH:
+            positions, why = self._live_positions()
+            if positions is None:
+                res.success, res.message = False, f"cannot teach: {why}"
+                return
+            if op == Op.OP_RETEACH:
+                if not (0 <= self._cursor < len(points)) or points[self._cursor].get("action"):
+                    res.success = False
+                    res.message = "the cursor is not on a point: nothing to re-teach"
+                    return
+                # Where it is changes; its name, its place and its timing do
+                # not. A programmed point becomes a taught one.
+                old = points[self._cursor]
+                for key in ("position", "orientation_rpy", "coordinates", "work_frame"):
+                    old.pop(key, None)
+                old["joint_positions"] = [float(p) for p in positions]
+                old["taught_at"] = datetime.now().isoformat(timespec="seconds")
+                self._draft_save()
+                res.success = True
+                res.message = f"point '{old.get('name', '')}' re-taught"
+                return
+            name = req.name or self._next_point_name()
+            if not SAFE_NAME.match(name):
+                res.success, res.message = False, f"invalid point name '{name}'"
+                return
+            if self._draft.index_of(name) >= 0:
+                res.success, res.message = False, f"'{name}' is already in the draft"
+                return
+            point = {
+                "name": name,
+                "motion": "PTP",
+                "joint_positions": [float(p) for p in positions],
+                "description": "",
+                "blend_radius": 0.0,
+                "velocity_scaling": 0.0,
+                "acceleration_scaling": 0.0,
+                "dwell_time": 0.0,
+                "taught_at": datetime.now().isoformat(timespec="seconds"),
+            }
+            self._cursor += 1
+            points.insert(self._cursor, point)
+            self._draft_save()
+            res.success = True
+            res.message = f"point '{name}' saved as step {self._cursor + 1} of {len(points)}"
+            return
+
+        if op == Op.OP_TOOL_STEP:
+            if not req.action:
+                res.success, res.message = False, "no tool action given"
+                return
+            self._cursor += 1
+            points.insert(self._cursor, {"action": req.action, "value": 0.0, "wait": True})
+            self._draft_save()
+            res.success = True
+            res.message = (f"tool action '{req.action}' saved as step "
+                           f"{self._cursor + 1} of {len(points)}")
+            return
+
+        if op == Op.OP_CURSOR:
+            if not points:
+                res.success, res.message = False, "the draft is empty"
+                return
+            target = self._cursor + req.index if req.relative else req.index
+            # It stops at the ends: on a table, the step after the last one is
+            # not the first.
+            self._cursor = max(0, min(len(points) - 1, target))
+            self._draft_save()
+            res.success = True
+            res.message = (f"cursor on step {self._cursor + 1} of {len(points)}: "
+                           f"{self._step_label(points[self._cursor])}")
+            return
+
+        if not (0 <= self._cursor < len(points)):
+            res.success, res.message = False, "the draft is empty"
+            return
+
+        if op == Op.OP_DELETE:
+            gone = points.pop(self._cursor)
+            # The cursor goes to the step before, so the next point taught
+            # lands where the deleted one was.
+            self._cursor = max(self._cursor - 1, 0) if points else -1
+            self._draft_save()
+            res.success = True
+            res.message = f"step {self._step_label(gone)} deleted"
+            return
+
+        if op == Op.OP_MOVE:
+            target = max(0, min(len(points) - 1, self._cursor + req.index))
+            if target == self._cursor:
+                res.success, res.message = False, "the step is already at that end"
+                return
+            step = points.pop(self._cursor)
+            points.insert(target, step)
+            self._cursor = target
+            self._draft_save()
+            res.success = True
+            res.message = f"step {self._step_label(step)} moved to place {target + 1}"
+            return
+
+        if op == Op.OP_FINISH:
+            if not SAFE_NAME.match(req.name or ""):
+                res.success, res.message = False, f"invalid route name '{req.name}'"
+                return
+            if not points:
+                res.success = False
+                res.message = "the draft is empty: there is no route to save; discard it"
+                return
+            folder = (os.path.abspath(os.path.expanduser(req.folder))
+                      if req.folder else self._path)
+            target = os.path.join(folder, f"{req.name}.yaml")
+            same_as_origin = (req.name == self._origin_name
+                              and os.path.abspath(self._origin_folder or "") == folder)
+            if os.path.exists(target) and not (req.overwrite or same_as_origin):
+                res.success = False
+                res.message = f"'{req.name}' already exists in {folder}"
+                return
+            route = self._draft
+            route.name = req.name
+            route.recorded_at = datetime.now().isoformat(timespec="seconds")
+            try:
+                self._write_file(route.to_yaml(), target)
+            except Exception:
+                route.name = DRAFT_NAME      # still the draft: nothing was saved
+                raise
+            self._draft_close()
+            if folder == os.path.abspath(self._path):
+                self._rescan()
+                self._publish_catalogue()
+            res.success = True
+            res.path = target
+            res.message = f"route '{req.name}' saved in {folder}: {len(points)} step(s)"
+            return
+
+        res.success, res.message = False, f"unknown teaching operation {op}"
 
     def _srv_set_path(self, req, res):
         new_path = (os.path.abspath(os.path.expanduser(req.path))

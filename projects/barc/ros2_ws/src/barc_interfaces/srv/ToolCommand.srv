@@ -16,4 +16,6 @@ bool wait_for_completion   # block until the tool reports it finished
 ---
 bool success
 string message             # for the operator, in English
+string action              # the action that ran: the one asked for, or the
+                           # one tool_manager chose when none was named
 string[] supported         # filled on failure, so the caller can see the options

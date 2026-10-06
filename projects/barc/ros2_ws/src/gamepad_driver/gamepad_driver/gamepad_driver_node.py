@@ -182,8 +182,22 @@ DEFAULT_PROFILES = {
             "PAD_DOWN": {"action": "speed_down",   "label": "Speed -"},
             "SELECT":   {"action": "estop",        "label": "Emergency STOP"},
         },
+        # THE SAME GESTURES AS IN `idle`, on the route being taught instead
+        # of on the Goals box's points: Y saves, the d-pad walks, X goes, A is
+        # the tool. Whoever knows one profile knows the other. Here they go
+        # through the door -- the session and its cursor live in the system
+        # (route_manager) -- so they work with no interface open. Starting,
+        # finishing, re-teaching and deleting are the menu's: done looking at
+        # the table.
         "teach": {
-            "A":        {"action": "save_point",   "label": "Save point"},
+            "A":         {"action": "teach_tool",        "label": "Tool"},
+            "Y":         {"action": "teach_save",        "label": "Save point"},
+            "X":         {"action": "teach_goto",        "label": "Go to the point"},
+            "PAD_LEFT":  {"action": "teach_cursor_prev", "label": "Previous step"},
+            "PAD_RIGHT": {"action": "teach_cursor_next", "label": "Next step"},
+            "L3":        {"action": "work_space_prev", "label": "Previous work space"},
+            "R3":        {"action": "work_space_next", "label": "Next work space"},
+            "L3+R3":     {"action": "set_zero",    "label": "Set zero"},
             "B":        {"action": "space_next",   "label": "Cartesian / joints"},
             "HOME":     {"action": "home",         "label": "Home"},
             "PAD_UP":   {"action": "speed_up",     "label": "Speed +"},

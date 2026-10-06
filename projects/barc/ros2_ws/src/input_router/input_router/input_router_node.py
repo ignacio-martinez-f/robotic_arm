@@ -88,11 +88,12 @@ from barc.heartbeat import Heartbeat
 from barc.qos import LATCHED
 from barc.rotations import rpy_to_quat
 from barc_interfaces.action import ExecuteRoute, MoveToPosition
-from barc_interfaces.msg import EventLog, JogStep, LinkState, SystemState
+from barc_interfaces.msg import (EventLog, JogStep, LinkState, RouteStep, SystemState,
+                                 TeachState)
 from barc_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryPath,
                                 SetWorkSpace, SetZero,
                                 SetMode, SetPlayback, SetPort, SetReferenceFrame,
-                                SetTool, ToolCommand, TriggerAction)
+                                SetTool, TeachCommand, ToolCommand, TriggerAction)
 
 
 # One degree in radians. The operator speaks degrees and the actions speak
@@ -232,6 +233,12 @@ class InputRouter(Node):
         # that starts later needs first.
         self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
+        # The teaching session, from route_manager: only read here to know
+        # which point the cursor is on (teach_goto).
+        self._teach = None
+        self.create_subscription(TeachState, "/teach_state",
+                                 lambda m: setattr(self, "_teach", m), LATCHED,
+                                 callback_group=cb)
         # Latched like its publisher, link_manager, for the same reason; a
         # subscription with another QoS would silently receive nothing.
         self.create_subscription(LinkState, "/link_state", self._on_link, LATCHED,
@@ -282,6 +289,8 @@ class InputRouter(Node):
                                           callback_group=cb),
             "tool": self.create_client(ToolCommand, "tool_manager/command",
                                        callback_group=cb),
+            "teach": self.create_client(TeachCommand, "route_manager/teach",
+                                        callback_group=cb),
             "set_tool": self.create_client(SetTool, "tool_manager/set_tool",
                                            callback_group=cb),
             "sim_button": self.create_client(
@@ -1282,6 +1291,182 @@ class InputRouter(Node):
             self._log(EventLog.LEVEL_INFO,
                       f"going to {system} {raw} by the free path")
         return True, f"{system} {raw}"
+
+    # ------------------------------------------------------------------
+    # Teaching: the session
+    # ------------------------------------------------------------------
+    #  A session works on a draft that route_manager keeps (TeachState.msg):
+    #  it is opened and closed on purpose, and what is taught goes into the
+    #  draft, after the cursor. The door decides WHETHER -- the mode, the
+    #  stop -- and route_manager does it to the draft.
+    def _teach_call(self, operation, then=None, **fields):
+        """One TeachCommand, not awaited; `then(res)` runs if it succeeded.
+
+        A refusal goes to the log from here. A success is logged by
+        route_manager, with what it did.
+        """
+        cli = self._cli["teach"]
+        if not cli.service_is_ready():
+            return False, "route_manager is not answering"
+        req = TeachCommand.Request()
+        req.operation = operation
+        for key, value in fields.items():
+            setattr(req, key, value)
+
+        def done(fut):
+            res = fut.result()
+            if res is None:
+                self._log(EventLog.LEVEL_WARN, "teach: no answer")
+            elif not res.success:
+                self._log(EventLog.LEVEL_WARN, f"teaching refused: {res.message}")
+            elif then is not None:
+                then(res)
+
+        cli.call_async(req).add_done_callback(done)
+        return True, ""
+
+    def _set_mode(self, mode):
+        req = SetMode.Request()
+        req.mode = mode
+        self._call("set_mode", req)
+
+    def _teaching(self):
+        """None if the arm can be taught right now, else why not."""
+        st = self._state
+        if st is None:
+            return "no system state yet"
+        if st.estop_latched:
+            return "the stop is latched: rearm first"
+        if st.base_mode != SystemState.MODE_TEACH:
+            return "the system is not in TEACH: start or resume the teaching session"
+        return None
+
+    def _act_teach_start(self, source, argument=""):
+        """Open a teaching session: `teach_start`, or `teach_start route`.
+
+        Empty starts a new route; a name starts on a COPY of that route of
+        the library, which stays as it is until the session is finished. The
+        route's name is asked for at the end, not here.
+        """
+        return self._teach_call(
+            TeachCommand.Request.OP_START, name=argument.strip(),
+            then=lambda res: self._set_mode(SystemState.MODE_TEACH))
+
+    def _act_teach_resume(self, source, argument=""):
+        """Go on with the session: after a stop, or over a draft left on disk."""
+        return self._teach_call(
+            TeachCommand.Request.OP_RESUME,
+            then=lambda res: self._set_mode(SystemState.MODE_TEACH))
+
+    def _act_teach_finish(self, source, argument=""):
+        """Close the session and keep the route: `teach_finish name[|folder[|overwrite]]`.
+
+        The folder is the library's unless one is given. A route already there
+        is replaced only with `overwrite`, or if it is the one the session
+        started from.
+        """
+        parts = [p.strip() for p in argument.split("|")]
+        if not parts[0]:
+            return False, "the route name is missing"
+        return self._teach_call(
+            TeachCommand.Request.OP_FINISH, name=parts[0],
+            folder=parts[1] if len(parts) > 1 else "",
+            overwrite=len(parts) > 2 and parts[2].lower() in ("overwrite", "1", "true", "yes"),
+            then=lambda res: self._set_mode(SystemState.MODE_IDLE))
+
+    def _act_teach_discard(self, source, argument=""):
+        """Close the session and throw the draft away, whole."""
+        return self._teach_call(
+            TeachCommand.Request.OP_DISCARD,
+            then=lambda res: self._set_mode(SystemState.MODE_IDLE))
+
+    def _act_teach_save(self, source, argument=""):
+        """Save where the arm is as a new point, after the cursor."""
+        why = self._teaching()
+        if why:
+            return False, why
+        return self._teach_call(TeachCommand.Request.OP_SAVE_POINT, name=argument.strip())
+
+    def _act_teach_reteach(self, source, argument=""):
+        """Put where the arm is into the point under the cursor."""
+        why = self._teaching()
+        if why:
+            return False, why
+        return self._teach_call(TeachCommand.Request.OP_RETEACH)
+
+    def _act_teach_delete(self, source, argument=""):
+        """Delete the step under the cursor."""
+        return self._teach_call(TeachCommand.Request.OP_DELETE)
+
+    def _act_teach_move(self, source, argument=""):
+        """Move the step under the cursor one place: `teach_move up` or `down`."""
+        way = argument.strip().lower()
+        if way not in ("up", "down"):
+            return False, "use up or down"
+        return self._teach_call(TeachCommand.Request.OP_MOVE,
+                                index=-1 if way == "up" else 1)
+
+    def _act_teach_cursor(self, source, argument=""):
+        """Put the cursor on a step: `teach_cursor 3`, counted from 1."""
+        raw = argument.strip()
+        if not raw.isdigit() or int(raw) < 1:
+            return False, "use the number of the step, from 1"
+        return self._teach_call(TeachCommand.Request.OP_CURSOR, index=int(raw) - 1)
+
+    def _act_teach_cursor_next(self, source, argument=""):
+        """Move the cursor to the next step."""
+        return self._teach_call(TeachCommand.Request.OP_CURSOR, index=1, relative=True)
+
+    def _act_teach_cursor_prev(self, source, argument=""):
+        """Move the cursor to the previous step."""
+        return self._teach_call(TeachCommand.Request.OP_CURSOR, index=-1, relative=True)
+
+    def _act_teach_goto(self, source, argument=""):
+        """Send the arm to the point under the cursor, to check what was taught."""
+        t = self._teach
+        if t is None or not t.active:
+            return False, "no teaching session is open"
+        if not (0 <= t.cursor < len(t.steps)):
+            return False, "the draft is empty"
+        step = t.steps[t.cursor]
+        if step.kind != RouteStep.KIND_MOVE or not step.point.name:
+            return False, "the cursor is on a tool step: there is nowhere to go"
+        # The draft is served by route_manager under this name, like a route.
+        return self._act_goto(source, f"_draft/{step.point.name}")
+
+    def _act_teach_tool(self, source, argument=""):
+        """Work the tool AND write the step: `teach_tool`, or `teach_tool close`.
+
+        What an operator teaching does is what the route will do: the jaws
+        close here, and the route closes them there. The step is written only
+        if the tool did it, and with the action that actually ran -- with no
+        name, the one tool_manager chose.
+        """
+        why = self._teaching()
+        if why:
+            return False, why
+        t = self._teach
+        if t is None or not t.active:
+            return False, "no teaching session is open"
+        cli = self._cli["tool"]
+        if not cli.service_is_ready():
+            return False, "tool is not answering"
+        req = ToolCommand.Request()
+        req.action = argument.strip()
+        req.wait_for_completion = True
+
+        def done(fut):
+            res = fut.result()
+            if res is None:
+                self._log(EventLog.LEVEL_WARN, "tool: no answer")
+            elif not res.success:
+                self._log(EventLog.LEVEL_WARN, f"tool refused: {res.message}")
+            else:
+                self._teach_call(TeachCommand.Request.OP_TOOL_STEP,
+                                 action=res.action or req.action)
+
+        cli.call_async(req).add_done_callback(done)
+        return True, ""
 
     # ------------------------------------------------------------------
     # The tool
