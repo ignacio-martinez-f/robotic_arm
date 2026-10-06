@@ -100,6 +100,8 @@ signals:
 protected:
   bool eventFilter(QObject * watched, QEvent * event) override;
   void showEvent(QShowEvent * event) override;
+  /// The box's own background, at kBoxOpacity: the arm shows through it.
+  void paintEvent(QPaintEvent * event) override;
 
 public slots:
   void setPad(barc_gui::PadState pad);

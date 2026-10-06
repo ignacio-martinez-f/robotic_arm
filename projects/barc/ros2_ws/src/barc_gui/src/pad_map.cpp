@@ -33,6 +33,10 @@ constexpr double kHeight = 372.0;
 constexpr double kLeftColumn = 246.0;     // left labels end here
 constexpr double kRightColumn = 754.0;    // right labels start here
 constexpr double kFont = 23.0;            // the labels
+// How opaque the box's background is. The box sits on the 3D view, and at
+// eight tenths the arm behind it can still be made out; the words and the
+// drawing stay fully opaque.
+constexpr double kBoxOpacity = 0.8;
 constexpr double kNameFont = 14.0;        // what is written on a control
 
 const QColor kAccent(0x2b, 0x6c, 0xb0);
@@ -210,7 +214,17 @@ void PadCanvas::paintEvent(QPaintEvent *)
   QPainterPath grips;
   grips.addEllipse(QPointF(322, 300), 62, 66);
   grips.addEllipse(QPointF(678, 300), 62, 66);
-  const QPainterPath body = slab.united(grips);
+  // A square over the centre of each grip, as wide as the grip and up to
+  // its top. The slab's round corner and the grip's round shoulder curve
+  // away from each other and leave a notch on each side; the square fills
+  // it, so the outline runs straight down from the slab into the grip.
+  // United one after the other, never added to the grips' path: two shapes
+  // that overlap inside ONE path cancel out where they do, and the notch
+  // would come back as a hole.
+  QPainterPath squares;
+  squares.addRect(QRectF(262, 234, 122, 66));
+  squares.addRect(QRectF(616, 234, 122, 66));
+  const QPainterPath body = slab.united(grips).united(squares);
   p.setPen(QPen(kBodyLine, 2));
   p.setBrush(kBodyFill);
   p.drawPath(body);
@@ -374,9 +388,10 @@ PadMap::PadMap(QWidget * parent)
   // keep working with the map open.
   setAttribute(Qt::WA_ShowWithoutActivating);
   setFocusPolicy(Qt::NoFocus);
-  setFrameShape(QFrame::Box);
-  setLineWidth(1);
-  setAutoFillBackground(true);
+  // The background is painted here (paintEvent), translucent: the window
+  // itself has none.
+  setAttribute(Qt::WA_TranslucentBackground);
+  setFrameShape(QFrame::NoFrame);
 
   header_ = new QLabel(this);
   header_->setTextFormat(Qt::RichText);
@@ -437,6 +452,16 @@ bool PadMap::eventFilter(QObject * watched, QEvent * event)
     place();
   }
   return QFrame::eventFilter(watched, event);
+}
+
+void PadMap::paintEvent(QPaintEvent *)
+{
+  QPainter p(this);
+  QColor back = palette().color(QPalette::Window);
+  back.setAlphaF(kBoxOpacity);
+  p.setPen(QPen(kBodyLine, 1));
+  p.setBrush(back);
+  p.drawRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
 }
 
 void PadMap::showEvent(QShowEvent * event)

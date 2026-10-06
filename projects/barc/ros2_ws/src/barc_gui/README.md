@@ -980,6 +980,9 @@ painted. It is built with the window and hidden, connected from the start:
 `/controller_bindings` is latched and arrives once, and a map built on the
 first click would wait for the next change to show anything.
 
+The box's background is 80 % opaque (`kBoxOpacity`), so the arm behind it
+can still be made out; the words and the drawing are fully opaque.
+
 A line of state on top, centred, and the drawing; no other text. The pad is
 drawn small and the words large: the box is read while watching the arm, and
 what matters in it is what each control does. **Only what does something now
