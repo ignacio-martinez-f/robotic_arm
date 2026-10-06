@@ -983,6 +983,11 @@ first click would wait for the next change to show anything.
 The box's background is 80 % opaque (`kBoxOpacity`), so the arm behind it
 can still be made out; the words and the drawing are fully opaque.
 
+**Opening it switches the pad on**, if it is off, as Utilities > Pad does: a
+map of a pad that is not running has nothing to show. **Closing it does not
+switch it off**: the map is a help, and the pad is switched off where it is
+switched on, in Utilities.
+
 A line of state on top, centred, and the drawing; no other text. The pad is
 drawn small and the words large: the box is read while watching the arm, and
 what matters in it is what each control does. **Only what does something now

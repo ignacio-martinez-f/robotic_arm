@@ -1257,6 +1257,15 @@ void Window::showPadMap()
 {
   // A box in the top right corner of the 3D view, on or off from the menu.
   if (a_pad_map_->isChecked()) {
+    // OPENING THE MAP SWITCHES THE PAD ON, if it is off: a map of a pad that
+    // is not running has nothing to show, and whoever opens it is about to
+    // use the pad. Closing the map does NOT switch it off: the map is a
+    // help, and the pad is switched off where it is switched on, in
+    // Utilities.
+    if (!pad_on_ && !bridge_->padCommand().isEmpty()) {
+      log_->addOwn(0, QStringLiteral("extras_pad_on"), QString(), QString());
+      launchDetached(QStringLiteral("\"%1\" start").arg(bridge_->padCommand()));
+    }
     pad_map_->show();
     pad_map_->raise();
   } else {

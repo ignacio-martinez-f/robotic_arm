@@ -212,8 +212,10 @@ void PadCanvas::paintEvent(QPaintEvent *)
   QPainterPath slab;
   slab.addRoundedRect(QRectF(262, 86, 476, 214), 60, 60);
   QPainterPath grips;
-  grips.addEllipse(QPointF(322, 300), 62, 66);
-  grips.addEllipse(QPointF(678, 300), 62, 66);
+  // As wide as fits inside the slab: each grip's outer edge is the slab's
+  // (262 and 738), so the outline has no bulge where the two meet.
+  grips.addEllipse(QPointF(322, 300), 60, 66);
+  grips.addEllipse(QPointF(678, 300), 60, 66);
   // A square over the centre of each grip, as wide as the grip and up to
   // its top. The slab's round corner and the grip's round shoulder curve
   // away from each other and leave a notch on each side; the square fills
@@ -222,8 +224,8 @@ void PadCanvas::paintEvent(QPaintEvent *)
   // that overlap inside ONE path cancel out where they do, and the notch
   // would come back as a hole.
   QPainterPath squares;
-  squares.addRect(QRectF(262, 234, 122, 66));
-  squares.addRect(QRectF(616, 234, 122, 66));
+  squares.addRect(QRectF(262, 234, 120, 66));
+  squares.addRect(QRectF(618, 234, 120, 66));
   const QPainterPath body = slab.united(grips).united(squares);
   p.setPen(QPen(kBodyLine, 2));
   p.setBrush(kBodyFill);
