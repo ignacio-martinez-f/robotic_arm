@@ -761,6 +761,42 @@ action in progress are lit, green while it plays and amber when paused, and
 the panel counts actions, which also takes in tool actions and whatever kind
 of action a route may hold later.
 
+## Teaching
+
+`teach.hpp`. A session is route_manager's (`TeachState.msg`): a draft with no
+name and a cursor in it. Everything here is a `teach_*` request through the
+door and a painting of `/teach_state`, so what the pad does shows on screen
+and the other way round.
+
+- **Routes > Teach** has the whole of it. Start from a new route or from a
+  copy of one; the table is the draft and **the row picked is the cursor** (a
+  click asks the system to put it there); Save point and Tool insert after
+  it; Re-teach, Go to the point, Delete, Up and Down act on it. Re-teach and
+  Delete ask first.
+- **The name comes at the end.** Finish asks for the name and the folder,
+  the library's by default; outside it, the dialog says the route will not
+  show in the list until that folder is made the library. Replacing a route
+  is asked, except the one the session started from. **Discard** asks and
+  throws the draft away whole.
+- **The recording mark.** With a session open every mode band (Status,
+  Motion, Routes) is split: the mode, and at its right end a red dot with the
+  number of steps, so leaving the Teach page for the jog does not hide that
+  it goes on. The dot is hollow while the session waits to be resumed. A
+  click on it opens the Teach page.
+- **The box over the view** (`TeachMini`). While a session is open and the
+  Teach page is not the one in sight, a small box sits in the top left corner
+  of the 3D view, under its toggles: the cursor with its two arrows, and Save
+  point, Re-teach, Go to the point, Tool and Delete one under the other. A
+  frameless tool window anchored to the view, like the pad map.
+- **A stop holds the session.** The system leaves TEACH and nothing can be
+  saved; once rearmed the window asks whether to go on with the draft or
+  discard it.
+- **Closing BARC** with a session open asks in the same dialog: the draft is
+  kept unless "Discard the draft" is ticked. **A draft left behind** -- kept
+  on closing, or the nodes stopped under a session -- is announced when the
+  window next learns of it: go on, discard, or later (it waits in the Teach
+  page).
+
 ## Goals: a reserved place
 
 The Goals group is an empty box with what it has to offer written inside.

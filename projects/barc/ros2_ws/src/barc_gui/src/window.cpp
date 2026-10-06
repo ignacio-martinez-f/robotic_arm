@@ -8,6 +8,8 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
+#include <QTimer>
+#include <QEventLoop>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -210,6 +212,17 @@ Window::Window(Bridge * bridge)
   connect(dialog_, &AlarmDialog::clearRequested, this,
     [this]() {bridge_->request(QStringLiteral("clear_alarm"));});
   connect(dialog_, &AlarmDialog::restartRequested, this, &Window::restartLayer);
+
+  // Teaching: the recording mark in the three mode bands, and the box that
+  // stands in for the Teach page over the view.
+  teach_mini_ = new TeachMini(bridge_, this);
+  teach_mini_->anchorTo(view_);
+  connect(bridge_, &Bridge::teachChanged, this, &Window::onTeach);
+  connect(mode_, &ModePanel::recordingPressed, this, &Window::goTeach);
+  connect(motion_, &MotionTab::recordingPressed, this, &Window::goTeach);
+  connect(routes_, &RoutesTab::recordingPressed, this, &Window::goTeach);
+  connect(routes_, &RoutesTab::pageChanged, this, &Window::placeTeachMini);
+  connect(ribbon_, &QTabWidget::currentChanged, this, &Window::placeTeachMini);
 
   pad_map_ = new PadMap(this);
   pad_map_->anchorTo(view_);
@@ -649,6 +662,7 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
   // kept so it can be subtracted when the motion menu asks for relative.
   motion_->refresh(last_state_);
   routes_->refresh(last_state_);
+  teach_mini_->refresh(last_state_);
   position_->setMachineZero(last_state_.machine_origin[0] * 1000.0,
     last_state_.machine_origin[1] * 1000.0, last_state_.machine_origin[2] * 1000.0);
   position_->setOrigin(last_state_.work_origin[0] * 1000.0,
@@ -658,8 +672,15 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
   refreshAlarms();
 
   if (last_state_.estop_latched != estop_latched_) {
+    const bool rearmed = estop_latched_ && !last_state_.estop_latched;
     estop_latched_ = last_state_.estop_latched;
     retranslate();
+    // A STOP HOLDS THE TEACHING SESSION, and rearming does not put it back by
+    // itself: what was being taught may be why the stop was pressed. So once
+    // rearmed it is asked -- go on with the draft, or discard it.
+    if (rearmed && teach_ && teach_->active) {
+      askDraft(T("teach_rearmed_text"));
+    }
   }
   updateStatusBar();
 }
@@ -914,6 +935,9 @@ void Window::retranslate()
   a_pad_map_->setText(T("help_pad_map"));
   if (pad_map_ != nullptr) {
     pad_map_->retranslate();
+  }
+  if (teach_mini_ != nullptr) {
+    teach_mini_->retranslate();
   }
   m_language_->setTitle(T("menu_language"));
   a_quit_->setText(T("menu_quit"));
@@ -1255,6 +1279,65 @@ void Window::showShortcuts()
   keys.exec();
 }
 
+void Window::onTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach)
+{
+  teach_ = teach;
+  const bool active = teach->active;
+  const int steps = static_cast<int>(teach->steps.size());
+  mode_->setRecording(active, steps);
+  motion_->setRecording(active, steps);
+  routes_->setRecording(active, steps);
+  placeTeachMini();
+  // A DRAFT LEFT BEHIND: a session that was not finished -- the window
+  // closed keeping it, the nodes stopped under it. Said once, when this
+  // window learns of it.
+  if (teach->pending && !active && !pending_asked_) {
+    pending_asked_ = true;
+    askDraft(T("teach_pending_text"));
+  }
+}
+
+void Window::goTeach()
+{
+  ribbon_->setCurrentWidget(routes_);
+  routes_->showTeach();
+}
+
+void Window::placeTeachMini()
+{
+  const bool page_shown = ribbon_->currentWidget() == routes_ && routes_->teachShown();
+  teach_mini_->setWanted(!page_shown);
+}
+
+void Window::askDraft(const QString & text)
+{
+  // Through the event loop, never from inside the callback that noticed: a
+  // modal dialog opened there would run a second loop under the signal that
+  // is still being delivered.
+  if (asking_draft_) {
+    return;
+  }
+  asking_draft_ = true;
+  QTimer::singleShot(0, this, [this, text]() {
+      QMessageBox box(this);
+      box.setWindowTitle(T("teach_pending_title"));
+      box.setIcon(QMessageBox::Question);
+      box.setText(text);
+      auto * go_on = box.addButton(T("teach_resume"), QMessageBox::AcceptRole);
+      auto * discard = box.addButton(T("teach_discard"), QMessageBox::DestructiveRole);
+      box.addButton(T("teach_later"), QMessageBox::RejectRole);
+      box.setDefaultButton(qobject_cast<QPushButton *>(go_on));
+      box.exec();
+      asking_draft_ = false;
+      if (box.clickedButton() == go_on) {
+        bridge_->request(QStringLiteral("teach_resume"));
+        goTeach();
+      } else if (box.clickedButton() == discard) {
+        bridge_->request(QStringLiteral("teach_discard"));
+      }
+    });
+}
+
 void Window::showPadMap()
 {
   // A box in the top right corner of the 3D view, on or off from the menu.
@@ -1333,6 +1416,16 @@ void Window::closeEvent(QCloseEvent * event)
   {
     text += QStringLiteral("\n\n") + T("quit_moving");
   }
+  // A TEACHING SESSION OPEN is asked about here, in the same question: the
+  // draft is kept by default -- the next start offers to go on with it --
+  // and thrown away only if the box is ticked.
+  const bool teaching = teach_ && (teach_->active || teach_->pending);
+  QCheckBox * discard_draft = nullptr;
+  if (teaching) {
+    text += QStringLiteral("\n\n") + T("quit_teach");
+    discard_draft = new QCheckBox(T("quit_teach_discard"));
+    notice.setCheckBox(discard_draft);
+  }
   notice.setText(text);
   auto * b_all = notice.addButton(T("quit_all"), QMessageBox::AcceptRole);
   auto * cancel_button = notice.addButton(T("quit_cancel"), QMessageBox::RejectRole);
@@ -1340,6 +1433,15 @@ void Window::closeEvent(QCloseEvent * event)
   notice.exec();
 
   if (notice.clickedButton() == b_all) {
+    if (discard_draft != nullptr && discard_draft->isChecked()) {
+      // The request goes out through the bridge's queue, on the ROS thread,
+      // and the stop that follows brings the nodes down: it is given the
+      // half second it takes to get there first.
+      bridge_->request(QStringLiteral("teach_discard"));
+      QEventLoop wait;
+      QTimer::singleShot(600, &wait, &QEventLoop::quit);
+      wait.exec();
+    }
     releaseResources();
     launchDetached(stop_cmd);
     event->accept();

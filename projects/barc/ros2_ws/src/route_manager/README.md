@@ -9,6 +9,10 @@ mid-playback changes the **next** run instead of corrupting the one in progress.
 ## Interfaces
 
 ### Services
+`~/teach` (`TeachCommand`) — one operation on the teaching session: start,
+resume, save a point, re-teach, tool step, delete, move, cursor, finish,
+discard. See "Teaching: a session works on a draft".
+
 | Service | Type | Purpose |
 |---------|------|---------|
 | `~/save_waypoint` | `barc_interfaces/SaveWaypoint` | Teach: store where the arm is now. |
@@ -249,7 +253,40 @@ between saving a route and playing it.
 Reasons name the **point, not a line number**: a name survives editing the file
 and can be searched for, a line number goes stale on the first comment.
 
-## Teaching
+## Teaching: a session works on a draft
+
+A teaching session does not write into a route. `~/teach` (`TeachCommand`)
+opens a **draft** — empty, or a copy of a route of the library — and what is
+taught goes into it. It becomes a route when the session is **finished**,
+which is when its name and its folder are given (the library's by default,
+any other if one is named); **discarded**, it is deleted, and the route it was
+copied from is as it was. So a session can always be thrown away whole, and
+teaching over a route never leaves it half rewritten.
+
+- **The draft is a file**, `teach_draft.yaml` beside the library's default
+  folder (`draft_file` moves it), written atomically on every change like any
+  route. It is not in the library, so it is in no catalogue and does not move
+  when the library is pointed elsewhere. It carries, besides the route, where
+  it came from and where the cursor was.
+- **A session cut short leaves it there.** With no session open and a draft
+  on disk, `/teach_state` says `pending`: `OP_START` is refused until it is
+  resumed (`OP_RESUME`) or discarded.
+- **The cursor is the session's.** A point or a tool step goes in **after**
+  it and becomes the cursor; re-teaching, deleting and moving act on the step
+  under it. Deleting leaves the cursor on the step before, so the next point
+  taught lands where the deleted one was. It stops at the ends.
+- **`load_route` serves the draft** under the name `_draft` — not a name a
+  route can have — so going to one of its points is going to a taught point.
+- **Finishing** refuses an empty draft (discard it) and a name that is
+  already in the folder, unless `overwrite` is set or it is the route the
+  session started from. Written into the library, the catalogue is refreshed.
+
+`/teach_state` (`TeachState`, latched) is published after every call, refused
+or not: whether a session is open, whether a draft was left, the origin, the
+cursor and the draft's steps. The pad and the screen act on the same session
+because it lives here and not in either of them.
+
+## Teaching a point
 
 `save_waypoint` reads `/joint_states` itself and refuses a reading older than
 `joint_state_timeout`. Teaching means "save exactly where it is", so a stale

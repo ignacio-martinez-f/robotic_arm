@@ -34,6 +34,7 @@
 
 #include "barc_gui/bridge.hpp"
 #include "barc_gui/pad_map.hpp"
+#include "barc_gui/teach.hpp"
 #include "barc_gui/routes_tab.hpp"
 #include "barc_gui/status_panels.hpp"
 #include "barc_gui/tabs.hpp"
@@ -94,10 +95,16 @@ public:
   void refresh(const Bridge::StateMsg & state);
   void markDisconnected();
   void retranslate();
+  /// The recording mark at the right end of the band: a teaching session is
+  /// open, with this many steps in its draft. It is in every tab's band, so
+  /// leaving the Teach page for the jog does not hide that it goes on.
+  void setRecording(bool active, int steps);
 
 signals:
   /// The banner can be pressed: it leads to the alarm that is blocking motion.
   void pressed();
+  /// And so can the recording mark: it leads to the Teach page.
+  void recordingPressed();
 
 private:
   std::function<QString(const QString &)> foreign_;
@@ -105,6 +112,10 @@ private:
   void draw(const QString & text, const QString & color);
 
   Clickable * banner_ {nullptr};
+  Clickable * rec_ {nullptr};
+  bool recording_ {false};
+  int recorded_ {0};
+  void drawRecording();
   QLabel * detail_ {nullptr};
   QLabel * permissions_ {nullptr};
   bool has_state_ {false};
@@ -247,6 +258,17 @@ private:
   void showAbout();
   /// Help > Shortcuts: the keys and the window's own commands.
   void showShortcuts();
+  /// /teach_state arrived: the recording marks, the box over the view, and
+  /// the draft a session cut short left behind.
+  void onTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach);
+  /// Opens Routes > Teach.
+  void goTeach();
+  /// Whether the box over the view is wanted: a session open and the Teach
+  /// page not in sight.
+  void placeTeachMini();
+  /// Asks what to do with a draft: go on with it or discard it. `text` says
+  /// why it is being asked (a session cut short, a stop).
+  void askDraft(const QString & text);
   /// Help > Pad map: shows or hides the map, which lives from the start
   /// (pad_map_), in the top right corner of the 3D view.
   void showPadMap();
@@ -309,6 +331,12 @@ private:
   /// start: /controller_bindings is latched and arrives once, so a map built
   /// on the first click would wait for the next change to show anything.
   PadMap * pad_map_ {nullptr};
+  TeachMini * teach_mini_ {nullptr};
+  barc_interfaces::msg::TeachState::ConstSharedPtr teach_;
+  /// A draft left behind is asked about once per window, not at every
+  /// message: answered "later", it waits in the Teach page.
+  bool pending_asked_ {false};
+  bool asking_draft_ {false};
   QAction * a_language_[kNumLanguages] {nullptr, nullptr};
 
   QTabWidget * ribbon_ {nullptr};

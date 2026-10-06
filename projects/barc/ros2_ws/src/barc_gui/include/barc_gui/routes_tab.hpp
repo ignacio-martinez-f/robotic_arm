@@ -60,6 +60,7 @@ namespace barc_gui
 class ModePanel;     // in window.hpp
 class NoWheelCombo;  // in window.hpp
 class EmptyTab;      // in tabs.hpp
+class TeachTab;      // in teach.hpp
 
 class RoutesTab : public QWidget
 {
@@ -84,6 +85,18 @@ public:
   /// Opens the route library's folder in the file browser. False when
   /// route_manager has not said where it is yet.
   bool openFolder();
+  /// The recording mark of this tab's mode band (ModePanel::setRecording).
+  void setRecording(bool active, int steps);
+  /// Brings the Teach page to the front.
+  void showTeach();
+  /// Whether the Teach page is the one on show in this tab.
+  bool teachShown() const;
+
+signals:
+  /// Library or Teach came to the front.
+  void pageChanged();
+  /// The recording mark of the mode band was pressed.
+  void recordingPressed();
 
 private:
   using Catalogue = barc_interfaces::msg::RouteCatalogue;
@@ -132,7 +145,7 @@ private:
   ModePanel * mode_ {nullptr};
 
   QTabWidget * pages_ {nullptr};
-  EmptyTab * teach_ {nullptr};
+  TeachTab * teach_ {nullptr};
 
   QLabel * e_route_ {nullptr};
   NoWheelCombo * routes_ {nullptr};

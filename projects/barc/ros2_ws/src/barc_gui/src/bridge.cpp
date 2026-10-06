@@ -43,6 +43,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "barc_interfaces::msg::PlaybackState::ConstSharedPtr");
   qRegisterMetaType<barc_interfaces::srv::LoadRoute::Response::SharedPtr>(
     "barc_interfaces::srv::LoadRoute::Response::SharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::TeachState::ConstSharedPtr>(
+    "barc_interfaces::msg::TeachState::ConstSharedPtr");
   qRegisterMetaType<barc_gui::PadState>("barc_gui::PadState");
   qRegisterMetaType<barc_gui::PadInput>("barc_gui::PadInput");
 
@@ -218,6 +220,11 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }
       emit padChanged(pad);
     });
+  // The teaching session. Latched: a window opened in the middle of one, or
+  // after one was cut short, learns it at once.
+  sub_teach_ = node_->create_subscription<barc_interfaces::msg::TeachState>(
+    "/teach_state", latched(),
+    [this](barc_interfaces::msg::TeachState::ConstSharedPtr msg) {emit teachChanged(msg);});
   // What the pad asks of this window: its own buttons, pressed from the
   // pad. Being subscribed is also how gamepad_driver knows there is an
   // interface to ask: with none it says so instead of sending.

@@ -290,6 +290,7 @@ MotionTab::MotionTab(Bridge * bridge)
   mode_ = new ModePanel([this](const QString & s) {return bridge_->text(s);},
       true);
   mode_->setContentsMargins(4, 4, 4, 2);
+  connect(mode_, &ModePanel::recordingPressed, this, [this]() {emit recordingPressed();});
   out->addWidget(mode_);
 
   coords_ = new CoordinatesPanel(bridge_);
@@ -909,6 +910,11 @@ void MotionTab::savePoint()
   rebuildPoints();
   emit notice(0, QStringLiteral("mov_point_saved"),
     pointName(slot_idx), QString());
+}
+
+void MotionTab::setRecording(bool active, int steps)
+{
+  mode_->setRecording(active, steps);
 }
 
 void MotionTab::padRequest(QString what)

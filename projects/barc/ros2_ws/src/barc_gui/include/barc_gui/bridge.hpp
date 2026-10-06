@@ -85,6 +85,7 @@
 #include <barc_interfaces/msg/playback_state.hpp>
 #include <barc_interfaces/msg/route_catalogue.hpp>
 #include <barc_interfaces/msg/system_state.hpp>
+#include <barc_interfaces/msg/teach_state.hpp>
 #include <barc_interfaces/srv/load_route.hpp>
 #include <barc_interfaces/srv/translate.hpp>
 #include <barc_interfaces/srv/trigger_action.hpp>
@@ -223,6 +224,8 @@ signals:
   /// most every `pad_input_period`: joy publishes on every change of a stick,
   /// and a map read by eye does not need more.
   void padInput(barc_gui::PadInput input);
+  /// /teach_state: the teaching session, its draft and its cursor.
+  void teachChanged(barc_interfaces::msg::TeachState::ConstSharedPtr teach);
   /// The pad pressing one of the interface's own buttons: `point_save`,
   /// `point_prev`, `point_next`, `point_go` (gamepad_driver's GUI_ACTIONS).
   void padRequest(QString what);
@@ -259,6 +262,7 @@ private:
   rclcpp::Subscription<barc_interfaces::msg::ControllerBindings>::SharedPtr sub_bindings_;
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr sub_joy_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr sub_pad_request_;
+  rclcpp::Subscription<barc_interfaces::msg::TeachState>::SharedPtr sub_teach_;
   // Only touched on the ROS thread: the joy callback.
   double pad_input_sent_ {-1.0};
   double pad_input_period_ {0.03};
@@ -354,6 +358,7 @@ Q_DECLARE_METATYPE(barc_interfaces::msg::SystemState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::EventLog::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::RouteCatalogue::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::PlaybackState::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::TeachState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::srv::LoadRoute::Response::SharedPtr)
 
 #endif  // BARC_GUI__BRIDGE_HPP_

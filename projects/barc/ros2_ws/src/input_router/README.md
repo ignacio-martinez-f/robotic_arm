@@ -333,6 +333,40 @@ they pressed. See `mode_manager`'s README for the ISO 13850 protocol behind that
 
 ## Teaching through the door
 
+**A session, a draft and a cursor**, all kept by `route_manager`
+(`TeachState.msg`); this node decides *whether* and passes it on.
+
+| Action | Argument | Asks for |
+|--------|----------|----------|
+| `teach_start` | optional route | Open a session on a new route, or on a copy of that one; then TEACH. |
+| `teach_resume` | — | Go on with the session: after a stop, or over a draft left on disk; then TEACH. |
+| `teach_finish` | `name[\|folder[\|overwrite]]` | The draft becomes that route, in the library unless a folder is given; then IDLE. |
+| `teach_discard` | — | Delete the draft; then IDLE. |
+| `teach_save` | optional point name | Where the arm is, as a new point after the cursor. TEACH only. |
+| `teach_reteach` | — | Where the arm is, into the point under the cursor. TEACH only. |
+| `teach_tool` | optional action | Work the tool and, if it did, write the step after the cursor. TEACH only. |
+| `teach_delete` · `teach_move` | — · `up`/`down` | The step under the cursor. |
+| `teach_cursor` · `_next` · `_prev` | step number from 1 · — · — | Move the cursor. |
+| `teach_goto` | — | Send the arm to the point under the cursor. |
+
+The mode follows the session, in that order: the session is opened and THEN
+TEACH is asked for, so a start refused (a draft was left) changes no mode. A
+stop takes the system out of TEACH with the session still open; saving is
+refused until `teach_resume` puts it back.
+
+`teach_tool` writes the step only if the tool did the action, and with the
+action that **ran**: with none named, `tool_manager` chooses (a gripper
+alternates), and `ToolCommand` answers which.
+
+The names are asked at the end, by a screen: a pad has no keyboard, which is
+why starting, finishing and discarding are the menu's and the pad's teach
+profile only saves, walks the cursor, goes and works the tool.
+
+### The old way, by name
+
+`teach_toggle` and `save_point` still work: they enter TEACH and write
+straight into a named route, with no draft. Nothing binds them any more.
+
 `save_point` appends `p1`, `p2`… to `teach_route`. The counter is **seeded from
 the route on entering TEACH**, because `route_manager` matches points by name:
 starting at `p1` again in a second session would silently replace the first

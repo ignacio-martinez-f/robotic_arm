@@ -351,6 +351,14 @@ d-pad's left and right walk the saved points and `X` goes to the chosen one,
 `L3+R3` sets the zero of the active one. TEACH is not entered from
 the pad: it is entered on purpose, from its menu.
 
+**`teach` uses the same gestures on the route being taught**: `Y` saves a
+point after the cursor, the d-pad's left and right walk the cursor, `X` goes
+to the point under it and `A` works the tool and writes the step. Here they
+go through the door (`teach_save`, `teach_cursor_prev`/`_next`, `teach_goto`,
+`teach_tool`), because the session and its cursor live in the system: they
+work with no interface open. Starting, finishing, discarding, re-teaching and
+deleting are the menu's.
+
 **The points are the interface's.** They live in the Goals box of the Motion
 tab, for its session, so `point_save`, `point_prev`, `point_next` and
 `point_go` (`GUI_ACTIONS`) do not go through the door: they travel on

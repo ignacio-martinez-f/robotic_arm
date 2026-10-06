@@ -38,7 +38,7 @@ TEST(Texts, key_count_is_exact)
   // reason for every button it can leave disabled, and the window's own
   // commands (/status, /pad), and the File and Help menus. The window has
   // no jog stick, so its keys are not in the table.
-  EXPECT_EQ(barc_gui::table().size(), 387u);
+  EXPECT_EQ(barc_gui::table().size(), 431u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

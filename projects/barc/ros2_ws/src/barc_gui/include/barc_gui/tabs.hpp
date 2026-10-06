@@ -105,6 +105,9 @@ public:
   /// Deletes a saved point. 0 deletes them all. Called by the command line.
   void deletePoint(int slot_idx);
 
+  /// The recording mark of this tab's mode band (ModePanel::setRecording).
+  void setRecording(bool active, int steps);
+
 public slots:
   /// The pad pressing this tab's own buttons, the Goals box's: `point_save`
   /// is Take and +, `point_prev` and `point_next` choose in the list, and
@@ -119,6 +122,8 @@ signals:
   /// the log belongs to the window -- and giving it a slot of its own would
   /// be a second place where messages show up.
   void notice(int level, QString key, QString a1, QString a2);
+  /// The recording mark of the mode band was pressed.
+  void recordingPressed();
 
 private:
   QWidget * buildJogPad();

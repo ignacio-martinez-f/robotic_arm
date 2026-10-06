@@ -149,6 +149,12 @@ QString PadCanvas::actionText(const PadBinding & b) const
   if (a == QLatin1String("point_next")) {return T("pad_act_point_next");}
   if (a == QLatin1String("point_go")) {return T("pad_act_point_go");}
   if (a == QLatin1String("tool")) {return T("pad_act_tool");}
+  // The teach profile: the same gestures, on the route being taught.
+  if (a == QLatin1String("teach_tool")) {return T("pad_act_tool");}
+  if (a == QLatin1String("teach_save")) {return T("pad_act_save_point");}
+  if (a == QLatin1String("teach_goto")) {return T("pad_act_point_go");}
+  if (a == QLatin1String("teach_cursor_prev")) {return T("pad_act_step_prev");}
+  if (a == QLatin1String("teach_cursor_next")) {return T("pad_act_step_next");}
   if (a == QLatin1String("set_zero")) {return T("pad_act_set_zero");}
   if (a == QLatin1String("work_space_prev")) {return T("pad_act_space_prev");}
   if (a == QLatin1String("work_space_next")) {return T("pad_act_space_next");}

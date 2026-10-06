@@ -180,7 +180,24 @@ ModePanel::ModePanel(std::function<QString(const QString &)> foreign, bool compa
   f.setBold(true);
   banner_->setFont(f);
   banner_->setMinimumHeight(32);
-  col->addWidget(banner_);
+  // THE BAND IN TWO: the mode, and at its right end the recording mark, the
+  // red dot everybody reads as "this is being recorded". Hidden with no
+  // teaching session, so the band is whole as it always was.
+  rec_ = new Clickable();
+  rec_->setAlignment(Qt::AlignCenter);
+  rec_->setTextFormat(Qt::RichText);
+  rec_->setFont(f);
+  rec_->setMinimumHeight(32);
+  rec_->setContentsMargins(10, 0, 10, 0);
+  rec_->setStyleSheet(QStringLiteral(
+      "background: #2f2f33; color: white; border-radius: 3px;"));
+  rec_->hide();
+  connect(rec_, &Clickable::pressed, this, [this]() {emit recordingPressed();});
+  auto * band = new QHBoxLayout();
+  band->setSpacing(3);
+  band->addWidget(banner_, 1);
+  band->addWidget(rec_);
+  col->addLayout(band);
 
   detail_ = new QLabel();
   detail_->setWordWrap(true);
@@ -213,6 +230,28 @@ void ModePanel::draw(const QString & text, const QString & color)
   banner_->setText(text);
   banner_->setStyleSheet(
     QStringLiteral("background: %1; color: white; border-radius: 3px;").arg(color));
+}
+
+void ModePanel::setRecording(bool active, int steps)
+{
+  recording_ = active;
+  recorded_ = steps;
+  drawRecording();
+}
+
+void ModePanel::drawRecording()
+{
+  rec_->setVisible(recording_);
+  if (!recording_) {
+    return;
+  }
+  // A full dot while the session takes points, a hollow one while it waits:
+  // the system left TEACH under it -- a stop -- and it has to be resumed.
+  using E = barc_interfaces::msg::SystemState;
+  const bool paused = !has_state_ || last_state_.base_mode != E::MODE_TEACH;
+  rec_->setText(QStringLiteral("<span style='color:#ff453a'>%1</span> REC&nbsp;&nbsp;%2")
+    .arg(paused ? QStringLiteral("\u25cb") : QStringLiteral("\u25cf")).arg(recorded_));
+  rec_->setToolTip(paused ? T("rec_paused_help") : T("rec_help"));
 }
 
 void ModePanel::markDisconnected()
@@ -259,6 +298,7 @@ void ModePanel::refresh(const Bridge::StateMsg & state)
     name = QStringLiteral("%1  ·  %2").arg(name, T("teaching_suffix"));
   }
   draw(name, color);
+  drawRecording();
 
   // status_message is written by mode_manager, in its language. The system
   // translator translates it, not the text table: that one only knows what

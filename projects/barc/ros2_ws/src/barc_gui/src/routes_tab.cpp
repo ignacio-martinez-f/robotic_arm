@@ -16,6 +16,7 @@
 #include <QVBoxLayout>
 
 #include "barc_gui/tabs.hpp"
+#include "barc_gui/teach.hpp"
 #include "barc_gui/units.hpp"
 #include "barc_gui/window.hpp"
 
@@ -148,9 +149,11 @@ RoutesTab::RoutesTab(Bridge * bridge)
   pages_ = new QTabWidget();
   pages_->setDocumentMode(true);
   auto * library = new QWidget();
-  teach_ = new EmptyTab("tab_teach");
+  teach_ = new TeachTab(bridge_);
   pages_->addTab(library, QString());
   pages_->addTab(teach_, QString());
+  connect(pages_, &QTabWidget::currentChanged, this, [this]() {emit pageChanged();});
+  connect(mode_, &ModePanel::recordingPressed, this, [this]() {emit recordingPressed();});
   out->addWidget(pages_, 1);
 
   auto * lib = new QVBoxLayout(library);
@@ -464,7 +467,23 @@ void RoutesTab::refresh(const barc_interfaces::msg::SystemState & state)
   state_ = state;
   has_state_ = true;
   mode_->refresh(state);
+  teach_->refresh(state);
   updateButtons();
+}
+
+void RoutesTab::setRecording(bool active, int steps)
+{
+  mode_->setRecording(active, steps);
+}
+
+void RoutesTab::showTeach()
+{
+  pages_->setCurrentWidget(teach_);
+}
+
+bool RoutesTab::teachShown() const
+{
+  return pages_->currentWidget() == teach_;
 }
 
 void RoutesTab::onCatalogue(Catalogue::ConstSharedPtr catalogue)
