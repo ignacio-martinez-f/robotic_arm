@@ -1481,27 +1481,28 @@ class InputRouter(Node):
         return self._teach_call(TeachCommand.Request.OP_UPDATE, step=step)
 
     def _act_teach_blend(self, source, argument=""):
-        """Join points into one movement, or split them: `teach_blend 2:5:10`
-        or `teach_blend 2:5:60%`.
+        """Join points into one movement, or split them: `teach_blend 2:5:30`.
 
         The steps from the first to the last, counted from 1, and how round
-        the corners in between are: a radius in mm, or with a `%` a share of
-        the widest blend each corner has room for. The arm reaches the first
-        and the last exactly and passes the ones in between without stopping.
-        0 splits the range: every point of it is reached exactly again.
+        the corners in between are: the blend radius as a PERCENTAGE of the
+        way to the nearer neighbouring point, up to 45, the safe maximum. The
+        arm reaches the first and the last exactly and passes the ones in
+        between without stopping. 0 splits the range: every point of it is
+        reached exactly again.
+
+        A percentage and not millimetres, on purpose: whether a radius in mm
+        fits depends on how far apart the points are, which nobody teaching
+        has in front of them, and one too wide is not flown as asked. A
+        percentage always fits.
         """
         parts = argument.split(":")
         try:
             first, last = int(parts[0]), int(parts[1])
-            amount = parts[2].strip()
-            share = amount.endswith("%")
-            value = float(amount.rstrip("%"))
+            percent = float(parts[2].strip().rstrip("%"))
         except (IndexError, ValueError):
-            return False, "use first:last:mm or first:last:N%, the steps counted from 1"
+            return False, "use first:last:percent, the steps counted from 1"
         return self._teach_call(TeachCommand.Request.OP_BLEND, index=first - 1,
-                                last=last - 1,
-                                blend_radius=0.0 if share else value / 1000.0,
-                                blend_percent=value if share else 0.0)
+                                last=last - 1, blend_percent=percent)
 
     def _teach_step(self, step_by):
         """Rehearse: put the cursor one step on or back, round the ends, and

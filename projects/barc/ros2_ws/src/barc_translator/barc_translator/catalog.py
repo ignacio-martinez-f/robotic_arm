@@ -574,8 +574,8 @@ ENTRIES = [
        "it cannot wait. Split them first",
        "'{}' se pasa sin detenerse, en medio de puntos unidos en un solo movimiento: no "
        "puede esperar. Separalos primero"),
-    _e("use first:last:mm or first:last:N%, the steps counted from 1",
-       "usa primero:ultimo:mm o primero:ultimo:N%, con los pasos contados desde 1"),
+    _e("use first:last:percent, the steps counted from 1",
+       "usa primero:ultimo:porcentaje, con los pasos contados desde 1"),
     _e("steps {} to {} joined into one movement, rounding each corner in between by {} % "
        "of the way to its nearer point",
        "pasos {} a {} unidos en un solo movimiento, redondeando cada esquina de en medio "

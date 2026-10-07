@@ -334,44 +334,40 @@ TeachTab::TeachTab(Bridge * bridge)
   join_note_ = new QLabel();
   join_note_->setWordWrap(true);
   jl->addWidget(join_note_, 1);
-  join_mm_ = new QDoubleSpinBox();
-  join_mm_->setRange(1.0, 200.0);
-  join_mm_->setDecimals(0);
-  join_mm_->setValue(10.0);
-  // A PERCENTAGE STOPS AT THE SAFE MAXIMUM, and says so. The box's range is
-  // left wider on purpose: with the range at the maximum Qt refuses the
-  // keystroke that passes it and the number just does not appear, which
-  // reads as a box that is stuck. So the figure can be typed, it is put back
-  // to the maximum at once, and a line in the log says why.
-  connect(join_mm_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+  // A PERCENTAGE OF THE WAY TO THE NEARER POINT, and only that. A radius in
+  // mm cannot be judged while teaching -- whether it fits depends on how far
+  // apart the points are, which is not on this screen -- and a figure that
+  // may or may not be flown as typed is a trap. A percentage always fits, up
+  // to the safe maximum.
+  //
+  // IT STOPS AT THE MAXIMUM, and says so. The box's range is left wider on
+  // purpose: with the range at the maximum Qt refuses the keystroke that
+  // passes it and the number just does not appear, which reads as a box
+  // that is stuck. So the figure can be typed, it is put back to the maximum
+  // at once, and a line in the log says why.
+  join_pct_ = new QDoubleSpinBox();
+  join_pct_->setRange(1.0, 100.0);
+  join_pct_->setDecimals(0);
+  join_pct_->setValue(25.0);
+  join_pct_->setSuffix(QStringLiteral(" %"));
+  connect(join_pct_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
     [this](double value) {
       const double top = Step::BLEND_MAX_PERCENT;
-      if (join_unit_ == nullptr || join_unit_->currentIndex() != 1 || value <= top) {
+      if (value <= top) {
         return;
       }
-      const QSignalBlocker block(join_mm_);
-      join_mm_->setValue(top);
+      const QSignalBlocker block(join_pct_);
+      join_pct_->setValue(top);
       emit notice(1, QStringLiteral("teach_join_pct_max"),
         QString::number(value, 'f', 0), QString::number(top, 'f', 0));
     });
-  jl->addWidget(join_mm_);
-  // HOW ROUND, TWO WAYS. A radius in mm is a figure that can be checked
-  // against a drawing; a percentage is of the widest blend each corner has
-  // room for -- half the way to its nearer neighbour -- so 100 % is the
-  // roundest there is space for and no value of it can be wrong.
-  join_unit_ = new NoWheelCombo();
-  join_unit_->addItem(QStringLiteral("mm"));
-  join_unit_->addItem(QStringLiteral("%"));
-  connect(join_unit_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
-    [this](int index) {setJoinUnit(index == 1);});
-  jl->addWidget(join_unit_);
+  jl->addWidget(join_pct_);
   join_ = new QPushButton();
   connect(join_, &QPushButton::clicked, this, [this]() {
       const auto rows = pickedRows();
       if (rows.size() >= 2) {
-        bridge_->request(QStringLiteral("teach_blend"), QStringLiteral("%1:%2:%3%4")
-        .arg(rows.first() + 1).arg(rows.last() + 1).arg(join_mm_->value(), 0, 'f', 0)
-        .arg(join_unit_->currentIndex() == 1 ? QStringLiteral("%") : QString()));
+        bridge_->request(QStringLiteral("teach_blend"), QStringLiteral("%1:%2:%3")
+        .arg(rows.first() + 1).arg(rows.last() + 1).arg(join_pct_->value(), 0, 'f', 0));
       }
     });
   jl->addWidget(join_);
@@ -599,17 +595,6 @@ QVector<int> TeachTab::pickedRows() const
   return rows;
 }
 
-void TeachTab::setJoinUnit(bool percent)
-{
-  // Each unit has its own number to start from: 10 mm and a quarter of the
-  // way are both a gentle corner. The percentage's range is wider than its
-  // maximum on purpose (see where the box is made).
-  const QSignalBlocker block(join_mm_);
-  join_mm_->setRange(1.0, percent ? 100.0 : 200.0);
-  join_mm_->setValue(percent ? 25.0 : 10.0);
-  join_mm_->setToolTip(wrapped(percent ? T("teach_join_pct_help") : T("teach_join_mm_help")));
-}
-
 void TeachTab::syncJoin()
 {
   const bool active = teach_ && teach_->active;
@@ -647,28 +632,22 @@ void TeachTab::syncJoin()
   g_join_->setTitle(T("teach_join_title").arg(rows.size()));
   join_note_->setText(why.isEmpty() ? T("teach_join_ok").arg(first, last) : why);
   join_note_->setStyleSheet(why.isEmpty() ? QString() : QStringLiteral("color: #8a6d3b;"));
-  join_mm_->setEnabled(why.isEmpty() && teaching);
+  join_pct_->setEnabled(why.isEmpty() && teaching);
   join_->setEnabled(why.isEmpty() && teaching);
   // Splitting is offered for anything joined among the rows picked, valid
   // range or not: it is how a wrong join is undone.
   split_->setEnabled(together && moves && joined && teaching);
-  // The radius they already have, if they are joined, so "join" on a joined
-  // range reads as changing its radius.
-  for (int i = 1; i + 1 < rows.size() && !join_mm_->hasFocus(); ++i) {
+  // The percentage they already have, if they are joined, so "join" on a
+  // joined range reads as changing it. A route written by hand may carry a
+  // radius in mm instead: that is not a percentage, and the box is left.
+  for (int i = 1; i + 1 < rows.size() && !join_pct_->hasFocus(); ++i) {
     const auto & st = steps[rows[i]];
     if (st.blend_percent > 0.0) {
-      join_unit_->setCurrentIndex(1);
-      const QSignalBlocker block(join_mm_);
-      join_mm_->setValue(std::min(st.blend_percent, Step::BLEND_MAX_PERCENT));
-      break;
-    }
-    if (st.blend_radius > 0.0) {
-      join_unit_->setCurrentIndex(0);
-      join_mm_->setValue(st.blend_radius * 1000.0);
+      const QSignalBlocker block(join_pct_);
+      join_pct_->setValue(std::min(st.blend_percent, Step::BLEND_MAX_PERCENT));
       break;
     }
   }
-  join_unit_->setEnabled(why.isEmpty() && teaching);
   g_join_->show();
 }
 
@@ -798,9 +777,7 @@ void TeachTab::retranslate()
   steps_->setToolTip(wrapped(T("teach_table_help")));
   join_->setText(T("teach_join"));
   split_->setText(T("teach_split"));
-  join_mm_->setToolTip(wrapped(join_unit_->currentIndex() == 1 ?
-    T("teach_join_pct_help") : T("teach_join_mm_help")));
-  join_unit_->setToolTip(wrapped(T("teach_join_unit_help")));
+  join_pct_->setToolTip(wrapped(T("teach_join_pct_help")));
   e_name_->setText(T("teach_step_name"));
   e_speed_->setText(T("teach_step_speed"));
   route_speed_->setText(T("teach_step_route_speed"));
