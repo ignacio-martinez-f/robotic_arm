@@ -46,6 +46,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   qRegisterMetaType<barc_interfaces::msg::TeachState::ConstSharedPtr>(
     "barc_interfaces::msg::TeachState::ConstSharedPtr");
   qRegisterMetaType<barc_gui::PadState>("barc_gui::PadState");
+  qRegisterMetaType<barc_gui::TeachPositions>("barc_gui::TeachPositions");
   qRegisterMetaType<barc_gui::PadInput>("barc_gui::PadInput");
 
   node_ = std::make_shared<rclcpp::Node>("barc_gui", options);
@@ -116,6 +117,13 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // The pad, for Help > Pad map: the topic joy_node publishes on, and how
   // often its controls reach the map [s].
   node_->declare_parameter<std::string>("joy_topic", "/joy");
+  // The kinematics, to turn a taught point's joint values into where the tip
+  // is: move_group's own service, the one motion_controller uses. Reading,
+  // like load_route: it does not go through the door. The joints are the
+  // ones a taught point stores, in its order.
+  node_->declare_parameter<std::string>("fk_service", "/compute_fk");
+  node_->declare_parameter<std::vector<std::string>>("joint_names", {
+      "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"});
   node_->declare_parameter<double>("pad_input_period", 0.03);
 
   state_timeout_ = node_->get_parameter("state_timeout").as_double();
@@ -224,7 +232,13 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // after one was cut short, learns it at once.
   sub_teach_ = node_->create_subscription<barc_interfaces::msg::TeachState>(
     "/teach_state", latched(),
-    [this](barc_interfaces::msg::TeachState::ConstSharedPtr msg) {emit teachChanged(msg);});
+    [this](barc_interfaces::msg::TeachState::ConstSharedPtr msg) {
+      emit teachChanged(msg);
+      locateTeach(msg);
+    });
+  joint_names_ = node_->get_parameter("joint_names").as_string_array();
+  cli_fk_ = node_->create_client<moveit_msgs::srv::GetPositionFK>(
+    node_->get_parameter("fk_service").as_string());
   // What the pad asks of this window: its own buttons, pressed from the
   // pad. Being subscribed is also how gamepad_driver knows there is an
   // interface to ask: with none it says so instead of sending.
@@ -284,6 +298,87 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }
       graph_ = std::move(names);
     });
+}
+
+namespace
+{
+/// The key a taught point is cached under: its joint values, in microradians.
+std::vector<long long> jointKey(const std::vector<double> & joints)
+{
+  std::vector<long long> key;
+  key.reserve(joints.size());
+  for (double q : joints) {
+    key.push_back(std::llround(q * 1e6));
+  }
+  return key;
+}
+}  // namespace
+
+void Bridge::locateTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach)
+{
+  using Step = barc_interfaces::msg::RouteStep;
+  using Waypoint = barc_interfaces::msg::Waypoint;
+  located_ = teach;
+  // The ticket tells the answers of this draft from those of one already
+  // replaced: only the last one asked for is emitted when they are all in.
+  const uint64_t ticket = ++locate_ticket_;
+  auto pending = std::make_shared<int>(0);
+  for (const auto & s : teach->steps) {
+    if (s.kind != Step::KIND_MOVE || s.point.target_kind != Waypoint::TARGET_JOINTS ||
+      s.point.joint_positions.size() != joint_names_.size())
+    {
+      continue;
+    }
+    const auto key = jointKey(s.point.joint_positions);
+    if (fk_cache_.count(key) || !cli_fk_->service_is_ready()) {
+      continue;
+    }
+    auto req = std::make_shared<moveit_msgs::srv::GetPositionFK::Request>();
+    req->header.frame_id = base_frame_;
+    req->fk_link_names = {tcp_frame_};
+    req->robot_state.joint_state.name = joint_names_;
+    req->robot_state.joint_state.position = s.point.joint_positions;
+    ++*pending;
+    cli_fk_->async_send_request(req,
+      [this, key, ticket, pending](
+        rclcpp::Client<moveit_msgs::srv::GetPositionFK>::SharedFuture future) {
+        const auto res = future.get();
+        // 1 is MoveItErrorCodes::SUCCESS.
+        if (res && res->error_code.val == 1 && !res->pose_stamped.empty()) {
+          const auto & p = res->pose_stamped.front().pose.position;
+          fk_cache_[key] = {p.x, p.y, p.z};
+        }
+        if (--*pending == 0 && ticket == locate_ticket_) {
+          emitTeachLocated();
+        }
+      });
+  }
+  // What is known already, at once: a draft whose points were all asked for
+  // before needs no answer to be shown.
+  emitTeachLocated();
+}
+
+void Bridge::emitTeachLocated()
+{
+  using Step = barc_interfaces::msg::RouteStep;
+  using Waypoint = barc_interfaces::msg::Waypoint;
+  TeachPositions out;
+  if (located_) {
+    for (const auto & s : located_->steps) {
+      StepPosition at;
+      if (s.kind == Step::KIND_MOVE && s.point.target_kind == Waypoint::TARGET_JOINTS) {
+        auto it = fk_cache_.find(jointKey(s.point.joint_positions));
+        if (it != fk_cache_.end()) {
+          at.known = true;
+          at.x = it->second[0];
+          at.y = it->second[1];
+          at.z = it->second[2];
+        }
+      }
+      out.push_back(at);
+    }
+  }
+  emit teachLocated(out);
 }
 
 PortState Bridge::convertPort(const barc_interfaces::msg::LinkState & msg)

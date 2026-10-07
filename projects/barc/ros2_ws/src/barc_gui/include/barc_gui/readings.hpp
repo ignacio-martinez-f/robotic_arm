@@ -155,6 +155,18 @@ struct PadState
   QVector<PadBinding> bindings;
 };
 
+/// Where the tip is at one step of the teaching draft, in the base frame.
+struct StepPosition
+{
+  /// False for a tool step, for a point written as a pose, and for a taught
+  /// point the kinematics has not answered for yet.
+  bool known {false};
+  double x {0.0}, y {0.0}, z {0.0};      // m
+};
+
+/// One per step of the draft, in its order.
+using TeachPositions = QVector<StepPosition>;
+
 /// The pad's controls as they are now, from /joy: raw, in joy's indices.
 struct PadInput
 {
@@ -165,6 +177,7 @@ struct PadInput
 }  // namespace barc_gui
 
 Q_DECLARE_METATYPE(barc_gui::PadState)
+Q_DECLARE_METATYPE(barc_gui::TeachPositions)
 Q_DECLARE_METATYPE(barc_gui::PadInput)
 Q_DECLARE_METATYPE(barc_gui::JointReadings)
 Q_DECLARE_METATYPE(barc_gui::NodeReadings)

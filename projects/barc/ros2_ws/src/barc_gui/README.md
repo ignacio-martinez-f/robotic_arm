@@ -294,6 +294,8 @@ survives it.**
 | `docs_url` | `https://github.com/ignacio-martinez-f/robotic_arm/blob/main` | Where the documentation is published: Help opens the guide and terminal use there, in the browser. Empty: those entries are not shown. |
 | `log_folder` | *(empty)* | Where the launcher writes its logs (File > Open logs folder). |
 | `version` | *(empty)* | Branch and commit, shown in About. The launcher reads them from the tree it runs. |
+| `fk_service` | `/compute_fk` | move_group's kinematics, asked where the tip is at the draft's taught points. |
+| `joint_names` | `joint_1` .. `joint_6` | The joints a taught point stores, in its order. |
 | `joy_topic` | `/joy` | Where joy_node publishes the pad, for the pad map's live view. |
 | `pad_input_period` | 0.03 | s. How often the pad's controls reach the pad map, at most. |
 
@@ -798,8 +800,16 @@ and the other way round.
   the log says why (the box's range is wider than the maximum on purpose, or
   Qt would swallow the keystroke and the box would look stuck). With rows that cannot be joined it says why
   instead: rows apart, a tool step among them, fewer than three, a point that
-  waits in the middle. Split undoes it. A narrow column brackets what is
-  joined, and a joined point's dwell is greyed, saying why.
+  waits in the middle. Split undoes it. A column brackets what is joined, with
+  **the mm each joined point's blend comes to** beside the bracket, and the
+  box under the table says what the percentage in it would come to at each
+  point as it is typed. A percentage says how round; mm is what is checked
+  against the part. The bridge asks move_group's `/compute_fk` where the tip
+  is at each taught point of the draft (`teachLocated`), once per point --
+  the answers are cached by joint values -- and the page does the same sum
+  motion_controller does when the route runs. Reading, like `load_route`: it
+  does not go through the door. A joined point's dwell is greyed, saying
+  why.
 - **Rehearsing.** The two skip arrows move the cursor one step and do it --
   go to the point, or forwards work the tool as the step says -- the pair a
   player has beside play, with Go to the point between them, the three one

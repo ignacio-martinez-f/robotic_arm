@@ -57,6 +57,7 @@
 #ifndef BARC_GUI__BRIDGE_HPP_
 #define BARC_GUI__BRIDGE_HPP_
 
+#include <array>
 #include <atomic>
 #include <deque>
 #include <map>
@@ -71,6 +72,7 @@
 
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <moveit_msgs/srv/get_position_fk.hpp>
 #include <sensor_msgs/msg/joy.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <tf2_ros/buffer.h>
@@ -226,6 +228,11 @@ signals:
   void padInput(barc_gui::PadInput input);
   /// /teach_state: the teaching session, its draft and its cursor.
   void teachChanged(barc_interfaces::msg::TeachState::ConstSharedPtr teach);
+  /// Where the tip is at each step of the draft, for what is measured
+  /// between points: how wide a blend comes out in mm. It follows every
+  /// `teachChanged`, at once with what is already known and again when the
+  /// kinematics has answered for the rest.
+  void teachLocated(barc_gui::TeachPositions positions);
   /// The pad pressing one of the interface's own buttons: `point_save`,
   /// `point_prev`, `point_next`, `point_go` (gamepad_driver's GUI_ACTIONS).
   void padRequest(QString what);
@@ -263,6 +270,18 @@ private:
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr sub_joy_;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr sub_pad_request_;
   rclcpp::Subscription<barc_interfaces::msg::TeachState>::SharedPtr sub_teach_;
+  /// Asks move_group where the tip is for the draft's taught points, and
+  /// emits what is known (teachLocated).
+  void locateTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach);
+  void emitTeachLocated();
+  rclcpp::Client<moveit_msgs::srv::GetPositionFK>::SharedPtr cli_fk_;
+  std::vector<std::string> joint_names_;
+  // Only touched on the ROS thread: the subscription and the answers run on
+  // the same executor. The cache is keyed by the joint values, in microradians:
+  // a point is asked for once, however many times the draft is published.
+  std::map<std::vector<long long>, std::array<double, 3>> fk_cache_;
+  barc_interfaces::msg::TeachState::ConstSharedPtr located_;
+  uint64_t locate_ticket_ {0};
   // Only touched on the ROS thread: the joy callback.
   double pad_input_sent_ {-1.0};
   double pad_input_period_ {0.03};

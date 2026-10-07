@@ -1,6 +1,7 @@
 #include "barc_gui/teach.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QCheckBox>
 #include <QDialog>
@@ -354,12 +355,15 @@ TeachTab::TeachTab(Bridge * bridge)
     [this](double value) {
       const double top = Step::BLEND_MAX_PERCENT;
       if (value <= top) {
+        // What that percentage comes to in mm, as it is typed.
+        syncJoin();
         return;
       }
       const QSignalBlocker block(join_pct_);
       join_pct_->setValue(top);
       emit notice(1, QStringLiteral("teach_join_pct_max"),
         QString::number(value, 'f', 0), QString::number(top, 'f', 0));
+      syncJoin();
     });
   jl->addWidget(join_pct_);
   join_ = new QPushButton();
@@ -500,6 +504,7 @@ TeachTab::TeachTab(Bridge * bridge)
   out->addLayout(grid);
 
   connect(bridge_, &Bridge::teachChanged, this, &TeachTab::onTeach);
+  connect(bridge_, &Bridge::teachLocated, this, &TeachTab::onLocated);
   connect(bridge_, &Bridge::catalogueChanged, this, &TeachTab::onCatalogue);
   retranslate();
 }
@@ -517,6 +522,34 @@ void TeachTab::onTeach(State::ConstSharedPtr teach)
   fillSteps();
   fillStep();
   sync();
+}
+
+void TeachTab::onLocated(barc_gui::TeachPositions positions)
+{
+  where_ = positions;
+  fillSteps();
+}
+
+double TeachTab::cornerMm(int row, double percent) const
+{
+  // THE SAME SUM motion_controller does when the route runs (_blend_radii):
+  // the percentage, of the way to the nearer of the two points on either
+  // side. Shown here so the figure can be judged before the route is flown.
+  // The points on either side are the rows on either side: a joined point
+  // is always between two points, never beside a tool step.
+  if (row < 1 || row + 1 >= where_.size() ||
+    !where_[row - 1].known || !where_[row].known || !where_[row + 1].known)
+  {
+    return -1.0;
+  }
+  auto apart = [this](int a, int b) {
+      return std::sqrt(std::pow(where_[a].x - where_[b].x, 2) +
+               std::pow(where_[a].y - where_[b].y, 2) +
+               std::pow(where_[a].z - where_[b].z, 2));
+    };
+  const double top = Step::BLEND_MAX_PERCENT;
+  return std::min(percent, top) / 100.0 * std::min(apart(row - 1, row), apart(row, row + 1)) *
+         1000.0;
 }
 
 void TeachTab::onCatalogue(Catalogue::ConstSharedPtr catalogue)
@@ -552,14 +585,25 @@ void TeachTab::fillSteps()
         QString mark, mark_tip;
         if (mid(r)) {
           mark = QString::fromUtf8("│");
-          mark_tip = st.blend_percent > 0.0 ?
-            T("teach_mark_mid_pct").arg(st.blend_percent, 0, 'f', 0) :
-            T("teach_mark_mid").arg(st.blend_radius * 1000.0, 0, 'f', 0);
+          // HOW FAR FROM THIS POINT THE ARM PASSES, in mm, beside the
+          // bracket: a percentage says how round, and mm is what is checked
+          // against the part. Worked out here from where the points are;
+          // without that yet, the bracket alone.
+          const double mm = st.blend_percent > 0.0 ? cornerMm(r, st.blend_percent) : -1.0;
+          if (st.blend_percent <= 0.0) {
+            mark += QStringLiteral(" %1 mm").arg(st.blend_radius * 1000.0, 0, 'f', 0);
+            mark_tip = T("teach_mark_mid").arg(st.blend_radius * 1000.0, 0, 'f', 0);
+          } else if (mm >= 0.0) {
+            mark += QStringLiteral(" %1 mm").arg(mm, 0, 'f', 0);
+            mark_tip = T("teach_mark_mid_mm").arg(st.blend_percent, 0, 'f', 0).arg(mm, 0, 'f', 1);
+          } else {
+            mark_tip = T("teach_mark_mid_pct").arg(st.blend_percent, 0, 'f', 0);
+          }
         } else if (st.kind == Step::KIND_MOVE && (mid(r - 1) || mid(r + 1))) {
           mark = QString::fromUtf8(mid(r - 1) && mid(r + 1) ? "├" : (mid(r + 1) ? "┌" : "└"));
           mark_tip = T("teach_mark_end");
         }
-        steps_->setItem(r, 1, cell(mark, Qt::AlignHCenter));
+        steps_->setItem(r, 1, cell(mark));
         steps_->item(r, 1)->setToolTip(mark_tip);
         steps_->setItem(r, 2, cell(stepName(st)));
         steps_->setItem(r, 3, cell(stepType(st)));
@@ -630,7 +674,23 @@ void TeachTab::syncJoin()
   const QString first = stepName(steps[rows.first()]);
   const QString last = stepName(steps[rows.last()]);
   g_join_->setTitle(T("teach_join_title").arg(rows.size()));
-  join_note_->setText(why.isEmpty() ? T("teach_join_ok").arg(first, last) : why);
+  QString note = why.isEmpty() ? T("teach_join_ok").arg(first, last) : why;
+  if (why.isEmpty()) {
+    // What the percentage in the box would come to at each point in between.
+    QStringList each;
+    for (int i = 1; i + 1 < rows.size(); ++i) {
+      const double mm = cornerMm(rows[i], join_pct_->value());
+      if (mm < 0.0) {
+        each.clear();
+        break;
+      }
+      each << QStringLiteral("%1 %2 mm").arg(stepName(steps[rows[i]])).arg(mm, 0, 'f', 0);
+    }
+    if (!each.isEmpty()) {
+      note += QStringLiteral("\n") + T("teach_join_mm").arg(each.join(QStringLiteral(" · ")));
+    }
+  }
+  join_note_->setText(note);
   join_note_->setStyleSheet(why.isEmpty() ? QString() : QStringLiteral("color: #8a6d3b;"));
   join_pct_->setEnabled(why.isEmpty() && teaching);
   join_->setEnabled(why.isEmpty() && teaching);

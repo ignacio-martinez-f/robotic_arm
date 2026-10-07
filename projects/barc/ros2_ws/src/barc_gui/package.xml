@@ -21,6 +21,7 @@
   <depend>barc_interfaces</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
+  <depend>moveit_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>tf2</depend>
   <depend>ament_index_cpp</depend>

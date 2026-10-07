@@ -110,6 +110,11 @@ private:
 
   void onTeach(State::ConstSharedPtr teach);
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
+  void onLocated(barc_gui::TeachPositions positions);
+  /// [mm] the blend radius `percent` gives at the point of `row`: that share
+  /// of the way to the nearer of the two points beside it. Negative while
+  /// where those points are is not known.
+  double cornerMm(int row, double percent) const;
   void fillSteps();
   /// The box under the table: what the point under the cursor is.
   void fillStep();
@@ -124,6 +129,8 @@ private:
 
   Bridge * bridge_ {nullptr};
   State::ConstSharedPtr teach_;
+  /// Where the tip is at each step of `teach_`, from the kinematics.
+  TeachPositions where_;
   Catalogue::ConstSharedPtr catalogue_;
   barc_interfaces::msg::SystemState state_;
   bool has_state_ {false};

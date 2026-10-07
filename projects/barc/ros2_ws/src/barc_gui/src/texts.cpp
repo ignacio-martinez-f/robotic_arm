@@ -1513,6 +1513,12 @@ const std::map<std::string, Entry> & table()
     {"teach_join_pct_max",
       {QStringLiteral("%1 % es más de lo que admite un blend: el máximo seguro es %2 % de la distancia al punto vecino más cercano, y eso es lo que queda"),
        QStringLiteral("%1 % is more than a blend can take: %2 % of the way to the nearer neighbouring point is the safe maximum, and that is what is set")}},
+    {"teach_join_mm",
+      {QStringLiteral("Con ese porcentaje el brazo pasa a: %1"),
+       QStringLiteral("At that percentage the arm passes within: %1")}},
+    {"teach_mark_mid_mm",
+      {QStringLiteral("Unido con sus vecinos: el brazo redondea esta esquina con un radio del %1 % de la distancia a su punto más cercano, que aquí son %2 mm, sin detenerse."),
+       QStringLiteral("Joined with its neighbours: the arm rounds this corner with a radius of %1 % of the way to its nearer point, here %2 mm, without stopping.")}},
   };
   return TEXTS;
 }
