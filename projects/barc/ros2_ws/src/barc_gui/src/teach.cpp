@@ -15,6 +15,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -302,9 +303,12 @@ TeachTab::TeachTab(Bridge * bridge)
 
   // The draft. The row picked IS the cursor: a click asks the system to put
   // it there, and the row lit is where the system says it is.
-  steps_ = new QTableWidget(0, 3);
+  // SEVERAL ROWS CAN BE PICKED, with Shift or Ctrl: that is how points are
+  // chosen to be joined into one movement (syncJoin). The cursor is still
+  // one row, the last one clicked.
+  steps_ = new QTableWidget(0, 4);
   steps_->setSelectionBehavior(QAbstractItemView::SelectRows);
-  steps_->setSelectionMode(QAbstractItemView::SingleSelection);
+  steps_->setSelectionMode(QAbstractItemView::ExtendedSelection);
   steps_->setEditTriggers(QAbstractItemView::NoEditTriggers);
   steps_->setShowGrid(false);
   steps_->setWordWrap(false);
@@ -312,12 +316,50 @@ TeachTab::TeachTab(Bridge * bridge)
   steps_->verticalHeader()->setDefaultSectionSize(20);
   steps_->horizontalHeader()->setHighlightSections(false);
   steps_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-  steps_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+  steps_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
   steps_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   connect(steps_, &QTableWidget::cellClicked, this, [this](int row, int) {
       bridge_->request(QStringLiteral("teach_cursor"), QString::number(row + 1));
     });
+  connect(steps_, &QTableWidget::itemSelectionChanged, this, [this]() {syncJoin();});
   out->addWidget(steps_, 1);
+
+  // ---------------------------------------------------- joining the picked
+  // In sight only with two rows or more picked: what they would become, how
+  // near the arm may pass, and the two buttons -- or why they cannot be
+  // joined.
+  g_join_ = new QGroupBox();
+  auto * jl = new QHBoxLayout(g_join_);
+  jl->setSpacing(4);
+  join_note_ = new QLabel();
+  join_note_->setWordWrap(true);
+  jl->addWidget(join_note_, 1);
+  join_mm_ = new QDoubleSpinBox();
+  join_mm_->setRange(1.0, 200.0);
+  join_mm_->setDecimals(0);
+  join_mm_->setValue(10.0);
+  join_mm_->setSuffix(QStringLiteral(" mm"));
+  jl->addWidget(join_mm_);
+  join_ = new QPushButton();
+  connect(join_, &QPushButton::clicked, this, [this]() {
+      const auto rows = pickedRows();
+      if (rows.size() >= 2) {
+        bridge_->request(QStringLiteral("teach_blend"), QStringLiteral("%1:%2:%3")
+        .arg(rows.first() + 1).arg(rows.last() + 1).arg(join_mm_->value(), 0, 'f', 0));
+      }
+    });
+  jl->addWidget(join_);
+  split_ = new QPushButton();
+  connect(split_, &QPushButton::clicked, this, [this]() {
+      const auto rows = pickedRows();
+      if (rows.size() >= 2) {
+        bridge_->request(QStringLiteral("teach_blend"), QStringLiteral("%1:%2:0")
+        .arg(rows.first() + 1).arg(rows.last() + 1));
+      }
+    });
+  jl->addWidget(split_);
+  g_join_->hide();
+  out->addWidget(g_join_);
 
   // ------------------------------------------------------- the chosen step
   // WHAT THE POINT UNDER THE CURSOR IS. Teaching says where; this says how
@@ -369,13 +411,6 @@ TeachTab::TeachTab(Bridge * bridge)
   dwell_->setSingleStep(0.5);
   dwell_->setSuffix(QStringLiteral(" s"));
   sg->addWidget(dwell_, 2, 1);
-  e_blend_ = new QLabel();
-  sg->addWidget(e_blend_, 2, 3, Qt::AlignRight);
-  blend_ = new QDoubleSpinBox();
-  blend_->setRange(0.0, 200.0);
-  blend_->setDecimals(0);
-  blend_->setSuffix(QStringLiteral(" mm"));
-  sg->addWidget(blend_, 2, 4, 1, 2);
 
   e_desc_ = new QLabel();
   sg->addWidget(e_desc_, 3, 0);
@@ -470,26 +505,123 @@ void TeachTab::onCatalogue(Catalogue::ConstSharedPtr catalogue)
 
 void TeachTab::fillSteps()
 {
-  const QSignalBlocker block(steps_);
-  steps_->setRowCount(0);
-  if (!teach_ || !teach_->active) {
-    return;
-  }
-  for (const auto & s : teach_->steps) {
-    const int r = steps_->rowCount();
-    steps_->insertRow(r);
-    steps_->setItem(r, 0, cell(QString::number(r + 1), Qt::AlignRight));
-    steps_->setItem(r, 1, cell(stepName(s)));
-    steps_->setItem(r, 2, cell(stepType(s)));
-    const QString about = QString::fromStdString(s.point.description);
-    for (int c = 0; c < 3 && !about.isEmpty(); ++c) {
-      steps_->item(r, c)->setToolTip(about);
+  // The rows picked survive the table being filled again, as long as the
+  // cursor is still one of them: picking several is done by clicks, and each
+  // click moves the cursor and brings a new state. With the cursor moved
+  // away -- from the pad, from the box over the view -- the picking is over.
+  const QVector<int> picked = pickedRows();
+  {
+    const QSignalBlocker block(steps_);
+    steps_->setRowCount(0);
+    if (teach_ && teach_->active) {
+      const auto & steps = teach_->steps;
+      const int count = static_cast<int>(steps.size());
+      // A point with a blend is passed without stopping: it is in the MIDDLE
+      // of points joined into one movement, and the points on either side of
+      // such a run are its ends.
+      auto mid = [&](int i) {
+          return i >= 0 && i < count && steps[i].kind == Step::KIND_MOVE &&
+                 steps[i].blend_radius > 0.0;
+        };
+      for (int r = 0; r < count; ++r) {
+        const auto & st = steps[r];
+        steps_->insertRow(r);
+        steps_->setItem(r, 0, cell(QString::number(r + 1), Qt::AlignRight));
+        QString mark, mark_tip;
+        if (mid(r)) {
+          mark = QString::fromUtf8("│");
+          mark_tip = T("teach_mark_mid").arg(st.blend_radius * 1000.0, 0, 'f', 0);
+        } else if (st.kind == Step::KIND_MOVE && (mid(r - 1) || mid(r + 1))) {
+          mark = QString::fromUtf8(mid(r - 1) && mid(r + 1) ? "├" : (mid(r + 1) ? "┌" : "└"));
+          mark_tip = T("teach_mark_end");
+        }
+        steps_->setItem(r, 1, cell(mark, Qt::AlignHCenter));
+        steps_->item(r, 1)->setToolTip(mark_tip);
+        steps_->setItem(r, 2, cell(stepName(st)));
+        steps_->setItem(r, 3, cell(stepType(st)));
+        const QString about = QString::fromStdString(st.point.description);
+        for (int c : {0, 2, 3}) {
+          steps_->item(r, c)->setToolTip(about);
+        }
+      }
+      const int cursor = teach_->cursor;
+      if (cursor >= 0 && cursor < count) {
+        if (picked.size() > 1 && picked.contains(cursor) && picked.last() < count) {
+          for (int r : picked) {
+            steps_->selectionModel()->select(steps_->model()->index(r, 0),
+              QItemSelectionModel::Select | QItemSelectionModel::Rows);
+          }
+        } else {
+          steps_->selectRow(cursor);
+        }
+        steps_->scrollToItem(steps_->item(cursor, 0), QAbstractItemView::EnsureVisible);
+      }
     }
   }
-  if (teach_->cursor >= 0 && teach_->cursor < steps_->rowCount()) {
-    steps_->selectRow(teach_->cursor);
-    steps_->scrollToItem(steps_->item(teach_->cursor, 0), QAbstractItemView::EnsureVisible);
+  syncJoin();
+}
+
+QVector<int> TeachTab::pickedRows() const
+{
+  QVector<int> rows;
+  for (const auto & index : steps_->selectionModel()->selectedRows()) {
+    rows.push_back(index.row());
   }
+  std::sort(rows.begin(), rows.end());
+  return rows;
+}
+
+void TeachTab::syncJoin()
+{
+  const bool active = teach_ && teach_->active;
+  const QVector<int> rows = pickedRows();
+  if (!active || rows.size() < 2 || rows.last() >= static_cast<int>(teach_->steps.size())) {
+    g_join_->hide();
+    return;
+  }
+  const auto & steps = teach_->steps;
+  const bool teaching = !TeachAsk::paused(teach_.get(), has_state_, state_);
+  // WHY NOT, in the order an operator would fix it: rows apart, a tool step
+  // among them, too few, a point that waits in the middle.
+  QString why;
+  bool moves = true, joined = false;
+  for (int r : rows) {
+    moves = moves && steps[r].kind == Step::KIND_MOVE;
+    joined = joined || steps[r].blend_radius > 0.0;
+  }
+  const bool together = rows.last() - rows.first() == rows.size() - 1;
+  if (!together) {
+    why = T("teach_join_gap");
+  } else if (!moves) {
+    why = T("teach_join_tool");
+  } else if (rows.size() < 3) {
+    why = T("teach_join_few");
+  } else {
+    for (int i = 1; i + 1 < rows.size() && why.isEmpty(); ++i) {
+      if (steps[rows[i]].point.dwell_time > 0.0) {
+        why = T("teach_join_dwell").arg(stepName(steps[rows[i]]));
+      }
+    }
+  }
+  const QString first = stepName(steps[rows.first()]);
+  const QString last = stepName(steps[rows.last()]);
+  g_join_->setTitle(T("teach_join_title").arg(rows.size()));
+  join_note_->setText(why.isEmpty() ? T("teach_join_ok").arg(first, last) : why);
+  join_note_->setStyleSheet(why.isEmpty() ? QString() : QStringLiteral("color: #8a6d3b;"));
+  join_mm_->setEnabled(why.isEmpty() && teaching);
+  join_->setEnabled(why.isEmpty() && teaching);
+  // Splitting is offered for anything joined among the rows picked, valid
+  // range or not: it is how a wrong join is undone.
+  split_->setEnabled(together && moves && joined && teaching);
+  // The radius they already have, if they are joined, so "join" on a joined
+  // range reads as changing its radius.
+  for (int i = 1; i + 1 < rows.size(); ++i) {
+    if (steps[rows[i]].blend_radius > 0.0 && !join_mm_->hasFocus()) {
+      join_mm_->setValue(steps[rows[i]].blend_radius * 1000.0);
+      break;
+    }
+  }
+  g_join_->show();
 }
 
 void TeachTab::fillStep()
@@ -516,7 +648,7 @@ void TeachTab::fillStep()
     desc_->clear();
     route_speed_->setChecked(true);
     dwell_->setValue(0.0);
-    blend_->setValue(0.0);
+    dwell_->setEnabled(true);
     ptp_->setChecked(true);
     return;
   }
@@ -531,7 +663,13 @@ void TeachTab::fillStep()
     speed_->setValue(std::max(kMinSpeed, percent));
   }
   dwell_->setValue(s.point.dwell_time);
-  blend_->setValue(s.blend_radius * 1000.0);
+  // A point passed without stopping cannot wait: its dwell is greyed until
+  // it is taken out of the points it is joined with.
+  dwell_->setEnabled(s.blend_radius <= 0.0);
+  const QString dwell_help = wrapped(s.blend_radius > 0.0 ?
+    T("teach_step_dwell_joined") : T("teach_step_dwell_help"));
+  e_dwell_->setToolTip(dwell_help);
+  dwell_->setToolTip(dwell_help);
   (s.motion_type == Step::MOTION_LIN ? lin_ : ptp_)->setChecked(true);
 }
 
@@ -539,11 +677,12 @@ void TeachTab::applyStep()
 {
   // The whole box, as `teach_update` reads it. The description goes last: it
   // takes the rest of the line, whatever it holds.
-  const QString arg = QStringLiteral("motion=%1;speed=%2;dwell=%3;blend=%4;name=%5;desc=%6")
+  // No blend: that is not the point's to set, it comes from the points it
+  // is joined with (syncJoin), and what is left out stays as it is.
+  const QString arg = QStringLiteral("motion=%1;speed=%2;dwell=%3;name=%4;desc=%5")
     .arg(lin_->isChecked() ? QStringLiteral("LIN") : QStringLiteral("PTP"))
     .arg(route_speed_->isChecked() ? 0.0 : speed_->value() / 100.0, 0, 'f', 2)
     .arg(dwell_->value(), 0, 'f', 1)
-    .arg(blend_->value(), 0, 'f', 0)
     .arg(name_->text().trimmed(), desc_->text().trimmed());
   bridge_->request(QStringLiteral("teach_update"), arg);
 }
@@ -605,12 +744,15 @@ void TeachTab::retranslate()
   finish_->setText(T("teach_finish"));
   discard_->setText(T("teach_discard"));
   steps_->setHorizontalHeaderLabels(
-    {QStringLiteral("#"), T("step_col_name"), T("step_col_type")});
+    {QStringLiteral("#"), QString(), T("step_col_name"), T("step_col_type")});
+  steps_->setToolTip(wrapped(T("teach_table_help")));
+  join_->setText(T("teach_join"));
+  split_->setText(T("teach_split"));
+  join_mm_->setToolTip(wrapped(T("teach_join_mm_help")));
   e_name_->setText(T("teach_step_name"));
   e_speed_->setText(T("teach_step_speed"));
   route_speed_->setText(T("teach_step_route_speed"));
   e_dwell_->setText(T("teach_step_dwell"));
-  e_blend_->setText(T("teach_step_blend"));
   // What each number does, on the word and on the box: the three are what a
   // route written by hand sets per point, and none explains itself.
   const QString speed_help = wrapped(T("teach_step_speed_help"));
@@ -620,9 +762,10 @@ void TeachTab::retranslate()
   const QString dwell_help = wrapped(T("teach_step_dwell_help"));
   e_dwell_->setToolTip(dwell_help);
   dwell_->setToolTip(dwell_help);
-  const QString blend_help = wrapped(T("teach_step_blend_help"));
-  e_blend_->setToolTip(blend_help);
-  blend_->setToolTip(blend_help);
+  // And then as the point under the cursor has it (fillStep): a point joined
+  // with others says why it cannot wait. Filled again whatever it showed.
+  filled_ = QStringLiteral("?");
+  fillStep();
   e_desc_->setText(T("teach_step_desc"));
   apply_->setText(T("teach_step_apply"));
   ptp_->setToolTip(wrapped(T("teach_step_ptp_help")));

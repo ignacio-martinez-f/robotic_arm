@@ -72,6 +72,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         teach_cursor_prev) echo "teach_cursor_prev|move the cursor to the previous step" ;;
         teach_goto)     echo "teach_goto|send the arm to the point under the cursor" ;;
         teach_update)   echo "teach_update motion=PTP|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text|set what the point under the cursor is; every part is optional" ;;
+        teach_blend)    echo "teach_blend first:last:mm|join the points from step first to step last into one movement: the two ends are reached exactly, the ones in between passed within mm; 0 splits them" ;;
         teach_step_next) echo "teach_step_next|rehearse: move the cursor on and do that step (go to the point, or work the tool)" ;;
         teach_step_prev) echo "teach_step_prev|rehearse backwards: move the cursor back and go to that point" ;;
         work_space_next) echo "work_space_next|switch to the next work space: absolute, 1, 2, 3 and round" ;;

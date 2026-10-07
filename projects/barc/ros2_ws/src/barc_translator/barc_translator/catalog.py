@@ -553,6 +553,29 @@ ENTRIES = [
     _e("the system is not in TEACH: start or resume the teaching session",
        "el sistema no esta en TEACH: inicia o retoma la sesion de ensenanza"),
     _e("no tool action given", "falta la accion de la herramienta"),
+    _e("that is not a range of steps of the draft", "eso no es un rango de pasos del borrador"),
+    _e("a tool step is in the range: the arm stops for it, so the points on either side "
+       "cannot be one movement",
+       "hay un paso de herramienta en el rango: el brazo se detiene para el, asi que los "
+       "puntos de cada lado no pueden ser un solo movimiento"),
+    _e("steps {} to {} split: each point is reached exactly",
+       "pasos {} a {} separados: se llega exacto a cada punto"),
+    _e("joining takes three points or more: the first and the last are reached exactly, "
+       "and it is the ones in between that are passed without stopping",
+       "unir requiere tres puntos o mas: al primero y al ultimo se llega exacto, y son "
+       "los de en medio los que se pasan sin detenerse"),
+    _e("'{}' waits: a point the arm stands on cannot be passed without stopping. Take its "
+       "dwell off, or leave it at an end of the range",
+       "'{}' tiene espera: un punto donde el brazo se queda no se puede pasar sin "
+       "detenerse. Quitale la espera, o dejalo en un extremo del rango"),
+    _e("steps {} to {} joined into one movement, passing within {} mm of the points in between",
+       "pasos {} a {} unidos en un solo movimiento, pasando a {} mm de los puntos de en medio"),
+    _e("'{}' is passed without stopping, in the middle of points joined into one movement: "
+       "it cannot wait. Split them first",
+       "'{}' se pasa sin detenerse, en medio de puntos unidos en un solo movimiento: no "
+       "puede esperar. Separalos primero"),
+    _e("use first:last:mm, the steps counted from 1",
+       "usa primero:ultimo:mm, con los pasos contados desde 1"),
     _e("point '{}' updated: {}", "punto '{}' actualizado: {}"),
     _e("the cursor is on a tool step: there is nothing to set",
        "el cursor esta sobre un paso de herramienta: no hay nada que ajustar"),

@@ -14,6 +14,13 @@
 //   keys rehearse the draft a step at a time, forwards and back, the pair of
 //   arrows every player has beside play.
 //
+// BLENDING IS JOINING POINTS
+//   A blend radius on one point does not say what it does. So it is not a
+//   box of the point: several consecutive points are picked in the table and
+//   JOINED into one movement -- the arm reaches the first and the last
+//   exactly and passes near the ones in between without stopping -- and the
+//   table brackets what is joined. Left alone, the arm reaches every point.
+//
 // THE NAME COMES AT THE END
 //   A session starts on a new route or on a copy of one, and is named when it
 //   is FINISHED: that is when the name and the folder are asked for, the
@@ -103,6 +110,11 @@ private:
   /// The box under the table: what the point under the cursor is.
   void fillStep();
   void applyStep();
+  /// The rows picked in the table, in order.
+  QVector<int> pickedRows() const;
+  /// The box that joins the rows picked into one movement: in sight with
+  /// two or more picked, and saying why not when they cannot be joined.
+  void syncJoin();
   /// What is in sight and what can be pressed, for the session as it is.
   void sync();
 
@@ -121,6 +133,12 @@ private:
 
   QTableWidget * steps_ {nullptr};
 
+  QGroupBox * g_join_ {nullptr};
+  QLabel * join_note_ {nullptr};
+  QDoubleSpinBox * join_mm_ {nullptr};
+  QPushButton * join_ {nullptr};
+  QPushButton * split_ {nullptr};
+
   QGroupBox * g_step_ {nullptr};
   QLabel * e_name_ {nullptr};
   QLineEdit * name_ {nullptr};
@@ -133,8 +151,6 @@ private:
   QCheckBox * route_speed_ {nullptr};
   QLabel * e_dwell_ {nullptr};
   QDoubleSpinBox * dwell_ {nullptr};
-  QLabel * e_blend_ {nullptr};
-  QDoubleSpinBox * blend_ {nullptr};
   QLabel * e_desc_ {nullptr};
   QLineEdit * desc_ {nullptr};
   QPushButton * apply_ {nullptr};

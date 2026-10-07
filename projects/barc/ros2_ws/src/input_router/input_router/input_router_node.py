@@ -1480,6 +1480,22 @@ class InputRouter(Node):
                 return False, f"'{value}' is not a number, for {key}"
         return self._teach_call(TeachCommand.Request.OP_UPDATE, step=step)
 
+    def _act_teach_blend(self, source, argument=""):
+        """Join points into one movement, or split them: `teach_blend 2:5:10`.
+
+        The steps from the first to the last, counted from 1, and the radius
+        in mm. The arm reaches the first and the last exactly and passes
+        within the radius of the ones in between, without stopping. A radius
+        of 0 splits the range: every point of it is reached exactly again.
+        """
+        parts = argument.split(":")
+        try:
+            first, last, mm = int(parts[0]), int(parts[1]), float(parts[2])
+        except (IndexError, ValueError):
+            return False, "use first:last:mm, the steps counted from 1"
+        return self._teach_call(TeachCommand.Request.OP_BLEND, index=first - 1,
+                                last=last - 1, blend_radius=mm / 1000.0)
+
     def _teach_step(self, step_by):
         """Rehearse: put the cursor one step on or back, round the ends, and
         DO that step.

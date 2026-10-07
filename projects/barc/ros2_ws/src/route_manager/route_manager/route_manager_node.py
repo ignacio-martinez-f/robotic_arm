@@ -50,6 +50,15 @@ WHY TEACHING WORKS ON A DRAFT
   live here and are published on /teach_state, so the pad and the screen
   act on the same one. See TeachState.msg.
 
+WHY BLENDING IS JOINING POINTS, NOT A NUMBER ON ONE
+  A point's blend radius, alone, does not say what it does: it rounds the
+  corner AT that point, into the move after it, and only if there is one. So
+  while teaching it is not set point by point: a run of consecutive points is
+  JOINED into one movement (OP_BLEND). The arm reaches the first and the last
+  of the run exactly and passes near the ones in between without stopping.
+  Underneath it is still a radius per point -- the route's format does not
+  change -- written on the points in between, and zero on the two ends.
+
 WHAT IT OWNS
   * the route library on disk, one YAML file per route
   * the teaching session: its draft and its cursor
@@ -1058,6 +1067,52 @@ class RouteManager(Node):
                            f"{self._step_label(points[self._cursor])}")
             return
 
+        if op == Op.OP_BLEND:
+            first, last = int(req.index), int(req.last)
+            if not (0 <= first <= last < len(points)):
+                res.success, res.message = False, "that is not a range of steps of the draft"
+                return
+            span = points[first:last + 1]
+            if any(p.get("action") for p in span):
+                res.success = False
+                res.message = ("a tool step is in the range: the arm stops for it, so the "
+                               "points on either side cannot be one movement")
+                return
+            radius = max(0.0, float(req.blend_radius))
+            if radius <= 0.0:
+                for p in span:
+                    p["blend_radius"] = 0.0
+                self._draft_save()
+                res.success = True
+                res.message = (f"steps {first + 1} to {last + 1} split: each point is "
+                               "reached exactly")
+                return
+            if len(span) < 3:
+                res.success = False
+                res.message = ("joining takes three points or more: the first and the "
+                               "last are reached exactly, and it is the ones in between "
+                               "that are passed without stopping")
+                return
+            waits = [p.get("name", "") for p in span[1:-1]
+                     if float(p.get("dwell_time", 0.0) or 0.0) > 0.0]
+            if waits:
+                res.success = False
+                res.message = (f"'{waits[0]}' waits: a point the arm stands on cannot be "
+                               "passed without stopping. Take its dwell off, or leave it "
+                               "at an end of the range")
+                return
+            # The two ends exact, whatever they were: an end is where this
+            # movement starts or finishes.
+            span[0]["blend_radius"] = 0.0
+            span[-1]["blend_radius"] = 0.0
+            for p in span[1:-1]:
+                p["blend_radius"] = radius
+            self._draft_save()
+            res.success = True
+            res.message = (f"steps {first + 1} to {last + 1} joined into one movement, "
+                           f"passing within {radius * 1000.0:g} mm of the points in between")
+            return
+
         if not (0 <= self._cursor < len(points)):
             res.success, res.message = False, "the draft is empty"
             return
@@ -1083,9 +1138,17 @@ class RouteManager(Node):
                 res.success = False
                 res.message = "CIRC is not offered while teaching: there is no way to teach its arc yet"
                 return
+            dwell = max(0.0, float(req.step.point.dwell_time))
+            blend = max(0.0, float(req.step.blend_radius))
+            if dwell > 0.0 and blend > 0.0:
+                res.success = False
+                res.message = (f"'{point['name']}' is passed without stopping, in the "
+                               "middle of points joined into one movement: it cannot "
+                               "wait. Split them first")
+                return
             point["motion"] = "LIN" if req.step.motion_type == RouteStep.MOTION_LIN else "PTP"
             point["description"] = req.step.point.description
-            point["blend_radius"] = max(0.0, float(req.step.blend_radius))
+            point["blend_radius"] = blend
             point["velocity_scaling"] = min(1.0, max(0.0, float(req.step.point.velocity_scaling)))
             point["dwell_time"] = max(0.0, float(req.step.point.dwell_time))
             self._draft_save()
