@@ -29,7 +29,7 @@ constexpr double kWidth = 1034.0;
 // The left column is the wider one: the longest label, the emergency stop,
 // is on that side. Everything below is laid out from this offset.
 constexpr double kShift = 34.0;
-constexpr double kHeight = 462.0;
+constexpr double kHeight = 412.0;
 constexpr double kLeftColumn = 246.0;     // left labels end here
 constexpr double kRightColumn = 754.0;    // right labels start here
 constexpr double kFont = 23.0;            // the labels
@@ -396,29 +396,41 @@ void PadCanvas::paintEvent(QPaintEvent *)
   }
 
   // THE STICKS' CLICKS AND THE PAIRS ("L3", "R3", "L3+R3") are written under
-  // the pad, one line each: a click has no place of its own on the drawing --
-  // the stick's label is taken by what the stick jogs -- and a pair has none
-  // at all.
-  double chord_y = 394.0;
+  // the pad, side by side in one line: a click has no place of its own on
+  // the drawing -- the stick's label is taken by what the stick jogs -- and
+  // a pair has none at all.
+  QFont bold = font;
+  bold.setBold(true);
+  const QFontMetricsF mb(bold);
+  const QFontMetricsF mn(font);
+  struct Under {QString name; QString words; double name_w; double width;};
+  QVector<Under> under;
+  const double gap = 34.0;
+  double total = 0.0;
   for (const auto & b : pad_.bindings) {
     const bool click = b.control == QLatin1String("L3") || b.control == QLatin1String("R3");
     if ((!click && !b.control.contains(QLatin1Char('+'))) || b.action.isEmpty()) {
       continue;
     }
-    QFont bold = font;
-    bold.setBold(true);
-    const QString name = QString(b.control).replace(QLatin1Char('+'), QStringLiteral(" + "))
+    Under u;
+    u.name = QString(b.control).replace(QLatin1Char('+'), QStringLiteral(" + "))
       + QStringLiteral("  ");
-    const QString words = actionText(b);
-    const double name_w = QFontMetricsF(bold).horizontalAdvance(name);
-    const double x = 500.0 - (name_w + QFontMetricsF(font).horizontalAdvance(words)) / 2.0;
+    u.words = actionText(b);
+    u.name_w = mb.horizontalAdvance(u.name);
+    u.width = u.name_w + mn.horizontalAdvance(u.words);
+    total += u.width + (under.isEmpty() ? 0.0 : gap);
+    under.push_back(u);
+  }
+  double x = 500.0 - total / 2.0;
+  const double under_y = 398.0;
+  for (const auto & u : under) {
     p.setPen(live_ ? text : name_off);
     p.setFont(bold);
-    p.drawText(QPointF(x, chord_y), name);
+    p.drawText(QPointF(x, under_y), u.name);
     p.setFont(font);
     p.setPen(live_ ? text : kGrey);
-    p.drawText(QPointF(x + name_w, chord_y), words);
-    chord_y += kFont + 6.0;
+    p.drawText(QPointF(x + u.name_w, under_y), u.words);
+    x += u.width + gap;
   }
 }
 

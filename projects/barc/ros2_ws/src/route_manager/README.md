@@ -275,6 +275,17 @@ teaching over a route never leaves it half rewritten.
   it and becomes the cursor; re-teaching, deleting and moving act on the step
   under it. Deleting leaves the cursor on the step before, so the next point
   taught lands where the deleted one was. It stops at the ends.
+- **The points are numbered by place.** `p1` is the first point and `pN` the
+  last, whatever was inserted, moved or deleted in between: the numbers are
+  put in order every time the draft is saved. Only the names this node gives
+  (`pN`) are renumbered; a point somebody named keeps its name and counts for
+  its place. A route copied into a draft is renumbered the same way.
+- **A session starts from a file too.** `OP_START` with a path to a `.yaml`
+  copies that file, wherever it is, and finishing proposes its folder: the
+  library is where routes go by default, not the only place one can be.
+- **What a point is** (`OP_UPDATE`): its name, description, PTP or LIN, blend,
+  speed and dwell. Where it is does not come from there: that is re-taught,
+  from the arm. CIRC is refused, since nothing teaches the arc's point yet.
 - **`load_route` serves the draft** under the name `_draft` — not a name a
   route can have — so going to one of its points is going to a taught point.
 - **Finishing** refuses an empty draft (discard it) and a name that is

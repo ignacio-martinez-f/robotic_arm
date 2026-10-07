@@ -12,14 +12,21 @@ uint8 OP_MOVE=6         # the step under the cursor, `index` places (+ later)
 uint8 OP_CURSOR=7       # move the cursor: to `index`, or by it if `relative`
 uint8 OP_FINISH=8       # the draft becomes the route `name` in `folder`
 uint8 OP_DISCARD=9      # the draft is deleted
+uint8 OP_UPDATE=10      # what the point under the cursor is: `step`
 uint8 operation
 
-string name             # OP_START: the route to copy, or empty.
+string name             # OP_START: the route to copy, or empty. A name is a
+                        # route of the library; a path to a .yaml file is that
+                        # file, wherever it is.
                         # OP_SAVE_POINT: the point's name, or empty for the
                         # next pN. OP_FINISH: the route's name.
 string folder           # OP_FINISH: where; empty is the library's folder
 bool overwrite          # OP_FINISH: replace a route already there. The route
                         # the draft was copied from is replaced without it.
+string description      # OP_FINISH: what the route is for
+RouteStep step          # OP_UPDATE: the point's name, description, motion
+                        # type, blend, speed and dwell. Where it IS does not
+                        # come from here: that is re-taught, from the arm.
 string action           # OP_TOOL_STEP: what the tool does
 int32 index             # OP_CURSOR and OP_MOVE
 bool relative           # OP_CURSOR: `index` is a number of steps, not a place

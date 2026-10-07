@@ -275,6 +275,17 @@ void ModePanel::refresh(const Bridge::StateMsg & state)
   } else {
     name = T("mode_unknown").arg(state.mode);
   }
+  // TEACHING AT REST READS AS REST, with the session beside it. "TEACHING"
+  // alone, in its own colour, reads as a state the arm is held in; it is not:
+  // the arm is idle and takes a jog like in IDLE, and a session happens to be
+  // open. It is written the way a jog during a session already is.
+  if (state.mode == E::MODE_TEACH) {
+    auto idle = modes().find(E::MODE_IDLE);
+    if (idle != modes().end()) {
+      name = QStringLiteral("%1  ·  %2").arg(T(idle->second.first), T("teaching_suffix"));
+      color = QString::fromLatin1(idle->second.second);
+    }
+  }
   // The tooltip only says something in ALARM; outside it is emptied so that
   // the number of a cleared alarm does not linger.
   QString help;

@@ -58,9 +58,9 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         clear_zero)     echo "clear_zero|forget the zero of the active work space" ;;
         frame_next)     echo "frame_next|switch the reference frame between base_link and end_efector" ;;
         set_frame)      echo "set_frame <frame>|choose the reference frame by name" ;;
-        teach_start)    echo "teach_start [route]|open a teaching session: a new route, or a copy of <route>; what is taught goes into a draft" ;;
+        teach_start)    echo "teach_start [route or file.yaml]|open a teaching session: a new route, or a copy of a route of the library or of a file; what is taught goes into a draft" ;;
         teach_resume)   echo "teach_resume|go on with the teaching session: after a stop, or over a draft left on disk" ;;
-        teach_finish)   echo "teach_finish name[|folder[|overwrite]]|close the session and keep the draft as route <name>, in the library unless a folder is given" ;;
+        teach_finish)   echo "teach_finish name[|folder[|overwrite[|description]]]|close the session and keep the draft as route <name>, in the library unless a folder is given" ;;
         teach_discard)  echo "teach_discard|close the teaching session and throw the draft away" ;;
         teach_save)     echo "teach_save [name]|save where the arm is as a new point, after the cursor" ;;
         teach_reteach)  echo "teach_reteach|put where the arm is into the point under the cursor" ;;
@@ -71,6 +71,9 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         teach_cursor_next) echo "teach_cursor_next|move the cursor to the next step" ;;
         teach_cursor_prev) echo "teach_cursor_prev|move the cursor to the previous step" ;;
         teach_goto)     echo "teach_goto|send the arm to the point under the cursor" ;;
+        teach_update)   echo "teach_update motion=PTP|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text|set what the point under the cursor is; every part is optional" ;;
+        teach_step_next) echo "teach_step_next|rehearse: move the cursor on and do that step (go to the point, or work the tool)" ;;
+        teach_step_prev) echo "teach_step_prev|rehearse backwards: move the cursor back and go to that point" ;;
         work_space_next) echo "work_space_next|switch to the next work space: absolute, 1, 2, 3 and round" ;;
         work_space_prev) echo "work_space_prev|switch to the previous work space" ;;
         teach_toggle)   echo "teach_toggle [route]|the old way: enter TEACH writing straight into <route>, or leave it. Prefer teach_start" ;;

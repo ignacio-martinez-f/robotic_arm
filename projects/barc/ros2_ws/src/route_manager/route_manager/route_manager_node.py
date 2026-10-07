@@ -142,6 +142,10 @@ def _time_from_iso(text):
     return Time(sec=sec, nanosec=int((epoch - sec) * 1e9))
 
 
+# The names this node gives to a taught point, which it keeps in order
+# (_renumber). Anything else is a name somebody chose.
+AUTO_NAME = re.compile(r"^[pP]\d+$")
+
 # The name load_route serves the draft under, so motion_controller can go to
 # one of its points like to any taught point ("_draft/p3"). NOT a SAFE_NAME,
 # on purpose: no route of the library can be called this.
@@ -804,6 +808,7 @@ class RouteManager(Node):
         msg.pending = self._draft is None and os.path.exists(self._draft_file)
         msg.origin_name = self._origin_name
         msg.origin_folder = self._origin_folder
+        msg.description = self._draft.description if self._draft is not None else ""
         msg.library_path = self._path
         msg.cursor = self._cursor if self._draft is not None else -1
         if self._draft is not None:
@@ -827,9 +832,27 @@ class RouteManager(Node):
                 os.unlink(tmp)
             raise
 
+    def _renumber(self):
+        """p1, p2... by PLACE: the first point is 1 and the last is n.
+
+        A point taught gets the next number, and then points are inserted
+        before it, moved and deleted: left alone, a route reads p1, p4, p2 and
+        the number says when the point was taught, which nobody needs, instead
+        of where it is. Only the names this node gives (pN) are renumbered; a
+        point somebody named keeps its name, and counts for its place.
+        """
+        n = 0
+        for p in self._draft.points:
+            if p.get("action"):
+                continue
+            n += 1
+            if AUTO_NAME.match(str(p.get("name", ""))):
+                p["name"] = f"p{n}"
+
     def _draft_save(self):
         """The draft to disk, with what a resumed session needs besides the
         route: where it came from and where the cursor was."""
+        self._renumber()
         data = self._draft.to_yaml()
         data["origin"] = {"name": self._origin_name, "folder": self._origin_folder}
         data["cursor"] = int(self._cursor)
@@ -844,9 +867,10 @@ class RouteManager(Node):
         self._origin_name = self._origin_folder = ""
 
     def _next_point_name(self):
-        """p1, p2... the first number no point of the draft has."""
+        """A pN no point of the draft has. Which one does not matter: saving
+        the draft puts the numbers in order (_renumber)."""
         used = {p.get("name") for p in self._draft.points if not p.get("action")}
-        n = 1
+        n = len(self._draft.points) + 1
         while f"p{n}" in used:
             n += 1
         return f"p{n}"
@@ -886,7 +910,20 @@ class RouteManager(Node):
                 return
             draft = Route(name=DRAFT_NAME)
             self._origin_name = self._origin_folder = ""
-            if req.name:
+            if req.name and (os.sep in req.name or req.name.endswith(".yaml")):
+                # A FILE, wherever it is: the library is where routes are
+                # kept by default, not the only place one can be. It is
+                # copied from, and finishing proposes its own folder.
+                path = os.path.abspath(os.path.expanduser(req.name))
+                try:
+                    origin = _read_route(path)
+                except ValueError as exc:
+                    res.success = False
+                    res.message = f"'{os.path.basename(path)}' cannot be read: {exc}"
+                    return
+                origin.name = origin.name or os.path.splitext(os.path.basename(path))[0]
+                origin_folder = os.path.dirname(path)
+            elif req.name:
                 self._refresh(req.name)
                 if self._refuse_broken(req.name, res):
                     return
@@ -894,19 +931,21 @@ class RouteManager(Node):
                 if origin is None:
                     res.success, res.message = False, f"no route named '{req.name}'"
                     return
+                origin_folder = self._path
+            if req.name:
                 # A COPY: the route itself is not touched until the session
                 # is finished, and not at all if it is discarded.
                 draft.description = origin.description
                 draft.velocity_scaling = origin.velocity_scaling
                 draft.acceleration_scaling = origin.acceleration_scaling
                 draft.points = [dict(p) for p in origin.points]
-                self._origin_name, self._origin_folder = origin.name, self._path
+                self._origin_name, self._origin_folder = origin.name, origin_folder
             self._draft = draft
             self._cursor = len(draft.points) - 1
             self._draft_save()
             res.success = True
-            res.message = (f"teaching started on a copy of '{req.name}'" if req.name
-                           else "teaching started on a new route")
+            res.message = (f"teaching started on a copy of '{self._origin_name}'"
+                           if req.name else "teaching started on a new route")
             return
 
         if op == Op.OP_RESUME:
@@ -989,7 +1028,8 @@ class RouteManager(Node):
             points.insert(self._cursor, point)
             self._draft_save()
             res.success = True
-            res.message = f"point '{name}' saved as step {self._cursor + 1} of {len(points)}"
+            res.message = (f"point '{point['name']}' saved as step {self._cursor + 1} "
+                           f"of {len(points)}")
             return
 
         if op == Op.OP_TOOL_STEP:
@@ -1020,6 +1060,37 @@ class RouteManager(Node):
 
         if not (0 <= self._cursor < len(points)):
             res.success, res.message = False, "the draft is empty"
+            return
+
+        if op == Op.OP_UPDATE:
+            point = points[self._cursor]
+            if point.get("action"):
+                res.success = False
+                res.message = "the cursor is on a tool step: there is nothing to set"
+                return
+            new_name = req.step.point.name or point.get("name", "")
+            if new_name != point.get("name"):
+                if not SAFE_NAME.match(new_name):
+                    res.success, res.message = False, f"invalid point name '{new_name}'"
+                    return
+                if self._draft.index_of(new_name) >= 0:
+                    res.success, res.message = False, f"'{new_name}' is already in the draft"
+                    return
+                point["name"] = new_name
+            if req.step.motion_type == RouteStep.MOTION_CIRC:
+                # An arc needs the point it passes through, and nothing here
+                # teaches one yet.
+                res.success = False
+                res.message = "CIRC is not offered while teaching: there is no way to teach its arc yet"
+                return
+            point["motion"] = "LIN" if req.step.motion_type == RouteStep.MOTION_LIN else "PTP"
+            point["description"] = req.step.point.description
+            point["blend_radius"] = max(0.0, float(req.step.blend_radius))
+            point["velocity_scaling"] = min(1.0, max(0.0, float(req.step.point.velocity_scaling)))
+            point["dwell_time"] = max(0.0, float(req.step.point.dwell_time))
+            self._draft_save()
+            res.success = True
+            res.message = f"point '{point['name']}' updated: {point['motion']}"
             return
 
         if op == Op.OP_DELETE:
@@ -1064,6 +1135,8 @@ class RouteManager(Node):
                 return
             route = self._draft
             route.name = req.name
+            if req.description:
+                route.description = req.description
             route.recorded_at = datetime.now().isoformat(timespec="seconds")
             try:
                 self._write_file(route.to_yaml(), target)

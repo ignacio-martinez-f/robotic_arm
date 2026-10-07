@@ -338,9 +338,9 @@ they pressed. See `mode_manager`'s README for the ISO 13850 protocol behind that
 
 | Action | Argument | Asks for |
 |--------|----------|----------|
-| `teach_start` | optional route | Open a session on a new route, or on a copy of that one; then TEACH. |
+| `teach_start` | optional route, or a path to a `.yaml` | Open a session on a new route, or on a copy of that route of the library or of that file; then TEACH. |
 | `teach_resume` | — | Go on with the session: after a stop, or over a draft left on disk; then TEACH. |
-| `teach_finish` | `name[\|folder[\|overwrite]]` | The draft becomes that route, in the library unless a folder is given; then IDLE. |
+| `teach_finish` | `name[\|folder[\|overwrite[\|description]]]` | The draft becomes that route, in the library unless a folder is given; then IDLE. |
 | `teach_discard` | — | Delete the draft; then IDLE. |
 | `teach_save` | optional point name | Where the arm is, as a new point after the cursor. TEACH only. |
 | `teach_reteach` | — | Where the arm is, into the point under the cursor. TEACH only. |
@@ -348,6 +348,8 @@ they pressed. See `mode_manager`'s README for the ISO 13850 protocol behind that
 | `teach_delete` · `teach_move` | — · `up`/`down` | The step under the cursor. |
 | `teach_cursor` · `_next` · `_prev` | step number from 1 · — · — | Move the cursor. |
 | `teach_goto` | — | Send the arm to the point under the cursor. |
+| `teach_update` | `motion=PTP\|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text` | What the point under the cursor is. Every part optional; `desc` last, it takes the rest of the line. |
+| `teach_step_next` · `teach_step_prev` | — | Rehearse: move the cursor one step and do it. Forwards goes to the point or works the tool as the step says; backwards goes to the point and only walks past a tool step. |
 
 The mode follows the session, in that order: the session is opened and THEN
 TEACH is asked for, so a start refused (a draft was left) changes no mode. A

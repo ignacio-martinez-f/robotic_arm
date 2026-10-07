@@ -170,6 +170,11 @@ RoutesTab::RoutesTab(Bridge * bridge)
   top->addWidget(e_route_);
   routes_ = new NoWheelCombo();
   routes_->setFocusPolicy(Qt::StrongFocus);
+  // Six in sight and the rest by scrolling: a library of thirty routes must
+  // not drop a list the height of the screen. The style is what makes the
+  // list obey the number: without it the desktop's own popup shows them all.
+  routes_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
+  routes_->setMaxVisibleItems(6);
   connect(routes_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
       const QString name = selected();
       if (!name.isEmpty()) {

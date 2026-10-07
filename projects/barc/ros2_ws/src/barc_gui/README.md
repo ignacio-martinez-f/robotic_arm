@@ -768,18 +768,33 @@ name and a cursor in it. Everything here is a `teach_*` request through the
 door and a painting of `/teach_state`, so what the pad does shows on screen
 and the other way round.
 
-- **Routes > Teach** has the whole of it. Start from a new route or from a
-  copy of one; the table is the draft and **the row picked is the cursor** (a
+- **Routes > Teach** has the whole of it. Two buttons start a session: a new
+  route, or an existing one picked in the routes folder -- or anywhere else
+  -- and edited as a copy. The table is the draft and **the row picked is the cursor** (a
   click asks the system to put it there); Save point and Tool insert after
   it; Re-teach, Go to the point, Delete, Up and Down act on it. Re-teach and
   Delete ask first.
+- **What a point is, under the table.** Teaching says where; the box under
+  the table says how the arm gets to the point under the cursor and what it
+  does there: PTP or LIN (CIRC is not offered: nothing teaches the arc's
+  point yet), speed (0 is the route's), dwell, blend, name and description.
+  Nothing is sent while typing: Apply sends the box whole, and the box is
+  filled again only when what it shows changed, so another message does not
+  wipe a description half typed.
+- **Rehearsing.** ⏮ and ⏭ move the cursor one step and do it -- go to the
+  point, or forwards work the tool as the step says -- the pair of arrows a
+  player has beside play, with Go to the point between them.
+- **The points read p1..pN by place**, numbered by route_manager whenever the
+  draft changes.
 - **The name comes at the end.** Finish asks for the name and the folder,
   the library's by default; outside it, the dialog says the route will not
   show in the list until that folder is made the library. Replacing a route
   is asked, except the one the session started from. **Discard** asks and
   throws the draft away whole.
 - **The recording mark.** With a session open every mode band (Status,
-  Motion, Routes) is split: the mode, and at its right end a red dot with the
+  Motion, Routes) is split: the mode -- which in TEACH at rest reads "IDLE ·
+  TEACHING", in IDLE's colour, since the arm is idle and a session happens
+  to be open -- and at its right end a red dot with the
   number of steps, so leaving the Teach page for the jog does not hide that
   it goes on. The dot is hollow while the session waits to be resumed. A
   click on it opens the Teach page.

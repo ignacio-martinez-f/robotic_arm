@@ -21,6 +21,7 @@ std_msgs/Header header
 bool active               # a session is open: `steps` and `cursor` are its draft's
 bool pending              # no session, but a draft was left on disk
 
+string description        # the draft's own, as a route's: asked for at the end
 string origin_name        # the route the draft was copied from; empty if new
 string origin_folder      # and the folder that route is in
 string library_path       # the library's folder: where a new route goes by default

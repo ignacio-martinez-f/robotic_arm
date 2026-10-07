@@ -1345,8 +1345,9 @@ class InputRouter(Node):
         """Open a teaching session: `teach_start`, or `teach_start route`.
 
         Empty starts a new route; a name starts on a COPY of that route of
-        the library, which stays as it is until the session is finished. The
-        route's name is asked for at the end, not here.
+        the library, and a path to a .yaml file on a copy of that file,
+        wherever it is. The original stays as it is until the session is
+        finished. The route's name is asked for at the end, not here.
         """
         return self._teach_call(
             TeachCommand.Request.OP_START, name=argument.strip(),
@@ -1359,19 +1360,21 @@ class InputRouter(Node):
             then=lambda res: self._set_mode(SystemState.MODE_TEACH))
 
     def _act_teach_finish(self, source, argument=""):
-        """Close the session and keep the route: `teach_finish name[|folder[|overwrite]]`.
+        """Close the session and keep the route:
+        `teach_finish name[|folder[|overwrite[|description]]]`.
 
         The folder is the library's unless one is given. A route already there
         is replaced only with `overwrite`, or if it is the one the session
-        started from.
+        started from. The description is what the route is for.
         """
-        parts = [p.strip() for p in argument.split("|")]
+        parts = [p.strip() for p in argument.split("|", 3)]
         if not parts[0]:
             return False, "the route name is missing"
         return self._teach_call(
             TeachCommand.Request.OP_FINISH, name=parts[0],
             folder=parts[1] if len(parts) > 1 else "",
             overwrite=len(parts) > 2 and parts[2].lower() in ("overwrite", "1", "true", "yes"),
+            description=parts[3] if len(parts) > 3 else "",
             then=lambda res: self._set_mode(SystemState.MODE_IDLE))
 
     def _act_teach_discard(self, source, argument=""):
@@ -1420,6 +1423,100 @@ class InputRouter(Node):
     def _act_teach_cursor_prev(self, source, argument=""):
         """Move the cursor to the previous step."""
         return self._teach_call(TeachCommand.Request.OP_CURSOR, index=-1, relative=True)
+
+    def _act_teach_update(self, source, argument=""):
+        """Set what the point under the cursor is:
+        `teach_update motion=LIN;speed=0.5;dwell=1;blend=5;name=base;desc=over the tray`.
+
+        Every part is optional and what is left out stays as it is. `speed` is
+        0..1 (0: the route's own), `dwell` in seconds, `blend` in mm, and
+        `desc` goes last: it takes the rest of the line, semicolons and all.
+        """
+        t = self._teach
+        if t is None or not t.active:
+            return False, "no teaching session is open"
+        if not (0 <= t.cursor < len(t.steps)) or t.steps[t.cursor].kind != RouteStep.KIND_MOVE:
+            return False, "the cursor is not on a point"
+        # From what the point is now: what the argument does not name is kept.
+        cur = t.steps[t.cursor]
+        step = RouteStep()
+        step.kind = RouteStep.KIND_MOVE
+        step.motion_type = cur.motion_type
+        step.blend_radius = cur.blend_radius
+        step.point.name = cur.point.name
+        step.point.description = cur.point.description
+        step.point.velocity_scaling = cur.point.velocity_scaling
+        step.point.dwell_time = cur.point.dwell_time
+        rest = argument
+        while rest:
+            key, sep, value = rest.partition("=")
+            key = key.strip().lower()
+            if not sep:
+                return False, f"'{rest}' is not key=value"
+            if key == "desc":
+                step.point.description = value.strip()
+                break
+            value, _, rest = value.partition(";")
+            value = value.strip()
+            try:
+                if key == "motion":
+                    kinds = {"PTP": RouteStep.MOTION_PTP, "LIN": RouteStep.MOTION_LIN,
+                             "CIRC": RouteStep.MOTION_CIRC}
+                    if value.upper() not in kinds:
+                        return False, f"'{value}' is not a motion; use PTP or LIN"
+                    step.motion_type = kinds[value.upper()]
+                elif key == "name":
+                    step.point.name = value
+                elif key == "speed":
+                    step.point.velocity_scaling = float(value)
+                elif key == "dwell":
+                    step.point.dwell_time = float(value)
+                elif key == "blend":
+                    step.blend_radius = float(value) / 1000.0
+                else:
+                    return False, (f"'{key}' is not something a point has; use motion, "
+                                   "speed, dwell, blend, name or desc")
+            except ValueError:
+                return False, f"'{value}' is not a number, for {key}"
+        return self._teach_call(TeachCommand.Request.OP_UPDATE, step=step)
+
+    def _teach_step(self, step_by):
+        """Rehearse: put the cursor one step on or back, and DO that step.
+
+        Forwards is what the route will do: go to the point, or work the tool
+        as that step says. Backwards goes to the point; a tool step is only
+        walked past -- what undoes "close" is for the operator to say, not for
+        this to guess.
+        """
+        why = self._teaching()
+        if why:
+            return False, why
+        t = self._teach
+        if t is None or not t.active or not t.steps:
+            return False, "the draft is empty"
+        target = t.cursor + step_by
+        if not (0 <= target < len(t.steps)):
+            return False, ("that was the last step" if step_by > 0
+                           else "that was the first step")
+        step = t.steps[target]
+
+        def do(res):
+            if step.kind == RouteStep.KIND_MOVE:
+                ok, said = self._act_goto("teach", f"_draft/{step.point.name}")
+                if not ok:
+                    self._log(EventLog.LEVEL_WARN, f"goto refused: {said}")
+            elif step_by > 0:
+                self._act_tool("teach", step.action)
+
+        return self._teach_call(TeachCommand.Request.OP_CURSOR, index=target, then=do)
+
+    def _act_teach_step_next(self, source, argument=""):
+        """Rehearse the next step: move the cursor on and do what that step does."""
+        return self._teach_step(+1)
+
+    def _act_teach_step_prev(self, source, argument=""):
+        """Rehearse backwards: move the cursor back and go to that point."""
+        return self._teach_step(-1)
 
     def _act_teach_goto(self, source, argument=""):
         """Send the arm to the point under the cursor, to check what was taught."""

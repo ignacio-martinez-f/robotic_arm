@@ -7,6 +7,13 @@
 //   the door (`teach_*` in input_router) and a painting of /teach_state. The
 //   pad asks through the same door, so what one does shows on the other.
 //
+// A ROUTE IS POINTS FIRST AND HOW THEY JOIN AFTER
+//   Teaching commands points; then each is told how the arm gets to it. So
+//   under the table a box holds what the point under the cursor IS -- free
+//   path or straight line, speed, dwell, blend, name, description -- and two
+//   keys rehearse the draft a step at a time, forwards and back, the pair of
+//   arrows every player has beside play.
+//
 // THE NAME COMES AT THE END
 //   A session starts on a new route or on a copy of one, and is named when it
 //   is FINISHED: that is when the name and the folder are asked for, the
@@ -32,9 +39,14 @@
 
 #include "barc_gui/bridge.hpp"
 
+class QDoubleSpinBox;
 class QEvent;
+class QGroupBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
+class QRadioButton;
+class QSpinBox;
 class QTableWidget;
 class QToolButton;
 
@@ -86,8 +98,10 @@ private:
 
   void onTeach(State::ConstSharedPtr teach);
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
-  void fillFrom();
   void fillSteps();
+  /// The box under the table: what the point under the cursor is.
+  void fillStep();
+  void applyStep();
   /// What is in sight and what can be pressed, for the session as it is.
   void sync();
 
@@ -97,15 +111,36 @@ private:
   barc_interfaces::msg::SystemState state_;
   bool has_state_ {false};
 
-  QLabel * e_from_ {nullptr};
-  NoWheelCombo * from_ {nullptr};
-  QPushButton * start_ {nullptr};
+  QPushButton * new_ {nullptr};
+  QPushButton * open_ {nullptr};
   QLabel * status_ {nullptr};
   QPushButton * resume_ {nullptr};
   QPushButton * finish_ {nullptr};
   QPushButton * discard_ {nullptr};
 
   QTableWidget * steps_ {nullptr};
+
+  QGroupBox * g_step_ {nullptr};
+  QLabel * e_name_ {nullptr};
+  QLineEdit * name_ {nullptr};
+  QRadioButton * ptp_ {nullptr};
+  QRadioButton * lin_ {nullptr};
+  QRadioButton * circ_ {nullptr};
+  QLabel * e_speed_ {nullptr};
+  QSpinBox * speed_ {nullptr};
+  QLabel * e_dwell_ {nullptr};
+  QDoubleSpinBox * dwell_ {nullptr};
+  QLabel * e_blend_ {nullptr};
+  QDoubleSpinBox * blend_ {nullptr};
+  QLabel * e_desc_ {nullptr};
+  QLineEdit * desc_ {nullptr};
+  QPushButton * apply_ {nullptr};
+  /// The step the box was last filled from, so a message that changes
+  /// nothing about it does not wipe what is being typed.
+  QString filled_;
+
+  QPushButton * step_prev_ {nullptr};
+  QPushButton * step_next_ {nullptr};
   QPushButton * save_ {nullptr};
   QPushButton * reteach_ {nullptr};
   QPushButton * goto_ {nullptr};

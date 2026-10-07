@@ -5,11 +5,13 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -17,8 +19,10 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -153,6 +157,10 @@ void TeachAsk::finish(QWidget * parent, Bridge * bridge, const State & teach)
   folder_row->addWidget(folder, 1);
   folder_row->addWidget(browse);
   form->addRow(T("teach_finish_folder"), folder_row);
+  // What the route is for: what a route written by hand says in its first
+  // lines, and what the library shows under its name.
+  auto * about = new QLineEdit(QString::fromStdString(teach.description));
+  form->addRow(T("teach_finish_desc"), about);
   auto * note = new QLabel();
   note->setWordWrap(true);
   note->setStyleSheet(QStringLiteral("color: #8a6d3b;"));
@@ -208,8 +216,8 @@ void TeachAsk::finish(QWidget * parent, Bridge * bridge, const State & teach)
     overwrite = true;
   }
   bridge->request(QStringLiteral("teach_finish"),
-    QStringLiteral("%1|%2|%3").arg(chosen, where,
-    overwrite ? QStringLiteral("overwrite") : QString()));
+    QStringLiteral("%1|%2|%3|%4").arg(chosen, where,
+    overwrite ? QStringLiteral("overwrite") : QString(), about->text().trimmed()));
 }
 
 // ---------------------------------------------------------------- TeachTab
@@ -220,24 +228,37 @@ TeachTab::TeachTab(Bridge * bridge)
   out->setContentsMargins(0, 4, 0, 0);
   out->setSpacing(6);
 
-  // Where the session starts from: nothing, or a copy of a route.
-  auto * top = new QHBoxLayout();
-  top->setSpacing(4);
-  e_from_ = new QLabel();
-  top->addWidget(e_from_);
-  from_ = new NoWheelCombo();
-  top->addWidget(from_, 1);
-  out->addLayout(top);
-
-  start_ = new QPushButton();
-  start_->setMinimumHeight(34);
-  QFont strong = start_->font();
+  // Where the session starts from: nothing, or a copy of a route. Two
+  // buttons, each of which starts it: a new route needs nothing else, and an
+  // existing one is picked in the routes folder -- or wherever it is kept.
+  auto * starts = new QHBoxLayout();
+  starts->setSpacing(4);
+  QFont strong = font();
   strong.setBold(true);
-  start_->setFont(strong);
-  connect(start_, &QPushButton::clicked, this, [this]() {
-      bridge_->request(QStringLiteral("teach_start"), from_->currentData().toString());
+  new_ = new QPushButton();
+  new_->setMinimumHeight(34);
+  new_->setFont(strong);
+  connect(new_, &QPushButton::clicked, this,
+    [this]() {bridge_->request(QStringLiteral("teach_start"));});
+  starts->addWidget(new_, 1);
+  open_ = new QPushButton();
+  open_->setMinimumHeight(34);
+  open_->setFont(strong);
+  connect(open_, &QPushButton::clicked, this, [this]() {
+      QString folder;
+      if (teach_) {
+        folder = QString::fromStdString(teach_->library_path);
+      } else if (catalogue_) {
+        folder = QString::fromStdString(catalogue_->library_path);
+      }
+      const QString file = QFileDialog::getOpenFileName(
+        this, T("teach_open_title"), folder, T("teach_open_filter"));
+      if (!file.isEmpty()) {
+        bridge_->request(QStringLiteral("teach_start"), file);
+      }
     });
-  out->addWidget(start_);
+  starts->addWidget(open_, 1);
+  out->addLayout(starts);
 
   // What the session is, in a line, and how it is left.
   status_ = new QLabel();
@@ -285,26 +306,94 @@ TeachTab::TeachTab(Bridge * bridge)
     });
   out->addWidget(steps_, 1);
 
-  auto * grid = new QGridLayout();
-  grid->setSpacing(4);
-  auto button = [this, grid](int row, int column, const char * action,
-      const char * argument = "") {
+  // ------------------------------------------------------- the chosen step
+  // WHAT THE POINT UNDER THE CURSOR IS. Teaching says where; this says how
+  // the arm gets there and what it does on arriving. Nothing is sent while
+  // typing: Apply sends the box whole.
+  g_step_ = new QGroupBox();
+  auto * sg = new QGridLayout(g_step_);
+  sg->setSpacing(4);
+  e_name_ = new QLabel();
+  sg->addWidget(e_name_, 0, 0);
+  name_ = new QLineEdit();
+  sg->addWidget(name_, 0, 1, 1, 2);
+  auto * kinds = new QHBoxLayout();
+  kinds->setSpacing(8);
+  ptp_ = new QRadioButton(QStringLiteral("PTP"));
+  lin_ = new QRadioButton(QStringLiteral("LIN"));
+  circ_ = new QRadioButton(QStringLiteral("CIRC"));
+  // An arc needs the point it passes through, and nothing teaches one yet.
+  circ_->setEnabled(false);
+  kinds->addWidget(ptp_);
+  kinds->addWidget(lin_);
+  kinds->addWidget(circ_);
+  kinds->addStretch(1);
+  sg->addLayout(kinds, 0, 3, 1, 3);
+
+  e_speed_ = new QLabel();
+  sg->addWidget(e_speed_, 1, 0);
+  speed_ = new QSpinBox();
+  speed_->setRange(0, 100);
+  speed_->setSuffix(QStringLiteral(" %"));
+  sg->addWidget(speed_, 1, 1);
+  e_dwell_ = new QLabel();
+  sg->addWidget(e_dwell_, 1, 2, Qt::AlignRight);
+  dwell_ = new QDoubleSpinBox();
+  dwell_->setRange(0.0, 600.0);
+  dwell_->setDecimals(1);
+  dwell_->setSingleStep(0.5);
+  dwell_->setSuffix(QStringLiteral(" s"));
+  sg->addWidget(dwell_, 1, 3);
+  e_blend_ = new QLabel();
+  sg->addWidget(e_blend_, 1, 4, Qt::AlignRight);
+  blend_ = new QDoubleSpinBox();
+  blend_->setRange(0.0, 200.0);
+  blend_->setDecimals(0);
+  blend_->setSuffix(QStringLiteral(" mm"));
+  sg->addWidget(blend_, 1, 5);
+
+  e_desc_ = new QLabel();
+  sg->addWidget(e_desc_, 2, 0);
+  desc_ = new QLineEdit();
+  sg->addWidget(desc_, 2, 1, 1, 4);
+  apply_ = new QPushButton();
+  connect(apply_, &QPushButton::clicked, this, [this]() {applyStep();});
+  sg->addWidget(apply_, 2, 5);
+  out->addWidget(g_step_);
+
+  // ---------------------------------------------------------- the buttons
+  // Rehearsing, on top: back, go, on -- the three a player has. Under them,
+  // what changes the draft.
+  auto button = [this](const char * action, const char * argument = "") {
       auto * b = new QPushButton();
       const QString a = QString::fromLatin1(action);
       const QString arg = QString::fromLatin1(argument);
       connect(b, &QPushButton::clicked, this, [this, a, arg]() {bridge_->request(a, arg);});
-      grid->addWidget(b, row, column);
       return b;
     };
-  save_ = button(0, 0, "teach_save");
-  tool_ = button(1, 0, "teach_tool");
-  // Across the two columns the up and down arrows share under it.
-  goto_ = new QPushButton();
-  connect(goto_, &QPushButton::clicked, this,
-    [this]() {bridge_->request(QStringLiteral("teach_goto"));});
-  grid->addWidget(goto_, 0, 2, 1, 2);
-  up_ = button(1, 2, "teach_move", "up");
-  down_ = button(1, 3, "teach_move", "down");
+  auto * rehearse = new QHBoxLayout();
+  rehearse->setSpacing(4);
+  step_prev_ = button("teach_step_prev");
+  step_prev_->setText(QString::fromUtf8("⏮"));
+  goto_ = button("teach_goto");
+  step_next_ = button("teach_step_next");
+  step_next_->setText(QString::fromUtf8("⏭"));
+  // The two glyphs are small at the buttons' own size.
+  QFont glyph = step_prev_->font();
+  glyph.setPointSize(glyph.pointSize() + 4);
+  step_prev_->setFont(glyph);
+  step_next_->setFont(glyph);
+  rehearse->addWidget(step_prev_, 1);
+  rehearse->addWidget(goto_, 2);
+  rehearse->addWidget(step_next_, 1);
+  out->addLayout(rehearse);
+
+  auto * grid = new QGridLayout();
+  grid->setSpacing(4);
+  save_ = button("teach_save");
+  tool_ = button("teach_tool");
+  up_ = button("teach_move", "up");
+  down_ = button("teach_move", "down");
   // The two that change what was taught ask first (TeachAsk).
   reteach_ = new QPushButton();
   connect(reteach_, &QPushButton::clicked, this, [this]() {
@@ -312,14 +401,18 @@ TeachTab::TeachTab(Bridge * bridge)
         TeachAsk::reteach(this, bridge_, *teach_);
       }
     });
-  grid->addWidget(reteach_, 0, 1);
   delete_ = new QPushButton();
   connect(delete_, &QPushButton::clicked, this, [this]() {
       if (teach_) {
         TeachAsk::remove(this, bridge_, *teach_);
       }
     });
-  grid->addWidget(delete_, 1, 1);
+  grid->addWidget(save_, 0, 0);
+  grid->addWidget(reteach_, 0, 1);
+  grid->addWidget(tool_, 0, 2);
+  grid->addWidget(delete_, 1, 0);
+  grid->addWidget(up_, 1, 1);
+  grid->addWidget(down_, 1, 2);
   out->addLayout(grid);
 
   hint_ = new QLabel();
@@ -343,31 +436,14 @@ void TeachTab::onTeach(State::ConstSharedPtr teach)
 {
   teach_ = teach;
   fillSteps();
+  fillStep();
   sync();
 }
 
 void TeachTab::onCatalogue(Catalogue::ConstSharedPtr catalogue)
 {
+  // Only kept for the folder the file dialog opens in.
   catalogue_ = catalogue;
-  fillFrom();
-}
-
-void TeachTab::fillFrom()
-{
-  const QString keep = from_->currentData().toString();
-  const QSignalBlocker block(from_);
-  from_->clear();
-  from_->addItem(T("teach_from_new"), QString());
-  if (catalogue_) {
-    for (const auto & r : catalogue_->routes) {
-      // A file that does not read cannot be copied from.
-      if (r.problem.empty()) {
-        const QString name = QString::fromStdString(r.name);
-        from_->addItem(name, name);
-      }
-    }
-  }
-  from_->setCurrentIndex(std::max(0, from_->findData(keep)));
 }
 
 void TeachTab::fillSteps()
@@ -383,11 +459,65 @@ void TeachTab::fillSteps()
     steps_->setItem(r, 0, cell(QString::number(r + 1), Qt::AlignRight));
     steps_->setItem(r, 1, cell(stepName(s)));
     steps_->setItem(r, 2, cell(stepType(s)));
+    const QString about = QString::fromStdString(s.point.description);
+    for (int c = 0; c < 3 && !about.isEmpty(); ++c) {
+      steps_->item(r, c)->setToolTip(about);
+    }
   }
   if (teach_->cursor >= 0 && teach_->cursor < steps_->rowCount()) {
     steps_->selectRow(teach_->cursor);
     steps_->scrollToItem(steps_->item(teach_->cursor, 0), QAbstractItemView::EnsureVisible);
   }
+}
+
+void TeachTab::fillStep()
+{
+  const bool active = teach_ && teach_->active;
+  const bool on_point = active && TeachAsk::cursorOnPoint(*teach_);
+  // What the box shows, as one text: filled again only if THAT changed, so
+  // saving another point, or the cursor's message arriving twice, does not
+  // wipe a description half typed.
+  QString now;
+  if (on_point) {
+    const auto & s = teach_->steps[teach_->cursor];
+    now = QStringLiteral("%1|%2|%3|%4|%5|%6|%7").arg(teach_->cursor)
+      .arg(QString::fromStdString(s.point.name)).arg(static_cast<int>(s.motion_type))
+      .arg(s.point.velocity_scaling).arg(s.point.dwell_time).arg(s.blend_radius)
+      .arg(QString::fromStdString(s.point.description));
+  }
+  if (now == filled_) {
+    return;
+  }
+  filled_ = now;
+  if (!on_point) {
+    name_->clear();
+    desc_->clear();
+    speed_->setValue(0);
+    dwell_->setValue(0.0);
+    blend_->setValue(0.0);
+    ptp_->setChecked(true);
+    return;
+  }
+  const auto & s = teach_->steps[teach_->cursor];
+  name_->setText(QString::fromStdString(s.point.name));
+  desc_->setText(QString::fromStdString(s.point.description));
+  speed_->setValue(static_cast<int>(s.point.velocity_scaling * 100.0 + 0.5));
+  dwell_->setValue(s.point.dwell_time);
+  blend_->setValue(s.blend_radius * 1000.0);
+  (s.motion_type == Step::MOTION_LIN ? lin_ : ptp_)->setChecked(true);
+}
+
+void TeachTab::applyStep()
+{
+  // The whole box, as `teach_update` reads it. The description goes last: it
+  // takes the rest of the line, whatever it holds.
+  const QString arg = QStringLiteral("motion=%1;speed=%2;dwell=%3;blend=%4;name=%5;desc=%6")
+    .arg(lin_->isChecked() ? QStringLiteral("LIN") : QStringLiteral("PTP"))
+    .arg(speed_->value() / 100.0, 0, 'f', 2)
+    .arg(dwell_->value(), 0, 'f', 1)
+    .arg(blend_->value(), 0, 'f', 0)
+    .arg(name_->text().trimmed(), desc_->text().trimmed());
+  bridge_->request(QStringLiteral("teach_update"), arg);
 }
 
 void TeachTab::sync()
@@ -398,11 +528,11 @@ void TeachTab::sync()
   const bool teaching = active && !paused;
   const int count = active ? static_cast<int>(teach_->steps.size()) : 0;
   const bool on_step = active && teach_->cursor >= 0 && teach_->cursor < count;
+  const bool on_point = on_step && TeachAsk::cursorOnPoint(*teach_);
 
   // Starting is offered with nothing open and nothing left behind.
-  e_from_->setVisible(!active && !pending);
-  from_->setVisible(!active && !pending);
-  start_->setVisible(!active && !pending);
+  new_->setVisible(!active && !pending);
+  open_->setVisible(!active && !pending);
   resume_->setVisible(pending || paused);
   finish_->setVisible(active);
   discard_->setVisible(active || pending);
@@ -423,10 +553,15 @@ void TeachTab::sync()
   status_->setText(text);
 
   steps_->setEnabled(active);
+  g_step_->setEnabled(on_point);
+  g_step_->setTitle(on_point ? T("teach_step_box").arg(teach_->cursor + 1) :
+    (on_step ? T("teach_step_tool").arg(TeachAsk::cursorName(*teach_)) : T("teach_step_none")));
   save_->setEnabled(teaching);
   tool_->setEnabled(teaching);
-  reteach_->setEnabled(teaching && TeachAsk::cursorOnPoint(*teach_));
-  goto_->setEnabled(teaching && TeachAsk::cursorOnPoint(*teach_));
+  reteach_->setEnabled(teaching && on_point);
+  goto_->setEnabled(teaching && on_point);
+  step_prev_->setEnabled(teaching && on_step && teach_->cursor > 0);
+  step_next_->setEnabled(teaching && on_step && teach_->cursor < count - 1);
   delete_->setEnabled(on_step);
   up_->setEnabled(on_step && teach_->cursor > 0);
   down_->setEnabled(on_step && teach_->cursor < count - 1);
@@ -434,13 +569,26 @@ void TeachTab::sync()
 
 void TeachTab::retranslate()
 {
-  e_from_->setText(T("teach_from"));
-  start_->setText(T("teach_start"));
+  new_->setText(T("teach_new"));
+  open_->setText(T("teach_open"));
   resume_->setText(T("teach_resume"));
   finish_->setText(T("teach_finish"));
   discard_->setText(T("teach_discard"));
   steps_->setHorizontalHeaderLabels(
     {QStringLiteral("#"), T("step_col_name"), T("step_col_type")});
+  e_name_->setText(T("teach_step_name"));
+  e_speed_->setText(T("teach_step_speed"));
+  speed_->setSpecialValueText(T("teach_step_default"));
+  e_dwell_->setText(T("teach_step_dwell"));
+  e_blend_->setText(T("teach_step_blend"));
+  e_desc_->setText(T("teach_step_desc"));
+  apply_->setText(T("teach_step_apply"));
+  ptp_->setToolTip(T("teach_step_ptp_help"));
+  lin_->setToolTip(T("teach_step_lin_help"));
+  circ_->setToolTip(T("teach_step_circ_help"));
+  blend_->setToolTip(T("teach_step_blend_help"));
+  step_prev_->setToolTip(T("teach_prev_help"));
+  step_next_->setToolTip(T("teach_next_help"));
   save_->setText(T("teach_save"));
   reteach_->setText(T("teach_reteach"));
   goto_->setText(T("teach_goto"));
@@ -449,7 +597,6 @@ void TeachTab::retranslate()
   up_->setText(QString::fromUtf8("▲ ") + T("teach_up"));
   down_->setText(QString::fromUtf8("▼ ") + T("teach_down"));
   hint_->setText(T("teach_hint"));
-  fillFrom();
   fillSteps();
   sync();
 }
