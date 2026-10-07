@@ -35,6 +35,9 @@ int32 last              # OP_BLEND: the last step of the range
 float64 blend_radius    # OP_BLEND: [m] how far from each point in between the
                         # arm may pass. 0 splits the range: every point of
                         # it is reached exactly again.
+float64 blend_percent   # OP_BLEND: (0, 100] instead of a radius, as a share
+                        # of the widest blend that fits at each corner
+                        # (RouteStep.blend_percent). It wins over the radius.
 bool relative           # OP_CURSOR: `index` is a number of steps, not a place
 ---
 bool success

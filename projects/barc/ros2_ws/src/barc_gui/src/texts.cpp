@@ -1493,8 +1493,8 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("Separar"),
        QStringLiteral("Split")}},
     {"teach_join_mm_help",
-      {QStringLiteral("A qué distancia de cada punto de en medio puede pasar el brazo para enlazar con el siguiente sin detenerse. No puede ser mayor que la mitad de la distancia al punto vecino: si lo es, la ruta se rechaza al ejecutarla."),
-       QStringLiteral("How far from each point in between the arm may pass to run into the next without stopping. It cannot be more than half the distance to the neighbouring point: if it is, the route is refused when it is run.")}},
+      {QStringLiteral("A qué distancia de cada punto de en medio puede pasar el brazo para enlazar con el siguiente sin detenerse. Cabe como mucho la mitad de la distancia al punto vecino más cercano: si pides más, al ejecutar se recorta a lo que cabe y el registro lo dice."),
+       QStringLiteral("How far from each point in between the arm may pass to run into the next without stopping. At most half the distance to the nearer neighbouring point fits: asked for more, it is cut to what fits when the route runs, and the log says so.")}},
     {"teach_mark_mid",
       {QStringLiteral("Unido con sus vecinos: el brazo pasa a %1 mm de este punto sin detenerse."),
        QStringLiteral("Joined with its neighbours: the arm passes within %1 mm of this point without stopping.")}},
@@ -1507,6 +1507,15 @@ const std::map<std::string, Entry> & table()
     {"teach_step_dwell_joined",
       {QStringLiteral("Este punto se pasa sin detenerse, unido con sus vecinos: no puede esperar. Sepáralo primero."),
        QStringLiteral("This point is passed without stopping, joined with its neighbours: it cannot wait. Split it first.")}},
+    {"teach_mark_mid_pct",
+      {QStringLiteral("Unido con sus vecinos: el brazo redondea esta esquina un %1 % de lo que cabe, sin detenerse."),
+       QStringLiteral("Joined with its neighbours: the arm rounds this corner by %1 % of what fits, without stopping.")}},
+    {"teach_join_pct_help",
+      {QStringLiteral("Cuánto redondea el brazo cada esquina de en medio, como porcentaje del redondeo más amplio que cabe en ella (la mitad de la distancia al punto vecino más cercano). 100 % es lo más redondo posible; cualquier valor es válido. Los mm reales se calculan al ejecutar la ruta."),
+       QStringLiteral("How much the arm rounds each corner in between, as a share of the widest blend that fits in it (half the distance to the nearer neighbouring point). 100 % is the roundest possible; any value is valid. The actual mm are worked out when the route runs.")}},
+    {"teach_join_unit_help",
+      {QStringLiteral("mm: un radio fijo, igual en todas las esquinas. %: una parte de lo que cabe en cada esquina, distinta en mm para cada una."),
+       QStringLiteral("mm: a fixed radius, the same at every corner. %: a share of what fits at each corner, a different mm for each.")}},
   };
   return TEXTS;
 }

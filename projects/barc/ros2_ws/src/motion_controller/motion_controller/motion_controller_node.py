@@ -160,6 +160,12 @@ SETTLE_TIMEOUT = 3.0
 # the controller than it was accepted here.
 PAUSE_LOOKBACK = 1.0
 
+# The share of the way to its nearer neighbour a corner's blend may take.
+# Half is where two neighbouring blends would touch, and Pilz refuses blends
+# that touch ("Blend radius too large"): measured on this arm, three corners
+# 40 mm apart blended at 20 mm fail and at 18 mm fly. Somewhat under half.
+BLEND_ROOM = 0.45
+
 # How much further than its blend radius the TCP may pass from a move's
 # destination for the pass to count, when the destination is looked for by
 # where the tool is [m]. A corner blended by Pilz is cut inside a sphere of
@@ -512,6 +518,10 @@ class MotionController(Node):
         # The route as actions (PlaybackState.msg): (kind, first step, last
         # step) of each, and which one is in progress.
         self._pb_actions = []
+        self._blend_cut = set()
+        self._run_radii = []
+        # TCP positions already asked of the kinematics, by joint values.
+        self._fk_cache = {}
         self._pb_action = 0
         self._act_t0 = None            # when the action in progress started
         # Its time on hold, left out of its elapsed time: what the panel shows
@@ -1143,6 +1153,9 @@ class MotionController(Node):
             self._pb_total = sum(1 for s in steps if s.kind == RouteStep.KIND_MOVE)
             self._pb_laps = 0
             self._pb_actions = [(kind, idx[0], idx[-1]) for kind, idx in self._segments(steps)]
+            # The blends this route has been told about being cut (_blend_radii):
+            # once per point and run of the route, not once per lap.
+            self._blend_cut = set()
             self._start_action(start)
             # Where the first lap starts, already in the first message: an
             # interface following the index would otherwise light the first
@@ -1442,7 +1455,7 @@ class MotionController(Node):
             here = self._wait_still()
             passed = await self._moves_passed(
                 traj, [resolved[i] for i in idx[first:]],
-                [float(steps[i].blend_radius) for i in idx[first:]], here)
+                list(self._run_radii), here)
             if passed is None:
                 return False, "could not tell where the run paused"
             first += passed
@@ -1472,6 +1485,11 @@ class MotionController(Node):
         """
         if not self._seq_client.wait_for_server(timeout_sec=3.0):
             return False, "/sequence_move_group is not available", None
+
+        radii = await self._blend_radii(steps, resolved, idx)
+        # Kept for a pause, which asks where each blended corner was passed
+        # (_moves_passed): the radii flown, not the ones written.
+        self._run_radii = radii
 
         seq = MotionSequenceRequest()
         for n, i in enumerate(idx):
@@ -1515,7 +1533,7 @@ class MotionController(Node):
             # motion to blend into, and Pilz rejects the sequence if it does.
             # Nor may a blend take more than what is left of a move cut short;
             # what is left of it under a millimetre is no blend at all.
-            radius = 0.0 if n == len(idx) - 1 else float(s.blend_radius)
+            radius = radii[n]
             if n == 0 and lead is not None:
                 radius = min(radius, lead["blend"])
                 if radius < 0.001:
@@ -1681,6 +1699,73 @@ class MotionController(Node):
             f"{point[2]:.4f}), {math.degrees(left):.1f} degrees left")
         lead["arc"] = (kind, point)
         return lead, ""
+
+    async def _blend_radii(self, steps, resolved, idx):
+        """[m] the blend each move of the run `idx` takes, in the run's order.
+
+        A CORNER HAS ROOM FOR SO MUCH AND NO MORE. Pilz rounds a corner inside
+        a sphere about the point, and two spheres of neighbouring corners may
+        not overlap, nor may one reach past the point before or after: a
+        little under half the way to the nearer neighbour (BLEND_ROOM) is the
+        widest that always fits. That
+        room is known only here, where the points are positions and not joint
+        values.
+
+          * `blend_percent` is a share of that room: 100 is the roundest corner
+            there is space for, whatever the points are.
+          * `blend_radius` is taken as written, and CUT to the room if it is
+            more, with a line saying so, once per point: asked for whole, Pilz
+            refuses the entire sequence, and a route that will not start
+            because one radius is 2 mm too wide is a poor answer to "round
+            this corner".
+
+        The last move of a run does not blend: there is none after it. The
+        room of the first is measured from where the arm is. Without an answer
+        from the kinematics the radii go as written, percentages as zero.
+        """
+        n_moves = len(idx)
+        written = [0.0 if n == n_moves - 1 else float(steps[i].blend_radius)
+                   for n, i in enumerate(idx)]
+        wants = any(written) or any(steps[i].blend_percent > 0.0 for i in idx[:-1])
+        if not wants:
+            return written
+        where = [self._tcp_position()]
+        for i in idx:
+            key = tuple(round(float(v), 6) for v in resolved[i])
+            if key not in self._fk_cache:
+                self._fk_cache[key] = await self._fk_position(resolved[i])
+            where.append(self._fk_cache[key])
+        if any(p is None for p in where):
+            self.get_logger().warning(
+                "no kinematics to measure the blends against: taken as written",
+                throttle_duration_sec=10.0)
+            return written
+        out = []
+        for n, i in enumerate(idx):
+            if n == n_moves - 1:
+                out.append(0.0)
+                continue
+            s = steps[i]
+            room = BLEND_ROOM * min(float(np.linalg.norm(where[n + 1] - where[n])),
+                                    float(np.linalg.norm(where[n + 2] - where[n + 1])))
+            if s.blend_percent > 0.0:
+                radius = min(1.0, s.blend_percent / 100.0) * room
+            else:
+                radius = float(s.blend_radius)
+                # The first move's room depends on where the arm starts from,
+                # which a route does not choose: cut in silence. A corner
+                # between two of the route's own points is said.
+                if radius > room + 1e-6:
+                    if n > 0 and i not in self._blend_cut:
+                        self._blend_cut.add(i)
+                        self._log(EventLog.LEVEL_WARN,
+                                  f"blend at '{s.point.name}' cut from "
+                                  f"{radius * 1000.0:.0f} to {room * 1000.0:.0f} mm: its "
+                                  "nearer neighbour leaves no room for more")
+                    radius = room
+            # Under a millimetre is no blend at all, and Pilz takes it badly.
+            out.append(radius if radius >= 0.001 else 0.0)
+        return out
 
     async def _fk_position(self, joints):
         """The TCP position for these joint values, base frame; None without an answer."""

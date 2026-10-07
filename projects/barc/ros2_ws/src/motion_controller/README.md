@@ -179,6 +179,18 @@ one failure per run. Inheritance is resolved in that same pass: a point that
 leaves out its position or orientation takes it from the previous one, starting
 from where the arm is.
 
+**How wide a blend is, is settled here** (`_blend_radii`). Pilz rounds a
+corner inside a sphere about the point, and the spheres of two neighbouring
+corners may not touch: a little under half the way to the nearer neighbour
+(`BLEND_ROOM`, 0.45) is the widest that always fits. Measured: three corners
+40 mm apart fail at 20 mm ("Blend radius too large") and fly at 18. That room
+is only known here, where the points are positions and not joint values.
+`blend_percent` is a share of it -- 100 is the roundest corner there is space
+for, always valid. `blend_radius` is taken as written and **cut to the room**
+if it is more, with a line in the log, once per point: asked for whole, Pilz
+refuses the entire sequence, and a route that will not start over one radius
+is a poor answer to "round this corner".
+
 **A point with a dwell ends its run too.** `dwell_time` is seconds the arm
 stands ON the point, and a move blended into the next never stands anywhere:
 so the run is cut after that point, which makes it the last item -- reached

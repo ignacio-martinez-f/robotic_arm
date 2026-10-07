@@ -286,6 +286,15 @@ teaching over a route never leaves it half rewritten.
 - **What a point is** (`OP_UPDATE`): its name, description, PTP or LIN, blend,
   speed and dwell. Where it is does not come from there: that is re-taught,
   from the arm. CIRC is refused, since nothing teaches the arc's point yet.
+- **Blending is joining points** (`OP_BLEND`). A run of consecutive points,
+  three or more, becomes one movement: the arm reaches the first and the last
+  exactly and passes near the ones in between without stopping. It is written
+  as a blend on the points in between and zero on the two ends, either
+  `blend_radius` in metres or `blend_percent`, a share of the widest blend
+  each corner has room for, which motion_controller works out when the route
+  runs. Refused: a tool step in the range (the arm stops for it), fewer than
+  three points, a point that waits in the middle. A radius and a percentage
+  of 0 split the range. A joined point cannot be given a dwell (`OP_UPDATE`).
 - **`load_route` serves the draft** under the name `_draft` — not a name a
   route can have — so going to one of its points is going to a taught point.
 - **Finishing** refuses an empty draft (discard it) and a name that is

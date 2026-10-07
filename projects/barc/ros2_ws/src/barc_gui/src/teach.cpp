@@ -338,14 +338,24 @@ TeachTab::TeachTab(Bridge * bridge)
   join_mm_->setRange(1.0, 200.0);
   join_mm_->setDecimals(0);
   join_mm_->setValue(10.0);
-  join_mm_->setSuffix(QStringLiteral(" mm"));
   jl->addWidget(join_mm_);
+  // HOW ROUND, TWO WAYS. A radius in mm is a figure that can be checked
+  // against a drawing; a percentage is of the widest blend each corner has
+  // room for -- half the way to its nearer neighbour -- so 100 % is the
+  // roundest there is space for and no value of it can be wrong.
+  join_unit_ = new NoWheelCombo();
+  join_unit_->addItem(QStringLiteral("mm"));
+  join_unit_->addItem(QStringLiteral("%"));
+  connect(join_unit_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+    [this](int index) {setJoinUnit(index == 1);});
+  jl->addWidget(join_unit_);
   join_ = new QPushButton();
   connect(join_, &QPushButton::clicked, this, [this]() {
       const auto rows = pickedRows();
       if (rows.size() >= 2) {
-        bridge_->request(QStringLiteral("teach_blend"), QStringLiteral("%1:%2:%3")
-        .arg(rows.first() + 1).arg(rows.last() + 1).arg(join_mm_->value(), 0, 'f', 0));
+        bridge_->request(QStringLiteral("teach_blend"), QStringLiteral("%1:%2:%3%4")
+        .arg(rows.first() + 1).arg(rows.last() + 1).arg(join_mm_->value(), 0, 'f', 0)
+        .arg(join_unit_->currentIndex() == 1 ? QStringLiteral("%") : QString()));
       }
     });
   jl->addWidget(join_);
@@ -521,7 +531,7 @@ void TeachTab::fillSteps()
       // such a run are its ends.
       auto mid = [&](int i) {
           return i >= 0 && i < count && steps[i].kind == Step::KIND_MOVE &&
-                 steps[i].blend_radius > 0.0;
+                 (steps[i].blend_radius > 0.0 || steps[i].blend_percent > 0.0);
         };
       for (int r = 0; r < count; ++r) {
         const auto & st = steps[r];
@@ -530,7 +540,9 @@ void TeachTab::fillSteps()
         QString mark, mark_tip;
         if (mid(r)) {
           mark = QString::fromUtf8("│");
-          mark_tip = T("teach_mark_mid").arg(st.blend_radius * 1000.0, 0, 'f', 0);
+          mark_tip = st.blend_percent > 0.0 ?
+            T("teach_mark_mid_pct").arg(st.blend_percent, 0, 'f', 0) :
+            T("teach_mark_mid").arg(st.blend_radius * 1000.0, 0, 'f', 0);
         } else if (st.kind == Step::KIND_MOVE && (mid(r - 1) || mid(r + 1))) {
           mark = QString::fromUtf8(mid(r - 1) && mid(r + 1) ? "├" : (mid(r + 1) ? "┌" : "└"));
           mark_tip = T("teach_mark_end");
@@ -571,6 +583,16 @@ QVector<int> TeachTab::pickedRows() const
   return rows;
 }
 
+void TeachTab::setJoinUnit(bool percent)
+{
+  // Each unit has its own range and its own number to start from: 10 mm and
+  // half the room are both a gentle corner.
+  const QSignalBlocker block(join_mm_);
+  join_mm_->setRange(1.0, percent ? 100.0 : 200.0);
+  join_mm_->setValue(percent ? 50.0 : 10.0);
+  join_mm_->setToolTip(wrapped(percent ? T("teach_join_pct_help") : T("teach_join_mm_help")));
+}
+
 void TeachTab::syncJoin()
 {
   const bool active = teach_ && teach_->active;
@@ -587,7 +609,7 @@ void TeachTab::syncJoin()
   bool moves = true, joined = false;
   for (int r : rows) {
     moves = moves && steps[r].kind == Step::KIND_MOVE;
-    joined = joined || steps[r].blend_radius > 0.0;
+    joined = joined || steps[r].blend_radius > 0.0 || steps[r].blend_percent > 0.0;
   }
   const bool together = rows.last() - rows.first() == rows.size() - 1;
   if (!together) {
@@ -615,12 +637,20 @@ void TeachTab::syncJoin()
   split_->setEnabled(together && moves && joined && teaching);
   // The radius they already have, if they are joined, so "join" on a joined
   // range reads as changing its radius.
-  for (int i = 1; i + 1 < rows.size(); ++i) {
-    if (steps[rows[i]].blend_radius > 0.0 && !join_mm_->hasFocus()) {
-      join_mm_->setValue(steps[rows[i]].blend_radius * 1000.0);
+  for (int i = 1; i + 1 < rows.size() && !join_mm_->hasFocus(); ++i) {
+    const auto & st = steps[rows[i]];
+    if (st.blend_percent > 0.0) {
+      join_unit_->setCurrentIndex(1);
+      join_mm_->setValue(st.blend_percent);
+      break;
+    }
+    if (st.blend_radius > 0.0) {
+      join_unit_->setCurrentIndex(0);
+      join_mm_->setValue(st.blend_radius * 1000.0);
       break;
     }
   }
+  join_unit_->setEnabled(why.isEmpty() && teaching);
   g_join_->show();
 }
 
@@ -636,7 +666,8 @@ void TeachTab::fillStep()
     const auto & s = teach_->steps[teach_->cursor];
     now = QStringLiteral("%1|%2|%3|%4|%5|%6|%7").arg(teach_->cursor)
       .arg(QString::fromStdString(s.point.name)).arg(static_cast<int>(s.motion_type))
-      .arg(s.point.velocity_scaling).arg(s.point.dwell_time).arg(s.blend_radius)
+      .arg(s.point.velocity_scaling).arg(s.point.dwell_time)
+      .arg(s.blend_radius + s.blend_percent)
       .arg(QString::fromStdString(s.point.description));
   }
   if (now == filled_) {
@@ -665,8 +696,9 @@ void TeachTab::fillStep()
   dwell_->setValue(s.point.dwell_time);
   // A point passed without stopping cannot wait: its dwell is greyed until
   // it is taken out of the points it is joined with.
-  dwell_->setEnabled(s.blend_radius <= 0.0);
-  const QString dwell_help = wrapped(s.blend_radius > 0.0 ?
+  const bool joined = s.blend_radius > 0.0 || s.blend_percent > 0.0;
+  dwell_->setEnabled(!joined);
+  const QString dwell_help = wrapped(joined ?
     T("teach_step_dwell_joined") : T("teach_step_dwell_help"));
   e_dwell_->setToolTip(dwell_help);
   dwell_->setToolTip(dwell_help);
@@ -748,7 +780,9 @@ void TeachTab::retranslate()
   steps_->setToolTip(wrapped(T("teach_table_help")));
   join_->setText(T("teach_join"));
   split_->setText(T("teach_split"));
-  join_mm_->setToolTip(wrapped(T("teach_join_mm_help")));
+  join_mm_->setToolTip(wrapped(join_unit_->currentIndex() == 1 ?
+    T("teach_join_pct_help") : T("teach_join_mm_help")));
+  join_unit_->setToolTip(wrapped(T("teach_join_unit_help")));
   e_name_->setText(T("teach_step_name"));
   e_speed_->setText(T("teach_step_speed"));
   route_speed_->setText(T("teach_step_route_speed"));

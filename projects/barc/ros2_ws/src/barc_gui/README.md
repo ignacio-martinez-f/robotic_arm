@@ -777,13 +777,23 @@ and the other way round.
 - **What a point is, under the table.** Teaching says where; the box under
   the table says how the arm gets to the point under the cursor and what it
   does there: PTP or LIN (CIRC is not offered: nothing teaches the arc's
-  point yet), speed, dwell, blend, name and description. The speed box holds
+  point yet), speed, dwell, name and description. The speed box holds
   a percentage and nothing else, from 5 % like the library's; "the route's"
-  is a tick beside it, which greys the box. Speed, dwell and blend say what
-  they do on hover, word and box alike.
+  is a tick beside it, which greys the box. Speed and dwell say what they do
+  on hover, word and box alike.
   Nothing is sent while typing: Apply sends the box whole, and the box is
   filled again only when what it shows changed, so another message does not
   wipe a description half typed.
+- **Blending is joining points.** Not a box of the point: several
+  consecutive rows are picked in the table (Shift or Ctrl; the cursor is the
+  last one clicked, and the picking survives the table being filled again
+  while the cursor is one of them) and a box under the table offers to join
+  them into one movement -- the two ends reached exactly, the ones in between
+  passed without stopping -- by a radius in mm or by a percentage of what
+  each corner has room for. With rows that cannot be joined it says why
+  instead: rows apart, a tool step among them, fewer than three, a point that
+  waits in the middle. Split undoes it. A narrow column brackets what is
+  joined, and a joined point's dwell is greyed, saying why.
 - **Rehearsing.** The two skip arrows move the cursor one step and do it --
   go to the point, or forwards work the tool as the step says -- the pair a
   player has beside play, with Go to the point between them, the three one

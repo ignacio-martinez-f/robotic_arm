@@ -1079,9 +1079,11 @@ class RouteManager(Node):
                                "points on either side cannot be one movement")
                 return
             radius = max(0.0, float(req.blend_radius))
-            if radius <= 0.0:
+            percent = min(100.0, max(0.0, float(req.blend_percent)))
+            if radius <= 0.0 and percent <= 0.0:
                 for p in span:
                     p["blend_radius"] = 0.0
+                    p.pop("blend_percent", None)
                 self._draft_save()
                 res.success = True
                 res.message = (f"steps {first + 1} to {last + 1} split: each point is "
@@ -1103,14 +1105,27 @@ class RouteManager(Node):
                 return
             # The two ends exact, whatever they were: an end is where this
             # movement starts or finishes.
-            span[0]["blend_radius"] = 0.0
-            span[-1]["blend_radius"] = 0.0
+            for p in (span[0], span[-1]):
+                p["blend_radius"] = 0.0
+                p.pop("blend_percent", None)
+            # One of the two, never both: a radius in mm, or a share of the
+            # widest blend each corner has room for, which is worked out when
+            # the route runs (RouteStep.blend_percent).
             for p in span[1:-1]:
-                p["blend_radius"] = radius
+                if percent > 0.0:
+                    p["blend_radius"] = 0.0
+                    p["blend_percent"] = percent
+                else:
+                    p["blend_radius"] = radius
+                    p.pop("blend_percent", None)
             self._draft_save()
             res.success = True
-            res.message = (f"steps {first + 1} to {last + 1} joined into one movement, "
-                           f"passing within {radius * 1000.0:g} mm of the points in between")
+            res.message = (
+                f"steps {first + 1} to {last + 1} joined into one movement, rounding "
+                f"each corner in between by {percent:g} % of what it has room for"
+                if percent > 0.0 else
+                f"steps {first + 1} to {last + 1} joined into one movement, "
+                f"passing within {radius * 1000.0:g} mm of the points in between")
             return
 
         if not (0 <= self._cursor < len(points)):
@@ -1140,7 +1155,7 @@ class RouteManager(Node):
                 return
             dwell = max(0.0, float(req.step.point.dwell_time))
             blend = max(0.0, float(req.step.blend_radius))
-            if dwell > 0.0 and blend > 0.0:
+            if dwell > 0.0 and (blend > 0.0 or float(point.get("blend_percent", 0.0) or 0.0) > 0.0):
                 res.success = False
                 res.message = (f"'{point['name']}' is passed without stopping, in the "
                                "middle of points joined into one movement: it cannot "
@@ -1271,6 +1286,7 @@ class RouteManager(Node):
         s.motion_type = self.MOTION_NAMES.get(str(d.get("motion", "PTP")).upper(),
                                               RouteStep.MOTION_PTP)
         s.blend_radius = float(d.get("blend_radius", 0.0) or 0.0)
+        s.blend_percent = float(d.get("blend_percent", 0.0) or 0.0)
         aux = d.get("aux_position")
         if aux:
             s.aux_position = Vector3(x=float(aux.get("x", 0.0)),

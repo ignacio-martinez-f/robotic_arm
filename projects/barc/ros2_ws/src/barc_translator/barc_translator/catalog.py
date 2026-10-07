@@ -574,8 +574,14 @@ ENTRIES = [
        "it cannot wait. Split them first",
        "'{}' se pasa sin detenerse, en medio de puntos unidos en un solo movimiento: no "
        "puede esperar. Separalos primero"),
-    _e("use first:last:mm, the steps counted from 1",
-       "usa primero:ultimo:mm, con los pasos contados desde 1"),
+    _e("use first:last:mm or first:last:N%, the steps counted from 1",
+       "usa primero:ultimo:mm o primero:ultimo:N%, con los pasos contados desde 1"),
+    _e("steps {} to {} joined into one movement, rounding each corner in between by {} % "
+       "of what it has room for",
+       "pasos {} a {} unidos en un solo movimiento, redondeando cada esquina de en medio "
+       "un {} % de lo que cabe"),
+    _e("blend at '{}' cut from {} to {} mm: its nearer neighbour leaves no room for more",
+       "blend en '{}' recortado de {} a {} mm: su vecino mas cercano no deja lugar para mas"),
     _e("point '{}' updated: {}", "punto '{}' actualizado: {}"),
     _e("the cursor is on a tool step: there is nothing to set",
        "el cursor esta sobre un paso de herramienta: no hay nada que ajustar"),

@@ -136,6 +136,9 @@ private:
   QGroupBox * g_join_ {nullptr};
   QLabel * join_note_ {nullptr};
   QDoubleSpinBox * join_mm_ {nullptr};
+  /// mm, or % of the widest blend each corner has room for.
+  NoWheelCombo * join_unit_ {nullptr};
+  void setJoinUnit(bool percent);
   QPushButton * join_ {nullptr};
   QPushButton * split_ {nullptr};
 

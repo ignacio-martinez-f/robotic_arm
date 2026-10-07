@@ -1481,20 +1481,27 @@ class InputRouter(Node):
         return self._teach_call(TeachCommand.Request.OP_UPDATE, step=step)
 
     def _act_teach_blend(self, source, argument=""):
-        """Join points into one movement, or split them: `teach_blend 2:5:10`.
+        """Join points into one movement, or split them: `teach_blend 2:5:10`
+        or `teach_blend 2:5:60%`.
 
-        The steps from the first to the last, counted from 1, and the radius
-        in mm. The arm reaches the first and the last exactly and passes
-        within the radius of the ones in between, without stopping. A radius
-        of 0 splits the range: every point of it is reached exactly again.
+        The steps from the first to the last, counted from 1, and how round
+        the corners in between are: a radius in mm, or with a `%` a share of
+        the widest blend each corner has room for. The arm reaches the first
+        and the last exactly and passes the ones in between without stopping.
+        0 splits the range: every point of it is reached exactly again.
         """
         parts = argument.split(":")
         try:
-            first, last, mm = int(parts[0]), int(parts[1]), float(parts[2])
+            first, last = int(parts[0]), int(parts[1])
+            amount = parts[2].strip()
+            share = amount.endswith("%")
+            value = float(amount.rstrip("%"))
         except (IndexError, ValueError):
-            return False, "use first:last:mm, the steps counted from 1"
+            return False, "use first:last:mm or first:last:N%, the steps counted from 1"
         return self._teach_call(TeachCommand.Request.OP_BLEND, index=first - 1,
-                                last=last - 1, blend_radius=mm / 1000.0)
+                                last=last - 1,
+                                blend_radius=0.0 if share else value / 1000.0,
+                                blend_percent=value if share else 0.0)
 
     def _teach_step(self, step_by):
         """Rehearse: put the cursor one step on or back, round the ends, and

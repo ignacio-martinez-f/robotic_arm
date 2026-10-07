@@ -349,6 +349,7 @@ they pressed. See `mode_manager`'s README for the ISO 13850 protocol behind that
 | `teach_cursor` · `_next` · `_prev` | step number from 1 · — · — | Move the cursor. |
 | `teach_goto` | — | Send the arm to the point under the cursor. |
 | `teach_update` | `motion=PTP\|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text` | What the point under the cursor is. Every part optional; `desc` last, it takes the rest of the line. |
+| `teach_blend` | `first:last:mm` or `first:last:N%` | Join the points from step `first` to step `last` (from 1) into one movement: the two ends reached exactly, the ones in between passed within `mm`, or rounded by `N%` of what each corner has room for. `0` splits them. |
 | `teach_step_next` · `teach_step_prev` | — | Rehearse: move the cursor one step and do it. Forwards goes to the point or works the tool as the step says; backwards goes to the point and only walks past a tool step. |
 
 The mode follows the session, in that order: the session is opened and THEN
