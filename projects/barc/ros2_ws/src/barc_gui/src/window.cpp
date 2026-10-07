@@ -585,6 +585,10 @@ QWidget * Window::buildColumn()
   // NO withScroll either: the mode is anchored on top here too, and the
   // steps table scrolls on its own.
   routes_ = new RoutesTab(bridge_);
+  connect(routes_, &RoutesTab::notice, this,
+    [this](int level, QString key, QString a1, QString a2) {
+      log_->addOwn(level, key, a1, a2);
+    });
   ribbon_->addTab(routes_, QString());
   ribbon_->addTab(withScroll(new EmptyTab("tab_tool")), QString());
   col->addWidget(ribbon_, 1);

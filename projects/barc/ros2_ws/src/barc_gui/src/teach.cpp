@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -23,6 +24,7 @@
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStyle>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -70,6 +72,17 @@ QTableWidgetItem * cell(const QString & text, Qt::Alignment align = Qt::AlignLef
   item->setTextAlignment(align | Qt::AlignVCenter);
   return item;
 }
+
+/// A tooltip that wraps: Qt only wraps rich text.
+QString wrapped(const QString & text)
+{
+  return QStringLiteral("<p style='white-space:pre-wrap'>%1</p>").arg(text.toHtmlEscaped());
+}
+
+/// The speeds a point may ask for, in per cent: the same floor as the
+/// library's run speed, below which the arm barely moves.
+constexpr int kMinSpeed = 5;
+constexpr int kDefaultSpeed = 50;
 
 /// A question with two answers, the cautious one by default.
 bool confirm(QWidget * parent, const QString & text, const QString & yes)
@@ -332,33 +345,45 @@ TeachTab::TeachTab(Bridge * bridge)
 
   e_speed_ = new QLabel();
   sg->addWidget(e_speed_, 1, 0);
+  // A PERCENTAGE, typed or stepped, and nothing else in the box: "the
+  // route's speed" is not a number, so it is a tick beside it, and ticked
+  // the box is greyed -- the point sets no speed of its own.
   speed_ = new QSpinBox();
-  speed_->setRange(0, 100);
+  speed_->setRange(kMinSpeed, 100);
+  speed_->setValue(kDefaultSpeed);
   speed_->setSuffix(QStringLiteral(" %"));
-  sg->addWidget(speed_, 1, 1);
+  route_speed_ = new QCheckBox();
+  connect(route_speed_, &QCheckBox::toggled, this,
+    [this](bool on) {speed_->setEnabled(!on);});
+  auto * speed_row = new QHBoxLayout();
+  speed_row->setSpacing(6);
+  speed_row->addWidget(speed_);
+  speed_row->addWidget(route_speed_);
+  speed_row->addStretch(1);
+  sg->addLayout(speed_row, 1, 1, 1, 5);
   e_dwell_ = new QLabel();
-  sg->addWidget(e_dwell_, 1, 2, Qt::AlignRight);
+  sg->addWidget(e_dwell_, 2, 0);
   dwell_ = new QDoubleSpinBox();
   dwell_->setRange(0.0, 600.0);
   dwell_->setDecimals(1);
   dwell_->setSingleStep(0.5);
   dwell_->setSuffix(QStringLiteral(" s"));
-  sg->addWidget(dwell_, 1, 3);
+  sg->addWidget(dwell_, 2, 1);
   e_blend_ = new QLabel();
-  sg->addWidget(e_blend_, 1, 4, Qt::AlignRight);
+  sg->addWidget(e_blend_, 2, 3, Qt::AlignRight);
   blend_ = new QDoubleSpinBox();
   blend_->setRange(0.0, 200.0);
   blend_->setDecimals(0);
   blend_->setSuffix(QStringLiteral(" mm"));
-  sg->addWidget(blend_, 1, 5);
+  sg->addWidget(blend_, 2, 4, 1, 2);
 
   e_desc_ = new QLabel();
-  sg->addWidget(e_desc_, 2, 0);
+  sg->addWidget(e_desc_, 3, 0);
   desc_ = new QLineEdit();
-  sg->addWidget(desc_, 2, 1, 1, 4);
+  sg->addWidget(desc_, 3, 1, 1, 4);
   apply_ = new QPushButton();
   connect(apply_, &QPushButton::clicked, this, [this]() {applyStep();});
-  sg->addWidget(apply_, 2, 5);
+  sg->addWidget(apply_, 3, 5);
   out->addWidget(g_step_);
 
   // ---------------------------------------------------------- the buttons
@@ -373,16 +398,18 @@ TeachTab::TeachTab(Bridge * bridge)
     };
   auto * rehearse = new QHBoxLayout();
   rehearse->setSpacing(4);
+  // The desktop's own icons, the ones the library's play, pause and stop
+  // are: a glyph of the font sits wherever the font puts it, and an icon is
+  // centred. The three are one height.
   step_prev_ = button("teach_step_prev");
-  step_prev_->setText(QString::fromUtf8("⏮"));
+  step_prev_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipBackward));
   goto_ = button("teach_goto");
   step_next_ = button("teach_step_next");
-  step_next_->setText(QString::fromUtf8("⏭"));
-  // The two glyphs are small at the buttons' own size.
-  QFont glyph = step_prev_->font();
-  glyph.setPointSize(glyph.pointSize() + 4);
-  step_prev_->setFont(glyph);
-  step_next_->setFont(glyph);
+  step_next_->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
+  for (auto * b : {step_prev_, goto_, step_next_}) {
+    b->setIconSize(QSize(20, 20));
+    b->setFixedHeight(30);
+  }
   rehearse->addWidget(step_prev_, 1);
   rehearse->addWidget(goto_, 2);
   rehearse->addWidget(step_next_, 1);
@@ -414,11 +441,6 @@ TeachTab::TeachTab(Bridge * bridge)
   grid->addWidget(up_, 1, 1);
   grid->addWidget(down_, 1, 2);
   out->addLayout(grid);
-
-  hint_ = new QLabel();
-  hint_->setWordWrap(true);
-  hint_->setStyleSheet(QStringLiteral("color: #666;"));
-  out->addWidget(hint_);
 
   connect(bridge_, &Bridge::teachChanged, this, &TeachTab::onTeach);
   connect(bridge_, &Bridge::catalogueChanged, this, &TeachTab::onCatalogue);
@@ -492,7 +514,7 @@ void TeachTab::fillStep()
   if (!on_point) {
     name_->clear();
     desc_->clear();
-    speed_->setValue(0);
+    route_speed_->setChecked(true);
     dwell_->setValue(0.0);
     blend_->setValue(0.0);
     ptp_->setChecked(true);
@@ -501,7 +523,13 @@ void TeachTab::fillStep()
   const auto & s = teach_->steps[teach_->cursor];
   name_->setText(QString::fromStdString(s.point.name));
   desc_->setText(QString::fromStdString(s.point.description));
-  speed_->setValue(static_cast<int>(s.point.velocity_scaling * 100.0 + 0.5));
+  // No speed of its own is the tick, and the box keeps the number it had: it
+  // is where the point's speed starts from if the tick is taken off.
+  const int percent = static_cast<int>(s.point.velocity_scaling * 100.0 + 0.5);
+  route_speed_->setChecked(percent <= 0);
+  if (percent > 0) {
+    speed_->setValue(std::max(kMinSpeed, percent));
+  }
   dwell_->setValue(s.point.dwell_time);
   blend_->setValue(s.blend_radius * 1000.0);
   (s.motion_type == Step::MOTION_LIN ? lin_ : ptp_)->setChecked(true);
@@ -513,7 +541,7 @@ void TeachTab::applyStep()
   // takes the rest of the line, whatever it holds.
   const QString arg = QStringLiteral("motion=%1;speed=%2;dwell=%3;blend=%4;name=%5;desc=%6")
     .arg(lin_->isChecked() ? QStringLiteral("LIN") : QStringLiteral("PTP"))
-    .arg(speed_->value() / 100.0, 0, 'f', 2)
+    .arg(route_speed_->isChecked() ? 0.0 : speed_->value() / 100.0, 0, 'f', 2)
     .arg(dwell_->value(), 0, 'f', 1)
     .arg(blend_->value(), 0, 'f', 0)
     .arg(name_->text().trimmed(), desc_->text().trimmed());
@@ -560,8 +588,10 @@ void TeachTab::sync()
   tool_->setEnabled(teaching);
   reteach_->setEnabled(teaching && on_point);
   goto_->setEnabled(teaching && on_point);
-  step_prev_->setEnabled(teaching && on_step && teach_->cursor > 0);
-  step_next_->setEnabled(teaching && on_step && teach_->cursor < count - 1);
+  // No end to stop at: past the last step comes the first, so a route meant
+  // to run in a loop is rehearsed round the join too.
+  step_prev_->setEnabled(teaching && count > 0);
+  step_next_->setEnabled(teaching && count > 0);
   delete_->setEnabled(on_step);
   up_->setEnabled(on_step && teach_->cursor > 0);
   down_->setEnabled(on_step && teach_->cursor < count - 1);
@@ -578,17 +608,28 @@ void TeachTab::retranslate()
     {QStringLiteral("#"), T("step_col_name"), T("step_col_type")});
   e_name_->setText(T("teach_step_name"));
   e_speed_->setText(T("teach_step_speed"));
-  speed_->setSpecialValueText(T("teach_step_default"));
+  route_speed_->setText(T("teach_step_route_speed"));
   e_dwell_->setText(T("teach_step_dwell"));
   e_blend_->setText(T("teach_step_blend"));
+  // What each number does, on the word and on the box: the three are what a
+  // route written by hand sets per point, and none explains itself.
+  const QString speed_help = wrapped(T("teach_step_speed_help"));
+  e_speed_->setToolTip(speed_help);
+  speed_->setToolTip(speed_help);
+  route_speed_->setToolTip(wrapped(T("teach_step_route_speed_help")));
+  const QString dwell_help = wrapped(T("teach_step_dwell_help"));
+  e_dwell_->setToolTip(dwell_help);
+  dwell_->setToolTip(dwell_help);
+  const QString blend_help = wrapped(T("teach_step_blend_help"));
+  e_blend_->setToolTip(blend_help);
+  blend_->setToolTip(blend_help);
   e_desc_->setText(T("teach_step_desc"));
   apply_->setText(T("teach_step_apply"));
-  ptp_->setToolTip(T("teach_step_ptp_help"));
-  lin_->setToolTip(T("teach_step_lin_help"));
-  circ_->setToolTip(T("teach_step_circ_help"));
-  blend_->setToolTip(T("teach_step_blend_help"));
-  step_prev_->setToolTip(T("teach_prev_help"));
-  step_next_->setToolTip(T("teach_next_help"));
+  ptp_->setToolTip(wrapped(T("teach_step_ptp_help")));
+  lin_->setToolTip(wrapped(T("teach_step_lin_help")));
+  circ_->setToolTip(wrapped(T("teach_step_circ_help")));
+  step_prev_->setToolTip(wrapped(T("teach_prev_help")));
+  step_next_->setToolTip(wrapped(T("teach_next_help")));
   save_->setText(T("teach_save"));
   reteach_->setText(T("teach_reteach"));
   goto_->setText(T("teach_goto"));
@@ -596,7 +637,6 @@ void TeachTab::retranslate()
   delete_->setText(T("teach_delete"));
   up_->setText(QString::fromUtf8("▲ ") + T("teach_up"));
   down_->setText(QString::fromUtf8("▼ ") + T("teach_down"));
-  hint_->setText(T("teach_hint"));
   fillSteps();
   sync();
 }

@@ -97,6 +97,8 @@ signals:
   void pageChanged();
   /// The recording mark of the mode band was pressed.
   void recordingPressed();
+  /// A line for the window's log.
+  void notice(int level, QString key, QString a1, QString a2);
 
 private:
   using Catalogue = barc_interfaces::msg::RouteCatalogue;
@@ -120,6 +122,9 @@ private:
   /// Lights the run in progress, if it is the route on show.
   void paintProgress();
   void updateButtons();
+  /// Picks the step `by` places from the one picked, round the ends, and
+  /// does it: goes to the point, or forwards works the tool.
+  void stepBy(int by);
   /// The running panel: state, route, step and progress.
   void updatePanel();
 
@@ -174,6 +179,9 @@ private:
   QPushButton * run_from_ {nullptr};
   QPushButton * loop_ {nullptr};
   QPushButton * goto_ {nullptr};
+  /// Rehearsing the route on show a step at a time, like in Teach.
+  QToolButton * step_prev_ {nullptr};
+  QToolButton * step_next_ {nullptr};
   QLabel * e_speed_ {nullptr};
   QSlider * speed_ {nullptr};
   QSpinBox * speed_box_ {nullptr};

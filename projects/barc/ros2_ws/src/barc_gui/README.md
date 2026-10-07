@@ -777,13 +777,21 @@ and the other way round.
 - **What a point is, under the table.** Teaching says where; the box under
   the table says how the arm gets to the point under the cursor and what it
   does there: PTP or LIN (CIRC is not offered: nothing teaches the arc's
-  point yet), speed (0 is the route's), dwell, blend, name and description.
+  point yet), speed, dwell, blend, name and description. The speed box holds
+  a percentage and nothing else, from 5 % like the library's; "the route's"
+  is a tick beside it, which greys the box. Speed, dwell and blend say what
+  they do on hover, word and box alike.
   Nothing is sent while typing: Apply sends the box whole, and the box is
   filled again only when what it shows changed, so another message does not
   wipe a description half typed.
-- **Rehearsing.** ⏮ and ⏭ move the cursor one step and do it -- go to the
-  point, or forwards work the tool as the step says -- the pair of arrows a
-  player has beside play, with Go to the point between them.
+- **Rehearsing.** The two skip arrows move the cursor one step and do it --
+  go to the point, or forwards work the tool as the step says -- the pair a
+  player has beside play, with Go to the point between them, the three one
+  height and the desktop's own icons. **Round the ends**: after the last step
+  comes the first, so a route meant to run in a loop is walked across the
+  join too. The library's run box has the same pair for the route on show,
+  picking rows of its table; there a point programmed by coordinates is
+  picked and said, not gone to (`goto` takes taught points only).
 - **The points read p1..pN by place**, numbered by route_manager whenever the
   draft changes.
 - **The name comes at the end.** Finish asks for the name and the folder,

@@ -39,6 +39,7 @@
 
 #include "barc_gui/bridge.hpp"
 
+class QCheckBox;
 class QDoubleSpinBox;
 class QEvent;
 class QGroupBox;
@@ -128,6 +129,8 @@ private:
   QRadioButton * circ_ {nullptr};
   QLabel * e_speed_ {nullptr};
   QSpinBox * speed_ {nullptr};
+  /// Ticked, the point sets no speed of its own and runs at the route's.
+  QCheckBox * route_speed_ {nullptr};
   QLabel * e_dwell_ {nullptr};
   QDoubleSpinBox * dwell_ {nullptr};
   QLabel * e_blend_ {nullptr};
@@ -148,7 +151,6 @@ private:
   QPushButton * delete_ {nullptr};
   QPushButton * up_ {nullptr};
   QPushButton * down_ {nullptr};
-  QLabel * hint_ {nullptr};
 };
 
 /// The box over the 3D view: the cursor and what it takes to go on teaching.

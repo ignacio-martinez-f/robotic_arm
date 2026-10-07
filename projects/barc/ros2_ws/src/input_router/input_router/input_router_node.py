@@ -1481,7 +1481,8 @@ class InputRouter(Node):
         return self._teach_call(TeachCommand.Request.OP_UPDATE, step=step)
 
     def _teach_step(self, step_by):
-        """Rehearse: put the cursor one step on or back, and DO that step.
+        """Rehearse: put the cursor one step on or back, round the ends, and
+        DO that step.
 
         Forwards is what the route will do: go to the point, or work the tool
         as that step says. Backwards goes to the point; a tool step is only
@@ -1494,10 +1495,10 @@ class InputRouter(Node):
         t = self._teach
         if t is None or not t.active or not t.steps:
             return False, "the draft is empty"
-        target = t.cursor + step_by
-        if not (0 <= target < len(t.steps)):
-            return False, ("that was the last step" if step_by > 0
-                           else "that was the first step")
+        # ROUND THE ENDS: after the last step comes the first. A route meant
+        # to run in a loop is rehearsed across the join too -- the move from
+        # its last point back to its first is as much a part of it.
+        target = (t.cursor + step_by) % len(t.steps)
         step = t.steps[target]
 
         def do(res):

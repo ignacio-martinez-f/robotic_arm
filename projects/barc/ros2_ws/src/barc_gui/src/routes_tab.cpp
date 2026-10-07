@@ -380,6 +380,15 @@ RoutesTab::RoutesTab(Bridge * bridge)
       QString::fromStdString(it->second->steps[row].point.name));
     });
 
+  // REHEARSING BY HAND, a step at a time: the pair of arrows a player has
+  // beside play, on either side of "go to the point". They pick the next or
+  // the previous step and do it, round the ends, so a route meant to run in
+  // a loop is walked across the join too.
+  step_prev_ = transport(QStyle::SP_MediaSkipBackward);
+  step_next_ = transport(QStyle::SP_MediaSkipForward);
+  connect(step_prev_, &QToolButton::clicked, this, [this]() {stepBy(-1);});
+  connect(step_next_, &QToolButton::clicked, this, [this]() {stepBy(+1);});
+
   auto * r1 = new QHBoxLayout();
   r1->setSpacing(4);
   r1->addWidget(play_);
@@ -389,7 +398,9 @@ RoutesTab::RoutesTab(Bridge * bridge)
   r1->addWidget(run_from_);
   r1->addWidget(loop_);
   r1->addStretch(1);
+  r1->addWidget(step_prev_);
   r1->addWidget(goto_);
+  r1->addWidget(step_next_);
   cp->addLayout(r1);
 
   // Speed and acceleration, each a slider with a box beside it. Speed starts
@@ -975,6 +986,52 @@ void RoutesTab::updateButtons()
   }
   goto_->setEnabled(goto_blocked.isEmpty());
   goto_->setToolTip(wrapped(goto_blocked.isEmpty() ? T("goto_help") : goto_blocked));
+
+  // Stepping needs steps and an arm that takes a goal; which step it lands on
+  // is its own business (stepBy).
+  QString step_blocked;
+  if (it == loaded_.end() || !it->second || it->second->steps.empty()) {
+    step_blocked = T("pick_step_first");
+  } else if (play != Playback::STATE_IDLE) {
+    step_blocked = T("goto_blocked_running");
+  } else if (!has_state_ || !state_.allow_goal) {
+    step_blocked = T("goto_blocked_mode");
+  }
+  step_prev_->setEnabled(step_blocked.isEmpty());
+  step_next_->setEnabled(step_blocked.isEmpty());
+  step_prev_->setToolTip(wrapped(step_blocked.isEmpty() ? T("teach_prev_help") : step_blocked));
+  step_next_->setToolTip(wrapped(step_blocked.isEmpty() ? T("teach_next_help") : step_blocked));
+}
+
+void RoutesTab::stepBy(int by)
+{
+  auto it = loaded_.find(selected());
+  if (it == loaded_.end() || !it->second || it->second->steps.empty()) {
+    return;
+  }
+  const auto & steps = it->second->steps;
+  const int count = static_cast<int>(steps.size());
+  const int row = pickedStep();
+  // From no step picked, on is the first and back the last.
+  const int target = row < 0 ? (by > 0 ? 0 : count - 1) : (row + by + count) % count;
+  steps_->selectRow(target);
+  const auto & st = steps[target];
+  if (st.kind == Step::KIND_TOOL) {
+    // Forwards the tool does what the step says. Backwards it is only
+    // walked past: what undoes "close" is not for this to guess.
+    if (by > 0) {
+      bridge_->request(QStringLiteral("tool"), QString::fromStdString(st.action));
+    }
+    return;
+  }
+  if (st.point.target_kind != barc_interfaces::msg::Waypoint::TARGET_JOINTS) {
+    // A programmed point is a pose against a frame `goto` will not guess.
+    emit notice(1, QStringLiteral("route_step_programmed"), QString::number(target + 1),
+      QString());
+    return;
+  }
+  bridge_->request(QStringLiteral("goto"),
+    selected() + QStringLiteral("/") + QString::fromStdString(st.point.name));
 }
 
 void RoutesTab::updatePanel()
