@@ -338,6 +338,22 @@ TeachTab::TeachTab(Bridge * bridge)
   join_mm_->setRange(1.0, 200.0);
   join_mm_->setDecimals(0);
   join_mm_->setValue(10.0);
+  // A PERCENTAGE STOPS AT THE SAFE MAXIMUM, and says so. The box's range is
+  // left wider on purpose: with the range at the maximum Qt refuses the
+  // keystroke that passes it and the number just does not appear, which
+  // reads as a box that is stuck. So the figure can be typed, it is put back
+  // to the maximum at once, and a line in the log says why.
+  connect(join_mm_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+    [this](double value) {
+      const double top = Step::BLEND_MAX_PERCENT;
+      if (join_unit_ == nullptr || join_unit_->currentIndex() != 1 || value <= top) {
+        return;
+      }
+      const QSignalBlocker block(join_mm_);
+      join_mm_->setValue(top);
+      emit notice(1, QStringLiteral("teach_join_pct_max"),
+        QString::number(value, 'f', 0), QString::number(top, 'f', 0));
+    });
   jl->addWidget(join_mm_);
   // HOW ROUND, TWO WAYS. A radius in mm is a figure that can be checked
   // against a drawing; a percentage is of the widest blend each corner has
@@ -585,11 +601,12 @@ QVector<int> TeachTab::pickedRows() const
 
 void TeachTab::setJoinUnit(bool percent)
 {
-  // Each unit has its own range and its own number to start from: 10 mm and
-  // half the room are both a gentle corner.
+  // Each unit has its own number to start from: 10 mm and a quarter of the
+  // way are both a gentle corner. The percentage's range is wider than its
+  // maximum on purpose (see where the box is made).
   const QSignalBlocker block(join_mm_);
   join_mm_->setRange(1.0, percent ? 100.0 : 200.0);
-  join_mm_->setValue(percent ? 50.0 : 10.0);
+  join_mm_->setValue(percent ? 25.0 : 10.0);
   join_mm_->setToolTip(wrapped(percent ? T("teach_join_pct_help") : T("teach_join_mm_help")));
 }
 
@@ -641,7 +658,8 @@ void TeachTab::syncJoin()
     const auto & st = steps[rows[i]];
     if (st.blend_percent > 0.0) {
       join_unit_->setCurrentIndex(1);
-      join_mm_->setValue(st.blend_percent);
+      const QSignalBlocker block(join_mm_);
+      join_mm_->setValue(std::min(st.blend_percent, Step::BLEND_MAX_PERCENT));
       break;
     }
     if (st.blend_radius > 0.0) {

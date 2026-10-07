@@ -160,11 +160,12 @@ SETTLE_TIMEOUT = 3.0
 # the controller than it was accepted here.
 PAUSE_LOOKBACK = 1.0
 
-# The share of the way to its nearer neighbour a corner's blend may take.
-# Half is where two neighbouring blends would touch, and Pilz refuses blends
-# that touch ("Blend radius too large"): measured on this arm, three corners
-# 40 mm apart blended at 20 mm fail and at 18 mm fly. Somewhat under half.
-BLEND_ROOM = 0.45
+# The share of the way to its nearer neighbour a corner's blend may take:
+# RouteStep.BLEND_MAX_PERCENT, the one number route_manager and the interface
+# also hold a blend to. Half is where two neighbouring blends would touch, and
+# Pilz refuses blends that touch ("Blend radius too large"): measured on this
+# arm, three corners 40 mm apart blended at 20 mm fail and at 18 mm fly.
+BLEND_ROOM = RouteStep.BLEND_MAX_PERCENT / 100.0
 
 # How much further than its blend radius the TCP may pass from a move's
 # destination for the pass to count, when the destination is looked for by
@@ -1711,8 +1712,10 @@ class MotionController(Node):
         room is known only here, where the points are positions and not joint
         values.
 
-          * `blend_percent` is a share of that room: 100 is the roundest corner
-            there is space for, whatever the points are.
+          * `blend_percent` is a percentage of the way to the nearer
+            neighbour, up to BLEND_MAX_PERCENT: any value of it fits, whatever
+            the points are. More than the maximum is taken as the maximum,
+            and said.
           * `blend_radius` is taken as written, and CUT to the room if it is
             more, with a line saying so, once per point: asked for whole, Pilz
             refuses the entire sequence, and a route that will not start
@@ -1749,7 +1752,14 @@ class MotionController(Node):
             room = BLEND_ROOM * min(float(np.linalg.norm(where[n + 1] - where[n])),
                                     float(np.linalg.norm(where[n + 2] - where[n + 1])))
             if s.blend_percent > 0.0:
-                radius = min(1.0, s.blend_percent / 100.0) * room
+                # `room` is the maximum percentage of the way: the percentage
+                # asked for is of the same way.
+                radius = min(1.0, s.blend_percent / RouteStep.BLEND_MAX_PERCENT) * room
+                if s.blend_percent > RouteStep.BLEND_MAX_PERCENT and i not in self._blend_cut:
+                    self._blend_cut.add(i)
+                    self._log(EventLog.LEVEL_WARN,
+                              f"blend at '{s.point.name}' cut from {s.blend_percent:g} to "
+                              f"{RouteStep.BLEND_MAX_PERCENT:g} %: that is the safe maximum")
             else:
                 radius = float(s.blend_radius)
                 # The first move's room depends on where the arm starts from,

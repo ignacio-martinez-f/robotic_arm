@@ -34,13 +34,15 @@ float64 blend_radius      # [m] 0 stops on the point. Above zero the arm cuts
                           # which is what keeps a multi-point move fluid.
                           # Blending happens INSIDE a segment; a tool action
                           # always ends one, since the arm has to be still.
-float64 blend_percent     # (0, 100] the blend as a share of the WIDEST one
-                          # that fits at this corner -- half the way to the
-                          # nearer of the two points on either side -- worked
-                          # out when the route runs, by whoever knows where the
-                          # points are. 100 is the roundest corner there is
-                          # room for, and it is always valid. 0: not used, the
-                          # blend is blend_radius.
+float64 blend_percent     # (0, 45] the blend radius as a PERCENTAGE OF THE
+                          # WAY to the nearer of the two points on either
+                          # side, worked out when the route runs, by whoever
+                          # knows where the points are. 45 is the safe maximum
+                          # (BLEND_MAX_PERCENT): at 50 the blends of two
+                          # neighbouring corners touch, and Pilz refuses them.
+                          # More than 45 is taken as 45. 0: not used, the blend
+                          # is blend_radius.
+float64 BLEND_MAX_PERCENT=45.0
 
 # ===================== KIND_TOOL =====================
 string action             # "open", "close", "activate"... whatever the fitted

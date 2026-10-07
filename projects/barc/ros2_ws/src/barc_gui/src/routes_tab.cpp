@@ -150,6 +150,10 @@ RoutesTab::RoutesTab(Bridge * bridge)
   pages_->setDocumentMode(true);
   auto * library = new QWidget();
   teach_ = new TeachTab(bridge_);
+  connect(teach_, &TeachTab::notice, this,
+    [this](int level, QString key, QString a1, QString a2) {
+      emit notice(level, key, a1, a2);
+    });
   pages_->addTab(library, QString());
   pages_->addTab(teach_, QString());
   connect(pages_, &QTabWidget::currentChanged, this, [this]() {emit pageChanged();});

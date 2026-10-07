@@ -789,8 +789,11 @@ and the other way round.
   last one clicked, and the picking survives the table being filled again
   while the cursor is one of them) and a box under the table offers to join
   them into one movement -- the two ends reached exactly, the ones in between
-  passed without stopping -- by a radius in mm or by a percentage of what
-  each corner has room for. With rows that cannot be joined it says why
+  passed without stopping -- by a radius in mm or by a percentage of the
+  way to the nearer neighbouring point. The percentage stops at 45, the safe
+  maximum: a larger figure typed in is put back to 45 at once and a line in
+  the log says why (the box's range is wider than the maximum on purpose, or
+  Qt would swallow the keystroke and the box would look stuck). With rows that cannot be joined it says why
   instead: rows apart, a tool step among them, fewer than three, a point that
   waits in the middle. Split undoes it. A narrow column brackets what is
   joined, and a joined point's dwell is greyed, saying why.

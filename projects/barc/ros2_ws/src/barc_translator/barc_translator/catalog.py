@@ -577,9 +577,15 @@ ENTRIES = [
     _e("use first:last:mm or first:last:N%, the steps counted from 1",
        "usa primero:ultimo:mm o primero:ultimo:N%, con los pasos contados desde 1"),
     _e("steps {} to {} joined into one movement, rounding each corner in between by {} % "
-       "of what it has room for",
+       "of the way to its nearer point",
        "pasos {} a {} unidos en un solo movimiento, redondeando cada esquina de en medio "
-       "un {} % de lo que cabe"),
+       "un {} % de la distancia a su punto mas cercano"),
+    _e("{} % is more than a blend can take: {} % of the way to the nearer point is the "
+       "safe maximum, and that is what is set",
+       "{} % es mas de lo que admite un blend: el maximo seguro es el {} % de la distancia "
+       "al punto mas cercano, y eso es lo que queda"),
+    _e("blend at '{}' cut from {} to {} %: that is the safe maximum",
+       "blend en '{}' recortado de {} a {} %: ese es el maximo seguro"),
     _e("blend at '{}' cut from {} to {} mm: its nearer neighbour leaves no room for more",
        "blend en '{}' recortado de {} a {} mm: su vecino mas cercano no deja lugar para mas"),
     _e("point '{}' updated: {}", "punto '{}' actualizado: {}"),

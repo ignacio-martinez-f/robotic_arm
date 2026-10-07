@@ -100,6 +100,10 @@ public:
   void refresh(const barc_interfaces::msg::SystemState & state);
   void retranslate();
 
+signals:
+  /// A line for the window's log.
+  void notice(int level, QString key, QString a1, QString a2);
+
 private:
   using State = barc_interfaces::msg::TeachState;
   using Catalogue = barc_interfaces::msg::RouteCatalogue;

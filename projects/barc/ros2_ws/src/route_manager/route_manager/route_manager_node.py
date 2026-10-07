@@ -1079,7 +1079,16 @@ class RouteManager(Node):
                                "points on either side cannot be one movement")
                 return
             radius = max(0.0, float(req.blend_radius))
-            percent = min(100.0, max(0.0, float(req.blend_percent)))
+            # Held to the safe maximum, and SAID: an operator who asked for 60
+            # and reads "45" in the table with no word about it would take it
+            # for a fault.
+            percent = max(0.0, float(req.blend_percent))
+            if percent > RouteStep.BLEND_MAX_PERCENT:
+                self._log(EventLog.LEVEL_WARN,
+                          f"{percent:g} % is more than a blend can take: "
+                          f"{RouteStep.BLEND_MAX_PERCENT:g} % of the way to the nearer point "
+                          "is the safe maximum, and that is what is set")
+                percent = RouteStep.BLEND_MAX_PERCENT
             if radius <= 0.0 and percent <= 0.0:
                 for p in span:
                     p["blend_radius"] = 0.0
@@ -1122,7 +1131,7 @@ class RouteManager(Node):
             res.success = True
             res.message = (
                 f"steps {first + 1} to {last + 1} joined into one movement, rounding "
-                f"each corner in between by {percent:g} % of what it has room for"
+                f"each corner in between by {percent:g} % of the way to its nearer point"
                 if percent > 0.0 else
                 f"steps {first + 1} to {last + 1} joined into one movement, "
                 f"passing within {radius * 1000.0:g} mm of the points in between")

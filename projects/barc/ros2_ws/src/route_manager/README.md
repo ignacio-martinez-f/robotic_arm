@@ -290,9 +290,11 @@ teaching over a route never leaves it half rewritten.
   three or more, becomes one movement: the arm reaches the first and the last
   exactly and passes near the ones in between without stopping. It is written
   as a blend on the points in between and zero on the two ends, either
-  `blend_radius` in metres or `blend_percent`, a share of the widest blend
-  each corner has room for, which motion_controller works out when the route
-  runs. Refused: a tool step in the range (the arm stops for it), fewer than
+  `blend_radius` in metres or `blend_percent`, a percentage of the way to
+  the nearer neighbouring point, which motion_controller turns into a radius
+  when the route runs. **45 % is the safe maximum**
+  (`RouteStep.BLEND_MAX_PERCENT`): asked for more, 45 is set and the log says
+  so. Refused: a tool step in the range (the arm stops for it), fewer than
   three points, a point that waits in the middle. A radius and a percentage
   of 0 split the range. A joined point cannot be given a dwell (`OP_UPDATE`).
 - **`load_route` serves the draft** under the name `_draft` — not a name a
