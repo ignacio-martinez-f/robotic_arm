@@ -332,6 +332,7 @@ ENTRIES = [
     _e("could not tell where the run paused",
        "no se pudo saber en que punto de la ruta se paro"),
     _e("tool: {}", "herramienta: {}"),
+    _e("waiting {} s on '{}'", "esperando {} s en '{}'"),
     _e("tool_manager is not running", "tool_manager no esta corriendo"),
     _e("tool_manager did not answer", "tool_manager no contesto"),
 

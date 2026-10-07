@@ -1308,10 +1308,15 @@ class MotionController(Node):
 
     @staticmethod
     def _segments(steps, start=0):
-        """Cut the route at every tool action, from the step `start` on.
+        """Cut the route at every tool action and at every point that waits,
+        from the step `start` on.
 
         Consecutive moves fly as one blended sequence; an action ends a segment
-        because the arm has to be still for it."""
+        because the arm has to be still for it, and so does a point with a
+        dwell: waiting ON a point means reaching it and standing there, which
+        a move blended into the next one never does. The point that waits is
+        the LAST of its run, so its blend is the forced zero of every last
+        item, and the wait itself is done after the run (_dwell)."""
         out, run = [], []
         for i in range(start, len(steps)):
             s = steps[i]
@@ -1322,6 +1327,9 @@ class MotionController(Node):
                 out.append(("tool", [i]))
             else:
                 run.append(i)
+                if s.point.dwell_time > 0.0:
+                    out.append(("move", run))
+                    run = []
         if run:
             out.append(("move", run))
         return out
@@ -1374,6 +1382,15 @@ class MotionController(Node):
             self._pb_index = done
             self._publish_playback()
             self._publish_route_feedback(handle, steps, idx[-1], done)
+
+            # The run ended on a point that waits (_segments): the wait is
+            # part of the same action, after the arm has arrived.
+            last = steps[idx[-1]].point
+            if last.dwell_time > 0.0:
+                self._log(EventLog.LEVEL_INFO,
+                          f"waiting {last.dwell_time:g} s on '{last.name}'")
+                if not self._dwell(handle, last.dwell_time):
+                    return False, "stopped", done
 
         return True, "", done
 
@@ -1762,6 +1779,27 @@ class MotionController(Node):
         if result.error_string:
             return f"arm_controller aborted the trajectory: {result.error_string}"
         return f"arm_controller aborted the trajectory ({result.error_code})"
+
+    def _dwell(self, handle, seconds):
+        """Stand on a point for its dwell_time. False if the route was stopped.
+
+        Time on hold does not count: a wait is for something to happen with
+        the route running -- a part settling, a machine beside the arm -- and
+        a paused route is not running. By the wall clock, like every other
+        wait of a route: a dwell is seconds for the operator, not of the
+        simulation.
+        """
+        left = float(seconds)
+        last = time.monotonic()
+        while left > 0.0:
+            if self._pb_stop or handle.is_cancel_requested:
+                return False
+            time.sleep(0.02)
+            now = time.monotonic()
+            if self._pb_paused.is_set():
+                left -= now - last
+            last = now
+        return True
 
     async def _do_tool(self, step):
         if not self._tool_client.wait_for_service(timeout_sec=3.0):

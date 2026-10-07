@@ -179,6 +179,14 @@ one failure per run. Inheritance is resolved in that same pass: a point that
 leaves out its position or orientation takes it from the previous one, starting
 from where the arm is.
 
+**A point with a dwell ends its run too.** `dwell_time` is seconds the arm
+stands ON the point, and a move blended into the next never stands anywhere:
+so the run is cut after that point, which makes it the last item -- reached
+exactly, zero blend -- and the wait is done once the arm has arrived, as part
+of the same action. It can be paused, and time on hold does not count; a stop
+ends it. A dwell and a blend on the same point are therefore not two settings
+to combine: the dwell wins.
+
 **The last item of every sequence is forced to zero blend radius.** There is no
 following motion to blend into, and Pilz rejects the whole sequence otherwise.
 

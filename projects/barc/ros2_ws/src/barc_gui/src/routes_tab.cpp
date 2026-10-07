@@ -469,9 +469,16 @@ int RoutesTab::actionCount(const std::vector<Step> & steps)
     if (s.kind == Step::KIND_TOOL) {
       ++n;
       in_run = false;
-    } else if (!in_run) {
-      ++n;
-      in_run = true;
+    } else {
+      if (!in_run) {
+        ++n;
+        in_run = true;
+      }
+      // A point that waits ends its run, as a tool action does
+      // (motion_controller's _segments): the next move starts another.
+      if (s.point.dwell_time > 0.0) {
+        in_run = false;
+      }
     }
   }
   return n;
