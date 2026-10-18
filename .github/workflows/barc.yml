@@ -28,7 +28,7 @@ jobs:
           useradd -m -s /bin/bash ci
           echo "ci ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ci
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # install.sh asks GitHub's API which ros-apt-source is the latest. Asked
       # anonymously from a shared runner it can hit the rate limit, so the
