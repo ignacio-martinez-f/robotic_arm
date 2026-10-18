@@ -18,7 +18,7 @@ controller.
 - `config/gui.config` — camera and panels of the Gazebo window.
 - `launch/gazebo.launch.py` — Gazebo, the arm and the controllers, nothing else.
 - `launch/sim_moveit.launch.py` — the above **plus** MoveIt2 `move_group` and
-  RViz with the MotionPlanning plugin. This is what `scripts/barc/sim_stack.sh`
+  RViz with the MotionPlanning plugin. This is what `projects/barc/scripts/sim_stack.sh`
   starts when `link_manager` opens the SIM port.
 
 ## Run
@@ -39,7 +39,7 @@ which the launch file creates if it is missing.
 Headless is the usual one: `sim_stack.sh up` runs that second form unless
 asked with `--window`, because the server without a window costs
 noticeably less machine and the scene can be opened afterwards with
-`scripts/barc/gazebo_gui.sh` — which is a client, so closing it does not
+`projects/barc/scripts/gazebo_gui.sh` — which is a client, so closing it does not
 stop the simulation.
 
 The simulated clock starts where `initial_sim_time` says (seconds, default
@@ -81,7 +81,7 @@ all; under `sim_moveit.launch.py`, `move_group` commands only while a plan is
 executing, so between plans this is still the only voice.
 
 **Stop using it the moment the application layer is up.**
-`scripts/barc/launch_barc.sh` starts `mode_manager`,
+`projects/barc/scripts/launch_barc.sh` starts `mode_manager`,
 `motion_controller` and `input_router`, and from then on this publish is a
 second commander on the same controller:
 

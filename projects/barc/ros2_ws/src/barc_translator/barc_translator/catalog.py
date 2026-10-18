@@ -870,10 +870,10 @@ ENTRIES = [
 
     # the USB port
     # el puerto USB
-    _e("The baud rate goes with the chip, from config/barc/link.env",
-       "Los baudios van con el chip, segun config/barc/link.env"),
-    _e("its chip ({}) is not in config/barc/link.env: its baud rate is unknown",
-       "su chip ({}) no esta en config/barc/link.env: no se saben sus baudios"),
+    _e("The baud rate goes with the chip, from projects/barc/config/link.env",
+       "Los baudios van con el chip, segun projects/barc/config/link.env"),
+    _e("its chip ({}) is not in projects/barc/config/link.env: its baud rate is unknown",
+       "su chip ({}) no esta en projects/barc/config/link.env: no se saben sus baudios"),
     _e("no USB ids", "sin ids USB"),
     _e("no serial device of a known chip: {}", "ningun dispositivo serie de un chip conocido: {}"),
     _e("no serial device plugged in", "no hay ningun dispositivo serie enchufado"),

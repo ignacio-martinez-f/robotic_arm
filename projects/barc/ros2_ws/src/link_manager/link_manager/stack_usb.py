@@ -11,7 +11,7 @@ WHAT IT OWNS
   come back as ttyACM1. Every device there is listed, with the device it
   points at and its chip ("/dev/ttyACM0 (CH343)"). The chip is looked up by
   the USB vendor and product ids the kernel shows for it, in the SERIAL_CHIPS
-  table of config/barc/link.env, which also gives the baud rate and the line
+  table of projects/barc/config/link.env, which also gives the baud rate and the line
   flags arm_stack.sh starts the agent with: they go with the chip and are
   never chosen. A device whose chip is not in the table is listed in grey,
   because the rate its firmware speaks is unknown. The default is the first
@@ -43,7 +43,7 @@ SYS_TTY = "/sys/class/tty"
 # How far above the tty's device the USB device with the ids can be: one
 # level for an ACM interface, two for a usb-serial port (ttyUSB).
 SYS_LEVELS = 4
-HELP = "The baud rate goes with the chip, from config/barc/link.env"
+HELP = "The baud rate goes with the chip, from projects/barc/config/link.env"
 
 
 def usb_ids(device):
@@ -106,7 +106,7 @@ class StackUsb(StackArm):
                     value=link, text=f"{device} ({ids or 'no USB ids'})",
                     available=False,
                     unavailable_reason=(f"its chip ({ids or 'no USB ids'}) is "
-                                        "not in config/barc/link.env: its baud "
+                                        "not in projects/barc/config/link.env: its baud "
                                         "rate is unknown"),
                     signal_dbm=0)
             found.append((link, device, option))

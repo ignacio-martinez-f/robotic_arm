@@ -94,7 +94,7 @@ These seven are the ones that travel to the real arm.
 
 ROS 2 Jazzy on Ubuntu 24.04, Gazebo Harmonic.
 
-**A machine that has never run this starts with `./scripts/barc/install.sh`**,
+**A machine that has never run this starts with `./projects/barc/scripts/install.sh`**,
 which checks the machine, installs what is missing and builds; it is
 [`dependencies.md`](dependencies.md) made into one command, and that page says
 which distributions it runs on and what it does on the others. By hand, follow
@@ -134,7 +134,7 @@ colcon test-result --verbose
 
 ## Running it
 
-`scripts/barc/launch_barc.sh` is the entry point. Starting the nodes
+`projects/barc/scripts/launch_barc.sh` is the entry point. Starting the nodes
 by hand works and is not the supported path, because the launcher is where two
 things live that no individual `ros2 run` can know:
 
@@ -163,13 +163,13 @@ up (`sim_stack.sh` for the simulator, `arm_stack.sh` for USB and WiFi) and
 restarts `motion_controller` and `tool_manager` on the port's clock.
 
 ```
-scripts/barc/launch_barc.sh                    # the interface alone; no port
-scripts/barc/launch_barc.sh --both --port sim  # GUI and pad, and open the simulator
-scripts/barc/launch_barc.sh --port usb         # GUI, and the real arm over its serial device
-scripts/barc/launch_barc.sh --none             # no peripherals, no port: connect later
-scripts/barc/launch_barc.sh --status           # only say what is up, /link_state included
-scripts/barc/barc_headless.sh sim              # no screen: start, open the simulator, wait for CONNECTED
-scripts/barc/stop.sh                           # bring it all down
+projects/barc/scripts/launch_barc.sh                    # the interface alone; no port
+projects/barc/scripts/launch_barc.sh --both --port sim  # GUI and pad, and open the simulator
+projects/barc/scripts/launch_barc.sh --port usb         # GUI, and the real arm over its serial device
+projects/barc/scripts/launch_barc.sh --none             # no peripherals, no port: connect later
+projects/barc/scripts/launch_barc.sh --status           # only say what is up, /link_state included
+projects/barc/scripts/barc_headless.sh sim              # no screen: start, open the simulator, wait for CONNECTED
+projects/barc/scripts/stop.sh                           # bring it all down
 ```
 
 With no peripheral option the launcher starts the interface alone and asks
@@ -195,7 +195,7 @@ the library, what it would take to move the system onto `tcp`, and why
 `restart_app.sh` gives back the tool you had rather than the one the launcher
 would have fitted.
 
-`scripts/barc/install_launcher.sh` puts a desktop entry on the desktop
+`projects/barc/scripts/install_launcher.sh` puts a desktop entry on the desktop
 for the same launcher, with no options, and two right-click actions: **BARC**
 and **Stop BARC**. It generates the `.desktop` file rather than shipping
 one, because freedesktop requires an absolute `Exec` path and a stored absolute
@@ -216,11 +216,11 @@ path is this machine's, not the next one's.
 `--none` is not a degraded mode. The whole system runs with no peripheral at
 all, and that is the consequence of `input_router` being a door rather than a
 GUI backend: an installation taking orders over ssh or HTTP wants neither a
-screen nor a pad. `scripts/barc/barc_headless.sh` is that installation's
+screen nor a pad. `projects/barc/scripts/barc_headless.sh` is that installation's
 entry point: it requires the port, runs `launch_barc.sh --none --port ...` and
-waits for CONNECTED; `scripts/barc/barc_cmd.sh` then gives the orders, and can
+waits for CONNECTED; `projects/barc/scripts/barc_cmd.sh` then gives the orders, and can
 still open the interface (`gui`) or switch the pad (`pad on|off`) on the
-running system. [`../../scripts/barc/TERMINAL.md`](../../scripts/barc/TERMINAL.md)
+running system. [`../../projects/barc/scripts/TERMINAL.md`](../../projects/barc/scripts/TERMINAL.md)
 is the guide to both, with every order and an example of each.
 
 Gazebo always starts headless (`sim_stack.sh up`, called by `link_manager`).
@@ -228,7 +228,7 @@ The launcher has no window option: it does not raise Gazebo. Headless because
 the 3D view is already inside the interface — with `barc_gui` maximised the
 Gazebo window has nowhere to fit, and the server alone costs noticeably less
 machine. Open the window later from the interface's Utilities menu, which runs
-`scripts/barc/gazebo_gui.sh`. Closing it does not stop the simulation: it is a
+`projects/barc/scripts/gazebo_gui.sh`. Closing it does not stop the simulation: it is a
 client, and the server keeps publishing `/joint_states`, which is what the
 watchdog judges the arm by.
 
@@ -246,7 +246,7 @@ grep -n 'def _act_' \
   projects/barc/ros2_ws/src/input_router/input_router/input_router_node.py
 ```
 
-`scripts/barc/barc_cmd.sh <action> [argument]` makes that call and prints the
+`projects/barc/scripts/barc_cmd.sh <action> [argument]` makes that call and prints the
 answer, and `barc_cmd.sh help` lists the same vocabulary with what each action
 does. The raw call is shown below because it is what any other client — a
 script, another node, an HTTP bridge — has to send.
@@ -350,7 +350,7 @@ closing it, turns the launcher into `stop.sh`.
 What the separation cannot cover is a node started by hand around it, so before
 starting anything the launcher counts instances and warns about whatever is
 already running twice. What a duplicate costs, and what that warning looks like,
-is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md).
+is in [`../../projects/barc/scripts/README.md`](../../projects/barc/scripts/README.md).
 
 Two more scripts finish the set. `restart_app.sh` restarts only the application
 layer's own nodes, and the pad if it was on, leaving the port's stack,
@@ -377,14 +377,14 @@ for `tool_manager`, `controller_profiles.yaml` for `gamepad_driver`, `worlds/`
 for `link_manager`. The layout is drawn in full, once, in
 [`dependencies.md`](dependencies.md#5-external-tree).
 
-`scripts/barc/bootstrap.sh` lays that tree out, and it is a convenience rather
+`projects/barc/scripts/bootstrap.sh` lays that tree out, and it is a convenience rather
 than a prerequisite: every consumer creates what it needs the first time it
 writes. All of them find it through one shared function,
 `barc.paths.external_path()`, which honours `ARM_EXTERNAL_ROOT` when it is
 set and otherwise derives the location from `barc`'s own installed
 `share/`. A clone that keeps that tree somewhere else says so with that
 variable, and
-[`../../config/barc/paths.env`](../../config/barc/paths.env) is where
+[`../../projects/barc/config/paths.env`](../../projects/barc/config/paths.env) is where
 this machine writes it down.
 
 ## What it costs to run
@@ -413,7 +413,7 @@ Hence the rule this workspace follows: **a node that does not deal with the
 simulator directly does not need its clock.** Only two application nodes carry
 `use_sim_time`, and only while the simulator port is open: the launcher starts
 them on the wall clock, and `link_manager` restarts them on the port's clock
-when it opens or closes the port (`scripts/barc/restart_clock_nodes.sh`):
+when it opens or closes the port (`projects/barc/scripts/restart_clock_nodes.sh`):
 
 | Node | Clock with SIM open | Why |
 |------|-------|-----|
@@ -427,7 +427,7 @@ when it opens or closes the port (`scripts/barc/restart_clock_nodes.sh`):
 |----------|-----------------|
 | [`dependencies.md`](dependencies.md) | What has to be installed before this builds and runs, in order. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The node graph and the channels between the nodes. |
-| [`../../scripts/barc/README.md`](../../scripts/barc/README.md) | What each script does, and when to reach for which. |
-| [`../../config/barc/link.env`](../../config/barc/link.env) | How the real arm is reached: the serial chips the USB port knows, the agent's UDP port and address, and the network the arm opens. Facts of the hardware and the firmware, read by `arm_stack.sh` and `link_manager`. |
-| [`../../config/barc/paths.env`](../../config/barc/paths.env) | The little this machine has to say for itself: where the external tree is (`ARM_EXTERNAL_ROOT`) and which language the interface opens in (`ARM_LANG`). Nothing sources it — the nodes read the environment, so those lines belong in the shell that runs the launcher. |
+| [`../../projects/barc/scripts/README.md`](../../projects/barc/scripts/README.md) | What each script does, and when to reach for which. |
+| [`../../projects/barc/config/link.env`](../../projects/barc/config/link.env) | How the real arm is reached: the serial chips the USB port knows, the agent's UDP port and address, and the network the arm opens. Facts of the hardware and the firmware, read by `arm_stack.sh` and `link_manager`. |
+| [`../../projects/barc/config/paths.env`](../../projects/barc/config/paths.env) | The little this machine has to say for itself: where the external tree is (`ARM_EXTERNAL_ROOT`) and which language the interface opens in (`ARM_LANG`). Nothing sources it — the nodes read the environment, so those lines belong in the shell that runs the launcher. |
 | each package's own `README.md` | Why that package is the way it is. `barc_interfaces` is the one to read first: it is the vocabulary everything else is written in. |

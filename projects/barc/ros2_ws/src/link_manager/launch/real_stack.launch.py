@@ -1,7 +1,7 @@
 """The real arm's stack on this side of the agent: robot_state_publisher, move_group
 and arm_control.
 
-What scripts/barc/arm_stack.sh raises beside the micro-ROS agent for the USB
+What projects/barc/scripts/arm_stack.sh raises beside the micro-ROS agent for the USB
 and WiFi ports, the counterpart of the simulator's sim_moveit.launch.py
 without Gazebo:
 

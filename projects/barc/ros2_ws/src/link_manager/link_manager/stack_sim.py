@@ -103,7 +103,7 @@ class StackSim:
         # never versioned and survive a fresh clone.
         node.declare_parameter("worlds_folder", external_path("barc", "worlds"))
         # A parameter so a test or another install can point at its own copy;
-        # by default, the script next to the others in scripts/barc.
+        # by default, the script next to the others in projects/barc/scripts.
         node.declare_parameter(
             "sim_stack_cmd", os.path.join(scripts_dir, "sim_stack.sh"))
         g = node.get_parameter

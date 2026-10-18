@@ -34,13 +34,13 @@ which of the decisions below are load-bearing rather than habit.
 ```
 
 The two lower layers are the **SIM port's stack**. They are not started by the
-launcher: `link_manager` raises them with `scripts/barc/sim_stack.sh` when the
+launcher: `link_manager` raises them with `projects/barc/scripts/sim_stack.sh` when the
 simulator port is opened, and lowers them when it is closed. The application
 layer comes up first, on the wall clock, with no port.
 
 With **USB or WiFi** the application layer is the same, byte for byte, and
 what stands below it is the real arm's stack, raised by
-`scripts/barc/arm_stack.sh`:
+`projects/barc/scripts/arm_stack.sh`:
 
 ```
 +---------------------------------------------------------------------------+
@@ -141,8 +141,8 @@ ros2 service call /input_router/ui_action barc_interfaces/srv/TriggerAction \
 
 The whole vocabulary, and what to read to learn whether the arm actually got
 there, is in the BARC README under *Commanding it with no screen*;
-`scripts/barc/barc_cmd.sh` makes this call from a terminal, and
-`scripts/barc/TERMINAL.md` is its guide.
+`projects/barc/scripts/barc_cmd.sh` makes this call from a terminal, and
+`projects/barc/scripts/TERMINAL.md` is its guide.
 
 ```
    barc_gui ----.                          Neither peripheral can reach
@@ -462,7 +462,7 @@ control — the arm tops out near 2 rad/s and 2.25 rad/s².
 need its clock.** The launcher starts every node on the wall clock; the two
 that need the port's clock are restarted on it by `link_manager` when a port
 opens, and on the wall clock again when it closes
-(`scripts/barc/restart_clock_nodes.sh`).
+(`projects/barc/scripts/restart_clock_nodes.sh`).
 
 **The clock comes with the executor.** Each port's stack brings the clock the
 arm behind it lives on: Gazebo publishes `/clock` and its stack runs on it;
@@ -519,10 +519,10 @@ rearm. `mode_manager`'s README has the table.
 
 ## Bring-up, and why in that order
 
-`scripts/barc/launch_barc.sh`. It **never kills anything** and never
+`projects/barc/scripts/launch_barc.sh`. It **never kills anything** and never
 launches on top of what is already running; to restart something you take it
 down first, with `stop.sh`. What a second instance of a node does to this graph
-is in [`../../scripts/barc/README.md`](../../scripts/barc/README.md). Every
+is in [`../../projects/barc/scripts/README.md`](../../projects/barc/scripts/README.md). Every
 node starts on the wall clock, and the launcher connects to nothing on its own.
 
 1. **`mode_manager`** — *who publishes the state first, who consults it after.*
@@ -590,7 +590,7 @@ the firmware speaks the same contract over both: only the latency changes.
 | | USB | WiFi |
 |---|---|---|
 | The line | the controller board's USB-serial bridge, named by its `/dev/serial/by-id` link | the arm's own network: its controller is the access point |
-| The agent | `micro_ros_agent serial`, at the baud rate and `stty` flags `config/barc/link.env` gives the chip, looked up by its USB ids | `micro_ros_agent udp4`, on `AGENT_UDP_PORT` from the same file |
+| The agent | `micro_ros_agent serial`, at the baud rate and `stty` flags `projects/barc/config/link.env` gives the chip, looked up by its USB ids | `micro_ros_agent udp4`, on `AGENT_UDP_PORT` from the same file |
 | What must be true beforehand | a device of a known chip is plugged in | this machine is on `ARM_NETWORK` and holds `AGENT_ADDRESS`, the address the firmware sends its session to; joining is done in the operating system's network settings |
 | The second row of the selector | the serial devices, each with its chip | one entry: the network this machine is on, with its signal in dBm, in grey with the reason when it is not the arm's |
 | Rung 1 of the reconnection ladder | 3 s: a serial line does not blink | 10 s: a WiFi link blinks, and relaunching for a blink is worse than the blink |

@@ -27,7 +27,7 @@ WHY
     reason() reads back its last useful line for `detail`.
 
 WHAT IT OWNS
-  The process patterns, COPIES of scripts/barc/nodes_common.sh under the same
+  The process patterns, COPIES of projects/barc/scripts/nodes_common.sh under the same
   names: PATTERN_GZ_SERVER and PATTERN_MOVEIT for the simulator,
   PATTERN_AGENT, PATTERN_REAL_RSP, PATTERN_REAL_MOVEIT and PATTERN_ARM_CONTROL
   for the real arm.
@@ -76,7 +76,7 @@ REASON_MAX = 64 * 1024
 # introduction, and what follows is not the script's words.
 QUOTE_END = "log:"
 
-# Copied from scripts/barc/nodes_common.sh -- keep both in step. pgrep -f
+# Copied from projects/barc/scripts/nodes_common.sh -- keep both in step. pgrep -f
 # takes an extended regular expression, so the | is an alternative, as
 # there.
 PATTERN_GZ_SERVER = "gz sim -s|gz sim server"

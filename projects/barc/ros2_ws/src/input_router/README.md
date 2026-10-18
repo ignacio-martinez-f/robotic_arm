@@ -250,7 +250,7 @@ profiles belong to the peripheral — see `gamepad_driver`.
 
 ## How it is started
 
-`scripts/barc/launch_barc.sh` runs it with a plain
+`projects/barc/scripts/launch_barc.sh` runs it with a plain
 `ros2 run input_router input_router`: every parameter at its default, and **no
 `use_sim_time`**. This node never touches Gazebo — it validates, arbitrates and
 forwards — so it has no reason to carry the simulator's clock, and a node that

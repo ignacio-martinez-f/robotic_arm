@@ -2,7 +2,7 @@
 
 Taught routes, the tool library, the pad's profiles and the extra worlds are
 runtime data rather than code, so they live BESIDE the repo instead of inside
-it -- the layout scripts/barc/bootstrap.sh creates:
+it -- the layout projects/barc/scripts/bootstrap.sh creates:
 
     <umbrella>/robotic_arm/            <- this repo          (repo_root)
     <umbrella>/robotic_arm_external/   <- the external tree  (external_root)
@@ -13,7 +13,7 @@ Usage::
     from barc.paths import external_path, repo_root, resolve
 
     library = resolve(param_value, "ARM_ROUTES_DIR", "barc", "routes")
-    scripts = os.path.join(repo_root(), "scripts", "barc")
+    scripts = os.path.join(repo_root(), "projects", "barc", "scripts")
 
 WHY
   Every caller names files inside the same two trees, so every caller has to

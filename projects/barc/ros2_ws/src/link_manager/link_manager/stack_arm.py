@@ -4,7 +4,7 @@ Where the simulator puts Gazebo, the real arm puts the micro-ROS agent: the
 bridge between the arm's firmware (XRCE-DDS, over a serial line or over UDP)
 and ROS 2. Beside it stand robot_state_publisher with the plain URDF,
 move_group and arm_control (the trajectory server), all on the wall clock.
-scripts/barc/arm_stack.sh raises, lowers and relaunches the four; USB and
+projects/barc/scripts/arm_stack.sh raises, lowers and relaunches the four; USB and
 WiFi differ only in how the agent reaches the firmware and in what their
 second row lists, so each is a subclass of StackArm (stack_usb.py,
 stack_wifi.py) that says only that. The interface towards the node is

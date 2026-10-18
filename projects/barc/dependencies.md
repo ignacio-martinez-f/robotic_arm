@@ -1,7 +1,7 @@
 # BARC — external dependencies and installation
 
 Everything BARC needs outside its three folders (`projects/barc`,
-`scripts/barc`, `config/barc`), in the order it has to be done. Third-party
+`projects/barc/scripts`, `projects/barc/config`), in the order it has to be done. Third-party
 code is not vendored: every item below is a distribution package or an
 external workspace, and no file in the repo has to be edited afterwards.
 Checked from a clean sparse clone: the 17 packages build from scratch in about
@@ -16,10 +16,10 @@ rather than repeat it.
 Sections 1 to 7 are also one command, run from the clone:
 
 ```bash
-./scripts/barc/install.sh            # check, print the plan, ask once, do it
-./scripts/barc/install.sh --check    # only check and report
-./scripts/barc/install.sh --arm      # also section 7: micro-ROS agent, dialout
-./scripts/barc/install.sh --test     # also colcon test
+./projects/barc/scripts/install.sh            # check, print the plan, ask once, do it
+./projects/barc/scripts/install.sh --check    # only check and report
+./projects/barc/scripts/install.sh --arm      # also section 7: micro-ROS agent, dialout
+./projects/barc/scripts/install.sh --test     # also colcon test
 ```
 
 It checks every step below first, prints what is missing (marking the steps
@@ -157,7 +157,7 @@ Any parent directory works: BARC's external tree is created next to the clone.
 mkdir -p ~/arm && cd ~/arm
 git clone --sparse git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
 cd robotic_arm
-git sparse-checkout set projects/barc scripts/barc config/barc
+git sparse-checkout set projects/barc projects/barc/scripts projects/barc/config
 
 cd projects/barc/ros2_ws
 source /opt/ros/jazzy/setup.bash
@@ -205,12 +205,12 @@ outside git, in `robotic_arm_external/barc/` next to the clone:
 
 ```bash
 cd ~/arm/robotic_arm
-./scripts/barc/bootstrap.sh
+./projects/barc/scripts/bootstrap.sh
 ```
 
 It creates `../robotic_arm_external/barc/` and reports whether the micro-ROS
 agent workspace exists (section 7). A tree made for the first time also gets
-the examples of `config/barc/examples/` (one route, `ejemplo_rutas`, that
+the examples of `projects/barc/config/examples/` (one route, `ejemplo_rutas`, that
 plays in the simulator); they are copied only into a `routes/` that does not
 exist yet, so nothing of the user's is ever overwritten. It is optional: the nodes fill the tree on
 first use — `tools.yaml`, `controller_profiles.yaml` and `worlds/` when their
@@ -218,14 +218,14 @@ node starts, `routes/<name>.yaml` when a point is taught. An empty route
 catalogue on a machine that has routes means the nodes are looking somewhere
 else: `route_manager` logs the folder it scanned at startup. To keep the tree
 elsewhere, set `ARM_EXTERNAL_ROOT` to the directory that CONTAINS `barc/` in
-the shell that runs the launcher (see `config/barc/paths.env`).
+the shell that runs the launcher (see `projects/barc/config/paths.env`).
 
 ## 6. Launcher
 
 ```bash
 cd ~/arm/robotic_arm
-./scripts/barc/install_launcher.sh              # optional: desktop icon
-./scripts/barc/launch_barc.sh --port sim
+./projects/barc/scripts/install_launcher.sh              # optional: desktop icon
+./projects/barc/scripts/launch_barc.sh --port sim
 ```
 
 The layer comes up on wall time with no port. `link_manager` then opens the
@@ -236,8 +236,8 @@ program through `stop.sh`. Without `--port` nothing is connected: choose a port
 in the link panel and press Open. With no peripheral option, as here or from
 the desktop entry, the launcher starts the interface alone; the pad is
 switched on from its Utilities menu. Over ssh, with no screen,
-`./scripts/barc/barc_headless.sh sim` starts the whole system without GUI or
-pad and waits for CONNECTED (`scripts/barc/TERMINAL.md`).
+`./projects/barc/scripts/barc_headless.sh sim` starts the whole system without GUI or
+pad and waits for CONNECTED (`projects/barc/scripts/TERMINAL.md`).
 
 The interface wants a graphical session logged in on that machine and working
 OpenGL. The launcher sets `DISPLAY` to `:0` if it is unset and takes
@@ -257,19 +257,19 @@ Checks, from a second terminal after
   `/arm_controller/follow_joint_trajectory` once a port is open: served by
   Gazebo's controller with the simulator, by `arm_control` with USB or WiFi.
   Without `/sequence_move_group`, Pilz is missing (section 3).
-- `./scripts/barc/launch_barc.sh --status` lists what is up and the link state.
+- `./projects/barc/scripts/launch_barc.sh --status` lists what is up and the link state.
 
 Gazebo runs as a server only; its window comes from the interface's Utilities
-menu, `./scripts/barc/gazebo_gui.sh` or `sim_stack.sh up --window`.
-`./scripts/barc/stop.sh` stops everything (10-15 s). Logs: `/tmp/arm_launch.log`
+menu, `./projects/barc/scripts/gazebo_gui.sh` or `sim_stack.sh up --window`.
+`./projects/barc/scripts/stop.sh` stops everything (10-15 s). Logs: `/tmp/arm_launch.log`
 (the nodes), `/tmp/arm_link_manager.log` (the port's stack scripts),
 `/tmp/barc_gui.log` (the GUI); the watchdog writes on the launcher's terminal.
 
 ## 7. Optional: the micro-ROS agent and the arm's firmware (USB and WiFi ports)
 
 Not needed for the simulator port. The USB and WiFi ports talk to the arm's
-firmware through the micro-ROS agent, which `scripts/barc/arm_stack.sh` runs
-from `$MICROROS_WS` (default `~/microros_ws`, set in `config/barc/paths.env`).
+firmware through the micro-ROS agent, which `projects/barc/scripts/arm_stack.sh` runs
+from `$MICROROS_WS` (default `~/microros_ws`, set in `projects/barc/config/paths.env`).
 It is built from source with `micro_ros_setup`, on its Jazzy branch, in a
 workspace of its own outside the repo:
 
@@ -316,7 +316,7 @@ Two things outside the workspace:
 - **WiFi needs NetworkManager** (`nmcli`, present on Ubuntu desktop), which
   `link_manager` reads to learn which network this machine is on. Joining the
   arm's network is done in the system's own network settings: its name is
-  `ARM_NETWORK` in `config/barc/link.env` (`ArmNet`), and this machine has to
+  `ARM_NETWORK` in `projects/barc/config/link.env` (`ArmNet`), and this machine has to
   hold `AGENT_ADDRESS` there (`192.168.4.2`, which the arm's access point
   hands to the first machine that joins).
 

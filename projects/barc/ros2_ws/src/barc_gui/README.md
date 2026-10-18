@@ -367,10 +367,10 @@ redefines it, which is what is actually done.
 Through the launcher:
 
 ```
-scripts/barc/launch_barc.sh
+projects/barc/scripts/launch_barc.sh
 ```
 
-or, on a system already running without it, `scripts/barc/barc_cmd.sh gui`,
+or, on a system already running without it, `projects/barc/scripts/barc_cmd.sh gui`,
 which starts it with the same parameters.
 
 The launcher allows only one of each node, so pressing it again with everything
@@ -1023,7 +1023,7 @@ window's X does. **Utilities** does something in the system without driving
 the arm: the Gazebo window and the pad. Not "Tools", which in Spanish would
 sit beside the Tool tab of the gripper. **Help** explains and never acts: the
 repository's published documentation on GitHub (the BARC guide,
-`projects/barc/README.md`, and terminal use, `scripts/barc/TERMINAL.md`, in the
+`projects/barc/README.md`, and terminal use, `projects/barc/scripts/TERMINAL.md`, in the
 branch `main`: the one kept up to date and the one anybody can be sent to),
 opened in the browser), the pad map (below; the one entry that shows something in the window instead of explaining in another), the shortcuts and the window's `/` commands, and About, which gives
 the branch and commit and says it is a beta: what whoever reports a problem
@@ -1032,7 +1032,7 @@ has to say first.
 ### Utilities
 
 The **Pad** entry is checkable and switches the pad on and off while the rest
-runs, through `scripts/barc/gamepad.sh start|stop`. Its mark says what the
+runs, through `projects/barc/scripts/gamepad.sh start|stop`. Its mark says what the
 system says, not what was clicked: it is on while `gamepad_driver`'s heartbeat
 arrives, so a pad asked for that did not start, or that died, reads as off.
 Switching it off raises no alarm (the script announces the stop to the

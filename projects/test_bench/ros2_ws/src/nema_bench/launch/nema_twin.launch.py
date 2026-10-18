@@ -30,7 +30,7 @@ def generate_launch_description():
 
     # ── Argument: firmware-reset script path (set by the repo launcher) ──────
     # Forwarded to the system_watchdog so auto-recovery calls the repo's own
-    # reset_p4.sh. The launcher sets it from config/test_bench/paths.env. Empty (a bare
+    # reset_p4.sh. The launcher sets it from projects/test_bench/config/paths.env. Empty (a bare
     # 'ros2 launch') leaves auto-recovery reset disabled.
     reset_script_arg = DeclareLaunchArgument(
         'reset_script',
@@ -41,7 +41,7 @@ def generate_launch_description():
 
     # ── Argument: runtime config directory (set by the repo launcher) ────────
     # Forwarded to system_config as the location of its config.yaml. The launcher
-    # sets it from config/test_bench/paths.env (NEMA_RUNTIME_DIR). Empty (a bare
+    # sets it from projects/test_bench/config/paths.env (NEMA_RUNTIME_DIR). Empty (a bare
     # 'ros2 launch') lets system_config fall back to its default (~/.nema_bench).
     config_dir_arg = DeclareLaunchArgument(
         'config_dir',

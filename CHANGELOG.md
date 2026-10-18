@@ -54,7 +54,7 @@ Sub-menus of Routes (Z = 2): **Library** and **Teach**.
   menus already offer.
 
 ### Installation
-- `scripts/barc/install.sh`: checks the machine, installs what is missing
+- `projects/barc/scripts/install.sh`: checks the machine, installs what is missing
   after asking once, builds, and puts BARC in the desktop and the
   applications menu. Native on Ubuntu 24.04 and its derivatives; in an
   Ubuntu 24.04 distrobox elsewhere.

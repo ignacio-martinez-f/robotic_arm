@@ -292,7 +292,7 @@ launch that brings both), never its window (`gz sim -g`, opened by
 window open and the server dead the ladder would take the dead source of
 `/clock` for a paused simulator and relaunch nothing until it gave up.
 `processes.PATTERN_GZ_SERVER` is a copy of the one in
-`scripts/barc/nodes_common.sh`, which `is_sim_up` uses for the same question.
+`projects/barc/scripts/nodes_common.sh`, which `is_sim_up` uses for the same question.
 
 The ladder never moves the arm: an emergency stop latched when the link was
 lost stays latched underneath and shows again on reconnecting.
@@ -396,7 +396,7 @@ header; in short, a port module gives:
 
 **USB's option is the serial device**, by its `/dev/serial/by-id` link, which
 survives replugging, with its chip looked up by USB ids in the
-`SERIAL_CHIPS` table of `config/barc/link.env`: the baud rate and the line
+`SERIAL_CHIPS` table of `projects/barc/config/link.env`: the baud rate and the line
 flags go with the chip and are never chosen. The default is the first device
 of a known chip; a device whose chip is not in the table is listed in grey
 (its rate is unknown), and with none of a known chip the port is not
@@ -505,12 +505,12 @@ reported on change, latched (see `system_watchdog`'s README).
 | `check_rate` | 5.0 | Hz |
 | `rescan_period` | 5.0 | s, while in `NO_PORT` |
 | `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc.paths.external_path` |
-| `arm_network` | `ARM_NETWORK` in `config/barc/link.env` (`ArmNet`) | the network the arm opens; WiFi can be opened only on it |
-| `sim_stack_cmd`, `arm_stack_cmd`, `restart_clock_cmd` | `scripts/barc/...` | the scripts it calls |
+| `arm_network` | `ARM_NETWORK` in `projects/barc/config/link.env` (`ArmNet`) | the network the arm opens; WiFi can be opened only on it |
+| `sim_stack_cmd`, `arm_stack_cmd`, `restart_clock_cmd` | `projects/barc/scripts/...` | the scripts it calls |
 
 The rest of what USB and WiFi need is not a parameter: the serial chips, the
 agent's UDP port and address are facts of the firmware, read from
-`config/barc/link.env` through `barc.link_env`, the same file `arm_stack.sh`
+`projects/barc/config/link.env` through `barc.link_env`, the same file `arm_stack.sh`
 sources. Without that file both ports are not available, and the reason
 says it cannot be read.
 

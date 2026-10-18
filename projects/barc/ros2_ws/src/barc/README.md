@@ -8,7 +8,7 @@ The little that every node in this system does **the same way**.
 | `eventlog.py` | what a line for the operator looks like on the wire |
 | `qos.py` | the profile a state topic travels with, on both ends |
 | `paths.py` | where the repo and `robotic_arm_external` are on this machine |
-| `link_env.py` | what `config/barc/link.env` says: serial chips, the agent's UDP port, the arm's network |
+| `link_env.py` | what `projects/barc/config/link.env` says: serial chips, the agent's UDP port, the arm's network |
 | `rotations.py` | how roll/pitch/yaw turn into a rotation |
 
 Shared rather than copied, and the reason is not tidiness. Every one of these
@@ -118,7 +118,7 @@ would make the reader incompatible with its publisher.
 
 Taught routes, the tool library, the pad's profiles and the extra worlds are
 **runtime data, not code**, so they live beside the repo instead of inside it —
-the layout `scripts/barc/bootstrap.sh` creates:
+the layout `projects/barc/scripts/bootstrap.sh` creates:
 
 ```
 <umbrella>/robotic_arm/            <- this repo          repo_root()
@@ -131,7 +131,7 @@ from barc.paths import external_path, repo_root, resolve
 
 library = resolve(g("library_path").value, "ARM_ROUTES_DIR", "barc", "routes")
 worlds = external_path("barc", "worlds")
-scripts = os.path.join(repo_root(), "scripts", "barc")
+scripts = os.path.join(repo_root(), "projects", "barc", "scripts")
 ```
 
 **`repo_root()`** is seven directories up from `barc`'s installed `share/`; the
@@ -177,8 +177,8 @@ can account for.
 | `route_manager` (node and launch) | `barc/routes` — the route library; `library_path`, then `$ARM_ROUTES_DIR` |
 | `tool_manager` (node and launch) | `barc/tools.yaml` — the tool library; `library_file`, then `$ARM_TOOL_LIBRARY` |
 | `gamepad_driver_node.py` | `barc/controller_profiles.yaml` — the pad's bindings; `profiles_file`, then `$ARM_CONTROLLER_PROFILES` |
-| `sim_gazebo/gazebo.launch.py`, `link_manager` (`stack_sim.py`), `scripts/barc/sim_stack.sh` | `barc/worlds` — worlds kept outside the repo |
-| `link_manager` | `repo_root()/scripts/barc` — the scripts it runs |
+| `sim_gazebo/gazebo.launch.py`, `link_manager` (`stack_sim.py`), `projects/barc/scripts/sim_stack.sh` | `barc/worlds` — worlds kept outside the repo |
+| `link_manager` | `repo_root()/projects/barc/scripts` — the scripts it runs |
 
 Overriding one library is a job someone can have; the point of the shared
 derivation is that overriding none of them still leaves them all naming the

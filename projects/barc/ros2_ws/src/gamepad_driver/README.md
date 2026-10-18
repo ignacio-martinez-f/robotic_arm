@@ -96,7 +96,7 @@ looks like it is sticking.
 
 Nothing depends on this launching. The system runs without a pad, and it is
 switched on and off while the rest runs: from the interface's Utilities menu
-("Pad"), or `barc_cmd.sh pad on|off`, both through `scripts/barc/gamepad.sh`.
+("Pad"), or `barc_cmd.sh pad on|off`, both through `projects/barc/scripts/gamepad.sh`.
 So `system_watchdog` keeps `gamepad_driver` in its `on_demand_nodes` list:
 never appearing is not missing, a stop announced through
 `/system_watchdog/expect_stop/gamepad_driver` (which `gamepad.sh stop` does
@@ -244,7 +244,7 @@ applied here, so the shaping is done in one place.
 
 The bindings are runtime data an operator edits, not code, so the file lives
 **beside the repo** rather than inside it — in the external tree
-`scripts/barc/bootstrap.sh` creates:
+`projects/barc/scripts/bootstrap.sh` creates:
 
 ```
 <umbrella>/robotic_arm/                                  <- the repo

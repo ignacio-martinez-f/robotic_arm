@@ -1,4 +1,4 @@
-"""config/barc/link.env, read the way the stack script reads it.
+"""projects/barc/config/link.env, read the way the stack script reads it.
 
 Usage::
 
@@ -13,14 +13,14 @@ Usage::
 WHY
   The serial chips' baud rates, the agent's UDP port and address and the
   arm's network are facts about the hardware and the firmware.
-  scripts/barc/arm_stack.sh sources the file to start the agent; a node
+  projects/barc/scripts/arm_stack.sh sources the file to start the agent; a node
   that offers or explains the USB and WiFi ports has to reach the same
   numbers, and a second copy of them in Python would drift from the first
   without anything raising: the symptom is an agent at one baud rate and a
   screen promising another.
 
 WHAT IT OWNS
-  link_env_path()   the file, config/barc/link.env in this repo
+  link_env_path()   the file, projects/barc/config/link.env in this repo
   read_env(path)    the KEY=value pairs, with double-quoted multi-line values
   load(path)        those pairs turned into a LinkEnv
 
@@ -46,8 +46,8 @@ KEYS = ("SERIAL_CHIPS", "AGENT_UDP_PORT", "ARM_NETWORK", "AGENT_ADDRESS")
 
 
 def link_env_path():
-    """config/barc/link.env of the repo this workspace was built from."""
-    return os.path.join(repo_root(), "config", "barc", "link.env")
+    """projects/barc/config/link.env of the repo this workspace was built from."""
+    return os.path.join(repo_root(), "projects", "barc", "config", "link.env")
 
 
 def read_env(path):

@@ -1,7 +1,7 @@
-"""barc.link_env: the shipped config/barc/link.env parses, and so do its shapes.
+"""barc.link_env: the shipped projects/barc/config/link.env parses, and so do its shapes.
 
 The shipped file is read from the source tree, the same one
-scripts/barc/arm_stack.sh sources, so a row bash accepts and Python does not
+projects/barc/scripts/arm_stack.sh sources, so a row bash accepts and Python does not
 fails here and not on the operator's screen.
 """
 
@@ -12,7 +12,7 @@ import pytest
 from barc.link_env import load, read_env
 
 SHIPPED = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                       *([os.pardir] * 6), "config", "barc", "link.env")
+                       *([os.pardir] * 4), "config", "link.env")
 
 
 def test_shipped_file():

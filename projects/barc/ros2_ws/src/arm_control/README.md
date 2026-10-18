@@ -187,7 +187,7 @@ released" and "the arm's drives are energised".
 
 ## Where it runs
 
-`scripts/barc/arm_stack.sh up` starts it with `robot_state_publisher` and
+`projects/barc/scripts/arm_stack.sh up` starts it with `robot_state_publisher` and
 `move_group`, from `link_manager`'s `real_stack.launch.py`, on the wall clock.
 `link_manager` counts it as one more piece of the real arm's stack: if it dies,
 `arm_stack.sh up` relaunches it alone. `arm_stack.sh down` and `stop.sh` bring

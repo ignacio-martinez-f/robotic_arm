@@ -46,7 +46,7 @@ discard. See "Teaching: a session works on a draft".
 
 Routes are **runtime data, not code**, so the library lives in the project's
 out-of-git external tree rather than beside the source — the tree
-`scripts/barc/bootstrap.sh` creates next to the repo.
+`projects/barc/scripts/bootstrap.sh` creates next to the repo.
 
 `route_manager.launch.py` fills `library_path` with
 `external_path("barc", "routes")`, and `barc.paths` is the one place

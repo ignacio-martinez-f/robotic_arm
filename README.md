@@ -97,7 +97,7 @@ visible to ROS at all:
         -> /home/<the-other-user>/.../build/sim_gazebo/ament_cmake_index/...
 
 And nothing catches it, because the one file that gets checked is a real file
-and survives the copy intact. `scripts/barc/launch_barc.sh` guards on
+and survives the copy intact. `projects/barc/scripts/launch_barc.sh` guards on
 exactly this and nothing else:
 
     if [ ! -f "$WS/install/setup.bash" ]; then
@@ -139,7 +139,7 @@ number is chosen, is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Where to start
 
-With the tree in place, `./scripts/barc/install.sh` installs BARC on the
+With the tree in place, `./projects/barc/scripts/install.sh` installs BARC on the
 machine: it checks what is missing, asks once and does it. Behind it is one
 document that goes from a bare Ubuntu 24.04 to a moving arm in the order
 things have to happen:
@@ -172,10 +172,10 @@ git clone --sparse git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
 cd robotic_arm
 
 # the bench
-git sparse-checkout set projects/test_bench scripts/test_bench config/test_bench
+git sparse-checkout set projects/test_bench projects/test_bench/scripts projects/test_bench/config
 
 # BARC (the arm program; Gazebo is one of its ports)
-git sparse-checkout set projects/barc scripts/barc config/barc
+git sparse-checkout set projects/barc projects/barc/scripts projects/barc/config
 ```
 
 Nothing is shared between the two: `arm_description` lives inside

@@ -6,7 +6,7 @@ reconnect over Bluetooth, so the pad dies silently the first time it sleeps.
 
 Nothing else depends on this launching. The system runs without a pad, and
 system_watchdog has gamepad_driver in its ON-DEMAND list for that reason: it
-is switched on and off while the rest runs (scripts/barc/gamepad.sh).
+is switched on and off while the rest runs (projects/barc/scripts/gamepad.sh).
 """
 
 from launch import LaunchDescription

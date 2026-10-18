@@ -227,7 +227,7 @@ RETRY = ("retry_down", "retry_wait")
 
 
 def default_scripts_dir():
-    return os.path.join(repo_root(), "scripts", "barc")
+    return os.path.join(repo_root(), "projects", "barc", "scripts")
 
 
 class LinkManager(Node):
@@ -268,7 +268,7 @@ class LinkManager(Node):
         # dropped into the folder appears without anybody asking.
         self.declare_parameter("rescan_period", 5.0)
         # A parameter so another install can point at its own copy; by
-        # default, the script next to the others in scripts/barc.
+        # default, the script next to the others in projects/barc/scripts.
         scripts = default_scripts_dir()
         self.declare_parameter(
             "restart_clock_cmd", os.path.join(scripts, "restart_clock_nodes.sh"))

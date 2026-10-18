@@ -3,7 +3,7 @@ system_config — single source of truth for the bench configuration.
 
 Backing store: YAML at <config_dir>/config.yaml, where config_dir is a ROS
 parameter (default ~/.nema_bench). The launcher sets it from
-config/test_bench/paths.env (NEMA_RUNTIME_DIR). If the file does not exist at
+projects/test_bench/config/paths.env (NEMA_RUNTIME_DIR). If the file does not exist at
 boot it is created with defaults. If it exists but uses an old schema, it is
 migrated automatically with a .bak backup.
 
@@ -65,7 +65,7 @@ from nema_bench_interfaces.srv import (
 
 
 # Runtime config location used when the `config_dir` parameter is not provided
-# (bare `ros2 run`). The launcher sets config_dir from config/test_bench/paths.env
+# (bare `ros2 run`). The launcher sets config_dir from projects/test_bench/config/paths.env
 # (NEMA_RUNTIME_DIR); this fallback is a project-owned home directory.
 DEFAULT_CONFIG_DIR = Path.home() / ".nema_bench"
 
@@ -148,7 +148,7 @@ class SystemConfigNode(Node):
         super().__init__("system_config")
 
         # Runtime config location: a ROS parameter (the launcher sets it from
-        # config/test_bench/paths.env -> NEMA_RUNTIME_DIR). Empty -> fall back
+        # projects/test_bench/config/paths.env -> NEMA_RUNTIME_DIR). Empty -> fall back
         # to the project-owned default home directory.
         self.declare_parameter("config_dir", "")
         config_dir = self.get_parameter("config_dir").value or ""
