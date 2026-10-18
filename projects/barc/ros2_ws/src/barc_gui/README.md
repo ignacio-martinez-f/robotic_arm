@@ -561,7 +561,7 @@ microstep of J1 (the one with the lowest reduction, 1.5:1 by belt, and the
 longest lever, 344 mm) moves the tip 0.90 mm assuming 1/8 microstepping. Inverse
 kinematics would solve that 0.01 without complaint and the arm would not move,
 or something else would. The values and their derivation are in the
-`arm_description` README.
+`barc_description` README.
 
 The values are **parameters**, not constants: the 1/8 is an assumption nobody
 has fixed yet, and the day it is fixed the list changes without touching code.

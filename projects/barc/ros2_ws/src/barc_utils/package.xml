@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>barc_utils</name>
+  <version>0.3.2</version>
+  <description>
+    The little that every node in this system does the same way: the
+    heartbeat, the operator's event log line, the QoS profile of a state
+    topic, where the repo and the out-of-git tree of runtime data are, and how
+    roll/pitch/yaw turn into a rotation. Each of these drifts silently when it
+    is copied: nothing raises, and the symptom shows up somewhere else.
+  </description>
+  <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <!-- paths.py imports it. rclpy happens to drag it in, which is no reason to
+       leave it undeclared: where rosdep is what installs things, the failure
+       would be an ImportError at the one call that answers where the routes
+       are. -->
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>barc_interfaces</exec_depend>
+  <!-- rotations.py returns numpy matrices: motion_controller composes them. -->
+  <exec_depend>python3-numpy</exec_depend>
+
+  <test_depend>python3-flake8</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

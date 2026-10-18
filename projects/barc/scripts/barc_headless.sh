@@ -52,7 +52,7 @@ usage() {   # usage   -> prints how it is called
     echo "and bring it down with:"
     echo "   $SCRIPT_DIR/stop.sh"
     echo ""
-    echo "  sim [world]    the simulator; world as in sim_gazebo/worlds (arm_world.sdf by default)"
+    echo "  sim [world]    the simulator; world as in barc_gazebo/worlds (arm_world.sdf by default)"
     echo "  usb [device]   the real arm over USB; device as /dev/serial/by-id/... (the first"
     echo "                 of a known chip by default)"
     echo "  wifi           the real arm over WiFi; this machine must be on the arm's network"

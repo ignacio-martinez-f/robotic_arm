@@ -349,7 +349,7 @@ echo ""
 is_up mode_manager || rm -f "$PAD_STATE"
 
 # Order: whoever publishes the state first, whoever reads it after.
-start_and_count mode_manager "mode_manager" 2 -- ros2 run mode_manager mode_manager
+start_and_count mode_manager "mode_manager" 2 -- ros2 run barc_mode_manager mode_manager
 
 # ----------------------------------------------------------------------
 # Watchdog
@@ -410,7 +410,7 @@ if is_up system_watchdog; then
     SKIPPED="$SKIPPED system_watchdog"
 else
     echo "== watchdog"
-    ros2 run system_watchdog system_watchdog --ros-args -p core_nodes:="[$CORE]" -p optional_nodes:="[$WATCHDOG_OPTIONAL]" -p on_demand_nodes:="[$ON_DEMAND]" &
+    ros2 run barc_system_watchdog system_watchdog --ros-args -p core_nodes:="[$CORE]" -p optional_nodes:="[$WATCHDOG_OPTIONAL]" -p on_demand_nodes:="[$ON_DEMAND]" &
     WATCHDOG_PID=$!
     # One second: link_manager does not need it until its stack is ready,
     # more than ten seconds from here. It is checked like the rest.
@@ -433,21 +433,21 @@ if [ -n "$INITIAL_PORT" ]; then
     LINK_ARGS=(--ros-args -p "initial_port:=$INITIAL_PORT")
     [ -n "$INITIAL_OPTION" ] && LINK_ARGS+=(-p "initial_option:=$INITIAL_OPTION")
 fi
-start_and_count link_manager "link_manager${INITIAL_PORT:+ (opens $INITIAL_PORT)}" 2 -- ros2 run link_manager link_manager "${LINK_ARGS[@]}"
+start_and_count link_manager "link_manager${INITIAL_PORT:+ (opens $INITIAL_PORT)}" 2 -- ros2 run barc_link_manager link_manager "${LINK_ARGS[@]}"
 
 # tool_manager and motion_controller are born on the wall clock: with no port
 # there is no /clock, and with use_sim_time and no /clock they would be born
 # mute. link_manager moves them onto the port's clock when it opens it.
 if [ -n "$WANT_TOOL" ]; then
-    start_and_count tool_manager "tool_manager" 3 -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
+    start_and_count tool_manager "tool_manager" 3 -- ros2 launch barc_tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
 fi
 
 if [ -n "$WANT_ROUTES" ]; then
-    start_and_count route_manager "route_manager" 3 -- ros2 launch route_manager route_manager.launch.py
+    start_and_count route_manager "route_manager" 3 -- ros2 launch barc_route_manager route_manager.launch.py
 fi
 
-start_and_count input_router "input_router" 3 -- ros2 run input_router input_router
-start_and_count motion_controller "motion_controller" 3 -- ros2 run motion_controller motion_controller
+start_and_count input_router "input_router" 3 -- ros2 run barc_input_router input_router
+start_and_count motion_controller "motion_controller" 3 -- ros2 run barc_motion_controller motion_controller
 
 if [ -n "$WANT_PAD" ]; then
     start_and_count gamepad_driver "pad" 3 -- "${PAD_COMMAND[@]}"

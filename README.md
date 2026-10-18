@@ -93,8 +93,8 @@ all but a handful still aim at the tree they came from, a path that on the new
 machine belongs to nobody. Among them is the entry that makes each package
 visible to ROS at all:
 
-    install/sim_gazebo/share/ament_index/resource_index/packages/sim_gazebo
-        -> /home/<the-other-user>/.../build/sim_gazebo/ament_cmake_index/...
+    install/barc_gazebo/share/ament_index/resource_index/packages/barc_gazebo
+        -> /home/<the-other-user>/.../build/barc_gazebo/ament_cmake_index/...
 
 And nothing catches it, because the one file that gets checked is a real file
 and survives the copy intact. `projects/barc/scripts/launch_barc.sh` guards on
@@ -103,7 +103,7 @@ exactly this and nothing else:
     if [ ! -f "$WS/install/setup.bash" ]; then
 
 So the guard passes, a broken overlay is sourced, and the launcher starts. The
-failure shows up when the simulator port opens: `ros2 launch sim_gazebo ...`
+failure shows up when the simulator port opens: `ros2 launch barc_gazebo ...`
 finds no such package, `move_action` never appears, `sim_stack.sh` gives up
 after two minutes with
 
@@ -178,8 +178,8 @@ git sparse-checkout set projects/test_bench projects/test_bench/scripts projects
 git sparse-checkout set projects/barc projects/barc/scripts projects/barc/config
 ```
 
-Nothing is shared between the two: `arm_description` lives inside
-`projects/barc/ros2_ws/src/arm_description`, and the micro-ROS agent tools and
+Nothing is shared between the two: `barc_description` lives inside
+`projects/barc/ros2_ws/src/barc_description`, and the micro-ROS agent tools and
 `bootstrap.sh` exist once per project. Add `docs` to either line if you want
 the hardware documentation as well.
 

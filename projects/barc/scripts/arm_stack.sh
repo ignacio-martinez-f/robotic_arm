@@ -338,7 +338,7 @@ stack_up() {   # stack_up usb <device> | wifi   -> exits 1 to 5 on failure
         [ -n "$move_group" ] && move_group_arg=true
         [ -n "$control" ] && control_arg=true
         echo "   starting on the wall clock:${rsp:+ robot_state_publisher}${move_group:+ move_group}${control:+ arm_control}"
-        setsid ros2 launch link_manager real_stack.launch.py \
+        setsid ros2 launch barc_link_manager real_stack.launch.py \
             rsp:="$rsp_arg" move_group:="$move_group_arg" arm_control:="$control_arg" \
             >> "$LOG_NODES" 2>&1 < /dev/null &
     fi

@@ -75,7 +75,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // THE STEPS ON OFFER, and only those. A continuous step lets anyone ask for
   // 0.01 mm and this arm cannot give it: one microstep of J1 -- the one with
   // the lowest reduction and the longest lever -- moves the tip 0.45 mm
-  // assuming 1/8 microstepping. The full estimate is in the arm_description
+  // assuming 1/8 microstepping. The full estimate is in the barc_description
   // README.
   //
   // They are parameters because the 1/8 is an ASSUMPTION: the DM542

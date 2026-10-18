@@ -17,7 +17,7 @@ which of the decisions below are load-bearing rather than habit.
 +----------------------------------v----------------------------------------+
 | PLANNING      move_group, plan only                                        |
 |               OMPL is the default pipeline; Pilz plans LIN and CIRC and    |
-|               blends route sequences.  Model: arm_moveit_config            |
+|               blends route sequences.  Model: barc_moveit_config            |
 +----------------------------------|----------------------------------------+
     /arm_controller/follow_joint_trajectory
     (motion_controller executes here everything that moves the arm: the
@@ -79,7 +79,7 @@ between the two, and what is left for the real arm, are in *Taking it to the
 real arm* at the end.
 
 The bottom layer is the one that is not real, and the whole design exists to
-keep it that way. From `sim_gazebo/urdf/arm.ros2_control.xacro`:
+keep it that way. From `barc_gazebo/urdf/arm.ros2_control.xacro`:
 
 > This is where the simulated arm and the real one part company. Here the
 > hardware is GazeboSimSystem. On the real arm ros2_control does not execute
@@ -89,10 +89,10 @@ keep it that way. From `sim_gazebo/urdf/arm.ros2_control.xacro`:
 > joint state. [...] So what survives the swap is not this plugin, it is the
 > CONTRACT above it: the FollowJointTrajectory action and /joint_states.
 
-The model is layered the same way. `sim_gazebo/urdf/arm.gazebo.xacro` includes
-`arm_description/urdf/arm.urdf.xacro` and adds only the Gazebo-only parts: the
+The model is layered the same way. `barc_gazebo/urdf/arm.gazebo.xacro` includes
+`barc_description/urdf/arm.urdf.xacro` and adds only the Gazebo-only parts: the
 `world` anchor, the `ros2_control` system, the plugin, and a simulator-only
-paint job. And `ros2_ws/src/arm_description` holds the same model the real arm
+paint job. And `ros2_ws/src/barc_description` holds the same model the real arm
 and the MATLAB sizing study use, not a copy of it.
 
 ## Who authorises, who moves, who is the door, who owns the port
@@ -206,8 +206,8 @@ rotation convention), `barc_interfaces`, the message vocabulary the rest is
 written in, and `arm_interfaces`, the four messages the arm's firmware
 speaks, kept apart so that the firmware does not have to be rebuilt with
 every change of the application. Three are resources with no Python or C++
-at all: `arm_description` (the model), `sim_gazebo` (`urdf/`, `worlds/`,
-`config/`, `launch/`) and `arm_moveit_config` (the planning model). The last
+at all: `barc_description` (the model), `barc_gazebo` (`urdf/`, `worlds/`,
+`config/`, `launch/`) and `barc_moveit_config` (the planning model). The last
 two are what the SIM port's stack is made of. The seventh, `arm_control`, is
 a node, but of the real arm's stack rather than of the layer.
 
@@ -227,7 +227,7 @@ crash, and is still reported.
 
 QoS is the ROS default (VOLATILE, `depth` as shown) unless the row says
 LATCHED, which throughout this system means exactly
-`KeepLast(1) + RELIABLE + TRANSIENT_LOCAL` (`barc.qos.LATCHED`).
+`KeepLast(1) + RELIABLE + TRANSIENT_LOCAL` (`barc_utils.qos.LATCHED`).
 
 | Topic | Type | Published by | Read by | QoS | For |
 |---|---|---|---|---|---|
@@ -241,7 +241,7 @@ LATCHED, which throughout this system means exactly
 | `/robot_description` | `std_msgs/String` | `robot_state_publisher` of the port's stack (Gazebo's URDF with SIM, the plain one with USB and WiFi: the same joints and limits) | `motion_controller`, `input_router`, `barc_gui`'s RViz view | **LATCHED** | The model. Joint limits and joint AXES are read from here rather than copied into parameters, so they cannot go stale behind the planner. |
 | `/tf`, `/tf_static` | `tf2_msgs/TFMessage` | `robot_state_publisher`; `tool_manager` for `tcp`, on `/tf_static` | `motion_controller`, `mode_manager`, `barc_gui` | tf2's own | The live TCP pose, and the frames a jog can be expressed in. |
 | `/clock` | `rosgraph_msgs/Clock` | `ros_gz_bridge`, with SIM only | every node with `use_sim_time`; `link_manager` only while the clock restart waits for it | 10 | Simulated time. See "The two clocks". |
-| `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — the nine of the layer, and `arm_control` with USB or WiFi — via `barc.heartbeat`; not `barc_gui` | `system_watchdog`, `link_manager`, `barc_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | every **Python** node — the nine of the layer, and `arm_control` with USB or WiFi — via `barc_utils.heartbeat`; not `barc_gui` | `system_watchdog`, `link_manager`, `barc_gui` | 10 pub / 20 sub | The only way to tell an idle node from a wedged one. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | `mode_manager`, `motion_controller`, `input_router`, `route_manager`, `tool_manager`, `system_watchdog`, `gamepad_driver`, `link_manager`, `barc_translator` (its start-up line); `arm_control` with USB or WiFi | `barc_gui` | 20 pub / 50 sub | One line for the operator's log pane, in English; the GUI asks `barc_translator` for the Spanish. |
 | `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui`, `mode_manager` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken; `mode_manager` reads it only to withdraw a `NOTICE` whose cause is gone. |
 | `/estop_button` | `std_msgs/Bool` | `system_watchdog` with SIM or no port; the arm's firmware, through the agent, with USB and WiFi (the watchdog destroys its own publisher then) | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below. |
@@ -348,7 +348,7 @@ Nine topics are latched: `/system_state`, `/link_state`, `/active_alarms`,
 `/estop_button`, `/route_catalogue`, `/playback_state`, `/tool_state`,
 `/controller_bindings` and `/robot_description`. They are latched because each
 is a STATE, and a state that only speaks when it changes leaves whoever arrives
-later with nothing. `barc.qos.LATCHED` is the one profile, on both ends.
+later with nothing. `barc_utils.qos.LATCHED` is the one profile, on both ends.
 
 **A subscriber with the default QoS on one of those does not get the retained
 sample.** DDS lets the connection form — a TRANSIENT_LOCAL writer satisfies a
@@ -421,9 +421,9 @@ switches itself to TRANSIENT_LOCAL when they all are (the QoS negotiation in
 alone costs about **40 points of a core per rclpy node** — spent entirely on
 timestamping. Subscribing to `/joint_states` adds about 20 more.
 
-Two files set those two rates: `sim_gazebo/worlds/arm_world.sdf`
+Two files set those two rates: `barc_gazebo/worlds/arm_world.sdf`
 (`max_step_size` 4 ms, so `/clock` ticks at 250 Hz) and
-`sim_gazebo/config/controllers.yaml` (`update_rate: 200`, the
+`barc_gazebo/config/controllers.yaml` (`update_rate: 200`, the
 `controller_manager` loop and with it `/joint_states`).
 
 These are the figures at those two rates, measured with `top` on an 8-core
@@ -584,7 +584,7 @@ also adds nodes changes the installation by the back door.
 The real arm is reached through two ports, and they differ only below the
 agent. Above it — `robot_state_publisher`, `move_group`, `arm_control`, the
 whole application layer — USB and WiFi are the same stack, raised by the
-same script, watched by the same module (`link_manager/stack_arm.py`), and
+same script, watched by the same module (`barc_link_manager/stack_arm.py`), and
 the firmware speaks the same contract over both: only the latency changes.
 
 | | USB | WiFi |

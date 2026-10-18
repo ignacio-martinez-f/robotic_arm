@@ -42,7 +42,7 @@
 #         nothing.
 #
 # THE WORLD
-# A bare name is looked up in sim_gazebo/worlds and in
+# A bare name is looked up in barc_gazebo/worlds and in
 # robotic_arm_external/barc/worlds, the two folders gazebo.launch.py puts on
 # GZ_SIM_RESOURCE_PATH. It is checked HERE before launching because Gazebo
 # with a world that does not exist does not fail fast: it exits with an error
@@ -87,7 +87,7 @@ usage() {   # usage   -> prints the verbs
     echo ""
     echo "  up      raises Gazebo + MoveIt2 and waits for move_action and the arm_controller (up to ${UP_MAX} s)"
     echo "          --window   with Gazebo's window (by default, without it)"
-    echo "          world      a name in sim_gazebo/worlds or robotic_arm_external/barc/worlds,"
+    echo "          world      a name in barc_gazebo/worlds or robotic_arm_external/barc/worlds,"
     echo "                     or a path (by default $DEFAULT_WORLD)"
     echo "  down    brings down Gazebo, MoveIt2, robot_state_publisher, the bridge and RViz"
     echo "  status  says whether the simulator is up and with which PIDs"
@@ -131,12 +131,12 @@ world_exists() {   # world_exists <world>   -> 0 if the world exists
     case "$world" in
         */*) [ -f "$world" ]; return ;;
     esac
-    share="$(ros2 pkg prefix sim_gazebo 2>/dev/null)/share/sim_gazebo/worlds"
+    share="$(ros2 pkg prefix barc_gazebo 2>/dev/null)/share/barc_gazebo/worlds"
     [ -f "$share/$world" ] && return 0
-    # The external folder comes from barc.paths, the same function
+    # The external folder comes from barc_utils.paths, the same function
     # gazebo.launch.py resolves it with: ARM_EXTERNAL_ROOT included. Writing it
     # here by hand would be a second copy of a path, and the first to drift.
-    external="$(python3 -c 'from barc.paths import external_path; print(external_path("barc", "worlds"))' 2>/dev/null)"
+    external="$(python3 -c 'from barc_utils.paths import external_path; print(external_path("barc", "worlds"))' 2>/dev/null)"
     [ -n "$external" ] && [ -f "$external/$world" ]
 }
 
@@ -167,7 +167,7 @@ stack_up() {   # stack_up [--window] [world]   -> exits 1 or 2 on failure
 
     load_ros
     if ! world_exists "$world"; then
-        echo "   the world '$world' does not exist: neither in sim_gazebo/worlds nor in the"
+        echo "   the world '$world' does not exist: neither in barc_gazebo/worlds nor in the"
         echo "   external worlds folder (robotic_arm_external/barc/worlds). Launching nothing."
         exit 2
     fi
@@ -187,10 +187,10 @@ stack_up() {   # stack_up [--window] [world]   -> exits 1 or 2 on failure
     start=$(date +%s)
     echo "   simulated clock from wall second $start"
     if [ -n "$window" ]; then
-        setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$world" \
+        setsid ros2 launch barc_gazebo sim_moveit.launch.py rviz:=false world:="$world" \
             initial_sim_time:="$start" >> "$LOG_NODES" 2>&1 < /dev/null &
     else
-        setsid ros2 launch sim_gazebo sim_moveit.launch.py rviz:=false world:="$world" \
+        setsid ros2 launch barc_gazebo sim_moveit.launch.py rviz:=false world:="$world" \
             gz_args:="-s -r -v1" initial_sim_time:="$start" >> "$LOG_NODES" 2>&1 < /dev/null &
     fi
 

@@ -41,9 +41,9 @@ if ! pgrep -f -- "$PATTERN_GZ_SERVER" >/dev/null 2>&1; then
     exit 1
 fi
 
-# The camera configuration of sim_gazebo, so the scene appears framed and not
+# The camera configuration of barc_gazebo, so the scene appears framed and not
 # far away.
-CONFIG="$WS/install/sim_gazebo/share/sim_gazebo/config/gui.config"
+CONFIG="$WS/install/barc_gazebo/share/barc_gazebo/config/gui.config"
 ARGS="-g --force-version 8"
 [ -f "$CONFIG" ] && ARGS="$ARGS --gui-config $CONFIG"
 

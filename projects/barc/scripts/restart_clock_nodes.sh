@@ -246,14 +246,14 @@ echo "== motion_controller and tool_manager with use_sim_time=$SIM_CLOCK"
 if [ -n "$HAD_TOOL" ]; then
     # With no tool, fitted_tool is not passed: the launch leaves it empty.
     if [ -n "$TOOL" ]; then
-        start_node tool_manager 0 "$LOG_NODES" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
+        start_node tool_manager 0 "$LOG_NODES" --same-session -- ros2 launch barc_tool_manager tool_manager.launch.py \
             fitted_tool:="$TOOL" use_sim_time:=$SIM_CLOCK
     else
-        start_node tool_manager 0 "$LOG_NODES" --same-session -- ros2 launch tool_manager tool_manager.launch.py \
+        start_node tool_manager 0 "$LOG_NODES" --same-session -- ros2 launch barc_tool_manager tool_manager.launch.py \
             use_sim_time:=$SIM_CLOCK
     fi
 fi
-start_node motion_controller 0 "$LOG_NODES" --same-session -- ros2 run motion_controller motion_controller \
+start_node motion_controller 0 "$LOG_NODES" --same-session -- ros2 run barc_motion_controller motion_controller \
     --ros-args -p use_sim_time:=$SIM_CLOCK
 
 # ----------------------------------------------------------------------

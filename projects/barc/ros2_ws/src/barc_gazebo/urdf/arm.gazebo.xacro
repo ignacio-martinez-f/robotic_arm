@@ -1,0 +1,64 @@
+<?xml version="1.0"?>
+<!-- ================================================================= -->
+<!-- Simulation assembly for Gazebo Harmonic.                          -->
+<!--                                                                   -->
+<!-- Takes the shared, hardware-agnostic arm model (barc_description, in -->
+<!-- src/) and adds the Gazebo-only layer: the fixed world anchor,      -->
+<!-- the ros2_control system backed by gz_ros2_control, and the         -->
+<!-- gz_ros2_control plugin. This whole layer is exclusive to the       -->
+<!-- simulator (the real arm reuses the same common model with its own   -->
+<!-- encoder/ESP32 hardware layer and no physics engine).               -->
+<!-- ================================================================= -->
+<robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Shared model: links, joints, meshes, inertials, real joint limits. -->
+  <xacro:include filename="$(find barc_description)/urdf/arm.urdf.xacro"/>
+
+  <!-- Gazebo physics + ros2_control layer. -->
+  <xacro:include filename="$(find barc_gazebo)/urdf/arm.ros2_control.xacro"/>
+
+  <!-- ===================== SIM-ONLY APPEARANCE ===================== -->
+  <!-- The shared model is silver; the default Gazebo ground and sky are  -->
+  <!-- grey too, so the arm washes out against them. Paint it orange for  -->
+  <!-- the simulator only.                                                -->
+  <!--                                                                    -->
+  <!-- sim_rgba is in LINEAR space, which is what Gazebo expects. The      -->
+  <!-- renderer applies the sRGB curve on the way to the screen, and that  -->
+  <!-- lifts the low channels far more than the high ones: a colour typed  -->
+  <!-- straight in sRGB comes out visibly desaturated (0.294 in blue shows -->
+  <!-- up as 0.577, turning this orange into cream).                       -->
+  <!--                                                                     -->
+  <!-- So pick the colour you want ON SCREEN and raise each channel to     -->
+  <!-- 2.2 before writing it here:                                         -->
+  <!--   on screen #ff7c39 = sRGB(255, 124, 57) = HSV(20, 78, 100)         -->
+  <!--   in this file    = 1.000000 0.204710 0.037029                    -->
+  <!-- Keep the ambient a dark tint of the same linear colour and the      -->
+  <!-- specular near zero, so neither adds white on top.                   -->
+  <!-- the simulator only, and it stays that way ON PURPOSE. RViz2 has    -->
+  <!-- its own orange in barc_description: the two views are two tools and -->
+  <!-- do not have to agree on a shade. Do NOT copy one number into the   -->
+  <!-- other file anyway. Gazebo wants LINEAR and a URDF material is      -->
+  <!-- sRGB, so the same value means two different colours.               -->
+  <xacro:property name="sim_rgba" value="1.000000 0.204710 0.037029 1"/>
+
+  <xacro:macro name="sim_colour" params="link">
+    <gazebo reference="${link}">
+      <visual>
+        <material>
+          <ambient>0.200000 0.040942 0.007406 1</ambient>
+          <diffuse>${sim_rgba}</diffuse>
+          <specular>0.05 0.05 0.05 1</specular>
+        </material>
+      </visual>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:sim_colour link="base_link"/>
+  <xacro:sim_colour link="shoulder"/>
+  <xacro:sim_colour link="upper_arm"/>
+  <xacro:sim_colour link="elbow"/>
+  <xacro:sim_colour link="forearm"/>
+  <xacro:sim_colour link="wrist"/>
+  <xacro:sim_colour link="end_efector"/>
+
+</robot>

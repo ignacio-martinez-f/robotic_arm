@@ -14,7 +14,7 @@
 # `pgrep -f` and `pkill -f` match against the whole command line, and in ROS
 # the names of nodes turn up inside the command line of OTHER nodes. Measured:
 #
-#   ros2 run system_watchdog system_watchdog --ros-args
+#   ros2 run barc_system_watchdog system_watchdog --ros-args
 #       -p optional_nodes:=[route_manager,tool_manager,barc_gui]
 #
 # Looking for "route_manager" finds the watchdog. Killing by that pattern
@@ -26,18 +26,18 @@
 # WHAT DOES TELL THEM APART
 # Each node runs from its own install path:
 #
-#   .../install/route_manager/lib/route_manager/route_manager
+#   .../install/barc_route_manager/lib/barc_route_manager/route_manager
 #
 # `/lib/<package>/` only appears on that node's own line. The ros2 wrapper is
 # matched separately, with its verb in front ("run x", "launch x"), which does
 # not appear inside a parameter list either.
 #
 # The same holds for link_manager, the node that opens and closes the ports:
-# it runs from .../lib/link_manager/ like the rest, so is_up and kill_node
+# it runs from .../lib/barc_link_manager/ like the rest, so is_up and kill_node
 # cover it with nothing of its own.
 #
 # None of this works for Gazebo or MoveIt: they come out of no package of this
-# repo. They carry patterns of their own, below. link_manager/processes.py
+# repo. They carry patterns of their own, below. barc_link_manager/processes.py
 # holds a copy of PATTERN_GZ_SERVER and PATTERN_MOVEIT to watch the SIM stack,
 # and of PATTERN_AGENT, PATTERN_REAL_RSP, PATTERN_REAL_MOVEIT and
 # PATTERN_ARM_CONTROL to watch the real arm's: if they change here, they change
@@ -52,7 +52,7 @@
 # ----------------------------------------------------------------------
 # Process patterns
 # ----------------------------------------------------------------------
-# Mind the space in "gz sim": plain "sim" matches gz sim and also sim_gazebo,
+# Mind the space in "gz sim": plain "sim" matches gz sim and also barc_gazebo,
 # so a "sim" pattern would match the install path of more processes than
 # Gazebo's.
 #
@@ -92,14 +92,14 @@ PATTERN_REAL_LAUNCH='real_stack\.launch\.p[y]'
 PATTERN_RSP='robot_state_publisher/robot_state_publishe[r]'
 PATTERN_REAL_RSP='robot_state_publisher/robot_state_publisher .*barc_stack:=rea[l]'
 PATTERN_REAL_MOVEIT='moveit_ros_move_group/move_group .*barc_stack:=rea[l]'
-PATTERN_ARM_CONTROL='/lib/arm_contro[l]/'
+PATTERN_ARM_CONTROL='/lib/barc_arm_contro[l]/'
 
 # The pad's joy_node, by its install path. Not of this repo, so it says
 # nothing about WHOSE it is: stop_pad narrows it to the pad's own session.
 # And the pad's `ros2 launch`, which outlives a driver that died and keeps
 # its joy_node alive.
 PATTERN_JOY='/lib/joy/joy_nod[e]'
-PATTERN_PAD_LAUNCH='ros2 launch gamepad_drive[r]'
+PATTERN_PAD_LAUNCH='ros2 launch barc_gamepad_drive[r]'
 
 # The two scripts link_manager runs in their own session (processes.py), which
 # keep working even if link_manager dies: restart_clock_nodes.sh relaunches
@@ -142,7 +142,7 @@ PATTERN_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
 #                barc_headless.sh empties it on every start
 # launch_barc.sh empties the first three when it starts, so each holds one
 # launch; every other script only appends. The agent's log is not emptied:
-# each `arm_stack.sh up` opens its part with a header. link_manager/processes.py
+# each `arm_stack.sh up` opens its part with a header. barc_link_manager/processes.py
 # carries a copy of the first two and of LOG_AGENT: if they change here, they
 # change there.
 LOG_NODES=/tmp/arm_launch.log
@@ -154,12 +154,21 @@ LOG_HEADLESS=/tmp/barc_headless.log
 # ----------------------------------------------------------------------
 # Is it up
 # ----------------------------------------------------------------------
-is_up() {   # is_up <package>   -> 0 if the node is running
-    pgrep -f -- "/lib/$1/" >/dev/null 2>&1
+# A node is named here by its NODE name (mode_manager, barc_gui) and found by
+# its package's install path. BARC's packages are its nodes with the prefix
+# (barc_mode_manager) or already carry it (barc_gui); one pattern takes both,
+# so the lists of nodes the scripts walk stay the names the watchdog knows.
+lib_of() {   # lib_of <node>   -> the install-path pattern of its package
+    echo "/lib/(barc_)?$1/"
 }
 
 
-count_up() {   # count_up <package>   -> how many INSTANCES are running
+is_up() {   # is_up <node>   -> 0 if the node is running
+    pgrep -f -- "$(lib_of "$1")" >/dev/null 2>&1
+}
+
+
+count_up() {   # count_up <node>   -> how many INSTANCES are running
     # `/lib/<package>/` matches one process per instance, no more and no
     # less: the `ros2 run` wrapper does not carry that path. Measured with two
     # GUIs at once, which is the case that needs counting.
@@ -171,7 +180,7 @@ count_up() {   # count_up <package>   -> how many INSTANCES are running
     # is appended to its output: a second 0 would make two lines, and the
     # caller's numeric comparison would break exactly when a node is missing.
     local n
-    n=$(pgrep -c -f -- "/lib/$1/" 2>/dev/null)
+    n=$(pgrep -c -f -- "$(lib_of "$1")" 2>/dev/null)
     echo "${n:-0}"
 }
 
@@ -188,10 +197,10 @@ is_sim_up() {   # is_sim_up   -> 0 if Gazebo's server and move_group are up
 # ----------------------------------------------------------------------
 # Starting and stopping
 # ----------------------------------------------------------------------
-kill_node() {   # kill_node <signal> <package> [run|launch]
-    local signal=$1 package=$2 verb=${3:-run}
-    pkill "$signal" -f -- "/lib/$package/" 2>/dev/null
-    pkill "$signal" -f -- "ros2 $verb $package" 2>/dev/null
+kill_node() {   # kill_node <signal> <node> [run|launch]
+    local signal=$1 node=$2 verb=${3:-run}
+    pkill "$signal" -f -- "$(lib_of "$node")" 2>/dev/null
+    pkill "$signal" -f -- "ros2 $verb (barc_)?$node " 2>/dev/null
     return 0
 }
 
@@ -249,7 +258,7 @@ stop_pad() {   # stop_pad   -> 0 once gamepad_driver and ITS joy_node are down, 
     # setsid, and only its own joy_node shares that session. The session is
     # read from the driver, or from the launch if the driver already died.
     local pid sid=""
-    pid=$(pgrep -f -- "/lib/gamepad_driver/" 2>/dev/null | head -1)
+    pid=$(pgrep -f -- "/lib/barc_gamepad_driver/" 2>/dev/null | head -1)
     [ -z "$pid" ] && pid=$(pgrep -f -- "$PATTERN_PAD_LAUNCH" 2>/dev/null | head -1)
     [ -n "$pid" ] && sid=$(ps -o sid= -p "$pid" 2>/dev/null | tr -d ' ')
     kill_node -TERM gamepad_driver launch
@@ -308,7 +317,7 @@ wait_down() {   # wait_down <tenths> <package...>  -> 0 once none is up, 1 if ti
 # that was not up) delete it, so restarting the whole network of nodes starts
 # from the defaults.
 PAD_STATE=/tmp/barc_pad_state.json
-PAD_COMMAND=(ros2 launch gamepad_driver gamepad_driver.launch.py joy:=true state_file:="$PAD_STATE")
+PAD_COMMAND=(ros2 launch barc_gamepad_driver gamepad_driver.launch.py joy:=true state_file:="$PAD_STATE")
 
 gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # The interface's buttons run the scripts of THIS installation, handed

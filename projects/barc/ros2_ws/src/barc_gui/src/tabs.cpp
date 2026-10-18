@@ -339,7 +339,7 @@ MotionTab::MotionTab(Bridge * bridge)
   // The values are PARAMETERS, not constants. The 0.45 comes from assuming
   // 1/8 microstepping, which is not fixed yet; the day it is, the list
   // changes without touching code. The full estimate is in the
-  // arm_description README.
+  // barc_description README.
   e_step_ = new QLabel();
   step_mm_ = new NoWheelCombo();
   step_deg_ = new NoWheelCombo();

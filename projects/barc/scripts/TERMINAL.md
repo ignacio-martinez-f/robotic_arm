@@ -151,7 +151,7 @@ not watched: closing it raises nothing, and neither does a crash of it.
 ### `input_router`'s actions
 
 This is the whole vocabulary: each is a method `_act_<name>` of
-`input_router` (`projects/barc/ros2_ws/src/input_router/input_router/input_router_node.py`),
+`input_router` (`projects/barc/ros2_ws/src/barc_input_router/barc_input_router/input_router_node.py`),
 and `barc_cmd.sh help` lists them from there. Units are the operator's: mm and
 degrees.
 

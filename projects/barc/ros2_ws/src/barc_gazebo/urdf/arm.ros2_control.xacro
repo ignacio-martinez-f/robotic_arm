@@ -1,0 +1,78 @@
+<?xml version="1.0"?>
+<!-- ================================================================= -->
+<!-- ros2_control system + Gazebo (gz_ros2_control) plugin.            -->
+<!--                                                                   -->
+<!-- This is where the simulated arm and the real one part company.    -->
+<!-- Here the hardware is GazeboSimSystem. On the real arm             -->
+<!-- ros2_control does not execute at all, over USB and over WiFi      -->
+<!-- alike: arm_control, on the host, resamples each planned           -->
+<!-- trajectory at a fixed period and ships it in chunks into a ring   -->
+<!-- on the ESP32-P4, which plays it back with its own clock and       -->
+<!-- reports the joint state. The link carries samples ahead of the    -->
+<!-- motion, not live set-points, so neither the cable nor the network -->
+<!-- has to keep up with a control loop, and a link that drops mid     -->
+<!-- motion stops the arm on its path instead of leaving it without    -->
+<!-- orders.                                                           -->
+<!--                                                                   -->
+<!-- So what survives the swap is not this plugin, it is the CONTRACT  -->
+<!-- above it: the FollowJointTrajectory action and /joint_states.     -->
+<!-- Whoever serves that action owns the arm, and nothing above it     -->
+<!-- (kinematics, planning, application layer) learns which arm it is  -->
+<!-- driving, or over which wire.                                      -->
+<!--                                                                   -->
+<!-- Command interface = position (the JointTrajectoryController drives  -->
+<!-- joint positions); state interfaces = position + velocity + effort.  -->
+<!--                                                                   -->
+<!-- No controller claims effort: arm_controller asks for position and   -->
+<!-- velocity only (config/controllers.yaml). It is declared so that     -->
+<!-- joint_state_broadcaster picks it up (with neither `joints` nor      -->
+<!-- `interfaces` set it publishes every state interface it finds), and  -->
+<!-- the simulated torque reaches /joint_states, where a dynamic study   -->
+<!-- can read it. No node does yet, and the interfaces show position     -->
+<!-- only on purpose: the real arm has no way to report torque, so a     -->
+<!-- panel fed from here would fill up in simulation and stay empty on   -->
+<!-- the bench (the reasoning lived in the retired Python interface).  -->
+<!-- ================================================================= -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Fixed base: anchor base_link to the world so the arm does not fall    -->
+  <!-- under gravity in Gazebo. Sim-only (the plain URDF keeps base_link as   -->
+  <!-- the root, which is what MATLAB importrobot and RViz expect).           -->
+  <link name="world"/>
+  <joint name="world_fixed" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+  </joint>
+
+  <ros2_control name="GazeboSimSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+
+    <xacro:macro name="joint_ctrl" params="name lower upper">
+      <joint name="${name}">
+        <command_interface name="position">
+          <param name="min">${lower}</param>
+          <param name="max">${upper}</param>
+        </command_interface>
+        <state_interface name="position"/>
+        <state_interface name="velocity"/>
+        <state_interface name="effort"/>
+      </joint>
+    </xacro:macro>
+
+    <xacro:joint_ctrl name="joint_1" lower="${j1_lo}" upper="${j1_hi}"/>
+    <xacro:joint_ctrl name="joint_2" lower="${j2_lo}" upper="${j2_hi}"/>
+    <xacro:joint_ctrl name="joint_3" lower="${j3_lo}" upper="${j3_hi}"/>
+    <xacro:joint_ctrl name="joint_4" lower="${j4_lo}" upper="${j4_hi}"/>
+    <xacro:joint_ctrl name="joint_5" lower="${j5_lo}" upper="${j5_hi}"/>
+    <xacro:joint_ctrl name="joint_6" lower="${j6_lo}" upper="${j6_hi}"/>
+  </ros2_control>
+
+  <gazebo>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find barc_gazebo)/config/controllers.yaml</parameters>
+    </plugin>
+  </gazebo>
+
+</robot>

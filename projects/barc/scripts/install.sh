@@ -284,7 +284,7 @@ fi
 
 # A tree copied by hand carries the build of the machine it came from, with
 # its absolute paths; a merged install puts barc's share/ one level up, and
-# barc.paths derives the external tree one directory off (dependencies.md
+# barc_utils.paths derives the external tree one directory off (dependencies.md
 # section 4). Both build without error and run wrong, so both are cleaned.
 if [ -d "$WS/build" ]; then
     foreign=$(grep -h '^CMAKE_CACHEFILE_DIR' "$WS"/build/*/CMakeCache.txt 2>/dev/null \
@@ -294,7 +294,7 @@ if [ -d "$WS/build" ]; then
         NEED_CLEAN=1
     fi
 fi
-if [ -d "$WS/install/share/barc" ] && [ ! -d "$WS/install/barc" ]; then
+if [ -d "$WS/install/share/barc_utils" ] && [ ! -d "$WS/install/barc_utils" ]; then
     todo "install/ was built with --merge-install, which BARC's paths do not support"
     NEED_CLEAN=1
 fi

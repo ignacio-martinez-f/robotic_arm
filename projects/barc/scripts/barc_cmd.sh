@@ -43,7 +43,7 @@ WS="$REPO_ROOT/projects/barc/ros2_ws"
 
 # Where the vocabulary is read from. With --symlink-install the source is
 # what runs, so this is the vocabulary of the node that is up.
-ROUTER_SOURCE="$WS/src/input_router/input_router/input_router_node.py"
+ROUTER_SOURCE="$WS/src/barc_input_router/barc_input_router/input_router_node.py"
 
 # How an action is written and what it does, for `help`. The list of names
 # comes from ROUTER_SOURCE; this only describes them, and a name missing here
@@ -153,7 +153,7 @@ source "$SCRIPT_DIR/nodes_common.sh"
 # One short-lived rclpy node, in Python rather than through `ros2 service
 # call`: the argument goes in as a string with no YAML quoting to get wrong
 # (`demo:once:0:0.5` is a mapping to YAML), and the states are read with the
-# LATCHED profile their publishers use (barc.qos), their constants turned
+# LATCHED profile their publishers use (barc_utils.qos), their constants turned
 # into names from the messages themselves rather than copied here.
 ros_helper() {   # ros_helper call <action> <argument> | status   -> exit 0, 1 refused, 3 no input_router
     python3 - "$@" <<'PY'
@@ -162,7 +162,7 @@ import sys
 import time
 
 import rclpy
-from barc.qos import LATCHED
+from barc_utils.qos import LATCHED
 from barc_interfaces.msg import EventLog, LinkState, PlaybackState, SystemState
 from barc_interfaces.srv import TriggerAction
 

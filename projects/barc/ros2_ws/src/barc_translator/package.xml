@@ -9,7 +9,7 @@
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>barc_interfaces</exec_depend>
-  <exec_depend>barc</exec_depend>
+  <exec_depend>barc_utils</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
 

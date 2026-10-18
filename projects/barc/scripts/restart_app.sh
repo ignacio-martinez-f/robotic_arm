@@ -164,18 +164,18 @@ done
 
 # Same order as the start-up: whoever publishes the state first, whoever reads
 # it after.
-start_node mode_manager 2 "$LOG_NODES" -- ros2 run mode_manager mode_manager
+start_node mode_manager 2 "$LOG_NODES" -- ros2 run barc_mode_manager mode_manager
 if [ -n "$HAD_TOOL" ]; then
     # With no tool, fitted_tool is not passed: the launch leaves it empty.
     if [ -n "$TOOL" ]; then
-        start_node tool_manager 3 "$LOG_NODES" -- ros2 launch tool_manager tool_manager.launch.py fitted_tool:="$TOOL" use_sim_time:=$SIM_CLOCK
+        start_node tool_manager 3 "$LOG_NODES" -- ros2 launch barc_tool_manager tool_manager.launch.py fitted_tool:="$TOOL" use_sim_time:=$SIM_CLOCK
     else
-        start_node tool_manager 3 "$LOG_NODES" -- ros2 launch tool_manager tool_manager.launch.py use_sim_time:=$SIM_CLOCK
+        start_node tool_manager 3 "$LOG_NODES" -- ros2 launch barc_tool_manager tool_manager.launch.py use_sim_time:=$SIM_CLOCK
     fi
 fi
-[ -n "$HAD_ROUTES" ] && start_node route_manager 3 "$LOG_NODES" -- ros2 launch route_manager route_manager.launch.py
-start_node input_router 3 "$LOG_NODES" -- ros2 run input_router input_router
-start_node motion_controller 3 "$LOG_NODES" -- ros2 run motion_controller motion_controller --ros-args -p use_sim_time:=$SIM_CLOCK
+[ -n "$HAD_ROUTES" ] && start_node route_manager 3 "$LOG_NODES" -- ros2 launch barc_route_manager route_manager.launch.py
+start_node input_router 3 "$LOG_NODES" -- ros2 run barc_input_router input_router
+start_node motion_controller 3 "$LOG_NODES" -- ros2 run barc_motion_controller motion_controller --ros-args -p use_sim_time:=$SIM_CLOCK
 # The pad last, as the launcher starts it: after the door it asks through.
 # A restarted layer is a new session for the pad's settings too: it comes back
 # at its defaults (PAD_STATE, nodes_common.sh).

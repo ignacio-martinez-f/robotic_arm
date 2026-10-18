@@ -74,8 +74,8 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
-from barc.eventlog import EventLogger
-from barc.heartbeat import Heartbeat
+from barc_utils.eventlog import EventLogger
+from barc_utils.heartbeat import Heartbeat
 from barc_interfaces.msg import EventLog
 from barc_interfaces.srv import Translate
 
