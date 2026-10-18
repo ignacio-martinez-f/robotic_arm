@@ -11,6 +11,48 @@ two minutes, `colcon test` passes, and the simulator port connects in about
 This is the only cold-start recipe in the repo; the other documents link here
 rather than repeat it.
 
+## 0. The short way: `install.sh`
+
+Sections 1 to 7 are also one command, run from the clone:
+
+```bash
+./scripts/barc/install.sh            # check, print the plan, ask once, do it
+./scripts/barc/install.sh --check    # only check and report
+./scripts/barc/install.sh --arm      # also section 7: micro-ROS agent, dialout
+./scripts/barc/install.sh --test     # also colcon test
+```
+
+It checks every step below first, prints what is missing (marking the steps
+that need `sudo`), asks once, and then does exactly those steps, in this
+order, with these commands. Run again, it finds everything done and only
+rebuilds (about 10 s). A copied tree's `build/` and a `--merge-install`
+layout (section 4) are detected and rebuilt from scratch. It ends with the
+external tree (section 5) and the desktop icon (section 6).
+
+**Which machines.** What decides it is whether ROS 2 Jazzy exists as binary
+packages, and packages.ros.org builds Jazzy for one base only: Ubuntu 24.04
+"noble", amd64 or arm64. Every distribution built on it says so in
+`/etc/os-release` (`UBUNTU_CODENAME=noble`) and installs natively: Ubuntu
+24.04 and its flavours, Linux Mint 22, Pop!_OS 24.04, Zorin OS 18,
+elementary OS 8, KDE neon. The script reads that field, not the
+distribution's name.
+
+On any other distribution (Debian, Fedora, Arch, openSUSE, another Ubuntu
+release) there is no Jazzy to install. There the script offers a
+**distrobox** instead: it installs `distrobox` and `podman` with the
+distribution's own package manager, creates an Ubuntu 24.04 box called
+`barc`, runs itself inside it (where it finds noble and does the native
+installation), and puts the icon on the host's desktop with every command
+going into the box. The box shares the home, the display, the GPU (`--nvidia`
+when the host has `nvidia-smi`), `/dev` and the network; the pad's Bluetooth
+pairing and the arm's WiFi are done on the host, as usual, and the `dialout`
+group is the host's. Cost: about 4-5 GB of disk on top. This route is written
+to the same steps but, unlike the native one, has not been run end to end on
+a non-noble machine yet.
+
+The sections below are what the script does, step by step, for doing it by
+hand or understanding a failure.
+
 ## 1. System
 
 Ubuntu 24.04 (Noble), x86_64, with a desktop session: the GUI and Gazebo's
@@ -167,7 +209,10 @@ cd ~/arm/robotic_arm
 ```
 
 It creates `../robotic_arm_external/barc/` and reports whether the micro-ROS
-agent workspace exists (section 7). It is optional: the nodes fill the tree on
+agent workspace exists (section 7). A tree made for the first time also gets
+the examples of `config/barc/examples/` (one route, `ejemplo_rutas`, that
+plays in the simulator); they are copied only into a `routes/` that does not
+exist yet, so nothing of the user's is ever overwritten. It is optional: the nodes fill the tree on
 first use — `tools.yaml`, `controller_profiles.yaml` and `worlds/` when their
 node starts, `routes/<name>.yaml` when a point is taught. An empty route
 catalogue on a machine that has routes means the nodes are looking somewhere

@@ -1,6 +1,6 @@
 # scripts/barc
 
-The twelve files that start, stop and repair BARC on a machine. Each one
+The thirteen files that install, start, stop and repair BARC on a machine. Each one
 carries a header explaining its own reasoning; this file is the map between
 them — which calls which, which is run by hand, which is a button in the
 interface, and in what order they get touched.
@@ -9,7 +9,7 @@ interface, and in what order they get touched.
 every order it takes, with an example of each — read
 [TERMINAL.md](TERMINAL.md).
 
-Beside those twelve live BARC's own copies of two tools the test bench also
+Beside those thirteen live BARC's own copies of two tools the test bench also
 carries: `bootstrap.sh` (the out-of-git tree) and `reset_p4.sh` (the firmware
 reset for the USB and WiFi ports). They are duplicated on purpose: either
 project can be checked out alone and still work.
@@ -23,10 +23,10 @@ and they are dealt with below. The one file that does need a full absolute
 path, the desktop entry, is generated rather than stored: see the last row.
 
 All of them run with `set -u`, loosened only around the `source` of ROS's
-setup files. The two installation scripts, `bootstrap.sh` and
-`install_launcher.sh`, also run with `set -e` and say so in their header.
+setup files. The three installation scripts, `install.sh`, `bootstrap.sh`
+and `install_launcher.sh`, also run with `set -e` and say so in their header.
 
-## The twelve files
+## The thirteen files
 
 | File | Invoked | What it does |
 |------|---------|--------------|
@@ -41,7 +41,8 @@ setup files. The two installation scripts, `bootstrap.sh` and
 | `sim_stack.sh` | from `link_manager` when the simulator port opens or closes; from `stop.sh` (`down`); by hand | The simulator port's stack on its own: `up [--window] [world]` starts `sim_moveit.launch.py` detached with `setsid` (headless unless `--window`; world `arm_world.sdf` unless named, looked up in `sim_gazebo/worlds` and `robotic_arm_external/barc/worlds`) and waits up to 120 s for `move_action` and `arm_controller/follow_joint_trajectory` to have a server (`move_action` alone comes up even when Gazebo died on a broken world) — exit 0 up, 1 timed out, 2 no such world; says `already up` and touches nothing if it is already up. `down` is `-TERM` then `-KILL` on Gazebo, MoveIt, `robot_state_publisher`, the bridge and RViz, printing each PID first. `status` reports and starts nothing. |
 | `arm_stack.sh` | from `link_manager` when the USB or WiFi port opens or closes, and to relaunch a piece of it that died; from `stop.sh` (`down`); by hand | The real arm's stack, for the USB and WiFi ports: `up usb <device>` or `up wifi` starts, detached with `setsid`, the micro-ROS agent (serial at the baud rate and `stty` flags `config/barc/link.env` gives the device's chip, looked up by its USB `VID:PID`; or UDP on the port from the same file), and `link_manager`'s `real_stack.launch.py`: `robot_state_publisher` with the plain URDF and `move_group`, both marked `barc_stack:=real`, and `arm_control`, the server of `/arm_controller/follow_joint_trajectory`, all three on the wall clock. Starts only the pieces that are missing, and waits up to 60 s for `move_action` and the trajectory action to have a server; it does not wait for the arm's session. Exit 0 up, 1 not up, 2 no such device, 3 agent not built, 4 chip not in `link.env`, 5 taken (device open elsewhere, UDP port bound, an agent on the other transport, the simulator's stack up). `down` is `-TERM` then `-KILL` on the agent and the three pieces, printing each PID first. `status` reports each piece and whether `/joint_states` has a publisher. |
 | `nodes_common.sh` | `source`d by the scripts above — never executed | Every process pattern (`PATTERN_*`) and the functions everything else is built on: `is_up`, `count_up`, `is_sim_up`, `kill_node`, `start_node`, `wait_down`, `stop_pad`. Also `read_link` (port, phase and detail from `/link_state`, for `launch_barc.sh`, `restart_app.sh` and `barc_headless.sh`), `read_tool` (the tool on `/tool_state`, for the two restart scripts), the peripherals' command lines (`PAD_COMMAND`, `gui_command`, `display_env`, one copy for every script that starts them) and the paths of the logs (`LOG_NODES`, `LOG_LINK`, `LOG_GUI`, `LOG_AGENT`, `LOG_HEADLESS`). |
-| `install_launcher.sh` | once, by hand | Writes `barc.desktop` into `~/Desktop` (or `~/Escritorio` if that is what exists): a double click runs `launch_barc.sh` (the interface alone), and the right-click actions are **BARC** and **Stop BARC**. No entry opens a port: BARC comes up in NO PORT and the port is chosen in the interface. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
+| `install.sh` | once, by hand, on a new machine; again whenever (it skips what is done) | The installation in one command: reads `/etc/os-release` and installs natively where ROS 2 Jazzy has packages (`UBUNTU_CODENAME=noble`: Ubuntu 24.04, Mint 22, Pop!_OS, Zorin...), or in an Ubuntu 24.04 distrobox anywhere else. Checks every step of `projects/barc/dependencies.md` first, prints the plan marking what needs `sudo`, asks once, then does only what is missing: the ROS apt source, the packages, rosdep, `colcon build --symlink-install` (cleaning a copied tree's `build/` or a merged install), `bootstrap.sh --quiet`, `install_launcher.sh`. `--check` only reports (exit 1 if something is missing), `--yes` does not ask, `--arm` adds the micro-ROS agent and the `dialout` group, `--test` runs `colcon test`, `--no-launcher` skips the icon. |
+| `install_launcher.sh` | once, by hand; from `install.sh` | Writes `barc.desktop` into the desktop folder (`xdg-user-dir DESKTOP`, else `~/Desktop` or `~/Escritorio`) and the same entry into `~/.local/share/applications`, so it is also in the applications menu; with `--box NAME` every command goes through `distrobox enter NAME --`: a double click runs `launch_barc.sh` (the interface alone), and the right-click actions are **BARC** and **Stop BARC**. No entry opens a port: BARC comes up in NO PORT and the port is chosen in the interface. Marks it trusted with `gio`, because GNOME refuses an untrusted launcher silently: the icon appears and double-clicking does nothing. |
 
 Call graph:
 

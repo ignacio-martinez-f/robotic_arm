@@ -123,8 +123,10 @@ reason cloning is the supported route.
 
 ## Where to start
 
-With the tree in place, BARC has one document that goes from a bare
-Ubuntu 24.04 to a moving arm in the order things have to happen:
+With the tree in place, `./scripts/barc/install.sh` installs BARC on the
+machine: it checks what is missing, asks once and does it. Behind it is one
+document that goes from a bare Ubuntu 24.04 to a moving arm in the order
+things have to happen:
 [`projects/barc/dependencies.md`](projects/barc/dependencies.md).
 Follow that one, top to bottom. The order of the steps is written there and
 summarised nowhere, this page included.

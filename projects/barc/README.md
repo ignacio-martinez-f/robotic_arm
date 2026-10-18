@@ -94,9 +94,11 @@ These seven are the ones that travel to the real arm.
 
 ROS 2 Jazzy on Ubuntu 24.04, Gazebo Harmonic.
 
-**A machine that has never run this starts at
-[`dependencies.md`](dependencies.md)**, top to bottom, in the order the steps
-happen in. It is the only cold-start recipe in the repo, and is not repeated or
+**A machine that has never run this starts with `./scripts/barc/install.sh`**,
+which checks the machine, installs what is missing and builds; it is
+[`dependencies.md`](dependencies.md) made into one command, and that page says
+which distributions it runs on and what it does on the others. By hand, follow
+`dependencies.md` top to bottom, in the order the steps happen in. It is the only cold-start recipe in the repo, and is not repeated or
 summarised here. Among the things it answers that this page does not: what to
 `apt install`, why Gazebo must not come from its own repository, and the build
 flag that silently puts the out-of-git tree one directory off.

@@ -20,6 +20,12 @@
 # wanted. So the right-click actions are two, BARC and Stop BARC; starting
 # without a screen is a terminal's business (barc_headless.sh, TERMINAL.md).
 #
+# IN A DISTROBOX: `--box NAME`
+# On a machine whose distribution has no ROS 2 Jazzy, install.sh puts BARC in
+# a distrobox. The icon is still this machine's, on this desktop, and each of
+# its commands goes into the box first (`distrobox enter NAME -- ...`). The
+# paths are the same inside and out: the box shares the home.
+#
 # AN INSTALLATION SCRIPT: `set -e`
 # It runs once, by hand, and writes one file. Any failed step leaves a
 # launcher that is wrong in ways nobody would notice until the double click,
@@ -30,6 +36,12 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+INTO=""
+if [ "${1:-}" = --box ]; then
+    [ -n "${2:-}" ] || { echo "usage: install_launcher.sh [--box NAME]" >&2; exit 2; }
+    INTO="distrobox enter $2 -- "
+fi
+
 # The icon of the SOURCE tree, not the installed one: `colcon build` rebuilds
 # install/ from scratch whenever it sees fit, and a desktop launcher left
 # without its icon after a build looks broken without being so.
@@ -37,9 +49,17 @@ ICON="$REPO_ROOT/projects/barc/ros2_ws/src/barc_gui/icons/arm6dof_256.png"
 [ -f "$ICON" ] || ICON=applications-engineering
 
 # A session in Spanish names the desktop folder Escritorio.
-DESKTOP_DIR="$HOME/Desktop"
-[ -d "$HOME/Escritorio" ] && DESKTOP_DIR="$HOME/Escritorio"
+# The desktop folder's name is the session's language's (Escritorio, Bureau,
+# Schreibtisch...): xdg-user-dir knows it on every freedesktop desktop.
+DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || true)
+if [ -z "$DESKTOP_DIR" ] || [ "$DESKTOP_DIR" = "$HOME" ] || [ ! -d "$DESKTOP_DIR" ]; then
+    DESKTOP_DIR="$HOME/Desktop"
+    [ -d "$HOME/Escritorio" ] && DESKTOP_DIR="$HOME/Escritorio"
+fi
+mkdir -p "$DESKTOP_DIR"
 TARGET="$DESKTOP_DIR/barc.desktop"
+# The same entry in the applications menu, where every other program is.
+MENU_DIR="$HOME/.local/share/applications"
 
 cat > "$TARGET" <<DESKTOP
 [Desktop Entry]
@@ -47,7 +67,7 @@ Version=1.0
 Type=Application
 Name=BARC
 Comment=Bench Arm Remote Control: Gazebo + MoveIt2 and the application layer
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh; read -p 'Press Enter to close...'"
+Exec=bash -c "$INTO$SCRIPT_DIR/launch_barc.sh; read -p 'Press Enter to close...'"
 Path=$SCRIPT_DIR
 Terminal=true
 Icon=$ICON
@@ -56,17 +76,21 @@ Actions=Barc;Stop;
 
 [Desktop Action Barc]
 Name=BARC
-Exec=bash -c "$SCRIPT_DIR/launch_barc.sh; read -p 'Press Enter to close...'"
+Exec=bash -c "$INTO$SCRIPT_DIR/launch_barc.sh; read -p 'Press Enter to close...'"
 
 [Desktop Action Stop]
 Name=Stop BARC
-Exec=bash -c "$SCRIPT_DIR/stop.sh; read -p 'Press Enter to close...'"
+Exec=bash -c "$INTO$SCRIPT_DIR/stop.sh; read -p 'Press Enter to close...'"
 DESKTOP
 
 chmod +x "$TARGET"
 # GNOME does not start a launcher that is not marked as trusted, and it fails
 # silently: the icon appears and a double click does nothing.
 gio set "$TARGET" metadata::trusted true 2>/dev/null || true
+mkdir -p "$MENU_DIR"
+cp "$TARGET" "$MENU_DIR/barc.desktop"
+update-desktop-database "$MENU_DIR" 2>/dev/null || true
 
-echo "launcher installed in: $TARGET"
+echo "launcher installed in: $TARGET${INTO:+ (opens BARC in the box: $INTO)}"
+echo "and in the applications menu: $MENU_DIR/barc.desktop"
 echo "double-click it for BARC with its interface; right-click it for Stop BARC."
