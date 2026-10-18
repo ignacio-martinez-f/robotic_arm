@@ -94,7 +94,7 @@ the flat file is never edited by hand.
 ## Joint limits (from arm_config.m)
 
 `arm_config.m` is the MATLAB sizing study of the arm, in
-`docs/matlab_sizing/matlab_en/` at the repository root; it is not part of BARC
+`docs/matlab_sizing/modelo/` at the repository root; it is not part of BARC
 and is not installed with it, so the values this package uses are copied here.
 
 Transmissions: J1 and J5 are belt-driven, 30T → 44T, declared with their

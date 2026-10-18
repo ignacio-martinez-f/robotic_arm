@@ -76,7 +76,7 @@ rather than an edit.
 
 The accelerations are an output of the arm's sizing study, which lives outside
 BARC in the project's MATLAB work (`arm_config.m`, `cfg.jointAccel`, in
-`docs/matlab_sizing/matlab_en/` at the repository root, not installed with
+`docs/matlab_sizing/modelo/` at the repository root, not installed with
 BARC).
 That study is the authority; this file is a copy, and **if the two drift apart
 the simulated arm and the sized arm stop being the same machine** — which is the

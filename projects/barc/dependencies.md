@@ -157,7 +157,7 @@ Any parent directory works: BARC's data folder is created next to the clone.
 mkdir -p ~/arm && cd ~/arm
 git clone --sparse git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
 cd robotic_arm
-git sparse-checkout set projects/barc projects/barc/scripts projects/barc/config
+git sparse-checkout set projects/barc
 
 cd projects/barc/ros2_ws
 source /opt/ros/jazzy/setup.bash

@@ -5,21 +5,28 @@ Monorepo grouping the subprojects of the system.
 
 ## Structure
 
-- `projects/`
-  - `test_bench/` — single-motor test bench (NEMA digital twin): firmware + ROS2 control.
-  - `barc/` — BARC, the program that drives the arm: its application layer,
-    the digital twin (Gazebo + MoveIt2) that is one of its ports, and the real
-    arm's ports (USB and WiFi), with `arm_control` feeding the firmware the
-    trajectories MoveIt plans.
-- `scripts/` — launch scripts, one folder per project (`barc/`, `test_bench/`, …).
-  Each folder is self-contained: it carries its own copy of the tools it needs
-  (bootstrap, micro-ROS agent, firmware reset).
-- `config/` — external paths and network values, organized per package. The one
-  place to configure a clone (see [`config/README.md`](config/README.md)).
-- `docs/` — supporting documentation (BOM, PCB, diagrams).
+One folder per project; each one holds everything it needs — its ROS 2
+workspace, its scripts and its configuration — and can be checked out alone.
 
-Each subproject declares its own external dependencies in
-`projects/<name>/dependencies.md`.
+```
+projects/
+  barc/            BARC, the program that drives the arm
+    ros2_ws/src/     its 17 ROS 2 packages (barc_*, plus arm_interfaces)
+    scripts/         install, launch, stop, the terminal CLI
+    config/          machine and link settings, the example route
+    README.md        what BARC is and how its parts fit
+    dependencies.md  installing it by hand, step by step
+  test_bench/      the single-motor test bench (NEMA digital twin)
+    firmware/        ESP32-P4 motor controller, RP2040 sensor node
+    ros2_ws/src/     nema_bench packages
+    scripts/  config/
+docs/              the arm's design: transmissions, MATLAB sizing study
+```
+
+BARC's own data — taught routes, tools, pad profiles — is not in the repo: it
+lives in `~/.local/share/barc/` on each machine.
+
+**To install BARC:** `./projects/barc/scripts/install.sh`.
 
 ## Getting the tree onto another machine
 
@@ -163,19 +170,19 @@ vendored. Each subproject lists what it needs and how to obtain it in its own
 ## Using a single subproject
 
 You do not need the whole repo to work on one subproject. Each one is
-self-contained — its code under `projects/`, its scripts under `scripts/` and
-its configuration under `config/`, with its own copy of anything the other one
-also uses — so a sparse checkout takes just those three folders:
+self-contained — its code, scripts and configuration in its own folder under
+`projects/`, with its own copy of anything the other one also uses — so a
+sparse checkout takes just that folder:
 
 ```bash
 git clone --sparse git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
 cd robotic_arm
 
 # the bench
-git sparse-checkout set projects/test_bench projects/test_bench/scripts projects/test_bench/config
+git sparse-checkout set projects/test_bench
 
 # BARC (the arm program; Gazebo is one of its ports)
-git sparse-checkout set projects/barc projects/barc/scripts projects/barc/config
+git sparse-checkout set projects/barc
 ```
 
 Nothing is shared between the two: `barc_description` lives inside
