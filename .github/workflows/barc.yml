@@ -1,0 +1,59 @@
+# BARC: installs it the way a user does, on a clean Ubuntu 24.04, and runs its
+# tests. The job IS projects/barc/scripts/install.sh --test: the same checks,
+# packages, rosdep, build and tests as on a new machine, so a change that
+# breaks a fresh installation fails here and not on someone else's computer.
+#
+# install.sh refuses to run as root (the build and the data folder belong to
+# a user), so the container gets a user with passwordless sudo, which is what
+# a desktop user has after typing their password once.
+name: BARC
+
+on:
+  push:
+    branches: [main]
+    paths: ["projects/barc/**", ".github/workflows/barc.yml"]
+  pull_request:
+    paths: ["projects/barc/**", ".github/workflows/barc.yml"]
+  workflow_dispatch:
+
+jobs:
+  install-build-test:
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 60
+    steps:
+      - name: Base tools and a user like a desktop one
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y sudo git ca-certificates curl
+          useradd -m -s /bin/bash ci
+          echo "ci ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/ci
+
+      - uses: actions/checkout@v4
+
+      # install.sh asks GitHub's API which ros-apt-source is the latest. Asked
+      # anonymously from a shared runner it can hit the rate limit, so the
+      # job asks with its own token and hands the answer over.
+      - name: Latest ros-apt-source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest \
+              | grep -F '"tag_name"' | awk -F'"' '{print $4}')
+          echo "ROS_APT_SOURCE_VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: install.sh --yes --no-launcher --test
+        run: |
+          chown -R ci "$GITHUB_WORKSPACE"
+          # No screen here: Qt draws offscreen for barc_gui's tests.
+          sudo -u ci -H env ROS_APT_SOURCE_VERSION="$ROS_APT_SOURCE_VERSION" \
+              QT_QPA_PLATFORM=offscreen \
+              bash projects/barc/scripts/install.sh --yes --no-launcher --test
+
+      - name: Test results
+        if: always()
+        run: |
+          cd projects/barc/ros2_ws
+          [ -d build ] || exit 0
+          sudo -u ci -H bash -c 'source /opt/ros/jazzy/setup.bash && colcon test-result --verbose'

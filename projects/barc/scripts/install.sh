@@ -194,7 +194,7 @@ if [ "$NATIVE" = 0 ]; then
 
     if [ "${#PLAN_BOX[@]}" -gt 0 ]; then
         case "$PM" in
-            apt-get) sudo apt-get update && sudo apt-get install -y "${PLAN_BOX[@]}" ;;
+            apt-get) sudo env DEBIAN_FRONTEND=noninteractive apt-get update && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${PLAN_BOX[@]}" ;;
             dnf)     sudo dnf install -y "${PLAN_BOX[@]}" ;;
             zypper)  sudo zypper --non-interactive install "${PLAN_BOX[@]}" ;;
             pacman)  sudo pacman -S --needed --noconfirm "${PLAN_BOX[@]}" ;;
@@ -373,16 +373,18 @@ say
 say "3. System packages"
 export DEBIAN_FRONTEND=noninteractive
 if [ "$NEED_UNIVERSE" = 1 ] || [ "$NEED_ROS_SOURCE" = 1 ] || [ "${#MISSING[@]}" -gt 0 ]; then
-    sudo apt-get update
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get update
 fi
 if [ "$NEED_UNIVERSE" = 1 ]; then
-    sudo apt-get install -y software-properties-common
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y software-properties-common
     sudo add-apt-repository -y universe
 fi
 if [ "$NEED_ROS_SOURCE" = 1 ]; then
-    sudo apt-get install -y "${BASE_PACKAGES[@]}"
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${BASE_PACKAGES[@]}"
     # dependencies.md section 2, unchanged: the official way.
-    version=$(curl -fsSL https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest \
+    # ROS_APT_SOURCE_VERSION, when set, saves the question to GitHub (CI does).
+    version=${ROS_APT_SOURCE_VERSION:-}
+    [ -n "$version" ] || version=$(curl -fsSL https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest \
               | grep -F '"tag_name"' | awk -F'"' '{print $4}')
     [ -n "$version" ] || die "could not ask GitHub for the ros-apt-source release (no network?)"
     deb=$(mktemp --suffix=.deb)
@@ -390,10 +392,10 @@ if [ "$NEED_ROS_SOURCE" = 1 ]; then
         "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${version}/ros2-apt-source_${version}.${CODENAME}_all.deb"
     sudo dpkg -i "$deb"
     rm -f "$deb"
-    sudo apt-get update
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get update
 fi
 if [ "${#MISSING[@]}" -gt 0 ]; then
-    sudo apt-get install -y "${MISSING[@]}"
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${MISSING[@]}"
 fi
 [ -f /opt/ros/$ROS_DISTRO_WANTED/setup.bash ] || die "/opt/ros/$ROS_DISTRO_WANTED/setup.bash is not there after installing ROS."
 if [ "$NEED_ROSDEP_INIT" = 1 ]; then sudo rosdep init; fi

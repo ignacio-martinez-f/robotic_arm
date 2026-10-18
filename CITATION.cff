@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "BARC: Bench Arm Remote Control"
+abstract: >-
+  ROS 2 Jazzy control software for a self-built 6-DOF robot arm: an application
+  layer of nodes (modes, emergency stop, ports, routes, tools, pad), a Qt
+  interface with embedded RViz, a Gazebo + MoveIt digital twin, and the real
+  arm's link over micro-ROS (USB and WiFi).
+type: software
+authors:
+  - family-names: "Martínez"
+    given-names: "Ignacio"
+  - family-names: "Weith"
+    given-names: "Sebastián"
+version: 0.3.3
+date-released: 2026-10-18
+license: Apache-2.0
+repository-code: "https://github.com/ignacio-martinez-f/robotic_arm"
+keywords:
+  - ROS 2
+  - MoveIt
+  - Gazebo
+  - micro-ROS
+  - robot arm
+  - teach pendant
+# When the thesis this software belongs to is published, add it here as
+# preferred-citation (type: thesis, with its title, institution and year), so
+# citations point at the thesis and this file stays the software's record.

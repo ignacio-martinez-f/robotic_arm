@@ -3,6 +3,8 @@
 Repository for the robotic arm project.
 Monorepo grouping the subprojects of the system.
 
+![BARC running a route in the simulator](projects/barc/media/barc_gui.png)
+
 ## Structure
 
 One folder per project; each one holds everything it needs — its ROS 2
@@ -26,7 +28,8 @@ docs/              the arm's design: transmissions, MATLAB sizing study
 BARC's own data — taught routes, tools, pad profiles — is not in the repo: it
 lives in `~/.local/share/barc/` on each machine.
 
-**To install BARC:** `./projects/barc/scripts/install.sh`.
+**To install BARC:** `./projects/barc/scripts/install.sh`. What comes after
+1.0 is in [`projects/barc/ROADMAP.md`](projects/barc/ROADMAP.md).
 
 ## Getting the tree onto another machine
 

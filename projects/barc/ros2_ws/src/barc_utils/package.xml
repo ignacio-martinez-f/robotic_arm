@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>barc_utils</name>
-  <version>0.3.2</version>
+  <version>0.3.3</version>
   <description>
     The little that every node in this system does the same way: the
     heartbeat, the operator's event log line, the QoS profile of a state

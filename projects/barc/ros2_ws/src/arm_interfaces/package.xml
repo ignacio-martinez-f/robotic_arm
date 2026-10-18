@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>arm_interfaces</name>
-  <version>0.3.2</version>
+  <version>0.3.3</version>
   <description>
     The contract between the host and the arm's firmware for executing a
     trajectory: chunks of resampled samples going down, the playback status

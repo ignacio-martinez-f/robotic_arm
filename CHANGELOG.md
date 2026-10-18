@@ -17,6 +17,33 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
+## [0.3.3] — 2026-10-18
+
+The repo put in order before it is published. Nothing the operator sees
+changes; where things are does.
+
+### Changed
+- **One folder per project.** `scripts/barc` and `config/barc` move into
+  `projects/barc/` (`scripts/`, `config/`), and the same for the test bench:
+  everything of a project is under its folder.
+- **One prefix for every package.** `barc_description`, `barc_moveit_config`,
+  `barc_gazebo`, `barc_arm_control`, `barc_utils` and `barc_<node>` for the
+  application nodes. Nodes, executables, topics and launch files keep their
+  names. `arm_interfaces` keeps its own: it is compiled into the firmware.
+- **The operator's data lives in `~/.local/share/barc/`** (the XDG data
+  folder) instead of `robotic_arm_external/barc/` beside the repo. The first
+  run copies it from the old place and leaves that one as it was.
+- **Variables:** `BARC_DATA_DIR`, `BARC_ROUTES_DIR`, `BARC_TOOL_LIBRARY`,
+  `BARC_CONTROLLER_PROFILES`, `BARC_LANG` (were `ARM_*`).
+- **`docs/`:** one MATLAB study (the Spanish set, with `modelo/`), its meshes
+  read from `barc_description`; no older copies, no empty folders.
+
+### Added
+- GitHub Actions: every change to BARC runs `install.sh --test` on a clean
+  Ubuntu 24.04.
+- `CITATION.cff`, a screenshot in the README, and `projects/barc/ROADMAP.md`
+  with the work planned after 1.0.
+
 ## [0.3.2] — 2026-10-18
 
 The first numbered version. Everything before it is in the git history only;
@@ -64,4 +91,5 @@ Sub-menus of Routes (Z = 2): **Library** and **Teach**.
   (`NOTICE`).
 
 ### Next: 1.0
-- The **Tool** menu: tool management from the interface.
+- The **Tool** menu: tool management from the interface. After it, see
+  [`projects/barc/ROADMAP.md`](projects/barc/ROADMAP.md).
