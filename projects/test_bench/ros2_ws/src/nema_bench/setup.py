@@ -20,7 +20,7 @@ setup(
     maintainer='ignacio-martinez',
     maintainer_email='you@example.com',
     description='NEMA23 single-motor test bench: ROS2 control nodes for the digital twin',
-    license='TODO: License declaration',
+    license='Apache-2.0',
     extras_require={
         'test': ['pytest'],
     },

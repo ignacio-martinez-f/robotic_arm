@@ -326,8 +326,11 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # is empty and About says so.
     local root version
     root=$(cd "$dir/../.." && pwd)
+    # `git describe`: the release tag ("v0.3.2"), or how far past it this
+    # tree is ("v0.3.2-4-g1a2b3c4"), "-dirty" with uncommitted changes; the
+    # bare commit where there is no tag yet. The branch before it.
     version=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null)
-    [ -n "$version" ] && version="$version $(git -C "$root" rev-parse --short HEAD 2>/dev/null)"
+    [ -n "$version" ] && version="$version $(git -C "$root" describe --tags --match "v[0-9]*" --always --dirty 2>/dev/null)"
     GUI_COMMAND=(ros2 run barc_gui barc_gui --ros-args
         -p restart_command:="$dir/restart_app.sh"
         -p language:="${ARM_LANG:-es}"

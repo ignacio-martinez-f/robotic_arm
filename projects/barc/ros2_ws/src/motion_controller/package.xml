@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>motion_controller</name>
-  <version>0.1.0</version>
+  <version>0.3.2</version>
   <description>
     The only node that moves the arm: serves motion goals and jog steps,
     plans through MoveIt and executes on the joint trajectory controller.

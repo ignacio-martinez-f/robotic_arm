@@ -1,10 +1,38 @@
 NOTICE
 ======
 
-This repository includes third-party and derived components. Each retains its
-own copyright and license, listed below. This file is informational; the
-binding terms are in each referenced LICENSE.
+robotic_arm -- BARC (Bench Arm Remote Control) and the test bench
+Copyright 2026 Ignacio Martínez & Sebastián Weith
 
+--------------------------------------------------------------------------------
+Licenses of this repository
+--------------------------------------------------------------------------------
+
+Software -- Apache License, Version 2.0 (LICENSE)
+  All source code, scripts, configuration, launch and build files, robot
+  descriptions (URDF/xacro, SRDF), firmware, and the MATLAB code (.m, .mlx)
+  and Python under docs/, together with the README files that document them.
+
+Documentation and 3D models -- Creative Commons Attribution 4.0
+International, CC BY 4.0 (LICENSES/CC-BY-4.0.txt)
+  * everything under docs/ that is not source code: written documents,
+    figures, logs and study results;
+  * the 3D models (*.stl) anywhere in the repository.
+  Attribution: "Ignacio Martínez & Sebastián Weith, robotic_arm / BARC".
+
+Exception inside the 3D models: some meshes include the geometry of
+commercial components, chiefly the motors, modelled from or derived from
+manufacturers' published drawings and models and other public sources.
+That geometry remains the property of its owners; it is included only to
+represent those components in the simulation, and the CC BY 4.0 grant
+covers the authors' own modelling, not it.
+
+Where a file or directory carries its own license, that one applies to it.
+The third-party components below keep their own copyright and license; this
+file is informational and the binding terms are in each referenced LICENSE.
+
+--------------------------------------------------------------------------------
+Third-party components
 --------------------------------------------------------------------------------
 Component : MCP2515 CAN driver
 Path      : projects/test_bench/firmware/sensor_node_rp2040/mcp2515_lib/

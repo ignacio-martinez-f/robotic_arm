@@ -293,7 +293,7 @@ survives it.**
 | `gamepad_command` | *(empty)* | How the pad is switched on and off, as `<command> start` and `<command> stop` (Utilities menu). |
 | `docs_url` | `https://github.com/ignacio-martinez-f/robotic_arm/blob/main` | Where the documentation is published: Help opens the guide and terminal use there, in the browser. Empty: those entries are not shown. |
 | `log_folder` | *(empty)* | Where the launcher writes its logs (File > Open logs folder). |
-| `version` | *(empty)* | Branch and commit, shown in About. The launcher reads them from the tree it runs. |
+| `version` | *(empty)* | Branch and version (`git describe`: the release tag, or how far past it), shown in About. The launcher reads them from the tree it runs. |
 | `fk_service` | `/compute_fk` | move_group's kinematics, asked where the tip is at the draft's taught points. |
 | `joint_names` | `joint_1` .. `joint_6` | The joints a taught point stores, in its order. |
 | `joy_topic` | `/joy` | Where joy_node publishes the pad, for the pad map's live view. |

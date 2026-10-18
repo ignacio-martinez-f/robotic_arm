@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>sim_gazebo</name>
-  <version>0.1.0</version>
+  <version>0.3.2</version>
   <description>
     Gazebo Harmonic simulation layer for the 6-DOF arm: the simulation assembly
     (shared arm_description model + gz_ros2_control hardware + world anchor),

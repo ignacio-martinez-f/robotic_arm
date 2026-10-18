@@ -121,6 +121,22 @@ rm -rf projects/barc/ros2_ws/{build,install,log}
 The three are in `.gitignore`, so a clone never has them. That is the whole
 reason cloning is the supported route.
 
+## License and versions
+
+Copyright 2026 Ignacio Martínez & Sebastián Weith.
+
+- **Software** — source code, scripts, configuration, robot descriptions,
+  firmware and the MATLAB code — under the
+  [Apache License 2.0](LICENSE).
+- **Documentation and 3D models** — the documents of `docs/` and the `*.stl`
+  meshes — under [CC BY 4.0](LICENSES/CC-BY-4.0.txt).
+
+[`NOTICE`](NOTICE) says exactly what falls under each, the exception for the
+commercial motors' geometry inside the meshes, and the third-party code.
+
+BARC's versions are git tags, `vX.Y.Z`; what each one adds, and how the
+number is chosen, is in [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Where to start
 
 With the tree in place, `./scripts/barc/install.sh` installs BARC on the
