@@ -62,7 +62,7 @@ why each peripheral gets its own name in `jog_sources`.
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `profiles_file` | empty → the external tree | See the next section for the whole order. |
+| `profiles_file` | empty → the data folder | See the next section for the whole order. |
 | `state_file` | empty → nothing kept | Where the speed and the jog space are kept between starts of the driver. See "The settings outlive the driver, not the session". |
 | `joy_topic` | `/joy` | |
 | `publish_rate` | 25.0 | Hz the jog is emitted at. |
@@ -85,7 +85,7 @@ which is exactly what `launch_barc.sh` runs when a pad is asked for
 (one command line for all three, `PAD_COMMAND` in `nodes_common.sh`). Two
 arguments: `joy` (default `true`) also starts the
 `joy_node` that feeds this one, and `profiles_file` names a bindings file,
-empty meaning the external tree.
+empty meaning the data folder.
 
 **The `joy_node` belongs to this launch file and to no other.** They come up
 together because one without the other is useless, and because the package to
@@ -242,13 +242,11 @@ applied here, so the shaping is done in one place.
 
 ## Where the profiles file lives
 
-The bindings are runtime data an operator edits, not code, so the file lives
-**beside the repo** rather than inside it — in the external tree
-`projects/barc/scripts/bootstrap.sh` creates:
+The bindings are data an operator edits, not code, so the file lives outside
+the repo, in BARC's data folder:
 
 ```
-<umbrella>/robotic_arm/                                  <- the repo
-<umbrella>/robotic_arm_external/barc/controller_profiles.yaml
+~/.local/share/barc/controller_profiles.yaml
 ```
 
 Three places are tried, in this order:
@@ -256,17 +254,16 @@ Three places are tried, in this order:
 | # | Where | For |
 |---|-------|-----|
 | 1 | the `profiles_file` parameter | a launch file naming one explicitly |
-| 2 | `$ARM_CONTROLLER_PROFILES` | trying a second pad against its own bindings without editing a launch file |
-| 3 | `barc_utils.paths.external_path("barc", "controller_profiles.yaml")` | the file an operator actually edits |
+| 2 | `$BARC_CONTROLLER_PROFILES` | trying a second pad against its own bindings without editing a launch file |
+| 3 | `barc_utils.paths.data_path("controller_profiles.yaml")` | the file an operator actually edits |
 
-The third one is asked of `barc` rather than written out here, which is
-what keeps this node, `route_manager.launch.py` and `tool_manager.launch.py` —
-the three callers that name files in that tree — landing on the same directory
-**on a machine that is not this one**. `external_path` derives it from
-`barc`'s own installed `share/`, counted out in full in `paths.py` because
-counting it in the head is how it was got wrong before. `$ARM_EXTERNAL_ROOT`
-overrides the derivation entirely, for a clone that keeps its tree somewhere
-else. There is no absolute path to anybody's home anywhere in this package.
+The third one is asked of `barc_utils` rather than written out here, which
+is what keeps this node, `route_manager.launch.py` and `tool_manager.launch.py`
+-- the three callers that name files in that folder -- landing on the same
+directory. `data_path` follows the XDG rules (`$XDG_DATA_HOME/barc`, else
+`~/.local/share/barc`), and `$BARC_DATA_DIR` overrides them entirely, for a
+library kept somewhere else. There is no absolute path to anybody's home
+anywhere in this package.
 
 If the file is not there, **it is written**: the defaults compiled into
 `DEFAULT_PROFILES` are dumped to that path on first run. Seeding rather than

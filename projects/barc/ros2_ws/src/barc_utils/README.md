@@ -114,33 +114,37 @@ Not for events: `/link_ok` is republished every watchdog cycle from a VOLATILE
 publisher, and `/ui/event_log` is a stream. Asking TRANSIENT_LOCAL of either
 would make the reader incompatible with its publisher.
 
-## `paths`: where the repo and the external tree are
+## `paths`: where the repo and the data folder are
 
 Taught routes, the tool library, the pad's profiles and the extra worlds are
-**runtime data, not code**, so they live beside the repo instead of inside it —
-the layout `projects/barc/scripts/bootstrap.sh` creates:
+**the operator's data, not code**, so they live outside the repo, in the data
+folder of the desktop:
 
 ```
-<umbrella>/robotic_arm/            <- this repo          repo_root()
-<umbrella>/robotic_arm_external/   <- the external tree  external_root()
-    barc/  arm_control/  test_bench/
+~/.local/share/barc/          <- the data folder   data_root()
+    routes/  tools.yaml  controller_profiles.yaml  worlds/
 ```
 
 ```python
-from barc_utils.paths import external_path, repo_root, resolve
+from barc_utils.paths import data_path, repo_root, resolve
 
-library = resolve(g("library_path").value, "ARM_ROUTES_DIR", "barc", "routes")
-worlds = external_path("barc", "worlds")
+library = resolve(g("library_path").value, "BARC_ROUTES_DIR", "routes")
+worlds = data_path("worlds")
 scripts = os.path.join(repo_root(), "projects", "barc", "scripts")
 ```
 
-**`repo_root()`** is seven directories up from `barc`'s installed `share/`; the
-walk is written out level by level in `paths.py`. **`external_root()`** is:
+**`repo_root()`** is seven directories up from `barc_utils`' installed
+`share/`; the walk is written out level by level in `paths.py`.
+**`data_root()`** is:
 
 | | where it comes from |
 |---|---|
-| 1 | `$ARM_EXTERNAL_ROOT`, whenever it is set. Expanded and made absolute. |
-| 2 | `robotic_arm_external` beside `repo_root()`. |
+| 1 | `$BARC_DATA_DIR`, whenever it is set. Expanded and made absolute. |
+| 2 | `$XDG_DATA_HOME/barc`, when the session sets `XDG_DATA_HOME`. |
+| 3 | `~/.local/share/barc`, the XDG default. |
+
+It does not depend on where the repo was cloned: a moved clone, a second one
+or a fresh installation find the same library.
 
 **`resolve(param, env_var, *parts)`** is the order every node that reads a
 library follows:
@@ -149,34 +153,32 @@ library follows:
 |---|---|
 | 1 | the parameter, when it is not empty — what a launch file passes |
 | 2 | the environment variable, when it is set — a second library tried without editing a launch file |
-| 3 | `external_path(*parts)` — the file an operator actually edits |
+| 3 | `data_path(*parts)` — the file an operator actually edits |
 
 The first two are expanded (`~`) and made absolute.
 
-There is **no check that anything exists**. A missing tree comes back as the
-path the operator should create beside their own repo; answering with a path
-out of somebody else's home instead sends them looking somewhere they have never
-had. What to do with a missing file — seed it, report it, refuse — is the
-caller's decision.
+There is **no check that anything exists**. A missing folder comes back as the
+path to create; what to do with a missing file — seed it, report it, refuse —
+is the caller's decision.
 
-**The count is anchored on `barc`'s own share directory**, never on the
-caller's, so a package sitting at a different depth still gets the same answer.
-A derivation that is one directory short still returns a string; nothing
-raises, and the tree it names does not exist.
+**The repo count is anchored on `barc_utils`' own share directory**, never on
+the caller's, so a package sitting at a different depth still gets the same
+answer. A derivation that is one directory short still returns a string;
+nothing raises, and the folder it names does not exist.
 
-**The workspace has to be sourced.** The derivation asks ament where `barc` is
-installed, with no guard around the lookup: this module was imported out of that
-same install, so the share directory is there. If it somehow is not, the
-environment was never set up, and failing loudly beats returning a path nobody
-can account for.
+**The workspace has to be sourced.** `repo_root()` asks ament where
+`barc_utils` is installed, with no guard around the lookup: this module was
+imported out of that same install, so the share directory is there. If it
+somehow is not, the environment was never set up, and failing loudly beats
+returning a path nobody can account for.
 
 ### Who asks
 
 | caller | what it asks for |
 |--------|------------------|
-| `route_manager` (node and launch) | `barc/routes` — the route library; `library_path`, then `$ARM_ROUTES_DIR` |
-| `tool_manager` (node and launch) | `barc/tools.yaml` — the tool library; `library_file`, then `$ARM_TOOL_LIBRARY` |
-| `gamepad_driver_node.py` | `barc/controller_profiles.yaml` — the pad's bindings; `profiles_file`, then `$ARM_CONTROLLER_PROFILES` |
+| `route_manager` (node and launch) | `barc/routes` — the route library; `library_path`, then `$BARC_ROUTES_DIR` |
+| `tool_manager` (node and launch) | `barc/tools.yaml` — the tool library; `library_file`, then `$BARC_TOOL_LIBRARY` |
+| `gamepad_driver_node.py` | `barc/controller_profiles.yaml` — the pad's bindings; `profiles_file`, then `$BARC_CONTROLLER_PROFILES` |
 | `barc_gazebo/gazebo.launch.py`, `link_manager` (`stack_sim.py`), `projects/barc/scripts/sim_stack.sh` | `barc/worlds` — worlds kept outside the repo |
 | `link_manager` | `repo_root()/projects/barc/scripts` — the scripts it runs |
 

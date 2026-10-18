@@ -34,7 +34,7 @@ ros2 launch barc_gazebo sim_moveit.launch.py rviz:=false \
 The world is its own argument, `world` (default `arm_world.sdf`), appended by
 `gazebo.launch.py` after `gz_args`; `gz_args` does not name it. A bare name
 is looked up in this package's `worlds/` and then in
-`robotic_arm_external/barc/worlds/`, the operator's own worlds out of git,
+`~/.local/share/barc/worlds/`, the operator's own worlds out of git,
 which the launch file creates if it is missing.
 Headless is the usual one: `sim_stack.sh up` runs that second form unless
 asked with `--window`, because the server without a window costs
@@ -158,7 +158,7 @@ hand-started `gz sim`, or a world that embeds the model — gives an arm with no
 geometry at all rather than a degraded one.
 
 The same variable also carries this package's `worlds/` directory and
-`robotic_arm_external/barc/worlds/`, which is why `world` can name the world as
+`~/.local/share/barc/worlds/`, which is why `world` can name the world as
 a bare `arm_world.sdf` instead of a path. Reproduce that route by hand, without
 this launch file, and the bare world name stops resolving too. Exporting the
 variable yourself before launching takes nothing away, though: the launch file

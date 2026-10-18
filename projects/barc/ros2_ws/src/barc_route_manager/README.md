@@ -45,19 +45,19 @@ discard. See "Teaching: a session works on a draft".
 ## Where the library lives
 
 Routes are **runtime data, not code**, so the library lives in the project's
-out-of-git external tree rather than beside the source — the tree
+out-of-git data folder rather than beside the source — the tree
 `projects/barc/scripts/bootstrap.sh` creates next to the repo.
 
 `route_manager.launch.py` fills `library_path` with
-`external_path("barc", "routes")`, and `barc_utils.paths` is the one place
-that decides what that means: `$ARM_EXTERNAL_ROOT` if it is set, otherwise a
+`data_path("routes")`, and `barc_utils.paths` is the one place
+that decides what that means: `$BARC_DATA_DIR` if it is set, otherwise a
 path derived from where this workspace is installed. Nothing here works it out
 for itself: path arithmetic that is one directory off still returns a string, so
 nothing raises and the operator is simply told there are no routes. The
 derivation is explained in `barc`'s README.
 
 Run bare, `ros2 run` with no parameter, the node falls back to
-`$ARM_ROUTES_DIR` and then to the external tree derived by `barc_utils.paths`, the
+`$BARC_ROUTES_DIR` and then to the data folder derived by `barc_utils.paths`, the
 same derivation every node uses (`_resolve_default_path`, through
 `barc_utils.paths.resolve()`).
 
@@ -65,7 +65,7 @@ same derivation every node uses (`_resolve_default_path`, through
 startup and the count goes to the log:
 
 ```
-route_manager ready; library /home/…/robotic_arm_external/barc/routes: 6 route(s)
+route_manager ready; library /home/…/.local/share/barc/routes: 6 route(s)
 ```
 
 Read that line before believing routes are lost. `0 route(s)` against a path

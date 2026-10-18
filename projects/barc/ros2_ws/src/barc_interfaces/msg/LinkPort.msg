@@ -23,7 +23,7 @@ string default_label      # what an empty SetPort.option resolves to, for the
 string help               # the line under the second row, in English, e.g.
                           # "With nothing chosen: arm_world.sdf. Own worlds:
                           # <folder>"
-string folder             # robotic_arm_external/barc/worlds/, which the
+string folder             # ~/.local/share/barc/worlds/, which the
                           # screen opens in the file browser ("Folder...").
                           # Empty except for the simulator: opening a folder is
                           # a desktop matter, the only thing on the panel that

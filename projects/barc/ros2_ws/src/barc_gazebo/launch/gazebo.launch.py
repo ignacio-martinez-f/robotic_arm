@@ -10,7 +10,7 @@ pulls the shared model from barc_description and adds the Gazebo layer.
 The world is its own argument, not the tail of gz_args, so that whoever opens
 the simulator port can pick one without having to rewrite the rest of the
 Gazebo command line. Bare names are looked up in this package's worlds/ and in
-robotic_arm_external/barc/worlds/, the operator's own worlds, outside git.
+~/.local/share/barc/worlds/, the operator's own worlds, outside git.
 
 The simulated clock starts at `initial_sim_time` seconds (default 0, Gazebo's
 own). sim_stack.sh passes the wall time of the moment it opens the port: every
@@ -32,7 +32,7 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
-from barc_utils.paths import external_path
+from barc_utils.paths import data_path
 
 
 def generate_launch_description():
@@ -46,25 +46,25 @@ def generate_launch_description():
     world = LaunchConfiguration("world")
     initial_sim_time = LaunchConfiguration("initial_sim_time")
 
-    # The operator's own worlds live out of git, beside the repo, like the
+    # The operator's own worlds live out of git, in the data folder, like the
     # routes and the tool library. Created here when missing, so the first
     # launch on a fresh clone leaves behind the folder where a world goes
     # instead of a path that points at nothing.
-    external_worlds = external_path("barc", "worlds")
-    os.makedirs(external_worlds, exist_ok=True)
+    data_worlds = data_path("worlds")
+    os.makedirs(data_worlds, exist_ok=True)
 
     # Gazebo resolves package:// (model://) mesh URIs via GZ_SIM_RESOURCE_PATH.
     # The meshes live in barc_description, so point it at that package's share parent.
     # The two worlds/ folders ride on the same variable, so `world` can be a
     # bare file name. This package's goes first: the stock arm_world.sdf is
-    # the one that answers to that name even if a copy sits in the external
+    # the one that answers to that name even if a copy sits in the data
     # folder.
     set_resource_path = SetEnvironmentVariable(
         "GZ_SIM_RESOURCE_PATH",
         os.pathsep.join([
             os.path.dirname(get_package_share_directory("barc_description")),
             os.path.join(get_package_share_directory("barc_gazebo"), "worlds"),
-            external_worlds,
+            data_worlds,
             os.environ.get("GZ_SIM_RESOURCE_PATH", ""),
         ]))
 
@@ -132,10 +132,10 @@ def generate_launch_description():
         # empty.sdf: its lighting is controlled, so model colours keep their
         # saturation and the look does not depend on the installed Gazebo.
         # GZ_SIM_RESOURCE_PATH above already covers this package's share dir
-        # and the external worlds folder.
+        # and the data folder's worlds.
         DeclareLaunchArgument("world", default_value="arm_world.sdf",
                               description="World file: a bare name from barc_gazebo/worlds or "
-                                          "robotic_arm_external/barc/worlds, or a path"),
+                                          "~/.local/share/barc/worlds, or a path"),
         DeclareLaunchArgument("gz_args", default_value=[
                                   "-r -v4 --gui-config ",
                                   PathJoinSubstitution([sim_pkg, "config", "gui.config"])],

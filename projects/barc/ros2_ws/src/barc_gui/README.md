@@ -210,7 +210,7 @@ CONNECTED. When the state returns the panel is repainted with the last one,
 buttons and tooltips included.
 
 **Folder...**, only with the simulator, opens the folder of custom worlds
-(`robotic_arm_external/barc/worlds/`) in the file manager, to copy an `.sdf`
+(`~/.local/share/barc/worlds/`) in the file manager, to copy an `.sdf`
 there and press ↻. It is the only thing in the panel that **does not go through
 the door**: opening a folder is a desktop matter, not an arm one, and the screen
 does it by itself with `QDesktopServices`, on the path `link_manager` publishes

@@ -235,7 +235,7 @@ class RouteManager(Node):
         super().__init__("route_manager")
 
         # Where the route YAML files live. Empty falls through to
-        # ARM_ROUTES_DIR and then the external tree (_resolve_default_path);
+        # BARC_ROUTES_DIR and then the data folder (_resolve_default_path);
         # the launch file passes it, so a job kept elsewhere is one argument.
         self.declare_parameter("library_path", "")
         # The joints a taught point stores, in this order. It is the order of
@@ -325,14 +325,14 @@ class RouteManager(Node):
     # Library location
     # ------------------------------------------------------------------
     def _resolve_default_path(self, param):
-        """The parameter, then ARM_ROUTES_DIR, then the external tree.
+        """The parameter, then BARC_ROUTES_DIR, then the data folder.
 
         The order barc_utils.paths.resolve() gives every library. A wrong answer
         costs more here than an empty list: the first taught waypoint CREATES
         the directory (see _write), so the operator's routes would be saved
         into a tree nobody reads while the node reports none in theirs.
         """
-        return resolve(param, "ARM_ROUTES_DIR", "barc", "routes")
+        return resolve(param, "BARC_ROUTES_DIR", "routes")
 
     def _rescan(self):
         """Load every route in the library. Called on start and on a path change."""

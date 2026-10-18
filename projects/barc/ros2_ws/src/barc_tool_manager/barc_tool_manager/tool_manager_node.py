@@ -112,8 +112,8 @@ class ToolManager(Node):
     def __init__(self):
         super().__init__("tool_manager")
 
-        # The tool library. Empty falls through to ARM_TOOL_LIBRARY and then
-        # the external tree (_resolve_library); the launch file passes it.
+        # The tool library. Empty falls through to BARC_TOOL_LIBRARY and then
+        # the data folder (_resolve_library); the launch file passes it.
         self.declare_parameter("library_file", "")
         # The tool fitted at startup; empty for none. launch_barc.sh fits
         # ar4_gripper, and the restart scripts pass the one /tool_state
@@ -174,14 +174,14 @@ class ToolManager(Node):
     # Library
     # ------------------------------------------------------------------
     def _resolve_library(self, param):
-        """The parameter, then ARM_TOOL_LIBRARY, then the external tree.
+        """The parameter, then BARC_TOOL_LIBRARY, then the data folder.
 
         The order barc_utils.paths.resolve() gives every library. A wrong answer
         costs more here than a missing file: _load_library seeds a starter
         library wherever it finds none, so the node would report a tool set
         from a file nobody edits while the operator's own goes unread.
         """
-        return resolve(param, "ARM_TOOL_LIBRARY", "barc", "tools.yaml")
+        return resolve(param, "BARC_TOOL_LIBRARY", "tools.yaml")
 
     def _load_library(self):
         """Read the library, writing DEFAULT_LIBRARY there if there is none."""

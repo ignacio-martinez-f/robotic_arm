@@ -1,7 +1,7 @@
 """Bring up route_manager.
 
-The library lives in the project's out-of-git external tree: taught routes are
-runtime data, not code, so they sit beside the repo rather than inside it. Where
+The library lives in the project's out-of-git data folder: taught routes are
+the operator's data, not code, so they sit in the data folder rather than in the repo. Where
 that tree is is barc_utils.paths' business -- it is the same answer tool_manager
 and the pad need, and one derivation kept in one place is the only version of it
 that cannot drift. library_path overrides it for a job kept somewhere else.
@@ -11,13 +11,13 @@ from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-from barc_utils.paths import external_path
+from barc_utils.paths import data_path
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
-            "library_path", default_value=external_path("barc", "routes"),
+            "library_path", default_value=data_path("routes"),
             description="Folder holding the route YAML files"),
         Node(
             package="barc_route_manager",

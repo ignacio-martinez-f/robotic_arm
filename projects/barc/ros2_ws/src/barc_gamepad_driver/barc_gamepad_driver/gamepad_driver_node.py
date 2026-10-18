@@ -227,7 +227,7 @@ class GamepadDriver(Node):
         super().__init__("gamepad_driver")
 
         # Where the profiles live. Empty falls through to
-        # ARM_CONTROLLER_PROFILES and then to the external tree, so rearranging
+        # BARC_CONTROLLER_PROFILES and then to the data folder, so rearranging
         # the buttons is editing a file outside git, not the package.
         self.declare_parameter("profiles_file", "")
         # Where the speed and the jog space are kept, so a driver switched off
@@ -364,15 +364,14 @@ class GamepadDriver(Node):
     # Profiles
     # ------------------------------------------------------------------
     def _resolve_profiles(self, param):
-        """The parameter, then ARM_CONTROLLER_PROFILES, then the external tree.
+        """The parameter, then BARC_CONTROLLER_PROFILES, then the data folder.
 
         The order barc_utils.paths.resolve() gives every library, which is what keeps
         this node and the launch files naming the same directory. The variable
         lets a second pad be tried against its own bindings without editing a
         launch file.
         """
-        return resolve(param, "ARM_CONTROLLER_PROFILES",
-                       "barc", "controller_profiles.yaml")
+        return resolve(param, "BARC_CONTROLLER_PROFILES", "controller_profiles.yaml")
 
     def _load_profiles(self):
         """Read the profiles, writing a starter file if there is none.

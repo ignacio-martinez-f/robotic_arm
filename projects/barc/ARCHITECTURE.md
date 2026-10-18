@@ -201,7 +201,7 @@ build nothing that runs on its own, which is why they are not in the table —
 and why counting packages and expecting processes is the first way to get
 lost here. Three of them are shared code and vocabulary — `barc`, which holds
 what every node has to do identically (the heartbeat, the event log line, the
-latched QoS, where the repo and the out-of-git external tree are, the
+latched QoS, where the repo and the out-of-git data folder are, the
 rotation convention), `barc_interfaces`, the message vocabulary the rest is
 written in, and `arm_interfaces`, the four messages the arm's firmware
 speaks, kept apart so that the firmware does not have to be rebuilt with

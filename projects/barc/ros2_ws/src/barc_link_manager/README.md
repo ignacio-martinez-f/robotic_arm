@@ -427,7 +427,7 @@ for it, and a machine that holds another address would wait for a session
 that goes somewhere else.
 
 **SIM's option is the world**: every `*.sdf` in
-`robotic_arm_external/barc/worlds/` (the folder is created if missing and
+`~/.local/share/barc/worlds/` (the folder is created if missing and
 published in `folder`), and always `arm_world.sdf`, copied back from
 `barc_gazebo`'s share if somebody deleted it. The list is re-read on
 `~/rescan`, on entering `NO_PORT` and every `rescan_period` s while there;
@@ -504,7 +504,7 @@ reported on change, latched (see `system_watchdog`'s README).
 | `link_up_timeout` | 30.0 | s for `/link_ok` to turn true once the stack is ready and the watchdog is heard; past it the attempt failed |
 | `check_rate` | 5.0 | Hz |
 | `rescan_period` | 5.0 | s, while in `NO_PORT` |
-| `worlds_folder` | `robotic_arm_external/barc/worlds` | via `barc_utils.paths.external_path` |
+| `worlds_folder` | `~/.local/share/barc/worlds` | via `barc_utils.paths.data_path` |
 | `arm_network` | `ARM_NETWORK` in `projects/barc/config/link.env` (`ArmNet`) | the network the arm opens; WiFi can be opened only on it |
 | `sim_stack_cmd`, `arm_stack_cmd`, `restart_clock_cmd` | `projects/barc/scripts/...` | the scripts it calls |
 

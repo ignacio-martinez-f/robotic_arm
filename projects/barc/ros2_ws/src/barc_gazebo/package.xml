@@ -15,7 +15,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <exec_depend>barc_description</exec_depend>
-  <!-- gazebo.launch.py imports barc_utils.paths to find robotic_arm_external/barc/worlds/. -->
+  <!-- gazebo.launch.py imports barc_utils.paths to find ~/.local/share/barc/worlds/. -->
   <exec_depend>barc_utils</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>

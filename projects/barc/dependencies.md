@@ -27,7 +27,7 @@ that need `sudo`), asks once, and then does exactly those steps, in this
 order, with these commands. Run again, it finds everything done and only
 rebuilds (about 10 s). A copied tree's `build/` and a `--merge-install`
 layout (section 4) are detected and rebuilt from scratch. It ends with the
-external tree (section 5) and the desktop icon (section 6).
+data folder (section 5) and the desktop icon (section 6).
 
 **Which machines.** What decides it is whether ROS 2 Jazzy exists as binary
 packages, and packages.ros.org builds Jazzy for one base only: Ubuntu 24.04
@@ -151,7 +151,7 @@ Bluetooth, so the pad dies silently the first time it sleeps.
 
 ## 4. Workspace
 
-Any parent directory works: BARC's external tree is created next to the clone.
+Any parent directory works: BARC's data folder is created next to the clone.
 
 ```bash
 mkdir -p ~/arm && cd ~/arm
@@ -176,11 +176,11 @@ colcon test && colcon test-result --verbose
   satisfied".
 - The `source` is not optional in a fresh shell: without it every package fails
   with `Could not find a package configuration file provided by "ament_cmake"`.
-- **Not `--merge-install`.** `barc_utils.paths` derives the repo and the external tree
+- **Not `--merge-install`.** `barc_utils.paths` derives the repo and the data folder
   by counting up from `barc`'s installed `share/` in the default isolated
   layout; a merged install puts it one level shallower, and the derived paths
   come out one directory off without anything raising. Build isolated, or set
-  `ARM_EXTERNAL_ROOT` (section 5).
+  `BARC_DATA_DIR` (section 5).
 - The Python packages may print `UserWarning: Unbuilt egg for pytest-repeat`
   while building; it is harmless.
 - A tree copied by hand (`scp -r`, a USB stick) rather than cloned carries
@@ -188,19 +188,17 @@ colcon test && colcon test-result --verbose
   from: delete the three in `projects/barc/ros2_ws` before building. A clone
   never has them.
 
-## 5. External tree
+## 5. Data folder
 
-Routes, the tool library, the pendant profiles and the extra worlds live
-outside git, in `robotic_arm_external/barc/` next to the clone:
+Routes, the tool library, the pendant profiles and the extra worlds are the
+operator's data, outside git, in the data folder of the desktop:
 
 ```
-<umbrella>/robotic_arm/            <- this repo
-<umbrella>/robotic_arm_external/   <- runtime data, not versioned
-    barc/
-        routes/                    taught routes, one YAML each  (route_manager)
-        tools.yaml                 the tool library              (tool_manager)
-        controller_profiles.yaml   the pendant's bindings        (gamepad_driver)
-        worlds/                    extra Gazebo worlds           (link_manager)
+~/.local/share/barc/               ($XDG_DATA_HOME/barc when it is set)
+    routes/                        taught routes, one YAML each  (route_manager)
+    tools.yaml                     the tool library              (tool_manager)
+    controller_profiles.yaml       the pendant's bindings        (gamepad_driver)
+    worlds/                        extra Gazebo worlds           (link_manager)
 ```
 
 ```bash
@@ -208,17 +206,22 @@ cd ~/arm/robotic_arm
 ./projects/barc/scripts/bootstrap.sh
 ```
 
-It creates `../robotic_arm_external/barc/` and reports whether the micro-ROS
-agent workspace exists (section 7). A tree made for the first time also gets
-the examples of `projects/barc/config/examples/` (one route, `ejemplo_rutas`, that
-plays in the simulator); they are copied only into a `routes/` that does not
-exist yet, so nothing of the user's is ever overwritten. It is optional: the nodes fill the tree on
-first use — `tools.yaml`, `controller_profiles.yaml` and `worlds/` when their
-node starts, `routes/<name>.yaml` when a point is taught. An empty route
-catalogue on a machine that has routes means the nodes are looking somewhere
-else: `route_manager` logs the folder it scanned at startup. To keep the tree
-elsewhere, set `ARM_EXTERNAL_ROOT` to the directory that CONTAINS `barc/` in
-the shell that runs the launcher (see `projects/barc/config/paths.env`).
+It creates the folder and reports whether the micro-ROS agent workspace
+exists (section 7). A folder made for the first time also gets the examples
+of `projects/barc/config/examples/` (one route, `ejemplo_rutas`, that plays
+in the simulator); they are copied only into a `routes/` that does not exist
+yet, so nothing of the operator's is ever overwritten. A machine that ran a
+version before 0.3.3 kept this data beside the repo, in
+`robotic_arm_external/barc/`: the first run copies it from there and leaves
+the old folder as it was.
+
+It is optional: the nodes fill the folder on first use — `tools.yaml`,
+`controller_profiles.yaml` and `worlds/` when their node starts,
+`routes/<name>.yaml` when a point is taught. An empty route catalogue on a
+machine that has routes means the nodes are looking somewhere else:
+`route_manager` logs the folder it scanned at startup. To keep the data
+elsewhere, set `BARC_DATA_DIR` to that folder in the shell that runs the
+launcher (see `projects/barc/config/paths.env`).
 
 ## 6. Launcher
 

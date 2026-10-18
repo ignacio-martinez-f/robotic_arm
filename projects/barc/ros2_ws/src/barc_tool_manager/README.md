@@ -43,21 +43,21 @@ fitted — if you had none, you still have none afterwards.
 ## Where the library lives
 
 `tools.yaml` is configuration of a particular arm, not code, so it sits beside
-the routes in the project's out-of-git external tree — the one
+the routes in the project's out-of-git data folder — the one
 `projects/barc/scripts/bootstrap.sh` creates next to the repo. `tool_manager.launch.py` fills
-`library_file` with `external_path("barc", "tools.yaml")`, which is the
+`library_file` with `data_path("tools.yaml")`, which is the
 same answer `route_manager` gets for its routes and for the same reason: one
 derivation, in `barc_utils.paths`, so the two cannot drift apart.
 
-Run bare, the node falls back to `$ARM_TOOL_LIBRARY` and then to the external
-tree derived by `barc_utils.paths`, the same derivation every node uses
+Run bare, the node falls back to `$BARC_TOOL_LIBRARY` and then to the data
+folder `barc_utils.paths` gives, the same answer every node gets
 (`_resolve_library`, through `barc_utils.paths.resolve()`).
 
 A **starter library is written on first run** if the file is not there, parent
 directories included, and the log says where it went:
 
 ```
-wrote a starter tool library at /home/…/robotic_arm_external/barc/tools.yaml
+wrote a starter tool library at /home/…/.local/share/barc/tools.yaml
 ```
 
 Seeding it rather than starting empty means the node is usable on a machine

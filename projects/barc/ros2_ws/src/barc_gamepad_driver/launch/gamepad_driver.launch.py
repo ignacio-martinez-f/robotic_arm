@@ -26,7 +26,7 @@ def generate_launch_description():
                               description="also launch joy_node"),
         DeclareLaunchArgument("profiles_file", default_value="",
                               description="pad profiles file; empty: "
-                                          "ARM_CONTROLLER_PROFILES, then the external tree"),
+                                          "BARC_CONTROLLER_PROFILES, then the data folder"),
         DeclareLaunchArgument("state_file", default_value="",
                               description="where the speed and the jog space are "
                                           "kept between starts; empty: not kept"),

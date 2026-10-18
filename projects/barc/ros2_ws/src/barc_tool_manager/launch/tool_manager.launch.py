@@ -1,6 +1,6 @@
 """Bring up tool_manager.
 
-The library lives beside the routes, in the project's out-of-git external tree:
+The library lives beside the routes, in the project's out-of-git data folder:
 both are configuration of a particular arm rather than code. Where that tree is
 is barc_utils.paths' business, the same answer route_manager gets. A starter
 file is written on first run, so the node is usable before anyone has authored
@@ -17,13 +17,13 @@ from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-from barc_utils.paths import external_path
+from barc_utils.paths import data_path
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("library_file",
-                              default_value=external_path("barc", "tools.yaml"),
+                              default_value=data_path("tools.yaml"),
                               description="YAML describing the available tools"),
         DeclareLaunchArgument("fitted_tool", default_value="",
                               description="Tool fitted at startup; empty for none"),

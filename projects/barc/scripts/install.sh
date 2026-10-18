@@ -105,7 +105,7 @@ apt_sources() {   # every apt source line or deb822 stanza, flattened
         /etc/apt/sources.list.d/*.sources 2>/dev/null || true
 }
 
-[ "$(id -u)" != 0 ] || die "run it as your user, not as root: it asks for sudo itself where it needs it, and the build, the external tree and the icon belong to you."
+[ "$(id -u)" != 0 ] || die "run it as your user, not as root: it asks for sudo itself where it needs it, and the build, the data folder and the icon belong to you."
 
 say "BARC installation"
 say "  repo: $REPO_ROOT"
@@ -284,7 +284,7 @@ fi
 
 # A tree copied by hand carries the build of the machine it came from, with
 # its absolute paths; a merged install puts barc's share/ one level up, and
-# barc_utils.paths derives the external tree one directory off (dependencies.md
+# barc_utils.paths derives the repo one directory off (dependencies.md
 # section 4). Both build without error and run wrong, so both are cleaned.
 if [ -d "$WS/build" ]; then
     foreign=$(grep -h '^CMAKE_CACHEFILE_DIR' "$WS"/build/*/CMakeCache.txt 2>/dev/null \
@@ -302,12 +302,13 @@ fi
 PLAN+=("[sudo] rosdep install: what the workspace's package.xml files declare (only if anything is missing)")
 PLAN+=("       colcon build --symlink-install (about 2 minutes the first time)")
 [ "$WITH_TEST" = 1 ] && PLAN+=("       colcon test")
-if [ -d "$(dirname "$REPO_ROOT")/robotic_arm_external/barc" ]; then
-    ok "external tree $(dirname "$REPO_ROOT")/robotic_arm_external/barc"
+DATA_DIR="${BARC_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/barc}"
+if [ -d "$DATA_DIR" ]; then
+    ok "data folder $DATA_DIR"
 else
-    todo "external tree (routes, tools, pad profiles)"
+    todo "data folder $DATA_DIR (routes, tools, pad profiles)"
 fi
-PLAN+=("       external tree: create what is missing, with the examples; nothing of yours is overwritten")
+PLAN+=("       data folder: create what is missing, with the examples; nothing of yours is overwritten")
 [ "$WITH_LAUNCHER" = 1 ] && PLAN+=("       desktop icon (install_launcher.sh)")
 
 if [ "$WITH_ARM" = 1 ]; then
@@ -424,7 +425,7 @@ fi
 ok "built"
 
 # ======================================================================
-# 5. External tree, examples, icon
+# 5. Data folder, examples, icon
 # ======================================================================
 say
 say "5. Your files and the icon"

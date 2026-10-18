@@ -11,7 +11,7 @@ arm_controller (FollowJointTrajectory) and the arm moves in physics.
         gz_args:="-s -r -v1" world:=my_world.sdf                    # another world
 
 `world` is handed down to gazebo.launch.py, which appends it to gz_args and
-looks bare names up in barc_gazebo/worlds and robotic_arm_external/barc/worlds.
+looks bare names up in barc_gazebo/worlds and ~/.local/share/barc/worlds.
 `initial_sim_time` (default 0) goes down the same way: the second the
 simulated clock starts at, which sim_stack.sh sets to the wall time so that
 each new Gazebo stamps later than the last.
@@ -79,7 +79,7 @@ def generate_launch_description():
         # its default is the one that wins. The same goes for world.
         DeclareLaunchArgument("world", default_value="arm_world.sdf",
                               description="World file: a bare name from barc_gazebo/worlds or "
-                                          "robotic_arm_external/barc/worlds, or a path"),
+                                          "~/.local/share/barc/worlds, or a path"),
         DeclareLaunchArgument("gz_args", default_value=[
                                   "-r -v4 --gui-config ",
                                   PathJoinSubstitution([FindPackageShare("barc_gazebo"),

@@ -211,7 +211,7 @@ path is this machine's, not the next one's.
 | `--no-tool` | Do not start `tool_manager`. |
 | `--status` | Only report what is running and the link, then exit. |
 | `--help`, `-h` | Usage. |
-| `ARM_LANG=es\|en` | Language the interface opens in. Default `es`; also changeable from its menu. |
+| `BARC_LANG=es\|en` | Language the interface opens in. Default `es`; also changeable from its menu. |
 
 `--none` is not a degraded mode. The whole system runs with no peripheral at
 all, and that is the consequence of `input_router` being a door rather than a
@@ -371,21 +371,18 @@ kill, with its PID, instead of hiding it.
 ## What lives outside the repo
 
 Taught routes, the tool library, the pad's profiles and the extra worlds are
-runtime data, not code, so they live *beside* the repo rather than in it, under
-`robotic_arm_external/barc/`: `routes/` for `route_manager`, `tools.yaml`
-for `tool_manager`, `controller_profiles.yaml` for `gamepad_driver`, `worlds/`
-for `link_manager`. The layout is drawn in full, once, in
-[`dependencies.md`](dependencies.md#5-external-tree).
+the operator's data, not code, so they live outside the repo, in
+`~/.local/share/barc/` (the XDG data folder): `routes/` for `route_manager`,
+`tools.yaml` for `tool_manager`, `controller_profiles.yaml` for
+`gamepad_driver`, `worlds/` for `link_manager`. The layout is drawn in full,
+once, in [`dependencies.md`](dependencies.md#5-data-folder).
 
-`projects/barc/scripts/bootstrap.sh` lays that tree out, and it is a convenience rather
-than a prerequisite: every consumer creates what it needs the first time it
-writes. All of them find it through one shared function,
-`barc_utils.paths.external_path()`, which honours `ARM_EXTERNAL_ROOT` when it is
-set and otherwise derives the location from `barc`'s own installed
-`share/`. A clone that keeps that tree somewhere else says so with that
-variable, and
-[`../../projects/barc/config/paths.env`](../../projects/barc/config/paths.env) is where
-this machine writes it down.
+`scripts/bootstrap.sh` creates it with the examples (and copies the data of a
+clone from before 0.3.3, which kept it beside the repo), and it is a
+convenience rather than a prerequisite: every consumer creates what it needs
+the first time it writes. All of them find it through one shared function,
+`barc_utils.paths.data_path()`, which honours `BARC_DATA_DIR` when it is set.
+[`config/paths.env`](config/paths.env) is where this machine writes that down.
 
 ## What it costs to run
 
@@ -429,5 +426,5 @@ when it opens or closes the port (`projects/barc/scripts/restart_clock_nodes.sh`
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | The node graph and the channels between the nodes. |
 | [`../../projects/barc/scripts/README.md`](../../projects/barc/scripts/README.md) | What each script does, and when to reach for which. |
 | [`../../projects/barc/config/link.env`](../../projects/barc/config/link.env) | How the real arm is reached: the serial chips the USB port knows, the agent's UDP port and address, and the network the arm opens. Facts of the hardware and the firmware, read by `arm_stack.sh` and `link_manager`. |
-| [`../../projects/barc/config/paths.env`](../../projects/barc/config/paths.env) | The little this machine has to say for itself: where the external tree is (`ARM_EXTERNAL_ROOT`) and which language the interface opens in (`ARM_LANG`). Nothing sources it — the nodes read the environment, so those lines belong in the shell that runs the launcher. |
+| [`../../projects/barc/config/paths.env`](../../projects/barc/config/paths.env) | The little this machine has to say for itself: where the data folder is (`BARC_DATA_DIR`) and which language the interface opens in (`BARC_LANG`). Nothing sources it — the nodes read the environment, so those lines belong in the shell that runs the launcher. |
 | each package's own `README.md` | Why that package is the way it is. `barc_interfaces` is the one to read first: it is the vocabulary everything else is written in. |

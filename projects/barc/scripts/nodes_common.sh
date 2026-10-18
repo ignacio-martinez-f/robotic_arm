@@ -324,7 +324,7 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # over as parameters: "Restart the layer" in the alarms dialog, the close
     # dialog, and the Extras menu's Gazebo window and pad. Without one, its
     # control is not offered: an installation that has not said how it stops
-    # must not be guessed. The language comes from the environment (ARM_LANG),
+    # must not be guessed. The language comes from the environment (BARC_LANG),
     # not from a hidden settings file; it can be switched live from the menu,
     # and this only decides which one it opens in.
     local dir=$1
@@ -342,7 +342,7 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     [ -n "$version" ] && version="$version $(git -C "$root" describe --tags --match "v[0-9]*" --always --dirty 2>/dev/null)"
     GUI_COMMAND=(ros2 run barc_gui barc_gui --ros-args
         -p restart_command:="$dir/restart_app.sh"
-        -p language:="${ARM_LANG:-es}"
+        -p language:="${BARC_LANG:-es}"
         -p stop_command:="$dir/stop.sh"
         -p gazebo_gui_command:="$dir/gazebo_gui.sh"
         -p gamepad_command:="$dir/gamepad.sh"

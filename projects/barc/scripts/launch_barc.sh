@@ -133,7 +133,7 @@ usage() {   # usage   -> prints the options
     echo "something, bring it down first:  $SCRIPT_DIR/stop.sh"
     echo "Ctrl+C in the launcher's terminal, or closing it, brings it all down too."
     echo ""
-    echo "ARM_LANG=es|en   language the interface opens in (es by default)"
+    echo "BARC_LANG=es|en   language the interface opens in (es by default)"
 }
 
 while [ $# -gt 0 ]; do
@@ -461,7 +461,7 @@ if [ -n "$WANT_GUI" ]; then
     start_and_count barc_translator "translator" 2 -- ros2 run barc_translator barc_translator
 
     # The interface's buttons run the scripts of this folder, handed over as
-    # parameters; the language comes from ARM_LANG (gui_command,
+    # parameters; the language comes from BARC_LANG (gui_command,
     # nodes_common.sh). To its own log: sharing the nodes' log, its lines
     # would bury everyone else's.
     gui_command "$SCRIPT_DIR"

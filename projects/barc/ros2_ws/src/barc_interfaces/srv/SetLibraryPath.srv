@@ -1,6 +1,6 @@
 # Point route_manager at a different route library.
 #
-# The default lives in the project's out-of-git external tree, since taught
+# The default lives in the project's out-of-git data folder, since taught
 # routes are runtime data rather than code. This service exists so the GUI can
 # offer a folder chooser later: different jobs, a library on a USB stick, or a
 # copy kept aside for a particular experiment.

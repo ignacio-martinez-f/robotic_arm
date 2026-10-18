@@ -50,7 +50,7 @@ WHAT IT OWNS
   simulator.
 
   The worlds. The option of this port is the world. The list is every *.sdf in
-  robotic_arm_external/barc/worlds/, a folder this module creates if it is
+  ~/.local/share/barc/worlds/, a folder this module creates if it is
   missing and publishes in `folder` so the GUI can open it. The default
   world, arm_world.sdf, is ALWAYS offered: if it is not in the folder it is
   copied back from barc_gazebo's share before listing, so deleting it by hand
@@ -70,7 +70,7 @@ import shutil
 
 from ament_index_python.packages import get_package_share_directory
 
-from barc_utils.paths import external_path
+from barc_utils.paths import data_path
 from barc_interfaces.msg import LinkOption, LinkPort, LinkState
 
 from barc_link_manager import processes
@@ -101,7 +101,7 @@ class StackSim:
         node.declare_parameter("link_grace_sim", 5.0)
         # Outside the repo, so worlds made or downloaded by the operator are
         # never versioned and survive a fresh clone.
-        node.declare_parameter("worlds_folder", external_path("barc", "worlds"))
+        node.declare_parameter("worlds_folder", data_path("worlds"))
         # A parameter so a test or another install can point at its own copy;
         # by default, the script next to the others in projects/barc/scripts.
         node.declare_parameter(
