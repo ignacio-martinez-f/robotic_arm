@@ -69,7 +69,6 @@
 
 #include <QObject>
 #include <QString>
-#include <QStringList>
 
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
@@ -91,7 +90,6 @@
 #include <barc_interfaces/msg/teach_state.hpp>
 #include <barc_interfaces/msg/tool_library.hpp>
 #include <barc_interfaces/msg/tool_state.hpp>
-#include <barc_interfaces/srv/edit_tool.hpp>
 #include <barc_interfaces/srv/load_route.hpp>
 #include <barc_interfaces/srv/translate.hpp>
 #include <barc_interfaces/srv/trigger_action.hpp>
@@ -144,16 +142,6 @@ public:
    * time the system said something new.
    */
   QString text(const QString & original);
-
-  /// Ask tool_manager whether a tool sheet is right. Called from the Qt thread.
-  /**
-   * Straight to tool_manager (EditTool OP_VALIDATE), not through the door:
-   * checking a sheet changes nothing. Returns a ticket; the answer comes as
-   * `toolValidated` with it. Only the last one asked is sent: an editor asks
-   * as the operator types, and only the newest text matters.
-   */
-  qulonglong validateTool(const QString & name, const QString & previous,
-    const QString & text);
 
   /// The language foreign text is translated into from now on.
   void setLanguage(Language language);
@@ -251,8 +239,6 @@ signals:
   void toolChanged(barc_interfaces::msg::ToolState::ConstSharedPtr tool);
   /// /tool_library: every sheet of the library, and the arm's ports. Latched.
   void toolLibraryChanged(barc_interfaces::msg::ToolLibrary::ConstSharedPtr library);
-  /// The answer to `validateTool`: whether the sheet is right and, if not, why.
-  void toolValidated(qulonglong ticket, bool valid, QStringList errors);
   /// The pad pressing one of the interface's own buttons: `point_save`,
   /// `point_prev`, `point_next`, `point_go` (gamepad_driver's GUI_ACTIONS).
   void padRequest(QString what);
@@ -292,16 +278,6 @@ private:
   rclcpp::Subscription<barc_interfaces::msg::TeachState>::SharedPtr sub_teach_;
   rclcpp::Subscription<barc_interfaces::msg::ToolState>::SharedPtr sub_tool_;
   rclcpp::Subscription<barc_interfaces::msg::ToolLibrary>::SharedPtr sub_tool_library_;
-  rclcpp::Client<barc_interfaces::srv::EditTool>::SharedPtr cli_edit_tool_;
-  /// Sends the check asked last, if there is one (validateTool).
-  void drainValidation();
-  // Written from the Qt thread, sent from the ROS one.
-  std::mutex validate_mutex_;
-  bool validate_pending_ {false};
-  qulonglong validate_ticket_ {0};
-  QString validate_name_;
-  QString validate_previous_;
-  QString validate_text_;
   /// Asks move_group where the tip is for the draft's taught points, and
   /// emits what is known (teachLocated).
   void locateTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach);

@@ -17,7 +17,7 @@ page is how the node behind it works.
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/tool_state` | `barc_interfaces/ToolState` | **Latched**, on every change and every 2 s: the fitted tool, its mount, the payload left, each channel's value in its unit, the actions and what the tool key would do now. |
-| `/tool_library` | `barc_interfaces/ToolLibrary` | **Latched**, on every change of the library: each sheet with its text and its errors, the arm's ports, and the templates the editor offers. |
+| `/tool_library` | `barc_interfaces/ToolLibrary` | **Latched**, on every change of the library: each sheet with its text and its errors, and the arm's ports. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | Every action's outcome and every refusal, once. |
 | `/tf_static` `end_efector -> tcp` | `tf2_msgs/TFMessage` | **Latched.** Sent at startup and on every change of tool. See below. |
 
@@ -31,7 +31,7 @@ page is how the node behind it works.
 |---------|------|---------|
 | `~/command` | `barc_interfaces/ToolCommand` | Run an action of the fitted tool, or set one channel by hand. |
 | `~/set_tool` | `barc_interfaces/SetTool` | Fit a tool, or remove the one fitted. |
-| `~/edit_tool` | `barc_interfaces/EditTool` | Check a sheet (`OP_VALIDATE`, asked straight by the editor), save or delete one, or add the outputs as they are as an action of the fitted tool. |
+| `~/edit_tool` | `barc_interfaces/EditTool` | Check a sheet (`OP_VALIDATE`), save or delete one, or add the outputs as they are as an action of the fitted tool. |
 
 Everything that CHANGES something comes through the door (`input_router`):
 `tool`, `tool_set`, `set_tool`, `tool_save`, `tool_delete`,
@@ -219,7 +219,8 @@ is when the answer is actually true.
 
 ## If you are extending this
 
-**To add a tool**: write its sheet, or duplicate one in the Tool tab. No code.
+**To add a tool**: write its sheet in the library's folder (the Tool tab's
+**Folder…** opens it), or copy one there and change it. No code.
 
 **To add an action**: a line in the sheet's `actions`, or move the controls and
 *Save as action…*.

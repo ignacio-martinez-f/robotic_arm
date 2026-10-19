@@ -396,9 +396,9 @@ returns seven lines: one `create_publisher` per topic, `link_manager`'s
 subscription to `/tool_state`, and `barc_gui`'s two in `bridge.cpp`.
 
 The Tool tab of `barc_gui` (`tool_tab.cpp`) paints `/tool_state` and
-`/tool_library`, both latched, and asks through the door for every change; its
-sheet editor asks `tool_manager`'s `edit_tool` to CHECK a sheet straight, since
-checking changes nothing. Its place in the bar was reserved before it existed:
+`/tool_library`, both latched, and asks through the door for every change.
+The sheets themselves are written in their folder, which the tab opens;
+`tool_manager` reads it again by itself. Its place in the bar was reserved before it existed:
 a tab that arrives late shifts every other one out from under an operator who
 had already learnt where they were. Reading both from the command line works:
 

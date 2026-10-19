@@ -1137,9 +1137,19 @@ the page is written for a particular tool: it is built from the fitted tool's
 SHEET (`/tool_state`), so a new tool brings its menu with it. How a sheet is
 written is in [`projects/barc/config/tools/README.md`](../../../config/tools/README.md).
 
+From the top: the library, the tool fitted, and what it has and does.
+
+- **Library**: the Routes tab's row — *Tool:*, a drop-down of the sheets (the
+  fitted one marked, the wrong ones in red) and **Folder…**, which opens the
+  folder of the sheets. Writing, copying and deleting a tool is done there, on
+  its file, with the README beside them; `tool_manager` reads the folder again
+  by itself and the drop-down follows. Under it, the chosen sheet's
+  description and mass, or its errors. **Mount** asks first, saying how the
+  TCP and the payload change — every taught cartesian point is the TCP's —,
+  and **Remove** too: the TCP goes back to the flange.
 - **Fitted tool**: name, description, TCP, centre of mass, supply, mass and the
   payload left; the last action and, if it failed, why; whether the driver is
-  simulated. **Remove** asks first: the TCP goes back to the flange.
+  simulated.
 - **Outputs**: each one a control in its PHYSICAL unit. A servo or a PWM is a
   slider and a number — the slider writes the number while it moves and sends
   one order when it is let go, **Go** sends the number —, a digital one a
@@ -1150,16 +1160,6 @@ written is in [`projects/barc/config/tools/README.md`](../../../config/tools/REA
 - **Actions**: one button per action of the sheet, what the pad's tool key
   would do now, and **Save as action…**, which names the outputs as they are
   and adds them to the sheet: positions are made by moving the controls.
-- **Library**: every sheet, the fitted one in bold, the wrong ones in red with
-  their errors under the list. **Mount** asks first, saying how the TCP and
-  the payload change: every taught cartesian point is the TCP's. **New**,
-  **Duplicate**, **Edit** (or a double click) open the editor; **Delete** asks
-  first, and the fitted sheet cannot be deleted.
-- **The editor** is the sheet's text with its comments, a name, and the model
-  blocks to insert (a whole sheet, each kind of output and input, a stream, an
-  action). It is CHECKED BY tool_manager a moment after the typing stops —
-  `Bridge::validateTool`, straight to `edit_tool`, the newest text only — so
-  the editor and the library cannot disagree; only a right sheet can be saved.
 
 Working the tool by hand is refused while a route runs or the stop is latched,
 and changing it while the arm moves: the controls are greyed then, and the door

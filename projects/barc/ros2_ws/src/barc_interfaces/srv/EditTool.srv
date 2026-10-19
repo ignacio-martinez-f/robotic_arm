@@ -1,8 +1,8 @@
 # Check, save or delete a sheet of the tool library. Served by tool_manager.
 #
-# OP_VALIDATE changes nothing: the editor asks it as the operator types, and
-# asks tool_manager directly. The others change the library and come through
-# the door (input_router): tool_save, tool_delete, tool_save_action.
+# OP_VALIDATE changes nothing and may be asked of tool_manager directly. The
+# others change the library and come through the door (input_router):
+# tool_save, tool_delete, tool_save_action.
 
 uint8 OP_VALIDATE=0
 uint8 OP_SAVE=1          # write `text` as the sheet `name`

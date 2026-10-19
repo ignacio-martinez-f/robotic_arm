@@ -626,7 +626,8 @@ def migrate_legacy(spec, supply=5.0):
 # Templates for the editor
 # ----------------------------------------------------------------------
 # Each one is a block to paste: the whole sheet of a new tool, or one entry of
-# a block, indented as it goes under its block's line.
+# a block, indented as it goes under its block's line. The tests keep them
+# right, so they can be trusted as a starting point.
 TEMPLATES = {
     "tool": """\
 # A tool of BARC. Blocks: info, mount, outputs, inputs, streams, actions.

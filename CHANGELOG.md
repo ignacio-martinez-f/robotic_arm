@@ -33,8 +33,8 @@ and `setup.py` carry the same number.
   the simulated driver; `on_estop` per output.
 - **The Tool tab**: the fitted tool (mount, payload left, status), a control
   per output in its unit, a reading per input, a button per action, *Save as
-  action…*, and the library with *Mount* and *Remove* that ask first, and a
-  sheet editor checked by `tool_manager` as you type.
+  action…*; on top, the library as a drop-down with **Folder…** to open the
+  sheets, and *Mount* and *Remove* that ask first.
 - The door: `tool_set`, `tool_save`, `tool_delete`, `tool_save_action`; the
   tool is not worked while a route runs nor changed while the arm moves.
 

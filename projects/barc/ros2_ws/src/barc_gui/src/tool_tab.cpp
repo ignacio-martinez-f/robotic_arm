@@ -2,31 +2,26 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <string>
 
 #include <QCheckBox>
+#include <QDesktopServices>
 #include <QColor>
-#include <QComboBox>
-#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFont>
-#include <QFontDatabase>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMessageBox>
-#include <QPlainTextEdit>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSlider>
-#include <QTimer>
+#include <QStringList>
+#include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "barc_gui/texts.hpp"
@@ -69,191 +64,7 @@ bool confirm(QWidget * parent, const QString & title, const QString & text,
   return box.clickedButton() == go;
 }
 
-QString nameAvailable(const barc_interfaces::msg::ToolLibrary * library, const QString & base)
-{
-  QString name = base;
-  int n = 2;
-  auto taken = [library](const QString & candidate) {
-      if (library == nullptr) {return false;}
-      for (const auto & e : library->tools) {
-        if (QString::fromStdString(e.name) == candidate) {return true;}
-      }
-      return false;
-    };
-  while (taken(name)) {
-    name = QStringLiteral("%1_%2").arg(base).arg(n++);
-  }
-  return name;
-}
-
-/// How a template of tool_manager is offered in the editor's list. A name
-/// this window does not know is offered as it comes.
-QString templateLabel(const std::string & name)
-{
-  static const std::map<std::string, const char *> kLabels = {
-    {"tool", "tool_tpl_tool"},
-    {"output_servo", "tool_tpl_output_servo"},
-    {"output_pwm", "tool_tpl_output_pwm"},
-    {"output_digital", "tool_tpl_output_digital"},
-    {"input_digital", "tool_tpl_input_digital"},
-    {"input_pwm_in", "tool_tpl_input_pwm_in"},
-    {"input_frequency", "tool_tpl_input_frequency"},
-    {"stream", "tool_tpl_stream"},
-    {"action", "tool_tpl_action"},
-  };
-  const auto it = kLabels.find(name);
-  return it == kLabels.end() ? QString::fromStdString(name) : T(it->second);
-}
-
 }  // namespace
-
-// ================================================================ ToolEditor
-ToolEditor::ToolEditor(
-  Bridge * bridge, Library::ConstSharedPtr library, const QString & previous,
-  const QString & name, const QString & text, QWidget * parent)
-: QDialog(parent), bridge_(bridge), library_(library), previous_(previous)
-{
-  setWindowTitle(previous.isEmpty() ? T("tool_editor_title_new") :
-    T("tool_editor_title").arg(previous));
-  resize(720, 640);
-  auto * col = new QVBoxLayout(this);
-
-  auto * top = new QHBoxLayout();
-  top->addWidget(new QLabel(T("tool_editor_name")));
-  name_ = new QLineEdit(name);
-  name_->setToolTip(wrapped(T("tool_editor_name_help")));
-  top->addWidget(name_, 1);
-  top->addSpacing(12);
-  blocks_ = new QComboBox();
-  blocks_->setToolTip(wrapped(T("tool_editor_insert_help")));
-  if (library_) {
-    for (const auto & n : library_->template_names) {
-      blocks_->addItem(templateLabel(n), QString::fromStdString(n));
-    }
-  }
-  top->addWidget(blocks_);
-  auto * insert = new QPushButton(T("tool_editor_insert"));
-  connect(insert, &QPushButton::clicked, this, &ToolEditor::insertBlock);
-  top->addWidget(insert);
-  col->addLayout(top);
-
-  text_ = new QPlainTextEdit(text);
-  text_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-  text_->setLineWrapMode(QPlainTextEdit::NoWrap);
-  text_->setTabChangesFocus(false);
-  col->addWidget(text_, 1);
-
-  verdict_ = new QLabel();
-  verdict_->setWordWrap(true);
-  verdict_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  col->addWidget(verdict_);
-
-  auto * buttons = new QHBoxLayout();
-  auto * guide = new QLabel(T("tool_editor_guide"));
-  guide->setWordWrap(true);
-  guide->setStyleSheet(QStringLiteral("color: #777;"));
-  buttons->addWidget(guide, 1);
-  save_ = new QPushButton(T("tool_editor_save"));
-  save_->setDefault(true);
-  connect(save_, &QPushButton::clicked, this, &ToolEditor::save);
-  buttons->addWidget(save_);
-  auto * cancel = new QPushButton(T("quit_cancel"));
-  connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-  buttons->addWidget(cancel);
-  col->addLayout(buttons);
-
-  // Checked by tool_manager itself, a moment after the typing stops: the
-  // editor and the library cannot disagree about what is right.
-  debounce_ = new QTimer(this);
-  debounce_->setSingleShot(true);
-  debounce_->setInterval(400);
-  connect(debounce_, &QTimer::timeout, this, &ToolEditor::check);
-  connect(text_, &QPlainTextEdit::textChanged, debounce_, qOverload<>(&QTimer::start));
-  connect(name_, &QLineEdit::textChanged, debounce_, qOverload<>(&QTimer::start));
-  connect(bridge_, &Bridge::toolValidated, this, &ToolEditor::onValidated);
-  connect(bridge_, &Bridge::translationsReady, this, &ToolEditor::paintErrors);
-  check();
-}
-
-void ToolEditor::check()
-{
-  valid_ = false;
-  save_->setEnabled(false);
-  verdict_->setStyleSheet(QStringLiteral("color: #777;"));
-  verdict_->setText(T("tool_editor_checking"));
-  ticket_ = bridge_->validateTool(name_->text().trimmed(), previous_, text_->toPlainText());
-}
-
-void ToolEditor::onValidated(qulonglong ticket, bool valid, QStringList errors)
-{
-  if (ticket != ticket_) {
-    return;     // an answer to text that has changed since
-  }
-  valid_ = valid;
-  errors_ = errors;
-  save_->setEnabled(valid_);
-  paintErrors();
-}
-
-void ToolEditor::paintErrors()
-{
-  if (valid_) {
-    verdict_->setStyleSheet(QStringLiteral("color: #27823b;"));
-    verdict_->setText(T("tool_editor_ok"));
-    return;
-  }
-  if (errors_.isEmpty()) {
-    return;
-  }
-  QStringList lines;
-  for (const auto & e : errors_) {
-    lines << QStringLiteral("• ") + bridge_->text(e);
-  }
-  verdict_->setStyleSheet(QStringLiteral("color: #c0392b;"));
-  verdict_->setText(T("tool_editor_errors") + QStringLiteral("\n") + lines.join(QLatin1Char('\n')));
-}
-
-void ToolEditor::insertBlock()
-{
-  if (!library_) {
-    return;
-  }
-  const QString which = blocks_->currentData().toString();
-  for (std::size_t i = 0; i < library_->template_names.size(); ++i) {
-    if (QString::fromStdString(library_->template_names[i]) != which) {
-      continue;
-    }
-    const QString block = QString::fromStdString(library_->template_texts[i]);
-    if (which == QLatin1String("tool")) {
-      text_->setPlainText(block);
-    } else {
-      // At the start of the line the cursor is on: a block is a whole entry
-      // of its block, indented as it goes under the block's line.
-      auto cursor = text_->textCursor();
-      cursor.movePosition(QTextCursor::StartOfBlock);
-      cursor.insertText(block);
-      text_->setTextCursor(cursor);
-    }
-    return;
-  }
-}
-
-void ToolEditor::save()
-{
-  if (!valid_) {
-    return;
-  }
-  QString head = name_->text().trimmed();
-  if (!previous_.isEmpty()) {
-    head += QStringLiteral("|") + previous_;
-  }
-  QString text = text_->toPlainText();
-  if (!text.endsWith(QLatin1Char('\n'))) {
-    text += QLatin1Char('\n');
-  }
-  bridge_->request(QStringLiteral("tool_save"), head + QStringLiteral("\n") + text);
-  accept();
-}
 
 // =================================================================== ToolTab
 ToolTab::ToolTab(Bridge * bridge)
@@ -278,24 +89,62 @@ ToolTab::ToolTab(Bridge * bridge)
   scroll->setWidget(page);
   out->addWidget(scroll, 1);
 
+  // --------------------------------------------------------------- library
+  // The Routes tab's row: pick from a drop-down, open the folder it comes
+  // from. Writing, copying and deleting a tool is done there, on its file;
+  // tool_manager reads the folder again by itself.
+  g_lib_ = new QGroupBox();
+  auto * l = new QVBoxLayout(g_lib_);
+  auto * top = new QHBoxLayout();
+  top->setSpacing(4);
+  e_tool_ = new QLabel();
+  top->addWidget(e_tool_);
+  tools_ = new NoWheelCombo();
+  tools_->setFocusPolicy(Qt::StrongFocus);
+  // Six in sight and the rest by scrolling, like the routes.
+  tools_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
+  tools_->setMaxVisibleItems(6);
+  connect(tools_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
+      // The closed box does not show an item's tooltip: it carries the
+      // chosen one's itself.
+      tools_->setToolTip(tools_->currentData(Qt::ToolTipRole).toString());
+      paintSelection();
+      sync();
+    });
+  top->addWidget(tools_, 1);
+  // Opening a folder is a desktop matter, not an arm one: it does not go
+  // through the door. The path is the one tool_manager publishes.
+  folder_ = new QToolButton();
+  folder_->setAutoRaise(true);
+  connect(folder_, &QToolButton::clicked, this, [this]() {openFolder();});
+  top->addWidget(folder_);
+  l->addLayout(top);
+  detail_ = new QLabel();
+  detail_->setWordWrap(true);
+  l->addWidget(detail_);
+  auto * buttons = new QHBoxLayout();
+  mount_ = new QPushButton();
+  connect(mount_, &QPushButton::clicked, this, &ToolTab::mountSelected);
+  buttons->addWidget(mount_);
+  remove_ = new QPushButton();
+  connect(remove_, &QPushButton::clicked, this, &ToolTab::removeFitted);
+  buttons->addWidget(remove_);
+  l->addLayout(buttons);
+  col->addWidget(g_lib_);
+
   // ------------------------------------------------------------ the fitted
   g_fitted_ = new QGroupBox();
   auto * f = new QVBoxLayout(g_fitted_);
   f->setSpacing(3);
-  auto * head = new QHBoxLayout();
   name_ = new QLabel();
   name_->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 11pt;"));
-  head->addWidget(name_, 1);
-  remove_ = new QPushButton();
-  connect(remove_, &QPushButton::clicked, this, &ToolTab::removeFitted);
-  head->addWidget(remove_);
-  f->addLayout(head);
+  f->addWidget(name_);
   desc_ = new QLabel();
   desc_->setWordWrap(true);
   f->addWidget(desc_);
-  mount_ = new QLabel();
-  mount_->setWordWrap(true);
-  f->addWidget(mount_);
+  mount_line_ = new QLabel();
+  mount_line_->setWordWrap(true);
+  f->addWidget(mount_line_);
   mass_ = new QLabel();
   mass_->setWordWrap(true);
   f->addWidget(mass_);
@@ -331,47 +180,6 @@ ToolTab::ToolTab(Bridge * bridge)
   connect(save_action_, &QPushButton::clicked, this, &ToolTab::saveAction);
   a->addWidget(save_action_);
   col->addWidget(g_act_);
-
-  // --------------------------------------------------------------- library
-  g_lib_ = new QGroupBox();
-  auto * l = new QVBoxLayout(g_lib_);
-  list_ = new QListWidget();
-  list_->setMinimumHeight(110);
-  list_->setMaximumHeight(170);
-  connect(list_, &QListWidget::currentRowChanged, this, [this]() {
-      paintSelection();
-      sync();
-    });
-  connect(list_, &QListWidget::itemDoubleClicked, this, [this]() {editSheet();});
-  l->addWidget(list_);
-  detail_ = new QLabel();
-  detail_->setWordWrap(true);
-  l->addWidget(detail_);
-  auto * row1 = new QHBoxLayout();
-  mount_btn_ = new QPushButton();
-  connect(mount_btn_, &QPushButton::clicked, this, &ToolTab::mountSelected);
-  row1->addWidget(mount_btn_);
-  edit_ = new QPushButton();
-  connect(edit_, &QPushButton::clicked, this, &ToolTab::editSheet);
-  row1->addWidget(edit_);
-  l->addLayout(row1);
-  auto * row2 = new QHBoxLayout();
-  new_ = new QPushButton();
-  connect(new_, &QPushButton::clicked, this, &ToolTab::newSheet);
-  row2->addWidget(new_);
-  duplicate_ = new QPushButton();
-  connect(duplicate_, &QPushButton::clicked, this, &ToolTab::duplicateSheet);
-  row2->addWidget(duplicate_);
-  delete_ = new QPushButton();
-  connect(delete_, &QPushButton::clicked, this, &ToolTab::deleteSheet);
-  row2->addWidget(delete_);
-  l->addLayout(row2);
-  folder_ = new QLabel();
-  folder_->setWordWrap(true);
-  folder_->setStyleSheet(QStringLiteral("color: #888;"));
-  folder_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  l->addWidget(folder_);
-  col->addWidget(g_lib_);
   col->addStretch(1);
 
   connect(bridge_, &Bridge::toolChanged, this, &ToolTab::onTool);
@@ -390,26 +198,19 @@ void ToolTab::refresh(const barc_interfaces::msg::SystemState & state)
 void ToolTab::retranslate()
 {
   mode_->retranslate();
-  g_fitted_->setTitle(T("tool_group_fitted"));
+  g_lib_->setTitle(T("tool_group_library"));
+  e_tool_->setText(T("tool_pick"));
+  folder_->setText(T("tool_folder_open"));
+  mount_->setText(T("tool_mount"));
+  mount_->setToolTip(wrapped(T("tool_mount_help")));
   remove_->setText(T("tool_remove"));
   remove_->setToolTip(wrapped(T("tool_remove_help")));
+  g_fitted_->setTitle(T("tool_group_fitted"));
   g_out_->setTitle(T("tool_group_outputs"));
   g_in_->setTitle(T("tool_group_inputs"));
   g_act_->setTitle(T("tool_group_actions"));
   save_action_->setText(T("tool_save_action"));
   save_action_->setToolTip(wrapped(T("tool_save_action_help")));
-  g_lib_->setTitle(T("tool_group_library"));
-  list_->setToolTip(wrapped(T("tool_list_help")));
-  mount_btn_->setText(T("tool_mount"));
-  mount_btn_->setToolTip(wrapped(T("tool_mount_help")));
-  edit_->setText(T("tool_edit"));
-  edit_->setToolTip(wrapped(T("tool_edit_help")));
-  new_->setText(T("tool_new"));
-  new_->setToolTip(wrapped(T("tool_new_help")));
-  duplicate_->setText(T("tool_duplicate"));
-  duplicate_->setToolTip(wrapped(T("tool_duplicate_help")));
-  delete_->setText(T("tool_delete"));
-  delete_->setToolTip(wrapped(T("tool_delete_help")));
   built_for_.clear();     // the rows carry words too
   buildChannels();
   paintFitted();
@@ -446,7 +247,7 @@ void ToolTab::paintFitted()
   if (!tool_ || tool_->name.empty()) {
     name_->setText(T("tool_none"));
     desc_->setText(T("tool_none_help"));
-    mount_->clear();
+    mount_line_->clear();
     mass_->clear();
     status_->clear();
     simulated_->clear();
@@ -456,7 +257,7 @@ void ToolTab::paintFitted()
   name_->setText(QString::fromStdString(t.name));
   desc_->setText(bridge_->text(QString::fromStdString(t.description)));
   const double deg = 180.0 / M_PI;
-  mount_->setText(T("tool_mount_line")
+  mount_line_->setText(T("tool_mount_line")
     .arg(vec(t.tcp_offset.x * 1000.0, t.tcp_offset.y * 1000.0, t.tcp_offset.z * 1000.0),
     vec(t.tcp_rotation_rpy.x * deg, t.tcp_rotation_rpy.y * deg, t.tcp_rotation_rpy.z * deg),
     vec(t.com.x * 1000.0, t.com.y * 1000.0, t.com.z * 1000.0)));
@@ -710,11 +511,10 @@ void ToolTab::paintChannels()
 
 void ToolTab::fillLibrary()
 {
-  const QString keep = list_->currentItem() != nullptr ?
-    list_->currentItem()->data(Qt::UserRole).toString() : QString();
-  QSignalBlocker b(list_);
-  list_->clear();
+  const QString keep = tools_->currentData().toString();
   const QString fitted = tool_ ? QString::fromStdString(tool_->name) : QString();
+  QSignalBlocker b(tools_);
+  tools_->clear();
   int pick = -1;
   if (library_) {
     for (const auto & e : library_->tools) {
@@ -725,36 +525,48 @@ void ToolTab::fillLibrary()
       } else if (!e.valid) {
         text = T("tool_item_invalid").arg(name);
       }
-      auto * item = new QListWidgetItem(text);
-      item->setData(Qt::UserRole, name);
+      tools_->addItem(text, name);
+      const int i = tools_->count() - 1;
+      tools_->setItemData(i, bridge_->text(QString::fromStdString(e.description)),
+        Qt::ToolTipRole);
       if (!e.valid) {
-        item->setForeground(QColor(QStringLiteral("#c0392b")));
-      } else if (name == fitted) {
-        QFont bold = item->font();
-        bold.setBold(true);
-        item->setFont(bold);
+        tools_->setItemData(i, QColor(QStringLiteral("#c0392b")), Qt::ForegroundRole);
       }
-      list_->addItem(item);
       if (name == keep || (keep.isEmpty() && name == fitted)) {
-        pick = list_->count() - 1;
+        pick = i;
       }
     }
-    folder_->setText(T("tool_folder").arg(QString::fromStdString(library_->folder)));
+    const QString path = QString::fromStdString(library_->folder);
+    folder_->setEnabled(!path.isEmpty());
+    folder_->setToolTip(wrapped(T("tool_folder_help").arg(path)));
   } else {
-    folder_->setText(T("tool_no_library"));
+    folder_->setEnabled(false);
+    folder_->setToolTip(wrapped(T("tool_no_library")));
   }
-  if (pick >= 0) {
-    list_->setCurrentRow(pick);
-  }
+  tools_->setCurrentIndex(pick >= 0 ? pick : (tools_->count() > 0 ? 0 : -1));
+  tools_->setToolTip(tools_->currentData(Qt::ToolTipRole).toString());
   paintSelection();
+}
+
+bool ToolTab::openFolder()
+{
+  if (!library_ || library_->folder.empty()) {
+    return false;
+  }
+  const QString path = QString::fromStdString(library_->folder);
+  if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
+    RCLCPP_WARN(bridge_->node()->get_logger(),
+      "could not open %s in the file manager", qUtf8Printable(path));
+  }
+  return true;
 }
 
 const barc_interfaces::msg::ToolEntry * ToolTab::selected() const
 {
-  if (!library_ || list_->currentItem() == nullptr) {
+  if (!library_ || tools_->currentIndex() < 0) {
     return nullptr;
   }
-  const QString name = list_->currentItem()->data(Qt::UserRole).toString();
+  const QString name = tools_->currentData().toString();
   for (const auto & e : library_->tools) {
     if (QString::fromStdString(e.name) == name) {
       return &e;
@@ -767,11 +579,12 @@ void ToolTab::paintSelection()
 {
   const auto * e = selected();
   if (e == nullptr) {
-    detail_->clear();
+    detail_->setStyleSheet(QStringLiteral("color: #888;"));
+    detail_->setText(library_ ? T("tool_library_empty") : T("tool_no_library"));
     return;
   }
   if (e->valid) {
-    detail_->setStyleSheet(QString());
+    detail_->setStyleSheet(QStringLiteral("color: #555;"));
     detail_->setText(T("tool_detail").arg(bridge_->text(QString::fromStdString(e->description)),
       num(e->mass, 3)));
     return;
@@ -830,19 +643,14 @@ void ToolTab::sync()
       [](const Row & r) {return r.direction == Channel::OUTPUT;});
   save_action_->setEnabled(hands && any_output);
   const bool fitted = tool_ && !tool_->name.empty();
-  remove_->setVisible(fitted);
-  remove_->setEnabled(fitted && changeAllowed());
   g_out_->setVisible(fitted);
   g_in_->setVisible(fitted);
   g_act_->setVisible(fitted);
 
   const auto * e = selected();
   const bool is_fitted = e != nullptr && fitted && e->name == tool_->name;
-  mount_btn_->setEnabled(e != nullptr && e->valid && !is_fitted && changeAllowed());
-  edit_->setEnabled(e != nullptr);
-  duplicate_->setEnabled(e != nullptr);
-  delete_->setEnabled(e != nullptr && !is_fitted);
-  new_->setEnabled(static_cast<bool>(library_));
+  mount_->setEnabled(e != nullptr && e->valid && !is_fitted && changeAllowed());
+  remove_->setEnabled(fitted && changeAllowed());
 }
 
 // ------------------------------------------------------------------- orders
@@ -889,58 +697,6 @@ void ToolTab::removeFitted()
     return;
   }
   bridge_->request(QStringLiteral("set_tool"), QString());
-}
-
-void ToolTab::newSheet()
-{
-  QString text;
-  if (library_) {
-    for (std::size_t i = 0; i < library_->template_names.size(); ++i) {
-      if (library_->template_names[i] == "tool") {
-        text = QString::fromStdString(library_->template_texts[i]);
-      }
-    }
-  }
-  ToolEditor editor(bridge_, library_, QString(),
-    nameAvailable(library_.get(), QStringLiteral("nueva_herramienta")), text, this);
-  editor.exec();
-}
-
-void ToolTab::duplicateSheet()
-{
-  const auto * e = selected();
-  if (e == nullptr) {
-    return;
-  }
-  const QString name = QString::fromStdString(e->name);
-  ToolEditor editor(bridge_, library_, QString(),
-    nameAvailable(library_.get(), name + QStringLiteral("_copia")),
-    QString::fromStdString(e->text), this);
-  editor.exec();
-}
-
-void ToolTab::editSheet()
-{
-  const auto * e = selected();
-  if (e == nullptr) {
-    return;
-  }
-  const QString name = QString::fromStdString(e->name);
-  ToolEditor editor(bridge_, library_, name, name, QString::fromStdString(e->text), this);
-  editor.exec();
-}
-
-void ToolTab::deleteSheet()
-{
-  const auto * e = selected();
-  if (e == nullptr) {
-    return;
-  }
-  const QString name = QString::fromStdString(e->name);
-  if (!confirm(this, T("tool_delete_title"), T("tool_delete_text").arg(name), T("tool_delete"))) {
-    return;
-  }
-  bridge_->request(QStringLiteral("tool_delete"), name);
 }
 
 void ToolTab::saveAction()

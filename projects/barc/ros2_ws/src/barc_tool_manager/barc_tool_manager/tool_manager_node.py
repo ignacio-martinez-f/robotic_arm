@@ -844,8 +844,6 @@ class ToolManager(Node):
             if schema._vec(tcp, 3):
                 entry.tcp_mm = [float(v) for v in tcp]
             m.tools.append(entry)
-        m.template_names = list(schema.TEMPLATES)
-        m.template_texts = list(schema.TEMPLATES.values())
         self._lib_pub.publish(m)
 
 

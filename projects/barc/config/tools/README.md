@@ -10,8 +10,10 @@ sheets, `~/.local/share/barc/tools/`; the sheets in this folder of the repo
 with, and this README goes with them.
 
 Nothing in BARC has to change to add a tool: no code, no firmware. Write the
-sheet (or copy one and change it), and it is in the library. The Tool tab
-edits sheets too, and checks them as you type.
+sheet (or copy one and change it), and it is in the library: BARC reads the
+folder again by itself, checks every sheet, and the Tool tab lists a wrong one
+in red with what is wrong and where. The tab's **Folder…** button opens this
+folder.
 
 ## The two files
 
@@ -265,10 +267,10 @@ actions:
 - Each action is a button. **Save as action…** takes the outputs as they are
   now and adds them to the sheet as a new action: positions are made by
   moving the sliders, not by typing.
-- The library lists the sheets. **Mount** asks first, saying how the TCP and
-  the payload change. **New**, **Duplicate**, **Edit** and **Delete** work on
-  the files; the editor checks the sheet as you type and only saves a sheet
-  that is right.
+- The library is a drop-down of the sheets, with **Folder…** to open this
+  folder: tools are written, copied and deleted here, on their files.
+  **Mount** and **Remove** ask first, saying how the TCP and the payload
+  change.
 
 ## What BARC can and cannot drive
 
