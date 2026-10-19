@@ -1,0 +1,36 @@
+# ejemplo_ventosa -- an example: a suction cup.
+# A pump driven by PWM and a vacuum switch. Copy the blocks you need.
+
+info:
+  description: Ventosa con bomba de vacío (ejemplo)
+  supply_v: 5.0
+
+mount:
+  tcp_mm: [60.0, 0.0, 0.0]
+  rpy_deg: [0.0, 0.0, 0.0]
+  mass_kg: 0.120
+  com_mm: [30.0, 0.0, 0.0]
+
+outputs:
+  bomba:
+    port: output3               # pair B: output4 is left at 20 kHz too
+    signal: pwm
+    freq_hz: 20000
+    unit: "%"
+    calibration: [[0, 0], [100, 100]]
+    range: [0, 100]
+    on_estop: hold              # a stop does not drop the part
+
+inputs:
+  vacio:
+    port: input1
+    signal: digital
+    pull: up
+    active: low
+    when_active: con vacío
+    when_inactive: sin vacío
+
+actions:
+  tomar: {set: {bomba: 100}, until: {vacio: true}, timeout: 2.0}
+  soltar: {set: {bomba: 0}, wait: 0.3}
+  toggle: [tomar, soltar]

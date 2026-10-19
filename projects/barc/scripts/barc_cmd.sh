@@ -93,6 +93,10 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         move)           echo "move cart:x,y,z[;rpy:r,p,y][;lin|ptp]|go to a point written in mm (and degrees), in the active frame and work space" ;;
         tool)           echo "tool [action]|work the fitted tool by hand, e.g. open or close; no action: the tool's own, chosen by tool_manager" ;;
         set_tool)       echo "set_tool [name]|fit a tool from the library; no name removes the fitted one" ;;
+        tool_set)       echo "tool_set channel=value|one channel of the fitted tool by hand, in its unit: an output (true/false for a digital one), or, simulated, an input forced" ;;
+        tool_save)      echo "tool_save name[|previous]<newline>yaml|save a sheet of the tool library (what the Tool tab editor sends)" ;;
+        tool_delete)    echo "tool_delete name|delete a sheet of the tool library; not the fitted one" ;;
+        tool_save_action) echo "tool_save_action name|add an action to the fitted tool: its outputs as they are now" ;;
         connect)        echo "connect sim|usb|wifi [option]|open a port; the option is a world, a serial device or the arm's network" ;;
         disconnect)     echo "disconnect|close the port that is open" ;;
         rescan)         echo "rescan [sim|usb|wifi]|look again at what a port offers (sim by default)" ;;

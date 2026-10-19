@@ -90,7 +90,8 @@ from barc_utils.rotations import rpy_to_quat
 from barc_interfaces.action import ExecuteRoute, MoveToPosition
 from barc_interfaces.msg import (EventLog, JogStep, LinkState, RouteStep, SystemState,
                                  TeachState)
-from barc_interfaces.srv import (EditRoute, ListRoutes, SaveWaypoint, SetLibraryPath,
+from barc_interfaces.srv import (EditRoute, EditTool, ListRoutes, SaveWaypoint,
+                                SetLibraryPath,
                                 SetWorkSpace, SetZero,
                                 SetMode, SetPlayback, SetPort, SetReferenceFrame,
                                 SetTool, TeachCommand, ToolCommand, TriggerAction)
@@ -293,6 +294,8 @@ class InputRouter(Node):
                                         callback_group=cb),
             "set_tool": self.create_client(SetTool, "tool_manager/set_tool",
                                            callback_group=cb),
+            "tool_edit": self.create_client(EditTool, "tool_manager/edit_tool",
+                                            callback_group=cb),
             "sim_button": self.create_client(
                 SetBool, "system_watchdog/simulate_estop_button",
                 callback_group=cb),
@@ -1610,13 +1613,98 @@ class InputRouter(Node):
         # fitted tool does with one press -- a gripper closes or opens,
         # another tool whatever it declares, one with nothing to do refuses
         # and says so. That is what a key that is always "the tool" asks for.
-        st = self._state
-        if st is not None and st.estop_latched:
-            return False, "the stop is latched: rearm first"
+        why = self._tool_refused()
+        if why:
+            return False, why
         req = ToolCommand.Request()
         req.action = argument
         req.wait_for_completion = True
         return self._call("tool", req)
+
+    def _tool_refused(self, changing=False):
+        """Why the tool cannot be worked by hand now, or None if it can.
+
+        Never with the stop latched, and never while a route runs: the route
+        works the tool itself, between its movements, and a hand on it then
+        is a second hand. `changing` -- fitting another tool -- also waits for
+        the arm to be still: a tool swapped mid-movement changes where the
+        movement is going.
+        """
+        st = self._state
+        if st is None:
+            return None
+        if st.estop_latched:
+            return "the stop is latched: rearm first"
+        if st.mode == SystemState.MODE_AUTO:
+            return "a route is running: the tool is the route's until it ends"
+        if changing and st.mode in (SystemState.MODE_JOG, SystemState.MODE_MOVE):
+            return "the arm is moving: change the tool when it is still"
+        return None
+
+    def _act_tool_set(self, source, argument=""):
+        """One channel of the fitted tool by hand: `tool_set mordaza=25`.
+
+        An output goes to that physical value (true/false or 1/0 for a digital
+        one); with the simulated driver, an input is FORCED to that reading, to
+        try an action's `until` without the sensor.
+        """
+        why = self._tool_refused()
+        if why:
+            return False, why
+        name, _, value = argument.partition("=")
+        name, value = name.strip(), value.strip().lower()
+        if not name or not value:
+            return False, "use channel=value, e.g. mordaza=25"
+        if value in ("true", "on", "yes"):
+            number = 1.0
+        elif value in ("false", "off", "no"):
+            number = 0.0
+        else:
+            try:
+                number = float(value)
+            except ValueError:
+                return False, f"'{value}' is not a value: a number, or true / false"
+        req = ToolCommand.Request()
+        req.channel = name
+        req.value = number
+        return self._call("tool", req)
+
+    def _act_tool_save(self, source, argument=""):
+        """Save a sheet of the tool library: `name\\n<the sheet's YAML>`.
+
+        The first line is the name, `name|previous` when the sheet had another
+        name (a rename, or the sheet being edited). tool_manager checks it
+        again before writing: a sheet with errors is not saved.
+        """
+        head, _, text = argument.partition("\n")
+        name, _, previous = head.partition("|")
+        if not name.strip():
+            return False, "the sheet needs a name"
+        req = EditTool.Request()
+        req.op = EditTool.Request.OP_SAVE
+        req.name, req.previous, req.text = name.strip(), previous.strip(), text
+        return self._call("tool_edit", req)
+
+    def _act_tool_delete(self, source, argument=""):
+        """Delete a sheet of the tool library. Not the fitted one."""
+        if not argument.strip():
+            return False, "say which tool"
+        req = EditTool.Request()
+        req.op = EditTool.Request.OP_DELETE
+        req.name = argument.strip()
+        return self._call("tool_edit", req)
+
+    def _act_tool_save_action(self, source, argument=""):
+        """Add an action to the fitted tool: its outputs as they are now.
+
+        How positions are made: move the sliders, then name what they show.
+        """
+        if not argument.strip():
+            return False, "the action needs a name"
+        req = EditTool.Request()
+        req.op = EditTool.Request.OP_SAVE_ACTION
+        req.name = argument.strip()
+        return self._call("tool_edit", req)
 
     def _act_set_tool(self, source, argument=""):
         """Fit a tool, or remove the one fitted with an empty argument.
@@ -1625,6 +1713,9 @@ class InputRouter(Node):
         against, so swapping one changes where every taught point IS. It also
         changes what the wrist has to hold.
         """
+        why = self._tool_refused(changing=True)
+        if why:
+            return False, why
         req = SetTool.Request()
         req.name = argument
         return self._call("set_tool", req)

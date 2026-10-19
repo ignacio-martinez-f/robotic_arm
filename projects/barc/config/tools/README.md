@@ -1,0 +1,293 @@
+# Tools
+
+How to describe a tool to BARC: a gripper, a suction cup, a sensor, or any
+combination, as long as it works with the signals the wrist offers.
+
+A tool is **one YAML file**, its *sheet*. The file name is the tool's name:
+`ar4_gripper.yaml` is the tool `ar4_gripper`. The library is the folder of
+sheets, `~/.local/share/barc/tools/`; the sheets in this folder of the repo
+(`projects/barc/config/tools/`) are the examples a new installation starts
+with, and this README goes with them.
+
+Nothing in BARC has to change to add a tool: no code, no firmware. Write the
+sheet (or copy one and change it), and it is in the library. The Tool tab
+edits sheets too, and checks them as you type.
+
+## The two files
+
+| File | Whose | What it says |
+|---|---|---|
+| `projects/barc/config/tool_ports.yaml` | the **arm's** | which ports the wrist connector has, the supplies a tool can take, and how much the arm can carry |
+| `~/.local/share/barc/tools/<name>.yaml` | the **tool's** | what the tool is, where it sits, what it moves, what it measures, and what it can be asked to do |
+
+A sheet only ever names ports from the first file. Another arm, or another
+board, describes its own ports there, and the sheets stay the same.
+
+## The ports
+
+The arm's tool connector is the RP2040 node at the waist, pins GP6 to GP15,
+reached from the ESP32-P4 over CAN. Half of them are outputs, half inputs:
+
+| Port | Pin | PWM pair | Can do |
+|---|---|---|---|
+| `output1` | GP6 | A | servo, PWM, on/off |
+| `output2` | GP7 | A | servo, PWM, on/off |
+| `output3` | GP8 | B | servo, PWM, on/off |
+| `output4` | GP9 | B | servo, PWM, on/off |
+| `output5` | GP10 | C | servo, PWM, on/off |
+| `input1` | GP11 | — | on/off only (its slice drives output5) |
+| `input2` | GP12 | — | on/off |
+| `input3` | GP13 | — | on/off, **or measure** a PWM or a frequency |
+| `input4` | GP14 | — | on/off |
+| `input5` | GP15 | — | on/off, **or measure** a PWM or a frequency |
+
+- **Outputs of the same pair share their frequency.** A servo (always 50 Hz)
+  on `output1` leaves `output2` at 50 Hz: another servo, or on/off. Two
+  servos on one pair is the natural use of a pair.
+- **The pins' signals are 3.3 V.** A servo powered at 5 V takes a 3.3 V
+  signal fine. A pump, a valve or a magnet needs a driver (a MOSFET) between
+  the pin and the load.
+- **The RP2040 does not tolerate 5 V on an input.** A 5 V sensor needs the
+  level shifting the node's inputs carry.
+- **A servo draws current.** A DS3218MG can take about 2.5 A stalled: the
+  supply and the cable through the arm have to give it.
+- **There are no analog inputs** among these pins (the RP2040's ADC is on
+  GP26–GP29). An analog sensor goes through a measuring input (a sensor with
+  a PWM or frequency output) or waits for an ADC on the board.
+
+## A sheet
+
+Six blocks, always in this order, always meaning the same thing. Only `info`
+and `mount` are required.
+
+```yaml
+info:        # what it is, and what it is powered with
+mount:       # where it sits on the flange: working point, mass, centre of mass
+outputs:     # what it MOVES or SWITCHES: one entry per port used
+inputs:      # what it MEASURES or DETECTS: one entry per port used
+streams:     # sensors with a ROS driver of their own (cameras...)
+actions:     # what the menu's buttons and a route can ask of it
+```
+
+Every field carries its unit in its name (`tcp_mm`, `mass_kg`) or next to
+it. A field a block does not know is an **error**, not something ignored: a
+sheet is written by copying blocks, and a misspelt field copied in silence
+would make the tool do something else than what its author reads.
+
+### `info`
+
+```yaml
+info:
+  description: Pinza AR4 adaptada, servo DS3218MG
+  supply_v: 5.0               # [V] one of tool_ports.yaml's supply_v: 3.3 or 5.0
+```
+
+### `mount`
+
+```yaml
+mount:
+  tcp_mm: [100.0, 0.0, 0.0]   # [mm] the working point, from the flange
+  rpy_deg: [0.0, 0.0, 0.0]    # [deg] the working point's orientation
+  mass_kg: 0.150              # [kg] the whole tool
+  com_mm: [40.0, 0.0, 0.0]    # [mm] its centre of mass, from the flange
+  mesh: ar4_gripper.stl       # optional: its model, for the 3D view
+```
+
+The TCP is where every route is taught against and where jog in the tool
+frame turns about: **changing tools moves every taught point's meaning**,
+which is why mounting asks first. The mass may not be more than the arm's
+`payload_kg`; what is left is what the tool can carry.
+
+### `outputs` and `inputs`
+
+One entry per channel, named as the menu will show it. Each entry starts with
+`port` and `signal`; the rest depends on the signal. **One port per entry**:
+a gripper with two servos has two entries.
+
+**Raw and physical.** The firmware only ever sends and reads *raw* values —
+a pulse in µs, a duty in %, a frequency in Hz, a bit — and never knows which
+tool is on. What a raw value *means* is the sheet's: `calibration` is a list
+of points `[raw, physical]`, joined by straight lines, and the menu, the
+actions and the routes only ever speak the physical value. Two points make a
+straight line; more points follow a curve. Beyond the first and last point
+the value is held. A mirrored servo just has its calibration the other way
+round: `[[1900, 0], [1050, 40]]`.
+
+#### Outputs
+
+| `signal` | Raw | Fields |
+|---|---|---|
+| `servo` | pulse [µs], at 50 Hz | `pulse_us`, `unit`, `calibration`, `range`, `speed`, `on_estop` |
+| `pwm` | duty [%] | `freq_hz`, `unit`, `calibration`, `range`, `on_estop` |
+| `digital` | 0 / 1 | `when_active`, `when_inactive`, `on_estop` |
+
+```yaml
+outputs:
+  mordaza:
+    port: output1
+    signal: servo
+    pulse_us: [500, 2500]       # [µs] the firmware never sends beyond this
+    unit: mm
+    calibration: [[1050, 0.0], [1900, 40.0]]   # [pulse µs, mm]
+    range: [0, 40]              # what can be asked, inside the calibration
+    speed: 70                   # [unit/s] how fast it goes: how long a move takes
+    on_estop: hold
+
+  bomba:
+    port: output3
+    signal: pwm
+    freq_hz: 20000              # [Hz] shared with output4 (pair B)
+    unit: "%"
+    calibration: [[0, 0], [100, 100]]          # [duty %, %]
+    range: [0, 100]
+    on_estop: hold
+
+  luz:
+    port: output5
+    signal: digital
+    when_active: encendida      # what the menu says for 1
+    when_inactive: apagada      # and for 0
+    on_estop: off
+```
+
+- `pulse_us` is a hard limit: whatever the calibration or a mistake asks, the
+  servo is never driven past it. Find the real ends of a servo before writing
+  its calibration (the `servo_rango` sketch does it), and keep `pulse_us`
+  inside them.
+- `on_estop` is what the channel does when the emergency stop latches:
+  `hold` (stay as it is: a gripper keeps its part), `off` (no pulse, 0 %,
+  inactive) or a value in its unit. A stop that drops what the tool holds can
+  be worse than the movement it stopped: choose per tool.
+  (YAML reads `off` and `on` as false and true; both forms work here.)
+
+#### Inputs
+
+| `signal` | Raw | Fields | Ports |
+|---|---|---|---|
+| `digital` | 0 / 1 | `pull`, `active`, `when_active`, `when_inactive` | any input |
+| `pwm_in` | duty [%] | `unit`, `calibration`, `range` | input3, input5 |
+| `frequency` | [Hz] | `unit`, `calibration`, `range` | input3, input5 |
+
+```yaml
+inputs:
+  presencia:
+    port: input2
+    signal: digital
+    pull: up                    # up | down | none: the pin's resistor
+    active: low                 # high | low: which level means "active"
+    when_active: pieza tomada
+    when_inactive: vacía
+
+  distancia:
+    port: input3
+    signal: pwm_in
+    unit: mm
+    calibration: [[10, 20], [90, 400]]          # [duty %, mm]
+    range: [20, 400]
+```
+
+### `streams`
+
+A sensor too rich for a pin — a camera, a lidar, a force sensor — comes with
+a ROS driver of its own that publishes a topic. The sheet says which, and the
+tool's menu shows it. BARC does not process it.
+
+```yaml
+streams:
+  camara:
+    topic: /wrist_cam/image_raw
+    type: sensor_msgs/Image
+```
+
+### `actions`
+
+What the menu's buttons, the pad's tool key and a route's tool steps ask for.
+Each action is one line, made of up to three parts that run in this order:
+
+| Part | What it does |
+|---|---|
+| `set: {channel: value, ...}` | puts outputs at physical values, **all at once** (one command: two servos start together) |
+| `until: {input: condition, ...}` | waits until the inputs say so: `true`/`false` for a digital input, `"< 40"`, `"> 12.5"` for a measure. If `timeout` [s] (2 s if not given) passes first, the action **fails** |
+| `wait: s` | then waits that long |
+
+```yaml
+actions:
+  open:  {set: {mordaza: 40}}
+  close: {set: {mordaza: 0}}
+  tomar: {set: {mordaza: 0}, until: {presencia: true}, timeout: 1.5}
+  soltar_y_esperar: {set: {mordaza: 40}, wait: 0.5}
+  toggle: [close, open]
+```
+
+- A `set` takes as long as its slowest servo needs at its `speed`.
+- `until` is how an action knows it worked: a gripper that closes on nothing
+  fails instead of reporting success, and a route stops there.
+- `toggle` names the two actions the tool key alternates between, the first
+  one from rest. With no `toggle`, a tool with a single action does that one.
+- An action may have a `description` for the menu.
+
+A two-servo gripper, each finger on its own:
+
+```yaml
+outputs:
+  dedo_izq:
+    port: output1
+    signal: servo
+    pulse_us: [500, 2500]
+    unit: mm
+    calibration: [[1050, 0.0], [1900, 20.0]]
+    range: [0, 20]
+    speed: 40
+    on_estop: hold
+  dedo_der:
+    port: output2               # same pair as output1: both at 50 Hz
+    signal: servo
+    pulse_us: [500, 2500]
+    unit: mm
+    calibration: [[1900, 0.0], [1050, 20.0]]   # mounted mirrored
+    range: [0, 20]
+    speed: 40
+    on_estop: hold
+
+actions:
+  abrir:  {set: {dedo_izq: 20, dedo_der: 20}}
+  cerrar: {set: {dedo_izq: 0, dedo_der: 0}}
+```
+
+## In the Tool tab
+
+- Each output is a control in its physical unit: a slider and a number for
+  servos and PWM, a switch for digital ones. Moving one by hand is allowed at
+  rest, jogging and teaching, never while a route runs.
+- Each input shows its value with its meaning. With the simulator there is no
+  real sensor: the tab lets you force an input by hand, to try an action's
+  `until`.
+- Each action is a button. **Save as action…** takes the outputs as they are
+  now and adds them to the sheet as a new action: positions are made by
+  moving the sliders, not by typing.
+- The library lists the sheets. **Mount** asks first, saying how the TCP and
+  the payload change. **New**, **Duplicate**, **Edit** and **Delete** work on
+  the files; the editor checks the sheet as you type and only saves a sheet
+  that is right.
+
+## What BARC can and cannot drive
+
+Inside: anything made of up to five outputs (servo, PWM, on/off) and five
+inputs (on/off, PWM or frequency on two of them), plus any number of ROS
+topics; actions that set, wait and check.
+
+Outside, for now:
+
+- **Closing a loop between a sensor and the arm's motion** (force control,
+  following what a camera sees). Actions are discrete steps.
+- **Processing a stream.** The tab shows that it is there; nothing reads it.
+- **Sensors on a bus** (I2C, SPI, UART): each needs its own driver in the
+  firmware. They enter one by one, or through a ROS driver as a stream.
+- **Changing tools automatically.** One tool is mounted at a time.
+
+## Where the rest is
+
+- The format, checked: `barc_tool_manager/barc_tool_manager/tool_schema.py`.
+- The node that owns the library and runs the actions: `barc_tool_manager`.
+- The licences of a tool derived from someone else's design go in the repo's
+  `NOTICE` (the AR4 gripper is CC BY).

@@ -1,0 +1,8 @@
+# One sheet of the tool library, as it is on disk. Part of ToolLibrary.
+
+string name               # the file's name without .yaml
+string description        # from its info block, when it can be read
+string text               # the whole file, comments included: what the editor opens
+bool valid                # it can be fitted
+string[] errors           # why not, each with where it is, in English
+float64 mass              # [kg] 0 when it cannot be read

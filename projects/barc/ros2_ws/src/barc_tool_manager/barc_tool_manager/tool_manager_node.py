@@ -1,61 +1,71 @@
-"""The tool: what is fitted, where its TCP is, and what it can be asked to do.
+"""The tool: the library of sheets, what is fitted, and what it is doing.
 
-A tool is not an accessory. It decides where the working point is, and its mass
-and centre of mass feed the torque budget that sets how much the arm can carry.
-Changing tools changes both the geometry every route was taught against and the
-payload the arm can lift.
+A tool is not an accessory. It decides where the working point is, and its
+mass counts against what the arm can carry. Changing tools changes both the
+geometry every route was taught against and the payload the arm can lift.
+
+THE LIBRARY IS A FOLDER OF SHEETS
+  One YAML file per tool, ~/.local/share/barc/tools/<name>.yaml, made of the
+  blocks tool_schema describes: info, mount, outputs, inputs, streams,
+  actions. A file per tool keeps each operator's comments and layout as they
+  wrote them, and makes a tool something that can be copied, mailed and
+  versioned on its own. The ports a sheet may name are the arm's, in
+  projects/barc/config/tool_ports.yaml. The folder is read again whenever a
+  file in it changes, so a sheet edited by hand is in the library a moment
+  later, checked like any other.
+
+  A machine that had the old single tools.yaml has it turned into sheets the
+  first time, and the old file is kept beside them as tools.yaml.migrated.
+  One that had nothing gets the examples of projects/barc/config/tools/.
 
 WHY THE TCP IS STATIC, AND SENT AGAIN WHEN THE TOOL CHANGES
   It goes out on /tf_static once at startup and once per change of tool, not
   on a timer. This node changes clock on every connection, and a dynamic
   transform stamped with its clock would sit on two timelines in every buffer
-  that outlives the change (move_group, RViz, the GUI): TF_OLD_DATA for tcp
-  the whole session, and a tcp frame the planner and RViz place wrong. A
-  static transform holds for all time, so the stamp does not matter, and a
-  new session finds it already there, latched.
+  that outlives the change (move_group, RViz, the GUI). A static transform
+  holds for all time, so the stamp does not matter.
 
-WHY THE DRIVER IS SEPARATE FROM THE DECLARATION
-  This node knows what a tool IS and what it CLAIMS to do. Actually doing it is
-  a driver's job: simulated here, the microcontroller on the real arm. Keeping
-  them apart is what lets the library, the routes and the TCP be complete
-  without the firmware, and the firmware arrive without any of them changing.
+THE DRIVER IS SEPARATE FROM THE SHEET
+  This node knows what a tool IS (its sheet) and runs what it is asked in
+  PHYSICAL values. Turning those into pulses on pins is a driver's job: the
+  simulated one here, which keeps the outputs as they were set and reads the
+  inputs as they are forced by hand; the firmware's, later, through the same
+  few calls. The library, the menu and the routes do not change between the
+  two.
 
 WHAT IT OWNS
-  * the tool library: a YAML file describing each tool
-  * which one is fitted right now
-  * the TCP, published as a static transform end_efector -> tcp
-  * the actions the fitted tool declares, exposed as one service
-
-READS
-  the library file, once at startup; a starter one is written if none exists
+  * the tool library, and checking every sheet in it
+  * which tool is fitted, and the TCP: end_efector -> tcp on /tf_static
+  * the state of the fitted tool's channels, and running its actions
 
 SERVES
-  ~/set_tool   fit a tool, or remove the fitted one
-  ~/command    run one of the fitted tool's actions
+  ~/set_tool    fit a tool, or remove the fitted one
+  ~/command     run an action, or set one channel by hand
+  ~/edit_tool   check, save or delete a sheet; save the outputs as an action
 
 PUBLISHES
-  /tool_state  ToolState, latched, on every change and every 2 s
-  /tf_static   end_efector -> tcp
-  /node_heartbeat, /ui/event_log
+  /tool_state    ToolState, latched, on every change and every 2 s
+  /tool_library  ToolLibrary, latched, on every change of the library
+  /tf_static, /node_heartbeat, /ui/event_log
 
 WHAT IT DOES NOT DO
-  It never moves the arm and never decides when to act. motion_controller calls
-  it between motion segments, because the arm has to be still to close a gripper
-  on something.
-
-  It does not read sensors either. Those publish on their own topics in the
-  usual ROS way, and whoever needs them subscribes; funnelling telemetry
-  through here would turn a device manager into a data logger.
+  It never moves the arm and never decides when to act. motion_controller
+  calls it between motion segments, because the arm has to be still to close a
+  gripper on something.
 """
 
+import math
 import os
+import shutil
 import threading
+import time
 
 import yaml
 
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from tf2_ros import StaticTransformBroadcaster
@@ -64,47 +74,28 @@ from geometry_msgs.msg import TransformStamped
 
 from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
-from barc_utils.paths import resolve
+from barc_utils.paths import repo_root, resolve
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import rpy_to_quat
-from barc_interfaces.msg import EventLog, ToolState
-from barc_interfaces.srv import SetTool, ToolCommand
+from barc_interfaces.msg import (EventLog, SystemState, ToolChannel, ToolEntry,
+                                 ToolLibrary, ToolState)
+from barc_interfaces.srv import EditTool, SetTool, ToolCommand
 
-# The starter library, written where none exists so the node is usable the
-# first time it runs and the file that appears is an example of the format.
-DEFAULT_LIBRARY = {
-    "tools": {
-        "ar4_gripper": {
-            "description": "AR4 servo gripper, TD-8120MG",
-            "tcp_offset": [0.100, 0.0, 0.0],
-            "tcp_rotation_rpy": [0.0, 0.0, 0.0],
-            # Feeds the torque budget. The value MATLAB uses for the SWL study
-            # lives in arm_config.m; keep them in step or the simulated arm and
-            # the sized arm stop being the same machine.
-            "mass": 0.076,
-            "com_offset": 0.015,
-            "actions": {
-                # Simulated durations: what "wait_for_completion" waits for
-                # here. The real gripper reports when it is done instead.
-                "open":  {"duration": 0.6, "description": "servo to 55 deg"},
-                "close": {"duration": 0.6, "description": "servo to 0 deg"},
-            },
-            # What one press of "the tool" does, with no action named: the
-            # two it alternates between, the first being the one from rest.
-            "toggle": ["close", "open"],
-        },
-        "probe": {
-            "description": "touch probe, no actuation",
-            "tcp_offset": [0.060, 0.0, 0.0],
-            "tcp_rotation_rpy": [0.0, 0.0, 0.0],
-            "mass": 0.030,
-            "com_offset": 0.020,
-            # Declares nothing: it is read, not commanded. Its reading publishes
-            # on its own topic, which is not this node's business.
-            "actions": {},
-        },
-    }
+from barc_tool_manager import tool_schema as schema
+
+# The tool a machine gets when there are no examples to copy either: the
+# gripper as the old library declared it, a name and a time per action.
+FALLBACK_LEGACY = {
+    "description": "AR4 servo gripper",
+    "tcp_offset": [0.100, 0.0, 0.0], "tcp_rotation_rpy": [0.0, 0.0, 0.0],
+    "mass": 0.076, "com_offset": 0.015,
+    "actions": {"open": {"duration": 0.6}, "close": {"duration": 0.6}},
+    "toggle": ["close", "open"],
 }
+
+# How long a set takes when nothing says, and how often an `until` looks.
+DEFAULT_MOVE = 0.1
+POLL = 0.05
 
 
 class ToolManager(Node):
@@ -112,9 +103,14 @@ class ToolManager(Node):
     def __init__(self):
         super().__init__("tool_manager")
 
-        # The tool library. Empty falls through to BARC_TOOL_LIBRARY and then
-        # the data folder (_resolve_library); the launch file passes it.
-        self.declare_parameter("library_file", "")
+        # The folder of sheets. Empty falls through to BARC_TOOL_LIBRARY and
+        # then the data folder's tools/; the launch file passes it.
+        self.declare_parameter("library_dir", "")
+        # The arm's ports. Empty: the repo's projects/barc/config/tool_ports.yaml.
+        self.declare_parameter("ports_file", "")
+        # The examples a new library starts with. Empty: the repo's
+        # projects/barc/config/tools/.
+        self.declare_parameter("examples_dir", "")
         # The tool fitted at startup; empty for none. launch_barc.sh fits
         # ar4_gripper, and the restart scripts pass the one /tool_state
         # reported, so a restart comes back with the tool that was on the arm.
@@ -127,130 +123,318 @@ class ToolManager(Node):
         g = self.get_parameter
         self._flange = g("flange_frame").value
         self._tcp_frame = g("tcp_frame").value
-        self._lib_file = self._resolve_library(g("library_file").value)
+        self._lib_dir = resolve(g("library_dir").value, "BARC_TOOL_LIBRARY", "tools")
+        barc = os.path.join(repo_root(), "projects", "barc", "config")
+        self._ports_file = g("ports_file").value or os.path.join(barc, "tool_ports.yaml")
+        self._examples = g("examples_dir").value or os.path.join(barc, "tools")
 
-        self._library = {}
+        self._ports = None
+        self._ports_error = ""
+        # name -> {"text", "sheet", "errors", "mtime"}
+        self._sheets = {}
+        self._dir_stamp = None
         self._fitted = None            # name, or None
+        self._spec = None              # the fitted sheet, as read when fitted
+        # The simulated driver: outputs as set (physical; None = never set,
+        # or switched off), inputs as forced (physical, digital 0/1).
+        self._out = {}
+        self._in = {}
+        self._forced = set()
         self._busy = False
         self._last_action = ""
         self._last_ok = True
-        self._lock = threading.Lock()
+        self._last_msg = ""
+        self._estop = False
+        self._lock = threading.RLock()
 
         cb = ReentrantCallbackGroup()
         self._hb = Heartbeat(self, callback_group=cb)
 
         self._state_pub = self.create_publisher(ToolState, "/tool_state", LATCHED)
+        self._lib_pub = self.create_publisher(ToolLibrary, "/tool_library", LATCHED)
         self._log = EventLogger(self).log
         # A static broadcaster, sent at startup and on every change of tool.
-        # tf2 replaces a static transform with the next one for the same
-        # child, but rclpy's StaticTransformBroadcaster only appends a
-        # child_frame_id it has not seen and republishes the FIRST message it
-        # got for it. So _publish_tcp keeps one TransformStamped for the life
-        # of the node and rewrites it in place: the broadcaster holds that
-        # same object, so what it republishes is always the current tool.
+        # rclpy's StaticTransformBroadcaster only appends a child_frame_id it
+        # has not seen and republishes the FIRST message it got for it, so
+        # _publish_tcp keeps one TransformStamped for the life of the node and
+        # rewrites it in place.
         self._tf = StaticTransformBroadcaster(self)
         self._tcp_msg = TransformStamped()
         self._tcp_lock = threading.Lock()
 
         self.create_service(ToolCommand, "~/command", self._srv_command, callback_group=cb)
         self.create_service(SetTool, "~/set_tool", self._srv_set_tool, callback_group=cb)
+        self.create_service(EditTool, "~/edit_tool", self._srv_edit, callback_group=cb)
+        # The stop: each output does what its sheet says (on_estop) when it
+        # latches. The firmware will do the same on its own; the simulated
+        # driver does it here.
+        self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
+                                 callback_group=cb)
 
-        self._load_library()
+        self._load_ports()
+        self._prepare_library()
+        self._scan(force=True)
         want = g("fitted_tool").value
-        # Both branches send the TCP once: _fit does it, and with no tool it
-        # sits on the flange, so the frame exists from the start either way.
         if want:
-            self._fit(want)
+            ok, msg = self._fit(want)
+            if not ok:
+                self._log(EventLog.LEVEL_WARN, msg)
         else:
             self._publish_tcp()
             self._publish_state()
-        self.create_timer(2.0, self._publish_state, callback_group=cb)
+        self.create_timer(2.0, self._tick, callback_group=cb)
 
         self._log(EventLog.LEVEL_INFO,
-                  f"tool_manager ready; library: {len(self._library)} tool(s), "
-                  f"fitted: {self._fitted or 'none'}")
+                  f"tool_manager ready; library {self._lib_dir}: {len(self._sheets)} "
+                  f"tool(s), fitted: {self._fitted or 'none'}")
 
     # ------------------------------------------------------------------
-    # Library
+    # The ports and the library
     # ------------------------------------------------------------------
-    def _resolve_library(self, param):
-        """The parameter, then BARC_TOOL_LIBRARY, then the data folder.
-
-        The order barc_utils.paths.resolve() gives every library. A wrong answer
-        costs more here than a missing file: _load_library seeds a starter
-        library wherever it finds none, so the node would report a tool set
-        from a file nobody edits while the operator's own goes unread.
-        """
-        return resolve(param, "BARC_TOOL_LIBRARY", "tools.yaml")
-
-    def _load_library(self):
-        """Read the library, writing DEFAULT_LIBRARY there if there is none."""
-        if not os.path.isfile(self._lib_file):
-            try:
-                os.makedirs(os.path.dirname(self._lib_file), exist_ok=True)
-                with open(self._lib_file, "w", encoding="utf-8") as fh:
-                    yaml.safe_dump(DEFAULT_LIBRARY, fh, sort_keys=False,
-                                   allow_unicode=True, default_flow_style=False)
-                self.get_logger().info(f"wrote a starter tool library at {self._lib_file}")
-            except Exception as exc:
-                self.get_logger().error(f"cannot write {self._lib_file}: {exc}")
-                self._library = dict(DEFAULT_LIBRARY["tools"])
-                return
+    def _load_ports(self):
         try:
-            with open(self._lib_file, encoding="utf-8") as fh:
-                data = yaml.safe_load(fh) or {}
-            self._library = dict(data.get("tools", {}) or {})
-        except Exception as exc:
-            self.get_logger().error(f"cannot read {self._lib_file}: {exc}")
-            self._library = {}
+            with open(self._ports_file, encoding="utf-8") as fh:
+                self._ports = schema.parse_ports(yaml.safe_load(fh))
+            self._ports_error = ""
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            self._ports = None
+            self._ports_error = f"the arm's ports cannot be read ({self._ports_file}): {exc}"
+            self.get_logger().error(self._ports_error)
+
+    def _prepare_library(self):
+        """A library folder, made from the old tools.yaml or the examples."""
+        if os.path.isdir(self._lib_dir):
+            return
+        try:
+            os.makedirs(self._lib_dir, exist_ok=True)
+        except OSError as exc:
+            self.get_logger().error(f"cannot create {self._lib_dir}: {exc}")
+            return
+        legacy = os.path.join(os.path.dirname(self._lib_dir), "tools.yaml")
+        readme = os.path.join(self._examples, "README.md")
+        if os.path.isfile(readme):
+            shutil.copy(readme, os.path.join(self._lib_dir, "README.md"))
+        if os.path.isfile(legacy):
+            try:
+                with open(legacy, encoding="utf-8") as fh:
+                    tools = (yaml.safe_load(fh) or {}).get("tools", {}) or {}
+                for name, spec in tools.items():
+                    sheet = schema.migrate_legacy(spec or {})
+                    self._write(name, f"# {name}: migrated from tools.yaml\n\n"
+                                      + schema.dump(sheet))
+                os.replace(legacy, legacy + ".migrated")
+                self._log(EventLog.LEVEL_INFO,
+                          f"the tool library is now one file per tool in {self._lib_dir}; "
+                          f"the old tools.yaml is kept as tools.yaml.migrated")
+                return
+            except (OSError, yaml.YAMLError) as exc:
+                self.get_logger().error(f"cannot migrate {legacy}: {exc}")
+        copied = 0
+        if os.path.isdir(self._examples):
+            for f in sorted(os.listdir(self._examples)):
+                if f.endswith(".yaml"):
+                    shutil.copy(os.path.join(self._examples, f),
+                                os.path.join(self._lib_dir, f))
+                    copied += 1
+        if not copied:
+            self._write("ar4_gripper", schema.dump(schema.migrate_legacy(FALLBACK_LEGACY)))
+        self.get_logger().info(f"wrote a starter tool library in {self._lib_dir}")
+
+    def _path(self, name):
+        return os.path.join(self._lib_dir, f"{name}.yaml")
+
+    def _write(self, name, text):
+        """Write a sheet whole or not at all: a temporary file, then a rename."""
+        tmp = self._path(name) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, self._path(name))
+
+    def _stamp(self):
+        try:
+            return tuple(sorted((f, os.path.getmtime(os.path.join(self._lib_dir, f)))
+                                for f in os.listdir(self._lib_dir) if f.endswith(".yaml")))
+        except OSError:
+            return ()
+
+    def _scan(self, force=False):
+        """Read the folder again if anything in it changed; True if it did."""
+        stamp = self._stamp()
+        if not force and stamp == self._dir_stamp:
+            return False
+        self._dir_stamp = stamp
+        sheets = {}
+        for f, mtime in stamp:
+            name = f[:-len(".yaml")]
+            try:
+                with open(os.path.join(self._lib_dir, f), encoding="utf-8") as fh:
+                    text = fh.read()
+            except OSError as exc:
+                sheets[name] = {"text": "", "sheet": None, "errors": [str(exc)]}
+                continue
+            sheet, errors = schema.load_text(text)
+            if not errors:
+                errors = self._validate(name, sheet)
+            sheets[name] = {"text": text, "sheet": sheet, "errors": errors}
+        with self._lock:
+            self._sheets = sheets
+        self._publish_library()
+        return True
+
+    def _validate(self, name, sheet, others=()):
+        if self._ports is None:
+            return [self._ports_error]
+        return schema.validate(name, sheet, self._ports, others)
+
+    def _tick(self):
+        if self._scan():
+            # The fitted sheet edited by hand: fitted again from the new one,
+            # or left as it was if it no longer reads right.
+            if self._fitted:
+                entry = self._sheets.get(self._fitted)
+                if entry is None:
+                    self._log(EventLog.LEVEL_WARN,
+                              f"the fitted tool's sheet '{self._fitted}' is gone; it stays "
+                              f"fitted as it was read")
+                elif not entry["errors"] and entry["sheet"] != self._spec:
+                    self._refit()
+                elif entry["errors"]:
+                    self._log(EventLog.LEVEL_WARN,
+                              f"the sheet of '{self._fitted}' has errors now; the tool "
+                              f"stays fitted as it was read")
+        self._publish_state()
 
     # ------------------------------------------------------------------
     # Fitting
     # ------------------------------------------------------------------
     def _fit(self, name):
         """Fit `name`, or remove the tool when it is empty; (ok, message)."""
-        if name and name not in self._library:
-            return False, f"no tool '{name}' in the library"
-        self._fitted = name or None
+        if name:
+            entry = self._sheets.get(name)
+            if entry is None:
+                return False, f"no tool '{name}' in the library"
+            if entry["errors"]:
+                return False, f"'{name}' has errors in its sheet: fix it first"
+        with self._lock:
+            self._fitted = name or None
+            self._spec = self._sheets[name]["sheet"] if name else None
+            self._out = {}
+            self._in = {}
+            self._forced = set()
+            self._last_action, self._last_ok, self._last_msg = "", True, ""
+            self._default_inputs()
         self._publish_tcp()
         self._publish_state()
         return True, (f"fitted '{name}'" if name else "tool removed")
 
+    def _refit(self):
+        """The fitted tool from its sheet again, keeping what its channels hold."""
+        with self._lock:
+            keep_out, keep_in, forced = dict(self._out), dict(self._in), set(self._forced)
+            self._spec = self._sheets[self._fitted]["sheet"]
+            outs = self._spec.get("outputs") or {}
+            ins = self._spec.get("inputs") or {}
+            self._out = {k: v for k, v in keep_out.items() if k in outs}
+            self._default_inputs()
+            self._in.update({k: v for k, v in keep_in.items() if k in ins})
+            self._forced = {k for k in forced if k in ins}
+        self._publish_tcp()
+        self._publish_state()
+
+    def _default_inputs(self):
+        """What the simulated inputs read before anything is forced."""
+        for name, ch in ((self._spec or {}).get("inputs") or {}).items():
+            if ch.get("signal") == "digital":
+                self._in[name] = 0.0
+            else:
+                self._in[name] = float(ch["range"][0])
+
+    def _mount(self):
+        m = (self._spec or {}).get("mount") or {}
+        off = [float(v) / 1000.0 for v in m.get("tcp_mm", [0.0, 0.0, 0.0])]
+        rpy = [math.radians(float(v)) for v in m.get("rpy_deg", [0.0, 0.0, 0.0])]
+        com = [float(v) / 1000.0 for v in m.get("com_mm", [0.0, 0.0, 0.0])]
+        return off, rpy, com, float(m.get("mass_kg", 0.0))
+
     def _publish_tcp(self):
         """Publish end_efector -> tcp on /tf_static, for the tool fitted now.
 
-        Called at startup and from _fit, so on every fit and every removal;
-        nothing else sends it. Going through TF rather than editing the URDF is
-        what makes the tool swappable at runtime: jogging in the tool frame and
-        tool-relative goals both resolve through TF, so a different tool
-        changes where they point without a single line of code changing.
-
-        The message is rewritten in place, never rebuilt: see the broadcaster
-        in __init__. The stamp is informative only, a static transform holds
-        for all time whatever it says."""
-        spec = self._library.get(self._fitted, {}) if self._fitted else {}
-        off = spec.get("tcp_offset", [0.0, 0.0, 0.0])
-        rpy = spec.get("tcp_rotation_rpy", [0.0, 0.0, 0.0])
-        qx, qy, qz, qw = rpy_to_quat(*[float(v) for v in rpy])
-
-        # Two set_tool calls can run at once (reentrant group, multithreaded
-        # executor), and they share this one message.
+        Going through TF rather than editing the URDF is what makes the tool
+        swappable at runtime: jogging in the tool frame and tool-relative goals
+        both resolve through TF. With no tool the TCP sits on the flange, so the
+        frame always exists."""
+        off, rpy, _com, _mass = self._mount()
+        qx, qy, qz, qw = rpy_to_quat(*rpy)
         with self._tcp_lock:
             tf = self._tcp_msg
             tf.header.stamp = self.get_clock().now().to_msg()
             tf.header.frame_id = self._flange
             tf.child_frame_id = self._tcp_frame
-            tf.transform.translation.x = float(off[0])
-            tf.transform.translation.y = float(off[1])
-            tf.transform.translation.z = float(off[2])
+            tf.transform.translation.x, tf.transform.translation.y, \
+                tf.transform.translation.z = off
             tf.transform.rotation.x = qx
             tf.transform.rotation.y = qy
             tf.transform.rotation.z = qz
             tf.transform.rotation.w = qw
-
-            # With no tool the TCP sits on the flange, so the frame always
-            # exists and nothing downstream has to special-case a bare arm.
             self._tf.sendTransform(tf)
+
+    # ------------------------------------------------------------------
+    # Channels
+    # ------------------------------------------------------------------
+    def _outputs(self):
+        return (self._spec or {}).get("outputs") or {}
+
+    def _inputs(self):
+        return (self._spec or {}).get("inputs") or {}
+
+    @staticmethod
+    def _cal(ch):
+        return schema.Calibration(ch.get("calibration")
+                                  or schema.identity_calibration(ch.get("signal")))
+
+    def _clamp(self, ch, value):
+        if ch.get("signal") == "digital":
+            return 1.0 if value else 0.0
+        lo, hi = ch["range"]
+        return min(max(float(value), lo), hi)
+
+    def _move_time(self, targets):
+        """How long setting `targets` takes: its slowest servo at its speed."""
+        t = DEFAULT_MOVE
+        for name, value in targets.items():
+            ch = self._outputs()[name]
+            now = self._out.get(name)
+            speed = ch.get("speed")
+            if ch.get("signal") == "servo" and speed and now is not None:
+                t = max(t, abs(value - now) / float(speed))
+        return t
+
+    def _set_outputs(self, targets):
+        """The driver: put the outputs at these physical values, all at once.
+
+        Simulated: they are what they were set to. The firmware's will send the
+        raw values of all of them in ONE command, so two servos start together.
+        """
+        with self._lock:
+            self._out.update(targets)
+
+    def _condition(self, name, cond):
+        ch = self._inputs()[name]
+        value = self._in.get(name)
+        if value is None:
+            return False
+        if ch.get("signal") == "digital":
+            return bool(value) == bool(cond)
+        m = schema.CONDITION.match(str(cond))
+        if not m:
+            return False
+        op, ref = m.group(1), float(m.group(2))
+        return {"<": value < ref, "<=": value <= ref, ">": value > ref,
+                ">=": value >= ref, "==": abs(value - ref) < 1e-9}[op]
+
+    def _sleep(self, seconds):
+        if seconds > 0:
+            self.get_clock().sleep_for(Duration(nanoseconds=int(seconds * 1e9)))
 
     # ------------------------------------------------------------------
     # Services
@@ -264,16 +448,18 @@ class ToolManager(Node):
         ok, msg = self._fit(req.name)
         res.success, res.message = ok, msg
         res.state = self._state_msg()
-        if ok:
-            self._log(EventLog.LEVEL_INFO, msg)
+        self._log(EventLog.LEVEL_INFO if ok else EventLog.LEVEL_WARN, msg)
         return res
 
     def _srv_command(self, req, res):
         if not self._fitted:
             res.success, res.message = False, "no tool fitted"
             return res
+        if req.channel:
+            return self._by_hand(req, res)
 
-        actions = self._library.get(self._fitted, {}).get("actions", {}) or {}
+        actions = {k: v for k, v in ((self._spec.get("actions") or {}).items())
+                   if k != "toggle"}
         if not req.action:
             # No action named: the tool's own, chosen HERE. The caller only
             # says "the tool", and which action that is depends on the tool
@@ -281,13 +467,13 @@ class ToolManager(Node):
             own, why = self._own_action(actions)
             if own is None:
                 res.success, res.message = False, why
-                res.supported = sorted(actions)
+                res.supported = list(actions)
                 return res
             req.action = own
         if req.action not in actions:
             res.success = False
             res.message = f"'{self._fitted}' does not support '{req.action}'"
-            res.supported = sorted(actions)
+            res.supported = list(actions)
             return res
 
         with self._lock:
@@ -295,27 +481,94 @@ class ToolManager(Node):
                 res.success, res.message = False, "the tool is still busy"
                 return res
             self._busy = True
-
-        try:
-            # The simulated driver: wait the declared time and report success.
-            # The real one talks to the microcontroller and reports what actually
-            # happened. Everything above this line stays the same either way.
-            duration = float(actions[req.action].get("duration", 0.5))
-            if req.wait_for_completion:
-                self.get_clock().sleep_for(rclpy.duration.Duration(
-                    seconds=int(duration), nanoseconds=int((duration % 1) * 1e9)))
-            self._last_action, self._last_ok = req.action, True
-            res.success = True
-            # Which one ran: with no action named it was chosen here, and a
-            # caller teaching a route has to write down which.
-            res.action = req.action
-            res.message = f"'{req.action}' done on '{self._fitted}'"
-            self._log(EventLog.LEVEL_INFO, res.message)
-        finally:
-            with self._lock:
-                self._busy = False
-            self._publish_state()
+        self._publish_state()
+        res.action = req.action
+        if req.wait_for_completion:
+            ok, msg = self._run(req.action, actions[req.action])
+            res.success, res.message = ok, msg
+        else:
+            threading.Thread(target=self._run, args=(req.action, actions[req.action]),
+                             daemon=True).start()
+            res.success, res.message = True, f"'{req.action}' started on '{self._fitted}'"
         return res
+
+    def _run(self, name, act):
+        """One action, in order: set, until, wait. (ok, message)."""
+        ok, msg = True, f"'{name}' done on '{self._fitted}'"
+        try:
+            targets = {k: self._clamp(self._outputs()[k], v)
+                       for k, v in (act.get("set") or {}).items()}
+            if targets:
+                took = self._move_time(targets)
+                self._set_outputs(targets)
+                self._publish_state()
+                self._sleep(took)
+            until = act.get("until") or {}
+            if until:
+                timeout = float(act.get("timeout", schema.DEFAULT_TIMEOUT))
+                start = time.monotonic()
+                while not all(self._condition(k, v) for k, v in until.items()):
+                    if time.monotonic() - start > timeout:
+                        waited = ", ".join(
+                            f"{k} {str(v).lower() if isinstance(v, bool) else v}"
+                            for k, v in until.items())
+                        ok = False
+                        msg = (f"'{name}' on '{self._fitted}' gave up after "
+                               f"{timeout:g} s waiting for {waited}")
+                        break
+                    time.sleep(POLL)
+            if ok:
+                self._sleep(float(act.get("wait", 0.0)))
+        except Exception as exc:     # a sheet that read right and still fails
+            ok, msg = False, f"'{name}' failed on '{self._fitted}': {exc}"
+        with self._lock:
+            self._busy = False
+            self._last_action, self._last_ok = name, ok
+            self._last_msg = "" if ok else msg
+        self._log(EventLog.LEVEL_INFO if ok else EventLog.LEVEL_WARN, msg)
+        self._publish_state()
+        return ok, msg
+
+    def _by_hand(self, req, res):
+        """One channel set by hand: an output, or a simulated input forced."""
+        name = req.channel
+        res.action = ""
+        if name in self._outputs():
+            with self._lock:
+                if self._busy:
+                    res.success, res.message = False, "the tool is still busy"
+                    return res
+            ch = self._outputs()[name]
+            value = self._clamp(ch, req.value)
+            took = self._move_time({name: value})
+            self._set_outputs({name: value})
+            self._publish_state()
+            if req.wait_for_completion:
+                self._sleep(took)
+            res.success = True
+            res.message = f"{name} set to {self._show(ch, value)}"
+            return res
+        if name in self._inputs():
+            # Only the simulated driver has inputs to force: a real one reads.
+            ch = self._inputs()[name]
+            with self._lock:
+                self._in[name] = self._clamp(ch, req.value)
+                self._forced.add(name)
+            self._publish_state()
+            res.success = True
+            res.message = f"{name} forced to {self._show(ch, self._in[name])}"
+            return res
+        res.success = False
+        res.message = f"'{self._fitted}' has no channel '{name}'"
+        res.supported = list(self._outputs()) + list(self._inputs())
+        return res
+
+    @staticmethod
+    def _show(ch, value):
+        if ch.get("signal") == "digital":
+            return ch.get("when_active", "active") if value else \
+                ch.get("when_inactive", "inactive")
+        return f"{value:g} {ch.get('unit', '')}".strip()
 
     def _own_action(self, actions):
         """The action one press of "the tool" means now: (name, None) or (None, why).
@@ -326,8 +579,8 @@ class ToolManager(Node):
         and one with several and no `toggle` cannot be guessed: both refuse
         and say why.
         """
-        spec = self._library.get(self._fitted, {}) or {}
-        toggle = [a for a in (spec.get("toggle") or []) if a in actions]
+        toggle = [a for a in ((self._spec or {}).get("actions") or {}).get("toggle") or []
+                  if a in actions]
         if len(toggle) == 2:
             return (toggle[1] if self._last_action == toggle[0] else toggle[0]), None
         if len(actions) == 1:
@@ -335,35 +588,241 @@ class ToolManager(Node):
         if not actions:
             return None, f"'{self._fitted}' has nothing to actuate"
         return None, (f"'{self._fitted}' has no action of its own: say which "
-                      f"({', '.join(sorted(actions))})")
+                      f"({', '.join(actions)})")
+
+    def _srv_edit(self, req, res):
+        op = req.op
+        if op in (EditTool.Request.OP_VALIDATE, EditTool.Request.OP_SAVE):
+            return self._edit_save(req, res, save=(op == EditTool.Request.OP_SAVE))
+        if op == EditTool.Request.OP_DELETE:
+            return self._edit_delete(req, res)
+        if op == EditTool.Request.OP_SAVE_ACTION:
+            return self._edit_save_action(req, res)
+        res.success, res.message = False, "unknown operation"
+        return res
+
+    def _edit_save(self, req, res, save):
+        name = req.name.strip()
+        # Every name but the one the sheet had: saving over itself is not a
+        # clash, a new sheet or a rename onto another tool's name is.
+        others = [n for n in self._sheets if n != req.previous]
+        sheet, errors = schema.load_text(req.text)
+        if not errors:
+            errors = self._validate(name, sheet, others)
+        res.errors = errors
+        if errors:
+            res.success = False
+            res.message = (f"the sheet of '{name}' has {len(errors)} error(s)" if save
+                           else "the sheet has errors")
+            return res
+        if not save:
+            res.success, res.message = True, "the sheet is right"
+            return res
+        try:
+            self._write(name, req.text if req.text.endswith("\n") else req.text + "\n")
+            if req.previous and req.previous != name and os.path.isfile(self._path(req.previous)):
+                os.remove(self._path(req.previous))
+        except OSError as exc:
+            res.success, res.message = False, f"cannot write the sheet: {exc}"
+            return res
+        renamed_fitted = req.previous and req.previous == self._fitted and req.previous != name
+        self._scan(force=True)
+        if renamed_fitted:
+            with self._lock:
+                self._fitted = name
+        if self._fitted == name:
+            self._refit()
+        res.success = True
+        res.message = (f"'{req.previous}' saved as '{name}'"
+                       if req.previous and req.previous != name else f"'{name}' saved")
+        self._log(EventLog.LEVEL_INFO, res.message)
+        return res
+
+    def _edit_delete(self, req, res):
+        name = req.name.strip()
+        if name not in self._sheets:
+            res.success, res.message = False, f"no tool '{name}' in the library"
+            return res
+        if name == self._fitted:
+            res.success, res.message = False, f"'{name}' is fitted: remove it first"
+            return res
+        try:
+            os.remove(self._path(name))
+        except OSError as exc:
+            res.success, res.message = False, f"cannot delete the sheet: {exc}"
+            return res
+        self._scan(force=True)
+        res.success, res.message = True, f"'{name}' deleted"
+        self._log(EventLog.LEVEL_INFO, res.message)
+        return res
+
+    def _edit_save_action(self, req, res):
+        name = req.name.strip()
+        if not self._fitted:
+            res.success, res.message = False, "no tool fitted"
+            return res
+        if not schema.NAME.match(name) or name == "toggle":
+            res.success, res.message = False, "an action's name is letters, digits, - and _"
+            return res
+        if name in ((self._spec.get("actions") or {})):
+            res.success, res.message = False, f"'{self._fitted}' already has an action '{name}'"
+            return res
+        values = {}
+        for ch_name, ch in self._outputs().items():
+            v = self._out.get(ch_name)
+            if v is None:
+                continue
+            values[ch_name] = bool(v) if ch.get("signal") == "digital" else round(v, 3)
+        if not values:
+            res.success = False
+            res.message = "no output has a value yet: move them first"
+            return res
+        text, kept = schema.add_action(self._sheets[self._fitted]["text"], name, values)
+        sheet, errors = schema.load_text(text)
+        errors = errors or self._validate(self._fitted, sheet)
+        if errors:
+            res.success, res.errors = False, errors
+            res.message = f"the action would leave the sheet of '{self._fitted}' wrong"
+            return res
+        try:
+            self._write(self._fitted, text)
+        except OSError as exc:
+            res.success, res.message = False, f"cannot write the sheet: {exc}"
+            return res
+        self._scan(force=True)
+        self._refit()
+        res.success = True
+        res.message = (f"action '{name}' added to '{self._fitted}'" if kept else
+                       f"action '{name}' added to '{self._fitted}'; its sheet was written "
+                       f"again whole and lost its comments")
+        self._log(EventLog.LEVEL_INFO, res.message)
+        return res
+
+    # ------------------------------------------------------------------
+    # The stop
+    # ------------------------------------------------------------------
+    def _on_state(self, msg):
+        latched = bool(msg.estop_latched)
+        if latched and not self._estop and self._fitted:
+            self._apply_estop()
+        self._estop = latched
+
+    def _apply_estop(self):
+        """Each output does what its sheet says when the stop latches."""
+        targets = {}
+        with self._lock:
+            for name, ch in self._outputs().items():
+                v = schema.estop_value(ch.get("on_estop", "hold"), ch.get("signal"))
+                if v == "hold":
+                    continue
+                if v == "off":
+                    if ch.get("signal") == "servo":
+                        self._out[name] = None     # no pulse: the servo goes limp
+                    elif ch.get("signal") == "pwm":
+                        targets[name] = self._cal(ch).to_physical(0.0)
+                    else:
+                        targets[name] = 0.0
+                else:
+                    targets[name] = self._clamp(ch, v)
+        if targets:
+            self._set_outputs(targets)
+        self._publish_state()
 
     # ------------------------------------------------------------------
     # State
     # ------------------------------------------------------------------
+    def _channel(self, name, ch, direction):
+        c = ToolChannel()
+        c.name, c.direction = name, direction
+        c.description = str(ch.get("description", ""))
+        if direction == ToolChannel.STREAM:
+            c.topic, c.type = str(ch.get("topic", "")), str(ch.get("type", ""))
+            return c
+        c.port, c.signal = str(ch.get("port", "")), str(ch.get("signal", ""))
+        value = (self._out if direction == ToolChannel.OUTPUT else self._in).get(name)
+        c.known = value is not None
+        if ch.get("signal") == "digital":
+            c.when_active = str(ch.get("when_active", ""))
+            c.when_inactive = str(ch.get("when_inactive", ""))
+            c.range_min, c.range_max = 0.0, 1.0
+            if value is not None:
+                c.value = c.raw = 1.0 if value else 0.0
+        else:
+            c.unit = str(ch.get("unit", ""))
+            c.range_min, c.range_max = (float(v) for v in ch["range"])
+            if value is not None:
+                c.value = float(value)
+                c.raw = self._cal(ch).to_raw(value)
+        c.forced = name in self._forced
+        return c
+
     def _state_msg(self):
         m = ToolState()
         m.header.stamp = self.get_clock().now().to_msg()
-        if not self._fitted:
+        m.simulated = True
+        with self._lock:
             m.busy = self._busy
-            return m
-        spec = self._library.get(self._fitted, {})
-        m.name = self._fitted
-        m.description = spec.get("description", "")
-        off = spec.get("tcp_offset", [0.0, 0.0, 0.0])
-        rpy = spec.get("tcp_rotation_rpy", [0.0, 0.0, 0.0])
-        m.tcp_offset.x, m.tcp_offset.y, m.tcp_offset.z = (float(v) for v in off)
-        (m.tcp_rotation_rpy.x, m.tcp_rotation_rpy.y,
-         m.tcp_rotation_rpy.z) = (float(v) for v in rpy)
-        m.mass = float(spec.get("mass", 0.0))
-        m.com_offset = float(spec.get("com_offset", 0.0))
-        m.actions = sorted((spec.get("actions", {}) or {}))
-        m.busy = self._busy
-        m.last_action = self._last_action
-        m.last_action_ok = self._last_ok
+            if not self._fitted:
+                return m
+            spec = self._spec or {}
+            off, rpy, com, mass = self._mount()
+            m.name = self._fitted
+            info = spec.get("info") or {}
+            m.description = str(info.get("description", ""))
+            m.supply_v = float(info.get("supply_v", 0.0))
+            m.tcp_offset.x, m.tcp_offset.y, m.tcp_offset.z = off
+            m.tcp_rotation_rpy.x, m.tcp_rotation_rpy.y, m.tcp_rotation_rpy.z = rpy
+            m.mass = mass
+            m.com.x, m.com.y, m.com.z = com
+            m.com_offset = math.sqrt(sum(v * v for v in com))
+            if self._ports is not None and self._ports["payload_kg"]:
+                m.payload_left = self._ports["payload_kg"] - mass
+            for name, ch in self._outputs().items():
+                m.channels.append(self._channel(name, ch, ToolChannel.OUTPUT))
+            for name, ch in self._inputs().items():
+                m.channels.append(self._channel(name, ch, ToolChannel.INPUT))
+            for name, ch in (spec.get("streams") or {}).items():
+                m.channels.append(self._channel(name, ch, ToolChannel.STREAM))
+            actions = {k: v for k, v in (spec.get("actions") or {}).items() if k != "toggle"}
+            m.actions = list(actions)
+            m.action_descriptions = [str((v or {}).get("description", ""))
+                                     for v in actions.values()]
+            own, _why = self._own_action(actions)
+            m.toggle_next = own or ""
+            m.last_action = self._last_action
+            m.last_action_ok = self._last_ok
+            m.last_action_message = self._last_msg
         return m
 
     def _publish_state(self):
         self._state_pub.publish(self._state_msg())
+
+    def _publish_library(self):
+        m = ToolLibrary()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.folder = self._lib_dir
+        m.ports_file = self._ports_file
+        if self._ports is not None:
+            m.outputs = list(self._ports["outputs"])
+            m.inputs = list(self._ports["inputs"])
+            m.supply_v = list(self._ports["supply"])
+            m.payload_kg = self._ports["payload_kg"]
+        for name in sorted(self._sheets):
+            e = self._sheets[name]
+            entry = ToolEntry()
+            entry.name, entry.text = name, e["text"]
+            entry.valid = not e["errors"]
+            entry.errors = list(e["errors"])
+            sheet = e["sheet"] if isinstance(e["sheet"], dict) else {}
+            info = sheet.get("info") if isinstance(sheet.get("info"), dict) else {}
+            mount = sheet.get("mount") if isinstance(sheet.get("mount"), dict) else {}
+            entry.description = str(info.get("description", ""))
+            mass = mount.get("mass_kg", 0.0)
+            entry.mass = float(mass) if isinstance(mass, (int, float)) else 0.0
+            m.tools.append(entry)
+        m.template_names = list(schema.TEMPLATES)
+        m.template_texts = list(schema.TEMPLATES.values())
+        self._lib_pub.publish(m)
 
 
 def main(args=None):

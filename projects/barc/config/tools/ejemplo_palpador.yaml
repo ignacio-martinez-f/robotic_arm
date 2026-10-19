@@ -1,0 +1,39 @@
+# ejemplo_palpador -- an example: a tool that only measures.
+# A distance sensor with a PWM output, a light, and a wrist camera that has
+# its own ROS driver. Copy the blocks you need.
+
+info:
+  description: Sensor de distancia, luz y cámara (ejemplo)
+  supply_v: 3.3
+
+mount:
+  tcp_mm: [50.0, 0.0, 0.0]
+  rpy_deg: [0.0, 0.0, 0.0]
+  mass_kg: 0.060
+  com_mm: [25.0, 0.0, 0.0]
+
+outputs:
+  luz:
+    port: output5
+    signal: digital
+    when_active: encendida
+    when_inactive: apagada
+    on_estop: off
+
+inputs:
+  distancia:
+    port: input3                # input3 or input5: the ones that measure
+    signal: pwm_in
+    unit: mm
+    calibration: [[10, 20], [90, 400]]
+    range: [20, 400]
+
+streams:
+  camara:
+    topic: /wrist_cam/image_raw
+    type: sensor_msgs/Image
+
+actions:
+  iluminar: {set: {luz: true}}
+  apagar: {set: {luz: false}}
+  toggle: [iluminar, apagar]

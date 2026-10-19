@@ -1,10 +1,10 @@
 """Bring up tool_manager.
 
-The library lives beside the routes, in the project's out-of-git data folder:
-both are configuration of a particular arm rather than code. Where that tree is
-is barc_utils.paths' business, the same answer route_manager gets. A starter
-file is written on first run, so the node is usable before anyone has authored
-one.
+The library is a folder of sheets, one YAML file per tool, in the data folder
+beside the routes: both are this machine's, not code. Where that folder is is
+barc_utils.paths' business, the same answer route_manager gets. A new
+installation's library is made from the examples in
+projects/barc/config/tools/ the first time, or from an old tools.yaml.
 
 The clock is an argument, false by default. This node lives in the executor's
 clock: simulated time when the simulator port is open, wall time otherwise.
@@ -22,9 +22,9 @@ from barc_utils.paths import data_path
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument("library_file",
-                              default_value=data_path("tools.yaml"),
-                              description="YAML describing the available tools"),
+        DeclareLaunchArgument("library_dir",
+                              default_value=data_path("tools"),
+                              description="Folder of tool sheets, one YAML per tool"),
         DeclareLaunchArgument("fitted_tool", default_value="",
                               description="Tool fitted at startup; empty for none"),
         DeclareLaunchArgument("use_sim_time", default_value="false",
@@ -35,7 +35,7 @@ def generate_launch_description():
             name="tool_manager",
             output="screen",
             parameters=[{
-                "library_file": LaunchConfiguration("library_file"),
+                "library_dir": LaunchConfiguration("library_dir"),
                 "fitted_tool": LaunchConfiguration("fitted_tool"),
                 "flange_frame": "end_efector",
                 "tcp_frame": "tcp",

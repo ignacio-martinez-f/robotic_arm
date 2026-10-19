@@ -1,0 +1,21 @@
+# Check, save or delete a sheet of the tool library. Served by tool_manager.
+#
+# OP_VALIDATE changes nothing: the editor asks it as the operator types, and
+# asks tool_manager directly. The others change the library and come through
+# the door (input_router): tool_save, tool_delete, tool_save_action.
+
+uint8 OP_VALIDATE=0
+uint8 OP_SAVE=1          # write `text` as the sheet `name`
+uint8 OP_DELETE=2        # remove the sheet `name`; not the fitted one
+uint8 OP_SAVE_ACTION=3   # add an action `name` to the FITTED tool's sheet,
+                         # with its outputs as they are now
+
+uint8 op
+string name
+string previous          # OP_SAVE/OP_VALIDATE: the name the sheet had, when it
+                         # is being renamed or edited; empty for a new one
+string text              # OP_VALIDATE, OP_SAVE: the sheet, YAML
+---
+bool success
+string message           # for the operator, in English
+string[] errors          # what is wrong with the sheet, each with where it is

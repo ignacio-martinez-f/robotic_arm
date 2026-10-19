@@ -1,14 +1,15 @@
-# What tool is fitted and what it can do. Published by tool_manager.
+# What tool is fitted, what it can do, and how its channels are now.
+# Published by tool_manager, latched.
 #
-# The tool is not an accessory: it decides where the TCP is, and its mass and
-# centre of mass feed the torque budget that sets the payload the arm can carry.
-# Changing tools changes both the geometry every route was taught against and
-# the load the arm can lift.
+# The tool is not an accessory: it decides where the TCP is, and its mass
+# counts against what the arm can carry. Changing tools changes both the
+# geometry every route was taught against and the load the arm can lift.
 
 std_msgs/Header header
 
-string name                  # id in the tool library; empty when nothing fitted
+string name                  # the tool's sheet in the library; empty when nothing fitted
 string description
+float64 supply_v             # [V] what it is powered with
 
 # --- Geometry ---
 # Published as a static transform end_efector -> tcp, which is what makes tool
@@ -16,16 +17,26 @@ string description
 geometry_msgs/Vector3 tcp_offset       # [m] from the flange
 geometry_msgs/Vector3 tcp_rotation_rpy # [rad]
 
-# --- Mass, for the dynamics ---
+# --- Mass ---
 float64 mass                 # [kg]
-float64 com_offset           # [m] centre of mass from the flange
+geometry_msgs/Vector3 com    # [m] centre of mass from the flange
+float64 com_offset           # [m] its distance from the flange
+float64 payload_left         # [kg] what the arm can still carry with it on:
+                             # its payload_kg (tool_ports.yaml) minus the tool
 
-# --- What it can be asked to do ---
-# Names are the tool's own vocabulary. A gripper declares open and close, a
-# probe declares nothing at all. Nothing upstream interprets them: they are
-# stored in routes and forwarded here.
+# --- What it has and what it can be asked to do ---
+ToolChannel[] channels
+# Names are the tool's own vocabulary, from its sheet. Nothing upstream
+# interprets them: they are stored in routes and forwarded here.
 string[] actions
+string[] action_descriptions # one per action, empty where the sheet has none
+string toggle_next           # what one press of the tool key would do now
+
+# The driver behind the channels. Simulated, the outputs only change on
+# screen and the inputs read what is forced by hand.
+bool simulated
 
 bool busy                    # an action is still running
 string last_action
 bool last_action_ok
+string last_action_message   # why it failed, for the operator, in English

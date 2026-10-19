@@ -1,0 +1,41 @@
+# ar4_gripper -- the AR4 servo gripper, adapted to this arm.
+# Derived from "AR4 Robot Servo Gripper" by chris-annin (Thingiverse 5461202,
+# CC BY). One servo moves both jaws; a switch says whether a part is held.
+# The calibration and the switch are placeholders until the gripper is built
+# and measured (servo_rango gives the pulses).
+
+info:
+  description: Pinza AR4 adaptada, servo DS3218MG
+  supply_v: 5.0
+
+mount:
+  tcp_mm: [100.0, 0.0, 0.0]
+  rpy_deg: [0.0, 0.0, 0.0]
+  mass_kg: 0.076
+  com_mm: [15.0, 0.0, 0.0]
+
+outputs:
+  mordaza:
+    port: output1
+    signal: servo
+    pulse_us: [500, 2500]
+    unit: mm
+    calibration: [[1050, 0.0], [1900, 40.0]]
+    range: [0, 40]
+    speed: 70
+    on_estop: hold
+
+inputs:
+  presencia:
+    port: input2
+    signal: digital
+    pull: up
+    active: low
+    when_active: pieza tomada
+    when_inactive: vacía
+
+actions:
+  open: {set: {mordaza: 40}, description: abrir del todo}
+  close: {set: {mordaza: 0}, description: cerrar del todo}
+  tomar: {set: {mordaza: 0}, until: {presencia: true}, timeout: 1.5, description: cerrar hasta sentir la pieza}
+  toggle: [close, open]

@@ -1,0 +1,712 @@
+"""A tool's sheet: what it may say, what it means, and whether it is right.
+
+A tool is one YAML file in the tool library, made of blocks that always come
+in the same order and always mean the same thing:
+
+    info      what it is, and the supply it takes        (required)
+    mount     where it sits on the flange: TCP, mass...  (required)
+    outputs   what it MOVES or SWITCHES, one per port    (optional)
+    inputs    what it MEASURES or DETECTS, one per port  (optional)
+    streams   sensors with a ROS driver of their own     (optional)
+    actions   what the menu's buttons and a route ask    (optional)
+
+The ports a sheet may name are not written here: they are the arm's, in
+projects/barc/config/tool_ports.yaml, and another arm or another board says
+what it has there without a line of this module changing.
+
+WHY RAW AND PHYSICAL
+  The firmware only ever sees RAW values -- a pulse in microseconds, a duty in
+  percent, a bit -- and never knows which tool is fitted. What a raw value
+  MEANS (millimetres of jaw, kPa of vacuum, "part held") is the sheet's: each
+  channel carries a calibration, points [raw, physical] joined by straight
+  lines. That is what lets a new tool be a new file and nothing else.
+
+WHY SO STRICT
+  Sheets are written by copying blocks from other sheets. A misspelt field
+  copied from a wrong example would otherwise be ignored in silence and the
+  tool would do something else than what its author reads. So a field that is
+  not one of a block's fields is an error, with the name of the block.
+
+WHAT IT DOES NOT DO
+  Read or write files, or talk to ROS. It takes text and dictionaries and
+  returns dictionaries and messages, so the tests can run it bare.
+"""
+
+import math
+import re
+
+import yaml
+
+BLOCKS = ("info", "mount", "outputs", "inputs", "streams", "actions")
+NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+
+OUTPUT_SIGNALS = ("servo", "pwm", "digital")
+INPUT_SIGNALS = ("digital", "pwm_in", "frequency")
+MEASURING = ("pwm_in", "frequency")
+
+# A hobby servo's pulse, and the frequency every servo listens at.
+SERVO_PULSE = (500.0, 2500.0)
+SERVO_HZ = 50.0
+PWM_HZ = (1.0, 40000.0)
+FREQ_HZ = (0.0, 100000.0)
+
+# Raw range of each signal: what a calibration's raw side may cover.
+RAW_RANGE = {"pwm": (0.0, 100.0), "pwm_in": (0.0, 100.0), "frequency": FREQ_HZ,
+             "digital": (0.0, 1.0)}
+
+FIELDS = {
+    "info": {"description", "supply_v"},
+    "mount": {"tcp_mm", "rpy_deg", "mass_kg", "com_mm", "mesh"},
+    ("output", "servo"): {"port", "signal", "pulse_us", "unit", "calibration", "range",
+                          "speed", "on_estop", "description"},
+    ("output", "pwm"): {"port", "signal", "freq_hz", "unit", "calibration", "range",
+                        "on_estop", "description"},
+    ("output", "digital"): {"port", "signal", "when_active", "when_inactive", "on_estop",
+                            "description"},
+    ("input", "digital"): {"port", "signal", "pull", "active", "when_active",
+                           "when_inactive", "description"},
+    ("input", "pwm_in"): {"port", "signal", "unit", "calibration", "range", "description"},
+    ("input", "frequency"): {"port", "signal", "unit", "calibration", "range",
+                             "description"},
+    "stream": {"topic", "type", "description"},
+    "action": {"set", "wait", "until", "timeout", "description"},
+}
+
+DEFAULT_TIMEOUT = 2.0
+CONDITION = re.compile(r"^\s*(<=|>=|<|>|==)\s*(-?\d+(\.\d+)?)\s*$")
+
+
+# ----------------------------------------------------------------------
+# The arm's ports
+# ----------------------------------------------------------------------
+def parse_ports(data):
+    """tool_ports.yaml, already loaded, as {supply, payload_kg, outputs, inputs}.
+
+    Raises ValueError with the reason when the file cannot describe a wrist:
+    without it no sheet can be checked, and saying so beats checking against
+    nothing.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("tool_ports.yaml is not a set of blocks")
+    supply = [float(v) for v in (data.get("supply_v") or [])]
+    outputs = dict(data.get("outputs") or {})
+    inputs = dict(data.get("inputs") or {})
+    if not supply or not outputs or not inputs:
+        raise ValueError("tool_ports.yaml needs supply_v, outputs and inputs")
+    return {
+        "supply": supply,
+        "payload_kg": float(data.get("payload_kg", 0.0) or 0.0),
+        "outputs": {k: dict(v or {}) for k, v in outputs.items()},
+        "inputs": {k: dict(v or {}) for k, v in inputs.items()},
+    }
+
+
+# ----------------------------------------------------------------------
+# Calibration
+# ----------------------------------------------------------------------
+class Calibration:
+    """Points [raw, physical] joined by straight lines, both ways.
+
+    Outside the first and last point the value is held at the end: a
+    calibration says what it knows, and a jaw does not open further because a
+    number ran off the table.
+    """
+
+    def __init__(self, points):
+        pts = sorted((float(r), float(p)) for r, p in points)
+        self.raw = [r for r, _ in pts]
+        self.phys = [p for _, p in pts]
+
+    @staticmethod
+    def _interp(xs, ys, x):
+        if xs[0] > xs[-1]:
+            xs, ys = xs[::-1], ys[::-1]
+        if x <= xs[0]:
+            return ys[0]
+        if x >= xs[-1]:
+            return ys[-1]
+        for i in range(1, len(xs)):
+            if x <= xs[i]:
+                t = (x - xs[i - 1]) / (xs[i] - xs[i - 1])
+                return ys[i - 1] + t * (ys[i] - ys[i - 1])
+        return ys[-1]
+
+    def to_physical(self, raw):
+        return self._interp(self.raw, self.phys, float(raw))
+
+    def to_raw(self, physical):
+        return self._interp(self.phys, self.raw, float(physical))
+
+
+def identity_calibration(signal):
+    lo, hi = RAW_RANGE.get(signal, (0.0, 1.0))
+    return [[lo, lo], [hi, hi]]
+
+
+# ----------------------------------------------------------------------
+# Reading a sheet
+# ----------------------------------------------------------------------
+def load_text(text):
+    """(sheet, errors): the YAML of one tool, or why it is not one."""
+    try:
+        data = yaml.safe_load(text) if text and text.strip() else None
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        what = getattr(exc, "problem", None) or exc
+        if mark is None:
+            return None, [f"the sheet is not valid YAML: {what}"]
+        return None, [f"the sheet is not valid YAML (line {mark.line + 1}): {what}"]
+    if not isinstance(data, dict):
+        return None, ["the sheet must be a set of blocks: info, mount, outputs, inputs, "
+                      "streams, actions"]
+    return data, []
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _vec(v, n):
+    return isinstance(v, list) and len(v) == n and all(_num(x) for x in v)
+
+
+class _Check:
+    """Collects the errors of one sheet, each with where it is."""
+
+    def __init__(self):
+        self.errors = []
+
+    def err(self, where, text):
+        self.errors.append(f"{where}: {text}" if where else text)
+
+    def fields(self, where, block, allowed):
+        if not isinstance(block, dict):
+            self.err(where, "must be a block of fields")
+            return False
+        for key in block:
+            if key not in allowed:
+                self.err(where, f"unknown field '{key}'; the fields here are "
+                                f"{', '.join(sorted(allowed))}")
+        return True
+
+    def number(self, where, value, lo=None, hi=None, required=True):
+        if value is None:
+            if required:
+                self.err(where, "is missing")
+            return False
+        if not _num(value):
+            self.err(where, "must be a number")
+            return False
+        if (lo is not None and value < lo) or (hi is not None and value > hi):
+            self.err(where, f"must be between {_fmt(lo)} and {_fmt(hi)}")
+            return False
+        return True
+
+
+def _fmt(v):
+    return f"{v:g}" if isinstance(v, float) else str(v)
+
+
+def validate(name, sheet, ports, others=()):
+    """The errors of one tool's sheet, in English; empty when it is right.
+
+    `others` are the names already in the library, for a NEW name only: a
+    sheet saved over its own name is not a clash.
+    """
+    c = _Check()
+    if not name or not NAME.match(name):
+        c.err("", "a tool's name is letters, digits, - and _")
+    elif name in others:
+        c.err("", f"the name '{name}' is already in the library")
+    if not isinstance(sheet, dict):
+        c.err("", "the sheet must be a set of blocks: info, mount, outputs, inputs, "
+                  "streams, actions")
+        return c.errors
+    for key in sheet:
+        if key not in BLOCKS:
+            c.err("", f"unknown block '{key}'; the blocks are {', '.join(BLOCKS)}")
+
+    _check_info(c, sheet.get("info"), ports)
+    _check_mount(c, sheet.get("mount"), ports)
+    used = {}
+    outputs = _check_channels(c, "outputs", "output", sheet.get("outputs"), ports, used)
+    inputs = _check_channels(c, "inputs", "input", sheet.get("inputs"), ports, used)
+    _check_pairs(c, outputs, ports)
+    _check_streams(c, sheet.get("streams"))
+    _check_actions(c, sheet.get("actions"), outputs, inputs)
+    return c.errors
+
+
+def _check_info(c, info, ports):
+    if info is None:
+        c.err("info", "the block is missing")
+        return
+    if not c.fields("info", info, FIELDS["info"]):
+        return
+    if c.number("info.supply_v", info.get("supply_v")):
+        if not any(abs(info["supply_v"] - s) < 1e-6 for s in ports["supply"]):
+            c.err("info.supply_v", "must be one of the arm's supplies: "
+                  + ", ".join(f"{s:g}" for s in ports["supply"]) + " V")
+
+
+def _check_mount(c, mount, ports):
+    if mount is None:
+        c.err("mount", "the block is missing")
+        return
+    if not c.fields("mount", mount, FIELDS["mount"]):
+        return
+    for key in ("tcp_mm", "rpy_deg", "com_mm"):
+        if key not in mount:
+            c.err(f"mount.{key}", "is missing")
+        elif not _vec(mount[key], 3):
+            c.err(f"mount.{key}", "must be a list of 3 numbers")
+    if c.number("mount.mass_kg", mount.get("mass_kg"), 0.0):
+        swl = ports.get("payload_kg") or 0.0
+        if swl and mount["mass_kg"] > swl:
+            c.err("mount.mass_kg", f"{mount['mass_kg']:g} kg is more than the arm can "
+                                   f"carry ({swl:g} kg)")
+    if "mesh" in mount and not isinstance(mount["mesh"], str):
+        c.err("mount.mesh", "must be a file name")
+
+
+def _check_calibration(c, where, ch, signal, raw_lo, raw_hi):
+    """The calibration and the range of a measured or proportional channel."""
+    if "unit" in ch and not isinstance(ch["unit"], str):
+        c.err(f"{where}.unit", "must be a text, e.g. mm or kPa")
+    cal = ch.get("calibration")
+    if cal is None:
+        c.err(f"{where}.calibration", "is missing")
+        return None
+    if (not isinstance(cal, list) or len(cal) < 2
+            or not all(_vec(p, 2) for p in cal)):
+        c.err(f"{where}.calibration", "needs at least two points [raw, physical]")
+        return None
+    raws = [p[0] for p in cal]
+    phys = [p[1] for p in cal]
+    if len(set(raws)) != len(raws) or len(set(phys)) != len(phys):
+        c.err(f"{where}.calibration", "two points share a raw or a physical value")
+        return None
+    pairs = sorted(zip(raws, phys))
+    steps = [b[1] - a[1] for a, b in zip(pairs, pairs[1:])]
+    if not (all(s > 0 for s in steps) or all(s < 0 for s in steps)):
+        c.err(f"{where}.calibration", "must keep going one way: the physical value "
+                                      "rises, or falls, all along")
+        return None
+    for r in raws:
+        if r < raw_lo or r > raw_hi:
+            c.err(f"{where}.calibration", f"raw value {_fmt(r)} is outside the signal's "
+                                          f"range {_fmt(raw_lo)} to {_fmt(raw_hi)}")
+            return None
+    rng = ch.get("range")
+    if rng is None:
+        c.err(f"{where}.range", "is missing")
+        return None
+    if not _vec(rng, 2) or rng[0] >= rng[1]:
+        c.err(f"{where}.range", "must be [min, max] with min < max")
+        return None
+    lo, hi = min(phys), max(phys)
+    if rng[0] < lo - 1e-9 or rng[1] > hi + 1e-9:
+        c.err(f"{where}.range", f"goes beyond what the calibration covers "
+                                f"({_fmt(lo)} to {_fmt(hi)})")
+        return None
+    return (float(rng[0]), float(rng[1]))
+
+
+def estop_value(v, signal):
+    """on_estop as written, with YAML's reading of `off` undone.
+
+    YAML 1.1 reads a bare off as false and on as true. For a proportional
+    channel false can only have meant off; for a digital one true and false
+    are values in their own right, and false is the same as off anyway.
+    """
+    if v is False and signal != "digital":
+        return "off"
+    return v
+
+
+def _check_digital_labels(c, where, ch):
+    for key in ("when_active", "when_inactive"):
+        if key in ch and not isinstance(ch[key], str):
+            c.err(f"{where}.{key}", "must be a text")
+
+
+def _check_channels(c, block_name, kind, block, ports, used):
+    """Each output or input; returns {name: {signal, range, hz, port}}.
+
+    range is None where there is none (digital) or it is wrong; port is None
+    when it is not one of the arm's.
+    """
+    out = {}
+    if block is None:
+        return out
+    if not isinstance(block, dict):
+        c.err(block_name, "must be a block with one entry per channel")
+        return out
+    table = ports[block_name]
+    for name, ch in block.items():
+        where = f"{block_name}.{name}"
+        if not isinstance(ch, dict):
+            c.err(where, "must be a block of fields")
+            continue
+        signal = ch.get("signal")
+        allowed = OUTPUT_SIGNALS if kind == "output" else INPUT_SIGNALS
+        if signal not in allowed:
+            c.err(f"{where}.signal", f"must be one of {', '.join(allowed)}")
+            continue
+        c.fields(where, ch, FIELDS[(kind, signal)])
+        port = ch.get("port")
+        if port is None:
+            c.err(f"{where}.port", "is missing")
+        elif port not in table:
+            c.err(f"{where}.port", f"'{port}' is not one of the arm's {block_name}: "
+                                   f"{', '.join(table)}")
+        elif port in used and used[port] != name:
+            c.err(f"{where}.port", f"'{port}' is already used by '{used[port]}'")
+        else:
+            used[port] = name
+            if signal in MEASURING and not table[port].get("measure"):
+                c.err(f"{where}.port", f"{signal} can only be read on "
+                      + ", ".join(p for p, v in table.items() if v.get("measure")))
+        rng = None
+        if signal == "servo":
+            pulse = ch.get("pulse_us", list(SERVO_PULSE))
+            if (not _vec(pulse, 2) or pulse[0] >= pulse[1]
+                    or pulse[0] < SERVO_PULSE[0] or pulse[1] > SERVO_PULSE[1]):
+                c.err(f"{where}.pulse_us", f"must be [min, max] within "
+                                           f"{SERVO_PULSE[0]:g} to {SERVO_PULSE[1]:g}")
+                pulse = list(SERVO_PULSE)
+            rng = _check_calibration(c, where, ch, signal, pulse[0], pulse[1])
+            if "speed" in ch:
+                c.number(f"{where}.speed", ch["speed"], 0.0)
+        elif signal == "pwm":
+            c.number(f"{where}.freq_hz", ch.get("freq_hz"), *PWM_HZ)
+            rng = _check_calibration(c, where, ch, signal, *RAW_RANGE["pwm"])
+        elif signal in MEASURING:
+            rng = _check_calibration(c, where, ch, signal, *RAW_RANGE[signal])
+        else:
+            _check_digital_labels(c, where, ch)
+            if kind == "input":
+                if ch.get("pull", "none") not in ("up", "down", "none"):
+                    c.err(f"{where}.pull", "must be up, down or none")
+                if ch.get("active", "high") not in ("high", "low"):
+                    c.err(f"{where}.active", "must be high or low")
+        if kind == "output" and "on_estop" in ch:
+            v = estop_value(ch["on_estop"], signal)
+            ok = v in ("hold", "off")
+            if not ok and signal == "digital":
+                ok = isinstance(v, bool)
+            elif not ok and rng is not None:
+                ok = _num(v) and rng[0] <= v <= rng[1]
+            if not ok:
+                c.err(f"{where}.on_estop", "must be hold, off or a value inside the "
+                                           "channel's range")
+        hz = None
+        if signal == "servo":
+            hz = SERVO_HZ
+        elif signal == "pwm" and _num(ch.get("freq_hz")):
+            hz = float(ch["freq_hz"])
+        out[name] = {"signal": signal, "range": rng, "hz": hz,
+                     "port": port if port in table else None}
+    return out
+
+
+def _check_pairs(c, outputs, ports):
+    """Outputs that share a PWM pair share its frequency.
+
+    A digital output has no frequency of its own: it is the pair's at 0 or
+    100 %, so it goes with anything.
+    """
+    table = ports["outputs"]
+    freq = {}
+    for name, ch in outputs.items():
+        pair = table.get(ch["port"], {}).get("pair")
+        if pair is None or ch["hz"] is None:
+            continue
+        if pair in freq and abs(freq[pair][1] - ch["hz"]) > 1e-6:
+            c.err(f"outputs.{name}", f"shares its PWM pair with '{freq[pair][0]}' and "
+                  f"needs the same frequency ({ch['hz']:g} Hz against "
+                  f"{freq[pair][1]:g} Hz)")
+        else:
+            freq.setdefault(pair, (name, ch["hz"]))
+
+
+def _check_streams(c, streams):
+    if streams is None:
+        return
+    if not isinstance(streams, dict):
+        c.err("streams", "must be a block with one entry per stream")
+        return
+    for name, st in streams.items():
+        where = f"streams.{name}"
+        if not c.fields(where, st, FIELDS["stream"]):
+            continue
+        if not isinstance(st.get("topic"), str) or not isinstance(st.get("type"), str):
+            c.err(where, "a stream needs topic and type, e.g. /wrist_cam/image_raw and "
+                         "sensor_msgs/Image")
+
+
+def _condition_ok(signal, value):
+    if signal == "digital":
+        return isinstance(value, bool)
+    return isinstance(value, str) and CONDITION.match(value) is not None
+
+
+def _check_actions(c, actions, outputs, inputs):
+    if actions is None:
+        return
+    if not isinstance(actions, dict):
+        c.err("actions", "must be a block with one entry per action")
+        return
+    names = [a for a in actions if a != "toggle"]
+    for name in names:
+        act = actions[name]
+        where = f"actions.{name}"
+        if not c.fields(where, act, FIELDS["action"]):
+            continue
+        if not any(k in act for k in ("set", "wait", "until")):
+            c.err(where, "an action needs set, wait or until")
+        sets = act.get("set")
+        if sets is not None:
+            if not isinstance(sets, dict) or not sets:
+                c.err(f"{where}.set", "must name outputs and their values")
+            else:
+                for ch, v in sets.items():
+                    if ch not in outputs:
+                        c.err(f"{where}.set", f"'{ch}' is not one of the tool's outputs")
+                        continue
+                    signal, rng = outputs[ch]["signal"], outputs[ch]["range"]
+                    if signal == "digital":
+                        if not isinstance(v, bool):
+                            c.err(f"{where}.set", f"{ch} is digital: true or false")
+                    elif not _num(v):
+                        c.err(f"{where}.set", f"{ch} needs a number")
+                    elif rng is not None and not rng[0] <= v <= rng[1]:
+                        c.err(f"{where}.set", f"{ch} {_fmt(v)} is outside its range "
+                                              f"{_fmt(rng[0])} to {_fmt(rng[1])}")
+        until = act.get("until")
+        if until is not None:
+            if not isinstance(until, dict) or not until:
+                c.err(f"{where}.until", "must name inputs and what to wait for")
+            else:
+                for ch, v in until.items():
+                    if ch not in inputs:
+                        c.err(f"{where}.until", f"'{ch}' is not one of the tool's inputs")
+                    elif not _condition_ok(inputs[ch]["signal"], v):
+                        c.err(f"{where}.until", f"{ch}: true or false for a digital "
+                                                f"input, or '< 40', '> 12.5' for a measure")
+        for key in ("wait", "timeout"):
+            if key in act:
+                c.number(f"{where}.{key}", act[key], 0.0, 60.0)
+    toggle = actions.get("toggle")
+    if toggle is not None and (not isinstance(toggle, list) or len(toggle) != 2
+                               or not all(t in names for t in toggle)):
+        c.err("actions.toggle", "must name two of the tool's actions, e.g. [close, open]")
+
+
+
+
+# ----------------------------------------------------------------------
+# Writing
+# ----------------------------------------------------------------------
+class _FlowDict(dict):
+    """A mapping written on one line: an action, as the example sheets have them."""
+
+
+class _Dumper(yaml.SafeDumper):
+    """Blocks on their own lines, lists and actions on one."""
+
+
+_Dumper.add_representer(
+    list, lambda d, v: d.represent_sequence("tag:yaml.org,2002:seq", v, flow_style=True))
+_Dumper.add_representer(
+    _FlowDict, lambda d, v: d.represent_mapping("tag:yaml.org,2002:map", v,
+                                                flow_style=True))
+
+
+def dump(sheet):
+    """A sheet as YAML, its blocks in the order they are always read in."""
+    ordered = {k: sheet[k] for k in BLOCKS if k in sheet}
+    if isinstance(ordered.get("actions"), dict):
+        ordered["actions"] = {k: (_FlowDict(v) if isinstance(v, dict) else v)
+                              for k, v in ordered["actions"].items()}
+    text = yaml.dump(ordered, Dumper=_Dumper, sort_keys=False, allow_unicode=True,
+                     default_flow_style=False, width=100)
+    # A blank line between blocks, as a person writes them.
+    return re.sub(r"\n(?=[a-z]+:)", "\n\n", text)
+
+
+def add_action(text, name, values):
+    """The sheet's text with one more action, `name: {set: values}`.
+
+    Written as a line at the end of the actions block when that block is the
+    last one, which is where the sheets keep it: the operator's comments and
+    layout stay as they were. Otherwise the sheet is written out again whole,
+    and the second item of the answer says so (comments are lost).
+    """
+    flow = yaml.safe_dump({name: {"set": values}}, default_flow_style=True,
+                          allow_unicode=True, width=1000).strip()
+    if flow.startswith("{") and flow.endswith("}"):
+        flow = flow[1:-1]
+    lines = text.rstrip("\n").split("\n")
+    tops = [i for i, ln in enumerate(lines) if re.match(r"^[A-Za-z_]+\s*:", ln)]
+    blocks = [lines[i].split(":")[0].strip() for i in tops]
+    if "actions" not in blocks:
+        return text.rstrip("\n") + f"\n\nactions:\n  {flow}\n", True
+    if blocks[-1] == "actions":
+        start = tops[-1]
+        indent = "  "
+        for ln in lines[start + 1:]:
+            m = re.match(r"^(\s+)\S", ln)
+            if m and not ln.strip().startswith("#"):
+                indent = m.group(1)
+                break
+        # Before the toggle line, if there is one, so it stays the last.
+        body = lines[start + 1:]
+        at = len(lines)
+        for j, ln in enumerate(body):
+            if ln.strip().startswith("toggle:"):
+                at = start + 1 + j
+                break
+        lines.insert(at, f"{indent}{flow}")
+        return "\n".join(lines) + "\n", True
+    sheet, _ = load_text(text)
+    sheet.setdefault("actions", {})
+    toggle = sheet["actions"].pop("toggle", None)
+    sheet["actions"][name] = {"set": values}
+    if toggle is not None:
+        sheet["actions"]["toggle"] = toggle
+    return dump(sheet), False
+
+
+# ----------------------------------------------------------------------
+# From the format before 0.4
+# ----------------------------------------------------------------------
+LEGACY_KEYS = {"tcp_offset", "tcp_rotation_rpy", "com_offset"}
+
+
+def is_legacy(spec):
+    return isinstance(spec, dict) and bool(LEGACY_KEYS & set(spec)) and "mount" not in spec
+
+
+def migrate_legacy(spec, supply=5.0):
+    """A tool of the old tools.yaml as a sheet of the new format.
+
+    The old format declared no signals: an action was a name and a time. So
+    the sheet that comes out has no outputs, and each action waits its old
+    duration -- it does what it did before, and the outputs are for the
+    operator to add.
+    """
+    off = spec.get("tcp_offset") or [0.0, 0.0, 0.0]
+    rpy = spec.get("tcp_rotation_rpy") or [0.0, 0.0, 0.0]
+    sheet = {
+        "info": {"description": str(spec.get("description", "")), "supply_v": supply},
+        "mount": {
+            "tcp_mm": [round(float(v) * 1000.0, 3) for v in off],
+            "rpy_deg": [round(math.degrees(float(v)), 3) for v in rpy],
+            "mass_kg": float(spec.get("mass", 0.0) or 0.0),
+            "com_mm": [round(float(spec.get("com_offset", 0.0) or 0.0) * 1000.0, 3), 0.0, 0.0],
+        },
+    }
+    actions = {}
+    for name, act in (spec.get("actions") or {}).items():
+        act = act or {}
+        entry = {"wait": float(act.get("duration", 0.5))}
+        if act.get("description"):
+            entry["description"] = str(act["description"])
+        actions[name] = entry
+    toggle = [t for t in (spec.get("toggle") or []) if t in actions]
+    if len(toggle) == 2:
+        actions["toggle"] = toggle
+    if actions:
+        sheet["actions"] = actions
+    return sheet
+
+
+# ----------------------------------------------------------------------
+# Templates for the editor
+# ----------------------------------------------------------------------
+# Each one is a block to paste: the whole sheet of a new tool, or one entry of
+# a block, indented as it goes under its block's line.
+TEMPLATES = {
+    "tool": """\
+# A tool of BARC. Blocks: info, mount, outputs, inputs, streams, actions.
+# See README.md in this folder for what each field means.
+info:
+  description: What the tool is
+  supply_v: 5.0                 # [V] 3.3 or 5.0
+
+mount:
+  tcp_mm: [100.0, 0.0, 0.0]     # [mm] working point, from the flange
+  rpy_deg: [0.0, 0.0, 0.0]      # [deg] its orientation
+  mass_kg: 0.100                # [kg]
+  com_mm: [40.0, 0.0, 0.0]      # [mm] centre of mass, from the flange
+
+outputs:
+
+inputs:
+
+actions:
+""",
+    "output_servo": """\
+  jaw:
+    port: output1
+    signal: servo               # 50 Hz
+    pulse_us: [500, 2500]       # [us] never sent beyond this
+    unit: mm
+    calibration: [[1000, 0.0], [2000, 40.0]]    # [pulse us, mm]
+    range: [0, 40]
+    speed: 80                   # [mm/s]
+    on_estop: hold              # hold | off | a value
+""",
+    "output_pwm": """\
+  pump:
+    port: output3
+    signal: pwm
+    freq_hz: 20000
+    unit: "%"
+    calibration: [[0, 0], [100, 100]]           # [duty %, %]
+    range: [0, 100]
+    on_estop: hold
+""",
+    "output_digital": """\
+  light:
+    port: output5
+    signal: digital
+    when_active: lit
+    when_inactive: dark
+    on_estop: off
+""",
+    "input_digital": """\
+  part:
+    port: input2
+    signal: digital
+    pull: up                    # up | down | none
+    active: low                 # high | low
+    when_active: part held
+    when_inactive: empty
+""",
+    "input_pwm_in": """\
+  distance:
+    port: input3                # input3 or input5
+    signal: pwm_in
+    unit: mm
+    calibration: [[10, 20], [90, 400]]          # [duty %, mm]
+    range: [20, 400]
+""",
+    "input_frequency": """\
+  flow:
+    port: input5                # input3 or input5
+    signal: frequency
+    unit: l/min
+    calibration: [[0, 0], [100, 10]]            # [Hz, l/min]
+    range: [0, 10]
+""",
+    "stream": """\
+  camera:
+    topic: /wrist_cam/image_raw
+    type: sensor_msgs/Image
+""",
+    "action": """\
+  close: {set: {jaw: 0}, until: {part: true}, timeout: 1.5}
+""",
+}

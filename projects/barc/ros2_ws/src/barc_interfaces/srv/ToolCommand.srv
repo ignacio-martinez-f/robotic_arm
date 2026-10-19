@@ -1,8 +1,14 @@
 # Ask the fitted tool to do something. Served by tool_manager.
 #
-# The only node that calls this during a route is motion_controller, and it does
-# so BETWEEN motion segments: a tool action always ends a segment, because the
-# arm has to be still to close a gripper on something.
+# Two kinds of request, told apart by `channel`:
+#
+#   channel EMPTY   run an ACTION of the tool's sheet. The only node that asks
+#                   during a route is motion_controller, BETWEEN motion
+#                   segments: the arm has to be still to close a gripper on
+#                   something.
+#   channel SET     put that channel at `value`, by hand: an output at a
+#                   physical value (true/false is 1/0 for a digital one), or,
+#                   with the simulated driver, an input FORCED to a reading.
 #
 # The action is a plain string because the vocabulary belongs to the tool. Sent
 # an action the fitted tool does not declare, this fails with a list of what it
@@ -11,7 +17,8 @@
 string action              # from ToolState.actions. EMPTY: the tool's own
                            # action, which tool_manager chooses for the
                            # fitted tool and the state it is in
-float64 value              # opening, force, whatever the action takes
+string channel             # a channel of the fitted tool: a request by hand
+float64 value              # its physical value
 bool wait_for_completion   # block until the tool reports it finished
 ---
 bool success
