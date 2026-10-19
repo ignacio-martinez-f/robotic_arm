@@ -307,6 +307,20 @@ QString ToolTab::channelText(const Channel & c) const
   return text;
 }
 
+QString ToolTab::targetText(const Channel & c) const
+{
+  if (!c.known) {
+    return QStringLiteral("—");
+  }
+  if (c.signal == "digital") {
+    const bool on = c.target > 0.5;
+    const auto & label = on ? c.when_active : c.when_inactive;
+    return label.empty() ? (on ? T("tool_active") : T("tool_inactive")) :
+           QString::fromStdString(label);
+  }
+  return QStringLiteral("%1 %2").arg(num(c.target, 2), QString::fromStdString(c.unit));
+}
+
 void ToolTab::buildChannels()
 {
   // Built again only when the tool, or the shape of its channels, changes:
@@ -445,6 +459,27 @@ void ToolTab::buildChannels()
       grid->setColumnStretch(4, 1);
       ++row;
       rows_.push_back(r);
+
+      // A servo does not say where it is: its position is a READING, so it
+      // goes with the inputs, worked out from where it was sent and its
+      // speed (tool_manager's linear model) and marked as estimated.
+      if (c.direction == Channel::OUTPUT && c.signal == "servo") {
+        Row e;
+        e.name = r.name;
+        e.direction = c.direction;
+        e.signal = r.signal;
+        e.estimate = true;
+        e.label = new QLabel(QStringLiteral("%1 <span style='color:#888'>%2</span>")
+            .arg(r.name, T("tool_estimated")));
+        e.label->setToolTip(wrapped(T("tool_estimated_help")));
+        e.value = new QLabel();
+        e.value->setMinimumWidth(90);
+        in_grid_->addWidget(e.label, in_row, 0);
+        in_grid_->addWidget(e.value, in_row, 4);
+        in_grid_->setColumnStretch(4, 1);
+        ++in_row;
+        rows_.push_back(e);
+      }
     }
   }
   if (out_row == 0) {
@@ -504,7 +539,13 @@ void ToolTab::paintChannels()
     if (c == nullptr) {
       continue;
     }
-    r.value->setText(channelText(*c));
+    // An output's own row says where it was sent; where it is, is the
+    // estimated reading under the inputs.
+    r.value->setText(r.estimate || c->direction != Channel::OUTPUT ? channelText(*c) :
+      targetText(*c));
+    if (r.estimate) {
+      continue;
+    }
     if (r.ends != nullptr) {
       // At max when it was sent to the upper half of its range (at min when
       // it was never sent): the next click goes to the other end. The

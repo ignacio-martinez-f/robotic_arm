@@ -262,10 +262,11 @@ actions:
   number sent with **Go**, and a **min/max** button that takes it to one end
   of its `range` or the other; a digital output is a switch. Moving one by
   hand is allowed at rest, jogging and teaching, never while a route runs.
-- Where a servo is, is worked out from its `speed`: it is trusted to go where
-  it is sent, as fast as its sheet says. So the reading moves step by step,
-  and says where it is going while it travels. A wrong `speed` makes the
-  screen and the arm disagree: measure it.
+- An output's reading is its target: where it was sent. Where a servo IS is
+  shown with the inputs, as an *estimated position*: a plain servo does not
+  report it, so it is worked out from its `speed`, trusting it to go where it
+  is sent. It moves step by step, and says where it is going while it
+  travels. A wrong `speed` makes the screen and the arm disagree: measure it.
 - Each input shows its value with its meaning. In the simulator there is no
   real sensor: the tab lets you force an input by hand, to try an action's
   `until`. On the real arm inputs are read, never forced.

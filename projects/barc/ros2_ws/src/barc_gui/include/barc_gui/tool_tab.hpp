@@ -101,6 +101,9 @@ private:
     /// The operator has prepared a value that Go has not sent yet: the
     /// controls stop following the real position until it is sent.
     bool pending {false};
+    /// A reading in the inputs of where a servo output IS, worked out from
+    /// where it was sent and its speed: a servo does not report it.
+    bool estimate {false};
   };
 
   void onTool(State::ConstSharedPtr tool);
@@ -124,6 +127,8 @@ private:
 
   const barc_interfaces::msg::ToolEntry * selected() const;
   QString channelText(const Channel & c) const;
+  /// An output's reading: where it was SENT (its target).
+  QString targetText(const Channel & c) const;
   /// Whether the tool may be worked by hand now (the door refuses otherwise).
   bool handsAllowed() const;
   /// Whether the tool may be changed now: the arm still and no route.

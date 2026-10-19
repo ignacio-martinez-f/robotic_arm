@@ -1682,6 +1682,12 @@ const std::map<std::string, Entry> & table()
     {"tool_ends_help",
       {QStringLiteral("Lleva la salida a un extremo de su rango: mín = %1, máx = %2. El botón dice en qué extremo está; cada clic la lleva al otro. Una posición intermedia se escribe en el recuadro y se envía con Ir."),
        QStringLiteral("Takes the output to an end of its range: min = %1, max = %2. The button says which end it is at; each click takes it to the other. A position in between is typed in the box and sent with Go.")}},
+    {"tool_estimated",
+      {QStringLiteral("(posición estimada)"),
+       QStringLiteral("(estimated position)")}},
+    {"tool_estimated_help",
+      {QStringLiteral("Dónde está el servo. Un servo común no lo informa: se calcula desde donde estaba hacia la posición objetivo, a la velocidad (speed) de su ficha, suponiendo que llega a donde se le manda. Si la speed de la ficha no es la real, esta lectura se equivoca."),
+       QStringLiteral("Where the servo is. A plain servo does not report it: it is worked out from where it was toward the target, at its sheet's speed, trusting it to go where it is sent. If the sheet's speed is not the real one, this reading is wrong.")}},
   };
   return TEXTS;
 }
