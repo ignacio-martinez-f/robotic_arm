@@ -9,7 +9,7 @@
 //   goes through the same door, so what one does shows on the other.
 //
 // THE LIBRARY IS A FOLDER
-//   The top row is the Routes tab's: a drop-down of the sheets and a button
+//   The top row is the Routines tab's: a drop-down of the sheets and a button
 //   that opens the folder they are in. Writing, copying and deleting a tool
 //   is done there, on its file, with the README beside them; tool_manager
 //   reads the folder again by itself and the drop-down follows. A sheet with
@@ -25,7 +25,7 @@
 //
 // CHANGING TOOLS ASKS FIRST
 //   Every taught point is the TCP's: fitting another tool moves where every
-//   cartesian point of every route IS. So mounting and removing say how the
+//   cartesian point of every routine IS. So mounting and removing say how the
 //   TCP and the payload change, and wait for a yes.
 
 #ifndef BARC_GUI__TOOL_TAB_HPP_
@@ -131,7 +131,7 @@ private:
   QString targetText(const Channel & c) const;
   /// Whether the tool may be worked by hand now (the door refuses otherwise).
   bool handsAllowed() const;
-  /// Whether the tool may be changed now: the arm still and no route.
+  /// Whether the tool may be changed now: the arm still and no routine.
   bool changeAllowed() const;
 
   Bridge * bridge_ {nullptr};

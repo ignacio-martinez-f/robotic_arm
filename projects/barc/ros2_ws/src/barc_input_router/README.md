@@ -11,7 +11,7 @@ arbitration between them has to live somewhere. Here it can be decided; spread
 across the peripherals it cannot.
 
 It is also what keeps the input layer replaceable. This node knows how to ask
-`mode_manager`, `motion_controller`, `route_manager` and `tool_manager` for
+`mode_manager`, `motion_controller`, `routine_manager` and `tool_manager` for
 things; **no peripheral does**. Adding one is writing something that calls
 `~/ui_action`.
 
@@ -29,7 +29,7 @@ in the system.
 
 ```
 COMMANDS   ~/ui_action  and the jog topics
-DATA       /system_state · /route_catalogue · /tool_state
+DATA       /system_state · /routine_catalogue · /tool_state
            /playback_state · /controller_bindings · /ui/event_log
 ```
 
@@ -70,14 +70,14 @@ model, and the symptom would be a move accepted here and refused below.
 |--------|-----------------|
 | `mode_manager` | `estop`, `rearm`, `clear_alarm`, `set_mode`, `set_reference_frame`, `set_work_space`, `set_zero`, `clear_zero` |
 | `motion_controller` | `set_playback`, and the two actions below |
-| `route_manager` | `save_waypoint`, `list_routes`, `edit_route`, `set_library_path` |
+| `routine_manager` | `save_waypoint`, `list_routines`, `edit_routine`, `set_library_path` |
 | `tool_manager` | `command`, `set_tool` |
 | `system_watchdog` | `simulate_estop_button` |
 | `link_manager` | `set_port`, `disconnect`, `rescan` |
 
 ### Every client is asked for by RELATIVE name
 
-`move_to_position` and `execute_route` are the two long-running things the arm
+`move_to_position` and `execute_routine` are the two long-running things the arm
 does, so they are actions and not services. Both clients are created **without a
 leading slash**, because `motion_controller` creates both servers with relative
 names too: a relative name resolves against the node's own namespace, so the two
@@ -85,12 +85,12 @@ sides travel together the day the application layer is launched inside one to
 hold two arms. Absolute, the servers would move under the namespace and these
 clients would stay pointing at the root — nothing raises, and the symptom is
 actions that never answer. In the default namespace they are `/move_to_position`
-and `/execute_route`, which `ros2 action list` confirms.
+and `/execute_routine`, which `ros2 action list` confirms.
 
 **The nineteen service clients in `self._cli` are relative too** —
 `mode_manager/estop`, not `/mode_manager/estop` — so the whole layer moves
 together under a namespace. The other side matches: `mode_manager`,
-`motion_controller`, `route_manager`, `tool_manager`, `system_watchdog` and
+`motion_controller`, `routine_manager`, `tool_manager`, `system_watchdog` and
 `link_manager` declare every one of these with a **private** name, `~/estop`
 and the rest, which under a namespace `/arm1` becomes
 `/arm1/mode_manager/estop` on its own.
@@ -139,7 +139,7 @@ hence the `:`-separated forms below rather than typed fields.
 | `set_jog_step` | mm, or `deg:<degrees>` | What one press is worth from now on. |
 | `joint` | `j3:45` | One joint **to** an angle in degrees, as a joint goal. The other five stay where `/joint_states` says they are. |
 | `move` | `cart:100,200,300`, `;rpy:0,90,0`, `;lin`, `;ptp` | A destination written as numbers, in mm and degrees. |
-| `goto` | `route/point` | A destination somebody taught and named. |
+| `goto` | `routine/point` | A destination somebody taught and named. |
 | `home` | — | Back to the origin being worked from. |
 
 `+x+y` travels as **one** `JogStep` — the message carries a `Vector3` — because
@@ -160,23 +160,23 @@ space active it is a **point** (that space's marked zero, sent as a cartesian
 goal, orientation untouched). With a relative space and no zero marked it is
 refused rather than quietly meaning the other thing.
 
-### Teaching and routes
+### Teaching and routines
 | Action | Argument | Asks for |
 |--------|----------|----------|
-| `teach_toggle` | optional route name | Enter or leave TEACH. The name is how a screen picks the route a pad cannot name. |
-| `save_point` | `[route][:point]`, or empty | Append the next `pN`, or re-teach a point by name. TEACH only. |
-| `route_edit` | `op:route[:point[:extra]]` | Six operations: `delete`, `move`, `rename`, `clear`, `delete_route`, `rename_route`. |
-| `set_library` | a directory | Point `route_manager` at another route library; it is created if missing. |
-| `run_route` | `route[:cyclic[:from[:velocity]]]` | **Start** a stored route. |
-| `play` · `pause` · `stop` | — | Act on whatever is running, a goal or a route. |
+| `teach_toggle` | optional routine name | Enter or leave TEACH. The name is how a screen picks the routine a pad cannot name. |
+| `save_point` | `[routine][:point]`, or empty | Append the next `pN`, or re-teach a point by name. TEACH only. |
+| `routine_edit` | `op:routine[:point[:extra]]` | Six operations: `delete`, `move`, `rename`, `clear`, `delete_routine`, `rename_routine`. |
+| `set_library` | a directory | Point `routine_manager` at another routine library; it is created if missing. |
+| `run_routine` | `routine[:cyclic[:from[:velocity]]]` | **Start** a stored routine. |
+| `play` · `pause` · `stop` | — | Act on whatever is running, a goal or a routine. |
 
-`run_route` and `play` are not the same button: one starts a route, the other
-resumes one already loaded. Without `run_route` there would be no way to start
+`run_routine` and `play` are not the same button: one starts a routine, the other
+resumes one already loaded. Without `run_routine` there would be no way to start
 one through this node at all, and a GUI would have to reach past it to the
 action server.
 
-`route_edit` exposes six of `EditRoute`'s eight operations. The two left out —
-`OP_UPDATE_POINT` and `OP_INSERT_TOOL` — carry a `RouteStep`, and a `RouteStep`
+`routine_edit` exposes six of `EditRoutine`'s eight operations. The two left out —
+`OP_UPDATE_POINT` and `OP_INSERT_TOOL` — carry a `RoutineStep`, and a `RoutineStep`
 does not fit in a string argument.
 
 ### The fitted tool
@@ -230,7 +230,7 @@ business, one module per port there.
 |------|---------|-------|
 | `jog_sources` | `~/ui_jog`, `/gamepad_driver/jog` | One topic per peripheral. See below. |
 | `owner_hold` | 0.5 | How long the last source to jog keeps the arm. |
-| `teach_route` | `taught` | Route a keyboardless peripheral teaches into. |
+| `teach_routine` | `taught` | Routine a keyboardless peripheral teaches into. |
 | `home_position` | the six joint zeros | Where `home` goes with the absolute space active. A parameter, not a taught point. |
 | `jog_step_mm` | 1.0 | What one `jog` press is worth. |
 | `jog_step_deg` | 1.0 | The same, for rotations and joints. |
@@ -242,7 +242,7 @@ business, one module per port there.
 and the one an operator can recognise without consulting anything. All six zeros
 fall inside their joints' travel — checked against the URDF limits — so the
 posture is legal by construction rather than by luck. It is a parameter and not
-a taught point because a taught point belongs to a route and can be deleted,
+a taught point because a taught point belongs to a routine and can be deleted,
 while this has to exist on a machine that has never been taught anything.
 
 Nothing here describes a device. Axis indices, button layouts, arming and
@@ -259,7 +259,7 @@ carries it pays for `/clock` at the rate Gazebo publishes it.
 `launch/input_router.launch.py` is for the router **alone**: trying a change
 against a system that is already up, or putting it back after `stop.sh` took it
 down, without having to remember the parameters by hand. It takes one argument,
-`teach_route`.
+`teach_routine`.
 
 **That file does not start `joy_node`, and does not start the pad.** Both belong
 to `gamepad_driver.launch.py`. Two launch files each starting a `joy_node` would
@@ -294,7 +294,7 @@ unplanned way: one point straight to the controller, no collision checking, and
 interpolated in JOINT space. At a millimetre that is indistinguishable from a
 straight line; at a hundred it visibly is not. Past `jog_step_warn_mm` it says
 so and still does it -- the operator is watching, and refusing would be deciding
-for them. If the tool has to travel in a straight line, that is a route with a
+for them. If the tool has to travel in a straight line, that is a routine with a
 `LIN` segment, not a jog.
 
 **The limits decide how long it takes, not a duration.** Nothing prescribes a
@@ -333,14 +333,14 @@ they pressed. See `mode_manager`'s README for the ISO 13850 protocol behind that
 
 ## Teaching through the door
 
-**A session, a draft and a cursor**, all kept by `route_manager`
+**A session, a draft and a cursor**, all kept by `routine_manager`
 (`TeachState.msg`); this node decides *whether* and passes it on.
 
 | Action | Argument | Asks for |
 |--------|----------|----------|
-| `teach_start` | optional route, or a path to a `.yaml` | Open a session on a new route, or on a copy of that route of the library or of that file; then TEACH. |
+| `teach_start` | optional routine, or a path to a `.yaml` | Open a session on a new routine, or on a copy of that routine of the library or of that file; then TEACH. |
 | `teach_resume` | — | Go on with the session: after a stop, or over a draft left on disk; then TEACH. |
-| `teach_finish` | `name[\|folder[\|overwrite[\|description]]]` | The draft becomes that route, in the library unless a folder is given; then IDLE. |
+| `teach_finish` | `name[\|folder[\|overwrite[\|description]]]` | The draft becomes that routine, in the library unless a folder is given; then IDLE. |
 | `teach_discard` | — | Delete the draft; then IDLE. |
 | `teach_save` | optional point name | Where the arm is, as a new point after the cursor. TEACH only. |
 | `teach_reteach` | — | Where the arm is, into the point under the cursor. TEACH only. |
@@ -368,18 +368,18 @@ profile only saves, walks the cursor, goes and works the tool.
 ### The old way, by name
 
 `teach_toggle` and `save_point` still work: they enter TEACH and write
-straight into a named route, with no draft. Nothing binds them any more.
+straight into a named routine, with no draft. Nothing binds them any more.
 
-`save_point` appends `p1`, `p2`… to `teach_route`. The counter is **seeded from
-the route on entering TEACH**, because `route_manager` matches points by name:
+`save_point` appends `p1`, `p2`… to `teach_routine`. The counter is **seeded from
+the routine on entering TEACH**, because `routine_manager` matches points by name:
 starting at `p1` again in a second session would silently replace the first
-session's points instead of continuing the route.
+session's points instead of continuing the routine.
 
 That same name-matching is what makes **re-teaching one point** work:
-`save_point pick:p3` overwrites `p3` of `pick` and leaves the rest of the route
+`save_point pick:p3` overwrites `p3` of `pick` and leaves the rest of the routine
 alone. Correcting where a point is is half of teaching.
 
-A screen passes a route name through `TriggerAction.argument`. A pad cannot
+A screen passes a routine name through `TriggerAction.argument`. A pad cannot
 — it has no keyboard — which is exactly why that field exists.
 
 ## What it does not do
@@ -389,10 +389,10 @@ reads `/system_state` like everyone else and asks. `motion_controller` executes,
 `mode_manager` authorises.
 
 **But it answers no when what it already holds says no.** A motion request —
-`jog`, `joint`, `home`, `goto`, `move`, `run_route` — is refused at the door,
+`jog`, `joint`, `home`, `goto`, `move`, `run_routine` — is refused at the door,
 `success` false and the reason in `message`, when there is no port open, when
 the port is open and the arm is not answering through it, or when the
-`allow_jog` / `allow_goal` / `allow_route` flag of its kind is down. The flags
+`allow_jog` / `allow_goal` / `allow_routine` flag of its kind is down. The flags
 are the policy, and they are `mode_manager`'s; the mode only picks the words:
 
 | Situation | Answer |
@@ -404,8 +404,8 @@ are the policy, and they are `mode_manager`'s; the mode only picks the words:
 | ARRIVED / UNREACHABLE hold | `the arm has just arrived: wait until it is IDLE again` / `the last goal could not be reached: ...` |
 | ESTOP | `the stop is latched: rearm first` |
 | ALARM | `alarm active: <detail>` |
-| busy with a jog, a goal or a route | `the arm is busy jogging` / `with a goal` / `with a route` |
-| a route in TEACH | `routes do not run in TEACH: leave TEACH first` |
+| busy with a jog, a goal or a routine | `the arm is busy jogging` / `with a goal` / `with a routine` |
+| a routine in TEACH | `routines do not run in TEACH: leave TEACH first` |
 
 The port and the link are looked at before the flag although the flag already
 says no without them: the reason to act on is "not connected", not the mode
@@ -431,7 +431,7 @@ where the operator is already watching — `/system_state` for the outcome,
 `/ui/event_log` for the refusal, quoting the request that was refused and the
 reason the far side gave. The label is the key in `self._cli`, not the node
 name, so a refusal from `system_watchdog` reads `sim_button: ...` and one from
-`route_manager` reads `library: ...` or `edit: ...`. Not awaited is not the same
+`routine_manager` reads `library: ...` or `edit: ...`. Not awaited is not the same
 as not read: without that callback, an action that was refused would be
 indistinguishable from one that reached a dead node.
 
@@ -453,13 +453,13 @@ hand on the same arm with nothing deciding between them.
 **Do not proxy reads through here.** Commands come through one door because two
 of them could put two hands on the arm; reading cannot, and proxying every read
 would make this a bottleneck coupled to every data shape. Data travels as
-topics: `/system_state`, `/route_catalogue`, `/tool_state`, `/playback_state`,
+topics: `/system_state`, `/routine_catalogue`, `/tool_state`, `/playback_state`,
 `/controller_bindings`, `/ui/event_log`. An interface subscribes and stays
 current instead of polling and being a little behind.
 
 ## Not built yet
 
-**Routes bound to a button, and a step-by-step mode.** Both are additions to the
+**Routines bound to a button, and a step-by-step mode.** Both are additions to the
 vocabulary rather than to the structure, which is why the vocabulary is a
 dispatch table and not a chain of conditionals.
 

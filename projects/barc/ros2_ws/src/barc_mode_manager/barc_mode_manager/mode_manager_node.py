@@ -13,7 +13,7 @@ WHY
 
       IDLE ---- a jog step ------> JOG   ---- increment done ----> IDLE
       IDLE ---- a goal ---------->  MOVE ---- destination reached -> IDLE
-      IDLE ---- a route --------->  AUTO ---- route finished -----> IDLE
+      IDLE ---- a routine --------->  AUTO ---- routine finished -----> IDLE
       IDLE <--- set_mode --------> TEACH  (the one state you ask for)
 
   What it decides is whether the work may START AT ALL: no port, a lost link,
@@ -56,7 +56,7 @@ EACH ALARM FOLLOWS ITS SOURCE, THE STOP FOLLOWS THE OPERATOR
   (encoders, limits, homing, tilt, driver, at any severity) and the port
   stack's (link_manager's ALARM_OTHER) are dropped, because their source is
   gone: a real arm that still has the fault reports it again when it comes
-  back. The SYSTEM's (ROUTE_INVALID, a core node down) stay. The stop is never
+  back. The SYSTEM's (ROUTINE_INVALID, a core node down) stay. The stop is never
   dropped on a Close: it is a decision, and only rearm lowers it. A LINK_LOST
   is not a Close, and everything stays underneath until the link returns.
 
@@ -145,7 +145,7 @@ ALARM_NAMES = {
     SystemState.ALARM_JOINT_LIMIT:      "joint outside its travel",
     SystemState.ALARM_ENCODER_MISMATCH: "encoder mismatch",
     SystemState.ALARM_HOMING_FAILED:    "homing failed",
-    SystemState.ALARM_ROUTE_INVALID:    "route holds unreachable points",
+    SystemState.ALARM_ROUTINE_INVALID:    "routine holds unreachable points",
     SystemState.ALARM_OTHER:            "fault",
     SystemState.ALARM_ENCODER_LOST:     "encoder not reading",
     SystemState.ALARM_ENCODER_BUS:      "encoder bus down",
@@ -165,8 +165,8 @@ ALARM_ACTIONS = {
         "check the motor coupling and redo the homing",
     SystemState.ALARM_HOMING_FAILED:
         "check the reference sensor and repeat the homing",
-    SystemState.ALARM_ROUTE_INVALID:
-        "fix the points outside the limits or teach the route again",
+    SystemState.ALARM_ROUTINE_INVALID:
+        "fix the points outside the limits or teach the routine again",
     SystemState.ALARM_ENCODER_LOST:
         "check that joint's encoder connector",
     SystemState.ALARM_ENCODER_BUS:
@@ -198,7 +198,7 @@ ARM_CAUSES = (
 # fault also travels as ALARM_OTHER; it stays with the system's because the
 # number cannot tell them apart, and staying is the prudent side.
 SYSTEM_CAUSES = (
-    SystemState.ALARM_ROUTE_INVALID,
+    SystemState.ALARM_ROUTINE_INVALID,
 )
 
 # What each activity motion_controller reports means as a state. This mapping is
@@ -206,7 +206,7 @@ SYSTEM_CAUSES = (
 ACTIVITY_MODE = {
     ExecutionState.ACTIVITY_JOG:   SystemState.MODE_JOG,
     ExecutionState.ACTIVITY_GOAL:  SystemState.MODE_MOVE,
-    ExecutionState.ACTIVITY_ROUTE: SystemState.MODE_AUTO,
+    ExecutionState.ACTIVITY_ROUTINE: SystemState.MODE_AUTO,
 }
 
 # Which source a state hands the arm to. The finer arbitration between the GUI
@@ -216,7 +216,7 @@ SOURCE_FOR_MODE = {
     SystemState.MODE_IDLE:  SystemState.SOURCE_NONE,
     SystemState.MODE_JOG:   SystemState.SOURCE_GUI,
     SystemState.MODE_MOVE:  SystemState.SOURCE_GUI,
-    SystemState.MODE_AUTO:  SystemState.SOURCE_ROUTE,
+    SystemState.MODE_AUTO:  SystemState.SOURCE_ROUTINE,
     SystemState.MODE_TEACH: SystemState.SOURCE_GUI,
     SystemState.MODE_ESTOP: SystemState.SOURCE_NONE,
     SystemState.MODE_ALARM: SystemState.SOURCE_NONE,
@@ -234,7 +234,7 @@ REQUESTABLE = (SystemState.MODE_IDLE, SystemState.MODE_TEACH)
 HOW_TO_ENTER = {
     SystemState.MODE_JOG:   "send a jog step on /jog_step",
     SystemState.MODE_MOVE:  "send a goal to move_to_position",
-    SystemState.MODE_AUTO:  "send a route to execute_route",
+    SystemState.MODE_AUTO:  "send a routine to execute_routine",
     SystemState.MODE_ESTOP: "call ~/estop",
     SystemState.MODE_ALARM: "raised by whoever detects the fault",
     SystemState.MODE_NO_PORT: "choose a port: connect through ui_action",
@@ -247,7 +247,7 @@ class Permissions:
     """What may be STARTED right now."""
     jog: bool
     goal: bool
-    route: bool
+    routine: bool
 
 
 class ModeManager(Node):
@@ -356,7 +356,7 @@ class ModeManager(Node):
         self._alarm_severity = SystemState.SEVERITY_HALT
         self._alarm_detail = ""
         self._alarm_action = ""
-        # Whether a SYSTEM alarm (a ROUTE_INVALID, or an ALARM_OTHER that is
+        # Whether a SYSTEM alarm (a ROUTINE_INVALID, or an ALARM_OTHER that is
         # not link_manager's) has latched since the last clear_alarm, at a
         # severity that latches: not NOTICE. Needed apart from _alarm_cause
         # because a milder alarm arriving later overwrites cause and detail
@@ -406,7 +406,7 @@ class ModeManager(Node):
         # is the retained sample, and a VOLATILE reader never gets it.
         # Restarting this layer with the button pressed (restart_app.sh) would
         # bring this node back believing estop_hw:false, reporting IDLE with
-        # allow_jog, allow_goal and allow_route true: motion authorised with
+        # allow_jog, allow_goal and allow_routine true: motion authorised with
         # the emergency stop engaged.
         self.create_subscription(Bool, "/estop_button", self._on_estop_button, LATCHED)
         # Latched for the reason of /estop_button: link_manager publishes it
@@ -475,7 +475,7 @@ class ModeManager(Node):
         NO_PORT or DISCONNECTED > ALARM > ESTOP > activity > hold > base.
 
         A fault outranks the activity: the arm may well still be decelerating
-        from a route when the estop lands, and reporting AUTO because the
+        from a routine when the estop lands, and reporting AUTO because the
         activity has not cleared yet would tell an operator the exact opposite
         of the truth.
         """
@@ -534,9 +534,9 @@ class ModeManager(Node):
         """Which KINDS of motion are authorised, not whether one may start now.
 
         The distinction matters. motion_controller rereads its flag WHILE it
-        runs -- between the segments of a route, before every jog increment --
+        runs -- between the segments of a routine, before every jog increment --
         so the flag for whatever holds the arm has to stay true. Turning it off
-        because the arm is busy would make a running route withdraw its own
+        because the arm is busy would make a running routine withdraw its own
         authority at the first segment boundary and abort itself.
 
         The other two go false, so the flags still say what is on offer. Two
@@ -568,19 +568,19 @@ class ModeManager(Node):
             return Permissions(False, False, False)
 
         if self._activity == ExecutionState.ACTIVITY_JOG:
-            return Permissions(jog=True, goal=False, route=False)
+            return Permissions(jog=True, goal=False, routine=False)
         if self._activity == ExecutionState.ACTIVITY_GOAL:
-            return Permissions(jog=False, goal=True, route=False)
-        if self._activity == ExecutionState.ACTIVITY_ROUTE:
-            return Permissions(jog=False, goal=False, route=True)
+            return Permissions(jog=False, goal=True, routine=False)
+        if self._activity == ExecutionState.ACTIVITY_ROUTINE:
+            return Permissions(jog=False, goal=False, routine=True)
 
         if self._base == SystemState.MODE_TEACH:
             # Jog to position the arm, goals to return to a point already taught.
-            # Routes are refused: running one while teaching would move the arm
-            # out from under the operator writing the route.
-            return Permissions(jog=True, goal=True, route=False)
+            # Routines are refused: running one while teaching would move the arm
+            # out from under the operator writing the routine.
+            return Permissions(jog=True, goal=True, routine=False)
 
-        return Permissions(jog=True, goal=True, route=True)
+        return Permissions(jog=True, goal=True, routine=True)
 
     # ------------------------------------------------------------------
     # Inputs from other nodes
@@ -762,7 +762,7 @@ class ModeManager(Node):
 
         WHAT IT NEVER DROPS: the stop -- estop_sw, the latch and estop_hw are
         not even read here: it is a decision, not a report -- and the
-        SYSTEM's alarms: ROUTE_INVALID and any other ALARM_OTHER (a core node
+        SYSTEM's alarms: ROUTINE_INVALID and any other ALARM_OTHER (a core node
         not running or not answering), whose cause is not the port. Nor
         anything at all while _system_alarm_latched is set: then the cause
         and detail on show may be a milder alarm's, raised on top of a system
@@ -797,7 +797,7 @@ class ModeManager(Node):
 
     @classmethod
     def _is_system_alarm(cls, cause, detail):
-        """ROUTE_INVALID, or an ALARM_OTHER that is not link_manager's.
+        """ROUTINE_INVALID, or an ALARM_OTHER that is not link_manager's.
 
         By cause and detail only, not by severity: the severity says how much
         it restricts, not where it came from. A DEENERGISE is the arm's
@@ -1038,7 +1038,7 @@ class ModeManager(Node):
         repeated = (self._alarm_cause == cause)
 
         # The WORST standing alarm wins while more than one is up. A lost
-        # encoder arriving after a route-invalid notice must not be softened
+        # encoder arriving after a routine-invalid notice must not be softened
         # by it.
         severity = (req.severity if req.severity in SEVERITY_RANK
                     else SystemState.SEVERITY_HALT)
@@ -1264,7 +1264,7 @@ class ModeManager(Node):
 
         msg.allow_jog = perms.jog
         msg.allow_goal = perms.goal
-        msg.allow_route = perms.route
+        msg.allow_routine = perms.routine
 
         msg.alarm_cause = self._alarm_cause
         msg.alarm_severity = self._alarm_severity

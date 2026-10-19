@@ -40,7 +40,7 @@ namespace barc_gui
 namespace
 {
 
-using Step = barc_interfaces::msg::RouteStep;
+using Step = barc_interfaces::msg::RoutineStep;
 using Sys = barc_interfaces::msg::SystemState;
 
 // The view's own toggles (TF tree, TCP axes) take a strip at its top: the box
@@ -153,9 +153,9 @@ void TeachAsk::discard(QWidget * parent, Bridge * bridge, const State & teach)
 void TeachAsk::finish(QWidget * parent, Bridge * bridge, const State & teach)
 {
   // THE NAME AND THE FOLDER, ASKED NOW. The folder is the library's unless
-  // the session started from a route kept elsewhere; any other can be typed
-  // or picked, and the dialog says what that costs: a route outside the
-  // library is not in the Routes list until its folder is made the library.
+  // the session started from a routine kept elsewhere; any other can be typed
+  // or picked, and the dialog says what that costs: a routine outside the
+  // library is not in the Routines list until its folder is made the library.
   const QString library = QString::fromStdString(teach.library_path);
   const QString origin = QString::fromStdString(teach.origin_name);
   const QString origin_folder = QString::fromStdString(teach.origin_folder);
@@ -172,7 +172,7 @@ void TeachAsk::finish(QWidget * parent, Bridge * bridge, const State & teach)
   folder_row->addWidget(folder, 1);
   folder_row->addWidget(browse);
   form->addRow(T("teach_finish_folder"), folder_row);
-  // What the route is for: what a route written by hand says in its first
+  // What the routine is for: what a routine written by hand says in its first
   // lines, and what the library shows under its name.
   auto * about = new QLineEdit(QString::fromStdString(teach.description));
   form->addRow(T("teach_finish_desc"), about);
@@ -219,7 +219,7 @@ void TeachAsk::finish(QWidget * parent, Bridge * bridge, const State & teach)
 
   const QString chosen = name->text().trimmed();
   const QString where = QDir::cleanPath(folder->text().trimmed());
-  // Replacing a route is asked here, where there is somebody to ask. The one
+  // Replacing a routine is asked here, where there is somebody to ask. The one
   // the session started from is the exception: finishing over it is what
   // teaching on a copy of it was for.
   bool overwrite = false;
@@ -243,9 +243,9 @@ TeachTab::TeachTab(Bridge * bridge)
   out->setContentsMargins(0, 4, 0, 0);
   out->setSpacing(6);
 
-  // Where the session starts from: nothing, or a copy of a route. Two
-  // buttons, each of which starts it: a new route needs nothing else, and an
-  // existing one is picked in the routes folder -- or wherever it is kept.
+  // Where the session starts from: nothing, or a copy of a routine. Two
+  // buttons, each of which starts it: a new routine needs nothing else, and an
+  // existing one is picked in the routines folder -- or wherever it is kept.
   auto * starts = new QHBoxLayout();
   starts->setSpacing(4);
   QFont strong = font();
@@ -414,19 +414,19 @@ TeachTab::TeachTab(Bridge * bridge)
   e_speed_ = new QLabel();
   sg->addWidget(e_speed_, 1, 0);
   // A PERCENTAGE, typed or stepped, and nothing else in the box: "the
-  // route's speed" is not a number, so it is a tick beside it, and ticked
+  // routine's speed" is not a number, so it is a tick beside it, and ticked
   // the box is greyed -- the point sets no speed of its own.
   speed_ = new QSpinBox();
   speed_->setRange(kMinSpeed, 100);
   speed_->setValue(kDefaultSpeed);
   speed_->setSuffix(QStringLiteral(" %"));
-  route_speed_ = new QCheckBox();
-  connect(route_speed_, &QCheckBox::toggled, this,
+  routine_speed_ = new QCheckBox();
+  connect(routine_speed_, &QCheckBox::toggled, this,
     [this](bool on) {speed_->setEnabled(!on);});
   auto * speed_row = new QHBoxLayout();
   speed_row->setSpacing(6);
   speed_row->addWidget(speed_);
-  speed_row->addWidget(route_speed_);
+  speed_row->addWidget(routine_speed_);
   speed_row->addStretch(1);
   sg->addLayout(speed_row, 1, 1, 1, 5);
   e_dwell_ = new QLabel();
@@ -532,9 +532,9 @@ void TeachTab::onLocated(barc_gui::TeachPositions positions)
 
 double TeachTab::cornerMm(int row, double percent) const
 {
-  // THE SAME SUM motion_controller does when the route runs (_blend_radii):
+  // THE SAME SUM motion_controller does when the routine runs (_blend_radii):
   // the percentage, of the way to the nearer of the two points on either
-  // side. Shown here so the figure can be judged before the route is flown.
+  // side. Shown here so the figure can be judged before the routine is flown.
   // The points on either side are the rows on either side: a joined point
   // is always between two points, never beside a tool step.
   if (row < 1 || row + 1 >= where_.size() ||
@@ -698,7 +698,7 @@ void TeachTab::syncJoin()
   // range or not: it is how a wrong join is undone.
   split_->setEnabled(together && moves && joined && teaching);
   // The percentage they already have, if they are joined, so "join" on a
-  // joined range reads as changing it. A route written by hand may carry a
+  // joined range reads as changing it. A routine written by hand may carry a
   // radius in mm instead: that is not a percentage, and the box is left.
   for (int i = 1; i + 1 < rows.size() && !join_pct_->hasFocus(); ++i) {
     const auto & st = steps[rows[i]];
@@ -734,7 +734,7 @@ void TeachTab::fillStep()
   if (!on_point) {
     name_->clear();
     desc_->clear();
-    route_speed_->setChecked(true);
+    routine_speed_->setChecked(true);
     dwell_->setValue(0.0);
     dwell_->setEnabled(true);
     ptp_->setChecked(true);
@@ -746,7 +746,7 @@ void TeachTab::fillStep()
   // No speed of its own is the tick, and the box keeps the number it had: it
   // is where the point's speed starts from if the tick is taken off.
   const int percent = static_cast<int>(s.point.velocity_scaling * 100.0 + 0.5);
-  route_speed_->setChecked(percent <= 0);
+  routine_speed_->setChecked(percent <= 0);
   if (percent > 0) {
     speed_->setValue(std::max(kMinSpeed, percent));
   }
@@ -770,7 +770,7 @@ void TeachTab::applyStep()
   // is joined with (syncJoin), and what is left out stays as it is.
   const QString arg = QStringLiteral("motion=%1;speed=%2;dwell=%3;name=%4;desc=%5")
     .arg(lin_->isChecked() ? QStringLiteral("LIN") : QStringLiteral("PTP"))
-    .arg(route_speed_->isChecked() ? 0.0 : speed_->value() / 100.0, 0, 'f', 2)
+    .arg(routine_speed_->isChecked() ? 0.0 : speed_->value() / 100.0, 0, 'f', 2)
     .arg(dwell_->value(), 0, 'f', 1)
     .arg(name_->text().trimmed(), desc_->text().trimmed());
   bridge_->request(QStringLiteral("teach_update"), arg);
@@ -816,7 +816,7 @@ void TeachTab::sync()
   tool_->setEnabled(teaching);
   reteach_->setEnabled(teaching && on_point);
   goto_->setEnabled(teaching && on_point);
-  // No end to stop at: past the last step comes the first, so a route meant
+  // No end to stop at: past the last step comes the first, so a routine meant
   // to run in a loop is rehearsed round the join too.
   step_prev_->setEnabled(teaching && count > 0);
   step_next_->setEnabled(teaching && count > 0);
@@ -840,14 +840,14 @@ void TeachTab::retranslate()
   join_pct_->setToolTip(wrapped(T("teach_join_pct_help")));
   e_name_->setText(T("teach_step_name"));
   e_speed_->setText(T("teach_step_speed"));
-  route_speed_->setText(T("teach_step_route_speed"));
+  routine_speed_->setText(T("teach_step_routine_speed"));
   e_dwell_->setText(T("teach_step_dwell"));
   // What each number does, on the word and on the box: the three are what a
-  // route written by hand sets per point, and none explains itself.
+  // routine written by hand sets per point, and none explains itself.
   const QString speed_help = wrapped(T("teach_step_speed_help"));
   e_speed_->setToolTip(speed_help);
   speed_->setToolTip(speed_help);
-  route_speed_->setToolTip(wrapped(T("teach_step_route_speed_help")));
+  routine_speed_->setToolTip(wrapped(T("teach_step_routine_speed_help")));
   const QString dwell_help = wrapped(T("teach_step_dwell_help"));
   e_dwell_->setToolTip(dwell_help);
   dwell_->setToolTip(dwell_help);

@@ -15,18 +15,18 @@
 # the names of nodes turn up inside the command line of OTHER nodes. Measured:
 #
 #   ros2 run barc_system_watchdog system_watchdog --ros-args
-#       -p optional_nodes:=[route_manager,tool_manager,barc_gui]
+#       -p optional_nodes:=[routine_manager,tool_manager,barc_gui]
 #
-# Looking for "route_manager" finds the watchdog. Killing by that pattern
+# Looking for "routine_manager" finds the watchdog. Killing by that pattern
 # takes it down too -- restarting the application layer would kill the very
 # node that watches whether the layer comes back. And asking by that pattern
-# answers "yes, already up" when route_manager does not exist, so the launcher
+# answers "yes, already up" when routine_manager does not exist, so the launcher
 # would skip it.
 #
 # WHAT DOES TELL THEM APART
 # Each node runs from its own install path:
 #
-#   .../install/barc_route_manager/lib/barc_route_manager/route_manager
+#   .../install/barc_routine_manager/lib/barc_routine_manager/routine_manager
 #
 # `/lib/<package>/` only appears on that node's own line. The ros2 wrapper is
 # matched separately, with its verb in front ("run x", "launch x"), which does

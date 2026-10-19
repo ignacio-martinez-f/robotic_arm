@@ -13,10 +13,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/JogStep.msg"
   "msg/EventLog.msg"
   "msg/Waypoint.msg"
-  "msg/RouteSummary.msg"
-  "msg/RouteCatalogue.msg"
+  "msg/RoutineSummary.msg"
+  "msg/RoutineCatalogue.msg"
   "msg/PlaybackState.msg"
-  "msg/RouteStep.msg"
+  "msg/RoutineStep.msg"
   "msg/ToolState.msg"
   "msg/ToolChannel.msg"
   "msg/ToolEntry.msg"
@@ -39,9 +39,9 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/RaiseAlarm.srv"
   "srv/SetPlayback.srv"
   "srv/SaveWaypoint.srv"
-  "srv/LoadRoute.srv"
-  "srv/ListRoutes.srv"
-  "srv/EditRoute.srv"
+  "srv/LoadRoutine.srv"
+  "srv/ListRoutines.srv"
+  "srv/EditRoutine.srv"
   "srv/SetLibraryPath.srv"
   "srv/ToolCommand.srv"
   "srv/SetTool.srv"
@@ -53,7 +53,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/TeachCommand.srv"
 
   "action/MoveToPosition.action"
-  "action/ExecuteRoute.action"
+  "action/ExecuteRoutine.action"
 
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )

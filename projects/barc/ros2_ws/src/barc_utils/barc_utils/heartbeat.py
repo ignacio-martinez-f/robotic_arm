@@ -83,7 +83,7 @@ class Heartbeat:
     def busy(self, detail: str = ""):
         """Working, and possibly slow to answer. NOT a fault.
 
-        Kept apart from degraded so that a long plan or a route in flight does
+        Kept apart from degraded so that a long plan or a routine in flight does
         not read as a fault. A watchdog that could not tell those apart would
         either raise alarms on ordinary work or learn to ignore real ones.
         """

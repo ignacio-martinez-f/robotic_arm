@@ -37,12 +37,12 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   qRegisterMetaType<barc_gui::NodeReadings>("barc_gui::NodeReadings");
   qRegisterMetaType<barc_gui::TcpReading>("barc_gui::TcpReading");
   qRegisterMetaType<barc_gui::PortState>("barc_gui::PortState");
-  qRegisterMetaType<barc_interfaces::msg::RouteCatalogue::ConstSharedPtr>(
-    "barc_interfaces::msg::RouteCatalogue::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr>(
+    "barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr");
   qRegisterMetaType<barc_interfaces::msg::PlaybackState::ConstSharedPtr>(
     "barc_interfaces::msg::PlaybackState::ConstSharedPtr");
-  qRegisterMetaType<barc_interfaces::srv::LoadRoute::Response::SharedPtr>(
-    "barc_interfaces::srv::LoadRoute::Response::SharedPtr");
+  qRegisterMetaType<barc_interfaces::srv::LoadRoutine::Response::SharedPtr>(
+    "barc_interfaces::srv::LoadRoutine::Response::SharedPtr");
   qRegisterMetaType<barc_interfaces::msg::TeachState::ConstSharedPtr>(
     "barc_interfaces::msg::TeachState::ConstSharedPtr");
   qRegisterMetaType<barc_interfaces::msg::ToolState::ConstSharedPtr>(
@@ -107,15 +107,15 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // the one showing the list.
   node_->declare_parameter<std::vector<std::string>>("known_nodes", {
       "mode_manager", "system_watchdog", "link_manager", "input_router",
-      "motion_controller", "route_manager", "tool_manager", "gamepad_driver",
+      "motion_controller", "routine_manager", "tool_manager", "gamepad_driver",
       "barc_translator"});
   // The nodes the system cannot work without: the same list the launcher
   // gives the watchdog as its core (APP_NODES in launch_barc.sh). One of them
   // gone quiet is shown DOWN, in red, and not merely inactive.
   node_->declare_parameter<std::vector<std::string>>("core_nodes", {
       "mode_manager", "link_manager", "motion_controller", "input_router"});
-  node_->declare_parameter<std::string>("load_route_service", "route_manager/load_route");
-  // [s] How long a route's steps may take to arrive. route_manager answers in
+  node_->declare_parameter<std::string>("load_routine_service", "routine_manager/load_routine");
+  // [s] How long a routine's steps may take to arrive. routine_manager answers in
   // milliseconds; past this it is not there, and the tab says so.
   node_->declare_parameter<double>("load_timeout", 3.0);
   // The pad, for Help > Pad map: the topic joy_node publishes on, and how
@@ -123,7 +123,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::string>("joy_topic", "/joy");
   // The kinematics, to turn a taught point's joint values into where the tip
   // is: move_group's own service, the one motion_controller uses. Reading,
-  // like load_route: it does not go through the door. The joints are the
+  // like load_routine: it does not go through the door. The joints are the
   // ones a taught point stores, in its order.
   node_->declare_parameter<std::string>("fk_service", "/compute_fk");
   node_->declare_parameter<std::vector<std::string>>("joint_names", {
@@ -202,16 +202,16 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       onPort(*msg);
     });
 
-  // The route library and the route in progress. Both latched, so a window
+  // The routine library and the routine in progress. Both latched, so a window
   // opened after they were published still has them.
   sub_catalogue_ = node_->create_subscription<CatalogueMsg>(
-    "/route_catalogue", latched(),
+    "/routine_catalogue", latched(),
     [this](CatalogueMsg::ConstSharedPtr msg) {emit catalogueChanged(msg);});
   sub_playback_ = node_->create_subscription<PlaybackMsg>(
     "/playback_state", latched(),
     [this](PlaybackMsg::ConstSharedPtr msg) {emit playbackChanged(msg);});
-  cli_load_ = node_->create_client<LoadRouteSrv>(
-    node_->get_parameter("load_route_service").as_string());
+  cli_load_ = node_->create_client<LoadRoutineSrv>(
+    node_->get_parameter("load_routine_service").as_string());
 
   // The pad. What it does, latched like gamepad_driver publishes it; and its
   // controls as they are, read only to light them up on the map.
@@ -330,7 +330,7 @@ std::vector<long long> jointKey(const std::vector<double> & joints)
 
 void Bridge::locateTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach)
 {
-  using Step = barc_interfaces::msg::RouteStep;
+  using Step = barc_interfaces::msg::RoutineStep;
   using Waypoint = barc_interfaces::msg::Waypoint;
   located_ = teach;
   // The ticket tells the answers of this draft from those of one already
@@ -374,7 +374,7 @@ void Bridge::locateTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach)
 
 void Bridge::emitTeachLocated()
 {
-  using Step = barc_interfaces::msg::RouteStep;
+  using Step = barc_interfaces::msg::RoutineStep;
   using Waypoint = barc_interfaces::msg::Waypoint;
   TeachPositions out;
   if (located_) {
@@ -778,7 +778,7 @@ void Bridge::drainQueue()
   }
 }
 
-void Bridge::loadRoute(const QString & name)
+void Bridge::loadRoutine(const QString & name)
 {
   std::lock_guard<std::mutex> lock(load_mutex_);
   if (std::find(loads_.begin(), loads_.end(), name) == loads_.end()) {
@@ -794,7 +794,7 @@ void Bridge::drainLoads()
     }
     // Given up on. An answer that still arrives carries an old ticket and is
     // dropped: the tab has already been told there was none.
-    emit routeLoaded(load_name_, nullptr);
+    emit routineLoaded(load_name_, nullptr);
     load_sent_ = -1.0;
   }
 
@@ -808,23 +808,23 @@ void Bridge::drainLoads()
     loads_.pop_front();
   }
   if (!cli_load_->service_is_ready()) {
-    emit routeLoaded(name, nullptr);
+    emit routineLoaded(name, nullptr);
     return;
   }
 
-  auto req = std::make_shared<LoadRouteSrv::Request>();
-  req->route_name = name.toStdString();
+  auto req = std::make_shared<LoadRoutineSrv::Request>();
+  req->routine_name = name.toStdString();
   load_name_ = name;
   load_sent_ = now();
   const uint64_t ticket = ++load_ticket_;
   cli_load_->async_send_request(
     req,
-    [this, name, ticket](rclcpp::Client<LoadRouteSrv>::SharedFuture future) {
+    [this, name, ticket](rclcpp::Client<LoadRoutineSrv>::SharedFuture future) {
       if (ticket != load_ticket_ || load_sent_ < 0.0) {
         return;
       }
       load_sent_ = -1.0;
-      emit routeLoaded(name, future.get());
+      emit routineLoaded(name, future.get());
     });
 }
 

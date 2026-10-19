@@ -104,12 +104,12 @@ class Translator:
     Entries without holes go to a dict: they are nearly all the traffic and
     resolve in one lookup. Entries with `{}` become regular expressions anchored
     end to end, tried from the one with the most fixed text to the one with the
-    least. Unanchored, or tried in the wrong order, "route '{}' started" would
-    swallow "route 'x' started, cycling" and answer one for the other.
+    least. Unanchored, or tried in the wrong order, "routine '{}' started" would
+    swallow "routine 'x' started, cycling" and answer one for the other.
 
     A value in a hole comes back untouched, unless it is itself a text of the
     catalog: then it is translated too, which is what lets a node quote another
-    node's sentence. Route names, joint names and numbers are not in the
+    node's sentence. Routine names, joint names and numbers are not in the
     catalog, so they come back as they went in.
 
     El catalogo, compilado una vez.
@@ -117,12 +117,12 @@ class Translator:
     Las entradas sin huecos van a un diccionario: son casi todo el trafico y se
     resuelven de una consulta. Las que llevan `{}` pasan a expresiones regulares
     ancladas de principio a fin, que se prueban de la que tiene mas texto fijo
-    a la que tiene menos. Sin anclar, o en otro orden, "route '{}' started" se
-    comeria "route 'x' started, cycling" y diria una cosa por otra.
+    a la que tiene menos. Sin anclar, o en otro orden, "routine '{}' started" se
+    comeria "routine 'x' started, cycling" y diria una cosa por otra.
 
     El valor de un hueco sale intacto, salvo que sea a su vez un texto del
     catalogo: entonces tambien se traduce, que es lo que deja a un nodo citar
-    la frase de otro. Los nombres de ruta y de junta y los numeros no estan en
+    la frase de otro. Los nombres de rutina y de junta y los numeros no estan en
     el catalogo, asi que salen como entraron.
     """
 

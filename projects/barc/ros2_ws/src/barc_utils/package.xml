@@ -16,7 +16,7 @@
   <exec_depend>rclpy</exec_depend>
   <!-- paths.py imports it. rclpy happens to drag it in, which is no reason to
        leave it undeclared: where rosdep is what installs things, the failure
-       would be an ImportError at the one call that answers where the routes
+       would be an ImportError at the one call that answers where the routines
        are. -->
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>barc_interfaces</exec_depend>

@@ -5,7 +5,7 @@ Both decide when an alarm stops standing without anybody calling clear_alarm:
   Close    on reaching NO_PORT from DISCONNECTING or FAILED each alarm follows
            its source: the arm's (encoders, limits, homing, tilt, driver, at
            any severity) and the port stack's (link_manager) are dropped; the
-           system's (a core node down, an invalid route) stay, also when a
+           system's (a core node down, an invalid routine) stay, also when a
            notice covers them. A lost encoder that outlived the Close would
            come back on reconnecting as DISCONNECTED -> ALARM with
            /active_alarms empty. The stop stays ALWAYS: that is what must
@@ -165,9 +165,9 @@ def test_a_tilt_covered_by_a_stack_notice_goes_on_close(node):
      "stopped answering: motion_controller"),
     (SystemState.ALARM_OTHER, SystemState.SEVERITY_BLOCK,
      "no /system_state"),
-    # An invalid route does not depend on the port: it survives the Close.
-    (SystemState.ALARM_ROUTE_INVALID, SystemState.SEVERITY_BLOCK,
-     "the route holds points out of reach"),
+    # An invalid routine does not depend on the port: it survives the Close.
+    (SystemState.ALARM_ROUTINE_INVALID, SystemState.SEVERITY_BLOCK,
+     "the routine holds points out of reach"),
 ])
 def test_system_alarms_do_not_go_with_the_port(node, cause, severity, detail):
     _connect(node)

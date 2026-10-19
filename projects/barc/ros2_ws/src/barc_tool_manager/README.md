@@ -2,7 +2,7 @@
 
 The tool library, the tool fitted on the arm, and what that tool is doing.
 
-A tool is **not an accessory**. It sets the working point every route was taught
+A tool is **not an accessory**. It sets the working point every routine was taught
 against, and its mass counts against what the arm can carry. Changing tools
 changes both.
 
@@ -35,7 +35,7 @@ page is how the node behind it works.
 
 Everything that CHANGES something comes through the door (`input_router`):
 `tool`, `tool_set`, `set_tool`, `tool_save`, `tool_delete`,
-`tool_save_action`. The door refuses working the tool while a route runs or the
+`tool_save_action`. The door refuses working the tool while a routine runs or the
 stop is latched, and changing it while the arm moves.
 
 ## Parameters
@@ -57,7 +57,7 @@ tool on `/tool_state` first and put back exactly that.
 
 ## The library is a folder of sheets
 
-One YAML file per tool, `<name>.yaml`, in the data folder beside the routes:
+One YAML file per tool, `<name>.yaml`, in the data folder beside the routines:
 configuration of a particular arm, not code. A file per tool keeps each
 operator's comments and layout as they wrote them, and makes a tool something
 that can be copied and shared on its own.
@@ -146,7 +146,7 @@ Turning them into pulses on pins is a driver's job:
   down first; the RP2040 clamps to them and goes to the stop values on CAN
   silence.
 
-The library, the menu and the routes do not change between the two.
+The library, the menu and the routines do not change between the two.
 
 ## The TCP is a static transform, sent again when the tool changes
 
@@ -206,7 +206,7 @@ port's clock for it**; a static one does not.
 `mode_manager`'s `available_frames` — the list the operator's reference frame
 toggles through — is `base_link` and `end_efector`. So the frame this node
 adds is the one the design is built on and the one nothing uses yet: a
-tool-frame jog, a route point with `work_frame: tcp`, `tcp` added to
+tool-frame jog, a routine point with `work_frame: tcp`, `tcp` added to
 `available_frames`. The check is one command against a running simulator:
 
 ```
@@ -223,7 +223,7 @@ gripper on something.
 own is named in the sheet (`streams`) so the menu can show it belongs to the
 tool; what it publishes goes to whoever subscribes, not through here.
 
-**It does not validate actions stored in routes.** A route can hold `close` for
+**It does not validate actions stored in routines.** A routine can hold `close` for
 a tool that is not fitted yet; the refusal happens when the action runs, which
 is when the answer is actually true.
 

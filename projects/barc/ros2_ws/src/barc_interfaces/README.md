@@ -14,8 +14,8 @@ destination and an increment are not the same kind of request.
 |---------|---------|----------|
 | **Goals** | `MoveToPosition` action | one destination: joints, pose, or a stored waypoint |
 | **Jog** | `JogStep` topic | small increments while an operator holds a direction |
-| **Routes** | `ExecuteRoute` action + `SetPlayback` | play back a stored route, with transport controls |
-| **Commands** | services | mode, reference frame, work space, teaching, routes, tools |
+| **Routines** | `ExecuteRoutine` action + `SetPlayback` | play back a stored routine, with transport controls |
+| **Commands** | services | mode, reference frame, work space, teaching, routines, tools |
 | **State** | `SystemState`, `ExecutionState`, `PlaybackState`, `ToolState`, `EventLog` | what is allowed, what is happening |
 | **Health** | `Heartbeat`, `ArmFault`, `Alarm`, `ActiveAlarms` | who is alive, and what the arm says is wrong |
 | **Input** | `ControllerBindings` | what each control on a peripheral does right now |
@@ -79,7 +79,7 @@ behave without touching a node. `SetReferenceFrame` is how an operator picks it.
 IDLE         the base state: holding position, all three kinds on offer
 JOG          incremental steps, bounded by the operator's gesture
 MOVE         single destinations, the arm travels on its own
-AUTO         a stored route is running
+AUTO         a stored routine is running
 TEACH        the one session state: asked for, and left, deliberately
 
 ARRIVED      the last goal got there       a short hold, then IDLE
@@ -112,7 +112,7 @@ raises it again on the next check. An alarm outranks a stop: while one is
 active, mode changes are refused and `rearm` redirects to `clear_alarm`.
 
 `SetPlayback`'s **STOP is not an estop**. It is an operating decision: end this
-route, decelerate normally, go back to idle. Routing the everyday stop through
+routine, decelerate normally, go back to idle. Routing the everyday stop through
 the emergency path would have the operator rearming several times a day, and a
 rearm that happens routinely stops meaning anything.
 
@@ -171,9 +171,9 @@ A frozen constant keeps its number, so nothing recycles the value.
 | Frozen | What happens to it |
 |---|---|
 | `JogStep.SPACE_CYLINDRICAL`, `SPACE_SPHERICAL` | `motion_controller` refuses the step, which read as cartesian would turn a `d_rho` into a `dx`; `gamepad_driver` still cycles into both on its B button |
-| `Waypoint.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | a route holding one is refused when it loads |
+| `Waypoint.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | a routine holding one is refused when it loads |
 | `MoveToPosition.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | `motion_controller` refuses the goal as an unknown coordinate system |
-| `MoveToPosition.PATH_CIRC` | greyed out in `barc_gui`, refused by `input_router` and `motion_controller` on single goals; route arcs still fly |
+| `MoveToPosition.PATH_CIRC` | greyed out in `barc_gui`, refused by `input_router` and `motion_controller` on single goals; routine arcs still fly |
 
 The curvilinear systems are frozen because three coordinate systems in every
 layer triple the cost of each change; the single-goal arc because from the rest
@@ -250,7 +250,7 @@ nodes that are not restarted with the port keep state derived from time
 across connections — a tf buffer, RViz's clock, the last joints seen — and a
 new port is a new clock under them. So a node that sees `session` **change**
 empties what depends on time, and keeps what is a decision: the stop latch,
-the base mode, the work zeros, the tool, the route library. Compare for a
+the base mode, the work zeros, the tool, the routine library. Compare for a
 change, not for growth: a `link_manager` that restarts counts from 0 again.
 
 ### Why `SystemState` has two link modes
@@ -281,7 +281,7 @@ safety net underneath, independent of `link_manager`.
 `SystemState` is published by `mode_manager` and is the single source of truth
 for what the system accepts right now. `mode_manager` **authorises but never
 commands**: `motion_controller` is the only node that turns an allowed request
-into movement, and `route_manager` only ever stores and serves. That keeps "who
+into movement, and `routine_manager` only ever stores and serves. That keeps "who
 moved the arm" answerable with one node.
 
 ## Files
@@ -295,14 +295,14 @@ msg/   SystemState    what is allowed and what is happening
        ExecutionState what motion_controller is doing, and how the last
                       activity ended (ENDED_OK / UNREACHABLE / FAILED /
                       CANCELLED)
-       PlaybackState  where the running route is, for observers that did not
+       PlaybackState  where the running routine is, for observers that did not
                       start it (action feedback only reaches the client)
        JogStep        one incremental move
        EventLog       one line for the operator's log pane
        Waypoint       one stored point: taught joints, or a programmed pose
-       RouteStep      one step of a route: a move, or a tool action
-       RouteSummary   route metadata, without its points; why a file does not read
-       RouteCatalogue what routes exist. Published, latched, not asked for
+       RoutineStep      one step of a routine: a move, or a tool action
+       RoutineSummary   routine metadata, without its points; why a file does not read
+       RoutineCatalogue what routines exist. Published, latched, not asked for
        ToolState      what tool is fitted and what it can do
        Heartbeat      a node saying it is alive, and reporting its symptoms
        ArmFault       what the arm says is wrong with ITSELF
@@ -320,12 +320,12 @@ srv/   SetMode              request an operating mode
        SetWorkSpace         choose which work space is in force
        SetZero              mark the active space's zero, whole or per axis
        RaiseAlarm           report a detected fault
-       SetPlayback          play, pause or stop the running route
+       SetPlayback          play, pause or stop the running routine
        SaveWaypoint         teach the current position
-       LoadRoute            fetch a route's points, checked against the limits
-       ListRoutes           catalogue, summaries only
-       EditRoute            eight point- and route-level edits, one op code
-       SetLibraryPath       point route_manager at another route library
+       LoadRoutine            fetch a routine's points, checked against the limits
+       ListRoutines           catalogue, summaries only
+       EditRoutine            eight point- and routine-level edits, one op code
+       SetLibraryPath       point routine_manager at another routine library
        ToolCommand          ask the fitted tool to do something
        SetTool              fit a tool, or remove the one fitted
        TriggerAction        run a pendant action from somewhere else
@@ -334,7 +334,7 @@ srv/   SetMode              request an operating mode
        SetPort              open a port (~/set_port), or rescan it (~/rescan)
 
 action/ MoveToPosition   one destination, and how to travel to it
-        ExecuteRoute     play back a stored route
+        ExecuteRoutine     play back a stored routine
 ```
 
 ## Localisation

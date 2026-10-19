@@ -3,11 +3,11 @@
 # same way and the arbitration between them has somewhere to live.
 #
 # The action vocabulary is input_router's, not the caller's: the GUI asks for
-# "save_point", it does not call route_manager itself. That is what keeps the
+# "save_point", it does not call routine_manager itself. That is what keeps the
 # GUI from having to know which node owns what.
 
 string action        # "estop", "save_point", "play", "pause", "stop", ...
-string argument      # optional, and action-specific: which route to teach
+string argument      # optional, and action-specific: which routine to teach
                      # into, what to call the point being saved, where to go.
                      # The pendant has no keyboard and sends only what its
                      # profile binds.

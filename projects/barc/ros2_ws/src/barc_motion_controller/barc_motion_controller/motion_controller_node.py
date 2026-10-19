@@ -1,7 +1,7 @@
 """The only node that moves the arm.
 
 Everything else asks. mode_manager authorises, input_router translates, the GUI
-requests, route_manager stores. This node is where a permitted request becomes
+requests, routine_manager stores. This node is where a permitted request becomes
 motion, which is what keeps "who moved the arm" answerable with one name.
 
 WHY
@@ -23,7 +23,7 @@ TWO PATHS ON PURPOSE
   stick tick would make jogging feel like wading. Steps resolve through IK and
   go straight to the controller.
 
-  A route is cut wherever a tool action sits, and each run of consecutive moves
+  A routine is cut wherever a tool action sits, and each run of consecutive moves
   goes to Pilz as ONE MotionSequenceRequest, which blends the corners. The tool
   action then happens with the arm still, which it has to be to close a gripper
   on something. Pilz plans the run together, so there is no lookahead here.
@@ -45,7 +45,7 @@ WHAT IT OWNS
 
 READS
   * /system_state        latched; no permission flag, no motion
-  * /joint_states        the seed of a goal's IK, of a route's first point
+  * /joint_states        the seed of a goal's IK, of a routine's first point
                          and of every step
   * /jog_step            increments from input_router
   * /robot_description   latched; the joint axes and limits the jog maths use
@@ -53,12 +53,12 @@ READS
 
 SERVES
   * move_to_position     MoveToPosition: joint values, a pose or a taught point
-  * execute_route        ExecuteRoute: a stored route, fetched by name
+  * execute_routine        ExecuteRoutine: a stored routine, fetched by name
   * ~/set_playback       play, pause and stop for whatever is running
 
 PUBLISHES
   * /execution_state     what the arm is doing and how the last thing ended
-  * /playback_state      latched; the route in progress, for any observer
+  * /playback_state      latched; the routine in progress, for any observer
   * /ui/event_log        what the operator is told
   * /node_heartbeat      for system_watchdog
 
@@ -67,7 +67,7 @@ CALLS
   * /compute_ik, /compute_fk             MoveIt
   * the controller_action parameter      FollowJointTrajectory: every planned
                                          trajectory, the jog steps and the hold
-  * route_manager/load_route, tool_manager/command    relative names
+  * routine_manager/load_routine, tool_manager/command    relative names
 
 WHAT IT DOES NOT DO
   It does not judge its servers. A move_group that is not there is not reported
@@ -76,7 +76,7 @@ WHAT IT DOES NOT DO
   up is link_manager's to know, and it relaunches whatever dies.
 
   It does not hang on one either. rclpy's client does not see a server go, so
-  a goal, a route segment or a tool action waiting on a server that died would
+  a goal, a routine segment or a tool action waiting on a server that died would
   wait forever, with the arm "busy", the mode stuck in MOVE or AUTO and Close
   refused. A wait whose server has been missing for SERVER_TIMEOUT, or that
   has not answered a stop in that time, is given up: the arm is told to hold
@@ -123,11 +123,11 @@ from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import (matrix_to_quat, matrix_to_rpy, quat_to_matrix,
                             rpy_to_matrix)
-from barc_interfaces.action import ExecuteRoute, MoveToPosition
+from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import ExecutionState
-from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RouteStep,
+from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RoutineStep,
                                 SystemState, Waypoint)
-from barc_interfaces.srv import LoadRoute, SetPlayback, ToolCommand
+from barc_interfaces.srv import LoadRoutine, SetPlayback, ToolCommand
 
 from barc_motion_controller import resume
 
@@ -161,11 +161,11 @@ SETTLE_TIMEOUT = 3.0
 PAUSE_LOOKBACK = 1.0
 
 # The share of the way to its nearer neighbour a corner's blend may take:
-# RouteStep.BLEND_MAX_PERCENT, the one number route_manager and the interface
+# RoutineStep.BLEND_MAX_PERCENT, the one number routine_manager and the interface
 # also hold a blend to. Half is where two neighbouring blends would touch, and
 # Pilz refuses blends that touch ("Blend radius too large"): measured on this
 # arm, three corners 40 mm apart blended at 20 mm fail and at 18 mm fly.
-BLEND_ROOM = RouteStep.BLEND_MAX_PERCENT / 100.0
+BLEND_ROOM = RoutineStep.BLEND_MAX_PERCENT / 100.0
 
 # How much further than its blend radius the TCP may pass from a move's
 # destination for the pass to count, when the destination is looked for by
@@ -223,7 +223,7 @@ class MotionController(Node):
         # command whatever speed that implied.
         #
         # Deliberately below the arm's design limits, because a jog is what
-        # happens with a person standing next to the arm. A goal or a route runs
+        # happens with a person standing next to the arm. A goal or a routine runs
         # against the design profile in joint_limits.yaml; this does not.
         self.declare_parameter("jog_max_joint_speed", 0.5)    # [rad/s]
         # The acceleration is PER JOINT: this, or jog_accel_fraction of that
@@ -478,8 +478,8 @@ class MotionController(Node):
                                         "/sequence_move_group", callback_group=cb)
         # This system's own servers, by relative name like input_router's
         # clients: resolved against this node's namespace, they stay paired with
-        # route_manager and tool_manager if the three run inside one.
-        self._route_client = self.create_client(LoadRoute, "route_manager/load_route",
+        # routine_manager and tool_manager if the three run inside one.
+        self._routine_client = self.create_client(LoadRoutine, "routine_manager/load_routine",
                                                 callback_group=cb)
         self._tool_client = self.create_client(ToolCommand, "tool_manager/command",
                                                callback_group=cb)
@@ -487,7 +487,7 @@ class MotionController(Node):
         # Latched, and published once at startup. It is a STATE, and a state
         # that only speaks when it changes leaves whoever arrives later with
         # nothing: a transport panel opened while the arm is idle would stay
-        # blank until somebody happened to run a route.
+        # blank until somebody happened to run a routine.
         self._playback_pub = self.create_publisher(PlaybackState, "/playback_state",
                                                    LATCHED)
 
@@ -497,26 +497,26 @@ class MotionController(Node):
             goal_callback=self._accept_goal,
             cancel_callback=self._on_cancel,
             callback_group=cb)
-        self._route_server = ActionServer(
-            self, ExecuteRoute, "execute_route",
-            execute_callback=self._execute_route,
-            goal_callback=self._accept_route,
+        self._routine_server = ActionServer(
+            self, ExecuteRoutine, "execute_routine",
+            execute_callback=self._execute_routine,
+            goal_callback=self._accept_routine,
             cancel_callback=self._on_cancel,
             callback_group=cb)
         self.create_service(SetPlayback, "~/set_playback", self._srv_playback,
                             callback_group=cb)
 
         # Playback state, shared with whoever is watching. PAUSED still counts as
-        # motion in progress: the route is loaded and holding its place.
+        # motion in progress: the routine is loaded and holding its place.
         self._pb_state = PlaybackState.STATE_IDLE
-        self._pb_route = ""
+        self._pb_routine = ""
         self._pb_index = 0
         self._pb_total = 0
         self._pb_laps = 0
         self._pb_stop = False
         self._pb_paused = threading.Event()
         self._pb_paused.set()          # set = running, clear = paused
-        # The route as actions (PlaybackState.msg): (kind, first step, last
+        # The routine as actions (PlaybackState.msg): (kind, first step, last
         # step) of each, and which one is in progress.
         self._pb_actions = []
         self._blend_cut = set()
@@ -542,7 +542,7 @@ class MotionController(Node):
         self._publish_playback()
         self.create_timer(1.0, self._publish_activity, callback_group=cb)
         # The progress of the action in progress moves between events, so it
-        # is republished while a route is loaded: 5 Hz reads as continuous
+        # is republished while a routine is loaded: 5 Hz reads as continuous
         # on a bar and costs nothing when idle.
         self.create_timer(0.2, self._tick_playback, callback_group=cb)
         # Fast enough that letting go of the stick feels immediate, cheap enough
@@ -558,7 +558,7 @@ class MotionController(Node):
         self._state = msg
 
         # An estop that waits for the current motion to finish is not an estop.
-        # Authority is also rechecked between route segments, but a segment can
+        # Authority is also rechecked between routine segments, but a segment can
         # be seconds long and a goal longer, so the edge is acted on here.
         #
         # On a PHYSICAL estop the arm has already stopped by the time this
@@ -568,11 +568,11 @@ class MotionController(Node):
         # when the arm comes back.
         #
         # Not every alarm stops what is running. A BLOCK refuses new work and
-        # lets the current segment finish -- tool_manager dying mid-route does
+        # lets the current segment finish -- tool_manager dying mid-routine does
         # not justify clamping the arm somewhere between two taught points --
         # while a HALT means the position cannot be trusted and the arm stops
         # where it is. mode_manager has withdrawn the permission either way,
-        # so the route ends at its next boundary regardless.
+        # so the routine ends at its next boundary regardless.
         alarm_halts = (msg.mode == SystemState.MODE_ALARM
                        and msg.alarm_severity in (SystemState.SEVERITY_HALT,
                                                   SystemState.SEVERITY_DEENERGISE))
@@ -816,28 +816,28 @@ class MotionController(Node):
         return None
 
     async def _waypoint_joints(self, name):
-        """Find a taught point, named `route/point`.
+        """Find a taught point, named `routine/point`.
 
-        The route is REQUIRED, and a bare point name resolves to nothing: two
-        routes may each have a `p1`, and picking one of them would be a guess
+        The routine is REQUIRED, and a bare point name resolves to nothing: two
+        routines may each have a `p1`, and picking one of them would be a guess
         that looks like a feature until the day it picks wrong.
 
         Only taught points resolve this way. A programmed one is a pose against
         a work frame, and answering it here would mean guessing which frame the
         caller meant."""
         if "/" in name:
-            route_name, point_name = name.split("/", 1)
+            routine_name, point_name = name.split("/", 1)
         else:
-            route_name, point_name = "", name
-        if not route_name or not self._route_client.wait_for_service(timeout_sec=2.0):
+            routine_name, point_name = "", name
+        if not routine_name or not self._routine_client.wait_for_service(timeout_sec=2.0):
             return None
-        req = LoadRoute.Request()
-        req.route_name = route_name
-        res = await self._route_client.call_async(req)
+        req = LoadRoutine.Request()
+        req.routine_name = routine_name
+        res = await self._routine_client.call_async(req)
         if res is None or not res.success:
             return None
         for s in res.steps:
-            if (s.kind == RouteStep.KIND_MOVE and s.point.name == point_name
+            if (s.kind == RoutineStep.KIND_MOVE and s.point.name == point_name
                     and s.point.target_kind == Waypoint.TARGET_JOINTS):
                 return list(s.point.joint_positions)
         return None
@@ -1083,93 +1083,93 @@ class MotionController(Node):
                 f"execution failed ({val})")
 
     # ------------------------------------------------------------------
-    # Routes
+    # Routines
     # ------------------------------------------------------------------
-    def _accept_route(self, goal):
-        why = self._permitted("route")
+    def _accept_routine(self, goal):
+        why = self._permitted("routine")
         if why:
-            self._log(EventLog.LEVEL_WARN, f"route refused: {why}")
+            self._log(EventLog.LEVEL_WARN, f"routine refused: {why}")
             return GoalResponse.REJECT
         if self._pb_state != PlaybackState.STATE_IDLE:
-            self._log(EventLog.LEVEL_WARN, "a route is already loaded")
+            self._log(EventLog.LEVEL_WARN, "a routine is already loaded")
             return GoalResponse.REJECT
-        if not self._claim(ExecutionState.ACTIVITY_ROUTE, goal.route_name):
-            self._log(EventLog.LEVEL_WARN, "route refused: the arm is already busy")
+        if not self._claim(ExecutionState.ACTIVITY_ROUTINE, goal.routine_name):
+            self._log(EventLog.LEVEL_WARN, "routine refused: the arm is already busy")
             return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
-    async def _execute_route(self, handle):
-        """Fetch the route, resolve every point, then fly it lap after lap.
+    async def _execute_routine(self, handle):
+        """Fetch the routine, resolve every point, then fly it lap after lap.
 
-        Everything is resolved before the first motion, so a route that cannot
+        Everything is resolved before the first motion, so a routine that cannot
         be flown is refused whole instead of stopping halfway through.
         """
         req = handle.request
-        result = ExecuteRoute.Result()
+        result = ExecuteRoutine.Result()
         self._pb_stop = False
         self._pb_paused.set()
         t0 = self.get_clock().now()
 
         try:
-            fetched = await self._fetch_route(req.route_name, result)
+            fetched = await self._fetch_routine(req.routine_name, result)
             if fetched is None:
                 handle.abort()
                 return result
             steps, summary = fetched
 
-            # WHERE THE FIRST LAP STARTS: an index into the steps as load_route
+            # WHERE THE FIRST LAP STARTS: an index into the steps as load_routine
             # returns them, which is also the row an interface shows. Later
-            # laps start at the first step, like a route started from there.
+            # laps start at the first step, like a routine started from there.
             start = int(req.start_index)
             if start >= len(steps):
-                result.error_code = ExecuteRoute.Result.ERROR_EMPTY_ROUTE
-                result.message = (f"route '{req.route_name}' has {len(steps)} step(s), "
+                result.error_code = ExecuteRoutine.Result.ERROR_EMPTY_ROUTINE
+                result.message = (f"routine '{req.routine_name}' has {len(steps)} step(s), "
                                   f"none at index {start}")
                 self._log(EventLog.LEVEL_WARN, result.message)
                 handle.abort()
                 return result
 
-            # THE SPEED OF A POINT THAT NAMES NONE: the goal's, then the route's
+            # THE SPEED OF A POINT THAT NAMES NONE: the goal's, then the routine's
             # own, then this node's default. A point's own scaling beats all
-            # three (_plan_run). The route's comes from its summary, so a file
+            # three (_plan_run). The routine's comes from its summary, so a file
             # that says velocity_scaling: 0.05 flies at 0.05.
             speed = (
                 req.velocity_scaling or summary.velocity_scaling or self._def_vel,
                 req.acceleration_scaling or summary.acceleration_scaling or self._def_acc)
 
-            # Resolve every move to joint values BEFORE starting. A route that
+            # Resolve every move to joint values BEFORE starting. A routine that
             # cannot be flown should say so up front, with all its bad points at
             # once, instead of stopping halfway through and being discovered one
             # failure per run.
             resolved, bad = await self._resolve_steps(steps)
             if bad:
                 result.success = False
-                result.error_code = ExecuteRoute.Result.ERROR_NO_PLAN
-                result.message = ("route cannot be flown: " + "; ".join(bad))
+                result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
+                result.message = ("routine cannot be flown: " + "; ".join(bad))
                 self._log(EventLog.LEVEL_ERROR, result.message)
                 handle.abort()
                 return result
 
-            self._pb_route = req.route_name
-            self._pb_total = sum(1 for s in steps if s.kind == RouteStep.KIND_MOVE)
+            self._pb_routine = req.routine_name
+            self._pb_total = sum(1 for s in steps if s.kind == RoutineStep.KIND_MOVE)
             self._pb_laps = 0
             self._pb_actions = [(kind, idx[0], idx[-1]) for kind, idx in self._segments(steps)]
-            # The blends this route has been told about being cut (_blend_radii):
-            # once per point and run of the route, not once per lap.
+            # The blends this routine has been told about being cut (_blend_radii):
+            # once per point and run of the routine, not once per lap.
             self._blend_cut = set()
             self._start_action(start)
             # Where the first lap starts, already in the first message: an
             # interface following the index would otherwise light the first
-            # row for an instant on a route started partway.
-            self._pb_index = sum(1 for s in steps[:start] if s.kind == RouteStep.KIND_MOVE)
+            # row for an instant on a routine started partway.
+            self._pb_index = sum(1 for s in steps[:start] if s.kind == RoutineStep.KIND_MOVE)
             self._set_playback(PlaybackState.STATE_PLAYING)
             if start:
                 s = steps[start]
-                label = s.point.name if s.kind == RouteStep.KIND_MOVE else s.action
-                # Counted from 1, as an operator counts the rows of a route:
+                label = s.point.name if s.kind == RoutineStep.KIND_MOVE else s.action
+                # Counted from 1, as an operator counts the rows of a routine:
                 # start_index 3 is the fourth step.
                 self._log(EventLog.LEVEL_INFO,
-                          f"route '{req.route_name}' starts at step {start + 1}, '{label}'")
+                          f"routine '{req.routine_name}' starts at step {start + 1}, '{label}'")
 
             laps = 0
             while True:
@@ -1181,17 +1181,17 @@ class MotionController(Node):
                     result.failed_at_index = idx
                     st = self._state
                     result.error_code = (
-                        ExecuteRoute.Result.ERROR_ESTOP
+                        ExecuteRoutine.Result.ERROR_ESTOP
                         if st is not None and st.estop_latched
-                        else ExecuteRoute.Result.ERROR_CANCELLED if self._pb_stop
-                        else ExecuteRoute.Result.ERROR_EXECUTION_FAILED)
+                        else ExecuteRoutine.Result.ERROR_CANCELLED if self._pb_stop
+                        else ExecuteRoutine.Result.ERROR_EXECUTION_FAILED)
                     # SAID OUT LOUD, like a goal that fails: the action result
-                    # is read by nobody, and a route that ends halfway with no
-                    # line reads as a route that finished. A stop or an estop
+                    # is read by nobody, and a routine that ends halfway with no
+                    # line reads as a routine that finished. A stop or an estop
                     # already has its own.
-                    if result.error_code == ExecuteRoute.Result.ERROR_EXECUTION_FAILED:
+                    if result.error_code == ExecuteRoutine.Result.ERROR_EXECUTION_FAILED:
                         self._log(EventLog.LEVEL_WARN,
-                                  f"route '{req.route_name}' failed: {msg}")
+                                  f"routine '{req.routine_name}' failed: {msg}")
                     handle.abort()
                     return result
                 laps += 1
@@ -1200,8 +1200,8 @@ class MotionController(Node):
                     break
 
             result.success = True
-            result.error_code = ExecuteRoute.Result.ERROR_NONE
-            result.message = f"route '{req.route_name}' finished"
+            result.error_code = ExecuteRoutine.Result.ERROR_NONE
+            result.message = f"routine '{req.routine_name}' finished"
             result.points_completed = self._pb_total
             result.laps_completed = laps
             result.execution_time = (self.get_clock().now() - t0).nanoseconds / 1e9
@@ -1210,34 +1210,34 @@ class MotionController(Node):
             return result
         finally:
             self._set_playback(PlaybackState.STATE_IDLE)
-            self._pb_route = ""
+            self._pb_routine = ""
             self._pb_paused.set()
             self._release()
 
-    async def _fetch_route(self, name, result):
-        """The route's steps and its summary, or None with the reason in `result`.
+    async def _fetch_routine(self, name, result):
+        """The routine's steps and its summary, or None with the reason in `result`.
 
-        The summary travels with the steps because it carries the route's own
+        The summary travels with the steps because it carries the routine's own
         speed, the one its points fall back on."""
-        if not self._route_client.wait_for_service(timeout_sec=3.0):
-            result.error_code = ExecuteRoute.Result.ERROR_UNKNOWN_ROUTE
-            result.message = "route_manager is not running"
+        if not self._routine_client.wait_for_service(timeout_sec=3.0):
+            result.error_code = ExecuteRoutine.Result.ERROR_UNKNOWN_ROUTINE
+            result.message = "routine_manager is not running"
             return None
-        req = LoadRoute.Request()
-        req.route_name = name
-        res = await self._route_client.call_async(req)
+        req = LoadRoutine.Request()
+        req.routine_name = name
+        res = await self._routine_client.call_async(req)
         if res is None or not res.success:
-            result.error_code = ExecuteRoute.Result.ERROR_UNKNOWN_ROUTE
-            result.message = res.message if res else "route_manager did not answer"
+            result.error_code = ExecuteRoutine.Result.ERROR_UNKNOWN_ROUTINE
+            result.message = res.message if res else "routine_manager did not answer"
             return None
         if res.invalid_indices:
-            result.error_code = ExecuteRoute.Result.ERROR_NO_PLAN
-            result.message = ("route holds unusable steps: "
+            result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
+            result.message = ("routine holds unusable steps: "
                               + "; ".join(res.invalid_reasons))
             return None
         if not res.steps:
-            result.error_code = ExecuteRoute.Result.ERROR_EMPTY_ROUTE
-            result.message = f"route '{name}' has no steps"
+            result.error_code = ExecuteRoutine.Result.ERROR_EMPTY_ROUTINE
+            result.message = f"routine '{name}' has no steps"
             return None
         return list(res.steps), res.summary
 
@@ -1269,7 +1269,7 @@ class MotionController(Node):
         cur_rot = quat_to_matrix(pose.orientation)
 
         for i, s in enumerate(steps):
-            if s.kind != RouteStep.KIND_MOVE:
+            if s.kind != RoutineStep.KIND_MOVE:
                 continue
             w = s.point
             label = w.name or f"step {i}"
@@ -1282,7 +1282,7 @@ class MotionController(Node):
                 prev = resolved[i]
                 # A taught point moves the arm somewhere this loop cannot know
                 # without forward kinematics, so inheritance restarts from the
-                # next pose the route states explicitly.
+                # next pose the routine states explicitly.
                 continue
 
             pos = cur_pos if not w.has_position else self._point_position(w)
@@ -1317,12 +1317,12 @@ class MotionController(Node):
         p = np.array([w.position.x, w.position.y, w.position.z])
         if w.coordinates == Waypoint.COORD_CARTESIAN:
             return p
-        # Curvilinear systems are frozen: a route holding such a point is refused at load.
+        # Curvilinear systems are frozen: a routine holding such a point is refused at load.
         return None
 
     @staticmethod
     def _segments(steps, start=0):
-        """Cut the route at every tool action and at every point that waits,
+        """Cut the routine at every tool action and at every point that waits,
         from the step `start` on.
 
         Consecutive moves fly as one blended sequence; an action ends a segment
@@ -1334,7 +1334,7 @@ class MotionController(Node):
         out, run = [], []
         for i in range(start, len(steps)):
             s = steps[i]
-            if s.kind == RouteStep.KIND_TOOL:
+            if s.kind == RoutineStep.KIND_TOOL:
                 if run:
                     out.append(("move", run))
                     run = []
@@ -1349,21 +1349,21 @@ class MotionController(Node):
         return out
 
     async def _run_once(self, handle, steps, resolved, speed, start=0):
-        """Fly the route once, from the step `start` on.
+        """Fly the routine once, from the step `start` on.
 
         A LAP STARTED PARTWAY APPROACHES WITH A FREE MOVE. A straight move or
         an arc is defined by the point before it, and the arm is not there: it
         is wherever the operator left it. So the first move of such a lap is
         flown as PTP to its own destination, and every move after it as the
-        route says. Flown as written, a straight line would run from wherever
+        routine says. Flown as written, a straight line would run from wherever
         the arm stood, and an arc would bend through its auxiliary point on a
-        circle the route never asked for.
+        circle the routine never asked for.
         """
         # The moves before `start` count as behind, so the index keeps
-        # numbering the route's points and not the lap's.
-        done = sum(1 for s in steps[:start] if s.kind == RouteStep.KIND_MOVE)
+        # numbering the routine's points and not the lap's.
+        done = sum(1 for s in steps[:start] if s.kind == RoutineStep.KIND_MOVE)
         approach = start > 0
-        # Every lap heads for its first point again, and so does a route
+        # Every lap heads for its first point again, and so does a routine
         # started after another one: the index is the point being travelled
         # to, not the last one reached.
         self._pb_index = done
@@ -1377,8 +1377,8 @@ class MotionController(Node):
             # holds inside it (_do_segment).
             self._pb_paused.wait()
 
-            if self._permitted("route"):
-                return False, "authority withdrawn mid-route", done
+            if self._permitted("routine"):
+                return False, "authority withdrawn mid-routine", done
 
             self._start_action(idx[0])
             if kind == "tool":
@@ -1395,7 +1395,7 @@ class MotionController(Node):
             done += len(idx)
             self._pb_index = done
             self._publish_playback()
-            self._publish_route_feedback(handle, steps, idx[-1], done)
+            self._publish_routine_feedback(handle, steps, idx[-1], done)
 
             # The run ended on a point that waits (_segments): the wait is
             # part of the same action, after the arm has arrived.
@@ -1466,8 +1466,8 @@ class MotionController(Node):
             self._pb_paused.wait()
             if self._pb_stop:
                 return False, "stopped"
-            if self._permitted("route"):
-                return False, "authority withdrawn mid-route"
+            if self._permitted("routine"):
+                return False, "authority withdrawn mid-routine"
             if first >= len(idx):
                 return True, ""
             lead, msg = await self._resume_lead(steps, resolved, idx, first, start,
@@ -1501,11 +1501,11 @@ class MotionController(Node):
             item.req.max_velocity_scaling_factor = s.point.velocity_scaling or speed[0]
             item.req.max_acceleration_scaling_factor = (
                 s.point.acceleration_scaling or speed[1])
-            motion = (RouteStep.MOTION_PTP if n == 0 and approach
+            motion = (RoutineStep.MOTION_PTP if n == 0 and approach
                       else s.motion_type)
-            item.req.planner_id = {RouteStep.MOTION_PTP: "PTP",
-                                   RouteStep.MOTION_LIN: "LIN",
-                                   RouteStep.MOTION_CIRC: "CIRC"}.get(motion, "PTP")
+            item.req.planner_id = {RoutineStep.MOTION_PTP: "PTP",
+                                   RoutineStep.MOTION_LIN: "LIN",
+                                   RoutineStep.MOTION_CIRC: "CIRC"}.get(motion, "PTP")
             item.req.pipeline_id = "pilz_industrial_motion_planner"
 
             c = Constraints()
@@ -1522,7 +1522,7 @@ class MotionController(Node):
             # AND THE INTERIM POINT, if the leg is an arc: Pilz refuses a CIRC
             # that does not say where it passes. Or its centre, going on after
             # a pause.
-            if motion == RouteStep.MOTION_CIRC:
+            if motion == RoutineStep.MOTION_CIRC:
                 if n == 0 and lead is not None and lead.get("arc") is not None:
                     kind, point = lead["arc"]
                     item.req.path_constraints = self._arc_constraint(point, kind)
@@ -1684,7 +1684,7 @@ class MotionController(Node):
         if goal is None:
             return None, f"could not resume the move to '{name}': no answer from /compute_fk"
         lead = {"blend": 0.5 * float(np.linalg.norm(goal - here)), "arc": None}
-        if s.motion_type != RouteStep.MOTION_CIRC or approach:
+        if s.motion_type != RoutineStep.MOTION_CIRC or approach:
             return lead, ""
         arc_start = (start if first == 0
                      else await self._fk_position(resolved[idx[first - 1]]))
@@ -1718,7 +1718,7 @@ class MotionController(Node):
             and said.
           * `blend_radius` is taken as written, and CUT to the room if it is
             more, with a line saying so, once per point: asked for whole, Pilz
-            refuses the entire sequence, and a route that will not start
+            refuses the entire sequence, and a routine that will not start
             because one radius is 2 mm too wide is a poor answer to "round
             this corner".
 
@@ -1754,17 +1754,17 @@ class MotionController(Node):
             if s.blend_percent > 0.0:
                 # `room` is the maximum percentage of the way: the percentage
                 # asked for is of the same way.
-                radius = min(1.0, s.blend_percent / RouteStep.BLEND_MAX_PERCENT) * room
-                if s.blend_percent > RouteStep.BLEND_MAX_PERCENT and i not in self._blend_cut:
+                radius = min(1.0, s.blend_percent / RoutineStep.BLEND_MAX_PERCENT) * room
+                if s.blend_percent > RoutineStep.BLEND_MAX_PERCENT and i not in self._blend_cut:
                     self._blend_cut.add(i)
                     self._log(EventLog.LEVEL_WARN,
                               f"blend at '{s.point.name}' cut from {s.blend_percent:g} to "
-                              f"{RouteStep.BLEND_MAX_PERCENT:g} %: that is the safe maximum")
+                              f"{RoutineStep.BLEND_MAX_PERCENT:g} %: that is the safe maximum")
             else:
                 radius = float(s.blend_radius)
                 # The first move's room depends on where the arm starts from,
-                # which a route does not choose: cut in silence. A corner
-                # between two of the route's own points is said.
+                # which a routine does not choose: cut in silence. A corner
+                # between two of the routine's own points is said.
                 if radius > room + 1e-6:
                     if n > 0 and i not in self._blend_cut:
                         self._blend_cut.add(i)
@@ -1876,12 +1876,12 @@ class MotionController(Node):
         return f"arm_controller aborted the trajectory ({result.error_code})"
 
     def _dwell(self, handle, seconds):
-        """Stand on a point for its dwell_time. False if the route was stopped.
+        """Stand on a point for its dwell_time. False if the routine was stopped.
 
         Time on hold does not count: a wait is for something to happen with
-        the route running -- a part settling, a machine beside the arm -- and
-        a paused route is not running. By the wall clock, like every other
-        wait of a route: a dwell is seconds for the operator, not of the
+        the routine running -- a part settling, a machine beside the arm -- and
+        a paused routine is not running. By the wall clock, like every other
+        wait of a routine: a dwell is seconds for the operator, not of the
         simulation.
         """
         left = float(seconds)
@@ -1905,7 +1905,7 @@ class MotionController(Node):
         req.wait_for_completion = step.wait_for_completion
         # Watched like a goal: an action that waits for the tool may take a
         # while, but if tool_manager dies halfway the answer never comes and
-        # the route would sit on this step for good.
+        # the routine would sit on this step for good.
         try:
             res = await self._await_server(self._tool_client.call_async(req),
                                            self._tool_client.service_is_ready,
@@ -1925,13 +1925,13 @@ class MotionController(Node):
     def _srv_playback(self, req, res):
         """Play, pause and stop, for whatever is running.
 
-        Deliberately not route-only. A single goal can take as long to cross the
-        workspace as a short route, and an operator watching the arm head
+        Deliberately not routine-only. A single goal can take as long to cross the
+        workspace as a short routine, and an operator watching the arm head
         somewhere they did not intend should not have to know which of the two
         they started in order to stop it.
         """
-        route = self._activity == ExecutionState.ACTIVITY_ROUTE
-        running = route or self._activity == ExecutionState.ACTIVITY_GOAL
+        routine = self._activity == ExecutionState.ACTIVITY_ROUTINE
+        running = routine or self._activity == ExecutionState.ACTIVITY_GOAL
 
         if not running and req.command != SetPlayback.Request.CMD_STOP:
             res.success, res.message = False, "nothing is running"
@@ -1943,8 +1943,8 @@ class MotionController(Node):
             self._pb_paused.clear()
             if self._act_hold_t0 is None:
                 self._act_hold_t0 = self._pause_t
-            if route:
-                # A route holds where the arm is if a trajectory is executing,
+            if routine:
+                # A routine holds where the arm is if a trajectory is executing,
                 # and play replans the rest of the run along the same path
                 # (_do_segment). During planning or a tool action nothing is
                 # moving: it holds when that ends, before the next motion.
@@ -1962,7 +1962,7 @@ class MotionController(Node):
                 self._act_held += (self.get_clock().now() - self._act_hold_t0).nanoseconds / 1e9
                 self._act_hold_t0 = None
             self._pb_paused.set()
-            if route:
+            if routine:
                 self._set_playback(PlaybackState.STATE_PLAYING)
             res.success, res.message = True, "playing"
         elif req.command == SetPlayback.Request.CMD_STOP:
@@ -2047,7 +2047,7 @@ class MotionController(Node):
         # it hung in its own shutdown, the process alive and its action in the
         # graph, answering neither the result nor the cancel. Neither
         # link_manager nor the graph sees it die, and without this Stop -- or
-        # the estop -- would not release the route. The time of the stop is
+        # the estop -- would not release the routine. The time of the stop is
         # noted and _watch_wait gives up after SERVER_TIMEOUT; the order to the
         # controller has already gone out above.
         with self._wait_lock:
@@ -2086,7 +2086,7 @@ class MotionController(Node):
         the future is resolved with ServerLost and this await raises it.
 
         One wait at a time, like _inflight: the node serves one goal or one
-        route at a time, and inside them the steps go one after another.
+        routine at a time, and inside them the steps go one after another.
 
         The entry is [future, ready, who, since when the server is missing,
         since when a stop was asked]; both marks from time.monotonic().
@@ -2230,11 +2230,11 @@ class MotionController(Node):
         m = PlaybackState()
         m.header.stamp = self.get_clock().now().to_msg()
         m.state = self._pb_state
-        m.route_name = self._pb_route
+        m.routine_name = self._pb_routine
         m.current_index = self._pb_index
         m.total_points = self._pb_total
         m.laps_completed = self._pb_laps
-        m.route_progress = (self._pb_index / self._pb_total) if self._pb_total else 0.0
+        m.routine_progress = (self._pb_index / self._pb_total) if self._pb_total else 0.0
         if self._pb_state != PlaybackState.STATE_IDLE and self._pb_actions:
             kind, first, last = self._pb_actions[self._pb_action]
             m.action_index = self._pb_action
@@ -2255,11 +2255,11 @@ class MotionController(Node):
     def _publish_playback(self):
         self._playback_pub.publish(self._playback_msg())
 
-    def _publish_route_feedback(self, handle, steps, last_idx, done):
-        fb = ExecuteRoute.Feedback()
+    def _publish_routine_feedback(self, handle, steps, last_idx, done):
+        fb = ExecuteRoutine.Feedback()
         fb.playback = self._playback_msg()
         fb.current_name = steps[last_idx].point.name
-        fb.phase = ExecuteRoute.Feedback.PHASE_EXECUTING
+        fb.phase = ExecuteRoutine.Feedback.PHASE_EXECUTING
         fb.leg_progress = 1.0
         handle.publish_feedback(fb)
 

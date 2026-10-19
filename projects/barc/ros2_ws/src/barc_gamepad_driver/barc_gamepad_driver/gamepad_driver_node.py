@@ -55,7 +55,7 @@ THE DEVICE TABLES, ONCE EACH
 WHAT IT DOES NOT DO
   It owns no authority and cannot move the arm. It reads /system_state like
   everyone else and asks; mode_manager authorises, motion_controller executes.
-  Nothing in it calls mode_manager, motion_controller or route_manager: it does
+  Nothing in it calls mode_manager, motion_controller or routine_manager: it does
   not know they exist.
 """
 
@@ -182,11 +182,11 @@ DEFAULT_PROFILES = {
             "PAD_DOWN": {"action": "speed_down",   "label": "Speed -"},
             "SELECT":   {"action": "estop",        "label": "Emergency STOP"},
         },
-        # THE SAME GESTURES AS IN `idle`, on the route being taught instead
+        # THE SAME GESTURES AS IN `idle`, on the routine being taught instead
         # of on the Goals box's points: Y saves, the d-pad walks, X goes, A is
         # the tool. Whoever knows one profile knows the other. Here they go
         # through the door -- the session and its cursor live in the system
-        # (route_manager) -- so they work with no interface open. Starting,
+        # (routine_manager) -- so they work with no interface open. Starting,
         # finishing, re-teaching and deleting are the menu's: done looking at
         # the table.
         "teach": {
@@ -207,7 +207,7 @@ DEFAULT_PROFILES = {
         "auto": {
             "A":        {"action": "pause",        "label": "Pause"},
             "B":        {"action": "play",         "label": "Resume"},
-            "X":        {"action": "stop",         "label": "Stop the route"},
+            "X":        {"action": "stop",         "label": "Stop the routine"},
             "SELECT":   {"action": "estop",        "label": "Emergency STOP"},
         },
         "estop": {
@@ -713,7 +713,7 @@ class GamepadDriver(Node):
         So the pad asks for `stop`, the same action as the stop button: a hold
         where the arm is, which preempts the step. Through the door, like any
         other action, and nothing new on the way. Only if the system says
-        JOG, so a stick let go never stops anything else -- a route or a goal
+        JOG, so a stick let go never stops anything else -- a routine or a goal
         someone else started. Quiet: it is not a press, and a refusal (the
         estop came first) is no news.
 

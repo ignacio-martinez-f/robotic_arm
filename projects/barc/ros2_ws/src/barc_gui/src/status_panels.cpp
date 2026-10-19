@@ -46,7 +46,7 @@ QString alarmKey(uint8_t cause)
     case StateMsg::ALARM_JOINT_LIMIT: return QStringLiteral("al_limit");
     case StateMsg::ALARM_ENCODER_MISMATCH: return QStringLiteral("al_encoder");
     case StateMsg::ALARM_HOMING_FAILED: return QStringLiteral("al_homing");
-    case StateMsg::ALARM_ROUTE_INVALID: return QStringLiteral("al_route");
+    case StateMsg::ALARM_ROUTINE_INVALID: return QStringLiteral("al_routine");
     case StateMsg::ALARM_ENCODER_LOST: return QStringLiteral("al_enc_lost");
     case StateMsg::ALARM_ENCODER_BUS: return QStringLiteral("al_enc_bus");
     case StateMsg::ALARM_DRIVER_FAULT: return QStringLiteral("al_driver");

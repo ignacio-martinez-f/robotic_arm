@@ -1,0 +1,10 @@
+# Catalogue of stored routines, without their points.
+#
+# Summaries only, so opening the routine menu stays cheap no matter how many
+# points the routines hold.
+
+string name_filter      # empty for all
+---
+bool success
+string message          # for the operator, in English
+RoutineSummary[] routines

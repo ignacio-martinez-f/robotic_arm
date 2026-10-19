@@ -1,4 +1,4 @@
-#include "barc_gui/routes_tab.hpp"
+#include "barc_gui/routines_tab.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -71,7 +71,7 @@ QString wrapped(const QString & text)
 /// A label that shows at most a few lines of its text, the last one cut with
 /// an ellipsis, and the whole of it on hover.
 /**
- * A route's description is free text written by hand, and one long enough
+ * A routine's description is free text written by hand, and one long enough
  * would push the steps table off the tab. Laid out again on every resize,
  * since how much fits depends on the width.
  */
@@ -132,14 +132,14 @@ private:
 };
 }  // namespace
 
-RoutesTab::RoutesTab(Bridge * bridge)
+RoutinesTab::RoutinesTab(Bridge * bridge)
 : bridge_(bridge)
 {
   auto * out = new QVBoxLayout(this);
   out->setContentsMargins(4, 4, 4, 4);
   out->setSpacing(6);
 
-  // ANCHORED, like in the motion tab: whether the system accepts a route is
+  // ANCHORED, like in the motion tab: whether the system accepts a routine is
   // the first question, and the answer is the mode.
   mode_ = new ModePanel([this](const QString & s) {return bridge_->text(s);}, true);
   out->addWidget(mode_);
@@ -167,42 +167,42 @@ RoutesTab::RoutesTab(Bridge * bridge)
   // ------------------------------------------------------------ the library
   // The same row as the world one in the link panel: pick from a drop-down,
   // read it again, open the folder it comes from. The steps below say what
-  // the chosen route does, so the list itself needs no more than the names.
+  // the chosen routine does, so the list itself needs no more than the names.
   auto * top = new QHBoxLayout();
   top->setSpacing(4);
-  e_route_ = new QLabel();
-  top->addWidget(e_route_);
-  routes_ = new NoWheelCombo();
-  routes_->setFocusPolicy(Qt::StrongFocus);
-  // Six in sight and the rest by scrolling: a library of thirty routes must
+  e_routine_ = new QLabel();
+  top->addWidget(e_routine_);
+  routines_ = new NoWheelCombo();
+  routines_->setFocusPolicy(Qt::StrongFocus);
+  // Six in sight and the rest by scrolling: a library of thirty routines must
   // not drop a list the height of the screen. The style is what makes the
   // list obey the number: without it the desktop's own popup shows them all.
-  routes_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
-  routes_->setMaxVisibleItems(6);
-  connect(routes_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
+  routines_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
+  routines_->setMaxVisibleItems(6);
+  connect(routines_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
       const QString name = selected();
       if (!name.isEmpty()) {
         // What is known is shown at once, and asked again: the file is the
         // truth and it may have changed since.
-        bridge_->loadRoute(name);
+        bridge_->loadRoutine(name);
       }
       // The closed box does not show an item's tooltip: it carries the
       // chosen one's itself.
-      routes_->setToolTip(routes_->currentData(Qt::ToolTipRole).toString());
+      routines_->setToolTip(routines_->currentData(Qt::ToolTipRole).toString());
       fillSteps();
     });
-  top->addWidget(routes_, 1);
+  top->addWidget(routines_, 1);
   reload_ = new QToolButton();
   reload_->setText(QString::fromUtf8("↻"));
   reload_->setAutoRaise(true);
   connect(reload_, &QToolButton::clicked, this, [this]() {
       if (!selected().isEmpty()) {
-        bridge_->loadRoute(selected());
+        bridge_->loadRoutine(selected());
       }
     });
   top->addWidget(reload_);
   // Opening a folder is a desktop matter, not an arm one: it does not go
-  // through the door. The path is the one route_manager publishes.
+  // through the door. The path is the one routine_manager publishes.
   folder_ = new QToolButton();
   folder_->setAutoRaise(true);
   connect(folder_, &QToolButton::clicked, this, [this]() {openFolder();});
@@ -229,7 +229,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
   h->setStretchLastSection(false);
   connect(steps_, &QTableWidget::itemSelectionChanged, this, [this]() {updateButtons();});
   cs->addWidget(steps_, 1);
-  // What is wrong with the route on show, said in words under the table: a
+  // What is wrong with the routine on show, said in words under the table: a
   // red row alone makes the operator hover over it to learn why.
   problems_ = new QLabel();
   problems_->setWordWrap(true);
@@ -243,7 +243,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
 
   // ---------------------------------------------------------- the run panel
   // Read from a step back, while the arm is watched: a band in the colour of
-  // the state with the route and its lap, the action in larger letters with
+  // the state with the routine and its lap, the action in larger letters with
   // how far along it is, and a bar of that action. It is always there, grey
   // when nothing runs, so the table above does not jump when a run starts.
   // Smaller than the emergency stop below it, which is the one thing on
@@ -263,19 +263,19 @@ RoutesTab::RoutesTab(Bridge * bridge)
   bold.setBold(true);
   band_state_ = new QLabel();
   band_state_->setFont(bold);
-  band_route_ = new QLabel();
-  band_route_->setFont(bold);
-  band_route_->setTextFormat(Qt::PlainText);
+  band_routine_ = new QLabel();
+  band_routine_->setFont(bold);
+  band_routine_->setTextFormat(Qt::PlainText);
   show_running_ = new QPushButton();
   show_running_->setVisible(false);
   connect(show_running_, &QPushButton::clicked, this, [this]() {
       if (playback_) {
-        select(QString::fromStdString(playback_->route_name));
+        select(QString::fromStdString(playback_->routine_name));
       }
     });
   bh->addWidget(band_state_);
   bh->addStretch(1);
-  bh->addWidget(band_route_);
+  bh->addWidget(band_routine_);
   bh->addWidget(show_running_);
   band_->setMinimumHeight(22);
   pv->addWidget(band_);
@@ -305,7 +305,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
   big->addWidget(panel_done_);
   pv->addLayout(big);
 
-  // The action in progress, not the route: that one is the large count.
+  // The action in progress, not the routine: that one is the large count.
   panel_bar_ = new QProgressBar();
   panel_bar_->setTextVisible(false);
   panel_bar_->setFixedHeight(8);
@@ -320,10 +320,10 @@ RoutesTab::RoutesTab(Bridge * bridge)
   auto * cp = new QVBoxLayout(g_run_);
   cp->setSpacing(6);
 
-  // `route:loop:from:speed:acceleration`, input_router's run_route. Both
+  // `routine:loop:from:speed:acceleration`, input_router's run_routine. Both
   // scalings always travel, as fractions: neither box has a "not given".
   auto send_run = [this](int from) {
-      bridge_->request(QStringLiteral("run_route"),
+      bridge_->request(QStringLiteral("run_routine"),
       selected() + QStringLiteral(":") +
       (loop_->isChecked() ? QStringLiteral("loop") : QStringLiteral("once")) +
       QStringLiteral(":") + QString::number(from) +
@@ -343,7 +343,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
   play_ = transport(QStyle::SP_MediaPlay);
   pause_ = transport(QStyle::SP_MediaPause);
   stop_ = transport(QStyle::SP_MediaStop);
-  // Play is run or resume, by the state: a route on hold is resumed, never
+  // Play is run or resume, by the state: a routine on hold is resumed, never
   // started again over itself, and with nothing on hold the chosen one
   // starts from its first step.
   connect(play_, &QToolButton::clicked, this, [this, send_run]() {
@@ -386,7 +386,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
 
   // REHEARSING BY HAND, a step at a time: the pair of arrows a player has
   // beside play, on either side of "go to the point". They pick the next or
-  // the previous step and do it, round the ends, so a route meant to run in
+  // the previous step and do it, round the ends, so a routine meant to run in
   // a loop is walked across the join too.
   step_prev_ = transport(QStyle::SP_MediaSkipBackward);
   step_next_ = transport(QStyle::SP_MediaSkipForward);
@@ -410,7 +410,7 @@ RoutesTab::RoutesTab(Bridge * bridge)
   // Speed and acceleration, each a slider with a box beside it. Speed starts
   // at 50 % and acceleration at 20 %, motion_controller's own default for it:
   // blending adds deceleration on top of each move, and more than that makes
-  // the planner refuse ordinary routes (see motion_controller's README). Both
+  // the planner refuse ordinary routines (see motion_controller's README). Both
   // kept while the window is open.
   auto * grid = new QGridLayout();
   grid->setHorizontalSpacing(6);
@@ -429,14 +429,14 @@ RoutesTab::RoutesTab(Bridge * bridge)
   cp->addLayout(grid);
   lib->addWidget(g_run_);
 
-  connect(bridge_, &Bridge::catalogueChanged, this, &RoutesTab::onCatalogue);
-  connect(bridge_, &Bridge::playbackChanged, this, &RoutesTab::onPlayback);
-  connect(bridge_, &Bridge::routeLoaded, this, &RoutesTab::onLoaded);
+  connect(bridge_, &Bridge::catalogueChanged, this, &RoutinesTab::onCatalogue);
+  connect(bridge_, &Bridge::playbackChanged, this, &RoutinesTab::onPlayback);
+  connect(bridge_, &Bridge::routineLoaded, this, &RoutinesTab::onLoaded);
 
   retranslate();
 }
 
-void RoutesTab::scale(QSlider ** slider, QSpinBox ** box, int initial)
+void RoutinesTab::scale(QSlider ** slider, QSpinBox ** box, int initial)
 {
   // From 5 %, not from 0: at 0 the planner cannot move the arm, and
   // input_router reads a 0 as "not given". The box takes any whole number in
@@ -465,7 +465,7 @@ void RoutesTab::scale(QSlider ** slider, QSpinBox ** box, int initial)
   *box = b;
 }
 
-int RoutesTab::actionCount(const std::vector<Step> & steps)
+int RoutinesTab::actionCount(const std::vector<Step> & steps)
 {
   int n = 0;
   bool in_run = false;
@@ -489,7 +489,7 @@ int RoutesTab::actionCount(const std::vector<Step> & steps)
 }
 
 // ------------------------------------------------------------------- input
-void RoutesTab::refresh(const barc_interfaces::msg::SystemState & state)
+void RoutinesTab::refresh(const barc_interfaces::msg::SystemState & state)
 {
   state_ = state;
   has_state_ = true;
@@ -498,45 +498,45 @@ void RoutesTab::refresh(const barc_interfaces::msg::SystemState & state)
   updateButtons();
 }
 
-void RoutesTab::setRecording(bool active, int steps)
+void RoutinesTab::setRecording(bool active, int steps)
 {
   mode_->setRecording(active, steps);
 }
 
-void RoutesTab::showTeach()
+void RoutinesTab::showTeach()
 {
   pages_->setCurrentWidget(teach_);
 }
 
-bool RoutesTab::teachShown() const
+bool RoutinesTab::teachShown() const
 {
   return pages_->currentWidget() == teach_;
 }
 
-void RoutesTab::onCatalogue(Catalogue::ConstSharedPtr catalogue)
+void RoutinesTab::onCatalogue(Catalogue::ConstSharedPtr catalogue)
 {
   catalogue_ = catalogue;
-  // Every route is loaded, not only the one on show: that is how the list
+  // Every routine is loaded, not only the one on show: that is how the list
   // knows which ones have steps that cannot be flown before they are opened.
   // A handful of small files, one call each, queued in the bridge.
-  for (const auto & s : catalogue->routes) {
+  for (const auto & s : catalogue->routines) {
     if (s.problem.empty()) {
-      bridge_->loadRoute(QString::fromStdString(s.name));
+      bridge_->loadRoutine(QString::fromStdString(s.name));
     }
   }
-  fillRoutes();
+  fillRoutines();
 }
 
-void RoutesTab::onPlayback(Playback::ConstSharedPtr playback)
+void RoutinesTab::onPlayback(Playback::ConstSharedPtr playback)
 {
   playback_ = playback;
-  // A run that starts or ends reloads the route on show: it may have been
+  // A run that starts or ends reloads the routine on show: it may have been
   // edited, and the table must say what the NEXT run will do.
   if (playback->state != last_play_state_ &&
     (playback->state == Playback::STATE_IDLE || last_play_state_ == Playback::STATE_IDLE))
   {
     if (!selected().isEmpty()) {
-      bridge_->loadRoute(selected());
+      bridge_->loadRoutine(selected());
     }
   }
   last_play_state_ = playback->state;
@@ -545,35 +545,35 @@ void RoutesTab::onPlayback(Playback::ConstSharedPtr playback)
   updatePanel();
 }
 
-void RoutesTab::onLoaded(QString name, Loaded response)
+void RoutinesTab::onLoaded(QString name, Loaded response)
 {
   loaded_[name] = response;
-  fillRoutes();
+  fillRoutines();
   if (name == selected()) {
     fillSteps();
   }
 }
 
 // --------------------------------------------------------------- the list
-QString RoutesTab::selected() const
+QString RoutinesTab::selected() const
 {
-  return routes_->currentData().toString();
+  return routines_->currentData().toString();
 }
 
-void RoutesTab::select(const QString & name)
+void RoutinesTab::select(const QString & name)
 {
-  const int i = routes_->findData(name);
+  const int i = routines_->findData(name);
   if (i >= 0) {
-    routes_->setCurrentIndex(i);
+    routines_->setCurrentIndex(i);
   }
 }
 
-const barc_interfaces::msg::RouteSummary * RoutesTab::summary(const QString & name) const
+const barc_interfaces::msg::RoutineSummary * RoutinesTab::summary(const QString & name) const
 {
   if (!catalogue_) {
     return nullptr;
   }
-  for (const auto & s : catalogue_->routes) {
+  for (const auto & s : catalogue_->routines) {
     if (QString::fromStdString(s.name) == name) {
       return &s;
     }
@@ -581,95 +581,95 @@ const barc_interfaces::msg::RouteSummary * RoutesTab::summary(const QString & na
   return nullptr;
 }
 
-void RoutesTab::describeRoute(int index, const barc_interfaces::msg::RouteSummary & s)
+void RoutinesTab::describeRoutine(int index, const barc_interfaces::msg::RoutineSummary & s)
 {
   const QString name = QString::fromStdString(s.name);
   QStringList tip;
   bool warn = false;
   if (!s.problem.empty()) {
     warn = true;
-    tip << T("routes_broken").arg(bridge_->text(QString::fromStdString(s.problem)));
+    tip << T("routines_broken").arg(bridge_->text(QString::fromStdString(s.problem)));
   } else {
     auto it = loaded_.find(name);
     if (it != loaded_.end() && it->second && !it->second->invalid_indices.empty()) {
       warn = true;
-      tip << T("routes_invalid_count").arg(it->second->invalid_indices.size());
+      tip << T("routines_invalid_count").arg(it->second->invalid_indices.size());
     }
     if (!s.description.empty()) {
       tip << QString::fromStdString(s.description);
     }
-    tip << T("routes_item_steps").arg(s.point_count);
+    tip << T("routines_item_steps").arg(s.point_count);
   }
   // recorded_at zero is "nobody wrote it down": no date rather than 1970.
   if (s.recorded_at.sec != 0) {
-    tip << T("routes_item_date").arg(QDateTime::fromSecsSinceEpoch(s.recorded_at.sec)
+    tip << T("routines_item_date").arg(QDateTime::fromSecsSinceEpoch(s.recorded_at.sec)
       .toString(QStringLiteral("yyyy-MM-dd")));
   }
   // The sign in front of the name and the reason on hover. The steps table
-  // says the rest once the route is chosen.
-  routes_->setItemText(index, warn ? QStringLiteral("⚠ ") + name : name);
-  routes_->setItemData(index, warn ? QVariant(QColor(0x9b, 0x1c, 0x1c)) : QVariant(),
+  // says the rest once the routine is chosen.
+  routines_->setItemText(index, warn ? QStringLiteral("⚠ ") + name : name);
+  routines_->setItemData(index, warn ? QVariant(QColor(0x9b, 0x1c, 0x1c)) : QVariant(),
     Qt::ForegroundRole);
-  routes_->setItemData(index, wrapped(tip.join(QStringLiteral("\n"))), Qt::ToolTipRole);
+  routines_->setItemData(index, wrapped(tip.join(QStringLiteral("\n"))), Qt::ToolTipRole);
 }
 
-void RoutesTab::fillRoutes()
+void RoutinesTab::fillRoutines()
 {
-  const bool have = catalogue_ && !catalogue_->routes.empty();
+  const bool have = catalogue_ && !catalogue_->routines.empty();
   QStringList names;
   if (catalogue_) {
-    for (const auto & s : catalogue_->routes) {
+    for (const auto & s : catalogue_->routines) {
       names << QString::fromStdString(s.name);
     }
   }
   QStringList shown;
-  for (int i = 0; i < routes_->count(); ++i) {
-    shown << routes_->itemData(i).toString();
+  for (int i = 0; i < routines_->count(); ++i) {
+    shown << routines_->itemData(i).toString();
   }
 
   const QString keep = selected();
   {
-    const QSignalBlocker block(routes_);
+    const QSignalBlocker block(routines_);
     // Rebuilt only when the names change. Every answer of the library passes
     // through here, and clearing the list would close it under the mouse of
     // whoever has it open.
     if (!have || names != shown) {
-      routes_->clear();
+      routines_->clear();
       for (const auto & name : names) {
-        routes_->addItem(name, name);
+        routines_->addItem(name, name);
       }
       if (!have) {
-        // A single row saying why the list is empty, with no route behind it.
-        routes_->addItem(catalogue_ ? T("routes_empty") : T("routes_library_none"));
+        // A single row saying why the list is empty, with no routine behind it.
+        routines_->addItem(catalogue_ ? T("routines_empty") : T("routines_library_none"));
       }
     }
     if (catalogue_) {
-      for (int i = 0; i < static_cast<int>(catalogue_->routes.size()); ++i) {
-        describeRoute(i, catalogue_->routes[i]);
+      for (int i = 0; i < static_cast<int>(catalogue_->routines.size()); ++i) {
+        describeRoutine(i, catalogue_->routines[i]);
       }
     }
-    // The choice is put back BY NAME: a route that appears before it must not
+    // The choice is put back BY NAME: a routine that appears before it must not
     // move the choice onto another one. With nothing to put back, the first.
-    const int i = routes_->findData(keep);
-    routes_->setCurrentIndex(i >= 0 ? i : 0);
+    const int i = routines_->findData(keep);
+    routines_->setCurrentIndex(i >= 0 ? i : 0);
   }
-  routes_->setToolTip(routes_->currentData(Qt::ToolTipRole).toString());
+  routines_->setToolTip(routines_->currentData(Qt::ToolTipRole).toString());
   if (selected() != keep && !selected().isEmpty()) {
-    bridge_->loadRoute(selected());
+    bridge_->loadRoutine(selected());
   }
 
   if (catalogue_) {
     const QString path = QString::fromStdString(catalogue_->library_path);
     folder_->setEnabled(!path.isEmpty());
-    folder_->setToolTip(wrapped(T("routes_folder_help").arg(path)));
+    folder_->setToolTip(wrapped(T("routines_folder_help").arg(path)));
   } else {
     folder_->setEnabled(false);
-    folder_->setToolTip(wrapped(T("routes_library_none")));
+    folder_->setToolTip(wrapped(T("routines_library_none")));
   }
   fillSteps();
 }
 
-bool RoutesTab::openFolder()
+bool RoutinesTab::openFolder()
 {
   if (!catalogue_ || catalogue_->library_path.empty()) {
     return false;
@@ -683,7 +683,7 @@ bool RoutesTab::openFolder()
 }
 
 // -------------------------------------------------------------- the steps
-QString RoutesTab::stepType(const Step & s) const
+QString RoutinesTab::stepType(const Step & s) const
 {
   if (s.kind == Step::KIND_TOOL) {
     return T("step_type_tool");
@@ -695,7 +695,7 @@ QString RoutesTab::stepType(const Step & s) const
   }
 }
 
-QString RoutesTab::stepTarget(const Step & s) const
+QString RoutinesTab::stepTarget(const Step & s) const
 {
   if (s.kind == Step::KIND_TOOL) {
     return s.wait_for_completion ? T("step_tool_wait") : T("step_tool_nowait");
@@ -710,7 +710,7 @@ QString RoutesTab::stepTarget(const Step & s) const
   return w.has_position ? T("step_target_position") : T("step_target_rotation");
 }
 
-QString RoutesTab::stepTip(const Step & s) const
+QString RoutinesTab::stepTip(const Step & s) const
 {
   QStringList lines;
   if (s.kind == Step::KIND_TOOL) {
@@ -776,11 +776,11 @@ QString RoutesTab::stepTip(const Step & s) const
   return lines.join(QStringLiteral("\n"));
 }
 
-void RoutesTab::fillSteps()
+void RoutinesTab::fillSteps()
 {
   const QString name = selected();
   g_steps_->setTitle(name.isEmpty() ? T("steps_title_none") : T("steps_title").arg(name));
-  // The description of the last read of the route, which is the file as it
+  // The description of the last read of the routine, which is the file as it
   // is; the catalogue's is only republished when the list changes, and a
   // description edited by hand does not change it.
   const auto * s = summary(name);
@@ -825,21 +825,21 @@ void RoutesTab::fillSteps()
   updatePanel();
 }
 
-void RoutesTab::fillProblems()
+void RoutinesTab::fillProblems()
 {
   const QString name = selected();
   QStringList lines;
   const auto * s = summary(name);
   auto it = loaded_.find(name);
   if (s && !s->problem.empty()) {
-    lines << T("routes_broken").arg(bridge_->text(QString::fromStdString(s->problem)));
+    lines << T("routines_broken").arg(bridge_->text(QString::fromStdString(s->problem)));
   } else if (!name.isEmpty() && it != loaded_.end()) {
     if (!it->second) {
-      lines << T("routes_no_answer");
+      lines << T("routines_no_answer");
     } else if (!it->second->success) {
       lines << bridge_->text(QString::fromStdString(it->second->message));
     } else if (!it->second->invalid_indices.empty()) {
-      lines << T("routes_cannot_run");
+      lines << T("routines_cannot_run");
       for (const auto & reason : it->second->invalid_reasons) {
         lines << QStringLiteral("  • ") + bridge_->text(QString::fromStdString(reason));
       }
@@ -849,14 +849,14 @@ void RoutesTab::fillProblems()
   problems_->setVisible(!lines.isEmpty());
 }
 
-void RoutesTab::repaintForeign()
+void RoutinesTab::repaintForeign()
 {
   fillProblems();
-  fillRoutes();
+  fillRoutines();
 }
 
 // --------------------------------------------------------------- progress
-void RoutesTab::paintProgress()
+void RoutinesTab::paintProgress()
 {
   auto it = loaded_.find(selected());
   const bool have = it != loaded_.end() && it->second;
@@ -869,12 +869,12 @@ void RoutesTab::paintProgress()
     }
   }
 
-  // The action in progress, if it is this route: the rows motion_controller
+  // The action in progress, if it is this routine: the rows motion_controller
   // says it spans (see the header).
   int from = -1;
   int to = -1;
   const bool on_show = playback_ && playback_->state != Playback::STATE_IDLE &&
-    QString::fromStdString(playback_->route_name) == selected() &&
+    QString::fromStdString(playback_->routine_name) == selected() &&
     playback_->action_count > 0;
   if (on_show && static_cast<int>(playback_->action_last_step) < steps_->rowCount()) {
     from = static_cast<int>(playback_->action_first_step);
@@ -893,7 +893,7 @@ void RoutesTab::paintProgress()
     }
   }
 
-  // The lit stretch is kept in view in a route longer than the table. Its
+  // The lit stretch is kept in view in a routine longer than the table. Its
   // last row first and then its first, so that a stretch taller than the
   // table shows where it starts.
   if (from >= 0 && from != followed_row_) {
@@ -904,13 +904,13 @@ void RoutesTab::paintProgress()
 }
 
 // ---------------------------------------------------------------- buttons
-int RoutesTab::pickedStep() const
+int RoutinesTab::pickedStep() const
 {
   const auto rows = steps_->selectionModel()->selectedRows();
   return rows.isEmpty() ? -1 : rows.first().row();
 }
 
-QString RoutesTab::runBlocked() const
+QString RoutinesTab::runBlocked() const
 {
   const QString name = selected();
   if (name.isEmpty()) {
@@ -938,13 +938,13 @@ QString RoutesTab::runBlocked() const
   if (state_.base_mode == barc_interfaces::msg::SystemState::MODE_TEACH) {
     return T("run_blocked_teach");
   }
-  if (!state_.allow_route) {
+  if (!state_.allow_routine) {
     return T("run_blocked_mode");
   }
   return QString();
 }
 
-void RoutesTab::updateButtons()
+void RoutinesTab::updateButtons()
 {
   // ENABLED FROM WHAT THE SYSTEM PUBLISHES, and nothing more: input_router
   // decides, and a refusal still reaches the log. Disabled buttons say why on
@@ -1014,7 +1014,7 @@ void RoutesTab::updateButtons()
   step_next_->setToolTip(wrapped(step_blocked.isEmpty() ? T("teach_next_help") : step_blocked));
 }
 
-void RoutesTab::stepBy(int by)
+void RoutinesTab::stepBy(int by)
 {
   auto it = loaded_.find(selected());
   if (it == loaded_.end() || !it->second || it->second->steps.empty()) {
@@ -1037,7 +1037,7 @@ void RoutesTab::stepBy(int by)
   }
   if (st.point.target_kind != barc_interfaces::msg::Waypoint::TARGET_JOINTS) {
     // A programmed point is a pose against a frame `goto` will not guess.
-    emit notice(1, QStringLiteral("route_step_programmed"), QString::number(target + 1),
+    emit notice(1, QStringLiteral("routine_step_programmed"), QString::number(target + 1),
       QString());
     return;
   }
@@ -1045,7 +1045,7 @@ void RoutesTab::stepBy(int by)
     selected() + QStringLiteral("/") + QString::fromStdString(st.point.name));
 }
 
-void RoutesTab::updatePanel()
+void RoutinesTab::updatePanel()
 {
   const bool idle = !playback_ || playback_->state == Playback::STATE_IDLE;
   const bool paused = !idle && playback_->state == Playback::STATE_PAUSED;
@@ -1061,7 +1061,7 @@ void RoutesTab::updatePanel()
       " QProgressBar::chunk { background: %1; }").arg(color));
 
   if (idle || playback_->action_count == 0) {
-    // With nothing running, the chosen route's number of actions: the same
+    // With nothing running, the chosen routine's number of actions: the same
     // line the run will fill, so the panel does not change shape when it
     // starts.
     int actions = 0;
@@ -1070,7 +1070,7 @@ void RoutesTab::updatePanel()
       actions = actionCount(it->second->steps);
     }
     band_state_->setText(T(idle ? "panel_idle" : paused ? "panel_paused" : "panel_running"));
-    band_route_->clear();
+    band_routine_->clear();
     show_running_->setVisible(false);
     panel_step_->setText(T("panel_action").arg(QStringLiteral("–")).arg(actions));
     panel_step_->setStyleSheet(QStringLiteral("color: #999;"));
@@ -1082,10 +1082,10 @@ void RoutesTab::updatePanel()
     return;
   }
 
-  const QString name = QString::fromStdString(playback_->route_name);
+  const QString name = QString::fromStdString(playback_->routine_name);
   band_state_->setText(T(paused ? "panel_paused" : "panel_running"));
   // Counted from 1, the action and the lap: "lap 0" reads as none.
-  band_route_->setText(T("panel_route").arg(name).arg(playback_->laps_completed + 1));
+  band_routine_->setText(T("panel_routine").arg(name).arg(playback_->laps_completed + 1));
   show_running_->setVisible(name != selected());
   show_running_->setToolTip(wrapped(T("play_show_help").arg(name)));
   panel_step_->setText(T("panel_action")
@@ -1127,7 +1127,7 @@ void RoutesTab::updatePanel()
 }
 
 // ---------------------------------------------------------------- keys
-void RoutesTab::togglePlayback()
+void RoutinesTab::togglePlayback()
 {
   if (!playback_) {
     return;
@@ -1139,13 +1139,13 @@ void RoutesTab::togglePlayback()
   }
 }
 
-QString RoutesTab::runningSummary() const
+QString RoutinesTab::runningSummary() const
 {
   if (!playback_ || playback_->state == Playback::STATE_IDLE) {
     return QString();
   }
   QString line = QStringLiteral("%1 · %2").arg(
-    QString::fromStdString(playback_->route_name),
+    QString::fromStdString(playback_->routine_name),
     T(playback_->state == Playback::STATE_PAUSED ? "panel_paused" : "panel_running"));
   if (playback_->action_count > 0) {
     line += QStringLiteral(" · ") + T("panel_action")
@@ -1154,7 +1154,7 @@ QString RoutesTab::runningSummary() const
   return line;
 }
 
-void RoutesTab::stopPlayback()
+void RoutinesTab::stopPlayback()
 {
   if (playback_ && playback_->state != Playback::STATE_IDLE) {
     bridge_->request(QStringLiteral("stop"));
@@ -1162,15 +1162,15 @@ void RoutesTab::stopPlayback()
 }
 
 // ------------------------------------------------------------ translation
-void RoutesTab::retranslate()
+void RoutinesTab::retranslate()
 {
   mode_->retranslate();
   pages_->setTabText(0, T("tab_library"));
   pages_->setTabText(1, T("tab_teach"));
   teach_->retranslate();
-  e_route_->setText(T("routes_route"));
-  reload_->setToolTip(wrapped(T("routes_reload_help")));
-  folder_->setText(T("routes_folder"));
+  e_routine_->setText(T("routines_routine"));
+  reload_->setToolTip(wrapped(T("routines_reload_help")));
+  folder_->setText(T("routines_folder"));
   steps_->setHorizontalHeaderLabels(
     {QStringLiteral("#"), T("step_col_name"), T("step_col_type")});
   g_run_->setTitle(T("run_title"));
@@ -1188,7 +1188,7 @@ void RoutesTab::retranslate()
   accel_box_->setToolTip(accel_help);
   goto_->setText(T("goto_button"));
   show_running_->setText(T("play_show"));
-  fillRoutes();
+  fillRoutines();
 }
 
 }  // namespace barc_gui

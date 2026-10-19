@@ -1,12 +1,12 @@
-// The Routes tab: see the library, see a route's steps, run one and follow it.
+// The Routines tab: see the library, see a routine's steps, run one and follow it.
 //
 // Top to bottom, in the order the questions come: can I run (the mode, anchored
-// like in the motion tab), which route (a drop-down of the library), what does
+// like in the motion tab), which routine (a drop-down of the library), what does
 // it do (its steps, with the ones that cannot be flown in red), how far has it
 // gone (a large coloured panel, readable from across the room), and run it.
 //
 // TWO SUB-TABS UNDER THE MODE: Library, which is all of the above, and Teach,
-// reserved for teaching points and routes. The mode stays above both because
+// reserved for teaching points and routines. The mode stays above both because
 // it answers the first question of either.
 //
 // IT DOES NOT EDIT. The steps table is read-only: teaching and editing are a
@@ -14,28 +14,28 @@
 // than one that plainly is not.
 //
 // READING IS DIRECT, ORDERS GO THROUGH THE DOOR. The library comes from
-// /route_catalogue, the steps from route_manager's load_route and the route in
+// /routine_catalogue, the steps from routine_manager's load_routine and the routine in
 // progress from /playback_state, all through the bridge. Run, pause, resume,
 // stop and go-to are input_router actions like everything else, and whether
 // they are allowed is decided there: a button enabled here can still be
 // refused, and the reason reaches the log with the request's name in front.
 //
-// PROGRESS IS COUNTED IN ACTIONS. motion_controller flies a route as a
+// PROGRESS IS COUNTED IN ACTIONS. motion_controller flies a routine as a
 // sequence of actions: a run of consecutive moves, planned and executed as one
 // blended trajectory, or a tool action between two runs. /playback_state says
 // which action is in progress, which rows it spans and how far along it is,
 // so that is what the panel shows and the table lights: the unit the system
 // can vouch for, which also takes in tool actions and whatever kind of action
-// a route may hold later.
+// a routine may hold later.
 //
 // TRANSPORT BY ICON. Play, pause and stop are the three symbols every player
 // uses, one button each, so the one to press is recognised without reading.
-// Play starts the chosen route or resumes the one on hold: the two never
+// Play starts the chosen routine or resumes the one on hold: the two never
 // apply at once. Speed and acceleration are always sent with the run, each
 // set with a slider or typed in the box beside it, the two kept together.
 
-#ifndef BARC_GUI__ROUTES_TAB_HPP_
-#define BARC_GUI__ROUTES_TAB_HPP_
+#ifndef BARC_GUI__ROUTINES_TAB_HPP_
+#define BARC_GUI__ROUTINES_TAB_HPP_
 
 #include <map>
 #include <vector>
@@ -61,28 +61,28 @@ class ModePanel;     // in window.hpp
 class NoWheelCombo;  // in window.hpp
 class TeachTab;      // in teach.hpp
 
-class RoutesTab : public QWidget
+class RoutinesTab : public QWidget
 {
   Q_OBJECT
 
 public:
-  explicit RoutesTab(Bridge * bridge);
+  explicit RoutinesTab(Bridge * bridge);
 
   void refresh(const barc_interfaces::msg::SystemState & state);
   void retranslate();
   /// Repaints only what other nodes wrote -- the reasons a step or a file
   /// fails -- when their translation arrives.
   void repaintForeign();
-  /// Pauses the route in progress, or resumes it if it is on hold, like one
-  /// button. Nothing with no route running: a key does not start a route.
+  /// Pauses the routine in progress, or resumes it if it is on hold, like one
+  /// button. Nothing with no routine running: a key does not start a routine.
   void togglePlayback();
-  /// Stops the route in progress, if there is one.
+  /// Stops the routine in progress, if there is one.
   void stopPlayback();
-  /// The route in progress in one line -- name, state, action -- or empty
+  /// The routine in progress in one line -- name, state, action -- or empty
   /// with none.
   QString runningSummary() const;
-  /// Opens the route library's folder in the file browser. False when
-  /// route_manager has not said where it is yet.
+  /// Opens the routine library's folder in the file browser. False when
+  /// routine_manager has not said where it is yet.
   bool openFolder();
   /// The recording mark of this tab's mode band (ModePanel::setRecording).
   void setRecording(bool active, int steps);
@@ -100,40 +100,40 @@ signals:
   void notice(int level, QString key, QString a1, QString a2);
 
 private:
-  using Catalogue = barc_interfaces::msg::RouteCatalogue;
+  using Catalogue = barc_interfaces::msg::RoutineCatalogue;
   using Playback = barc_interfaces::msg::PlaybackState;
-  using Loaded = barc_interfaces::srv::LoadRoute::Response::SharedPtr;
-  using Step = barc_interfaces::msg::RouteStep;
+  using Loaded = barc_interfaces::srv::LoadRoutine::Response::SharedPtr;
+  using Step = barc_interfaces::msg::RoutineStep;
 
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
   void onPlayback(Playback::ConstSharedPtr playback);
   void onLoaded(QString name, Loaded response);
 
-  /// The route chosen in the drop-down, or empty.
+  /// The routine chosen in the drop-down, or empty.
   QString selected() const;
   void select(const QString & name);
-  void fillRoutes();
-  /// What the drop-down says of a route: the name, with a warning sign in
+  void fillRoutines();
+  /// What the drop-down says of a routine: the name, with a warning sign in
   /// front if it cannot run, and in the tooltip why, how long and when.
-  void describeRoute(int index, const barc_interfaces::msg::RouteSummary & s);
+  void describeRoutine(int index, const barc_interfaces::msg::RoutineSummary & s);
   void fillSteps();
   void fillProblems();
-  /// Lights the run in progress, if it is the route on show.
+  /// Lights the run in progress, if it is the routine on show.
   void paintProgress();
   void updateButtons();
   /// Picks the step `by` places from the one picked, round the ends, and
   /// does it: goes to the point, or forwards works the tool.
   void stepBy(int by);
-  /// The running panel: state, route, step and progress.
+  /// The running panel: state, routine, step and progress.
   void updatePanel();
 
-  /// The summary of a route in the last catalogue, or null.
-  const barc_interfaces::msg::RouteSummary * summary(const QString & name) const;
+  /// The summary of a routine in the last catalogue, or null.
+  const barc_interfaces::msg::RoutineSummary * summary(const QString & name) const;
   /// The row of the step picked in the table, or -1.
   int pickedStep() const;
-  /// Why the route on show cannot be run from here, or empty if it can.
+  /// Why the routine on show cannot be run from here, or empty if it can.
   QString runBlocked() const;
-  /// How many actions a route's steps make: each run of consecutive moves is
+  /// How many actions a routine's steps make: each run of consecutive moves is
   /// one, and each tool action another, the way motion_controller flies it.
   static int actionCount(const std::vector<Step> & steps);
   /// A slider and a box for one scaling, 5 to 100 %, kept together: moving
@@ -151,8 +151,8 @@ private:
   QTabWidget * pages_ {nullptr};
   TeachTab * teach_ {nullptr};
 
-  QLabel * e_route_ {nullptr};
-  NoWheelCombo * routes_ {nullptr};
+  QLabel * e_routine_ {nullptr};
+  NoWheelCombo * routines_ {nullptr};
   QToolButton * reload_ {nullptr};
   QToolButton * folder_ {nullptr};
   QLabel * description_ {nullptr};
@@ -163,7 +163,7 @@ private:
   QFrame * panel_ {nullptr};
   QFrame * band_ {nullptr};
   QLabel * band_state_ {nullptr};
-  QLabel * band_route_ {nullptr};
+  QLabel * band_routine_ {nullptr};
   QPushButton * show_running_ {nullptr};
   QLabel * panel_step_ {nullptr};
   QLabel * panel_name_ {nullptr};
@@ -178,7 +178,7 @@ private:
   QPushButton * run_from_ {nullptr};
   QPushButton * loop_ {nullptr};
   QPushButton * goto_ {nullptr};
-  /// Rehearsing the route on show a step at a time, like in Teach.
+  /// Rehearsing the routine on show a step at a time, like in Teach.
   QToolButton * step_prev_ {nullptr};
   QToolButton * step_next_ {nullptr};
   QLabel * e_speed_ {nullptr};
@@ -190,8 +190,8 @@ private:
 
   Catalogue::ConstSharedPtr catalogue_;
   Playback::ConstSharedPtr playback_;
-  /// The last answer for each route. A null entry is a load that got no
-  /// answer; a missing one, a route not asked for yet.
+  /// The last answer for each routine. A null entry is a load that got no
+  /// answer; a missing one, a routine not asked for yet.
   std::map<QString, Loaded> loaded_;
   /// The row the table was last scrolled to for the run in progress. It
   /// scrolls when the run moves on, not on every message, so the operator can
@@ -200,11 +200,11 @@ private:
 
   barc_interfaces::msg::SystemState state_;
   bool has_state_ {false};
-  /// So as not to reload the route on show on every playback message, only
+  /// So as not to reload the routine on show on every playback message, only
   /// when a run starts or ends.
   uint8_t last_play_state_ {Playback::STATE_IDLE};
 };
 
 }  // namespace barc_gui
 
-#endif  // BARC_GUI__ROUTES_TAB_HPP_
+#endif  // BARC_GUI__ROUTINES_TAB_HPP_

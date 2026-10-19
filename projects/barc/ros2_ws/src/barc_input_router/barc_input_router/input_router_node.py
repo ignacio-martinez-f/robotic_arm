@@ -10,7 +10,7 @@ WHY ONE DOOR
   across the peripherals it cannot.
 
   It is also what keeps the input layer replaceable. This node knows how to ask
-  mode_manager, motion_controller, route_manager, tool_manager and link_manager
+  mode_manager, motion_controller, routine_manager, tool_manager and link_manager
   for things; no peripheral does. Adding one is writing something that calls
   `~/ui_action`.
 
@@ -42,7 +42,7 @@ WHAT IT PUBLISHES
 COMMANDS THROUGH THE DOOR, DATA THROUGH TOPICS
   Only commands come through here. Reading cannot put two hands on the arm, and
   proxying every read would make this a bottleneck coupled to every data shape
-  in the system, so an interface subscribes to /system_state, /route_catalogue,
+  in the system, so an interface subscribes to /system_state, /routine_catalogue,
   /tool_state, /playback_state and /ui/event_log directly, and stays current
   instead of polling and being a little behind.
 
@@ -87,10 +87,10 @@ from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import rpy_to_quat
-from barc_interfaces.action import ExecuteRoute, MoveToPosition
-from barc_interfaces.msg import (EventLog, JogStep, LinkState, RouteStep, SystemState,
+from barc_interfaces.action import ExecuteRoutine, MoveToPosition
+from barc_interfaces.msg import (EventLog, JogStep, LinkState, RoutineStep, SystemState,
                                  TeachState)
-from barc_interfaces.srv import (EditRoute, EditTool, ListRoutes, SaveWaypoint,
+from barc_interfaces.srv import (EditRoutine, EditTool, ListRoutines, SaveWaypoint,
                                 SetLibraryPath,
                                 SetWorkSpace, SetZero,
                                 SetMode, SetPlayback, SetPort, SetReferenceFrame,
@@ -128,7 +128,7 @@ REFUSED_IN_MODE = {
                                    "it is IDLE again"),
     SystemState.MODE_JOG: "the arm is busy jogging",
     SystemState.MODE_MOVE: "the arm is busy with a goal",
-    SystemState.MODE_AUTO: "the arm is busy with a route",
+    SystemState.MODE_AUTO: "the arm is busy with a routine",
     SystemState.MODE_NO_PORT: "no port is open: choose one and open it first",
     SystemState.MODE_DISCONNECTED: "the arm is not connected",
 }
@@ -156,11 +156,11 @@ class InputRouter(Node):
         self.declare_parameter("jog_sources", ["~/ui_jog", "/gamepad_driver/jog"])
         # How long the source that jogged last keeps the arm to itself.
         self.declare_parameter("owner_hold", 0.5)
-        # The route the PENDANT teaches into. It has no keyboard, so it
+        # The routine the PENDANT teaches into. It has no keyboard, so it
         # cannot name one; the GUI passes a name through TriggerAction.
-        self.declare_parameter("teach_route", "taught")
+        self.declare_parameter("teach_routine", "taught")
         # A posture the arm can always be sent to, well clear of every limit.
-        # Not a taught point: a taught point belongs to a route and can be
+        # Not a taught point: a taught point belongs to a routine and can be
         # deleted, while this has to exist on a machine that has never been
         # taught anything. It is a property of the arm, so it is a parameter.
         # The joint ZEROS, not a posture picked by eye: home is "back to the
@@ -189,7 +189,7 @@ class InputRouter(Node):
         g = self.get_parameter
         self._sources = list(g("jog_sources").value)
         self._hold_for = g("owner_hold").value
-        self._teach_route = g("teach_route").value
+        self._teach_routine = g("teach_routine").value
         self._home = list(g("home_position").value)
         self._step_mm = g("jog_step_mm").value
         self._step_deg = g("jog_step_deg").value
@@ -202,8 +202,8 @@ class InputRouter(Node):
         # message but not a lie about how far the machine reaches.
         self._limits = {}
         # Points taught from the pendant are numbered. The counter is seeded
-        # from the route on entering TEACH, so a second session continues the
-        # route instead of overwriting p1 onwards.
+        # from the routine on entering TEACH, so a second session continues the
+        # routine instead of overwriting p1 onwards.
         self._point_n = 0
         self._seed_token = 0
 
@@ -236,7 +236,7 @@ class InputRouter(Node):
         # that starts later needs first.
         self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
-        # The teaching session, from route_manager: only read here to know
+        # The teaching session, from routine_manager: only read here to know
         # which point the cursor is on (teach_goto).
         self._teach = None
         self.create_subscription(TeachState, "/teach_state",
@@ -281,18 +281,18 @@ class InputRouter(Node):
                                             callback_group=cb),
             "playback": self.create_client(SetPlayback, "motion_controller/set_playback",
                                            callback_group=cb),
-            "save": self.create_client(SaveWaypoint, "route_manager/save_waypoint",
+            "save": self.create_client(SaveWaypoint, "routine_manager/save_waypoint",
                                        callback_group=cb),
-            "list": self.create_client(ListRoutes, "route_manager/list_routes",
+            "list": self.create_client(ListRoutines, "routine_manager/list_routines",
                                        callback_group=cb),
-            "edit": self.create_client(EditRoute, "route_manager/edit_route",
+            "edit": self.create_client(EditRoutine, "routine_manager/edit_routine",
                                        callback_group=cb),
             "library": self.create_client(SetLibraryPath,
-                                          "route_manager/set_library_path",
+                                          "routine_manager/set_library_path",
                                           callback_group=cb),
             "tool": self.create_client(ToolCommand, "tool_manager/command",
                                        callback_group=cb),
-            "teach": self.create_client(TeachCommand, "route_manager/teach",
+            "teach": self.create_client(TeachCommand, "routine_manager/teach",
                                         callback_group=cb),
             "set_tool": self.create_client(SetTool, "tool_manager/set_tool",
                                            callback_group=cb),
@@ -313,7 +313,7 @@ class InputRouter(Node):
                                               callback_group=cb),
         }
 
-        # Actions, not services: starting a route or a goal is work with a
+        # Actions, not services: starting a routine or a goal is work with a
         # duration, and a service would have to either block for all of it or
         # answer before anything is known.
         #
@@ -323,9 +323,9 @@ class InputRouter(Node):
         # launched inside one to hold two arms. Absolute, the servers would move
         # under the namespace and these clients would stay pointing at the root:
         # nothing raises, and the symptom is actions that never answer. In the
-        # default namespace this is still /execute_route and /move_to_position,
+        # default namespace this is still /execute_routine and /move_to_position,
         # which `ros2 action list` confirms.
-        self._route_cli = ActionClient(self, ExecuteRoute, "execute_route",
+        self._routine_cli = ActionClient(self, ExecuteRoutine, "execute_routine",
                                        callback_group=cb)
         self._goal_cli = ActionClient(self, MoveToPosition, "move_to_position",
                                       callback_group=cb)
@@ -447,7 +447,7 @@ class InputRouter(Node):
     def _motion_refused(self, kind: str):
         """Why a motion of this kind cannot start now, or None if it can.
 
-        `kind` is "jog", "goal" or "route", the three allow_* flags of
+        `kind` is "jog", "goal" or "routine", the three allow_* flags of
         /system_state. Only what this node already holds is looked at, so the
         answer costs nothing and waits for nobody:
 
@@ -476,8 +476,8 @@ class InputRouter(Node):
             return None
         if st.mode == SystemState.MODE_ALARM:
             return f"alarm active: {st.alarm_detail or 'fault'}"
-        if st.mode == SystemState.MODE_TEACH and kind == "route":
-            return "routes do not run in TEACH: leave TEACH first"
+        if st.mode == SystemState.MODE_TEACH and kind == "routine":
+            return "routines do not run in TEACH: leave TEACH first"
         return REFUSED_IN_MODE.get(st.mode, "moving is not allowed right now")
 
     def _call(self, name, request):
@@ -644,32 +644,32 @@ class InputRouter(Node):
         return self._call("set_frame", req)
 
     # ------------------------------------------------------------------
-    # Teaching and routes
+    # Teaching and routines
     # ------------------------------------------------------------------
     def _act_teach_toggle(self, source, argument=""):
         st = self._state
         if st is None:
             return False, "no system state yet"
         if argument:
-            self._teach_route = argument
+            self._teach_routine = argument
         entering = st.base_mode != SystemState.MODE_TEACH
         req = SetMode.Request()
         req.mode = SystemState.MODE_TEACH if entering else SystemState.MODE_IDLE
         ok, why = self._call("set_mode", req)
         if ok and entering:
             # Back to zero BEFORE seeding, so every session starts counting
-            # afresh from the route itself: a counter left where the last
-            # session ended would number the points of a brand-new route p13,
+            # afresh from the routine itself: a counter left where the last
+            # session ended would number the points of a brand-new routine p13,
             # p14, p15.
             self._point_n = 0
             self._seed_point_counter()
         return ok, why
 
     def _seed_point_counter(self):
-        """Continue numbering where the route left off.
+        """Continue numbering where the routine left off.
 
         Without this a second teaching session starts at p1 again and silently
-        REPLACES the points of the first: route_manager matches points by name,
+        REPLACES the points of the first: routine_manager matches points by name,
         which is what makes re-teaching a single point work at all.
         """
         cli = self._cli["list"]
@@ -677,8 +677,8 @@ class InputRouter(Node):
             return
         self._seed_token += 1
         token = self._seed_token
-        req = ListRoutes.Request()
-        req.name_filter = self._teach_route
+        req = ListRoutines.Request()
+        req.name_filter = self._teach_routine
 
         def done(fut):
             res = fut.result()
@@ -692,11 +692,11 @@ class InputRouter(Node):
             #   != 0    somebody saved a point while the query was travelling.
             #           Seeding then winds the counter back and the next point
             #           REPLACES the one just saved: three points saved, a
-            #           route of two.
+            #           routine of two.
             if token != self._seed_token or self._point_n != 0:
                 return
-            self._point_n = next((r.point_count for r in res.routes
-                                  if r.name == self._teach_route), 0)
+            self._point_n = next((r.point_count for r in res.routines
+                                  if r.name == self._teach_routine), 0)
 
         cli.call_async(req).add_done_callback(done)
 
@@ -704,12 +704,12 @@ class InputRouter(Node):
         st = self._state
         if st is None or st.base_mode != SystemState.MODE_TEACH:
             return False, "points are only saved in TEACH"
-        # `route:point` re-teaches a point that already exists; only the route
+        # `routine:point` re-teaches a point that already exists; only the routine
         # (or nothing) appends the next one. Correcting where a point is is
         # half of teaching, and it needs a way to name the point.
-        route, _, point = argument.partition(":")
+        routine, _, point = argument.partition(":")
         req = SaveWaypoint.Request()
-        req.route_name = route or self._teach_route
+        req.routine_name = routine or self._teach_routine
         if point:
             req.point_name = point
         else:
@@ -719,14 +719,14 @@ class InputRouter(Node):
         ok, why = self._call("save", req)
         if ok:
             self._log(EventLog.LEVEL_INFO,
-                      f"point {req.point_name} saved in '{req.route_name}'")
+                      f"point {req.point_name} saved in '{req.routine_name}'")
         return ok, why
 
-    def _act_run_route(self, source, argument=""):
-        """Start a stored route: `route[:loop[:from[:speed[:acceleration]]]]`.
+    def _act_run_routine(self, source, argument=""):
+        """Start a stored routine: `routine[:loop[:from[:speed[:acceleration]]]]`.
 
         Speed and acceleration are scaling factors in (0, 1]; either left out
-        or 0 falls back on the route's own, then on motion_controller's.
+        or 0 falls back on the routine's own, then on motion_controller's.
 
         Distinct from `play`, which RESUMES one already loaded. Starting one has
         to be an action here like everything else, or the GUI would reach past
@@ -734,18 +734,18 @@ class InputRouter(Node):
         arbitrating between them, which is the one thing this node is for.
         """
         if not argument:
-            return False, "the route name is missing"
-        why = self._motion_refused("route")
+            return False, "the routine name is missing"
+        why = self._motion_refused("routine")
         if why:
             return False, why
-        if not self._route_cli.server_is_ready():
-            return False, "execute_route is not answering"
+        if not self._routine_cli.server_is_ready():
+            return False, "execute_routine is not answering"
         # Cyclic playback is a real mode of operation, not a debug switch: a
         # demonstration that stops after one pass is a different thing from a
         # cell running a task.
         parts = argument.split(":")
-        goal = ExecuteRoute.Goal()
-        goal.route_name = parts[0]
+        goal = ExecuteRoutine.Goal()
+        goal.routine_name = parts[0]
         if len(parts) > 1:
             goal.loop = parts[1].lower() in ("1", "true", "yes", "loop")
         if len(parts) > 2 and parts[2].isdigit():
@@ -760,47 +760,47 @@ class InputRouter(Node):
                 goal.acceleration_scaling = float(parts[4])
             except ValueError:
                 return False, f"'{parts[4]}' is not an acceleration"
-        self._route_cli.send_goal_async(goal)
+        self._routine_cli.send_goal_async(goal)
         if goal.loop:
-            self._log(EventLog.LEVEL_INFO, f"route '{goal.route_name}' started, cycling")
+            self._log(EventLog.LEVEL_INFO, f"routine '{goal.routine_name}' started, cycling")
         else:
-            self._log(EventLog.LEVEL_INFO, f"route '{goal.route_name}' started")
-        return True, f"route '{goal.route_name}'"
+            self._log(EventLog.LEVEL_INFO, f"routine '{goal.routine_name}' started")
+        return True, f"routine '{goal.routine_name}'"
 
-    def _act_route_edit(self, source, argument=""):
-        """Edit a stored route: `operation:route[:point[:extra]]`.
+    def _act_routine_edit(self, source, argument=""):
+        """Edit a stored routine: `operation:routine[:point[:extra]]`.
 
         One action for all the operations rather than one each, because they
         take the same three arguments in different combinations and a GUI
         builds the string from a form either way. Teaching without editing means
-        a single bad point costs the whole route.
+        a single bad point costs the whole routine.
 
         Examples:
             delete:pick:p3          delete a point
             move:pick:p3:0          move it to index 0
             rename:pick:p3:base     rename it
-            clear:pick              keep the route, drop its points
-            delete_route:pick       delete the route
-            rename_route:pick:place rename the route
+            clear:pick              keep the routine, drop its points
+            delete_routine:pick       delete the routine
+            rename_routine:pick:place rename the routine
         """
         ops = {
-            "delete": EditRoute.Request.OP_DELETE_POINT,
-            "move": EditRoute.Request.OP_MOVE_POINT,
-            "rename": EditRoute.Request.OP_RENAME_POINT,
-            "clear": EditRoute.Request.OP_CLEAR_ROUTE,
-            "delete_route": EditRoute.Request.OP_DELETE_ROUTE,
-            "rename_route": EditRoute.Request.OP_RENAME_ROUTE,
+            "delete": EditRoutine.Request.OP_DELETE_POINT,
+            "move": EditRoutine.Request.OP_MOVE_POINT,
+            "rename": EditRoutine.Request.OP_RENAME_POINT,
+            "clear": EditRoutine.Request.OP_CLEAR_ROUTINE,
+            "delete_routine": EditRoutine.Request.OP_DELETE_ROUTINE,
+            "rename_routine": EditRoutine.Request.OP_RENAME_ROUTINE,
         }
         parts = argument.split(":")
         if len(parts) < 2 or parts[0] not in ops:
-            return False, ("use operation:route[:point[:extra]], with operation one of "
+            return False, ("use operation:routine[:point[:extra]], with operation one of "
                            + ", ".join(sorted(ops)))
-        req = EditRoute.Request()
+        req = EditRoutine.Request()
         req.operation = ops[parts[0]]
-        req.route_name = parts[1]
+        req.routine_name = parts[1]
         req.point_name = parts[2] if len(parts) > 2 else ""
         extra = parts[3] if len(parts) > 3 else ""
-        if req.operation == EditRoute.Request.OP_MOVE_POINT:
+        if req.operation == EditRoutine.Request.OP_MOVE_POINT:
             if not extra.isdigit():
                 return False, "move needs the target index"
             req.new_index = int(extra)
@@ -809,7 +809,7 @@ class InputRouter(Node):
         return self._call("edit", req)
 
     def _act_set_library(self, source, argument=""):
-        """Point route_manager at a different route library."""
+        """Point routine_manager at a different routine library."""
         if not argument:
             return False, "the library path is missing"
         req = SetLibraryPath.Request()
@@ -908,7 +908,7 @@ class InputRouter(Node):
         a straight line at a millimetre and visibly not one at a hundred. Past
         jog_step_warn_mm it says so and still does it: the operator is watching,
         and refusing would be deciding for them. If the tool has to travel in a
-        straight line, that is a route with a LIN segment, not a jog.
+        straight line, that is a routine with a LIN segment, not a jog.
 
         `+x+y` asks for two linear axes in one step (a corner of the d-pad).
         """
@@ -1113,21 +1113,21 @@ class InputRouter(Node):
         return True, f"zero of work space {st.active_work_space}"
 
     def _act_goto(self, source, argument=""):
-        """Send the arm to a taught point, named `route/point`.
+        """Send the arm to a taught point, named `routine/point`.
 
         Only stored waypoints, deliberately: a name is something an operator can
         pick from a list and a pendant can carry, while raw coordinates are not.
         Arbitrary numbers are what `move` is for.
 
-        The route half is required and checked HERE rather than left to fail
+        The routine half is required and checked HERE rather than left to fail
         downstream, because the failure there is silent: the goal is refused,
         the arm does not move, and nothing says why.
         """
         if not argument:
-            return False, "the point is missing, as route/point"
+            return False, "the point is missing, as routine/point"
         if "/" not in argument:
-            return False, (f"'{argument}' does not say which route; use route/point, "
-                           "because two routes can have a point with that name")
+            return False, (f"'{argument}' does not say which routine; use routine/point, "
+                           "because two routines can have a point with that name")
         why = self._motion_refused("goal")
         if why:
             return False, why
@@ -1150,7 +1150,7 @@ class InputRouter(Node):
             move cart:150,,                  only X; the empty fields are not asked for
 
         WHY THIS EXISTS ALONGSIDE `goto`. `goto` reaches a point somebody taught
-        and named, which is what a pendant and a route need. This one reaches a
+        and named, which is what a pendant and a routine need. This one reaches a
         point somebody can measure off a drawing, which is what a screen with
         numbers on it needs. Neither replaces the other: a name survives the
         part moving on the bench, and coordinates survive nobody having taught
@@ -1300,19 +1300,19 @@ class InputRouter(Node):
     # ------------------------------------------------------------------
     # Teaching: the session
     # ------------------------------------------------------------------
-    #  A session works on a draft that route_manager keeps (TeachState.msg):
+    #  A session works on a draft that routine_manager keeps (TeachState.msg):
     #  it is opened and closed on purpose, and what is taught goes into the
     #  draft, after the cursor. The door decides WHETHER -- the mode, the
-    #  stop -- and route_manager does it to the draft.
+    #  stop -- and routine_manager does it to the draft.
     def _teach_call(self, operation, then=None, **fields):
         """One TeachCommand, not awaited; `then(res)` runs if it succeeded.
 
         A refusal goes to the log from here. A success is logged by
-        route_manager, with what it did.
+        routine_manager, with what it did.
         """
         cli = self._cli["teach"]
         if not cli.service_is_ready():
-            return False, "route_manager is not answering"
+            return False, "routine_manager is not answering"
         req = TeachCommand.Request()
         req.operation = operation
         for key, value in fields.items():
@@ -1347,12 +1347,12 @@ class InputRouter(Node):
         return None
 
     def _act_teach_start(self, source, argument=""):
-        """Open a teaching session: `teach_start`, or `teach_start route`.
+        """Open a teaching session: `teach_start`, or `teach_start routine`.
 
-        Empty starts a new route; a name starts on a COPY of that route of
+        Empty starts a new routine; a name starts on a COPY of that routine of
         the library, and a path to a .yaml file on a copy of that file,
         wherever it is. The original stays as it is until the session is
-        finished. The route's name is asked for at the end, not here.
+        finished. The routine's name is asked for at the end, not here.
         """
         return self._teach_call(
             TeachCommand.Request.OP_START, name=argument.strip(),
@@ -1365,16 +1365,16 @@ class InputRouter(Node):
             then=lambda res: self._set_mode(SystemState.MODE_TEACH))
 
     def _act_teach_finish(self, source, argument=""):
-        """Close the session and keep the route:
+        """Close the session and keep the routine:
         `teach_finish name[|folder[|overwrite[|description]]]`.
 
-        The folder is the library's unless one is given. A route already there
+        The folder is the library's unless one is given. A routine already there
         is replaced only with `overwrite`, or if it is the one the session
-        started from. The description is what the route is for.
+        started from. The description is what the routine is for.
         """
         parts = [p.strip() for p in argument.split("|", 3)]
         if not parts[0]:
-            return False, "the route name is missing"
+            return False, "the routine name is missing"
         return self._teach_call(
             TeachCommand.Request.OP_FINISH, name=parts[0],
             folder=parts[1] if len(parts) > 1 else "",
@@ -1434,18 +1434,18 @@ class InputRouter(Node):
         `teach_update motion=LIN;speed=0.5;dwell=1;blend=5;name=base;desc=over the tray`.
 
         Every part is optional and what is left out stays as it is. `speed` is
-        0..1 (0: the route's own), `dwell` in seconds, `blend` in mm, and
+        0..1 (0: the routine's own), `dwell` in seconds, `blend` in mm, and
         `desc` goes last: it takes the rest of the line, semicolons and all.
         """
         t = self._teach
         if t is None or not t.active:
             return False, "no teaching session is open"
-        if not (0 <= t.cursor < len(t.steps)) or t.steps[t.cursor].kind != RouteStep.KIND_MOVE:
+        if not (0 <= t.cursor < len(t.steps)) or t.steps[t.cursor].kind != RoutineStep.KIND_MOVE:
             return False, "the cursor is not on a point"
         # From what the point is now: what the argument does not name is kept.
         cur = t.steps[t.cursor]
-        step = RouteStep()
-        step.kind = RouteStep.KIND_MOVE
+        step = RoutineStep()
+        step.kind = RoutineStep.KIND_MOVE
         step.motion_type = cur.motion_type
         step.blend_radius = cur.blend_radius
         step.point.name = cur.point.name
@@ -1465,8 +1465,8 @@ class InputRouter(Node):
             value = value.strip()
             try:
                 if key == "motion":
-                    kinds = {"PTP": RouteStep.MOTION_PTP, "LIN": RouteStep.MOTION_LIN,
-                             "CIRC": RouteStep.MOTION_CIRC}
+                    kinds = {"PTP": RoutineStep.MOTION_PTP, "LIN": RoutineStep.MOTION_LIN,
+                             "CIRC": RoutineStep.MOTION_CIRC}
                     if value.upper() not in kinds:
                         return False, f"'{value}' is not a motion; use PTP or LIN"
                     step.motion_type = kinds[value.upper()]
@@ -1513,7 +1513,7 @@ class InputRouter(Node):
         """Rehearse: put the cursor one step on or back, round the ends, and
         DO that step.
 
-        Forwards is what the route will do: go to the point, or work the tool
+        Forwards is what the routine will do: go to the point, or work the tool
         as that step says. Backwards goes to the point; a tool step is only
         walked past -- what undoes "close" is for the operator to say, not for
         this to guess.
@@ -1524,14 +1524,14 @@ class InputRouter(Node):
         t = self._teach
         if t is None or not t.active or not t.steps:
             return False, "the draft is empty"
-        # ROUND THE ENDS: after the last step comes the first. A route meant
+        # ROUND THE ENDS: after the last step comes the first. A routine meant
         # to run in a loop is rehearsed across the join too -- the move from
         # its last point back to its first is as much a part of it.
         target = (t.cursor + step_by) % len(t.steps)
         step = t.steps[target]
 
         def do(res):
-            if step.kind == RouteStep.KIND_MOVE:
+            if step.kind == RoutineStep.KIND_MOVE:
                 ok, said = self._act_goto("teach", f"_draft/{step.point.name}")
                 if not ok:
                     self._log(EventLog.LEVEL_WARN, f"goto refused: {said}")
@@ -1556,16 +1556,16 @@ class InputRouter(Node):
         if not (0 <= t.cursor < len(t.steps)):
             return False, "the draft is empty"
         step = t.steps[t.cursor]
-        if step.kind != RouteStep.KIND_MOVE or not step.point.name:
+        if step.kind != RoutineStep.KIND_MOVE or not step.point.name:
             return False, "the cursor is on a tool step: there is nowhere to go"
-        # The draft is served by route_manager under this name, like a route.
+        # The draft is served by routine_manager under this name, like a routine.
         return self._act_goto(source, f"_draft/{step.point.name}")
 
     def _act_teach_tool(self, source, argument=""):
         """Work the tool AND write the step: `teach_tool`, or `teach_tool close`.
 
-        What an operator teaching does is what the route will do: the jaws
-        close here, and the route closes them there. The step is written only
+        What an operator teaching does is what the routine will do: the jaws
+        close here, and the routine closes them there. The step is written only
         if the tool did it, and with the action that actually ran -- with no
         name, the one tool_manager chose.
         """
@@ -1599,7 +1599,7 @@ class InputRouter(Node):
     def _act_tool(self, source, argument=""):
         """Work the fitted tool by hand. The argument is the action's name.
 
-        Without this the gripper could only ever move as part of a route, which
+        Without this the gripper could only ever move as part of a routine, which
         makes teaching one impossible: an operator has to be able to open the
         jaws, place the part, and close them before saving the point.
 
@@ -1624,7 +1624,7 @@ class InputRouter(Node):
     def _tool_refused(self, changing=False):
         """Why the tool cannot be worked by hand now, or None if it can.
 
-        Never with the stop latched, and never while a route runs: the route
+        Never with the stop latched, and never while a routine runs: the routine
         works the tool itself, between its movements, and a hand on it then
         is a second hand. `changing` -- fitting another tool -- also waits for
         the arm to be still: a tool swapped mid-movement changes where the
@@ -1636,7 +1636,7 @@ class InputRouter(Node):
         if st.estop_latched:
             return "the stop is latched: rearm first"
         if st.mode == SystemState.MODE_AUTO:
-            return "a route is running: the tool is the route's until it ends"
+            return "a routine is running: the tool is the routine's until it ends"
         if changing and st.mode in (SystemState.MODE_JOG, SystemState.MODE_MOVE):
             return "the arm is moving: change the tool when it is still"
         return None
@@ -1709,7 +1709,7 @@ class InputRouter(Node):
     def _act_set_tool(self, source, argument=""):
         """Fit a tool, or remove the one fitted with an empty argument.
 
-        Not cosmetic: the tool sets the working point every route was taught
+        Not cosmetic: the tool sets the working point every routine was taught
         against, so swapping one changes where every taught point IS. It also
         changes what the wrist has to hold.
         """

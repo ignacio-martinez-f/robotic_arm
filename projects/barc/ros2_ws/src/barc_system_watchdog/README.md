@@ -68,7 +68,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | Name | Default | Notes |
 |------|---------|-------|
 | `core_nodes` | `mode_manager`, `link_manager`, `motion_controller`, `input_router` | Must be there. Absent is an alarm. `input_router` is core because it is the only door: without it no command from anybody gets in. `link_manager` is core because without it no port is opened or closed. |
-| `optional_nodes` | `route_manager`, `tool_manager` | May simply not have been launched. **The launcher overrides this**, see below. |
+| `optional_nodes` | `routine_manager`, `tool_manager` | May simply not have been launched. **The launcher overrides this**, see below. |
 | `on_demand_nodes` | `gamepad_driver` | Switched on and off while the rest runs. See *On-demand nodes*. A node listed here and in `optional_nodes` is on-demand; one in `core_nodes` is never on-demand. |
 | `restart_hint` | `""` | Appended to the remedy, if the installation has one. |
 | `check_rate` | 2.0 | Hz. |
@@ -113,7 +113,7 @@ to compute, which is why that path is not used.
 cannot come from **looking at what is running**, because nothing is running
 yet: it is what this launch asks for, plus whatever was already up. The
 launcher's candidates are wider than this package's default:
-`route_manager tool_manager barc_gui barc_translator`, so the
+`routine_manager tool_manager barc_gui barc_translator`, so the
 interface normally ends up on the watched list too. The pad is never among
 them: the launcher always passes it as on-demand, asked for or not, because
 it can be switched on later from the interface or a terminal (see
@@ -413,7 +413,7 @@ immediately after it had been fixed:
 
 ```
 ALARM halt (fault): stopped responding:
-    motion_controller, input_router, route_manager
+    motion_controller, input_router, routine_manager
 ```
 
 So whoever is about to kill nodes says so first, through **`~/expect_restart`**.
@@ -588,7 +588,7 @@ on the next check — the self-correcting loop `mode_manager` is built around.
 ## Busy is not degraded
 
 `Heartbeat.busy()` means working and possibly slow to answer; `degraded()` means
-something is wrong. Keeping them apart is what lets a route in flight stay
+something is wrong. Keeping them apart is what lets a routine in flight stay
 ordinary. A watchdog that could not tell them apart would either alarm on every
 movement or learn to ignore the alarms that matter.
 

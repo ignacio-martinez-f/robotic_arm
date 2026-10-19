@@ -1,7 +1,7 @@
-# Point route_manager at a different route library.
+# Point routine_manager at a different routine library.
 #
 # The default lives in the project's out-of-git data folder, since taught
-# routes are runtime data rather than code. This service exists so the GUI can
+# routines are runtime data rather than code. This service exists so the GUI can
 # offer a folder chooser later: different jobs, a library on a USB stick, or a
 # copy kept aside for a particular experiment.
 #
@@ -15,4 +15,4 @@ bool create        # create the folder if it is missing, instead of failing
 bool success
 string message     # for the operator, in English
 string active_path
-uint32 routes_found
+uint32 routines_found

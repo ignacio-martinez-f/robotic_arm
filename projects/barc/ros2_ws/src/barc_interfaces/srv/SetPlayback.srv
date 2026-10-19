@@ -1,23 +1,23 @@
-# Transport controls for a running route. Served by motion_controller.
+# Transport controls for a running routine. Served by motion_controller.
 #
 # These are NOT operating modes. AUTO says the system is authorised to run
-# routes; these say what the route in progress is doing. A player has a mode
+# routines; these say what the routine in progress is doing. A player has a mode
 # ("playback") and a state ("playing, paused, stopped"), and they are different
 # questions.
 #
-# STOP IS NOT AN ESTOP. Stop is an operating decision: end this route, decelerate
+# STOP IS NOT AN ESTOP. Stop is an operating decision: end this routine, decelerate
 # normally, go back to idle. An estop is a physical emergency, with a latch and a
 # rearm protocol. Wiring the everyday stop through the emergency path would have
 # the operator rearming several times a day, and a rearm that happens routinely
 # stops meaning anything.
 #
-# PLAY on a paused route resumes it. PLAY with no route loaded does nothing:
-# starting a route is what the ExecuteRoute action is for, since that is the call
-# that carries which route to run and reports how it went.
+# PLAY on a paused routine resumes it. PLAY with no routine loaded does nothing:
+# starting a routine is what the ExecuteRoutine action is for, since that is the call
+# that carries which routine to run and reports how it went.
 
-uint8 CMD_PLAY=0     # resume a paused route
-uint8 CMD_PAUSE=1    # hold position, keep the route loaded and its place
-uint8 CMD_STOP=2     # cancel the route, decelerate, drop the loaded route
+uint8 CMD_PLAY=0     # resume a paused routine
+uint8 CMD_PAUSE=1    # hold position, keep the routine loaded and its place
+uint8 CMD_STOP=2     # cancel the routine, decelerate, drop the loaded routine
 uint8 command
 ---
 bool success

@@ -61,7 +61,7 @@ PUBLISHES
                                      de-energised
 
 WHAT IT DOES NOT DO
-  Decide. It knows nothing of modes, jog, routes or IK, and never moves the
+  Decide. It knows nothing of modes, jog, routines or IK, and never moves the
   arm on its own: with no goal it sends no trajectory. It never engages or
   releases the stop on its own either: it starts with no stop of its own and
   forwards what it is told, so a restart of this node never releases a stop

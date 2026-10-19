@@ -21,8 +21,8 @@ WHAT IS NOT TRANSLATED, AND WHY
   and the GUI banner already gives the words. Translating them would also
   split the vocabulary the documentation and the tests are written in.
 
-  Proper names neither: nodes (`route_manager`), frames (`base_link`), ports
-  (SIM, USB, WiFi), and the routes and points the operator named.
+  Proper names neither: nodes (`routine_manager`), frames (`base_link`), ports
+  (SIM, USB, WiFi), and the routines and points the operator named.
 
 ADDING A LANGUAGE
   One more key in each entry and its code in LANGUAGES. No node is touched and
@@ -51,8 +51,8 @@ QUE NO SE TRADUCE, Y POR QUE
   idioma, y el banner de la GUI ya da las palabras. Traducirlos ademas
   partiria en dos el vocabulario de la documentacion y de los tests.
 
-  Los nombres propios tampoco: nodos (`route_manager`), marcos (`base_link`),
-  puertos (SIM, USB, WiFi), y las rutas y puntos que ha nombrado el operador.
+  Los nombres propios tampoco: nodos (`routine_manager`), marcos (`base_link`),
+  puertos (SIM, USB, WiFi), y las rutinas y puntos que ha nombrado el operador.
 
 PARA ANADIR UN IDIOMA
   Una clave mas en cada entrada y su codigo en LANGUAGES. No se toca ningun
@@ -85,7 +85,7 @@ ENTRIES = [
        "DISCONNECTED no se pide, se reporta: se entra solo: el puerto puesto no responde"),
     _e("send a jog step on /jog_step", "manda un paso de jog por /jog_step"),
     _e("send a goal to move_to_position", "manda una meta a move_to_position"),
-    _e("send a route to execute_route", "manda una ruta a execute_route"),
+    _e("send a routine to execute_routine", "manda una rutina a execute_routine"),
     _e("call ~/estop", "llama a ~/estop"),
     _e("raised by whoever detects the fault", "la levanta quien detecta el fallo"),
     _e("choose a port: connect through ui_action", "elige un puerto: connect por la puerta"),
@@ -106,7 +106,7 @@ ENTRIES = [
     _e("joint outside its travel", "junta fuera de su recorrido"),
     _e("encoder mismatch", "desfase de encoder"),
     _e("homing failed", "fallo el homing"),
-    _e("route holds unreachable points", "la ruta tiene puntos inalcanzables"),
+    _e("routine holds unreachable points", "la rutina tiene puntos inalcanzables"),
     _e("fault", "fallo"),
     _e("encoder not reading", "encoder sin lectura"),
     _e("encoder bus down", "bus de encoders caido"),
@@ -122,8 +122,8 @@ ENTRIES = [
        "verificar el acople del motor y rehacer el homing"),
     _e("check the reference sensor and repeat the homing",
        "revisar el sensor de referencia y repetir el homing"),
-    _e("fix the points outside the limits or teach the route again",
-       "corregir los puntos fuera de limite o volver a ensenar la ruta"),
+    _e("fix the points outside the limits or teach the routine again",
+       "corregir los puntos fuera de limite o volver a ensenar la rutina"),
     _e("check that joint's encoder connector",
        "revisa el conector del encoder de esa junta"),
     _e("check the encoder bus and the node that reads it",
@@ -228,7 +228,7 @@ ENTRIES = [
     _e("stopped", "parado"),
     _e("cancelled", "cancelado"),
     _e("goal", "meta"),
-    _e("route", "ruta"),
+    _e("routine", "rutina"),
     _e("jog", "jog"),
     _e("absolute", "absoluto"),
     _e("relative {}", "relativo {}"),
@@ -242,7 +242,7 @@ ENTRIES = [
        "{}: sin /system_state: nadie esta autorizando"),
     _e("emergency stop: whatever was running is abandoned",
        "paro de emergencia: se abandona lo que estaba corriendo"),
-    _e("authority withdrawn mid-route", "autorizacion retirada a mitad de ruta"),
+    _e("authority withdrawn mid-routine", "autorizacion retirada a mitad de rutina"),
     _e("nothing is running", "no hay nada en marcha"),
     _e("could not cancel the motion: {}", "no se pudo cancelar el movimiento: {}"),
     _e("unknown command {}", "orden desconocida {}"),
@@ -299,21 +299,21 @@ ENTRIES = [
     _e("not reachable with the constraints given",
        "no es alcanzable con las restricciones impuestas"),
 
-    # routes
-    # rutas
-    _e("route refused: the arm is already busy", "ruta rechazada: el brazo ya esta ocupado"),
-    _e("route refused: {}", "ruta rechazada: {}"),
-    _e("a route is already loaded", "ya hay una ruta cargada"),
-    _e("route '{}' finished", "la ruta '{}' termino"),
-    _e("route '{}' has no steps", "la ruta '{}' no tiene pasos"),
-    _e("route '{}' has {} step(s), none at index {}",
-       "la ruta '{}' tiene {} paso(s), ninguno en el indice {}"),
-    _e("route '{}' starts at step {}, '{}'",
-       "la ruta '{}' empieza en el paso {}, '{}'"),
-    _e("route_manager is not running", "route_manager no esta corriendo"),
-    _e("route_manager did not answer", "route_manager no contesto"),
-    _e("route holds unusable steps: {}", "la ruta tiene pasos inservibles: {}"),
-    _e("route cannot be flown: {}", "la ruta no se puede recorrer: {}"),
+    # routines
+    # rutinas
+    _e("routine refused: the arm is already busy", "rutina rechazada: el brazo ya esta ocupado"),
+    _e("routine refused: {}", "rutina rechazada: {}"),
+    _e("a routine is already loaded", "ya hay una rutina cargada"),
+    _e("routine '{}' finished", "la rutina '{}' termino"),
+    _e("routine '{}' has no steps", "la rutina '{}' no tiene pasos"),
+    _e("routine '{}' has {} step(s), none at index {}",
+       "la rutina '{}' tiene {} paso(s), ninguno en el indice {}"),
+    _e("routine '{}' starts at step {}, '{}'",
+       "la rutina '{}' empieza en el paso {}, '{}'"),
+    _e("routine_manager is not running", "routine_manager no esta corriendo"),
+    _e("routine_manager did not answer", "routine_manager no contesto"),
+    _e("routine holds unusable steps: {}", "la rutina tiene pasos inservibles: {}"),
+    _e("routine cannot be flown: {}", "la rutina no se puede recorrer: {}"),
     _e("step {}", "paso {}"),
     _e("'{}': wrong number of joint values", "'{}': numero de valores de junta equivocado"),
     _e("'{}': unknown coordinate system", "'{}': sistema de coordenadas desconocido"),
@@ -322,7 +322,7 @@ ENTRIES = [
     _e("/sequence_move_group is not available", "/sequence_move_group no responde"),
     _e("sequence rejected by move_group", "move_group rechazo la secuencia"),
     _e("segment failed ({})", "el tramo fallo ({})"),
-    _e("route '{}' failed: {}", "la ruta '{}' fallo: {}"),
+    _e("routine '{}' failed: {}", "la rutina '{}' fallo: {}"),
     _e("move_group planned no trajectory", "move_group no planifico ninguna trayectoria"),
     _e("could not resume the move to '{}': no answer from /compute_fk",
        "no se pudo reanudar el movimiento hacia '{}': /compute_fk no contesta"),
@@ -330,7 +330,7 @@ ENTRIES = [
     _e("the three points of the arc are in line", "los tres puntos del arco estan en linea"),
     _e("the arm is already at the end of the arc", "el brazo ya esta al final del arco"),
     _e("could not tell where the run paused",
-       "no se pudo saber en que punto de la ruta se paro"),
+       "no se pudo saber en que punto de la rutina se paro"),
     _e("tool: {}", "herramienta: {}"),
     _e("waiting {} s on '{}'", "esperando {} s en '{}'"),
     _e("tool_manager is not running", "tool_manager no esta corriendo"),
@@ -415,7 +415,7 @@ ENTRIES = [
        "la ultima meta no se pudo alcanzar: espera a que vuelva a IDLE"),
     _e("the arm is busy jogging", "el brazo esta ocupado con un jog"),
     _e("the arm is busy with a goal", "el brazo esta ocupado con una meta"),
-    _e("the arm is busy with a route", "el brazo esta ocupado con una ruta"),
+    _e("the arm is busy with a routine", "el brazo esta ocupado con una rutina"),
     _e("no port is open: choose one and open it first",
        "no hay puerto abierto: elige uno y abrelo primero"),
     _e("the arm is not connected", "el brazo no esta conectado"),
@@ -425,8 +425,8 @@ ENTRIES = [
        "se perdio el enlace con el brazo: espera a que vuelva, o cierra el puerto"),
     _e("the connection gave up: close the port and open it again",
        "la conexion se rindio: cierra el puerto y vuelve a abrirlo"),
-    _e("routes do not run in TEACH: leave TEACH first",
-       "las rutas no corren en TEACH: sal de TEACH primero"),
+    _e("routines do not run in TEACH: leave TEACH first",
+       "las rutinas no corren en TEACH: sal de TEACH primero"),
 
     # jog: reading the argument
     # jog: leer el argumento
@@ -465,10 +465,10 @@ ENTRIES = [
        "el espacio {} no tiene cero puesto; ponlo con set_zero o cambia a abs"),
     _e("going to the zero of work space {}", "yendo al cero del espacio {}"),
     _e("zero of work space {}", "cero del espacio {}"),
-    _e("the point is missing, as route/point", "hace falta el punto, en la forma ruta/punto"),
-    _e("'{}' does not say which route; use route/point, because two routes can have a "
+    _e("the point is missing, as routine/point", "hace falta el punto, en la forma rutina/punto"),
+    _e("'{}' does not say which routine; use routine/point, because two routines can have a "
        "point with that name",
-       "'{}' no dice de que ruta; usa ruta/punto, porque dos rutas pueden tener un punto "
+       "'{}' no dice de que rutina; usa rutina/punto, porque dos rutinas pueden tener un punto "
        "con ese nombre"),
     _e("going to point '{}'", "yendo al punto '{}'"),
     _e("point '{}'", "punto '{}'"),
@@ -486,23 +486,23 @@ ENTRIES = [
     _e("going to {} {} in a straight line", "yendo a {} {} en linea recta"),
     _e("going to {} {} by the free path", "yendo a {} {} por el camino libre"),
 
-    # routes, tools, frames and ports
-    # rutas, herramientas, marcos y puertos
+    # routines, tools, frames and ports
+    # rutinas, herramientas, marcos y puertos
     _e("'{}' is not a work space; use abs or 1..3", "'{}' no es un espacio; usa abs o 1..3"),
     _e("the frame name is missing", "hace falta el nombre del marco"),
     _e("points are only saved in TEACH", "solo se guardan puntos en TEACH"),
     _e("point {} saved in '{}'", "punto {} guardado en '{}'"),
-    _e("the route name is missing", "hace falta el nombre de la ruta"),
-    _e("execute_route is not answering", "execute_route no responde"),
+    _e("the routine name is missing", "hace falta el nombre de la rutina"),
+    _e("execute_routine is not answering", "execute_routine no responde"),
     _e("'{}' is not a speed", "'{}' no es una velocidad"),
     _e("'{}' is not an acceleration", "'{}' no es una aceleracion"),
-    _e("route '{}' started, cycling", "ruta '{}' lanzada en ciclo"),
-    _e("route '{}' started", "ruta '{}' lanzada"),
-    _e("route '{}'", "ruta '{}'"),
-    _e("use operation:route[:point[:extra]], with operation one of {}",
-       "usa operacion:ruta[:punto[:extra]], con operacion en {}"),
+    _e("routine '{}' started, cycling", "rutina '{}' lanzada en ciclo"),
+    _e("routine '{}' started", "rutina '{}' lanzada"),
+    _e("routine '{}'", "rutina '{}'"),
+    _e("use operation:routine[:point[:extra]], with operation one of {}",
+       "usa operacion:rutina[:punto[:extra]], con operacion en {}"),
     _e("move needs the target index", "mover necesita el indice destino"),
-    _e("the library path is missing", "hace falta la ruta de la biblioteca"),
+    _e("the library path is missing", "hace falta la rutina de la biblioteca"),
     _e("the tool action is missing", "hace falta la accion de la herramienta"),
     _e("'{}' has nothing to actuate", "'{}' no tiene nada que accionar"),
     _e("'{}' has no action of its own: say which ({})",
@@ -519,7 +519,7 @@ ENTRIES = [
     # the teaching session
     _e("teaching refused: {}", "ensenanza rechazada: {}"),
     _e("teaching failed: {}", "la ensenanza fallo: {}"),
-    _e("teaching started on a new route", "ensenanza iniciada sobre una ruta nueva"),
+    _e("teaching started on a new routine", "ensenanza iniciada sobre una rutina nueva"),
     _e("teaching started on a copy of '{}'", "ensenanza iniciada sobre una copia de '{}'"),
     _e("teaching resumed: the draft has {} step(s)",
        "ensenanza retomada: el borrador tiene {} paso(s)"),
@@ -532,8 +532,8 @@ ENTRIES = [
     _e("the draft was discarded", "el borrador fue descartado"),
     _e("no teaching session is open", "no hay una sesion de ensenanza abierta"),
     _e("the draft is empty", "el borrador esta vacio"),
-    _e("the draft is empty: there is no route to save; discard it",
-       "el borrador esta vacio: no hay ruta que guardar; descartalo"),
+    _e("the draft is empty: there is no routine to save; discard it",
+       "el borrador esta vacio: no hay rutina que guardar; descartalo"),
     _e("the cursor is not on a point: nothing to re-teach",
        "el cursor no esta sobre un punto: no hay que re-ensenar"),
     _e("the cursor is on a tool step: there is nowhere to go",
@@ -549,7 +549,7 @@ ENTRIES = [
     _e("step {} moved to place {}", "paso {} movido al lugar {}"),
     _e("the step is already at that end", "el paso ya esta en ese extremo"),
     _e("'{}' already exists in {}", "'{}' ya existe en {}"),
-    _e("route '{}' saved in {}: {} step(s)", "ruta '{}' guardada en {}: {} paso(s)"),
+    _e("routine '{}' saved in {}: {} step(s)", "rutina '{}' guardada en {}: {} paso(s)"),
     _e("the system is not in TEACH: start or resume the teaching session",
        "el sistema no esta en TEACH: inicia o retoma la sesion de ensenanza"),
     _e("no tool action given", "falta la accion de la herramienta"),
@@ -641,7 +641,7 @@ ENTRIES = [
     _e("pad disarmed", "mando desarmado"),
     _e("pad disarmed through inactivity", "mando desarmado por inactividad"),
     _e("Enter teach", "Entrar a ensenar"),
-    _e("Play route", "Reproducir ruta"),
+    _e("Play routine", "Reproducir rutina"),
     _e("Jog space", "Espacio de jog"),
     _e("Reference frame", "Marco de referencia"),
     _e("Step -", "Paso -"),
@@ -1037,12 +1037,12 @@ ENTRIES = [
        "{} (mode_manager no responde para alarmar)"),
 
     # ----------------------------------------------------------------------
-    # route_manager
+    # routine_manager
     # ----------------------------------------------------------------------
-    _e("route_manager ready; library {}: {} route(s)",
-       "route_manager listo; biblioteca {}: {} ruta(s)"),
-    _e("library at {}: {} route(s)", "biblioteca en {}: {} ruta(s)"),
-    _e("{} route(s)", "{} ruta(s)"),
+    _e("routine_manager ready; library {}: {} routine(s)",
+       "routine_manager listo; biblioteca {}: {} rutina(s)"),
+    _e("library at {}: {} routine(s)", "biblioteca en {}: {} rutina(s)"),
+    _e("{} routine(s)", "{} rutina(s)"),
     _e("'{}': {} step(s)", "'{}': {} paso(s)"),
     _e("'{}' loaded with {} step(s) that will not work",
        "'{}' cargada con {} paso(s) que no van a funcionar"),
@@ -1053,16 +1053,16 @@ ENTRIES = [
     _e("cannot read {}: {}", "no se puede leer {}: {}"),
     _e("'{}' does not exist (pass create to make it)", "'{}' no existe (pasa create para crearla)"),
     _e("cannot create '{}': {}", "no se puede crear '{}': {}"),
-    _e("no route named '{}'", "no hay ninguna ruta llamada '{}'"),
-    _e("route '{}' deleted", "ruta '{}' borrada"),
-    _e("route '{}' cleared", "ruta '{}' vaciada"),
-    _e("route renamed to '{}'", "ruta renombrada a '{}'"),
+    _e("no routine named '{}'", "no hay ninguna rutina llamada '{}'"),
+    _e("routine '{}' deleted", "rutina '{}' borrada"),
+    _e("routine '{}' cleared", "rutina '{}' vaciada"),
+    _e("routine renamed to '{}'", "rutina renombrada a '{}'"),
     _e("invalid name '{}'", "nombre no valido '{}'"),
-    _e("invalid route name '{}'", "nombre de ruta no valido '{}'"),
+    _e("invalid routine name '{}'", "nombre de rutina no valido '{}'"),
     _e("invalid point name '{}'", "nombre de punto no valido '{}'"),
     _e("'{}' already exists", "'{}' ya existe"),
-    _e("'{}' already in this route", "'{}' ya esta en esta ruta"),
-    _e("cannot write route: {}", "no se puede escribir la ruta: {}"),
+    _e("'{}' already in this routine", "'{}' ya esta en esta rutina"),
+    _e("cannot write routine: {}", "no se puede escribir la rutina: {}"),
     _e("edit failed: {}", "la edicion fallo: {}"),
     _e("unknown operation {}", "operacion desconocida {}"),
     _e("no action given", "no se ha dado ninguna accion"),
@@ -1080,8 +1080,8 @@ ENTRIES = [
     _e("{} coordinates are not supported", "las coordenadas {} no estan soportadas"),
     _e("'{}': {} coordinates are not supported", "'{}': las coordenadas {} no estan soportadas"),
     _e("'{}' cannot be read: {}", "'{}' no se puede leer: {}"),
-    _e("the file holds no keys, so it is not a route",
-       "el fichero no tiene claves, asi que no es una ruta"),
+    _e("the file holds no keys, so it is not a routine",
+       "el fichero no tiene claves, asi que no es una rutina"),
     # The reason of one step, named by its point: "'p3': joint_2 at ...".
     # La razon de un paso, con su punto delante: "'p3': joint_2 a ...".
     _e("'{}': {}", "'{}': {}"),
@@ -1231,8 +1231,8 @@ ENTRIES = [
        "{}: debe nombrar dos acciones de la herramienta, p. ej. [close, open]"),
 
     # the door, about the tool (input_router)
-    _e("a route is running: the tool is the route's until it ends",
-       "hay una ruta en marcha: la herramienta es de la ruta hasta que termine"),
+    _e("a routine is running: the tool is the routine's until it ends",
+       "hay una rutina en marcha: la herramienta es de la rutina hasta que termine"),
     _e("the arm is moving: change the tool when it is still",
        "el brazo se esta moviendo: cambia la herramienta cuando este quieto"),
     _e("use channel=value, e.g. mordaza=25", "usa canal=valor, p. ej. mordaza=25"),
@@ -1353,7 +1353,7 @@ for _word in MACHINE_WORDS:
 # The nodes that send a heartbeat.
 # Los nodos que envian latido.
 BEATING_NODES = ("link_manager", "mode_manager", "motion_controller", "input_router",
-                 "route_manager", "tool_manager", "gamepad_driver", "barc_gui",
+                 "routine_manager", "tool_manager", "gamepad_driver", "barc_gui",
                  "barc_translator", "arm_control")
 
 for _node in BEATING_NODES:

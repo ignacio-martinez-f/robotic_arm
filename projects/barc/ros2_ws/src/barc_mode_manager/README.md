@@ -20,7 +20,7 @@ own.
 IDLE  --a jog step-->  JOG    --increment done------>  IDLE
 IDLE  --a goal------>  MOVE   --it got there-------->  ARRIVED ------> IDLE
                               --out of reach------->  UNREACHABLE --> IDLE
-IDLE  --a route----->  AUTO   --route finished------>  IDLE
+IDLE  --a routine----->  AUTO   --routine finished------>  IDLE
 IDLE  <--set_mode-->   TEACH   the one state you ask for
 ```
 
@@ -85,7 +85,7 @@ this node sorts the standing alarm by where it came from:
 | `estop_sw`, `estop_latched`, `estop_hw` | **kept** | a stop is a decision, not a report; it is lowered by `rearm`, with the arm in sight. The physical button is read again from the arm on reconnecting |
 | the arm's: `ENCODER_MISMATCH`, `ENCODER_LOST`, `ENCODER_BUS`, `JOINT_LIMIT`, `HOMING_FAILED`, `TILT`, `DRIVER_FAULT`, at any severity, `DEENERGISE` included | dropped | their source is disconnected. If the fault is still there, the arm reports it again on the next port and the watchdog mirrors it. In Gazebo it does not come back: the virtual arm is restarted whole |
 | the port stack's: `ALARM_OTHER` from `link_manager` (every part of the detail `link_manager: ...`) | dropped | it goes with the stack |
-| the system's: `ROUTE_INVALID`, any other `ALARM_OTHER` (`not running: ...`, `stopped responding: ...`, `no /system_state: nobody is authorising`, an unnamed arm fault, which cannot be told apart by its number) | **kept** | its cause does not depend on the port. Also kept when a milder alarm has since overwritten cause and detail on top of a latched one (below) |
+| the system's: `ROUTINE_INVALID`, any other `ALARM_OTHER` (`not running: ...`, `stopped responding: ...`, `no /system_state: nobody is authorising`, an unnamed arm fault, which cannot be told apart by its number) | **kept** | its cause does not depend on the port. Also kept when a milder alarm has since overwritten cause and detail on top of a latched one (below) |
 
 **The system mark.** One alarm slot holds whatever came last, and a milder
 alarm overwrites cause and detail even when it does not lower the severity:
@@ -163,7 +163,7 @@ anybody has seen that the first one did not work. `UNREACHABLE` is still only a
 warning — `alarm_cause` stays `ALARM_NONE`, `base_mode` is untouched, and the
 permissions come straight back when the hold expires.
 
-Only a **goal** raises it — not a jog, not a route. The test in `_on_execution`
+Only a **goal** raises it — not a jog, not a routine. The test in `_on_execution`
 is on the activity that just ended being `ACTIVITY_GOAL`, and jog is the reason
 it has to be: a jog is an activity that starts and ends on every increment, so a
 sign on each one would flash at the rate of the stick and block the step behind
@@ -228,7 +228,7 @@ mushroom is down is a **retained sample**, and a `VOLATILE` reader never
 receives it. Restarting this layer with the button pressed is the short road to
 the symptom: `restart_app.sh` brings `mode_manager` back believing
 `estop_hw:false`, it reports IDLE and publishes `allow_jog`, `allow_goal` and
-`allow_route` true — authorising motion with the emergency stop engaged.
+`allow_routine` true — authorising motion with the emergency stop engaged.
 
 `/link_ok` is the opposite case. The watchdog republishes it on **every** cycle
 and its publisher is `VOLATILE`, so asking for `TRANSIENT_LOCAL` here would make
@@ -374,13 +374,13 @@ is on screen.
 
 ## The permission flags say what is authorised, not what may start
 
-`allow_jog` / `allow_goal` / `allow_route` answer "is this **kind** of motion
+`allow_jog` / `allow_goal` / `allow_routine` answer "is this **kind** of motion
 authorised", not "may one start this instant".
 
 `motion_controller` rereads its own flag **while it runs** — between the
-segments of a route, before every jog increment — so the flag belonging to
+segments of a routine, before every jog increment — so the flag belonging to
 whatever holds the arm stays true. Clearing it because the arm is busy makes a
-running route withdraw its own authority at the first segment boundary and abort
+running routine withdraw its own authority at the first segment boundary and abort
 itself.
 
 The other two go false, so the flags still say what is on offer. **Whether a
@@ -427,7 +427,7 @@ at the subscriptions it built, so nothing else has to be running.
 drops every arm alarm (`ENCODER_*`, `HOMING_FAILED`, a `TILT`, a
 `DRIVER_FAULT`, a `DEENERGISE`) and keeps a stop, which reconnects as ESTOP;
 a Close keeps the system's (`not running`, `stopped responding`,
-`ROUTE_INVALID`), also when an arm notice has covered one, and
+`ROUTINE_INVALID`), also when an arm notice has covered one, and
 `clear_alarm` lowers that mark; a `LINK_LOST` drops nothing; a `NOTICE` goes
 when the list stops carrying it -- a tilt raised as notice too -- and a
 `HALT` does not, nor a notice covering a latched system alarm. Same isolated
@@ -574,7 +574,7 @@ going over on gravity and the motors are being back-driven.
 the arm rather than silencing a fault. Compare through `SEVERITY_RANK`, never
 with `<` and `>`.
 
-**The worst standing alarm wins.** A lost encoder arriving after a route-invalid
+**The worst standing alarm wins.** A lost encoder arriving after a routine-invalid
 notice must not be softened by it.
 
 A `NOTICE` does not put the system in `MODE_ALARM`. Reporting an alarm state for

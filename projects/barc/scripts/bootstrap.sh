@@ -1,12 +1,12 @@
 #!/bin/bash
 # bootstrap.sh -- Creates BARC's data folder, with the examples.
 #
-# `git clone` only restores versioned files. The operator's data (routes,
+# `git clone` only restores versioned files. The operator's data (routines,
 # tools, pad profiles, extra worlds) lives OUTSIDE the repo, in the data
 # folder every desktop program uses for its own:
 #
 #   ~/.local/share/barc/          ($XDG_DATA_HOME/barc; $BARC_DATA_DIR wins)
-#       routes/  tools.yaml  controller_profiles.yaml  worlds/
+#       routines/  tools.yaml  controller_profiles.yaml  worlds/
 #
 # The same folder whatever the repo is called or wherever it was cloned, so a
 # moved or second clone finds the library the first one taught.
@@ -14,20 +14,20 @@
 #
 # It is optional: the nodes create what they need the first time they write
 # (tools.yaml, controller_profiles.yaml and worlds/ when their node starts,
-# routes/ when a route is taught). install.sh runs it (--quiet). Idempotent.
+# routines/ when a routine is taught). install.sh runs it (--quiet). Idempotent.
 #
 # THE EXAMPLES
 # A data folder made here for the first time gets the examples of
-# projects/barc/config/examples/ -- today one route, the whole vocabulary of
-# the Routes page on geometry that flies in the simulator -- so a new
-# installation opens with something to play. Only into a routes/ that does not
-# exist yet: a route deleted on purpose is not brought back, and nothing of
+# projects/barc/config/examples/ -- today one routine, the whole vocabulary of
+# the Routines page on geometry that flies in the simulator -- so a new
+# installation opens with something to play. Only into a routines/ that does not
+# exist yet: a routine deleted on purpose is not brought back, and nothing of
 # the operator's is ever overwritten.
 #
 # FROM THE OLD PLACE
 # Until 0.3.2 the data lived beside the repo, in
 # <parent of the repo>/robotic_arm_external/barc/. A data folder that does not
-# exist yet is filled from there when that one does: its routes, tools.yaml,
+# exist yet is filled from there when that one does: its routines, tools.yaml,
 # controller_profiles.yaml, worlds/ and an unfinished teaching draft are
 # COPIED, and the old folder is left as it was, with anything else of yours
 # that lives beside them.
@@ -52,19 +52,28 @@ echo "data: $DATA_DIR"
 
 if [ ! -e "$DATA_DIR" ] && [ -d "$OLD_DIR" ]; then
     mkdir -p "$DATA_DIR"
-    for item in routes tools.yaml controller_profiles.yaml worlds teach_draft.yaml; do
+    for item in tools.yaml controller_profiles.yaml worlds teach_draft.yaml; do
         [ -e "$OLD_DIR/$item" ] && cp -a "$OLD_DIR/$item" "$DATA_DIR/"
     done
+    # Routines were called routes then.
+    [ -d "$OLD_DIR/routes" ] && cp -a "$OLD_DIR/routes" "$DATA_DIR/routines"
     echo "[ok] data copied from $OLD_DIR (left there as it was)"
 fi
 
 mkdir -p "$DATA_DIR"
 echo "[ok] data folder ready"
 
-if [ ! -e "$DATA_DIR/routes" ] && [ -d "$EXAMPLES/routes" ]; then
-    mkdir -p "$DATA_DIR/routes"
-    cp -n "$EXAMPLES"/routes/*.yaml "$DATA_DIR/routes/"
-    echo "[ok] example routes: $(cd "$EXAMPLES/routes" && ls *.yaml | sed 's/\.yaml$//' | tr '\n' ' ')"
+# Until 0.3.4 routines were called routes, and so was their folder: copied
+# once, and routes/ left as it was. Nothing inside the files changes.
+if [ ! -e "$DATA_DIR/routines" ] && [ -d "$DATA_DIR/routes" ]; then
+    cp -a "$DATA_DIR/routes" "$DATA_DIR/routines"
+    echo "[ok] routes/ copied to routines/ (routes are routines now; routes/ left as it was)"
+fi
+
+if [ ! -e "$DATA_DIR/routines" ] && [ -d "$EXAMPLES/routines" ]; then
+    mkdir -p "$DATA_DIR/routines"
+    cp -n "$EXAMPLES"/routines/*.yaml "$DATA_DIR/routines/"
+    echo "[ok] example routines: $(cd "$EXAMPLES/routines" && ls *.yaml | sed 's/\.yaml$//' | tr '\n' ' ')"
 fi
 
 # Shared third-party infrastructure is reported, NOT installed here.

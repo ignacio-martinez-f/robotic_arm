@@ -20,16 +20,16 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    teach_route = LaunchConfiguration("teach_route")
+    teach_routine = LaunchConfiguration("teach_routine")
 
     return LaunchDescription([
-        DeclareLaunchArgument("teach_route", default_value="taught",
-                              description="route the pad teaches points into"),
+        DeclareLaunchArgument("teach_routine", default_value="taught",
+                              description="routine the pad teaches points into"),
 
         Node(
             package="barc_input_router", executable="input_router", name="input_router",
             parameters=[{
-                "teach_route": teach_route,
+                "teach_routine": teach_routine,
             }],
         ),
     ])

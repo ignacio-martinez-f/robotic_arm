@@ -2,7 +2,7 @@
 
 A tool is not an accessory. It decides where the working point is, and its
 mass counts against what the arm can carry. Changing tools changes both the
-geometry every route was taught against and the payload the arm can lift.
+geometry every routine was taught against and the payload the arm can lift.
 
 THE LIBRARY IS A FOLDER OF SHEETS
   One YAML file per tool, ~/.local/share/barc/tools/<name>.yaml, made of the
@@ -30,7 +30,7 @@ THE DRIVER IS SEPARATE FROM THE SHEET
   PHYSICAL values. Turning those into pulses on pins is a driver's job: the
   simulated one here, which keeps the outputs as they were set and reads the
   inputs as they are forced by hand; the firmware's, later, through the same
-  few calls. The library, the menu and the routes do not change between the
+  few calls. The library, the menu and the routines do not change between the
   two.
 
 WHAT IT OWNS

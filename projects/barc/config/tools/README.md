@@ -68,7 +68,7 @@ mount:       # where it sits on the flange: working point, mass, centre of mass
 outputs:     # what it MOVES or SWITCHES: one entry per port used
 inputs:      # what it MEASURES or DETECTS: one entry per port used
 streams:     # sensors with a ROS driver of their own (cameras...)
-actions:     # what the menu's buttons and a route can ask of it
+actions:     # what the menu's buttons and a routine can ask of it
 ```
 
 Every field carries its unit in its name (`tcp_mm`, `mass_kg`) or next to
@@ -95,7 +95,7 @@ mount:
   mesh: ar4_gripper.stl       # optional: its model, for the 3D view
 ```
 
-The TCP is where every route is taught against and where jog in the tool
+The TCP is where every routine is taught against and where jog in the tool
 frame turns about: **changing tools moves every taught point's meaning**,
 which is why mounting asks first. The mass may not be more than the arm's
 `payload_kg`; what is left is what the tool can carry.
@@ -110,7 +110,7 @@ a gripper with two servos has two entries.
 a pulse in µs, a duty in %, a frequency in Hz, a bit — and never knows which
 tool is on. What a raw value *means* is the sheet's: `calibration` is a list
 of points `[raw, physical]`, joined by straight lines, and the menu, the
-actions and the routes only ever speak the physical value. Two points make a
+actions and the routines only ever speak the physical value. Two points make a
 straight line; more points follow a curve. Beyond the first and last point
 the value is held. A mirrored servo just has its calibration the other way
 round: `[[1900, 0], [1050, 40]]`.
@@ -215,7 +215,7 @@ streams:
 
 ### `actions`
 
-What the menu's buttons, the pad's tool key and a route's tool steps ask for.
+What the menu's buttons, the pad's tool key and a routine's tool steps ask for.
 Each action is one line, made of up to three parts that run in this order:
 
 | Part | What it does |
@@ -235,7 +235,7 @@ actions:
 
 - A `set` takes as long as its slowest servo needs at its `speed`.
 - `until` is how an action knows it worked: a gripper that closes on nothing
-  fails instead of reporting success, and a route stops there.
+  fails instead of reporting success, and a routine stops there.
 - `toggle` names the two actions the tool key alternates between, the first
   one from rest. With no `toggle`, a tool with a single action does that one.
 - An action may have a `description` for the menu.
@@ -310,7 +310,7 @@ In short:
 - Each output is a control in its physical unit. A servo or a PWM is a
   number sent with **Go**, and a **min/max** button that takes it to one end
   of its `range` or the other; a digital output is a switch. Moving one by
-  hand is allowed at rest, jogging and teaching, never while a route runs.
+  hand is allowed at rest, jogging and teaching, never while a routine runs.
 - An output's reading is its target: where it was sent. Where a servo IS is
   shown with the inputs, as an *estimated position*: a plain servo does not
   report it, so it is worked out from its `speed`, trusting it to go where it

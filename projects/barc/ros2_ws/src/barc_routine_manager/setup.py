@@ -1,6 +1,6 @@
 from setuptools import find_packages, setup
 
-package_name = "barc_route_manager"
+package_name = "barc_routine_manager"
 
 setup(
     name=package_name,
@@ -9,7 +9,7 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml", "README.md"]),
-        ("share/" + package_name + "/launch", ["launch/route_manager.launch.py"]),
+        ("share/" + package_name + "/launch", ["launch/routine_manager.launch.py"]),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -19,11 +19,11 @@ setup(
     extras_require={"test": ["pytest"]},
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
-    description="The route library.",
+    description="The routine library.",
     license="Apache-2.0",
     entry_points={
         "console_scripts": [
-            "route_manager = barc_route_manager.route_manager_node:main",
+            "routine_manager = barc_routine_manager.routine_manager_node:main",
         ],
     },
 )

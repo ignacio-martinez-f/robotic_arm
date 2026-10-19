@@ -145,7 +145,7 @@ class SystemWatchdog(Node):
         self.declare_parameter("core_nodes", [
             "mode_manager", "link_manager", "motion_controller", "input_router"])
         self.declare_parameter("optional_nodes", [
-            "route_manager", "tool_manager"])
+            "routine_manager", "tool_manager"])
         # On-demand nodes are switched on and off while the system runs -- the
         # pad, from the interface's Extras menu -- so neither never appearing
         # nor going away is a fault in itself. Whoever stops one on purpose
@@ -815,7 +815,7 @@ class SystemWatchdog(Node):
         """Make the arm report a fault, standing in for the firmware.
 
         The same seam as the estop button, and there for the same reason: the
-        whole path -- fault, severity, what it does to a route in flight -- has
+        whole path -- fault, severity, what it does to a routine in flight -- has
         to be exercisable before there is an arm to break. Over USB and WiFi
         the faults are the firmware's, and this refuses.
         """

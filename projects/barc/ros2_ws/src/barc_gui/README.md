@@ -39,7 +39,7 @@ bCNC's, which is the interface this project has in mind:
 
 ```
 ┌──────────────────────────────────────────────────┐
-│ [ic] File Status Motion Routes Tool…   ⋯         │
+│ [ic] File Status Motion Routines Tool…   ⋯         │
 ├────────────────────┬─────────────────────────────┤
 │ ╔════════════════╗ │                             │
 │ ║ mode           ║ │                             │
@@ -143,14 +143,14 @@ code in them (identifiers, keys) is English like the rest.
 | `/node_heartbeat` | who is alive (advanced panel, in four groups: the running nodes; the ones **starting**, in yellow, already in the ROS graph with no heartbeat yet; the core nodes that went quiet, **down** in red; and the rest of `known_nodes`, inactive in grey. A node that starts climbs, one that stops goes down. The nodes of a port's own stack, such as `arm_control`, are forgotten when another port opens), and whether the pad is on (its mark in Utilities) |
 | `/joint_states` | where each joint is |
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
-| `/route_catalogue` (latched) | the route library, broken files included (Routes tab) |
-| `/playback_state` (latched) | the route in progress, whoever started it (Routes tab) |
+| `/routine_catalogue` (latched) | the routine library, broken files included (Routines tab) |
+| `/playback_state` (latched) | the routine in progress, whoever started it (Routines tab) |
 
 | Service | What for |
 |---|---|
 | `input_router/ui_action` | everything that is requested: stop, home, zero, clear alarm, the port's `connect`/`disconnect`/`rescan` |
 | `barc_translator/translate` | the other nodes' text |
-| `route_manager/load_route` | a route's steps and the ones that cannot be flown (Routes tab). Read directly: reading cannot move the arm, so it does not need the door |
+| `routine_manager/load_routine` | a routine's steps and the ones that cannot be flown (Routines tab). Read directly: reading cannot move the arm, so it does not need the door |
 
 The names are relative, like every client in the layer, so they follow the
 node's namespace.
@@ -282,8 +282,8 @@ survives it.**
 | `heartbeat_timeout` | `5.0` | Without a heartbeat for this long, a node shows as inactive. |
 | `known_nodes` | every node that beats | The nodes the advanced list shows even when they are not running: one that never started has no heartbeat to be listed by. |
 | `core_nodes` | the launcher's core list | The nodes shown DOWN in red, not merely inactive, when they go quiet: the system cannot work without them. |
-| `load_route_service` | `route_manager/load_route` | Where a route's steps are read. |
-| `load_timeout` | `3.0` | s. A route's steps not back by then: the tab says route_manager is not answering. |
+| `load_routine_service` | `routine_manager/load_routine` | Where a routine's steps are read. |
+| `load_timeout` | `3.0` | s. A routine's steps not back by then: the tab says routine_manager is not answering. |
 | `readout_rate` | `10.0` | Hz of the continuous readouts. Faster is not noticeable. |
 | `jog_steps_mm` | `[0.5, 1, 5, 10, 50, 100]` | The linear steps on offer. |
 | `jog_steps_deg` | `[0.25, 0.5, 1, 5, 10, 45, 90]` | The angular steps on offer. |
@@ -341,7 +341,7 @@ It is cleared with `/clear`.
 without a slash goes to `input_router`, the same vocabulary as
 `barc_cmd.sh <action>` from a terminal. A line with one belongs to this
 window and never reaches the arm: `/clear` empties the log, `/status` writes
-the mode, the port and its phase, the route in progress and the pad as lines
+the mode, the port and its phase, the routine in progress and the pad as lines
 of the log, `/gui_off` closes this window alone and leaves the system up
 (closing it from its X stops everything), and `/pad on|off` switches the pad
 as Utilities does (`/pad` alone says whether it is on).
@@ -641,44 +641,44 @@ The buttons repeat while held, but spaced out: repeating faster than one step
 only throws requests away, because the controller drops those that arrive while
 another one runs.
 
-## Routes
+## Routines
 
-The library, a route's steps, and running one. Top to bottom in the order the
-questions come: the mode, anchored like in Motion (can I run); the route
-drop-down (which route); the steps (what it does); the run panel (how far it
+The library, a routine's steps, and running one. Top to bottom in the order the
+questions come: the mode, anchored like in Motion (can I run); the routine
+drop-down (which routine); the steps (what it does); the run panel (how far it
 has gone); and the run controls.
 
 **Two sub-tabs under the mode: Library and Teach.** Library is everything
 below. Teach is reserved, with its title and a pending line, for teaching
-points and routes: it is in place before it has anything, so the bar does not
+points and routines: it is in place before it has anything, so the bar does not
 change when it arrives. The mode stays above both.
 
-**The route row is the world one of the link panel**: `Route:`, a drop-down,
-a small ↻ and **Folder...**. The drop-down lists the library; a route that
+**The routine row is the world one of the link panel**: `Routine:`, a drop-down,
+a small ↻ and **Folder...**. The drop-down lists the library; a routine that
 cannot run carries ⚠ before its name and the reason in the item's tooltip,
-with its number of steps and the date it was recorded. The route's
-description goes under the row, in grey. ↻ reads the chosen route from its
+with its number of steps and the date it was recorded. The routine's
+description goes under the row, in grey. ↻ reads the chosen routine from its
 file again. **Folder...** opens the library folder in the file manager: a
 desktop matter, not an arm one, so it does not go through the door, and the
-path is the one `/route_catalogue` publishes (in the button's tooltip).
+path is the one `/routine_catalogue` publishes (in the button's tooltip).
 
 **It does not edit.** The steps table is read-only. Teaching and editing are
 their own piece of work, and a table that looks editable and is not is worse
 than one that plainly is not.
 
 **Reading is direct, orders go through the door.** The list comes from
-`/route_catalogue`, the steps from `route_manager/load_route`, the run in
+`/routine_catalogue`, the steps from `routine_manager/load_routine`, the run in
 progress from `/playback_state`. Run, pause, resume, stop and go-to are
-`input_router` actions (`run_route`, `pause`, `play`, `stop`, `goto`): a button
+`input_router` actions (`run_routine`, `pause`, `play`, `stop`, `goto`): a button
 enabled here can still be refused, and the reason reaches the log with the
 request's name in front.
 
-**Every route in the library is read, not only the one on show.** That is how
-the drop-down marks with ⚠ the routes that cannot run before they are chosen: a step
+**Every routine in the library is read, not only the one on show.** That is how
+the drop-down marks with ⚠ the routines that cannot run before they are chosen: a step
 out of its joint limits, a point in frozen coordinates, or a file that does
-not parse, which stays in the list with the reason (`route_manager` lists it
+not parse, which stays in the list with the reason (`routine_manager` lists it
 instead of dropping it). The reads go one at a time through the bridge, and
-none of them writes to the log. Choosing a route reads it again, and so does
+none of them writes to the log. Choosing a routine reads it again, and so does
 a run that starts or ends: the file is the truth, and the table must say what
 the next run will do. **↻** is for a file edited by hand without changing its
 number of steps, which the catalogue does not notice.
@@ -690,43 +690,43 @@ that is given with the other inherited) with its numbers, angles in the
 window's unit, and the blend, dwell and the point's own speed when it sets
 them. A step that cannot be flown is red, and the reasons are written under
 the table as well: a red row alone makes the operator hover to learn why.
-While a route runs, the table scrolls by itself to keep the lit stretch in
+While a routine runs, the table scrolls by itself to keep the lit stretch in
 view.
 
-**A route's description** shows under the drop-down in three lines at most,
+**A routine's description** shows under the drop-down in three lines at most,
 the last one cut with an ellipsis, and the whole of it on hover: it is free
 text written by hand, and a long one would push the table off the tab. It is
-the description of the last read of the route, the file as it is, so ↻ also
+the description of the last read of the routine, the file as it is, so ↻ also
 brings a description edited by hand.
 
 **The run panel sits between the steps and the controls**, readable from a
 step back and smaller than the emergency stop below it, which is the one
 thing on screen that must be the largest. A band in the colour of the state
-(green running, amber paused, grey with "No route running") carries the
-route's name and lap; under it, in larger letters, **"Action N of M"**, what
+(green running, amber paused, grey with "No routine running") carries the
+routine's name and lap; under it, in larger letters, **"Action N of M"**, what
 the action is ("inicio → arco" for a run of moves, the tool action's name),
 its kind, and how far along it is: a percentage and the time for a run of
 moves, the time alone for a tool action, which reports only when it ends and
-whose bar runs without a value. When the route running is not the one on
+whose bar runs without a value. When the routine running is not the one on
 show, the band names it and **Show** picks it. With nothing running it keeps
-its shape, with the chosen route's number of actions, so the table does not
+its shape, with the chosen routine's number of actions, so the table does not
 jump when a run starts.
 
 **Transport by icon**: play, pause and stop, the three symbols of any player,
 one button each and with no text, what each does in its tooltip (one short
 sentence, as in every tooltip of the tab). **Play**
-runs the chosen route from its first step, or resumes the one on hold: the
+runs the chosen routine from its first step, or resumes the one on hold: the
 two never apply at once. **Pause** holds where it is and keeps its place;
-**Stop** ends the route (it is not an emergency stop). Beside them, with
+**Stop** ends the routine (it is not an emergency stop). Beside them, with
 their words: **From step N** starts at the step picked in the table
 (`start_index`), whose first move is flown PTP whatever it says, since a line
 or an arc starts at the point before it and the arm is not there; **⟳ Loop**,
 a switch that repeats the next run until stopped ("Ciclico" in Spanish,
 for what it does rather than a word-for-word "loop"); and **Go to point**.
 
-**The route in progress from the keyboard**, with any tab open: **P** or
+**The routine in progress from the keyboard**, with any tab open: **P** or
 **Space** pause it and resume it, like one button, and **M** stops it (beside
-Space, under the thumb). No key starts a route: one pressed by accident must
+Space, under the thumb). No key starts a routine: one pressed by accident must
 not move the arm. Typing in the command line or in a number box keeps its
 letters and spaces, since those widgets take the keys before a shortcut
 does.
@@ -737,22 +737,22 @@ slider; a value under 5 is raised to 5. Not from 0: at 0 the planner cannot
 move the arm, and `input_router` reads a 0 as "not given". Speed starts at
 50 % and acceleration at 20 %, `motion_controller`'s own default for it,
 since blending adds deceleration on top of each move and more than that makes
-the planner refuse ordinary routes. Both are **always sent** with the run
-(`run_route route:loop:from:speed:acceleration`), so from this window the
-scalings in the route's file do not apply. A point's own speed still beats
-them: that is `motion_controller`'s order (point, then goal, then route, then
+the planner refuse ordinary routines. Both are **always sent** with the run
+(`run_routine routine:loop:from:speed:acceleration`), so from this window the
+scalings in the routine's file do not apply. A point's own speed still beats
+them: that is `motion_controller`'s order (point, then goal, then routine, then
 its default).
 
 **Go to point** only for a taught point: `motion_controller` resolves `goto`
 for those, and a programmed one is a pose it will not guess the frame of.
 
-**Every disabled button says why on hover**: no route picked, no step picked,
-steps that cannot be flown, a route already running or none to pause or stop,
-TEACH, or the system not allowing routes or goals right now. The enabling
+**Every disabled button says why on hover**: no routine picked, no step picked,
+steps that cannot be flown, a routine already running or none to pause or stop,
+TEACH, or the system not allowing routines or goals right now. The enabling
 follows what the system publishes and nothing more; the decision is still
 `input_router`'s.
 
-**Progress is counted in actions.** `motion_controller` flies a route as a
+**Progress is counted in actions.** `motion_controller` flies a routine as a
 sequence of actions -- a run of consecutive moves, planned and executed as one
 blended trajectory, or a tool action between two runs -- and
 `/playback_state` says which one is in progress, which rows it spans and how
@@ -760,17 +760,17 @@ far along it is (by trajectory time). That is the unit the system can vouch
 for: inside a run the planner reports nothing per point. So the rows of the
 action in progress are lit, green while it plays and amber when paused, and
 the panel counts actions, which also takes in tool actions and whatever kind
-of action a route may hold later.
+of action a routine may hold later.
 
 ## Teaching
 
-`teach.hpp`. A session is route_manager's (`TeachState.msg`): a draft with no
+`teach.hpp`. A session is routine_manager's (`TeachState.msg`): a draft with no
 name and a cursor in it. Everything here is a `teach_*` request through the
 door and a painting of `/teach_state`, so what the pad does shows on screen
 and the other way round.
 
-- **Routes > Teach** has the whole of it. Two buttons start a session: a new
-  route, or an existing one picked in the routes folder -- or anywhere else
+- **Routines > Teach** has the whole of it. Two buttons start a session: a new
+  routine, or an existing one picked in the routines folder -- or anywhere else
   -- and edited as a copy. The table is the draft and **the row picked is the cursor** (a
   click asks the system to put it there); Save point and Tool insert after
   it; Re-teach, Go to the point, Delete, Up and Down act on it. Re-teach and
@@ -779,7 +779,7 @@ and the other way round.
   the table says how the arm gets to the point under the cursor and what it
   does there: PTP or LIN (CIRC is not offered: nothing teaches the arc's
   point yet), speed, dwell, name and description. The speed box holds
-  a percentage and nothing else, from 5 % like the library's; "the route's"
+  a percentage and nothing else, from 5 % like the library's; "the routine's"
   is a tick beside it, which greys the box. Speed and dwell say what they do
   on hover, word and box alike.
   Nothing is sent while typing: Apply sends the box whole, and the box is
@@ -806,26 +806,26 @@ and the other way round.
   against the part. The bridge asks move_group's `/compute_fk` where the tip
   is at each taught point of the draft (`teachLocated`), once per point --
   the answers are cached by joint values -- and the page does the same sum
-  motion_controller does when the route runs. Reading, like `load_route`: it
+  motion_controller does when the routine runs. Reading, like `load_routine`: it
   does not go through the door. A joined point's dwell is greyed, saying
   why.
 - **Rehearsing.** The two skip arrows move the cursor one step and do it --
   go to the point, or forwards work the tool as the step says -- the pair a
   player has beside play, with Go to the point between them, the three one
   height and the desktop's own icons. **Round the ends**: after the last step
-  comes the first, so a route meant to run in a loop is walked across the
-  join too. The library's run box has the same pair for the route on show,
+  comes the first, so a routine meant to run in a loop is walked across the
+  join too. The library's run box has the same pair for the routine on show,
   picking rows of its table; there a point programmed by coordinates is
   picked and said, not gone to (`goto` takes taught points only).
-- **The points read p1..pN by place**, numbered by route_manager whenever the
+- **The points read p1..pN by place**, numbered by routine_manager whenever the
   draft changes.
 - **The name comes at the end.** Finish asks for the name and the folder,
-  the library's by default; outside it, the dialog says the route will not
-  show in the list until that folder is made the library. Replacing a route
+  the library's by default; outside it, the dialog says the routine will not
+  show in the list until that folder is made the library. Replacing a routine
   is asked, except the one the session started from. **Discard** asks and
   throws the draft away whole.
 - **The recording mark.** With a session open every mode band (Status,
-  Motion, Routes) is split: the mode -- which in TEACH at rest reads "IDLE ·
+  Motion, Routines) is split: the mode -- which in TEACH at rest reads "IDLE ·
   TEACHING", in IDLE's colour, since the arm is idle and a session happens
   to be open -- and at its right end a red dot with the
   number of steps, so leaving the Teach page for the jog does not hide that
@@ -978,7 +978,7 @@ which is how it is used 90 % of the time.
 
 When a goal ends the system goes through `MODE_ARRIVED` for a second and a half
 before returning to IDLE, and **during that time it authorises nothing**: no
-jog, no goals, no routes. That is why it is a `mode_manager` state and not
+jog, no goals, no routines. That is why it is a `mode_manager` state and not
 something the window paints: if the screen said "arrived" while the system kept
 accepting orders, it would be lying about the one thing that must be known
 before touching a button.
@@ -1015,7 +1015,7 @@ would accumulate rounding.
 
 ## The menus
 
-One role each. **File** acts on files and folders: open the routes, worlds
+One role each. **File** acts on files and folders: open the routines, worlds
 and logs folders (the tabs keep their own folder buttons; this is the one
 place that has them all), the language, and leaving, which closes BARC as the
 window's X does. **Utilities** does something in the system without driving
@@ -1095,7 +1095,7 @@ control in the middle of the pad does not strike through the ones it passes.
   `/controller_bindings` the active profile, whether it is armed and for how
   long, the speed and the jog space, and what each control does. The profile
   follows the system's state, so the map changes by itself on entering TEACH,
-  a route, the stop. A profile rearranged in its YAML file shows as it is.
+  a routine, the stop. A profile rearranged in its YAML file shows as it is.
 - **One thing per label: what the press does now.** A control that toggles
   says the side it leads to and not the pair -- "Switch to joints" in
   cartesian, "Arm the pad" while disarmed, "Leave teach" in TEACH, "Rearm"
@@ -1139,7 +1139,7 @@ written is in [`projects/barc/config/tools/README.md`](../../../config/tools/REA
 
 From the top: the library, the tool fitted, and what it has and does.
 
-- **Library**: the Routes tab's row — *Tool:*, a drop-down of the sheets (the
+- **Library**: the Routines tab's row — *Tool:*, a drop-down of the sheets (the
   fitted one marked, the wrong ones in red) and **Folder…**, which opens the
   folder of the sheets. Writing, copying and deleting a tool is done there, on
   its file, with the README beside them; `tool_manager` reads the folder again
@@ -1170,14 +1170,14 @@ From the top: the library, the tool fitted, and what it has and does.
   would do now, and **Save as action…**, which names the outputs as they are
   and adds them to the sheet: positions are made by moving the controls.
 
-Working the tool by hand is refused while a route runs or the stop is latched,
+Working the tool by hand is refused while a routine runs or the stop is latched,
 and changing it while the arm moves: the controls are greyed then, and the door
 says no anyway.
 
 ## What is missing
 
 In the Tool tab, the tool's model in the 3D view and how its steps are taught
-and shown in the Routes tab. And in motion, free orientation for
+and shown in the Routines tab. And in motion, free orientation for
 jog beyond the free yaw at the wrist singularity (see `motion_controller`'s
 README): a full pose is requested from `/compute_ik`, and that rejects poses
 that would be reachable by position.

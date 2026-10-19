@@ -10,7 +10,7 @@
 // WHAT IT SHOWS COMES FROM THE PAD, NOT FROM HERE
 //   gamepad_driver publishes on /controller_bindings what each control does
 //   in the active profile -- and the profile follows the system's state --
-//   so the map changes by itself on entering TEACH, a route, the stop. Nothing
+//   so the map changes by itself on entering TEACH, a routine, the stop. Nothing
 //   here knows which button does what: a profile rearranged in its YAML file
 //   shows as it is, with no change to this file.
 //

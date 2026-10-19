@@ -654,8 +654,8 @@ QWidget * MotionTab::buildGoals()
   grid->setColumnStretch(1, 1);
   grid->setColumnStretch(8, 1);
 
-  // No taught points here. A taught point lives in route_manager and is
-  // picked from a list, so its place is the Routes tab. The `goto` action
+  // No taught points here. A taught point lives in routine_manager and is
+  // picked from a list, so its place is the Routines tab. The `goto` action
   // exists, with nothing in this window that presses it.
 
   return w;

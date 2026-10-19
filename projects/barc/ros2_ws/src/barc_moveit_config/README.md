@@ -28,9 +28,9 @@ execution rather than at planning.
 
 **`motion_controller` runs at 0.2 velocity scaling because of these limits**,
 not out of caution. Blending adds deceleration on top of the move, and at 0.3
-Pilz refuses a plain three-point route outright — `joint deceleration limit of
+Pilz refuses a plain three-point routine outright — `joint deceleration limit of
 joint_5 violated`. That refusal is the cheapest way to see these numbers are
-load-bearing: change one and run a blended route.
+load-bearing: change one and run a blended routine.
 
 ## The collision matrix was verified, not trusted
 
@@ -48,7 +48,7 @@ are not watertight. The real answer came from triangle-triangle SAT.
 
 ## Pilz is installed and used
 
-`sequence_move_group` plans routes as blended sequences, which is what stops the
+`sequence_move_group` plans routines as blended sequences, which is what stops the
 arm halting at every taught point. `config/pilz_cartesian_limits.yaml` belongs
 to it.
 
@@ -66,7 +66,7 @@ The Assistant overwrites everything here. Afterwards, restore in this order:
    generated matrix is a guess from sampling; the old one was verified.
 3. Confirm `pilz_industrial_motion_planner` is still in the pipeline list.
 
-Then run a route with blending before believing any of it: the failure mode of
+Then run a routine with blending before believing any of it: the failure mode of
 getting this wrong is a plan that looks fine and is refused at execution.
 
 ## Where these numbers came from

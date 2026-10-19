@@ -47,7 +47,7 @@ def generate_launch_description():
     initial_sim_time = LaunchConfiguration("initial_sim_time")
 
     # The operator's own worlds live out of git, in the data folder, like the
-    # routes and the tool library. Created here when missing, so the first
+    # routines and the tool library. Created here when missing, so the first
     # launch on a fresh clone leaves behind the folder where a world goes
     # instead of a path that points at nothing.
     data_worlds = data_path("worlds")

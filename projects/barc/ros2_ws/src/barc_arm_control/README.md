@@ -117,7 +117,7 @@ Nothing here would ever end it.
 at sample N of M", and travels in `error_string` to the client.
 `motion_controller` puts it into its own line ("arm_controller aborted the
 trajectory: the arm's ring ran dry at sample 125 of 248: the chunks did not
-arrive in time"), so a goal or a route that fails on the real arm says why in
+arrive in time"), so a goal or a routine that fails on the real arm says why in
 the words of the arm, not as a bare execution failure.
 
 ## The emergency stop
@@ -209,12 +209,12 @@ door, with the GUI up:
 | | USB (921600 baud) | WiFi |
 |---|---|---|
 | a goal (`goto demo/P1`) | reached, 3.6 s | reached, 3.0 s |
-| the route `demo` | finished, 5.8 s | finished, 5.8 s |
+| the routine `demo` | finished, 5.8 s | finished, 5.8 s |
 | each `/joint_states` sample while playing, against the polyline of the samples sent | 0.00000° at most, 348 samples | 0.00000° at most |
 | jog `+x`, `-x`, `+j1`, `-j1` | back to the same TCP, 0.00 mm | |
-| stop 0.3 s into the route | "cancelled at sample 150 of 566", still 1.4 s after the order, 2.66° of joint travel and 30.5 mm of TCP along the path while braking | "cancelled at sample 156 of 567", 2.92°, 32.9 mm |
+| stop 0.3 s into the routine | "cancelled at sample 150 of 566", still 1.4 s after the order, 2.66° of joint travel and 30.5 mm of TCP along the path while braking | "cancelled at sample 156 of 567", 2.92°, 32.9 mm |
 | ring emptied by the firmware 0.3 s into a goal | ABORTED, "the arm's ring ran dry at sample 125 of 248: the chunks did not arrive in time"; the next goal reached | |
-| a route paused in the middle of a straight move, an arc and a free move | braked 14, 8.5 and 24 mm along the path in about 0.65 s, stayed within 0.031 mm of the line and 0.094 mm of the circle's radius, moved again 0.22 to 0.36 s after play, and ended 0.000 mm from its last point | |
+| a routine paused in the middle of a straight move, an arc and a free move | braked 14, 8.5 and 24 mm along the path in about 0.65 s, stayed within 0.031 mm of the line and 0.094 mm of the circle's radius, moved again 0.22 to 0.36 s after play, and ended 0.000 mm from its last point | |
 | the door's `estop` 0.8 s into a goal (`goto demo/P3`) | `Estop` out 5 to 12 ms after the door, again every 0.5 s; `HOLDING`/`ESTOP`, `stop` `HOST`, `energised` false 5 to 13 ms after it; the arm stopped 0.19 to 1.02 samples past the order by the stamps of `/joint_states`, from full speed to still with nothing in between; the goal ended, "trajectory aborted: the arm is stopped (host stop)" | `Estop` 6 to 9 ms after the door; the status 20 to 39 ms after it; 0.00 samples past the order on the board's own count (0.44 to 2.74 by the stamps, which carry the link) |
 | the rearm through the door | `stop` `NONE`, `energised` true, `IDLE` 17 to 30 ms after the door; the next goal reached | 13 to 45 ms; reached |
 | the physical button (test scenario 3) on top of the host's stop | `BOTH`; the door's rearm refused ("the physical stop is still pressed: release the button on the arm"); the button released leaves `HOST`; the rearm clears it | |
@@ -233,7 +233,7 @@ The measurements above were taken with the old fixed 300 ms ramp (before
 
 ## What it does not do
 
-**It does not decide.** It knows nothing of modes, jog, routes or IK, and it
+**It does not decide.** It knows nothing of modes, jog, routines or IK, and it
 never moves the arm on its own: with no goal it sends no trajectory. The
 emergency stop is `mode_manager`'s and `system_watchdog`'s; this node carries
 it and does not engage or release it by itself.
@@ -243,4 +243,4 @@ already has; the emergency stop is the firmware's too, without a ramp. The host
 cannot brake without the link's latency.
 
 **It does not replan.** A goal that fails fails; what comes next (replanning
-from where the arm stands, resuming a paused route) is `motion_controller`'s.
+from where the arm stands, resuming a paused routine) is `motion_controller`'s.

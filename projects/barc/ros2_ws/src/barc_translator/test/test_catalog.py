@@ -32,8 +32,8 @@ def test_matching():
     assert tr("goal reached", "en") == ("goal reached", True)
     # The longer pattern wins.
     # Gana el patron mas largo.
-    assert tr("route 'demo' started, cycling", "es") == ("ruta 'demo' lanzada en ciclo", True)
-    assert tr("route 'demo' started", "es") == ("ruta 'demo' lanzada", True)
+    assert tr("routine 'demo' started, cycling", "es") == ("rutina 'demo' lanzada en ciclo", True)
+    assert tr("routine 'demo' started", "es") == ("rutina 'demo' lanzada", True)
     # A catalog sentence inside a hole is translated too; a name is not.
     # Una frase del catalogo dentro de un hueco tambien se traduce; un nombre no.
     assert tr("connecting over SIM: waiting for /clock", "es") == (

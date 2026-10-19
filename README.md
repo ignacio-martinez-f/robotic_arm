@@ -3,7 +3,7 @@
 Repository for the robotic arm project.
 Monorepo grouping the subprojects of the system.
 
-![BARC running a route in the simulator](projects/barc/media/barc_gui.png)
+![BARC running a routine in the simulator](projects/barc/media/barc_gui.png)
 
 ## Structure
 
@@ -15,7 +15,7 @@ projects/
   barc/            BARC, the program that drives the arm
     ros2_ws/src/     its 17 ROS 2 packages (barc_*, plus arm_interfaces)
     scripts/         install, launch, stop, the terminal CLI
-    config/          machine and link settings, the example route
+    config/          machine and link settings, the example routine
     README.md        what BARC is and how its parts fit
     dependencies.md  installing it by hand, step by step
   test_bench/      the single-motor test bench (NEMA digital twin)
@@ -25,7 +25,7 @@ projects/
 docs/              the arm's design: transmissions, MATLAB sizing study
 ```
 
-BARC's own data — taught routes, tools, pad profiles — is not in the repo: it
+BARC's own data — taught routines, tools, pad profiles — is not in the repo: it
 lives in `~/.local/share/barc/` on each machine.
 
 **To install BARC:** `./projects/barc/scripts/install.sh`. What comes after
@@ -129,7 +129,7 @@ rm -rf projects/barc/ros2_ws/{build,install,log}
 ```
 
 The three are in `.gitignore`, so a clone never has them. That is the whole
-reason cloning is the supported route.
+reason cloning is the supported routine.
 
 ## License and versions
 
@@ -194,7 +194,7 @@ Nothing is shared between the two: `barc_description` lives inside
 the hardware documentation as well.
 
 Sparse-checkout instructions usually pair `--sparse` with `--filter=blob:none`.
-GitHub honours it. The plain ssh login of the fallback route does not: that
+GitHub honours it. The plain ssh login of the fallback routine does not: that
 needs `uploadpack.allowFilter` on the serving side, and without it the answer is
 
     warning: filtering not recognized by server, ignoring

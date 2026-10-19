@@ -1,11 +1,11 @@
-# One step of a route: either a move or a tool action.
+# One step of a routine: either a move or a tool action.
 #
-# A route stopped being a plain list of positions the moment tool actions had to
+# A routine stopped being a plain list of positions the moment tool actions had to
 # live in it. A gripper close has no pose, is not planned and is not travelled
 # to, so squeezing it into a Waypoint would leave a message where half the
 # fields are meaningless for half the entries.
 #
-# The action here is only STORED and SEQUENCED. route_manager does not know what
+# The action here is only STORED and SEQUENCED. routine_manager does not know what
 # "close" means, motion_controller does not either: it forwards it to
 # tool_manager, which is the one that knows what the fitted tool can do. The
 # same string can mean different things on different tools, and that is fine.
@@ -36,7 +36,7 @@ float64 blend_radius      # [m] 0 stops on the point. Above zero the arm cuts
                           # always ends one, since the arm has to be still.
 float64 blend_percent     # (0, 45] the blend radius as a PERCENTAGE OF THE
                           # WAY to the nearer of the two points on either
-                          # side, worked out when the route runs, by whoever
+                          # side, worked out when the routine runs, by whoever
                           # knows where the points are. 45 is the safe maximum
                           # (BLEND_MAX_PERCENT): at 50 the blends of two
                           # neighbouring corners touch, and Pilz refuses them.
@@ -46,6 +46,6 @@ float64 BLEND_MAX_PERCENT=45.0
 
 # ===================== KIND_TOOL =====================
 string action             # "open", "close", "activate"... whatever the fitted
-                          # tool declares. Meaningless to route_manager.
+                          # tool declares. Meaningless to routine_manager.
 float64 value             # opening, force, whatever the action takes
 bool wait_for_completion  # false fires it and moves on

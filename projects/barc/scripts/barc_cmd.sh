@@ -2,7 +2,7 @@
 # barc_cmd.sh -- Orders to a running BARC from a terminal.
 #
 #   barc_cmd.sh <action> [argument...]   one of input_router's actions
-#   barc_cmd.sh status                   mode, port and phase, route in progress
+#   barc_cmd.sh status                   mode, port and phase, routine in progress
 #   barc_cmd.sh gui [on|off]             open the interface on the running system,
 #                                        or close it and leave the system up
 #   barc_cmd.sh pad on|off|status        switch the pad (gamepad.sh)
@@ -24,7 +24,7 @@
 # no solution -- arrives on /ui/event_log, so the lines that arrive there in
 # the next moments are printed below the answer.
 #
-# `stop` IS input_router's: it stops the route or goal in progress. BARC itself
+# `stop` IS input_router's: it stops the routine or goal in progress. BARC itself
 # comes down with stop.sh.
 #
 # The whole guide, with an example of every order: TERMINAL.md.
@@ -58,9 +58,9 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         clear_zero)     echo "clear_zero|forget the zero of the active work space" ;;
         frame_next)     echo "frame_next|switch the reference frame between base_link and end_efector" ;;
         set_frame)      echo "set_frame <frame>|choose the reference frame by name" ;;
-        teach_start)    echo "teach_start [route or file.yaml]|open a teaching session: a new route, or a copy of a route of the library or of a file; what is taught goes into a draft" ;;
+        teach_start)    echo "teach_start [routine or file.yaml]|open a teaching session: a new routine, or a copy of a routine of the library or of a file; what is taught goes into a draft" ;;
         teach_resume)   echo "teach_resume|go on with the teaching session: after a stop, or over a draft left on disk" ;;
-        teach_finish)   echo "teach_finish name[|folder[|overwrite[|description]]]|close the session and keep the draft as route <name>, in the library unless a folder is given" ;;
+        teach_finish)   echo "teach_finish name[|folder[|overwrite[|description]]]|close the session and keep the draft as routine <name>, in the library unless a folder is given" ;;
         teach_discard)  echo "teach_discard|close the teaching session and throw the draft away" ;;
         teach_save)     echo "teach_save [name]|save where the arm is as a new point, after the cursor" ;;
         teach_reteach)  echo "teach_reteach|put where the arm is into the point under the cursor" ;;
@@ -77,19 +77,19 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         teach_step_prev) echo "teach_step_prev|rehearse backwards: move the cursor back and go to that point" ;;
         work_space_next) echo "work_space_next|switch to the next work space: absolute, 1, 2, 3 and round" ;;
         work_space_prev) echo "work_space_prev|switch to the previous work space" ;;
-        teach_toggle)   echo "teach_toggle [route]|the old way: enter TEACH writing straight into <route>, or leave it. Prefer teach_start" ;;
-        save_point)     echo "save_point [route[:point]]|the old way: in TEACH, save into the route itself. Prefer teach_save" ;;
-        run_route)      echo "run_route route[:loop[:from[:speed[:accel]]]]|run a stored route; loop is loop or once, from the step index (0 first), speed and accel 0..1 (0: the route's own)" ;;
-        route_edit)     echo "route_edit op:route[:point[:extra]]|edit a stored route; op is delete, move, rename, clear, delete_route or rename_route" ;;
-        set_library)    echo "set_library <folder>|point route_manager at another route library (created if missing)" ;;
-        play)           echo "play|resume the route or goal that is paused" ;;
-        pause)          echo "pause|pause the route or goal in progress" ;;
-        stop)           echo "stop|stop the route or goal in progress (not BARC: that is stop.sh)" ;;
+        teach_toggle)   echo "teach_toggle [routine]|the old way: enter TEACH writing straight into <routine>, or leave it. Prefer teach_start" ;;
+        save_point)     echo "save_point [routine[:point]]|the old way: in TEACH, save into the routine itself. Prefer teach_save" ;;
+        run_routine)      echo "run_routine routine[:loop[:from[:speed[:accel]]]]|run a stored routine; loop is loop or once, from the step index (0 first), speed and accel 0..1 (0: the routine's own)" ;;
+        routine_edit)     echo "routine_edit op:routine[:point[:extra]]|edit a stored routine; op is delete, move, rename, clear, delete_routine or rename_routine" ;;
+        set_library)    echo "set_library <folder>|point routine_manager at another routine library (created if missing)" ;;
+        play)           echo "play|resume the routine or goal that is paused" ;;
+        pause)          echo "pause|pause the routine or goal in progress" ;;
+        stop)           echo "stop|stop the routine or goal in progress (not BARC: that is stop.sh)" ;;
         joint)          echo "joint jN:<degrees>|take one joint to an angle, checked against its limits" ;;
         jog)            echo "jog <+|-><axis>[:<amount>]|one increment: x y z in mm, rx ry rz or j1..j6 in degrees; +x+y for two axes" ;;
         set_jog_step)   echo "set_jog_step <mm>|deg:<degrees>|what one jog is worth when no amount is given" ;;
         home)           echo "home|go to the rest pose, or to the zero of the active work space" ;;
-        goto)           echo "goto route/point|go to a taught point" ;;
+        goto)           echo "goto routine/point|go to a taught point" ;;
         move)           echo "move cart:x,y,z[;rpy:r,p,y][;lin|ptp]|go to a point written in mm (and degrees), in the active frame and work space" ;;
         tool)           echo "tool [action]|work the fitted tool by hand, e.g. open or close; no action: the tool's own, chosen by tool_manager" ;;
         set_tool)       echo "set_tool [name]|fit a tool from the library; no name removes the fitted one" ;;
@@ -113,7 +113,7 @@ usage() {   # usage   -> prints every command this script takes
     echo "usage: $(basename "$0") <command> [argument...]"
     echo ""
     echo "This script's own commands:"
-    echo "  status               mode, port and phase, the route in progress, the peripherals"
+    echo "  status               mode, port and phase, the routine in progress, the peripherals"
     echo "  gui [on|off]         open the interface on the system that is running, or"
     echo "                       close it (off) and leave the rest of the system up"
     echo "  pad on|off|status    switch the pad on or off, or say whether it is on"
@@ -129,7 +129,7 @@ usage() {   # usage   -> prints every command this script takes
     done
     echo ""
     echo "Examples:"
-    echo "  $(basename "$0") run_route demo:once:0:0.5"
+    echo "  $(basename "$0") run_routine demo:once:0:0.5"
     echo "  $(basename "$0") jog +z:5"
     echo "  $(basename "$0") connect sim arm_world_cubo.sdf"
     echo ""
@@ -256,7 +256,7 @@ def status(node):
 
     pb = got.get("/playback_state")
     if pb is None or pb.state == PlaybackState.STATE_IDLE:
-        print("route:   none in progress")
+        print("routine:   none in progress")
     else:
         state = names(PlaybackState, "STATE_").get(pb.state, pb.state)
         # In actions, as the interface counts them: a run of moves flown as
@@ -264,7 +264,7 @@ def status(node):
         # progress is the action's; a tool action reports only when it ends.
         kind = "tool" if pb.action_kind == PlaybackState.ACTION_TOOL else "move"
         done = (f"{pb.action_progress * 100:.0f} %, " if pb.action_progress >= 0 else "")
-        print(f"route:   {pb.route_name}, {state}, action "
+        print(f"routine:   {pb.routine_name}, {state}, action "
               f"{pb.action_index + 1} of {pb.action_count} ({kind}, steps "
               f"{pb.action_first_step + 1}-{pb.action_last_step + 1}), "
               f"{done}{pb.action_elapsed:.1f} s, lap {pb.laps_completed + 1}")

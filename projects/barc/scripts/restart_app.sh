@@ -16,7 +16,7 @@
 # its own; what is lost is whatever was running, which is exactly what should
 # be lost when the layer is stuck.
 #
-# It only brings back what was there: if route_manager or tool_manager were
+# It only brings back what was there: if routine_manager or tool_manager were
 # not up, they do not appear now. A "restart" that also adds nodes changes the
 # installation through the back door, and would make the watchdog raise an
 # alarm for a node its list does not expect. And it brings them back on the
@@ -109,7 +109,7 @@ fi
 echo "   clock of motion_controller and tool_manager: use_sim_time=$SIM_CLOCK"
 
 # Noted BEFORE killing: the only way to bring the layer back as it was.
-HAD_ROUTES=""; is_up route_manager && HAD_ROUTES=1
+HAD_ROUTINES=""; is_up routine_manager && HAD_ROUTINES=1
 HAD_TOOL=""; is_up tool_manager && HAD_TOOL=1
 HAD_PAD=""; is_up gamepad_driver && HAD_PAD=1
 
@@ -145,14 +145,14 @@ stop_layer() {   # stop_layer <signal>
     local signal=$1
     kill_node "$signal" input_router run
     kill_node "$signal" motion_controller run
-    kill_node "$signal" route_manager launch
+    kill_node "$signal" routine_manager launch
     kill_node "$signal" tool_manager launch
     kill_node "$signal" mode_manager run
 }
 
 # TERM, and KILL only for what is still up after 3 s; 2 s more at most for
 # that to go. start_node() starts nothing over a survivor.
-LAYER="input_router motion_controller route_manager tool_manager mode_manager"
+LAYER="input_router motion_controller routine_manager tool_manager mode_manager"
 stop_layer -TERM
 if ! wait_down 30 $LAYER; then
     stop_layer -KILL
@@ -173,7 +173,7 @@ if [ -n "$HAD_TOOL" ]; then
         start_node tool_manager 3 "$LOG_NODES" -- ros2 launch barc_tool_manager tool_manager.launch.py use_sim_time:=$SIM_CLOCK
     fi
 fi
-[ -n "$HAD_ROUTES" ] && start_node route_manager 3 "$LOG_NODES" -- ros2 launch barc_route_manager route_manager.launch.py
+[ -n "$HAD_ROUTINES" ] && start_node routine_manager 3 "$LOG_NODES" -- ros2 launch barc_routine_manager routine_manager.launch.py
 start_node input_router 3 "$LOG_NODES" -- ros2 run barc_input_router input_router
 start_node motion_controller 3 "$LOG_NODES" -- ros2 run barc_motion_controller motion_controller --ros-args -p use_sim_time:=$SIM_CLOCK
 # The pad last, as the launcher starts it: after the door it asks through.

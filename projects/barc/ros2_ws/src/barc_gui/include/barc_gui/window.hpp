@@ -35,7 +35,7 @@
 #include "barc_gui/bridge.hpp"
 #include "barc_gui/pad_map.hpp"
 #include "barc_gui/teach.hpp"
-#include "barc_gui/routes_tab.hpp"
+#include "barc_gui/routines_tab.hpp"
 #include "barc_gui/tool_tab.hpp"
 #include "barc_gui/status_panels.hpp"
 #include "barc_gui/tabs.hpp"
@@ -219,7 +219,7 @@ public:
   /// native window, which does not exist until the window is shown.
   void startView();
 
-  /// Called on the way out by any route, `app.quit()` included.
+  /// Called on the way out by any routine, `app.quit()` included.
   void releaseResources();
 
 public slots:
@@ -250,7 +250,7 @@ private:
   void changeLanguage(Language language);
   void estopPressed();
   bool localCommand(const QString & text);
-  /// /status: the mode, the port, the route in progress and the pad, as
+  /// /status: the mode, the port, the routine in progress and the pad, as
   /// lines of the log.
   void printStatus();
   void sendCommand();
@@ -262,7 +262,7 @@ private:
   /// /teach_state arrived: the recording marks, the box over the view, and
   /// the draft a session cut short left behind.
   void onTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach);
-  /// Opens Routes > Teach.
+  /// Opens Routines > Teach.
   void goTeach();
   /// Whether the box over the view is wanted: a session open and the Teach
   /// page not in sight.
@@ -321,7 +321,7 @@ private:
   std::vector<QToolButton *> contexts_;
   QAction * a_quit_ {nullptr};
   QAction * a_about_ {nullptr};
-  QAction * a_routes_folder_ {nullptr};
+  QAction * a_routines_folder_ {nullptr};
   QAction * a_worlds_folder_ {nullptr};
   QAction * a_logs_folder_ {nullptr};
   QAction * a_guide_ {nullptr};
@@ -342,7 +342,7 @@ private:
 
   QTabWidget * ribbon_ {nullptr};
   MotionTab * motion_ {nullptr};
-  RoutesTab * routes_ {nullptr};
+  RoutinesTab * routines_ {nullptr};
   ToolTab * tool_ {nullptr};
   ModePanel * mode_ {nullptr};
   AlarmsPanel * alarms_ {nullptr};

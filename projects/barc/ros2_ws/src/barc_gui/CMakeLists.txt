@@ -39,7 +39,7 @@ add_library(barc_gui_lib
   src/panels.cpp
   src/status_panels.cpp
   src/tabs.cpp
-  src/routes_tab.cpp
+  src/routines_tab.cpp
   src/view.cpp
   src/window.cpp
   src/pad_map.cpp
@@ -51,7 +51,7 @@ add_library(barc_gui_lib
   include/barc_gui/tool_tab.hpp
   include/barc_gui/status_panels.hpp
   include/barc_gui/tabs.hpp
-  include/barc_gui/routes_tab.hpp
+  include/barc_gui/routines_tab.hpp
   include/barc_gui/view.hpp
   include/barc_gui/window.hpp
 )
@@ -70,7 +70,7 @@ ament_target_dependencies(barc_gui_lib PUBLIC
 
 add_executable(barc_gui src/main.cpp)
 target_link_libraries(barc_gui barc_gui_lib)
-# main.cpp routes rviz_common's own log through rcutils.
+# main.cpp routines rviz_common's own log through rcutils.
 ament_target_dependencies(barc_gui rcutils)
 
 install(TARGETS barc_gui DESTINATION lib/${PROJECT_NAME})

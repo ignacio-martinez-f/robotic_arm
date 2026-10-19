@@ -1,7 +1,7 @@
 # Fit a tool, or remove the one fitted. Served by tool_manager.
 #
 # Changing the tool moves the TCP and changes the arm's payload capacity, so it
-# is refused while the arm is moving: a route in flight was planned against the
+# is refused while the arm is moving: a routine in flight was planned against the
 # geometry that was fitted when it started.
 
 string name        # id in the tool library; empty removes the current tool

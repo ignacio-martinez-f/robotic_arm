@@ -37,7 +37,7 @@ def test_repo_from_the_share_directory():
 
 def test_data_folder_is_the_xdg_default():
     assert paths.data_root() == home(".local", "share", "barc")
-    assert paths.data_path("routes") == home(".local", "share", "barc", "routes")
+    assert paths.data_path("routines") == home(".local", "share", "barc", "routines")
 
 
 def test_xdg_data_home_is_honoured(monkeypatch, tmp_path):
@@ -55,19 +55,19 @@ def test_data_dir_variable_wins(monkeypatch, tmp_path):
 
 def test_resolve_parameter_first(monkeypatch, tmp_path):
     monkeypatch.setenv(ENV, str(tmp_path / "from_env"))
-    assert paths.resolve("~/from_param", ENV, "routes") == home("from_param")
+    assert paths.resolve("~/from_param", ENV, "routines") == home("from_param")
 
 
 def test_resolve_variable_second(monkeypatch, tmp_path):
     monkeypatch.setenv(ENV, str(tmp_path / "from_env"))
-    assert paths.resolve("", ENV, "routes") == str(tmp_path / "from_env")
+    assert paths.resolve("", ENV, "routines") == str(tmp_path / "from_env")
 
 
 def test_resolve_relative_values_are_made_absolute(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    assert paths.resolve("lib", ENV, "routes") == str(tmp_path / "lib")
+    assert paths.resolve("lib", ENV, "routines") == str(tmp_path / "lib")
     monkeypatch.setenv(ENV, "other")
-    assert paths.resolve("", ENV, "routes") == str(tmp_path / "other")
+    assert paths.resolve("", ENV, "routines") == str(tmp_path / "other")
 
 
 def test_resolve_data_folder_last():

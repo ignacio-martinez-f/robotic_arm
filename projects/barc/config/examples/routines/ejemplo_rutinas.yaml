@@ -1,4 +1,4 @@
-# Example for the Routes tab: the whole vocabulary on geometry that flies in SIM.
+# Example for the Routines tab: the whole vocabulary on geometry that flies in SIM.
 #   1 inicio   taught point, 1 s dwell
 #   2 arriba   programmed PTP, full pose
 #   3 bajada   programmed LIN, orientation inherited from 'arriba', 20 mm blend
@@ -6,8 +6,8 @@
 #   5 open     tool action (needs a tool that declares 'open', e.g. ar4_gripper)
 #   6 retorno  taught point, 0.5 s dwell
 # Two runs of moves (1-4 and 6), cut by the tool action.
-name: ejemplo_rutas
-description: 'Ejemplo del menu de rutas: ensenados y programados, PTP/LIN/CIRC, blend, dwell y herramienta'
+name: ejemplo_rutinas
+description: 'Ejemplo del menu de rutinas: ensenados y programados, PTP/LIN/CIRC, blend, dwell y herramienta'
 velocity_scaling: 0.0
 acceleration_scaling: 0.0
 recorded_at: '2026-09-28T16:00:00'

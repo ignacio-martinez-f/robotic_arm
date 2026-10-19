@@ -1,13 +1,13 @@
-// Teaching, on screen: the Teach page of the Routes tab, and the small box
+// Teaching, on screen: the Teach page of the Routines tab, and the small box
 // that stands in for it over the 3D view.
 //
 // WHAT A SESSION IS, IS NOT DECIDED HERE
-//   route_manager keeps the session: a draft with no name, and a cursor in
+//   routine_manager keeps the session: a draft with no name, and a cursor in
 //   it (TeachState.msg). Everything on these two widgets is a request through
 //   the door (`teach_*` in input_router) and a painting of /teach_state. The
 //   pad asks through the same door, so what one does shows on the other.
 //
-// A ROUTE IS POINTS FIRST AND HOW THEY JOIN AFTER
+// A ROUTINE IS POINTS FIRST AND HOW THEY JOIN AFTER
 //   Teaching commands points; then each is told how the arm gets to it. So
 //   under the table a box holds what the point under the cursor IS -- free
 //   path or straight line, speed, dwell, blend, name, description -- and two
@@ -22,10 +22,10 @@
 //   table brackets what is joined. Left alone, the arm reaches every point.
 //
 // THE NAME COMES AT THE END
-//   A session starts on a new route or on a copy of one, and is named when it
+//   A session starts on a new routine or on a copy of one, and is named when it
 //   is FINISHED: that is when the name and the folder are asked for, the
 //   library's folder by default. DISCARDED, the draft is deleted whole, and
-//   the route it was copied from is as it was.
+//   the routine it was copied from is as it was.
 //
 // THE PAGE HAS EVERYTHING, THE BOX WHAT IT TAKES TO GO ON
 //   Teaching is moving the arm, and the jog is in another tab. So while a
@@ -40,7 +40,7 @@
 #include <QFrame>
 #include <QWidget>
 
-#include <barc_interfaces/msg/route_catalogue.hpp>
+#include <barc_interfaces/msg/routine_catalogue.hpp>
 #include <barc_interfaces/msg/system_state.hpp>
 #include <barc_interfaces/msg/teach_state.hpp>
 
@@ -89,7 +89,7 @@ struct TeachAsk
   static void finish(QWidget * parent, Bridge * bridge, const State & teach);
 };
 
-/// Routes > Teach: the whole of a session.
+/// Routines > Teach: the whole of a session.
 class TeachTab : public QWidget
 {
   Q_OBJECT
@@ -106,7 +106,7 @@ signals:
 
 private:
   using State = barc_interfaces::msg::TeachState;
-  using Catalogue = barc_interfaces::msg::RouteCatalogue;
+  using Catalogue = barc_interfaces::msg::RoutineCatalogue;
 
   void onTeach(State::ConstSharedPtr teach);
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
@@ -147,7 +147,7 @@ private:
   QGroupBox * g_join_ {nullptr};
   QLabel * join_note_ {nullptr};
   /// How round the corners in between are: a percentage of the way to the
-  /// nearer neighbouring point, up to RouteStep.BLEND_MAX_PERCENT.
+  /// nearer neighbouring point, up to RoutineStep.BLEND_MAX_PERCENT.
   QDoubleSpinBox * join_pct_ {nullptr};
   QPushButton * join_ {nullptr};
   QPushButton * split_ {nullptr};
@@ -160,8 +160,8 @@ private:
   QRadioButton * circ_ {nullptr};
   QLabel * e_speed_ {nullptr};
   QSpinBox * speed_ {nullptr};
-  /// Ticked, the point sets no speed of its own and runs at the route's.
-  QCheckBox * route_speed_ {nullptr};
+  /// Ticked, the point sets no speed of its own and runs at the routine's.
+  QCheckBox * routine_speed_ {nullptr};
   QLabel * e_dwell_ {nullptr};
   QDoubleSpinBox * dwell_ {nullptr};
   QLabel * e_desc_ {nullptr};

@@ -73,7 +73,7 @@ ToolTab::ToolTab(Bridge * bridge)
   out->setContentsMargins(4, 4, 4, 4);
   out->setSpacing(6);
 
-  // ANCHORED, like the motion and routes tabs: whether the tool can be
+  // ANCHORED, like the motion and routines tabs: whether the tool can be
   // worked now is first a question of the mode.
   mode_ = new ModePanel([this](const QString & s) {return bridge_->text(s);}, true);
   out->addWidget(mode_);
@@ -89,7 +89,7 @@ ToolTab::ToolTab(Bridge * bridge)
   out->addWidget(scroll, 1);
 
   // --------------------------------------------------------------- library
-  // The Routes tab's row: pick from a drop-down, open the folder it comes
+  // The Routines tab's row: pick from a drop-down, open the folder it comes
   // from. Writing, copying and deleting a tool is done there, on its file;
   // tool_manager reads the folder again by itself.
   g_lib_ = new QGroupBox();
@@ -100,7 +100,7 @@ ToolTab::ToolTab(Bridge * bridge)
   top->addWidget(e_tool_);
   tools_ = new NoWheelCombo();
   tools_->setFocusPolicy(Qt::StrongFocus);
-  // Six in sight and the rest by scrolling, like the routes.
+  // Six in sight and the rest by scrolling, like the routines.
   tools_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
   tools_->setMaxVisibleItems(6);
   connect(tools_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {

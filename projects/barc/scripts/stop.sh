@@ -93,7 +93,7 @@ stop_pass() {   # stop_pass <signal>
 
     kill_node "$signal" input_router run
     kill_node "$signal" motion_controller run
-    kill_node "$signal" route_manager launch
+    kill_node "$signal" routine_manager launch
     kill_node "$signal" tool_manager launch
     # link_manager before its stack (the stack scripts, at the end): if it saw
     # the stack fall while alive, it would start relaunching it.
@@ -136,7 +136,7 @@ ros2 daemon stop >/dev/null 2>&1
 # up is how things end up relaunched on top. link_manager too: one alive after
 # the stop is exactly the one that raises the stack again.
 LEFT=""
-for n in mode_manager link_manager motion_controller input_router route_manager tool_manager gamepad_driver barc_gui barc_translator system_watchdog arm_control; do
+for n in mode_manager link_manager motion_controller input_router routine_manager tool_manager gamepad_driver barc_gui barc_translator system_watchdog arm_control; do
     is_up "$n" && LEFT="$LEFT $n"
 done
 pgrep -f -- "$PATTERN_CLOCK_HELPER" >/dev/null 2>&1 && LEFT="$LEFT restart_clock_nodes.sh"

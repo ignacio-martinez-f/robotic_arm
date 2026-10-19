@@ -138,7 +138,7 @@ else
 fi
 
 # ----------------------------------------------------------------------
-# 1b. Not noble: the distrobox route
+# 1b. Not noble: the distrobox routine
 # ----------------------------------------------------------------------
 if [ "$NATIVE" = 0 ]; then
     [ "$IN_BOX" = 0 ] || die "inside the box and still not $BASE_CODENAME: the box was not made from $BOX_IMAGE."
@@ -306,7 +306,7 @@ DATA_DIR="${BARC_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/barc}"
 if [ -d "$DATA_DIR" ]; then
     ok "data folder $DATA_DIR"
 else
-    todo "data folder $DATA_DIR (routes, tools, pad profiles)"
+    todo "data folder $DATA_DIR (routines, tools, pad profiles)"
 fi
 PLAN+=("       data folder: create what is missing, with the examples; nothing of yours is overwritten")
 [ "$WITH_LAUNCHER" = 1 ] && PLAN+=("       desktop icon (install_launcher.sh)")

@@ -21,7 +21,7 @@
 // IT REPORTS WHAT THE SYSTEM SAYS, NOT WHAT IT ASKED FOR
 //   `ui_action` answers "dispatched", not "done": the calls behind it are not
 //   awaited, so a success means the request went out. A screen that took that
-//   as confirmation would show a route running that was rejected or -- the
+//   as confirmation would show a routine running that was rejected or -- the
 //   dangerous one -- would say STOPPED for having sent a stop that never
 //   arrived.
 //
@@ -46,12 +46,12 @@
 //   a few seconds expiry would show live-looking numbers from a port that is
 //   already closing.
 //
-// READING ROUTES DOES NOT GO THROUGH THE DOOR
+// READING ROUTINES DOES NOT GO THROUGH THE DOOR
 //   input_router is there so that two hands cannot command the arm at once.
-//   Reading a route cannot move it, so the Routes tab reads the way this
-//   bridge already reads /system_state: /route_catalogue and /playback_state
-//   by subscription, and a route's steps straight from route_manager's
-//   load_route. Running, pausing and stopping one still go through
+//   Reading a routine cannot move it, so the Routines tab reads the way this
+//   bridge already reads /system_state: /routine_catalogue and /playback_state
+//   by subscription, and a routine's steps straight from routine_manager's
+//   load_routine. Running, pausing and stopping one still go through
 //   `request()`, like every other order.
 
 #ifndef BARC_GUI__BRIDGE_HPP_
@@ -85,12 +85,12 @@
 #include <barc_interfaces/msg/heartbeat.hpp>
 #include <barc_interfaces/msg/link_state.hpp>
 #include <barc_interfaces/msg/playback_state.hpp>
-#include <barc_interfaces/msg/route_catalogue.hpp>
+#include <barc_interfaces/msg/routine_catalogue.hpp>
 #include <barc_interfaces/msg/system_state.hpp>
 #include <barc_interfaces/msg/teach_state.hpp>
 #include <barc_interfaces/msg/tool_library.hpp>
 #include <barc_interfaces/msg/tool_state.hpp>
-#include <barc_interfaces/srv/load_route.hpp>
+#include <barc_interfaces/srv/load_routine.hpp>
 #include <barc_interfaces/srv/translate.hpp>
 #include <barc_interfaces/srv/trigger_action.hpp>
 
@@ -108,9 +108,9 @@ public:
   using StateMsg = barc_interfaces::msg::SystemState;
   using EventMsg = barc_interfaces::msg::EventLog;
   using AlarmsMsg = barc_interfaces::msg::ActiveAlarms;
-  using CatalogueMsg = barc_interfaces::msg::RouteCatalogue;
+  using CatalogueMsg = barc_interfaces::msg::RoutineCatalogue;
   using PlaybackMsg = barc_interfaces::msg::PlaybackState;
-  using LoadRouteSrv = barc_interfaces::srv::LoadRoute;
+  using LoadRoutineSrv = barc_interfaces::srv::LoadRoutine;
 
   explicit Bridge(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
@@ -124,14 +124,14 @@ public:
    */
   void request(const QString & action, const QString & argument = QString());
 
-  /// Ask route_manager for a route's steps. Called from the Qt thread.
+  /// Ask routine_manager for a routine's steps. Called from the Qt thread.
   /**
-   * The answer comes back as `routeLoaded`, one per name asked for, in order.
+   * The answer comes back as `routineLoaded`, one per name asked for, in order.
    * A name already waiting is not queued twice. Loads go one at a time: the
    * library serves one call at a time anyway, and a tab asking for the whole
    * catalogue would otherwise fire them all at once.
    */
-  void loadRoute(const QString & name);
+  void loadRoutine(const QString & name);
 
   /// How `original` is shown in the current language.
   /**
@@ -212,15 +212,15 @@ signals:
   /// the Qt queue, so a listener to both sees the session first and then the
   /// phase: the view does its `resetTime()` before turning the model back on.
   void sessionStarted();
-  /// /route_catalogue: the routes in the library, broken files included.
-  void catalogueChanged(barc_interfaces::msg::RouteCatalogue::ConstSharedPtr catalogue);
-  /// /playback_state: the route in progress, whoever started it.
+  /// /routine_catalogue: the routines in the library, broken files included.
+  void catalogueChanged(barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr catalogue);
+  /// /playback_state: the routine in progress, whoever started it.
   void playbackChanged(barc_interfaces::msg::PlaybackState::ConstSharedPtr playback);
-  /// The answer to `loadRoute(name)`. Null when route_manager is not there or
+  /// The answer to `loadRoutine(name)`. Null when routine_manager is not there or
   /// did not answer within `load_timeout`: the tab says so instead of waiting
   /// on a table that will never fill.
-  void routeLoaded(QString name,
-    barc_interfaces::srv::LoadRoute::Response::SharedPtr response);
+  void routineLoaded(QString name,
+    barc_interfaces::srv::LoadRoutine::Response::SharedPtr response);
   /// /controller_bindings: what the pad does right now. Latched, so the map
   /// is right as soon as it opens.
   void padChanged(barc_gui::PadState pad);
@@ -344,7 +344,7 @@ private:
 
   rclcpp::Subscription<CatalogueMsg>::SharedPtr sub_catalogue_;
   rclcpp::Subscription<PlaybackMsg>::SharedPtr sub_playback_;
-  rclcpp::Client<LoadRouteSrv>::SharedPtr cli_load_;
+  rclcpp::Client<LoadRoutineSrv>::SharedPtr cli_load_;
   // Filled from the Qt thread, drained on the ROS one.
   std::mutex load_mutex_;
   std::deque<QString> loads_;
@@ -383,11 +383,11 @@ private:
 
 Q_DECLARE_METATYPE(barc_interfaces::msg::SystemState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::EventLog::ConstSharedPtr)
-Q_DECLARE_METATYPE(barc_interfaces::msg::RouteCatalogue::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::PlaybackState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::TeachState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::ToolState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::ToolLibrary::ConstSharedPtr)
-Q_DECLARE_METATYPE(barc_interfaces::srv::LoadRoute::Response::SharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::srv::LoadRoutine::Response::SharedPtr)
 
 #endif  // BARC_GUI__BRIDGE_HPP_

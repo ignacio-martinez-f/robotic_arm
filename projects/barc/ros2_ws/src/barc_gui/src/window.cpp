@@ -82,7 +82,7 @@ public:
 
 /// The edge of the page: a one-pixel rule that breaks under the current tab.
 /**
- * Drawn BY HAND because a style sheet cannot produce it. Two routes fail, so
+ * Drawn BY HAND because a style sheet cannot produce it. Two routines fail, so
  * they are not worth trying again:
  *
  *   - `border-bottom` on the QToolBar plus a negative `margin-bottom` on the
@@ -220,8 +220,8 @@ Window::Window(Bridge * bridge)
   connect(bridge_, &Bridge::teachChanged, this, &Window::onTeach);
   connect(mode_, &ModePanel::recordingPressed, this, &Window::goTeach);
   connect(motion_, &MotionTab::recordingPressed, this, &Window::goTeach);
-  connect(routes_, &RoutesTab::recordingPressed, this, &Window::goTeach);
-  connect(routes_, &RoutesTab::pageChanged, this, &Window::placeTeachMini);
+  connect(routines_, &RoutinesTab::recordingPressed, this, &Window::goTeach);
+  connect(routines_, &RoutinesTab::pageChanged, this, &Window::placeTeachMini);
   connect(ribbon_, &QTabWidget::currentChanged, this, &Window::placeTeachMini);
 
   pad_map_ = new PadMap(this);
@@ -250,18 +250,18 @@ Window::Window(Bridge * bridge)
   statusBar()->addPermanentWidget(fps_);
   connect(view_, &View::fpsChanged, this, &Window::onFpsChanged);
 
-  // THE ROUTE IN PROGRESS FROM THE KEYBOARD, with any tab open: P or Space
+  // THE ROUTINE IN PROGRESS FROM THE KEYBOARD, with any tab open: P or Space
   // pause it and resume it, like one button, and M stops it, beside Space
-  // under the thumb. None of them starts a route: a key pressed by accident
+  // under the thumb. None of them starts a routine: a key pressed by accident
   // must not move the arm, and starting is the play button's. Typing in the
   // command line or in a number box keeps its letters and its spaces: those
   // widgets take the keys before a shortcut does.
   for (const auto key : {Qt::Key_P, Qt::Key_Space}) {
     auto * s = new QShortcut(QKeySequence(key), this);
-    connect(s, &QShortcut::activated, routes_, &RoutesTab::togglePlayback);
+    connect(s, &QShortcut::activated, routines_, &RoutinesTab::togglePlayback);
   }
   auto * stop_key = new QShortcut(QKeySequence(Qt::Key_M), this);
-  connect(stop_key, &QShortcut::activated, routes_, &RoutesTab::stopPlayback);
+  connect(stop_key, &QShortcut::activated, routines_, &RoutinesTab::stopPlayback);
 
   retranslate();
 }
@@ -349,9 +349,9 @@ void Window::buildMenus()
   m_file_ = new QMenu(this);
   m_file_->setToolTipsVisible(true);
   b_file_ = attachMenu(m_file_);
-  a_routes_folder_ = m_file_->addAction(QString());
-  connect(a_routes_folder_, &QAction::triggered, this, [this]() {
-      if (!routes_->openFolder()) {
+  a_routines_folder_ = m_file_->addAction(QString());
+  connect(a_routines_folder_, &QAction::triggered, this, [this]() {
+      if (!routines_->openFolder()) {
         log_->addOwn(1, QStringLiteral("file_folder_unknown"), QString(), QString());
       }
     });
@@ -581,12 +581,12 @@ QWidget * Window::buildColumn()
   ribbon_->addTab(motion_, QString());
   // NO withScroll either: the mode is anchored on top here too, and the
   // steps table scrolls on its own.
-  routes_ = new RoutesTab(bridge_);
-  connect(routes_, &RoutesTab::notice, this,
+  routines_ = new RoutinesTab(bridge_);
+  connect(routines_, &RoutinesTab::notice, this,
     [this](int level, QString key, QString a1, QString a2) {
       log_->addOwn(level, key, a1, a2);
     });
-  ribbon_->addTab(routes_, QString());
+  ribbon_->addTab(routines_, QString());
   tool_ = new ToolTab(bridge_);
   connect(tool_, &ToolTab::notice, this,
     [this](int level, QString key, QString a1, QString a2) {
@@ -669,7 +669,7 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
   // The work zero is set by the system, not by this window. Here it is only
   // kept so it can be subtracted when the motion menu asks for relative.
   motion_->refresh(last_state_);
-  routes_->refresh(last_state_);
+  routines_->refresh(last_state_);
   tool_->refresh(last_state_);
   teach_mini_->refresh(last_state_);
   position_->setMachineZero(last_state_.machine_origin[0] * 1000.0,
@@ -891,7 +891,7 @@ void Window::onTranslationsReady()
   // Only what paints foreign text. Repainting the whole window would work the
   // same and would steal the focus from the command line every time the
   // system said something new.
-  routes_->repaintForeign();
+  routines_->repaintForeign();
   tool_->repaintForeign();
   if (has_state_) {
     mode_->refresh(last_state_);
@@ -935,7 +935,7 @@ void Window::retranslate()
 
   m_file_->setTitle(T("menu_file"));
   b_file_->setText(T("menu_file"));
-  a_routes_folder_->setText(T("file_routes_folder"));
+  a_routines_folder_->setText(T("file_routines_folder"));
   a_worlds_folder_->setText(T("file_worlds_folder"));
   a_logs_folder_->setText(T("file_logs_folder"));
   a_logs_folder_->setToolTip(bridge_->logFolder());
@@ -963,13 +963,13 @@ void Window::retranslate()
   a_language_[static_cast<std::size_t>(t().language())]->setChecked(true);
 
   static const char * kContexts[] = {
-    "tab_status", "tab_motion", "tab_routes", "tab_tool"};
+    "tab_status", "tab_motion", "tab_routines", "tab_tool"};
   for (std::size_t i = 0; i < contexts_.size(); ++i) {
     contexts_[i]->setText(T(kContexts[i]));
     ribbon_->setTabText(static_cast<int>(i), T(kContexts[i]));
   }
   motion_->retranslate();
-  routes_->retranslate();
+  routines_->retranslate();
   tool_->retranslate();
   b_home_->setText(T("button_home"));
   b_home_->setToolTip(T("home_help"));
@@ -1113,11 +1113,11 @@ void Window::printStatus()
     log_->addOwn(0, QStringLiteral("cmd_status_port"), T(kPort[port]),
       T(port_.phase <= PortState::FAILED ? kPhase[port_.phase] : "no_data"));
   }
-  const QString route = routes_->runningSummary();
-  if (route.isEmpty()) {
-    log_->addOwn(0, QStringLiteral("cmd_status_no_route"), QString(), QString());
+  const QString routine = routines_->runningSummary();
+  if (routine.isEmpty()) {
+    log_->addOwn(0, QStringLiteral("cmd_status_no_routine"), QString(), QString());
   } else {
-    log_->addOwn(0, QStringLiteral("cmd_status_route"), route, QString());
+    log_->addOwn(0, QStringLiteral("cmd_status_routine"), routine, QString());
   }
   if (!bridge_->padCommand().isEmpty()) {
     log_->addOwn(0, QStringLiteral("cmd_status_pad"),
@@ -1297,7 +1297,7 @@ void Window::onTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach)
   const int steps = static_cast<int>(teach->steps.size());
   mode_->setRecording(active, steps);
   motion_->setRecording(active, steps);
-  routes_->setRecording(active, steps);
+  routines_->setRecording(active, steps);
   placeTeachMini();
   // A DRAFT LEFT BEHIND: a session that was not finished -- the window
   // closed keeping it, the nodes stopped under it. Said once, when this
@@ -1310,13 +1310,13 @@ void Window::onTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach)
 
 void Window::goTeach()
 {
-  ribbon_->setCurrentWidget(routes_);
-  routes_->showTeach();
+  ribbon_->setCurrentWidget(routines_);
+  routines_->showTeach();
 }
 
 void Window::placeTeachMini()
 {
-  const bool page_shown = ribbon_->currentWidget() == routes_ && routes_->teachShown();
+  const bool page_shown = ribbon_->currentWidget() == routines_ && routines_->teachShown();
   teach_mini_->setWanted(!page_shown);
 }
 

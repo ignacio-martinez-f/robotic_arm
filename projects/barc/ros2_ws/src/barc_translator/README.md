@@ -81,21 +81,21 @@ dicen no les pide nada, y todo el coste cae en un fichero.
 
 Entries without `{}` resolve through a dict. The ones with `{}` are anchored
 end to end and tried from the one with the most fixed text to the one with the
-least: unanchored, or in another order, `route '{}' started` would swallow
-`route 'x' started, cycling` and answer one for the other.
+least: unanchored, or in another order, `routine '{}' started` would swallow
+`routine 'x' started, cycling` and answer one for the other.
 
 Las entradas sin `{}` se resuelven con un diccionario. Las que llevan `{}` van
 ancladas de principio a fin y se prueban de la que tiene más texto fijo a la
-que tiene menos: sin anclar, o en otro orden, `route '{}' started` se comería
-`route 'x' started, cycling` y diría una cosa por otra.
+que tiene menos: sin anclar, o en otro orden, `routine '{}' started` se comería
+`routine 'x' started, cycling` y diría una cosa por otra.
 
-A value in a hole comes back untouched (route names, joint names and numbers
+A value in a hole comes back untouched (routine names, joint names and numbers
 are not translated) unless it is itself a text of the catalog. Then it is
 translated too, two levels deep at most. That is what makes
 `connecting over SIM: waiting for /clock`, where mode_manager quotes
 link_manager's detail, come out whole in Spanish.
 
-El valor de un hueco sale intacto (los nombres de ruta y de junta y los números
+El valor de un hueco sale intacto (los nombres de rutina y de junta y los números
 no se traducen) salvo que sea a su vez un texto del catálogo. Entonces también
 se traduce, con dos niveles como mucho. Eso es lo que hace que
 `connecting over SIM: waiting for /clock`, donde mode_manager cita el detalle de
@@ -111,11 +111,11 @@ Por eso `known` lo dice por texto, y el nodo registra cada texto que no
 reconoce **una vez** como `untranslated: '...'`. Lo que falta por traducir sale
 de usar el sistema en vez de releer todos los nodos.
 
-That list will include proper names, and that is expected: a route called
+That list will include proper names, and that is expected: a routine called
 `demo` can arrive whole in a detail, the caller cannot know it is a name, and
 this node cannot translate it. Names are not added to the catalog.
 
-Esa lista incluirá nombres propios, y es lo esperado: una ruta que se llama
+Esa lista incluirá nombres propios, y es lo esperado: una rutina que se llama
 `demo` puede llegar entera en un detalle, quien pregunta no puede saber que es
 un nombre, y este nodo no puede traducirlo. Los nombres no se añaden al
 catálogo.
@@ -168,10 +168,10 @@ da las palabras, y traducirlos partiría en dos el vocabulario de la
 documentación y de los tests. Están en la tabla de todos modos, iguales en los
 dos idiomas, para que se reconozcan y no llenen la lista de lo no traducido.
 
-**Names**: nodes, frames, ports (SIM, USB, WiFi), and the routes and points the
+**Names**: nodes, frames, ports (SIM, USB, WiFi), and the routines and points the
 operator named.
 
-**Los nombres**: nodos, marcos, puertos (SIM, USB, WiFi), y las rutas y puntos
+**Los nombres**: nodos, marcos, puertos (SIM, USB, WiFi), y las rutinas y puntos
 que ha nombrado el operador.
 
 ## Adding a language

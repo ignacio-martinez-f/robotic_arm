@@ -15,7 +15,7 @@ Shared rather than copied, and the reason is not tidiness. Every one of these
 drifts **silently**, which is the expensive kind: nothing raises, the node keeps
 running, and what reaches a person is a watchdog pointing at the wrong node, an
 event panel naming the wrong source, a subscription that never connects, an
-operator told there are no routes on a machine where there plainly are, or an
+operator told there are no routines on a machine where there plainly are, or an
 arm that lands at a different angle from the one that was typed.
 
 ## `Heartbeat`
@@ -56,7 +56,7 @@ busy        working; may be slow to answer. NOT a fault.
 degraded    something is wrong. See the detail.
 ```
 
-`busy` exists so a route in flight stays ordinary work. A watchdog that could
+`busy` exists so a routine in flight stays ordinary work. A watchdog that could
 not tell it from a fault would either alarm on every movement or teach everyone
 to ignore it.
 
@@ -108,7 +108,7 @@ VOLATILE reader never receives the kept sample — and a mismatch does not raise
 
 The state topics that use it: `/system_state`, `/link_state`, `/active_alarms`,
 `/estop_button`, `/tool_state`, `/robot_description` (read),
-`/route_catalogue`, `/playback_state`, `/controller_bindings`.
+`/routine_catalogue`, `/playback_state`, `/controller_bindings`.
 
 Not for events: `/link_ok` is republished every watchdog cycle from a VOLATILE
 publisher, and `/ui/event_log` is a stream. Asking TRANSIENT_LOCAL of either
@@ -116,19 +116,19 @@ would make the reader incompatible with its publisher.
 
 ## `paths`: where the repo and the data folder are
 
-Taught routes, the tool library, the pad's profiles and the extra worlds are
+Taught routines, the tool library, the pad's profiles and the extra worlds are
 **the operator's data, not code**, so they live outside the repo, in the data
 folder of the desktop:
 
 ```
 ~/.local/share/barc/          <- the data folder   data_root()
-    routes/  tools.yaml  controller_profiles.yaml  worlds/
+    routines/  tools.yaml  controller_profiles.yaml  worlds/
 ```
 
 ```python
 from barc_utils.paths import data_path, repo_root, resolve
 
-library = resolve(g("library_path").value, "BARC_ROUTES_DIR", "routes")
+library = resolve(g("library_path").value, "BARC_ROUTINES_DIR", "routines")
 worlds = data_path("worlds")
 scripts = os.path.join(repo_root(), "projects", "barc", "scripts")
 ```
@@ -176,7 +176,7 @@ returning a path nobody can account for.
 
 | caller | what it asks for |
 |--------|------------------|
-| `route_manager` (node and launch) | `barc/routes` — the route library; `library_path`, then `$BARC_ROUTES_DIR` |
+| `routine_manager` (node and launch) | `barc/routines` — the routine library; `library_path`, then `$BARC_ROUTINES_DIR` |
 | `tool_manager` (node and launch) | `barc/tools.yaml` — the tool library; `library_file`, then `$BARC_TOOL_LIBRARY` |
 | `gamepad_driver_node.py` | `barc/controller_profiles.yaml` — the pad's bindings; `profiles_file`, then `$BARC_CONTROLLER_PROFILES` |
 | `barc_gazebo/gazebo.launch.py`, `link_manager` (`stack_sim.py`), `projects/barc/scripts/sim_stack.sh` | `barc/worlds` — worlds kept outside the repo |

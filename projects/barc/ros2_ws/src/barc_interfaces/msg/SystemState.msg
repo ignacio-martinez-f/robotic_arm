@@ -20,7 +20,7 @@ std_msgs/Header header
 # was done. They end on their own, and STOP ends them early.
 #
 # TEACH is the exception, and the only session state: it is entered and left
-# deliberately, because "I am teaching a route" cannot be inferred from a
+# deliberately, because "I am teaching a routine" cannot be inferred from a
 # movement. See base_mode below.
 #
 # JOG and MOVE stay separate because their RISK differs, not their name: in JOG
@@ -29,10 +29,10 @@ std_msgs/Header header
 uint8 MODE_IDLE=0        # base state: holding position, ready to accept work
 uint8 MODE_JOG=1         # an increment is running, bounded by the gesture
 uint8 MODE_MOVE=2        # one destination is running: joints, pose or waypoint
-uint8 MODE_AUTO=3        # a stored route is running
+uint8 MODE_AUTO=3        # a stored routine is running
 uint8 MODE_ESTOP=4       # stop that somebody ASKED for; rearm and carry on
 uint8 MODE_ALARM=5       # fault the system DETECTED; see alarm_cause
-uint8 MODE_TEACH=6       # teaching session: jog and save points, no route runs
+uint8 MODE_TEACH=6       # teaching session: jog and save points, no routine runs
 uint8 MODE_ARRIVED=7     # just finished a goal: a short hold before IDLE
 uint8 MODE_UNREACHABLE=8 # the last goal could not be reached: a short hold,
                          # same as ARRIVED and for the same reason -- a result
@@ -46,7 +46,7 @@ uint8 MODE_UNREACHABLE=8 # the last goal could not be reached: a short hold,
                          # not stack three goals before the first is seen.
                          #
                          # NOT DECORATION. Nothing is authorised during this
-                         # hold -- no jog, no goal, no route -- and that is
+                         # hold -- no jog, no goal, no routine -- and that is
                          # why it is a state and not a sign painted on the
                          # screen: a window saying "arrived" while the system
                          # still takes orders would be lying about the one
@@ -115,7 +115,7 @@ uint8 base_mode
 #   ALARM:2  joint outside its travel
 #   ALARM:3  encoder mismatch (steps lost)
 #   ALARM:4  homing/SYNC failed
-#   ALARM:5  route holds unreachable points
+#   ALARM:5  routine holds unreachable points
 #   ALARM:6  other, see the detail
 #   ALARM:7  a joint's encoder reads nothing
 #   ALARM:8  the encoder bus is down
@@ -129,8 +129,8 @@ uint8 ALARM_JOINT_LIMIT=2       # a joint is outside its designated travel.
                                 # reports its true position.
 uint8 ALARM_ENCODER_MISMATCH=3  # commanded and measured have diverged: steps lost
 uint8 ALARM_HOMING_FAILED=4     # homing or SYNC did not converge
-uint8 ALARM_ROUTE_INVALID=5     # a route point falls outside the current limits,
-                                # typically a route taught before the model changed
+uint8 ALARM_ROUTINE_INVALID=5     # a routine point falls outside the current limits,
+                                # typically a routine taught before the model changed
 uint8 ALARM_OTHER=6             # see alarm_detail
 uint8 ALARM_ENCODER_LOST=7      # a joint reports no reading at all. Different
                                 # from a MISMATCH, which means the reading and
@@ -175,7 +175,7 @@ uint8 SEVERITY_DEENERGISE=3  # power removed, rearm required     (cat. 0)
 uint8 alarm_severity
 
 string alarm_detail             # what happened THIS time: the joint and angle,
-                                # the route and point. In English.
+                                # the routine and point. In English.
 string alarm_action             # what the operator has to do before it clears.
                                 # In English. Carried rather than looked up in
                                 # the GUI, so the two can never fall out of step.
@@ -200,7 +200,7 @@ string alarm_action             # what the operator has to do before it clears.
 uint8 SOURCE_NONE=0
 uint8 SOURCE_GUI=1
 uint8 SOURCE_JOY=2
-uint8 SOURCE_ROUTE=3     # motion_controller playing back a loaded route
+uint8 SOURCE_ROUTINE=3     # motion_controller playing back a loaded routine
 uint8 authorised_source
 
 # ---------------- What is allowed right now ----------------
@@ -210,8 +210,8 @@ uint8 authorised_source
 #
 # These say which KINDS of motion are authorised, not whether one may start this
 # instant. While something runs, ITS flag stays true and the other two go false:
-# motion_controller rereads its own flag between the segments of a route, so
-# clearing it would make a running route revoke itself halfway through.
+# motion_controller rereads its own flag between the segments of a routine, so
+# clearing it would make a running routine revoke itself halfway through.
 #
 # Whether a SECOND request of the same kind may start is settled inside
 # motion_controller, which claims the arm under a lock. Mutual exclusion needs
@@ -219,10 +219,10 @@ uint8 authorised_source
 # a control, read motion_active.
 bool allow_jog
 bool allow_goal
-bool allow_route
+bool allow_routine
 
 # ---------------- Live status ----------------
-bool motion_active        # a goal or route is executing
+bool motion_active        # a goal or routine is executing
 # ---------------- The estop, and who can clear it ----------------
 # One latched state with TWO SOURCES. The task at the arm is identical either
 # way -- de-energise the drivers and stop -- and only the propagation differs:

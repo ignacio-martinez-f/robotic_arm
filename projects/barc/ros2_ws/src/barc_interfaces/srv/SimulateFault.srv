@@ -1,7 +1,7 @@
 # Make the arm report a fault, standing in for the firmware.
 #
 # The same seam as ~/simulate_estop_button: the whole path -- fault,
-# severity, what it does to a route in flight -- has to be exercisable before
+# severity, what it does to a routine in flight -- has to be exercisable before
 # there is an arm to break. Only with the simulator or no port: while USB or
 # WiFi is open the faults are the arm's own, published on /arm_fault by its
 # firmware, and this service answers success false with the reason.

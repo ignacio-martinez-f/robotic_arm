@@ -34,7 +34,7 @@ TEST(Texts, key_count_is_exact)
   // the pad), the link panel (the NO_PORT and DISCONNECTED
   // modes, the selector rows, the link phases), one view label per phase, one
   // alarm cause name per code, one Open/Close tooltip per branch, and the
-  // Routes tab with its Library and Teach sub-tabs, its run panel and a
+  // Routines tab with its Library and Teach sub-tabs, its run panel and a
   // reason for every button it can leave disabled, and the window's own
   // commands (/status, /pad), and the File and Help menus. The window has
   // no jog stick, so its keys are not in the table.

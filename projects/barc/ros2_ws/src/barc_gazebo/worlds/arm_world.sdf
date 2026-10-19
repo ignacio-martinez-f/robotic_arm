@@ -22,7 +22,7 @@
   <world name="arm">
     <!-- 4 ms, not the 1 ms this started at. The step size sets the rate of
          /clock, and every node on simulated time subscribes to it: at 1 kHz
-         route_manager, tool_manager and motion_controller each burned a full
+         routine_manager, tool_manager and motion_controller each burned a full
          core on nothing but timestamping, while mode_manager, the one node not
          on simulated time, sat at zero. This arm tops out around 2 rad/s and
          2.25 rad/s^2, which 250 Hz resolves with room to spare. Go back to 1 ms

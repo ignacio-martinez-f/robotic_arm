@@ -93,7 +93,7 @@ fi
 # peripherals; without one, the interface alone.
 WANT_GUI=""
 WANT_PAD=""
-WANT_ROUTES=1
+WANT_ROUTINES=1
 WANT_TOOL=1
 STATUS_ONLY=""
 PERIPHERALS_CHOSEN=""
@@ -111,7 +111,7 @@ usage() {   # usage   -> prints the options
     echo "  --gui | --pad | --both | --none      which peripherals to start"
     echo "  --port sim[:world] | usb | wifi      open that port right after start-up"
     echo "                                       (without it, nothing is connected)"
-    echo "  --no-routes                          do not start route_manager"
+    echo "  --no-routines                          do not start routine_manager"
     echo "  --no-tool                            do not start tool_manager"
     echo "  --status                             only say what is up"
     echo "  --help, -h"
@@ -156,7 +156,7 @@ while [ $# -gt 0 ]; do
                 *) echo "unknown port: $INITIAL_PORT  (sim, usb or wifi)"; exit 1 ;;
             esac
             shift ;;
-        --no-routes) WANT_ROUTES="" ;;
+        --no-routines) WANT_ROUTINES="" ;;
         --no-tool)   WANT_TOOL="" ;;
         --status)    STATUS_ONLY=1 ;;
         --help|-h)   usage; exit 0 ;;
@@ -184,7 +184,7 @@ display_env
 # link_manager is core: without it nobody opens a port. The pad is on-demand:
 # switched on and off from the interface while the rest runs (gamepad.sh).
 APP_NODES='mode_manager link_manager motion_controller input_router'
-OPTIONAL_NODES="route_manager tool_manager barc_gui barc_translator"
+OPTIONAL_NODES="routine_manager tool_manager barc_gui barc_translator"
 ON_DEMAND_NODES="gamepad_driver"
 
 status() {   # status   -> prints what is up, one line per node, and the link
@@ -387,7 +387,7 @@ start_and_count mode_manager "mode_manager" 2 -- ros2 run barc_mode_manager mode
 # first of the nodes).
 requested() {   # requested <package>   -> 0 if this launch starts it
     case "$1" in
-        route_manager)            [ -n "$WANT_ROUTES" ] ;;
+        routine_manager)            [ -n "$WANT_ROUTINES" ] ;;
         tool_manager)             [ -n "$WANT_TOOL" ] ;;
         barc_gui|barc_translator) [ -n "$WANT_GUI" ] ;;
         *)                        return 1 ;;
@@ -442,8 +442,8 @@ if [ -n "$WANT_TOOL" ]; then
     start_and_count tool_manager "tool_manager" 3 -- ros2 launch barc_tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
 fi
 
-if [ -n "$WANT_ROUTES" ]; then
-    start_and_count route_manager "route_manager" 3 -- ros2 launch barc_route_manager route_manager.launch.py
+if [ -n "$WANT_ROUTINES" ]; then
+    start_and_count routine_manager "routine_manager" 3 -- ros2 launch barc_routine_manager routine_manager.launch.py
 fi
 
 start_and_count input_router "input_router" 3 -- ros2 run barc_input_router input_router

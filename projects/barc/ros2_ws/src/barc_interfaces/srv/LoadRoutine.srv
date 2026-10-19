@@ -1,28 +1,28 @@
-# Fetch a route's points.
+# Fetch a routine's points.
 #
-# The GUI calls it to fill the route table; motion_controller calls it when an
-# ExecuteRoute goal starts. Reading a route never moves the arm.
+# The GUI calls it to fill the routine table; motion_controller calls it when an
+# ExecuteRoutine goal starts. Reading a routine never moves the arm.
 #
 # WHY IT CHECKS THE LIMITS
-#   A route is taught against the model of the day. If the model later changes,
+#   A routine is taught against the model of the day. If the model later changes,
 #   points that were reachable stop being so, and nothing on disk records that:
-#   a joint limit tightened by three degrees leaves a route that looks perfectly
+#   a joint limit tightened by three degrees leaves a routine that looks perfectly
 #   fine and stalls halfway through, months later, with no obvious cause.
-#   The route still loads, so it can be seen and repaired; the offending points
+#   The routine still loads, so it can be seen and repaired; the offending points
 #   come back marked.
 
-string route_name
-bool skip_limit_check    # load without checking, e.g. to repair a route whose
+string routine_name
+bool skip_limit_check    # load without checking, e.g. to repair a routine whose
                          # points are known to be out of range
 ---
 bool success
 string message           # for the operator, in English
-RouteSummary summary
-RouteStep[] steps
+RoutineSummary summary
+RoutineStep[] steps
 
-# Steps that will not work, by index into steps[]. Empty when the route is fine.
+# Steps that will not work, by index into steps[]. Empty when the routine is fine.
 #
-# route_manager checks what it can with arithmetic: joint values against the
+# routine_manager checks what it can with arithmetic: joint values against the
 # limits. It cannot tell whether a PROGRAMMED pose is reachable, since that
 # needs the kinematics, so motion_controller checks those before it starts and
 # reports them the same way. Between the two, every bad point is found in one

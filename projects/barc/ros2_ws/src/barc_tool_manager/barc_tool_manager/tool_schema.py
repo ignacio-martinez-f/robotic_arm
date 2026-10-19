@@ -8,7 +8,7 @@ in the same order and always mean the same thing:
     outputs   what it MOVES or SWITCHES, one per port    (optional)
     inputs    what it MEASURES or DETECTS, one per port  (optional)
     streams   sensors with a ROS driver of their own     (optional)
-    actions   what the menu's buttons and a route ask    (optional)
+    actions   what the menu's buttons and a routine ask    (optional)
 
 The ports a sheet may name are not written here: they are the arm's, in
 projects/barc/config/tool_ports.yaml, and another arm or another board says

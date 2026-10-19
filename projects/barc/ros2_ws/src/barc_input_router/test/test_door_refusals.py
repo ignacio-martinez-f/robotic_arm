@@ -1,6 +1,6 @@
 """The door answers no, with the reason, when what it holds says a motion cannot go.
 
-A motion request -- jog, joint, home, goto, move, run_route -- is refused at
+A motion request -- jog, joint, home, goto, move, run_routine -- is refused at
 ~/ui_action when the allow_* flag of its kind is down in /system_state, when no
 port is open, or when the port is open and the arm is not answering. The
 reason names what to do: the mode picks the words, the flags decide. What only
@@ -21,7 +21,7 @@ from barc_input_router.input_router_node import InputRouter
 ISOLATED_DOMAIN = 102
 
 MOTIONS = [("jog", "+y:15"), ("jog", "+x+y:5"), ("joint", "j3:10"), ("home", ""),
-           ("goto", "demo/P1"), ("move", "cart:100,200,300"), ("run_route", "demo")]
+           ("goto", "demo/P1"), ("move", "cart:100,200,300"), ("run_routine", "demo")]
 
 
 class _Sent:
@@ -52,12 +52,12 @@ def _link(node, phase=LinkState.PHASE_CONNECTED, port=LinkState.SIM):
     node._on_link(msg)
 
 
-def _state(node, mode=SystemState.MODE_IDLE, jog=True, goal=True, route=True,
+def _state(node, mode=SystemState.MODE_IDLE, jog=True, goal=True, routine=True,
            detail=""):
     msg = SystemState()
     msg.mode = mode
     msg.base_mode = SystemState.MODE_IDLE
-    msg.allow_jog, msg.allow_goal, msg.allow_route = jog, goal, route
+    msg.allow_jog, msg.allow_goal, msg.allow_routine = jog, goal, routine
     msg.alarm_detail = detail
     msg.link_ok = True
     msg.active_frame = "base_link"
@@ -67,7 +67,7 @@ def _state(node, mode=SystemState.MODE_IDLE, jog=True, goal=True, route=True,
 
 def test_every_motion_is_refused_in_arrived(node):
     _link(node)
-    _state(node, SystemState.MODE_ARRIVED, jog=False, goal=False, route=False)
+    _state(node, SystemState.MODE_ARRIVED, jog=False, goal=False, routine=False)
     for action, argument in MOTIONS:
         ok, why = node._run(action, "gui", argument)
         assert not ok, action
@@ -77,7 +77,7 @@ def test_every_motion_is_refused_in_arrived(node):
 
 def test_no_port_is_said_before_the_mode(node):
     # No /link_state yet is no port, as mode_manager reads it.
-    _state(node, SystemState.MODE_NO_PORT, jog=False, goal=False, route=False)
+    _state(node, SystemState.MODE_NO_PORT, jog=False, goal=False, routine=False)
     assert node._run("jog", "gui", "+y:15") == (
         False, "no port is open: choose one and open it first")
     _link(node, LinkState.PHASE_NO_PORT, LinkState.PORT_NONE)
@@ -88,7 +88,7 @@ def test_no_port_is_said_before_the_mode(node):
 
 
 def test_a_port_without_an_arm_says_which_phase(node):
-    _state(node, SystemState.MODE_DISCONNECTED, jog=False, goal=False, route=False)
+    _state(node, SystemState.MODE_DISCONNECTED, jog=False, goal=False, routine=False)
     for phase, why in (
             (LinkState.PHASE_CONNECTING, "the arm is not connected yet: wait for CONNECTED"),
             (LinkState.PHASE_LINK_LOST, "the link to the arm is lost: wait for it to "
@@ -111,17 +111,17 @@ def test_link_state_ahead_of_system_state_refuses(node):
 
 def test_the_reason_follows_the_mode(node):
     _link(node)
-    _state(node, SystemState.MODE_ESTOP, jog=False, goal=False, route=False)
+    _state(node, SystemState.MODE_ESTOP, jog=False, goal=False, routine=False)
     assert node._run("jog", "gui", "+x") == (False, "the stop is latched: rearm first")
-    _state(node, SystemState.MODE_ALARM, jog=False, goal=False, route=False,
+    _state(node, SystemState.MODE_ALARM, jog=False, goal=False, routine=False,
            detail="joint_2 encoder not reading")
     assert node._run("home", "gui") == (
         False, "alarm active: joint_2 encoder not reading")
-    _state(node, SystemState.MODE_MOVE, jog=False, goal=True, route=False)
+    _state(node, SystemState.MODE_MOVE, jog=False, goal=True, routine=False)
     assert node._run("jog", "gui", "+x") == (False, "the arm is busy with a goal")
-    _state(node, SystemState.MODE_TEACH, jog=True, goal=True, route=False)
-    assert node._run("run_route", "gui", "demo") == (
-        False, "routes do not run in TEACH: leave TEACH first")
+    _state(node, SystemState.MODE_TEACH, jog=True, goal=True, routine=False)
+    assert node._run("run_routine", "gui", "demo") == (
+        False, "routines do not run in TEACH: leave TEACH first")
 
 
 def test_allowed_jog_goes_out(node):
@@ -134,7 +134,7 @@ def test_allowed_jog_goes_out(node):
 
 
 def test_a_peripheral_jog_without_port_is_dropped(node):
-    _state(node, SystemState.MODE_NO_PORT, jog=False, goal=False, route=False)
+    _state(node, SystemState.MODE_NO_PORT, jog=False, goal=False, routine=False)
     node._on_peripheral_jog(JogStep(), "/gamepad_driver/jog")
     assert node._jog_pub.steps == []
     _link(node)

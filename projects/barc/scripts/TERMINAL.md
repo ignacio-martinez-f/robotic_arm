@@ -39,12 +39,12 @@ link to reach CONNECTED, printing each node the launcher starts and each step
 ```
 == starting BARC with no interface or pad, port sim
    == mode_manager
-   == watchdog  (core: [...]; optional: [route_manager,tool_manager]; on demand: [gamepad_driver])
+   == watchdog  (core: [...]; optional: [routine_manager,tool_manager]; on demand: [gamepad_driver])
    == link_manager (opens sim)
    link: SIM, CONNECTING: starting Gazebo
    == tool_manager
    link: SIM, CONNECTING: move_action up, waiting for the controllers
-   == route_manager
+   == routine_manager
    == input_router
    == motion_controller
    All up; connecting via sim.
@@ -74,7 +74,7 @@ the real arm's stack, checked at the end. Started headless, the launcher has no
 terminal whose Ctrl+C would close it, so `stop.sh` is the way down.
 
 **`barc_cmd.sh stop` is not this.** `stop` is one of `input_router`'s actions:
-it stops the route or goal in progress and leaves BARC running.
+it stops the routine or goal in progress and leaves BARC running.
 
 To see what is up at any moment, starting nothing:
 
@@ -92,18 +92,18 @@ Everything after the action is its argument, joined by spaces. The answer is
 `input_router`'s:
 
 ```
-$ ./barc_cmd.sh run_route demo
-accepted: route 'demo'
+$ ./barc_cmd.sh run_routine demo
+accepted: routine 'demo'
    log [mode_manager] INFO: IDLE -> AUTO
-   log [input_router] INFO: route 'demo' started
+   log [input_router] INFO: routine 'demo' started
 $ ./barc_cmd.sh jog +z
-refused: the arm is busy with a route
+refused: the arm is busy with a routine
 $ ./barc_cmd.sh pause
 accepted: requested
    log [input_router] WARN: playback refused: nothing is running
 ```
 
-(The last one arrived when the route had already finished: `input_router`
+(The last one arrived when the routine had already finished: `input_router`
 accepted the pause and `motion_controller`, behind it, had nothing to pause.)
 
 - **`accepted: ...`** means the request passed every check `input_router` can
@@ -124,23 +124,23 @@ up.
 | Command | What it does | Example |
 |---------|--------------|---------|
 | `help` (or no command) | lists everything below, with `input_router`'s actions read from its code | `./barc_cmd.sh help` |
-| `status` | the mode (and the base mode under it), the stop and the alarm if there is one, the port and its phase, the route in progress (action N of M, its kind and steps, progress and time, lap), and whether the interface and the pad are on | `./barc_cmd.sh status` |
+| `status` | the mode (and the base mode under it), the stop and the alarm if there is one, the port and its phase, the routine in progress (action N of M, its kind and steps, progress and time, lap), and whether the interface and the pad are on | `./barc_cmd.sh status` |
 | `gui` (or `gui on`) | opens the interface on the running system, on this machine's screen, with the same parameters the launcher gives it; says so if it is already open | `./barc_cmd.sh gui` |
 | `gui off` | closes the interface and leaves the rest of the system up. Closing the interface's window instead stops the whole system | `./barc_cmd.sh gui off` |
 | `pad on` | switches the pad on (`gamepad.sh start`); if no pad is plugged in it says so, starts the driver anyway (it takes the pad when it appears) and writes the line to `/tmp/arm_launch.log` | `./barc_cmd.sh pad on` |
 | `pad off` | switches the pad off (`gamepad.sh stop`), announcing it to the watchdog first, so it raises no alarm | `./barc_cmd.sh pad off` |
 | `pad status` | says whether the pad is on, and whether a pad is plugged in | `./barc_cmd.sh pad status` |
 
-An example of `status` with a route running:
+An example of `status` with a routine running:
 
 ```
 mode:    AUTO (base IDLE) -- AUTO: demo
 port:    SIM, phase CONNECTED
-route:   demo, PLAYING, action 1 of 1 (move, steps 1-2), 42 %, 1.8 s, lap 2
+routine:   demo, PLAYING, action 1 of 1 (move, steps 1-2), 42 %, 1.8 s, lap 2
 peripherals: interface off, pad off
 ```
 
-The route counts **actions**, as the interface does: a run of consecutive
+The routine counts **actions**, as the interface does: a run of consecutive
 moves, flown as one trajectory, is one action, and a tool action is another.
 The percentage is that action's; a tool action has none, only its time.
 
@@ -173,18 +173,18 @@ degrees.
 | `frame_next` | none | Switches the reference frame between `base_link` and `end_efector`. | `./barc_cmd.sh frame_next` |
 | `set_frame` | the frame's name | Chooses the reference frame by name. | `./barc_cmd.sh set_frame base_link` |
 
-**Teaching and routes**
+**Teaching and routines**
 
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
-| `teach_toggle` | a route, optional | Enters TEACH, teaching into that route if given, or leaves it. | `./barc_cmd.sh teach_toggle pick` |
-| `save_point` | none, `route`, or `route:point` | In TEACH, saves where the tip is as the next point (`p1`, `p2`...) of the route being taught, or of `route`; `route:point` re-teaches that point. | `./barc_cmd.sh save_point pick:p3` |
-| `run_route` | `route[:loop[:from[:speed[:accel]]]]` | Runs a stored route. `loop` (or `1`, `true`, `yes`) repeats it until stopped, `once` (or anything else) runs it once; `from` is the step it starts at, counted from 0; `speed` and `accel` are the scalings 0..1 for the points that set none, 0 for the route's own. | `./barc_cmd.sh run_route demo:once:0:0.5:0.2` |
-| `route_edit` | `operation:route[:point[:extra]]` | Edits a stored route. Operations: `delete:route:point`, `move:route:point:index`, `rename:route:point:new`, `clear:route` (keeps it, drops its points), `delete_route:route`, `rename_route:route:new`. | `./barc_cmd.sh route_edit rename:pick:p3:base` |
-| `set_library` | a folder | Points `route_manager` at another route library, creating the folder if it does not exist. | `./barc_cmd.sh set_library ~/routes_test` |
-| `play` | none | Resumes the route or goal that is paused. | `./barc_cmd.sh play` |
-| `pause` | none | Pauses the route or goal in progress. | `./barc_cmd.sh pause` |
-| `stop` | none | Stops the route or goal in progress, now. Not BARC: that is `stop.sh`. | `./barc_cmd.sh stop` |
+| `teach_toggle` | a routine, optional | Enters TEACH, teaching into that routine if given, or leaves it. | `./barc_cmd.sh teach_toggle pick` |
+| `save_point` | none, `routine`, or `routine:point` | In TEACH, saves where the tip is as the next point (`p1`, `p2`...) of the routine being taught, or of `routine`; `routine:point` re-teaches that point. | `./barc_cmd.sh save_point pick:p3` |
+| `run_routine` | `routine[:loop[:from[:speed[:accel]]]]` | Runs a stored routine. `loop` (or `1`, `true`, `yes`) repeats it until stopped, `once` (or anything else) runs it once; `from` is the step it starts at, counted from 0; `speed` and `accel` are the scalings 0..1 for the points that set none, 0 for the routine's own. | `./barc_cmd.sh run_routine demo:once:0:0.5:0.2` |
+| `routine_edit` | `operation:routine[:point[:extra]]` | Edits a stored routine. Operations: `delete:routine:point`, `move:routine:point:index`, `rename:routine:point:new`, `clear:routine` (keeps it, drops its points), `delete_routine:routine`, `rename_routine:routine:new`. | `./barc_cmd.sh routine_edit rename:pick:p3:base` |
+| `set_library` | a folder | Points `routine_manager` at another routine library, creating the folder if it does not exist. | `./barc_cmd.sh set_library ~/routines_test` |
+| `play` | none | Resumes the routine or goal that is paused. | `./barc_cmd.sh play` |
+| `pause` | none | Pauses the routine or goal in progress. | `./barc_cmd.sh pause` |
+| `stop` | none | Stops the routine or goal in progress, now. Not BARC: that is `stop.sh`. | `./barc_cmd.sh stop` |
 
 **Moving**
 
@@ -194,7 +194,7 @@ degrees.
 | `set_jog_step` | mm, or `deg:<degrees>` | What one jog is worth when no amount is given. | `./barc_cmd.sh set_jog_step deg:2` |
 | `joint` | `jN:<degrees>` | Takes one joint to an angle, the other five where they are; refused, with the joint's range, if it is outside. | `./barc_cmd.sh joint j3:45` |
 | `home` | none | With the absolute work space, the rest pose, in joint space; with a relative one, that space's zero, keeping the tool's orientation. | `./barc_cmd.sh home` |
-| `goto` | `route/point` | Goes to a taught point. | `./barc_cmd.sh goto pick/p1` |
+| `goto` | `routine/point` | Goes to a taught point. | `./barc_cmd.sh goto pick/p1` |
 | `move` | `cart:x,y,z[;rpy:r,p,y][;lin\|ptp]` | Goes to a point written in mm, in the active frame and work space. An empty field is not asked for (`cart:150,,` moves X only); without `rpy:` the tool keeps its orientation; `lin` for a straight line, `ptp` (the default) for the free path. | `./barc_cmd.sh move "cart:250,0,300;lin"` |
 
 **The tool**
@@ -202,7 +202,7 @@ degrees.
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
 | `tool` | the tool's action | Works the fitted tool by hand; the actions are the tool's own, e.g. `open` and `close` for the gripper. | `./barc_cmd.sh tool open` |
-| `set_tool` | a tool's name; none removes it | Fits a tool from the library, which moves the working point every route was taught against. | `./barc_cmd.sh set_tool ar4_gripper` |
+| `set_tool` | a tool's name; none removes it | Fits a tool from the library, which moves the working point every routine was taught against. | `./barc_cmd.sh set_tool ar4_gripper` |
 
 **The port**
 
@@ -220,9 +220,9 @@ command: `./barc_cmd.sh move "cart:250,0,300;lin"`.
 ```bash
 ./barc_headless.sh sim                    # up and connected
 ./barc_cmd.sh status                      # IDLE, SIM CONNECTED
-./barc_cmd.sh run_route demo:loop:0:0.3   # accepted: route 'demo', cycling
-./barc_cmd.sh status                      # AUTO, route demo, action 1 of 1 ...
-./barc_cmd.sh jog +z                      # refused: the arm is busy with a route
+./barc_cmd.sh run_routine demo:loop:0:0.3   # accepted: routine 'demo', cycling
+./barc_cmd.sh status                      # AUTO, routine demo, action 1 of 1 ...
+./barc_cmd.sh jog +z                      # refused: the arm is busy with a routine
 ./barc_cmd.sh pause                       # accepted
 ./barc_cmd.sh play                        # accepted
 ./barc_cmd.sh gui                         # the interface, on the machine's screen

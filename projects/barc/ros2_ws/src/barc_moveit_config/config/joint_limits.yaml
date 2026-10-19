@@ -17,7 +17,7 @@
 #
 # J5 carries 2.25 rather than 2.00 so blending has room. Cutting a corner adds
 # deceleration on top of the move, and J5 has the least margin of any joint; at
-# 2.00 Pilz refuses to blend a plain three-point route. It costs 0.31% of J5's
+# 2.00 Pilz refuses to blend a plain three-point routine. It costs 0.31% of J5's
 # torque, with no change in the safety factor to three decimals and none in
 # capacity, because 89% of what J5 needs is gravity and acceleration does not
 # touch that.

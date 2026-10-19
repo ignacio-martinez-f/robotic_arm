@@ -89,7 +89,7 @@ const std::map<uint8_t, const char *> & causes()
     {E::ALARM_JOINT_LIMIT, "cause_limit"},
     {E::ALARM_ENCODER_MISMATCH, "cause_encoder"},
     {E::ALARM_HOMING_FAILED, "cause_homing"},
-    {E::ALARM_ROUTE_INVALID, "cause_route"},
+    {E::ALARM_ROUTINE_INVALID, "cause_routine"},
     {E::ALARM_OTHER, "cause_other"},
     {E::ALARM_ENCODER_LOST, "cause_enc_lost"},
     {E::ALARM_ENCODER_BUS, "cause_enc_bus"},
@@ -319,7 +319,7 @@ void ModePanel::refresh(const Bridge::StateMsg & state)
   QStringList allowed;
   if (state.allow_jog) {allowed << T("perm_jog");}
   if (state.allow_goal) {allowed << T("perm_goals");}
-  if (state.allow_route) {allowed << T("perm_routes");}
+  if (state.allow_routine) {allowed << T("perm_routines");}
   permissions_->setText(
     T("allowed").arg(allowed.isEmpty() ? T("allowed_nothing") : allowed.join(", ")));
 }

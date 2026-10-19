@@ -52,7 +52,7 @@ only, and a layout that changed on one side still connects and is read wrong.
    exception (below).
 
 What the host does after a stop is its own business and not in the contract:
-a paused goal or route resumes as a new trajectory planned from where the arm
+a paused goal or routine resumes as a new trajectory planned from where the arm
 stands (`motion_controller`'s README, *Stop and pause*).
 
 ## The emergency stop

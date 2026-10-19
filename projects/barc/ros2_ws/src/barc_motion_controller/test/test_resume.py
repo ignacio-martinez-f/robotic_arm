@@ -2,7 +2,7 @@
 
   Next move    the first destination the trajectory had not passed where it
                stopped; a blended corner counts as passed once its closest
-               sample is behind; a route that comes back to an earlier point
+               sample is behind; a routine that comes back to an earlier point
                is not taken as having got there already.
   Other wrist  a destination written in a posture the trajectory does not
                take, the same pose with the wrist the other way round, is
@@ -50,7 +50,7 @@ def test_the_next_move_is_the_first_destination_ahead():
     assert next_unreached(idx, len(pts) - 1) == 3
 
 
-def test_a_route_back_to_its_start_is_not_taken_as_arrived():
+def test_a_routine_back_to_its_start_is_not_taken_as_arrived():
     a, b = [0.0] * 6, [0.6] + [0.0] * 5
     pts = _line(a, b, 31) + _line(b, a, 31)[1:]
     idx = destination_indices(pts, [b, a])

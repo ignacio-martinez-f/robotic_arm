@@ -1,8 +1,8 @@
 """Bring up tool_manager.
 
 The library is a folder of sheets, one YAML file per tool, in the data folder
-beside the routes: both are this machine's, not code. Where that folder is is
-barc_utils.paths' business, the same answer route_manager gets. A new
+beside the routines: both are this machine's, not code. Where that folder is is
+barc_utils.paths' business, the same answer routine_manager gets. A new
 installation's library is made from the examples in
 projects/barc/config/tools/ the first time, or from an old tools.yaml.
 

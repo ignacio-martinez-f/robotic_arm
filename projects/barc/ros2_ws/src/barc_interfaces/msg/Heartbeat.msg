@@ -3,7 +3,7 @@
 # It exists because there is no other way to tell an idle node from a wedged
 # one. Both are alive in `ps`, both hold their topics open, and a node that has
 # stopped servicing anything looks exactly like a node with nothing to do, so
-# a jammed route_manager passes for a healthy one. When the executor stops
+# a jammed routine_manager passes for a healthy one. When the executor stops
 # turning, the timer behind this stops too, and the silence is the signal.
 #
 # It is ALSO the channel by which nodes report symptoms. A node that notices

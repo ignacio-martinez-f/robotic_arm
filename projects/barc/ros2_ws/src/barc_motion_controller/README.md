@@ -1,7 +1,7 @@
 # barc_motion_controller
 
 **The only node that moves the arm.** Everything else asks: `mode_manager`
-authorises, the GUI and `input_router` request, `route_manager` stores. Motion
+authorises, the GUI and `input_router` request, `routine_manager` stores. Motion
 happens here, which is what keeps "who moved the arm" answerable with one name.
 
 It also **reports the state rather than asking for one**. `mode_manager` does
@@ -21,21 +21,21 @@ one message out of date — two goals arriving together would both see
 | Action / Service | Type | Purpose |
 |------------------|------|---------|
 | `move_to_position` | `barc_interfaces/MoveToPosition` | One destination: joints, pose or stored waypoint. |
-| `execute_route` | `barc_interfaces/ExecuteRoute` | Play a stored route, actions included. |
-| `~/set_playback` | `barc_interfaces/SetPlayback` | Play, pause, stop whatever is running: a goal or a route. |
+| `execute_routine` | `barc_interfaces/ExecuteRoutine` | Play a stored routine, actions included. |
+| `~/set_playback` | `barc_interfaces/SetPlayback` | Play, pause, stop whatever is running: a goal or a routine. |
 
 **The two action servers are created with relative names**, no leading slash, and
 `input_router`'s clients match them. Namespace this node and both sides move
 together; write either one absolute and they part company without anything
 raising, the symptom being actions that never answer. In the default namespace
-they are `/move_to_position` and `/execute_route`, which `ros2 action list`
+they are `/move_to_position` and `/execute_routine`, which `ros2 action list`
 confirms.
 
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/execution_state` | `barc_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
-| `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup, so a transport panel opened while the arm is idle is not blank until somebody runs a route. While a route is loaded it is republished at 5 Hz, since the progress of the action in progress moves between events. |
+| `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup, so a transport panel opened while the arm is idle is not blank until somebody runs a routine. While a routine is loaded it is republished at 5 Hz, since the progress of the action in progress moves between events. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc_utils.heartbeat`. |
 
@@ -53,22 +53,22 @@ somebody edits the URDF, and the symptom would be a jog that rotates about
 something else.
 
 Also listens to **TF** for `base_frame -> tip_frame`, which is the live TCP pose
-used by jogging and by the inheritance chain in routes.
+used by jogging and by the inheritance chain in routines.
 
 ### Calls
 | Target | Type | Used for |
 |--------|------|----------|
 | `/move_action` | `moveit_msgs/MoveGroup` | Single goals (OMPL, collision aware), planned only. |
-| `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | Route segments, blended by Pilz, planned only. |
+| `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | Routine segments, blended by Pilz, planned only. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | Poses become joint values. |
-| `/compute_fk` | `moveit_msgs/GetPositionFK` | The TCP of a point given in joints, for a route paused partway. |
+| `/compute_fk` | `moveit_msgs/GetPositionFK` | The TCP of a point given in joints, for a routine paused partway. |
 | `controller_action` | `control_msgs/FollowJointTrajectory` | Every planned trajectory, the jog steps and the stop order. |
-| `route_manager/load_route` | `barc_interfaces/LoadRoute` | Fetch a route or a waypoint. Relative name. |
+| `routine_manager/load_routine` | `barc_interfaces/LoadRoutine` | Fetch a routine or a waypoint. Relative name. |
 | `tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. Relative name. |
 
-**MoveIt plans, this node executes.** Goals and route segments go to
+**MoveIt plans, this node executes.** Goals and routine segments go to
 `move_group` with `plan_only`, and the planned trajectory goes from here to
-the controller. Two things need it. A pause partway through a route has to
+the controller. Two things need it. A pause partway through a routine has to
 know how far along the plan the arm got, which only whoever holds the plan
 can tell (see *Stop and pause*). And when the controller gives up on a
 trajectory, its reason travels in the result — the arm's ring ran dry, its
@@ -158,7 +158,7 @@ do go through MoveIt, where it earns its keep.
 keeps one execution path, and it makes an unreachable pose report `IK_FAILED`
 instead of the generic no-plan a pose constraint would return.
 
-## Routes are cut by their tool actions
+## Routines are cut by their tool actions
 
 ```
 [P1 -blend- P2 -blend- P3]  [close]  [P4 -blend- P5]  [open]
@@ -173,7 +173,7 @@ stop between segments is required, not a shortcoming.
 Sending each run whole is also why there is **no lookahead machinery** here:
 MoveIt plans the run together, so there is nothing to overlap by hand.
 
-**The whole route is resolved before the first move.** A route that cannot be
+**The whole routine is resolved before the first move.** A routine that cannot be
 flown says so up front with every bad point named, instead of being discovered
 one failure per run. Inheritance is resolved in that same pass: a point that
 leaves out its position or orientation takes it from the previous one, starting
@@ -186,11 +186,11 @@ corners may not touch: a little under half the way to the nearer neighbour
 40 mm apart fail at 20 mm ("Blend radius too large") and fly at 18. That room
 is only known here, where the points are positions and not joint values.
 `blend_percent` is a percentage of the way to the nearer neighbour, and that
-room is its maximum, 45 % (`RouteStep.BLEND_MAX_PERCENT`): any value up to it
-is valid, and one above it, in a route written by hand, is flown as 45 and
+room is its maximum, 45 % (`RoutineStep.BLEND_MAX_PERCENT`): any value up to it
+is valid, and one above it, in a routine written by hand, is flown as 45 and
 said. `blend_radius` is taken as written and **cut to the room**
 if it is more, with a line in the log, once per point: asked for whole, Pilz
-refuses the entire sequence, and a route that will not start over one radius
+refuses the entire sequence, and a routine that will not start over one radius
 is a poor answer to "round this corner".
 
 **A point with a dwell ends its run too.** `dwell_time` is seconds the arm
@@ -204,7 +204,7 @@ to combine: the dwell wins.
 **The last item of every sequence is forced to zero blend radius.** There is no
 following motion to blend into, and Pilz rejects the whole sequence otherwise.
 
-**A route is flown as actions**, and `/playback_state` reports it that way:
+**A routine is flown as actions**, and `/playback_state` reports it that way:
 each run of consecutive moves (one Pilz sequence, one trajectory) is an
 action, and each tool action another. It says which action is in progress,
 the steps it spans, and how far along it is. For a run, by trajectory time:
@@ -216,27 +216,27 @@ its time is given. The time of an action is how long it has been at work: the
 time it spends on hold is left out, so the figure traces what the arm did.
 
 **The speed of each move** is the point's own scaling if it sets one, and
-otherwise one speed for the whole route, chosen when it starts: the
-`ExecuteRoute` goal's, then the route's own (the keys at the top of its file,
-which arrive on `LoadRoute`'s `summary`), then `default_velocity_scaling` and
+otherwise one speed for the whole routine, chosen when it starts: the
+`ExecuteRoutine` goal's, then the routine's own (the keys at the top of its file,
+which arrive on `LoadRoutine`'s `summary`), then `default_velocity_scaling` and
 `default_acceleration_scaling`. The same order for acceleration.
-`route_manager`'s README has the table.
+`routine_manager`'s README has the table.
 
-**A route can start partway**, at `start_index`: an index into the steps as
-`load_route` returns them, 0 for the first, which is also the row an
-interface shows. Only the first lap starts there; a cyclic route's next laps
-start at step 0. The whole route is still resolved first, so a bad point
+**A routine can start partway**, at `start_index`: an index into the steps as
+`load_routine` returns them, 0 for the first, which is also the row an
+interface shows. Only the first lap starts there; a cyclic routine's next laps
+start at step 0. The whole routine is still resolved first, so a bad point
 before the start refuses it all the same: the next lap would reach it.
 
-The first move of such a lap is **flown as PTP**, whatever the route says it
+The first move of such a lap is **flown as PTP**, whatever the routine says it
 is. A straight move or an arc is defined by the point before it, and the arm
 is not there but wherever it was left, so flown as written a line would start
-somewhere the route never passes and an arc would bend through its auxiliary
+somewhere the routine never passes and an arc would bend through its auxiliary
 point on a circle nobody asked for. A free move to the point is the approach;
 every move after it flies as written. A pause before the approach arrives
 keeps it a free move, since a free move has no path to keep. `/playback_state`
 counts the moves before the start as behind, so its index keeps numbering the
-route's points and not the lap's.
+routine's points and not the lap's.
 
 ## Jog
 
@@ -287,13 +287,13 @@ Both **refuse rather than approximate**:
 |--------------|--------------------|----------------------|
 | a jog step in `SPACE_CYLINDRICAL` / `SPACE_SPHERICAL` | `_jog_targets` | `could not work out the jog (curvilinear coordinates are frozen)` on `/ui/event_log`, once per gesture |
 | a goal in `COORD_CYLINDRICAL` / `COORD_SPHERICAL` | `_pose_in_cartesian` returns `None` | the goal is rejected as `unknown coordinate system <n>` |
-| a route point stored in either | `_point_position` returns `None` | the point is named in the up-front check as `'<name>': unknown coordinate system`, and the **whole route is refused at load** |
+| a routine point stored in either | `_point_position` returns `None` | the point is named in the up-front check as `'<name>': unknown coordinate system`, and the **whole routine is refused at load** |
 | `PATH_CIRC` on a `move_to_position` goal | `_resolve_targets` | `the arc is frozen; use ptp or lin` |
 
 The curvilinear systems are frozen because three coordinate systems in every
 layer triple the cost of each change, and a `d_rho` read as a `dx` would send the
 arm somewhere nobody asked for. The single-goal arc is frozen because from the
-rest posture the wrist is singular and no arc leaves it. A route step of type
+rest posture the wrist is singular and no arc leaves it. A routine step of type
 `MOTION_CIRC` is not affected: `_do_segment` still gives it `planner_id = "CIRC"`
 and its interim point through `_arc_constraint`.
 
@@ -303,8 +303,8 @@ and its interim point through `_arc_constraint`.
 `mode_manager` means nobody is authorising, not that everything is permitted:
 the default on failure is no motion.
 
-Authority is also rechecked **between route segments**, so an estop or an alarm
-raised mid-route stops it at the next boundary rather than at the end.
+Authority is also rechecked **between routine segments**, so an estop or an alarm
+raised mid-routine stops it at the next boundary rather than at the end.
 
 **An estop acts on the edge, not at the boundary.** A segment can be seconds
 long and a goal longer, and a stop that waits for the current motion to finish
@@ -322,7 +322,7 @@ that whatever was running is **abandoned rather than resumed** when the arm
 comes back.
 
 A motion killed by an estop reports `ERROR_ESTOP`, not a generic execution
-failure, so nobody debugging a stopped route goes looking at the planner.
+failure, so nobody debugging a stopped routine goes looking at the planner.
 
 ## Jog is a stream, so the state lingers
 
@@ -346,8 +346,8 @@ operator has not let go until the arm has finished the step they asked for.
 
 ## Stop and pause
 
-Both act on **whatever is running**, a goal or a route. A single goal can take as
-long to cross the workspace as a short route, and an operator watching the arm
+Both act on **whatever is running**, a goal or a routine. A single goal can take as
+long to cross the workspace as a short routine, and an operator watching the arm
 head somewhere they did not intend should not have to know which of the two they
 started in order to stop it.
 
@@ -356,13 +356,13 @@ own — the activity ends, so the reported state follows. An operator pressing
 stop does not mean "stop at the next convenient point".
 
 **Pause holds where the arm is, on every port, and `play` replans the rest.**
-A goal replans from there to the same target. A route replans the rest of
+A goal replans from there to the same target. A routine replans the rest of
 the run of moves it was in, along the same path. A pause asked for while a
 plan is being made or a tool action runs holds when that ends, before the
 next motion: interrupting those would only cut short work that has to be
 done again.
 
-### A route paused partway through a run
+### A routine paused partway through a run
 
 Pilz plans a run of blended moves as **one** trajectory and reports nothing
 about progress inside it. Holding the plan is what answers the one question
@@ -397,13 +397,13 @@ plain numpy with its own tests (`test/test_resume.py`):
    ambiguous at half a turn). The blend of the first move is kept below half
    of what is left of it. Pausing again does the same on the new plan.
 
-The IK of each route point starts from the joints of the move before it, the
+The IK of each routine point starts from the joints of the move before it, the
 first one's from where the arm is. The same pose is reached with the wrist
 one way round or the other, and a straight move or an arc keeps the posture
 it starts in; solved from anywhere else, a point may come out in the other
 posture, and a pause could not tell whether it was behind.
 
-Measured with a route of a free move, a 148 mm straight move, a 150° arc of
+Measured with a routine of a free move, a 148 mm straight move, a 150° arc of
 70 mm radius and a free move given in joints, paused at about half of the
 straight move, of the arc and of the last free move, and resumed each time:
 
@@ -411,9 +411,9 @@ straight move, of the arc and of the last free move, and resumed each time:
 |---|---|---|
 | travel after the order | 0.00 mm on the line and on the arc; 5.9 to 7.1 mm on the free move | 14, 8.5 and 24 mm in about 0.65 s, along the path |
 | where it rests | 0.022 mm off the line, 0.041 mm inside the circle | 0.005 to 0.031 mm off the line, 0.003 to 0.094 mm off the radius, 0.000 mm off the plane |
-| the whole route, before and after the pauses | line within 0.042 mm, radius within 0.093 mm, plane 0.000 mm | line within 0.041 mm, radius within 0.115 mm, plane 0.000 mm |
+| the whole routine, before and after the pauses | line within 0.042 mm, radius within 0.093 mm, plane 0.000 mm | line within 0.041 mm, radius within 0.115 mm, plane 0.000 mm |
 | from `play` to motion | 0.17 to 0.26 s | 0.22 to 0.36 s |
-| the end of the route | 0.000 mm from its last point | 0.000 mm |
+| the end of the routine | 0.000 mm from its last point | 0.000 mm |
 
 The cost of resuming is the new plan, a few tenths of a second, on every
 port. What changes between ports is only how the arm brakes (below).
@@ -456,7 +456,7 @@ and is what lets the action report that it was stopped: on the real arm,
 With both right, stop takes 0.05 s to return the system to IDLE and the
 simulated arm is still 0.027 s after the press. With the test firmware on the
 controller board the ramp and the link bring the arm to rest within 1.4 s,
-after 30 mm or so of TCP along its path at route speed (measured with the
+after 30 mm or so of TCP along its path at routine speed (measured with the
 firmware's old fixed 300 ms ramp; it now brakes by acceleration, see
 `arm_interfaces`).
 
@@ -470,7 +470,7 @@ dies: motion_controller is the only client of move_group, and link_manager
 watches the stack without ever talking to it.
 
 **But it does not wait for ever.** If a server dies with an answer pending —
-`move_group` while it plans a goal or a route segment, the controller's
+`move_group` while it plans a goal or a routine segment, the controller's
 action (Gazebo's, or `arm_control`) with a trajectory under way, or
 `tool_manager` with a tool action — the result never arrives: the rclpy
 client does not see the server go. Waiting on it would leave the goal "under
@@ -535,7 +535,7 @@ translates through `barc_translator`'s catalogue:
 | Where | The line |
 |---|---|
 | a goal | `goal failed: arm_controller aborted the trajectory: <the controller's reason>` |
-| a route | `route '<name>' failed: arm_controller aborted the trajectory: <the controller's reason>` |
+| a routine | `routine '<name>' failed: arm_controller aborted the trajectory: <the controller's reason>` |
 | a jog step | `jog step failed: arm_controller aborted the trajectory: <the controller's reason>` |
 | no reason given | `arm_controller aborted the trajectory (<error_code>)` in place of the reason |
 | the action not there, or the goal refused | `arm_controller not available`, `arm_controller refused the trajectory` |
@@ -551,7 +551,7 @@ neither.
 Single moves manage 0.3 comfortably. **Blending does not.** Cutting a corner
 adds deceleration on top of the move, and J5 has the least margin of any joint
 in this arm. Measured against Gazebo, 0.3 makes Pilz refuse a plain three-point
-route (`joint deceleration limit of joint_5 violated`, 2.11 against a limit of
+routine (`joint deceleration limit of joint_5 violated`, 2.11 against a limit of
 2.25); 0.2 goes through.
 
 Those limits live in `barc_moveit_config/config/joint_limits.yaml` and are the
@@ -567,8 +567,8 @@ there and the rest works unchanged.
 
 **To add a motion type**: it must be one Pilz understands (`PTP`, `LIN`,
 `CIRC`), and it has to be set in **both** places — `item.req.planner_id` in
-`_do_segment` for a route segment, and `goal.request.planner_id` in
-`_plan_and_move` for a single goal. The two differ: a route segment always goes
+`_do_segment` for a routine segment, and `goal.request.planner_id` in
+`_plan_and_move` for a single goal. The two differ: a routine segment always goes
 through `pipeline_id = "pilz_industrial_motion_planner"`, while a single goal
 only switches pipeline for `LIN` and `CIRC` and leaves `PTP` with the default
 planner. Setting one side and not the other makes "straight" quietly plan a
@@ -625,7 +625,7 @@ What is learnt, for whoever takes it up:
 - `/apply_planning_scene` works and the object persists; it is read with
   `GetPlanningScene` asking for `components: 24`, not `3` — with `3` the world
   objects do not come out and it looks as if it was not applied.
-- The reasonable route is not a plate but **a minimum height, entered by
+- The reasonable routine is not a plate but **a minimum height, entered by
   hand**: it is directly verifiable, and does not depend on the geometry of the
   surroundings being modelled.
 

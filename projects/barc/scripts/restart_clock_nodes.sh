@@ -29,8 +29,8 @@
 # opposite: only the two of the clock. mode_manager is never touched by a
 # connection -- the virtual e-stop and the base mode live in its memory, and an
 # e-stop pressed with no port has to stay latched after connecting --, and
-# input_router and route_manager run on the wall clock and keep state (the
-# peripheral holding the arm, the route library) there is no reason to lose.
+# input_router and routine_manager run on the wall clock and keep state (the
+# peripheral holding the arm, the routine library) there is no reason to lose.
 #
 # WHAT IT PROMISES
 # - With `sim`, before touching anything, it demands to hear /clock: it waits

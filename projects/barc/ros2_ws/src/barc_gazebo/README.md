@@ -153,13 +153,13 @@ about whether the study still looks like the study it was compared against.
 `gazebo.launch.py` sets `GZ_SIM_RESOURCE_PATH` to the parent of
 `barc_description`'s share directory, and that is the only reason Gazebo resolves
 the `package://` mesh URIs in the model. Visual and collision both point at the
-same STL files, so a route that skips this launch file — spawning into a
+same STL files, so a routine that skips this launch file — spawning into a
 hand-started `gz sim`, or a world that embeds the model — gives an arm with no
 geometry at all rather than a degraded one.
 
 The same variable also carries this package's `worlds/` directory and
 `~/.local/share/barc/worlds/`, which is why `world` can name the world as
-a bare `arm_world.sdf` instead of a path. Reproduce that route by hand, without
+a bare `arm_world.sdf` instead of a path. Reproduce that routine by hand, without
 this launch file, and the bare world name stops resolving too. Exporting the
 variable yourself before launching takes nothing away, though: the launch file
 appends whatever you had set to its own three entries rather than replacing it.

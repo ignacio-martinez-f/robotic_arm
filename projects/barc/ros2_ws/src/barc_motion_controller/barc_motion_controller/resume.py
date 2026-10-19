@@ -1,7 +1,7 @@
 """Where a paused run of moves stands, and how the rest keeps to its path.
 
 WHY
-  A route flies each run of consecutive moves as one blended sequence, planned
+  A routine flies each run of consecutive moves as one blended sequence, planned
   in one piece. Paused partway, the arm is somewhere between two of its points
   and nothing in the plan says which of them are behind it. The plan itself
   answers that: the joint points of the planned trajectory, the destination of
@@ -70,7 +70,7 @@ def first_pass(points, q, first=0, near=NEAR, closest=True):
 def destination_indices(points, destinations, near=NEAR):
     """The index where each move's destination is passed, in order.
 
-    Each is looked for from the previous one on, so a route that returns past
+    Each is looked for from the previous one on, so a routine that returns past
     an earlier point does not confuse the two passes. The last destination is
     the end of the trajectory, where the run stops without blending. `near`
     is one distance for all of them or one for each.

@@ -1,32 +1,32 @@
-# Play back a stored route, point by point.
+# Play back a stored routine, point by point.
 #
-# Separate from MoveToPosition because a route is not a bigger goal: it runs for
+# Separate from MoveToPosition because a routine is not a bigger goal: it runs for
 # minutes, it has to be pausable and resumable mid-way, and its feedback is
 # "which point am I on", not "how far along this trajectory". Folding it into
 # the single-goal action would have left both with fields the other ignores.
 #
-# motion_controller serves this and owns the sequencing. It cuts the route at
+# motion_controller serves this and owns the sequencing. It cuts the routine at
 # its tool actions and sends each run of consecutive moves to Pilz as ONE
 # blended sequence, so the arm does not stop at every point; it stops for a
 # tool action, which needs it still.
 #
-# The route travels as a name, not as a list of points: route_manager is the
-# store and motion_controller fetches from it. route_manager NEVER executes
+# The routine travels as a name, not as a list of points: routine_manager is the
+# store and motion_controller fetches from it. routine_manager NEVER executes
 # anything, which keeps "who moves the arm" answerable with one node.
 
 # =========================== GOAL ===========================
-string route_name
+string routine_name
 
 bool loop                          # repeat until cancelled
 uint32 start_index                 # the step the first lap starts at: an index
-                                   # into LoadRoute's steps[], 0 for the first.
+                                   # into LoadRoutine's steps[], 0 for the first.
                                    # Its first move is flown as PTP, since a
                                    # line or an arc needs the point before it
                                    # and the arm is elsewhere. Later laps start
                                    # at step 0.
 
 # The speed of a point that sets none. A point's own scaling wins over these;
-# 0 here falls back to the route's own (RouteSummary), and 0 there to
+# 0 here falls back to the routine's own (RoutineSummary), and 0 there to
 # motion_controller's default.
 float64 velocity_scaling
 float64 acceleration_scaling
@@ -37,8 +37,8 @@ bool success
 
 uint8 ERROR_NONE=0
 uint8 ERROR_NOT_AUTHORISED=1
-uint8 ERROR_UNKNOWN_ROUTE=2
-uint8 ERROR_EMPTY_ROUTE=3
+uint8 ERROR_UNKNOWN_ROUTINE=2
+uint8 ERROR_EMPTY_ROUTINE=3
 uint8 ERROR_NO_PLAN=4              # a leg could not be planned
 uint8 ERROR_EXECUTION_FAILED=5
 uint8 ERROR_ESTOP=6
@@ -53,9 +53,9 @@ uint32 failed_at_index             # which point stopped it; only meaningful on 
 
 ---
 # =========================== FEEDBACK ===========================
-# Where the route is, carried in the same type motion_controller publishes on
+# Where the routine is, carried in the same type motion_controller publishes on
 # its own topic. Embedding it rather than repeating the fields keeps one
-# description of "where is the route", so a client watching feedback and an
+# description of "where is the routine", so a client watching feedback and an
 # observer watching the topic can never disagree.
 PlaybackState playback
 
@@ -65,8 +65,8 @@ uint8 PHASE_PLANNING=0
 uint8 PHASE_EXECUTING=1
 uint8 PHASE_DWELLING=2             # sitting out a point's dwell_time
 uint8 phase                        # what this leg is doing.
-                                   # Whether the route as a whole is playing or
+                                   # Whether the routine as a whole is playing or
                                    # paused lives in playback.state: a paused
-                                   # route is not a phase of a leg.
+                                   # routine is not a phase of a leg.
 
 float64 leg_progress               # [0, 1] within the current leg

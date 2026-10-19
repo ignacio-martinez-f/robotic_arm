@@ -1,0 +1,35 @@
+# Edit a stored routine. Served by routine_manager.
+#
+# One service with an operation code rather than five services that all do the
+# same thing to the same file. They share a target (a routine, sometimes a point
+# in it) and a failure mode (it does not exist), so splitting them would mean
+# repeating that five times.
+#
+# Editing NEVER moves the arm. routine_manager is a store: it does not know
+# whether a routine is running, and motion_controller loads a routine into memory
+# before playing it, so editing during playback changes the NEXT run rather than
+# corrupting the one in progress.
+
+uint8 OP_DELETE_POINT=0    # routine_name + point_name
+uint8 OP_MOVE_POINT=1      # routine_name + point_name + new_index (reorder)
+uint8 OP_RENAME_POINT=2    # routine_name + point_name + new_name
+uint8 OP_UPDATE_POINT=3    # routine_name + point_name + step (timing, blending)
+uint8 OP_INSERT_TOOL=7     # routine_name + step (a KIND_TOOL action) + new_index
+uint8 OP_DELETE_ROUTINE=4    # routine_name
+uint8 OP_RENAME_ROUTINE=5    # routine_name + new_name
+uint8 OP_CLEAR_ROUTINE=6     # routine_name, keeps the routine, drops its points
+uint8 operation
+
+string routine_name
+string point_name          # ignored by the routine-level operations
+string new_name            # OP_RENAME_*
+uint32 new_index           # OP_MOVE_POINT
+RoutineStep step             # OP_UPDATE_POINT and OP_INSERT_TOOL.
+                           # On update, joint positions are IGNORED: re-teaching
+                           # a position is what SaveWaypoint is for, and it reads
+                           # them from the arm rather than trusting numbers that
+                           # may be stale. Timing and blending do come from here.
+---
+bool success
+string message             # for the operator, in English
+RoutineSummary summary       # the routine after the edit; empty name if it is gone

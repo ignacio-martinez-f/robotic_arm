@@ -18,7 +18,7 @@
 # =========================== GOAL ===========================
 uint8 TARGET_JOINTS=0     # joint_positions below. No IK, no ambiguity.
 uint8 TARGET_POSE=1       # pose below, solved by IK.
-uint8 TARGET_WAYPOINT=2   # waypoint_name below, fetched from route_manager.
+uint8 TARGET_WAYPOINT=2   # waypoint_name below, fetched from routine_manager.
 uint8 target_type
 
 float64[] joint_positions          # [rad] TARGET_JOINTS
@@ -155,7 +155,7 @@ uint8 ERROR_IK_FAILED=3            # the pose is out of reach or unsolvable
 uint8 ERROR_EXECUTION_FAILED=4     # planned fine, the arm did not follow
 uint8 ERROR_ESTOP=5                # stopped mid-flight by an estop
 uint8 ERROR_CANCELLED=6            # cancelled by the operator
-uint8 ERROR_UNKNOWN_WAYPOINT=7     # route_manager has no point by that name
+uint8 ERROR_UNKNOWN_WAYPOINT=7     # routine_manager has no point by that name
 uint8 error_code
 
 string message                     # for the operator, in English; ready for the log pane

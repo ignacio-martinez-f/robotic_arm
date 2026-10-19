@@ -347,7 +347,7 @@ is a new clock under them. Two pieces keep them coherent:
   counted in `_set`, the one place where a phase becomes what `/link_state`
   says, so no road to `CONNECTED` can forget it. A node that sees it
   **change** empties its time-derived state; the stop latch, the base mode,
-  the work zeros, the tool and the route library are decisions and are never
+  the work zeros, the tool and the routine library are decisions and are never
   emptied -- they live in nodes that are not restarted precisely for that.
   Compare for a change, not for growth: a `link_manager` that restarts counts
   from 0 again.
@@ -485,7 +485,7 @@ Open to `CONNECTED`), `/joint_states` flows at 25 Hz and the model moves on
 the screen, the watchdog stops simulating the button and its services
 refuse, and an agent killed with SIGKILL is `LINK_LOST` within 0.2 s and
 `CONNECTED` again 3 to 6 s later, through the ladder alone. And the arm
-moves: goals, jog, routes, a pause in the middle of a move, stop, and the
+moves: goals, jog, routines, a pause in the middle of a move, stop, and the
 failures of the ring, with `arm_control`'s README holding the measurements.
 
 The value repeated at 2 Hz is the test firmware's shortcut: a real button is

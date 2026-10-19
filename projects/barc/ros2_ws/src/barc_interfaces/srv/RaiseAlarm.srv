@@ -16,7 +16,7 @@ uint8 cause          # SystemState.ALARM_*
 string detail        # for the operator, in English; shown and logged
 uint8 severity       # SystemState.SEVERITY_*. What the alarm DOES, which is a
                      # separate question from what it IS: the same lost encoder
-                     # is a halt mid-route and a refusal to start at rest.
+                     # is a halt mid-routine and a refusal to start at rest.
                      # HALT is zero, so a caller who does not set it stops the
                      # arm. NOTICE has to be asked for: forgetting a field must
                      # never be what makes a fault silent.

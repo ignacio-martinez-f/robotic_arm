@@ -1,4 +1,4 @@
-# One stored position. The unit route_manager keeps and serves.
+# One stored position. The unit routine_manager keeps and serves.
 #
 # ONE FORMAT, TWO WAYS OF WRITING IT. A point can be taught by moving the arm
 # and saving where it is, or programmed by typing coordinates. Both end up here,
@@ -6,7 +6,7 @@
 # has a single reader, and teaching versus programming is only a difference in
 # how the file got written.
 
-string name                       # unique within its route
+string name                       # unique within its routine
 string description
 
 uint8 TARGET_JOINTS=0             # joint_positions below
@@ -15,17 +15,17 @@ uint8 target_kind
 
 # --- TARGET_JOINTS: taught ---
 # Replays exactly what was recorded. No IK, so no chance of the arm arriving
-# with the elbow somewhere else, which is what makes a taught route repeatable.
+# with the elbow somewhere else, which is what makes a taught routine repeatable.
 float64[] joint_positions         # [rad]
 
 # --- TARGET_POSE: programmed ---
-# Resolved through IK when the route runs, against the frame below. Move that
-# frame and the whole route follows it, which is the point of programming
+# Resolved through IK when the routine runs, against the frame below. Move that
+# frame and the whole routine follows it, which is the point of programming
 # against a work frame instead of teaching absolute positions.
 string work_frame                 # TF frame the pose is relative to.
                                   # Empty means base_link (absolute).
 
-# COORD_CYLINDRICAL and COORD_SPHERICAL are frozen: a route holding one is refused at load.
+# COORD_CYLINDRICAL and COORD_SPHERICAL are frozen: a routine holding one is refused at load.
 uint8 COORD_CARTESIAN=0           # position = x, y, z        [m, m, m]
 uint8 COORD_CYLINDRICAL=1         # position = rho, phi, z    [m, rad, m]
 uint8 COORD_SPHERICAL=2           # position = r, theta, phi  [m, rad, rad]
@@ -42,7 +42,7 @@ geometry_msgs/Vector3 orientation_rpy    # [rad] roll, pitch, yaw
 # be left out, and the missing one is INHERITED from the previous point (or from
 # where the arm is, for the first one).
 #
-# Inheriting rather than letting the planner choose keeps a route repeatable:
+# Inheriting rather than letting the planner choose keeps a routine repeatable:
 # a free choice could reach the same point with the tool rolled differently on
 # two runs of the same file.
 #
@@ -50,8 +50,8 @@ geometry_msgs/Vector3 orientation_rpy    # [rad] roll, pitch, yaw
 bool has_position
 bool has_orientation
 
-# --- Timing. A zero scaling falls back on the ExecuteRoute goal, then on the
-# route's own (RouteSummary), then on motion_controller's default ---
+# --- Timing. A zero scaling falls back on the ExecuteRoutine goal, then on the
+# routine's own (RoutineSummary), then on motion_controller's default ---
 float64 velocity_scaling          # (0, 1]
 float64 acceleration_scaling      # (0, 1]
 float64 dwell_time                # [s] pause on arrival

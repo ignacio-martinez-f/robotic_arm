@@ -1,7 +1,7 @@
 # The tool library: every sheet, the arm's ports, and the blocks to start a
 # sheet from. Published by tool_manager, latched, on every change.
 #
-# Reading it moves nothing, so the interface reads it straight, like the route
+# Reading it moves nothing, so the interface reads it straight, like the routine
 # catalogue; changing it goes through the door (tool_save, tool_delete...).
 
 std_msgs/Header header

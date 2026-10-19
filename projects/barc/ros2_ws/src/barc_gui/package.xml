@@ -15,7 +15,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <!-- main.cpp routes rviz_common's own log through rcutils. -->
+  <!-- main.cpp routines rviz_common's own log through rcutils. -->
   <depend>rcutils</depend>
   <depend>qtbase5-dev</depend>
   <depend>barc_interfaces</depend>

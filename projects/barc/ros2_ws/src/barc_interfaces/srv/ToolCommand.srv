@@ -3,7 +3,7 @@
 # Two kinds of request, told apart by `channel`:
 #
 #   channel EMPTY   run an ACTION of the tool's sheet. The only node that asks
-#                   during a route is motion_controller, BETWEEN motion
+#                   during a routine is motion_controller, BETWEEN motion
 #                   segments: the arm has to be still to close a gripper on
 #                   something.
 #   channel SET     put that channel at `value`, by hand: an output at a

@@ -3,7 +3,7 @@
 #
 # The tool is not an accessory: it decides where the TCP is, and its mass
 # counts against what the arm can carry. Changing tools changes both the
-# geometry every route was taught against and the load the arm can lift.
+# geometry every routine was taught against and the load the arm can lift.
 
 std_msgs/Header header
 
@@ -27,7 +27,7 @@ float64 payload_left         # [kg] what the arm can still carry with it on:
 # --- What it has and what it can be asked to do ---
 ToolChannel[] channels
 # Names are the tool's own vocabulary, from its sheet. Nothing upstream
-# interprets them: they are stored in routes and forwarded here.
+# interprets them: they are stored in routines and forwarded here.
 string[] actions
 string[] action_descriptions # one per action, empty where the sheet has none
 string toggle_next           # what one press of the tool key would do now

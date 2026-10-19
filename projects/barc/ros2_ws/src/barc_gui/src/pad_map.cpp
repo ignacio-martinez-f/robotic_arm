@@ -149,7 +149,7 @@ QString PadCanvas::actionText(const PadBinding & b) const
   if (a == QLatin1String("point_next")) {return T("pad_act_point_next");}
   if (a == QLatin1String("point_go")) {return T("pad_act_point_go");}
   if (a == QLatin1String("tool")) {return T("pad_act_tool");}
-  // The teach profile: the same gestures, on the route being taught.
+  // The teach profile: the same gestures, on the routine being taught.
   if (a == QLatin1String("teach_tool")) {return T("pad_act_tool");}
   if (a == QLatin1String("teach_save")) {return T("pad_act_save_point");}
   if (a == QLatin1String("teach_goto")) {return T("pad_act_point_go");}

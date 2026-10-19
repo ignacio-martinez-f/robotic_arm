@@ -1,11 +1,11 @@
 """Where the repo and BARC's data folder are, worked out in one place.
 
-Taught routes, the tool library, the pad's profiles and the extra worlds are
+Taught routines, the tool library, the pad's profiles and the extra worlds are
 the operator's data rather than code, so they live outside the repo, in the
 data folder every Linux program of the desktop uses for its own:
 
     ~/.local/share/barc/            <- the data folder      (data_root)
-        routes/  tools.yaml  controller_profiles.yaml  worlds/
+        routines/  tools.yaml  controller_profiles.yaml  worlds/
 
 ($XDG_DATA_HOME/barc when the session sets XDG_DATA_HOME; $BARC_DATA_DIR
 overrides both.) It does not depend on where the repo was cloned, so a second
@@ -15,14 +15,14 @@ Usage::
 
     from barc_utils.paths import data_path, repo_root, resolve
 
-    library = resolve(param_value, "BARC_ROUTES_DIR", "routes")
+    library = resolve(param_value, "BARC_ROUTINES_DIR", "routines")
     scripts = os.path.join(repo_root(), "projects", "barc", "scripts")
 
 WHY
   Every caller names files inside the same two trees, so every caller has to
   reach the same answer. Path arithmetic goes wrong silently: a derivation
   that is one directory short still returns a string, nothing raises, and the
-  mistake surfaces as an operator told there are no routes on a machine where
+  mistake surfaces as an operator told there are no routines on a machine where
   there plainly are. One function per tree gives every package the same
   answer.
 
@@ -96,7 +96,7 @@ def data_root():
 def data_path(*parts):
     """data_root() joined with the rest of the way::
 
-        data_path("routes")
+        data_path("routines")
         data_path("tools.yaml")
     """
     return os.path.join(data_root(), *parts)
@@ -112,7 +112,7 @@ def resolve(param, env_var, *parts):
     absolute, so a relative value means the same thing whatever directory the
     node was started from.
 
-        resolve(g("library_path").value, "BARC_ROUTES_DIR", "routes")
+        resolve(g("library_path").value, "BARC_ROUTINES_DIR", "routines")
     """
     if param:
         return os.path.abspath(os.path.expanduser(param))

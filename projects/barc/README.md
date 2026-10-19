@@ -1,7 +1,7 @@
 # BARC
 
 The program that drives the 6-DOF arm, and its digital twin. On top sits an
-application layer — modes, motion, routes, tools, operator input, supervision,
+application layer — modes, motion, routines, tools, operator input, supervision,
 the port — that is not simulation code; underneath, one of three **ports**
 reaches the arm: the simulator (Gazebo Harmonic for the physics, MoveIt 2 for
 the planning), USB or WiFi. The port is chosen at run time, from the
@@ -42,7 +42,7 @@ port.
 
 ## The packages
 
-Seventeen, in `ros2_ws/src/`, all named `barc_*` but `arm_interfaces` (the firmware contract, whose name is compiled into the firmware). A package keeps its node's short name: `barc_route_manager` runs `/route_manager`. `barc_description` is a real directory shared with
+Seventeen, in `ros2_ws/src/`, all named `barc_*` but `arm_interfaces` (the firmware contract, whose name is compiled into the firmware). A package keeps its node's short name: `barc_routine_manager` runs `/routine_manager`. `barc_description` is a real directory shared with
 the real arm, so the simulated arm and the real one cannot drift into being two
 models.
 
@@ -70,9 +70,9 @@ These seven are the ones that travel to the real arm.
 | `barc_mode_manager` | Authority. Publishes `/system_state` (latched): what the system is doing and what it will accept. Authorises, never commands. | yes (core) |
 | `barc_system_watchdog` | Judges whether a symptom is a fault, and is the only node that talks to the arm about the emergency stop. | yes |
 | `barc_link_manager` | Owns the port: publishes `/link_state` (latched), opens and closes the port's stack (`sim_stack.sh` for SIM, `arm_stack.sh` for USB and WiFi), restarts the clock nodes on the port's clock, and walks the reconnection ladder. | yes (core) |
-| `barc_motion_controller` | The only node that moves the arm. Serves goals, routes and jog steps, plans through MoveIt and executes on the trajectory controller of the port, pausing a route anywhere along its path. | yes (core) |
+| `barc_motion_controller` | The only node that moves the arm. Serves goals, routines and jog steps, plans through MoveIt and executes on the trajectory controller of the port, pausing a routine anywhere along its path. | yes (core) |
 | `barc_input_router` | The single door every operator command comes through, so nothing downstream learns which peripheral asked. | yes (core) |
-| `barc_route_manager` | The route library: stores, serves and edits taught routes. Never moves the arm, and does not know whether one is running. | yes (`--no-routes` to skip) |
+| `barc_routine_manager` | The routine library: stores, serves and edits taught routines. Never moves the arm, and does not know whether one is running. | yes (`--no-routines` to skip) |
 | `barc_tool_manager` | What tool is fitted, where its TCP is, and what it can be asked to do. Publishes the TCP frame on `/tf_static`. | yes (`--no-tool` to skip) |
 
 ### The vocabulary, and what is shared
@@ -142,7 +142,7 @@ things live that no individual `ros2 run` can know:
   `system_watchdog` goes second, because it is the only publisher of
   `/link_ok` and answers `expect_restart`, and its `startup_grace` keeps it
   from judging the rest while they come up; then `link_manager`, `tool_manager`,
-  `route_manager`, `input_router`, `motion_controller` and the peripherals, all
+  `routine_manager`, `input_router`, `motion_controller` and the peripherals, all
   on the wall clock.
 - **What the watchdog should expect.** Its core list is the one `--status`
   reports; its optional list is what this launch asks for plus whatever was
@@ -207,7 +207,7 @@ path is this machine's, not the next one's.
 |--------|--------|
 | `--gui` / `--pad` / `--both` / `--none` | Which peripherals. Without one of these, the interface alone. |
 | `--port sim[:world]` / `usb` / `wifi` | Have `link_manager` open that port as soon as it is up (`initial_port`, and the world after the colon as `initial_option`: `--port sim:arm_world_cubo.sdf`). Without it, nothing is connected. `usb` opens the first serial device of a known chip, `wifi` the arm's network, which this machine has to be on already; a port this machine cannot offer is refused by `link_manager` with its reason, and the layer stays in NO_PORT. |
-| `--no-routes` | Do not start `route_manager`. |
+| `--no-routines` | Do not start `routine_manager`. |
 | `--no-tool` | Do not start `tool_manager`. |
 | `--status` | Only report what is running and the link, then exit. |
 | `--help`, `-h` | Usage. |
@@ -290,11 +290,11 @@ ros2 service call /input_router/ui_action barc_interfaces/srv/TriggerAction \
 ros2 service call /input_router/ui_action barc_interfaces/srv/TriggerAction \
   "{action: 'tool', argument: 'close'}"
 
-# Play a taught route by name. A fresh install has none; the names come from
-# `ros2 topic echo /route_catalogue --once`, which answers at once because that
+# Play a taught routine by name. A fresh install has none; the names come from
+# `ros2 topic echo /routine_catalogue --once`, which answers at once because that
 # topic is latched. `demo:1` would play it in a loop.
 ros2 service call /input_router/ui_action barc_interfaces/srv/TriggerAction \
-  "{action: 'run_route', argument: 'demo'}"
+  "{action: 'run_routine', argument: 'demo'}"
 
 # Stop. The SAME call rearms afterwards -- one action whose meaning the state
 # decides, because a service that toggled would release the stop on the kind of
@@ -370,9 +370,9 @@ kill, with its PID, instead of hiding it.
 
 ## What lives outside the repo
 
-Taught routes, the tool library, the pad's profiles and the extra worlds are
+Taught routines, the tool library, the pad's profiles and the extra worlds are
 the operator's data, not code, so they live outside the repo, in
-`~/.local/share/barc/` (the XDG data folder): `routes/` for `route_manager`,
+`~/.local/share/barc/` (the XDG data folder): `routines/` for `routine_manager`,
 `tools.yaml` for `tool_manager`, `controller_profiles.yaml` for
 `gamepad_driver`, `worlds/` for `link_manager`. The layout is drawn in full,
 once, in [`dependencies.md`](dependencies.md#5-data-folder).
@@ -416,7 +416,7 @@ when it opens or closes the port (`projects/barc/scripts/restart_clock_nodes.sh`
 |------|-------|-----|
 | `barc_motion_controller` | simulated | It talks to `move_group` and the trajectory controller. It is also the node that has to hold both clocks at once: the jog release is timed with `time.monotonic()` on purpose, because under `use_sim_time` a paused Gazebo would freeze that deadline and leave the system reporting JOG for as long as the pause lasted. |
 | `barc_tool_manager` | simulated | Its simulated driver sleeps the action's `duration` on its clock, and it stamps `/tool_state` and `/ui/event_log`. Its `tcp` is a static transform, so it holds on any clock. |
-| `route_manager`, `mode_manager`, `input_router`, `system_watchdog`, `link_manager` | wall | They stamp log lines and catalogues, and age heartbeats. `route_manager`'s launch file spells this out, with the half core it would cost on simulated time. |
+| `routine_manager`, `mode_manager`, `input_router`, `system_watchdog`, `link_manager` | wall | They stamp log lines and catalogues, and age heartbeats. `routine_manager`'s launch file spells this out, with the half core it would cost on simulated time. |
 
 ## Where the rest is documented
 

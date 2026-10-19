@@ -35,6 +35,12 @@ and `setup.py` carry the same number.
   per output in its unit, a reading per input, a button per action, *Save as
   action…*; on top, the library as a drop-down with **Folder…** to open the
   sheets, and *Mount* and *Remove* that ask first.
+- **Routes are routines** (*rutinas*), everywhere: the tab, the texts in both
+  languages, and the inside: `barc_routine_manager` and its node
+  `routine_manager`, `RoutineStep`, `RoutineCatalogue`, `ExecuteRoutine`...,
+  the door's `run_routine` and `routine_edit`, `BARC_ROUTINES_DIR`, the data
+  folder `routines/`. A machine with `routes/` gets it copied to `routines/`
+  the first time, and the files need no change.
 - The door: `tool_set`, `tool_save`, `tool_delete`, `tool_save_action`; the
   tool is not worked while a route runs nor changed while the arm moves.
 

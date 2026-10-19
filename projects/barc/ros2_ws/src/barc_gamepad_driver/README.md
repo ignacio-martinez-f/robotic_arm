@@ -47,7 +47,7 @@ It cannot move the arm, and it calls no node except `input_router`.
 
 ### Calls
 `input_router/ui_action` — **and nothing else.** Not `mode_manager`, not
-`motion_controller`, not `route_manager`: this node does not know they exist.
+`motion_controller`, not `routine_manager`: this node does not know they exist.
 The one call is fired and not awaited, because it runs in the `/joy` callback at
 pad rate and a round trip would stall the next frame of input; the refusal comes
 back on a callback and goes to the event log, so a button that did nothing says
@@ -139,7 +139,7 @@ a button on a game pad while moving both sticks, and **a held device can be
 defeated with tape** while one that expires cannot.
 
 **Arming does not change what the arm is doing.** It only lets the pad ask.
-Arming while a route runs adopts the AUTO profile and leaves the route alone.
+Arming while a routine runs adopts the AUTO profile and leaves the routine alone.
 
 **The emergency stop works armed or not.** One that needs arming first is not an
 emergency stop.
@@ -196,7 +196,7 @@ quarter of the way into a step left it moving about half a second longer, and
 up to 10 mm or 10 degrees further. So when every control goes back to rest
 after a gesture that sent steps, the pad asks input_router for `stop` — the
 stop button's action, a hold where the arm is that preempts the step — and only
-if the system says JOG, so a stick let go never stops a route or a goal. The
+if the system says JOG, so a stick let go never stops a routine or a goal. The
 interface's jog buttons keep whole steps: a press is a distance.
 In the simulator the hold is reached in 50 ms. On the arm, `arm_control` sends
 the firmware a STOP: it brakes along the path as hard as each joint's braking
@@ -258,7 +258,7 @@ Three places are tried, in this order:
 | 3 | `barc_utils.paths.data_path("controller_profiles.yaml")` | the file an operator actually edits |
 
 The third one is asked of `barc_utils` rather than written out here, which
-is what keeps this node, `route_manager.launch.py` and `tool_manager.launch.py`
+is what keeps this node, `routine_manager.launch.py` and `tool_manager.launch.py`
 -- the three callers that name files in that folder -- landing on the same
 directory. `data_path` follows the XDG rules (`$XDG_DATA_HOME/barc`, else
 `~/.local/share/barc`), and `$BARC_DATA_DIR` overrides them entirely, for a
@@ -348,7 +348,7 @@ d-pad's left and right walk the saved points and `X` goes to the chosen one,
 `L3+R3` sets the zero of the active one. TEACH is not entered from
 the pad: it is entered on purpose, from its menu.
 
-**`teach` uses the same gestures on the route being taught**: `Y` saves a
+**`teach` uses the same gestures on the routine being taught**: `Y` saves a
 point after the cursor, the d-pad's left and right walk the cursor, `X` goes
 to the point under it and `A` works the tool and writes the step. Here they
 go through the door (`teach_save`, `teach_cursor_prev`/`_next`, `teach_goto`,
@@ -386,7 +386,7 @@ nothing** in the shipped profiles.
 consulted, so binding it does nothing while it holds that job.
 
 A binding is `{action: <name>, label: <text>}`, and may carry `argument:` —
-which is how a button reaches an action that needs one, `run_route` for
+which is how a button reaches an action that needs one, `run_routine` for
 instance. The `label` is what the GUI shows; it falls back to the action name.
 
 ## If you are extending this
@@ -423,7 +423,7 @@ That is the whole contract.
 **A mapping wizard.** Rebinding is editing YAML today; a Qt wizard that watches
 `/joy` and writes the file needs no changes here.
 
-**Routes bound to buttons, and a step-by-step mode.** Both are additions to
+**Routines bound to buttons, and a step-by-step mode.** Both are additions to
 `input_router`'s vocabulary rather than to this node.
 
 **Reading the GUI's open menu to pre-select a profile.** Deliberately deferred:

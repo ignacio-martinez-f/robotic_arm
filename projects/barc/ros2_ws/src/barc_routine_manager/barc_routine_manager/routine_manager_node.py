@@ -1,28 +1,28 @@
-"""The route library. It stores, it serves, it never moves the arm.
+"""The routine library. It stores, it serves, it never moves the arm.
 
-route_manager has no idea whether anything is running. That is deliberate:
-motion_controller loads a route into memory before playing it, so editing one
+routine_manager has no idea whether anything is running. That is deliberate:
+motion_controller loads a routine into memory before playing it, so editing one
 mid-playback changes the NEXT run instead of corrupting the one in progress, and
 "who moved the arm" still has a single answer.
 
-WHY ONE FILE PER ROUTE
-  A route is a unit an operator thinks about, copies and throws away. One file
+WHY ONE FILE PER ROUTINE
+  A routine is a unit an operator thinks about, copies and throws away. One file
   each makes those operations ordinary file operations, keeps a corrupted write
-  from taking the whole library with it, and leaves every route readable and
-  repairable in a text editor, which matters when a route misbehaves.
+  from taking the whole library with it, and leaves every routine readable and
+  repairable in a text editor, which matters when a routine misbehaves.
 
 WHY IT VALIDATES ON LOAD
-  A route is taught against the model of the day. When the model changes, points
+  A routine is taught against the model of the day. When the model changes, points
   that were reachable stop being so, and nothing on disk records that. A joint
-  limit tightened by a few degrees leaves a route that looks fine and stalls
+  limit tightened by a few degrees leaves a routine that looks fine and stalls
   halfway through, months later, for no visible reason. Checking on load turns
   that into a marked row instead of a mystery.
 
 WHY THE LIBRARY IS SERVED ONE CALLBACK AT A TIME
   Every service and the 2 s sweep read and rewrite the same dictionary of
-  routes, and the sweep empties and refills it whenever a file appears or
+  routines, and the sweep empties and refills it whenever a file appears or
   vanishes. Run side by side, a service could iterate it while the sweep
-  cleared it, or answer "no route named" for a route that was being
+  cleared it, or answer "no routine named" for a routine that was being
   reloaded. So they share one mutually exclusive group, and so does the
   heartbeat: it beats only while the library is being served, and a call
   that never ends silences it and turns into an alarm naming this node,
@@ -34,17 +34,17 @@ WHY THE LIBRARY IS SERVED ONE CALLBACK AT A TIME
 WHY A BROKEN FILE IS LISTED
   A file that does not parse -- one colon too many in a hand-written
   description is enough -- would otherwise just be missing from the list, and
-  a route that vanishes reads as a route lost. So it stays in the catalogue
-  with `problem` saying why and at which line, load_route refuses it with the
+  a routine that vanishes reads as a routine lost. So it stays in the catalogue
+  with `problem` saying why and at which line, load_routine refuses it with the
   same words, and nothing writes over it: teaching into it or editing it is
   refused, since the file on disk is the only copy of whatever it held.
 
 WHY TEACHING WORKS ON A DRAFT
-  A teaching session does not write into a route: it writes into a draft, a
-  file of its own outside the library, and the draft becomes a route only
+  A teaching session does not write into a routine: it writes into a draft, a
+  file of its own outside the library, and the draft becomes a routine only
   when the session is finished -- which is when its name and folder are
   asked for. Discarded, it is deleted and nothing else changed. So a session
-  can always be thrown away whole, teaching over an existing route never
+  can always be thrown away whole, teaching over an existing routine never
   leaves it half rewritten, and a session cut short (the window closed, the
   nodes stopped) is still on disk to be resumed. The session and its cursor
   live here and are published on /teach_state, so the pad and the screen
@@ -56,11 +56,11 @@ WHY BLENDING IS JOINING POINTS, NOT A NUMBER ON ONE
   while teaching it is not set point by point: a run of consecutive points is
   JOINED into one movement (OP_BLEND). The arm reaches the first and the last
   of the run exactly and passes near the ones in between without stopping.
-  Underneath it is still a radius per point -- the route's format does not
+  Underneath it is still a radius per point -- the routine's format does not
   change -- written on the points in between, and zero on the two ends.
 
 WHAT IT OWNS
-  * the route library on disk, one YAML file per route
+  * the routine library on disk, one YAML file per routine
   * the teaching session: its draft and its cursor
   * teaching: SaveWaypoint reads /joint_states itself and stores where the arm
     actually is
@@ -72,22 +72,23 @@ READS
   the library folder   every 2 s, so a file written by hand shows up on its own
 
 SERVES
-  ~/save_waypoint  ~/load_route  ~/list_routes  ~/edit_route
+  ~/save_waypoint  ~/load_routine  ~/list_routines  ~/edit_routine
   ~/set_library_path  ~/teach
 
 PUBLISHES
-  /route_catalogue     RouteCatalogue, latched, only when the library changes
+  /routine_catalogue     RoutineCatalogue, latched, only when the library changes
   /teach_state         TeachState, latched, on every change of the session
   /node_heartbeat, /ui/event_log
 
 WHAT IT DOES NOT DO
-  Move the arm, or know whether a route is running.
+  Move the arm, or know whether a routine is running.
   Decide whether a PROGRAMMED pose is reachable: that needs the kinematics,
-  which motion_controller has and checks before a route starts.
+  which motion_controller has and checks before a routine starts.
 """
 
 import math
 import os
+import shutil
 import re
 import tempfile
 import threading
@@ -109,20 +110,20 @@ from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.paths import resolve
 from barc_utils.qos import LATCHED
-from barc_interfaces.msg import (EventLog, RouteCatalogue, RouteStep, RouteSummary,
+from barc_interfaces.msg import (EventLog, RoutineCatalogue, RoutineStep, RoutineSummary,
                                  TeachState, Waypoint)
 from barc_interfaces.srv import TeachCommand
-from barc_interfaces.srv import (EditRoute, ListRoutes, LoadRoute, SaveWaypoint,
+from barc_interfaces.srv import (EditRoutine, ListRoutines, LoadRoutine, SaveWaypoint,
                                 SetLibraryPath)
 
-# A route name becomes a file name, so it has to survive being one. Anything
+# A routine name becomes a file name, so it has to survive being one. Anything
 # outside this set is refused rather than quietly mangled, which would leave the
-# operator with a route saved under a name they cannot find again.
+# operator with a routine saved under a name they cannot find again.
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 
 
 def _time_from_iso(text):
-    """The recorded_at a route carries on disk -> builtin_interfaces/Time.
+    """The recorded_at a routine carries on disk -> builtin_interfaces/Time.
 
     Wall clock on purpose. recorded_at answers "when was this taught", which is
     a moment in the operator's day and has to keep that meaning across restarts
@@ -155,14 +156,14 @@ def _time_from_iso(text):
 # (_renumber). Anything else is a name somebody chose.
 AUTO_NAME = re.compile(r"^[pP]\d+$")
 
-# The name load_route serves the draft under, so motion_controller can go to
+# The name load_routine serves the draft under, so motion_controller can go to
 # one of its points like to any taught point ("_draft/p3"). NOT a SAFE_NAME,
-# on purpose: no route of the library can be called this.
+# on purpose: no routine of the library can be called this.
 DRAFT_NAME = "_draft"
 
 
-def _read_route(path):
-    """The route a file holds, or ValueError saying why it holds none."""
+def _read_routine(path):
+    """The routine a file holds, or ValueError saying why it holds none."""
     try:
         with open(path, encoding="utf-8") as fh:
             data = yaml.safe_load(fh) or {}
@@ -176,12 +177,12 @@ def _read_route(path):
     except (OSError, yaml.YAMLError) as exc:
         raise ValueError(str(exc)) from exc
     if not isinstance(data, dict):
-        raise ValueError("the file holds no keys, so it is not a route")
-    return Route.from_yaml(data)
+        raise ValueError("the file holds no keys, so it is not a routine")
+    return Routine.from_yaml(data)
 
 
-class Route:
-    """One route in memory. Mirrors the YAML on disk one to one."""
+class Routine:
+    """One routine in memory. Mirrors the YAML on disk one to one."""
 
     def __init__(self, name, description="", velocity_scaling=0.0,
                  acceleration_scaling=0.0, recorded_at=None, points=None):
@@ -189,10 +190,10 @@ class Route:
         self.description = description
         self.velocity_scaling = velocity_scaling
         self.acceleration_scaling = acceleration_scaling
-        # None is "nobody said", which is a route being taught right now; an
+        # None is "nobody said", which is a routine being taught right now; an
         # empty string is a file that carried no date, and that has to survive
         # as far as the summary instead of being backfilled with the moment the
-        # file happened to be read, which would date every old route to startup.
+        # file happened to be read, which would date every old routine to startup.
         self.recorded_at = (datetime.now().isoformat(timespec="seconds")
                             if recorded_at is None else recorded_at)
         self.points = points or []          # list of dicts
@@ -211,7 +212,7 @@ class Route:
 
     @staticmethod
     def from_yaml(d):
-        return Route(
+        return Routine(
             name=d.get("name", ""),
             description=d.get("description", ""),
             velocity_scaling=float(d.get("velocity_scaling", 0.0) or 0.0),
@@ -229,13 +230,13 @@ class Route:
         return -1
 
 
-class RouteManager(Node):
+class RoutineManager(Node):
 
     def __init__(self):
-        super().__init__("route_manager")
+        super().__init__("routine_manager")
 
-        # Where the route YAML files live. Empty falls through to
-        # BARC_ROUTES_DIR and then the data folder (_resolve_default_path);
+        # Where the routine YAML files live. Empty falls through to
+        # BARC_ROUTINES_DIR and then the data folder (_resolve_default_path);
         # the launch file passes it, so a job kept elsewhere is one argument.
         self.declare_parameter("library_path", "")
         # The joints a taught point stores, in this order. It is the order of
@@ -248,7 +249,7 @@ class RouteManager(Node):
         self.declare_parameter("joint_state_timeout", 2.0)
         # [rad] The travel each joint is checked against on load, in the order
         # of joint_names. A copy of the URDF limits because this node has no
-        # model of its own; a route taught against an older model is caught
+        # model of its own; a routine taught against an older model is caught
         # here instead of halfway through a run.
         self.declare_parameter("joint_limits_lower", [
             -3.141593, -0.610865, -0.506145, -3.141593, -2.007129, -3.141593])
@@ -262,6 +263,7 @@ class RouteManager(Node):
         self._upper = list(g("joint_limits_upper").value)
 
         self._default_path = self._resolve_default_path(g("library_path").value)
+        self._migrate_routes_folder()
         self._path = self._default_path
 
         # Where the teaching session's draft is kept. Empty: beside the
@@ -271,15 +273,15 @@ class RouteManager(Node):
         self.declare_parameter("draft_file", "")
         self._draft_file = (g("draft_file").value or os.path.join(
             os.path.dirname(os.path.abspath(self._default_path)), "teach_draft.yaml"))
-        # The session. `_draft` is the Route being taught, None with no
-        # session open; the origin is the route it was copied from.
+        # The session. `_draft` is the Routine being taught, None with no
+        # session open; the origin is the routine it was copied from.
         self._draft = None
         self._cursor = -1
         self._origin_name = ""
         self._origin_folder = ""
 
-        self._routes = {}                   # name -> Route
-        # name -> (why, mtime): files that do not hold a route. Listed, never
+        self._routines = {}                   # name -> Routine
+        # name -> (why, mtime): files that do not hold a routine. Listed, never
         # written over (see the module docstring).
         self._broken = {}
         self._joints = {}                   # name -> position
@@ -295,7 +297,7 @@ class RouteManager(Node):
         # Latched: a panel that opens later gets the list at once instead of
         # sitting blank until something changes.
         self._catalogue_pub = self.create_publisher(
-            RouteCatalogue, "/route_catalogue",
+            RoutineCatalogue, "/routine_catalogue",
             LATCHED)
         self._catalogue_seen = None
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
@@ -303,9 +305,9 @@ class RouteManager(Node):
         self._log = EventLogger(self).log
 
         self.create_service(SaveWaypoint, "~/save_waypoint", self._srv_save, callback_group=cb)
-        self.create_service(LoadRoute, "~/load_route", self._srv_load, callback_group=cb)
-        self.create_service(ListRoutes, "~/list_routes", self._srv_list, callback_group=cb)
-        self.create_service(EditRoute, "~/edit_route", self._srv_edit, callback_group=cb)
+        self.create_service(LoadRoutine, "~/load_routine", self._srv_load, callback_group=cb)
+        self.create_service(ListRoutines, "~/list_routines", self._srv_list, callback_group=cb)
+        self.create_service(EditRoutine, "~/edit_routine", self._srv_edit, callback_group=cb)
         self.create_service(SetLibraryPath, "~/set_library_path", self._srv_set_path,
                             callback_group=cb)
         self.create_service(TeachCommand, "~/teach", self._srv_teach, callback_group=cb)
@@ -319,25 +321,44 @@ class RouteManager(Node):
 
         n = self._rescan()
         self._log(EventLog.LEVEL_INFO,
-                  f"route_manager ready; library {self._path}: {n} route(s)")
+                  f"routine_manager ready; library {self._path}: {n} routine(s)")
 
     # ------------------------------------------------------------------
     # Library location
     # ------------------------------------------------------------------
+    def _migrate_routes_folder(self):
+        """Routines were called routes, and their folder too: copy it once.
+
+        Only for the data folder's own library, and only when routines/ does
+        not exist yet and routes/ beside it does. The old folder is left as it
+        was; the files inside need no change, nothing in them says route.
+        """
+        if os.path.basename(os.path.normpath(self._default_path)) != "routines":
+            return
+        old = os.path.join(os.path.dirname(os.path.normpath(self._default_path)), "routes")
+        if os.path.exists(self._default_path) or not os.path.isdir(old):
+            return
+        try:
+            shutil.copytree(old, self._default_path)
+            self.get_logger().info(f"routes are routines now: {old} copied to "
+                                   f"{self._default_path}, and left as it was")
+        except OSError as exc:
+            self.get_logger().error(f"cannot copy {old} to {self._default_path}: {exc}")
+
     def _resolve_default_path(self, param):
-        """The parameter, then BARC_ROUTES_DIR, then the data folder.
+        """The parameter, then BARC_ROUTINES_DIR, then the data folder.
 
         The order barc_utils.paths.resolve() gives every library. A wrong answer
         costs more here than an empty list: the first taught waypoint CREATES
-        the directory (see _write), so the operator's routes would be saved
+        the directory (see _write), so the operator's routines would be saved
         into a tree nobody reads while the node reports none in theirs.
         """
-        return resolve(param, "BARC_ROUTES_DIR", "routes")
+        return resolve(param, "BARC_ROUTINES_DIR", "routines")
 
     def _rescan(self):
-        """Load every route in the library. Called on start and on a path change."""
+        """Load every routine in the library. Called on start and on a path change."""
         with self._lock:
-            self._routes.clear()
+            self._routines.clear()
             self._broken.clear()
             if not os.path.isdir(self._path):
                 return 0
@@ -347,17 +368,17 @@ class RouteManager(Node):
                 full = os.path.join(self._path, fn)
                 stem = os.path.splitext(fn)[0]
                 try:
-                    route = _read_route(full)
-                    if not route.name:
-                        route.name = stem
-                    route.mtime = os.path.getmtime(full)
-                    route.file = full
-                    self._routes[route.name] = route
+                    routine = _read_routine(full)
+                    if not routine.name:
+                        routine.name = stem
+                    routine.mtime = os.path.getmtime(full)
+                    routine.file = full
+                    self._routines[routine.name] = routine
                 except Exception as exc:
                     # One unreadable file must not cost the whole library,
                     # and it must not vanish from it either.
                     self._mark_broken(stem, full, exc)
-            return len(self._routes)
+            return len(self._routines)
 
     def _mark_broken(self, name, path, exc):
         why = str(exc)
@@ -369,7 +390,7 @@ class RouteManager(Node):
         self.get_logger().error(f"cannot read {os.path.basename(path)}: {why}")
 
     def _refuse_broken(self, name, res):
-        """Refuse to touch a route whose file does not read. True if refused."""
+        """Refuse to touch a routine whose file does not read. True if refused."""
         if name not in self._broken:
             return False
         res.success = False
@@ -393,17 +414,17 @@ class RouteManager(Node):
             return
         self._catalogue_seen = fingerprint
 
-        msg = RouteCatalogue()
+        msg = RoutineCatalogue()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.library_path = self._path
-        msg.routes = summaries
+        msg.routines = summaries
         self._catalogue_pub.publish(msg)
 
     def _summaries(self):
         """Every file in the library by name, the broken ones included."""
-        out = [self._summary(r) for r in self._routes.values()]
+        out = [self._summary(r) for r in self._routines.values()]
         for name, (why, _) in self._broken.items():
-            s = RouteSummary()
+            s = RoutineSummary()
             s.name = name
             s.problem = why
             out.append(s)
@@ -412,7 +433,7 @@ class RouteManager(Node):
     def _watch_library(self):
         """Notice files appearing, changing or vanishing on their own.
 
-        Routes are meant to be written by hand as well as taught, so a catalogue
+        Routines are meant to be written by hand as well as taught, so a catalogue
         that only updated when somebody used a service would be stale exactly
         for the operator who edited a file in a text editor and went looking for
         it in the list.
@@ -423,14 +444,14 @@ class RouteManager(Node):
     def _refresh(self, name=None):
         """Re-read from disk anything that changed underneath us.
 
-        Routes are meant to be written by hand as well as taught, so the file is
-        the truth and this cache is only a copy. Without this a route edited in
+        Routines are meant to be written by hand as well as taught, so the file is
+        the truth and this cache is only a copy. Without this a routine edited in
         an editor would keep serving the version loaded at startup, and the
         operator would be debugging a file the system never read."""
         if not os.path.isdir(self._path):
             return
         on_disk = {f[:-5] for f in os.listdir(self._path) if f.endswith(".yaml")}
-        known = set(self._routes) | set(self._broken)
+        known = set(self._routines) | set(self._broken)
 
         # A file that appeared or vanished changes the catalogue, and so does
         # a broken one written again: it may read now.
@@ -440,27 +461,27 @@ class RouteManager(Node):
             self._rescan()
             return
 
-        targets = [name] if name else list(self._routes)
+        targets = [name] if name else list(self._routines)
         for n in targets:
-            route = self._routes.get(n)
-            if route is None:
+            routine = self._routines.get(n)
+            if routine is None:
                 continue
-            if self._mtime(route.file) <= route.mtime:
+            if self._mtime(routine.file) <= routine.mtime:
                 continue
             try:
-                fresh = _read_route(route.file)
+                fresh = _read_routine(routine.file)
             except Exception as exc:
                 # Edited into something that does not read: the file is the
                 # truth, so the copy in memory goes and the file is listed as
                 # broken instead of the old version being served.
-                del self._routes[n]
-                self._mark_broken(os.path.splitext(os.path.basename(route.file))[0],
-                                  route.file, exc)
+                del self._routines[n]
+                self._mark_broken(os.path.splitext(os.path.basename(routine.file))[0],
+                                  routine.file, exc)
                 continue
             fresh.name = fresh.name or n
-            fresh.mtime = self._mtime(route.file)
-            fresh.file = route.file
-            self._routes[fresh.name] = fresh
+            fresh.mtime = self._mtime(routine.file)
+            fresh.file = routine.file
+            self._routines[fresh.name] = fresh
             self.get_logger().info(f"'{fresh.name}' reloaded: the file changed")
 
     @staticmethod
@@ -470,25 +491,25 @@ class RouteManager(Node):
         except OSError:
             return 0.0
 
-    def _write(self, route):
-        """Write a route atomically.
+    def _write(self, routine):
+        """Write a routine atomically.
 
-        Straight to the file would leave a half-written route if power drops
-        mid-save, and losing a taught route to a flicker is not acceptable when
+        Straight to the file would leave a half-written routine if power drops
+        mid-save, and losing a taught routine to a flicker is not acceptable when
         teaching one takes real time. Write elsewhere, then rename: the rename
-        is atomic, so the file on disk is always a whole route."""
+        is atomic, so the file on disk is always a whole routine."""
         os.makedirs(self._path, exist_ok=True)
-        target = self._file_for(route.name)
+        target = self._file_for(routine.name)
         fd, tmp = tempfile.mkstemp(dir=self._path, suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                yaml.safe_dump(route.to_yaml(), fh, sort_keys=False,
+                yaml.safe_dump(routine.to_yaml(), fh, sort_keys=False,
                                allow_unicode=True, default_flow_style=False)
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, target)
-            route.file = target
-            route.mtime = os.path.getmtime(target)
+            routine.file = target
+            routine.mtime = os.path.getmtime(target)
         except Exception:
             if os.path.exists(tmp):
                 os.unlink(tmp)
@@ -530,7 +551,7 @@ class RouteManager(Node):
         checks those before it starts and reports them the same way."""
         if d.get("action"):
             # Whether the fitted tool supports it is tool_manager's business,
-            # and the tool may well be swapped between now and running the route.
+            # and the tool may well be swapped between now and running the routine.
             return ""
 
         positions = d.get("joint_positions")
@@ -538,7 +559,7 @@ class RouteManager(Node):
             if d.get("position") is None and d.get("orientation_rpy") is None:
                 return "says neither where to go nor how to turn"
             # The curvilinear systems are frozen: motion_controller converts
-            # neither and refuses the route when it starts. Said here, the
+            # neither and refuses the routine when it starts. Said here, the
             # point shows as unusable before anybody presses play.
             system = str(d.get("coordinates", "CARTESIAN")).upper()
             if d.get("position") is not None and system != "CARTESIAN":
@@ -558,22 +579,22 @@ class RouteManager(Node):
     # Services
     # ------------------------------------------------------------------
     def _srv_save(self, req, res):
-        if not SAFE_NAME.match(req.route_name or ""):
-            res.success, res.message = False, f"invalid route name '{req.route_name}'"
+        if not SAFE_NAME.match(req.routine_name or ""):
+            res.success, res.message = False, f"invalid routine name '{req.routine_name}'"
             return res
         if not SAFE_NAME.match(req.point_name or ""):
             res.success, res.message = False, f"invalid point name '{req.point_name}'"
             return res
 
-        if self._refuse_broken(req.route_name, res):
+        if self._refuse_broken(req.routine_name, res):
             return res
         positions, why = self._live_positions()
         if positions is None:
             res.success, res.message = False, f"cannot teach: {why}"
             return res
 
-        route = self._routes.get(req.route_name) or Route(name=req.route_name)
-        # Teaching writes the SAME format a hand-written route uses: a move step
+        routine = self._routines.get(req.routine_name) or Routine(name=req.routine_name)
+        # Teaching writes the SAME format a hand-written routine uses: a move step
         # with joint values. The only difference between teaching and
         # programming is which fields end up filled.
         point = {
@@ -588,31 +609,31 @@ class RouteManager(Node):
             "taught_at": datetime.now().isoformat(timespec="seconds"),
         }
 
-        existing = route.index_of(req.point_name)
+        existing = routine.index_of(req.point_name)
         if existing >= 0:
-            # Re-teaching a point keeps its place in the route and its timing:
+            # Re-teaching a point keeps its place in the routine and its timing:
             # the operator is correcting where it is, not what it is for.
-            point["velocity_scaling"] = route.points[existing].get("velocity_scaling", 0.0)
-            point["acceleration_scaling"] = route.points[existing].get("acceleration_scaling", 0.0)
-            point["dwell_time"] = route.points[existing].get("dwell_time", 0.0)
-            route.points[existing] = point
+            point["velocity_scaling"] = routine.points[existing].get("velocity_scaling", 0.0)
+            point["acceleration_scaling"] = routine.points[existing].get("acceleration_scaling", 0.0)
+            point["dwell_time"] = routine.points[existing].get("dwell_time", 0.0)
+            routine.points[existing] = point
             done = (f"'{req.point_name}' updated at index {existing} "
-                    f"in '{route.name}'")
-        elif req.insert_index >= len(route.points):
-            route.points.append(point)
+                    f"in '{routine.name}'")
+        elif req.insert_index >= len(routine.points):
+            routine.points.append(point)
             done = (f"'{req.point_name}' appended at index "
-                    f"{len(route.points) - 1} in '{route.name}'")
+                    f"{len(routine.points) - 1} in '{routine.name}'")
         else:
-            route.points.insert(req.insert_index, point)
+            routine.points.insert(req.insert_index, point)
             done = (f"'{req.point_name}' inserted at index {req.insert_index} "
-                    f"in '{route.name}'")
+                    f"in '{routine.name}'")
 
         try:
-            self._write(route)
+            self._write(routine)
         except Exception as exc:
-            res.success, res.message = False, f"cannot write route: {exc}"
+            res.success, res.message = False, f"cannot write routine: {exc}"
             return res
-        self._routes[route.name] = route
+        self._routines[routine.name] = routine
 
         # One whole sentence per case, never a fragment dropped into a
         # template: barc_translator matches the line as a whole.
@@ -623,8 +644,8 @@ class RouteManager(Node):
         return res
 
     def _srv_load(self, req, res):
-        if req.route_name == DRAFT_NAME:
-            # The draft, served like a route: going to one of its points is
+        if req.routine_name == DRAFT_NAME:
+            # The draft, served like a routine: going to one of its points is
             # going to a taught point.
             if self._draft is None:
                 res.success, res.message = False, "no teaching session is open"
@@ -635,22 +656,22 @@ class RouteManager(Node):
             res.success = True
             res.message = f"the draft: {len(self._draft.points)} step(s)"
             return res
-        self._refresh(req.route_name)
-        if self._refuse_broken(req.route_name, res):
-            res.summary.name = req.route_name
-            res.summary.problem = self._broken[req.route_name][0]
+        self._refresh(req.routine_name)
+        if self._refuse_broken(req.routine_name, res):
+            res.summary.name = req.routine_name
+            res.summary.problem = self._broken[req.routine_name][0]
             return res
-        route = self._routes.get(req.route_name)
-        if route is None:
-            res.success, res.message = False, f"no route named '{req.route_name}'"
+        routine = self._routines.get(req.routine_name)
+        if routine is None:
+            res.success, res.message = False, f"no routine named '{req.routine_name}'"
             return res
 
-        res.summary = self._summary(route)
-        res.steps = [self._to_msg(p) for p in route.points]
+        res.summary = self._summary(routine)
+        res.steps = [self._to_msg(p) for p in routine.points]
 
         if not req.skip_limit_check:
             bad_idx, bad_why = [], []
-            for i, p in enumerate(route.points):
+            for i, p in enumerate(routine.points):
                 why = self._check_step(p)
                 if why:
                     bad_idx.append(i)
@@ -660,81 +681,81 @@ class RouteManager(Node):
             res.invalid_reasons = bad_why
             if bad_idx:
                 res.success = True          # it still loads, so it can be repaired
-                res.message = (f"'{route.name}' loaded with {len(bad_idx)} step(s) "
+                res.message = (f"'{routine.name}' loaded with {len(bad_idx)} step(s) "
                                "that will not work")
-                # NOT LOGGED. Reading is not an event: the Routes tab reads
-                # every route in the list to mark the ones that cannot run,
+                # NOT LOGGED. Reading is not an event: the Routines tab reads
+                # every routine in the list to mark the ones that cannot run,
                 # and a line per read would bury the log. The reasons travel
                 # in the answer, and motion_controller says it out loud when
-                # such a route is actually asked to run.
+                # such a routine is actually asked to run.
                 return res
 
         res.success = True
-        res.message = f"'{route.name}': {len(route.points)} step(s)"
+        res.message = f"'{routine.name}': {len(routine.points)} step(s)"
         return res
 
     def _srv_list(self, req, res):
         self._refresh()
-        res.routes = self._summaries()
+        res.routines = self._summaries()
         if req.name_filter:
             f = req.name_filter.lower()
-            res.routes = [s for s in res.routes if f in s.name.lower()]
+            res.routines = [s for s in res.routines if f in s.name.lower()]
         res.success = True
-        res.message = f"{len(res.routes)} route(s)"
+        res.message = f"{len(res.routines)} routine(s)"
         return res
 
     def _srv_edit(self, req, res):
-        """Route-level operations here, point-level ones in _edit_point.
+        """Routine-level operations here, point-level ones in _edit_point.
 
         Every change is written to disk before the reply goes out, so a success
         means the file already holds it: the file is the truth, and a reply
-        that ran ahead of it would describe a route nobody can reload.
+        that ran ahead of it would describe a routine nobody can reload.
         """
-        if self._refuse_broken(req.route_name, res):
+        if self._refuse_broken(req.routine_name, res):
             return res
-        route = self._routes.get(req.route_name)
-        if route is None:
-            res.success, res.message = False, f"no route named '{req.route_name}'"
+        routine = self._routines.get(req.routine_name)
+        if routine is None:
+            res.success, res.message = False, f"no routine named '{req.routine_name}'"
             return res
 
         op = req.operation
         try:
-            if op == EditRoute.Request.OP_DELETE_ROUTE:
-                path = self._file_for(route.name)
+            if op == EditRoutine.Request.OP_DELETE_ROUTINE:
+                path = self._file_for(routine.name)
                 if os.path.exists(path):
                     os.unlink(path)
-                del self._routes[route.name]
+                del self._routines[routine.name]
                 res.success = True
-                res.message = f"route '{route.name}' deleted"
+                res.message = f"routine '{routine.name}' deleted"
                 self._log(EventLog.LEVEL_WARN, res.message)
                 return res
 
-            if op == EditRoute.Request.OP_RENAME_ROUTE:
+            if op == EditRoutine.Request.OP_RENAME_ROUTINE:
                 if not SAFE_NAME.match(req.new_name or ""):
                     res.success, res.message = False, f"invalid name '{req.new_name}'"
                     return res
-                if req.new_name in self._routes or req.new_name in self._broken:
+                if req.new_name in self._routines or req.new_name in self._broken:
                     res.success, res.message = False, f"'{req.new_name}' already exists"
                     return res
-                old_file = self._file_for(route.name)
-                del self._routes[route.name]
-                route.name = req.new_name
-                self._write(route)
+                old_file = self._file_for(routine.name)
+                del self._routines[routine.name]
+                routine.name = req.new_name
+                self._write(routine)
                 if os.path.exists(old_file):
                     os.unlink(old_file)
-                self._routes[route.name] = route
-                res.success, res.message = True, f"route renamed to '{route.name}'"
+                self._routines[routine.name] = routine
+                res.success, res.message = True, f"routine renamed to '{routine.name}'"
 
-            elif op == EditRoute.Request.OP_CLEAR_ROUTE:
-                route.points.clear()
-                self._write(route)
-                res.success, res.message = True, f"route '{route.name}' cleared"
+            elif op == EditRoutine.Request.OP_CLEAR_ROUTINE:
+                routine.points.clear()
+                self._write(routine)
+                res.success, res.message = True, f"routine '{routine.name}' cleared"
 
-            elif op == EditRoute.Request.OP_INSERT_TOOL:
-                # This is what turns a taught route into a working one: teach the
+            elif op == EditRoutine.Request.OP_INSERT_TOOL:
+                # This is what turns a taught routine into a working one: teach the
                 # positions by moving the arm, then drop the gripper actions in
                 # between. Nothing here checks the action against the fitted
-                # tool, since the tool may well be swapped before the route runs.
+                # tool, since the tool may well be swapped before the routine runs.
                 if not req.step.action:
                     res.success, res.message = False, "no action given"
                     return res
@@ -743,62 +764,62 @@ class RouteManager(Node):
                     "value": float(req.step.value),
                     "wait": bool(req.step.wait_for_completion),
                 }
-                j = min(int(req.new_index), len(route.points))
-                route.points.insert(j, step)
-                self._write(route)
+                j = min(int(req.new_index), len(routine.points))
+                routine.points.insert(j, step)
+                self._write(routine)
                 res.success = True
                 res.message = f"action '{req.step.action}' inserted at {j}"
 
             else:
-                res = self._edit_point(req, res, route, op)
+                res = self._edit_point(req, res, routine, op)
                 if not res.success:
                     return res
-                self._write(route)
+                self._write(routine)
 
         except Exception as exc:
             res.success, res.message = False, f"edit failed: {exc}"
             return res
 
-        res.summary = self._summary(route) if route.name in self._routes else RouteSummary()
+        res.summary = self._summary(routine) if routine.name in self._routines else RoutineSummary()
         self._log(EventLog.LEVEL_INFO, res.message)
         return res
 
-    def _edit_point(self, req, res, route, op):
-        i = route.index_of(req.point_name)
+    def _edit_point(self, req, res, routine, op):
+        i = routine.index_of(req.point_name)
         if i < 0:
             res.success = False
-            res.message = f"no point '{req.point_name}' in '{route.name}'"
+            res.message = f"no point '{req.point_name}' in '{routine.name}'"
             return res
 
-        if op == EditRoute.Request.OP_DELETE_POINT:
-            route.points.pop(i)
+        if op == EditRoutine.Request.OP_DELETE_POINT:
+            routine.points.pop(i)
             res.success, res.message = True, f"point '{req.point_name}' deleted"
 
-        elif op == EditRoute.Request.OP_MOVE_POINT:
-            j = min(int(req.new_index), len(route.points) - 1)
-            route.points.insert(j, route.points.pop(i))
+        elif op == EditRoutine.Request.OP_MOVE_POINT:
+            j = min(int(req.new_index), len(routine.points) - 1)
+            routine.points.insert(j, routine.points.pop(i))
             res.success, res.message = True, f"point '{req.point_name}' moved to {j}"
 
-        elif op == EditRoute.Request.OP_RENAME_POINT:
+        elif op == EditRoutine.Request.OP_RENAME_POINT:
             if not SAFE_NAME.match(req.new_name or ""):
                 res.success, res.message = False, f"invalid name '{req.new_name}'"
                 return res
-            if route.index_of(req.new_name) >= 0:
-                res.success, res.message = False, f"'{req.new_name}' already in this route"
+            if routine.index_of(req.new_name) >= 0:
+                res.success, res.message = False, f"'{req.new_name}' already in this routine"
                 return res
-            route.points[i]["name"] = req.new_name
+            routine.points[i]["name"] = req.new_name
             res.success, res.message = True, f"point renamed to '{req.new_name}'"
 
-        elif op == EditRoute.Request.OP_UPDATE_POINT:
+        elif op == EditRoutine.Request.OP_UPDATE_POINT:
             # Timing only. Joint positions are re-taught through SaveWaypoint,
             # which reads them off the arm instead of trusting the caller.
-            route.points[i]["dwell_time"] = float(req.step.point.dwell_time)
-            route.points[i]["velocity_scaling"] = float(req.step.point.velocity_scaling)
-            route.points[i]["acceleration_scaling"] = float(req.step.point.acceleration_scaling)
-            route.points[i]["blend_radius"] = float(req.step.blend_radius)
-            if req.step.motion_type in (RouteStep.MOTION_PTP, RouteStep.MOTION_LIN,
-                                        RouteStep.MOTION_CIRC):
-                route.points[i]["motion"] = {v: k for k, v in
+            routine.points[i]["dwell_time"] = float(req.step.point.dwell_time)
+            routine.points[i]["velocity_scaling"] = float(req.step.point.velocity_scaling)
+            routine.points[i]["acceleration_scaling"] = float(req.step.point.acceleration_scaling)
+            routine.points[i]["blend_radius"] = float(req.step.blend_radius)
+            if req.step.motion_type in (RoutineStep.MOTION_PTP, RoutineStep.MOTION_LIN,
+                                        RoutineStep.MOTION_CIRC):
+                routine.points[i]["motion"] = {v: k for k, v in
                                              self.MOTION_NAMES.items()}[req.step.motion_type]
             res.success, res.message = True, f"point '{req.point_name}' updated"
 
@@ -845,7 +866,7 @@ class RouteManager(Node):
         """p1, p2... by PLACE: the first point is 1 and the last is n.
 
         A point taught gets the next number, and then points are inserted
-        before it, moved and deleted: left alone, a route reads p1, p4, p2 and
+        before it, moved and deleted: left alone, a routine reads p1, p4, p2 and
         the number says when the point was taught, which nobody needs, instead
         of where it is. Only the names this node gives (pN) are renumbered; a
         point somebody named keeps its name, and counts for its place.
@@ -860,7 +881,7 @@ class RouteManager(Node):
 
     def _draft_save(self):
         """The draft to disk, with what a resumed session needs besides the
-        route: where it came from and where the cursor was."""
+        routine: where it came from and where the cursor was."""
         self._renumber()
         data = self._draft.to_yaml()
         data["origin"] = {"name": self._origin_name, "folder": self._origin_folder}
@@ -893,7 +914,7 @@ class RouteManager(Node):
         """One operation on the teaching session. See TeachCommand.srv.
 
         Every change is on disk before the reply goes out, like every edit of
-        a route: the draft that survives a power cut is the one last
+        a routine: the draft that survives a power cut is the one last
         confirmed. The state is published after every call, refused or not,
         so a screen that asked and one that did not show the same thing.
         """
@@ -917,15 +938,15 @@ class RouteManager(Node):
                 res.success = False
                 res.message = "an unfinished draft was left: resume it or discard it"
                 return
-            draft = Route(name=DRAFT_NAME)
+            draft = Routine(name=DRAFT_NAME)
             self._origin_name = self._origin_folder = ""
             if req.name and (os.sep in req.name or req.name.endswith(".yaml")):
-                # A FILE, wherever it is: the library is where routes are
+                # A FILE, wherever it is: the library is where routines are
                 # kept by default, not the only place one can be. It is
                 # copied from, and finishing proposes its own folder.
                 path = os.path.abspath(os.path.expanduser(req.name))
                 try:
-                    origin = _read_route(path)
+                    origin = _read_routine(path)
                 except ValueError as exc:
                     res.success = False
                     res.message = f"'{os.path.basename(path)}' cannot be read: {exc}"
@@ -936,13 +957,13 @@ class RouteManager(Node):
                 self._refresh(req.name)
                 if self._refuse_broken(req.name, res):
                     return
-                origin = self._routes.get(req.name)
+                origin = self._routines.get(req.name)
                 if origin is None:
-                    res.success, res.message = False, f"no route named '{req.name}'"
+                    res.success, res.message = False, f"no routine named '{req.name}'"
                     return
                 origin_folder = self._path
             if req.name:
-                # A COPY: the route itself is not touched until the session
+                # A COPY: the routine itself is not touched until the session
                 # is finished, and not at all if it is discarded.
                 draft.description = origin.description
                 draft.velocity_scaling = origin.velocity_scaling
@@ -954,7 +975,7 @@ class RouteManager(Node):
             self._draft_save()
             res.success = True
             res.message = (f"teaching started on a copy of '{self._origin_name}'"
-                           if req.name else "teaching started on a new route")
+                           if req.name else "teaching started on a new routine")
             return
 
         if op == Op.OP_RESUME:
@@ -966,7 +987,7 @@ class RouteManager(Node):
                 return
             with open(self._draft_file, encoding="utf-8") as fh:
                 data = yaml.safe_load(fh) or {}
-            draft = Route.from_yaml(data)
+            draft = Routine.from_yaml(data)
             draft.name = DRAFT_NAME
             origin = data.get("origin") or {}
             self._origin_name = str(origin.get("name") or "")
@@ -1083,12 +1104,12 @@ class RouteManager(Node):
             # and reads "45" in the table with no word about it would take it
             # for a fault.
             percent = max(0.0, float(req.blend_percent))
-            if percent > RouteStep.BLEND_MAX_PERCENT:
+            if percent > RoutineStep.BLEND_MAX_PERCENT:
                 self._log(EventLog.LEVEL_WARN,
                           f"{percent:g} % is more than a blend can take: "
-                          f"{RouteStep.BLEND_MAX_PERCENT:g} % of the way to the nearer point "
+                          f"{RoutineStep.BLEND_MAX_PERCENT:g} % of the way to the nearer point "
                           "is the safe maximum, and that is what is set")
-                percent = RouteStep.BLEND_MAX_PERCENT
+                percent = RoutineStep.BLEND_MAX_PERCENT
             if radius <= 0.0 and percent <= 0.0:
                 for p in span:
                     p["blend_radius"] = 0.0
@@ -1119,7 +1140,7 @@ class RouteManager(Node):
                 p.pop("blend_percent", None)
             # One of the two, never both: a radius in mm, or a share of the
             # widest blend each corner has room for, which is worked out when
-            # the route runs (RouteStep.blend_percent).
+            # the routine runs (RoutineStep.blend_percent).
             for p in span[1:-1]:
                 if percent > 0.0:
                     p["blend_radius"] = 0.0
@@ -1156,7 +1177,7 @@ class RouteManager(Node):
                     res.success, res.message = False, f"'{new_name}' is already in the draft"
                     return
                 point["name"] = new_name
-            if req.step.motion_type == RouteStep.MOTION_CIRC:
+            if req.step.motion_type == RoutineStep.MOTION_CIRC:
                 # An arc needs the point it passes through, and nothing here
                 # teaches one yet.
                 res.success = False
@@ -1170,7 +1191,7 @@ class RouteManager(Node):
                                "middle of points joined into one movement: it cannot "
                                "wait. Split them first")
                 return
-            point["motion"] = "LIN" if req.step.motion_type == RouteStep.MOTION_LIN else "PTP"
+            point["motion"] = "LIN" if req.step.motion_type == RoutineStep.MOTION_LIN else "PTP"
             point["description"] = req.step.point.description
             point["blend_radius"] = blend
             point["velocity_scaling"] = min(1.0, max(0.0, float(req.step.point.velocity_scaling)))
@@ -1205,11 +1226,11 @@ class RouteManager(Node):
 
         if op == Op.OP_FINISH:
             if not SAFE_NAME.match(req.name or ""):
-                res.success, res.message = False, f"invalid route name '{req.name}'"
+                res.success, res.message = False, f"invalid routine name '{req.name}'"
                 return
             if not points:
                 res.success = False
-                res.message = "the draft is empty: there is no route to save; discard it"
+                res.message = "the draft is empty: there is no routine to save; discard it"
                 return
             folder = (os.path.abspath(os.path.expanduser(req.folder))
                       if req.folder else self._path)
@@ -1220,15 +1241,15 @@ class RouteManager(Node):
                 res.success = False
                 res.message = f"'{req.name}' already exists in {folder}"
                 return
-            route = self._draft
-            route.name = req.name
+            routine = self._draft
+            routine.name = req.name
             if req.description:
-                route.description = req.description
-            route.recorded_at = datetime.now().isoformat(timespec="seconds")
+                routine.description = req.description
+            routine.recorded_at = datetime.now().isoformat(timespec="seconds")
             try:
-                self._write_file(route.to_yaml(), target)
+                self._write_file(routine.to_yaml(), target)
             except Exception:
-                route.name = DRAFT_NAME      # still the draft: nothing was saved
+                routine.name = DRAFT_NAME      # still the draft: nothing was saved
                 raise
             self._draft_close()
             if folder == os.path.abspath(self._path):
@@ -1236,7 +1257,7 @@ class RouteManager(Node):
                 self._publish_catalogue()
             res.success = True
             res.path = target
-            res.message = f"route '{req.name}' saved in {folder}: {len(points)} step(s)"
+            res.message = f"routine '{req.name}' saved in {folder}: {len(points)} step(s)"
             return
 
         res.success, res.message = False, f"unknown teaching operation {op}"
@@ -1249,13 +1270,13 @@ class RouteManager(Node):
             if not req.create:
                 res.success = False
                 res.message = f"'{new_path}' does not exist (pass create to make it)"
-                res.active_path, res.routes_found = self._path, len(self._routes)
+                res.active_path, res.routines_found = self._path, len(self._routines)
                 return res
             try:
                 os.makedirs(new_path, exist_ok=True)
             except Exception as exc:
                 res.success, res.message = False, f"cannot create '{new_path}': {exc}"
-                res.active_path, res.routes_found = self._path, len(self._routes)
+                res.active_path, res.routines_found = self._path, len(self._routines)
                 return res
 
         # Nothing is moved or copied: the previous library stays put, so
@@ -1263,8 +1284,8 @@ class RouteManager(Node):
         self._path = new_path
         n = self._rescan()
         res.success = True
-        res.message = f"library at {new_path}: {n} route(s)"
-        res.active_path, res.routes_found = self._path, n
+        res.message = f"library at {new_path}: {n} routine(s)"
+        res.active_path, res.routines_found = self._path, n
         self._log(EventLog.LEVEL_INFO, res.message)
         return res
 
@@ -1273,27 +1294,27 @@ class RouteManager(Node):
     # ------------------------------------------------------------------
     #  The YAML is written for people and the message for machines, so the two
     #  differ where that matters: angles are degrees on disk and radians on the
-    #  wire, because nobody reasons in radians while typing a route.
-    MOTION_NAMES = {"PTP": RouteStep.MOTION_PTP,
-                    "LIN": RouteStep.MOTION_LIN,
-                    "CIRC": RouteStep.MOTION_CIRC}
+    #  wire, because nobody reasons in radians while typing a routine.
+    MOTION_NAMES = {"PTP": RoutineStep.MOTION_PTP,
+                    "LIN": RoutineStep.MOTION_LIN,
+                    "CIRC": RoutineStep.MOTION_CIRC}
     COORD_NAMES = {"CARTESIAN": Waypoint.COORD_CARTESIAN,
                    "CYLINDRICAL": Waypoint.COORD_CYLINDRICAL,
                    "SPHERICAL": Waypoint.COORD_SPHERICAL}
 
     def _to_msg(self, d):
-        """One YAML entry -> RouteStep."""
-        s = RouteStep()
+        """One YAML entry -> RoutineStep."""
+        s = RoutineStep()
         if d.get("action"):
-            s.kind = RouteStep.KIND_TOOL
+            s.kind = RoutineStep.KIND_TOOL
             s.action = str(d["action"])
             s.value = float(d.get("value", 0.0) or 0.0)
             s.wait_for_completion = bool(d.get("wait", True))
             return s
 
-        s.kind = RouteStep.KIND_MOVE
+        s.kind = RoutineStep.KIND_MOVE
         s.motion_type = self.MOTION_NAMES.get(str(d.get("motion", "PTP")).upper(),
-                                              RouteStep.MOTION_PTP)
+                                              RoutineStep.MOTION_PTP)
         s.blend_radius = float(d.get("blend_radius", 0.0) or 0.0)
         s.blend_percent = float(d.get("blend_percent", 0.0) or 0.0)
         aux = d.get("aux_position")
@@ -1342,20 +1363,20 @@ class RouteManager(Node):
                 z=math.radians(float(rpy.get("yaw", 0.0))))
         return s
 
-    def _summary(self, route):
-        s = RouteSummary()
-        s.name = route.name
-        s.point_count = len(route.points)
-        s.velocity_scaling = float(route.velocity_scaling)
-        s.acceleration_scaling = float(route.acceleration_scaling)
-        s.description = route.description
-        s.recorded_at = _time_from_iso(route.recorded_at)
+    def _summary(self, routine):
+        s = RoutineSummary()
+        s.name = routine.name
+        s.point_count = len(routine.points)
+        s.velocity_scaling = float(routine.velocity_scaling)
+        s.acceleration_scaling = float(routine.acceleration_scaling)
+        s.description = routine.description
+        s.recorded_at = _time_from_iso(routine.recorded_at)
         return s
 
 
 def main(args=None):
     rclpy.init(args=args)
-    node = RouteManager()
+    node = RoutineManager()
     executor = rclpy.executors.MultiThreadedExecutor()
     executor.add_node(node)
     try:
