@@ -18,7 +18,6 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
-#include <QSlider>
 #include <QStringList>
 #include <QToolButton>
 #include <QUrl>
@@ -346,6 +345,9 @@ void ToolTab::buildChannels()
       r.name = QString::fromStdString(c.name);
       r.direction = c.direction;
       r.signal = QString::fromStdString(c.signal);
+      r.range_min = c.range_min;
+      r.range_max = c.range_max;
+      r.unit = QString::fromStdString(c.unit);
       r.label = new QLabel(c.port.empty() ? r.name :
           QStringLiteral("%1 <span style='color:#888'>(%2)</span>")
           .arg(r.name, QString::fromStdString(c.port)));
@@ -387,25 +389,21 @@ void ToolTab::buildChannels()
               }
             });
           if (c.direction == Channel::OUTPUT) {
-            r.slider = new QSlider(Qt::Horizontal);
-            r.slider->setRange(static_cast<int>(std::lround(c.range_min * r.scale)),
-              static_cast<int>(std::lround(c.range_max * r.scale)));
-            r.slider->setMinimumWidth(120);
-            auto * slider = r.slider;
-            const double scale = r.scale;
-            // The slider writes the number, and that is all: like a number
-            // typed, it is sent with Go. A servo is not dragged around by
-            // the mouse on its way to where the operator is aiming.
-            connect(slider, &QSlider::valueChanged, this, [this, spin, scale, index](int v) {
-                QSignalBlocker b(spin);
-                spin->setValue(v / scale);
+            // Min/max: the two ends of its range, one click each way. With
+            // two servos, each finger goes on its own; a position in between
+            // is typed and sent with Go.
+            r.ends = new QPushButton();
+            r.ends->setCheckable(true);
+            r.ends->setToolTip(wrapped(T("tool_ends_help").arg(
+                QStringLiteral("%1 %2").arg(num(c.range_min, 1), QString::fromStdString(c.unit)),
+                QStringLiteral("%1 %2").arg(num(c.range_max, 1), QString::fromStdString(c.unit)))));
+            const double lo = c.range_min;
+            const double hi = c.range_max;
+            connect(r.ends, &QPushButton::clicked, this, [this, name, lo, hi, index](bool max) {
                 if (index < rows_.size()) {
-                  rows_[index].pending = true;
+                  rows_[index].pending = false;
                 }
-              });
-            connect(spin, &QDoubleSpinBox::editingFinished, this, [slider, spin, scale]() {
-                QSignalBlocker b(slider);
-                slider->setValue(static_cast<int>(std::lround(spin->value() * scale)));
+                setChannel(name, max ? hi : lo);
               });
           }
         } else if (c.direction == Channel::OUTPUT || tool_->simulated) {
@@ -422,26 +420,29 @@ void ToolTab::buildChannels()
       auto * grid = c.direction == Channel::OUTPUT ? out_grid_ : in_grid_;
       int & row = c.direction == Channel::OUTPUT ? out_row : in_row;
       grid->addWidget(r.label, row, 0);
-      if (r.slider != nullptr) {
-        grid->addWidget(r.slider, row, 1);
-        grid->addWidget(r.number, row, 2);
-        grid->addWidget(r.apply, row, 3);
+      // label | number | Go | on/off | where it is
+      if (r.number != nullptr && c.direction == Channel::OUTPUT) {
+        grid->addWidget(r.number, row, 1);
+        grid->addWidget(r.apply, row, 2);
+        grid->addWidget(r.ends, row, 3);
       } else if (r.number != nullptr) {
         // An input proportional: forcing it is the simulator's only.
         if (tool_->simulated) {
-          grid->addWidget(r.number, row, 2);
-          grid->addWidget(r.apply, row, 3);
+          grid->addWidget(r.number, row, 1);
+          grid->addWidget(r.apply, row, 2);
         } else {
           delete r.number;
           delete r.apply;
           r.number = nullptr;
           r.apply = nullptr;
         }
+      } else if (r.toggle != nullptr && c.direction == Channel::OUTPUT) {
+        grid->addWidget(r.toggle, row, 3);       // under the other switches
       } else if (r.toggle != nullptr) {
         grid->addWidget(r.toggle, row, 1, 1, 3);
       }
       grid->addWidget(r.value, row, 4);
-      grid->setColumnStretch(1, 1);
+      grid->setColumnStretch(4, 1);
       ++row;
       rows_.push_back(r);
     }
@@ -504,25 +505,28 @@ void ToolTab::paintChannels()
       continue;
     }
     r.value->setText(channelText(*c));
+    if (r.ends != nullptr) {
+      // At max when it was sent to the upper half of its range (at min when
+      // it was never sent): the next click goes to the other end. The
+      // button says which end it is at.
+      const bool max = c->known && c->target > (r.range_min + r.range_max) / 2.0;
+      QSignalBlocker b(r.ends);
+      r.ends->setChecked(max);
+      r.ends->setText((max ? T("tool_end_max") : T("tool_end_min"))
+        .arg(num(max ? r.range_max : r.range_min, 1), r.unit).trimmed());
+    }
     if (!c->known) {
       continue;
-    }
-    // Follow the real position, except while the operator has a value of
-    // their own on the controls that Go has not sent yet.
-    if (r.pending) {
-      continue;
-    }
-    if (r.slider != nullptr && !r.slider->isSliderDown()) {
-      QSignalBlocker b(r.slider);
-      r.slider->setValue(static_cast<int>(std::lround(c->value * r.scale)));
-    }
-    if (r.number != nullptr && !r.number->hasFocus()) {
-      QSignalBlocker b(r.number);
-      r.number->setValue(c->value);
     }
     if (r.toggle != nullptr) {
       QSignalBlocker b(r.toggle);
       r.toggle->setChecked(c->value > 0.5);
+    }
+    // The number follows the real position, except while the operator has
+    // a value of their own in it that Go has not sent yet.
+    if (r.number != nullptr && !r.pending && !r.number->hasFocus()) {
+      QSignalBlocker b(r.number);
+      r.number->setValue(c->value);
     }
   }
   if (tool_->toggle_next.empty()) {
@@ -650,7 +654,7 @@ void ToolTab::sync()
 {
   const bool hands = handsAllowed();
   for (auto & r : rows_) {
-    for (QWidget * w : {static_cast<QWidget *>(r.slider), static_cast<QWidget *>(r.number),
+    for (QWidget * w : {static_cast<QWidget *>(r.number), static_cast<QWidget *>(r.ends),
         static_cast<QWidget *>(r.toggle), static_cast<QWidget *>(r.apply)})
     {
       if (w != nullptr) {

@@ -1151,11 +1151,13 @@ From the top: the library, the tool fitted, and what it has and does.
   payload left; the last action and, if it failed, why; whether the driver is
   simulated.
 - **Outputs**: each one a control in its PHYSICAL unit. A servo or a PWM is a
-  slider and a number that PREPARE a value, and **Go** sends it: nothing moves
-  until Go, whether the value was dragged or typed. The reading beside them is
-  where the output is, worked out from its speed, and while it travels it says
-  where it is going (`12.3 → 40.0 mm`); the controls follow it, except while a
-  value of the operator's waits for Go. A digital output is a switch.
+  number, **Go** to send it, and a **min/max** button that takes it to one end
+  of its range or the other — it says which end it is at, and each click goes
+  to the other: with two servos each one goes on its own. Nothing moves until
+  Go or the button. The reading beside them is where the output is, worked out
+  from its speed, and while it travels it says where it is going
+  (`12.3 → 40.0 mm`); the number follows it, except while a value of the
+  operator's waits for Go. A digital output is a switch.
 - **Inputs**: each one its reading and what it means ("pieza tomada"). Only
   with the simulator's port open, each can be FORCED by hand, to try an
   action's `until`; on the real arm an input is read, and the control is not

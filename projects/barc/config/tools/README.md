@@ -258,10 +258,10 @@ actions:
 
 ## In the Tool tab
 
-- Each output is a control in its physical unit: a slider and a number for
-  servos and PWM, a switch for digital ones. The slider and the number only
-  prepare a value; **Go** sends it. Moving one by hand is allowed at rest,
-  jogging and teaching, never while a route runs.
+- Each output is a control in its physical unit. A servo or a PWM is a
+  number sent with **Go**, and a **min/max** button that takes it to one end
+  of its `range` or the other; a digital output is a switch. Moving one by
+  hand is allowed at rest, jogging and teaching, never while a route runs.
 - Where a servo is, is worked out from its `speed`: it is trusted to go where
   it is sent, as fast as its sheet says. So the reading moves step by step,
   and says where it is going while it travels. A wrong `speed` makes the
@@ -278,6 +278,10 @@ actions:
   change.
 
 ## What BARC can and cannot drive
+
+A tool may declare no inputs at all: a gripper with a bare servo, like the
+AR4 one, cannot tell whether it holds a part, so it declares one output and
+actions that send the jaws and `wait`. `until` is for tools with a sensor.
 
 Inside: anything made of up to five outputs (servo, PWM, on/off) and five
 inputs (on/off, PWM or frequency on two of them), plus any number of ROS

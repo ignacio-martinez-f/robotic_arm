@@ -18,7 +18,8 @@
 // THE MENU IS THE SHEET
 //   Nothing under the library is written for a particular tool. Each output
 //   of the fitted tool's sheet becomes a control in its PHYSICAL unit -- a
-//   slider and a number for a servo or a PWM, a switch for a digital one --,
+//   number with Go and a min/max button for a servo or a PWM, a switch for
+//   a digital one --,
 //   each input a reading with its meaning, each action a button. A new tool
 //   is a new sheet, and its menu comes with it.
 //
@@ -47,7 +48,6 @@ class QGridLayout;
 class QGroupBox;
 class QLabel;
 class QPushButton;
-class QSlider;
 class QToolButton;
 
 namespace barc_gui
@@ -89,11 +89,15 @@ private:
     QString signal;
     QLabel * label {nullptr};
     QLabel * value {nullptr};
-    QSlider * slider {nullptr};
     QDoubleSpinBox * number {nullptr};
     QCheckBox * toggle {nullptr};
     QPushButton * apply {nullptr};
-    double scale {10.0};       // slider steps per unit
+    /// Min/max: the two ends of an output's range, one click each way.
+    QPushButton * ends {nullptr};
+    QString unit;
+    double scale {10.0};       // decides the decimals of the number
+    double range_min {0.0};
+    double range_max {1.0};
     /// The operator has prepared a value that Go has not sent yet: the
     /// controls stop following the real position until it is sent.
     bool pending {false};
@@ -102,7 +106,7 @@ private:
   void onTool(State::ConstSharedPtr tool);
   void onLibrary(Library::ConstSharedPtr library);
   /// The channel rows, built again when the fitted tool changes; otherwise
-  /// only their values are painted (`paintChannels`), so a slider being
+  /// only their values are painted (`paintChannels`), so a control being
   /// dragged is not pulled from under the mouse.
   void buildChannels();
   void paintChannels();

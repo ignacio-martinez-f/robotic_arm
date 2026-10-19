@@ -1673,6 +1673,15 @@ const std::map<std::string, Entry> & table()
     {"tool_real_pending",
       {QStringLiteral("Fuera del simulador: el firmware todavía no recibe los comandos de la herramienta; la posición mostrada se calcula con la velocidad de la ficha. Las entradas no se pueden forzar."),
        QStringLiteral("Outside the simulator: the firmware does not take the tool's commands yet; the position shown is worked out from the sheet's speed. Inputs cannot be forced.")}},
+    {"tool_end_min",
+      {QStringLiteral("Mín %1 %2"),
+       QStringLiteral("Min %1 %2")}},
+    {"tool_end_max",
+      {QStringLiteral("Máx %1 %2"),
+       QStringLiteral("Max %1 %2")}},
+    {"tool_ends_help",
+      {QStringLiteral("Lleva la salida a un extremo de su rango: mín = %1, máx = %2. El botón dice en qué extremo está; cada clic la lleva al otro. Una posición intermedia se escribe en el recuadro y se envía con Ir."),
+       QStringLiteral("Takes the output to an end of its range: min = %1, max = %2. The button says which end it is at; each click takes it to the other. A position in between is typed in the box and sent with Go.")}},
   };
   return TEXTS;
 }
