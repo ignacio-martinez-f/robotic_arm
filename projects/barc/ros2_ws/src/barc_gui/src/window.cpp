@@ -579,9 +579,6 @@ QWidget * Window::buildColumn()
   connect(motion_, &MotionTab::unitChanged, this,
     [this]() {retranslate();});
   ribbon_->addTab(motion_, QString());
-  // Tool is empty on purpose, and already in place: where each thing goes is
-  // decided once. A tab that appears halfway moves all the others once the
-  // operator has learnt where they were.
   // NO withScroll either: the mode is anchored on top here too, and the
   // steps table scrolls on its own.
   routes_ = new RoutesTab(bridge_);
@@ -590,7 +587,14 @@ QWidget * Window::buildColumn()
       log_->addOwn(level, key, a1, a2);
     });
   ribbon_->addTab(routes_, QString());
-  ribbon_->addTab(withScroll(new EmptyTab("tab_tool")), QString());
+  tool_ = new ToolTab(bridge_);
+  connect(tool_, &ToolTab::notice, this,
+    [this](int level, QString key, QString a1, QString a2) {
+      log_->addOwn(level, key, a1, a2);
+    });
+  // NO withScroll: the mode is anchored on top here too, and the page
+  // scrolls on its own under it.
+  ribbon_->addTab(tool_, QString());
   col->addWidget(ribbon_, 1);
 
   // Everything below this rule is permanent: it does not change with the tab
@@ -666,6 +670,7 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
   // kept so it can be subtracted when the motion menu asks for relative.
   motion_->refresh(last_state_);
   routes_->refresh(last_state_);
+  tool_->refresh(last_state_);
   teach_mini_->refresh(last_state_);
   position_->setMachineZero(last_state_.machine_origin[0] * 1000.0,
     last_state_.machine_origin[1] * 1000.0, last_state_.machine_origin[2] * 1000.0);
@@ -887,6 +892,7 @@ void Window::onTranslationsReady()
   // same and would steal the focus from the command line every time the
   // system said something new.
   routes_->repaintForeign();
+  tool_->repaintForeign();
   if (has_state_) {
     mode_->refresh(last_state_);
   }
@@ -964,6 +970,7 @@ void Window::retranslate()
   }
   motion_->retranslate();
   routes_->retranslate();
+  tool_->retranslate();
   b_home_->setText(T("button_home"));
   b_home_->setToolTip(T("home_help"));
   b_zero_->setText(T("button_zero"));

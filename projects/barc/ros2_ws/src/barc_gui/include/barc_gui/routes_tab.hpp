@@ -59,7 +59,6 @@ namespace barc_gui
 
 class ModePanel;     // in window.hpp
 class NoWheelCombo;  // in window.hpp
-class EmptyTab;      // in tabs.hpp
 class TeachTab;      // in teach.hpp
 
 class RoutesTab : public QWidget

@@ -271,24 +271,6 @@ private:
 
 };
 
-/// A tab that does not exist yet.
-/**
- * It is there on purpose and not hidden: where each thing goes is decided
- * once, and a tab that appears halfway moves all the others when the
- * operator had already learnt where they were.
- */
-class EmptyTab : public QWidget
-{
-  Q_OBJECT
-
-public:
-  explicit EmptyTab(const char * title_key);
-  void retranslate();
-
-private:
-  QLabel * text_ {nullptr};
-  const char * title_key_;
-};
 
 }  // namespace barc_gui
 

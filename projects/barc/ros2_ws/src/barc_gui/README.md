@@ -503,10 +503,9 @@ A `QToolBar` is made to carry `QToolButton`s, honours `:checked`, and the
 drop-downs are still `QMenu`s hanging from a button.
 
 The order is the order of work: how the arm is, moving it, what it is told to
-do by itself, and with what. The ones that do not exist yet are in place and
-empty on purpose: the place of each thing is decided once, and a tab that
-appears halfway moves all the others once the operator has learned where they
-were.
+do by itself, and with what. Each one had its place before it was written: the
+place of each thing is decided once, and a tab that appears halfway moves all
+the others once the operator has learned where they were.
 
 ## Motion
 
@@ -1131,10 +1130,45 @@ control in the middle of the pad does not strike through the ones it passes.
   `pad_map.cpp`) and the joy indices mirror `gamepad_driver`'s tables.
   Another pad is another table.
 
+## Tool
+
+The tool on the arm and the library it comes from (`tool_tab.cpp`). Nothing on
+the page is written for a particular tool: it is built from the fitted tool's
+SHEET (`/tool_state`), so a new tool brings its menu with it. How a sheet is
+written is in [`projects/barc/config/tools/README.md`](../../../config/tools/README.md).
+
+- **Fitted tool**: name, description, TCP, centre of mass, supply, mass and the
+  payload left; the last action and, if it failed, why; whether the driver is
+  simulated. **Remove** asks first: the TCP goes back to the flange.
+- **Outputs**: each one a control in its PHYSICAL unit. A servo or a PWM is a
+  slider and a number — the slider writes the number while it moves and sends
+  one order when it is let go, **Go** sends the number —, a digital one a
+  switch. Painting a new value never takes a control from under the hand that
+  holds it.
+- **Inputs**: each one its reading and what it means ("pieza tomada"). With the
+  simulated driver each can be FORCED by hand, to try an action's `until`.
+- **Actions**: one button per action of the sheet, what the pad's tool key
+  would do now, and **Save as action…**, which names the outputs as they are
+  and adds them to the sheet: positions are made by moving the controls.
+- **Library**: every sheet, the fitted one in bold, the wrong ones in red with
+  their errors under the list. **Mount** asks first, saying how the TCP and
+  the payload change: every taught cartesian point is the TCP's. **New**,
+  **Duplicate**, **Edit** (or a double click) open the editor; **Delete** asks
+  first, and the fitted sheet cannot be deleted.
+- **The editor** is the sheet's text with its comments, a name, and the model
+  blocks to insert (a whole sheet, each kind of output and input, a stream, an
+  action). It is CHECKED BY tool_manager a moment after the typing stops —
+  `Bridge::validateTool`, straight to `edit_tool`, the newest text only — so
+  the editor and the library cannot disagree; only a right sheet can be saved.
+
+Working the tool by hand is refused while a route runs or the stop is latched,
+and changing it while the arm moves: the controls are greyed then, and the door
+says no anyway.
+
 ## What is missing
 
-The tool tab, a placeholder; teaching and editing routes from the Routes tab.
-And in motion, free orientation for
+In the Tool tab, the tool's model in the 3D view and how its steps are taught
+and shown in the Routes tab. And in motion, free orientation for
 jog beyond the free yaw at the wrist singularity (see `motion_controller`'s
 README): a full pose is requested from `/compute_ik`, and that rejects poses
 that would be reachable by position.

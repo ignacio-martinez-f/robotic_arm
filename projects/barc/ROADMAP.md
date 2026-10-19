@@ -5,9 +5,11 @@ What is planned, and what is to be studied before deciding. Done work goes to
 
 ## To 1.0
 
-- **The Tool menu** (the `Herramienta` tab, empty today): the tool library and
-  the fitted tool managed from the interface. With it every menu is finished,
-  and that is 1.0.
+- **The Tool menu** (the `Herramienta` tab). Done: the library of sheets, mounting
+  with confirmation, the fitted tool's description, its channels and actions
+  (see CHANGELOG, Unreleased). Left: the tool's model in the 3D view and in
+  MoveIt's collisions, and how tool steps are taught and shown in the Routes
+  tab with the new channels. With it every menu is finished, and that is 1.0.
 
 ## After 1.0: to study
 

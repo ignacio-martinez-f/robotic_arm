@@ -44,9 +44,11 @@ add_library(barc_gui_lib
   src/window.cpp
   src/pad_map.cpp
   src/teach.cpp
+  src/tool_tab.cpp
   include/barc_gui/bridge.hpp
   include/barc_gui/pad_map.hpp
   include/barc_gui/teach.hpp
+  include/barc_gui/tool_tab.hpp
   include/barc_gui/status_panels.hpp
   include/barc_gui/tabs.hpp
   include/barc_gui/routes_tab.hpp

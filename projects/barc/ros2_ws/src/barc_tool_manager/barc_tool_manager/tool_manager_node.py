@@ -452,6 +452,18 @@ class ToolManager(Node):
         return res
 
     def _srv_command(self, req, res):
+        """Run an action or set a channel; every refusal is logged here.
+
+        _run logs the outcome of what it runs, and this logs what never got
+        that far, so the door does not have to (SELF_LOGGING_CLIENTS there):
+        one line per refusal, wherever it came from.
+        """
+        res = self._command(req, res)
+        if not res.success and not res.action:
+            self._log(EventLog.LEVEL_WARN, res.message)
+        return res
+
+    def _command(self, req, res):
         if not self._fitted:
             res.success, res.message = False, "no tool fitted"
             return res
@@ -591,6 +603,15 @@ class ToolManager(Node):
                       f"({', '.join(actions)})")
 
     def _srv_edit(self, req, res):
+        """Check, save or delete a sheet. A refusal to CHANGE the library is
+        logged; a check is not: the editor asks one at every pause in typing."""
+        res = self._edit(req, res)
+        if not res.success and req.op != EditTool.Request.OP_VALIDATE:
+            first = f" -- {res.errors[0]}" if res.errors else ""
+            self._log(EventLog.LEVEL_WARN, f"{res.message}{first}")
+        return res
+
+    def _edit(self, req, res):
         op = req.op
         if op in (EditTool.Request.OP_VALIDATE, EditTool.Request.OP_SAVE):
             return self._edit_save(req, res, save=(op == EditTool.Request.OP_SAVE))
@@ -819,6 +840,9 @@ class ToolManager(Node):
             entry.description = str(info.get("description", ""))
             mass = mount.get("mass_kg", 0.0)
             entry.mass = float(mass) if isinstance(mass, (int, float)) else 0.0
+            tcp = mount.get("tcp_mm")
+            if schema._vec(tcp, 3):
+                entry.tcp_mm = [float(v) for v in tcp]
             m.tools.append(entry)
         m.template_names = list(schema.TEMPLATES)
         m.template_texts = list(schema.TEMPLATES.values())

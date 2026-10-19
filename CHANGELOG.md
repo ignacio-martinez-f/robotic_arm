@@ -17,6 +17,31 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
+## [Unreleased] — the Tool menu, first part
+
+### Added
+- **Tool sheets.** A tool is one YAML file in `~/.local/share/barc/tools/`,
+  made of fixed blocks (`info`, `mount`, `outputs`, `inputs`, `streams`,
+  `actions`), checked against the arm's ports in
+  `projects/barc/config/tool_ports.yaml`: `output1`–`output5` (GP6–GP10, PWM
+  pairs) and `input1`–`input5` (GP11–GP15; `input3`, `input5` measure).
+  Calibrations turn raw signals into physical units. Examples and a README of
+  every block in `projects/barc/config/tools/`. The old `tools.yaml`
+  migrates to sheets on first run.
+- **Actions** that set outputs, wait for inputs (`until`, with a timeout that
+  makes them fail) and wait; outputs set by hand; inputs forced by hand with
+  the simulated driver; `on_estop` per output.
+- **The Tool tab**: the fitted tool (mount, payload left, status), a control
+  per output in its unit, a reading per input, a button per action, *Save as
+  action…*, and the library with *Mount* and *Remove* that ask first, and a
+  sheet editor checked by `tool_manager` as you type.
+- The door: `tool_set`, `tool_save`, `tool_delete`, `tool_save_action`; the
+  tool is not worked while a route runs nor changed while the arm moves.
+
+### To come, for 1.0
+- The tool's model in the 3D view and in MoveIt's collisions; tool steps in
+  teaching and in the Routes tab with the new channels.
+
 ## [0.3.3] — 2026-10-18
 
 The repo put in order before it is published. Nothing the operator sees

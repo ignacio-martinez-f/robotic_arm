@@ -6,3 +6,4 @@ string text               # the whole file, comments included: what the editor o
 bool valid                # it can be fitted
 string[] errors           # why not, each with where it is, in English
 float64 mass              # [kg] 0 when it cannot be read
+float64[] tcp_mm           # [mm] its working point, from the flange; empty when it cannot be read

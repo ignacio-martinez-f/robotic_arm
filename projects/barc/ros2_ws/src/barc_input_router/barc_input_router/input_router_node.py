@@ -113,8 +113,10 @@ PORT_BY_WORD = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WI
 # birth); logging them here as well would make every refusal two lines. The
 # answer still goes back to whoever asked, and a call that got no answer at all
 # is still logged here: that one the server cannot write.
+# tool_manager does the same for the tool: it logs the outcome of every
+# action it runs and every request it refuses.
 SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
-                                  "link_rescan"})
+                                  "link_rescan", "tool", "set_tool", "tool_edit"})
 
 # Why a motion is refused while its allow_* flag is down, by mode. Only the
 # words: which modes refuse is mode_manager's, read from the flags, and a mode
@@ -1584,9 +1586,7 @@ class InputRouter(Node):
             res = fut.result()
             if res is None:
                 self._log(EventLog.LEVEL_WARN, "tool: no answer")
-            elif not res.success:
-                self._log(EventLog.LEVEL_WARN, f"tool refused: {res.message}")
-            else:
+            elif res.success:
                 self._teach_call(TeachCommand.Request.OP_TOOL_STEP,
                                  action=res.action or req.action)
 

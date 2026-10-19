@@ -45,6 +45,10 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "barc_interfaces::srv::LoadRoute::Response::SharedPtr");
   qRegisterMetaType<barc_interfaces::msg::TeachState::ConstSharedPtr>(
     "barc_interfaces::msg::TeachState::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::ToolState::ConstSharedPtr>(
+    "barc_interfaces::msg::ToolState::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::ToolLibrary::ConstSharedPtr>(
+    "barc_interfaces::msg::ToolLibrary::ConstSharedPtr");
   qRegisterMetaType<barc_gui::PadState>("barc_gui::PadState");
   qRegisterMetaType<barc_gui::TeachPositions>("barc_gui::TeachPositions");
   qRegisterMetaType<barc_gui::PadInput>("barc_gui::PadInput");
@@ -230,6 +234,18 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     });
   // The teaching session. Latched: a window opened in the middle of one, or
   // after one was cut short, learns it at once.
+  // The tool and its library, latched like tool_manager publishes them, so
+  // the Tool tab is right as soon as it opens.
+  sub_tool_ = node_->create_subscription<barc_interfaces::msg::ToolState>(
+    "/tool_state", latched(),
+    [this](barc_interfaces::msg::ToolState::ConstSharedPtr msg) {emit toolChanged(msg);});
+  sub_tool_library_ = node_->create_subscription<barc_interfaces::msg::ToolLibrary>(
+    "/tool_library", latched(),
+    [this](barc_interfaces::msg::ToolLibrary::ConstSharedPtr msg) {
+      emit toolLibraryChanged(msg);
+    });
+  cli_edit_tool_ = node_->create_client<barc_interfaces::srv::EditTool>(
+    "/tool_manager/edit_tool");
   sub_teach_ = node_->create_subscription<barc_interfaces::msg::TeachState>(
     "/teach_state", latched(),
     [this](barc_interfaces::msg::TeachState::ConstSharedPtr msg) {
@@ -724,8 +740,54 @@ void Bridge::request(const QString & action, const QString & argument)
   queue_.emplace_back(action, argument);
 }
 
+qulonglong Bridge::validateTool(
+  const QString & name, const QString & previous, const QString & text)
+{
+  std::lock_guard<std::mutex> lock(validate_mutex_);
+  validate_pending_ = true;
+  validate_name_ = name;
+  validate_previous_ = previous;
+  validate_text_ = text;
+  return ++validate_ticket_;
+}
+
+void Bridge::drainValidation()
+{
+  auto req = std::make_shared<barc_interfaces::srv::EditTool::Request>();
+  qulonglong ticket = 0;
+  {
+    std::lock_guard<std::mutex> lock(validate_mutex_);
+    if (!validate_pending_) {
+      return;
+    }
+    validate_pending_ = false;
+    ticket = validate_ticket_;
+    req->op = barc_interfaces::srv::EditTool::Request::OP_VALIDATE;
+    req->name = validate_name_.toStdString();
+    req->previous = validate_previous_.toStdString();
+    req->text = validate_text_.toStdString();
+  }
+  if (!cli_edit_tool_->service_is_ready()) {
+    emit toolValidated(ticket, false,
+      QStringList{QStringLiteral("tool_manager is not running")});
+    return;
+  }
+  cli_edit_tool_->async_send_request(req,
+    [this, ticket](rclcpp::Client<barc_interfaces::srv::EditTool>::SharedFuture future) {
+      const auto res = future.get();
+      QStringList errors;
+      if (res) {
+        for (const auto & e : res->errors) {
+          errors << QString::fromStdString(e);
+        }
+      }
+      emit toolValidated(ticket, res && res->success, errors);
+    });
+}
+
 void Bridge::drainQueue()
 {
+  drainValidation();
   for (;;) {
     std::pair<QString, QString> pending_request;
     {

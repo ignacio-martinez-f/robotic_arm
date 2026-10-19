@@ -1,103 +1,142 @@
 # barc_tool_manager
 
-What tool is fitted, where its TCP is, and what it can be asked to do.
+The tool library, the tool fitted on the arm, and what that tool is doing.
 
 A tool is **not an accessory**. It sets the working point every route was taught
-against, and its mass and centre of mass feed the torque budget that decides how
-much the arm can carry. Changing tools changes both.
+against, and its mass counts against what the arm can carry. Changing tools
+changes both.
+
+**How to describe a tool** — the blocks of a sheet, every field, the ports, the
+examples — is written for whoever writes one, in
+[`projects/barc/config/tools/README.md`](../../../config/tools/README.md). This
+page is how the node behind it works.
 
 ## Interfaces
 
 ### Publishes
 | Topic | Type | Notes |
 |-------|------|-------|
-| `/tool_state` | `barc_interfaces/ToolState` | **Latched**, plus a 2 s heartbeat. |
-| `/ui/event_log` | `barc_interfaces/EventLog` | |
+| `/tool_state` | `barc_interfaces/ToolState` | **Latched**, on every change and every 2 s: the fitted tool, its mount, the payload left, each channel's value in its unit, the actions and what the tool key would do now. |
+| `/tool_library` | `barc_interfaces/ToolLibrary` | **Latched**, on every change of the library: each sheet with its text and its errors, the arm's ports, and the templates the editor offers. |
+| `/ui/event_log` | `barc_interfaces/EventLog` | Every action's outcome and every refusal, once. |
 | `/tf_static` `end_efector -> tcp` | `tf2_msgs/TFMessage` | **Latched.** Sent at startup and on every change of tool. See below. |
+
+### Subscribes
+| Topic | Why |
+|-------|-----|
+| `/system_state` | When the stop latches, each output does what its sheet's `on_estop` says. |
 
 ### Services
 | Service | Type | Purpose |
 |---------|------|---------|
-| `~/command` | `barc_interfaces/ToolCommand` | Run one of the fitted tool's actions. |
+| `~/command` | `barc_interfaces/ToolCommand` | Run an action of the fitted tool, or set one channel by hand. |
 | `~/set_tool` | `barc_interfaces/SetTool` | Fit a tool, or remove the one fitted. |
+| `~/edit_tool` | `barc_interfaces/EditTool` | Check a sheet (`OP_VALIDATE`, asked straight by the editor), save or delete one, or add the outputs as they are as an action of the fitted tool. |
+
+Everything that CHANGES something comes through the door (`input_router`):
+`tool`, `tool_set`, `set_tool`, `tool_save`, `tool_delete`,
+`tool_save_action`. The door refuses working the tool while a route runs or the
+stop is latched, and changing it while the arm moves.
 
 ## Parameters
 
 | Name | Default | Notes |
 |------|---------|-------|
-| `library_file` | set by the launch file | Where `tools.yaml` is. See below. |
+| `library_dir` | set by the launch file | The folder of sheets, `~/.local/share/barc/tools`. Empty: `$BARC_TOOL_LIBRARY`, then the data folder. |
+| `ports_file` | `""` | The arm's ports. Empty: `projects/barc/config/tool_ports.yaml` of the repo it was built from. |
+| `examples_dir` | `""` | What a new library starts with. Empty: `projects/barc/config/tools/`. |
 | `fitted_tool` | `""` | Fitted at startup; empty for a bare flange. |
 | `flange_frame` | `end_efector` | Where the tool bolts on. |
 | `tcp_frame` | `tcp` | The frame this node publishes. |
 | `use_sim_time` | `false` | The port's clock, set by `restart_clock_nodes.sh` on each connection. See *The clock and the TCP*. |
 
 `launch_barc.sh` starts this node with `fitted_tool:=ar4_gripper` unless
-you pass `--no-tool`, so on a normal start a bare flange is something
-you ask for rather than what you get. `restart_app.sh` runs the same command,
-but only for a `tool_manager` that was already up: before it kills anything it
-reads the tool on `/tool_state` (`read_tool` in `nodes_common.sh`) and puts
-back exactly that (`HAD_TOOL`, `TOOL`). Restarting the application layer
-therefore gives you the tool you had, not the tool the launcher would have
-fitted — if you had none, you still have none afterwards.
+you pass `--no-tool`, so on a normal start a bare flange is something you ask
+for rather than what you get. `restart_app.sh` and the clock restarts read the
+tool on `/tool_state` first and put back exactly that.
 
-## Where the library lives
+## The library is a folder of sheets
 
-`tools.yaml` is configuration of a particular arm, not code, so it sits beside
-the routes in the project's out-of-git data folder — the one
-`projects/barc/scripts/bootstrap.sh` creates next to the repo. `tool_manager.launch.py` fills
-`library_file` with `data_path("tools.yaml")`, which is the
-same answer `route_manager` gets for its routes and for the same reason: one
-derivation, in `barc_utils.paths`, so the two cannot drift apart.
+One YAML file per tool, `<name>.yaml`, in the data folder beside the routes:
+configuration of a particular arm, not code. A file per tool keeps each
+operator's comments and layout as they wrote them, and makes a tool something
+that can be copied and shared on its own.
 
-Run bare, the node falls back to `$BARC_TOOL_LIBRARY` and then to the data
-folder `barc_utils.paths` gives, the same answer every node gets
-(`_resolve_library`, through `barc_utils.paths.resolve()`).
+- **Checked, all of it.** Every sheet is read through `tool_schema` against the
+  arm's ports, and one with errors is in the library, marked, with its errors —
+  it cannot be fitted until it is fixed. A field a block does not know is an
+  error, not something ignored: sheets are written by copying blocks.
+- **Read again when it changes.** Every 2 s the folder's files and times are
+  compared; a sheet edited by hand is in the library a moment later. If it is
+  the fitted tool's and it still reads right, the tool is fitted again from it,
+  keeping what its channels hold.
+- **Made the first time.** With no folder, the old single `tools.yaml` beside it
+  (the format before the sheets) is turned into one sheet per tool and kept as
+  `tools.yaml.migrated`; an old tool keeps its actions as times, and its
+  outputs are for the operator to add. With nothing at all, the examples of
+  `projects/barc/config/tools/` are copied, with their README.
+- **Written whole or not at all**: a temporary file, then a rename.
 
-A **starter library is written on first run** if the file is not there, parent
-directories included, and the log says where it went:
+Saving an action from the outputs (`OP_SAVE_ACTION`) adds one line at the end of
+the sheet's `actions` block, before its `toggle`, so the sheet keeps its
+comments; a sheet whose `actions` block is not the last is written again whole,
+and the answer says the comments were lost.
 
-```
-wrote a starter tool library at /home/…/.local/share/barc/tools.yaml
-```
+## The ports
 
-Seeding it rather than starting empty means the node is usable on a machine
-where nobody has authored a tool yet, and the file that appears is an example of
-the format. If the write fails — a read-only path, most likely — the node runs
-on the built-in copy of that same starter library, so `ar4_gripper` is still
-fittable and the TCP still goes out. The failure is a log line rather than a
-stop, which is worth knowing: what it looks like from outside is a tool library
-nobody can edit, because there is no file to edit.
+`projects/barc/config/tool_ports.yaml` says what the wrist offers: the supplies
+a tool can take, the payload the arm can carry, and the ports by name —
+`output1`…`output5` (pairs of one PWM slice share a frequency) and
+`input1`…`input5` (`input3` and `input5` also measure). A sheet names only
+these; the pins behind them (GP6–GP15 of the RP2040 node) are the firmware's.
 
-## The library
+## Running an action
 
-```yaml
-tools:
-  ar4_gripper:
-    description: AR4 servo gripper, TD-8120MG
-    tcp_offset: [0.100, 0.0, 0.0]      # [m] from the flange
-    tcp_rotation_rpy: [0.0, 0.0, 0.0]  # [rad]
-    mass: 0.076                        # [kg]
-    com_offset: 0.015                  # [m] from the flange
-    actions:
-      open:  {duration: 0.6, description: servo to 55 deg}
-      close: {duration: 0.6, description: servo to 0 deg}
-  probe:
-    tcp_offset: [0.060, 0.0, 0.0]
-    mass: 0.030
-    actions: {}                        # read, not commanded
-```
+An action runs its parts in order:
 
-`mass` and `com_offset` are not decoration: the tool hangs at the end of the
-longest lever the arm has, so they are part of what the wrist has to hold. A
-tool declared lighter than it is makes every torque figure the system reports
-optimistic.
+1. **`set`** — the outputs to physical values, **all at once**. The time it
+   takes is its slowest servo's distance at its `speed`.
+2. **`until`** — the inputs are looked at every 50 ms until they all say so; if
+   `timeout` passes first, the action **fails**, and says what it waited for.
+3. **`wait`** — then that long.
 
-They must agree with the figures the arm was sized with, which live outside this
-package in the project's sizing study. If the two drift apart, the simulated arm
-and the sized arm stop being the same machine.
+With `wait_for_completion` the call answers when the action is over; without
+it, at once, and the action goes on in the background with the tool busy. A
+tool runs one action at a time.
 
-A tool with **no actions** is legitimate: a probe is read, not commanded, and
-its reading publishes on its own topic.
+With no action named, the tool's own: the other one of its `toggle` from the
+last it did (the first from rest), its only action if it has one, and a
+refusal otherwise. That is what the pad's tool key and an unnamed tool step
+ask for.
+
+**By hand** (`channel` set in the request): an output goes to that value,
+clamped to its range; an input is FORCED to it — only the simulated driver has
+inputs to force, and that is how an `until` is tried without the sensor.
+
+## The stop
+
+When `/system_state` says the stop has latched, each output of the fitted tool
+does what its sheet says: `hold` stays, `off` drops (no pulse, 0 %, inactive), a
+value goes there. A stop that drops what the tool holds can be worse than the
+movement it stopped, which is why it is per channel. The firmware will do the
+same on its own, without waiting for this node.
+
+## The driver is separate from the sheet
+
+This node knows what a tool IS and runs what it is asked in **physical** values.
+Turning them into pulses on pins is a driver's job:
+
+- **simulated** (today): the outputs are what they were set to, the inputs read
+  what is forced by hand, and `ToolState.simulated` says so — the Tool tab
+  shows it;
+- **the firmware's** (to come): the same calls, `_set_outputs` sending the RAW
+  values of all the outputs of a `set` in one command (BARC → micro-ROS →
+  ESP32-P4 → CAN → RP2040), and the inputs read from the board's periodic
+  frame. At mount, each port's mode, frequency, raw limits and stop value go
+  down first; the RP2040 clamps to them and goes to the stop values on CAN
+  silence.
+
+The library, the menu and the routes do not change between the two.
 
 ## The TCP is a static transform, sent again when the tool changes
 
@@ -134,8 +173,8 @@ and nothing downstream has to special-case a bare arm.
 This node runs on the port's clock: it is one of the two nodes `link_manager`
 restarts after connecting (`restart_clock_nodes.sh`), simulated time for SIM
 and wall time otherwise. What reads that clock here is the simulated driver
-— a `command` with `wait_for_completion` sleeps the action's `duration` on it
-— and the stamps of `/tool_state` and `/ui/event_log`.
+— the time a `set` takes and an action's `wait` are slept on it — and the
+stamps of `/tool_state` and `/ui/event_log`.
 
 **The TCP does not.** A dynamic transform would have to share a timeline with
 `robot_state_publisher`, because a lookup of `base_link -> tcp` composes those
@@ -170,36 +209,28 @@ ros2 run tf2_ros tf2_echo base_link tcp
 calls it between motion segments, because the arm has to be still to close a
 gripper on something.
 
-**It does not read sensors.** Those publish on their own topics in the usual ROS
-way and whoever needs them subscribes. Funnelling telemetry through here would
-turn a device manager into a data logger.
+**It does not process streams.** A camera or any sensor with a ROS driver of its
+own is named in the sheet (`streams`) so the menu can show it belongs to the
+tool; what it publishes goes to whoever subscribes, not through here.
 
 **It does not validate actions stored in routes.** A route can hold `close` for
-a tool that is not fitted yet; the refusal happens when the action runs, which is
-when the answer is actually true.
-
-## Declaration is separate from driving
-
-This node knows what a tool **is** and what it **claims** to do. Actually doing
-it belongs to a driver: simulated here, the microcontroller on the real arm.
-
-That separation is what lets the library, the routes and the TCP be finished now
-and the firmware arrive later without any of it changing. The simulated driver
-is the `duration` in the library: `wait_for_completion` waits that long and
-reports success. The real one waits for the tool to say it is done.
+a tool that is not fitted yet; the refusal happens when the action runs, which
+is when the answer is actually true.
 
 ## If you are extending this
 
-**To add a tool**: add an entry to the YAML. No code changes — the actions a
-tool declares are its own vocabulary, and nothing upstream interprets them.
+**To add a tool**: write its sheet, or duplicate one in the Tool tab. No code.
 
-**To add an action to a tool**: add it under `actions`. A request for an action
-the fitted tool does not declare fails with the list of the ones it does, rather
-than doing nothing silently.
+**To add an action**: a line in the sheet's `actions`, or move the controls and
+*Save as action…*.
 
-**To write a real driver**: replace the sleep in `_srv_command` with the call to
-the hardware, and report what actually happened instead of assuming success.
-Everything above that line stays as it is.
+**To add a kind of signal**: its fields and checks in `tool_schema.py`
+(`FIELDS`, `_check_channels`, the README of the sheets), what it means for the
+simulated driver here, and the firmware's side.
+
+**To drive real hardware**: replace `_set_outputs` and where the inputs are
+read with the firmware's calls, and report what actually happened instead of
+assuming success. Everything above them stays as it is.
 
 **To use the TCP from another node**: look up `flange_frame -> tcp_frame` in TF.
 Do not read `tcp_offset` from `/tool_state` and apply it yourself; TF already

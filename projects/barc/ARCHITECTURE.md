@@ -395,17 +395,16 @@ grep -rn '"/route_catalogue"\|"/playback_state"\|"/tool_state"\|"/controller_bin
 returns seven lines: one `create_publisher` per topic, `link_manager`'s
 subscription to `/tool_state`, and `barc_gui`'s two in `bridge.cpp`.
 
-The Tool tab of `barc_gui` is a placeholder — `window.cpp` adds an `EmptyTab`
-(`tabs.cpp`) showing its title over one grey line saying the space is reserved
-so nothing else moves when the panel arrives (the `tab_pending` key in
-`texts.cpp`); the Routes tab keeps one of its own for Teach. Empty tabs are
-cheaper than moving tabs: one that arrives late shifts every other one out
-from under an operator who had already learnt where they were. The producing
-side is complete: `tool_manager` serves its services, so that panel is a
-display job and not a system job. Reading them from the command line works:
+The Tool tab of `barc_gui` (`tool_tab.cpp`) paints `/tool_state` and
+`/tool_library`, both latched, and asks through the door for every change; its
+sheet editor asks `tool_manager`'s `edit_tool` to CHECK a sheet straight, since
+checking changes nothing. Its place in the bar was reserved before it existed:
+a tab that arrives late shifts every other one out from under an operator who
+had already learnt where they were. Reading both from the command line works:
 
 ```sh
 ros2 topic echo /tool_state --once
+ros2 topic echo /tool_library --once
 ros2 topic echo /route_catalogue --once
 ```
 

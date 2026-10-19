@@ -1132,6 +1132,7 @@ ENTRIES = [
     _e("unknown operation", "operacion desconocida"),
     _e("the sheet of '{}' has {} error(s)", "la ficha de '{}' tiene {} error(es)"),
     _e("the sheet has errors", "la ficha tiene errores"),
+    _e("{} -- {}", "{} -- {}"),
     _e("the sheet is right", "la ficha esta bien"),
     _e("cannot write the sheet: {}", "no se puede escribir la ficha: {}"),
     _e("'{}' saved as '{}'", "'{}' guardada como '{}'"),

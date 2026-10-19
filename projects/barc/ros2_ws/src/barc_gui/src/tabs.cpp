@@ -1461,25 +1461,4 @@ void MotionTab::retranslate()
   div10_->setToolTip(T("mov_step_help"));
 }
 
-// ----------------------------------------------------------------- EmptyTab
-EmptyTab::EmptyTab(const char * title_key)
-: title_key_(title_key)
-{
-  auto * col = new QVBoxLayout(this);
-  text_ = new QLabel();
-  text_->setAlignment(Qt::AlignCenter);
-  text_->setWordWrap(true);
-  text_->setStyleSheet(QStringLiteral("color: #888;"));
-  col->addStretch(1);
-  col->addWidget(text_);
-  col->addStretch(2);
-  retranslate();
-}
-
-void EmptyTab::retranslate()
-{
-  text_->setText(QStringLiteral("%1\n\n%2")
-    .arg(T(title_key_), T("tab_pending")));
-}
-
 }  // namespace barc_gui

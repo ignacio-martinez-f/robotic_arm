@@ -36,6 +36,7 @@
 #include "barc_gui/pad_map.hpp"
 #include "barc_gui/teach.hpp"
 #include "barc_gui/routes_tab.hpp"
+#include "barc_gui/tool_tab.hpp"
 #include "barc_gui/status_panels.hpp"
 #include "barc_gui/tabs.hpp"
 #include "barc_gui/view.hpp"
@@ -342,6 +343,7 @@ private:
   QTabWidget * ribbon_ {nullptr};
   MotionTab * motion_ {nullptr};
   RoutesTab * routes_ {nullptr};
+  ToolTab * tool_ {nullptr};
   ModePanel * mode_ {nullptr};
   AlarmsPanel * alarms_ {nullptr};
   AlarmDialog * dialog_ {nullptr};
