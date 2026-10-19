@@ -1670,6 +1670,9 @@ const std::map<std::string, Entry> & table()
     {"tool_library_empty",
       {QStringLiteral("La biblioteca no tiene fichas: agrega una en su carpeta."),
        QStringLiteral("The library has no sheets: add one in its folder.")}},
+    {"tool_real_pending",
+      {QStringLiteral("Fuera del simulador: el firmware todavía no recibe los comandos de la herramienta; la posición mostrada se calcula con la velocidad de la ficha. Las entradas no se pueden forzar."),
+       QStringLiteral("Outside the simulator: the firmware does not take the tool's commands yet; the position shown is worked out from the sheet's speed. Inputs cannot be forced.")}},
   };
   return TEXTS;
 }

@@ -259,11 +259,16 @@ actions:
 ## In the Tool tab
 
 - Each output is a control in its physical unit: a slider and a number for
-  servos and PWM, a switch for digital ones. Moving one by hand is allowed at
-  rest, jogging and teaching, never while a route runs.
-- Each input shows its value with its meaning. With the simulator there is no
+  servos and PWM, a switch for digital ones. The slider and the number only
+  prepare a value; **Go** sends it. Moving one by hand is allowed at rest,
+  jogging and teaching, never while a route runs.
+- Where a servo is, is worked out from its `speed`: it is trusted to go where
+  it is sent, as fast as its sheet says. So the reading moves step by step,
+  and says where it is going while it travels. A wrong `speed` makes the
+  screen and the arm disagree: measure it.
+- Each input shows its value with its meaning. In the simulator there is no
   real sensor: the tab lets you force an input by hand, to try an action's
-  `until`.
+  `until`. On the real arm inputs are read, never forced.
 - Each action is a button. **Save as action…** takes the outputs as they are
   now and adds them to the sheet as a new action: positions are made by
   moving the sliders, not by typing.

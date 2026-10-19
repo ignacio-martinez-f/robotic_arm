@@ -77,8 +77,8 @@ from barc_utils.heartbeat import Heartbeat
 from barc_utils.paths import repo_root, resolve
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import rpy_to_quat
-from barc_interfaces.msg import (EventLog, SystemState, ToolChannel, ToolEntry,
-                                 ToolLibrary, ToolState)
+from barc_interfaces.msg import (EventLog, LinkState, SystemState, ToolChannel,
+                                 ToolEntry, ToolLibrary, ToolState)
 from barc_interfaces.srv import EditTool, SetTool, ToolCommand
 
 from barc_tool_manager import tool_schema as schema
@@ -96,6 +96,34 @@ FALLBACK_LEGACY = {
 # How long a set takes when nothing says, and how often an `until` looks.
 DEFAULT_MOVE = 0.1
 POLL = 0.05
+# How often /tool_state goes out while an output is on its way [s].
+MOVING_PERIOD = 0.05
+
+
+class _Motion:
+    """An output on its way: from where it was to where it was sent.
+
+    A servo is sent a position and gets there by itself, at its own speed: the
+    pulse IS the target. Nothing reads where it is on the way, so where it is
+    is worked out: from where it started, at the sheet's `speed`. That is what
+    the menu shows, the real driver included -- the servo is trusted to go
+    where it is sent, as fast as its sheet says.
+    """
+
+    def __init__(self, start, target, duration):
+        self.start, self.target, self.duration = start, target, duration
+        self.t0 = time.monotonic()
+
+    def value(self):
+        if self.duration <= 0.0:
+            return self.target
+        f = (time.monotonic() - self.t0) / self.duration
+        if f >= 1.0:
+            return self.target
+        return self.start + (self.target - self.start) * max(0.0, f)
+
+    def moving(self):
+        return self.duration > 0.0 and time.monotonic() - self.t0 < self.duration
 
 
 class ToolManager(Node):
@@ -135,7 +163,10 @@ class ToolManager(Node):
         self._dir_stamp = None
         self._fitted = None            # name, or None
         self._spec = None              # the fitted sheet, as read when fitted
-        # The simulated driver: outputs as set (physical; None = never set,
+        # Whether the port open is the simulator's: only there can an input be
+        # forced by hand. Nothing is known before /link_state, so not.
+        self._sim = False
+        # The simulated driver: outputs as set (a _Motion; None = never set,
         # or switched off), inputs as forced (physical, digital 0/1).
         self._out = {}
         self._in = {}
@@ -170,6 +201,9 @@ class ToolManager(Node):
         # driver does it here.
         self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
+        # The port: forcing an input is the simulator's, never the real arm's.
+        self.create_subscription(LinkState, "/link_state", self._on_link, LATCHED,
+                                 callback_group=cb)
 
         self._load_ports()
         self._prepare_library()
@@ -183,6 +217,9 @@ class ToolManager(Node):
             self._publish_tcp()
             self._publish_state()
         self.create_timer(2.0, self._tick, callback_group=cb)
+        # While an output is on its way, its position goes out as it changes.
+        self._was_moving = False
+        self.create_timer(MOVING_PERIOD, self._animate, callback_group=cb)
 
         self._log(EventLog.LEVEL_INFO,
                   f"tool_manager ready; library {self._lib_dir}: {len(self._sheets)} "
@@ -398,25 +435,47 @@ class ToolManager(Node):
         lo, hi = ch["range"]
         return min(max(float(value), lo), hi)
 
+    def _out_now(self, name):
+        """Where an output is now, in its unit; None if never set or off."""
+        motion = self._out.get(name)
+        return None if motion is None else motion.value()
+
+    def _out_target(self, name):
+        motion = self._out.get(name)
+        return None if motion is None else motion.target
+
+    def _travel(self, name, value):
+        """How long an output takes from where it is to `value`."""
+        ch = self._outputs()[name]
+        now = self._out_now(name)
+        speed = ch.get("speed")
+        if ch.get("signal") == "servo" and speed and now is not None:
+            return abs(value - now) / float(speed)
+        return 0.0
+
     def _move_time(self, targets):
         """How long setting `targets` takes: its slowest servo at its speed."""
-        t = DEFAULT_MOVE
-        for name, value in targets.items():
-            ch = self._outputs()[name]
-            now = self._out.get(name)
-            speed = ch.get("speed")
-            if ch.get("signal") == "servo" and speed and now is not None:
-                t = max(t, abs(value - now) / float(speed))
-        return t
+        return max([DEFAULT_MOVE] + [self._travel(n, v) for n, v in targets.items()])
 
     def _set_outputs(self, targets):
-        """The driver: put the outputs at these physical values, all at once.
+        """The driver: send the outputs to these physical values, all at once.
 
-        Simulated: they are what they were set to. The firmware's will send the
-        raw values of all of them in ONE command, so two servos start together.
+        Each goes from where it is at its speed (_Motion). The firmware's will
+        send the raw values of all of them in ONE command, so two servos start
+        together.
         """
         with self._lock:
-            self._out.update(targets)
+            for name, value in targets.items():
+                now = self._out_now(name)
+                self._out[name] = _Motion(value if now is None else now, value,
+                                          self._travel(name, value))
+
+    def _animate(self):
+        """/tool_state while an output moves, and once more when it stops."""
+        moving = any(m is not None and m.moving() for m in list(self._out.values()))
+        if moving or self._was_moving:
+            self._publish_state()
+        self._was_moving = moving
 
     def _condition(self, name, cond):
         ch = self._inputs()[name]
@@ -558,10 +617,15 @@ class ToolManager(Node):
             if req.wait_for_completion:
                 self._sleep(took)
             res.success = True
-            res.message = f"{name} set to {self._show(ch, value)}"
+            res.message = f"{name} sent to {self._show(ch, value)}"
             return res
         if name in self._inputs():
-            # Only the simulated driver has inputs to force: a real one reads.
+            # Forcing is the simulator's: on the real arm an input is read.
+            if not self._sim:
+                res.success = False
+                res.message = ("an input is forced only in the simulator: on the real "
+                               "arm it is read")
+                return res
             ch = self._inputs()[name]
             with self._lock:
                 self._in[name] = self._clamp(ch, req.value)
@@ -690,7 +754,7 @@ class ToolManager(Node):
             return res
         values = {}
         for ch_name, ch in self._outputs().items():
-            v = self._out.get(ch_name)
+            v = self._out_target(ch_name)
             if v is None:
                 continue
             values[ch_name] = bool(v) if ch.get("signal") == "digital" else round(v, 3)
@@ -722,6 +786,18 @@ class ToolManager(Node):
     # ------------------------------------------------------------------
     # The stop
     # ------------------------------------------------------------------
+    def _on_link(self, msg):
+        sim = msg.port == LinkState.SIM
+        if sim == self._sim:
+            return
+        with self._lock:
+            self._sim = sim
+            # What was forced belonged to the simulator.
+            self._forced = set()
+            self._in = {}
+            self._default_inputs()
+        self._publish_state()
+
     def _on_state(self, msg):
         latched = bool(msg.estop_latched)
         if latched and not self._estop and self._fitted:
@@ -760,7 +836,14 @@ class ToolManager(Node):
             c.topic, c.type = str(ch.get("topic", "")), str(ch.get("type", ""))
             return c
         c.port, c.signal = str(ch.get("port", "")), str(ch.get("signal", ""))
-        value = (self._out if direction == ToolChannel.OUTPUT else self._in).get(name)
+        if direction == ToolChannel.OUTPUT:
+            value = self._out_now(name)
+            target = self._out_target(name)
+            motion = self._out.get(name)
+            c.moving = motion is not None and motion.moving()
+        else:
+            value = self._in.get(name)
+            target = value
         c.known = value is not None
         if ch.get("signal") == "digital":
             c.when_active = str(ch.get("when_active", ""))
@@ -768,19 +851,21 @@ class ToolManager(Node):
             c.range_min, c.range_max = 0.0, 1.0
             if value is not None:
                 c.value = c.raw = 1.0 if value else 0.0
+                c.target = 1.0 if target else 0.0
         else:
             c.unit = str(ch.get("unit", ""))
             c.range_min, c.range_max = (float(v) for v in ch["range"])
             if value is not None:
                 c.value = float(value)
                 c.raw = self._cal(ch).to_raw(value)
+                c.target = float(target)
         c.forced = name in self._forced
         return c
 
     def _state_msg(self):
         m = ToolState()
         m.header.stamp = self.get_clock().now().to_msg()
-        m.simulated = True
+        m.simulated = self._sim
         with self._lock:
             m.busy = self._busy
             if not self._fitted:

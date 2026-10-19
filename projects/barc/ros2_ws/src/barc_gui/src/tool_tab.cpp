@@ -277,7 +277,7 @@ void ToolTab::paintFitted()
     status_->setText(T("tool_status_fail").arg(QString::fromStdString(t.last_action),
       bridge_->text(QString::fromStdString(t.last_action_message))));
   }
-  simulated_->setText(t.simulated ? T("tool_simulated") : QString());
+  simulated_->setText(t.simulated ? T("tool_simulated") : T("tool_real_pending"));
 }
 
 QString ToolTab::channelText(const Channel & c) const
@@ -295,6 +295,10 @@ QString ToolTab::channelText(const Channel & c) const
     const auto & label = on ? c.when_active : c.when_inactive;
     text = label.empty() ? (on ? T("tool_active") : T("tool_inactive")) :
       QString::fromStdString(label);
+  } else if (c.moving) {
+    // On its way: where it is, and where it was sent.
+    text = QStringLiteral("%1 → %2 %3").arg(num(c.value, 1), num(c.target, 1),
+        QString::fromStdString(c.unit));
   } else {
     text = QStringLiteral("%1 %2").arg(num(c.value, 2), QString::fromStdString(c.unit));
   }
@@ -310,7 +314,8 @@ void ToolTab::buildChannels()
   // painting values never recreates a widget under the operator's hand.
   QString key;
   if (tool_ && !tool_->name.empty()) {
-    key = QString::fromStdString(tool_->name);
+    key = QString::fromStdString(tool_->name) +
+      (tool_->simulated ? QStringLiteral("|sim") : QStringLiteral("|real"));
     for (const auto & c : tool_->channels) {
       key += QStringLiteral("|%1:%2:%3:%4:%5").arg(QString::fromStdString(c.name))
         .arg(c.direction).arg(QString::fromStdString(c.signal))
@@ -367,8 +372,20 @@ void ToolTab::buildChannels()
           r.apply->setToolTip(wrapped(c.direction == Channel::OUTPUT ?
             T("tool_apply_help") : T("tool_force_help")));
           auto * spin = r.number;
-          connect(r.apply, &QPushButton::clicked, this,
-            [this, name, spin]() {setChannel(name, spin->value());});
+          const std::size_t index = rows_.size();
+          connect(r.apply, &QPushButton::clicked, this, [this, name, spin, index]() {
+              if (index < rows_.size()) {
+                rows_[index].pending = false;
+              }
+              setChannel(name, spin->value());
+            });
+          // Typing a number prepares it; Go sends it.
+          connect(spin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+            [this, index]() {
+              if (index < rows_.size()) {
+                rows_[index].pending = true;
+              }
+            });
           if (c.direction == Channel::OUTPUT) {
             r.slider = new QSlider(Qt::Horizontal);
             r.slider->setRange(static_cast<int>(std::lround(c.range_min * r.scale)),
@@ -376,14 +393,16 @@ void ToolTab::buildChannels()
             r.slider->setMinimumWidth(120);
             auto * slider = r.slider;
             const double scale = r.scale;
-            // The slider writes the number while it moves and sends when it
-            // is let go: one order per gesture, not one per pixel.
-            connect(slider, &QSlider::valueChanged, this, [spin, scale](int v) {
+            // The slider writes the number, and that is all: like a number
+            // typed, it is sent with Go. A servo is not dragged around by
+            // the mouse on its way to where the operator is aiming.
+            connect(slider, &QSlider::valueChanged, this, [this, spin, scale, index](int v) {
                 QSignalBlocker b(spin);
                 spin->setValue(v / scale);
+                if (index < rows_.size()) {
+                  rows_[index].pending = true;
+                }
               });
-            connect(slider, &QSlider::sliderReleased, this,
-              [this, name, slider, scale]() {setChannel(name, slider->value() / scale);});
             connect(spin, &QDoubleSpinBox::editingFinished, this, [slider, spin, scale]() {
                 QSignalBlocker b(slider);
                 slider->setValue(static_cast<int>(std::lround(spin->value() * scale)));
@@ -488,7 +507,11 @@ void ToolTab::paintChannels()
     if (!c->known) {
       continue;
     }
-    // Follow the system, except while the operator has hold of the control.
+    // Follow the real position, except while the operator has a value of
+    // their own on the controls that Go has not sent yet.
+    if (r.pending) {
+      continue;
+    }
     if (r.slider != nullptr && !r.slider->isSliderDown()) {
       QSignalBlocker b(r.slider);
       r.slider->setValue(static_cast<int>(std::lround(c->value * r.scale)));

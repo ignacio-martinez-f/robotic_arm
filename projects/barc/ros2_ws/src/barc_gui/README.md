@@ -1151,12 +1151,15 @@ From the top: the library, the tool fitted, and what it has and does.
   payload left; the last action and, if it failed, why; whether the driver is
   simulated.
 - **Outputs**: each one a control in its PHYSICAL unit. A servo or a PWM is a
-  slider and a number — the slider writes the number while it moves and sends
-  one order when it is let go, **Go** sends the number —, a digital one a
-  switch. Painting a new value never takes a control from under the hand that
-  holds it.
-- **Inputs**: each one its reading and what it means ("pieza tomada"). With the
-  simulated driver each can be FORCED by hand, to try an action's `until`.
+  slider and a number that PREPARE a value, and **Go** sends it: nothing moves
+  until Go, whether the value was dragged or typed. The reading beside them is
+  where the output is, worked out from its speed, and while it travels it says
+  where it is going (`12.3 → 40.0 mm`); the controls follow it, except while a
+  value of the operator's waits for Go. A digital output is a switch.
+- **Inputs**: each one its reading and what it means ("pieza tomada"). Only
+  with the simulator's port open, each can be FORCED by hand, to try an
+  action's `until`; on the real arm an input is read, and the control is not
+  there.
 - **Actions**: one button per action of the sheet, what the pad's tool key
   would do now, and **Save as action…**, which names the outputs as they are
   and adds them to the sheet: positions are made by moving the controls.

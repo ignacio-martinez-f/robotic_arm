@@ -94,6 +94,9 @@ private:
     QCheckBox * toggle {nullptr};
     QPushButton * apply {nullptr};
     double scale {10.0};       // slider steps per unit
+    /// The operator has prepared a value that Go has not sent yet: the
+    /// controls stop following the real position until it is sent.
+    bool pending {false};
   };
 
   void onTool(State::ConstSharedPtr tool);

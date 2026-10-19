@@ -109,9 +109,19 @@ last it did (the first from rest), its only action if it has one, and a
 refusal otherwise. That is what the pad's tool key and an unnamed tool step
 ask for.
 
-**By hand** (`channel` set in the request): an output goes to that value,
-clamped to its range; an input is FORCED to it — only the simulated driver has
-inputs to force, and that is how an `until` is tried without the sensor.
+**By hand** (`channel` set in the request): an output is sent to that value,
+clamped to its range; an input is FORCED to it — only while the simulator's
+port is open (`/link_state`), and that is how an `until` is tried without the
+sensor. On any other port forcing is refused, and what was forced is
+forgotten when the port changes.
+
+**Where an output is.** A servo is sent a position and gets there by itself:
+the pulse IS the target, and nothing reads where it is on the way. So where it
+is, is worked out (`_Motion`): from where it was, toward where it was sent, at
+the sheet's `speed`. `ToolChannel` carries both `value` (now) and `target`,
+and `moving`; while anything moves `/tool_state` goes out every 50 ms, so the
+menu shows it travel. The real driver will do the same: the servo is trusted
+to go where it is sent, as fast as its sheet says.
 
 ## The stop
 
