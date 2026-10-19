@@ -36,6 +36,22 @@ why not.
 
 ## After 1.0: planned
 
+- **Complex tools with a node of their own.** A tool whose logic is its own
+  (a camera that finds parts, a screwdriver that controls torque, a tool
+  changer) runs in its own ROS 2 node, and BARC talks to it through a fixed
+  contract instead of driving pins: its actions asked as a ROS 2 action
+  (name and parameters; feedback while it works; a result with success, a
+  message and named values such as `torque: 1.2`), and its state on a latched
+  topic. Its sheet says `driver: external` and which node; the Tool tab is
+  built the same way, and tool_manager forwards the actions instead of
+  running set/until. Results can be read by a routine.
+- **Decisions in the routines.** The logic that coordinates arm and tool
+  lives in the routine, not in the tool's sheet: a step that reads the
+  result of a tool action (simple or external) and branches (`if`), repeats
+  with a bound (`while` with a mandatory timeout or count), and combines
+  conditions (`and`, `or`, `not`). Tool actions stay gestures: set, until,
+  wait. See "Good use" in projects/barc/config/tools/README.md.
+
 - **Closed loop in the firmware**: a PID per joint with the encoders, keeping
   the open-loop mode with braking by acceleration working.
 - **Teaching**: CIRC points, and a button to try the draft before saving it.

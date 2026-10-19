@@ -1221,6 +1221,12 @@ ENTRIES = [
        "{}: '{}' no es una de las entradas de la herramienta"),
     _e("{}: {}: true or false for a digital input, or '< 40', '> 12.5' for a measure",
        "{}: {}: true o false para una entrada digital, o '< 40', '> 12.5' para una medida"),
+    _e("{}: must give values and their texts, e.g. 40: max limit",
+       "{}: debe dar valores y sus textos, p. ej. 40: limite maximo"),
+    _e("{}: '{}' is not a value of the channel", "{}: '{}' no es un valor del canal"),
+    _e("{}: {} is outside the channel's range {} to {}",
+       "{}: {} esta fuera del rango del canal, {} a {}"),
+    _e("{}: the text at {} must be a text", "{}: el texto en {} debe ser un texto"),
     _e("{}: must name two of the tool's actions, e.g. [close, open]",
        "{}: debe nombrar dos acciones de la herramienta, p. ej. [close, open]"),
 

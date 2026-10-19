@@ -57,22 +57,26 @@ RAW_RANGE = {"pwm": (0.0, 100.0), "pwm_in": (0.0, 100.0), "frequency": FREQ_HZ,
 FIELDS = {
     "info": {"description", "supply_v"},
     "mount": {"tcp_mm", "rpy_deg", "mass_kg", "com_mm", "mesh"},
-    ("output", "servo"): {"port", "signal", "pulse_us", "unit", "calibration", "range",
+    ("output", "servo"): {"port", "signal", "pulse_us", "unit", "calibration", "range", "if",
                           "speed", "on_estop", "description"},
-    ("output", "pwm"): {"port", "signal", "freq_hz", "unit", "calibration", "range",
+    ("output", "pwm"): {"port", "signal", "freq_hz", "unit", "calibration", "range", "if",
                         "on_estop", "description"},
     ("output", "digital"): {"port", "signal", "when_active", "when_inactive", "on_estop",
                             "description"},
     ("input", "digital"): {"port", "signal", "pull", "active", "when_active",
                            "when_inactive", "description"},
-    ("input", "pwm_in"): {"port", "signal", "unit", "calibration", "range", "description"},
-    ("input", "frequency"): {"port", "signal", "unit", "calibration", "range",
+    ("input", "pwm_in"): {"port", "signal", "unit", "calibration", "range", "if", "description"},
+    ("input", "frequency"): {"port", "signal", "unit", "calibration", "range", "if",
                              "description"},
     "stream": {"topic", "type", "description"},
     "action": {"set", "wait", "until", "timeout", "description"},
 }
 
 DEFAULT_TIMEOUT = 2.0
+# How near a value has to be to one of its `if` values to be said to be there,
+# as a share of the channel's range: a servo trusted to arrive, or a reading
+# that wobbles, is "at 40" a hair either side of it.
+IF_TOLERANCE = 0.005
 CONDITION = re.compile(r"^\s*(<=|>=|<|>|==)\s*(-?\d+(\.\d+)?)\s*$")
 
 
@@ -324,6 +328,35 @@ def estop_value(v, signal):
     return v
 
 
+def _check_if(c, where, ch, rng):
+    """`if`: values of the channel, each with the text the menu says there."""
+    if "if" not in ch:
+        return
+    marks = ch["if"]
+    if not isinstance(marks, dict) or not marks:
+        c.err(f"{where}.if", "must give values and their texts, e.g. 40: max limit")
+        return
+    for value, text in marks.items():
+        if not _num(value):
+            c.err(f"{where}.if", f"'{value}' is not a value of the channel")
+        elif rng is not None and not rng[0] <= value <= rng[1]:
+            c.err(f"{where}.if", f"{_fmt(value)} is outside the channel's range "
+                                 f"{_fmt(rng[0])} to {_fmt(rng[1])}")
+        if not isinstance(text, str):
+            c.err(f"{where}.if", f"the text at {value} must be a text")
+
+
+def if_text(ch, value):
+    """The `if` text of a channel at this value, or empty."""
+    marks = ch.get("if") or {}
+    rng = ch.get("range") or [0.0, 1.0]
+    tol = max(1e-9, IF_TOLERANCE * abs(float(rng[1]) - float(rng[0])))
+    for at, text in marks.items():
+        if _num(at) and abs(float(value) - float(at)) <= tol:
+            return str(text)
+    return ""
+
+
 def _check_digital_labels(c, where, ch):
     for key in ("when_active", "when_inactive"):
         if key in ch and not isinstance(ch[key], str):
@@ -400,6 +433,8 @@ def _check_channels(c, block_name, kind, block, ports, used):
             if not ok:
                 c.err(f"{where}.on_estop", "must be hold, off or a value inside the "
                                            "channel's range")
+        if signal != "digital":
+            _check_if(c, where, ch, rng)
         hz = None
         if signal == "servo":
             hz = SERVO_HZ

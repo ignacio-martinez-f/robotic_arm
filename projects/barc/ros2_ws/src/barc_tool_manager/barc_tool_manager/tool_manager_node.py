@@ -859,6 +859,10 @@ class ToolManager(Node):
                 c.value = float(value)
                 c.raw = self._cal(ch).to_raw(value)
                 c.target = float(target)
+                # What the sheet says at these values (`if`), where it is
+                # and where it was sent.
+                c.value_says = schema.if_text(ch, value)
+                c.target_says = schema.if_text(ch, target)
         c.forced = name in self._forced
         return c
 

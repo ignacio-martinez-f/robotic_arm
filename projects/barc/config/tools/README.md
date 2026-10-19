@@ -152,6 +152,18 @@ outputs:
     on_estop: off
 ```
 
+- `if` (optional, any channel but a digital one) gives the menu a text at
+  some values: where the channel is, or where it was sent, reads
+  `40.00 mm — límite máximo`. It only SAYS; it moves nothing and decides
+  nothing.
+
+  ```yaml
+      if:
+        0: cerrada
+        40: límite máximo
+  ```
+
+  A value counts as reached within half a percent of the range either side.
 - `pulse_us` is a hard limit: whatever the calibration or a mistake asks, the
   servo is never driven past it. Find the real ends of a servo before writing
   its calibration (the `servo_rango` sketch does it), and keep `pulse_us`
@@ -255,6 +267,43 @@ actions:
   abrir:  {set: {dedo_izq: 20, dedo_der: 20}}
   cerrar: {set: {dedo_izq: 0, dedo_der: 0}}
 ```
+
+## Good use: what goes in a tool, what goes in a routine
+
+A sheet can describe a lot; that it can does not mean it should. The arm and
+the tool work together, and the place where they are coordinated is the
+**routine**, not the tool.
+
+**A tool action is a gesture**: open, close, take, release, light up. It is
+short, it ends by itself, and it does one thing: it sends outputs (`set`),
+waits for a sensor (`until`, always with a `timeout`) and gives time
+(`wait`). It does not loop and it does not branch. If an action needs to
+decide between two courses, the decision belongs to the routine that called
+it: "close; if no part was felt, open and try again" is a routine reading the
+result of `tomar`, not a smarter `tomar`.
+
+**A routine decides.** It moves the arm, calls the tool's actions as steps
+and reads whether they worked; that is where retries, alarms and the order of
+things live, in sight of the whole process.
+
+**A tool that needs its own logic is not a simple tool.** A camera that finds
+parts, a screwdriver that controls its torque, a tool changer: their logic
+runs in their OWN node, and BARC talks to them through a protocol (planned:
+see `projects/barc/ROADMAP.md`) — it asks their actions and reads their
+results, as it does with a simple tool's. Do not rebuild that logic out of
+`set` and `until` in a sheet.
+
+**Every tool action is open to the rest of ROS 2**: `/tool_manager/command`
+runs it, `/tool_state` says how it went. A program of your own can use the
+tool without the menu.
+
+In short:
+
+| | Simple tool (a sheet) | Routine | Complex tool (own node) |
+|---|---|---|---|
+| What it holds | gestures: set, until, wait | the process: arm moves, tool steps, decisions | its own logic |
+| Branches, loops | no | yes | its own business |
+| Who runs it | tool_manager | motion_controller | its node |
 
 ## In the Tool tab
 

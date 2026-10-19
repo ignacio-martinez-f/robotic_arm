@@ -301,6 +301,10 @@ QString ToolTab::channelText(const Channel & c) const
   } else {
     text = QStringLiteral("%1 %2").arg(num(c.value, 2), QString::fromStdString(c.unit));
   }
+  // What the sheet says there (`if`), once it is there.
+  if (!c.moving && !c.value_says.empty()) {
+    text += QStringLiteral(" — ") + QString::fromStdString(c.value_says);
+  }
   if (c.forced) {
     text += QStringLiteral(" ") + T("tool_forced");
   }
@@ -318,7 +322,11 @@ QString ToolTab::targetText(const Channel & c) const
     return label.empty() ? (on ? T("tool_active") : T("tool_inactive")) :
            QString::fromStdString(label);
   }
-  return QStringLiteral("%1 %2").arg(num(c.target, 2), QString::fromStdString(c.unit));
+  QString text = QStringLiteral("%1 %2").arg(num(c.target, 2), QString::fromStdString(c.unit));
+  if (!c.target_says.empty()) {
+    text += QStringLiteral(" — ") + QString::fromStdString(c.target_says);
+  }
+  return text;
 }
 
 void ToolTab::buildChannels()

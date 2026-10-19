@@ -26,6 +26,9 @@ outputs:
     range: [0, 40]
     speed: 70
     on_estop: hold
+    if:
+      0: cerrada
+      40: abierta del todo
 
 actions:
   open: {set: {mordaza: 40}, description: abrir del todo}

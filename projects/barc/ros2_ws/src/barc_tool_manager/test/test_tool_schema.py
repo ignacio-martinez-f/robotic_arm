@@ -182,3 +182,17 @@ def test_saving_an_action_keeps_the_sheet(ports):
     assert data["actions"]["tornillo"] == {"set": {"mordaza": 8.0}}
     assert list(data["actions"])[-1] == "toggle"     # the toggle stays last
     assert schema.validate("ar4_gripper", data, ports) == []
+
+
+def test_if_texts(ports):
+    text = BASE + "outputs:\n" + SERVO.replace(
+        "speed: 80", "speed: 80,\n        if: {0: cerrada, 40: límite máximo}")
+    assert errors_of(text, ports) == []
+    ch = sheet(text)["outputs"]["jaw"]
+    assert schema.if_text(ch, 40.0) == "límite máximo"
+    assert schema.if_text(ch, 39.9) == "límite máximo"    # within the tolerance
+    assert schema.if_text(ch, 20.0) == ""
+    bad = BASE + "outputs:\n" + SERVO.replace("speed: 80", "speed: 80, if: {60: lejos}")
+    assert any("60 is outside the channel's range" in e for e in errors_of(bad, ports))
+    bad = BASE + "outputs:\n" + SERVO.replace("speed: 80", "speed: 80, if: {x: lejos}")
+    assert any("is not a value of the channel" in e for e in errors_of(bad, ports))

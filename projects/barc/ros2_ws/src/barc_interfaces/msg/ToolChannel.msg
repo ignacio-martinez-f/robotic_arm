@@ -22,6 +22,8 @@ float64 value             # physical, in `unit`; a digital one is 0 or 1
 float64 raw               # µs, % or Hz; a digital one is 0 or 1
 float64 target            # an output: where it was sent; it gets there at its speed
 bool moving               # an output still on its way to `target`
+string value_says         # the sheet's `if` text at `value`, empty if none
+string target_says        # the same at `target`
 float64 range_min         # what can be asked of an output, what an input reads
 float64 range_max
 bool known                # false until a value exists: an output never set, an
