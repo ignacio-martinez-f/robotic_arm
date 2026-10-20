@@ -784,6 +784,8 @@ class InputRouter(Node):
             clear:pick              keep the routine, drop its points
             delete_routine:pick       delete the routine
             rename_routine:pick:place rename the routine
+            declare_tool:pick:ar4_gripper   say the tool of a routine from
+                                      before routines said it (none: no tool)
         """
         ops = {
             "delete": EditRoutine.Request.OP_DELETE_POINT,
@@ -792,6 +794,7 @@ class InputRouter(Node):
             "clear": EditRoutine.Request.OP_CLEAR_ROUTINE,
             "delete_routine": EditRoutine.Request.OP_DELETE_ROUTINE,
             "rename_routine": EditRoutine.Request.OP_RENAME_ROUTINE,
+            "declare_tool": EditRoutine.Request.OP_DECLARE_TOOL,
         }
         parts = argument.split(":")
         if len(parts) < 2 or parts[0] not in ops:
@@ -806,6 +809,9 @@ class InputRouter(Node):
             if not extra.isdigit():
                 return False, "move needs the target index"
             req.new_index = int(extra)
+        elif req.operation == EditRoutine.Request.OP_DECLARE_TOOL:
+            # declare_tool:routine:tool -- no point in between.
+            req.point_name, req.new_name = "", parts[2] if len(parts) > 2 else ""
         else:
             req.new_name = extra
         return self._call("edit", req)
@@ -1721,6 +1727,15 @@ class InputRouter(Node):
         why = self._tool_refused(changing=True)
         if why:
             return False, why
+        # A teaching session is for the tool it started with: its points are
+        # postures of the arm with that tool on (routine_manager's tool_ref.py).
+        teach = getattr(self, "_teach", None)
+        if teach is not None and teach.active and teach.steps:
+            return False, ("a teaching session holds points taught with this tool: "
+                           "finish it or discard it before changing the tool")
+        if teach is not None and teach.pending:
+            return False, ("an unfinished teaching draft was left with this tool: "
+                           "resume and finish it, or discard it, before changing the tool")
         req = SetTool.Request()
         req.name = argument
         return self._call("set_tool", req)

@@ -10,6 +10,7 @@ The little that every node in this system does **the same way**.
 | `paths.py` | where the repo and `robotic_arm_external` are on this machine |
 | `link_env.py` | what `projects/barc/config/link.env` says: serial chips, the agent's UDP port, the arm's network |
 | `rotations.py` | how roll/pitch/yaw turn into a rotation |
+| `fitted.py` | which tool is on the arm, as a file: what `move_group` is started with |
 
 Shared rather than copied, and the reason is not tidiness. Every one of these
 drifts **silently**, which is the expensive kind: nothing raises, the node keeps
@@ -208,6 +209,26 @@ a rotation the same way.
 `matrix_to_rpy` puts everything in yaw at pitch ±90°, where roll and yaw name
 the same turn. The tests check the round trip away from that point, and that the
 closed-form `rpy_to_quat` and the matrix path give the same rotation.
+
+## `fitted`: the tool on the arm, as a file
+
+```python
+from barc_utils.fitted import read_fitted, write_fitted, moveit_mappings
+```
+
+`move_group`'s model is a parameter read once, when it starts, and the launch
+files that start it run before any topic can be heard, so neither `/tool_state`
+nor TF can tell it which tool is on. `tool_manager` writes the fitted tool to
+`~/.local/share/barc/fitted_tool.yaml` (`name`, `tcp_m`, `tcp_rpy_rad`, from the
+flange) on every fit and removal, atomically; `moveit_mappings()` turns it into
+the `tcp_xyz`/`tcp_rpy` args of `barc_moveit_config`'s `arm.urdf.xacro` for
+`sim_moveit.launch.py`, `sim_move_group.launch.py` and `real_stack.launch.py`.
+No file, or one that does not read, is the TCP on the flange.
+
+The same file is what a tool being on the arm means across a restart: the tool
+stays bolted on when BARC is closed, so `tool_manager` with no `fitted_tool`
+fits the one written here, and `launch_barc.sh` only fits `ar4_gripper` when
+the file does not exist.
 
 ## If you are extending this
 

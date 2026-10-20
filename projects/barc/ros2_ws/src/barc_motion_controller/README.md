@@ -61,7 +61,7 @@ used by jogging and by the inheritance chain in routines.
 | `/move_action` | `moveit_msgs/MoveGroup` | Single goals (OMPL, collision aware), planned only. |
 | `/sequence_move_group` | `moveit_msgs/MoveGroupSequence` | Routine segments, blended by Pilz, planned only. |
 | `/compute_ik` | `moveit_msgs/GetPositionIK` | Poses become joint values. |
-| `/compute_fk` | `moveit_msgs/GetPositionFK` | The TCP of a point given in joints, for a routine paused partway. |
+| `/compute_fk` | `moveit_msgs/GetPositionFK` | The TCP of a point given in joints, for a routine paused partway; and, once a second, the planner's TCP (see *The planner's model*). |
 | `controller_action` | `control_msgs/FollowJointTrajectory` | Every planned trajectory, the jog steps and the stop order. |
 | `routine_manager/load_routine` | `barc_interfaces/LoadRoutine` | Fetch a routine or a waypoint. Relative name. |
 | `tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. Relative name. |
@@ -75,12 +75,26 @@ trajectory, its reason travels in the result — the arm's ring ran dry, its
 status went quiet — where through `move_group` it would arrive as a bare
 "control failed".
 
+### The planner's model
+
+`move_group` plans for the `tcp` link of its own model, built when it starts
+with the TCP of the tool fitted then. A tool changed later is in TF at once but
+not in the planner, and a goal planned meanwhile would put the old tool's
+working point where the new one was asked for. So once a second this node asks
+`/compute_fk` for `flange_frame` and `tip_frame` in `base_frame`, in the same
+posture, and compares the planner's TCP with TF's `end_efector -> tcp` (0.5 mm,
+0.002 rad). The answer goes out in `/execution_state`: `model` (UNKNOWN, OK or
+STALE), `model_detail` with both TCPs when they differ, and `model_tcp`, the
+planner's. STALE is what makes `link_manager` relaunch `move_group` and
+`mode_manager` hold the system in TOOL_CHANGE.
+
 ## Parameters
 
 | Name | Default | Notes |
 |------|---------|-------|
 | `group_name` | `arm` | Planning group in the SRDF. |
-| `base_frame` / `tip_frame` | `base_link` / `end_efector` | |
+| `base_frame` / `tip_frame` | `base_link` / `tcp` | `tcp` is the fitted tool's working point, the link the MoveIt chain ends at. |
+| `flange_frame` | `end_efector` | Where the tool bolts on. The planner's TCP is measured from it, to compare with the tool's (see *The planner's model*). |
 | `controller_action` | `/arm_controller/follow_joint_trajectory` | The same on every port: Gazebo's controller serves it with the simulator, `arm_control` with USB and WiFi. |
 | `planning_time` | 5.0 | |
 | `default_velocity_scaling` | 0.2 | See below: blending, not caution, sets this. |
@@ -257,19 +271,13 @@ the message's. `_tcp_pose` looks up `base_frame -> tip_frame` and nothing else,
 so `header.frame_id` chooses *absolute or relative* and does not name where the
 rotation comes from. The two agree, which is why it works: both publishers
 stamp the step with `active_frame`, `mode_manager` will only accept an
-`active_frame` from its `available_frames` — `base_link` and `end_efector` —
-and `tip_frame` is `end_efector`. The only relative frame that can arrive is
-therefore the one the arithmetic already uses. Jogging along the flange axes is
+`active_frame` from its `available_frames` — `base_link` and `tcp` —
+and `tip_frame` is `tcp`. The only relative frame that can arrive is
+therefore the one the arithmetic already uses. Jogging along the tool's axes is
 what an operator lining a part up actually wants, and no code here knows
-anything about tools to provide it.
-
-What it does **not** do is follow the fitted tool. `tool_manager` publishes
-`end_efector -> tcp`, moving the TCP by the tool's offset, and neither
-`tip_frame` nor `available_frames` mentions `tcp` — so a fitted gripper changes
-where the tool point is without changing the frame the jog rotates through. The
-missing piece is `tip_frame`: it is a fixed parameter here, this node never
-reads which tool is fitted, and pointing it at `tcp` is all the arithmetic above
-needs. Read the table as flange-relative, not tool-relative.
+anything about tools to provide it: `tool_manager` publishes `end_efector ->
+tcp` with the fitted tool's offset (none with a bare flange), and TF does the
+rest. Read the table as tool-relative.
 
 **A step is finished when the arm has finished it**, not when the controller
 accepts it. `send_goal_async` completes as soon as the trajectory is admitted,

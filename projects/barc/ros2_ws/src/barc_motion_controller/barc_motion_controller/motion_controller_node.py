@@ -1136,6 +1136,10 @@ class MotionController(Node):
         try:
             fetched = await self._fetch_routine(req.routine_name, result)
             if fetched is None:
+                # Said here: whoever asked sent the goal and did not wait for
+                # the answer, and a routine refused before its first move would
+                # otherwise only be an AUTO that blinked.
+                self._log(EventLog.LEVEL_WARN, result.message)
                 handle.abort()
                 return result
             steps, summary = fetched
@@ -1252,6 +1256,12 @@ class MotionController(Node):
         if res is None or not res.success:
             result.error_code = ExecuteRoutine.Result.ERROR_UNKNOWN_ROUTINE
             result.message = res.message if res else "routine_manager did not answer"
+            return None
+        if res.summary.tool_problem:
+            # Made for another tool than the one on the arm, or from before
+            # routines said theirs: its distances were not made for this one.
+            result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
+            result.message = f"routine '{name}' cannot run: {res.summary.tool_problem}"
             return None
         if res.invalid_indices:
             result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN

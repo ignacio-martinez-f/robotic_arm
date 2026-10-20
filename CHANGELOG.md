@@ -35,6 +35,21 @@ and `setup.py` carry the same number.
   per output in its unit, a reading per input, a button per action, *Save as
   action…*; on top, the library as a drop-down with **Folder…** to open the
   sheets, and *Mount* and *Remove* that ask first.
+- **The planner works to the tool.** MoveIt's model ends at a `tcp` link
+  built with the fitted tool's TCP, so goals, lines, arcs and the IK are for
+  the tool's working point, not the flange. The tool on the arm is written to
+  `~/.local/share/barc/fitted_tool.yaml` and survives a restart.
+- **TOOL_CHANGE**, a state of its own: changing tools with the port open
+  relaunches only move_group (about 7 s in the simulator), and nothing but
+  the emergency stop is accepted until the planner has the new tool. One
+  that does not end in 60 s is an alarm.
+- **Every routine says its tool** (`tool:`, `none` for no tool). It runs only
+  with that tool fitted, its tool steps are checked against that tool's
+  actions, teaching takes the tool fitted when it starts, and the tool cannot
+  be changed while a teaching draft holds points. A routine from before is
+  declared once (*Declare tool…* in the Routines tab): its programmed poses
+  move from the flange to that TCP, so the arm makes the same movement, and
+  the file as it was is kept as `.bak`.
 - **Routes are routines** (*rutinas*), everywhere: the tab, the texts in both
   languages, and the inside: `barc_routine_manager` and its node
   `routine_manager`, `RoutineStep`, `RoutineCatalogue`, `ExecuteRoutine`...,
@@ -45,8 +60,15 @@ and `setup.py` carry the same number.
   tool is not worked while a route runs nor changed while the arm moves.
 
 ### To come, for 1.0
-- The tool's model in the 3D view and in MoveIt's collisions; tool steps in
-  teaching and in the Routes tab with the new channels.
+- The tool's model (a URDF per tool) in the 3D view, in Gazebo and in
+  MoveIt's collisions; arguments for tool actions (how far, how hard); tools
+  with a node of their own. See projects/barc/ROADMAP.md.
+
+### Fixed
+- The simulator's move_group, when it died, was relaunched under the
+  package's old name and never came back.
+- A routine refused before its first move said nothing: the reason is now in
+  the log.
 
 ## [0.3.3] — 2026-10-18
 

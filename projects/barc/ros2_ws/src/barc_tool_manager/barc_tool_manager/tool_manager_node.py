@@ -950,6 +950,13 @@ class ToolManager(Node):
             tcp = mount.get("tcp_mm")
             if schema._vec(tcp, 3):
                 entry.tcp_mm = [float(v) for v in tcp]
+                rpy = mount.get("rpy_deg", [0.0, 0.0, 0.0])
+                if schema._vec(rpy, 3):
+                    entry.rpy_deg = [float(v) for v in rpy]
+            # What a routine made for this tool may call (routine_manager
+            # checks its tool steps against it, fitted or not).
+            acts = sheet.get("actions") if isinstance(sheet.get("actions"), dict) else {}
+            entry.actions = [str(k) for k in acts if k != "toggle"]
             m.tools.append(entry)
         self._lib_pub.publish(m)
 

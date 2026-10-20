@@ -22,6 +22,7 @@ IDLE  --a goal------>  MOVE   --it got there-------->  ARRIVED ------> IDLE
                               --out of reach------->  UNREACHABLE --> IDLE
 IDLE  --a routine----->  AUTO   --routine finished------>  IDLE
 IDLE  <--set_mode-->   TEACH   the one state you ask for
+IDLE  --another tool-->  TOOL_CHANGE  --planner has it-->  IDLE
 ```
 
 So this node does not hand out MOVE and then wait for somebody to use it. It
@@ -29,7 +30,8 @@ subscribes to `/execution_state`, which `motion_controller` publishes because it
 is the only node that can know, and reports the state that follows.
 
 What it still decides is whether the work may **start at all**: an estop, an
-alarm or a dead link refuse every request, and that refusal is the authority.
+alarm, a dead link or a tool change refuse every request, and that refusal is
+the authority.
 
 **`set_mode` accepts IDLE and TEACH** (`REQUESTABLE`), plus `MODE_ESTOP`, which
 is answered before the check as a courtesy to callers that only know `set_mode`
@@ -62,7 +64,7 @@ port is taken when Close is pressed.
 **They sit above everything.** The precedence in `_mode()` is
 
 ```
-NO_PORT or DISCONNECTED  >  ALARM  >  ESTOP  >  activity  >  arrival  >  base
+NO_PORT or DISCONNECTED  >  ALARM  >  ESTOP  >  TOOL_CHANGE  >  activity  >  arrival  >  base
 ```
 
 Without a link nothing is known about the arm, and reporting ESTOP or ALARM
@@ -188,6 +190,24 @@ are separate parameters on purpose: one covers an arm that has just stopped and
 the other a goal that never moved it, so the day one has to last longer the
 other does not have to change.
 
+## A change of tool is a state too
+
+`move_group` plans for the TCP of the tool fitted when it started, so after a
+change of tool it plans, for a few seconds, for a tool that is no longer on the
+arm. `MODE_TOOL_CHANGE` (11) covers that gap:
+
+| Mode | When | What it means | Way out |
+|------|------|---------------|---------|
+| `MODE_TOOL_CHANGE` (11) | `/tool_state`'s TCP differs from the planner's last answer (`ExecutionState.model_tcp`), or `model` is `MODEL_STALE` | the planner does not have the fitted tool yet; `link_manager` is relaunching `move_group` with it | wait: it leaves on its own when a `MODEL_OK` arrives whose `model_tcp` is the fitted tool's TCP |
+
+It is entered **at once**, from `/tool_state`, rather than on motion_controller's
+next look, because a goal sent in that second would already be planned for the
+old tool. While it lasts every `allow_*` is false and only the estop is
+accepted; ESTOP and ALARM outrank it, and without a port it is not reported at
+all. Measured in simulation it lasts about 7 s. One that lasts
+`tool_change_timeout` raises `ALARM_OTHER` at BLOCK, because a planner that does
+not come back with the new tool will not do it by waiting longer.
+
 ## Interfaces
 
 ### Publishes
@@ -205,7 +225,8 @@ for ever if this node died, and a watchdog needs to notice that.
 ### Subscribes
 | Topic | Type | QoS | Meaning if absent |
 |-------|------|-----|-------------------|
-| `/execution_state` | `barc_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. |
+| `/execution_state` | `barc_interfaces/ExecutionState` | default | Assumed idle: the system reports its base state. Its `model` and `model_tcp` say whether the planner has the fitted tool. |
+| `/tool_state` | `barc_interfaces/ToolState` | **latched** | Nothing entered from here; a `MODEL_STALE` still enters TOOL_CHANGE. Its TCP is what the planner's is compared with. |
 | `/link_ok` | `std_msgs/Bool` | default (**volatile**) | See `require_link_for_motion` below. |
 | `/estop_button` | `std_msgs/Bool` | **latched** | Is the **physical** button engaged. Mirrored, never written. |
 | `/link_state` | `barc_interfaces/LinkState` | **latched** | NO_PORT: nobody chose a port. Published by `link_manager` on change only, so it is latched for the same reason as `/estop_button`. A change of `session` empties the tf buffer `set_zero` reads. Arriving at `NO_PORT` from `DISCONNECTING` or `FAILED` drops the session's alarm (see *What survives closing the port*). |
@@ -272,11 +293,12 @@ authorised again 2.5 s after it comes back.
 | `require_link_for_motion` | true | Refuse motion until `/link_ok` is true. The bundled launch file overrides it to false; `launch_barc.sh` runs the node bare, so in the real system it is true. |
 | `link_timeout` | 3.0 | How long a `/link_ok` report stays believable. See below. |
 | `default_frame` | `base_link` | Also what "absolute" means: `_base_frame()` reads this rather than hard-coding a name. |
-| `available_frames` | `[base_link, end_efector]` | What `set_reference_frame` accepts. |
-| `tcp_frame` | `end_efector` | The tip, for `set_zero`. A parameter because a gripper moves it. |
+| `available_frames` | `[base_link, tcp]` | What `set_reference_frame` accepts. |
+| `tcp_frame` | `tcp` | The tip, for `set_zero`: the fitted tool's working point, which `tool_manager` publishes off the flange. |
 | `arrival_hold` | 1.5 | s the ARRIVED sign stays up. |
 | `unreachable_hold` | 1.5 | s the UNREACHABLE sign stays up. |
-| `machine_origin` | `[0.3441, 0.0, 0.426156]` | Where the tip lands with all six joints at zero, in `base_link` [m]. **Remeasure it if the URDF or `home_position` changes.** |
+| `tool_change_timeout` | 60.0 | s. A TOOL_CHANGE that lasts longer raises `ALARM_OTHER` at BLOCK: the planner is not coming back with the new tool. |
+| `machine_origin` | `[0.3441, 0.0, 0.426156]` | Where the flange (`end_efector`) lands with all six joints at zero, in `base_link` [m]. With a tool the TCP reads its offset there: the origin belongs to the machine, not to the tool. **Remeasure it if the URDF or `home_position` changes.** |
 
 ## Work spaces, not one work origin
 
@@ -297,10 +319,12 @@ cannot take a constant. They move together or not at all.
 
 **The machine zero is not the origin of `base_link`.** `base_link` sits on the
 waist axis, inside the machine, and is not a place the arm can go. The machine
-zero is — it is where HOME puts the tip — so that is what the absolute space
+zero is — it is where HOME puts the flange — so that is what the absolute space
 measures from, exactly as on a mill. It is a parameter and not something
 computed at runtime, and it is an output of the forward kinematics with the six
 joints at zero, so **changing `home_position` or the URDF invalidates it**.
+Fitting a tool does not: at HOME the TCP reads the tool's offset from it, the
+way a mill's machine zero does not move when the cutter does.
 
 **Choosing a space is not marking it**, and they are two services for that
 reason: choosing is cheap and happens often, while marking moves the origin of
@@ -346,7 +370,7 @@ second path where the offset could be forgotten.
 
 The absolute space is not a special case in that arithmetic. Its `work_origin`
 **is** the machine zero, so absolute numbers are measured from where HOME puts
-the tip and no branch is needed for it.
+the flange and no branch is needed for it.
 
 **A relative space with no zero refuses; it never falls back to absolute.**
 `move` answers *"the selected work space has no zero set; set it with

@@ -1,11 +1,11 @@
 # Choose the frame that jog steps and cartesian goals are expressed in.
 #
 # This is what makes "absolute or relative" an operator decision instead of a
-# code change. base_link jogs along world axes; end_efector or a tool frame jogs
-# along the tool, so fitting a different tool changes how the sticks behave
-# without touching a node.
+# code change. base_link jogs along world axes; tcp jogs along the fitted tool
+# (tool_manager publishes end_efector -> tcp), so fitting a different tool
+# changes how the sticks behave without touching a node.
 
-string frame_id         # must exist in TF: base_link, end_efector, a tool frame
+string frame_id         # one of mode_manager's available_frames: base_link, tcp
 ---
 bool success
 string message          # for the operator, in English

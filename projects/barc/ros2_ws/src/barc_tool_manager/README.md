@@ -36,7 +36,8 @@ page is how the node behind it works.
 Everything that CHANGES something comes through the door (`input_router`):
 `tool`, `tool_set`, `set_tool`, `tool_save`, `tool_delete`,
 `tool_save_action`. The door refuses working the tool while a routine runs or the
-stop is latched, and changing it while the arm moves.
+stop is latched, and changing it while the arm moves; during TOOL_CHANGE it
+refuses both.
 
 ## Parameters
 
@@ -45,15 +46,23 @@ stop is latched, and changing it while the arm moves.
 | `library_dir` | set by the launch file | The folder of sheets, `~/.local/share/barc/tools`. Empty: `$BARC_TOOL_LIBRARY`, then the data folder. |
 | `ports_file` | `""` | The arm's ports. Empty: `projects/barc/config/tool_ports.yaml` of the repo it was built from. |
 | `examples_dir` | `""` | What a new library starts with. Empty: `projects/barc/config/tools/`. |
-| `fitted_tool` | `""` | Fitted at startup; empty for a bare flange. |
+| `fitted_tool` | `""` | Fitted at startup; empty for the one in `fitted_tool.yaml` (a bare flange if there is none). |
 | `flange_frame` | `end_efector` | Where the tool bolts on. |
 | `tcp_frame` | `tcp` | The frame this node publishes. |
 | `use_sim_time` | `false` | The port's clock, set by `restart_clock_nodes.sh` on each connection. See *The clock and the TCP*. |
 
-`launch_barc.sh` starts this node with `fitted_tool:=ar4_gripper` unless
-you pass `--no-tool`, so on a normal start a bare flange is something you ask
-for rather than what you get. `restart_app.sh` and the clock restarts read the
-tool on `/tool_state` first and put back exactly that.
+**On every fit and every removal this node writes the tool down** in
+`~/.local/share/barc/fitted_tool.yaml` (`barc_utils/fitted.py`: `name`,
+`tcp_m`, `tcp_rpy_rad`), and with `fitted_tool` empty it fits the tool written
+there: a tool stays bolted on across restarts, so the program should not forget
+it. `launch_barc.sh` passes `fitted_tool:=ar4_gripper` only when that file does
+not exist, on a machine that never ran BARC, and leaves the node down with
+`--no-tool`; so on a normal start a bare flange is something you ask for rather
+than what you get. `restart_app.sh` and the clock restarts read the tool on
+`/tool_state` first and put back exactly that; if they cannot read it, they
+leave `fitted_tool` empty and the file decides. The launch files that start
+`move_group` read the same file (`barc_utils.fitted.moveit_mappings()`), so
+the planner's model starts with this tool's TCP.
 
 ## The library is a folder of sheets
 
@@ -172,11 +181,16 @@ before each send (`_publish_tcp`); the broadcaster holds that same object, so
 what it republishes is always the tool fitted at that moment. Build a fresh
 message per send and the TCP never moves.
 
-Going through TF rather than baking the tool into the URDF is what makes it
-swappable at runtime: jogging in the tool frame and tool-relative goals both
-resolve through TF, so a different tool changes where they point with no code
-change. **With no tool the TCP sits on the flange**, so the frame always exists
-and nothing downstream has to special-case a bare arm.
+This transform is **the declared truth** about the TCP: the GUI, `mode_manager`
+and `motion_controller` read it, and jogging in the tool frame and
+tool-relative goals resolve through it, so a different tool changes where they
+point with no code change. The planner has its own copy, the `tcp` link of the
+MoveIt model, built from `fitted_tool.yaml` when `move_group` starts; after a
+change `motion_controller` sees the two disagree, `link_manager` relaunches
+`move_group`, and `mode_manager` holds the system in TOOL_CHANGE until they
+agree again (about 7 s in simulation). **With no tool the TCP sits on the
+flange**, so the frame always exists and nothing downstream has to
+special-case a bare arm.
 
 ## The clock and the TCP
 
@@ -201,13 +215,11 @@ above). A static transform holds for all time, so neither can happen to
 `tcp`. The rule: **a node here that publishes a dynamic transform inherits the
 port's clock for it**; a static one does not.
 
-**Nothing in the system asks for `tcp` by name.** `mode_manager` and
-`barc_gui` declare a `tcp_frame` parameter that defaults to `end_efector`, and
+**The whole system works to `tcp`.** `mode_manager` and `barc_gui` default
+their `tcp_frame` to it, `motion_controller`'s `tip_frame` is `tcp`, and
 `mode_manager`'s `available_frames` — the list the operator's reference frame
-toggles through — is `base_link` and `end_efector`. So the frame this node
-adds is the one the design is built on and the one nothing uses yet: a
-tool-frame jog, a routine point with `work_frame: tcp`, `tcp` added to
-`available_frames`. The check is one command against a running simulator:
+toggles through — is `base_link` and `tcp`. The check is one command against a
+running simulator:
 
 ```
 ros2 run tf2_ros tf2_echo base_link tcp

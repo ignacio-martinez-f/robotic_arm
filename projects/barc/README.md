@@ -180,20 +180,23 @@ rest runs: from the interface's Utilities menu, or `barc_cmd.sh pad on|off`.
 The launcher's terminal is the program's console: it waits there, and Ctrl+C
 in it, or closing it, closes the whole program through `stop.sh`.
 
-**It comes up with a tool fitted.** The launcher starts `tool_manager` with
-`fitted_tool:=ar4_gripper`, so the AR4 gripper is on the flange from the first
-second: `/tool_state` says so, `tcp` goes out on `/tf_static` 100 mm past
-`end_efector`, and `open` and `close` are actions the door will accept. A bare
+**It comes up with a tool fitted.** `tool_manager` writes the tool it fits to
+`~/.local/share/barc/fitted_tool.yaml`, and on the next start it fits that one
+again, because a tool stays bolted on across restarts. Only on a machine that
+never ran BARC, where that file does not exist, does the launcher fit
+`ar4_gripper`. So from the first second `/tool_state` says which tool is on,
+`tcp` goes out on `/tf_static` at its offset past `end_efector` (100 mm for the
+AR4 gripper), and `open` and `close` are actions the door will accept. A bare
 flange is the thing to ask for rather than the thing you get:
 `--no-tool` leaves `tool_manager` down altogether, and with the node up
-an empty `set_tool` takes the tool off. Fitting it moves nothing you aim at,
-though — every node that positions the arm works to `end_efector`
-(`motion_controller`'s `tip_frame` and `mode_manager`'s `tcp_frame` both default
-to it), so the 100 mm is published and not used.
+an empty `set_tool` takes the tool off. **What you aim at is the tool's working
+point, not the flange**: the MoveIt model ends its chain at a `tcp` link built
+from the same file, and `motion_controller`'s `tip_frame` and `mode_manager`'s
+`tcp_frame` are both `tcp`. Changing the tool while running puts the system in
+TOOL_CHANGE until the planner has been relaunched with the new TCP (about 7 s in
+simulation), and nothing moves meanwhile.
 [`ros2_ws/src/barc_tool_manager/README.md`](ros2_ws/src/barc_tool_manager/README.md) has
-the library, what it would take to move the system onto `tcp`, and why
-`restart_app.sh` gives back the tool you had rather than the one the launcher
-would have fitted.
+the library and how the TCP reaches the planner.
 
 `projects/barc/scripts/install_launcher.sh` puts a desktop entry on the desktop
 for the same launcher, with no options, and two right-click actions: **BARC**
@@ -318,6 +321,8 @@ what a fresh system is in, that origin is the machine zero: `mode_manager`'s
 `machine_origin`, `[0.3441, 0.0, 0.426156]`, which is where forward kinematics
 puts `end_efector` with the six joints at zero — the posture `home` goes to. So
 `cart:0,0,0` is home's position, and the numbers above are millimetres from it.
+That is the flange's home position: with a tool fitted, the TCP reads its offset
+there, because the machine origin is a property of the machine, not of the tool.
 
 **`success` means DISPATCHED, not done.** The door does not wait on the calls it
 makes — it runs on the thread that has to keep up with the pad, and blocking

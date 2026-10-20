@@ -155,15 +155,15 @@ idioma, delante de quien lo eligió.
 ## Lo que se deja igual a propósito
 
 **The machine's vocabulary**: `IDLE`, `JOG`, `MOVE`, `ARRIVED`, `UNREACHABLE`,
-`AUTO`, `ESTOP`, `ALARM`, `TEACH`, `NO_PORT`, `DISCONNECTED`. A CNC says `Idle`
+`AUTO`, `ESTOP`, `ALARM`, `TEACH`, `NO_PORT`, `DISCONNECTED`, `TOOL_CHANGE`. A CNC says `Idle`
 and `Run` in every language, an interface's own header already gives the words,
 and translating them would split the vocabulary the documentation and the tests
 are written in. They are in the table anyway, identical in both languages, so
 they are recognised and do not fill the untranslated list.
 
 **El vocabulario de la máquina**: `IDLE`, `JOG`, `MOVE`, `ARRIVED`,
-`UNREACHABLE`, `AUTO`, `ESTOP`, `ALARM`, `TEACH`, `NO_PORT`, `DISCONNECTED`.
-Una CNC dice `Idle` y `Run` en cualquier idioma, la cabecera de una interfaz ya
+`UNREACHABLE`, `AUTO`, `ESTOP`, `ALARM`, `TEACH`, `NO_PORT`, `DISCONNECTED`,
+`TOOL_CHANGE`. Una CNC dice `Idle` y `Run` en cualquier idioma, la cabecera de una interfaz ya
 da las palabras, y traducirlos partiría en dos el vocabulario de la
 documentación y de los tests. Están en la tabla de todos modos, iguales en los
 dos idiomas, para que se reconozcan y no llenen la lista de lo no traducido.

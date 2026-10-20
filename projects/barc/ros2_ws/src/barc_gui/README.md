@@ -277,7 +277,7 @@ survives it.**
 | `language` | `es` | The one it opens with. Switched live from the menu. |
 | `arm_network` | `ArmNet` | The arm's network, to say how to connect. |
 | `base_frame` | `base_link` | Where the tip is measured from. |
-| `tcp_frame` | `end_efector` | And to where. The day a gripper arrives, the tip moves. |
+| `tcp_frame` | `tcp` | And to where: the fitted tool's working point, which `tool_manager` hangs off the flange. With no tool it sits on the flange. |
 | `state_timeout` | `3.0` | Without state for this long, the window stops claiming to know anything. |
 | `heartbeat_timeout` | `5.0` | Without a heartbeat for this long, a node shows as inactive. |
 | `known_nodes` | every node that beats | The nodes the advanced list shows even when they are not running: one that never started has no heartbeat to be listed by. |
@@ -537,7 +537,7 @@ with its encoder, is in Status.
 Choosing it elsewhere would mean going back and forth to check the change did
 what was expected.
 
-**There is no frame selector.** Choosing between `base_link` and `end_efector`
+**There is no frame selector.** Choosing between `base_link` and `tcp`
 as if they were two places to work from makes no sense when the only thing
 that moves is the tip and the base never moves. It would leave the operator with
 two things called "reference" (the frame and the workspace) meaning different
@@ -629,7 +629,7 @@ zero set, that line does not show three zeros but says there is no zero: three
 zeros are a position, and a false position is worse than a gap.
 
 **The frame is not the work zero.** The frame decides how a *motion* is
-interpreted (`base_link` absolute, `end_efector` along the tool) and the zero
+interpreted (`base_link` absolute, `tcp` along the tool) and the zero
 decides how a *position* is read. Setting the zero does not change the frame.
 
 **The frame drop-down shows what the system says is active**, not what was
@@ -894,13 +894,15 @@ refuse the other two.
 arm can go, so measuring from there gives numbers that match nothing that can be
 reached or checked.
 
-**Machine zero** is: it is where the tip falls with the six joints at their
+**Machine zero** is: it is where the flange falls with the six joints at their
 zero, it is reached by pressing HOME, and that is why it is the origin of the
 absolute space, as on a milling machine. On this arm it falls at
 (344.1, 0.0, 426.2) mm, which comes from forward kinematics with the joints at
 zero, not from a noisy reading. It is a `mode_manager` parameter, as
-`home_position` is an `input_router` one: a property of the machine. **If the
-URDF or the home changes, it has to be measured again.**
+`home_position` is an `input_router` one: a property of the machine. With a
+tool fitted, the TCP at HOME reads the tool's offset from it: the machine zero
+belongs to the machine, not to the tool. **If the URDF or the home changes, it
+has to be measured again.**
 
 **`move` adds the origin of the active space**, so numbers are written where
 they are read; if the chosen space has no zero set the request is rejected
@@ -993,7 +995,7 @@ activity that starts and ends) and holding on each one would leave it flickering
 and block the next step.
 
 The banner colours go with that: **ochre** while moving (caution) and **blue**
-on arrival. All dark on purpose, so that the text is always white: one that
+on arrival; **teal** for TOOL CHANGE, which also authorises nothing. All dark on purpose, so that the text is always white: one that
 forced switching to black would change the banner's weight when the state
 changes.
 
@@ -1146,7 +1148,9 @@ From the top: the library, the tool fitted, and what it has and does.
   by itself and the drop-down follows. Under it, the chosen sheet's
   description and mass, or its errors. **Mount** asks first, saying how the
   TCP and the payload change — every taught cartesian point is the TCP's —,
-  and **Remove** too: the TCP goes back to the flange.
+  and **Remove** too: the TCP goes back to the flange. Either one puts the
+  system in TOOL CHANGE (a teal banner, "CAMBIO DE HERRAMIENTA" in Spanish)
+  until the planner has the new TCP, a few seconds, and nothing moves meanwhile.
 - **Fitted tool**: name, description, TCP, centre of mass, supply, mass and the
   payload left; the last action and, if it failed, why; whether the driver is
   simulated.

@@ -108,6 +108,8 @@ private:
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
   void onPlayback(Playback::ConstSharedPtr playback);
   void onLoaded(QString name, Loaded response);
+  /// Asks which tool a routine from before was made for, and declares it.
+  void declareTool();
 
   /// The routine chosen in the drop-down, or empty.
   QString selected() const;
@@ -156,9 +158,15 @@ private:
   QToolButton * reload_ {nullptr};
   QToolButton * folder_ {nullptr};
   QLabel * description_ {nullptr};
+  /// The tool the chosen routine is for.
+  QLabel * tool_ {nullptr};
   QGroupBox * g_steps_ {nullptr};
   QTableWidget * steps_ {nullptr};
   QLabel * problems_ {nullptr};
+  /// Only for a routine from before routines said their tool.
+  QPushButton * declare_ {nullptr};
+  /// The tools a routine can be declared for.
+  barc_interfaces::msg::ToolLibrary::ConstSharedPtr library_;
 
   QFrame * panel_ {nullptr};
   QFrame * band_ {nullptr};

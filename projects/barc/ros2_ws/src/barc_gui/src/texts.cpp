@@ -883,6 +883,45 @@ const std::map<std::string, Entry> & table()
     {"routines_no_answer",
       {QStringLiteral("routine_manager no contesta: no se pueden leer los pasos"),
        QStringLiteral("routine_manager is not answering: the steps cannot be read")}},
+    // The tool a routine is for (routine_manager's tool_ref.py)
+    // La herramienta para la que es una rutina (tool_ref.py de routine_manager)
+    {"routine_tool",
+      {QStringLiteral("Herramienta: %1"),
+       QStringLiteral("Tool: %1")}},
+    {"routine_tool_none",
+      {QStringLiteral("ninguna"),
+       QStringLiteral("none")}},
+    {"routine_tool_undeclared",
+      {QStringLiteral("Herramienta: sin declarar"),
+       QStringLiteral("Tool: not declared")}},
+    {"run_blocked_tool",
+      {QStringLiteral("La rutina es para otra herramienta, o no dice la suya: ver el aviso"),
+       QStringLiteral("The routine is for another tool, or does not say its own: see the notice")}},
+    {"declare_button",
+      {QStringLiteral("Declarar herramienta..."),
+       QStringLiteral("Declare tool...")}},
+    {"declare_help",
+      {QStringLiteral("Esta rutina es de antes de que las rutinas dijeran su herramienta. "
+         "Declararla una vez la deja correr, solo con esa herramienta montada."),
+       QStringLiteral("This routine is from before routines said their tool. Declaring "
+         "it once lets it run, only with that tool fitted.")}},
+    {"declare_title",
+      {QStringLiteral("Declarar herramienta"),
+       QStringLiteral("Declare tool")}},
+    {"declare_text",
+      {QStringLiteral("¿Con qué herramienta se hizo «%1»?\n\n"
+         "Sus poses programadas están referidas a la brida: se pasan al TCP\n"
+         "de la herramienta elegida, para que el brazo haga el mismo movimiento\n"
+         "que antes. Los puntos enseñados no cambian.\n"
+         "El archivo tal como estaba queda como .bak."),
+       QStringLiteral("Which tool was '%1' made with?\n\n"
+         "Its programmed poses are the flange's: they move to the chosen\n"
+         "tool's TCP, so the arm makes the same movement as before.\n"
+         "Taught points do not change.\n"
+         "The file as it was is kept as .bak.")}},
+    {"declare_none",
+      {QStringLiteral("Sin herramienta"),
+       QStringLiteral("No tool")}},
     {"routines_cannot_run",
       {QStringLiteral("Esta rutina no se puede ejecutar hasta corregir:"),
        QStringLiteral("This routine cannot run until these are fixed:")}},

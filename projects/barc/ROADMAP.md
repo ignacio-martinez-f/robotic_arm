@@ -6,10 +6,17 @@ What is planned, and what is to be studied before deciding. Done work goes to
 ## To 1.0
 
 - **The Tool menu** (the `Herramienta` tab). Done: the library of sheets, mounting
-  with confirmation, the fitted tool's description, its channels and actions
-  (see CHANGELOG, Unreleased). Left: the tool's model in the 3D view and in
-  MoveIt's collisions, and how tool steps are taught and shown in the Routines
-  tab with the new channels. With it every menu is finished, and that is 1.0.
+  with confirmation, the fitted tool's description, its channels and actions;
+  the planner working to the tool's TCP, with TOOL_CHANGE while move_group is
+  relaunched; every routine saying its tool (see CHANGELOG, Unreleased). Left,
+  in this order:
+  1. the tool's model: a URDF named from its sheet (a sheet with only the TCP
+     is an invisible tool), composed onto the arm's for RViz, Gazebo and
+     MoveIt's collisions, its moving parts driven by the outputs' `joint`;
+  2. **arguments for tool actions**: `close` with how far or how hard, in the
+     channel's physical unit, from a routine step and from the Tool tab;
+  3. the protocol for tools with a node of their own (below).
+  With it every menu is finished, and that is 1.0.
 
 ## After 1.0: to study
 
@@ -31,6 +38,11 @@ why not.
 - **`arm_interfaces` → `barc_firmware_msgs`.** The one package without the
   prefix. Its name is compiled into the firmware's micro-ROS library, so it is
   renamed only together with a firmware rebuild.
+- **Telling tools apart by hardware.** BARC takes the operator's word for
+  which tool is on the arm (the mount confirmation). A tool reporting its own
+  identity to the firmware is a project of its own, tied to each tool's
+  design; if it ever exists, it only replaces where "the tool fitted" comes
+  from, and the checks of the routines stay as they are.
 - **The arm's firmware in this repo** (`projects/barc/firmware/`) once it
   exists, versioned beside `arm_interfaces`, the contract it implements.
 
@@ -51,6 +63,16 @@ why not.
   with a bound (`while` with a mandatory timeout or count), and combines
   conditions (`and`, `or`, `not`). Tool actions stay gestures: set, until,
   wait. See "Good use" in projects/barc/config/tools/README.md.
+
+- **Adapting a routine to another tool.** A copy of the routine with
+  another `tool:`, checked again by MoveIt in one of two ways chosen by the
+  operator: the same joint movements (the new tip lands elsewhere), or the
+  same TCP positions (the points are solved again for the new tip; some may
+  fall out of reach). Its tool steps are valid when the new tool has actions
+  of the same names, which may do something else inside, so the copy carries
+  a note of what changed -- the mode, the points moved and by how much, the
+  actions it calls -- for the operator to read before running it. Needs the
+  new tool fitted, at least in the simulator, for MoveIt to have its model.
 
 - **Closed loop in the firmware**: a PID per joint with the encoders, keeping
   the open-loop mode with braking by acceleration working.

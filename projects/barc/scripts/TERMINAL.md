@@ -170,7 +170,7 @@ degrees.
 | `set_zero` | axes: `x`, `y`, `z` or a combination; none for all three | Marks the zero of the active work space where the tip is, on those axes only. | `./barc_cmd.sh set_zero xy` |
 | `set_work_space` | `abs`, `1`, `2` or `3` | Chooses the work space coordinates are read and written in. Choosing does not mark: that is `set_zero`. | `./barc_cmd.sh set_work_space 1` |
 | `clear_zero` | none | Forgets the zero of the active work space (refused in `abs`, which has none). | `./barc_cmd.sh clear_zero` |
-| `frame_next` | none | Switches the reference frame between `base_link` and `end_efector`. | `./barc_cmd.sh frame_next` |
+| `frame_next` | none | Switches the reference frame between `base_link` and `tcp`, the fitted tool's working point. | `./barc_cmd.sh frame_next` |
 | `set_frame` | the frame's name | Chooses the reference frame by name. | `./barc_cmd.sh set_frame base_link` |
 
 **Teaching and routines**

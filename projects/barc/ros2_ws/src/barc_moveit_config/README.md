@@ -56,6 +56,23 @@ The **last item of a sequence must have zero blend radius** — there is no
 following motion to blend into and Pilz rejects the whole sequence otherwise.
 `motion_controller` forces that; it is not something this config can express.
 
+## The chain ends at the tool, not at the flange
+
+`config/arm.urdf.xacro` adds a link `tcp`, fixed to the flange `end_efector` by
+`tcp_joint`, whose origin comes from the xacro args `tcp_xyz` and `tcp_rpy`
+(both `0 0 0` by default: a bare flange). The `arm` group's chain in
+`arm.srdf` ends at `tcp`. So goals, Pilz LIN and CIRC, and IK are all for the
+tool's working point: a straight line is straight at the tool tip, not at the
+flange.
+
+The args are filled by the launch files that start `move_group`
+(`barc_gazebo`'s `sim_moveit.launch.py`, `barc_link_manager`'s
+`sim_move_group.launch.py` and `real_stack.launch.py`) from
+`barc_utils.fitted.moveit_mappings()`, which reads the tool `tool_manager`
+last fitted. The model is built once, when `move_group` starts, so a change of
+tool needs `move_group` relaunched; `link_manager` does that when
+`motion_controller` reports the planner's TCP as stale.
+
 ## If you regenerate this
 
 The Assistant overwrites everything here. Afterwards, restore in this order:
@@ -65,6 +82,9 @@ The Assistant overwrites everything here. Afterwards, restore in this order:
 2. **`arm.srdf`** — diff the disabled pairs against what was there. A newly
    generated matrix is a guess from sampling; the old one was verified.
 3. Confirm `pilz_industrial_motion_planner` is still in the pipeline list.
+4. **The `tcp` link** — the `tcp_xyz`/`tcp_rpy` args, `tcp_joint` in
+   `arm.urdf.xacro`, and `tip_link="tcp"` in the SRDF chain. Without them the
+   planner works to the flange again while TF and the GUI work to the tool.
 
 Then run a routine with blending before believing any of it: the failure mode of
 getting this wrong is a plan that looks fine and is refused at execution.

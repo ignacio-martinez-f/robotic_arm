@@ -236,6 +236,7 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # motion_controller
     # ----------------------------------------------------------------------
+    _e("routine '{}' cannot run: {}", "la rutina '{}' no se puede ejecutar: {}"),
     # The planner's TCP against the fitted tool's
     _e("the planner has another tool: {}", "el planificador tiene otra herramienta: {}"),
     _e("the planner has the fitted tool's TCP",
@@ -422,6 +423,14 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # input_router
     # ----------------------------------------------------------------------
+    _e("a teaching session holds points taught with this tool: finish it or "
+       "discard it before changing the tool",
+       "una sesion de ensenanza tiene puntos ensenados con esta herramienta: "
+       "terminala o descartala antes de cambiar la herramienta"),
+    _e("an unfinished teaching draft was left with this tool: resume and finish it, "
+       "or discard it, before changing the tool",
+       "quedo un borrador de ensenanza sin terminar con esta herramienta: retomalo y "
+       "terminalo, o descartalo, antes de cambiar la herramienta"),
     _e("the tool is being changed: wait until the planner has the new one",
        "se esta cambiando la herramienta: espera a que el planificador tenga la nueva"),
     _e("input_router ready; listening for jog on {}", "input_router listo; escucha jog en {}"),
@@ -1078,6 +1087,53 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # routine_manager
     # ----------------------------------------------------------------------
+    # The tool a routine is for (tool_ref.py)
+    _e("no tool", "sin herramienta"),
+    _e("made before routines said their tool: declare it in the Routines tab",
+       "hecha antes de que las rutinas dijeran su herramienta: declarala en la "
+       "pestana Rutinas"),
+    _e("made for '{}', which is not in the tool library",
+       "hecha para '{}', que no esta en la biblioteca de herramientas"),
+    _e("made with no tool and '{}' is fitted: remove it to run this routine",
+       "hecha sin herramienta y esta montada '{}': retirala para ejecutar esta rutina"),
+    _e("made for '{}' and no tool is fitted: fit it to run this routine",
+       "hecha para '{}' y no hay herramienta montada: montala para ejecutar esta rutina"),
+    _e("made for '{}' and '{}' is fitted: fit '{}' to run this routine",
+       "hecha para '{}' y esta montada '{}': monta '{}' para ejecutar esta rutina"),
+    _e("'{}' does not say its tool: declare it in the Routines tab first",
+       "'{}' no dice su herramienta: declarala primero en la pestana Rutinas"),
+    _e("'{}' is for {}: fit it to teach this routine",
+       "'{}' es para {}: montala para ensenar esta rutina"),
+    _e("the routine is for no tool: there is nothing to run '{}' on",
+       "la rutina es sin herramienta: no hay donde ejecutar '{}'"),
+    _e("'{}' has no action '{}'", "'{}' no tiene la accion '{}'"),
+    _e("'{}' already says it is for {}: make a copy to use it with another tool",
+       "'{}' ya dice que es para {}: haz una copia para usarla con otra herramienta"),
+    _e("the tool library is not known: is tool_manager running?",
+       "no se conoce la biblioteca de herramientas: esta tool_manager en marcha?"),
+    _e("'{}' cannot be declared: {}", "'{}' no se puede declarar: {}"),
+    _e("{} takes its orientation from the step before it, which is a taught point: "
+       "write its orientation_rpy and declare again",
+       "{} toma su orientacion del paso anterior, que es un punto ensenado: escribe "
+       "su orientation_rpy y declara de nuevo"),
+    _e("{} turns without saying where to: write its position and declare again",
+       "{} gira sin decir hacia donde: escribe su position y declara de nuevo"),
+    _e("{} is in {} coordinates, which cannot be moved to the tool: write it in "
+       "CARTESIAN and declare again",
+       "{} esta en coordenadas {}, que no se pueden pasar a la herramienta: escribelo "
+       "en CARTESIAN y declara de nuevo"),
+    _e("'{}' declared for no tool: its poses stay as they were; the file as it was "
+       "is kept as {}",
+       "'{}' declarada sin herramienta: sus poses quedan como estaban; el archivo tal "
+       "como estaba queda como {}"),
+    _e("'{}' declared for no tool: its poses stay as they were",
+       "'{}' declarada sin herramienta: sus poses quedan como estaban"),
+    _e("'{}' declared for '{}': {} programmed pose(s) moved from the flange to its "
+       "TCP; the file as it was is kept as {}",
+       "'{}' declarada para '{}': {} pose(s) programada(s) pasada(s) de la brida a su "
+       "TCP; el archivo tal como estaba queda como {}"),
+    _e("'{}' declared for '{}': {} programmed pose(s) moved from the flange to its TCP",
+       "'{}' declarada para '{}': {} pose(s) programada(s) pasada(s) de la brida a su TCP"),
     _e("routine_manager ready; library {}: {} routine(s)",
        "routine_manager listo; biblioteca {}: {} rutina(s)"),
     _e("library at {}: {} routine(s)", "biblioteca en {}: {} rutina(s)"),

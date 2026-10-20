@@ -26,8 +26,10 @@ float64[] joint_positions          # [rad] TARGET_JOINTS
 geometry_msgs/PoseStamped pose     # TARGET_POSE.
                                    # header.frame_id selects the reference:
                                    #   base_link   -> absolute pose
-                                   #   end_efector -> offset from where it is now
-                                   #   <tool>      -> offset along the fitted tool
+                                   #   tcp         -> offset from where it is now,
+                                   #                  along the fitted tool
+                                   # Either way it is the pose of the TCP (the
+                                   # tool's working point), not of the flange.
                                    # Same convention as JogStep, so "absolute vs
                                    # relative" means one thing across the system.
 

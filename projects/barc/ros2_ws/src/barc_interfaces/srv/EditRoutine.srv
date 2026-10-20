@@ -18,6 +18,10 @@ uint8 OP_INSERT_TOOL=7     # routine_name + step (a KIND_TOOL action) + new_inde
 uint8 OP_DELETE_ROUTINE=4    # routine_name
 uint8 OP_RENAME_ROUTINE=5    # routine_name + new_name
 uint8 OP_CLEAR_ROUTINE=6     # routine_name, keeps the routine, drops its points
+uint8 OP_DECLARE_TOOL=8      # routine_name + new_name (the tool; empty = no tool).
+                             # Only for a routine that does not say its tool yet:
+                             # its programmed poses move from the flange to that
+                             # tool's TCP, and the old file is kept as .bak
 uint8 operation
 
 string routine_name

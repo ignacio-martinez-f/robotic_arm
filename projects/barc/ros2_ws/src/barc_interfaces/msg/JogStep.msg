@@ -19,8 +19,8 @@
 
 std_msgs/Header header    # header.frame_id is the frame the step is expressed in:
                           #   base_link    -> absolute, world-aligned jogging
-                          #   end_efector  -> relative, along the tool axis
-                          #   <tool frame> -> follows whatever tool is fitted
+                          #   tcp          -> relative, along the fitted tool
+                          #                   (the flange when there is none)
                           # TF does the conversion, so changing tools changes the
                           # jog behaviour without touching any code.
 

@@ -130,7 +130,7 @@ hence the `:`-separated forms below rather than typed fields.
 | `set_zero` | `x`, `y`, `z`, any combination, or empty for all three | Mark that space's origin **where the tip is**. |
 | `clear_zero` | — | Drop it. |
 | `set_frame` | frame name | The reference frame, said by name — what a dropdown wants. |
-| `frame_next` | — | Toggle `base_link` ↔ `end_efector`. The same control shaped for a thumb. |
+| `frame_next` | — | Toggle `base_link` ↔ `tcp`. The same control shaped for a thumb. |
 
 ### Moving
 | Action | Argument | Asks for |
@@ -189,6 +189,10 @@ The tool's vocabulary belongs to the **tool**: `open` and `close` are strings th
 library declares, and a probe that only reads declares none at all. This node
 passes the string through and lets `tool_manager` answer with the list of what
 the fitted tool does have.
+
+During TOOL_CHANGE both are refused here with `the tool is being changed: wait
+until the planner has the new one`: like a movement, a change of tool takes no
+order but the stop until the planner has the new TCP.
 
 Working the tool by hand is what makes teaching possible: an operator has to be
 able to open the jaws, place the part and close them before saving the point.
@@ -404,6 +408,7 @@ are the policy, and they are `mode_manager`'s; the mode only picks the words:
 | ARRIVED / UNREACHABLE hold | `the arm has just arrived: wait until it is IDLE again` / `the last goal could not be reached: ...` |
 | ESTOP | `the stop is latched: rearm first` |
 | ALARM | `alarm active: <detail>` |
+| TOOL_CHANGE | `the tool is being changed: wait until the planner has the new one` |
 | busy with a jog, a goal or a routine | `the arm is busy jogging` / `with a goal` / `with a routine` |
 | a routine in TEACH | `routines do not run in TEACH: leave TEACH first` |
 

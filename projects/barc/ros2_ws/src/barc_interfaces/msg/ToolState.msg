@@ -13,7 +13,9 @@ float64 supply_v             # [V] what it is powered with
 
 # --- Geometry ---
 # Published as a static transform end_efector -> tcp, which is what makes tool
-# frame jogging and tool-relative goals work without touching any code.
+# frame jogging and tool-relative goals work without touching any code. The
+# planner gets the same TCP in its model (move_group is relaunched with it);
+# until it has it, mode_manager holds the system in TOOL_CHANGE.
 geometry_msgs/Vector3 tcp_offset       # [m] from the flange
 geometry_msgs/Vector3 tcp_rotation_rpy # [rad]
 

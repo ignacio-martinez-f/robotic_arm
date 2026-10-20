@@ -56,7 +56,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         set_zero)       echo "set_zero [x|y|z|xy|...]|mark the zero of the active work space where the tip is, on the axes given (all three with none)" ;;
         set_work_space) echo "set_work_space abs|1|2|3|choose the work space coordinates are read and written in" ;;
         clear_zero)     echo "clear_zero|forget the zero of the active work space" ;;
-        frame_next)     echo "frame_next|switch the reference frame between base_link and end_efector" ;;
+        frame_next)     echo "frame_next|switch the reference frame between base_link and tcp" ;;
         set_frame)      echo "set_frame <frame>|choose the reference frame by name" ;;
         teach_start)    echo "teach_start [routine or file.yaml]|open a teaching session: a new routine, or a copy of a routine of the library or of a file; what is taught goes into a draft" ;;
         teach_resume)   echo "teach_resume|go on with the teaching session: after a stop, or over a draft left on disk" ;;

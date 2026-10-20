@@ -233,7 +233,7 @@ LATCHED, which throughout this system means exactly
 |---|---|---|---|---|---|
 | `/system_state` | `barc_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `link_manager`, `barc_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
 | `/link_state` | `barc_interfaces/LinkState` | `link_manager` | `mode_manager`, `system_watchdog`, `barc_gui` | **LATCHED** | The port, its phase and session, and what each port offers; on change only. |
-| `/execution_state` | `barc_interfaces/ExecutionState` | `motion_controller` | `mode_manager` | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. |
+| `/execution_state` | `barc_interfaces/ExecutionState` | `motion_controller` | `mode_manager`, `link_manager` (only `model`) | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. Its `model` says whether the planner's TCP matches the fitted tool's; STALE makes `link_manager` relaunch `move_group`. |
 | `/jog_step` | `barc_interfaces/JogStep` | `input_router` | `motion_controller` | 10 | One increment, already checked against the joint limits. |
 | `/gamepad_driver/jog` | `barc_interfaces/JogStep` | `gamepad_driver` | `input_router` | 10 | The pad's raw increment, before validation. |
 | `/input_router/ui_jog` | `barc_interfaces/JogStep` | nobody | `input_router` | 10 | The first entry in `jog_sources`: the slot for a screen that jogs by topic. The GUI jogs through the door service instead, so nothing publishes here; it is reserved. |
@@ -247,7 +247,7 @@ LATCHED, which throughout this system means exactly
 | `/estop_button` | `std_msgs/Bool` | `system_watchdog` with SIM or no port; the arm's firmware, through the agent, with USB and WiFi (the watchdog destroys its own publisher then) | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below. |
 | `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager`, `link_manager` | 10, VOLATILE **on purpose** | The arm is reachable: `/joint_states` is arriving, on any port. Published on every check whether or not it changed, so there is nothing to retain. |
 | `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only with SIM or no port and a fault injected; the arm's firmware with USB and WiFi | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
-| `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back) | **LATCHED** | What tool is fitted and whether it is busy. |
+| `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back), `mode_manager` (its TCP, to enter TOOL_CHANGE when the planner's differs) | **LATCHED** | What tool is fitted and whether it is busy. |
 | `/routine_catalogue` | `barc_interfaces/RoutineCatalogue` | `routine_manager` | `barc_gui` | **LATCHED** | The routine list, and the library folder it was read from. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | `barc_gui` | **LATCHED** | Where the running routine is, for observers that did not start it. |
 | `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | **nobody** | **LATCHED** | What each control on the pad does in the current profile. |
@@ -383,7 +383,9 @@ look like the panel's bug.
 ## Published, and barely read
 
 `/controller_bindings` has **zero subscribers** in the whole workspace,
-`/tool_state` has one, `link_manager`, which reads only the tool's name, and
+`/tool_state` has two, `link_manager`, which reads only the tool's name, and
+`mode_manager`, which reads its TCP to know when the planner has to catch up,
+and
 `/routine_catalogue` and `/playback_state` have one each, the interface's Routines
 tab:
 
@@ -392,8 +394,8 @@ grep -rn '"/routine_catalogue"\|"/playback_state"\|"/tool_state"\|"/controller_b
      --include='*.py' --include='*.cpp' . | grep -v __pycache__
 ```
 
-returns seven lines: one `create_publisher` per topic, `link_manager`'s
-subscription to `/tool_state`, and `barc_gui`'s two in `bridge.cpp`.
+returns one `create_publisher` per topic, `link_manager`'s and `mode_manager`'s
+subscriptions to `/tool_state`, and `barc_gui`'s in `bridge.cpp`.
 
 The Tool tab of `barc_gui` (`tool_tab.cpp`) paints `/tool_state` and
 `/tool_library`, both latched, and asks through the door for every change.
@@ -539,10 +541,14 @@ node starts on the wall clock, and the launcher connects to nothing on its own.
    (`initial_port`), so Gazebo and MoveIt load in parallel with the rest of the
    layer; the clock restart waits by itself for `motion_controller` to exist.
 4. **`tool_manager`**, then **`routine_manager`** — the two optional stores, up
-   before anything can ask them for a tool or a routine. `tool_manager` is started
-   with `fitted_tool:=ar4_gripper`, so the arm is wearing the gripper from the
-   start and a bare flange is what you have to ask for: `--no-tool`
+   before anything can ask them for a tool or a routine. `tool_manager` fits the
+   tool written in `~/.local/share/barc/fitted_tool.yaml`, the one that was on
+   when BARC last ran, because a tool stays bolted on across restarts; only when
+   that file does not exist is it started with `fitted_tool:=ar4_gripper`. A bare
+   flange is what you have to ask for: `--no-tool`
    skips the node, an empty `set_tool` removes the tool from a node that is up.
+   The launch files that start `move_group` read the same file, so the planner
+   plans for that tool's TCP from the start.
 5. **`input_router`** — the door, open once there is something behind it.
 6. **`motion_controller`**.
 7. **The peripherals** that were asked for — with no option, the interface

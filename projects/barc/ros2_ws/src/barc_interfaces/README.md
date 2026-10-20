@@ -67,8 +67,8 @@ the exact failure this design avoids.
 reference frame:
 
 - `base_link` — absolute, aligned with the world
-- `end_efector` — relative, along the tool axis
-- a tool frame — follows whatever tool is fitted
+- `tcp` — relative, along the axes of whatever tool is fitted (the flange's,
+  `end_efector`, when there is none)
 
 TF does the conversion, so fitting a different tool changes how the sticks
 behave without touching a node. `SetReferenceFrame` is how an operator picks it.
@@ -87,11 +87,19 @@ UNREACHABLE  the last goal did not         a short hold, then IDLE
 
 ESTOP        a stop somebody ASKED for     -> rearm
 ALARM        a fault the system DETECTED   -> clear_alarm
+
+TOOL_CHANGE  the planner does not have the fitted tool's TCP yet  -> wait
 ```
 
 IDLE authorises **everything**; it is the state work starts from, not a state
 where nothing may happen. What refuses work is an estop, a blocking alarm, a
-dead link, or one of the two holds.
+dead link, a tool change, or one of the two holds.
+
+`TOOL_CHANGE` lasts from the moment the fitted tool's TCP differs from the one
+the planner plans for until `ExecutionState.model` comes back `MODEL_OK` with
+`model_tcp` equal to the new one, a few seconds while `move_group` is
+relaunched. It authorises nothing, because a goal planned meanwhile would put
+the old tool's working point where the new one was asked for.
 
 JOG and MOVE are separate because their risk differs, not just their name. In
 jog the arm moves only while the gesture is held, so travel is bounded by the
@@ -294,7 +302,8 @@ import at run time rather than a build error.
 msg/   SystemState    what is allowed and what is happening
        ExecutionState what motion_controller is doing, and how the last
                       activity ended (ENDED_OK / UNREACHABLE / FAILED /
-                      CANCELLED)
+                      CANCELLED), and whether the planner's TCP is the
+                      fitted tool's (model: UNKNOWN / OK / STALE)
        PlaybackState  where the running routine is, for observers that did not
                       start it (action feedback only reaches the client)
        JogStep        one incremental move

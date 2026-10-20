@@ -75,6 +75,7 @@ one); does not talk to the firmware; does not know which peripheral asked
 | `/link_ok` | `std_msgs/Bool` | read; a sample older than 2 s counts as false, and no fresh sample at all as "no watchdog" |
 | `/system_state` | `barc_interfaces/SystemState` | read, latched QoS, for `motion_active` |
 | `/tool_state` | `barc_interfaces/ToolState` | read, latched QoS: the tool the clock restart puts back (`--tool=`) |
+| `/execution_state` | `barc_interfaces/ExecutionState` | read, only `model`: whether `move_group` plans for the fitted tool (see *Giving the planner the tool*) |
 | `/clock` | `rosgraph_msgs/Clock` | read, best effort, only while the clock restart waits for it (`--clock-heard`) |
 | `/joint_states` | `sensor_msgs/JointState` | read, best effort, only while USB or WiFi is in use: whether the arm's samples arrive after the last start of the agent |
 | `~/set_port` | `barc_interfaces/SetPort` | open a port: `port` = `LinkState.SIM/USB/WIFI`, `option` empty = the default |
@@ -285,6 +286,17 @@ Gazebo) is left out.
    `FAILED`. A late arrival on a clock nobody moved to yet goes back to
    `CONNECTING` for the clock restart, with a fresh count of `CLOCK_TRIES`:
    the runs spent before the failure do not eat into it.
+
+**Giving the planner the tool.** `move_group`'s model ends at a `tcp` link
+built, when it starts, from the tool `tool_manager` last wrote down
+(`barc_utils.fitted`; `sim_move_group.launch.py` and `real_stack.launch.py`
+read it). A tool changed with the port open therefore reaches the planner only
+through a new `move_group`. While `CONNECTED`, when `/execution_state` has said
+`MODEL_STALE` for 1.5 s and nothing is moving, this node stops `move_group` and
+starts it again through the stack's `repair_part()`, the same relaunch as rung
+2 above, done on purpose: nothing else of the stack is touched. It is not a
+loss of the link: the phase stays `CONNECTED`, the session does not change, and
+what tells everybody is `mode_manager`'s TOOL_CHANGE. Up to two tries per tool.
 
 "Gazebo dead" means its **server** (`gz sim -s`, or `gz sim server` from a
 launch that brings both), never its window (`gz sim -g`, opened by

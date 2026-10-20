@@ -59,6 +59,16 @@ WHY BLENDING IS JOINING POINTS, NOT A NUMBER ON ONE
   Underneath it is still a radius per point -- the routine's format does not
   change -- written on the points in between, and zero on the two ends.
 
+WHY EVERY ROUTINE SAYS ITS TOOL
+  A routine is distances made for one tool, and with another on the arm the
+  same distances put that one somewhere nobody checked. So each routine names
+  its tool (`tool:`, `none` for no tool), runs only with that tool fitted, and
+  its tool steps are checked against that tool's sheet, fitted or not, the way
+  a program's calls are checked against the library it imports. Teaching
+  takes the tool fitted when the session starts. A routine from before this
+  rule runs only once its tool is declared, which moves its programmed poses
+  from the flange to that TCP (tool_ref.py).
+
 WHAT IT OWNS
   * the routine library on disk, one YAML file per routine
   * the teaching session: its draft and its cursor
@@ -69,6 +79,8 @@ WHAT IT OWNS
 
 READS
   /joint_states        only to teach, and only while it is fresh
+  /tool_library        the tools a routine can be for, and their actions
+  /tool_state          the tool fitted, which a routine has to be for
   the library folder   every 2 s, so a file written by hand shows up on its own
 
 SERVES
@@ -111,10 +123,12 @@ from barc_utils.heartbeat import Heartbeat
 from barc_utils.paths import resolve
 from barc_utils.qos import LATCHED
 from barc_interfaces.msg import (EventLog, RoutineCatalogue, RoutineStep, RoutineSummary,
-                                 TeachState, Waypoint)
+                                 TeachState, ToolLibrary, ToolState, Waypoint)
 from barc_interfaces.srv import TeachCommand
 from barc_interfaces.srv import (EditRoutine, ListRoutines, LoadRoutine, SaveWaypoint,
                                 SetLibraryPath)
+
+from barc_routine_manager.tool_ref import NO_TOOL, declare_points, read_tool, write_tool
 
 # A routine name becomes a file name, so it has to survive being one. Anything
 # outside this set is refused rather than quietly mangled, which would leave the
@@ -185,9 +199,12 @@ class Routine:
     """One routine in memory. Mirrors the YAML on disk one to one."""
 
     def __init__(self, name, description="", velocity_scaling=0.0,
-                 acceleration_scaling=0.0, recorded_at=None, points=None):
+                 acceleration_scaling=0.0, recorded_at=None, points=None, tool=None):
         self.name = name
         self.description = description
+        # The tool it is for: a sheet's name, "" for none, None for a file
+        # from before routines said it (tool_ref.py).
+        self.tool = tool
         self.velocity_scaling = velocity_scaling
         self.acceleration_scaling = acceleration_scaling
         # None is "nobody said", which is a routine being taught right now; an
@@ -201,14 +218,16 @@ class Routine:
         self.file = ""
 
     def to_yaml(self):
-        return {
-            "name": self.name,
-            "description": self.description,
+        data = {"name": self.name, "description": self.description}
+        if self.tool is not None:
+            data["tool"] = write_tool(self.tool)
+        data.update({
             "velocity_scaling": float(self.velocity_scaling),
             "acceleration_scaling": float(self.acceleration_scaling),
             "recorded_at": self.recorded_at,
             "points": self.points,
-        }
+        })
+        return data
 
     @staticmethod
     def from_yaml(d):
@@ -219,6 +238,7 @@ class Routine:
             acceleration_scaling=float(d.get("acceleration_scaling", 0.0) or 0.0),
             recorded_at=d.get("recorded_at") or "",
             points=list(d.get("points", []) or []),
+            tool=read_tool(d),
         )
 
     def index_of(self, point_name):
@@ -302,6 +322,16 @@ class RoutineManager(Node):
         self._catalogue_seen = None
         self.create_subscription(JointState, "/joint_states", self._on_joints, 10,
                                  callback_group=joints_cb)
+        # The tools a routine can be for, and the one fitted. None while
+        # tool_manager has not spoken: nothing is judged against a library or
+        # a tool nobody has seen. On the library's group: they change what
+        # the catalogue says.
+        self._library = None                # name -> {"actions", "valid", "tcp_m", "rpy_rad"}
+        self._fitted = None
+        self.create_subscription(ToolLibrary, "/tool_library", self._on_tool_library,
+                                 LATCHED, callback_group=cb)
+        self.create_subscription(ToolState, "/tool_state", self._on_tool_state,
+                                 LATCHED, callback_group=cb)
         self._log = EventLogger(self).log
 
         self.create_service(SaveWaypoint, "~/save_waypoint", self._srv_save, callback_group=cb)
@@ -409,7 +439,8 @@ class RoutineManager(Node):
         one that redraws when something happened.
         """
         summaries = self._summaries()
-        fingerprint = tuple((s.name, s.point_count, s.problem) for s in summaries)
+        fingerprint = tuple((s.name, s.point_count, s.problem, s.tool,
+                             s.tool_declared, s.tool_problem) for s in summaries)
         if not force and fingerprint == self._catalogue_seen:
             return
         self._catalogue_seen = fingerprint
@@ -543,15 +574,24 @@ class RoutineManager(Node):
     # ------------------------------------------------------------------
     # Validation
     # ------------------------------------------------------------------
-    def _check_step(self, d):
+    def _check_step(self, d, routine=None):
         """Return a reason this step will not work, or '' if it is fine.
 
         Only what arithmetic can settle. Whether a PROGRAMMED pose is reachable
         needs the kinematics, which this node does not have; motion_controller
         checks those before it starts and reports them the same way."""
         if d.get("action"):
-            # Whether the fitted tool supports it is tool_manager's business,
-            # and the tool may well be swapped between now and running the routine.
+            # Against the sheet of the routine's OWN tool, fitted or not: the
+            # routine runs with that one or not at all.
+            tool = routine.tool if routine is not None else None
+            action = str(d.get("action"))
+            if tool is None:
+                return ""
+            if not tool:
+                return f"the routine is for no tool: there is nothing to run '{action}' on"
+            entry = (self._library or {}).get(tool)
+            if entry is not None and entry["valid"] and action not in entry["actions"]:
+                return f"'{tool}' has no action '{action}'"
             return ""
 
         positions = d.get("joint_positions")
@@ -593,7 +633,15 @@ class RoutineManager(Node):
             res.success, res.message = False, f"cannot teach: {why}"
             return res
 
-        routine = self._routines.get(req.routine_name) or Routine(name=req.routine_name)
+        routine = self._routines.get(req.routine_name)
+        if routine is None:
+            # A new routine is for the tool on the arm now.
+            routine = Routine(name=req.routine_name, tool=self._fitted or "")
+        else:
+            why = self._teach_refusal(routine)
+            if why:
+                res.success, res.message = False, why
+                return res
         # Teaching writes the SAME format a hand-written routine uses: a move step
         # with joint values. The only difference between teaching and
         # programming is which fields end up filled.
@@ -672,7 +720,7 @@ class RoutineManager(Node):
         if not req.skip_limit_check:
             bad_idx, bad_why = [], []
             for i, p in enumerate(routine.points):
-                why = self._check_step(p)
+                why = self._check_step(p, routine)
                 if why:
                     bad_idx.append(i)
                     label = p.get("name") or p.get("action") or i
@@ -745,6 +793,11 @@ class RoutineManager(Node):
                     os.unlink(old_file)
                 self._routines[routine.name] = routine
                 res.success, res.message = True, f"routine renamed to '{routine.name}'"
+
+            elif op == EditRoutine.Request.OP_DECLARE_TOOL:
+                res = self._declare_tool(routine, (req.new_name or "").strip(), res)
+                if not res.success:
+                    return res
 
             elif op == EditRoutine.Request.OP_CLEAR_ROUTINE:
                 routine.points.clear()
@@ -938,7 +991,9 @@ class RoutineManager(Node):
                 res.success = False
                 res.message = "an unfinished draft was left: resume it or discard it"
                 return
-            draft = Routine(name=DRAFT_NAME)
+            # For the tool on the arm now; a copy keeps its routine's, which
+            # has to be the one fitted (_teach_refusal).
+            draft = Routine(name=DRAFT_NAME, tool=self._fitted or "")
             self._origin_name = self._origin_folder = ""
             if req.name and (os.sep in req.name or req.name.endswith(".yaml")):
                 # A FILE, wherever it is: the library is where routines are
@@ -963,8 +1018,13 @@ class RoutineManager(Node):
                     return
                 origin_folder = self._path
             if req.name:
+                why = self._teach_refusal(origin)
+                if why:
+                    res.success, res.message = False, why
+                    return
                 # A COPY: the routine itself is not touched until the session
                 # is finished, and not at all if it is discarded.
+                draft.tool = origin.tool
                 draft.description = origin.description
                 draft.velocity_scaling = origin.velocity_scaling
                 draft.acceleration_scaling = origin.acceleration_scaling
@@ -989,6 +1049,9 @@ class RoutineManager(Node):
                 data = yaml.safe_load(fh) or {}
             draft = Routine.from_yaml(data)
             draft.name = DRAFT_NAME
+            if draft.tool is None:
+                # A draft left before routines said their tool.
+                draft.tool = self._fitted or ""
             origin = data.get("origin") or {}
             self._origin_name = str(origin.get("name") or "")
             self._origin_folder = str(origin.get("folder") or "")
@@ -1371,7 +1434,110 @@ class RoutineManager(Node):
         s.acceleration_scaling = float(routine.acceleration_scaling)
         s.description = routine.description
         s.recorded_at = _time_from_iso(routine.recorded_at)
+        s.tool = routine.tool or ""
+        s.tool_declared = routine.tool is not None
+        s.tool_problem = self._tool_problem(routine)
         return s
+
+    # ------------------------------------------------------------------
+    # The tool a routine is for
+    # ------------------------------------------------------------------
+    def _on_tool_library(self, msg):
+        lib = {}
+        for e in msg.tools:
+            lib[e.name] = {
+                "actions": set(e.actions), "valid": bool(e.valid),
+                "tcp_m": ([v / 1000.0 for v in e.tcp_mm] if len(e.tcp_mm) == 3 else None),
+                "rpy_rad": ([math.radians(v) for v in e.rpy_deg] if len(e.rpy_deg) == 3
+                            else [0.0, 0.0, 0.0]),
+            }
+        self._library = lib
+        self._publish_catalogue()
+
+    def _on_tool_state(self, msg):
+        if msg.name != self._fitted:
+            self._fitted = msg.name
+            self._publish_catalogue()
+
+    def _tool_problem(self, routine):
+        """Why this routine cannot run with what is fitted now; '' if it can."""
+        tool = routine.tool
+        if tool is None:
+            return "made before routines said their tool: declare it in the Routines tab"
+        if tool and self._library is not None and tool not in self._library:
+            return f"made for '{tool}', which is not in the tool library"
+        if self._fitted is None or self._fitted == tool:
+            return ""
+        if not tool:
+            return (f"made with no tool and '{self._fitted}' is fitted: remove it to "
+                    "run this routine")
+        if not self._fitted:
+            return f"made for '{tool}' and no tool is fitted: fit it to run this routine"
+        return (f"made for '{tool}' and '{self._fitted}' is fitted: fit '{tool}' to "
+                "run this routine")
+
+    def _teach_refusal(self, routine):
+        """Why points cannot be taught into this routine now; '' if they can.
+
+        A taught point is a posture of the arm with the tool on it: taught into
+        a routine for another tool, the routine would mix the two."""
+        if routine.tool is None:
+            return (f"'{routine.name}' does not say its tool: declare it in the "
+                    "Routines tab first")
+        if self._fitted is not None and self._fitted != routine.tool:
+            what = f"'{routine.tool}'" if routine.tool else "no tool"
+            return f"'{routine.name}' is for {what}: fit it to teach this routine"
+        return ""
+
+    def _declare_tool(self, routine, tool, res):
+        """OP_DECLARE_TOOL: say the tool of a routine from before, once."""
+        if tool.lower() == NO_TOOL:
+            tool = ""
+        if routine.tool is not None:
+            what = f"'{routine.tool}'" if routine.tool else "no tool"
+            res.success = False
+            res.message = (f"'{routine.name}' already says it is for {what}: make a "
+                           "copy to use it with another tool")
+            return res
+        if tool:
+            if self._library is None:
+                res.success = False
+                res.message = "the tool library is not known: is tool_manager running?"
+                return res
+            entry = self._library.get(tool)
+            if entry is None:
+                res.success, res.message = False, f"no tool '{tool}' in the library"
+                return res
+            if not entry["valid"] or entry["tcp_m"] is None:
+                res.success = False
+                res.message = f"'{tool}' has errors in its sheet: fix it first"
+                return res
+            tcp, rpy = entry["tcp_m"], entry["rpy_rad"]
+        else:
+            tcp, rpy = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+        try:
+            points, moved = declare_points(routine.points, tcp, rpy)
+        except ValueError as exc:
+            res.success = False
+            res.message = f"'{routine.name}' cannot be declared: {exc}"
+            return res
+        # The file as it was, beside it: the poses are rewritten, and the
+        # comments of a file written by hand do not survive a rewrite.
+        backup = ""
+        if routine.file and os.path.exists(routine.file):
+            backup = routine.file + ".bak"
+            shutil.copy2(routine.file, backup)
+        routine.points = points
+        routine.tool = tool
+        self._write(routine)
+        kept = f"; the file as it was is kept as {os.path.basename(backup)}" if backup else ""
+        res.success = True
+        if not tool:
+            res.message = f"'{routine.name}' declared for no tool: its poses stay as they were{kept}"
+        else:
+            res.message = (f"'{routine.name}' declared for '{tool}': {moved} programmed "
+                           f"pose(s) moved from the flange to its TCP{kept}")
+        return res
 
 
 def main(args=None):

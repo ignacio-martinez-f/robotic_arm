@@ -8,10 +8,12 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QResizeEvent>
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QTextLayout>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -214,6 +216,13 @@ RoutinesTab::RoutinesTab(Bridge * bridge)
   description_->setStyleSheet(QStringLiteral("color: #888;"));
   description_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   lib->addWidget(description_);
+  // The tool it is for: it runs with that one fitted or not at all, and its
+  // tool steps are that tool's actions.
+  tool_ = new QLabel();
+  tool_->setStyleSheet(QStringLiteral("color: #888;"));
+  lib->addWidget(tool_);
+  connect(bridge_, &Bridge::toolLibraryChanged, this,
+    [this](barc_interfaces::msg::ToolLibrary::ConstSharedPtr library) {library_ = library;});
 
   // -------------------------------------------------------------- the steps
   // What can be read at a glance: number, name, type. Where each step goes,
@@ -239,6 +248,12 @@ RoutinesTab::RoutinesTab(Bridge * bridge)
       " border-radius: 3px; padding: 3px;"));
   problems_->setVisible(false);
   cs->addWidget(problems_);
+  // A routine from before routines said their tool runs once it is declared,
+  // and this is where: under the reason it cannot run.
+  declare_ = new QPushButton();
+  declare_->setVisible(false);
+  connect(declare_, &QPushButton::clicked, this, [this]() {declareTool();});
+  cs->addWidget(declare_, 0, Qt::AlignLeft);
   lib->addWidget(g_steps_, 1);
 
   // ---------------------------------------------------------- the run panel
@@ -595,6 +610,10 @@ void RoutinesTab::describeRoutine(int index, const barc_interfaces::msg::Routine
       warn = true;
       tip << T("routines_invalid_count").arg(it->second->invalid_indices.size());
     }
+    if (!s.tool_problem.empty()) {
+      warn = true;
+      tip << bridge_->text(QString::fromStdString(s.tool_problem));
+    }
     if (!s.description.empty()) {
       tip << QString::fromStdString(s.description);
     }
@@ -790,6 +809,12 @@ void RoutinesTab::fillSteps()
     s ? QString::fromStdString(s->description) : QString();
   static_cast<ClampedLabel *>(description_)->setFullText(description);
   description_->setVisible(!description.isEmpty());
+  if (s && s->problem.empty()) {
+    const QString tool = QString::fromStdString(s->tool);
+    tool_->setText(!s->tool_declared ? T("routine_tool_undeclared") :
+      T("routine_tool").arg(tool.isEmpty() ? T("routine_tool_none") : tool));
+  }
+  tool_->setVisible(s && s->problem.empty());
 
   const int keep = pickedStep();
   // A new table has not been followed yet: the run in progress, if any, is
@@ -834,6 +859,9 @@ void RoutinesTab::fillProblems()
   if (s && !s->problem.empty()) {
     lines << T("routines_broken").arg(bridge_->text(QString::fromStdString(s->problem)));
   } else if (!name.isEmpty() && it != loaded_.end()) {
+    if (s && !s->tool_problem.empty()) {
+      lines << bridge_->text(QString::fromStdString(s->tool_problem));
+    }
     if (!it->second) {
       lines << T("routines_no_answer");
     } else if (!it->second->success) {
@@ -847,6 +875,36 @@ void RoutinesTab::fillProblems()
   }
   problems_->setText(lines.join(QStringLiteral("\n")));
   problems_->setVisible(!lines.isEmpty());
+  declare_->setVisible(s && s->problem.empty() && !s->tool_declared);
+}
+
+void RoutinesTab::declareTool()
+{
+  const QString name = selected();
+  if (name.isEmpty()) {
+    return;
+  }
+  QStringList items;
+  if (library_) {
+    for (const auto & e : library_->tools) {
+      if (e.valid) {
+        items << QString::fromStdString(e.name);
+      }
+    }
+  }
+  const QString none = T("declare_none");
+  items << none;
+  bool ok = false;
+  const QString pick = QInputDialog::getItem(this, T("declare_title"),
+      T("declare_text").arg(name), items, 0, false, &ok);
+  if (!ok) {
+    return;
+  }
+  bridge_->request(QStringLiteral("routine_edit"),
+    QStringLiteral("declare_tool:%1:%2").arg(name, pick == none ? QStringLiteral("none") : pick));
+  // The steps change with it (the poses move to the TCP): read again once
+  // the file is written.
+  QTimer::singleShot(800, this, [this, name]() {bridge_->loadRoutine(name);});
 }
 
 void RoutinesTab::repaintForeign()
@@ -922,6 +980,9 @@ QString RoutinesTab::runBlocked() const
     !it->second->success)
   {
     return T("run_blocked_unread");
+  }
+  if (s && !s->tool_problem.empty()) {
+    return T("run_blocked_tool");
   }
   if (!it->second->invalid_indices.empty()) {
     return T("run_blocked_invalid");
@@ -1188,6 +1249,8 @@ void RoutinesTab::retranslate()
   accel_box_->setToolTip(accel_help);
   goto_->setText(T("goto_button"));
   show_running_->setText(T("play_show"));
+  declare_->setText(T("declare_button"));
+  declare_->setToolTip(wrapped(T("declare_help")));
   fillRoutines();
 }
 

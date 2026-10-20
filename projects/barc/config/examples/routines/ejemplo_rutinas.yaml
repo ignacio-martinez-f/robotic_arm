@@ -6,8 +6,11 @@
 #   5 open     tool action (needs a tool that declares 'open', e.g. ar4_gripper)
 #   6 retorno  taught point, 0.5 s dwell
 # Two runs of moves (1-4 and 6), cut by the tool action.
+# For ar4_gripper: it runs with that tool fitted, and its poses are of the
+# gripper's TCP, 100 mm out of the flange along its x.
 name: ejemplo_rutinas
 description: 'Ejemplo del menu de rutinas: ensenados y programados, PTP/LIN/CIRC, blend, dwell y herramienta'
+tool: ar4_gripper
 velocity_scaling: 0.0
 acceleration_scaling: 0.0
 recorded_at: '2026-09-28T16:00:00'
@@ -19,21 +22,21 @@ points:
 - name: arriba
   motion: PTP
   coordinates: CARTESIAN
-  position: {x: 0.386, y: -0.0014, z: 0.338}
+  position: {x: 0.44003, y: -0.0014, z: 0.25385}
   orientation_rpy: {roll: 0.0, pitch: 57.2958, yaw: 0.0}
   description: sobre la zona de trabajo
 - name: bajada
   motion: LIN
-  position: {x: 0.386, y: -0.0014, z: 0.19}
+  position: {x: 0.44003, y: -0.0014, z: 0.10585}
   blend_radius: 0.02
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
   description: recta hacia abajo, orientacion heredada
 - name: arco
   motion: CIRC
-  position: {x: 0.351, y: -0.0014, z: 0.32062}
+  position: {x: 0.40503, y: -0.0014, z: 0.23647}
   orientation_rpy: {roll: 0.0, pitch: 57.2958, yaw: 0.0}
-  aux_position: {x: 0.31839, y: -0.0014, z: 0.24188}
+  aux_position: {x: 0.37242, y: -0.0014, z: 0.15773}
   velocity_scaling: 0.05
   acceleration_scaling: 0.05
   description: arco por el punto auxiliar

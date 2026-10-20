@@ -15,3 +15,13 @@ string description
 # listed rather than left out, because a routine that vanishes from the list
 # reads as a routine lost, and the reason is what points at the fix.
 string problem
+
+# THE TOOL IT IS FOR (see barc_routine_manager/tool_ref.py). A routine runs
+# only with its own tool fitted: its distances were made for that tool, and
+# with another one they put that one somewhere nobody checked. Its tool steps
+# are that tool's actions.
+string tool                    # the sheet's name; empty for a routine made with no tool
+bool tool_declared             # false: made before routines said their tool, and it
+                               # does not run until it is declared (OP_DECLARE_TOOL)
+string tool_problem            # why it cannot run with what is fitted now, in
+                               # English; empty when it can

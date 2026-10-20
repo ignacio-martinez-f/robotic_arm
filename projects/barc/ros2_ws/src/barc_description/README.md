@@ -35,13 +35,13 @@ its exact place in the assembly:
 
 It is a typo. It is also frozen, and it is **not** to be corrected in passing.
 
-The name is not a local matter of this package. It is the `tip_link` of the
-`arm` planning group in `barc_moveit_config/config/arm.srdf` and appears in five
-of its `disable_collisions` pairs; it is the default of `tool_manager`'s
-`flange_frame` parameter and of `motion_controller`'s `tip_frame`; it is one of
-the two entries in `mode_manager`'s `available_frames`; the GUI reads it as
-`tcp_frame`; and it is written into the message and service documentation of
-`barc_interfaces`. The STL is named after it too. Before touching it, see the
+The name is not a local matter of this package. It is the parent of `tcp_joint`
+in `barc_moveit_config/config/arm.urdf.xacro`, which hangs the tool's `tcp`
+link (the `tip_link` of the `arm` planning group) off the flange, and appears in
+five of the SRDF's `disable_collisions` pairs; it is the default of
+`tool_manager`'s and `motion_controller`'s `flange_frame` parameters; and it is
+written into the message and service documentation of `barc_interfaces`. The
+STL is named after it too. Before touching it, see the
 whole list, from the repository root:
 
 ```
@@ -50,8 +50,8 @@ grep -rn end_efector --include='*.xacro' --include='*.urdf' --include='*.srdf' \
 ```
 
 Renaming the link here and nowhere else breaks two things that do not point
-back at this file. The SRDF would name a tip link that does not exist, so the
-`arm` group stops being the chain it declares; and `tool_manager` would go on
+back at this file. MoveIt's `tcp_joint` would hang `tcp` from a link that does
+not exist, so the `arm` group stops being the chain it declares; and `tool_manager` would go on
 publishing `end_efector -> tcp` from its parameter default, hanging the TCP off
 a frame that is not in the tree, so `base_link -> tcp` does not resolve. Both
 read as a MoveIt or TF problem.
