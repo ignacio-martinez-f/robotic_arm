@@ -158,6 +158,9 @@ class StackArm:
             self._joints = None
         return processes.launch([self._cmd, "down"])
 
+    # The real stack's move_group, by its mark: never the simulator's.
+    planner = processes.PATTERN_REAL_MOVEIT
+
     def repair_part(self):
         # `up` again: it starts the missing pieces and leaves the rest alone.
         self._listen()

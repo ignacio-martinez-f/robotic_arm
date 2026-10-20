@@ -75,6 +75,19 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # mode_manager
     # ----------------------------------------------------------------------
+    # TOOL_CHANGE
+    _e("TOOL_CHANGE -> {}: the planner has the fitted tool",
+       "TOOL_CHANGE -> {}: el planificador tiene la herramienta montada"),
+    _e("tool change: the planner is being given the fitted tool ({})",
+       "cambio de herramienta: el planificador recibe la herramienta montada ({})"),
+    _e("the planner did not take the fitted tool in {} s: {}",
+       "el planificador no tomo la herramienta montada en {} s: {}"),
+    _e("look at move_group's output in /tmp/arm_launch.log; close the port and "
+       "open it again, or fit the tool again",
+       "revisa la salida de move_group en /tmp/arm_launch.log; cierra el puerto "
+       "y abrelo de nuevo, o vuelve a montar la herramienta"),
+    _e("change the tool: fit another one from the Tool tab",
+       "cambia la herramienta: monta otra desde la pestana Herramienta"),
     _e("mode_manager ready; {}", "mode_manager listo; {}"),
     _e("{} -> {} (forced)", "{} -> {} (forzado)"),
     _e("{} is not requested, it is reported: {}", "{} no se pide, se reporta: {}"),
@@ -223,6 +236,21 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # motion_controller
     # ----------------------------------------------------------------------
+    # The planner's TCP against the fitted tool's
+    _e("the planner has another tool: {}", "el planificador tiene otra herramienta: {}"),
+    _e("the planner has the fitted tool's TCP",
+       "el planificador tiene el TCP de la herramienta montada"),
+    _e("the planner's TCP is ({}) mm from the flange and the tool's ({}) mm",
+       "el TCP del planificador esta a ({}) mm de la brida y el de la herramienta a ({}) mm"),
+    _e("the planner's TCP is ({}) mm from the flange and the tool's ({}) mm, "
+       "turned {} degrees apart",
+       "el TCP del planificador esta a ({}) mm de la brida y el de la herramienta a "
+       "({}) mm, girados {} grados entre si"),
+    _e("move_group answers /compute_fk for {} with error {}",
+       "move_group responde /compute_fk de {} con el error {}"),
+    _e("no TF {} -> {}: is tool_manager up?", "no hay TF {} -> {}: esta tool_manager en marcha?"),
+    _e("move_group is not answering /compute_fk", "move_group no responde /compute_fk"),
+    _e("no /compute_fk: move_group is not up", "no hay /compute_fk: move_group no esta en marcha"),
     _e("motion_controller ready", "motion_controller listo"),
     _e("moving", "en movimiento"),
     _e("stopped", "parado"),
@@ -394,6 +422,8 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # input_router
     # ----------------------------------------------------------------------
+    _e("the tool is being changed: wait until the planner has the new one",
+       "se esta cambiando la herramienta: espera a que el planificador tenga la nueva"),
     _e("input_router ready; listening for jog on {}", "input_router listo; escucha jog en {}"),
     _e("requested", "solicitado"),
     _e("unknown action '{}'", "accion desconocida '{}'"),
@@ -660,6 +690,15 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # link_manager
     # ----------------------------------------------------------------------
+    # Giving the planner the fitted tool
+    _e("the planner has another tool ({}); relaunching move_group with the fitted one",
+       "el planificador tiene otra herramienta ({}); relanzando move_group con la montada"),
+    _e("move_group relaunched with the fitted tool",
+       "move_group relanzado con la herramienta montada"),
+    _e("move_group did not come back with the fitted tool",
+       "move_group no volvio con la herramienta montada"),
+    _e("relaunching move_group with the fitted tool",
+       "relanzando move_group con la herramienta montada"),
     _e("waiting for the watchdog (/link_ok)", "esperando al vigilante (/link_ok)"),
     _e("waiting for /joint_states", "esperando /joint_states"),
     _e("waiting for /clock", "esperando /clock"),
@@ -1097,6 +1136,10 @@ ENTRIES = [
     # ----------------------------------------------------------------------
     # tool_manager
     # ----------------------------------------------------------------------
+    # The fitted tool's file, for move_group
+    _e("{}; starting with no tool", "{}; arrancando sin herramienta"),
+    _e("cannot write {}: {}; move_group keeps the TCP it was started with",
+       "no se puede escribir {}: {}; move_group conserva el TCP con que arranco"),
     _e("tool_manager ready; library {}: {} tool(s), fitted: {}",
        "tool_manager listo; biblioteca {}: {} herramienta(s), montada: {}"),
     _e("wrote a starter tool library in {}", "biblioteca de herramientas de partida escrita en {}"),
@@ -1339,7 +1382,7 @@ ENTRIES = [
 # la lista que dice lo que SI falta. Aqui dicen lo que tienen que decir: se
 # reconocen, y se dejan como estan.
 MACHINE_WORDS = ("IDLE", "JOG", "MOVE", "ARRIVED", "UNREACHABLE", "AUTO", "ESTOP",
-                 "ALARM", "TEACH", "NO_PORT", "DISCONNECTED")
+                 "ALARM", "TEACH", "NO_PORT", "DISCONNECTED", "TOOL_CHANGE")
 
 for _word in MACHINE_WORDS:
     ENTRIES.append((_word, {"es": _word, "en": _word}))

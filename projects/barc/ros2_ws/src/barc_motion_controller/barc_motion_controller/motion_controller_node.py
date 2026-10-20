@@ -174,6 +174,15 @@ BLEND_ROOM = RoutineStep.BLEND_MAX_PERCENT / 100.0
 # own tolerance; a pass further out is the trajectory going somewhere else.
 TCP_NEAR = 0.005
 
+# The planner's TCP against the tool's (_check_model). The fitted file carries
+# six decimals, so the two agree to far less than this when they are the same
+# tool; a tool that differs by less than half a millimetre plans the same.
+MODEL_POS_TOL = 5e-4          # [m]
+MODEL_ANGLE_TOL = 0.002       # [rad]
+# A /compute_fk unanswered this long is a move_group going down or still
+# loading: UNKNOWN, and asked again.
+MODEL_ANSWER_TIMEOUT = 3.0    # [s]
+
 
 class ServerLost(Exception):
     """The server being waited on disappeared with the answer pending.
@@ -194,8 +203,13 @@ class MotionController(Node):
         self.declare_parameter("group_name", "arm")
         # The frame every absolute pose and every jog is expressed in.
         self.declare_parameter("base_frame", "base_link")
-        # The frame whose pose a goal sets and a jog moves: the TCP.
-        self.declare_parameter("tip_frame", "end_efector")
+        # The frame whose pose a goal sets and a jog moves: the TCP. It is a
+        # link of move_group's model (barc_moveit_config's arm.urdf.xacro,
+        # built with the fitted tool) and a frame in TF (tool_manager).
+        self.declare_parameter("tip_frame", "tcp")
+        # The flange, where the tool bolts on: the planner's TCP is measured
+        # from it against the tool's (_check_model).
+        self.declare_parameter("flange_frame", "end_efector")
         # The driver's trajectory action. A parameter because the name belongs
         # to the controller configuration of the stack, not to this node.
         self.declare_parameter("controller_action",
@@ -333,6 +347,7 @@ class MotionController(Node):
         self._group = g("group_name").value
         self._base = g("base_frame").value
         self._tip = g("tip_frame").value
+        self._flange = g("flange_frame").value
         self._plan_time = g("planning_time").value
         self._plan_attempts = g("planning_attempts").value
         self._def_vel = g("default_velocity_scaling").value
@@ -537,6 +552,14 @@ class MotionController(Node):
         self._act_dur = 0.0            # [s] of the trajectory executing now; 0 when none
 
         self._hb = Heartbeat(self, callback_group=cb)
+
+        # Whether move_group plans for the tool that is fitted (_check_model).
+        self._model = ExecutionState.MODEL_UNKNOWN
+        self._model_detail = ""
+        self._model_tcp = []
+        self._model_future = None
+        self._model_asked_at = 0.0
+        self.create_timer(1.0, self._check_model, callback_group=cb)
 
         self._publish_activity()
         self._publish_playback()
@@ -3234,7 +3257,107 @@ class MotionController(Node):
         msg.activity = self._activity
         msg.detail = self._activity_detail
         msg.last_end = self._last_end
+        msg.model = self._model
+        msg.model_detail = self._model_detail
+        msg.model_tcp = list(self._model_tcp)
         self._exec_pub.publish(msg)
+
+    # ------------------------------------------------------------------
+    # The planner's TCP against the tool's
+    # ------------------------------------------------------------------
+    def _check_model(self):
+        """Ask move_group where its tcp is from the flange, and compare with TF.
+
+        At 1 Hz, never waiting: the question goes out on one tick and its
+        answer is read on a later one. move_group's tcp link was built when it
+        started, with the tool fitted then (barc_utils.fitted); TF has the
+        tool fitted now (tool_manager).
+
+        Both links are asked in the BASE frame, for one same posture, and the
+        TCP is what separates them. Not asked in the flange's frame: MoveIt
+        turns the answer into another frame with the arm's CURRENT posture,
+        not the one asked about, and an arm that has jogged a millimetre
+        would read a TCP a millimetre off.
+
+        What comes out is ExecutionState.model: link_manager relaunches
+        move_group on STALE and mode_manager holds TOOL_CHANGE until OK.
+        """
+        fut = self._model_future
+        if fut is not None:
+            if fut.done():
+                self._model_future = None
+                self._judge_model(fut.result())
+            elif time.monotonic() - self._model_asked_at > MODEL_ANSWER_TIMEOUT:
+                self._model_future = None
+                self._set_model(ExecutionState.MODEL_UNKNOWN,
+                                "move_group is not answering /compute_fk")
+            return
+        if not self._fk_client.service_is_ready():
+            self._set_model(ExecutionState.MODEL_UNKNOWN, "no /compute_fk: move_group is not up")
+            return
+        req = GetPositionFK.Request()
+        req.header.frame_id = self._base
+        req.fk_link_names = [self._flange, self._tip]
+        req.robot_state.joint_state.name = list(self._joint_names)
+        req.robot_state.joint_state.position = [0.0] * len(self._joint_names)
+        self._model_asked_at = time.monotonic()
+        self._model_future = self._fk_client.call_async(req)
+
+    def _judge_model(self, res):
+        if res is None or res.error_code.val != MoveItErrorCodes.SUCCESS \
+                or len(res.pose_stamped) != 2:
+            # Not a verdict: a move_group that has just started answers with
+            # an error until its model is loaded. One that has no tcp link at
+            # all never gets past this, and a TOOL_CHANGE waiting on it ends
+            # in mode_manager's timeout alarm, with this detail.
+            code = res.error_code.val if res is not None else "none"
+            self._set_model(ExecutionState.MODEL_UNKNOWN,
+                            f"move_group answers /compute_fk for {self._tip} with "
+                            f"error {code}")
+            return
+        try:
+            tf = self._tf_buffer.lookup_transform(self._flange, self._tip, rclpy.time.Time())
+        except TransformException:
+            # The tool's TCP is not known yet (tool_manager not up): nothing
+            # to compare with, and nothing to relaunch for.
+            self._set_model(ExecutionState.MODEL_UNKNOWN,
+                            f"no TF {self._flange} -> {self._tip}: is tool_manager up?")
+            return
+        flange, tip = res.pose_stamped[0].pose, res.pose_stamped[1].pose
+        r_f = quat_to_matrix(flange.orientation)
+        d = np.array([tip.position.x - flange.position.x,
+                      tip.position.y - flange.position.y,
+                      tip.position.z - flange.position.z])
+        p = r_f.T @ d                                   # the planner's TCP
+        r_planner = r_f.T @ quat_to_matrix(tip.orientation)
+        t = tf.transform.translation
+        tool = np.array([t.x, t.y, t.z])                # the tool's
+        r_tool = quat_to_matrix(tf.transform.rotation)
+        cos = (float(np.trace(r_planner.T @ r_tool)) - 1.0) / 2.0
+        angle = math.acos(max(-1.0, min(1.0, cos)))
+        self._model_tcp = [float(v) for v in p] + [float(v) for v in matrix_to_rpy(r_planner)]
+        if np.linalg.norm(p - tool) <= MODEL_POS_TOL and angle <= MODEL_ANGLE_TOL:
+            self._set_model(ExecutionState.MODEL_OK, "")
+            return
+        mm = lambda v: ", ".join(f"{x * 1000.0:.1f}" for x in v)  # noqa: E731
+        self._set_model(ExecutionState.MODEL_STALE,
+                        f"the planner's TCP is ({mm(p)}) mm from the flange and "
+                        f"the tool's ({mm(tool)}) mm"
+                        + (f", turned {math.degrees(angle):.1f} degrees apart"
+                           if angle > MODEL_ANGLE_TOL else ""))
+
+    def _set_model(self, model, detail):
+        if model == ExecutionState.MODEL_UNKNOWN:
+            self._model_tcp = []
+        if model == self._model and detail == self._model_detail:
+            return
+        was = self._model
+        self._model, self._model_detail = model, detail
+        if model == ExecutionState.MODEL_STALE and was != model:
+            self._log(EventLog.LEVEL_WARN, f"the planner has another tool: {detail}")
+        elif model == ExecutionState.MODEL_OK and was == ExecutionState.MODEL_STALE:
+            self._log(EventLog.LEVEL_INFO, "the planner has the fitted tool's TCP")
+        self._publish_activity()
 
 
 def main(args=None):

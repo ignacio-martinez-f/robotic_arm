@@ -83,8 +83,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
 # How long each node gets to show in `ps` after being launched.
 START_MAX=20
-# The fallback tool: the same one the launcher fits.
-FALLBACK_TOOL=ar4_gripper
+# The fallback when /tool_state cannot be read: none named, so tool_manager
+# takes the one it wrote down last (fitted_tool.yaml, barc_utils/fitted.py).
+FALLBACK_TOOL=""
 
 usage() {   # usage   -> prints the arguments
     echo "usage: $(basename "$0") sim | real  [--warned] [--clock-heard] [--tool=NAME]"

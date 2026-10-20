@@ -29,6 +29,8 @@ THE INTERFACE, AS THE NODE USES IT
   ready(node)              the stack serves what motion needs
   progress(node)           `detail` while connecting
   repair_part()            Popen relaunching the 'part' piece alone
+  planner                  the pattern of this stack's move_group, which
+                           link_manager stops to relaunch it with another tool
   silent_detail            processes alive and no data
   why_failed(node, proc, rc, waited)
                            `detail` when the stack never came up: rc is the
@@ -93,6 +95,7 @@ class StackSim:
     clock = "sim"
 
     silent_detail = "simulator paused?"
+    planner = processes.PATTERN_MOVEIT
 
     def __init__(self, node, scripts_dir):
         self._node = node
@@ -227,4 +230,4 @@ class StackSim:
 
     def repair_part(self):
         return processes.launch(
-            ["ros2", "launch", "link_manager", "sim_move_group.launch.py"])
+            ["ros2", "launch", "barc_link_manager", "sim_move_group.launch.py"])

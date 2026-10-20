@@ -69,6 +69,9 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modes()
     // it is a chosen port that does not answer.
     {E::MODE_NO_PORT, {"mode_no_port", "#6c757d"}},
     {E::MODE_DISCONNECTED, {"mode_disconnected", "#5c4b8a"}},
+    // Teal: the arm is fine and waiting, like ARRIVED, but for longer and
+    // for a reason of its own -- the planner is being given the new tool.
+    {E::MODE_TOOL_CHANGE, {"mode_tool_change", "#16697a"}},
   };
   return M;
 }

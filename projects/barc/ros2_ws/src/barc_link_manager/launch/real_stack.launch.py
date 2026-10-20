@@ -57,6 +57,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
+from barc_utils.fitted import moveit_mappings
+
 # On the command line of robot_state_publisher and move_group: see THE MARK
 # above. arm_stack.sh matches this exact text.
 MARK = ["-p", "barc_stack:=real"]
@@ -70,6 +72,8 @@ def generate_launch_description():
 
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
+        # The TCP of the tool on the arm: the planner plans for it.
+        .robot_description(mappings=moveit_mappings())
         .to_moveit_configs()
     )
     wall_clock = {"use_sim_time": False}

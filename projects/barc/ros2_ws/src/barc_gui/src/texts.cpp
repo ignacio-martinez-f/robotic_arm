@@ -709,6 +709,11 @@ const std::map<std::string, Entry> & table()
     {"mode_disconnected",
       {QStringLiteral("DESCONECTADO"),
        QStringLiteral("DISCONNECTED")}},
+    // TOOL_CHANGE of SystemState: move_group relaunched with the new tool
+    // TOOL_CHANGE de SystemState: move_group relanzado con la herramienta nueva
+    {"mode_tool_change",
+      {QStringLiteral("CAMBIO DE HERRAMIENTA"),
+       QStringLiteral("TOOL CHANGE")}},
     {"port_label",
       {QStringLiteral("Puerto:"),
        QStringLiteral("Port:")}},

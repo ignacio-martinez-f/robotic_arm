@@ -73,6 +73,7 @@ from tf2_ros import StaticTransformBroadcaster
 from geometry_msgs.msg import TransformStamped
 
 from barc_utils.eventlog import EventLogger
+from barc_utils.fitted import fitted_path, read_fitted, write_fitted
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.paths import repo_root, resolve
 from barc_utils.qos import LATCHED
@@ -208,14 +209,19 @@ class ToolManager(Node):
         self._load_ports()
         self._prepare_library()
         self._scan(force=True)
+        # Nobody said: the tool that was on the arm when BARC last ran, which
+        # is still bolted on (barc_utils.fitted).
         want = g("fitted_tool").value
+        if not want:
+            was = read_fitted()
+            want = was["name"] if was else ""
         if want:
             ok, msg = self._fit(want)
             if not ok:
-                self._log(EventLog.LEVEL_WARN, msg)
+                self._log(EventLog.LEVEL_WARN, f"{msg}; starting with no tool")
+                self._fit("")
         else:
-            self._publish_tcp()
-            self._publish_state()
+            self._fit("")
         self.create_timer(2.0, self._tick, callback_group=cb)
         # While an output is on its way, its position goes out as it changes.
         self._was_moving = False
@@ -399,8 +405,20 @@ class ToolManager(Node):
         Going through TF rather than editing the URDF is what makes the tool
         swappable at runtime: jogging in the tool frame and tool-relative goals
         both resolve through TF. With no tool the TCP sits on the flange, so the
-        frame always exists."""
+        frame always exists.
+
+        And to the file move_group is started with (barc_utils.fitted): the
+        planner has a `tcp` link of its own, built when it starts, and TF is
+        what motion_controller compares it with. When the two differ,
+        link_manager relaunches move_group, which reads the file again, and
+        the system is in TOOL_CHANGE meanwhile (ExecutionState.model)."""
         off, rpy, _com, _mass = self._mount()
+        try:
+            write_fitted(self._fitted or "", off, rpy)
+        except OSError as exc:
+            self._log(EventLog.LEVEL_ERROR,
+                      f"cannot write {fitted_path()}: {exc}; move_group keeps "
+                      "the TCP it was started with")
         qx, qy, qz, qw = rpy_to_quat(*rpy)
         with self._tcp_lock:
             tf = self._tcp_msg

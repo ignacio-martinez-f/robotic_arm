@@ -29,7 +29,7 @@ def generate_launch_description():
             parameters=[{
                 "group_name": "arm",
                 "base_frame": "base_link",
-                "tip_frame": "end_efector",
+                "tip_frame": "tcp",
                 "use_sim_time": LaunchConfiguration("use_sim_time"),
             }],
         ),

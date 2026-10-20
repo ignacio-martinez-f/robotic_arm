@@ -25,6 +25,8 @@ from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from moveit_configs_utils import MoveItConfigsBuilder
 
+from barc_utils.fitted import moveit_mappings
+
 
 def generate_launch_description():
     use_sim_time = {"use_sim_time": True}
@@ -35,6 +37,8 @@ def generate_launch_description():
 
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
+        # The TCP of the tool on the arm: the planner plans for it.
+        .robot_description(mappings=moveit_mappings())
         .to_moveit_configs()
     )
 

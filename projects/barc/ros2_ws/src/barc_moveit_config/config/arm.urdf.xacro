@@ -1,9 +1,27 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="arm">
     <xacro:arg name="initial_positions_file" default="initial_positions.yaml" />
+    <!-- The TCP of the tool fitted when move_group starts, from the flange:
+         metres and radians, as barc_utils.fitted.moveit_mappings() writes
+         them. The defaults put it on the flange: no tool. -->
+    <xacro:arg name="tcp_xyz" default="0 0 0" />
+    <xacro:arg name="tcp_rpy" default="0 0 0" />
 
     <!-- Import arm urdf file -->
     <xacro:include filename="$(find barc_description)/urdf/arm_no_tool.urdf" />
+
+    <!-- THE TCP, the tip the planning group ends at (arm.srdf). A link with
+         nothing in it, fixed to the flange: goals, Pilz's lines and arcs and
+         the IK are all for the tool's working point, not for the flange.
+         Changing tool changes it only by relaunching move_group, which
+         link_manager does when motion_controller sees it differ from the
+         tool's (ExecutionState.model). -->
+    <link name="tcp" />
+    <joint name="tcp_joint" type="fixed">
+        <parent link="end_efector" />
+        <child link="tcp" />
+        <origin xyz="$(arg tcp_xyz)" rpy="$(arg tcp_rpy)" />
+    </joint>
 
     <!-- Import control_xacro -->
     <xacro:include filename="arm.ros2_control.xacro" />

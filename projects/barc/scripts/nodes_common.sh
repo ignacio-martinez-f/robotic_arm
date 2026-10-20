@@ -390,7 +390,7 @@ read_tool() {   # read_tool <fallback>   -> TOOL set; 1 if <fallback> was used
         return 0
     fi
     TOOL=$1
-    echo "   could not read /tool_state; putting back the fallback: $TOOL"
+    echo "   could not read /tool_state; putting back the fallback: ${TOOL:-the one in fitted_tool.yaml}"
     return 1
 }
 

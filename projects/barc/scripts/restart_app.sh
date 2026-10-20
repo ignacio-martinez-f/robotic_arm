@@ -47,8 +47,9 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
-# The fallback tool: the same one the launcher fits.
-FALLBACK_TOOL=ar4_gripper
+# The fallback when /tool_state cannot be read: none named, so tool_manager
+# takes the one it wrote down last (fitted_tool.yaml, barc_utils/fitted.py).
+FALLBACK_TOOL=""
 
 refuse() {   # refuse <reason>   -> exits 2, touching nothing
     # Said here and in the nodes' log. From the GUI's button this script runs

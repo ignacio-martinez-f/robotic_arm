@@ -17,10 +17,14 @@ from launch import LaunchDescription
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
+from barc_utils.fitted import moveit_mappings
+
 
 def generate_launch_description():
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
+        # The TCP of the tool on the arm: the planner plans for it.
+        .robot_description(mappings=moveit_mappings())
         .to_moveit_configs()
     )
     return LaunchDescription([

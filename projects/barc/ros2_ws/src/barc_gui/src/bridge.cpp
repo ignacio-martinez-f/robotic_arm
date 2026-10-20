@@ -96,7 +96,7 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::string>("base_frame", "base_link");
   // The name comes from the URDF exactly as written there, typo included: it
   // is the frame's real name, and "fixing" it here would leave it unfound.
-  node_->declare_parameter<std::string>("tcp_frame", "end_efector");
+  node_->declare_parameter<std::string>("tcp_frame", "tcp");
   // How often the continuous readouts repaint. 10 Hz: faster is not
   // noticeable, and slower shows the jump when the arm moves.
   node_->declare_parameter<double>("readout_rate", 10.0);

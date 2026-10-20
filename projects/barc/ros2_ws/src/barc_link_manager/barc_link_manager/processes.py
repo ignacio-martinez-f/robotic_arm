@@ -197,6 +197,17 @@ def terminate(proc):
         pass
 
 
+def kill(pattern, sig="TERM"):
+    """Signal every process whose full command line matches pattern (pkill -f).
+
+    Only for a piece of the port's own stack that has to go on purpose:
+    move_group, to be started again with another tool (link_manager's
+    _start_reload). The patterns are the stack's own, above.
+    """
+    subprocess.run(["pkill", f"-{sig}", "-f", "--", pattern],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def move_action_visible(node):
     """move_group's action is SERVED: its status topic has a publisher.
 

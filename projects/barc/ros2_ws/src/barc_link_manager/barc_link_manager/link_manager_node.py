@@ -39,6 +39,11 @@ WHAT IT OWNS
     that died, relaunch the stack; and the same ladder when a start fails:
     lower the stack, wait, raise it again (see _start_failed)
   - which ports this machine can offer, and why not the others
+  - giving the planner the tool: when motion_controller says move_group
+    plans for another TCP (/execution_state MODEL_STALE), its move_group is
+    stopped and started again, and reads the fitted tool's TCP as it starts
+    (barc_utils.fitted). Inside CONNECTED and not a loss: mode_manager holds
+    TOOL_CHANGE meanwhile (see _start_reload)
 
 WHAT IT READS
   /link_ok (the watchdog: is the arm talking), /system_state (motion_active),
@@ -106,8 +111,9 @@ from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.paths import repo_root
 from barc_utils.qos import LATCHED
-from barc_interfaces.msg import (EventLog, Heartbeat as HeartbeatMsg,
-                                 LinkState, SystemState, ToolState)
+from barc_interfaces.msg import (EventLog, ExecutionState,
+                                 Heartbeat as HeartbeatMsg, LinkState,
+                                 SystemState, ToolState)
 from barc_interfaces.srv import SetPort
 
 from barc_link_manager import processes
@@ -128,6 +134,17 @@ PHASE_NAMES = {
 # /link_ok is republished by the watchdog on every check (2 Hz). An older
 # sample is a watchdog that went away, and silence is not consent.
 LINK_OK_MAX_AGE = 2.0
+
+# How long move_group has to answer with another TCP before it is relaunched:
+# the tool's new TF and the planner's answer cross on the way, and a single
+# answer in between is not a verdict.
+RELOAD_AFTER = 1.5
+# How long a stopped move_group gets to go before it is killed.
+RELOAD_KILL_AFTER = 10.0
+# Relaunches in a row for the same tool before giving up on doing it alone:
+# a move_group that comes back with the old TCP again will keep doing so, and
+# mode_manager's tool_change_timeout turns that into an alarm.
+RELOAD_TRIES = 2
 
 # Only the watchdog publishes /link_ok, and the clock restart waits for it.
 # The launcher starts the watchdog before this node, so it is there long
@@ -328,6 +345,13 @@ class LinkManager(Node):
         self._closing = None          # the stack being closed
         self._adopt_until = 0.0
         self._last_detail_at = 0.0
+        # Giving the planner the fitted tool (_start_reload).
+        self._model = ExecutionState.MODEL_UNKNOWN
+        self._stale_at = 0.0          # since when the planner differs
+        self._model_detail = ""
+        self._reload = None           # None, "stop" or "start"
+        self._reload_at = 0.0
+        self._reload_tries = 0
 
         self._link_ok = False
         self._link_at = 0.0
@@ -350,6 +374,9 @@ class LinkManager(Node):
         # it latched, so the last one is here as soon as it exists.
         self.create_subscription(ToolState, "/tool_state",
                                  self._on_tool_state, LATCHED)
+        # Whether the planner has the fitted tool (motion_controller).
+        self.create_subscription(ExecutionState, "/execution_state",
+                                 self._on_execution, 10)
 
         self.create_service(SetPort, "~/set_port", self._srv_set_port)
         self.create_service(Trigger, "~/disconnect", self._srv_disconnect)
@@ -440,6 +467,15 @@ class LinkManager(Node):
 
     def _on_clock(self, msg):
         self._clock_heard = True
+
+    def _on_execution(self, msg):
+        if msg.model == ExecutionState.MODEL_STALE:
+            if self._model != ExecutionState.MODEL_STALE:
+                self._stale_at = time.monotonic()
+        elif msg.model == ExecutionState.MODEL_OK:
+            self._reload_tries = 0
+        self._model = msg.model
+        self._model_detail = msg.model_detail
 
     def _listen_clock(self, now):
         """Start listening to /clock, once per clock restart; the tick decides."""
@@ -574,6 +610,8 @@ class LinkManager(Node):
             self._hb.degraded(self._degraded)
         elif self._phase == LinkState.PHASE_LINK_LOST:
             self._hb.busy(self._detail)
+        elif self._reload is not None:
+            self._hb.busy("relaunching move_group with the fitted tool")
         else:
             self._hb.ok()
 
@@ -1139,6 +1177,9 @@ class LinkManager(Node):
         self._recovering = False
         self._degraded = ""
         self._step = ""
+        # A relaunch for the tool cut short by a loss or a Close is not
+        # carried into the new connection: its move_group is new anyway.
+        self._reload = None
         self._log(EventLog.LEVEL_INFO, text)
         self._set(phase=LinkState.PHASE_CONNECTED, detail="", attempt=0)
 
@@ -1157,6 +1198,9 @@ class LinkManager(Node):
     # Connected
     # ------------------------------------------------------------------
     def _tick_connected(self, now):
+        if self._reload is not None:
+            self._tick_reload(now)
+            return
         kind, detail, action = self._stack.check()
         if kind != "ok":
             # A dead clock source is repaired, expect_restart included, in
@@ -1164,6 +1208,60 @@ class LinkManager(Node):
             self._lose(now, kind, detail, action)
         elif not self._link():
             self._lose(now, "ok", "", "")
+        elif (self._model == ExecutionState.MODEL_STALE
+              and now - self._stale_at >= RELOAD_AFTER
+              and not self._motion_active
+              and self._reload_tries < RELOAD_TRIES):
+            self._start_reload(now)
+
+    # ------------------------------------------------------------------
+    # Giving the planner the fitted tool
+    # ------------------------------------------------------------------
+    def _start_reload(self, now):
+        """Stop move_group, so that it starts again with the fitted tool's TCP.
+
+        move_group's model is a parameter read once, when it starts, and its
+        tcp link is the tool fitted then (barc_utils.fitted, written by
+        tool_manager on every change). So a tool changed with the port open
+        reaches the planner only through a new move_group. It is the 'part'
+        relaunch of the reconnection ladder, done on purpose: the stack's own
+        repair_part() starts it again, and nothing else of the stack is
+        touched -- not Gazebo, not the clock, not the agent.
+
+        It is not a loss of the link, so the phase stays CONNECTED and the
+        session does not change: what tells everybody is mode_manager's
+        TOOL_CHANGE, which holds from the planner's first answer with the old
+        TCP to its first with the new one. Nothing is moving: the stale
+        planner withdrew every permission, and a motion still running is
+        waited for (motion_active).
+        """
+        self._reload_tries += 1
+        self._log(EventLog.LEVEL_INFO,
+                  f"the planner has another tool ({self._model_detail}); "
+                  "relaunching move_group with the fitted one")
+        processes.kill(self._stack.planner)
+        self._reload, self._reload_at = "stop", now
+
+    def _tick_reload(self, now):
+        s = self._stack
+        if self._reload == "stop":
+            if not processes.alive(s.planner):
+                self._part = s.repair_part()
+                self._reload, self._reload_at = "start", now
+            elif now - self._reload_at > RELOAD_KILL_AFTER:
+                processes.kill(s.planner, "KILL")
+            return
+        # "start": back when the stack serves motion again. Whether it has
+        # the right tool is motion_controller's to say, on its next answer.
+        if s.ready(self):
+            self._reload, self._part = None, None
+            self._log(EventLog.LEVEL_INFO, "move_group relaunched with the fitted tool")
+            return
+        failed = self._part is not None and self._part.poll() not in (None, 0)
+        if failed or now - self._reload_at > self._stack_timeout:
+            self._reload, self._part = None, None
+            self._lose(now, "part", "move_group did not come back with the fitted tool",
+                       "relaunching move_group")
 
     def _lose(self, now, kind, detail, action):
         s = self._stack

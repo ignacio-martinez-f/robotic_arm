@@ -439,7 +439,13 @@ start_and_count link_manager "link_manager${INITIAL_PORT:+ (opens $INITIAL_PORT)
 # there is no /clock, and with use_sim_time and no /clock they would be born
 # mute. link_manager moves them onto the port's clock when it opens it.
 if [ -n "$WANT_TOOL" ]; then
-    start_and_count tool_manager "tool_manager" 3 -- ros2 launch barc_tool_manager tool_manager.launch.py fitted_tool:=ar4_gripper
+    # The tool on the arm is the one tool_manager wrote down last time
+    # (fitted_tool.yaml, barc_utils/fitted.py): it is still bolted on. Only a
+    # machine that never ran BARC starts with the gripper.
+    FITTED_FILE="${BARC_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/barc}/fitted_tool.yaml"
+    TOOL_ARGS=()
+    [ -e "$FITTED_FILE" ] || TOOL_ARGS=(fitted_tool:=ar4_gripper)
+    start_and_count tool_manager "tool_manager" 3 -- ros2 launch barc_tool_manager tool_manager.launch.py "${TOOL_ARGS[@]}"
 fi
 
 if [ -n "$WANT_ROUTINES" ]; then

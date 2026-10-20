@@ -31,7 +31,7 @@ def generate_launch_description():
             parameters=[{
                 "require_link_for_motion": LaunchConfiguration("require_link"),
                 "default_frame": "base_link",
-                "available_frames": ["base_link", "end_efector"],
+                "available_frames": ["base_link", "tcp"],
             }],
         ),
     ])

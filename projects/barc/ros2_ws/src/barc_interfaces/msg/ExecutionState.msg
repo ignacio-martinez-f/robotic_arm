@@ -40,3 +40,24 @@ uint8 ENDED_UNREACHABLE=2 # the destination could not be resolved at all
 uint8 ENDED_FAILED=3      # it was resolved, and planning or execution failed
 uint8 ENDED_CANCELLED=4   # somebody stopped it
 uint8 last_end
+
+# WHETHER THE PLANNER HAS THE TOOL THAT IS FITTED.
+#
+# move_group plans for the `tcp` link of its own model, and that model is
+# built when move_group starts, with the TCP of the tool fitted then. A tool
+# changed afterwards is in TF at once (tool_manager publishes flange -> tcp)
+# and in the planner only when move_group is relaunched. This node compares
+# the two -- /compute_fk of the flange and the tcp against TF -- and says what
+# it found: link_manager relaunches move_group on STALE, mode_manager holds
+# TOOL_CHANGE until OK.
+uint8 MODEL_UNKNOWN=0     # move_group is not answering /compute_fk (yet)
+uint8 MODEL_OK=1          # the planner's TCP is the tool's
+uint8 MODEL_STALE=2       # the planner answers with another TCP
+uint8 model
+string model_detail       # the two TCPs when they differ, in English
+float64[] model_tcp       # the planner's TCP from the flange, as it last
+                          # answered: x y z [m], roll pitch yaw [rad]. Empty
+                          # without an answer. mode_manager leaves TOOL_CHANGE
+                          # only when this is the fitted tool's (/tool_state),
+                          # so an OK judged against a TF that had not yet
+                          # heard of the new tool does not end it.

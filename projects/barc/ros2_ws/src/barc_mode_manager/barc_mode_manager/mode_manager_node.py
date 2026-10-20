@@ -15,6 +15,13 @@ WHY
       IDLE ---- a goal ---------->  MOVE ---- destination reached -> IDLE
       IDLE ---- a routine --------->  AUTO ---- routine finished -----> IDLE
       IDLE <--- set_mode --------> TEACH  (the one state you ask for)
+      IDLE ---- another tool ----> TOOL_CHANGE -- planner has it --> IDLE
+
+  TOOL_CHANGE holds while move_group plans for a tool that is no longer on
+  the arm: motion_controller compares the planner's TCP with the fitted tool's
+  (/execution_state `model`) and link_manager relaunches move_group with the
+  new one. Nothing is authorised meanwhile, as while the arm moves, and only
+  the stop gets through. One that lasts tool_change_timeout is an alarm.
 
   What it decides is whether the work may START AT ALL: no port, a lost link,
   an estop or a blocking alarm refuse every request, and that refusal is the
@@ -71,6 +78,7 @@ WHAT IT DOES NOT DO
   * arbitrate between the GUI and the pendant: that is input_router's
 """
 
+import math
 import time
 
 from dataclasses import dataclass
@@ -89,8 +97,9 @@ from std_srvs.srv import Trigger
 from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
+from barc_utils.rotations import rpy_to_matrix
 from barc_interfaces.msg import (ActiveAlarms, ExecutionState, SystemState, EventLog,
-                                LinkState)
+                                LinkState, ToolState)
 from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
                                 SetWorkSpace, SetZero)
 
@@ -109,6 +118,7 @@ MODE_NAMES = {
     SystemState.MODE_TEACH: "TEACH",
     SystemState.MODE_NO_PORT: "NO_PORT",
     SystemState.MODE_DISCONNECTED: "DISCONNECTED",
+    SystemState.MODE_TOOL_CHANGE: "TOOL_CHANGE",
 }
 
 # How each port is named in status_message. Only for the text: the modes
@@ -201,6 +211,24 @@ SYSTEM_CAUSES = (
     SystemState.ALARM_ROUTINE_INVALID,
 )
 
+# When two TCPs are the same one (_same_tcp): the planner's, as
+# motion_controller reads it back, and the fitted tool's. The tool's file
+# carries six decimals, so the same tool agrees to far less than this.
+TCP_POS_TOL = 5e-4        # [m]
+TCP_ANGLE_TOL = 0.002     # [rad]
+
+
+def _same_tcp(a, b):
+    """Whether two TCPs, x y z [m] roll pitch yaw [rad], are the same."""
+    if len(a) != 6 or len(b) != 6:
+        return False
+    if math.dist(a[:3], b[:3]) > TCP_POS_TOL:
+        return False
+    rel = rpy_to_matrix(*a[3:]).T @ rpy_to_matrix(*b[3:])
+    cos = (float(rel.trace()) - 1.0) / 2.0
+    return math.acos(max(-1.0, min(1.0, cos))) <= TCP_ANGLE_TOL
+
+
 # What each activity motion_controller reports means as a state. This mapping is
 # the whole of the inversion: the arm does the work, and the state follows.
 ACTIVITY_MODE = {
@@ -239,6 +267,7 @@ HOW_TO_ENTER = {
     SystemState.MODE_ALARM: "raised by whoever detects the fault",
     SystemState.MODE_NO_PORT: "choose a port: connect through ui_action",
     SystemState.MODE_DISCONNECTED: "entered on its own: the chosen port does not answer",
+    SystemState.MODE_TOOL_CHANGE: "change the tool: fit another one from the Tool tab",
 }
 
 
@@ -271,10 +300,10 @@ class ModeManager(Node):
         self.declare_parameter("default_frame", "base_link")
         # The frames an operator may pick with set_reference_frame; anything
         # else is refused rather than guessed.
-        self.declare_parameter("available_frames", ["base_link", "end_efector"])
-        # The tip a work zero is measured to. A parameter because a fitted tool
-        # moves the tip off the flange.
-        self.declare_parameter("tcp_frame", "end_efector")
+        self.declare_parameter("available_frames", ["base_link", "tcp"])
+        # The tip a work zero is measured to: the fitted tool's working point,
+        # which tool_manager hangs off the flange in TF.
+        self.declare_parameter("tcp_frame", "tcp")
         # How long ARRIVED holds before IDLE. Under a second it cannot be read;
         # much longer and it gets in the way of an operator who already saw the
         # arm arrive and wants to carry on.
@@ -285,6 +314,10 @@ class ModeManager(Node):
         # stopped, this one a goal that never moved it -- and one may need to
         # last differently without touching the other.
         self.declare_parameter("unreachable_hold", 1.5)
+        # How long TOOL_CHANGE may wait for the planner to have the new tool
+        # before it is an alarm. move_group comes back in under ten seconds;
+        # a minute is a relaunch that is not going to happen by itself.
+        self.declare_parameter("tool_change_timeout", 60.0)
         # THE MACHINE ORIGIN: where the tip lands with every joint at zero. A
         # property of the machine, like `home_position` in input_router, which
         # is why it is a parameter and not something computed on the fly.
@@ -309,6 +342,7 @@ class ModeManager(Node):
         self._tcp_frame = g("tcp_frame").value
         self._arrival_hold = g("arrival_hold").value
         self._unreachable_hold = g("unreachable_hold").value
+        self._tool_change_timeout = float(g("tool_change_timeout").value)
         self._machine_origin = list(g("machine_origin").value)
 
         # Several work spaces, like the G54..G59 of a milling machine, plus the
@@ -324,6 +358,19 @@ class ModeManager(Node):
 
         # Until when ARRIVED or UNREACHABLE holds, on the monotonic clock.
         self._hold_until = 0.0
+
+        # TOOL_CHANGE: entered when the planner answers with another TCP
+        # (MODEL_STALE), left when it has the fitted one (MODEL_OK). Between
+        # the two move_group is down being relaunched and says nothing
+        # (MODEL_UNKNOWN), which keeps it. Only while connected: without a
+        # port there is no planner to wait for (_tool_changing).
+        self._changing = False
+        self._changing_since = 0.0
+        self._change_alarmed = False
+        self._model_detail = ""
+        self._model_tcp = []          # the planner's TCP, last answer
+        self._tool_tcp = []           # the fitted tool's, from /tool_state
+        self._tool_name = None
 
         # To read where the tip is when a zero is set. Not kept from
         # /joint_states nor computed here: the transform chain is the one the
@@ -418,6 +465,9 @@ class ModeManager(Node):
         # whose cause is gone; nothing here raises an alarm.
         self.create_subscription(ActiveAlarms, "/active_alarms",
                                  self._on_active_alarms, LATCHED)
+        # The tool fitted: a change of TCP is TOOL_CHANGE at once, without
+        # waiting for motion_controller's next look at the planner.
+        self.create_subscription(ToolState, "/tool_state", self._on_tool_state, LATCHED)
 
         self.create_service(SetMode, "~/set_mode", self._srv_set_mode)
         self.create_service(SetReferenceFrame, "~/set_reference_frame", self._srv_set_frame)
@@ -497,6 +547,10 @@ class ModeManager(Node):
             return SystemState.MODE_ALARM
         if self._estop_latched():
             return SystemState.MODE_ESTOP
+        # Before the activity: nothing starts while it holds, and a motion
+        # caught by a change of tool is still a motion planned for the old one.
+        if self._tool_changing():
+            return SystemState.MODE_TOOL_CHANGE
         if self._activity != ExecutionState.ACTIVITY_NONE:
             return ACTIVITY_MODE.get(self._activity, self._base)
         # Just arrived: a short while in which the arm is still but accepts
@@ -514,6 +568,10 @@ class ModeManager(Node):
                 return SystemState.MODE_UNREACHABLE
             return SystemState.MODE_ARRIVED
         return self._base
+
+    def _tool_changing(self):
+        """The planner is being given another tool: TOOL_CHANGE."""
+        return self._changing and not self._no_port() and not self._disconnected()
 
     def _now(self):
         """Monotonic seconds. time.monotonic and not the ROS clock: this
@@ -555,6 +613,11 @@ class ModeManager(Node):
                 or self._blocking():
             return Permissions(False, False, False)
 
+        # The planner has another tool: a plan now would be for the one that
+        # came off. Nothing until it has the new one.
+        if self._tool_changing():
+            return Permissions(False, False, False)
+
         # Just arrived, NOTHING is authorised. That is what makes the ARRIVED
         # sign true: while it is read the arm accepts no new order, so nobody
         # chains one motion onto another without having seen the first end.
@@ -586,7 +649,10 @@ class ModeManager(Node):
     # Inputs from other nodes
     # ------------------------------------------------------------------
     def _on_execution(self, msg: ExecutionState):
+        changed = self._on_model(msg)
         if msg.activity == self._activity and msg.detail == self._activity_detail:
+            if changed:
+                self._publish_state()
             return
         # Only when A GOAL ends. A jog ends all the time -- every increment is
         # an activity that starts and ends -- and holding after each one would
@@ -609,6 +675,79 @@ class ModeManager(Node):
         # activity -- and the other half, the hold running out, passes through
         # no callback at all.
         self._publish_state()
+
+    def _enter_tool_change(self, why):
+        self._changing = True
+        self._changing_since = self._now()
+        self._change_alarmed = False
+        self._model_detail = why
+        self._status = f"tool change: the planner is being given the fitted tool ({why})"
+        self._log(EventLog.LEVEL_WARN, f"{MODE_NAMES[self._last_mode]} -> TOOL_CHANGE: {why}")
+        self._transition_explained()
+
+    def _on_tool_state(self, msg: ToolState):
+        """A tool with another TCP: TOOL_CHANGE now, before anything can start.
+
+        motion_controller looks at the planner once a second; in that second
+        a goal could still be planned for the tool that came off. So the
+        change is entered here as soon as the fitted tool's TCP differs from
+        the planner's last answer, and left only when the planner answers
+        with this one (_on_model).
+        """
+        tcp = [msg.tcp_offset.x, msg.tcp_offset.y, msg.tcp_offset.z,
+               msg.tcp_rotation_rpy.x, msg.tcp_rotation_rpy.y, msg.tcp_rotation_rpy.z]
+        was = self._tool_tcp
+        self._tool_tcp, self._tool_name = tcp, msg.name
+        connected = not self._no_port() and not self._disconnected()
+        if (connected and not self._changing and self._model_tcp
+                and not _same_tcp(was, tcp) and not _same_tcp(self._model_tcp, tcp)):
+            self._enter_tool_change(f"'{msg.name or 'no tool'}' fitted")
+            self._publish_state()
+
+    def _on_model(self, msg: ExecutionState):
+        """Enter or leave TOOL_CHANGE from what the planner has; True if it changed."""
+        self._model_tcp = list(msg.model_tcp)
+        connected = not self._no_port() and not self._disconnected()
+        if msg.model == ExecutionState.MODEL_STALE and connected and not self._changing:
+            self._enter_tool_change(msg.model_detail)
+            return True
+        if msg.model == ExecutionState.MODEL_STALE and self._changing:
+            # The better reason: the two TCPs, for the alarm if it comes to it.
+            self._model_detail = msg.model_detail
+        # Left only when the planner has THIS tool: an OK judged against a TF
+        # that had not yet heard of the new tool is the old one agreeing with
+        # itself.
+        if (msg.model == ExecutionState.MODEL_OK and self._changing
+                and (not self._tool_tcp or _same_tcp(self._model_tcp, self._tool_tcp))):
+            self._changing = False
+            self._status = MODE_NAMES[self._base]
+            self._log(EventLog.LEVEL_INFO,
+                      f"TOOL_CHANGE -> {MODE_NAMES[self._base]}: the planner "
+                      "has the fitted tool")
+            self._transition_explained()
+            return True
+        return False
+
+    def _check_tool_change(self):
+        """Without a port the change is dropped; one that lasts too long, an alarm."""
+        if self._changing and (self._no_port() or self._disconnected()):
+            # No planner to wait for. The next connection starts a planner
+            # from the file tool_manager wrote, and if that one still differs
+            # it is TOOL_CHANGE again.
+            self._changing = False
+            return
+        if (not self._changing or self._change_alarmed
+                or self._now() - self._changing_since < self._tool_change_timeout):
+            return
+        self._change_alarmed = True
+        req = RaiseAlarm.Request()
+        req.cause = SystemState.ALARM_OTHER
+        req.severity = SystemState.SEVERITY_BLOCK
+        req.detail = (f"the planner did not take the fitted tool in "
+                      f"{self._tool_change_timeout:.0f} s: {self._model_detail}")
+        req.action = ("look at move_group's output in /tmp/arm_launch.log; "
+                      "close the port and open it again, or fit the tool again")
+        self._srv_raise_alarm(req, RaiseAlarm.Response())
 
     def _on_estop_button(self, msg: Bool):
         """Mirror the physical button. This node observes it, it never sets it.
@@ -1235,6 +1374,7 @@ class ModeManager(Node):
         self._last_mode = self._mode()
 
     def _publish_state(self):
+        self._check_tool_change()
         mode = self._mode()
 
         # THE MODE ALSO CHANGES WITHOUT ANYBODY CALLING, and this is the only

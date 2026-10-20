@@ -85,6 +85,17 @@ uint8 MODE_DISCONNECTED=10
                          # The latch and the alarm survive underneath and come
                          # back on reconnection; status_message says so in the
                          # meantime. All three allow_* are false in both.
+uint8 MODE_TOOL_CHANGE=11
+                         # the tool changed and the planner does not have it
+                         # yet: move_group is being relaunched with the new
+                         # TCP. Nothing is authorised until it has it, the way
+                         # nothing is while the arm moves: a plan made now
+                         # would be for the tool that came off. Only the stop
+                         # gets through. Derived by mode_manager from
+                         # /execution_state (motion_controller compares the
+                         # planner's TCP with the one the tool declares), never
+                         # selected. Ends on its own when the two agree; one
+                         # that lasts tool_change_timeout becomes an alarm.
 uint8 mode
 
 # The state the system RETURNS TO when the current activity ends: IDLE or TEACH.

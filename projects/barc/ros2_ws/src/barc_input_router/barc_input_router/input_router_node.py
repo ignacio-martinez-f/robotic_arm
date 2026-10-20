@@ -131,6 +131,8 @@ REFUSED_IN_MODE = {
     SystemState.MODE_AUTO: "the arm is busy with a routine",
     SystemState.MODE_NO_PORT: "no port is open: choose one and open it first",
     SystemState.MODE_DISCONNECTED: "the arm is not connected",
+    SystemState.MODE_TOOL_CHANGE: ("the tool is being changed: wait until the "
+                                   "planner has the new one"),
 }
 
 # Why a motion is refused when the port is chosen and the arm is not there, by
@@ -626,7 +628,7 @@ class InputRouter(Node):
         # validates them; asking for the next one it does not have is answered
         # there rather than guessed here.
         req = SetReferenceFrame.Request()
-        req.frame_id = ("end_efector" if st.active_frame == "base_link"
+        req.frame_id = ("tcp" if st.active_frame == "base_link"
                         else "base_link")
         return self._call("set_frame", req)
 
@@ -1628,13 +1630,16 @@ class InputRouter(Node):
         works the tool itself, between its movements, and a hand on it then
         is a second hand. `changing` -- fitting another tool -- also waits for
         the arm to be still: a tool swapped mid-movement changes where the
-        movement is going.
+        movement is going. And nothing during TOOL_CHANGE: like a movement,
+        it takes no order but the stop until it ends.
         """
         st = self._state
         if st is None:
             return None
         if st.estop_latched:
             return "the stop is latched: rearm first"
+        if st.mode == SystemState.MODE_TOOL_CHANGE:
+            return REFUSED_IN_MODE[SystemState.MODE_TOOL_CHANGE]
         if st.mode == SystemState.MODE_AUTO:
             return "a routine is running: the tool is the routine's until it ends"
         if changing and st.mode in (SystemState.MODE_JOG, SystemState.MODE_MOVE):
