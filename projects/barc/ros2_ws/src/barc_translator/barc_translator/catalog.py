@@ -239,6 +239,10 @@ ENTRIES = [
     _e("routine '{}' cannot run: {}", "la rutina '{}' no se puede ejecutar: {}"),
     # The planner's TCP against the fitted tool's
     _e("the planner has another tool: {}", "el planificador tiene otra herramienta: {}"),
+    _e("the planner has the 3D model '{}' and the tool '{}'",
+       "el planificador tiene el modelo 3D '{}' y la herramienta '{}'"),
+    _e("move_group's parameters cannot be read yet",
+       "todavia no se pueden leer los parametros de move_group"),
     _e("the planner has the fitted tool's TCP",
        "el planificador tiene el TCP de la herramienta montada"),
     _e("the planner's TCP is ({}) mm from the flange and the tool's ({}) mm",
@@ -1256,9 +1260,10 @@ ENTRIES = [
     # what is wrong with a sheet (tool_schema)
     _e("the sheet is not valid YAML: {}", "la ficha no es YAML valido: {}"),
     _e("the sheet is not valid YAML (line {}): {}", "la ficha no es YAML valido (linea {}): {}"),
-    _e("the sheet must be a set of blocks: info, mount, outputs, inputs, streams, actions",
-       "la ficha debe ser un conjunto de bloques: info, mount, outputs, inputs, streams, "
-       "actions"),
+    _e("the sheet must be a set of blocks: info, mount, model, outputs, inputs, streams, "
+       "actions",
+       "la ficha debe ser un conjunto de bloques: info, mount, model, outputs, inputs, "
+       "streams, actions"),
     _e("a tool's name is letters, digits, - and _",
        "el nombre de una herramienta son letras, digitos, - y _"),
     _e("the name '{}' is already in the library", "el nombre '{}' ya esta en la biblioteca"),
@@ -1275,7 +1280,18 @@ ENTRIES = [
     _e("{}: must be a list of 3 numbers", "{}: debe ser una lista de 3 numeros"),
     _e("{}: {} kg is more than the arm can carry ({} kg)",
        "{}: {} kg es mas de lo que el brazo puede cargar ({} kg)"),
-    _e("{}: must be a file name", "{}: debe ser un nombre de archivo"),
+    _e("{}: is now the block model, with the tool's URDF in model.urdf",
+       "{}: ahora es el bloque model, con el URDF de la herramienta en model.urdf"),
+    _e("{}: must be the name of a .urdf file, from the tool library's folder, e.g. "
+       "my_tool/my_tool.urdf",
+       "{}: debe ser el nombre de un archivo .urdf, desde la carpeta de la biblioteca de "
+       "herramientas, p. ej. mi_herramienta/mi_herramienta.urdf"),
+    _e("{}: needs the block model: the joint is one of the model's",
+       "{}: necesita el bloque model: la union es una del modelo"),
+    _e("{}: must be the name of a joint of the model", "{}: debe ser el nombre de una union "
+       "del modelo"),
+    _e("{}: '{}' is already moved by '{}'", "{}: '{}' ya la mueve '{}'"),
+    _e("{}: cannot be 0", "{}: no puede ser 0"),
     _e("{}: must be a text, e.g. mm or kPa", "{}: debe ser un texto, p. ej. mm o kPa"),
     _e("{}: must be a text", "{}: debe ser un texto"),
     _e("{}: needs at least two points [raw, physical]",

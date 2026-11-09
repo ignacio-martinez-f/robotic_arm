@@ -57,7 +57,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
-from barc_utils.fitted import moveit_mappings
+from barc_utils.fitted import MODEL_PARAM, planner_model
 
 # On the command line of robot_state_publisher and move_group: see THE MARK
 # above. arm_stack.sh matches this exact text.
@@ -70,10 +70,13 @@ def generate_launch_description():
     with open(urdf, encoding="utf-8") as f:
         description = f.read()
 
+    urdf_map, srdf_map, tool_model = planner_model()
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
-        # The TCP of the tool on the arm: the planner plans for it.
-        .robot_description(mappings=moveit_mappings())
+        # The tool on the arm, its TCP and its model: the planner plans
+        # for it and keeps it clear of everything (barc_utils.fitted).
+        .robot_description(mappings=urdf_map)
+        .robot_description_semantic(mappings=srdf_map)
         .to_moveit_configs()
     )
     wall_clock = {"use_sim_time": False}
@@ -87,7 +90,7 @@ def generate_launch_description():
     move_group = Node(
         package="moveit_ros_move_group", executable="move_group",
         output="screen", condition=IfCondition(LaunchConfiguration("move_group")),
-        parameters=[moveit_config.to_dict(), wall_clock],
+        parameters=[moveit_config.to_dict(), wall_clock, {MODEL_PARAM: tool_model}],
         ros_arguments=MARK,
     )
     arm_control = Node(

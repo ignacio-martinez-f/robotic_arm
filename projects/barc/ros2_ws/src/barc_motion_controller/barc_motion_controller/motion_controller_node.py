@@ -113,12 +113,15 @@ from moveit_msgs.msg import MotionSequenceItem, MotionSequenceRequest
 from moveit_msgs.msg import (Constraints, JointConstraint, MoveItErrorCodes,
                              PositionConstraint, RobotState)
 from moveit_msgs.srv import GetPositionFK, GetPositionIK
+from rcl_interfaces.msg import ParameterType
+from rcl_interfaces.srv import GetParameters
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener, TransformException
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from barc_utils.eventlog import EventLogger
+from barc_utils.fitted import MODEL_PARAM, read_fitted
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import (matrix_to_quat, matrix_to_rpy, quat_to_matrix,
@@ -559,6 +562,10 @@ class MotionController(Node):
         self._model_tcp = []
         self._model_future = None
         self._model_asked_at = 0.0
+        # Which tool MODEL move_group was started with: a parameter of its own
+        # (barc_utils.fitted.MODEL_PARAM), against the one fitted now.
+        self._param_client = self.create_client(GetParameters, "/move_group/get_parameters",
+                                                callback_group=cb)
         self.create_timer(1.0, self._check_model, callback_group=cb)
 
         self._publish_activity()
@@ -3289,14 +3296,20 @@ class MotionController(Node):
         not the one asked about, and an arm that has jogged a millimetre
         would read a TCP a millimetre off.
 
+        And the tool's 3D model, which two tools with the same TCP need not
+        share: move_group carries the fingerprint of the one it was started
+        with as a parameter, and the fitted tool's is in the file tool_manager
+        writes (barc_utils.fitted). Different: STALE as well.
+
         What comes out is ExecutionState.model: link_manager relaunches
         move_group on STALE and mode_manager holds TOOL_CHANGE until OK.
         """
         fut = self._model_future
         if fut is not None:
-            if fut.done():
+            fk, par = fut
+            if fk.done() and par.done():
                 self._model_future = None
-                self._judge_model(fut.result())
+                self._judge_model(fk.result(), par.result())
             elif time.monotonic() - self._model_asked_at > MODEL_ANSWER_TIMEOUT:
                 self._model_future = None
                 self._set_model(ExecutionState.MODEL_UNKNOWN,
@@ -3305,15 +3318,31 @@ class MotionController(Node):
         if not self._fk_client.service_is_ready():
             self._set_model(ExecutionState.MODEL_UNKNOWN, "no /compute_fk: move_group is not up")
             return
+        if not self._param_client.service_is_ready():
+            self._set_model(ExecutionState.MODEL_UNKNOWN,
+                            "move_group's parameters cannot be read yet")
+            return
         req = GetPositionFK.Request()
         req.header.frame_id = self._base
         req.fk_link_names = [self._flange, self._tip]
         req.robot_state.joint_state.name = list(self._joint_names)
         req.robot_state.joint_state.position = [0.0] * len(self._joint_names)
+        preq = GetParameters.Request()
+        preq.names = [MODEL_PARAM]
         self._model_asked_at = time.monotonic()
-        self._model_future = self._fk_client.call_async(req)
+        self._model_future = (self._fk_client.call_async(req),
+                              self._param_client.call_async(preq))
 
-    def _judge_model(self, res):
+    @staticmethod
+    def _planner_model_id(par):
+        """The model move_group was started with; empty for none (or a
+        move_group started before tools had models, which has no parameter)."""
+        if par is None or not par.values:
+            return ""
+        v = par.values[0]
+        return v.string_value if v.type == ParameterType.PARAMETER_STRING else ""
+
+    def _judge_model(self, res, par=None):
         if res is None or res.error_code.val != MoveItErrorCodes.SUCCESS \
                 or len(res.pose_stamped) != 2:
             # Not a verdict: a move_group that has just started answers with
@@ -3347,7 +3376,14 @@ class MotionController(Node):
         angle = math.acos(max(-1.0, min(1.0, cos)))
         self._model_tcp = [float(v) for v in p] + [float(v) for v in matrix_to_rpy(r_planner)]
         if np.linalg.norm(p - tool) <= MODEL_POS_TOL and angle <= MODEL_ANGLE_TOL:
-            self._set_model(ExecutionState.MODEL_OK, "")
+            planner = self._planner_model_id(par)
+            fitted = (read_fitted() or {}).get("model", "")
+            if planner == fitted:
+                self._set_model(ExecutionState.MODEL_OK, "")
+                return
+            self._set_model(ExecutionState.MODEL_STALE,
+                            f"the planner has the 3D model '{planner or 'none'}' and the "
+                            f"tool '{fitted or 'none'}'")
             return
         mm = lambda v: ", ".join(f"{x * 1000.0:.1f}" for x in v)  # noqa: E731
         self._set_model(ExecutionState.MODEL_STALE,

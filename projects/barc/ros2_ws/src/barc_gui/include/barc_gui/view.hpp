@@ -140,6 +140,9 @@ private:
   rviz_common::VisualizationManager * manager_ {nullptr};
   /// The arm model: enabled only in CONNECTED.
   rviz_common::Display * robot_ {nullptr};
+  /// The fitted tool's model (tool_manager's /tool_description), drawn on
+  /// the arm's flange: enabled with the arm.
+  rviz_common::Display * tool_ {nullptr};
   rviz_common::Display * tf_ {nullptr};
   rviz_common::Display * axes_display_ {nullptr};
   bool mounted_ {false};

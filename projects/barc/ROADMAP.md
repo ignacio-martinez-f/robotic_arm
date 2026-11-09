@@ -8,11 +8,11 @@ What is planned, and what is to be studied before deciding. Done work goes to
 - **The Tool menu** (the `Herramienta` tab). Done: the library of sheets, mounting
   with confirmation, the fitted tool's description, its channels and actions;
   the planner working to the tool's TCP, with TOOL_CHANGE while move_group is
-  relaunched; every routine saying its tool (see CHANGELOG, Unreleased). Left,
-  in this order:
-  1. the tool's model: a URDF named from its sheet (a sheet with only the TCP
-     is an invisible tool), composed onto the arm's for RViz, Gazebo and
-     MoveIt's collisions, its moving parts driven by the outputs' `joint`;
+  relaunched; every routine saying its tool; the tool's 3D model in the view
+  and in MoveIt's collisions (see CHANGELOG, Unreleased). Left, in this order:
+  1. ~~the tool's model~~ done: the sheet's `model` and the outputs' `joint`.
+     Not in Gazebo, on purpose: the simulated arm carries no tool in its
+     physics until something needs it to;
   2. **arguments for tool actions**: `close` with how far or how hard, in the
      channel's physical unit, from a routine step and from the Tool tab;
   3. the protocol for tools with a node of their own (below).

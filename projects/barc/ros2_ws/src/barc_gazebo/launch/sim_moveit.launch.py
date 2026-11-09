@@ -25,7 +25,7 @@ from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from moveit_configs_utils import MoveItConfigsBuilder
 
-from barc_utils.fitted import moveit_mappings
+from barc_utils.fitted import MODEL_PARAM, planner_model
 
 
 def generate_launch_description():
@@ -35,10 +35,13 @@ def generate_launch_description():
     world = LaunchConfiguration("world")
     initial_sim_time = LaunchConfiguration("initial_sim_time")
 
+    urdf_map, srdf_map, tool_model = planner_model()
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
-        # The TCP of the tool on the arm: the planner plans for it.
-        .robot_description(mappings=moveit_mappings())
+        # The tool on the arm, its TCP and its model: the planner plans
+        # for it and keeps it clear of everything (barc_utils.fitted).
+        .robot_description(mappings=urdf_map)
+        .robot_description_semantic(mappings=srdf_map)
         .to_moveit_configs()
     )
 
@@ -57,7 +60,7 @@ def generate_launch_description():
     # 2) move_group (planning); talks FollowJointTrajectory to the Gazebo arm_controller
     move_group = Node(
         package="moveit_ros_move_group", executable="move_group", output="screen",
-        parameters=[moveit_config.to_dict(), use_sim_time],
+        parameters=[moveit_config.to_dict(), use_sim_time, {MODEL_PARAM: tool_model}],
     )
 
     # 3) RViz with the MotionPlanning plugin (optional)

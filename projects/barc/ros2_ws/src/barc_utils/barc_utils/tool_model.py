@@ -1,0 +1,380 @@
+"""A tool's 3D model: its URDF, read once and joined to the arm two ways.
+
+A tool sheet may name a URDF (tool_schema, block `model`): the tool's own
+links and joints, rooted at the face of the flange, +x out of it, and nothing
+of the arm. It has no `tcp` link either: the TCP is the sheet's (mount), and
+BARC hangs it from the flange itself.
+
+That one file is used twice, and the two uses want different things:
+
+  THE PLANNER (move_group) needs the tool in its collision model. It cannot
+  follow a jaw that moves: its model is a parameter read when it starts, and
+  the only joint states it hears are the arm's. So it gets the tool FROZEN --
+  every joint that moves turned into a fixed one, at the end of its travel
+  that leaves the widest tool (the upper limit; a sheet's URDF is written so
+  that upper is open). A planner that avoids the open gripper avoids the
+  closed one too. The SRDF part says the tool's links never collide with each
+  other or with the flange they are bolted to. planner_fragment() and
+  planner_srdf() write both; barc_utils.fitted hands them to xacro.
+
+  THE VIEW (RViz) needs the tool as it is NOW, jaws where the servo has them.
+  It gets the URDF with its joints intact (view_description), on a topic of
+  its own, and tool_manager publishes the transforms of every joint from the
+  outputs' values (transforms). The arm's own robot_state_publisher, the
+  simulator's model and the real arm's are never touched: the tool is drawn
+  beside the arm, not inside it, and Gazebo's physics never has it.
+
+Meshes are written as absolute file:// paths: the model is read from the tool
+library, not from a ROS package, and both move_group and RViz run on this
+machine.
+
+WHAT IT DOES NOT DO
+  Talk to ROS, or write files. It takes a path and returns strings and
+  numbers, so the tests can run it bare.
+"""
+
+import hashlib
+import math
+import os
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+from barc_utils.rotations import matrix_to_quat, matrix_to_rpy, rpy_to_matrix
+
+# The joint that bolts the tool's root to the flange, in both models. A tool
+# URDF may not use the name.
+MOUNT_JOINT = "barc_tool_mount"
+JOINT_TYPES = ("fixed", "prismatic", "revolute", "continuous")
+MOVING = ("prismatic", "revolute", "continuous")
+
+
+class ModelError(Exception):
+    """A tool URDF that cannot be used, with the reason in the message."""
+
+
+def _vec(text, default=(0.0, 0.0, 0.0)):
+    if text is None:
+        return list(default)
+    try:
+        v = [float(x) for x in text.split()]
+    except ValueError:
+        raise ModelError(f"'{text}' is not three numbers") from None
+    if len(v) != 3 or not all(math.isfinite(x) for x in v):
+        raise ModelError(f"'{text}' is not three numbers")
+    return v
+
+
+def _origin(el):
+    o = el.find("origin")
+    if o is None:
+        return [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+    return _vec(o.get("xyz")), _vec(o.get("rpy"))
+
+
+def _frame(xyz, rpy):
+    m = np.eye(4)
+    m[:3, :3] = rpy_to_matrix(*rpy)
+    m[:3, 3] = xyz
+    return m
+
+
+def _axis_angle(axis, angle):
+    a = np.asarray(axis, dtype=float)
+    a = a / np.linalg.norm(a)
+    x, y, z = a
+    c, s = math.cos(angle), math.sin(angle)
+    C = 1.0 - c
+    return np.array([[c + x * x * C, x * y * C - z * s, x * z * C + y * s],
+                     [y * x * C + z * s, c + y * y * C, y * z * C - x * s],
+                     [z * x * C - y * s, z * y * C + x * s, c + z * z * C]])
+
+
+def _fmt(v):
+    return " ".join(f"{x:.6g}" for x in v)
+
+
+class Joint:
+    def __init__(self, el):
+        self.name = el.get("name")
+        self.type = el.get("type")
+        if not self.name:
+            raise ModelError("a joint has no name")
+        if self.type not in JOINT_TYPES:
+            raise ModelError(f"joint '{self.name}' is of type '{self.type}'; a tool's "
+                             f"joints are {', '.join(JOINT_TYPES)}")
+        p, c = el.find("parent"), el.find("child")
+        self.parent = p.get("link") if p is not None else None
+        self.child = c.get("link") if c is not None else None
+        if not self.parent or not self.child:
+            raise ModelError(f"joint '{self.name}' needs a parent and a child link")
+        self.xyz, self.rpy = _origin(el)
+        ax = el.find("axis")
+        self.axis = _vec(ax.get("xyz") if ax is not None else None, (1.0, 0.0, 0.0))
+        if self.type in MOVING and np.linalg.norm(self.axis) < 1e-9:
+            raise ModelError(f"joint '{self.name}' has an axis of length zero")
+        lim = el.find("limit")
+        self.lower = self.upper = 0.0
+        if self.type in ("prismatic", "revolute"):
+            if lim is None:
+                raise ModelError(f"joint '{self.name}' needs a <limit>")
+            try:
+                self.lower = float(lim.get("lower", "0"))
+                self.upper = float(lim.get("upper", "0"))
+            except ValueError:
+                raise ModelError(f"joint '{self.name}': its limits are not numbers") from None
+            if self.lower > self.upper:
+                raise ModelError(f"joint '{self.name}': lower limit above the upper")
+        mimic = el.find("mimic")
+        self.mimic = None
+        if mimic is not None:
+            try:
+                self.mimic = (mimic.get("joint"), float(mimic.get("multiplier", "1")),
+                              float(mimic.get("offset", "0")))
+            except ValueError:
+                raise ModelError(f"joint '{self.name}': its mimic is not numbers") from None
+
+    def clamp(self, q):
+        if self.type in ("prismatic", "revolute"):
+            return min(max(q, self.lower), self.upper)
+        return q
+
+    def local(self, q):
+        """parent -> child at position q, as a 4x4."""
+        m = _frame(self.xyz, self.rpy)
+        if self.type == "prismatic":
+            move = np.eye(4)
+            a = np.asarray(self.axis) / np.linalg.norm(self.axis)
+            move[:3, 3] = a * q
+            m = m @ move
+        elif self.type in ("revolute", "continuous"):
+            move = np.eye(4)
+            move[:3, :3] = _axis_angle(self.axis, q)
+            m = m @ move
+        return m
+
+
+class ToolModel:
+    """One tool URDF, checked, ready to be joined to the arm."""
+
+    def __init__(self, path, arm_links=()):
+        self.path = os.path.abspath(path)
+        self.folder = os.path.dirname(self.path)
+        try:
+            tree = ET.parse(self.path)
+        except FileNotFoundError:
+            raise ModelError(f"no file {self.path}") from None
+        except (OSError, ET.ParseError) as exc:
+            raise ModelError(f"cannot read {self.path}: {exc}") from None
+        robot = tree.getroot()
+        if robot.tag != "robot":
+            raise ModelError("the file is not a URDF: its root is not <robot>")
+        self.name = robot.get("name") or "tool"
+        self.links = {}
+        for el in robot.findall("link"):
+            name = el.get("name")
+            if not name:
+                raise ModelError("a link has no name")
+            if name in self.links:
+                raise ModelError(f"two links are called '{name}'")
+            self.links[name] = el
+        if not self.links:
+            raise ModelError("the URDF has no links")
+        self.joints = {}
+        for el in robot.findall("joint"):
+            j = Joint(el)
+            if j.name in self.joints:
+                raise ModelError(f"two joints are called '{j.name}'")
+            self.joints[j.name] = j
+        self.materials = robot.findall("material")
+        self._check(arm_links)
+        for el in self.links.values():
+            self._meshes(el)
+
+    # -- checks ---------------------------------------------------------
+    def _check(self, arm_links):
+        taken = set(arm_links) | {"tcp", "world"}
+        for name in self.links:
+            if name in taken:
+                raise ModelError(f"the link '{name}' is one of the arm's: rename it, e.g. "
+                                 f"with the tool's name in front")
+        if MOUNT_JOINT in self.joints:
+            raise ModelError(f"the joint name '{MOUNT_JOINT}' is BARC's")
+        children = {}
+        for j in self.joints.values():
+            for link in (j.parent, j.child):
+                if link not in self.links:
+                    raise ModelError(f"joint '{j.name}' names a link '{link}' there is not")
+            if j.child in children:
+                raise ModelError(f"the link '{j.child}' hangs from two joints")
+            children[j.child] = j
+        roots = [n for n in self.links if n not in children]
+        if len(roots) != 1:
+            raise ModelError("the links must make one tree with one root; roots: "
+                             + ", ".join(roots))
+        self.root = roots[0]
+        # Every link reached from the root, parents before children.
+        self.order = []
+        frontier = [self.root]
+        while frontier:
+            link = frontier.pop(0)
+            for j in self.joints.values():
+                if j.parent == link:
+                    self.order.append(j)
+                    frontier.append(j.child)
+        if len(self.order) != len(self.joints):
+            raise ModelError("some joints are not on the tree from the root")
+        for j in self.joints.values():
+            if j.mimic is None:
+                continue
+            master = self.joints.get(j.mimic[0])
+            if master is None:
+                raise ModelError(f"joint '{j.name}' mimics '{j.mimic[0]}', which is not there")
+            if master.mimic is not None or master.type not in MOVING:
+                raise ModelError(f"joint '{j.name}' mimics '{master.name}', which does not "
+                                 "move on its own")
+
+    def _meshes(self, link_el):
+        for mesh in link_el.iter("mesh"):
+            fn = mesh.get("filename") or ""
+            if fn.startswith("package://"):
+                raise ModelError(f"mesh '{fn}': a tool's meshes are files beside its URDF, "
+                                 "not in a ROS package")
+            path = fn[len("file://"):] if fn.startswith("file://") else fn
+            if not os.path.isabs(path):
+                path = os.path.join(self.folder, path)
+            path = os.path.normpath(path)
+            if not os.path.isfile(path):
+                raise ModelError(f"mesh '{fn}' is not there ({path})")
+            mesh.set("filename", "file://" + path)
+
+    # -- the joints ------------------------------------------------------
+    def movable(self):
+        """Joints that move on their own: the ones a sheet's output can drive."""
+        return [j.name for j in self.order if j.type in MOVING and j.mimic is None]
+
+    def positions(self, given=None, frozen=False):
+        """Every moving joint's position: given ones (clamped), mimics followed.
+
+        frozen: the planner's tool, every free joint at its upper limit.
+        Without a value, a joint is at 0 inside its limits.
+        """
+        given = given or {}
+        q = {}
+        for j in self.order:
+            if j.type not in MOVING or j.mimic is not None:
+                continue
+            if frozen:
+                q[j.name] = j.upper if j.type in ("prismatic", "revolute") else 0.0
+            else:
+                q[j.name] = j.clamp(float(given.get(j.name, 0.0)))
+        for j in self.order:
+            if j.mimic is not None:
+                master, mult, off = j.mimic
+                q[j.name] = j.clamp(mult * q[master] + off)
+        return q
+
+    def transforms(self, parent_link, given=None, xyz=(0, 0, 0), rpy=(0, 0, 0)):
+        """(parent, child, xyz, quat xyzw) of the mount and of every joint, for TF."""
+        q = self.positions(given)
+        out = [(parent_link, self.root, list(xyz), list(_quat(rpy_to_matrix(*rpy))))]
+        for j in self.order:
+            m = j.local(q.get(j.name, 0.0))
+            out.append((j.parent, j.child, [float(v) for v in m[:3, 3]],
+                        list(_quat(m[:3, :3]))))
+        return out
+
+    # -- the two models ------------------------------------------------
+    def _links_xml(self):
+        return [ET.tostring(el, encoding="unicode").strip() for el in self.links.values()]
+
+    def _mount_xml(self, parent_link, xyz, rpy):
+        return (f'<joint name="{MOUNT_JOINT}" type="fixed">'
+                f'<parent link="{parent_link}"/><child link="{self.root}"/>'
+                f'<origin xyz="{_fmt(xyz)}" rpy="{_fmt(rpy)}"/></joint>')
+
+    def planner_fragment(self, parent_link, xyz=(0, 0, 0), rpy=(0, 0, 0)):
+        """The frozen tool, a <robot> whose children xacro includes into the arm."""
+        q = self.positions(frozen=True)
+        parts = [ET.tostring(m, encoding="unicode").strip() for m in self.materials]
+        parts += self._links_xml()
+        parts.append(self._mount_xml(parent_link, xyz, rpy))
+        for j in self.order:
+            m = j.local(q.get(j.name, 0.0))
+            parts.append(f'<joint name="{j.name}" type="fixed">'
+                         f'<parent link="{j.parent}"/><child link="{j.child}"/>'
+                         f'<origin xyz="{_fmt(m[:3, 3])}" '
+                         f'rpy="{_fmt(_rpy(m[:3, :3]))}"/></joint>')
+        return _robot(self.name, parts)
+
+    def planner_srdf(self, parent_link):
+        """The pairs never to check: the tool with itself and with the flange."""
+        names = list(self.links)
+        pairs = [(a, parent_link) for a in names]
+        pairs += [(a, b) for i, a in enumerate(names) for b in names[i + 1:]]
+        parts = [f'<disable_collisions link1="{a}" link2="{b}" reason="Adjacent"/>'
+                 for a, b in pairs]
+        return _robot(self.name, parts)
+
+    def view_description(self, parent_link, xyz=(0, 0, 0), rpy=(0, 0, 0)):
+        """The tool as it moves, hung from a bare flange link, for RViz."""
+        parts = [ET.tostring(m, encoding="unicode").strip() for m in self.materials]
+        parts.append(f'<link name="{parent_link}"/>')
+        parts += self._links_xml()
+        parts.append(self._mount_xml(parent_link, xyz, rpy))
+        for j in self.order:
+            parts.append(self._joint_xml(j))
+        return _robot(self.name, parts)
+
+    def _joint_xml(self, j):
+        el = ET.Element("joint", name=j.name, type=j.type)
+        ET.SubElement(el, "parent", link=j.parent)
+        ET.SubElement(el, "child", link=j.child)
+        ET.SubElement(el, "origin", xyz=_fmt(j.xyz), rpy=_fmt(j.rpy))
+        if j.type in MOVING:
+            ET.SubElement(el, "axis", xyz=_fmt(j.axis))
+        if j.type in ("prismatic", "revolute"):
+            ET.SubElement(el, "limit", lower=f"{j.lower:.6g}", upper=f"{j.upper:.6g}",
+                          effort="0", velocity="0")
+        if j.mimic is not None:
+            ET.SubElement(el, "mimic", joint=j.mimic[0], multiplier=f"{j.mimic[1]:.6g}",
+                          offset=f"{j.mimic[2]:.6g}")
+        return ET.tostring(el, encoding="unicode")
+
+
+def _quat(m):
+    return [float(v) for v in matrix_to_quat(m)]
+
+
+def _rpy(m):
+    # The URDF convention, R = Rz Ry Rx, as barc_utils.rotations has it.
+    return [float(v) for v in matrix_to_rpy(m)]
+
+
+def _robot(name, parts):
+    return f'<?xml version="1.0"?>\n<robot name="{name}">\n  ' + "\n  ".join(parts) + "\n</robot>\n"
+
+
+EMPTY_VIEW = '<?xml version="1.0"?>\n<robot name="no_tool">\n  <link name="{flange}"/>\n</robot>\n'
+
+
+def empty_view(parent_link):
+    """What the view draws with no model: the flange alone, which has nothing to draw."""
+    return EMPTY_VIEW.format(flange=parent_link)
+
+
+def model_id(*texts):
+    """A short fingerprint of what the planner was given: equal texts, equal ids."""
+    h = hashlib.sha1()
+    for t in texts:
+        h.update((t or "").encode("utf-8"))
+        h.update(b"\0")
+    return h.hexdigest()[:12]
+
+
+def arm_links(urdf_text):
+    """The link names of the arm's URDF, which a tool's may not repeat."""
+    try:
+        return {el.get("name") for el in ET.fromstring(urdf_text).findall("link")}
+    except ET.ParseError:
+        return set()

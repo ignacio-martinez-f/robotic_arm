@@ -92,13 +92,47 @@ mount:
   rpy_deg: [0.0, 0.0, 0.0]    # [deg] the working point's orientation
   mass_kg: 0.150              # [kg] the whole tool
   com_mm: [40.0, 0.0, 0.0]    # [mm] its centre of mass, from the flange
-  mesh: ar4_gripper.stl       # optional: its model, for the 3D view
 ```
 
 The TCP is where every routine is taught against and where jog in the tool
 frame turns about: **changing tools moves every taught point's meaning**,
 which is why mounting asks first. The mass may not be more than the arm's
 `payload_kg`; what is left is what the tool can carry.
+
+### `model`
+
+Optional: the tool's 3D model, a URDF beside the sheets.
+
+```yaml
+model:
+  urdf: pinza_ar4/pinza_ar4.urdf    # from this folder
+  xyz_mm: [0.0, 0.0, 0.0]           # optional: where its root sits on the flange
+  rpy_deg: [0.0, 0.0, 0.0]          # optional
+```
+
+The URDF has the tool's links and joints and nothing of the arm: its root is
+the face of the flange, +x out of it, and it has **no `tcp` link** (the TCP is
+`mount`'s). Its meshes are files beside it, named relative to it (no
+`package://`). Its link names may not be the arm's: put the tool's name in
+front of them. Joints are `fixed`, `prismatic`, `revolute` or `continuous`;
+`mimic` is followed. BARC checks all this when it reads the sheet: a model it
+cannot use is an error of the sheet, and the tool cannot be fitted.
+
+What BARC does with it:
+
+- **MoveIt** gets the tool in its collision model, joined to `end_efector`,
+  with every moving joint **frozen at its upper limit**: write the URDF so that
+  upper is the widest (a gripper's open). A path clear of the open gripper is
+  clear of the closed one. The tool's links never collide with each other or
+  with the flange.
+- **The 3D view** draws it as it is: each joint driven by an output's `joint`
+  (below) is where that output is.
+- **Gazebo** does not get it: the simulated arm has no tool in its physics.
+
+A sheet without `model` is a tool with a TCP only, invisible. Fitting a tool
+with a different model relaunches move_group, like a different TCP does. A
+URDF edited by hand is read again when its sheet is saved or the tool fitted
+again.
 
 ### `outputs` and `inputs`
 
@@ -119,8 +153,8 @@ round: `[[1900, 0], [1050, 40]]`.
 
 | `signal` | Raw | Fields |
 |---|---|---|
-| `servo` | pulse [µs], at 50 Hz | `pulse_us`, `unit`, `calibration`, `range`, `speed`, `on_estop` |
-| `pwm` | duty [%] | `freq_hz`, `unit`, `calibration`, `range`, `on_estop` |
+| `servo` | pulse [µs], at 50 Hz | `pulse_us`, `unit`, `calibration`, `range`, `speed`, `on_estop`, `joint` |
+| `pwm` | duty [%] | `freq_hz`, `unit`, `calibration`, `range`, `on_estop`, `joint` |
 | `digital` | 0 / 1 | `when_active`, `when_inactive`, `on_estop` |
 
 ```yaml
@@ -173,6 +207,18 @@ outputs:
   inactive) or a value in its unit. A stop that drops what the tool holds can
   be worse than the movement it stopped: choose per tool.
   (YAML reads `off` and `on` as false and true; both forms work here.)
+- `joint` (optional, needs `model`) is the joint of the model the output
+  moves, and how far per unit of the channel: `q = value × per_unit +
+  offset`, in metres for a prismatic joint and radians for a revolute one.
+  A gripper whose two jaws each move half the opening, in mm:
+
+  ```yaml
+      joint: {name: pinza_ar4_mordaza_1_joint, per_unit: 0.0005}
+  ```
+
+  The joint must move on its own (not `fixed`, not a `mimic`); the jaw that
+  mirrors it follows by its `mimic`. It only draws: the planner sees the tool
+  frozen open whatever the output says.
 
 #### Inputs
 

@@ -20,6 +20,8 @@ page is how the node behind it works.
 | `/tool_library` | `barc_interfaces/ToolLibrary` | **Latched**, on every change of the library: each sheet with its text and its errors, and the arm's ports. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | Every action's outcome and every refusal, once. |
 | `/tf_static` `end_efector -> tcp` | `tf2_msgs/TFMessage` | **Latched.** Sent at startup and on every change of tool. See below. |
+| `/tool_description` | `std_msgs/String` | **Latched.** The fitted tool's URDF hung from `end_efector`, for the 3D view; with no model, `end_efector` alone. |
+| `/tf_static` the model's joints | `tf2_msgs/TFMessage` | `end_efector -> <root>` and each joint of the model, the moving ones from the outputs' `joint`; sent again with every `/tool_state`. Static for the same reason as the TCP. |
 
 ### Subscribes
 | Topic | Why |

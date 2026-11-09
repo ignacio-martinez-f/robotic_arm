@@ -43,6 +43,12 @@ and `setup.py` carry the same number.
   relaunches only move_group (about 7 s in the simulator), and nothing but
   the emergency stop is accepted until the planner has the new tool. One
   that does not end in 60 s is an alarm.
+- **The tool's 3D model.** A sheet's block `model` names a URDF beside it.
+  MoveIt gets the tool in its collision model, its moving parts frozen open;
+  the 3D view draws it on the flange, its jaws where the outputs that drive
+  them (`joint`) have them. A tool with another model relaunches move_group
+  as one with another TCP does, even with the same TCP. Gazebo's arm has no
+  tool. `mount.mesh`, never used, is gone: it is the block `model`.
 - **Every routine says its tool** (`tool:`, `none` for no tool). It runs only
   with that tool fitted, its tool steps are checked against that tool's
   actions, teaching takes the tool fitted when it starts, and the tool cannot
@@ -60,9 +66,8 @@ and `setup.py` carry the same number.
   tool is not worked while a route runs nor changed while the arm moves.
 
 ### To come, for 1.0
-- The tool's model (a URDF per tool) in the 3D view, in Gazebo and in
-  MoveIt's collisions; arguments for tool actions (how far, how hard); tools
-  with a node of their own. See projects/barc/ROADMAP.md.
+- Arguments for tool actions (how far, how hard); tools with a node of
+  their own. See projects/barc/ROADMAP.md.
 
 ### Fixed
 - The simulator's move_group, when it died, was relaunched under the

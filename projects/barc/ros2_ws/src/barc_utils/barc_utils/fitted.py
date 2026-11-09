@@ -1,11 +1,11 @@
-"""The tool on the arm, as a file: what move_group is started with.
+"""The tool on the arm, as files: what move_group is started with.
 
 tool_manager knows which tool is fitted and publishes it on /tool_state and
 its TCP on TF. move_group cannot take either: its model is a parameter read
 once, when it starts, and the launch files that start it run before any topic
 can be heard. So tool_manager also writes the fitted tool here, every time it
-changes, and those launch files read it (moveit_mappings) to build the model
-with that TCP.
+changes, and those launch files read it (planner_model) to build the model
+with that TCP and, when the tool has one, its 3D model.
 
 It is also what a tool being on the arm is across a restart: the tool stays
 bolted on when BARC is closed, so the next start fits the same one
@@ -16,6 +16,18 @@ bolted on when BARC is closed, so the next start fits the same one
     name: ar4_gripper          # empty: no tool
     tcp_m: [0.1, 0.0, 0.0]     # from the flange
     tcp_rpy_rad: [0.0, 0.0, 0.0]
+    model: 3f2a9c0e41b7        # the planner's tool model; empty: none
+
+  and beside it, only while the tool has a model (barc_utils.tool_model):
+
+  fitted_tool.urdf   the tool frozen, for xacro to include into the arm
+  fitted_tool.srdf   the collision pairs never to check
+
+`model` is the fingerprint of those two texts (tool_model.model_id). The
+launch files compute it again from what they actually read and give it to
+move_group as the parameter barc_tool_model, and motion_controller compares
+the two: a planner started with another tool's model is relaunched even when
+both tools have the same TCP.
 """
 
 import os
@@ -24,8 +36,13 @@ import tempfile
 import yaml
 
 from barc_utils.paths import data_path
+from barc_utils.tool_model import model_id
 
 FILE_NAME = "fitted_tool.yaml"
+URDF_NAME = "fitted_tool.urdf"
+SRDF_NAME = "fitted_tool.srdf"
+# The parameter of move_group that says which tool model it has.
+MODEL_PARAM = "barc_tool_model"
 
 HEADER = ("# The tool on the arm, written by tool_manager on every change. "
           "move_group is\n# started with this TCP (barc_utils/fitted.py); "
@@ -36,19 +53,17 @@ def fitted_path():
     return data_path(FILE_NAME)
 
 
-def write_fitted(name, tcp_m, tcp_rpy_rad, path=None):
-    """Write the fitted tool, atomically: a launch reading it never sees half."""
-    path = path or fitted_path()
-    data = {"name": name or "",
-            "tcp_m": [round(float(v), 6) for v in tcp_m],
-            "tcp_rpy_rad": [round(float(v), 6) for v in tcp_rpy_rad]}
+def _beside(path, name):
+    return os.path.join(os.path.dirname(path), name)
+
+
+def _write_atomic(path, text):
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".fitted_tool.")
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix="." + os.path.basename(path) + ".")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(HEADER)
-            yaml.safe_dump(data, fh, default_flow_style=None, sort_keys=False)
+            fh.write(text)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -56,6 +71,36 @@ def write_fitted(name, tcp_m, tcp_rpy_rad, path=None):
         except OSError:
             pass
         raise
+
+
+def write_fitted(name, tcp_m, tcp_rpy_rad, path=None, planner=None):
+    """Write the fitted tool, each file atomically: a launch never reads half.
+
+    planner: (urdf, srdf) of the tool's model for the planner
+    (tool_model.planner_fragment / planner_srdf), or None when it has none.
+    The model goes first and the YAML last, so the YAML never names a model
+    that is not written yet. Returns the model's id, empty for none.
+    """
+    path = path or fitted_path()
+    mid = ""
+    if planner:
+        urdf, srdf = planner
+        _write_atomic(_beside(path, URDF_NAME), urdf)
+        _write_atomic(_beside(path, SRDF_NAME), srdf)
+        mid = model_id(urdf, srdf)
+    else:
+        for extra in (URDF_NAME, SRDF_NAME):
+            try:
+                os.unlink(_beside(path, extra))
+            except FileNotFoundError:
+                pass
+    data = {"name": name or "",
+            "tcp_m": [round(float(v), 6) for v in tcp_m],
+            "tcp_rpy_rad": [round(float(v), 6) for v in tcp_rpy_rad],
+            "model": mid}
+    _write_atomic(path, HEADER + yaml.safe_dump(data, default_flow_style=None,
+                                                sort_keys=False))
+    return mid
 
 
 def read_fitted(path=None):
@@ -74,18 +119,56 @@ def read_fitted(path=None):
         rpy = [float(v) for v in data.get("tcp_rpy_rad", [0.0, 0.0, 0.0])]
         if len(xyz) != 3 or len(rpy) != 3:
             return None
-        return {"name": str(data.get("name") or ""), "tcp_m": xyz, "tcp_rpy_rad": rpy}
+        return {"name": str(data.get("name") or ""), "tcp_m": xyz, "tcp_rpy_rad": rpy,
+                "model": str(data.get("model") or "")}
     except (OSError, yaml.YAMLError, AttributeError, TypeError, ValueError):
         return None
 
 
-def moveit_mappings(path=None):
-    """The xacro arguments of barc_moveit_config's arm.urdf.xacro for this tool.
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError:
+        return None
 
-    For MoveItConfigsBuilder(...).robot_description(mappings=...). No file, or
-    one that cannot be read: the TCP on the flange.
+
+def planner_model(path=None, copies=None):
+    """(robot mappings, semantic mappings, model id) for MoveItConfigsBuilder.
+
+        urdf_map, srdf_map, mid = planner_model()
+        MoveItConfigsBuilder(...).robot_description(mappings=urdf_map)
+                                  .robot_description_semantic(mappings=srdf_map)
+        move_group parameters: {MODEL_PARAM: mid}
+
+    The tool's model goes to xacro as COPIES named by their fingerprint, in
+    `copies` (a temporary folder by default): xacro opens the files after this
+    returns, and tool_manager may rewrite the originals in between; the copies
+    are exactly the texts the fingerprint was taken of. No model, or files that
+    cannot be read: the tool as a TCP alone, and an empty id.
     """
+    path = path or fitted_path()
     fitted = read_fitted(path) or {"tcp_m": [0.0, 0.0, 0.0],
-                                   "tcp_rpy_rad": [0.0, 0.0, 0.0]}
-    return {"tcp_xyz": " ".join(f"{v:.6f}" for v in fitted["tcp_m"]),
-            "tcp_rpy": " ".join(f"{v:.6f}" for v in fitted["tcp_rpy_rad"])}
+                                   "tcp_rpy_rad": [0.0, 0.0, 0.0], "model": ""}
+    urdf_map = {"tcp_xyz": " ".join(f"{v:.6f}" for v in fitted["tcp_m"]),
+                "tcp_rpy": " ".join(f"{v:.6f}" for v in fitted["tcp_rpy_rad"])}
+    srdf_map = {}
+    mid = ""
+    if fitted["model"]:
+        urdf = _read(_beside(path, URDF_NAME))
+        srdf = _read(_beside(path, SRDF_NAME))
+        if urdf is not None and srdf is not None:
+            mid = model_id(urdf, srdf)
+            folder = copies or os.path.join(tempfile.gettempdir(), "barc_tool_model")
+            u = os.path.join(folder, mid + ".urdf")
+            s = os.path.join(folder, mid + ".srdf")
+            _write_atomic(u, urdf)
+            _write_atomic(s, srdf)
+            urdf_map["tool_urdf"] = u
+            srdf_map["tool_srdf"] = s
+    return urdf_map, srdf_map, mid
+
+
+def moveit_mappings(path=None):
+    """The xacro arguments of barc_moveit_config's arm.urdf.xacro for this tool."""
+    return planner_model(path)[0]

@@ -33,9 +33,22 @@ THE DRIVER IS SEPARATE FROM THE SHEET
   few calls. The library, the menu and the routines do not change between the
   two.
 
+THE TOOL'S 3D MODEL
+  A sheet's `model` names a URDF in the library folder (barc_utils.tool_model).
+  It is read and checked with the sheet: a model that cannot be used is an
+  error of the sheet, and a sheet with errors cannot be fitted. When fitted it
+  goes two ways. To the planner, frozen open, in the files move_group is
+  started with (barc_utils.fitted), so MoveIt keeps it clear of the arm and
+  the world. To the view, as it is: its description on /tool_description and
+  the transform of each of its joints on /tf_static, the moving ones from the
+  outputs that drive them (an output's `joint`), sent again while they move.
+  Static for the reason the TCP is. A URDF edited by hand is read again when
+  its sheet is saved, or when the tool is fitted again.
+
 WHAT IT OWNS
   * the tool library, and checking every sheet in it
   * which tool is fitted, and the TCP: end_efector -> tcp on /tf_static
+  * the fitted tool's model: for the planner, and drawn where its joints are
   * the state of the fitted tool's channels, and running its actions
 
 SERVES
@@ -46,6 +59,8 @@ SERVES
 PUBLISHES
   /tool_state    ToolState, latched, on every change and every 2 s
   /tool_library  ToolLibrary, latched, on every change of the library
+  /tool_description  String, latched: the fitted tool's URDF for RViz, hung
+                     from end_efector; with no model, end_efector alone
   /tf_static, /node_heartbeat, /ui/event_log
 
 WHAT IT DOES NOT DO
@@ -69,8 +84,10 @@ from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from tf2_ros import StaticTransformBroadcaster
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 
 from geometry_msgs.msg import TransformStamped
+from std_msgs.msg import String
 
 from barc_utils.eventlog import EventLogger
 from barc_utils.fitted import fitted_path, read_fitted, write_fitted
@@ -78,6 +95,7 @@ from barc_utils.heartbeat import Heartbeat
 from barc_utils.paths import repo_root, resolve
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import rpy_to_quat
+from barc_utils.tool_model import ModelError, ToolModel, arm_links, empty_view
 from barc_interfaces.msg import (EventLog, LinkState, SystemState, ToolChannel,
                                  ToolEntry, ToolLibrary, ToolState)
 from barc_interfaces.srv import EditTool, SetTool, ToolCommand
@@ -164,6 +182,9 @@ class ToolManager(Node):
         self._dir_stamp = None
         self._fitted = None            # name, or None
         self._spec = None              # the fitted sheet, as read when fitted
+        self._model = None             # its ToolModel, or None
+        # The arm's links, which no tool's may repeat (barc_description).
+        self._arm_links = self._read_arm_links()
         # Whether the port open is the simulator's: only there can an input be
         # forced by hand. Nothing is known before /link_state, so not.
         self._sim = False
@@ -193,6 +214,12 @@ class ToolManager(Node):
         self._tf = StaticTransformBroadcaster(self)
         self._tcp_msg = TransformStamped()
         self._tcp_lock = threading.Lock()
+        # The model's joints, the same way: one message per child frame, kept
+        # and rewritten in place. A frame of a tool that came off stays in the
+        # list where it was, and nothing draws it.
+        self._joint_msgs = {}
+        self._view_pub = self.create_publisher(String, "/tool_description", LATCHED)
+        self._view_sent = None
 
         self.create_service(ToolCommand, "~/command", self._srv_command, callback_group=cb)
         self.create_service(SetTool, "~/set_tool", self._srv_set_tool, callback_group=cb)
@@ -318,7 +345,10 @@ class ToolManager(Node):
             sheet, errors = schema.load_text(text)
             if not errors:
                 errors = self._validate(name, sheet)
-            sheets[name] = {"text": text, "sheet": sheet, "errors": errors}
+            model = None
+            if not errors:
+                model, errors = self._load_model(sheet)
+            sheets[name] = {"text": text, "sheet": sheet, "errors": errors, "model": model}
         with self._lock:
             self._sheets = sheets
         self._publish_library()
@@ -328,6 +358,46 @@ class ToolManager(Node):
         if self._ports is None:
             return [self._ports_error]
         return schema.validate(name, sheet, self._ports, others)
+
+    def _read_arm_links(self):
+        try:
+            share = get_package_share_directory("barc_description")
+            with open(os.path.join(share, "urdf", "arm_no_tool.urdf"), encoding="utf-8") as fh:
+                return arm_links(fh.read())
+        except (PackageNotFoundError, OSError):
+            return set()
+
+    def _load_model(self, sheet):
+        """(ToolModel or None, errors): the sheet's model, read and checked.
+
+        What tool_schema cannot see, because it reads no files: that the URDF
+        is there and usable, and that each output's joint is one of its joints
+        that moves on its own.
+        """
+        block = sheet.get("model")
+        if not isinstance(block, dict):
+            return None, []
+        path = os.path.join(self._lib_dir, os.path.expanduser(block["urdf"]))
+        try:
+            model = ToolModel(path, self._arm_links)
+        except ModelError as exc:
+            return None, [f"model.urdf: {exc}"]
+        errors = []
+        movable = model.movable()
+        for out, ch in (sheet.get("outputs") or {}).items():
+            j = ch.get("joint") if isinstance(ch, dict) else None
+            if isinstance(j, dict) and j.get("name") not in movable:
+                errors.append(f"outputs.{out}.joint.name: '{j.get('name')}' is not a joint "
+                              f"of the model that moves on its own; those are: "
+                              + (", ".join(movable) or "none"))
+        return (None if errors else model), errors
+
+    def _placement(self):
+        """Where the model's root sits on the flange: metres and radians."""
+        block = (self._spec or {}).get("model") or {}
+        xyz = [float(v) / 1000.0 for v in block.get("xyz_mm", [0.0, 0.0, 0.0])]
+        rpy = [math.radians(float(v)) for v in block.get("rpy_deg", [0.0, 0.0, 0.0])]
+        return xyz, rpy
 
     def _tick(self):
         if self._scan():
@@ -339,13 +409,22 @@ class ToolManager(Node):
                     self._log(EventLog.LEVEL_WARN,
                               f"the fitted tool's sheet '{self._fitted}' is gone; it stays "
                               f"fitted as it was read")
-                elif not entry["errors"] and entry["sheet"] != self._spec:
+                elif not entry["errors"] and (entry["sheet"] != self._spec
+                                              or self._model_changed(entry)):
                     self._refit()
                 elif entry["errors"]:
                     self._log(EventLog.LEVEL_WARN,
                               f"the sheet of '{self._fitted}' has errors now; the tool "
                               f"stays fitted as it was read")
         self._publish_state()
+
+    def _model_changed(self, entry):
+        """Whether the sheet's model, as read now, is not the one fitted."""
+        new, old = entry.get("model"), self._model
+        if new is None or old is None:
+            return new is not old
+        flange = self._flange
+        return new.planner_fragment(flange) != old.planner_fragment(flange)
 
     # ------------------------------------------------------------------
     # Fitting
@@ -361,6 +440,7 @@ class ToolManager(Node):
         with self._lock:
             self._fitted = name or None
             self._spec = self._sheets[name]["sheet"] if name else None
+            self._model = self._sheets[name].get("model") if name else None
             self._out = {}
             self._in = {}
             self._forced = set()
@@ -375,6 +455,7 @@ class ToolManager(Node):
         with self._lock:
             keep_out, keep_in, forced = dict(self._out), dict(self._in), set(self._forced)
             self._spec = self._sheets[self._fitted]["sheet"]
+            self._model = self._sheets[self._fitted].get("model")
             outs = self._spec.get("outputs") or {}
             ins = self._spec.get("inputs") or {}
             self._out = {k: v for k, v in keep_out.items() if k in outs}
@@ -413,8 +494,13 @@ class ToolManager(Node):
         link_manager relaunches move_group, which reads the file again, and
         the system is in TOOL_CHANGE meanwhile (ExecutionState.model)."""
         off, rpy, _com, _mass = self._mount()
+        planner = None
+        if self._model is not None:
+            xyz, mrpy = self._placement()
+            planner = (self._model.planner_fragment(self._flange, xyz, mrpy),
+                       self._model.planner_srdf(self._flange))
         try:
-            write_fitted(self._fitted or "", off, rpy)
+            write_fitted(self._fitted or "", off, rpy, planner=planner)
         except OSError as exc:
             self._log(EventLog.LEVEL_ERROR,
                       f"cannot write {fitted_path()}: {exc}; move_group keeps "
@@ -432,6 +518,59 @@ class ToolManager(Node):
             tf.transform.rotation.z = qz
             tf.transform.rotation.w = qw
             self._tf.sendTransform(tf)
+        self._publish_view()
+
+    # ------------------------------------------------------------------
+    # The model, drawn
+    # ------------------------------------------------------------------
+    def _publish_view(self):
+        """/tool_description for the fitted tool, and its joints where they are."""
+        if self._model is not None:
+            xyz, rpy = self._placement()
+            text = self._model.view_description(self._flange, xyz, rpy)
+        else:
+            text = empty_view(self._flange)
+        if text != self._view_sent:
+            self._view_sent = text
+            self._view_pub.publish(String(data=text))
+        self._publish_joints()
+
+    def _joint_values(self):
+        """The model's joints driven by outputs: q = value * per_unit + offset."""
+        given = {}
+        for name, ch in self._outputs().items():
+            j = ch.get("joint")
+            if not isinstance(j, dict):
+                continue
+            value = self._out_now(name)
+            if value is None:
+                # Never set: where the output starts, the low end of its range.
+                value = float((ch.get("range") or [0.0])[0])
+            given[j["name"]] = float(value) * float(j["per_unit"]) + float(j.get("offset", 0.0))
+        return given
+
+    def _publish_joints(self):
+        """Each joint of the model on /tf_static, rewritten in place."""
+        model = self._model
+        if model is None:
+            return
+        xyz, rpy = self._placement()
+        with self._tcp_lock:
+            sent = []
+            for parent, child, pos, quat in model.transforms(self._flange, self._joint_values(),
+                                                             xyz, rpy):
+                tf = self._joint_msgs.get(child)
+                if tf is None:
+                    tf = self._joint_msgs[child] = TransformStamped()
+                tf.header.stamp = self.get_clock().now().to_msg()
+                tf.header.frame_id = parent
+                tf.child_frame_id = child
+                tf.transform.translation.x, tf.transform.translation.y, \
+                    tf.transform.translation.z = pos
+                (tf.transform.rotation.x, tf.transform.rotation.y,
+                 tf.transform.rotation.z, tf.transform.rotation.w) = quat
+                sent.append(tf)
+            self._tf.sendTransform(sent)
 
     # ------------------------------------------------------------------
     # Channels
@@ -712,6 +851,8 @@ class ToolManager(Node):
         sheet, errors = schema.load_text(req.text)
         if not errors:
             errors = self._validate(name, sheet, others)
+        if not errors:
+            errors = self._load_model(sheet)[1]
         res.errors = errors
         if errors:
             res.success = False
@@ -924,6 +1065,9 @@ class ToolManager(Node):
 
     def _publish_state(self):
         self._state_pub.publish(self._state_msg())
+        # The jaws where the outputs have them: an output moving, set by
+        # hand or by an action, all come through here.
+        self._publish_joints()
 
     def _publish_library(self):
         m = ToolLibrary()

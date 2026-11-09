@@ -196,3 +196,22 @@ def test_if_texts(ports):
     assert any("60 is outside the channel's range" in e for e in errors_of(bad, ports))
     bad = BASE + "outputs:\n" + SERVO.replace("speed: 80", "speed: 80, if: {x: lejos}")
     assert any("is not a value of the channel" in e for e in errors_of(bad, ports))
+
+
+def test_the_model_block_and_the_joints(ports):
+    model = "model: {urdf: g/g.urdf, xyz_mm: [0, 0, 1], rpy_deg: [0, 0, 0]}\n"
+    joint = SERVO.rstrip("}\n") + ",\n        joint: {name: g_jaw_1_joint, per_unit: 0.0005}}\n"
+    assert errors_of(BASE + model + "outputs:" + joint, ports) == []
+    # a joint needs a model to be a joint of
+    assert any("needs the block model" in e
+               for e in errors_of(BASE + "outputs:" + joint, ports))
+    assert any("model.urdf" in e for e in errors_of(BASE + "model: {urdf: g.stl}\n", ports))
+    assert any("model.urdf: is missing" in e for e in errors_of(BASE + "model: {}\n", ports))
+    bad = joint.replace("per_unit: 0.0005", "per_unit: 0")
+    assert any("cannot be 0" in e for e in errors_of(BASE + model + "outputs:" + bad, ports))
+    # the old field says where it went
+    old = BASE.replace("com_mm: [10, 0, 0]}", "com_mm: [10, 0, 0], mesh: g.stl}")
+    assert any("block model" in e for e in errors_of(old, ports))
+    # dump keeps the block where it belongs
+    text = schema.dump(sheet(BASE + model + "outputs:" + joint))
+    assert text.index("mount:") < text.index("model:") < text.index("outputs:")

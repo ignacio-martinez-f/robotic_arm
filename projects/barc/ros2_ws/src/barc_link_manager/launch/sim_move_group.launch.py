@@ -17,20 +17,24 @@ from launch import LaunchDescription
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
-from barc_utils.fitted import moveit_mappings
+from barc_utils.fitted import MODEL_PARAM, planner_model
 
 
 def generate_launch_description():
+    urdf_map, srdf_map, tool_model = planner_model()
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
-        # The TCP of the tool on the arm: the planner plans for it.
-        .robot_description(mappings=moveit_mappings())
+        # The tool on the arm, its TCP and its model: the planner plans
+        # for it and keeps it clear of everything (barc_utils.fitted).
+        .robot_description(mappings=urdf_map)
+        .robot_description_semantic(mappings=srdf_map)
         .to_moveit_configs()
     )
     return LaunchDescription([
         Node(
             package="moveit_ros_move_group", executable="move_group",
             output="screen",
-            parameters=[moveit_config.to_dict(), {"use_sim_time": True}],
+            parameters=[moveit_config.to_dict(),
+                        {"use_sim_time": True, MODEL_PARAM: tool_model}],
         ),
     ])

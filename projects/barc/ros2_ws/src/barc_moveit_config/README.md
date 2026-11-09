@@ -73,6 +73,16 @@ last fitted. The model is built once, when `move_group` starts, so a change of
 tool needs `move_group` relaunched; `link_manager` does that when
 `motion_controller` reports the planner's TCP as stale.
 
+The tool's 3D model comes in the same way. `arm.urdf.xacro` includes the file
+named by the arg `tool_urdf` and `arm.srdf` (read through xacro too) the one
+named by `tool_srdf`; by default both are the empty `config/no_tool.urdf` and
+`config/no_tool.srdf`. When the fitted tool has a model,
+`barc_utils.fitted.planner_model()` passes the tool frozen open, joined to
+`end_efector`, and its pairs never to check (its links with each other and
+with `end_efector`). `move_group` also gets the parameter `barc_tool_model`,
+the fingerprint of what it was given, which `motion_controller` compares with
+the fitted tool's to relaunch it when only the model differs.
+
 ## If you regenerate this
 
 The Assistant overwrites everything here. Afterwards, restore in this order:

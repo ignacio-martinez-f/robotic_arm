@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<!-- No tool model: what arm.srdf includes when the fitted
+     tool has none (barc_utils.fitted.planner_model passes no tool_srdf). -->
+<robot name="no_tool"/>

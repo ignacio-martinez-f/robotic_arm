@@ -77,9 +77,18 @@ def test_a_new_tool_is_tool_change_at_once_and_ends_with_its_tcp(node):
     assert node._mode() == SystemState.MODE_IDLE
 
 
-def test_same_tcp_is_no_change(node):
+def test_the_same_tool_again_is_no_change(node):
+    _connected_with_gripper(node)
+    _tool(node, "ar4_gripper", GRIPPER)
+    assert node._mode() == SystemState.MODE_IDLE
+
+
+def test_same_tcp_another_tool_waits_for_the_planner(node):
+    # It may have another 3D model: held until the planner answers for it.
     _connected_with_gripper(node)
     _tool(node, "another_gripper", GRIPPER)
+    assert node._mode() == SystemState.MODE_TOOL_CHANGE
+    _planner(node, ExecutionState.MODEL_OK, GRIPPER)
     assert node._mode() == SystemState.MODE_IDLE
 
 

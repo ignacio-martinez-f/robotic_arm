@@ -686,7 +686,12 @@ class ModeManager(Node):
         self._transition_explained()
 
     def _on_tool_state(self, msg: ToolState):
-        """A tool with another TCP: TOOL_CHANGE now, before anything can start.
+        """Another tool: TOOL_CHANGE now, before anything can start.
+
+        Another TCP, or another name with the same TCP: that one may have
+        another 3D model, and the planner's is checked as its TCP is
+        (motion_controller); if it turns out the same, the change ends at its
+        first answer.
 
         motion_controller looks at the planner once a second; in that second
         a goal could still be planned for the tool that came off. So the
@@ -696,11 +701,13 @@ class ModeManager(Node):
         """
         tcp = [msg.tcp_offset.x, msg.tcp_offset.y, msg.tcp_offset.z,
                msg.tcp_rotation_rpy.x, msg.tcp_rotation_rpy.y, msg.tcp_rotation_rpy.z]
-        was = self._tool_tcp
+        was, was_name = self._tool_tcp, self._tool_name
         self._tool_tcp, self._tool_name = tcp, msg.name
         connected = not self._no_port() and not self._disconnected()
+        other_tcp = not _same_tcp(was, tcp) and not _same_tcp(self._model_tcp, tcp)
+        other_name = bool(was) and msg.name != was_name
         if (connected and not self._changing and self._model_tcp
-                and not _same_tcp(was, tcp) and not _same_tcp(self._model_tcp, tcp)):
+                and (other_tcp or other_name)):
             self._enter_tool_change(f"'{msg.name or 'no tool'}' fitted")
             self._publish_state()
 

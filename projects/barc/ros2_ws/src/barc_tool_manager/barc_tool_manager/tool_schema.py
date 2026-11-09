@@ -5,6 +5,7 @@ in the same order and always mean the same thing:
 
     info      what it is, and the supply it takes        (required)
     mount     where it sits on the flange: TCP, mass...  (required)
+    model     its 3D model, a URDF beside the sheet      (optional)
     outputs   what it MOVES or SWITCHES, one per port    (optional)
     inputs    what it MEASURES or DETECTS, one per port  (optional)
     streams   sensors with a ROS driver of their own     (optional)
@@ -37,7 +38,8 @@ import re
 
 import yaml
 
-BLOCKS = ("info", "mount", "outputs", "inputs", "streams", "actions")
+BLOCKS = ("info", "mount", "model", "outputs", "inputs", "streams", "actions")
+BLOCK_LIST = "info, mount, model, outputs, inputs, streams, actions"
 NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
 OUTPUT_SIGNALS = ("servo", "pwm", "digital")
@@ -56,11 +58,13 @@ RAW_RANGE = {"pwm": (0.0, 100.0), "pwm_in": (0.0, 100.0), "frequency": FREQ_HZ,
 
 FIELDS = {
     "info": {"description", "supply_v"},
-    "mount": {"tcp_mm", "rpy_deg", "mass_kg", "com_mm", "mesh"},
+    "mount": {"tcp_mm", "rpy_deg", "mass_kg", "com_mm"},
+    "model": {"urdf", "xyz_mm", "rpy_deg"},
     ("output", "servo"): {"port", "signal", "pulse_us", "unit", "calibration", "range", "if",
-                          "speed", "on_estop", "description"},
+                          "speed", "on_estop", "joint", "description"},
     ("output", "pwm"): {"port", "signal", "freq_hz", "unit", "calibration", "range", "if",
-                        "on_estop", "description"},
+                        "on_estop", "joint", "description"},
+    "joint": {"name", "per_unit", "offset"},
     ("output", "digital"): {"port", "signal", "when_active", "when_inactive", "on_estop",
                             "description"},
     ("input", "digital"): {"port", "signal", "pull", "active", "when_active",
@@ -161,8 +165,7 @@ def load_text(text):
             return None, [f"the sheet is not valid YAML: {what}"]
         return None, [f"the sheet is not valid YAML (line {mark.line + 1}): {what}"]
     if not isinstance(data, dict):
-        return None, ["the sheet must be a set of blocks: info, mount, outputs, inputs, "
-                      "streams, actions"]
+        return None, [f"the sheet must be a set of blocks: {BLOCK_LIST}"]
     return data, []
 
 
@@ -223,8 +226,7 @@ def validate(name, sheet, ports, others=()):
     elif name in others:
         c.err("", f"the name '{name}' is already in the library")
     if not isinstance(sheet, dict):
-        c.err("", "the sheet must be a set of blocks: info, mount, outputs, inputs, "
-                  "streams, actions")
+        c.err("", f"the sheet must be a set of blocks: {BLOCK_LIST}")
         return c.errors
     for key in sheet:
         if key not in BLOCKS:
@@ -232,8 +234,10 @@ def validate(name, sheet, ports, others=()):
 
     _check_info(c, sheet.get("info"), ports)
     _check_mount(c, sheet.get("mount"), ports)
+    _check_model(c, sheet.get("model"))
     used = {}
     outputs = _check_channels(c, "outputs", "output", sheet.get("outputs"), ports, used)
+    _check_joints(c, sheet.get("outputs"), "model" in sheet)
     inputs = _check_channels(c, "inputs", "input", sheet.get("inputs"), ports, used)
     _check_pairs(c, outputs, ports)
     _check_streams(c, sheet.get("streams"))
@@ -269,8 +273,53 @@ def _check_mount(c, mount, ports):
         if swl and mount["mass_kg"] > swl:
             c.err("mount.mass_kg", f"{mount['mass_kg']:g} kg is more than the arm can "
                                    f"carry ({swl:g} kg)")
-    if "mesh" in mount and not isinstance(mount["mesh"], str):
-        c.err("mount.mesh", "must be a file name")
+    if "mesh" in mount:
+        c.err("mount.mesh", "is now the block model, with the tool's URDF in "
+                            "model.urdf")
+
+
+def _check_model(c, model):
+    """The block only: whether the URDF is there and right is tool_manager's
+    (barc_utils.tool_model), which reads files and this module does not."""
+    if model is None:
+        return
+    if not c.fields("model", model, FIELDS["model"]):
+        return
+    urdf = model.get("urdf")
+    if urdf is None:
+        c.err("model.urdf", "is missing")
+    elif not isinstance(urdf, str) or not urdf.endswith(".urdf"):
+        c.err("model.urdf", "must be the name of a .urdf file, from the tool library's "
+                            "folder, e.g. my_tool/my_tool.urdf")
+    for key in ("xyz_mm", "rpy_deg"):
+        if key in model and not _vec(model[key], 3):
+            c.err(f"model.{key}", "must be a list of 3 numbers")
+
+
+def _check_joints(c, outputs, has_model):
+    """Each output's `joint`: which joint of the model it moves, and how far."""
+    if not isinstance(outputs, dict):
+        return
+    seen = {}
+    for name, ch in outputs.items():
+        if not isinstance(ch, dict) or "joint" not in ch:
+            continue
+        where = f"outputs.{name}.joint"
+        j = ch["joint"]
+        if not has_model:
+            c.err(where, "needs the block model: the joint is one of the model's")
+        if not c.fields(where, j, FIELDS["joint"]):
+            continue
+        jn = j.get("name")
+        if not isinstance(jn, str) or not jn:
+            c.err(f"{where}.name", "must be the name of a joint of the model")
+        elif jn in seen:
+            c.err(f"{where}.name", f"'{jn}' is already moved by '{seen[jn]}'")
+        else:
+            seen[jn] = name
+        if c.number(f"{where}.per_unit", j.get("per_unit")) and j["per_unit"] == 0:
+            c.err(f"{where}.per_unit", "cannot be 0")
+        c.number(f"{where}.offset", j.get("offset"), required=False)
 
 
 def _check_calibration(c, where, ch, signal, raw_lo, raw_hi):
@@ -665,7 +714,7 @@ def migrate_legacy(spec, supply=5.0):
 # right, so they can be trusted as a starting point.
 TEMPLATES = {
     "tool": """\
-# A tool of BARC. Blocks: info, mount, outputs, inputs, streams, actions.
+# A tool of BARC. Blocks: info, mount, model, outputs, inputs, streams, actions.
 # See README.md in this folder for what each field means.
 info:
   description: What the tool is

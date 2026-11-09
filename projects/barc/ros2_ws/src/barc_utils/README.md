@@ -213,7 +213,7 @@ closed-form `rpy_to_quat` and the matrix path give the same rotation.
 ## `fitted`: the tool on the arm, as a file
 
 ```python
-from barc_utils.fitted import read_fitted, write_fitted, moveit_mappings
+from barc_utils.fitted import read_fitted, write_fitted, planner_model
 ```
 
 `move_group`'s model is a parameter read once, when it starts, and the launch
@@ -225,10 +225,33 @@ the `tcp_xyz`/`tcp_rpy` args of `barc_moveit_config`'s `arm.urdf.xacro` for
 `sim_moveit.launch.py`, `sim_move_group.launch.py` and `real_stack.launch.py`.
 No file, or one that does not read, is the TCP on the flange.
 
+When the tool has a 3D model, `write_fitted(..., planner=(urdf, srdf))` also
+writes `fitted_tool.urdf` and `fitted_tool.srdf` beside it (the tool frozen for
+the planner, and its pairs never to check) and puts their fingerprint in
+`model`. `planner_model()` gives the launch files the robot's and the
+semantic's xacro mappings and that fingerprint, for `move_group`'s parameter
+`barc_tool_model`. Xacro reads copies named by the fingerprint, so a file
+rewritten while a launch runs cannot mix two tools.
+
 The same file is what a tool being on the arm means across a restart: the tool
 stays bolted on when BARC is closed, so `tool_manager` with no `fitted_tool`
 fits the one written here, and `launch_barc.sh` only fits `ar4_gripper` when
 the file does not exist.
+
+## `tool_model`: a tool's URDF, joined to the arm two ways
+
+```python
+from barc_utils.tool_model import ToolModel, ModelError
+m = ToolModel(path, arm_links)        # raises ModelError with the reason
+m.planner_fragment("end_efector")     # frozen open, for xacro
+m.planner_srdf("end_efector")         # the pairs never to check
+m.view_description("end_efector")     # with its joints, for RViz
+m.transforms("end_efector", {"jaw_joint": 0.01})   # for TF
+```
+
+Checks a tool URDF (one tree, joint types, mimics, meshes that exist, no link
+of the arm's) and writes its meshes as absolute `file://` paths. Reads no ROS
+and writes no files; tool_manager does both.
 
 ## If you are extending this
 

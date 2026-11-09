@@ -6,6 +6,10 @@
          them. The defaults put it on the flange: no tool. -->
     <xacro:arg name="tcp_xyz" default="0 0 0" />
     <xacro:arg name="tcp_rpy" default="0 0 0" />
+    <!-- The tool's 3D model for the planner: its links bolted to end_efector,
+         its moving joints frozen open (barc_utils.tool_model). The default
+         is no model: the tool is its TCP alone. -->
+    <xacro:arg name="tool_urdf" default="$(find barc_moveit_config)/config/no_tool.urdf" />
 
     <!-- Import arm urdf file -->
     <xacro:include filename="$(find barc_description)/urdf/arm_no_tool.urdf" />
@@ -22,6 +26,10 @@
         <child link="tcp" />
         <origin xyz="$(arg tcp_xyz)" rpy="$(arg tcp_rpy)" />
     </joint>
+
+    <!-- THE TOOL, when it has a model: what the planner checks collisions
+         against. Changing it relaunches move_group like a TCP does. -->
+    <xacro:include filename="$(arg tool_urdf)" />
 
     <!-- Import control_xacro -->
     <xacro:include filename="arm.ros2_control.xacro" />

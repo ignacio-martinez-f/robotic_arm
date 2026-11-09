@@ -1,6 +1,10 @@
 """The fitted tool's file: what move_group is started with."""
 
-from barc_utils.fitted import moveit_mappings, read_fitted, write_fitted
+import os
+
+from barc_utils.fitted import (SRDF_NAME, URDF_NAME, moveit_mappings, planner_model,
+                               read_fitted, write_fitted)
+from barc_utils.tool_model import model_id
 
 
 def test_round_trip(tmp_path):
@@ -8,7 +12,7 @@ def test_round_trip(tmp_path):
     write_fitted("ar4_gripper", [0.1, 0.0, 0.02], [0.0, 0.5, 0.0], path=path)
     got = read_fitted(path)
     assert got == {"name": "ar4_gripper", "tcp_m": [0.1, 0.0, 0.02],
-                   "tcp_rpy_rad": [0.0, 0.5, 0.0]}
+                   "tcp_rpy_rad": [0.0, 0.5, 0.0], "model": ""}
     assert moveit_mappings(path) == {"tcp_xyz": "0.100000 0.000000 0.020000",
                                      "tcp_rpy": "0.000000 0.500000 0.000000"}
 
@@ -29,3 +33,32 @@ def test_missing_or_broken_file_is_the_flange(tmp_path):
     assert read_fitted(str(broken)) is None
     broken.write_text("name: [unclosed\n")
     assert read_fitted(str(broken)) is None
+
+
+def test_a_model_goes_to_xacro_as_copies_named_by_their_fingerprint(tmp_path):
+    path = str(tmp_path / "fitted_tool.yaml")
+    urdf, srdf = '<robot name="g"><link name="g_base"/></robot>', '<robot name="g"/>'
+    mid = write_fitted("g", [0.05, 0, 0], [0, 0, 0], path=path, planner=(urdf, srdf))
+    assert mid == model_id(urdf, srdf)
+    assert read_fitted(path)["model"] == mid
+    copies = str(tmp_path / "copies")
+    urdf_map, srdf_map, got = planner_model(path, copies=copies)
+    assert got == mid
+    assert urdf_map["tcp_xyz"] == "0.050000 0.000000 0.000000"
+    assert open(urdf_map["tool_urdf"]).read() == urdf
+    assert open(srdf_map["tool_srdf"]).read() == srdf
+    assert os.path.dirname(urdf_map["tool_urdf"]) == copies
+
+    # The tool taken off: its files go, and the planner gets the TCP alone.
+    assert write_fitted("", [0, 0, 0], [0, 0, 0], path=path) == ""
+    assert not os.path.exists(str(tmp_path / URDF_NAME))
+    assert not os.path.exists(str(tmp_path / SRDF_NAME))
+    urdf_map, srdf_map, got = planner_model(path, copies=copies)
+    assert (got, srdf_map, "tool_urdf" in urdf_map) == ("", {}, False)
+
+
+def test_a_model_named_but_missing_is_none(tmp_path):
+    path = str(tmp_path / "fitted_tool.yaml")
+    write_fitted("g", [0, 0, 0], [0, 0, 0], path=path, planner=("<robot/>", "<robot/>"))
+    os.unlink(str(tmp_path / URDF_NAME))
+    assert planner_model(path, copies=str(tmp_path / "c"))[2] == ""

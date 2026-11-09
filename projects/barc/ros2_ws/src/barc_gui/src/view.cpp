@@ -167,6 +167,9 @@ void View::onPort(barc_gui::PortState port)
   if (robot_) {
     robot_->setEnabled(phase_ == PortState::CONNECTED);
   }
+  if (tool_) {
+    tool_->setEnabled(phase_ == PortState::CONNECTED);
+  }
   if (no_model_) {
     no_model_->setText(noModelText());
   }
@@ -314,6 +317,16 @@ bool View::start()
       phase_ == PortState::CONNECTED);
     if (robot_) {
       robot_->subProp("Description Topic")->setValue("/robot_description");
+    }
+    // The tool, a model of its own beside the arm's: tool_manager publishes
+    // its URDF hung from the flange and moves its joints on TF. The arm's
+    // description is never rebuilt for a tool, so the simulator and the real
+    // arm's robot_state_publisher stay as they are.
+    tool_ = manager_->createDisplay(
+      "rviz_default_plugins/RobotModel", "Tool",
+      phase_ == PortState::CONNECTED);
+    if (tool_) {
+      tool_->subProp("Description Topic")->setValue("/tool_description");
     }
     tf_ = manager_->createDisplay(
       "rviz_default_plugins/TF", "TF", tree_->isChecked());
@@ -464,6 +477,7 @@ void View::release()
     manager_ = nullptr;
   }
   robot_ = nullptr;
+  tool_ = nullptr;
   tf_ = nullptr;
   axes_display_ = nullptr;
   node_.reset();
