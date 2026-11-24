@@ -3,6 +3,30 @@
 What is planned, and what is to be studied before deciding. Done work goes to
 [`../../CHANGELOG.md`](../../CHANGELOG.md); this page is what is not done yet.
 
+## Pending, asked for on 2026-11-24 (next session)
+
+Independent of the Tool menu and of each other, so they can go in parallel
+(each on a branch of its own off `tool-model`):
+
+- **The origin of the coordinate systems, and TCP vs flange.** What the
+  position panel shows (MPos / WPos / BPos) and what jog and goals refer to
+  must say plainly whether it is the tool's TCP or the arm's flange, and where
+  the origin of each system is. To be specified with the user first.
+- **`reset_world` for any simulated world.** It reads the world file open;
+  check it with every world (an `<include>`d prop such as
+  `arm_world_cubo.sdf`'s, nested models, objects spawned while running, which
+  no file holds) and make it put back whatever is loose.
+- **Home with the wrist bent.** The zero posture has joint_5 straight, a
+  wrist singularity (joint_4 and joint_6 on one axis): the IK of a pose
+  solved from it can come out with the wrist turned half a turn. Change the
+  home posture's joint_5 (SRDF `home`, input_router's `home_position`, the
+  HOME button) and re-measure what is derived from it (mode_manager's note
+  next to `home_position`). The example routines' `ready` posture is the
+  workaround until then. The real arm's encoder zero is not home and does
+  not change.
+- **A new gamepad.** Check that the pad mapping (barc_gamepad_driver,
+  the GUI's pad_map) is right for it, or adapt it. Needs the pad on arthos-IX.
+
 ## To 1.0
 
 - **The Tool menu** (the `Herramienta` tab). Done: the library of sheets, mounting
