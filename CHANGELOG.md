@@ -66,7 +66,9 @@ and `setup.py` carry the same number.
   the jaws where Gazebo has them. `/joint_states` stays the arm's six joints;
   the tool's go out on `/tool_state_broadcaster/joint_states`.
   robot_state_publisher keeps the bare arm. Changing tools with the
-  simulator open is not done yet (reopen the port).
+  simulator open spawns the arm again with the new tool, at its zero
+  posture, keeping the world; TOOL_CHANGE holds until its joints are back
+  (`LinkState.reloading`).
 - **English identifiers in the sheets.** Channels and actions of the example
   sheets are in English (`jaw`, `pump`, `light`...; `pick`/`release`,
   `light_on`/`light_off`), and the examples are `example_probe.yaml` and

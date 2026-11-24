@@ -81,6 +81,9 @@ QUOTE_END = "log:"
 # there.
 PATTERN_GZ_SERVER = "gz sim -s|gz sim server"
 PATTERN_MOVEIT = "moveit_ros_move_group/move_group"
+# The node that holds Gazebo's copy of the arm, with the tool
+# (barc_gazebo/launch/sim_arm.py): stopped before the arm is spawned again.
+PATTERN_SIM_BODY = "__node:=sim_description"
 # The real arm's stack: any micro-ROS agent, robot_state_publisher and
 # move_group with the real stack's mark (link_manager's real_stack.launch.py),
 # and arm_control by its install path.

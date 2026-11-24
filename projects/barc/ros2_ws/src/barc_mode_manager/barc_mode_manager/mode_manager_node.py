@@ -724,7 +724,11 @@ class ModeManager(Node):
         # Left only when the planner has THIS tool: an OK judged against a TF
         # that had not yet heard of the new tool is the old one agreeing with
         # itself.
-        if (msg.model == ExecutionState.MODEL_OK and self._changing
+        # And only when link_manager has finished giving the stack the tool:
+        # in the simulator the arm is spawned again, and its controllers come
+        # back after the planner does.
+        reloading = bool(getattr(self._link_state, "reloading", False))
+        if (msg.model == ExecutionState.MODEL_OK and self._changing and not reloading
                 and (not self._tool_tcp or _same_tcp(self._model_tcp, self._tool_tcp))):
             self._changing = False
             self._status = MODE_NAMES[self._base]

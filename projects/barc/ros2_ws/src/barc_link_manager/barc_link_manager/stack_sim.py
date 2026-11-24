@@ -31,6 +31,12 @@ THE INTERFACE, AS THE NODE USES IT
   repair_part()            Popen relaunching the 'part' piece alone
   planner                  the pattern of this stack's move_group, which
                            link_manager stops to relaunch it with another tool
+  body_differs()           whether the arm in the simulator has another tool
+                           than the fitted one (only this stack has a body:
+                           the real arm's tool is bolted on by hand)
+  body                     the pattern of what holds that arm's model, stopped
+                           before it is spawned again
+  respawn_body()           Popen spawning the arm again with the fitted tool
   silent_detail            processes alive and no data
   why_failed(node, proc, rc, waited)
                            `detail` when the stack never came up: rc is the
@@ -72,6 +78,7 @@ import shutil
 
 from ament_index_python.packages import get_package_share_directory
 
+from barc_utils.fitted import gazebo_model, sim_model_id
 from barc_utils.paths import data_path
 from barc_interfaces.msg import LinkOption, LinkPort, LinkState
 
@@ -96,6 +103,7 @@ class StackSim:
 
     silent_detail = "simulator paused?"
     planner = processes.PATTERN_MOVEIT
+    body = processes.PATTERN_SIM_BODY
 
     def __init__(self, node, scripts_dir):
         self._node = node
@@ -231,3 +239,18 @@ class StackSim:
     def repair_part(self):
         return processes.launch(
             ["ros2", "launch", "barc_link_manager", "sim_move_group.launch.py"])
+
+    @staticmethod
+    def body_differs():
+        """The tool Gazebo spawned the arm with is not the fitted one's.
+
+        Gazebo's is written down when the arm is spawned, the fitted one's is
+        the fingerprint of the files tool_manager writes (barc_utils.fitted).
+        A Gazebo nobody wrote down for counts as different: spawning the arm
+        again costs seconds, a wrong tool in the physics a crash.
+        """
+        return (gazebo_model() or "") != sim_model_id() or gazebo_model() is None
+
+    @staticmethod
+    def respawn_body():
+        return processes.launch(["ros2", "launch", "barc_gazebo", "sim_respawn.launch.py"])

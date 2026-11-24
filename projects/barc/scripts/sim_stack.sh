@@ -80,7 +80,7 @@ source "$SCRIPT_DIR/nodes_common.sh"
 # The simulator's processes. Gazebo and MoveIt come out of no package of this
 # repo, so they go by patterns of their own; the first two live in
 # nodes_common.sh so the same string is not written in two places.
-SIM_STACK="$PATTERN_GAZEBO|$PATTERN_MOVEIT|sim_moveit.launch.py|robot_state_publisher|ros_gz_bridge|parameter_bridge|gz-sim-server|gz-sim-gui|rviz2"
+SIM_STACK="$PATTERN_GAZEBO|$PATTERN_MOVEIT|sim_moveit.launch.py|sim_respawn.launch.py|robot_state_publisher|ros_gz_bridge|parameter_bridge|gz-sim-server|gz-sim-gui|rviz2"
 
 usage() {   # usage   -> prints the verbs
     echo "usage: $(basename "$0") up [--window] [world] | down | status"

@@ -86,3 +86,11 @@ uint32 session            # 0 = no session yet. link_manager adds 1 every time
                           # mode, the work zeros, the tool, the library)
                           # survives it. Compare for change, not for growth: a
                           # link_manager that restarts counts from 0 again.
+
+bool reloading            # the stack is being given another tool: move_group
+                          # relaunched and, in the simulator, the arm spawned
+                          # again. CONNECTED all along (it is not a loss), and
+                          # mode_manager holds TOOL_CHANGE until it is false:
+                          # a planner that already answers with the new tool
+                          # beside an arm whose controllers are not back yet
+                          # is not ready to move.

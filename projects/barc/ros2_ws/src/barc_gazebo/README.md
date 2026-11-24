@@ -140,10 +140,20 @@ when the port opens (`sim_model()`).
 - **`/joint_states` stays the arm's six joints**: `joint_state_broadcaster`
   lists them in `config/controllers.yaml`. Nodes that read it (the GUI's joint
   list, arm_control) expect the arm and nothing else.
-- **Not yet: changing tools with the simulator open.** Gazebo keeps the tool
-  it was opened with; reopening the port takes the new one. Removing and
-  spawning the arm again with the new tool is the next step
-  (projects/barc/ROADMAP.md).
+- **Changing tools with the simulator open spawns the arm again.** Gazebo
+  writes down which tool the arm was spawned with (`fitted.gazebo_model`).
+  When the tool changes and the planner is relaunched (TOOL_CHANGE),
+  link_manager also compares that with the fitted tool (`stack_sim.body_differs`)
+  and, if they differ, stops `sim_description` and runs
+  `sim_respawn.launch.py`: the old arm leaves the world (its controller
+  manager and every controller with it, the old tool's included) and a new
+  one is spawned with the fitted tool and its controllers (`sim_arm.py`,
+  shared with `gazebo.launch.py`). **The world is kept**, and the arm comes
+  back at its zero posture, the fixed tool-change posture: a tool is changed
+  by hand, never with a part in the jaws. TOOL_CHANGE holds until the new
+  arm's joints are heard again (`LinkState.reloading`). About 10-15 s.
+  A Gazebo opened with files older than the fitted tool (the first start
+  after a change) is put right the same way.
 
 ## The RViz argument is `gz_rviz`, and it is not a typo
 

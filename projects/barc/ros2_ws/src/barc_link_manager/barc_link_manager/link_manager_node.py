@@ -145,6 +145,12 @@ RELOAD_KILL_AFTER = 10.0
 # a move_group that comes back with the old TCP again will keep doing so, and
 # mode_manager's tool_change_timeout turns that into an alarm.
 RELOAD_TRIES = 2
+# A simulated arm spawned again (_tick_reload) is back when its joints are
+# heard again AFTER the old one's stopped: /link_ok, which the watchdog keeps
+# true a moment past the last /joint_states, has to drop and come back. If it
+# never drops within this long [s] the gap was shorter than the watchdog's
+# timeout, and the link counts as continuous.
+RELOAD_BODY_GAP = 10.0
 
 # Only the watchdog publishes /link_ok, and the clock restart waits for it.
 # The launcher starts the watchdog before this node, so it is there long
@@ -348,6 +354,9 @@ class LinkManager(Node):
         # Giving the planner the fitted tool (_start_reload).
         self._model = ExecutionState.MODEL_UNKNOWN
         self._stale_at = 0.0          # since when the planner differs
+        self._reload_body = False     # the reload spawns the simulated arm again
+        self._body_proc = None        # sim_respawn.launch.py while it runs
+        self._body_gap = False        # its old arm's joints were seen to stop
         self._model_detail = ""
         self._reload = None           # None, "stop" or "start"
         self._reload_at = 0.0
@@ -576,6 +585,7 @@ class LinkManager(Node):
                      for p in (LinkState.SIM, LinkState.USB, LinkState.WIFI)]
         msg.active_option = self._option
         msg.session = self._session
+        msg.reloading = self._reload is not None
         self._state_pub.publish(msg)
 
     def _set(self, phase=None, detail=None, attempt=None):
@@ -1236,30 +1246,59 @@ class LinkManager(Node):
         waited for (motion_active).
         """
         self._reload_tries += 1
+        # In the simulator the arm carries its tool in Gazebo's physics: if
+        # that one is not the fitted tool, the arm is spawned again too, at
+        # its zero posture (barc_gazebo/sim_respawn.launch.py). The world is
+        # kept. Nothing holds a part: a tool is changed by hand.
+        differs = getattr(self._stack, "body_differs", None)
+        self._reload_body = bool(differs and differs())
         self._log(EventLog.LEVEL_INFO,
                   f"the planner has another tool ({self._model_detail}); "
-                  "relaunching move_group with the fitted one")
+                  "relaunching move_group with the fitted one"
+                  + (", and the simulated arm with it" if self._reload_body else ""))
         processes.kill(self._stack.planner)
+        if self._reload_body:
+            processes.kill(self._stack.body)
         self._reload, self._reload_at = "stop", now
+        self._publish()
 
     def _tick_reload(self, now):
         s = self._stack
         if self._reload == "stop":
-            if not processes.alive(s.planner):
+            body_gone = not self._reload_body or not processes.alive(s.body)
+            if not processes.alive(s.planner) and body_gone:
                 self._part = s.repair_part()
+                self._body_proc = s.respawn_body() if self._reload_body else None
+                self._body_gap = False
                 self._reload, self._reload_at = "start", now
             elif now - self._reload_at > RELOAD_KILL_AFTER:
                 processes.kill(s.planner, "KILL")
+                if self._reload_body:
+                    processes.kill(s.body, "KILL")
             return
-        # "start": back when the stack serves motion again. Whether it has
-        # the right tool is motion_controller's to say, on its next answer.
-        if s.ready(self):
+        # "start": back when the stack serves motion again and, with a new
+        # arm, its joints are heard again. Whether it has the right tool is
+        # motion_controller's to say, on its next answer.
+        if self._reload_body and not self._link():
+            self._body_gap = True
+        body_back = (not self._reload_body
+                     or (self._link() and (self._body_gap
+                                           or now - self._reload_at > RELOAD_BODY_GAP)))
+        if s.ready(self) and body_back:
             self._reload, self._part = None, None
-            self._log(EventLog.LEVEL_INFO, "move_group relaunched with the fitted tool")
+            self._log(EventLog.LEVEL_INFO, "move_group relaunched with the fitted tool"
+                      + ("; the simulated arm spawned again with it" if self._reload_body
+                         else ""))
+            self._reload_body, self._body_proc = False, None
+            self._publish()
             return
-        failed = self._part is not None and self._part.poll() not in (None, 0)
+        body = getattr(self, "_body_proc", None)
+        failed = ((self._part is not None and self._part.poll() not in (None, 0))
+                  or (body is not None and body.poll() not in (None, 0)))
         if failed or now - self._reload_at > self._stack_timeout:
             self._reload, self._part = None, None
+            self._reload_body, self._body_proc = False, None
+            self._publish()
             self._lose(now, "part", "move_group did not come back with the fitted tool",
                        "relaunching move_group")
 

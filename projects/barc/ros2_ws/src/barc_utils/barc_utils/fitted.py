@@ -223,6 +223,31 @@ def sim_model(path=None, copies=None):
     return mappings, joints
 
 
+def sim_model_id(path=None):
+    """The fingerprint of the fitted tool for the simulator; empty for none."""
+    path = path or fitted_path()
+    fitted = read_fitted(path)
+    if not fitted or not fitted["name"]:
+        return ""
+    texts = [_read(_beside(path, n)) for n in SIM_NAMES]
+    return "" if any(t is None for t in texts) else model_id(*texts)
+
+
+def _gazebo_file():
+    return os.path.join(tempfile.gettempdir(), "barc_tool_model", "gazebo_model")
+
+
+def set_gazebo_model(mid):
+    """Write down which tool the arm in Gazebo was spawned with (sim_model_id)."""
+    _write_atomic(_gazebo_file(), mid or "")
+
+
+def gazebo_model():
+    """The tool the arm in Gazebo has (sim_model_id), or None if nobody wrote it."""
+    text = _read(_gazebo_file())
+    return None if text is None else text.strip()
+
+
 def moveit_mappings(path=None):
     """The xacro arguments of barc_moveit_config's arm.urdf.xacro for this tool."""
     return planner_model(path)[0]

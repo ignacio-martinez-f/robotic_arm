@@ -5,7 +5,9 @@
   hold    while move_group is down being relaunched (MODEL_UNKNOWN), and while
           an OK still carries the old TCP: that OK was judged against a TF
           that had not heard of the new tool yet
-  leave   an OK whose model_tcp is the fitted tool's
+  leave   an OK whose model_tcp is the fitted tool's, once link_manager has
+          finished (LinkState.reloading: in the simulator the arm is spawned
+          again, and its controllers come back after the planner)
   stop    outranks it, and with no port it is dropped
   alarm   one that lasts tool_change_timeout
 
@@ -33,9 +35,10 @@ def node():
     rclpy.shutdown()
 
 
-def _phase(node, phase, port=LinkState.SIM, session=1):
+def _phase(node, phase, port=LinkState.SIM, session=1, reloading=False):
     msg = LinkState()
     msg.phase, msg.port, msg.session = phase, port, session
+    msg.reloading = reloading
     node._on_link_state(msg)
 
 
@@ -121,3 +124,14 @@ def test_too_long_is_an_alarm(node):
     assert node._alarm_cause == SystemState.ALARM_OTHER
     assert "did not take the fitted tool" in node._alarm_detail
     assert node._mode() == SystemState.MODE_ALARM
+
+
+def test_held_while_the_stack_is_still_being_given_the_tool(node):
+    _connected_with_gripper(node)
+    _tool(node, "probe", PROBE)
+    _phase(node, LinkState.PHASE_CONNECTED, reloading=True)
+    _planner(node, ExecutionState.MODEL_OK, PROBE)
+    assert node._mode() == SystemState.MODE_TOOL_CHANGE
+    _phase(node, LinkState.PHASE_CONNECTED, reloading=False)
+    _planner(node, ExecutionState.MODEL_OK, PROBE)
+    assert node._mode() == SystemState.MODE_IDLE

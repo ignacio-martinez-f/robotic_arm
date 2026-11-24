@@ -19,9 +19,8 @@ What is planned, and what is to be studied before deciding. Done work goes to
      - ~~the fitted tool in Gazebo~~ done: loaded with the arm, its joints
        driven by effort through a PID (the servo), tool_manager sending the
        positions at the sheet's speed and drawing where Gazebo has them;
-     - changing tools there: the arm is removed and spawned again with the new
-       tool, at a fixed tool-change posture, and the world is kept. The change
-       is manual (or a station), so the arm never holds a part during it;
+     - ~~changing tools there~~ done: the arm is removed and spawned again
+       with the new tool, at its zero posture, and the world is kept;
      - a world for the example: a table, cubes of about 20-25 mm at known
        places and an area to stack them. Grasping by friction first (light
        cubes, high-friction pads, a moderate grip); attaching the cube to the
@@ -64,6 +63,16 @@ why not.
   exists, versioned beside `arm_interfaces`, the contract it implements.
 
 ## After 1.0: planned
+
+- **The tool as a model of its own in the simulator, on a detachable joint.**
+  Today a tool change in Gazebo removes the arm and spawns it again with the
+  new tool built into it. Closer to a real tool changer: each tool a model of
+  its own in the world, with its own controller manager (gz_ros2_control in
+  its own namespace), held to the flange by Gazebo's DetachableJoint plugin
+  and let go on a change, so a tool can be left in a rack and picked up from
+  it. The arm is never spawned again and keeps its posture. The price: two
+  controller managers, namespaced topics for the tool's controllers, and the
+  physics of attaching and detaching. Worth it with a tool station.
 
 - **Complex tools with a node of their own.** A tool whose logic is its own
   (a camera that finds parts, a screwdriver that controls torque, a tool
