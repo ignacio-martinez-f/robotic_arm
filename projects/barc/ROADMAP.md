@@ -21,13 +21,9 @@ What is planned, and what is to be studied before deciding. Done work goes to
        positions at the sheet's speed and drawing where Gazebo has them;
      - ~~changing tools there~~ done: the arm is removed and spawned again
        with the new tool, at its zero posture, and the world is kept;
-     - a world for the example: a table, cubes of about 20-25 mm at known
-       places and an area to stack them. Grasping by friction first (light
-       cubes, high-friction pads, a moderate grip); attaching the cube to the
-       jaws only if friction will not do. A routine stacks them, and the scene
-       goes back two ways, both kept: **a command that puts the cubes back**
-       where they started without restarting the simulator, and **a routine
-       that returns them** with the arm;
+     - ~~a world for the example~~ done: `cube_stacking.sdf`, three 20 mm
+       cubes held by friction, `stack_cubes` / `unstack_cubes`, and
+       Extras → Put the world back (`reset_world`);
      - for the same routine to run on the real arm, the cubes must be where
        the world says from the arm's base: a plate with marked places,
        measured once against the arm;

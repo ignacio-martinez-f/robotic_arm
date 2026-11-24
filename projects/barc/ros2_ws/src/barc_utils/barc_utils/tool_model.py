@@ -64,6 +64,9 @@ MOUNT_JOINT = "barc_tool_mount"
 # The PID of each joint's effort in Gazebo, the simulated servo: per metre
 # (or radian) of error, and per metre a second.
 SIM_GAINS = {"p": 2000.0, "i": 0.0, "d": 10.0}
+# The friction of the parts that move (a gripper's pads) in Gazebo: a printed
+# face on a printed part, high enough to hold one by squeezing it.
+SIM_FRICTION = 1.5
 JOINT_TYPES = ("fixed", "prismatic", "revolute", "continuous")
 MOVING = ("prismatic", "revolute", "continuous")
 
@@ -360,6 +363,10 @@ class ToolModel:
         parts.append(self._mount_xml(parent_link, xyz, rpy))
         for j in self.order:
             parts.append(self._joint_xml(j, sim=True))
+        for j in self.order:
+            if j.type in MOVING:
+                parts.append(f'<gazebo reference="{j.child}"><mu1>{SIM_FRICTION:g}</mu1>'
+                             f'<mu2>{SIM_FRICTION:g}</mu2></gazebo>')
         return _robot(self.name, parts)
 
     def sim_control(self):

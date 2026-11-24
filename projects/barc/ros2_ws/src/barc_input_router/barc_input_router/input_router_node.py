@@ -116,7 +116,8 @@ PORT_BY_WORD = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WI
 # tool_manager does the same for the tool: it logs the outcome of every
 # action it runs and every request it refuses.
 SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
-                                  "link_rescan", "tool", "set_tool", "tool_edit"})
+                                  "link_rescan", "link_reset_world", "tool", "set_tool",
+                                  "tool_edit"})
 
 # Why a motion is refused while its allow_* flag is down, by mode. Only the
 # words: which modes refuse is mode_manager's, read from the flags, and a mode
@@ -313,6 +314,8 @@ class InputRouter(Node):
                                                   callback_group=cb),
             "link_rescan": self.create_client(SetPort, "link_manager/rescan",
                                               callback_group=cb),
+            "link_reset_world": self.create_client(Trigger, "link_manager/reset_world",
+                                                   callback_group=cb),
         }
 
         # Actions, not services: starting a routine or a goal is work with a
@@ -1797,6 +1800,14 @@ class InputRouter(Node):
         req = SetPort.Request()
         req.port = PORT_BY_WORD[port_word.lower()]
         return self._call("link_rescan", req)
+
+    def _act_reset_world(self, source, argument=""):
+        """Put the simulator's loose objects back where its world file has them.
+
+        The cubes of an example back in their places for the next run, the
+        simulator running on. link_manager refuses it with the arm moving.
+        """
+        return self._call("link_reset_world", Trigger.Request())
 
 
 

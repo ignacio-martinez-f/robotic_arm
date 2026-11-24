@@ -305,6 +305,8 @@ private:
   QMenu * m_extras_ {nullptr};
   QMenu * m_help_ {nullptr};
   QAction * a_gazebo_ {nullptr};
+  /// Puts the simulator's loose objects back (the door's reset_world).
+  QAction * a_reset_world_ {nullptr};
   /// Checkable; its mark is gamepad_driver's heartbeat, not the last click.
   QAction * a_pad_ {nullptr};
   /// Whether gamepad_driver is beating, as the node panel reads it.

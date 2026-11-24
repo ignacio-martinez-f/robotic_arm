@@ -390,6 +390,7 @@ class LinkManager(Node):
         self.create_service(SetPort, "~/set_port", self._srv_set_port)
         self.create_service(Trigger, "~/disconnect", self._srv_disconnect)
         self.create_service(SetPort, "~/rescan", self._srv_rescan)
+        self.create_service(Trigger, "~/reset_world", self._srv_reset_world)
         # Relative, like input_router's clients: resolved against this node's
         # namespace, it stays pointed at system_watchdog if both run inside one.
         self._expect_cli = self.create_client(
@@ -700,6 +701,27 @@ class LinkManager(Node):
         self._open(stack, option, wait_clock_nodes=False)
         res.success = True
         res.message = f"opening the {stack.name} port ({stack.label(option)})"
+        return res
+
+    def _srv_reset_world(self, req, res):
+        """Put the simulator's loose objects back (stack_sim.reset_world).
+
+        Only with the simulator connected, nothing moving and no tool change
+        under way: an object put back under a moving arm, or under one being
+        spawned again, is a collision nobody asked for.
+        """
+        reset = getattr(self._stack, "reset_world", None)
+        if self._phase != LinkState.PHASE_CONNECTED or reset is None:
+            return self._refuse(res, "reset_world", "only with the simulator connected")
+        if self._motion_active:
+            return self._refuse(res, "reset_world", "stop first")
+        if self._reload is not None:
+            return self._refuse(res, "reset_world", "the tool is being changed: wait")
+        ok, msg = reset()
+        if not ok:
+            return self._refuse(res, "reset_world", msg)
+        self._log(EventLog.LEVEL_INFO, msg)
+        res.success, res.message = True, msg
         return res
 
     def _srv_disconnect(self, req, res):

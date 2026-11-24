@@ -92,6 +92,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         goto)           echo "goto routine/point|go to a taught point" ;;
         move)           echo "move cart:x,y,z[;rpy:r,p,y][;lin|ptp]|go to a point written in mm (and degrees), in the active frame and work space" ;;
         tool)           echo "tool [action[:value]]|work the fitted tool by hand, e.g. open, or close_to:22 for an action that takes a value (its unit; none: its default); no action: the tool's own, chosen by tool_manager" ;;
+        reset_world)    echo "reset_world|simulator: put the world's loose objects (the cubes) back where its file has them" ;;
         set_tool)       echo "set_tool [name]|fit a tool from the library; no name removes the fitted one" ;;
         tool_set)       echo "tool_set channel=value|one channel of the fitted tool by hand, in its unit: an output (true/false for a digital one), or, simulated, an input forced" ;;
         tool_save)      echo "tool_save name[|previous]<newline>yaml|save a sheet of the tool library (what the Tool tab editor sends)" ;;

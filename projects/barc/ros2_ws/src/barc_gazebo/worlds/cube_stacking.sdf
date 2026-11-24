@@ -1,0 +1,191 @@
+<?xml version="1.0" ?>
+<!-- =================================================================== -->
+<!-- cube_stacking.sdf: arm_world.sdf plus three cubes to stack.         -->
+<!--                                                                     -->
+<!-- The pick-and-place example: three 20 mm cubes in a row at known     -->
+<!-- places, and a square on the floor where the stack goes. The places  -->
+<!-- are the ones the example routines use (config/examples/routines/    -->
+<!-- stack_cubes.yaml, unstack_cubes.yaml), in base_link: the arm stands -->
+<!-- at the world's origin. For the same routine to run on the real arm, -->
+<!-- the cubes have to be at these places from the arm's base: a plate   -->
+<!-- with the squares marked, measured once against the arm.             -->
+<!--                                                                     -->
+<!--   cube_red    x 0.25  y -0.15                                       -->
+<!--   cube_green  x 0.30  y -0.15                                       -->
+<!--   cube_blue   x 0.35  y -0.15                                       -->
+<!--   stack       x 0.30  y  0.12  (the grey square)                    -->
+<!--                                                                     -->
+<!-- The cubes are what a 3D printer gives: 20 mm, 10 g (PLA, full), and  -->
+<!-- a high friction, as a printed face against the gripper's printed    -->
+<!-- pads. Within reach of the gripper: it opens 29 mm, 4.5 mm a side.   -->
+<!-- `reset_world` puts them back where this file says, without          -->
+<!-- restarting the simulator (link_manager reads the poses from here).  -->
+<!--                                                                     -->
+<!-- Everything else is arm_world.sdf as it is, but the physics step:    -->
+<!-- 2 ms instead of 4, because a gripper closing on a part is the case  -->
+<!-- arm_world.sdf's own note says needs a finer step.                   -->
+<!-- =================================================================== -->
+<sdf version="1.6">
+  <world name="cube_stacking">
+    <!-- 4 ms, not the 1 ms this started at. The step size sets the rate of
+         /clock, and every node on simulated time subscribes to it: at 1 kHz
+         routine_manager, tool_manager and motion_controller each burned a full
+         core on nothing but timestamping, while mode_manager, the one node not
+         on simulated time, sat at zero. This arm tops out around 2 rad/s and
+         2.25 rad/s^2, which 250 Hz resolves with room to spare. Go back to 1 ms
+         if contact ever has to be simulated properly -- a gripper closing on a
+         part is the case that would need it. -->
+    <physics name="2ms" type="ignored">
+      <max_step_size>0.002</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system"           name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system"     name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system"           name="gz::sim::systems::Contact"/>
+
+    <!-- Low ambient so the directional light does the shaping and colours -->
+    <!-- keep their saturation. Cool background so the warm arm stands out. -->
+    <scene>
+      <ambient>0.22 0.22 0.24 1</ambient>
+      <background>0.38 0.42 0.47 1</background>
+      <shadows>true</shadows>
+      <grid>true</grid>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.95 0.95 0.92 1</diffuse>
+      <specular>0.10 0.10 0.10 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- Mid grey and matte: the stock plane is white at 0.8 with a 0.8 -->
+    <!-- specular, which bounces bright light back onto the model.       -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+          <material>
+            <ambient>0.30 0.30 0.32 1</ambient>
+            <diffuse>0.42 0.42 0.44 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="cube_red">
+      <pose>0.25 -0.15 0.010 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.010</mass>
+          <inertia>
+            <ixx>6.67e-7</ixx><iyy>6.67e-7</iyy><izz>6.67e-7</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry><box><size>0.020 0.020 0.020</size></box></geometry>
+          <surface>
+            <friction><ode><mu>1.5</mu><mu2>1.5</mu2></ode></friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.020 0.020 0.020</size></box></geometry>
+          <material>
+            <ambient>0.255 0.030 0.024 1</ambient>
+            <diffuse>0.85 0.1 0.08 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="cube_green">
+      <pose>0.3 -0.15 0.010 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.010</mass>
+          <inertia>
+            <ixx>6.67e-7</ixx><iyy>6.67e-7</iyy><izz>6.67e-7</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry><box><size>0.020 0.020 0.020</size></box></geometry>
+          <surface>
+            <friction><ode><mu>1.5</mu><mu2>1.5</mu2></ode></friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.020 0.020 0.020</size></box></geometry>
+          <material>
+            <ambient>0.030 0.210 0.045 1</ambient>
+            <diffuse>0.1 0.7 0.15 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="cube_blue">
+      <pose>0.35 -0.15 0.010 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.010</mass>
+          <inertia>
+            <ixx>6.67e-7</ixx><iyy>6.67e-7</iyy><izz>6.67e-7</izz>
+            <ixy>0</ixy><ixz>0</ixz><iyz>0</iyz>
+          </inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry><box><size>0.020 0.020 0.020</size></box></geometry>
+          <surface>
+            <friction><ode><mu>1.5</mu><mu2>1.5</mu2></ode></friction>
+          </surface>
+        </collision>
+        <visual name="visual">
+          <geometry><box><size>0.020 0.020 0.020</size></box></geometry>
+          <material>
+            <ambient>0.030 0.075 0.255 1</ambient>
+            <diffuse>0.1 0.25 0.85 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Where the stack goes: a square drawn on the floor, nothing to collide. -->
+    <model name="stack_mark">
+      <static>true</static>
+      <pose>0.30 0.12 0.0005 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry><box><size>0.030 0.030 0.001</size></box></geometry>
+          <material>
+            <ambient>0.08 0.08 0.09 1</ambient>
+            <diffuse>0.18 0.18 0.20 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

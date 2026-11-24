@@ -37,6 +37,8 @@ THE INTERFACE, AS THE NODE USES IT
   body                     the pattern of what holds that arm's model, stopped
                            before it is spawned again
   respawn_body()           Popen spawning the arm again with the fitted tool
+  reset_world()            (ok, message): the world's loose objects back where
+                           its file puts them, the simulator running on
   silent_detail            processes alive and no data
   why_failed(node, proc, rc, waited)
                            `detail` when the stack never came up: rc is the
@@ -59,10 +61,17 @@ WHAT IT OWNS
 
   The worlds. The option of this port is the world. The list is every *.sdf in
   ~/.local/share/barc/worlds/, a folder this module creates if it is
-  missing and publishes in `folder` so the GUI can open it. The default
-  world, arm_world.sdf, is ALWAYS offered: if it is not in the folder it is
+  missing and publishes in `folder` so the GUI can open it. The worlds
+  barc_gazebo ships (arm_world.sdf, the default, and the examples such as
+  cube_stacking.sdf) are ALWAYS offered: one missing from the folder is
   copied back from barc_gazebo's share before listing, so deleting it by hand
   cannot leave the simulator without its reference world.
+
+  Putting a world back (reset_world). The loose objects of the world open --
+  every model that is not static, not the arm -- go back to the poses its
+  file gives them, in one call to Gazebo (set_pose_vector), with the
+  simulator running on: the arm, its clock and everything else stay. That is
+  how the cubes of an example are put back for the next run.
 
 WHY IT SAYS WHERE THE FAILURE IS WRITTEN
   What sim_stack.sh says goes to /tmp/arm_link_manager.log, and only Gazebo's
@@ -73,8 +82,12 @@ WHY IT SAYS WHERE THE FAILURE IS WRITTEN
   move_group's business.
 """
 
+import math
 import os
+import re
 import shutil
+import subprocess
+import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_share_directory
 
@@ -140,12 +153,14 @@ class StackSim:
         """Re-read the worlds folder, putting the default world back first."""
         try:
             os.makedirs(self._folder, exist_ok=True)
-            mine = os.path.join(self._folder, DEFAULT_WORLD)
-            shipped = os.path.join(self._share, DEFAULT_WORLD)
-            if not os.path.isfile(mine) and os.path.isfile(shipped):
-                shutil.copy2(shipped, mine)
-                self._node.get_logger().info(
-                    f"put {DEFAULT_WORLD} back in {self._folder}")
+            stock = sorted(f for f in os.listdir(self._share) if f.endswith(".sdf")) \
+                if os.path.isdir(self._share) else [DEFAULT_WORLD]
+            for name in stock:
+                mine = os.path.join(self._folder, name)
+                shipped = os.path.join(self._share, name)
+                if not os.path.isfile(mine) and os.path.isfile(shipped):
+                    shutil.copy2(shipped, mine)
+                    self._node.get_logger().info(f"put {name} back in {self._folder}")
             found = sorted(f for f in os.listdir(self._folder)
                            if f.endswith(".sdf")
                            and os.path.isfile(os.path.join(self._folder, f)))
@@ -251,6 +266,87 @@ class StackSim:
         """
         return (gazebo_model() or "") != sim_model_id() or gazebo_model() is None
 
+    def world_file(self):
+        """The file of the world open: the folder's copy, else the shipped one."""
+        for folder in (self._folder, self._share):
+            path = os.path.join(folder, self._world or DEFAULT_WORLD)
+            if os.path.isfile(path):
+                return path
+        return ""
+
+    def reset_world(self):
+        """(ok, message): the loose objects back where the world's file has them."""
+        path = self.world_file()
+        if not path:
+            return False, f"the file of world {self._world} is not there"
+        try:
+            world, objects = loose_objects(path)
+        except (OSError, ET.ParseError, ValueError) as exc:
+            return False, f"cannot read world {os.path.basename(path)}: {exc}"
+        if not objects:
+            return True, f"world {os.path.basename(path)} has nothing loose to put back"
+        req = " ".join(
+            f'pose {{ name: "{name}" position {{ x: {p[0]} y: {p[1]} z: {p[2]} }} '
+            f'orientation {{ x: {q[0]} y: {q[1]} z: {q[2]} w: {q[3]} }} }}'
+            for name, p, q in objects)
+        try:
+            out = subprocess.run(
+                ["gz", "service", "-s", f"/world/{world}/set_pose_vector",
+                 "--reqtype", "gz.msgs.Pose_V", "--reptype", "gz.msgs.Boolean",
+                 "--timeout", "3000", "--req", req],
+                capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, f"Gazebo did not answer: {exc}"
+        if "data: true" not in out.stdout:
+            return False, ("Gazebo refused to put the objects back: "
+                           + (out.stdout.strip() or out.stderr.strip() or "no answer"))
+        return True, (f"{len(objects)} object(s) of {os.path.basename(path)} put back: "
+                      + ", ".join(n for n, _p, _q in objects))
+
     @staticmethod
     def respawn_body():
         return processes.launch(["ros2", "launch", "barc_gazebo", "sim_respawn.launch.py"])
+
+
+def loose_objects(path):
+    """(world name, [(model, (x, y, z), (qx, qy, qz, qw))]) of a world file.
+
+    Every top-level <model> that is not static and every <include> that names
+    one, with the pose the file gives it; the arm (spawned, never in the file)
+    and static models (the ground, a mark on the floor) are not loose.
+    """
+    # Comments out before parsing: Gazebo's own parser lets a "--" stand
+    # inside one, which strict XML does not, and the shipped worlds' notes
+    # have them.
+    with open(path, encoding="utf-8") as fh:
+        text = re.sub(r"<!--.*?-->", "", fh.read(), flags=re.S)
+    root = ET.fromstring(text.split("?>", 1)[1] if text.lstrip().startswith("<?xml") else text)
+    world = root.find("world")
+    if world is None:
+        raise ValueError("no <world>")
+    out = []
+    for el in list(world):
+        if el.tag == "model":
+            name = el.get("name")
+            if (el.findtext("static") or "").strip().lower() in ("true", "1"):
+                continue
+        elif el.tag == "include":
+            name = (el.findtext("name") or "").strip()
+            if (el.findtext("static") or "").strip().lower() in ("true", "1"):
+                continue
+        else:
+            continue
+        if not name or name == "arm":
+            continue
+        vals = [float(v) for v in (el.findtext("pose") or "0 0 0 0 0 0").split()]
+        vals += [0.0] * (6 - len(vals))
+        out.append((name, tuple(vals[:3]), _quat(*vals[3:6])))
+    return world.get("name", "default"), out
+
+
+def _quat(roll, pitch, yaw):
+    cr, sr = math.cos(roll / 2), math.sin(roll / 2)
+    cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+    cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
+    return (sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)

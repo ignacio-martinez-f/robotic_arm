@@ -131,6 +131,10 @@ when the port opens (`sim_model()`).
   hard as the joint's effort limit in the URDF and no harder, so a jaw stops
   on a part and squeezes it. A position command was tried first: gz_ros2_control
   makes it a velocity command, and it left the jaws where they were.
+- **An action ends when the jaws are at rest** in Gazebo -- arrived, or
+  stopped on a part -- and not only after the time the sheet's speed gives:
+  they follow through the PID a little behind, and a routine that moved on
+  would lift before they grip.
 - **The path is the real arm's.** motion_controller decides when, tool_manager
   what: it turns the outputs' values (at the sheet's speed) into joint
   positions through the outputs' `joint` and sends them to
@@ -154,6 +158,31 @@ when the port opens (`sim_model()`).
   arm's joints are heard again (`LinkState.reloading`). About 10-15 s.
   A Gazebo opened with files older than the fitted tool (the first start
   after a change) is put right the same way.
+
+## The cube world: a pick-and-place example
+
+`worlds/cube_stacking.sdf` is `arm_world.sdf` plus three 20 mm cubes (red,
+green, blue) in a row at y -0.15 (x 0.25, 0.30, 0.35) and a grey square at
+(0.30, 0.12) where the stack goes; base_link, metres. The routines
+`config/examples/routines/stack_cubes.yaml` and `unstack_cubes.yaml` stack
+them with `ar4_gripper` (gripper pointing down, `close_to` 16 mm on a 20 mm
+cube) and put them back. Open the simulator with it from the port's world
+list (link_manager copies the shipped worlds into the data folder), or
+`barc_headless.sh sim cube_stacking.sdf`.
+
+- **Two ways back to the start.** The routine that unstacks them, or
+  **Extras → Put the world back** (the door's `reset_world`): every loose
+  model of the world open goes back to the pose its file gives it, in one call
+  to Gazebo, the simulator running on. Refused with the arm moving.
+- **The physics step is 2 ms here**, not arm_world's 4: a gripper closing on a
+  part needs it. Headless it runs in real time; with Gazebo's window open this
+  machine draws it at about a third of that.
+- **The routines start and end at `ready`**, a posture in joints with the
+  wrist bent. The IK of each point starts from the one before it, and from
+  the straight wrist of the zero posture "gripper down" can come out with the
+  wrist turned half a turn, joint_4 at the end of its travel.
+- **For the real arm**, the cubes have to be at the same places from the
+  arm's base: a plate with the squares marked, measured once against it.
 
 ## The RViz argument is `gz_rviz`, and it is not a typo
 

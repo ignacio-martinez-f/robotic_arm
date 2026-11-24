@@ -69,6 +69,13 @@ and `setup.py` carry the same number.
   simulator open spawns the arm again with the new tool, at its zero
   posture, keeping the world; TOOL_CHANGE holds until its joints are back
   (`LinkState.reloading`).
+- **A pick-and-place example in the simulator.** The world
+  `cube_stacking.sdf` (three 20 mm cubes and a place to stack them) and the
+  routines `stack_cubes` and `unstack_cubes` in `config/examples/routines/`.
+  **Extras → Put the world back** (`reset_world`) puts the cubes back where
+  the world has them without restarting the simulator. The shipped worlds
+  are always offered in the port's list. In Gazebo a tool action ends when
+  its joints are at rest, so a routine never lifts before the jaws grip.
 - **English identifiers in the sheets.** Channels and actions of the example
   sheets are in English (`jaw`, `pump`, `light`...; `pick`/`release`,
   `light_on`/`light_off`), and the examples are `example_probe.yaml` and

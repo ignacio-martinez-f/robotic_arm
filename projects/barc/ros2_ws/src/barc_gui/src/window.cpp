@@ -428,6 +428,12 @@ void Window::buildMenus()
   // If the installation has not said how to open it, it is not offered. Same
   // as shutdown and restart: nothing is guessed.
   a_gazebo_->setEnabled(!bridge_->gazeboCommand().isEmpty());
+  // The cubes of an example back in their places, the simulator running on.
+  // Always offered: link_manager refuses it without the simulator, or with
+  // the arm moving, and says why in the log.
+  a_reset_world_ = m_extras_->addAction(QString());
+  connect(a_reset_world_, &QAction::triggered, this,
+    [this]() {bridge_->request(QStringLiteral("reset_world"));});
   // The pad, switched on and off while the rest runs. Its mark follows
   // gamepad_driver's heartbeat (onNodes), not the click: a pad asked for
   // and not started must not look on. Without the script it is not offered
@@ -955,6 +961,8 @@ void Window::retranslate()
   b_extras_->setText(T("menu_extras"));
   a_gazebo_->setText(T("extras_gazebo"));
   a_gazebo_->setToolTip(T("extras_gazebo_help"));
+  a_reset_world_->setText(T("extras_reset_world"));
+  a_reset_world_->setToolTip(T("extras_reset_world_help"));
   a_pad_->setText(T("extras_pad"));
   a_pad_->setToolTip(T("extras_pad_help"));
   m_help_->setTitle(T("menu_help"));

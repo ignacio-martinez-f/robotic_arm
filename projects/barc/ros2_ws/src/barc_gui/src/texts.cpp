@@ -611,6 +611,14 @@ const std::map<std::string, Entry> & table()
        "simulacion."),
        QStringLiteral("Opens the simulator's own 3D view. Closing it does not "
        "stop the simulation.")}},
+    {"extras_reset_world",
+      {QStringLiteral("Reponer el mundo"),
+       QStringLiteral("Put the world back")}},
+    {"extras_reset_world_help",
+      {QStringLiteral("Simulador: devuelve los objetos sueltos del mundo (los cubos) a donde los "
+       "pone su archivo, sin reiniciar la simulacion."),
+       QStringLiteral("Simulator: puts the world's loose objects (the cubes) back where its file "
+       "has them, without restarting the simulation.")}},
     {"extras_gazebo_launched",
       {QStringLiteral("abriendo la ventana de Gazebo"),
        QStringLiteral("opening the Gazebo window")}},

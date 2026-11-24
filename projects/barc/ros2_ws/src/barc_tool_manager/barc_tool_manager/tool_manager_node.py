@@ -139,6 +139,15 @@ GZ_DRAW_STEP = 1e-4
 # How far ahead the point sent to Gazebo's tool_controller is [s]: about two
 # steps of a move, so the joint is never asked to jump.
 GZ_LEAD = 0.1
+# In Gazebo a set ends when the tool's joints are at rest -- arrived, or
+# stopped on a part -- and not only when the sheet's speed says it should:
+# the jaws follow through a PID and lag a little behind, and a routine that
+# moved on would lift before they grip. At rest: under GZ_STILL [m/s or
+# rad/s] for GZ_STILL_FOR [s]; waited at most GZ_SETTLE_MAX [s] past the
+# estimated time.
+GZ_STILL = 0.002
+GZ_STILL_FOR = 0.1
+GZ_SETTLE_MAX = 1.5
 
 
 class _Motion:
@@ -246,6 +255,7 @@ class ToolManager(Node):
         self._gz_cmd = self.create_publisher(JointTrajectory, "/tool_controller/joint_trajectory",
                                              10)
         self._gz_joints = {}
+        self._gz_speeds = {}
         self._gz_at = 0.0
         self._gz_drawn = None
         self.create_subscription(JointState, "/tool_state_broadcaster/joint_states",
@@ -590,7 +600,27 @@ class ToolManager(Node):
 
     def _on_gz_joints(self, msg):
         self._gz_joints = dict(zip(msg.name, msg.position))
+        self._gz_speeds = dict(zip(msg.name, msg.velocity))
         self._gz_at = time.monotonic()
+
+    def _settle_gz(self):
+        """In Gazebo, wait until the tool's joints are at rest: arrived, or
+        stopped on a part. Outside Gazebo, nothing to wait for: the move took
+        the time the sheet's speed says, which is all a servo can tell."""
+        if self._gz_reading() is None:
+            return
+        deadline = time.monotonic() + GZ_SETTLE_MAX
+        still_since = None
+        while time.monotonic() < deadline:
+            speeds = list(self._gz_speeds.values())
+            now = time.monotonic()
+            if all(abs(v) < GZ_STILL for v in speeds):
+                still_since = still_since or now
+                if now - still_since >= GZ_STILL_FOR:
+                    return
+            else:
+                still_since = None
+            time.sleep(POLL)
 
     def _follow_gz(self):
         """In Gazebo, draw the joints again when they have moved there."""
@@ -829,6 +859,7 @@ class ToolManager(Node):
                 self._set_outputs(targets)
                 self._publish_state()
                 self._sleep(took)
+                self._settle_gz()
             until = act.get("until") or {}
             if until:
                 timeout = float(act.get("timeout", schema.DEFAULT_TIMEOUT))
