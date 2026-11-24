@@ -73,7 +73,8 @@ FIELDS = {
     ("input", "frequency"): {"port", "signal", "unit", "calibration", "range", "if",
                              "description"},
     "stream": {"topic", "type", "description"},
-    "action": {"set", "wait", "until", "timeout", "description"},
+    "action": {"arg", "set", "wait", "until", "timeout", "description"},
+    "arg": {"unit", "range", "default", "description"},
 }
 
 DEFAULT_TIMEOUT = 2.0
@@ -490,7 +491,7 @@ def _check_channels(c, block_name, kind, block, ports, used):
         elif signal == "pwm" and _num(ch.get("freq_hz")):
             hz = float(ch["freq_hz"])
         out[name] = {"signal": signal, "range": rng, "hz": hz,
-                     "port": port if port in table else None}
+                     "port": port if port in table else None, "unit": ch.get("unit")}
     return out
 
 
@@ -549,6 +550,7 @@ def _check_actions(c, actions, outputs, inputs):
             continue
         if not any(k in act for k in ("set", "wait", "until")):
             c.err(where, "an action needs set, wait or until")
+        _check_arg(c, where, act, outputs)
         sets = act.get("set")
         if sets is not None:
             if not isinstance(sets, dict) or not sets:
@@ -559,7 +561,13 @@ def _check_actions(c, actions, outputs, inputs):
                         c.err(f"{where}.set", f"'{ch}' is not one of the tool's outputs")
                         continue
                     signal, rng = outputs[ch]["signal"], outputs[ch]["range"]
-                    if signal == "digital":
+                    if v == ARG:
+                        if "arg" not in act:
+                            c.err(f"{where}.set", f"{ch} takes the argument, and the action "
+                                                  f"declares none: add arg")
+                        elif signal == "digital":
+                            c.err(f"{where}.set", f"{ch} is digital: it cannot take an argument")
+                    elif signal == "digital":
                         if not isinstance(v, bool):
                             c.err(f"{where}.set", f"{ch} is digital: true or false")
                     elif not _num(v):
@@ -585,6 +593,127 @@ def _check_actions(c, actions, outputs, inputs):
     if toggle is not None and (not isinstance(toggle, list) or len(toggle) != 2
                                or not all(t in names for t in toggle)):
         c.err("actions.toggle", "must name two of the tool's actions, e.g. [close, open]")
+    elif toggle is not None:
+        for t in toggle:
+            a = actions.get(t)
+            arg = a.get("arg") if isinstance(a, dict) else None
+            if isinstance(arg, dict) and "default" not in arg:
+                c.err("actions.toggle", f"'{t}' takes a value and has no default: the tool "
+                                        "key gives none")
+
+
+def _check_arg(c, where, act, outputs):
+    """An action's `arg`: its unit, range and default, against the outputs that take it."""
+    arg = act.get("arg")
+    takers = [ch for ch, v in (act.get("set") or {}).items()
+              if v == ARG and ch in outputs] if isinstance(act.get("set"), dict) else []
+    if arg is None:
+        return
+    w = f"{where}.arg"
+    if not c.fields(w, arg, FIELDS["arg"]):
+        return
+    unit = arg.get("unit")
+    if not isinstance(unit, str) or not unit:
+        c.err(f"{w}.unit", "must be the unit of the value: the channel's, e.g. mm, or %")
+        return
+    if not takers:
+        c.err(w, "no output takes it: write arg as the value of an output in set")
+        return
+    pct = unit == "%"
+    if not pct:
+        for ch in takers:
+            if outputs[ch].get("unit") != unit:
+                c.err(f"{w}.unit", f"is {unit} and {ch} is in "
+                                   f"{outputs[ch].get('unit') or 'no unit'}: use its unit, or %")
+                return
+    rng = arg.get("range")
+    if rng is not None:
+        if not _vec(rng, 2) or rng[0] >= rng[1]:
+            c.err(f"{w}.range", "must be [min, max] with min < max")
+            return
+        outer = [[0.0, 100.0]] if pct else [outputs[ch]["range"] for ch in takers
+                                             if outputs[ch]["range"] is not None]
+        for lo, hi in outer:
+            if rng[0] < lo or rng[1] > hi:
+                c.err(f"{w}.range", f"goes beyond what the output can take "
+                                    f"({_fmt(lo)} to {_fmt(hi)} {unit})")
+                return
+    if "default" in arg:
+        spec = action_arg(act, outputs)
+        d = arg["default"]
+        if not _num(d):
+            c.err(f"{w}.default", "must be a number")
+        elif spec is not None and not spec["lo"] <= d <= spec["hi"]:
+            c.err(f"{w}.default", f"{_fmt(d)} is outside {_fmt(spec['lo'])} to "
+                                  f"{_fmt(spec['hi'])} {unit}")
+
+
+# ----------------------------------------------------------------------
+# Running an action with its argument
+# ----------------------------------------------------------------------
+ARG = "arg"
+ARG_TOLERANCE = 1e-9
+
+
+def action_arg(act, outputs):
+    """An action's argument, resolved: None when it takes none, else
+    {unit, lo, hi, default (None if none), percent}.
+
+    `outputs` maps each output to a block with its `range` (a sheet's outputs,
+    or the checked ones). Without a range of its own the argument covers the
+    outputs that take it: 0 to 100 for %, else where all their ranges meet.
+    """
+    if not isinstance(act, dict) or not isinstance(act.get("arg"), dict):
+        return None
+    a = act["arg"]
+    pct = a.get("unit") == "%"
+    rng = a.get("range")
+    if not _vec(rng, 2):
+        if pct:
+            rng = [0.0, 100.0]
+        else:
+            # A checked output's range is a tuple, a sheet's a list.
+            rngs = [list((outputs.get(ch) or {}).get("range") or [])
+                    for ch, v in (act.get("set") or {}).items() if v == ARG]
+            rngs = [r for r in rngs if _vec(r, 2)]
+            rng = ([max(r[0] for r in rngs), min(r[1] for r in rngs)] if rngs
+                   else [0.0, 0.0])
+    d = a.get("default")
+    return {"unit": str(a.get("unit", "")), "lo": float(rng[0]), "hi": float(rng[1]),
+            "default": float(d) if _num(d) else None, "percent": pct}
+
+
+def resolve_set(act, outputs, value=None):
+    """(targets, error): the outputs an action sets, with its argument put in.
+
+    value: the argument, in its unit; None for "not given", which takes the
+    default. An action that takes no argument gets its `set` as written and
+    `value` is not looked at (whether a value may be given to it is the
+    caller's to say). With unit % the value spreads over each output's range.
+    """
+    sets = dict((act or {}).get("set") or {})
+    arg = action_arg(act, outputs)
+    if arg is None:
+        return sets, ""
+    if value is None:
+        if arg["default"] is None:
+            return None, f"needs a value in {arg['unit']}: it has no default"
+        value = arg["default"]
+    value = float(value)
+    if not arg["lo"] - ARG_TOLERANCE <= value <= arg["hi"] + ARG_TOLERANCE:
+        return None, (f"{_fmt(value)} {arg['unit']} is outside {_fmt(arg['lo'])} to "
+                      f"{_fmt(arg['hi'])} {arg['unit']}")
+    out = {}
+    for ch, v in sets.items():
+        if v == ARG:
+            if arg["percent"]:
+                lo, hi = outputs[ch]["range"]
+                out[ch] = lo + (hi - lo) * value / 100.0
+            else:
+                out[ch] = value
+        else:
+            out[ch] = v
+    return out, ""
 
 
 
@@ -790,6 +919,12 @@ actions:
   camera:
     topic: /wrist_cam/image_raw
     type: sensor_msgs/Image
+""",
+    "action_arg": """\
+  close_to:
+    arg: {unit: mm, range: [0, 40], default: 20}   # the value a step or a button gives
+    set: {jaw: arg}
+    description: close to an opening
 """,
     "action": """\
   close: {set: {jaw: 0}, until: {part: true}, timeout: 1.5}

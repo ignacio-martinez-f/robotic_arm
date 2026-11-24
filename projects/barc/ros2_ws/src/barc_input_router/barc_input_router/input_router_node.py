@@ -1544,7 +1544,8 @@ class InputRouter(Node):
                 if not ok:
                     self._log(EventLog.LEVEL_WARN, f"goto refused: {said}")
             elif step_by > 0:
-                self._act_tool("teach", step.action)
+                self._act_tool("teach", step.action + (f":{step.value:g}" if step.has_value
+                                                        else ""))
 
         return self._teach_call(TeachCommand.Request.OP_CURSOR, index=target, then=do)
 
@@ -1586,17 +1587,20 @@ class InputRouter(Node):
         cli = self._cli["tool"]
         if not cli.service_is_ready():
             return False, "tool is not answering"
-        req = ToolCommand.Request()
-        req.action = argument.strip()
-        req.wait_for_completion = True
+        req, why = _tool_request(argument)
+        if req is None:
+            return False, why
 
         def done(fut):
             res = fut.result()
             if res is None:
                 self._log(EventLog.LEVEL_WARN, "tool: no answer")
             elif res.success:
+                # The step says what ran: the action, and the value it ran
+                # with (the one given, or its default).
                 self._teach_call(TeachCommand.Request.OP_TOOL_STEP,
-                                 action=res.action or req.action)
+                                 action=res.action or req.action,
+                                 value=float(res.value), has_value=bool(res.has_value))
 
         cli.call_async(req).add_done_callback(done)
         return True, ""
@@ -1605,7 +1609,10 @@ class InputRouter(Node):
     # The tool
     # ------------------------------------------------------------------
     def _act_tool(self, source, argument=""):
-        """Work the fitted tool by hand. The argument is the action's name.
+        """Work the fitted tool by hand: `tool close`, `tool close_to:22`.
+
+        The argument is the action's name, and after a colon its value when
+        the action takes one (in the action's unit; without it, its default).
 
         Without this the gripper could only ever move as part of a routine, which
         makes teaching one impossible: an operator has to be able to open the
@@ -1624,9 +1631,9 @@ class InputRouter(Node):
         why = self._tool_refused()
         if why:
             return False, why
-        req = ToolCommand.Request()
-        req.action = argument
-        req.wait_for_completion = True
+        req, why = _tool_request(argument)
+        if req is None:
+            return False, why
         return self._call("tool", req)
 
     def _tool_refused(self, changing=False):
@@ -1653,7 +1660,7 @@ class InputRouter(Node):
         return None
 
     def _act_tool_set(self, source, argument=""):
-        """One channel of the fitted tool by hand: `tool_set mordaza=25`.
+        """One channel of the fitted tool by hand: `tool_set jaw=25`.
 
         An output goes to that physical value (true/false or 1/0 for a digital
         one); with the simulated driver, an input is FORCED to that reading, to
@@ -1665,7 +1672,7 @@ class InputRouter(Node):
         name, _, value = argument.partition("=")
         name, value = name.strip(), value.strip().lower()
         if not name or not value:
-            return False, "use channel=value, e.g. mordaza=25"
+            return False, "use channel=value, e.g. jaw=25"
         if value in ("true", "on", "yes"):
             number = 1.0
         elif value in ("false", "off", "no"):
@@ -1791,6 +1798,25 @@ class InputRouter(Node):
         req.port = PORT_BY_WORD[port_word.lower()]
         return self._call("link_rescan", req)
 
+
+
+def _tool_request(argument):
+    """(ToolCommand request, '') for `action[:value]`, or (None, why).
+
+    No action: the tool's own. A value only after a colon, so an action's
+    name may never be read as a number.
+    """
+    action, colon, value = (argument or "").strip().partition(":")
+    req = ToolCommand.Request()
+    req.action = action.strip()
+    req.wait_for_completion = True
+    if colon:
+        try:
+            req.value = float(value.strip())
+        except ValueError:
+            return None, f"'{value.strip()}' is not a value: use action:number, e.g. close_to:22"
+        req.has_value = True
+    return req, ""
 
 def main(args=None):
     rclpy.init(args=args)

@@ -32,6 +32,7 @@ ToolChannel[] channels
 # interprets them: they are stored in routines and forwarded here.
 string[] actions
 string[] action_descriptions # one per action, empty where the sheet has none
+ToolArg[] action_args        # one per action: what value it takes, if any
 string toggle_next           # what one press of the tool key would do now
 
 # The driver behind the channels. Simulated, the outputs only change on

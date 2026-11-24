@@ -49,6 +49,22 @@ and `setup.py` carry the same number.
   them (`joint`) have them. A tool with another model relaunches move_group
   as one with another TCP does, even with the same TCP. Gazebo's arm has no
   tool. `mount.mesh`, never used, is gone: it is the block `model`.
+- **Actions that take a value.** A sheet's action may declare one argument,
+  `arg: {unit, range, default}`, and write `arg` where a number goes in its
+  `set`: `close_to` 22 mm, `close_pct` 50 %. With unit `%` the value spreads
+  over each output's range. A routine step gives it in `value` (without it,
+  the default), the Tool tab in a box beside the button, the door as
+  `tool close_to:22` and `teach_tool close_to:22`, and a taught tool step
+  keeps the value it ran with. A value out of range, or one given to an action
+  that takes none, makes the routine unusable before it runs; the `value: 0.0`
+  of steps written before is still read as no value. New `ToolArg` in
+  `ToolState` and `ToolEntry`; `has_value` in `RoutineStep`, `ToolCommand`
+  and `TeachCommand`.
+- **English identifiers in the sheets.** Channels and actions of the example
+  sheets are in English (`jaw`, `pump`, `light`...; `pick`/`release`,
+  `light_on`/`light_off`), and the examples are `example_probe.yaml` and
+  `example_suction.yaml`. Texts for the operator (`description`, `if`,
+  `when_active`) stay as they were.
 - **Every routine says its tool** (`tool:`, `none` for no tool). It runs only
   with that tool fitted, its tool steps are checked against that tool's
   actions, teaching takes the tool fitted when it starts, and the tool cannot
@@ -66,8 +82,8 @@ and `setup.py` carry the same number.
   tool is not worked while a route runs nor changed while the arm moves.
 
 ### To come, for 1.0
-- Arguments for tool actions (how far, how hard); tools with a node of
-  their own. See projects/barc/ROADMAP.md.
+- The tool in the simulator, and a pick-and-place example; tools with a
+  node of their own. See projects/barc/ROADMAP.md.
 
 ### Fixed
 - The simulator's move_group, when it died, was relaunched under the

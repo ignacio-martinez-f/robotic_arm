@@ -169,6 +169,8 @@ private:
   QGroupBox * g_act_ {nullptr};
   QGridLayout * act_grid_ {nullptr};
   std::vector<QPushButton *> action_buttons_;
+  /// The value of each action that takes one (ToolArg), beside its button.
+  std::vector<QDoubleSpinBox *> action_values_;
   QLabel * toggle_ {nullptr};
   QPushButton * save_action_ {nullptr};
 };

@@ -1942,6 +1942,7 @@ class MotionController(Node):
         req = ToolCommand.Request()
         req.action = step.action
         req.value = step.value
+        req.has_value = step.has_value
         req.wait_for_completion = step.wait_for_completion
         # Watched like a goal: an action that waits for the tool may take a
         # while, but if tool_manager dies halfway the answer never comes and

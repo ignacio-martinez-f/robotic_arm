@@ -10,12 +10,32 @@ What is planned, and what is to be studied before deciding. Done work goes to
   the planner working to the tool's TCP, with TOOL_CHANGE while move_group is
   relaunched; every routine saying its tool; the tool's 3D model in the view
   and in MoveIt's collisions (see CHANGELOG, Unreleased). Left, in this order:
-  1. ~~the tool's model~~ done: the sheet's `model` and the outputs' `joint`.
-     Not in Gazebo, on purpose: the simulated arm carries no tool in its
-     physics until something needs it to;
-  2. **arguments for tool actions**: `close` with how far or how hard, in the
-     channel's physical unit, from a routine step and from the Tool tab;
-  3. the protocol for tools with a node of their own (below).
+  1. ~~the tool's model~~ done: the sheet's `model` and the outputs' `joint`,
+     in the 3D view and in MoveIt's collisions (Gazebo: point 3);
+  2. ~~arguments for tool actions~~ done: `arg` in the sheet, `value` in the
+     routine step, a box in the Tool tab;
+  3. **the tool in the simulator**, so that a routine made in simulation runs
+     as it is on the real arm, in this order:
+     - the fitted tool in Gazebo, loaded with the arm, its jaws on a position
+       controller. tool_manager stays the only one that drives it: a Gazebo
+       driver beside the simulated one (and the firmware's, later) turns the
+       physical value into the joint's position, at the sheet's speed, with
+       the servo's force as the controller's effort limit. motion_controller
+       authorises, tool_manager decides, the driver sends: the real arm's path;
+     - changing tools there: the arm is removed and spawned again with the new
+       tool, at a fixed tool-change posture, and the world is kept. The change
+       is manual (or a station), so the arm never holds a part during it;
+     - a world for the example: a table, cubes of about 20-25 mm at known
+       places and an area to stack them. Grasping by friction first (light
+       cubes, high-friction pads, a moderate grip); attaching the cube to the
+       jaws only if friction will not do. A routine stacks them, and the scene
+       goes back two ways, both kept: **a command that puts the cubes back**
+       where they started without restarting the simulator, and **a routine
+       that returns them** with the arm;
+     - for the same routine to run on the real arm, the cubes must be where
+       the world says from the arm's base: a plate with marked places,
+       measured once against the arm;
+  4. the protocol for tools with a node of their own (below).
   With it every menu is finished, and that is 1.0.
 
 ## After 1.0: to study

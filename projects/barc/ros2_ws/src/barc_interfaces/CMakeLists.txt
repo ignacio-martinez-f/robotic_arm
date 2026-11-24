@@ -17,6 +17,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/RoutineCatalogue.msg"
   "msg/PlaybackState.msg"
   "msg/RoutineStep.msg"
+  "msg/ToolArg.msg"
   "msg/ToolState.msg"
   "msg/ToolChannel.msg"
   "msg/ToolEntry.msg"

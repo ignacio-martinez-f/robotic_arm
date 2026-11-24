@@ -96,7 +96,7 @@ from barc_utils.paths import repo_root, resolve
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import rpy_to_quat
 from barc_utils.tool_model import ModelError, ToolModel, arm_links, empty_view
-from barc_interfaces.msg import (EventLog, LinkState, SystemState, ToolChannel,
+from barc_interfaces.msg import (EventLog, LinkState, SystemState, ToolArg, ToolChannel,
                                  ToolEntry, ToolLibrary, ToolState)
 from barc_interfaces.srv import EditTool, SetTool, ToolCommand
 
@@ -704,6 +704,24 @@ class ToolManager(Node):
             res.supported = list(actions)
             return res
 
+        # The argument: given, or the action's default. An action that takes
+        # none refuses a value, except the 0 every routine step carried
+        # before actions had arguments.
+        act = actions[req.action]
+        arg = schema.action_arg(act, self._outputs())
+        if arg is None and req.has_value and req.value != 0.0:
+            res.success = False
+            res.message = f"'{req.action}' takes no value"
+            return res
+        targets, why = schema.resolve_set(act, self._outputs(),
+                                          req.value if req.has_value else None)
+        if targets is None:
+            res.success, res.message = False, f"'{req.action}' {why}"
+            return res
+        if arg is not None:
+            res.has_value = True
+            res.value = float(req.value) if req.has_value else float(arg["default"])
+
         with self._lock:
             if self._busy:
                 res.success, res.message = False, "the tool is still busy"
@@ -712,20 +730,25 @@ class ToolManager(Node):
         self._publish_state()
         res.action = req.action
         if req.wait_for_completion:
-            ok, msg = self._run(req.action, actions[req.action])
+            ok, msg = self._run(req.action, act, targets)
             res.success, res.message = ok, msg
         else:
-            threading.Thread(target=self._run, args=(req.action, actions[req.action]),
+            threading.Thread(target=self._run, args=(req.action, act, targets),
                              daemon=True).start()
             res.success, res.message = True, f"'{req.action}' started on '{self._fitted}'"
         return res
 
-    def _run(self, name, act):
-        """One action, in order: set, until, wait. (ok, message)."""
+    def _run(self, name, act, sets=None):
+        """One action, in order: set, until, wait. (ok, message).
+
+        sets: what it sets, its argument already put in (schema.resolve_set);
+        None: the sheet's set as written.
+        """
         ok, msg = True, f"'{name}' done on '{self._fitted}'"
         try:
-            targets = {k: self._clamp(self._outputs()[k], v)
-                       for k, v in (act.get("set") or {}).items()}
+            if sets is None:
+                sets = act.get("set") or {}
+            targets = {k: self._clamp(self._outputs()[k], v) for k, v in sets.items()}
             if targets:
                 took = self._move_time(targets)
                 self._set_outputs(targets)
@@ -1056,6 +1079,7 @@ class ToolManager(Node):
             m.actions = list(actions)
             m.action_descriptions = [str((v or {}).get("description", ""))
                                      for v in actions.values()]
+            m.action_args = [_arg_msg(v, self._outputs()) for v in actions.values()]
             own, _why = self._own_action(actions)
             m.toggle_next = own or ""
             m.last_action = self._last_action
@@ -1101,8 +1125,23 @@ class ToolManager(Node):
             # checks its tool steps against it, fitted or not).
             acts = sheet.get("actions") if isinstance(sheet.get("actions"), dict) else {}
             entry.actions = [str(k) for k in acts if k != "toggle"]
+            outs = sheet.get("outputs") if isinstance(sheet.get("outputs"), dict) else {}
+            entry.action_args = ([_arg_msg(acts[k], outs) for k in entry.actions]
+                                 if e["sheet"] is not None and not e["errors"] else [])
             m.tools.append(entry)
         self._lib_pub.publish(m)
+
+
+def _arg_msg(act, outputs):
+    """An action's argument as a ToolArg; has_arg false when it takes none."""
+    m = ToolArg()
+    arg = schema.action_arg(act, outputs)
+    if arg is None:
+        return m
+    m.has_arg, m.unit, m.min, m.max = True, arg["unit"], arg["lo"], arg["hi"]
+    if arg["default"] is not None:
+        m.has_default, m.default_value = True, arg["default"]
+    return m
 
 
 def main(args=None):

@@ -345,6 +345,10 @@ void ToolTab::buildChannels()
     for (const auto & a : tool_->actions) {
       key += QStringLiteral("|a:") + QString::fromStdString(a);
     }
+    for (const auto & g : tool_->action_args) {
+      key += QStringLiteral("|g:%1:%2:%3:%4").arg(g.has_arg).arg(QString::fromStdString(g.unit))
+        .arg(g.min).arg(g.max);
+    }
   }
   if (key == built_for_ && !key.isEmpty()) {
     return;
@@ -511,6 +515,7 @@ void ToolTab::buildActions()
     delete item;
   }
   action_buttons_.clear();
+  action_values_.clear();
   if (!tool_ || tool_->actions.empty()) {
     auto * none = new QLabel(T("tool_no_actions"));
     none->setStyleSheet(QStringLiteral("color: #888;"));
@@ -524,10 +529,37 @@ void ToolTab::buildActions()
     if (i < tool_->action_descriptions.size() && !tool_->action_descriptions[i].empty()) {
       b->setToolTip(wrapped(QString::fromStdString(tool_->action_descriptions[i])));
     }
-    connect(b, &QPushButton::clicked, this,
-      [this, action]() {bridge_->request(QStringLiteral("tool"), action);});
-    act_grid_->addWidget(b, static_cast<int>(i) / columns, static_cast<int>(i) % columns);
+    const int row = static_cast<int>(i) / columns;
+    const int column = static_cast<int>(i) % columns;
     action_buttons_.push_back(b);
+    const bool takes = i < tool_->action_args.size() && tool_->action_args[i].has_arg;
+    if (!takes) {
+      connect(b, &QPushButton::clicked, this,
+        [this, action]() {bridge_->request(QStringLiteral("tool"), action);});
+      act_grid_->addWidget(b, row, column);
+      continue;
+    }
+    // An action that takes a value: the button sends the one in the box,
+    // `action:value` in the action's unit. The box opens at its default.
+    const auto & g = tool_->action_args[i];
+    auto * cell = new QWidget();
+    auto * h = new QHBoxLayout(cell);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(2);
+    auto * box = new QDoubleSpinBox();
+    box->setRange(g.min, g.max);
+    box->setDecimals(1);
+    box->setSingleStep(g.unit == "%" ? 5.0 : 1.0);
+    box->setSuffix(QStringLiteral(" ") + QString::fromStdString(g.unit));
+    box->setValue(g.has_default ? g.default_value : g.min);
+    h->addWidget(b, 1);
+    h->addWidget(box);
+    connect(b, &QPushButton::clicked, this, [this, action, box]() {
+        bridge_->request(QStringLiteral("tool"),
+        action + QStringLiteral(":") + QString::number(box->value(), 'g', 6));
+      });
+    act_grid_->addWidget(cell, row, column);
+    action_values_.push_back(box);
   }
 }
 
@@ -713,6 +745,9 @@ void ToolTab::sync()
   }
   for (auto * b : action_buttons_) {
     b->setEnabled(hands);
+  }
+  for (auto * v : action_values_) {
+    v->setEnabled(hands);
   }
   // An action from the outputs needs outputs to take it from.
   const bool any_output = std::any_of(rows_.begin(), rows_.end(),

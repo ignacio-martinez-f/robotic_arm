@@ -30,6 +30,8 @@ RoutineStep step          # OP_UPDATE: the point's name, description, motion
                         # type, blend, speed and dwell. Where it IS does not
                         # come from here: that is re-taught, from the arm.
 string action           # OP_TOOL_STEP: what the tool does
+float64 value           # OP_TOOL_STEP: with this argument, if has_value
+bool has_value
 int32 index             # OP_CURSOR and OP_MOVE; OP_BLEND: the first step
 int32 last              # OP_BLEND: the last step of the range
 float64 blend_radius    # OP_BLEND: [m] how far from each point in between the

@@ -105,7 +105,7 @@ Optional: the tool's 3D model, a URDF beside the sheets.
 
 ```yaml
 model:
-  urdf: pinza_ar4/pinza_ar4.urdf    # from this folder
+  urdf: ar4_gripper/ar4_gripper.urdf    # from this folder
   xyz_mm: [0.0, 0.0, 0.0]           # optional: where its root sits on the flange
   rpy_deg: [0.0, 0.0, 0.0]          # optional
 ```
@@ -159,7 +159,7 @@ round: `[[1900, 0], [1050, 40]]`.
 
 ```yaml
 outputs:
-  mordaza:
+  jaw:
     port: output1
     signal: servo
     pulse_us: [500, 2500]       # [µs] the firmware never sends beyond this
@@ -169,7 +169,7 @@ outputs:
     speed: 70                   # [unit/s] how fast it goes: how long a move takes
     on_estop: hold
 
-  bomba:
+  pump:
     port: output3
     signal: pwm
     freq_hz: 20000              # [Hz] shared with output4 (pair B)
@@ -178,7 +178,7 @@ outputs:
     range: [0, 100]
     on_estop: hold
 
-  luz:
+  light:
     port: output5
     signal: digital
     when_active: encendida      # what the menu says for 1
@@ -213,7 +213,7 @@ outputs:
   A gripper whose two jaws each move half the opening, in mm:
 
   ```yaml
-      joint: {name: pinza_ar4_mordaza_1_joint, per_unit: 0.0005}
+      joint: {name: ar4_gripper_jaw_1_joint, per_unit: 0.0005}
   ```
 
   The joint must move on its own (not `fixed`, not a `mimic`); the jaw that
@@ -230,7 +230,7 @@ outputs:
 
 ```yaml
 inputs:
-  presencia:
+  part_present:
     port: input2
     signal: digital
     pull: up                    # up | down | none: the pin's resistor
@@ -238,7 +238,7 @@ inputs:
     when_active: pieza tomada
     when_inactive: vacía
 
-  distancia:
+  distance:
     port: input3
     signal: pwm_in
     unit: mm
@@ -272,10 +272,10 @@ Each action is one line, made of up to three parts that run in this order:
 
 ```yaml
 actions:
-  open:  {set: {mordaza: 40}}
-  close: {set: {mordaza: 0}}
-  tomar: {set: {mordaza: 0}, until: {presencia: true}, timeout: 1.5}
-  soltar_y_esperar: {set: {mordaza: 40}, wait: 0.5}
+  open:  {set: {jaw: 40}}
+  close: {set: {jaw: 0}}
+  grab:  {set: {jaw: 0}, until: {part_present: true}, timeout: 1.5}
+  release_and_wait: {set: {jaw: 40}, wait: 0.5}
   toggle: [close, open]
 ```
 
@@ -286,11 +286,54 @@ actions:
   one from rest. With no `toggle`, a tool with a single action does that one.
 - An action may have a `description` for the menu.
 
+#### An action that takes a value: `arg`
+
+An action may take **one value** from whoever runs it: how far to close, what
+percentage. It declares it in `arg`, and writes `arg` where a number would go
+in `set`:
+
+```yaml
+actions:
+  close_to:                                   # close to an opening
+    arg: {unit: mm, range: [0, 29], default: 20}
+    set: {jaw: arg}
+  close_pct:                                  # the same, as a percentage
+    arg: {unit: "%", default: 70}
+    set: {jaw: arg}
+  grab:                                       # close and check there is a part
+    arg: {unit: mm, default: 20}
+    set: {jaw: arg}
+    until: {part_present: true}
+    timeout: 1.5
+```
+
+- `unit` is the unit of the outputs that take it (`mm` here), or `"%"`. With
+  `%`, 0 to 100 spreads over the range of each output that takes it: for a
+  jaw of 0–29 mm, 70 % is 20.3 mm.
+- `range` is what may be asked; without it, the outputs' range (0–100 for
+  `%`). It may not go beyond what the outputs take.
+- `default` is the value when none is given. Without it a value must always
+  be given, and the action cannot be in `toggle` (the tool key gives none).
+- Several outputs of one `set` may take `arg`: a two-servo gripper closes
+  both fingers to the same value.
+- A digital output cannot take it.
+
+Who gives the value:
+
+- a routine step, `value` in the action's unit (without it, the default);
+- the Tool tab, in the box beside the action's button;
+- the door and the pad: `tool close_to:22`, `teach_tool close_to:22`.
+
+A step giving a value to an action that takes none, or one outside its range,
+makes the routine unusable before it runs, with the reason. An action that
+takes none ignores the `value: 0.0` of steps written before actions had
+arguments.
+
 A two-servo gripper, each finger on its own:
 
 ```yaml
 outputs:
-  dedo_izq:
+  left_finger:
     port: output1
     signal: servo
     pulse_us: [500, 2500]
@@ -299,7 +342,7 @@ outputs:
     range: [0, 20]
     speed: 40
     on_estop: hold
-  dedo_der:
+  right_finger:
     port: output2               # same pair as output1: both at 50 Hz
     signal: servo
     pulse_us: [500, 2500]
@@ -310,8 +353,11 @@ outputs:
     on_estop: hold
 
 actions:
-  abrir:  {set: {dedo_izq: 20, dedo_der: 20}}
-  cerrar: {set: {dedo_izq: 0, dedo_der: 0}}
+  open:  {set: {left_finger: 20, right_finger: 20}}
+  close: {set: {left_finger: 0, right_finger: 0}}
+  close_to:
+    arg: {unit: mm, default: 10}
+    set: {left_finger: arg, right_finger: arg}
 ```
 
 ## Good use: what goes in a tool, what goes in a routine
@@ -326,7 +372,7 @@ waits for a sensor (`until`, always with a `timeout`) and gives time
 (`wait`). It does not loop and it does not branch. If an action needs to
 decide between two courses, the decision belongs to the routine that called
 it: "close; if no part was felt, open and try again" is a routine reading the
-result of `tomar`, not a smarter `tomar`.
+result of `grab`, not a smarter `grab`.
 
 **A routine decides.** It moves the arm, calls the tool's actions as steps
 and reads whether they worked; that is where retries, alarms and the order of

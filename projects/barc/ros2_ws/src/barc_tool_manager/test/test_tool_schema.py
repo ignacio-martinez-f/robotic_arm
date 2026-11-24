@@ -175,11 +175,11 @@ def test_the_old_library_migrates(ports):
 def test_saving_an_action_keeps_the_sheet(ports):
     with open(os.path.join(EXAMPLES, "ar4_gripper.yaml"), encoding="utf-8") as fh:
         text = fh.read()
-    out, kept = schema.add_action(text, "tornillo", {"mordaza": 8.0})
+    out, kept = schema.add_action(text, "screw", {"jaw": 8.0})
     assert kept
     assert text.split("actions:")[0] in out          # comments and blocks as they were
     data = sheet(out)
-    assert data["actions"]["tornillo"] == {"set": {"mordaza": 8.0}}
+    assert data["actions"]["screw"] == {"set": {"jaw": 8.0}}
     assert list(data["actions"])[-1] == "toggle"     # the toggle stays last
     assert schema.validate("ar4_gripper", data, ports) == []
 
@@ -215,3 +215,51 @@ def test_the_model_block_and_the_joints(ports):
     # dump keeps the block where it belongs
     text = schema.dump(sheet(BASE + model + "outputs:" + joint))
     assert text.index("mount:") < text.index("model:") < text.index("outputs:")
+
+
+def test_action_arguments(ports):
+    def acts(text):
+        return BASE + "outputs:" + SERVO + "actions:\n" + text
+
+    ok = acts("""  close_to: {arg: {unit: mm, range: [0, 30], default: 20}, set: {jaw: arg}}
+  close_pct: {arg: {unit: "%", default: 70}, set: {jaw: arg}}
+  open: {set: {jaw: 40}}
+  toggle: [open, close_pct]
+""")
+    assert errors_of(ok, ports) == []
+    data = sheet(ok)
+    outs = data["outputs"]
+    a = data["actions"]
+    assert schema.action_arg(a["open"], outs) is None
+    assert schema.action_arg(a["close_to"], outs) == {
+        "unit": "mm", "lo": 0.0, "hi": 30.0, "default": 20.0, "percent": False}
+    # the range of a % argument is 0-100; a mm one without range, the output's
+    assert schema.action_arg(a["close_pct"], outs)["hi"] == 100.0
+    no_range = {"arg": {"unit": "mm"}, "set": {"jaw": "arg"}}
+    assert schema.action_arg(no_range, outs)["hi"] == 40.0
+    # resolving: given, default, percent, out of range, none and no default
+    assert schema.resolve_set(a["close_to"], outs, 12.5) == ({"jaw": 12.5}, "")
+    assert schema.resolve_set(a["close_to"], outs) == ({"jaw": 20.0}, "")
+    assert schema.resolve_set(a["close_pct"], outs, 50) == ({"jaw": 20.0}, "")
+    assert schema.resolve_set(a["close_to"], outs, 35)[0] is None
+    assert schema.resolve_set(no_range, outs)[0] is None
+    assert schema.resolve_set(a["open"], outs, 99) == ({"jaw": 40}, "")
+
+    def wrong(text, what):
+        assert any(what in e for e in errors_of(acts(text), ports)), (text, what)
+
+    wrong("  x: {set: {jaw: arg}}\n", "declares none")
+    wrong("  x: {arg: {unit: mm}, set: {jaw: 10}}\n", "no output takes it")
+    wrong("  x: {arg: {unit: deg}, set: {jaw: arg}}\n", "use its unit")
+    wrong("  x: {arg: {unit: mm, range: [0, 50]}, set: {jaw: arg}}\n", "goes beyond")
+    wrong("  x: {arg: {unit: mm, default: 45}, set: {jaw: arg}}\n", "is outside")
+    wrong("  x: {arg: {unit: mm, step: 1}, set: {jaw: arg}}\n", "unknown field 'step'")
+    wrong("  x: {arg: {unit: mm}, set: {jaw: arg}}\n  y: {set: {jaw: 0}}\n"
+          "  toggle: [x, y]\n", "has no default")
+
+
+def test_the_action_template_with_an_argument(ports):
+    text = (schema.TEMPLATES["tool"].replace("outputs:\n", "outputs:\n"
+                                             + schema.TEMPLATES["output_servo"])
+            .replace("actions:\n", "actions:\n" + schema.TEMPLATES["action_arg"]))
+    assert errors_of(text, ports) == []

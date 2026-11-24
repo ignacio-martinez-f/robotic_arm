@@ -590,9 +590,11 @@ class RoutineManager(Node):
             if not tool:
                 return f"the routine is for no tool: there is nothing to run '{action}' on"
             entry = (self._library or {}).get(tool)
-            if entry is not None and entry["valid"] and action not in entry["actions"]:
+            if entry is None or not entry["valid"]:
+                return ""
+            if action not in entry["actions"]:
                 return f"'{tool}' has no action '{action}'"
-            return ""
+            return _value_problem(action, entry["args"].get(action), d.get("value"))
 
         positions = d.get("joint_positions")
         if not positions:
@@ -812,11 +814,10 @@ class RoutineManager(Node):
                 if not req.step.action:
                     res.success, res.message = False, "no action given"
                     return res
-                step = {
-                    "action": req.step.action,
-                    "value": float(req.step.value),
-                    "wait": bool(req.step.wait_for_completion),
-                }
+                step = {"action": req.step.action}
+                if req.step.has_value:
+                    step["value"] = float(req.step.value)
+                step["wait"] = bool(req.step.wait_for_completion)
                 j = min(int(req.new_index), len(routine.points))
                 routine.points.insert(j, step)
                 self._write(routine)
@@ -1130,7 +1131,12 @@ class RoutineManager(Node):
                 res.success, res.message = False, "no tool action given"
                 return
             self._cursor += 1
-            points.insert(self._cursor, {"action": req.action, "value": 0.0, "wait": True})
+            step = {"action": req.action}
+            if req.has_value:
+                # The value the tool ran with when it was taught.
+                step["value"] = float(req.value)
+            step["wait"] = True
+            points.insert(self._cursor, step)
             self._draft_save()
             res.success = True
             res.message = (f"tool action '{req.action}' saved as step "
@@ -1371,6 +1377,7 @@ class RoutineManager(Node):
         if d.get("action"):
             s.kind = RoutineStep.KIND_TOOL
             s.action = str(d["action"])
+            s.has_value = d.get("value") is not None
             s.value = float(d.get("value", 0.0) or 0.0)
             s.wait_for_completion = bool(d.get("wait", True))
             return s
@@ -1447,6 +1454,8 @@ class RoutineManager(Node):
         for e in msg.tools:
             lib[e.name] = {
                 "actions": set(e.actions), "valid": bool(e.valid),
+                "args": (dict(zip(e.actions, e.action_args))
+                         if len(e.action_args) == len(e.actions) else {}),
                 "tcp_m": ([v / 1000.0 for v in e.tcp_mm] if len(e.tcp_mm) == 3 else None),
                 "rpy_rad": ([math.radians(v) for v in e.rpy_deg] if len(e.rpy_deg) == 3
                             else [0.0, 0.0, 0.0]),
@@ -1538,6 +1547,35 @@ class RoutineManager(Node):
             res.message = (f"'{routine.name}' declared for '{tool}': {moved} programmed "
                            f"pose(s) moved from the flange to its TCP{kept}")
         return res
+
+
+def _value_problem(action, arg, value):
+    """Why a tool step's value does not fit its action's argument; '' if it does.
+
+    arg: the action's ToolArg, None when the library does not say. A step from
+    before arguments carries value 0.0 on actions that take none: that 0 is
+    not a value.
+    """
+    if arg is None:
+        return ""
+    given = value is not None
+    if given:
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return f"'{action}': '{value}' is not a number"
+    if not arg.has_arg:
+        if given and value != 0.0:
+            return f"'{action}' takes no value"
+        return ""
+    if not given:
+        if not arg.has_default:
+            return f"'{action}' needs a value in {arg.unit}: it has no default"
+        return ""
+    if not arg.min - 1e-9 <= value <= arg.max + 1e-9:
+        return (f"'{action}' {value:g} {arg.unit} is outside {arg.min:g} to "
+                f"{arg.max:g} {arg.unit}")
+    return ""
 
 
 def main(args=None):

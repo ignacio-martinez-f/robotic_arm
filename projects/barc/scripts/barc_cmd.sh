@@ -64,7 +64,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         teach_discard)  echo "teach_discard|close the teaching session and throw the draft away" ;;
         teach_save)     echo "teach_save [name]|save where the arm is as a new point, after the cursor" ;;
         teach_reteach)  echo "teach_reteach|put where the arm is into the point under the cursor" ;;
-        teach_tool)     echo "teach_tool [action]|work the tool and write the step after the cursor; no action: the tool's own" ;;
+        teach_tool)     echo "teach_tool [action[:value]]|work the tool and write the step after the cursor, with the value it ran with; no action: the tool's own" ;;
         teach_delete)   echo "teach_delete|delete the step under the cursor" ;;
         teach_move)     echo "teach_move up|down|move the step under the cursor one place" ;;
         teach_cursor)   echo "teach_cursor <n>|put the cursor on step n, counted from 1" ;;
@@ -91,7 +91,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         home)           echo "home|go to the rest pose, or to the zero of the active work space" ;;
         goto)           echo "goto routine/point|go to a taught point" ;;
         move)           echo "move cart:x,y,z[;rpy:r,p,y][;lin|ptp]|go to a point written in mm (and degrees), in the active frame and work space" ;;
-        tool)           echo "tool [action]|work the fitted tool by hand, e.g. open or close; no action: the tool's own, chosen by tool_manager" ;;
+        tool)           echo "tool [action[:value]]|work the fitted tool by hand, e.g. open, or close_to:22 for an action that takes a value (its unit; none: its default); no action: the tool's own, chosen by tool_manager" ;;
         set_tool)       echo "set_tool [name]|fit a tool from the library; no name removes the fitted one" ;;
         tool_set)       echo "tool_set channel=value|one channel of the fitted tool by hand, in its unit: an output (true/false for a digital one), or, simulated, an input forced" ;;
         tool_save)      echo "tool_save name[|previous]<newline>yaml|save a sheet of the tool library (what the Tool tab editor sends)" ;;

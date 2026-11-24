@@ -18,11 +18,18 @@ string action              # from ToolState.actions. EMPTY: the tool's own
                            # action, which tool_manager chooses for the
                            # fitted tool and the state it is in
 string channel             # a channel of the fitted tool: a request by hand
-float64 value              # its physical value
+float64 value              # by hand: its physical value. For an action: its
+                           # argument (ToolArg), in the action's unit
+bool has_value             # an action: whether `value` was given. Without it
+                           # the action's default is used, and an action
+                           # that takes no value ignores a 0 (routines from
+                           # before arguments carry value: 0.0)
 bool wait_for_completion   # block until the tool reports it finished
 ---
 bool success
 string message             # for the operator, in English
 string action              # the action that ran: the one asked for, or the
                            # one tool_manager chose when none was named
+bool has_value             # the action took an argument, and this one:
+float64 value              # the value it ran with (given, or its default)
 string[] supported         # filled on failure, so the caller can see the options

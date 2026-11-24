@@ -47,5 +47,8 @@ float64 BLEND_MAX_PERCENT=45.0
 # ===================== KIND_TOOL =====================
 string action             # "open", "close", "activate"... whatever the fitted
                           # tool declares. Meaningless to routine_manager.
-float64 value             # opening, force, whatever the action takes
+float64 value             # the action's argument (ToolArg), in its unit:
+                          # how far to close, what percentage...
+bool has_value            # whether the step gives one; without it the
+                          # action's default
 bool wait_for_completion  # false fires it and moves on
