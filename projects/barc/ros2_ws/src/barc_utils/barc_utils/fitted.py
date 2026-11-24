@@ -23,6 +23,12 @@ bolted on when BARC is closed, so the next start fits the same one
   fitted_tool.urdf   the tool frozen, for xacro to include into the arm
   fitted_tool.srdf   the collision pairs never to check
 
+  and, for the simulator (sim_model), the tool with its joints free:
+
+  fitted_tool.sim.urdf              the tool, for arm.gazebo.xacro
+  fitted_tool.sim_control.urdf      its joints for the ros2_control system
+  fitted_tool.sim_controllers.yaml  tool_controller and tool_state_broadcaster
+
 `model` is the fingerprint of those two texts (tool_model.model_id). The
 launch files compute it again from what they actually read and give it to
 move_group as the parameter barc_tool_model, and motion_controller compares
@@ -41,6 +47,10 @@ from barc_utils.tool_model import model_id
 FILE_NAME = "fitted_tool.yaml"
 URDF_NAME = "fitted_tool.urdf"
 SRDF_NAME = "fitted_tool.srdf"
+SIM_URDF_NAME = "fitted_tool.sim.urdf"
+SIM_CONTROL_NAME = "fitted_tool.sim_control.urdf"
+SIM_CONTROLLERS_NAME = "fitted_tool.sim_controllers.yaml"
+SIM_NAMES = (SIM_URDF_NAME, SIM_CONTROL_NAME, SIM_CONTROLLERS_NAME)
 # The parameter of move_group that says which tool model it has.
 MODEL_PARAM = "barc_tool_model"
 
@@ -73,16 +83,26 @@ def _write_atomic(path, text):
         raise
 
 
-def write_fitted(name, tcp_m, tcp_rpy_rad, path=None, planner=None):
+def write_fitted(name, tcp_m, tcp_rpy_rad, path=None, planner=None, sim=None):
     """Write the fitted tool, each file atomically: a launch never reads half.
 
     planner: (urdf, srdf) of the tool's model for the planner
     (tool_model.planner_fragment / planner_srdf), or None when it has none.
+    sim: (urdf, control, controllers) of the tool for the simulator
+    (tool_model.sim_fragment / sim_control / sim_controllers), or None.
     The model goes first and the YAML last, so the YAML never names a model
     that is not written yet. Returns the model's id, empty for none.
     """
     path = path or fitted_path()
     mid = ""
+    for name_, text in zip(SIM_NAMES, sim or (None, None, None)):
+        if text is not None:
+            _write_atomic(_beside(path, name_), text)
+        else:
+            try:
+                os.unlink(_beside(path, name_))
+            except FileNotFoundError:
+                pass
     if planner:
         urdf, srdf = planner
         _write_atomic(_beside(path, URDF_NAME), urdf)
@@ -167,6 +187,40 @@ def planner_model(path=None, copies=None):
             urdf_map["tool_urdf"] = u
             srdf_map["tool_srdf"] = s
     return urdf_map, srdf_map, mid
+
+
+def sim_model(path=None, copies=None):
+    """The fitted tool for the simulator: (xacro mappings, joints).
+
+    mappings: tool_urdf, tool_control and tool_controllers for
+    barc_gazebo's arm.gazebo.xacro, as copies like planner_model's; empty when
+    the tool has no model for the simulator (no tool, or no model), and the
+    arm goes into Gazebo bare. joints: the tool's joints tool_controller
+    drives, empty if none move.
+    """
+    path = path or fitted_path()
+    fitted = read_fitted(path)
+    if not fitted or not fitted["name"]:
+        return {}, []
+    texts = [_read(_beside(path, n)) for n in SIM_NAMES]
+    if any(t is None for t in texts):
+        return {}, []
+    mid = model_id(*texts)
+    folder = copies or os.path.join(tempfile.gettempdir(), "barc_tool_model")
+    keys = ("tool_urdf", "tool_control", "tool_controllers")
+    exts = (".sim.urdf", ".sim_control.urdf", ".sim_controllers.yaml")
+    mappings = {}
+    for key, ext, text in zip(keys, exts, texts):
+        out = os.path.join(folder, mid + ext)
+        _write_atomic(out, text)
+        mappings[key] = out
+    joints = []
+    for line in texts[2].splitlines():
+        line = line.strip()
+        if line.startswith("joints: [") and line.endswith("]"):
+            joints = [j.strip() for j in line[len("joints: ["):-1].split(",") if j.strip()]
+            break
+    return mappings, joints
 
 
 def moveit_mappings(path=None):

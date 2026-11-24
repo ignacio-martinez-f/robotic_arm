@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<!-- No tool in the simulator: what arm.gazebo.xacro includes when the fitted tool has
+     no model (barc_utils.fitted.sim_model passes no tool_urdf / tool_control). -->
+<robot name="no_tool"/>

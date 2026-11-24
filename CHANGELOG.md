@@ -60,6 +60,13 @@ and `setup.py` carry the same number.
   of steps written before is still read as no value. New `ToolArg` in
   `ToolState` and `ToolEntry`; `has_value` in `RoutineStep`, `ToolCommand`
   and `TeachCommand`.
+- **The tool in the simulator.** Gazebo spawns the arm with the fitted tool
+  (its 3D model), its joints driven by effort through a PID like a servo:
+  tool_manager sends the outputs' positions to `tool_controller` and draws
+  the jaws where Gazebo has them. `/joint_states` stays the arm's six joints;
+  the tool's go out on `/tool_state_broadcaster/joint_states`.
+  robot_state_publisher keeps the bare arm. Changing tools with the
+  simulator open is not done yet (reopen the port).
 - **English identifiers in the sheets.** Channels and actions of the example
   sheets are in English (`jaw`, `pump`, `light`...; `pick`/`release`,
   `light_on`/`light_off`), and the examples are `example_probe.yaml` and

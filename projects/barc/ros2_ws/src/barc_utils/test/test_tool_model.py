@@ -135,3 +135,23 @@ def test_ids_and_helpers():
     assert model_id("a", "b") != model_id("ab", "")
     assert arm_links('<robot name="a"><link name="x"/><link name="y"/></robot>') == {"x", "y"}
     assert ET.fromstring(empty_view("end_efector")).find("link").get("name") == "end_efector"
+
+
+def test_the_simulators_tool(tmp_path):
+    m = ToolModel(write(tmp_path))
+    assert m.sim_joints() == ["g_jaw_1_joint", "g_jaw_2_joint"]
+    root = ET.fromstring(m.sim_fragment("end_efector"))
+    joints = {j.get("name"): j for j in root.findall("joint")}
+    # free, with no mimic (the driver commands both), effort and speed kept
+    assert joints["g_jaw_2_joint"].get("type") == "prismatic"
+    assert joints["g_jaw_2_joint"].find("mimic") is None
+    assert joints["g_jaw_1_joint"].find("limit").get("effort") == "1"
+    control = ET.fromstring(m.sim_control())
+    assert [j.get("name") for j in control.findall("joint")] == m.sim_joints()
+    assert control.find("joint/command_interface").get("name") == "effort"
+    text = m.sim_controllers()
+    assert "joints: [g_jaw_1_joint, g_jaw_2_joint]" in text
+    assert "joint_trajectory_controller/JointTrajectoryController" in text
+    assert "command_interfaces: [effort]" in text
+    assert "g_jaw_2_joint: {p:" in text
+    assert "use_local_topics: true" in text

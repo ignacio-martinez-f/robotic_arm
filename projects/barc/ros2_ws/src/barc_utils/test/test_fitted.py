@@ -2,8 +2,8 @@
 
 import os
 
-from barc_utils.fitted import (SRDF_NAME, URDF_NAME, moveit_mappings, planner_model,
-                               read_fitted, write_fitted)
+from barc_utils.fitted import (SIM_NAMES, SRDF_NAME, URDF_NAME, moveit_mappings,
+                               planner_model, read_fitted, sim_model, write_fitted)
 from barc_utils.tool_model import model_id
 
 
@@ -62,3 +62,18 @@ def test_a_model_named_but_missing_is_none(tmp_path):
     write_fitted("g", [0, 0, 0], [0, 0, 0], path=path, planner=("<robot/>", "<robot/>"))
     os.unlink(str(tmp_path / URDF_NAME))
     assert planner_model(path, copies=str(tmp_path / "c"))[2] == ""
+
+
+def test_the_simulators_files(tmp_path):
+    path = str(tmp_path / "fitted_tool.yaml")
+    sim = ('<robot name="g"/>', '<robot name="g"/>',
+           "tool_controller:\n  ros__parameters:\n    joints: [a_joint, b_joint]\n")
+    write_fitted("g", [0, 0, 0], [0, 0, 0], path=path, planner=("<robot/>", "<robot/>"), sim=sim)
+    mappings, joints = sim_model(path, copies=str(tmp_path / "c"))
+    assert set(mappings) == {"tool_urdf", "tool_control", "tool_controllers"}
+    assert open(mappings["tool_controllers"]).read() == sim[2]
+    assert joints == ["a_joint", "b_joint"]
+    # taken off: the files go and Gazebo gets the bare arm
+    write_fitted("", [0, 0, 0], [0, 0, 0], path=path)
+    assert not any(os.path.exists(str(tmp_path / n)) for n in SIM_NAMES)
+    assert sim_model(path, copies=str(tmp_path / "c")) == ({}, [])

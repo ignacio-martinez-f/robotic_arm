@@ -33,6 +33,17 @@ THE DRIVER IS SEPARATE FROM THE SHEET
   few calls. The library, the menu and the routines do not change between the
   two.
 
+  IN GAZEBO the tool is in the physics (barc_gazebo spawns the arm with the
+  fitted tool, barc_utils.fitted.sim_model), and its joints are driven from
+  here like a servo is: the outputs' values, at the sheet's speed, turned
+  into joint positions through the outputs' `joint` and sent to
+  tool_controller (/tool_controller/joint_trajectory, one point a little
+  ahead: the motion is already paced here) -- a mimic joint too, which
+  Gazebo does not follow by itself. What the joints actually reach comes
+  back on /tool_state_broadcaster/joint_states, and that is what the 3D view
+  draws: a jaw stopped by a part shows stopped. motion_controller decides
+  when, this node decides what, the driver sends: the real arm's path.
+
 THE TOOL'S 3D MODEL
   A sheet's `model` names a URDF in the library folder (barc_utils.tool_model).
   It is read and checked with the sheet: a model that cannot be used is an
@@ -87,7 +98,9 @@ from tf2_ros import StaticTransformBroadcaster
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 
 from geometry_msgs.msg import TransformStamped
+from sensor_msgs.msg import JointState
 from std_msgs.msg import String
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from barc_utils.eventlog import EventLogger
 from barc_utils.fitted import fitted_path, read_fitted, write_fitted
@@ -117,6 +130,15 @@ DEFAULT_MOVE = 0.1
 POLL = 0.05
 # How often /tool_state goes out while an output is on its way [s].
 MOVING_PERIOD = 0.05
+# In Gazebo: how often the view looks at where the tool's joints are [s], how
+# old a reading may be to still be drawn [s], and how far a joint has to have
+# moved to be drawn again [m or rad].
+GZ_DRAW_PERIOD = 0.1
+GZ_FRESH = 0.5
+GZ_DRAW_STEP = 1e-4
+# How far ahead the point sent to Gazebo's tool_controller is [s]: about two
+# steps of a move, so the joint is never asked to jump.
+GZ_LEAD = 0.1
 
 
 class _Motion:
@@ -220,6 +242,15 @@ class ToolManager(Node):
         self._joint_msgs = {}
         self._view_pub = self.create_publisher(String, "/tool_description", LATCHED)
         self._view_sent = None
+        # Gazebo's side of the tool: commands out, what its joints reached back.
+        self._gz_cmd = self.create_publisher(JointTrajectory, "/tool_controller/joint_trajectory",
+                                             10)
+        self._gz_joints = {}
+        self._gz_at = 0.0
+        self._gz_drawn = None
+        self.create_subscription(JointState, "/tool_state_broadcaster/joint_states",
+                                 self._on_gz_joints, 10, callback_group=cb)
+        self.create_timer(GZ_DRAW_PERIOD, self._follow_gz, callback_group=cb)
 
         self.create_service(ToolCommand, "~/command", self._srv_command, callback_group=cb)
         self.create_service(SetTool, "~/set_tool", self._srv_set_tool, callback_group=cb)
@@ -494,13 +525,15 @@ class ToolManager(Node):
         link_manager relaunches move_group, which reads the file again, and
         the system is in TOOL_CHANGE meanwhile (ExecutionState.model)."""
         off, rpy, _com, _mass = self._mount()
-        planner = None
+        planner = sim = None
         if self._model is not None:
             xyz, mrpy = self._placement()
             planner = (self._model.planner_fragment(self._flange, xyz, mrpy),
                        self._model.planner_srdf(self._flange))
+            sim = (self._model.sim_fragment(self._flange, xyz, mrpy),
+                   self._model.sim_control(), self._model.sim_controllers())
         try:
-            write_fitted(self._fitted or "", off, rpy, planner=planner)
+            write_fitted(self._fitted or "", off, rpy, planner=planner, sim=sim)
         except OSError as exc:
             self._log(EventLog.LEVEL_ERROR,
                       f"cannot write {fitted_path()}: {exc}; move_group keeps "
@@ -549,16 +582,58 @@ class ToolManager(Node):
             given[j["name"]] = float(value) * float(j["per_unit"]) + float(j.get("offset", 0.0))
         return given
 
+    def _gz_reading(self):
+        """Where Gazebo has the tool's joints, or None when it is not saying."""
+        if not self._sim or time.monotonic() - self._gz_at > GZ_FRESH:
+            return None
+        return dict(self._gz_joints)
+
+    def _on_gz_joints(self, msg):
+        self._gz_joints = dict(zip(msg.name, msg.position))
+        self._gz_at = time.monotonic()
+
+    def _follow_gz(self):
+        """In Gazebo, draw the joints again when they have moved there."""
+        reading = self._gz_reading()
+        if reading is None or self._model is None:
+            return
+        drawn = self._gz_drawn or {}
+        if any(abs(v - drawn.get(k, float("inf"))) > GZ_DRAW_STEP for k, v in reading.items()):
+            self._publish_joints()
+
+    def _drive_gz(self):
+        """In Gazebo, send the tool's joints where its outputs are now."""
+        model = self._model
+        if not self._sim or model is None:
+            return
+        joints = model.sim_joints()
+        if not joints:
+            return
+        q = model.positions(self._joint_values())
+        msg = JointTrajectory()
+        msg.joint_names = list(joints)
+        point = JointTrajectoryPoint()
+        point.positions = [float(q.get(j, 0.0)) for j in joints]
+        point.time_from_start = Duration(seconds=GZ_LEAD).to_msg()
+        msg.points = [point]
+        self._gz_cmd.publish(msg)
+
     def _publish_joints(self):
-        """Each joint of the model on /tf_static, rewritten in place."""
+        """Each joint of the model on /tf_static, rewritten in place.
+
+        Where the outputs have them; in Gazebo, where the simulator says they
+        are, so a jaw stopped by a part is drawn stopped.
+        """
         model = self._model
         if model is None:
             return
         xyz, rpy = self._placement()
+        reading = self._gz_reading()
+        given = reading if reading else self._joint_values()
+        self._gz_drawn = reading
         with self._tcp_lock:
             sent = []
-            for parent, child, pos, quat in model.transforms(self._flange, self._joint_values(),
-                                                             xyz, rpy):
+            for parent, child, pos, quat in model.transforms(self._flange, given, xyz, rpy):
                 tf = self._joint_msgs.get(child)
                 if tf is None:
                     tf = self._joint_msgs[child] = TransformStamped()
@@ -1090,7 +1165,9 @@ class ToolManager(Node):
     def _publish_state(self):
         self._state_pub.publish(self._state_msg())
         # The jaws where the outputs have them: an output moving, set by
-        # hand or by an action, all come through here.
+        # hand or by an action, all come through here. In Gazebo they are
+        # sent there too.
+        self._drive_gz()
         self._publish_joints()
 
     def _publish_library(self):

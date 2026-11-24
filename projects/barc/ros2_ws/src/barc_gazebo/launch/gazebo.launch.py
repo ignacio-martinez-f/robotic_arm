@@ -32,6 +32,9 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
+import xacro
+
+from barc_utils.fitted import sim_model
 from barc_utils.paths import data_path
 
 
@@ -90,8 +93,32 @@ def generate_launch_description():
     )
     rsp = Node(package="robot_state_publisher", executable="robot_state_publisher",
                output="screen", parameters=[robot_description])
+
+    # GAZEBO'S COPY CARRIES THE TOOL, robot_state_publisher's does not. The
+    # fitted tool (barc_utils.fitted.sim_model) goes into the arm Gazebo
+    # spawns and controls, with its joints free; the rest of the system keeps
+    # the bare arm on /robot_description, and the tool is drawn and moved in
+    # RViz by tool_manager, as with the real arm. The copy is held by a node
+    # of its own, sim_description: a robot_state_publisher whose outputs go
+    # nowhere anyone listens, there only to serve the model as a parameter
+    # (gz_ros2_control reads it from there: arm.ros2_control.xacro) and as a
+    # topic (the spawn).
+    tool_map, tool_joints = sim_model()
+    sim_xml = xacro.process_file(
+        os.path.join(get_package_share_directory("barc_gazebo"), "urdf", "arm.gazebo.xacro"),
+        mappings=tool_map).toxml()
+    sim_description = Node(
+        package="robot_state_publisher", executable="robot_state_publisher",
+        name="sim_description", output="screen",
+        parameters=[{"robot_description": sim_xml, "use_sim_time": True,
+                     "publish_frequency": 1.0}],
+        remappings=[("/tf", "/sim_description/tf"),
+                    ("/tf_static", "/sim_description/tf_static"),
+                    ("robot_description", "/sim_description/robot_description"),
+                    ("joint_states", "/sim_description/joint_states")])
     spawn = Node(package="ros_gz_sim", executable="create", output="screen",
-                 arguments=["-topic", "robot_description", "-name", "arm", "-z", "0.0"])
+                 arguments=["-topic", "/sim_description/robot_description",
+                            "-name", "arm", "-z", "0.0"])
     clock_bridge = Node(
         package="ros_gz_bridge", executable="parameter_bridge", output="screen",
         arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"])
@@ -118,6 +145,12 @@ def generate_launch_description():
     arm_ctrl = Node(package="controller_manager", executable="spawner",
                     arguments=["arm_controller"] + spawner_args,
                     output="screen")
+    # The tool's, when it has joints that move: tool_manager drives them
+    # (/tool_controller/commands) and reads them back
+    # (/tool_state_broadcaster/joint_states).
+    tool_ctrl = [Node(package="controller_manager", executable="spawner",
+                      arguments=["tool_state_broadcaster", "tool_controller"] + spawner_args,
+                      output="screen")] if tool_joints else []
     rviz = Node(package="rviz2", executable="rviz2", output="screen",
                 condition=IfCondition(start_rviz),
                 arguments=["-d", PathJoinSubstitution([desc_pkg, "rviz", "arm.rviz"])],
@@ -146,8 +179,8 @@ def generate_launch_description():
                                           "sim_stack.sh passes the wall time, so each Gazebo "
                                           "stamps later than the last and no buffer that "
                                           "outlives the port sees time go backwards"),
-        gazebo, rsp, clock_bridge, spawn,
+        gazebo, rsp, sim_description, clock_bridge, spawn,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[jsb])),
-        RegisterEventHandler(OnProcessExit(target_action=jsb, on_exit=[arm_ctrl])),
+        RegisterEventHandler(OnProcessExit(target_action=jsb, on_exit=[arm_ctrl] + tool_ctrl)),
         rviz,
     ])

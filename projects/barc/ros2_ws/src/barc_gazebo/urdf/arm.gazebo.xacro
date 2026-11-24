@@ -11,8 +11,20 @@
 <!-- ================================================================= -->
 <robot name="arm" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <!-- The fitted tool, when it has a model (barc_utils.fitted.sim_model):  -->
+  <!-- its links on end_efector with their joints free, those joints for    -->
+  <!-- the ros2_control system, and the parameters of its controllers. By   -->
+  <!-- default none: the bare arm, which is also what robot_state_publisher -->
+  <!-- gets (gazebo.launch.py: only Gazebo's copy carries the tool).        -->
+  <xacro:arg name="tool_urdf" default="$(find barc_gazebo)/urdf/no_tool.urdf"/>
+  <xacro:arg name="tool_control" default="$(find barc_gazebo)/urdf/no_tool.urdf"/>
+  <xacro:arg name="tool_controllers" default=""/>
+
   <!-- Shared model: links, joints, meshes, inertials, real joint limits. -->
   <xacro:include filename="$(find barc_description)/urdf/arm.urdf.xacro"/>
+
+  <!-- The tool's links and joints. -->
+  <xacro:include filename="$(arg tool_urdf)"/>
 
   <!-- Gazebo physics + ros2_control layer. -->
   <xacro:include filename="$(find barc_gazebo)/urdf/arm.ros2_control.xacro"/>

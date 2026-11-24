@@ -111,6 +111,40 @@ here, so there is one place to correct the day they change. The reasoning
 behind the door, and the door's own interface, are in
 [`ARCHITECTURE.md`](../../../ARCHITECTURE.md).
 
+## The fitted tool is in the simulator
+
+Gazebo gets the arm WITH the fitted tool, when the tool has a 3D model (its
+sheet's `model`): tool_manager writes the tool for the simulator beside
+`fitted_tool.yaml` (`fitted_tool.sim.urdf`, `.sim_control.urdf`,
+`.sim_controllers.yaml`; `barc_utils.fitted`), and `gazebo.launch.py` reads it
+when the port opens (`sim_model()`).
+
+- **Two copies of the model.** robot_state_publisher keeps the bare arm on
+  `/robot_description`, which is what the rest of the system reads; the tool
+  is drawn in RViz by tool_manager, as with the real arm. Gazebo's copy, with
+  the tool, is held by a node of its own, `sim_description`, on
+  `/sim_description/robot_description`: the spawn reads it from there, and
+  the controller manager too (a remapping in `arm.ros2_control.xacro`).
+- **The tool's joints are driven like a servo.** Each one takes an EFFORT
+  through a PID: `tool_controller`, a JointTrajectoryController with gains
+  (`barc_utils.tool_model.SIM_GAINS`). It pushes towards where it is sent, as
+  hard as the joint's effort limit in the URDF and no harder, so a jaw stops
+  on a part and squeezes it. A position command was tried first: gz_ros2_control
+  makes it a velocity command, and it left the jaws where they were.
+- **The path is the real arm's.** motion_controller decides when, tool_manager
+  what: it turns the outputs' values (at the sheet's speed) into joint
+  positions through the outputs' `joint` and sends them to
+  `/tool_controller/joint_trajectory`, mimic joints included (Gazebo does not
+  follow mimics). Where the joints get to comes back on
+  `/tool_state_broadcaster/joint_states`, and that is what the 3D view draws.
+- **`/joint_states` stays the arm's six joints**: `joint_state_broadcaster`
+  lists them in `config/controllers.yaml`. Nodes that read it (the GUI's joint
+  list, arm_control) expect the arm and nothing else.
+- **Not yet: changing tools with the simulator open.** Gazebo keeps the tool
+  it was opened with; reopening the port takes the new one. Removing and
+  spawning the arm again with the new tool is the next step
+  (projects/barc/ROADMAP.md).
+
 ## The RViz argument is `gz_rviz`, and it is not a typo
 
 `sim_moveit.launch.py` declares an argument called `rviz` and includes

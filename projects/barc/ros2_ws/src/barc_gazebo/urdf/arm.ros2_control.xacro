@@ -67,11 +67,24 @@
     <xacro:joint_ctrl name="joint_4" lower="${j4_lo}" upper="${j4_hi}"/>
     <xacro:joint_ctrl name="joint_5" lower="${j5_lo}" upper="${j5_hi}"/>
     <xacro:joint_ctrl name="joint_6" lower="${j6_lo}" upper="${j6_hi}"/>
+    <!-- The fitted tool's joints, a position command each (none by default). -->
+    <xacro:include filename="$(arg tool_control)"/>
   </ros2_control>
 
+  <!-- The controller manager reads the model to control from the topic       -->
+  <!-- /robot_description, which is robot_state_publisher's bare arm. The     -->
+  <!-- remapping points it at Gazebo's copy, the one with the tool            -->
+  <!-- (gazebo.launch.py, sim_description). The tool's controllers come in a  -->
+  <!-- second parameters file.                                                -->
   <gazebo>
     <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
       <parameters>$(find barc_gazebo)/config/controllers.yaml</parameters>
+      <xacro:if value="${'$(arg tool_controllers)' != ''}">
+        <parameters>$(arg tool_controllers)</parameters>
+      </xacro:if>
+      <ros>
+        <remapping>/robot_description:=/sim_description/robot_description</remapping>
+      </ros>
     </plugin>
   </gazebo>
 

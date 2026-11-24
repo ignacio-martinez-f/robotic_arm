@@ -16,12 +16,9 @@ What is planned, and what is to be studied before deciding. Done work goes to
      routine step, a box in the Tool tab;
   3. **the tool in the simulator**, so that a routine made in simulation runs
      as it is on the real arm, in this order:
-     - the fitted tool in Gazebo, loaded with the arm, its jaws on a position
-       controller. tool_manager stays the only one that drives it: a Gazebo
-       driver beside the simulated one (and the firmware's, later) turns the
-       physical value into the joint's position, at the sheet's speed, with
-       the servo's force as the controller's effort limit. motion_controller
-       authorises, tool_manager decides, the driver sends: the real arm's path;
+     - ~~the fitted tool in Gazebo~~ done: loaded with the arm, its joints
+       driven by effort through a PID (the servo), tool_manager sending the
+       positions at the sheet's speed and drawing where Gazebo has them;
      - changing tools there: the arm is removed and spawned again with the new
        tool, at a fixed tool-change posture, and the world is kept. The change
        is manual (or a station), so the arm never holds a part during it;

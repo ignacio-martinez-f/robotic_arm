@@ -22,7 +22,23 @@ That one file is used twice, and the two uses want different things:
   its own, and tool_manager publishes the transforms of every joint from the
   outputs' values (transforms). The arm's own robot_state_publisher, the
   simulator's model and the real arm's are never touched: the tool is drawn
-  beside the arm, not inside it, and Gazebo's physics never has it.
+  beside the arm, not inside it.
+
+  THE SIMULATOR (Gazebo) needs the tool in its physics, its moving joints
+  driven through ros2_control. sim_fragment() is the tool with every moving
+  joint free -- a mimic too, since Gazebo does not follow mimics: the driver
+  commands each joint itself -- sim_control() its joints for the
+  GazeboSimSystem, and sim_controllers() the controllers that drive and
+  report them: tool_controller and tool_state_broadcaster (their positions,
+  on its own topic, so /joint_states stays the arm's).
+
+  tool_controller drives an EFFORT through a PID (a JointTrajectoryController
+  with gains), not a position: gz_ros2_control turns a position command into
+  a velocity one, which left these small prismatic joints where they were.
+  And an effort is what a servo is: it pushes towards where it is sent, as
+  hard as it can and no harder, so a jaw closing on a part stops on it and
+  squeezes it with a bounded force instead of going through it. SIM_GAINS
+  are that servo; the effort limit of the joint in the URDF is its strength.
 
 Meshes are written as absolute file:// paths: the model is read from the tool
 library, not from a ROS package, and both move_group and RViz run on this
@@ -45,6 +61,9 @@ from barc_utils.rotations import matrix_to_quat, matrix_to_rpy, rpy_to_matrix
 # The joint that bolts the tool's root to the flange, in both models. A tool
 # URDF may not use the name.
 MOUNT_JOINT = "barc_tool_mount"
+# The PID of each joint's effort in Gazebo, the simulated servo: per metre
+# (or radian) of error, and per metre a second.
+SIM_GAINS = {"p": 2000.0, "i": 0.0, "d": 10.0}
 JOINT_TYPES = ("fixed", "prismatic", "revolute", "continuous")
 MOVING = ("prismatic", "revolute", "continuous")
 
@@ -115,12 +134,15 @@ class Joint:
             raise ModelError(f"joint '{self.name}' has an axis of length zero")
         lim = el.find("limit")
         self.lower = self.upper = 0.0
+        self.effort = self.velocity = 0.0
         if self.type in ("prismatic", "revolute"):
             if lim is None:
                 raise ModelError(f"joint '{self.name}' needs a <limit>")
             try:
                 self.lower = float(lim.get("lower", "0"))
                 self.upper = float(lim.get("upper", "0"))
+                self.effort = float(lim.get("effort", "0"))
+                self.velocity = float(lim.get("velocity", "0"))
             except ValueError:
                 raise ModelError(f"joint '{self.name}': its limits are not numbers") from None
             if self.lower > self.upper:
@@ -326,7 +348,56 @@ class ToolModel:
             parts.append(self._joint_xml(j))
         return _robot(self.name, parts)
 
-    def _joint_xml(self, j):
+    # -- the simulator ---------------------------------------------------
+    def sim_joints(self):
+        """Every joint that moves, mimics included: what tool_controller commands."""
+        return [j.name for j in self.order if j.type in MOVING]
+
+    def sim_fragment(self, parent_link, xyz=(0, 0, 0), rpy=(0, 0, 0)):
+        """The tool for Gazebo: links, the mount, and every moving joint free."""
+        parts = [ET.tostring(m, encoding="unicode").strip() for m in self.materials]
+        parts += self._links_xml()
+        parts.append(self._mount_xml(parent_link, xyz, rpy))
+        for j in self.order:
+            parts.append(self._joint_xml(j, sim=True))
+        return _robot(self.name, parts)
+
+    def sim_control(self):
+        """The tool's joints for the ros2_control system: an effort command each."""
+        parts = []
+        for j in self.order:
+            if j.type not in MOVING:
+                continue
+            parts.append(f'<joint name="{j.name}"><command_interface name="effort"/>'
+                         f'<state_interface name="position"/>'
+                         f'<state_interface name="velocity"/></joint>')
+        return _robot(self.name, parts)
+
+    def sim_controllers(self):
+        """The controllers' parameters file, for gz_ros2_control."""
+        names = self.sim_joints()
+        joints = ", ".join(names)
+        # Floats written as floats: the controller refuses a gain read as an integer.
+        gains = "".join(f"      {n}: {{p: {float(SIM_GAINS['p'])!r}, i: {float(SIM_GAINS['i'])!r}, "
+                        f"d: {float(SIM_GAINS['d'])!r}}}\n" for n in names)
+        return (f"# The tool's controllers in Gazebo, written by tool_manager for "
+                f"'{self.name}'.\n"
+                "controller_manager:\n  ros__parameters:\n"
+                "    tool_controller:\n"
+                "      type: joint_trajectory_controller/JointTrajectoryController\n"
+                "    tool_state_broadcaster:\n"
+                "      type: joint_state_broadcaster/JointStateBroadcaster\n"
+                f"tool_controller:\n  ros__parameters:\n    joints: [{joints}]\n"
+                "    command_interfaces: [effort]\n"
+                "    state_interfaces: [position, velocity]\n"
+                "    allow_partial_joints_goal: false\n"
+                "    open_loop_control: false\n"
+                "    gains:\n" + gains +
+                f"tool_state_broadcaster:\n  ros__parameters:\n    joints: [{joints}]\n"
+                "    interfaces: [position, velocity]\n"
+                "    use_local_topics: true\n")
+
+    def _joint_xml(self, j, sim=False):
         el = ET.Element("joint", name=j.name, type=j.type)
         ET.SubElement(el, "parent", link=j.parent)
         ET.SubElement(el, "child", link=j.child)
@@ -334,9 +405,12 @@ class ToolModel:
         if j.type in MOVING:
             ET.SubElement(el, "axis", xyz=_fmt(j.axis))
         if j.type in ("prismatic", "revolute"):
+            # The view needs no effort or speed; the simulator's physics does:
+            # the effort is how hard the joint can push (a jaw on a part).
             ET.SubElement(el, "limit", lower=f"{j.lower:.6g}", upper=f"{j.upper:.6g}",
-                          effort="0", velocity="0")
-        if j.mimic is not None:
+                          effort=f"{j.effort:.6g}" if sim else "0",
+                          velocity=f"{j.velocity:.6g}" if sim else "0")
+        if not sim and j.mimic is not None:
             ET.SubElement(el, "mimic", joint=j.mimic[0], multiplier=f"{j.mimic[1]:.6g}",
                           offset=f"{j.mimic[2]:.6g}")
         return ET.tostring(el, encoding="unicode")
