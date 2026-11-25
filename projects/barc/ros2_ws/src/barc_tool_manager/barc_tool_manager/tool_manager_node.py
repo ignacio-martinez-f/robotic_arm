@@ -347,6 +347,11 @@ class ToolManager(Node):
                     shutil.copy(os.path.join(self._examples, f),
                                 os.path.join(self._lib_dir, f))
                     copied += 1
+                elif os.path.isdir(os.path.join(self._examples, f)):
+                    # A sheet's 3D model: the folder beside it that its
+                    # `model` names (ar4_gripper/: the URDF and its meshes).
+                    shutil.copytree(os.path.join(self._examples, f),
+                                    os.path.join(self._lib_dir, f))
         if not copied:
             self._write("ar4_gripper", schema.dump(schema.migrate_legacy(FALLBACK_LEGACY)))
         self.get_logger().info(f"wrote a starter tool library in {self._lib_dir}")

@@ -47,3 +47,23 @@ Notes     : Ported from Arduino to the Raspberry Pi Pico SDK (Arduino SPI /
             digitalWrite / delay replaced by Pico SDK equivalents); protocol
             logic and bit timing unchanged.
 --------------------------------------------------------------------------------
+
+Component : AR4 Robot Servo Gripper (adapted to BARC)
+Path      : projects/barc/config/tools/ar4_gripper/ (3D model: URDF and STL
+            meshes) and the sheet projects/barc/config/tools/ar4_gripper.yaml
+Source    : "AR4 Robot Servo Gripper" by chris-annin (Chris Annin, Annin
+            Robotics), Thingiverse thing 5461202
+            https://www.thingiverse.com/thing:5461202
+License   : Creative Commons Attribution (CC BY), as published on Thingiverse.
+            The adaptation is distributed under the same terms.
+            Attribution: original design by chris-annin; adaptation by
+            Ignacio Martínez & Sebastián Weith.
+Changes   : base bolted straight to BARC's M6 flange (4 x M3 on a 15 mm
+            radius); pinion on the servo and a rack in jaw 1 instead of the
+            lever and pin; idler gear redrawn with a +0.45 profile shift
+            (contact ratio above 1); teeth widened to 10.5 mm; clearances for
+            printing; travel limited to 0-29 mm; "BARC" instead of "AR4" on
+            the carriage; DS3218MG servo. The servo is represented by a box
+            of its size: its maker's 3D model is not redistributed. Details in
+            projects/barc/config/tools/ar4_gripper/README.md.
+--------------------------------------------------------------------------------

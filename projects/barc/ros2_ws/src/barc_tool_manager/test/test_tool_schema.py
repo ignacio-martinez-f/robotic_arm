@@ -263,3 +263,14 @@ def test_the_action_template_with_an_argument(ports):
                                              + schema.TEMPLATES["output_servo"])
             .replace("actions:\n", "actions:\n" + schema.TEMPLATES["action_arg"]))
     assert errors_of(text, ports) == []
+
+
+def test_the_shipped_gripper_model():
+    """The example ar4_gripper's model loads, and its jaw joint is the one its sheet drives."""
+    from barc_utils.tool_model import ToolModel
+    with open(os.path.join(EXAMPLES, "ar4_gripper.yaml"), encoding="utf-8") as fh:
+        sheet = yaml.safe_load(fh)
+    model = ToolModel(os.path.join(EXAMPLES, sheet["model"]["urdf"]))
+    assert model.root == "ar4_gripper_base"
+    assert model.movable() == [sheet["outputs"]["jaw"]["joint"]["name"]]
+    assert os.path.isfile(os.path.join(EXAMPLES, "ar4_gripper", "README.md"))

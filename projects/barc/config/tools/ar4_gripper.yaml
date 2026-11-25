@@ -4,8 +4,9 @@
 # mirrors jaw 2. Nothing tells whether a part is held: this example is blind,
 # so it declares an output and no inputs. The calibration is a placeholder
 # until the gripper is built and measured (servo_rango gives the pulses; time
-# a full stroke for `speed`). Its 3D model is not in the repo (CC BY files):
-# add a `model` block pointing at its URDF in your library.
+# a full stroke for `speed`). Its 3D model is the folder ar4_gripper/ beside
+# this sheet: credits to the original design and what was changed from it are
+# in ar4_gripper/README.md.
 
 info:
   description: Pinza AR4 adaptada, servo DS3218MG, piñón-cremallera
@@ -17,6 +18,9 @@ mount:
   mass_kg: 0.148
   com_mm: [23.4, -0.6, -0.3]
 
+model:
+  urdf: ar4_gripper/ar4_gripper.urdf  # root on the flange face, +x out; jaws open along y
+
 outputs:
   jaw:
     port: output1
@@ -27,6 +31,7 @@ outputs:
     range: [0, 29]                  # mechanical stroke: 14.5 mm per jaw
     speed: 70
     on_estop: hold
+    joint: {name: ar4_gripper_jaw_1_joint, per_unit: 0.0005}   # each jaw moves half the opening, in m
     if:
       0: cerrada
       29: abierta del todo
