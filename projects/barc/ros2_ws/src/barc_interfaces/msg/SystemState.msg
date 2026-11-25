@@ -320,7 +320,7 @@ uint8 active_work_space       # 0 = WPos0, 1..WORK_SPACES = WPos N, then MPos
 
 # WPOS0, THE TCP ORIGIN, THE DEFAULT SPACE: its zero is where the fitted
 # tool's TCP is with every joint at zero, with base_link's axes. (HOME bends
-# the wrist 10 degrees down, so at HOME it reads a few mm, not 0.)
+# the wrist with the tool level, so at HOME it reads a few mm, not 0.)
 # It follows the tool: fitting another moves it by the change of TCP. With no
 # tool it is the machine zero. Never marked by hand.
 

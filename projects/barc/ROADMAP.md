@@ -20,7 +20,7 @@ Independent of the Tool menu and of each other, so they can go in parallel
   `arm_world_cubo.sdf`'s, nested models, objects spawned while running, which
   no file holds) and make it put back whatever is loose.
 - ~~**Home with the wrist bent.**~~ Done on branch `coord-frames`
-  (2026-11-25): `home_position` and the SRDF `home` have joint_5 at -10°, the
+  (2026-11-25): `home_position` and the SRDF `home` have joint_3 at -10° and joint_5 at +10° (tool level), the
   origins stay at the joint zeros. Was: the zero posture has joint_5 straight, a
   wrist singularity (joint_4 and joint_6 on one axis): the IK of a pose
   solved from it can come out with the wrist turned half a turn. Change the
