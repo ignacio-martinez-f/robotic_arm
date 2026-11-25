@@ -33,6 +33,7 @@ WHAT IT OWNS
   * the estop latch and the alarm
   * the reference frame jog and cartesian goals are expressed in
   * the work spaces and their zeros, and the machine origin
+  * where the arm is in each system: BPos, MPos and WPos (/arm_position)
 
 WHAT IT READS
   * /execution_state (ExecutionState) from motion_controller: what the arm is
@@ -46,7 +47,8 @@ WHAT IT READS
     outrank everything else. A new `session` empties the tf buffer.
   * /active_alarms (ActiveAlarms, latched) from system_watchdog, for one thing
     only: to withdraw a standing NOTICE whose cause has left the list.
-  * tf, base frame to tcp_frame, when a work zero is set
+  * tf, base frame to tcp_frame and to flange_frame: for a work zero and for
+    /arm_position
 
 WHAT IT SERVES
   ~/set_mode, ~/set_reference_frame, ~/set_work_space, ~/estop, ~/rearm,
@@ -54,6 +56,12 @@ WHAT IT SERVES
 
 WHAT IT PUBLISHES
   * /system_state (SystemState, latched), on every change and at publish_rate
+  * /arm_position (ArmPosition) at position_rate: the TCP from base_link
+    (BPos), the flange from the machine zero (MPos) and the TCP from the active
+    zero (WPos). Computed here, once, so no interface does sums of its own.
+  * /tf_static: the machine zero (machine_frame) and every marked work zero
+    (work_1 .. work_N) as frames hanging from the base frame. Goals, the jog
+    and routines are resolved through them in TF.
   * /ui/event_log (EventLog), one line per transition and per decision
   * /node_heartbeat
 
@@ -89,7 +97,14 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.time import Time
 
+import numpy as np
+
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+
 from tf2_ros import Buffer, TransformListener, TransformException
+
+from geometry_msgs.msg import Pose, TransformStamped
+from tf2_msgs.msg import TFMessage
 
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
@@ -97,9 +112,9 @@ from std_srvs.srv import Trigger
 from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
-from barc_utils.rotations import rpy_to_matrix
-from barc_interfaces.msg import (ActiveAlarms, ExecutionState, SystemState, EventLog,
-                                LinkState, ToolState)
+from barc_utils.rotations import matrix_to_quat, quat_to_matrix, rpy_to_matrix
+from barc_interfaces.msg import (ActiveAlarms, ArmPosition, ExecutionState, SystemState,
+                                EventLog, LinkState, ToolState)
 from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
                                 SetWorkSpace, SetZero)
 
@@ -304,6 +319,16 @@ class ModeManager(Node):
         # The tip a work zero is measured to: the fitted tool's working point,
         # which tool_manager hangs off the flange in TF.
         self.declare_parameter("tcp_frame", "tcp")
+        # The flange (FCP), where the tool bolts on: what MPos measures.
+        self.declare_parameter("flange_frame", "end_efector")
+        # The TF names the spaces are published under: the machine zero, and
+        # the relative ones as <prefix>1 .. <prefix>N. Routines name them in a
+        # point's work_frame.
+        self.declare_parameter("machine_frame", "machine_zero")
+        self.declare_parameter("work_frame_prefix", "work_")
+        # How often /arm_position goes out. The screen reads it; ten a second
+        # is smooth to the eye and costs two TF lookups each.
+        self.declare_parameter("position_rate", 10.0)
         # How long ARRIVED holds before IDLE. Under a second it cannot be read;
         # much longer and it gets in the way of an operator who already saw the
         # arm arrive and wants to carry on.
@@ -318,9 +343,13 @@ class ModeManager(Node):
         # before it is an alarm. move_group comes back in under ten seconds;
         # a minute is a relaunch that is not going to happen by itself.
         self.declare_parameter("tool_change_timeout", 60.0)
-        # THE MACHINE ORIGIN: where the tip lands with every joint at zero. A
-        # property of the machine, like `home_position` in input_router, which
-        # is why it is a parameter and not something computed on the fly.
+        # THE MACHINE ORIGIN: where the FLANGE (FCP, end_efector) is with every
+        # joint at zero. The flange and not the TCP: it is the same place with
+        # any tool fitted, or none, so MPos reads 0 0 0 at home whatever is on
+        # the arm, and a number in the machine system means the same place
+        # after a tool change. A property of the machine, like `home_position`
+        # in input_router, which is why it is a parameter and not something
+        # computed on the fly.
         #
         # It is not the origin of base_link. base_link sits on the waist axis,
         # INSIDE the machine, and the arm cannot go there; the machine origin
@@ -328,8 +357,8 @@ class ModeManager(Node):
         # as reference, as on a milling machine.
         #
         # IF `home_position` OR THE URDF CHANGES, MEASURE IT AGAIN. The value
-        # comes from forward kinematics with the six joints at zero:
-        #     ros2 service call /compute_fk moveit_msgs/srv/GetPositionFK ...
+        # is the flange from forward kinematics with the six joints at zero:
+        #     ros2 run tf2_ros tf2_echo base_link end_efector
         self.declare_parameter("machine_origin", [0.3441, 0.0, 0.426156])
 
         g = self.get_parameter
@@ -340,6 +369,10 @@ class ModeManager(Node):
         self._frame = self._default_frame
         self._frames = list(g("available_frames").value)
         self._tcp_frame = g("tcp_frame").value
+        self._flange_frame = g("flange_frame").value
+        self._machine_frame = g("machine_frame").value
+        self._work_prefix = g("work_frame_prefix").value
+        self._position_rate = float(g("position_rate").value)
         self._arrival_hold = g("arrival_hold").value
         self._unreachable_hold = g("unreachable_hold").value
         self._tool_change_timeout = float(g("tool_change_timeout").value)
@@ -353,6 +386,15 @@ class ModeManager(Node):
         # Index 0 of these lists is relative space 1. The absolute space does
         # not fit here because it is never zeroed: it is the machine origin.
         self._work_zeros = [[0.0, 0.0, 0.0] for _ in range(SystemState.WORK_SPACES)]
+        # The axes of each zero, quaternion x y z w in the base frame:
+        # base_link's own unless it was marked with the TCP's orientation.
+        self._work_quats = [[0.0, 0.0, 0.0, 1.0] for _ in range(SystemState.WORK_SPACES)]
+        # What each zero was marked WITH: the flange pose (MPos) and the TCP
+        # offset of the tool on the arm. The zero itself is a place on the
+        # part and does not follow the tool; this is the record that lets a
+        # zero be checked, or worked out again, if the tool's TCP is
+        # recalibrated afterwards. Shown in the log when the zero is set.
+        self._work_marked_with = [None] * SystemState.WORK_SPACES
         self._work_zero_set = [False] * SystemState.WORK_SPACES
         self._active_space = SystemState.WORK_SPACE_ABSOLUTE
 
@@ -377,6 +419,21 @@ class ModeManager(Node):
         # planner uses, so the two cannot disagree.
         self._tf = Buffer()
         self._tf_listener = TransformListener(self._tf, self)
+        # The spaces as TF frames. Static: they change only when a zero is
+        # marked or cleared, and a late listener gets them from the latch.
+        # Every publication carries ALL of them, because the latch keeps only
+        # the last message.
+        #
+        # A PUBLISHER OF ITS OWN, NOT tf2_ros's StaticTransformBroadcaster:
+        # rclpy's (Jazzy) appends a child frame the first time and ignores it
+        # afterwards, so a zero marked again would keep its first place in TF
+        # -- measured: work_2 marked twice, goals went to the first one. The
+        # QoS is the one tf2 listens to /tf_static with.
+        self._frames_pub = self.create_publisher(
+            TFMessage, "/tf_static",
+            QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       reliability=ReliabilityPolicy.RELIABLE))
 
         # ------------------------------------------------------------------
         # Authority state
@@ -483,6 +540,10 @@ class ModeManager(Node):
         # what lets a watchdog notice that this node died: a latched topic alone
         # would keep serving a stale state forever.
         self.create_timer(1.0 / self._rate, self._publish_state)
+
+        self._position_pub = self.create_publisher(ArmPosition, "/arm_position", 10)
+        self.create_timer(1.0 / self._position_rate, self._publish_position)
+        self._publish_frames()
 
         # No callback group: this node runs on a single-threaded executor.
         self._hb = Heartbeat(self)
@@ -1245,31 +1306,64 @@ class ModeManager(Node):
     # The work zero
     # ------------------------------------------------------------------
     def _srv_set_zero(self, req, res):
-        """Set the origin of the active work space here.
+        """Set the zero of a work space: where the TCP is, or from numbers.
 
-        Read from TF and not from a number the caller sends: the zero comes
-        from the same transform chain the planner uses, and cannot be set
-        where the arm was not.
+        WHERE THE TCP IS, the usual way: read from TF, the same transform
+        chain the planner uses, so it lands where the tool really was. Axis by
+        axis or whole, and with the TCP's orientation or base_link's axes.
 
-        It sets the ACTIVE space, the one chosen beforehand. With the absolute
-        one active it is refused: the machine origin is where it is, and doing
-        nothing in silence would leave the operator believing they set
-        something.
+        FROM NUMBERS (`from_pose`): a pose in the base frame, BPos. For
+        hand-written routines and the terminal, where a part's zero comes from
+        a drawing and the arm does not have to be taken there first.
+
+        `space` 0 is the ACTIVE space, the one chosen beforehand; 1..N names
+        one. The absolute space is refused: the machine origin is where it is,
+        and doing nothing in silence would leave the operator believing they
+        set something.
         """
-        if self._active_space == SystemState.WORK_SPACE_ABSOLUTE:
+        space = req.space or self._active_space
+        if space == SystemState.WORK_SPACE_ABSOLUTE:
             res.success = False
             res.message = ("the absolute space cannot be zeroed; choose a "
                            "relative space before setting the zero")
             return res
+        if space > SystemState.WORK_SPACES:
+            res.success = False
+            res.message = (f"there is no space {space}; the relative ones are "
+                           f"1 to {SystemState.WORK_SPACES}")
+            return res
+        i = space - 1
+
+        if req.from_pose:
+            p, q = req.pose.position, req.pose.orientation
+            rot = quat_to_matrix(q)
+            self._work_zeros[i] = [p.x, p.y, p.z]
+            self._work_quats[i] = list(matrix_to_quat(rot))
+            self._work_marked_with[i] = None
+            self._work_zero_set[i] = True
+            self._publish_state()
+            self._publish_frames()
+            text = (f"zero of space {space} given as {p.x * 1000:.1f}, "
+                    f"{p.y * 1000:.1f}, {p.z * 1000:.1f} mm in {self._base_frame()}")
+            self._log(EventLog.LEVEL_INFO, text)
+            res.success, res.message = True, f"zero set in space {space}"
+            return res
+
         try:
             tr = self._tf.lookup_transform(self._base_frame(), self._tcp_frame, Time())
         except TransformException as e:
             res.success = False
             res.message = f"could not read where the tip is: {e}"
             return res
+        flange = None
+        try:
+            fl = self._tf.lookup_transform(self._base_frame(), self._flange_frame, Time())
+            t = fl.transform.translation
+            flange = [t.x - self._machine_origin[0], t.y - self._machine_origin[1],
+                      t.z - self._machine_origin[2]]
+        except TransformException:
+            pass    # only the record: the zero does not need it
 
-        p = tr.transform.translation
-        i = self._active_space - 1
         # All three false means ALL THREE are asked for: a service where
         # asking for nothing did nothing would be a call that can be written
         # wrong without anybody noticing.
@@ -1277,26 +1371,54 @@ class ModeManager(Node):
         if not any(axes):
             axes = [True, True, True]
 
+        # THE AXES FIRST, because the axis-by-axis zeroing is measured along
+        # them: the TCP's if asked for, base_link's if not.
+        tp = tr.transform.translation
+        current = np.array([tp.x, tp.y, tp.z])
+        rot = quat_to_matrix(tr.transform.rotation) if req.orientation else np.eye(3)
+
         # Zeroing one axis on a space WITHOUT a zero would leave the other two
-        # at zero, which is not "unset" but "set at the base". They are filled
-        # with the current position: the zero is whole and lies where the arm
-        # was, which is the rule for every zero.
-        current = [p.x, p.y, p.z]
-        if not self._work_zero_set[i]:
-            self._work_zeros[i] = list(current)
-        for k in range(3):
-            if axes[k]:
-                self._work_zeros[i][k] = current[k]
+        # at the base, which is not "unset" but "set at the base". The zero
+        # starts whole where the TCP is, which is the rule for every zero.
+        origin = (np.array(self._work_zeros[i]) if self._work_zero_set[i]
+                  else current.copy())
+        # The TCP in the new axes, seen from the old origin: the components
+        # asked for are moved onto the TCP, the others stay where they were.
+        d = rot.T @ (current - origin)
+        moved = np.array([d[k] if axes[k] else 0.0 for k in range(3)])
+        origin = origin + rot @ moved
+
+        self._work_zeros[i] = [float(v) for v in origin]
+        self._work_quats[i] = [float(v) for v in matrix_to_quat(rot)]
+        tcp = (list(self._tool_tcp[:3]) if self._tool_tcp else None)
+        self._work_marked_with[i] = {"flange": flange, "tool": self._tool_name,
+                                     "tcp": tcp}
         self._work_zero_set[i] = True
         self._publish_state()
+        self._publish_frames()
 
         which = "".join(n for n, on in zip("xyz", axes) if on)
         o = self._work_zeros[i]
+        along = "the TCP" if req.orientation else self._base_frame()
         self._log(EventLog.LEVEL_INFO,
-                  f"zero {which} of space {self._active_space} at "
-                  f"{o[0] * 1000:.1f}, {o[1] * 1000:.1f}, {o[2] * 1000:.1f} mm")
+                  f"zero {which} of space {space} at "
+                  f"{o[0] * 1000:.1f}, {o[1] * 1000:.1f}, {o[2] * 1000:.1f} mm, "
+                  f"along {along}")
+        # WHAT IT WAS MARKED WITH, a line of its own: the record that lets the
+        # zero be checked if the tool's TCP is recalibrated afterwards.
+        if flange is not None:
+            mpos = (f"{flange[0] * 1000:.1f}, {flange[1] * 1000:.1f}, "
+                    f"{flange[2] * 1000:.1f}")
+            if self._tool_name and tcp is not None:
+                self._log(EventLog.LEVEL_INFO,
+                          f"marked with the flange at MPos {mpos} mm and the tool "
+                          f"{self._tool_name} (TCP {tcp[0] * 1000:.1f}, "
+                          f"{tcp[1] * 1000:.1f}, {tcp[2] * 1000:.1f} mm)")
+            else:
+                self._log(EventLog.LEVEL_INFO,
+                          f"marked with the flange at MPos {mpos} mm, with no tool")
         res.success = True
-        res.message = f"zero {which} set in space {self._active_space}"
+        res.message = f"zero {which} set in space {space}"
         return res
 
     def _srv_set_work_space(self, req, res):
@@ -1341,11 +1463,97 @@ class ModeManager(Node):
             res.success, res.message = True, "there was no zero to clear"
             return res
         self._work_zeros[i] = [0.0, 0.0, 0.0]
+        self._work_quats[i] = [0.0, 0.0, 0.0, 1.0]
+        self._work_marked_with[i] = None
         self._work_zero_set[i] = False
         self._publish_state()
+        # Its frame stops being published. A listener that already had it
+        # keeps the last one -- static frames are never forgotten -- which is
+        # why whoever resolves work_N checks work_space_set first.
+        self._publish_frames()
         self._log(EventLog.LEVEL_INFO, "work zero cleared")
         res.success, res.message = True, "work zero cleared"
         return res
+
+    def _space_frame(self, space):
+        """The TF name of a work space: the machine zero, or work_N."""
+        if space == SystemState.WORK_SPACE_ABSOLUTE:
+            return self._machine_frame
+        return f"{self._work_prefix}{space}"
+
+    def _space_zero(self, space):
+        """Origin, axes (quaternion x y z w) and whether a space has a zero.
+
+        The absolute space ALWAYS has one: the machine origin, with base_link's
+        axes, where it is whoever looks at it.
+        """
+        if space == SystemState.WORK_SPACE_ABSOLUTE:
+            return list(self._machine_origin), [0.0, 0.0, 0.0, 1.0], True
+        i = space - 1
+        return self._work_zeros[i], self._work_quats[i], self._work_zero_set[i]
+
+    def _publish_frames(self):
+        """The machine zero and every marked work zero, on /tf_static.
+
+        All in one message: the latch keeps only the last one, and a listener
+        that arrives later must find every frame in it.
+        """
+        now = self.get_clock().now().to_msg()
+        out = []
+        for space in range(SystemState.WORK_SPACES + 1):
+            origin, quat, is_set = self._space_zero(space)
+            if not is_set:
+                continue
+            t = TransformStamped()
+            t.header.stamp = now
+            t.header.frame_id = self._base_frame()
+            t.child_frame_id = self._space_frame(space)
+            (t.transform.translation.x, t.transform.translation.y,
+             t.transform.translation.z) = [float(v) for v in origin]
+            (t.transform.rotation.x, t.transform.rotation.y,
+             t.transform.rotation.z, t.transform.rotation.w) = [float(v) for v in quat]
+            out.append(t)
+        self._frames_pub.publish(TFMessage(transforms=out))
+
+    def _publish_position(self):
+        """/arm_position: the TCP and the flange, in the three systems.
+
+        BPos is the TCP as TF has it. MPos is the flange from the machine
+        origin, so it does not depend on the tool. WPos is the TCP from the
+        active zero and along its axes, exactly as a goal written in the
+        active space is read: what the screen shows is what can be typed.
+        """
+        msg = ArmPosition()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = self._base_frame()
+        msg.active_work_space = self._active_space
+        msg.work_frame = self._space_frame(self._active_space)
+        msg.tool = self._tool_name or ""
+        try:
+            tcp = self._tf.lookup_transform(self._base_frame(), self._tcp_frame, Time())
+            fl = self._tf.lookup_transform(self._base_frame(), self._flange_frame, Time())
+        except TransformException:
+            msg.valid = False
+            self._position_pub.publish(msg)
+            return
+        msg.valid = True
+
+        tp, tq = tcp.transform.translation, tcp.transform.rotation
+        msg.bpos = _pose([tp.x, tp.y, tp.z], [tq.x, tq.y, tq.z, tq.w])
+
+        fp, fq = fl.transform.translation, fl.transform.rotation
+        mo = self._machine_origin
+        msg.mpos = _pose([fp.x - mo[0], fp.y - mo[1], fp.z - mo[2]],
+                         [fq.x, fq.y, fq.z, fq.w])
+
+        origin, quat, is_set = self._space_zero(self._active_space)
+        msg.wpos_valid = is_set
+        if is_set:
+            r = quat_to_matrix(_Quat(*quat))
+            p = r.T @ (np.array([tp.x, tp.y, tp.z]) - np.array(origin))
+            q = matrix_to_quat(r.T @ quat_to_matrix(tq))
+            msg.wpos = _pose(p, q)
+        self._position_pub.publish(msg)
 
     def _base_frame(self):
         """What absolute coordinates are measured from: `default_frame`.
@@ -1432,14 +1640,11 @@ class ModeManager(Node):
         # it is the machine origin, which is exactly what there is to subtract.
         active = self._active_space
         msg.machine_origin = [float(v) for v in self._machine_origin]
-        if active == SystemState.WORK_SPACE_ABSOLUTE:
-            # The absolute space ALWAYS has an origin: the machine origin,
-            # where it is whoever looks at it.
-            msg.work_origin = [float(v) for v in self._machine_origin]
-            msg.work_origin_set = True
-        else:
-            msg.work_origin = [float(v) for v in self._work_zeros[active - 1]]
-            msg.work_origin_set = self._work_zero_set[active - 1]
+        origin, quat, is_set = self._space_zero(active)
+        msg.work_origin = [float(v) for v in origin]
+        msg.work_orientation = [float(v) for v in quat]
+        msg.work_origin_set = is_set
+        msg.work_frame = self._space_frame(active)
         msg.active_work_space = active
         msg.work_space_set = list(self._work_zero_set)
         if mode in (SystemState.MODE_NO_PORT, SystemState.MODE_DISCONNECTED):
@@ -1488,6 +1693,21 @@ class ModeManager(Node):
         if self._estop_latched():
             text += "; stop latched, rearm on reconnecting"
         return text
+
+
+class _Quat:
+    """A quaternion with x y z w fields, for quat_to_matrix."""
+
+    def __init__(self, x, y, z, w):
+        self.x, self.y, self.z, self.w = x, y, z, w
+
+
+def _pose(p, q):
+    out = Pose()
+    out.position.x, out.position.y, out.position.z = (float(v) for v in p)
+    (out.orientation.x, out.orientation.y, out.orientation.z,
+     out.orientation.w) = (float(v) for v in q)
+    return out
 
 
 def main(args=None):

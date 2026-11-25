@@ -379,6 +379,8 @@ private:
   QPushButton * b_zero_ {nullptr};
   /// X=0, Y=0, Z=0. The text is not translated -- it is notation, not language.
   QPushButton * b_zero_axis_[3] {nullptr, nullptr, nullptr};
+  /// Whether SET ZERO also takes the TCP's orientation as the zero's axes.
+  QCheckBox * zero_rot_ {nullptr};
   QPushButton * estop_ {nullptr};
   bool estop_latched_ {false};
   LogPanel * log_ {nullptr};

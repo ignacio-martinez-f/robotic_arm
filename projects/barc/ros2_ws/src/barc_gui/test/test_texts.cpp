@@ -28,7 +28,8 @@ TEST(Texts, the_table_is_complete)
 TEST(Texts, key_count_is_exact)
 {
   // The exact count of keys. If it drops, a key was lost; if it rises, one
-  // was added on purpose and the number is updated with it.
+  // was added on purpose and the number is updated with it. +7 for the
+  // position panel: what MPos, WPos and BPos measure, and the TCP-axes box.
   //
   // 316 keys: the window's own and its Extras menu (the Gazebo window and
   // the pad), the link panel (the NO_PORT and DISCONNECTED
@@ -38,7 +39,7 @@ TEST(Texts, key_count_is_exact)
   // reason for every button it can leave disabled, and the window's own
   // commands (/status, /pad), and the File and Help menus. The window has
   // no jog stick, so its keys are not in the table.
-  EXPECT_EQ(barc_gui::table().size(), 536u);
+  EXPECT_EQ(barc_gui::table().size(), 543u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

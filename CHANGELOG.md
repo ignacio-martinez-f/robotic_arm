@@ -97,6 +97,22 @@ and `setup.py` carry the same number.
 - The door: `tool_set`, `tool_save`, `tool_delete`, `tool_save_action`; the
   tool is not worked while a route runs nor changed while the arm moves.
 
+- **Coordinate systems, TCP and flange** (branch `coord-frames`).
+  - **MPos is the flange (FCP)** from the machine zero, the flange at HOME:
+    0, 0, 0 at HOME with any tool. **WPos** and **BPos** are the TCP, from the
+    active zero and from `base_link`. With no tool the TCP is the flange.
+  - **mode_manager computes the three** and publishes them on
+    `/arm_position`; the GUI only shows them. The position panel says what
+    each line measures; the corner and the Motion tab show WPos.
+  - **Each work space is a TF frame** (`machine_zero`, `work_1`..`work_3`):
+    goals, the jog in the work space and routine points with `work_frame:`
+    are resolved through it by motion_controller.
+  - **A zero may take the TCP's orientation** ("TCP axes" box next to SET
+    ZERO, `set_zero rot`): WPos, goals and the jog then follow the part.
+  - **A zero from numbers**: `set_zero at:x,y,z;rpy:r,p,y;space:N`, in BPos;
+    and a routine may declare its own zeros (`work_zeros:`), set when it
+    starts, like a G10.
+
 ### To come, for 1.0
 - The tool in the simulator, and a pick-and-place example; tools with a
   node of their own. See projects/barc/ROADMAP.md.
@@ -106,6 +122,9 @@ and `setup.py` carry the same number.
   package's old name and never came back.
 - A routine refused before its first move said nothing: the reason is now in
   the log.
+- A `move` with the tool frame chosen added the work origin to a
+  TCP-relative goal, and the fields a goal left out were filled from
+  base_link whatever frame it was written in.
 
 ## [0.3.3] — 2026-10-18
 

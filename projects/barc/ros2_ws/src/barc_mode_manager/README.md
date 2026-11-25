@@ -282,7 +282,7 @@ authorised again 2.5 s after it comes back.
 | `~/raise_alarm` | `barc_interfaces/RaiseAlarm` | Report a detected fault. |
 | `~/clear_alarm` | `std_srvs/Trigger` | Leave the alarm state. |
 | `~/set_work_space` | `barc_interfaces/SetWorkSpace` | Choose which work space is in force. Choosing is not marking. |
-| `~/set_zero` | `barc_interfaces/SetZero` | Mark the active space's zero **where the tip is now**, whole or per axis. |
+| `~/set_zero` | `barc_interfaces/SetZero` | Mark a space's zero **where the TCP is now**, whole or per axis, with base_link's axes or the TCP's; or from a pose in `base_link` (`from_pose`). |
 | `~/clear_zero` | `std_srvs/Trigger` | Unmark the active space's zero. |
 
 ## Parameters
@@ -295,6 +295,10 @@ authorised again 2.5 s after it comes back.
 | `default_frame` | `base_link` | Also what "absolute" means: `_base_frame()` reads this rather than hard-coding a name. |
 | `available_frames` | `[base_link, tcp]` | What `set_reference_frame` accepts. |
 | `tcp_frame` | `tcp` | The tip, for `set_zero`: the fitted tool's working point, which `tool_manager` publishes off the flange. |
+| `flange_frame` | `end_efector` | The flange (FCP), what MPos measures. |
+| `machine_frame` | `machine_zero` | TF name of the machine zero (the absolute space). |
+| `work_frame_prefix` | `work_` | TF names of the relative spaces: `work_1` .. `work_3`. |
+| `position_rate` | 10.0 | Hz of `/arm_position`. |
 | `arrival_hold` | 1.5 | s the ARRIVED sign stays up. |
 | `unreachable_hold` | 1.5 | s the UNREACHABLE sign stays up. |
 | `tool_change_timeout` | 60.0 | s. A TOOL_CHANGE that lasts longer raises `ALARM_OTHER` at BLOCK: the planner is not coming back with the new tool. |
@@ -314,8 +318,41 @@ cannot take a constant. They move together or not at all.
 
 | | what it is | can it be marked |
 |---|---|---|
-| space 0, absolute | the **machine zero**, `machine_origin` | no — it is where it is |
-| spaces 1..3 | marked with `set_zero`, from TF | yes, and re-marking redefines it |
+| space 0, absolute | the **machine zero**, `machine_origin`, TF `machine_zero` | no — it is where it is |
+| spaces 1..3 | marked with `set_zero`, TF `work_1` .. `work_3` | yes, and re-marking redefines it |
+
+## Three systems, computed here (`/arm_position`)
+
+| | point measured | from | at HOME with the AR4 gripper |
+|---|---|---|---|
+| **BPos** | the TCP | `base_link` | 400.3, 0, 426.2 |
+| **MPos** | the flange (FCP, `end_efector`) | the machine zero (flange at HOME) | 0, 0, 0 — with any tool |
+| **WPos** | the TCP | the active space's zero, along its axes | 56.2, 0, 0 in the absolute space |
+
+The TCP is the fitted tool's working point; with no tool it is the flange.
+They are computed **here**, once, and published at `position_rate`, so the GUI,
+a pendant or the terminal show the same numbers without sums of their own.
+
+**Each space is a TF frame**, published on `/tf_static` from the base frame:
+`machine_zero` always, `work_N` while marked. Goals, the jog in the work
+space and routine points written with `work_frame: work_N` are resolved by
+`motion_controller` through TF. The node publishes `/tf_static` with a
+publisher of its own: rclpy's `StaticTransformBroadcaster` (Jazzy) ignores a
+second transform for a child it already sent, so a re-marked zero would stay
+where it was first marked. A cleared zero stays in every TF buffer (static
+frames are never forgotten), which is why `motion_controller` uses `work_N`
+only while `work_space_set` says it is marked.
+
+**A zero is a frame, not only a point.** Marked with `orientation` (the GUI's
+"TCP axes" box, `set_zero rot`), it takes the TCP's orientation: WPos, goals
+and the jog then follow the part's axes. Without it the axes are
+`base_link`'s and the arm moves as always. Per-axis zeroing is measured along
+the axes chosen in the same call.
+
+**The zero stays on the part when the tool changes**: it is a place in
+`base_link`, and the new tool's TCP goes to the same place. What it was
+marked with — the flange's MPos and the tool's TCP — is written in the log
+line, for checking it or working it out again if the tool is recalibrated.
 
 **The machine zero is not the origin of `base_link`.** `base_link` sits on the
 waist axis, inside the machine, and is not a place the arm can go. The machine
@@ -333,11 +370,12 @@ somebody switched space to *look*. Selecting a space with no zero yet is fine �
 that is how you get to marking it — and `work_space_set` says which are empty so
 a screen can show it without selecting each one to find out.
 
-`set_zero` reads the tip **from TF**, never from numbers the caller sends: that
-puts the zero on the same transform chain the planner uses, and it cannot end up
-somewhere the arm has never been. It marks **the active space**, and with the
-absolute one selected it refuses rather than doing nothing quietly, which is how
-the operator learns a relative space has to be chosen first.
+`set_zero` reads the tip **from TF**: that puts the zero on the same transform
+chain the planner uses. The exception is `from_pose`, a pose in `base_link`
+(BPos) for a zero that comes from a drawing — the terminal's `set_zero at:` and
+a routine's `work_zeros:`. It marks **the active space** unless `space` names
+another, and the absolute one is refused rather than ignored, which is how the
+operator learns a relative space has to be chosen first.
 
 **Per axis, because that is how a part is clamped.** Touch a face, zero that one
 coordinate; another face, another axis. All three at once is still the normal

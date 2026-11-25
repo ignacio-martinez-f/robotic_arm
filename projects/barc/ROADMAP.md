@@ -8,10 +8,13 @@ What is planned, and what is to be studied before deciding. Done work goes to
 Independent of the Tool menu and of each other, so they can go in parallel
 (each on a branch of its own off `tool-model`):
 
-- **The origin of the coordinate systems, and TCP vs flange.** What the
-  position panel shows (MPos / WPos / BPos) and what jog and goals refer to
-  must say plainly whether it is the tool's TCP or the arm's flange, and where
-  the origin of each system is. To be specified with the user first.
+- ~~**The origin of the coordinate systems, and TCP vs flange.**~~ Done on
+  branch `coord-frames` (2026-11-25): MPos is the flange (FCP) from the
+  machine zero, WPos and BPos the TCP; mode_manager computes them
+  (`/arm_position`) and publishes the spaces as TF frames; zeros may carry
+  the TCP's orientation, be given as BPos numbers, or come with a routine
+  (`work_zeros:`). Open: whether the work frame's Z should be the tool's
+  approach axis (today the TCP's axes as they are: +x out of the tool).
 - **`reset_world` for any simulated world.** It reads the world file open;
   check it with every world (an `<include>`d prop such as
   `arm_world_cubo.sdf`'s, nested models, objects spawned while running, which

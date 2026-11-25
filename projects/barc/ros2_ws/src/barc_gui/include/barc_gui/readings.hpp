@@ -57,15 +57,32 @@ struct NodeReading
   bool heard {false};
 };
 
-/// Where the tip is, read from TF.
-struct TcpReading
+/// One pose as the screen shows it.
+struct PoseReading
 {
-  /// False while the TF buffer fills, and also false if nobody publishes TF.
-  /// Neither is a fault to report: the screen shows dashes and that is enough.
-  bool valid {false};
-  QString reference;
   double x {0.0}, y {0.0}, z {0.0};        // mm
   double rx {0.0}, ry {0.0}, rz {0.0};     // degrees
+};
+
+/// Where the arm is, in the three systems: mode_manager's /arm_position.
+/**
+ * Computed THERE, not here: the zeros are mode_manager's, and every interface
+ * has to show the same numbers. This window only converts units.
+ */
+struct TcpReading
+{
+  /// False while nothing has arrived, or nothing recent. Not a fault to
+  /// report: the screen shows dashes and that is enough.
+  bool valid {false};
+  /// The TF frame WPos is read in: machine_zero or work_N.
+  QString reference;
+  PoseReading bpos;     ///< the TCP, from base_link
+  PoseReading mpos;     ///< the flange (FCP), from the machine zero
+  PoseReading wpos;     ///< the TCP, from the active zero and along its axes
+  /// False when the active relative space has no zero.
+  bool wpos_valid {false};
+  /// The fitted tool; empty with none, and then the TCP is the flange.
+  QString tool;
 };
 
 using JointReadings = QVector<JointReading>;

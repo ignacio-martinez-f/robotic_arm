@@ -622,7 +622,10 @@ QWidget * Window::buildColumn()
   // Always set, never remove: pressing it again REDEFINES it, which is what is
   // really done. Going back to absolute is not an operation.
   connect(b_zero_, &QPushButton::clicked, this,
-    [this]() {bridge_->request(QStringLiteral("set_zero"));});
+    [this]() {
+      bridge_->request(QStringLiteral("set_zero"),
+      zero_rot_->isChecked() ? QStringLiteral("rot") : QString());
+    });
   buttons->addWidget(b_zero_);
   col->addLayout(buttons);
 
@@ -642,10 +645,19 @@ QWidget * Window::buildColumn()
     const QString axis = QString::fromLatin1(kZeroAxes[i]);
     auto * b = new QPushButton(axis.toUpper() + QStringLiteral("=0"));
     connect(b, &QPushButton::clicked, this,
-      [this, axis]() {bridge_->request(QStringLiteral("set_zero"), axis);});
+      [this, axis]() {
+        bridge_->request(QStringLiteral("set_zero"),
+        zero_rot_->isChecked() ? axis + QStringLiteral(";rot") : axis);
+      });
     b_zero_axis_[i] = b;
     zeros->addWidget(b);
   }
+  // THE AXES TOO, OR NOT. Off, the zero keeps base_link's axes and the arm
+  // moves as it always did; on, it takes the TCP's orientation, for a tilted
+  // face or one whose angle is not known. A choice and not a rule because
+  // turning the axes changes how every jog and goal moves the arm.
+  zero_rot_ = new QCheckBox();
+  zeros->addWidget(zero_rot_);
   col->addLayout(zeros);
 
   // Always visible, never disabled. An estop that can be switched off is not
@@ -678,11 +690,6 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
   routines_->refresh(last_state_);
   tool_->refresh(last_state_);
   teach_mini_->refresh(last_state_);
-  position_->setMachineZero(last_state_.machine_origin[0] * 1000.0,
-    last_state_.machine_origin[1] * 1000.0, last_state_.machine_origin[2] * 1000.0);
-  position_->setOrigin(last_state_.work_origin[0] * 1000.0,
-    last_state_.work_origin[1] * 1000.0, last_state_.work_origin[2] * 1000.0,
-    last_state_.work_origin_set);
   // The state carries the RAISED alarm, which may not be in /active_alarms.
   refreshAlarms();
 
@@ -821,8 +828,9 @@ void Window::refreshPosition()
   // Computed once and painted in both places. The panel and the corner have
   // to say the same; computing it twice is how they end up saying different
   // things.
+  // The corner shows WPos, the system the operator works in.
   const QString where = position_->present(tcp_);
-  if (!tcp_.valid) {
+  if (!tcp_.valid || !tcp_.wpos_valid) {
     corner_->setText(QStringLiteral("|  ") + where);
   } else {
     // The orientation follows the position: where the tip is says little
@@ -839,9 +847,9 @@ void Window::refreshPosition()
     const int dec = units().decimals();
     corner_->setText(QStringLiteral("|  %1  |  R %2  |  P %3  |  Y %4")
       .arg(line)
-      .arg(units().present(tcp_.rx), 7, 'f', dec)
-      .arg(units().present(tcp_.ry), 7, 'f', dec)
-      .arg(units().present(tcp_.rz), 7, 'f', dec));
+      .arg(units().present(tcp_.wpos.rx), 7, 'f', dec)
+      .arg(units().present(tcp_.wpos.ry), 7, 'f', dec)
+      .arg(units().present(tcp_.wpos.rz), 7, 'f', dec));
   }
   motion_->setTcp(tcp_);
 }
@@ -986,6 +994,8 @@ void Window::retranslate()
   for (auto * b : b_zero_axis_) {
     b->setToolTip(T("zero_axis_help"));
   }
+  zero_rot_->setText(T("zero_rot"));
+  zero_rot_->setToolTip(T("zero_rot_help"));
 
   static const QString kRed = QStringLiteral(
     "QPushButton { background: #a4161a; color: white; font-size: 14pt;"

@@ -53,7 +53,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         estop)          echo "estop|latch the emergency stop; with it latched, rearm (refused while the physical button is pressed)" ;;
         estop_button)   echo "estop_button [on|off]|press or release the simulated physical button, SIM or no port only; no argument toggles it" ;;
         clear_alarm)    echo "clear_alarm|clear the alarm; if its cause is still there it is raised again" ;;
-        set_zero)       echo "set_zero [x|y|z|xy|...]|mark the zero of the active work space where the tip is, on the axes given (all three with none)" ;;
+        set_zero)       echo "set_zero [x|y|z|xy...][;rot][;space:N] | at:x,y,z[;rpy:r,p,y][;space:N]|mark a work zero where the TCP is (axes given, all three with none; rot: with the TCP's orientation), or from BPos numbers in mm and degrees" ;;
         set_work_space) echo "set_work_space abs|1|2|3|choose the work space coordinates are read and written in" ;;
         clear_zero)     echo "clear_zero|forget the zero of the active work space" ;;
         frame_next)     echo "frame_next|switch the reference frame between base_link and tcp" ;;

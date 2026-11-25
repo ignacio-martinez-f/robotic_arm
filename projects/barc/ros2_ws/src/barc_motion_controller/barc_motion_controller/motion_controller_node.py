@@ -130,7 +130,7 @@ from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import ExecutionState
 from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RoutineStep,
                                 SystemState, Waypoint)
-from barc_interfaces.srv import LoadRoutine, SetPlayback, ToolCommand
+from barc_interfaces.srv import LoadRoutine, SetPlayback, SetZero, ToolCommand
 
 from barc_motion_controller import resume
 
@@ -213,6 +213,11 @@ class MotionController(Node):
         # The flange, where the tool bolts on: the planner's TCP is measured
         # from it against the tool's (_check_model).
         self.declare_parameter("flange_frame", "end_efector")
+        # How mode_manager names the relative work spaces in TF: work_1 ..
+        # work_N. A frame with this prefix is a work zero, and it is used only
+        # while /system_state says that space is marked: a cleared zero stays
+        # in every TF buffer, because static frames are never forgotten.
+        self.declare_parameter("work_frame_prefix", "work_")
         # The driver's trajectory action. A parameter because the name belongs
         # to the controller configuration of the stack, not to this node.
         self.declare_parameter("controller_action",
@@ -351,6 +356,7 @@ class MotionController(Node):
         self._base = g("base_frame").value
         self._tip = g("tip_frame").value
         self._flange = g("flange_frame").value
+        self._work_prefix = g("work_frame_prefix").value
         self._plan_time = g("planning_time").value
         self._plan_attempts = g("planning_attempts").value
         self._def_vel = g("default_velocity_scaling").value
@@ -500,6 +506,9 @@ class MotionController(Node):
         self._routine_client = self.create_client(LoadRoutine, "routine_manager/load_routine",
                                                 callback_group=cb)
         self._tool_client = self.create_client(ToolCommand, "tool_manager/command",
+                                               callback_group=cb)
+        # For the zeros a routine declares (work_zeros:).
+        self._zero_client = self.create_client(SetZero, "mode_manager/set_zero",
                                                callback_group=cb)
 
         # Latched, and published once at startup. It is a STATE, and a state
@@ -807,7 +816,14 @@ class MotionController(Node):
 
         if req.target_type == MoveToPosition.Goal.TARGET_POSE:
             pose = self._pose_in_cartesian(req)
-            if pose is not None and not self._complete_pose(req, pose):
+            frame = None
+            if pose is not None:
+                frame, why = self._frame_in_base(pose.header.frame_id)
+                if frame is None:
+                    result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
+                    result.message = why
+                    return None
+            if pose is not None and not self._complete_pose(req, pose, frame):
                 result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
                 result.message = "no TCP reading to fill in what was not asked for"
                 return None
@@ -1149,7 +1165,17 @@ class MotionController(Node):
                 self._log(EventLog.LEVEL_WARN, result.message)
                 handle.abort()
                 return result
-            steps, summary = fetched
+            steps, summary, zeros = fetched
+
+            # THE ROUTINE'S OWN ZEROS FIRST, like a G10 at the top of a CNC
+            # program: its points may be written against them.
+            why = await self._apply_work_zeros(req.routine_name, zeros)
+            if why:
+                result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
+                result.message = why
+                self._log(EventLog.LEVEL_ERROR, why)
+                handle.abort()
+                return result
 
             # WHERE THE FIRST LAP STARTS: an index into the steps as load_routine
             # returns them, which is also the row an interface shows. Later
@@ -1248,6 +1274,44 @@ class MotionController(Node):
             self._pb_paused.set()
             self._release()
 
+    async def _apply_work_zeros(self, routine, zeros):
+        """Set the zeros a routine declares; '' when done, or why not.
+
+        Through mode_manager, as a hand-marked zero, so they show and stay like
+        one. Then it waits until /system_state and TF have them: the points
+        are resolved straight afterwards, against those frames.
+        """
+        if not zeros:
+            return ""
+        if not self._zero_client.wait_for_service(timeout_sec=2.0):
+            return "mode_manager/set_zero is not answering"
+        for z in zeros:
+            req = SetZero.Request()
+            req.space = z.space
+            req.from_pose = True
+            req.pose = z.pose
+            res = await self._zero_client.call_async(req)
+            if res is None or not res.success:
+                return (f"routine '{routine}': zero {z.space} not set: "
+                        f"{res.message if res else 'no answer'}")
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 3.0:
+            ready = True
+            for z in zeros:
+                frame, _ = self._frame_in_base(f"{self._work_prefix}{z.space}")
+                p = z.pose.position
+                if frame is None or np.linalg.norm(
+                        frame[1] - np.array([p.x, p.y, p.z])) > 1e-6:
+                    ready = False
+                    break
+            if ready:
+                self._log(EventLog.LEVEL_INFO,
+                          f"routine '{routine}' set its zero(s): "
+                          + ", ".join(str(z.space) for z in zeros))
+                return ""
+            time.sleep(0.05)
+        return f"routine '{routine}': its zeros did not reach TF in time"
+
     async def _fetch_routine(self, name, result):
         """The routine's steps and its summary, or None with the reason in `result`.
 
@@ -1279,7 +1343,7 @@ class MotionController(Node):
             result.error_code = ExecuteRoutine.Result.ERROR_EMPTY_ROUTINE
             result.message = f"routine '{name}' has no steps"
             return None
-        return list(res.steps), res.summary
+        return list(res.steps), res.summary, list(res.work_zeros)
 
     async def _resolve_steps(self, steps):
         """Turn every move into joint values, carrying the inheritance forward.
@@ -1325,15 +1389,28 @@ class MotionController(Node):
                 # next pose the routine states explicitly.
                 continue
 
-            pos = cur_pos if not w.has_position else self._point_position(w)
-            rot = cur_rot if not w.has_orientation else rpy_to_matrix(
+            # A point written against a work frame (work_1, machine_zero...)
+            # is taken to the base here, so the inheritance below stays in one
+            # frame: what a point leaves out is where the previous one WAS,
+            # wherever each was written.
+            frame, why = self._frame_in_base(w.work_frame)
+            if frame is None:
+                bad.append(f"'{label}': {why}")
+                continue
+            rf, tf = frame
+            pos = cur_pos
+            if w.has_position:
+                pos = self._point_position(w)
+                if pos is not None:
+                    pos = tf + rf @ pos
+            rot = cur_rot if not w.has_orientation else rf @ rpy_to_matrix(
                 w.orientation_rpy.x, w.orientation_rpy.y, w.orientation_rpy.z)
             if pos is None:
                 bad.append(f"'{label}': unknown coordinate system")
                 continue
 
             target = PoseStamped()
-            target.header.frame_id = w.work_frame or self._base
+            target.header.frame_id = self._base
             target.pose.position.x, target.pose.position.y, target.pose.position.z = (
                 float(v) for v in pos)
             qx, qy, qz, qw = matrix_to_quat(rot)
@@ -2555,11 +2632,22 @@ class MotionController(Node):
             # Absolute: the delta is already world-aligned.
             new_pos = cur + d
             new_rot = dR @ R
-        else:
+        elif frame == self._tip:
             # Relative: carry the delta through the current orientation, which
             # is what makes jogging follow whatever tool is fitted.
             new_pos = cur + R @ d
             new_rot = R @ dR
+        else:
+            # A work space (or any fixed frame): along ITS axes, turning about
+            # them through the TCP. A zero marked with the TCP's orientation is
+            # jogged along the part.
+            fixed, why = self._frame_in_base(frame)
+            if fixed is None:
+                self._jog_why = why
+                return None
+            Rf = fixed[0]
+            new_pos = cur + Rf @ d
+            new_rot = Rf @ dR @ Rf.T @ R
 
         # BEFORE THE IK: if this is a pure turn about ONE axis and that axis is
         # the axis of a joint that passes through the TCP, it is solved by
@@ -2575,8 +2663,10 @@ class MotionController(Node):
         if len(live) == 1 and float(np.linalg.norm(d)) < 1e-12:
             axis = np.zeros(3)
             axis[live[0]] = math.copysign(1.0, comp[live[0]])
-            if frame != self._base:
+            if frame == self._tip:
                 axis = R @ axis
+            elif frame != self._base:
+                axis = Rf @ axis
             shortcut = self._jog_per_axis(axis, abs(comp[live[0]]), cur)
             if shortcut == "no_room":
                 return None      # _jog_per_axis has said why
@@ -3118,8 +3208,45 @@ class MotionController(Node):
                     out.append(rpy)
         return out
 
-    def _complete_pose(self, req, pose):
+    def _frame_in_base(self, frame_id):
+        """(rotation, translation) of a frame in the base frame, or (None, why).
+
+        Goals, jogs and routine points may be written in any frame TF has: the
+        base, the TCP, or a work space that mode_manager publishes (its
+        machine zero, work_1 .. work_N). A work space is used only while
+        /system_state says it is marked: a cleared zero stays in TF.
+        """
+        frame_id = frame_id or self._base
+        if frame_id == self._base:
+            return (np.eye(3), np.zeros(3)), ""
+        if frame_id.startswith(self._work_prefix):
+            try:
+                n = int(frame_id[len(self._work_prefix):])
+            except ValueError:
+                n = 0
+            st = self._state
+            marked = (st is not None and 1 <= n <= len(st.work_space_set)
+                      and st.work_space_set[n - 1])
+            if not marked:
+                return None, f"work space {frame_id} has no zero set"
+        try:
+            tf = self._tf_buffer.lookup_transform(
+                self._base, frame_id, rclpy.time.Time(),
+                timeout=RclDuration(seconds=0.5))
+        except TransformException as exc:
+            return None, f"no TF {self._base} -> {frame_id}: {exc}"
+        t = tf.transform.translation
+        return (quat_to_matrix(tf.transform.rotation),
+                np.array([t.x, t.y, t.z])), ""
+
+    def _complete_pose(self, req, pose, frame=None):
         """Fill in what the request does not ask for with the posture of NOW.
+
+        IN THE GOAL'S FRAME, and then taken to the base. "Take X to 150" in a
+        work space turned with the part means along the part's X, and what is
+        left where it is, is left where it is in that frame. `frame` is
+        (rotation, translation) of the goal's frame in the base; None is the
+        base. On return the pose is in the base frame.
 
         `specified` says which components the request carries. The ones it does
         not carry are not free: they stay where they are. "Take X to 150" is a
@@ -3138,31 +3265,49 @@ class MotionController(Node):
             # A caller that sends no mask asks for the three positions and
             # nothing else.
             mask = [True, True, True, False, False, False]
-        if all(mask):
-            return True
+        rf, tf = frame if frame is not None else (np.eye(3), np.zeros(3))
 
-        cur = self._tcp_pose()
-        if cur is None:
-            return False
+        if not all(mask):
+            cur = self._tcp_pose()
+            if cur is None:
+                return False
+            # Where the TCP is, seen from the goal's frame.
+            cur_p = rf.T @ (np.array([cur.position.x, cur.position.y,
+                                      cur.position.z]) - tf)
+            cur_r = rf.T @ quat_to_matrix(cur.orientation)
 
-        if not mask[0]:
-            pose.pose.position.x = cur.position.x
-        if not mask[1]:
-            pose.pose.position.y = cur.position.y
-        if not mask[2]:
-            pose.pose.position.z = cur.position.z
+            if not mask[0]:
+                pose.pose.position.x = float(cur_p[0])
+            if not mask[1]:
+                pose.pose.position.y = float(cur_p[1])
+            if not mask[2]:
+                pose.pose.position.z = float(cur_p[2])
 
-        if not all(mask[3:]):
-            # The angles have to come out of the quaternion to change just one.
-            # If none was asked for this ends up copying the whole orientation.
-            asked = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
-            now = matrix_to_rpy(quat_to_matrix(cur.orientation))
-            rpy = [asked[k] if mask[3 + k] else now[k] for k in range(3)]
-            qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*rpy))
-            pose.pose.orientation.x = qx
-            pose.pose.orientation.y = qy
-            pose.pose.orientation.z = qz
-            pose.pose.orientation.w = qw
+            if not all(mask[3:]):
+                # The angles have to come out of the quaternion to change just
+                # one. If none was asked for this ends up copying the whole
+                # orientation.
+                asked = matrix_to_rpy(quat_to_matrix(pose.pose.orientation))
+                now = matrix_to_rpy(cur_r)
+                rpy = [asked[k] if mask[3 + k] else now[k] for k in range(3)]
+                qx, qy, qz, qw = matrix_to_quat(rpy_to_matrix(*rpy))
+                pose.pose.orientation.x = qx
+                pose.pose.orientation.y = qy
+                pose.pose.orientation.z = qz
+                pose.pose.orientation.w = qw
+
+        # And into the base, which is what the IK and the rest of the node
+        # work in.
+        p = tf + rf @ np.array([pose.pose.position.x, pose.pose.position.y,
+                                pose.pose.position.z])
+        qx, qy, qz, qw = matrix_to_quat(rf @ quat_to_matrix(pose.pose.orientation))
+        pose.header.frame_id = self._base
+        pose.pose.position.x, pose.pose.position.y, pose.pose.position.z = (
+            float(v) for v in p)
+        pose.pose.orientation.x = qx
+        pose.pose.orientation.y = qy
+        pose.pose.orientation.z = qz
+        pose.pose.orientation.w = qw
         return True
 
     # ------------------------------------------------------------------

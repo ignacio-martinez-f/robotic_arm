@@ -79,6 +79,7 @@
 #include <tf2_ros/transform_listener.h>
 
 #include <barc_interfaces/msg/active_alarms.hpp>
+#include <barc_interfaces/msg/arm_position.hpp>
 #include <barc_interfaces/msg/arm_fault.hpp>
 #include <barc_interfaces/msg/controller_bindings.hpp>
 #include <barc_interfaces/msg/event_log.hpp>
@@ -266,6 +267,12 @@ private:
 
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<StateMsg>::SharedPtr sub_state_;
+  rclcpp::Subscription<barc_interfaces::msg::ArmPosition>::SharedPtr sub_position_;
+  /// The last /arm_position and when it came, guarded: it is written by the
+  /// ROS thread and read by the screen's.
+  barc_interfaces::msg::ArmPosition last_position_;
+  double last_position_time_ {-1.0};
+  mutable std::mutex position_mutex_;
   rclcpp::Subscription<EventMsg>::SharedPtr sub_event_;
   rclcpp::Subscription<AlarmsMsg>::SharedPtr sub_alarms_;
   rclcpp::Subscription<barc_interfaces::msg::ArmFault>::SharedPtr sub_fault_;

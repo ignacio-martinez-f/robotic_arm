@@ -62,7 +62,7 @@ class PositionPanel : public QGroupBox
 
 public:
   PositionPanel();
-  /// Returns the same line it paints, so the corner does not compute it again.
+  /// Returns the WPos line it paints, so the corner does not compute it again.
   QString present(const TcpReading & tcp);
   /// Under which frame and in which system the numbers are being read.
   /**
@@ -73,15 +73,6 @@ public:
    * three bare numbers do not say what they are measured against.
    */
   void setMode(bool relative, CoordSystem coord_system);
-  /// The work zero, which the SYSTEM sets and not this window: here it is only
-  /// subtracted. `is_set` tells "the zero is at the origin" from "there is no
-  /// zero", which are different things and read the same if you only look at
-  /// three numbers.
-  void setOrigin(double x, double y, double z, bool is_set);
-  /// The machine zero: where the tip lands with the joints at their zero. It
-  /// is what MPos takes as its origin, and not the base_link origin -- that one
-  /// is inside the machine and the arm cannot go there.
-  void setMachineZero(double x, double y, double z);
   void retranslate();
 
 private:
@@ -98,9 +89,6 @@ private:
   TcpReading last_reading_;
   bool relative_ {false};
   CoordSystem coord_system_ {CoordSystem::Cartesian};
-  double origin_[3] {0.0, 0.0, 0.0};
-  bool origin_set_ {false};
-  double machine_[3] {0.0, 0.0, 0.0};
 };
 
 /// Where each joint is, and what the arm says about its encoder.

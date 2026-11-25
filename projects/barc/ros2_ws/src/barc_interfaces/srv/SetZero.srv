@@ -14,13 +14,29 @@
 # NOT REVERSIBLE, like the whole zero: marking again redefines it, which is
 # what is done in practice. Removing it is a separate call, clear_zero.
 #
-# The zero comes from TF, not from a number the caller sends: that way it
-# lands in the same chain of transforms the planner uses, and it cannot be set
-# somewhere the arm was not.
+# The zero comes from TF, where the TCP is: that way it lands in the same chain
+# of transforms the planner uses. The one exception is `from_pose`, below.
 
 bool x
 bool y
 bool z
+
+# WHICH SPACE. 0 = the active one, which is what the button does; 1..N names
+# one, which is what a routine declaring its own zeros needs.
+uint8 space
+
+# THE AXES TOO. True: the zero takes the TCP's orientation, and WPos, goals and
+# the jog in the work space follow it -- for a tilted face, or one whose angle
+# is not known beforehand. False: the axes are base_link's. The axes chosen
+# here are the ones the axis-by-axis zeroing above is measured along.
+bool orientation
+
+# FROM NUMBERS. True: the zero is `pose`, given in base_link (BPos), and not
+# where the TCP is: for hand-written routines and the terminal, where the zero
+# of a part comes from a drawing. x, y, z and orientation are then ignored, and
+# a pose whose quaternion is all zeros is read as base_link's axes.
+bool from_pose
+geometry_msgs/Pose pose
 
 ---
 bool success

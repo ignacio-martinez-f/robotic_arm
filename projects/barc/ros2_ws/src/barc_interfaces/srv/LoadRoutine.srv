@@ -19,6 +19,7 @@ bool success
 string message           # for the operator, in English
 RoutineSummary summary
 RoutineStep[] steps
+WorkZero[] work_zeros    # the zeros the routine declares (work_zeros:), if any
 
 # Steps that will not work, by index into steps[]. Empty when the routine is fine.
 #

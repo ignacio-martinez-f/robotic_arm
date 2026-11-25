@@ -124,12 +124,16 @@ PositionPanel::PositionPanel()
   auto * col = new QVBoxLayout(this);
   col->setSpacing(2);
 
-  // TWO lines, as on the machine this screen is modelled on: where it is
-  // relative to the machine, and where it is relative to the work zero. A
-  // selector between the two would force remembering which one is set, and
-  // the number reads just as well in both cases -- which is exactly the
-  // problem. Showing both also makes SET ZERO visible: the second line goes to
-  // zero in front of whoever pressed it.
+  // THREE lines, all of them computed by mode_manager (/arm_position):
+  //   MPos  the FLANGE (FCP) from the machine zero, which is the flange at
+  //         home: 0 0 0 at home whatever tool is fitted.
+  //   WPos  the TCP from the active work zero, along its axes: what goals are
+  //         written in and what the rest of the screen shows.
+  //   BPos  the TCP from base_link: what TF, the logs and the routines use.
+  // A selector between them would force remembering which one is set, and
+  // the number reads just as well in every case -- which is exactly the
+  // problem. Showing WPos also makes SET ZERO visible: it goes to zero in
+  // front of whoever pressed it.
   auto * row_m = new QHBoxLayout();
   row_m->setSpacing(4);
   e_machine_ = new QLabel(QStringLiteral("MPos"));
@@ -185,31 +189,6 @@ void PositionPanel::setMode(bool relative, CoordSystem coord_system)
   present(last_reading_);
 }
 
-void PositionPanel::setOrigin(double x, double y, double z, bool is_set)
-{
-  if (origin_[0] == x && origin_[1] == y && origin_[2] == z &&
-    origin_set_ == is_set)
-  {
-    return;
-  }
-  origin_[0] = x;
-  origin_[1] = y;
-  origin_[2] = z;
-  origin_set_ = is_set;
-  present(last_reading_);
-}
-
-void PositionPanel::setMachineZero(double x, double y, double z)
-{
-  if (machine_[0] == x && machine_[1] == y && machine_[2] == z) {
-    return;
-  }
-  machine_[0] = x;
-  machine_[1] = y;
-  machine_[2] = z;
-  present(last_reading_);
-}
-
 QString PositionPanel::compose(double x, double y, double z) const
 {
   // In and out in mm and degrees.
@@ -254,34 +233,38 @@ QString PositionPanel::present(const TcpReading & tcp)
     return T("no_data");
   }
 
-  // MPos is measured from the MACHINE ZERO, not from the base_link origin. At
-  // home it reads three zeros, which is what an operator expects of the machine
-  // position; base_link is on the waist axis and is not a place the arm can
-  // go to.
-  const QString machine = compose(tcp.x - machine_[0], tcp.y - machine_[1],
-    tcp.z - machine_[2]);
-  line_->setText(machine);
-  base_->setText(compose(tcp.x, tcp.y, tcp.z));
+  // MPos is the FLANGE from the MACHINE ZERO (the flange at home): at home it
+  // reads three zeros with any tool, which is what an operator expects of the
+  // machine position.
+  line_->setText(compose(tcp.mpos.x, tcp.mpos.y, tcp.mpos.z));
+  base_->setText(compose(tcp.bpos.x, tcp.bpos.y, tcp.bpos.z));
+  note_->setText(T("pos_note")
+    .arg(tcp.tool.isEmpty() ? T("pos_no_tool") : tcp.tool, tcp.reference));
 
-  if (origin_set_) {
-    work_->setText(compose(tcp.x - origin_[0], tcp.y - origin_[1],
-      tcp.z - origin_[2]));
+  if (tcp.wpos_valid) {
+    const QString work = compose(tcp.wpos.x, tcp.wpos.y, tcp.wpos.z);
+    work_->setText(work);
     work_->setStyleSheet(QString());
-    note_->setText(T("relative_to").arg(tcp.reference));
-  } else {
-    // With no zero set, three zeros are not shown: it says there is no zero.
-    // Three zeros are a position, and a false position is worse than a gap.
-    work_->setText(T("no_zero_set"));
-    work_->setStyleSheet(QStringLiteral("color: #888;"));
-    note_->setText(T("relative_to").arg(tcp.reference));
+    return work;
   }
-  return machine;
+  // With no zero set, three zeros are not shown: it says there is no zero.
+  // Three zeros are a position, and a false position is worse than a gap.
+  work_->setText(T("no_zero_set"));
+  work_->setStyleSheet(QStringLiteral("color: #888;"));
+  return T("no_zero_set");
 }
 
 void PositionPanel::retranslate()
 {
   setTitle(T("group_position"));
   e_base_->setText(T("coord_base"));
+  // What each line measures, on hover: the label stays short.
+  e_machine_->setToolTip(T("mpos_help"));
+  line_->setToolTip(T("mpos_help"));
+  e_work_->setToolTip(T("wpos_help"));
+  work_->setToolTip(T("wpos_help"));
+  e_base_->setToolTip(T("bpos_help"));
+  base_->setToolTip(T("bpos_help"));
   present(last_reading_);
 }
 

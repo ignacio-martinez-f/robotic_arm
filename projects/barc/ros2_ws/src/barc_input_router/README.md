@@ -95,13 +95,21 @@ together under a namespace. The other side matches: `mode_manager`,
 and the rest, which under a namespace `/arm1` becomes
 `/arm1/mode_manager/estop` on its own.
 
-**`set_zero` takes no POSITION**, and that is the rule and not an omission: the
-work origin is where the arm IS. Accepting a typed one would accept a zero in a
-place the arm has never been. What its argument does carry is *which axes* —
-`x`, `y`, `z` or any combination, empty for all three — so a real part can be
-zeroed one face at a time instead of by putting the tip on an exact corner that
-often does not exist. Who reads the tip, and who publishes the result for
-everyone, is `mode_manager`.
+**`set_zero` marks where the TCP IS**, as a rule: the zero lands on the same
+transform chain the planner uses. Its argument carries *which axes* — `x`, `y`,
+`z` or any combination, empty for all three — so a real part can be zeroed one
+face at a time; `rot` to take the TCP's orientation as the zero's axes (a
+tilted face, or one whose angle is not known), and `space:N` to mark a space
+other than the active one. The one way to give a zero as numbers is `at:`,
+in BPos (mm in `base_link`, `rpy:` in degrees): for a zero that comes from a
+drawing, as a routine's `work_zeros:` does. Who reads the tip, and who
+publishes the result for everyone, is `mode_manager`.
+
+**Goals and the jog go in the active space's TF frame** (`machine_zero` or
+`work_N`, from `SystemState.work_frame`), not as sums done here: a `move` is
+sent with that frame in its header and `motion_controller` resolves it, axes
+included. With the tool frame chosen, goals and jogs are relative to the TCP
+and no work space is involved.
 
 ## The vocabulary is the specification
 
@@ -127,7 +135,7 @@ hence the `:`-separated forms below rather than typed fields.
 | Action | Argument | Asks for |
 |--------|----------|----------|
 | `set_work_space` | `abs`, or `1`..`3` | Which work space is active. Choosing is not marking. |
-| `set_zero` | `x`, `y`, `z`, any combination, or empty for all three | Mark that space's origin **where the tip is**. |
+| `set_zero` | `x`, `y`, `z` (any, empty = all), `;rot`, `;space:N`; or `at:x,y,z;rpy:r,p,y;space:N` | Mark a space's zero **where the TCP is** (with its orientation if `rot`), or from BPos numbers. |
 | `clear_zero` | — | Drop it. |
 | `set_frame` | frame name | The reference frame, said by name — what a dropdown wants. |
 | `frame_next` | — | Toggle `base_link` ↔ `tcp`. The same control shaped for a thumb. |

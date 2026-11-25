@@ -163,6 +163,16 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "/system_state", latched(),
     [this](StateMsg::ConstSharedPtr msg) {onState(msg);});
 
+  // Where the arm is, already in BPos, MPos and WPos: mode_manager owns the
+  // zeros and does the sums once for every interface.
+  sub_position_ = node_->create_subscription<barc_interfaces::msg::ArmPosition>(
+    "/arm_position", 10,
+    [this](barc_interfaces::msg::ArmPosition::ConstSharedPtr msg) {
+      std::lock_guard<std::mutex> lock(position_mutex_);
+      last_position_ = *msg;
+      last_position_time_ = now();
+    });
+
   sub_event_ = node_->create_subscription<EventMsg>(
     "/ui/event_log", 50,
     [this](EventMsg::ConstSharedPtr msg) {onEvent(msg);});
@@ -580,24 +590,13 @@ NodeReadings Bridge::nodeReadings() const
   return out;
 }
 
-TcpReading Bridge::tcpReading() const
+namespace
 {
-  TcpReading out;
-  // Same as the joints: without CONNECTED there is no tip to measure.
-  if (phase_ != PortState::CONNECTED) {
-    return out;
-  }
-  geometry_msgs::msg::TransformStamped tr;
-  try {
-    tr = tf_->lookupTransform(base_frame_, tcp_frame_, tf2::TimePointZero);
-  } catch (const tf2::TransformException &) {
-    // Normal at start-up, while the buffer fills, and normal too if nobody
-    // publishes TF. Not a fault to report: the screen shows dashes and that
-    // is visible enough.
-    return out;
-  }
-  const auto & p = tr.transform.translation;
-  const auto & r = tr.transform.rotation;
+/// A pose in mm and roll/pitch/yaw degrees.
+PoseReading toReading(const geometry_msgs::msg::Pose & pose)
+{
+  const auto & p = pose.position;
+  const auto & r = pose.orientation;
 
   // Quaternion to roll/pitch/yaw by hand, so as not to drag in another
   // library for six lines of trigonometry.
@@ -608,8 +607,7 @@ TcpReading Bridge::tcpReading() const
   const double cosy = 1.0 - 2.0 * (r.y * r.y + r.z * r.z);
   const double degrees = 180.0 / M_PI;
 
-  out.valid = true;
-  out.reference = QString::fromStdString(base_frame_);
+  PoseReading out;
   out.x = p.x * 1000.0;
   out.y = p.y * 1000.0;
   out.z = p.z * 1000.0;
@@ -618,6 +616,32 @@ TcpReading Bridge::tcpReading() const
   // like 1.0000001 and return NaN, which is painted as "nan" on screen.
   out.ry = std::asin(std::max(-1.0, std::min(1.0, sinp))) * degrees;
   out.rz = std::atan2(siny, cosy) * degrees;
+  return out;
+}
+}  // namespace
+
+TcpReading Bridge::tcpReading() const
+{
+  TcpReading out;
+  // Same as the joints: without CONNECTED there is no tip to measure.
+  if (phase_ != PortState::CONNECTED) {
+    return out;
+  }
+  std::lock_guard<std::mutex> lock(position_mutex_);
+  // Older than a second is a mode_manager that stopped talking: dashes, not
+  // a position the arm has left.
+  if (last_position_time_ < 0.0 || now() - last_position_time_ > 1.0 ||
+    !last_position_.valid)
+  {
+    return out;
+  }
+  out.valid = true;
+  out.reference = QString::fromStdString(last_position_.work_frame);
+  out.bpos = toReading(last_position_.bpos);
+  out.mpos = toReading(last_position_.mpos);
+  out.wpos = toReading(last_position_.wpos);
+  out.wpos_valid = last_position_.wpos_valid;
+  out.tool = QString::fromStdString(last_position_.tool);
   return out;
 }
 

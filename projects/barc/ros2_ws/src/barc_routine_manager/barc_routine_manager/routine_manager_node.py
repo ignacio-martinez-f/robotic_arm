@@ -122,8 +122,10 @@ from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.paths import resolve
 from barc_utils.qos import LATCHED
+from barc_utils.rotations import rpy_to_quat
 from barc_interfaces.msg import (EventLog, RoutineCatalogue, RoutineStep, RoutineSummary,
-                                 TeachState, ToolLibrary, ToolState, Waypoint)
+                                 SystemState, TeachState, ToolLibrary, ToolState, Waypoint,
+                                 WorkZero)
 from barc_interfaces.srv import TeachCommand
 from barc_interfaces.srv import (EditRoutine, ListRoutines, LoadRoutine, SaveWaypoint,
                                 SetLibraryPath)
@@ -176,6 +178,45 @@ AUTO_NAME = re.compile(r"^[pP]\d+$")
 DRAFT_NAME = "_draft"
 
 
+ZERO_KEYS = ("x", "y", "z", "roll", "pitch", "yaw")
+
+
+def _read_work_zeros(raw):
+    """The routine's `work_zeros:` block, checked, or ValueError saying why.
+
+        work_zeros:
+          1: {x: 0.35, y: 0.0, z: 0.10}                  # m, base_link (BPos)
+          2: {x: 0.30, y: -0.15, z: 0.05, yaw: 90}       # angles in degrees
+
+    The angles are optional and default to base_link's axes. Read whole at
+    load, so a mistake makes the routine refuse to load instead of half a
+    zero being set while it runs.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("work_zeros must map a space number to x, y, z")
+    out = {}
+    for key, val in raw.items():
+        try:
+            space = int(key)
+        except (TypeError, ValueError):
+            raise ValueError(f"work_zeros: '{key}' is not a space number") from None
+        if not 1 <= space <= SystemState.WORK_SPACES:
+            raise ValueError(f"work_zeros: there is no space {space}; "
+                             f"use 1 to {SystemState.WORK_SPACES}")
+        if not isinstance(val, dict) or not all(k in val for k in "xyz"):
+            raise ValueError(f"work_zeros {space}: x, y and z are required")
+        extra = [k for k in val if k not in ZERO_KEYS]
+        if extra:
+            raise ValueError(f"work_zeros {space}: unknown key '{extra[0]}'")
+        try:
+            out[space] = {k: float(val.get(k, 0.0)) for k in ZERO_KEYS}
+        except (TypeError, ValueError):
+            raise ValueError(f"work_zeros {space}: the values must be numbers") from None
+    return out
+
+
 def _read_routine(path):
     """The routine a file holds, or ValueError saying why it holds none."""
     try:
@@ -199,8 +240,12 @@ class Routine:
     """One routine in memory. Mirrors the YAML on disk one to one."""
 
     def __init__(self, name, description="", velocity_scaling=0.0,
-                 acceleration_scaling=0.0, recorded_at=None, points=None, tool=None):
+                 acceleration_scaling=0.0, recorded_at=None, points=None, tool=None,
+                 work_zeros=None):
         self.name = name
+        # The work zeros the routine declares: space -> {x, y, z [m], roll,
+        # pitch, yaw [deg]}, in base_link. Applied when it runs (WorkZero.msg).
+        self.work_zeros = work_zeros or {}
         self.description = description
         # The tool it is for: a sheet's name, "" for none, None for a file
         # from before routines said it (tool_ref.py).
@@ -225,8 +270,10 @@ class Routine:
             "velocity_scaling": float(self.velocity_scaling),
             "acceleration_scaling": float(self.acceleration_scaling),
             "recorded_at": self.recorded_at,
-            "points": self.points,
         })
+        if self.work_zeros:
+            data["work_zeros"] = self.work_zeros
+        data["points"] = self.points
         return data
 
     @staticmethod
@@ -239,6 +286,7 @@ class Routine:
             recorded_at=d.get("recorded_at") or "",
             points=list(d.get("points", []) or []),
             tool=read_tool(d),
+            work_zeros=_read_work_zeros(d.get("work_zeros")),
         )
 
     def index_of(self, point_name):
@@ -718,6 +766,8 @@ class RoutineManager(Node):
 
         res.summary = self._summary(routine)
         res.steps = [self._to_msg(p) for p in routine.points]
+        res.work_zeros = [self._zero_to_msg(space, z)
+                          for space, z in sorted(routine.work_zeros.items())]
 
         if not req.skip_limit_check:
             bad_idx, bad_why = [], []
@@ -1432,6 +1482,17 @@ class RoutineManager(Node):
                 y=math.radians(float(rpy.get("pitch", 0.0))),
                 z=math.radians(float(rpy.get("yaw", 0.0))))
         return s
+
+    @staticmethod
+    def _zero_to_msg(space, z):
+        out = WorkZero()
+        out.space = int(space)
+        out.pose.position.x, out.pose.position.y, out.pose.position.z = (
+            z["x"], z["y"], z["z"])
+        qx, qy, qz, qw = rpy_to_quat(*(math.radians(z[k]) for k in ("roll", "pitch", "yaw")))
+        (out.pose.orientation.x, out.pose.orientation.y,
+         out.pose.orientation.z, out.pose.orientation.w) = qx, qy, qz, qw
+        return out
 
     def _summary(self, routine):
         s = RoutineSummary()

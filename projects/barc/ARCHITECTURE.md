@@ -231,6 +231,8 @@ LATCHED, which throughout this system means exactly
 
 | Topic | Type | Published by | Read by | QoS | For |
 |---|---|---|---|---|---|
+| `/arm_position` | `barc_interfaces/ArmPosition` | `mode_manager` | `barc_gui` | 10 Hz | Where the arm is in the three systems: BPos (TCP from `base_link`), MPos (flange from the machine zero), WPos (TCP from the active zero, along its axes). Computed once, for every interface. |
+| `/tf_static` (`machine_zero`, `work_N`) | `tf2_msgs/TFMessage` | `mode_manager` | `motion_controller` | **LATCHED** | The work spaces as frames: goals, jogs and routine points written in a space are resolved through TF. |
 | `/system_state` | `barc_interfaces/SystemState` | `mode_manager` | `motion_controller`, `input_router`, `gamepad_driver`, `system_watchdog`, `link_manager`, `barc_gui` | **LATCHED** | What is allowed right now. Republished on a 5 Hz timer as well as on change, so a watchdog can tell a dead publisher from an unchanged state. |
 | `/link_state` | `barc_interfaces/LinkState` | `link_manager` | `mode_manager`, `system_watchdog`, `barc_gui` | **LATCHED** | The port, its phase and session, and what each port offers; on change only. |
 | `/execution_state` | `barc_interfaces/ExecutionState` | `motion_controller` | `mode_manager`, `link_manager` (only `model`) | 10 | What the arm is executing. This is what makes `mode_manager` report JOG/MOVE/AUTO — it is told, it does not grant. Its `model` says whether the planner's TCP matches the fitted tool's; STALE makes `link_manager` relaunch `move_group`. |
@@ -279,7 +281,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/set_mode` | `SetMode` | `mode_manager` | `input_router` | Ask for a mode. |
 | `/mode_manager/set_reference_frame` | `SetReferenceFrame` | `mode_manager` | `input_router` | Pick the jog/goal frame. Refused while motion is in progress. |
 | `/mode_manager/set_work_space` | `SetWorkSpace` | `mode_manager` | `input_router` | Choose absolute or one of the three relative work spaces. |
-| `/mode_manager/set_zero` | `SetZero` | `mode_manager` | `input_router` | Mark the active work origin where the tip IS, read from TF. Per-axis. |
+| `/mode_manager/set_zero` | `SetZero` | `mode_manager` | `input_router`, `motion_controller` | Mark a work zero where the TCP IS, read from TF, per axis, with base_link's or the TCP's axes; or from a BPos pose (`set_zero at:`, a routine's `work_zeros:`). |
 | `/mode_manager/clear_zero` | `Trigger` | `mode_manager` | `input_router` | Unmark it. |
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
 | `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. |

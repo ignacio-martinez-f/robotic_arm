@@ -550,29 +550,78 @@ class InputRouter(Node):
     # Work spaces and frames
     # ------------------------------------------------------------------
     def _act_set_zero(self, source, argument=""):
-        """Mark the origin of the active work space here: `set_zero` or `set_zero x`.
+        """Mark the zero of a work space, where the TCP is or from numbers.
 
-        WHERE takes no argument on purpose: the zero is where the tip IS, and
-        letting it be typed would let the zero sit somewhere the arm has never
-        been. mode_manager reads it from the same transform chain the planner
-        uses.
+            set_zero                       all three axes, base_link's axes
+            set_zero z                     only z (any of x, y, z)
+            set_zero rot                   all three, with the TCP's orientation
+            set_zero z;rot                 only z, along the TCP's axes
+            set_zero space:2               in space 2 instead of the active one
+            set_zero at:350,0,100          from numbers: BPos, mm in base_link
+            set_zero at:350,0,100;rpy:0,0,90;space:2   with axes, deg
 
-        WHICH AXES does: `x`, `y`, `z` or any combination, and all three with
-        no argument. That is how a real part is clamped -- touch one face and
-        zero only that coordinate, then another face and another axis --
-        instead of forcing the tip onto an exact corner that often does not
-        exist or cannot be reached, which is where zeros set by eye come from.
+        WHERE THE TCP IS, the usual way: mode_manager reads it from the same
+        transform chain the planner uses. WHICH AXES: `x`, `y`, `z` or any
+        combination, all three with none. That is how a real part is clamped --
+        touch one face and zero only that coordinate, then another face and
+        another axis -- instead of forcing the tip onto an exact corner.
+
+        `rot` takes the TCP's orientation as the zero's axes: WPos, goals and
+        the jog in the work space then follow the part. Without it the axes
+        are base_link's, and the arm moves as it always did.
+
+        `at:` is for a zero known from a drawing or written in a routine:
+        BPos numbers, so they mean the same in a routine as on the screen.
         """
-        raw = argument.strip().lower()
         req = SetZero.Request()
-        if not raw:
-            req.x = req.y = req.z = True
-        else:
-            if any(c not in "xyz" for c in raw):
-                return False, f"'{raw}' are not axes; use x, y, z or nothing"
-            req.x = "x" in raw
-            req.y = "y" in raw
-            req.z = "z" in raw
+        chunks = [c.strip() for c in argument.strip().lower().split(";") if c.strip()]
+        axes = ""
+        at = rpy = None
+        for chunk in chunks:
+            if chunk == "rot":
+                req.orientation = True
+            elif chunk.startswith("space:"):
+                try:
+                    req.space = int(chunk[6:])
+                except ValueError:
+                    return False, f"'{chunk[6:]}' is not a work space; use 1..3"
+                if req.space < 1:
+                    return False, "the absolute space cannot be zeroed; use 1..3"
+            elif chunk.startswith("at:") or chunk.startswith("rpy:"):
+                key, _, text = chunk.partition(":")
+                fields = [t.strip() for t in text.split(",")]
+                if len(fields) != 3 or not all(fields):
+                    return False, f"{key} takes three numbers"
+                try:
+                    nums = [float(t) for t in fields]
+                except ValueError:
+                    return False, f"'{text}' are not numbers"
+                if key == "at":
+                    at = nums
+                else:
+                    rpy = nums
+            elif all(c in "xyz" for c in chunk):
+                axes += chunk
+            else:
+                return False, (f"'{chunk}' is not understood; use x y z, rot, "
+                               "space:N or at:x,y,z;rpy:r,p,y")
+        if rpy is not None and at is None:
+            return False, "rpy: goes with at:; without it the axes come from rot"
+        if at is not None:
+            if axes or req.orientation:
+                return False, "at: gives the whole zero; it takes no axes and no rot"
+            req.from_pose = True
+            (req.pose.position.x, req.pose.position.y,
+             req.pose.position.z) = [v / 1000.0 for v in at]
+            qx, qy, qz, qw = rpy_to_quat(*[v * DEG for v in (rpy or [0.0, 0.0, 0.0])])
+            (req.pose.orientation.x, req.pose.orientation.y,
+             req.pose.orientation.z, req.pose.orientation.w) = qx, qy, qz, qw
+            return self._call("set_zero", req)
+        if not axes:
+            axes = "xyz"
+        req.x = "x" in axes
+        req.y = "y" in axes
+        req.z = "z" in axes
         return self._call("set_zero", req)
 
     def _act_set_work_space(self, source, argument=""):
@@ -970,7 +1019,7 @@ class InputRouter(Node):
             step = float(size) / 1000.0 if size else self._step_mm / 1000.0
             msg = JogStep()
             msg.header.stamp = self.get_clock().now().to_msg()
-            msg.header.frame_id = st.active_frame
+            msg.header.frame_id = self._jog_frame(st)
             msg.space = JogStep.SPACE_CARTESIAN
             for name_i, sign_i in combo.items():
                 setattr(msg.linear, name_i, sign_i * step)
@@ -1005,7 +1054,7 @@ class InputRouter(Node):
 
         msg = JogStep()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = st.active_frame
+        msg.header.frame_id = self._jog_frame(st)
         msg.space = space
         value = sign * (amount / 1000.0 if linear else amount * DEG)
 
@@ -1046,6 +1095,21 @@ class InputRouter(Node):
         self._jog_pub.publish(msg)
         unit = "mm" if linear else "degrees"
         return True, f"{spec} {amount:g} {unit}"
+
+    def _jog_frame(self, st):
+        """The frame a jog is written in.
+
+        The tool frame if chosen. Otherwise the active work space's, so that
+        a zero marked with the TCP's orientation is jogged along its axes; the
+        absolute space, or a relative one with no zero, has base_link's axes
+        and goes as base_link.
+        """
+        if st.active_frame != self._base_frame:
+            return st.active_frame
+        if (st.active_work_space != SystemState.WORK_SPACE_ABSOLUTE
+                and st.work_origin_set and st.work_frame):
+            return st.work_frame
+        return self._base_frame
 
     def _act_set_jog_step(self, source, argument=""):
         """Set what one press is worth, in mm (or degrees with `deg:`)."""
@@ -1114,9 +1178,9 @@ class InputRouter(Node):
         goal.coordinates = MoveToPosition.Goal.COORD_CARTESIAN
         goal.specified = [True, True, True, False, False, False]
         goal.pose.header.stamp = self.get_clock().now().to_msg()
-        goal.pose.header.frame_id = self._base_frame
-        (goal.pose.pose.position.x, goal.pose.pose.position.y,
-         goal.pose.pose.position.z) = [float(v) for v in st.work_origin]
+        # The space's own frame, at its origin: the TCP goes onto the zero and
+        # keeps its orientation (only the position is specified).
+        goal.pose.header.frame_id = st.work_frame
         goal.pose.pose.orientation.w = 1.0
         self._goal_cli.send_goal_async(goal)
         self._log(EventLog.LEVEL_INFO,
@@ -1267,21 +1331,23 @@ class InputRouter(Node):
         goal.coordinates = SYSTEMS[system]
         goal.path_type = path
         goal.pose.header.stamp = self.get_clock().now().to_msg()
-        goal.pose.header.frame_id = st.active_frame
 
-        # THE ORIGIN OF THE ACTIVE WORK SPACE IS ADDED. Numbers are written in
-        # the same space they are read in, which is the one thing an operator
-        # can take for granted: if the screen says 100 and typing 100 went
-        # somewhere else, the screen would be lying. A space with no zero set
-        # is refused rather than silently taken as absolute.
-        if not st.work_origin_set:
-            return False, ("the selected work space has no zero set; "
-                           "set it with set_zero or switch to abs")
-        # The origin is added ONLY to what was asked for. Adding it to an empty
-        # field would turn it into a request to go to the space's zero, the
-        # opposite of having said nothing.
-        values = [v + o if m else v
-                  for v, o, m in zip(values, st.work_origin, mask[:3])]
+        # WRITTEN IN THE ACTIVE WORK SPACE, the one WPos is read in: if the
+        # screen says 100 and typing 100 went somewhere else, the screen would
+        # be lying. The goal carries the space's TF frame (machine_zero or
+        # work_N) and motion_controller resolves it, axes included, and fills
+        # what was not asked for with where the arm is IN THAT FRAME. A space
+        # with no zero set is refused rather than silently taken as absolute.
+        #
+        # With the tool frame chosen the numbers are relative to the TCP, as
+        # always, and no work space is involved.
+        if st.active_frame == self._base_frame:
+            if not st.work_origin_set:
+                return False, ("the selected work space has no zero set; "
+                               "set it with set_zero or switch to abs")
+            goal.pose.header.frame_id = st.work_frame
+        else:
+            goal.pose.header.frame_id = st.active_frame
 
         (goal.pose.pose.position.x, goal.pose.pose.position.y,
          goal.pose.pose.position.z) = values

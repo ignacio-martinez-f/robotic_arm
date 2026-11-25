@@ -32,6 +32,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/LinkPort.msg"
   "msg/LinkState.msg"
   "msg/TeachState.msg"
+  "msg/ArmPosition.msg"
+  "msg/WorkZero.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"

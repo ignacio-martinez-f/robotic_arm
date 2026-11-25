@@ -221,25 +221,28 @@ void CoordinatesPanel::draw()
     return;
   }
 
-  // The numbers come out IN THE CHOSEN SPACE. With the absolute one, the
-  // origin the system publishes is three zeros, so the subtraction does
-  // nothing and there is no need to ask which space is active.
+  // WPOS, the TCP in the chosen space and along its axes, as mode_manager
+  // computes it: what is shown here is what a goal is written in.
+  // A relative space with no zero has no WPos: dashes, and it is said.
+  if (!tcp_.wpos_valid) {
+    for (auto * v : value_) {
+      v->setText(T("no_data"));
+    }
+    notice_->setVisible(true);
+    return;
+  }
   // The first three are millimetres and never change; the last three are
   // angles and come out in the unit that is set. So do the decimals: in
   // radians, one degree is 0.017 and with one decimal it would read as zero.
   const double v[6] = {
-    tcp_.x - origin_[0], tcp_.y - origin_[1], tcp_.z - origin_[2],
-    units().present(tcp_.rx), units().present(tcp_.ry),
-    units().present(tcp_.rz)};
+    tcp_.wpos.x, tcp_.wpos.y, tcp_.wpos.z,
+    units().present(tcp_.wpos.rx), units().present(tcp_.wpos.ry),
+    units().present(tcp_.wpos.rz)};
   for (int i = 0; i < 6; ++i) {
     const int dec = (i < 3) ? 1 : units().decimals();
     value_[i]->setText(QStringLiteral("%1").arg(v[i], 0, 'f', dec));
   }
-
-  // A relative space with no zero set shows the machine position, which is
-  // not what the operator believes they are reading. So it is said.
-  const bool blank = active_space_ != 0 && !origin_set_;
-  notice_->setVisible(blank);
+  notice_->setVisible(false);
 }
 
 void CoordinatesPanel::retranslate()
@@ -1116,18 +1119,17 @@ void MotionTab::takeCurrent()
 {
   // Start from where it is. That is how a real goal is written: bring the arm
   // close by hand, copy, and correct the number that matters.
-  if (!last_tcp_.valid) {
+  if (!last_tcp_.valid || !last_tcp_.wpos_valid) {
     return;
   }
-  // IN THE CHOSEN SPACE, not the base's. What is copied has to be what is
-  // read above: if the screen says 0 and the button wrote 344, pressing Go
-  // would send the arm 344 mm from where it already is.
-  const double xyz[3] = {last_tcp_.x - goal_origin_[0],
-    last_tcp_.y - goal_origin_[1], last_tcp_.z - goal_origin_[2]};
+  // WPOS, the chosen space and its axes, not the base's. What is copied has
+  // to be what is read above: if the screen says 0 and the button wrote 344,
+  // pressing Go would send the arm 344 mm from where it already is.
+  const double xyz[3] = {last_tcp_.wpos.x, last_tcp_.wpos.y, last_tcp_.wpos.z};
   for (int i = 0; i < 3; ++i) {
     goal_pos_[i]->setText(QStringLiteral("%1").arg(xyz[i], 0, 'f', 1));
   }
-  const double rpy[3] = {last_tcp_.rx, last_tcp_.ry, last_tcp_.rz};
+  const double rpy[3] = {last_tcp_.wpos.rx, last_tcp_.wpos.ry, last_tcp_.wpos.rz};
   for (int i = 0; i < 3; ++i) {
     goal_ori_[i]->setText(units().format(rpy[i]));
   }

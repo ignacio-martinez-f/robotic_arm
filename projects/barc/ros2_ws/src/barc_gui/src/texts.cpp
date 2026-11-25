@@ -34,8 +34,44 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("Modo"),
        QStringLiteral("Mode")}},
     {"group_position",
-      {QStringLiteral("Posicion del TCP"),
-       QStringLiteral("TCP position")}},
+      {QStringLiteral("Posicion"),
+       QStringLiteral("Position")}},
+    {"pos_note",
+      {QStringLiteral("WPos y BPos: TCP de %1 | MPos: brida (FCP) | WPos en %2"),
+       QStringLiteral("WPos and BPos: TCP of %1 | MPos: flange (FCP) | WPos in %2")}},
+    {"pos_no_tool",
+      {QStringLiteral("la brida (sin herramienta)"),
+       QStringLiteral("the flange (no tool)")}},
+    {"mpos_help",
+      {QStringLiteral("MPos: la brida (FCP) medida desde el cero maquina, que es "
+       "la brida en HOME. No depende de la herramienta: en HOME marca 0, 0, 0."),
+       QStringLiteral("MPos: the flange (FCP) measured from the machine zero, "
+       "which is the flange at HOME. It does not depend on the tool: at HOME it "
+       "reads 0, 0, 0.")}},
+    {"wpos_help",
+      {QStringLiteral("WPos: el TCP de la herramienta medido desde el cero del "
+       "espacio activo y en sus ejes. Es lo que se escribe en las metas. En el "
+       "espacio absoluto el cero es el cero maquina."),
+       QStringLiteral("WPos: the tool's TCP measured from the active space's "
+       "zero and along its axes. It is what goals are written in. In the "
+       "absolute space the zero is the machine zero.")}},
+    {"bpos_help",
+      {QStringLiteral("BPos: el TCP medido desde base_link. Es el sistema de TF, "
+       "de los registros y de los puntos de las rutinas."),
+       QStringLiteral("BPos: the TCP measured from base_link. It is the system "
+       "of TF, the logs and the routines' points.")}},
+    {"zero_rot",
+      {QStringLiteral("ejes TCP"),
+       QStringLiteral("TCP axes")}},
+    {"zero_rot_help",
+      {QStringLiteral("Marcada: el cero toma tambien la orientacion del TCP, y "
+       "WPos, las metas y el jog siguen los ejes de la pieza (cara inclinada o "
+       "de angulo desconocido). Sin marcar: los ejes son los de base_link y el "
+       "brazo se mueve como siempre."),
+       QStringLiteral("Ticked: the zero also takes the TCP's orientation, and "
+       "WPos, goals and the jog follow the part's axes (a tilted face, or one "
+       "whose angle is unknown). Unticked: the axes are base_link's and the "
+       "arm moves as always.")}},
     {"group_joints",
       {QStringLiteral("Juntas"),
        QStringLiteral("Joints")}},
@@ -289,8 +325,8 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("Zeroes that axis alone, where the tip is. The other two "
        "stay as they were.")}},
     {"zero_help",
-      {QStringLiteral("Marca aqui el origen del espacio de trabajo. Lo lee el sistema de donde esta la punta, y lo ven todas las interfaces, no solo esta."),
-       QStringLiteral("Marks the work origin here. The system reads it from where the tip is, and every interface sees it, not just this one.")}},
+      {QStringLiteral("Marca aqui el origen del espacio de trabajo, donde esta el TCP de la herramienta. Lo ven todas las interfaces, no solo esta."),
+       QStringLiteral("Marks the work origin here, where the tool's TCP is. Every interface sees it, not just this one.")}},
     {"home_help",
       {QStringLiteral("Lleva el brazo a la postura de reposo."),
        QStringLiteral("Takes the arm to its rest pose.")}},

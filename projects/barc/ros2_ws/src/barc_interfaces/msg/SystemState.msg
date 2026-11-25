@@ -289,13 +289,16 @@ string status_message     # short reason for the GUI header, in English
 # disagreeing about where the arm is, and a `goto 0,0,0` would not go to the
 # zero anybody marked. Published, every interface reads the same one.
 #
-# TRANSLATION ONLY, like GRBL's. Rotating the work frame is a different feature
-# and a heavier one: it changes what a jog along +X means, so it belongs with
-# the jog panel and not with a readout.
+# A FRAME, NOT ONLY A POINT. Each zero has an origin and, when it was marked
+# with the TCP's orientation, axes of its own: then WPos, goals and the jog in
+# the work space follow the part's axes. Marked without it, the axes are those
+# of base_link, the usual case for a level table.
 #
-# Motion reads it through input_router: a relative goal is written in the
-# active space and the origin is added to it; with the active origin unset
-# the goal is refused rather than silently sent as absolute.
+# mode_manager publishes each space as a TF frame (machine_zero, work_1 ..
+# work_N; see work_frame below), so motion is resolved through TF and not by
+# sums repeated in every node: input_router sends a goal written in the active
+# space with that frame in its header. With the active origin unset the goal is
+# refused rather than silently sent as absolute.
 #
 # THERE ARE SEVERAL, like a milling machine's G54..G59, plus the absolute
 # one. A single one would mean marking again every time the part or the face
@@ -311,11 +314,12 @@ uint8 WORK_SPACES=3           # how many relative ones there are
                               # array, and the screen would read past its end.
 uint8 active_work_space       # 0 = absolute, 1..WORK_SPACES = relative N
 
-# THE MACHINE ZERO: where the tip lands with every joint at its zero. It is the
-# origin of the absolute space, and it is not the origin of base_link:
-# base_link sits on the waist axis, inside the machine, and is not a place the
-# arm can go. The machine zero is -- HOME takes the arm there -- and that is
-# why it is the reference, as on a milling machine.
+# THE MACHINE ZERO: where the FLANGE (the FCP, end_efector) is with every
+# joint at its zero. The flange and not the TCP, so it is the same place with
+# any tool fitted, or none: MPos reads 0 0 0 at home whatever is on the arm.
+# It is the origin of the absolute space, and it is not the origin of
+# base_link: base_link sits on the waist axis, inside the machine, and is not a
+# place the arm can go. Its axes are base_link's.
 float64[3] machine_origin      # x, y, z in base_link                       [m]
 
 # The origin of the ACTIVE space, already chosen, so whoever does the sums
@@ -323,7 +327,11 @@ float64[3] machine_origin      # x, y, z in base_link                       [m]
 # absolute space active it is the machine zero; with a relative one, the zero
 # marked in it.
 float64[3] work_origin        # x, y, z of the active zero, in base_link   [m]
+float64[4] work_orientation   # its axes, quaternion x, y, z, w in base_link;
+                              # 0 0 0 1 when marked without orientation
 bool work_origin_set          # whether the ACTIVE space has a zero marked
+string work_frame             # the active space's TF frame: machine_zero for
+                              # the absolute one, work_N for relative N
 
 # Which of the relative spaces are marked, so a screen can show that number 2
 # is empty without selecting it to find out. Indexed from 0 = relative 1: the
