@@ -30,7 +30,7 @@
         <joint name="joint_2" value="0"/>
         <joint name="joint_3" value="0"/>
         <joint name="joint_4" value="0"/>
-        <joint name="joint_5" value="0"/>
+        <joint name="joint_5" value="-0.08726646"/>
         <joint name="joint_6" value="0"/>
     </group_state>
     <!--VIRTUAL JOINT: Purpose: this element defines a virtual joint between a robot link and an external frame of reference (considered fixed with respect to the robot)-->

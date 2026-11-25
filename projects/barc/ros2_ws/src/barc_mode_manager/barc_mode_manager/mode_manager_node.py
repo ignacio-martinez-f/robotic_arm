@@ -346,19 +346,23 @@ class ModeManager(Node):
         self.declare_parameter("tool_change_timeout", 60.0)
         # THE MACHINE ORIGIN: where the FLANGE (FCP, end_efector) is with every
         # joint at zero. The flange and not the TCP: it is the same place with
-        # any tool fitted, or none, so MPos reads 0 0 0 at home whatever is on
-        # the arm, and a number in the machine system means the same place
-        # after a tool change. A property of the machine, like `home_position`
-        # in input_router, which is why it is a parameter and not something
-        # computed on the fly.
+        # any tool fitted, or none, so MPos reads 0 0 0 with the joints at
+        # zero whatever is on the arm, and a number in the machine system
+        # means the same place after a tool change. A property of the
+        # machine, which is why it is a parameter and not something computed
+        # on the fly.
+        #
+        # NOT THE HOME POSTURE. HOME (input_router's `home_position`) bends
+        # the wrist 5 degrees down to stay out of the wrist singularity; the
+        # origins stay at the joint zeros, so at HOME MPos reads a few mm.
         #
         # It is not the origin of base_link. base_link sits on the waist axis,
         # INSIDE the machine, and the arm cannot go there; the machine origin
-        # can be reached -- HOME goes there -- and so it is the one that serves
-        # as reference, as on a milling machine.
+        # can, and so it is the one that serves as reference, as on a milling
+        # machine.
         #
-        # IF `home_position` OR THE URDF CHANGES, MEASURE IT AGAIN. The value
-        # is the flange from forward kinematics with the six joints at zero:
+        # IF THE URDF CHANGES, MEASURE IT AGAIN. The value is the flange from
+        # forward kinematics with the six joints at zero:
         #     ros2 run tf2_ros tf2_echo base_link end_efector
         self.declare_parameter("machine_origin", [0.3441, 0.0, 0.426156])
 
@@ -1514,12 +1518,12 @@ class ModeManager(Node):
         return f"{self._work_prefix}{space}"
 
     def _home_tcp(self):
-        """Where the fitted tool's TCP is at HOME, in the base frame.
+        """The TCP origin: the fitted tool's TCP with every joint at zero.
 
-        The flange at HOME (machine_origin) plus the tool's TCP offset. At
-        HOME the flange's axes are base_link's -- every joint at zero, BPos
-        reads 0 0 0 degrees there -- so the offset is added as it is. With no
-        tool the offset is zero and this is the machine zero.
+        The flange there (machine_origin) plus the tool's TCP offset. With
+        the joints at zero the flange's axes are base_link's, so the offset
+        is added as it is. With no tool the offset is zero and this is the
+        machine zero. NOT the HOME posture, which bends the wrist 5 degrees.
         """
         off = self._tool_tcp[:3] if self._tool_tcp else [0.0, 0.0, 0.0]
         return [m + o for m, o in zip(self._machine_origin, off)]

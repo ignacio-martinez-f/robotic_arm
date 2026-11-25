@@ -318,8 +318,9 @@ uint8 WORK_SPACE_BASE=5       # BPos: the TCP from base_link
 uint8 active_work_space       # 0 = WPos0, 1..WORK_SPACES = WPos N, then MPos
                               # and BPos. Ordered as an interface lists them.
 
-# WPOS0, THE DEFAULT SPACE: its zero is where the fitted tool's TCP is at
-# HOME, with base_link's axes, so WPos0 reads 0 0 0 at HOME like MPos does.
+# WPOS0, THE TCP ORIGIN, THE DEFAULT SPACE: its zero is where the fitted
+# tool's TCP is with every joint at zero, with base_link's axes. (HOME bends
+# the wrist 5 degrees down, so at HOME it reads a few mm, not 0.)
 # It follows the tool: fitting another moves it by the change of TCP. With no
 # tool it is the machine zero. Never marked by hand.
 
