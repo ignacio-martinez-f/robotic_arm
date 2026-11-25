@@ -124,50 +124,36 @@ PositionPanel::PositionPanel()
   auto * col = new QVBoxLayout(this);
   col->setSpacing(2);
 
-  // THREE lines, all of them computed by mode_manager (/arm_position):
-  //   MPos  the FLANGE (FCP) from the machine zero, which is the flange at
-  //         home: 0 0 0 at home whatever tool is fitted.
-  //   WPos  the TCP from the active work zero, along its axes: what goals are
-  //         written in and what the rest of the screen shows.
-  //   BPos  the TCP from base_link: what TF, the logs and the routines use.
+  // FOUR lines, all of them computed by mode_manager (/arm_position):
+  //   MPos   the FLANGE (FCP) from the machine zero, which is the flange at
+  //          home: 0 0 0 at home whatever tool is fitted.
+  //   WPos0  the TCP from the TCP at home: 0 0 0 at home too.
+  //   WPosN  the TCP from the active work zero, along its axes: what goals
+  //          are written in and what the rest of the screen shows.
+  //   BPos   the TCP from base_link: what TF, the logs and the routines use.
+  // ALL ALIKE: the same font and colour for the four numbers and for the
+  // four labels, so none reads as more important than another.
   // A selector between them would force remembering which one is set, and
   // the number reads just as well in every case -- which is exactly the
   // problem. Showing WPos also makes SET ZERO visible: it goes to zero in
   // front of whoever pressed it.
-  auto * row_m = new QHBoxLayout();
-  row_m->setSpacing(4);
-  e_machine_ = new QLabel(QStringLiteral("MPos"));
-  e_machine_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
-  line_ = new QLabel();
-  line_->setFont(mono(10));
-  row_m->addWidget(e_machine_);
-  row_m->addWidget(line_, 1);
-  col->addLayout(row_m);
-
-  // And a third: the raw coordinates, from the base_link origin. They are no
-  // use for operating -- base_link is inside the machine and the arm cannot go
-  // there -- but they are the ones in TF, in the messages and in the logs, so
-  // when something does not add up they are the ones to compare.
-  auto * row_b = new QHBoxLayout();
-  row_b->setSpacing(4);
-  e_base_ = new QLabel();
-  e_base_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
-  base_ = new QLabel();
-  base_->setFont(mono(9));
-  base_->setStyleSheet(QStringLiteral("color: #888;"));
-  row_b->addWidget(e_base_);
-  row_b->addWidget(base_, 1);
-
-  auto * row_t = new QHBoxLayout();
-  row_t->setSpacing(4);
-  e_work_ = new QLabel(QStringLiteral("WPos"));
-  e_work_->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
-  work_ = new QLabel();
-  work_->setFont(mono(10));
-  row_t->addWidget(e_work_);
-  row_t->addWidget(work_, 1);
-  col->addLayout(row_t);
-  col->addLayout(row_b);
+  auto row = [col](QLabel *& label, QLabel *& value, const QString & name) {
+      auto * r = new QHBoxLayout();
+      r->setSpacing(4);
+      label = new QLabel(name);
+      label->setStyleSheet(QStringLiteral("color: #888; font-size: 8pt;"));
+      label->setMinimumWidth(40);
+      value = new QLabel();
+      value->setFont(mono(10));
+      r->addWidget(label);
+      r->addWidget(value, 1);
+      col->addLayout(r);
+    };
+  // The names are set in retranslate(): two of them are words, not notation.
+  row(e_machine_, line_, QString());
+  row(e_work0_, work0_, QString());
+  row(e_work_, work_, QStringLiteral("WPos"));
+  row(e_base_, base_, QString());
 
   // Under which frame and in which system the numbers above are read.
   // Informative: the motion menu chooses it, and here it is only stated.
@@ -227,6 +213,7 @@ QString PositionPanel::present(const TcpReading & tcp)
 
   if (!tcp.valid) {
     line_->setText(T("no_data"));
+    work0_->setText(T("no_data"));
     work_->setText(T("no_data"));
     base_->setText(T("no_data"));
     note_->setText(T("no_transform"));
@@ -237,28 +224,41 @@ QString PositionPanel::present(const TcpReading & tcp)
   // reads three zeros with any tool, which is what an operator expects of the
   // machine position.
   line_->setText(compose(tcp.mpos.x, tcp.mpos.y, tcp.mpos.z));
+  work0_->setText(compose(tcp.wpos0.x, tcp.wpos0.y, tcp.wpos0.z));
   base_->setText(compose(tcp.bpos.x, tcp.bpos.y, tcp.bpos.z));
   note_->setText(T("pos_note")
-    .arg(tcp.tool.isEmpty() ? T("pos_no_tool") : tcp.tool, tcp.reference));
+    .arg(tcp.tool.isEmpty() ? T("pos_no_tool") : tcp.tool,
+    tcp.space == 0 ? T("space_absolute") : T("space_relative").arg(tcp.space)));
 
   if (tcp.wpos_valid) {
     const QString work = compose(tcp.wpos.x, tcp.wpos.y, tcp.wpos.z);
     work_->setText(work);
-    work_->setStyleSheet(QString());
     return work;
   }
   // With no zero set, three zeros are not shown: it says there is no zero.
   // Three zeros are a position, and a false position is worse than a gap.
   work_->setText(T("no_zero_set"));
-  work_->setStyleSheet(QStringLiteral("color: #888;"));
   return T("no_zero_set");
 }
 
 void PositionPanel::retranslate()
 {
   setTitle(T("group_position"));
+  e_machine_->setText(T("coord_machine"));
+  e_work0_->setText(T("coord_origin_tcp"));
   e_base_->setText(T("coord_base"));
+  // ONE WIDTH FOR THE FOUR NAMES, the widest one's in this language, so the
+  // four rows of numbers start in the same column and read as a table.
+  int widest = 0;
+  for (auto * l : {e_machine_, e_work0_, e_work_, e_base_}) {
+    widest = std::max(widest, l->fontMetrics().horizontalAdvance(l->text()));
+  }
+  for (auto * l : {e_machine_, e_work0_, e_work_, e_base_}) {
+    l->setFixedWidth(widest + 6);
+  }
   // What each line measures, on hover: the label stays short.
+  e_work0_->setToolTip(T("wpos0_help"));
+  work0_->setToolTip(T("wpos0_help"));
   e_machine_->setToolTip(T("mpos_help"));
   line_->setToolTip(T("mpos_help"));
   e_work_->setToolTip(T("wpos_help"));

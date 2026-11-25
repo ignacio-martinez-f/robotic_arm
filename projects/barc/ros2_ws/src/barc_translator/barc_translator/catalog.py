@@ -487,8 +487,12 @@ ENTRIES = [
     # jog: leer el argumento
     _e("'{}' are not axes; use x, y, z or nothing", "'{}' no son ejes; usa x, y, z o nada"),
     _e("'{}' is not a work space; use 1..3", "'{}' no es un espacio de trabajo; usa 1..3"),
-    _e("the absolute space cannot be zeroed; use 1..3",
-       "al absoluto no se le pone cero; usa 1..3"),
+    _e("the TCP origin cannot be zeroed; use 1..3",
+       "al Origen TCP no se le pone cero; usa 1..3"),
+    _e("the TCP origin cannot be zeroed: it is the TCP at HOME; choose WPos1 to WPos3 "
+       "before setting the zero",
+       "al Origen TCP no se le pone cero: es el TCP en HOME; elige de WPos1 a WPos3 "
+       "antes de poner el cero"),
     _e("{} takes three numbers", "{} lleva tres numeros"),
     _e("'{}' are not numbers", "'{}' no son numeros"),
     _e("'{}' is not understood; use x y z, rot, space:N or at:x,y,z;rpy:r,p,y",

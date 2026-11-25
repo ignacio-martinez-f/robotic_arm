@@ -586,7 +586,7 @@ class InputRouter(Node):
                 except ValueError:
                     return False, f"'{chunk[6:]}' is not a work space; use 1..3"
                 if req.space < 1:
-                    return False, "the absolute space cannot be zeroed; use 1..3"
+                    return False, "the TCP origin cannot be zeroed; use 1..3"
             elif chunk.startswith("at:") or chunk.startswith("rpy:"):
                 key, _, text = chunk.partition(":")
                 fields = [t.strip() for t in text.split(",")]
@@ -634,7 +634,7 @@ class InputRouter(Node):
         to look.
         """
         raw = argument.strip().lower()
-        if raw in ("abs", "absolute", "0", ""):
+        if raw in ("abs", "absolute", "0", "wpos0", "tcp", ""):
             space = SystemState.WORK_SPACE_ABSOLUTE
         else:
             try:

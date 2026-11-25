@@ -639,7 +639,9 @@ TcpReading Bridge::tcpReading() const
   out.reference = QString::fromStdString(last_position_.work_frame);
   out.bpos = toReading(last_position_.bpos);
   out.mpos = toReading(last_position_.mpos);
+  out.wpos0 = toReading(last_position_.wpos0);
   out.wpos = toReading(last_position_.wpos);
+  out.space = static_cast<int>(last_position_.active_work_space);
   out.wpos_valid = last_position_.wpos_valid;
   out.tool = QString::fromStdString(last_position_.tool);
   return out;

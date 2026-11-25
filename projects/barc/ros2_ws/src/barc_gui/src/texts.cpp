@@ -39,6 +39,14 @@ const std::map<std::string, Entry> & table()
     {"pos_note",
       {QStringLiteral("WPos y BPos: TCP de %1 | MPos: brida (FCP) | WPos en %2"),
        QStringLiteral("WPos and BPos: TCP of %1 | MPos: flange (FCP) | WPos in %2")}},
+    {"wpos0_help",
+      {QStringLiteral("Origen TCP: el TCP de la herramienta medido desde donde esta "
+       "ese TCP en HOME, con los ejes de base_link. En HOME marca 0, 0, 0, como "
+       "MPos; al cambiar de herramienta su origen se mueve con el TCP. Es el "
+       "espacio por defecto."),
+       QStringLiteral("TCP origin: the tool's TCP measured from where that TCP is "
+       "at HOME, along base_link's axes. At HOME it reads 0, 0, 0, like MPos; a "
+       "tool change moves its origin with the TCP. It is the default space.")}},
     {"pos_no_tool",
       {QStringLiteral("la brida (sin herramienta)"),
        QStringLiteral("the flange (no tool)")}},
@@ -49,29 +57,43 @@ const std::map<std::string, Entry> & table()
        "which is the flange at HOME. It does not depend on the tool: at HOME it "
        "reads 0, 0, 0.")}},
     {"wpos_help",
-      {QStringLiteral("WPos: el TCP de la herramienta medido desde el cero del "
-       "espacio activo y en sus ejes. Es lo que se escribe en las metas. En el "
-       "espacio absoluto el cero es el cero maquina."),
-       QStringLiteral("WPos: the tool's TCP measured from the active space's "
-       "zero and along its axes. It is what goals are written in. In the "
-       "absolute space the zero is the machine zero.")}},
+      {QStringLiteral("WPos del espacio activo (el elegido en Movimiento): el TCP "
+       "de la herramienta medido desde el cero de ese espacio y en sus ejes. Es "
+       "lo que se escribe en las metas y lo que muestra el resto de la pantalla. "
+       "Con Origen TCP activo es igual a Origen TCP."),
+       QStringLiteral("WPos of the active space (the one chosen in Motion): the "
+       "tool's TCP measured from that space's zero and along its axes. It is what "
+       "goals are written in and what the rest of the screen shows. With TCP "
+       "origin active it equals TCP origin.")}},
     {"bpos_help",
       {QStringLiteral("BPos: el TCP medido desde base_link. Es el sistema de TF, "
        "de los registros y de los puntos de las rutinas."),
        QStringLiteral("BPos: the TCP measured from base_link. It is the system "
        "of TF, the logs and the routines' points.")}},
     {"zero_rot",
-      {QStringLiteral("ejes TCP"),
-       QStringLiteral("TCP axes")}},
+      {QStringLiteral("superficie normal"),
+       QStringLiteral("surface normal")}},
     {"zero_rot_help",
-      {QStringLiteral("Marcada: el cero toma tambien la orientacion del TCP, y "
-       "WPos, las metas y el jog siguen los ejes de la pieza (cara inclinada o "
-       "de angulo desconocido). Sin marcar: los ejes son los de base_link y el "
-       "brazo se mueve como siempre."),
-       QStringLiteral("Ticked: the zero also takes the TCP's orientation, and "
-       "WPos, goals and the jog follow the part's axes (a tilted face, or one "
-       "whose angle is unknown). Unticked: the axes are base_link's and the "
-       "arm moves as always.")}},
+      {QStringLiteral("PARA QUE SIRVE: trabajar sobre una cara inclinada, o cuyo "
+       "angulo no se conoce, sin calcular angulos: se apoya la herramienta "
+       "perpendicular a la cara y se pone el cero.\n"
+       "QUE HACE: marcada, PONER CERO (y X=0, Y=0, Z=0) guarda tambien la "
+       "orientacion del TCP en ese momento. Los ejes del espacio pasan a ser los "
+       "del TCP, y el plano del cero queda normal a la herramienta en ese punto. "
+       "Desde ahi WPos, las metas y el jog de ese espacio se miden y se mueven a "
+       "lo largo de esos ejes, no de los de base_link.\n"
+       "Sin marcar: el cero guarda solo la posicion; los ejes son los de "
+       "base_link y el brazo se mueve como siempre."),
+       QStringLiteral("WHAT IT IS FOR: working on a tilted face, or one whose "
+       "angle is unknown, without working out angles: hold the tool square to the "
+       "face and set the zero.\n"
+       "WHAT IT DOES: ticked, SET ZERO (and X=0, Y=0, Z=0) also stores the TCP's "
+       "orientation at that moment. The space's axes become the TCP's, and the "
+       "zero's plane is normal to the tool at that point. From then on WPos, "
+       "goals and the jog in that space are measured and move along those axes, "
+       "not base_link's.\n"
+       "Unticked: the zero stores the position only; the axes are base_link's "
+       "and the arm moves as always.")}},
     {"group_joints",
       {QStringLiteral("Juntas"),
        QStringLiteral("Joints")}},
@@ -446,11 +468,11 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("Espacio:"),
        QStringLiteral("Space:")}},
     {"space_absolute",
-      {QStringLiteral("absoluto (maquina)"),
-       QStringLiteral("absolute (machine)")}},
+      {QStringLiteral("Origen TCP"),
+       QStringLiteral("TCP origin")}},
     {"space_relative",
-      {QStringLiteral("relativo %1"),
-       QStringLiteral("relative %1")}},
+      {QStringLiteral("WPos%1"),
+       QStringLiteral("WPos%1")}},
     {"space_no_zero",
       {QStringLiteral("este espacio no tiene cero puesto todavia: pulsa PONER "
        "CERO donde quieras su origen"),
@@ -488,8 +510,14 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("Straight can fail where free succeeds: the line between "
        "two reachable points may itself be unreachable.")}},
     {"coord_base",
-      {QStringLiteral("BPos"),
-       QStringLiteral("BPos")}},
+      {QStringLiteral("BPos (base)"),
+       QStringLiteral("BPos (base)")}},
+    {"coord_machine",
+      {QStringLiteral("MPos (maquina)"),
+       QStringLiteral("MPos (machine)")}},
+    {"coord_origin_tcp",
+      {QStringLiteral("Origen TCP"),
+       QStringLiteral("TCP origin")}},
     {"mov_unit_help",
       {QStringLiteral("Grados o radianes. Cambia como se leen y como se "
        "escriben los angulos en toda la ventana."),

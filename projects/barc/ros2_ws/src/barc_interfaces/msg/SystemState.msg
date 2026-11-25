@@ -303,7 +303,7 @@ string status_message     # short reason for the GUI header, in English
 # THERE ARE SEVERAL, like a milling machine's G54..G59, plus the absolute
 # one. A single one would mean marking again every time the part or the face
 # changes, and whoever has to mark again ends up not marking.
-uint8 WORK_SPACE_ABSOLUTE=0   # the machine zero, which is never marked
+uint8 WORK_SPACE_ABSOLUTE=0   # WPos0: the TCP at HOME, which is never marked
 uint8 WORK_SPACES=3           # how many relative ones there are
                               # TIED TO work_space_set, at the end of the
                               # message: that bool[N] carries the 3 written by
@@ -312,7 +312,12 @@ uint8 WORK_SPACES=3           # how many relative ones there are
                               # this one leaves a space that can be selected
                               # and whose "marked" flag does not fit in the
                               # array, and the screen would read past its end.
-uint8 active_work_space       # 0 = absolute, 1..WORK_SPACES = relative N
+uint8 active_work_space       # 0 = WPos0, 1..WORK_SPACES = WPos N
+
+# WPOS0, THE DEFAULT SPACE: its zero is where the fitted tool's TCP is at
+# HOME, with base_link's axes, so WPos0 reads 0 0 0 at HOME like MPos does.
+# It follows the tool: fitting another moves it by the change of TCP. With no
+# tool it is the machine zero. Never marked by hand.
 
 # THE MACHINE ZERO: where the FLANGE (the FCP, end_efector) is with every
 # joint at its zero. The flange and not the TCP, so it is the same place with
@@ -327,11 +332,12 @@ float64[3] machine_origin      # x, y, z in base_link                       [m]
 # absolute space active it is the machine zero; with a relative one, the zero
 # marked in it.
 float64[3] work_origin        # x, y, z of the active zero, in base_link   [m]
+                              # (for WPos0, the TCP at HOME)
 float64[4] work_orientation   # its axes, quaternion x, y, z, w in base_link;
                               # 0 0 0 1 when marked without orientation
 bool work_origin_set          # whether the ACTIVE space has a zero marked
-string work_frame             # the active space's TF frame: machine_zero for
-                              # the absolute one, work_N for relative N
+string work_frame             # the active space's TF frame: work_0 for WPos0,
+                              # work_N for WPos N
 
 # Which of the relative spaces are marked, so a screen can show that number 2
 # is empty without selecting it to find out. Indexed from 0 = relative 1: the

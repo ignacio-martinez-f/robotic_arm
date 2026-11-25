@@ -3225,8 +3225,9 @@ class MotionController(Node):
             except ValueError:
                 n = 0
             st = self._state
-            marked = (st is not None and 1 <= n <= len(st.work_space_set)
-                      and st.work_space_set[n - 1])
+            # work_0 is WPos0, the TCP at HOME: always there.
+            marked = n == 0 or (st is not None and 1 <= n <= len(st.work_space_set)
+                                and st.work_space_set[n - 1])
             if not marked:
                 return None, f"work space {frame_id} has no zero set"
         try:

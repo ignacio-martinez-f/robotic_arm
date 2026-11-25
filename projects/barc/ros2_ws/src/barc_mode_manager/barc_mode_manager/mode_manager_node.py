@@ -59,9 +59,10 @@ WHAT IT PUBLISHES
   * /arm_position (ArmPosition) at position_rate: the TCP from base_link
     (BPos), the flange from the machine zero (MPos) and the TCP from the active
     zero (WPos). Computed here, once, so no interface does sums of its own.
-  * /tf_static: the machine zero (machine_frame) and every marked work zero
-    (work_1 .. work_N) as frames hanging from the base frame. Goals, the jog
-    and routines are resolved through them in TF.
+  * /tf_static: the machine zero (machine_frame, the flange at HOME), WPos0
+    (work_0, the TCP at HOME) and every marked work zero (work_1 .. work_N)
+    as frames hanging from the base frame. Goals, the jog and routines are
+    resolved through them in TF.
   * /ui/event_log (EventLog), one line per transition and per decision
   * /node_heartbeat
 
@@ -764,6 +765,10 @@ class ModeManager(Node):
                msg.tcp_rotation_rpy.x, msg.tcp_rotation_rpy.y, msg.tcp_rotation_rpy.z]
         was, was_name = self._tool_tcp, self._tool_name
         self._tool_tcp, self._tool_name = tcp, msg.name
+        # WPos0 is the TCP at HOME: another tool moves it.
+        if not _same_tcp(was, tcp):
+            self._publish_frames()
+            self._publish_state()
         connected = not self._no_port() and not self._disconnected()
         other_tcp = not _same_tcp(was, tcp) and not _same_tcp(self._model_tcp, tcp)
         other_name = bool(was) and msg.name != was_name
@@ -1324,8 +1329,8 @@ class ModeManager(Node):
         space = req.space or self._active_space
         if space == SystemState.WORK_SPACE_ABSOLUTE:
             res.success = False
-            res.message = ("the absolute space cannot be zeroed; choose a "
-                           "relative space before setting the zero")
+            res.message = ("the TCP origin cannot be zeroed: it is the TCP at "
+                           "HOME; choose WPos1 to WPos3 before setting the zero")
             return res
         if space > SystemState.WORK_SPACES:
             res.success = False
@@ -1476,19 +1481,28 @@ class ModeManager(Node):
         return res
 
     def _space_frame(self, space):
-        """The TF name of a work space: the machine zero, or work_N."""
-        if space == SystemState.WORK_SPACE_ABSOLUTE:
-            return self._machine_frame
+        """The TF name of a work space: work_0 (WPos0) .. work_N."""
         return f"{self._work_prefix}{space}"
+
+    def _home_tcp(self):
+        """Where the fitted tool's TCP is at HOME, in the base frame.
+
+        The flange at HOME (machine_origin) plus the tool's TCP offset. At
+        HOME the flange's axes are base_link's -- every joint at zero, BPos
+        reads 0 0 0 degrees there -- so the offset is added as it is. With no
+        tool the offset is zero and this is the machine zero.
+        """
+        off = self._tool_tcp[:3] if self._tool_tcp else [0.0, 0.0, 0.0]
+        return [m + o for m, o in zip(self._machine_origin, off)]
 
     def _space_zero(self, space):
         """Origin, axes (quaternion x y z w) and whether a space has a zero.
 
-        The absolute space ALWAYS has one: the machine origin, with base_link's
-        axes, where it is whoever looks at it.
+        WPos0 ALWAYS has one: the TCP at HOME with the tool fitted, with
+        base_link's axes, so it reads 0 0 0 at HOME like MPos.
         """
         if space == SystemState.WORK_SPACE_ABSOLUTE:
-            return list(self._machine_origin), [0.0, 0.0, 0.0, 1.0], True
+            return self._home_tcp(), [0.0, 0.0, 0.0, 1.0], True
         i = space - 1
         return self._work_zeros[i], self._work_quats[i], self._work_zero_set[i]
 
@@ -1499,15 +1513,17 @@ class ModeManager(Node):
         that arrives later must find every frame in it.
         """
         now = self.get_clock().now().to_msg()
-        out = []
+        frames = [(self._machine_frame, self._machine_origin, [0.0, 0.0, 0.0, 1.0])]
         for space in range(SystemState.WORK_SPACES + 1):
             origin, quat, is_set = self._space_zero(space)
-            if not is_set:
-                continue
+            if is_set:
+                frames.append((self._space_frame(space), origin, quat))
+        out = []
+        for child, origin, quat in frames:
             t = TransformStamped()
             t.header.stamp = now
             t.header.frame_id = self._base_frame()
-            t.child_frame_id = self._space_frame(space)
+            t.child_frame_id = child
             (t.transform.translation.x, t.transform.translation.y,
              t.transform.translation.z) = [float(v) for v in origin]
             (t.transform.rotation.x, t.transform.rotation.y,
@@ -1546,13 +1562,20 @@ class ModeManager(Node):
         msg.mpos = _pose([fp.x - mo[0], fp.y - mo[1], fp.z - mo[2]],
                          [fq.x, fq.y, fq.z, fq.w])
 
-        origin, quat, is_set = self._space_zero(self._active_space)
-        msg.wpos_valid = is_set
-        if is_set:
+        def seen_from(space):
+            origin, quat, is_set = self._space_zero(space)
+            if not is_set:
+                return None
             r = quat_to_matrix(_Quat(*quat))
             p = r.T @ (np.array([tp.x, tp.y, tp.z]) - np.array(origin))
             q = matrix_to_quat(r.T @ quat_to_matrix(tq))
-            msg.wpos = _pose(p, q)
+            return _pose(p, q)
+
+        msg.wpos0 = seen_from(SystemState.WORK_SPACE_ABSOLUTE)
+        wpos = seen_from(self._active_space)
+        msg.wpos_valid = wpos is not None
+        if wpos is not None:
+            msg.wpos = wpos
         self._position_pub.publish(msg)
 
     def _base_frame(self):

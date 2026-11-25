@@ -78,7 +78,10 @@ struct TcpReading
   QString reference;
   PoseReading bpos;     ///< the TCP, from base_link
   PoseReading mpos;     ///< the flange (FCP), from the machine zero
+  PoseReading wpos0;    ///< the TCP, from WPos0's zero: the TCP at HOME
   PoseReading wpos;     ///< the TCP, from the active zero and along its axes
+  /// The active space: 0 = WPos0, 1..3 = WPos N.
+  int space {0};
   /// False when the active relative space has no zero.
   bool wpos_valid {false};
   /// The fitted tool; empty with none, and then the TCP is the flange.

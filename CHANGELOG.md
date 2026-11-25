@@ -101,14 +101,21 @@ and `setup.py` carry the same number.
   - **MPos is the flange (FCP)** from the machine zero, the flange at HOME:
     0, 0, 0 at HOME with any tool. **WPos** and **BPos** are the TCP, from the
     active zero and from `base_link`. With no tool the TCP is the flange.
+  - **The TCP origin (WPos0) replaces the absolute space** and is the
+    default: its zero is
+    the TCP at HOME with the tool fitted, so it reads 0, 0, 0 at HOME like
+    MPos, and moves with the TCP when the tool changes. The Motion tab
+    offers "Origen TCP" and WPos1 to WPos3; the Status panel shows
+    MPos (machine), TCP origin, the active WPos and BPos (base), all alike.
   - **mode_manager computes the three** and publishes them on
     `/arm_position`; the GUI only shows them. The position panel says what
     each line measures; the corner and the Motion tab show WPos.
-  - **Each work space is a TF frame** (`machine_zero`, `work_1`..`work_3`):
+  - **Each work space is a TF frame** (`work_0`..`work_3`, and the
+    machine zero `machine_zero`):
     goals, the jog in the work space and routine points with `work_frame:`
     are resolved through it by motion_controller.
-  - **A zero may take the TCP's orientation** ("TCP axes" box next to SET
-    ZERO, `set_zero rot`): WPos, goals and the jog then follow the part.
+  - **A zero may take the TCP's orientation** ("surface normal" box next to
+    SET ZERO, `set_zero rot`): WPos, goals and the jog then follow the part.
   - **A zero from numbers**: `set_zero at:x,y,z;rpy:r,p,y;space:N`, in BPos;
     and a routine may declare its own zeros (`work_zeros:`), set when it
     starts, like a G10.

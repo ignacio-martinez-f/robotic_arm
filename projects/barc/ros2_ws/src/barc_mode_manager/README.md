@@ -296,8 +296,8 @@ authorised again 2.5 s after it comes back.
 | `available_frames` | `[base_link, tcp]` | What `set_reference_frame` accepts. |
 | `tcp_frame` | `tcp` | The tip, for `set_zero`: the fitted tool's working point, which `tool_manager` publishes off the flange. |
 | `flange_frame` | `end_efector` | The flange (FCP), what MPos measures. |
-| `machine_frame` | `machine_zero` | TF name of the machine zero (the absolute space). |
-| `work_frame_prefix` | `work_` | TF names of the relative spaces: `work_1` .. `work_3`. |
+| `machine_frame` | `machine_zero` | TF name of the machine zero: the flange at HOME. |
+| `work_frame_prefix` | `work_` | TF names of the spaces: `work_0` (WPos0) .. `work_3`. |
 | `position_rate` | 10.0 | Hz of `/arm_position`. |
 | `arrival_hold` | 1.5 | s the ARRIVED sign stays up. |
 | `unreachable_hold` | 1.5 | s the UNREACHABLE sign stays up. |
@@ -318,8 +318,11 @@ cannot take a constant. They move together or not at all.
 
 | | what it is | can it be marked |
 |---|---|---|
-| space 0, absolute | the **machine zero**, `machine_origin`, TF `machine_zero` | no — it is where it is |
-| spaces 1..3 | marked with `set_zero`, TF `work_1` .. `work_3` | yes, and re-marking redefines it |
+| WPos0 (space 0, the default) | the **TCP at HOME** with the tool fitted: `machine_origin` + the tool's TCP offset, base_link's axes; TF `work_0` | no — it follows the tool |
+| WPos1..3 | marked with `set_zero`, TF `work_1` .. `work_3` | yes, and re-marking redefines it |
+
+The **machine zero** itself (`machine_origin`, TF `machine_zero`) is the
+flange at HOME: the origin of MPos, not a space goals are written in.
 
 ## Three systems, computed here (`/arm_position`)
 
@@ -327,14 +330,15 @@ cannot take a constant. They move together or not at all.
 |---|---|---|---|
 | **BPos** | the TCP | `base_link` | 400.3, 0, 426.2 |
 | **MPos** | the flange (FCP, `end_efector`) | the machine zero (flange at HOME) | 0, 0, 0 — with any tool |
-| **WPos** | the TCP | the active space's zero, along its axes | 56.2, 0, 0 in the absolute space |
+| **WPos0** | the TCP | the TCP at HOME | 0, 0, 0 — with any tool |
+| **WPos** | the TCP | the active space's zero (WPos0..3), along its axes | 0, 0, 0 with WPos0 active |
 
 The TCP is the fitted tool's working point; with no tool it is the flange.
 They are computed **here**, once, and published at `position_rate`, so the GUI,
 a pendant or the terminal show the same numbers without sums of their own.
 
 **Each space is a TF frame**, published on `/tf_static` from the base frame:
-`machine_zero` always, `work_N` while marked. Goals, the jog in the work
+`machine_zero` and `work_0` always, `work_N` while marked. Goals, the jog in the work
 space and routine points written with `work_frame: work_N` are resolved by
 `motion_controller` through TF. The node publishes `/tf_static` with a
 publisher of its own: rclpy's `StaticTransformBroadcaster` (Jazzy) ignores a

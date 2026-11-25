@@ -80,6 +80,8 @@ private:
 
   QLabel * e_machine_ {nullptr};
   QLabel * line_ {nullptr};
+  QLabel * e_work0_ {nullptr};
+  QLabel * work0_ {nullptr};
   QLabel * e_work_ {nullptr};
   QLabel * work_ {nullptr};
   QLabel * e_base_ {nullptr};

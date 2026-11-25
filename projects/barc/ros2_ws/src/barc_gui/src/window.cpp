@@ -652,10 +652,11 @@ QWidget * Window::buildColumn()
     b_zero_axis_[i] = b;
     zeros->addWidget(b);
   }
-  // THE AXES TOO, OR NOT. Off, the zero keeps base_link's axes and the arm
-  // moves as it always did; on, it takes the TCP's orientation, for a tilted
-  // face or one whose angle is not known. A choice and not a rule because
-  // turning the axes changes how every jog and goal moves the arm.
+  // SURFACE NORMAL: the axes too, or not. Off, the zero keeps base_link's
+  // axes and the arm moves as it always did; on, it takes the TCP's
+  // orientation, for a tilted face or one whose angle is not known. A choice
+  // and not a rule because turning the axes changes how every jog and goal
+  // moves the arm.
   zero_rot_ = new QCheckBox();
   zeros->addWidget(zero_rot_);
   col->addLayout(zeros);
