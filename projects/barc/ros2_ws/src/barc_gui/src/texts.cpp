@@ -43,11 +43,11 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("Origen TCP: el TCP de la herramienta medido desde donde esta "
        "ese TCP con todas las juntas en cero, con los ejes de base_link. Al "
        "cambiar de herramienta su origen se mueve con el TCP. Es el espacio por "
-       "defecto. HOME deja la muneca 5 grados abajo, asi que en HOME no marca "
+       "defecto. HOME deja la muneca 10 grados abajo, asi que en HOME no marca "
        "exactamente 0."),
        QStringLiteral("TCP origin: the tool's TCP measured from where that TCP is "
        "with every joint at zero, along base_link's axes. A tool change moves its "
-       "origin with the TCP. It is the default space. HOME bends the wrist 5 "
+       "origin with the TCP. It is the default space. HOME bends the wrist 10 "
        "degrees down, so at HOME it does not read exactly 0.")}},
     {"pos_no_tool",
       {QStringLiteral("la brida (sin herramienta)"),
@@ -55,11 +55,11 @@ const std::map<std::string, Entry> & table()
     {"mpos_help",
       {QStringLiteral("MPos: la brida (FCP) medida desde el cero maquina, que es "
        "la brida con todas las juntas en cero. No depende de la herramienta. HOME "
-       "deja la muneca 5 grados abajo para salir de la singularidad, asi que en "
+       "deja la muneca 10 grados abajo para salir de la singularidad, asi que en "
        "HOME marca unos pocos mm, no 0."),
        QStringLiteral("MPos: the flange (FCP) measured from the machine zero, "
        "which is the flange with every joint at zero. It does not depend on the "
-       "tool. HOME bends the wrist 5 degrees down to stay out of the "
+       "tool. HOME bends the wrist 10 degrees down to stay out of the "
        "singularity, so at HOME it reads a few mm, not 0.")}},
     {"wpos_help",
       {QStringLiteral("WPos del espacio activo (el elegido en Movimiento): el TCP "

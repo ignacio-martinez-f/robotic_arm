@@ -112,7 +112,7 @@ and `setup.py` carry the same number.
     and again once it is cleared. SET ZERO pressed in a fixed space (TCP
     origin, MPos, BPos) switches to WPos1 and sets the zero there, and the
     log says so; a fixed space named explicitly is refused with the reason.
-  - **HOME bends the wrist 5° down** (joint_5 at -5°, input_router's
+  - **HOME bends the wrist 10° down** (joint_5 at -10°, input_router's
     `home_position` and the SRDF `home`), out of the wrist singularity. The
     origins stay at the joint zeros: at HOME, MPos and the TCP origin read a
     few mm instead of 0.

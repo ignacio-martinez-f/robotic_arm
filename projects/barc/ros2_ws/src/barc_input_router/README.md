@@ -242,20 +242,20 @@ business, one module per port there.
 | `jog_sources` | `~/ui_jog`, `/gamepad_driver/jog` | One topic per peripheral. See below. |
 | `owner_hold` | 0.5 | How long the last source to jog keeps the arm. |
 | `teach_routine` | `taught` | Routine a keyboardless peripheral teaches into. |
-| `home_position` | the joint zeros, `joint_5` at -5° | Where `home` goes with a fixed space active. A parameter, not a taught point. |
+| `home_position` | the joint zeros, `joint_5` at -10° | Where `home` goes with a fixed space active. A parameter, not a taught point. |
 | `jog_step_mm` | 1.0 | What one `jog` press is worth. |
 | `jog_step_deg` | 1.0 | The same, for rotations and joints. |
 | `jog_step_warn_mm` | 20.0 | Past this a discrete jog is warned about, not refused. |
 | `base_frame` | `base_link` | Where `home` sends a work-space zero. Not guessed from the state: `active_frame` says which frame is *fitted*, not which one is the machine's base. |
 
-`home_position` is the joint **zeros with the wrist bent 5° down** (`joint_5`
-at -5°; its axis is -y, so negative tips the tool down). With every joint at
+`home_position` is the joint **zeros with the wrist bent 10° down** (`joint_5`
+at -10°; its axis is -y, so negative tips the tool down). With every joint at
 zero `joint_4` and `joint_6` share an axis — a wrist singularity where the IK
 can come out with the wrist turned half a turn and the jog stops.
 `motion_controller` counts the wrist as straight under `jog_axis_tol_deg` (2°),
-so 5° is out of it and hardly shows; it is still under
-`jog_wrist_near_straight_deg` (10°), where long sideways jog steps are refused
-and short ones go through. **Only the posture changes**: the origins of the
+and nearly straight under `jog_wrist_near_straight_deg` (10°), where long
+sideways (Y) jog steps are refused: 5° was tried and left HOME in that band
+(+y 15 mm refused), so HOME sits at its edge, 10°, which still hardly shows. **Only the posture changes**: the origins of the
 coordinate systems (machine zero, TCP origin) stay at the joint zeros, so at
 HOME MPos and the TCP origin read a few mm, not 0. It is a parameter and not
 a taught point because a taught point belongs to a routine and can be deleted,

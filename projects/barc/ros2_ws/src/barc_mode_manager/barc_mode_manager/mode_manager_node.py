@@ -353,7 +353,7 @@ class ModeManager(Node):
         # on the fly.
         #
         # NOT THE HOME POSTURE. HOME (input_router's `home_position`) bends
-        # the wrist 5 degrees down to stay out of the wrist singularity; the
+        # the wrist 10 degrees down to stay out of the wrist singularity; the
         # origins stay at the joint zeros, so at HOME MPos reads a few mm.
         #
         # It is not the origin of base_link. base_link sits on the waist axis,
@@ -1523,7 +1523,7 @@ class ModeManager(Node):
         The flange there (machine_origin) plus the tool's TCP offset. With
         the joints at zero the flange's axes are base_link's, so the offset
         is added as it is. With no tool the offset is zero and this is the
-        machine zero. NOT the HOME posture, which bends the wrist 5 degrees.
+        machine zero. NOT the HOME posture, which bends the wrist 10 degrees.
         """
         off = self._tool_tcp[:3] if self._tool_tcp else [0.0, 0.0, 0.0]
         return [m + o for m, o in zip(self._machine_origin, off)]

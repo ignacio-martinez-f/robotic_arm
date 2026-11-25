@@ -166,21 +166,21 @@ class InputRouter(Node):
         # Not a taught point: a taught point belongs to a routine and can be
         # deleted, while this has to exist on a machine that has never been
         # taught anything. It is a property of the arm, so it is a parameter.
-        # The joint ZEROS WITH THE WRIST BENT 5 DEGREES DOWN (joint_5 at -5;
+        # The joint ZEROS WITH THE WRIST BENT 10 DEGREES DOWN (joint_5 at -10;
         # its axis is -y, so negative tips the tool down). With every joint
         # at zero joint_4 and joint_6 are on one axis, a wrist singularity:
         # the IK of a pose solved from there can come out with the wrist
         # turned half a turn, and the jog stops. motion_controller counts the
-        # wrist as straight under jog_axis_tol_deg (2), so 5 is out of it and
-        # still hardly shows. It is still under jog_wrist_near_straight_deg
-        # (10), where long sideways jog steps are refused and short ones go
-        # through.
+        # wrist as straight under jog_axis_tol_deg (2) and nearly straight
+        # under jog_wrist_near_straight_deg (10), where long sideways (Y) jog
+        # steps are refused: 5 was tried and left the arm in that band, so
+        # HOME sits at its edge, 10, and still hardly shows.
         #
         # ONLY THE POSTURE. The origins of the coordinate systems (the machine
         # zero, the TCP origin) stay where they are, defined with every joint
         # at zero, so at HOME MPos and the TCP origin read a few mm, not 0.
         self.declare_parameter("home_position",
-                               [0.0, 0.0, 0.0, 0.0, -0.08726646, 0.0])
+                               [0.0, 0.0, 0.0, 0.0, -0.17453293, 0.0])
         # How far ONE discrete press moves, linear in mm and angular in
         # degrees. The stick is a speed control and measures nothing; a button
         # is a distance, and an operator who asks for a millimetre means a
@@ -1151,7 +1151,7 @@ class InputRouter(Node):
         cases are really different, not a variant of one another:
 
           fixed       the rest posture, `home_position`: the joint zeros
-                      with the wrist bent 5 degrees down. A POSTURE, sent in
+                      with the wrist bent 10 degrees down. A POSTURE, sent in
                       joint space: no inverse kinematics and no ambiguity.
           space N     the zero marked in that space. A POINT, sent as a
                       cartesian goal; the tool keeps its orientation, because
