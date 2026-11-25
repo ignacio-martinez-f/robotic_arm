@@ -166,24 +166,26 @@ class InputRouter(Node):
         # Not a taught point: a taught point belongs to a routine and can be
         # deleted, while this has to exist on a machine that has never been
         # taught anything. It is a property of the arm, so it is a parameter.
-        # The joint zeros with THE FOREARM 10 DEGREES DOWN AND THE WRIST BENT
-        # 10 BACK UP: joint_3 at -10, joint_5 at +10. Both turn about -y, so
+        # The joint zeros with THE FOREARM 8 DEGREES DOWN AND THE WRIST BENT
+        # 8 BACK UP: joint_3 at -8, joint_5 at +8. Both turn about -y, so
         # the two cancel and THE TOOL STAYS LEVEL (orientation 0 0 0), which
         # is what programs are easiest to write against, while the wrist is
         # bent. With every joint at zero joint_4 and joint_6 are on one axis,
         # a wrist singularity: the IK of a pose solved from there can come
         # out with the wrist turned half a turn, and the jog stops. The
         # singularity depends on joint_5 alone. motion_controller counts the
-        # wrist as straight under jog_axis_tol_deg (2) and nearly straight
-        # under jog_wrist_near_straight_deg (10), where long sideways (Y) jog
-        # steps are refused: 5 was tried and left the arm in that band, so the
-        # bend is 10, its edge.
+        # wrist as straight under jog_axis_tol_deg (2); just past it a
+        # sideways (Y) jog step makes joint_4 turn far more than the step
+        # allows. Measured with the tool level, sweeping the TCP's height in
+        # 5 mm steps: a 15 mm Y step is refused up to 25 mm from the TCP
+        # origin's Z (joint_5 6.7) and goes through from 30 mm (7.7). The
+        # bend is 8, which puts the TCP 30 mm under the TCP origin.
         #
         # ONLY THE POSTURE. The origins of the coordinate systems (the machine
         # zero, the TCP origin) stay where they are, defined with every joint
         # at zero, so at HOME MPos and the TCP origin read a few mm, not 0.
         self.declare_parameter("home_position",
-                               [0.0, 0.0, -0.17453293, 0.0, 0.17453293, 0.0])
+                               [0.0, 0.0, -0.13962634, 0.0, 0.13962634, 0.0])
         # How far ONE discrete press moves, linear in mm and angular in
         # degrees. The stick is a speed control and measures nothing; a button
         # is a distance, and an operator who asks for a millimetre means a
@@ -1154,7 +1156,7 @@ class InputRouter(Node):
         cases are really different, not a variant of one another:
 
           fixed       the rest posture, `home_position`: the joint zeros
-                      with the forearm 10 degrees down and the wrist 10 up,
+                      with the forearm 8 degrees down and the wrist 8 up,
                       the tool level. A POSTURE, sent in
                       joint space: no inverse kinematics and no ambiguity.
           space N     the zero marked in that space. A POINT, sent as a

@@ -353,7 +353,7 @@ class ModeManager(Node):
         # on the fly.
         #
         # NOT THE HOME POSTURE. HOME (input_router's `home_position`) bends
-        # the wrist 10 degrees (the tool stays level) to stay out of the wrist singularity; the
+        # the wrist 8 degrees (the tool stays level) to stay out of the wrist singularity; the
         # origins stay at the joint zeros, so at HOME MPos reads a few mm.
         #
         # It is not the origin of base_link. base_link sits on the waist axis,
