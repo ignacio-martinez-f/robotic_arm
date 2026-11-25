@@ -265,10 +265,14 @@ void CoordinatesPanel::retranslate()
   {
     const QSignalBlocker b(space_);
     space_->clear();
+    // In the order of SystemState's numbers, so the index IS the space:
+    // the TCP origin, WPos1..3, MPos (which places the flange) and BPos.
     space_->addItem(T("space_absolute"));
     for (int i = 1; i <= 3; ++i) {
       space_->addItem(T("space_relative").arg(i));
     }
+    space_->addItem(T("coord_machine"));
+    space_->addItem(T("coord_base"));
     space_->setCurrentIndex(chosen < 0 ? 0 : chosen);
   }
   draw();
@@ -623,7 +627,10 @@ void MotionTab::addRotations(QGridLayout * grid)
 
 QString MotionTab::spaceName(int which)
 {
-  return which == 0 ? T("space_absolute") : T("space_relative").arg(which);
+  if (which == 0) {return T("space_absolute");}
+  if (which == 4) {return T("coord_machine");}
+  if (which == 5) {return T("coord_base");}
+  return T("space_relative").arg(which);
 }
 
 QWidget * MotionTab::buildGoals()

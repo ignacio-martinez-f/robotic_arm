@@ -823,7 +823,8 @@ class MotionController(Node):
                     result.error_code = MoveToPosition.Result.ERROR_NO_PLAN
                     result.message = why
                     return None
-            if pose is not None and not self._complete_pose(req, pose, frame):
+            if pose is not None and not self._complete_pose(req, pose, frame,
+                                                            req.tip_frame):
                 result.error_code = MoveToPosition.Result.ERROR_IK_FAILED
                 result.message = "no TCP reading to fill in what was not asked for"
                 return None
@@ -3240,7 +3241,7 @@ class MotionController(Node):
         return (quat_to_matrix(tf.transform.rotation),
                 np.array([t.x, t.y, t.z])), ""
 
-    def _complete_pose(self, req, pose, frame=None):
+    def _complete_pose(self, req, pose, frame=None, tip=""):
         """Fill in what the request does not ask for with the posture of NOW.
 
         IN THE GOAL'S FRAME, and then taken to the base. "Take X to 150" in a
@@ -3248,6 +3249,11 @@ class MotionController(Node):
         left where it is, is left where it is in that frame. `frame` is
         (rotation, translation) of the goal's frame in the base; None is the
         base. On return the pose is in the base frame.
+
+        `tip` is the link the pose places, empty for the TCP. For another --
+        the flange, for a goal written in MPos -- what is left out is filled
+        from that link, and the result is turned into the TCP pose that puts
+        that link there: the IK solves for the TCP.
 
         `specified` says which components the request carries. The ones it does
         not carry are not free: they stay where they are. "Take X to 150" is a
@@ -3267,9 +3273,21 @@ class MotionController(Node):
             # nothing else.
             mask = [True, True, True, False, False, False]
         rf, tf = frame if frame is not None else (np.eye(3), np.zeros(3))
+        other_tip = bool(tip) and tip != self._tip
+        link_tcp = None
+        if other_tip:
+            # The TCP seen from that link, which is fixed while the tool is.
+            try:
+                lt = self._tf_buffer.lookup_transform(
+                    tip, self._tip, rclpy.time.Time(),
+                    timeout=RclDuration(seconds=0.5))
+            except TransformException:
+                return False
+            t = lt.transform.translation
+            link_tcp = (quat_to_matrix(lt.transform.rotation), np.array([t.x, t.y, t.z]))
 
         if not all(mask):
-            cur = self._tcp_pose()
+            cur = self._link_pose(tip) if other_tip else self._tcp_pose()
             if cur is None:
                 return False
             # Where the TCP is, seen from the goal's frame.
@@ -3301,7 +3319,12 @@ class MotionController(Node):
         # work in.
         p = tf + rf @ np.array([pose.pose.position.x, pose.pose.position.y,
                                 pose.pose.position.z])
-        qx, qy, qz, qw = matrix_to_quat(rf @ quat_to_matrix(pose.pose.orientation))
+        r = rf @ quat_to_matrix(pose.pose.orientation)
+        if link_tcp is not None:
+            # From that link's pose to the TCP's.
+            p = p + r @ link_tcp[1]
+            r = r @ link_tcp[0]
+        qx, qy, qz, qw = matrix_to_quat(r)
         pose.header.frame_id = self._base
         pose.pose.position.x, pose.pose.position.y, pose.pose.position.z = (
             float(v) for v in p)
@@ -3381,6 +3404,21 @@ class MotionController(Node):
             self._urdf = joints
             self.get_logger().info(
                 f"URDF read: {len(joints)} joints with axis and limits")
+
+    def _link_pose(self, link):
+        """Current pose of any link in the base frame, read from TF."""
+        try:
+            tf = self._tf_buffer.lookup_transform(
+                self._base, link, rclpy.time.Time(),
+                timeout=RclDuration(seconds=0.5))
+        except TransformException:
+            return None
+        pose = Pose()
+        pose.position.x = tf.transform.translation.x
+        pose.position.y = tf.transform.translation.y
+        pose.position.z = tf.transform.translation.z
+        pose.orientation = tf.transform.rotation
+        return pose
 
     def _tcp_pose(self):
         """Current TCP pose in the base frame, read from TF."""

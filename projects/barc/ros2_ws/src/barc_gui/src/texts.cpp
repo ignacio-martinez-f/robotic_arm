@@ -60,11 +60,13 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("WPos del espacio activo (el elegido en Movimiento): el TCP "
        "de la herramienta medido desde el cero de ese espacio y en sus ejes. Es "
        "lo que se escribe en las metas y lo que muestra el resto de la pantalla. "
-       "Con Origen TCP activo es igual a Origen TCP."),
+       "Con Origen TCP activo es igual a Origen TCP. Con MPos activo es la "
+       "brida, porque en MPos las metas colocan la brida."),
        QStringLiteral("WPos of the active space (the one chosen in Motion): the "
        "tool's TCP measured from that space's zero and along its axes. It is what "
        "goals are written in and what the rest of the screen shows. With TCP "
-       "origin active it equals TCP origin.")}},
+       "origin active it equals TCP origin. With MPos active it is the flange, "
+       "because in MPos goals place the flange.")}},
     {"bpos_help",
       {QStringLiteral("BPos: el TCP medido desde base_link. Es el sistema de TF, "
        "de los registros y de los puntos de las rutinas."),

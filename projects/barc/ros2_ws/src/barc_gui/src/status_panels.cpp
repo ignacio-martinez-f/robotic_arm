@@ -150,9 +150,11 @@ PositionPanel::PositionPanel()
       col->addLayout(r);
     };
   // The names are set in retranslate(): two of them are words, not notation.
-  row(e_machine_, line_, QString());
-  row(e_work0_, work0_, QString());
+  // TOP DOWN: the active WPos, the one worked in; the TCP origin; then the
+  // machine's and the base's, which are for checking.
   row(e_work_, work_, QStringLiteral("WPos"));
+  row(e_work0_, work0_, QString());
+  row(e_machine_, line_, QString());
   row(e_base_, base_, QString());
 
   // Under which frame and in which system the numbers above are read.
@@ -228,7 +230,9 @@ QString PositionPanel::present(const TcpReading & tcp)
   base_->setText(compose(tcp.bpos.x, tcp.bpos.y, tcp.bpos.z));
   note_->setText(T("pos_note")
     .arg(tcp.tool.isEmpty() ? T("pos_no_tool") : tcp.tool,
-    tcp.space == 0 ? T("space_absolute") : T("space_relative").arg(tcp.space)));
+    tcp.space == 0 ? T("space_absolute") :
+    tcp.space == 4 ? T("coord_machine") :
+    tcp.space == 5 ? T("coord_base") : T("space_relative").arg(tcp.space)));
 
   if (tcp.wpos_valid) {
     const QString work = compose(tcp.wpos.x, tcp.wpos.y, tcp.wpos.z);

@@ -487,6 +487,20 @@ ENTRIES = [
     # jog: leer el argumento
     _e("'{}' are not axes; use x, y, z or nothing", "'{}' no son ejes; usa x, y, z o nada"),
     _e("'{}' is not a work space; use 1..3", "'{}' no es un espacio de trabajo; usa 1..3"),
+    _e("'{}' is not a work space; use tcp, 1..3, mpos or bpos",
+       "'{}' no es un espacio; usa tcp, 1..3, mpos o bpos"),
+    _e("MPos and BPos are fixed and take no zero; choose WPos1 to WPos3 before setting "
+       "the zero",
+       "MPos y BPos son fijos y no llevan cero; elige de WPos1 a WPos3 antes de poner "
+       "el cero"),
+    _e("there is no space {}; there are the TCP origin, 1 to {}, MPos and BPos",
+       "no hay espacio {}; estan el Origen TCP, del 1 al {}, MPos y BPos"),
+    _e("working in the TCP origin", "trabajando en el Origen TCP"),
+    _e("working in MPos: goals place the flange",
+       "trabajando en MPos: las metas colocan la brida"),
+    _e("working in BPos", "trabajando en BPos"),
+    _e("this space is fixed and has no zero to clear",
+       "este espacio es fijo y no tiene cero que quitar"),
     _e("the TCP origin cannot be zeroed; use 1..3",
        "al Origen TCP no se le pone cero; usa 1..3"),
     _e("the TCP origin cannot be zeroed: it is the TCP at HOME; choose WPos1 to WPos3 "

@@ -34,6 +34,9 @@ geometry_msgs/PoseStamped pose     # TARGET_POSE.
                                    # relative" means one thing across the system.
 
 string waypoint_name               # TARGET_WAYPOINT
+string tip_frame                   # TARGET_POSE: the link the pose places;
+                                   # empty is the TCP. The flange for a goal
+                                   # written in MPos.
 
 bool[6] specified                  # TARGET_POSE: which of x, y, z, roll, pitch,
                                    # yaw the caller actually asked for. What is

@@ -1332,6 +1332,11 @@ class ModeManager(Node):
             res.message = ("the TCP origin cannot be zeroed: it is the TCP at "
                            "HOME; choose WPos1 to WPos3 before setting the zero")
             return res
+        if space in (SystemState.WORK_SPACE_MACHINE, SystemState.WORK_SPACE_BASE):
+            res.success = False
+            res.message = ("MPos and BPos are fixed and take no zero; choose "
+                           "WPos1 to WPos3 before setting the zero")
+            return res
         if space > SystemState.WORK_SPACES:
             res.success = False
             res.message = (f"there is no space {space}; the relative ones are "
@@ -1438,17 +1443,21 @@ class ModeManager(Node):
         gets to zero it. What is published says that space is empty, and
         whoever reads it knows there is nothing to subtract yet.
         """
-        if req.space > SystemState.WORK_SPACES:
+        if req.space > SystemState.WORK_SPACE_BASE:
             res.success = False
-            res.message = (f"there is no space {req.space}; there is the "
-                           f"absolute one and 1 to {SystemState.WORK_SPACES}")
+            res.message = (f"there is no space {req.space}; there are the TCP "
+                           f"origin, 1 to {SystemState.WORK_SPACES}, MPos and BPos")
             res.active_space = self._active_space
             return res
 
         self._active_space = req.space
         self._publish_state()
         if req.space == SystemState.WORK_SPACE_ABSOLUTE:
-            text = "working in absolute"
+            text = "working in the TCP origin"
+        elif req.space == SystemState.WORK_SPACE_MACHINE:
+            text = "working in MPos: goals place the flange"
+        elif req.space == SystemState.WORK_SPACE_BASE:
+            text = "working in BPos"
         elif self._work_zero_set[req.space - 1]:
             text = f"working in space {req.space}"
         else:
@@ -1459,9 +1468,9 @@ class ModeManager(Node):
         return res
 
     def _srv_clear_zero(self, req, res):
-        if self._active_space == SystemState.WORK_SPACE_ABSOLUTE:
+        if not 1 <= self._active_space <= SystemState.WORK_SPACES:
             res.success = False
-            res.message = "the absolute space has no zero to clear"
+            res.message = "this space is fixed and has no zero to clear"
             return res
         i = self._active_space - 1
         if not self._work_zero_set[i]:
@@ -1481,7 +1490,12 @@ class ModeManager(Node):
         return res
 
     def _space_frame(self, space):
-        """The TF name of a work space: work_0 (WPos0) .. work_N."""
+        """The TF name of a space: work_0 (TCP origin) .. work_N, then the
+        machine zero (MPos) and the base frame (BPos)."""
+        if space == SystemState.WORK_SPACE_MACHINE:
+            return self._machine_frame
+        if space == SystemState.WORK_SPACE_BASE:
+            return self._base_frame()
         return f"{self._work_prefix}{space}"
 
     def _home_tcp(self):
@@ -1503,6 +1517,10 @@ class ModeManager(Node):
         """
         if space == SystemState.WORK_SPACE_ABSOLUTE:
             return self._home_tcp(), [0.0, 0.0, 0.0, 1.0], True
+        if space == SystemState.WORK_SPACE_MACHINE:
+            return list(self._machine_origin), [0.0, 0.0, 0.0, 1.0], True
+        if space == SystemState.WORK_SPACE_BASE:
+            return [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], True
         i = space - 1
         return self._work_zeros[i], self._work_quats[i], self._work_zero_set[i]
 
@@ -1572,7 +1590,9 @@ class ModeManager(Node):
             return _pose(p, q)
 
         msg.wpos0 = seen_from(SystemState.WORK_SPACE_ABSOLUTE)
-        wpos = seen_from(self._active_space)
+        # In MPos what is written and read is the FLANGE, so that is WPos.
+        wpos = (msg.mpos if self._active_space == SystemState.WORK_SPACE_MACHINE
+                else seen_from(self._active_space))
         msg.wpos_valid = wpos is not None
         if wpos is not None:
             msg.wpos = wpos

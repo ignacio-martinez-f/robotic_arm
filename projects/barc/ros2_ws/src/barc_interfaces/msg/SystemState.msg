@@ -312,7 +312,11 @@ uint8 WORK_SPACES=3           # how many relative ones there are
                               # this one leaves a space that can be selected
                               # and whose "marked" flag does not fit in the
                               # array, and the screen would read past its end.
-uint8 active_work_space       # 0 = WPos0, 1..WORK_SPACES = WPos N
+uint8 WORK_SPACE_MACHINE=4    # MPos: the FLANGE from the machine zero. Goals
+                              # written in it place the flange, not the TCP
+uint8 WORK_SPACE_BASE=5       # BPos: the TCP from base_link
+uint8 active_work_space       # 0 = WPos0, 1..WORK_SPACES = WPos N, then MPos
+                              # and BPos. Ordered as an interface lists them.
 
 # WPOS0, THE DEFAULT SPACE: its zero is where the fitted tool's TCP is at
 # HOME, with base_link's axes, so WPos0 reads 0 0 0 at HOME like MPos does.

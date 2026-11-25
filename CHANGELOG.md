@@ -105,8 +105,11 @@ and `setup.py` carry the same number.
     default: its zero is
     the TCP at HOME with the tool fitted, so it reads 0, 0, 0 at HOME like
     MPos, and moves with the TCP when the tool changes. The Motion tab
-    offers "Origen TCP" and WPos1 to WPos3; the Status panel shows
-    MPos (machine), TCP origin, the active WPos and BPos (base), all alike.
+    offers "Origen TCP", WPos1 to WPos3, MPos and BPos; the Status panel
+    shows, top down, the active WPos, TCP origin, MPos (machine) and
+    BPos (base), all alike.
+  - **Goals written in MPos place the flange** (MoveToPosition.tip_frame),
+    as MPos reads; in BPos they are the TCP in base_link.
   - **mode_manager computes the three** and publishes them on
     `/arm_position`; the GUI only shows them. The position panel says what
     each line measures; the corner and the Motion tab show WPos.

@@ -188,6 +188,8 @@ class InputRouter(Node):
         # `active_frame` says which frame is selected now, not which one is
         # the machine's base, and the two are the same string only by chance.
         self.declare_parameter("base_frame", "base_link")
+        # The flange (FCP): what a goal written in MPos places.
+        self.declare_parameter("flange_frame", "end_efector")
 
         g = self.get_parameter
         self._sources = list(g("jog_sources").value)
@@ -198,6 +200,7 @@ class InputRouter(Node):
         self._step_deg = g("jog_step_deg").value
         self._step_warn = g("jog_step_warn_mm").value
         self._base_frame = g("base_frame").value
+        self._flange_frame = g("flange_frame").value
 
         self._joints = None
         # Empty until the URDF arrives. Without limits none is invented: the
@@ -636,11 +639,15 @@ class InputRouter(Node):
         raw = argument.strip().lower()
         if raw in ("abs", "absolute", "0", "wpos0", "tcp", ""):
             space = SystemState.WORK_SPACE_ABSOLUTE
+        elif raw in ("mpos", "machine", "m"):
+            space = SystemState.WORK_SPACE_MACHINE
+        elif raw in ("bpos", "base", "b"):
+            space = SystemState.WORK_SPACE_BASE
         else:
             try:
-                space = int(raw)
+                space = int(raw.removeprefix("wpos"))
             except ValueError:
-                return False, f"'{raw}' is not a work space; use abs or 1..3"
+                return False, f"'{raw}' is not a work space; use tcp, 1..3, mpos or bpos"
         req = SetWorkSpace.Request()
         req.space = space
         return self._call("set_work_space", req)
@@ -652,7 +659,7 @@ class InputRouter(Node):
             return False, "no system state yet"
         # Absolute and the relative ones mode_manager has: the count comes
         # from its message, not from a number written here.
-        count = 1 + len(st.work_space_set)
+        count = SystemState.WORK_SPACE_BASE + 1
         req = SetWorkSpace.Request()
         req.space = (st.active_work_space + step) % count
         return self._call("set_work_space", req)
@@ -1160,8 +1167,9 @@ class InputRouter(Node):
             return False, "move_to_position is not answering"
 
         st = self._state
+        # The TCP origin, MPos and BPos are fixed: HOME is the rest posture.
         relative = (st is not None
-                    and st.active_work_space != SystemState.WORK_SPACE_ABSOLUTE)
+                    and 1 <= st.active_work_space <= SystemState.WORK_SPACES)
 
         goal = MoveToPosition.Goal()
         if not relative:
@@ -1346,6 +1354,10 @@ class InputRouter(Node):
                 return False, ("the selected work space has no zero set; "
                                "set it with set_zero or switch to abs")
             goal.pose.header.frame_id = st.work_frame
+            # MPOS PLACES THE FLANGE: the numbers are the flange's, as MPos
+            # reads, whatever tool is fitted.
+            if st.active_work_space == SystemState.WORK_SPACE_MACHINE:
+                goal.tip_frame = self._flange_frame
         else:
             goal.pose.header.frame_id = st.active_frame
 

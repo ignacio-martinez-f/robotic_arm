@@ -54,7 +54,7 @@ describe() {   # describe <action>   -> prints "<usage>|<what it does>", split a
         estop_button)   echo "estop_button [on|off]|press or release the simulated physical button, SIM or no port only; no argument toggles it" ;;
         clear_alarm)    echo "clear_alarm|clear the alarm; if its cause is still there it is raised again" ;;
         set_zero)       echo "set_zero [x|y|z|xy...][;rot][;space:N] | at:x,y,z[;rpy:r,p,y][;space:N]|mark a work zero where the TCP is (axes given, all three with none; rot: with the TCP's orientation), or from BPos numbers in mm and degrees" ;;
-        set_work_space) echo "set_work_space abs|1|2|3|choose the work space coordinates are read and written in" ;;
+        set_work_space) echo "set_work_space tcp|1|2|3|mpos|bpos|choose the space coordinates are read and written in: the TCP origin, WPos1..3, MPos (goals place the flange) or BPos" ;;
         clear_zero)     echo "clear_zero|forget the zero of the active work space" ;;
         frame_next)     echo "frame_next|switch the reference frame between base_link and tcp" ;;
         set_frame)      echo "set_frame <frame>|choose the reference frame by name" ;;
