@@ -588,8 +588,8 @@ class InputRouter(Node):
                     req.space = int(chunk[6:])
                 except ValueError:
                     return False, f"'{chunk[6:]}' is not a work space; use 1..3"
-                if req.space < 1:
-                    return False, "the TCP origin cannot be zeroed; use 1..3"
+                if not 1 <= req.space <= SystemState.WORK_SPACES:
+                    return False, "only WPos1 to WPos3 take a zero; the TCP origin, MPos and BPos are fixed"
             elif chunk.startswith("at:") or chunk.startswith("rpy:"):
                 key, _, text = chunk.partition(":")
                 fields = [t.strip() for t in text.split(",")]

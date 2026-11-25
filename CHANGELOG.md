@@ -108,6 +108,10 @@ and `setup.py` carry the same number.
     offers "Origen TCP", WPos1 to WPos3, MPos and BPos; the Status panel
     shows, top down, the active WPos, TCP origin, MPos (machine) and
     BPos (base), all alike.
+  - **WPos1 to WPos3 follow the TCP origin** until a zero is set in them,
+    and again once it is cleared. SET ZERO pressed in a fixed space (TCP
+    origin, MPos, BPos) switches to WPos1 and sets the zero there, and the
+    log says so; a fixed space named explicitly is refused with the reason.
   - **Goals written in MPos place the flange** (MoveToPosition.tip_frame),
     as MPos reads; in BPos they are the TCP in base_link.
   - **mode_manager computes the three** and publishes them on

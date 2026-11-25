@@ -1327,16 +1327,25 @@ class ModeManager(Node):
         set something.
         """
         space = req.space or self._active_space
-        if space == SystemState.WORK_SPACE_ABSOLUTE:
-            res.success = False
-            res.message = ("the TCP origin cannot be zeroed: it is the TCP at "
-                           "HOME; choose WPos1 to WPos3 before setting the zero")
-            return res
-        if space in (SystemState.WORK_SPACE_MACHINE, SystemState.WORK_SPACE_BASE):
-            res.success = False
-            res.message = ("MPos and BPos are fixed and take no zero; choose "
-                           "WPos1 to WPos3 before setting the zero")
-            return res
+        fixed = (SystemState.WORK_SPACE_ABSOLUTE, SystemState.WORK_SPACE_MACHINE,
+                 SystemState.WORK_SPACE_BASE)
+        switched_from = None
+        if space in fixed:
+            if req.space == 0 and not req.from_pose:
+                # SET ZERO PRESSED IN A FIXED SPACE goes to WPos1, as the user
+                # asked: the zero is set there and WPos1 becomes the active
+                # space, so what the screen shows is the zero just marked. Said
+                # in the log, with whether WPos1 had a zero that is replaced.
+                switched_from = space
+                space = 1
+                self._active_space = space
+            else:
+                # Named explicitly (space:N, a routine): refused, out loud.
+                # input_router puts the reason in the log.
+                res.success = False
+                res.message = ("only WPos1 to WPos3 take a zero; the TCP origin, "
+                               "MPos and BPos are fixed")
+                return res
         if space > SystemState.WORK_SPACES:
             res.success = False
             res.message = (f"there is no space {space}; the relative ones are "
@@ -1387,11 +1396,11 @@ class ModeManager(Node):
         current = np.array([tp.x, tp.y, tp.z])
         rot = quat_to_matrix(tr.transform.rotation) if req.orientation else np.eye(3)
 
-        # Zeroing one axis on a space WITHOUT a zero would leave the other two
-        # at the base, which is not "unset" but "set at the base". The zero
-        # starts whole where the TCP is, which is the rule for every zero.
+        # A space never marked FOLLOWS THE TCP ORIGIN, so that is where its
+        # zero starts: zeroing only Z moves the TCP origin's Z onto the TCP
+        # and leaves X and Y where the TCP origin has them.
         origin = (np.array(self._work_zeros[i]) if self._work_zero_set[i]
-                  else current.copy())
+                  else np.array(self._home_tcp()))
         # The TCP in the new axes, seen from the old origin: the components
         # asked for are moved onto the TCP, the others stay where they were.
         d = rot.T @ (current - origin)
@@ -1403,10 +1412,18 @@ class ModeManager(Node):
         tcp = (list(self._tool_tcp[:3]) if self._tool_tcp else None)
         self._work_marked_with[i] = {"flange": flange, "tool": self._tool_name,
                                      "tcp": tcp}
+        replaced = self._work_zero_set[i]
         self._work_zero_set[i] = True
         self._publish_state()
         self._publish_frames()
 
+        if switched_from is not None:
+            name = {SystemState.WORK_SPACE_ABSOLUTE: "the TCP origin",
+                    SystemState.WORK_SPACE_MACHINE: "MPos",
+                    SystemState.WORK_SPACE_BASE: "BPos"}[switched_from]
+            self._log(EventLog.LEVEL_WARN,
+                      f"{name} is fixed and takes no zero: switched to WPos1 and "
+                      + ("replaced its zero" if replaced else "set its zero there"))
         which = "".join(n for n, on in zip("xyz", axes) if on)
         o = self._work_zeros[i]
         along = "the TCP" if req.orientation else self._base_frame()
@@ -1461,7 +1478,7 @@ class ModeManager(Node):
         elif self._work_zero_set[req.space - 1]:
             text = f"working in space {req.space}"
         else:
-            text = f"space {req.space}, no zero set yet"
+            text = f"space {req.space}, following the TCP origin until a zero is set"
         self._log(EventLog.LEVEL_INFO, text)
         res.success, res.message = True, text
         res.active_space = self._active_space
@@ -1470,7 +1487,7 @@ class ModeManager(Node):
     def _srv_clear_zero(self, req, res):
         if not 1 <= self._active_space <= SystemState.WORK_SPACES:
             res.success = False
-            res.message = "this space is fixed and has no zero to clear"
+            res.message = "only WPos1 to WPos3 take a zero; the TCP origin, MPos and BPos are fixed"
             return res
         i = self._active_space - 1
         if not self._work_zero_set[i]:
@@ -1481,11 +1498,9 @@ class ModeManager(Node):
         self._work_marked_with[i] = None
         self._work_zero_set[i] = False
         self._publish_state()
-        # Its frame stops being published. A listener that already had it
-        # keeps the last one -- static frames are never forgotten -- which is
-        # why whoever resolves work_N checks work_space_set first.
+        # Its frame goes back to the TCP origin.
         self._publish_frames()
-        self._log(EventLog.LEVEL_INFO, "work zero cleared")
+        self._log(EventLog.LEVEL_INFO, "work zero cleared; the space follows the TCP origin again")
         res.success, res.message = True, "work zero cleared"
         return res
 
@@ -1512,8 +1527,12 @@ class ModeManager(Node):
     def _space_zero(self, space):
         """Origin, axes (quaternion x y z w) and whether a space has a zero.
 
-        WPos0 ALWAYS has one: the TCP at HOME with the tool fitted, with
-        base_link's axes, so it reads 0 0 0 at HOME like MPos.
+        EVERY SPACE HAS ONE. The TCP origin: the TCP at HOME with the tool
+        fitted, with base_link's axes, so it reads 0 0 0 at HOME like MPos.
+        WPos1..3 FOLLOW IT until a zero is marked in them (and again once it
+        is cleared): by default they are the TCP origin, and their zero can
+        be changed. The third value says whether a space is usable, which is
+        always; work_space_set says which have a zero of their own.
         """
         if space == SystemState.WORK_SPACE_ABSOLUTE:
             return self._home_tcp(), [0.0, 0.0, 0.0, 1.0], True
@@ -1522,7 +1541,9 @@ class ModeManager(Node):
         if space == SystemState.WORK_SPACE_BASE:
             return [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], True
         i = space - 1
-        return self._work_zeros[i], self._work_quats[i], self._work_zero_set[i]
+        if not self._work_zero_set[i]:
+            return self._home_tcp(), [0.0, 0.0, 0.0, 1.0], True
+        return self._work_zeros[i], self._work_quats[i], True
 
     def _publish_frames(self):
         """The machine zero and every marked work zero, on /tf_static.

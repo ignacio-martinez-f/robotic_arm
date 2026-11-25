@@ -339,7 +339,9 @@ float64[3] work_origin        # x, y, z of the active zero, in base_link   [m]
                               # (for WPos0, the TCP at HOME)
 float64[4] work_orientation   # its axes, quaternion x, y, z, w in base_link;
                               # 0 0 0 1 when marked without orientation
-bool work_origin_set          # whether the ACTIVE space has a zero marked
+bool work_origin_set          # whether the ACTIVE space can be worked in:
+                              # always, since WPos1..3 follow the TCP origin
+                              # until a zero is marked in them
 string work_frame             # the active space's TF frame: work_0 for WPos0,
                               # work_N for WPos N
 

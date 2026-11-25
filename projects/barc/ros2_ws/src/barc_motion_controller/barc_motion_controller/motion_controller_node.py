@@ -3226,11 +3226,12 @@ class MotionController(Node):
             except ValueError:
                 n = 0
             st = self._state
-            # work_0 is WPos0, the TCP at HOME: always there.
-            marked = n == 0 or (st is not None and 1 <= n <= len(st.work_space_set)
-                                and st.work_space_set[n - 1])
-            if not marked:
-                return None, f"work space {frame_id} has no zero set"
+            # work_0 is the TCP origin, and work_1.. follow it until a zero
+            # is marked in them: all are always there, published by
+            # mode_manager. Only a number past the last space is refused.
+            count = len(st.work_space_set) if st is not None else 3
+            if not 0 <= n <= count:
+                return None, f"there is no work space {frame_id}"
         try:
             tf = self._tf_buffer.lookup_transform(
                 self._base, frame_id, rclpy.time.Time(),

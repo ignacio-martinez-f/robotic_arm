@@ -476,15 +476,17 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("WPos%1"),
        QStringLiteral("WPos%1")}},
     {"space_no_zero",
-      {QStringLiteral("este espacio no tiene cero puesto todavia: pulsa PONER "
-       "CERO donde quieras su origen"),
-       QStringLiteral("this space has no zero yet: press SET ZERO where you "
-       "want its origin")}},
+      {QStringLiteral("este espacio sigue al Origen TCP: pulsa PONER CERO donde "
+       "quieras su origen"),
+       QStringLiteral("this space follows the TCP origin: press SET ZERO where "
+       "you want its origin")}},
     {"space_help",
-      {QStringLiteral("Elegir no marca. El cero de un espacio se pone aparte, "
-       "con PONER CERO, y se pone donde este la punta."),
-       QStringLiteral("Choosing does not mark. A space's zero is set "
-       "separately, with SET ZERO, and lands where the tip is.")}},
+      {QStringLiteral("Elegir no marca. Origen TCP, MPos y BPos son fijos. "
+       "WPos1 a WPos3 siguen al Origen TCP hasta que se les pone un cero, aparte, "
+       "con PONER CERO, donde este el TCP."),
+       QStringLiteral("Choosing does not mark. TCP origin, MPos and BPos are "
+       "fixed. WPos1 to WPos3 follow the TCP origin until a zero is set in them, "
+       "separately, with SET ZERO, where the TCP is.")}},
     // Unused: the label of the coordinate-system selector, frozen with the
     // curvilinear systems.
     //
