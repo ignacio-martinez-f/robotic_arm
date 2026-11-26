@@ -20,6 +20,9 @@
   <exec_depend>barc_interfaces</exec_depend>
   <exec_depend>barc_utils</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
+  <!-- reset_world talks to Gazebo through gz-transport's Python bindings. -->
+  <exec_depend>gz_transport_vendor</exec_depend>
+  <exec_depend>gz_msgs_vendor</exec_depend>
   <!-- The SIM port: the shipped worlds, and the move_group piece of the
        simulator's stack that is relaunched on its own
        (launch/sim_move_group.launch.py); and the USB and WiFi ports'

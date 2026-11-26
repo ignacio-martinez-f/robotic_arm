@@ -76,6 +76,20 @@ and `setup.py` carry the same number.
   the world has them without restarting the simulator. The shipped worlds
   are always offered in the port's list. In Gazebo a tool action ends when
   its joints are at rest, so a routine never lifts before the jaws grip.
+- **`reset_world` works with any world.** The world open becomes what its
+  file says: every model but the arm and the file's static ones is removed
+  (including what was added by hand or from Gazebo's window) and the file's
+  objects are created again, at rest (moved with `set_pose`, a cube kept its
+  velocity). The file is read the way Gazebo reads it: `<include>`s
+  (`model://`, relative paths, model folders, Fuel), poses `relative_to`
+  frames and other models, in degrees or as quaternions, nested models.
+  Talks to Gazebo through gz-transport's Python bindings.
+- **A folder for the objects worlds include**: `~/.local/share/barc/models/`
+  (and `barc_gazebo/models/` for the examples'), on Gazebo's resource path,
+  so a world includes one as `model://NAME`. A world with an include whose
+  file is not found is greyed out in the port's list with the include named,
+  and refused at once (Gazebo does not load it, and the port spent three
+  minutes finding out). `red_cube` ships as `model://red_cube`.
 - **English identifiers in the sheets.** Channels and actions of the example
   sheets are in English (`jaw`, `pump`, `light`...; `pick`/`release`,
   `light_on`/`light_off`), and the examples are `example_probe.yaml` and

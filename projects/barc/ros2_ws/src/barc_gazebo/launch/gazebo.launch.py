@@ -21,7 +21,6 @@ them as older than what they already hold.
 """
 import os
 
-from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription,
                             SetEnvironmentVariable)
@@ -34,7 +33,7 @@ from launch_ros.substitutions import FindPackageShare
 
 import sys
 
-from barc_utils.paths import data_path
+from barc_utils.paths import data_path, gz_resource_dirs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sim_arm  # noqa: E402  (beside this file)
@@ -55,23 +54,20 @@ def generate_launch_description():
     # routines and the tool library. Created here when missing, so the first
     # launch on a fresh clone leaves behind the folder where a world goes
     # instead of a path that points at nothing.
-    data_worlds = data_path("worlds")
-    os.makedirs(data_worlds, exist_ok=True)
+    # The same for models/, the objects those worlds include.
+    for folder in ("worlds", "models"):
+        os.makedirs(data_path(folder), exist_ok=True)
 
     # Gazebo resolves package:// (model://) mesh URIs via GZ_SIM_RESOURCE_PATH.
     # The meshes live in barc_description, so point it at that package's share parent.
-    # The two worlds/ folders ride on the same variable, so `world` can be a
-    # bare file name. This package's goes first: the stock arm_world.sdf is
-    # the one that answers to that name even if a copy sits in the data
-    # folder.
+    # The two models/ folders ride on the same variable, so a world includes
+    # an object as model://NAME, and so do the two worlds/ folders, so `world`
+    # can be a bare file name. This package's go first: the stock
+    # arm_world.sdf is the one that answers to that name even if a copy sits
+    # in the data folder. The list is barc_utils.paths.gz_resource_dirs, the
+    # one link_manager finds a world's includes with.
     set_resource_path = SetEnvironmentVariable(
-        "GZ_SIM_RESOURCE_PATH",
-        os.pathsep.join([
-            os.path.dirname(get_package_share_directory("barc_description")),
-            os.path.join(get_package_share_directory("barc_gazebo"), "worlds"),
-            data_worlds,
-            os.environ.get("GZ_SIM_RESOURCE_PATH", ""),
-        ]))
+        "GZ_SIM_RESOURCE_PATH", os.pathsep.join(gz_resource_dirs()))
 
     robot_description = {
         "robot_description": ParameterValue(

@@ -1,0 +1,58 @@
+<?xml version="1.0" ?>
+<!-- =================================================================== -->
+<!-- A 100 mm red cube: an object a world includes.                      -->
+<!--                                                                     -->
+<!--   <include>                                                         -->
+<!--     <uri>model://red_cube</uri>                                     -->
+<!--     <pose>0.50 -0.30 0.05 0 0 0</pose>                              -->
+<!--   </include>                                                        -->
+<!--                                                                     -->
+<!-- model:// finds it here, in barc_gazebo/models/, or in the operator's -->
+<!-- ~/.local/share/barc/models/: both are on GZ_SIM_RESOURCE_PATH.      -->
+<!-- reset_world creates it again where the world puts it.               -->
+<!--                                                                     -->
+<!-- It is not static, on purpose: something the arm can push is what    -->
+<!-- separates a picture of Gazebo from a picture of RViz, where there is -->
+<!-- no physics to push it with.                                         -->
+<!--                                                                     -->
+<!-- MoveIt does NOT know it exists (it is not in the planning scene),  -->
+<!-- so the planner will route straight through it and the arm will knock -->
+<!-- it over. To be avoided it has to be added to the planning scene as a -->
+<!-- collision object: MoveIt reads its own scene, not Gazebo's.          -->
+<!-- =================================================================== -->
+<sdf version="1.6">
+  <model name="red_cube">
+    <link name="link">
+      <inertial>
+        <mass>0.2</mass>
+        <!-- Solid cube of edge a about its centre: I = m*a^2/6
+             = 0.2 * 0.01 / 6 = 3.333e-4 kg*m^2, equal on the three axes. -->
+        <inertia>
+          <ixx>3.333e-4</ixx><ixy>0</ixy><ixz>0</ixz>
+          <iyy>3.333e-4</iyy><iyz>0</iyz>
+          <izz>3.333e-4</izz>
+        </inertia>
+      </inertial>
+
+      <collision name="collision">
+        <geometry><box><size>0.1 0.1 0.1</size></box></geometry>
+        <!-- Enough friction that it stays where it is put and gets pushed
+             rather than sliding away from the first touch. -->
+        <surface>
+          <friction><ode><mu>0.9</mu><mu2>0.9</mu2></ode></friction>
+        </surface>
+      </collision>
+
+      <visual name="visual">
+        <geometry><box><size>0.1 0.1 0.1</size></box></geometry>
+        <!-- Saturated red. The worlds keep their ambient low so colours do
+             not wash out (see the header of arm_world.sdf). -->
+        <material>
+          <ambient>0.30 0.02 0.02 1</ambient>
+          <diffuse>0.80 0.06 0.06 1</diffuse>
+          <specular>0.10 0.10 0.10 1</specular>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

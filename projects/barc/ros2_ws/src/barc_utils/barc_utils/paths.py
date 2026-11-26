@@ -5,7 +5,7 @@ the operator's data rather than code, so they live outside the repo, in the
 data folder every Linux program of the desktop uses for its own:
 
     ~/.local/share/barc/            <- the data folder      (data_root)
-        routines/  tools.yaml  controller_profiles.yaml  worlds/
+        routines/  tools.yaml  controller_profiles.yaml  worlds/  models/
 
 ($XDG_DATA_HOME/barc when the session sets XDG_DATA_HOME; $BARC_DATA_DIR
 overrides both.) It does not depend on where the repo was cloned, so a second
@@ -30,6 +30,8 @@ WHAT IT OWNS
   repo_root()       the checkout this workspace was built from
   data_root()       the data folder; BARC_DATA_DIR overrides it
   data_path()       data_root() joined with the rest of the way
+  gz_resource_dirs()  Gazebo's resource path: where model:// and bare world
+                    names are found
   resolve()         parameter, then environment variable, then data folder:
                     the order every node that reads a library follows
 
@@ -120,3 +122,34 @@ def resolve(param, env_var, *parts):
     if env:
         return os.path.abspath(os.path.expanduser(env))
     return data_path(*parts)
+
+
+def gz_resource_dirs():
+    """The folders Gazebo looks in, in order: GZ_SIM_RESOURCE_PATH's entries.
+
+    gazebo.launch.py sets the variable from this list, and link_manager
+    finds a world's includes with it (world_file), so both resolve
+    model://NAME and a bare world name to the same file:
+
+      the parent of barc_description's share   the arm's meshes (package://)
+      barc_gazebo/models, then data models/    objects worlds include
+      barc_gazebo/worlds, then data worlds/    bare world names
+      whatever GZ_SIM_RESOURCE_PATH already had
+
+    The package's before the operator's: the shipped example answers to its
+    name even if a copy of it sits in the data folder. A package not
+    installed is left out rather than failing the lookup.
+    """
+    from ament_index_python.packages import PackageNotFoundError
+
+    def share(pkg, *rest):
+        try:
+            return [os.path.join(get_package_share_directory(pkg), *rest)]
+        except PackageNotFoundError:
+            return []
+
+    dirs = [os.path.dirname(d) for d in share("barc_description")]
+    dirs += share("barc_gazebo", "models") + [data_path("models")]
+    dirs += share("barc_gazebo", "worlds") + [data_path("worlds")]
+    dirs += [d for d in os.environ.get("GZ_SIM_RESOURCE_PATH", "").split(os.pathsep) if d]
+    return dirs

@@ -14,7 +14,9 @@ controller.
 - `config/controllers.yaml` — `joint_state_broadcaster` + `arm_controller`
   (`JointTrajectoryController`), and the 200 Hz the whole graph pays for.
 - `worlds/arm_world.sdf` — the world: the same physics and plugins as the stock
-  `empty.sdf`, with the lighting under our control and a 4 ms step.
+  `empty.sdf`, with the lighting under our control and a 4 ms step;
+  `worlds/cube_stacking.sdf`, the pick-and-place example.
+- `models/` — objects worlds include as `model://NAME` (`red_cube`).
 - `config/gui.config` — camera and panels of the Gazebo window.
 - `launch/gazebo.launch.py` — Gazebo, the arm and the controllers, nothing else.
 - `launch/sim_moveit.launch.py` — the above **plus** MoveIt2 `move_group` and
@@ -171,9 +173,8 @@ list (link_manager copies the shipped worlds into the data folder), or
 `barc_headless.sh sim cube_stacking.sdf`.
 
 - **Two ways back to the start.** The routine that unstacks them, or
-  **Extras → Put the world back** (the door's `reset_world`): every loose
-  model of the world open goes back to the pose its file gives it, in one call
-  to Gazebo, the simulator running on. Refused with the arm moving.
+  **Extras → Put the world back** (the door's `reset_world`), which works
+  with any world, see below. Refused with the arm moving.
 - **The physics step is 2 ms here**, not arm_world's 4: a gripper closing on a
   part needs it. Headless it runs in real time; with Gazebo's window open this
   machine draws it at about a third of that.
@@ -183,6 +184,54 @@ list (link_manager copies the shipped worlds into the data folder), or
   wrist turned half a turn, joint_4 at the end of its travel.
 - **For the real arm**, the cubes have to be at the same places from the
   arm's base: a plate with the squares marked, measured once against it.
+
+## Putting any world back (`reset_world`)
+
+The world open becomes what its file says, with the simulator running on
+(link_manager, `barc_link_manager/world_file.py` and `stack_sim.py`):
+
+1. Gazebo is asked which models it has.
+2. Every one is removed but the arm and the file's static models: the file's
+   loose objects, and **whatever was added while it ran**, by hand or from
+   Gazebo's window (the event log names those).
+3. The file's objects are created again where the file puts them, in one
+   call. Static ones still there are only moved back into place.
+
+Removed and created, not moved: `set_pose` leaves a model with the velocity
+it had (a cube put back while falling went on falling at 4 m/s), and a new
+one starts at rest. It also brings back an object deleted by hand.
+
+The file is read the way Gazebo reads it:
+
+- `<model>`s written in the world, nested models included (they come with
+  the model that holds them), and `<include>`s: `model://NAME`, a path
+  relative to the world's folder, a model folder (`model.config`, else
+  `model.sdf`), or a Fuel URL.
+- An include's pose, else the pose in the model's own file. Poses
+  `relative_to` a `<frame>` (whose own pose is relative to `attached_to`)
+  or to another top-level model; `degrees="true"`;
+  `rotation_format="quat_xyzw"`.
+- Not followed: a pose relative to a frame inside a model (`table::top`):
+  that object is reported and left as it is. Nor `<placement_frame>`, or an
+  include's own `<plugin>`s: the object is created as its file has it.
+
+**Objects for your worlds** go in `~/.local/share/barc/models/NAME/`
+(`model.sdf`, and optionally `model.config`), next to `worlds/`. Both that
+folder and `models/` of this package are on `GZ_SIM_RESOURCE_PATH`, so a
+world includes one as
+
+```xml
+<include>
+  <uri>model://red_cube</uri>
+  <pose>0.50 -0.30 0.05 0 0 0</pose>
+</include>
+```
+
+or as `../models/red_cube`. `red_cube` (100 mm, 0.2 kg) ships here. A world
+with an include whose file is not found shows greyed out in the port's list,
+with the include named, and opening it is refused: Gazebo does not load such
+a world (error 14, "Unable to find uri"), and the port would otherwise spend
+its three attempts finding out.
 
 ## The RViz argument is `gz_rviz`, and it is not a typo
 
@@ -230,9 +279,11 @@ same STL files, so a routine that skips this launch file — spawning into a
 hand-started `gz sim`, or a world that embeds the model — gives an arm with no
 geometry at all rather than a degraded one.
 
-The same variable also carries this package's `worlds/` directory and
-`~/.local/share/barc/worlds/`, which is why `world` can name the world as
-a bare `arm_world.sdf` instead of a path. Reproduce that routine by hand, without
+The same variable also carries this package's `models/` and `worlds/`
+directories and their twins in `~/.local/share/barc/` (the list is
+`barc_utils.paths.gz_resource_dirs`), which is why a world includes
+`model://red_cube` and `world` can name the world as a bare
+`arm_world.sdf` instead of a path. Reproduce that routine by hand, without
 this launch file, and the bare world name stops resolving too. Exporting the
 variable yourself before launching takes nothing away, though: the launch file
-appends whatever you had set to its own three entries rather than replacing it.
+appends whatever you had set to its own entries rather than replacing it.

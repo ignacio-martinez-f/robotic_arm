@@ -15,10 +15,15 @@ Independent of the Tool menu and of each other, so they can go in parallel
   the TCP's orientation, be given as BPos numbers, or come with a routine
   (`work_zeros:`). Open: whether the work frame's Z should be the tool's
   approach axis (today the TCP's axes as they are: +x out of the tool).
-- **`reset_world` for any simulated world.** It reads the world file open;
-  check it with every world (an `<include>`d prop such as
-  `arm_world_cubo.sdf`'s, nested models, objects spawned while running, which
-  no file holds) and make it put back whatever is loose.
+- ~~**`reset_world` for any simulated world.**~~ Done on branch
+  `reset-world` (2026-11-25): Gazebo's models but the arm and the file's
+  static ones are removed and the file's objects created again, at rest;
+  what was added while running is removed (the user's choice). Includes,
+  `relative_to`, nested models; objects in `models/` (data folder and
+  `barc_gazebo`). Not followed: a pose relative to a frame inside a model
+  (`table::top`), `<placement_frame>`, and overrides inside an `<include>`
+  other than name, pose and static (its plugins): that object is reported,
+  or created as its own file has it.
 - ~~**Home with the wrist bent.**~~ Done on branch `coord-frames`
   (2026-11-25): `home_position` and the SRDF `home` have joint_3 at -8° and joint_5 at +8° (tool level, TCP 30 mm under the TCP origin), the
   origins stay at the joint zeros. Was: the zero posture has joint_5 straight, a

@@ -37,8 +37,8 @@ THE INTERFACE, AS THE NODE USES IT
   body                     the pattern of what holds that arm's model, stopped
                            before it is spawned again
   respawn_body()           Popen spawning the arm again with the fitted tool
-  reset_world()            (ok, message): the world's loose objects back where
-                           its file puts them, the simulator running on
+  reset_world()            (ok, message): the world as its file says, the
+                           simulator running on and the arm untouched
   silent_detail            processes alive and no data
   why_failed(node, proc, rc, waited)
                            `detail` when the stack never came up: rc is the
@@ -67,11 +67,27 @@ WHAT IT OWNS
   copied back from barc_gazebo's share before listing, so deleting it by hand
   cannot leave the simulator without its reference world.
 
-  Putting a world back (reset_world). The loose objects of the world open --
-  every model that is not static, not the arm -- go back to the poses its
-  file gives them, in one call to Gazebo (set_pose_vector), with the
-  simulator running on: the arm, its clock and everything else stay. That is
-  how the cubes of an example are put back for the next run.
+  The objects the worlds include. ~/.local/share/barc/models/ is the
+  operator's folder of objects, next to worlds/, and barc_gazebo/models/ the
+  examples'; both are on Gazebo's resource path (gazebo.launch.py, through
+  barc_utils.paths.gz_resource_dirs), so a world includes one as
+  model://NAME or ../models/NAME. A world with an include whose file is not
+  found is offered greyed out, with the include named, and opening it is
+  refused: Gazebo would not load it (error 14), and the port would spend its
+  three attempts finding out.
+
+  Putting a world back (reset_world). The world open becomes what its file
+  says, with the simulator running on: the arm, its clock and everything
+  else stay. Gazebo is asked which models it has; every one but the arm and
+  the static ones of the file is removed -- the file's loose objects and
+  whatever was added by hand or from Gazebo's window -- and the file's
+  objects are created again where the file puts them (world_file reads it),
+  in one call. Removing and creating, not moving: a model moved with
+  set_pose keeps its velocity (a cube put back while sliding or falling goes
+  on doing it), a new one starts at rest. It also brings back an object
+  deleted by hand. The static ones of the file stay and are only moved back
+  in place. That is how the cubes of an example are put back for the next
+  run.
 
 WHY IT SAYS WHERE THE FAILURE IS WRITTEN
   What sim_stack.sh says goes to /tmp/arm_link_manager.log, and only Gazebo's
@@ -82,20 +98,19 @@ WHY IT SAYS WHERE THE FAILURE IS WRITTEN
   move_group's business.
 """
 
-import math
 import os
-import re
 import shutil
-import subprocess
+import time
 import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_share_directory
 
 from barc_utils.fitted import gazebo_model, sim_model_id
-from barc_utils.paths import data_path
-from barc_interfaces.msg import LinkOption, LinkPort, LinkState
+from barc_utils.paths import data_path, gz_resource_dirs
+from barc_interfaces.msg import EventLog, LinkOption, LinkPort, LinkState
 
 from barc_link_manager import processes
+from barc_link_manager.world_file import ARM, read_world
 
 
 DEFAULT_WORLD = "arm_world.sdf"
@@ -136,6 +151,7 @@ class StackSim:
         self._share = os.path.join(
             get_package_share_directory("barc_gazebo"), "worlds")
         self._worlds = None
+        self._listed = None               # [(world, why it cannot open)]
         self._world = DEFAULT_WORLD       # the one the last up() asked for
         self._entry = LinkPort()
 
@@ -153,6 +169,8 @@ class StackSim:
         """Re-read the worlds folder, putting the default world back first."""
         try:
             os.makedirs(self._folder, exist_ok=True)
+            # The operator's objects, next to the worlds that include them.
+            os.makedirs(data_path("models"), exist_ok=True)
             stock = sorted(f for f in os.listdir(self._share) if f.endswith(".sdf")) \
                 if os.path.isdir(self._share) else [DEFAULT_WORLD]
             for name in stock:
@@ -171,15 +189,20 @@ class StackSim:
         # The default always first, and always there: if the copy failed, the
         # shipped one is what sim_stack.sh will find anyway.
         worlds = [DEFAULT_WORLD] + [w for w in found if w != DEFAULT_WORLD]
-        if worlds == self._worlds:
+        # Each with why it cannot be opened, so the list greys out a world
+        # whose include is missing, and shows it again once the object is
+        # put in models/.
+        listed = [(w, self._world_error(w)) for w in worlds]
+        if listed == self._listed:
             return False
         self._worlds = worlds
+        self._listed = listed
         self._entry = LinkPort(
             available=True,
             unavailable_reason="",
-            options=[LinkOption(value=w, text=w, available=True,
-                                unavailable_reason="", signal_dbm=0)
-                     for w in worlds],
+            options=[LinkOption(value=w, text=w, available=not why,
+                                unavailable_reason=why, signal_dbm=0)
+                     for w, why in listed],
             default_label=DEFAULT_WORLD,
             help=f"With nothing chosen: {DEFAULT_WORLD}. Own worlds: {self._folder}",
             folder=self._folder,
@@ -193,7 +216,26 @@ class StackSim:
     def option_error(self, option):
         if option and option not in (self._worlds or []):
             return f"world {option} does not exist"
-        return ""
+        return self._world_error(self.label(option))
+
+    def _world_error(self, name):
+        """'' or why Gazebo would not load the world: an include not found.
+
+        Gazebo does not load a world with one (error 14, "Unable to find
+        uri") and the port would spend its three attempts finding out; this
+        says which, before anything starts. A file that cannot be read at
+        all is left to Gazebo, which says it louder.
+        """
+        path = self.world_file(name)
+        if not path:
+            return ""
+        try:
+            world = read_world(path, gz_resource_dirs())
+        except (OSError, ET.ParseError, ValueError):
+            return ""
+        if not world.missing:
+            return ""
+        return f"world {name}: include not found: {', '.join(world.missing)}"
 
     def label(self, option):
         return option or DEFAULT_WORLD
@@ -204,6 +246,13 @@ class StackSim:
     def up(self, option):
         self._world = self.label(option)
         return processes.launch([self._cmd, "up", self._world])
+
+    def _warn(self, text):
+        log = getattr(self._node, "_log", None)
+        if log is not None:
+            log(EventLog.LEVEL_WARN, text)
+        else:
+            self._node.get_logger().warning(text)
 
     def down(self):
         return processes.launch([self._cmd, "down"])
@@ -266,87 +315,163 @@ class StackSim:
         """
         return (gazebo_model() or "") != sim_model_id() or gazebo_model() is None
 
-    def world_file(self):
-        """The file of the world open: the folder's copy, else the shipped one."""
-        for folder in (self._folder, self._share):
-            path = os.path.join(folder, self._world or DEFAULT_WORLD)
+    def world_file(self, name=None):
+        """The file of world `name` (the one open), found where Gazebo finds it.
+
+        The shipped one first, then the folder's: the same order as
+        GZ_SIM_RESOURCE_PATH and sim_stack.sh, so a copy of cube_stacking.sdf
+        edited in the folder is not read while Gazebo runs the shipped one.
+        """
+        for folder in (self._share, self._folder):
+            path = os.path.join(folder, name or self._world or DEFAULT_WORLD)
             if os.path.isfile(path):
                 return path
         return ""
 
     def reset_world(self):
-        """(ok, message): the loose objects back where the world's file has them."""
+        """(ok, message): the world as its file says (header, reset_world).
+
+        What cannot be read or placed is said in /ui/event_log, one line
+        each, and the rest is put back all the same.
+        """
         path = self.world_file()
         if not path:
             return False, f"the file of world {self._world} is not there"
+        base = os.path.basename(path)
         try:
-            world, objects = loose_objects(path)
+            world = read_world(path, gz_resource_dirs())
         except (OSError, ET.ParseError, ValueError) as exc:
-            return False, f"cannot read world {os.path.basename(path)}: {exc}"
-        if not objects:
-            return True, f"world {os.path.basename(path)} has nothing loose to put back"
-        req = " ".join(
-            f'pose {{ name: "{name}" position {{ x: {p[0]} y: {p[1]} z: {p[2]} }} '
-            f'orientation {{ x: {q[0]} y: {q[1]} z: {q[2]} w: {q[3]} }} }}'
-            for name, p, q in objects)
+            return False, f"cannot read world {base}: {exc}"
+        for uri in world.missing:
+            self._warn(f"world {base}: include not found: {uri}")
+        for name, why in world.problems:
+            self._warn(f"world {base}: {name} not put back: {why}")
         try:
-            out = subprocess.run(
-                ["gz", "service", "-s", f"/world/{world}/set_pose_vector",
-                 "--reqtype", "gz.msgs.Pose_V", "--reptype", "gz.msgs.Boolean",
-                 "--timeout", "3000", "--req", req],
-                capture_output=True, text=True, timeout=10)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return False, f"Gazebo did not answer: {exc}"
-        if "data: true" not in out.stdout:
-            return False, ("Gazebo refused to put the objects back: "
-                           + (out.stdout.strip() or out.stderr.strip() or "no answer"))
-        return True, (f"{len(objects)} object(s) of {os.path.basename(path)} put back: "
-                      + ", ".join(n for n, _p, _q in objects))
+            gz = GazeboWorld(world.name)
+        except ImportError as exc:
+            return False, f"the Gazebo Python bindings are missing: {exc}"
+
+        present = gz.models()
+        if present is None:
+            return False, "Gazebo did not answer: no list of its models"
+        # The file's static models that are there stay (they cannot have
+        # moved by themselves); everything else but the arm goes.
+        keep = {o.name for o in world.objects if o.static and o.name in present}
+        remove = [m for m in present if m != ARM and m not in keep]
+        create = [o for o in world.objects if o.name not in keep]
+        if not remove and not create:
+            return True, f"world {base} has nothing loose to put back"
+        in_file = {o.name for o in world.objects}
+        extras = [m for m in remove if m not in in_file]
+
+        for name in remove:
+            if not gz.remove(name):
+                return False, f"Gazebo did not remove {name}"
+        if remove and not gz.wait(lambda now: not set(remove) & now):
+            left = sorted(set(remove) & (gz.models() or set()))
+            return False, f"Gazebo did not remove {', '.join(left)}; is it paused?"
+        if create:
+            named = {o.name for o in create if o.name}
+            if not gz.create(create):
+                return False, f"Gazebo refused to create {', '.join(sorted(named))}"
+            if not gz.wait(lambda now: named <= now):
+                left = sorted(named - (gz.models() or set()))
+                return False, f"Gazebo did not create {', '.join(left)}"
+        statics = [o for o in world.objects if o.name in keep]
+        if statics and not gz.set_poses(statics):
+            self._warn(f"world {base}: Gazebo did not put its static models back in place")
+
+        if create:
+            msg = (f"{len(create)} object(s) of {base} put back: "
+                   + ", ".join(o.name or o.sdf_filename for o in create))
+        else:
+            msg = f"nothing of {base} to put back"
+        if extras:
+            msg += "; removed, not in the file: " + ", ".join(extras)
+        return True, msg
 
     @staticmethod
     def respawn_body():
         return processes.launch(["ros2", "launch", "barc_gazebo", "sim_respawn.launch.py"])
 
 
-def loose_objects(path):
-    """(world name, [(model, (x, y, z), (qx, qy, qz, qw))]) of a world file.
+class GazeboWorld:
+    """The services of one Gazebo world, through gz-transport's Python bindings.
 
-    Every top-level <model> that is not static and every <include> that names
-    one, with the pose the file gives it; the arm (spawned, never in the file)
-    and static models (the ground, a mark on the floor) are not loose.
+    The bindings and not the `gz service` command: a world is put back with
+    one call per model removed, and each command is a second of start-up;
+    and a model's SDF travels as a typed field instead of quoted into text.
+    ImportError when they are not installed (they come with ROS 2 Jazzy's
+    gz_transport_vendor and gz_msgs_vendor).
     """
-    # Comments out before parsing: Gazebo's own parser lets a "--" stand
-    # inside one, which strict XML does not, and the shipped worlds' notes
-    # have them.
-    with open(path, encoding="utf-8") as fh:
-        text = re.sub(r"<!--.*?-->", "", fh.read(), flags=re.S)
-    root = ET.fromstring(text.split("?>", 1)[1] if text.lstrip().startswith("<?xml") else text)
-    world = root.find("world")
-    if world is None:
-        raise ValueError("no <world>")
-    out = []
-    for el in list(world):
-        if el.tag == "model":
-            name = el.get("name")
-            if (el.findtext("static") or "").strip().lower() in ("true", "1"):
-                continue
-        elif el.tag == "include":
-            name = (el.findtext("name") or "").strip()
-            if (el.findtext("static") or "").strip().lower() in ("true", "1"):
-                continue
-        else:
-            continue
-        if not name or name == "arm":
-            continue
-        vals = [float(v) for v in (el.findtext("pose") or "0 0 0 0 0 0").split()]
-        vals += [0.0] * (6 - len(vals))
-        out.append((name, tuple(vals[:3]), _quat(*vals[3:6])))
-    return world.get("name", "default"), out
+
+    WAIT = 5.0      # s for Gazebo to show what it was asked to remove or create
+
+    def __init__(self, world):
+        from gz.transport13 import Node
+        from gz.msgs10 import (boolean_pb2, empty_pb2, entity_factory_v_pb2,
+                               entity_pb2, pose_v_pb2, scene_pb2)
+        self._m = {"Boolean": boolean_pb2.Boolean, "Empty": empty_pb2.Empty,
+                   "EntityFactory_V": entity_factory_v_pb2.EntityFactory_V,
+                   "Entity": entity_pb2.Entity, "Pose_V": pose_v_pb2.Pose_V,
+                   "Scene": scene_pb2.Scene}
+        self._node = Node()
+        self._world = world
+
+    def _call(self, service, req, rep_type, timeout=3000):
+        ok, rep = self._node.request(f"/world/{self._world}/{service}", req,
+                                     type(req), rep_type, timeout)
+        return rep if ok else None
+
+    def _ok(self, service, req):
+        rep = self._call(service, req, self._m["Boolean"])
+        return bool(rep is not None and rep.data)
+
+    def models(self):
+        """The names of the top-level models in the world, or None."""
+        rep = self._call("scene/info", self._m["Empty"](), self._m["Scene"], 5000)
+        return None if rep is None else {m.name for m in rep.model}
+
+    def remove(self, name):
+        entity = self._m["Entity"]
+        return self._ok("remove/blocking", entity(name=name, type=entity.MODEL))
+
+    def create(self, objects):
+        factories = self._m["EntityFactory_V"]()
+        for o in objects:
+            f = factories.data.add()
+            if o.sdf:
+                f.sdf = o.sdf
+            else:
+                f.sdf_filename = o.sdf_filename
+            if o.name:
+                f.name = o.name
+            f.allow_renaming = False
+            _fill_pose(f.pose, o.pose)
+        return self._ok("create_multiple/blocking", factories)
+
+    def set_poses(self, objects):
+        poses = self._m["Pose_V"]()
+        for o in objects:
+            p = poses.pose.add()
+            p.name = o.name
+            _fill_pose(p, o.pose)
+        return self._ok("set_pose_vector", poses)
+
+    def wait(self, done):
+        """Poll the model list until done(names) or WAIT s go by."""
+        end = time.monotonic() + self.WAIT
+        while True:
+            now = self.models()
+            if now is not None and done(now):
+                return True
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.1)
 
 
-def _quat(roll, pitch, yaw):
-    cr, sr = math.cos(roll / 2), math.sin(roll / 2)
-    cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
-    cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
-    return (sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy,
-            cr * cp * sy - sr * sp * cy, cr * cp * cy + sr * sp * sy)
+def _fill_pose(msg, pose):
+    (x, y, z), (qx, qy, qz, qw) = pose
+    msg.position.x, msg.position.y, msg.position.z = x, y, z
+    msg.orientation.x, msg.orientation.y = qx, qy
+    msg.orientation.z, msg.orientation.w = qz, qw
