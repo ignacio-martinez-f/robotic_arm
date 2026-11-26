@@ -1747,15 +1747,20 @@ class InputRouter(Node):
 
         Never with the stop latched, and never while a routine runs: the routine
         works the tool itself, between its movements, and a hand on it then
-        is a second hand. `changing` -- fitting another tool -- also waits for
-        the arm to be still: a tool swapped mid-movement changes where the
-        movement is going. And nothing during TOOL_CHANGE: like a movement,
-        it takes no order but the stop until it ends.
+        is a second hand. `changing` -- fitting, removing or swapping a tool --
+        only in IDLE: someone works at the flange, so the arm must be powered,
+        holding and still. Not with the stop latched either: some motors lose
+        power then and the arm can drop under its own weight. And nothing
+        during TOOL_CHANGE: like a movement, it takes no order but the stop
+        until it ends.
         """
         st = self._state
         if st is None:
             return None
         if st.estop_latched:
+            if changing:
+                return ("the stop is latched and some motors are unpowered, the arm "
+                        "can drop: rearm, and change the tool in IDLE")
             return "the stop is latched: rearm first"
         if st.mode == SystemState.MODE_TOOL_CHANGE:
             return REFUSED_IN_MODE[SystemState.MODE_TOOL_CHANGE]
@@ -1763,6 +1768,8 @@ class InputRouter(Node):
             return "a routine is running: the tool is the routine's until it ends"
         if changing and st.mode in (SystemState.MODE_JOG, SystemState.MODE_MOVE):
             return "the arm is moving: change the tool when it is still"
+        if changing and st.mode != SystemState.MODE_IDLE:
+            return "the tool is changed only with the arm IDLE"
         return None
 
     def _act_tool_set(self, source, argument=""):

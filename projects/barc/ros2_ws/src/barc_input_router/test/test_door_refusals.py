@@ -147,3 +147,27 @@ def test_a_peripheral_jog_without_port_is_dropped(node):
 def test_what_is_not_motion_is_not_gated(node):
     # Changing the jog step moves nothing: no port is needed for it.
     assert node._run("set_jog_step", "gui", "5") == (True, "5 mm")
+
+
+def test_the_tool_is_changed_only_in_idle(node):
+    _link(node)
+    for mode in (SystemState.MODE_ARRIVED, SystemState.MODE_UNREACHABLE,
+                 SystemState.MODE_ALARM, SystemState.MODE_TEACH,
+                 SystemState.MODE_NO_PORT, SystemState.MODE_DISCONNECTED):
+        _state(node, mode, jog=False, goal=False, routine=False)
+        why = node._tool_refused(changing=True)
+        assert why == "the tool is changed only with the arm IDLE", mode
+        # Working the fitted tool by hand is another matter: not gated here.
+        assert node._tool_refused() is None, mode
+    _state(node, SystemState.MODE_IDLE)
+    assert node._tool_refused(changing=True) is None
+
+
+def test_the_tool_is_not_changed_with_the_stop_latched(node):
+    _link(node)
+    msg = SystemState()
+    msg.mode = SystemState.MODE_ESTOP
+    msg.estop_latched = True
+    node._on_state(msg)
+    assert "unpowered" in node._tool_refused(changing=True)
+    assert node._tool_refused() == "the stop is latched: rearm first"

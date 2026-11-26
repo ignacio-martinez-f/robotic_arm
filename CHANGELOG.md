@@ -17,6 +17,16 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
+## [Unreleased] — the Tool menu, second part: tools with a node of their own
+
+### Changed
+- **The tool is changed only with the arm IDLE.** Fitting, removing or
+  swapping a tool is refused in every other mode, the stop included: someone
+  works at the flange, and with the stop latched some motors are unpowered and
+  the arm can drop under its own weight. Before, it was refused only while a
+  routine ran or the arm moved. The door, tool_manager's own `~/set_tool` and
+  the Tool tab's buttons all say so.
+
 ## [0.4.0] — 2026-11-26 — the Tool menu, first part
 
 ### Added

@@ -1444,6 +1444,14 @@ ENTRIES = [
        "hay una rutina en marcha: la herramienta es de la rutina hasta que termine"),
     _e("the arm is moving: change the tool when it is still",
        "el brazo se esta moviendo: cambia la herramienta cuando este quieto"),
+    _e("the tool is changed only with the arm IDLE",
+       "la herramienta se cambia solo con el brazo en IDLE"),
+    _e("the stop is latched and some motors are unpowered, the arm can drop: rearm, "
+       "and change the tool in IDLE",
+       "el paro esta enclavado y algunos motores estan sin energia, el brazo puede caer: "
+       "rearma, y cambia la herramienta en IDLE"),
+    _e("the stop is latched: the tool is changed only with the arm IDLE",
+       "el paro esta enclavado: la herramienta se cambia solo con el brazo en IDLE"),
     _e("use channel=value, e.g. jaw=25", "usa canal=valor, p. ej. jaw=25"),
     _e("'{}' is not a value: use action:number, e.g. close_to:22",
        "'{}' no es un valor: usa accion:numero, p. ej. close_to:22"),

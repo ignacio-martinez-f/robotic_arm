@@ -229,6 +229,7 @@ class ToolManager(Node):
         self._last_ok = True
         self._last_msg = ""
         self._estop = False
+        self._mode = None      # /system_state's mode; None until it is heard
         self._lock = threading.RLock()
 
         cb = ReentrantCallbackGroup()
@@ -766,10 +767,22 @@ class ToolManager(Node):
     # Services
     # ------------------------------------------------------------------
     def _srv_set_tool(self, req, res):
+        # Only in IDLE, whoever asks (the door says it first, with its words):
+        # someone works at the flange, and with the stop latched some motors
+        # are unpowered and the arm can drop. Before /system_state is heard
+        # there is nobody to ask: tool_manager alone, in a test or a script.
+        why = None
+        if self._estop:
+            why = "the stop is latched: the tool is changed only with the arm IDLE"
+        elif self._mode is not None and self._mode != SystemState.MODE_IDLE:
+            why = "the tool is changed only with the arm IDLE"
         with self._lock:
-            if self._busy:
-                res.success, res.message = False, "a tool action is running"
+            if why is None and self._busy:
+                why = "a tool action is running"
+            if why is not None:
+                res.success, res.message = False, why
                 res.state = self._state_msg()
+                self._log(EventLog.LEVEL_WARN, why)
                 return res
         ok, msg = self._fit(req.name)
         res.success, res.message = ok, msg
@@ -1092,6 +1105,7 @@ class ToolManager(Node):
         self._publish_state()
 
     def _on_state(self, msg):
+        self._mode = msg.mode
         latched = bool(msg.estop_latched)
         if latched and not self._estop and self._fitted:
             self._apply_estop()

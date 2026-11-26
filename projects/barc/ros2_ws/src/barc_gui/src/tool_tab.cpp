@@ -726,9 +726,10 @@ bool ToolTab::changeAllowed() const
   if (!has_state_) {
     return true;
   }
+  // Only in IDLE: someone works at the flange. With the stop latched some
+  // motors are unpowered and the arm can drop under its own weight.
   using S = barc_interfaces::msg::SystemState;
-  return state_.mode != S::MODE_AUTO && state_.mode != S::MODE_JOG &&
-         state_.mode != S::MODE_MOVE;
+  return state_.mode == S::MODE_IDLE && !state_.estop_latched;
 }
 
 void ToolTab::sync()
