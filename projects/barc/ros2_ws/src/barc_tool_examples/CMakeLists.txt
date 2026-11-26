@@ -10,6 +10,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(barc_tool_sdk REQUIRED)
+find_package(control_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 # A driver from scratch, in C++ ...
 add_executable(screwdriver_cpp src/screwdriver.cpp)
@@ -20,11 +22,27 @@ install(TARGETS screwdriver_cpp DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/screwdriver.py
   DESTINATION lib/${PROJECT_NAME} RENAME screwdriver_py)
 
+# An adapter to a driver that already exists, in C++ ...
+add_executable(gripper_adapter_cpp src/gripper_adapter.cpp)
+target_link_libraries(gripper_adapter_cpp
+  barc_tool_sdk::barc_tool_sdk
+  ${control_msgs_TARGETS}
+  ${sensor_msgs_TARGETS})
+install(TARGETS gripper_adapter_cpp DESTINATION lib/${PROJECT_NAME})
+
+# ... and in Python.
+install(PROGRAMS scripts/gripper_adapter.py
+  DESTINATION lib/${PROJECT_NAME} RENAME gripper_adapter_py)
+
+# The stand-in for the maker's driver: ros2_control on mock hardware.
+install(DIRECTORY gripper_driver DESTINATION share/${PROJECT_NAME})
+
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   # The examples, started as BARC starts a tool, held to the contract.
   ament_add_pytest_test(test_contract test/test_contract.py TIMEOUT 300
-    ENV EXAMPLES_LIB=${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME})
+    ENV EXAMPLES_LIB=${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}
+        EXAMPLES_SHARE=${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME})
   ament_add_pytest_test(test_flake8 test/test_flake8.py TIMEOUT 60)
 endif()
 

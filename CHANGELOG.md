@@ -28,10 +28,19 @@ and `setup.py` carry the same number.
   parameters -- so the programmer writes only the tool. The same names in both
   languages. Guide: `NEW_TOOL_NODE.md` (adapter or driver from scratch, the
   template, the API, the rules, the package).
-- **`barc_tool_examples`**: a screwdriver that stops at a torque, written
-  from scratch in Python and in C++ on simulated hardware. `test_contract.py`
-  plays BARC against both: state, results and progress, an unknown action,
-  one at a time, cancelling, the stop without BARC cancelling, no hardware.
+- **`barc_tool_examples`**, each in Python and in C++:
+  - a screwdriver that stops at a torque, written from scratch on simulated
+    hardware;
+  - a gripper adapter to a ROS 2 driver that already exists: ros2_control's
+    `parallel_gripper_controller` (the interface of Robotiq's, Franka's hand
+    and others) on mock hardware, under a namespace of its own. BARC's
+    actions become the driver's goals and its answer the results (`opening`,
+    `gripped`, `reached`); ready only while the driver is up; the stop
+    cancels the driver's goal.
+  `test_contract.py` plays BARC against all four: state, results and
+  progress, an unknown action, one at a time, cancelling, the stop without
+  BARC cancelling, no hardware; the adapter without, with and after losing
+  its driver.
 - **The contract** in `barc_interfaces`: `ToolAction`, `ExternalToolState`,
   `NamedValue`; `values` in `ToolCommand` and `ToolState`.
 

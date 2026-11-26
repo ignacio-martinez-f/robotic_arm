@@ -12,7 +12,8 @@ parameters `simulated` and `tool`. The rest of the node is the programmer's.
   (in Spanish): adapter or driver from scratch, the template, the API, the
   rules, the package, how BARC starts it.
 - The design from the sheet's side: `config/tools/README.md`, "External tools".
-- Working examples, held to the contract by their tests: `barc_tool_examples`.
+- Working examples, held to the contract by their tests: `barc_tool_examples`
+  (a driver from scratch and an adapter to an existing ROS 2 driver).
 
 Files:
 

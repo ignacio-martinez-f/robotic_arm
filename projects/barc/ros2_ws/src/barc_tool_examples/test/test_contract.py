@@ -4,12 +4,14 @@ Each test starts the example's executable as BARC would start a tool (a
 process of its own, `simulated` set) and plays BARC: it reads <node>/state,
 sends goals to <node>/execute, cancels them, and latches the stop on
 /system_state. The same tests on the Python and the C++ screwdriver are the
-proof that both SDKs keep the same contract.
+proof that both SDKs keep the same contract; the gripper adapter is tested
+with and without its driver (the stand-in: ros2_control on mock hardware).
 
 In a domain of its own, so that it never meets a live BARC.
 """
 
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -29,6 +31,7 @@ LATCHED = QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
                      reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
 EXAMPLES_LIB = os.environ.get("EXAMPLES_LIB", "")
+EXAMPLES_SHARE = os.environ.get("EXAMPLES_SHARE", "")
 
 
 class Barc:
@@ -127,23 +130,45 @@ def ros():
     rclpy.try_shutdown()
 
 
-def _start(executable, simulated=True):
+def _start(executable, simulated=True, tool="example_screwdriver"):
     path = os.path.join(EXAMPLES_LIB, executable)
     assert os.path.exists(path), f"{path} is not installed"
     env = dict(os.environ, ROS_DOMAIN_ID=str(DOMAIN))
     return subprocess.Popen(
         [path, "--ros-args", "-p", f"simulated:={'true' if simulated else 'false'}",
-         "-p", "tool:=example_screwdriver"],
+         "-p", f"tool:={tool}"],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _end(proc):
-    proc.send_signal(2)          # SIGINT, as BARC brings a tool down
+    proc.send_signal(signal.SIGINT)     # as BARC brings a tool down
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         proc.kill()
         pytest.fail("the node did not end on SIGINT within 10 s")
+
+
+def _start_driver():
+    """The gripper's driver, as a sheet's `launch` entry would start it.
+
+    In a process group of its own, so that SIGINT reaches every node the
+    launch file started, as BARC will stop a `start` entry.
+    """
+    path = os.path.join(EXAMPLES_SHARE, "gripper_driver", "gripper_driver.launch.py")
+    assert os.path.exists(path), f"{path} is not installed"
+    env = dict(os.environ, ROS_DOMAIN_ID=str(DOMAIN))
+    return subprocess.Popen(["ros2", "launch", path], env=env, start_new_session=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _end_driver(proc):
+    os.killpg(proc.pid, signal.SIGINT)
+    try:
+        proc.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        pytest.fail("the driver did not end on SIGINT within 20 s")
 
 
 @pytest.fixture
@@ -244,3 +269,71 @@ def test_without_its_hardware_it_says_why(ros, example):
     finally:
         barc.close()
         _end(proc)
+
+
+# ----------------------------------------------------------------------
+# The adapter: a gripper on a driver that already exists
+# ----------------------------------------------------------------------
+@pytest.fixture(params=["gripper_adapter_py", "gripper_adapter_cpp"])
+def adapter(request):
+    return request.param
+
+
+def test_the_adapter_waits_for_its_driver(ros, adapter):
+    proc = _start(adapter, tool="example_gripper")
+    barc = Barc("gripper_adapter")
+    try:
+        assert barc.wait_for(lambda: barc.state is not None)
+        time.sleep(1.0)
+        assert not barc.state.ready
+        assert barc.state.status.startswith("waiting for the driver")
+        status, result = barc.run("open")
+        assert status == GoalStatus.STATUS_ABORTED
+        assert result.message == "the tool is not ready"
+    finally:
+        barc.close()
+        _end(proc)
+
+
+def test_the_adapter_drives_the_gripper(ros, adapter):
+    driver = _start_driver()
+    proc = _start(adapter, tool="example_gripper")
+    barc = Barc("gripper_adapter")
+    try:
+        assert barc.wait_for(lambda: barc.state is not None and barc.state.ready, timeout=40),             "the adapter never saw its driver"
+        assert list(barc.state.actions) == ["close", "close_to", "open"]
+        live = {v.name: v for v in barc.state.values}
+        assert live["opening"].value == pytest.approx(80.0) and live["opening"].unit == "mm"
+
+        status, result = barc.run("close_to", 30.0)
+        assert status == GoalStatus.STATUS_SUCCEEDED, result.message
+        values = {v.name: v for v in result.values}
+        assert values["opening"].value == pytest.approx(30.0, abs=0.5)
+        assert values["opening"].unit == "mm"
+        assert values["reached"].value == 1.0
+        assert barc.wait_for(lambda: abs(
+            {v.name: v.value for v in barc.state.values}["opening"] - 30.0) < 0.5),             "the live opening follows the driver"
+
+        status, result = barc.run("open")
+        assert status == GoalStatus.STATUS_SUCCEEDED, result.message
+        assert {v.name: v.value for v in result.values}["opening"] == pytest.approx(80.0, abs=0.5)
+    finally:
+        barc.close()
+        _end(proc)
+        _end_driver(driver)
+
+
+def test_the_adapter_notices_its_driver_gone(ros, adapter):
+    driver = _start_driver()
+    proc = _start(adapter, tool="example_gripper")
+    barc = Barc("gripper_adapter")
+    try:
+        assert barc.wait_for(lambda: barc.state is not None and barc.state.ready, timeout=40)
+        _end_driver(driver)
+        assert barc.wait_for(lambda: not barc.state.ready, timeout=10),             "the adapter kept saying ready without its driver"
+        assert barc.state.status.startswith("waiting for the driver")
+    finally:
+        barc.close()
+        _end(proc)
+        if driver.poll() is None:
+            _end_driver(driver)

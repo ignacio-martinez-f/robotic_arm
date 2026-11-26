@@ -1,0 +1,15 @@
+# The stand-in driver's controllers: what a maker's gripper driver on
+# ros2_control would bring. Under the namespace the launch file gives them.
+/**/controller_manager:
+  ros__parameters:
+    update_rate: 100
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+    gripper_controller:
+      type: parallel_gripper_action_controller/GripperActionController
+
+/**/gripper_controller:
+  ros__parameters:
+    joint: gripper_finger_joint
+    goal_tolerance: 0.001
+    allow_stalling: true

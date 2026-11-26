@@ -26,7 +26,35 @@ Ejemplos funcionando, en `barc_tool_examples`:
 | Ejemplo | Camino | Python | C++ |
 |---|---|---|---|
 | atornillador con torque (hardware simulado) | desde cero | `scripts/screwdriver.py` | `src/screwdriver.cpp` |
-| pinza sobre `parallel_gripper_controller` | adaptador | *(próximamente)* | *(próximamente)* |
+| pinza sobre `parallel_gripper_controller` (driver de ros2_control con hardware simulado) | adaptador | `scripts/gripper_adapter.py` | `src/gripper_adapter.cpp` |
+
+### Cómo es un adaptador
+
+El ejemplo de la pinza muestra el patrón completo. El "driver del fabricante"
+es `parallel_gripper_controller` de ros2_control, la misma interfaz que usan
+Robotiq, la mano de Franka y muchas otras pinzas. Aquí corre sobre hardware
+simulado (`gripper_driver/gripper_driver.launch.py`), así funciona en
+cualquier máquina. El driver no sabe nada de BARC; el adaptador:
+
+- **traduce cada acción a una del driver**: `open`, `close` y `close_to`
+  pasan a ser un goal de `control_msgs/action/ParallelGripperCommand`, y la
+  respuesta del driver (`reached_goal`, `stalled`, la posición) pasa a ser
+  el resultado: `opening` (mm), `gripped` (se detuvo antes por una pieza) y
+  `reached`;
+- **traduce el estado del driver al de BARC**: lee `joint_states` del
+  driver y publica la apertura en vivo con `set_value`;
+- **solo está listo con el driver arriba**: si el driver no responde, o se
+  cae, pasa a "waiting for the driver" y se rechazan sus acciones;
+- **con el paro, cancela el goal del driver**: la pinza se detiene donde está
+  y no suelta lo que tiene;
+- **recibe por parámetros dónde está el driver** (`gripper_action`, `joint`,
+  `joint_states`, `max_opening_mm`, `max_effort`): la ficha los fija con
+  `params` en cada instalación, sin tocar el código;
+- **deja la simulación al driver**: que la pinza sea real o simulada lo
+  decide cómo se lanza el driver, no el adaptador.
+
+Lo que cambia de un adaptador a otro es solo la traducción: el tipo de
+acción, topic o servicio del driver, y cómo se convierten las unidades.
 
 ## 2. La plantilla
 
@@ -241,9 +269,14 @@ dos ejemplos:
 - verifican que corra una acción a la vez;
 - cancelan;
 - prueban el paro sin que BARC cancele;
-- prueban el nodo sin hardware.
+- prueban el nodo sin hardware;
+- con el adaptador: que espera a su driver, que mueve la pinza con él, y que
+  nota cuando el driver se cae.
 
-Copia ese archivo para probar tu herramienta.
+Copia ese archivo para probar tu herramienta. El test lanza el driver como lo
+hará BARC con una entrada `launch` de `start`: en su propio grupo de procesos,
+y lo detiene con SIGINT al grupo completo, para que no quede ningún nodo
+suelto.
 
 *(Próximamente: `ros2 run barc_tool_sdk new_tool <nombre> --lang python|cpp
 [--adapter]` crea el paquete y la ficha; `ros2 run barc_tool_sdk check

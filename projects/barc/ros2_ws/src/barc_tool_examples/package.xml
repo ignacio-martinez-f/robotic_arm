@@ -4,8 +4,10 @@
   <name>barc_tool_examples</name>
   <version>0.4.0</version>
   <description>
-    External tools for BARC, as templates: a screwdriver written from scratch
-    (Python and C++), held to the contract by its tests.
+    External tools for BARC, as templates, in Python and C++: a screwdriver
+    written from scratch, and a gripper adapter to a ROS 2 driver that already
+    exists (parallel_gripper_controller on mock hardware). Held to the
+    contract by their tests.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
   <license>Apache-2.0</license>
@@ -13,6 +15,16 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>barc_tool_sdk</depend>
+  <depend>control_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <!-- the stand-in gripper driver -->
+  <exec_depend>controller_manager</exec_depend>
+  <exec_depend>hardware_interface</exec_depend>
+  <exec_depend>joint_state_broadcaster</exec_depend>
+  <exec_depend>parallel_gripper_controller</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>barc_interfaces</exec_depend>
 

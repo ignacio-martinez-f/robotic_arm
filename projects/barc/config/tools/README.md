@@ -422,7 +422,8 @@ the model, the Tool tab, `tool:` and tool steps in the routines,
 
 Both are written from the same template (`barc_tool_sdk`, Python or C++;
 its guide, `ros2_ws/src/barc_tool_sdk/NEW_TOOL_NODE.md`, and working examples
-in `barc_tool_examples`): its base class does BARC's side -- the action server, the state,
+in `barc_tool_examples`: a screwdriver from scratch, and an adapter to a gripper
+on ros2_control's `parallel_gripper_controller`): its base class does BARC's side -- the action server, the state,
 the stop, cancelling, the `simulated` parameter -- and the programmer writes
 only the tool. Inside the node everything is free: how it reaches the
 hardware, its own topics, services, parameters and threads. The one rule: it
