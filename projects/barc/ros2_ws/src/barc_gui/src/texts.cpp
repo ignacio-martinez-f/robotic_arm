@@ -723,11 +723,61 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("cmd"),
        QStringLiteral("cmd")}},
     {"cmd_help",
-      {QStringLiteral("Escribe una orden y Enter: home, goto rutina/p1, jog +z:5, run_routine rutina. Las que empiezan por / son de esta ventana y no llegan al brazo: /status resume el estado, /gui_off cierra solo esta ventana y deja el sistema en marcha, /pad on u off enciende o apaga el mando, /clear vacia el registro. Flechas arriba y abajo para el historial."),
-       QStringLiteral("Type an order and hit Enter: home, goto routine/p1, jog +z:5, run_routine routine. Ones starting with / belong to this window and never reach the arm: /status sums up the state, /gui_off closes this window alone and leaves the system running, /pad on or off switches the pad, /clear empties the log. Up and down walk the history.")}},
+      {QStringLiteral("Escribe una orden y Enter: home, goto rutina/p1, jog +z:5, run_routine rutina. Las que empiezan por / son de esta ventana y no llegan al brazo: /help muestra la ayuda por temas, /status resume el estado, /gui_off cierra solo esta ventana y deja el sistema en marcha, /pad on u off enciende o apaga el mando, /clear vacia el registro. Flechas arriba y abajo para el historial."),
+       QStringLiteral("Type an order and hit Enter: home, goto routine/p1, jog +z:5, run_routine routine. Ones starting with / belong to this window and never reach the arm: /help shows the help by topic, /status sums up the state, /gui_off closes this window alone and leaves the system running, /pad on or off switches the pad, /clear empties the log. Up and down walk the history.")}},
     {"cmd_local_unknown",
-      {QStringLiteral("%1: no es una orden de esta ventana"),
-       QStringLiteral("%1: not a command of this window")}},
+      {QStringLiteral("%1: no es una orden de esta ventana; /help muestra la ayuda"),
+       QStringLiteral("%1: not a command of this window; /help shows the help")}},
+    // /help: the frame around the command catalogue's own texts
+    // (barc_input_router/config/commands.yaml), which bring their summaries
+    // and topic titles in both languages. Every answer is a list, one item
+    // per line.
+    {"cmd_help_header",
+      {QStringLiteral("Ayuda por temas: /help <tema>. Una orden: /help <orden>. Buscar: /help <palabra>. Temas:"),
+       QStringLiteral("Help by topic: /help <topic>. One command: /help <command>. Search: /help <word>. Topics:")}},
+    {"cmd_help_topic",
+      {QStringLiteral("· /help %1 — %2"),
+       QStringLiteral("· /help %1 — %2")}},
+    {"cmd_help_topic_console",
+      {QStringLiteral("· /help console — cómo se usa esta caja"),
+       QStringLiteral("· /help console — how this box works")}},
+    {"cmd_help_console",
+      {QStringLiteral("La caja de órdenes:\n"
+       "· sin barra, la orden va al brazo por input_router: home, jog +z:5\n"
+       "· con /, es de esta ventana y no llega al brazo: /status, /pad on\n"
+       "· al escribir se despliegan las órdenes que coinciden, por nombre o por palabra (pinza, cero)\n"
+       "· flechas arriba y abajo: la lista si está abierta, si no el historial\n"
+       "· Tab o Enter toman la orden marcada; Esc cierra la lista"),
+       QStringLiteral("The command box:\n"
+       "· without a slash, the order goes to the arm through input_router: home, jog +z:5\n"
+       "· with /, it is this window's and never reaches the arm: /status, /pad on\n"
+       "· as you type, the commands that match drop down, by name or by word (gripper, zero)\n"
+       "· up and down arrows: the list when it is open, the history when not\n"
+       "· Tab or Enter take the highlighted command; Esc closes the list")}},
+    {"cmd_help_group",
+      {QStringLiteral("%1:"),
+       QStringLiteral("%1:")}},
+    {"cmd_help_line",
+      {QStringLiteral("· %1 — %2"),
+       QStringLiteral("· %1 — %2")}},
+    {"cmd_help_usage",
+      {QStringLiteral("%1   (%2)"),
+       QStringLiteral("%1   (%2)")}},
+    {"cmd_help_summary",
+      {QStringLiteral("· %1"),
+       QStringLiteral("· %1")}},
+    {"cmd_help_example",
+      {QStringLiteral("· ejemplo: %1"),
+       QStringLiteral("· example: %1")}},
+    {"cmd_help_unknown",
+      {QStringLiteral("%1: no hay orden, tema ni palabra que encuentre una; /help muestra los temas"),
+       QStringLiteral("%1: no command, topic or word that finds one; /help shows the topics")}},
+    {"cmd_help_found",
+      {QStringLiteral("Lo que encuentra «%1»:"),
+       QStringLiteral("What '%1' finds:")}},
+    {"cmd_help_unreadable",
+      {QStringLiteral("no se pudo leer el catálogo de órdenes: %1"),
+       QStringLiteral("the command catalogue could not be read: %1")}},
     {"no_state",
       {QStringLiteral("sin estado del sistema"),
        QStringLiteral("no system state")}},
@@ -1273,8 +1323,8 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("Atajos y comandos"),
        QStringLiteral("Shortcuts and commands")}},
     {"shortcuts_text",
-      {QStringLiteral("<b>Rutina en marcha</b>, desde cualquier pestaña:<br>&nbsp;&nbsp;<b>P</b> o <b>Espacio</b>: pausa y continua<br>&nbsp;&nbsp;<b>M</b>: detiene<br>Ninguna tecla arranca una rutina.<br><br><b>Caja cmd</b>, abajo:<br>&nbsp;&nbsp;una orden sin barra va al brazo: <tt>home</tt>, <tt>jog +z:5</tt>, <tt>run_routine rutina</tt>...<br>&nbsp;&nbsp;<tt>/status</tt>: modo, puerto, rutina y mando<br>&nbsp;&nbsp;<tt>/pad on</tt>, <tt>/pad off</tt>: enciende o apaga el mando<br>&nbsp;&nbsp;<tt>/gui_off</tt>: cierra solo esta ventana; el sistema sigue<br>&nbsp;&nbsp;<tt>/clear</tt>: vacia el registro<br>&nbsp;&nbsp;flechas arriba y abajo: historial<br><br><b>Ctrl+Q</b>: cerrar BARC"),
-       QStringLiteral("<b>Routine in progress</b>, from any tab:<br>&nbsp;&nbsp;<b>P</b> or <b>Space</b>: pause and resume<br>&nbsp;&nbsp;<b>M</b>: stop<br>No key starts a routine.<br><br><b>Command box</b>, at the bottom:<br>&nbsp;&nbsp;an order without a slash goes to the arm: <tt>home</tt>, <tt>jog +z:5</tt>, <tt>run_routine routine</tt>...<br>&nbsp;&nbsp;<tt>/status</tt>: mode, port, routine and pad<br>&nbsp;&nbsp;<tt>/pad on</tt>, <tt>/pad off</tt>: switch the pad<br>&nbsp;&nbsp;<tt>/gui_off</tt>: close this window alone; the system stays up<br>&nbsp;&nbsp;<tt>/clear</tt>: empty the log<br>&nbsp;&nbsp;up and down arrows: history<br><br><b>Ctrl+Q</b>: close BARC")}},
+      {QStringLiteral("<b>Rutina en marcha</b>, desde cualquier pestaña:<br>&nbsp;&nbsp;<b>P</b> o <b>Espacio</b>: pausa y continua<br>&nbsp;&nbsp;<b>M</b>: detiene<br>Ninguna tecla arranca una rutina.<br><br><b>Caja cmd</b>, abajo:<br>&nbsp;&nbsp;una orden sin barra va al brazo: <tt>home</tt>, <tt>jog +z:5</tt>, <tt>run_routine rutina</tt>...<br>&nbsp;&nbsp;<tt>/help</tt>: la ayuda por temas; <tt>/help tool</tt>: una orden; <tt>/help pinza</tt>: buscar<br>&nbsp;&nbsp;al escribir se despliegan las órdenes que coinciden; Tab completa<br>&nbsp;&nbsp;<tt>/status</tt>: modo, puerto, rutina y mando<br>&nbsp;&nbsp;<tt>/pad on</tt>, <tt>/pad off</tt>: enciende o apaga el mando<br>&nbsp;&nbsp;<tt>/gui_off</tt>: cierra solo esta ventana; el sistema sigue<br>&nbsp;&nbsp;<tt>/clear</tt>: vacia el registro<br>&nbsp;&nbsp;flechas arriba y abajo: historial<br><br><b>Ctrl+Q</b>: cerrar BARC"),
+       QStringLiteral("<b>Routine in progress</b>, from any tab:<br>&nbsp;&nbsp;<b>P</b> or <b>Space</b>: pause and resume<br>&nbsp;&nbsp;<b>M</b>: stop<br>No key starts a routine.<br><br><b>Command box</b>, at the bottom:<br>&nbsp;&nbsp;an order without a slash goes to the arm: <tt>home</tt>, <tt>jog +z:5</tt>, <tt>run_routine routine</tt>...<br>&nbsp;&nbsp;<tt>/help</tt>: the help by topic; <tt>/help tool</tt>: one command; <tt>/help gripper</tt>: search<br>&nbsp;&nbsp;as you type, the matching commands drop down; Tab completes<br>&nbsp;&nbsp;<tt>/status</tt>: mode, port, routine and pad<br>&nbsp;&nbsp;<tt>/pad on</tt>, <tt>/pad off</tt>: switch the pad<br>&nbsp;&nbsp;<tt>/gui_off</tt>: close this window alone; the system stays up<br>&nbsp;&nbsp;<tt>/clear</tt>: empty the log<br>&nbsp;&nbsp;up and down arrows: history<br><br><b>Ctrl+Q</b>: close BARC")}},
     {"about_version",
       {QStringLiteral("Version: %1 (beta) &middot; ROS %2"),
        QStringLiteral("Version: %1 (beta) &middot; ROS %2")}},

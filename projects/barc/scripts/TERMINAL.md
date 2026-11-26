@@ -123,13 +123,28 @@ up.
 
 | Command | What it does | Example |
 |---------|--------------|---------|
-| `help` (or no command) | lists everything below, with `input_router`'s actions read from its code | `./barc_cmd.sh help` |
+| `help` (or no command) | lists every command: the script's own, then `input_router`'s actions by group, each with how it is written and one line of what it does | `./barc_cmd.sh help` |
+| `help <topic>` | one topic's commands, each with how it is written and what it does. The topics are the catalogue's groups: `safety`, `spaces`, `motion`, `routines`, `teaching`, `editing`, `cursor`, `tools`, `port`, and `terminal` for this script's own; the whole list ends naming them | `./barc_cmd.sh help motion` |
+| `help <command>` | one command in full: how it is written, its topic, what it does and an example | `./barc_cmd.sh help run_routine` |
+| `help <word>...` | a search: every command whose name, keywords or summary hold every word given, in English or Spanish and without accents, names that start with it first | `./barc_cmd.sh help pinza` |
+| `help ... --es` | any of the above in Spanish; `--en` (the default) in English. Goes after `help`, before or after the rest. Exit code 2 when nothing is found | `./barc_cmd.sh help cero --es` |
 | `status` | the mode (and the base mode under it), the stop and the alarm if there is one, the port and its phase, the routine in progress (action N of M, its kind and steps, progress and time, lap), and whether the interface and the pad are on | `./barc_cmd.sh status` |
 | `gui` (or `gui on`) | opens the interface on the running system, on this machine's screen, with the same parameters the launcher gives it; says so if it is already open | `./barc_cmd.sh gui` |
 | `gui off` | closes the interface and leaves the rest of the system up. Closing the interface's window instead stops the whole system | `./barc_cmd.sh gui off` |
 | `pad on` | switches the pad on (`gamepad.sh start`); if no pad is plugged in it says so, starts the driver anyway (it takes the pad when it appears) and writes the line to `/tmp/arm_launch.log` | `./barc_cmd.sh pad on` |
 | `pad off` | switches the pad off (`gamepad.sh stop`), announcing it to the watchdog first, so it raises no alarm | `./barc_cmd.sh pad off` |
 | `pad status` | says whether the pad is on, and whether a pad is plugged in | `./barc_cmd.sh pad status` |
+
+`help` works with BARC down and nothing sourced: it reads the **command
+catalogue** of this tree's sources (see below). An example of `help <command>`:
+
+```
+$ ./barc_cmd.sh help move
+move  (Moving)
+  usage:   move cart:x,y,z[;rpy:r,p,y][;lin|ptp]
+  go to a point written in mm (and degrees), in the active frame and work space
+  example: barc_cmd.sh move "cart:250,0,300;lin"
+```
 
 An example of `status` with a routine running:
 
@@ -151,9 +166,35 @@ not watched: closing it raises nothing, and neither does a crash of it.
 ### `input_router`'s actions
 
 This is the whole vocabulary: each is a method `_act_<name>` of
-`input_router` (`projects/barc/ros2_ws/src/barc_input_router/barc_input_router/input_router_node.py`),
-and `barc_cmd.sh help` lists them from there. Units are the operator's: mm and
-degrees.
+`input_router` (`projects/barc/ros2_ws/src/barc_input_router/barc_input_router/input_router_node.py`).
+Units are the operator's: mm and degrees.
+
+**The command catalogue.** How each command is written and one line of what it
+does, in English and Spanish, are in one file,
+`projects/barc/ros2_ws/src/barc_input_router/config/commands.yaml`, which every
+console reads for its help: `barc_cmd.sh help` here, `/help` in the
+interface's command box, and any console to come. It has three sections:
+
+| Section | What it holds | Who shows it |
+|---------|---------------|--------------|
+| `door` | `input_router`'s actions, one per `_act_<name>` method | every console |
+| `gui` | the interface's own `/` commands (`/help`, `/status`, `/pad`, `/gui_off`, `/clear`, `/clear_point_N`) | the interface |
+| `terminal` | this script's own commands (`help`, `status`, `gui`, `pad`) | `barc_cmd.sh` |
+
+A console shows `door` and its own section only: each console answers its own
+commands, even where the names repeat (`/status` and `status`). An entry has
+`name`, `group`, `usage` and `summary` (in every language), and optionally
+`keywords` (words an operator might type for it, per language: `pinza`,
+`cero`) and an `example`; the file's header says what each is. A group is also
+a help **topic** (`help <group>`), so no group may be named like a command,
+and groups are kept to a handful of commands so a topic reads as one short
+list. Tests keep it honest:
+`barc_input_router`'s `test_commands.py` fails if an `_act_*` method has no
+entry or an entry has no method, and if this guide has no row for one of them;
+`barc_gui`'s `test_commands` does the same for the `gui` section against the
+commands the window answers. Adding an action is: the method, its entry in the
+catalogue, its row here. The tables below are the long version, with every
+option.
 
 **Stop and alarms**
 
@@ -167,8 +208,10 @@ degrees.
 
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
-| `set_zero` | axes: `x`, `y`, `z` or a combination; none for all three | Marks the zero of the active work space where the tip is, on those axes only. | `./barc_cmd.sh set_zero xy` |
-| `set_work_space` | `abs`, `1`, `2` or `3` | Chooses the work space coordinates are read and written in. Choosing does not mark: that is `set_zero`. | `./barc_cmd.sh set_work_space 1` |
+| `set_zero` | axes: `x`, `y`, `z` or a combination, none for all three; then optionally `;rot` (take the TCP's orientation too) and `;space:N` (mark space N, not the active one). Or `at:x,y,z[;rpy:r,p,y][;space:N]`: the zero from BPos numbers in mm and degrees | Marks the zero of a work space where the tip is, on those axes only, or where the numbers say. | `./barc_cmd.sh set_zero xy` |
+| `set_work_space` | `tcp` (also `abs`, `0`), `1`, `2` or `3`, `mpos`, `bpos` | Chooses the work space coordinates are read and written in: the TCP origin, WPos1..3, MPos (goals place the flange) or BPos. Choosing does not mark: that is `set_zero`. | `./barc_cmd.sh set_work_space 1` |
+| `work_space_next` | none | Switches to the next work space, round the whole list. | `./barc_cmd.sh work_space_next` |
+| `work_space_prev` | none | Switches to the previous work space. | `./barc_cmd.sh work_space_prev` |
 | `clear_zero` | none | Forgets the zero of the active work space (refused in `abs`, which has none). | `./barc_cmd.sh clear_zero` |
 | `frame_next` | none | Switches the reference frame between `base_link` and `tcp`, the fitted tool's working point. | `./barc_cmd.sh frame_next` |
 | `set_frame` | the frame's name | Chooses the reference frame by name. | `./barc_cmd.sh set_frame base_link` |
@@ -186,6 +229,31 @@ degrees.
 | `pause` | none | Pauses the routine or goal in progress. | `./barc_cmd.sh pause` |
 | `stop` | none | Stops the routine or goal in progress, now. Not BARC: that is `stop.sh`. | `./barc_cmd.sh stop` |
 
+**Teaching (the session with a draft)**
+
+| Action | Argument | What it does | Example |
+|--------|----------|--------------|---------|
+| `teach_start` | none (a new routine), a routine of the library, or a `file.yaml` | Opens a teaching session over a copy; what is taught goes into a draft. | `./barc_cmd.sh teach_start pick` |
+| `teach_resume` | none | Goes on with the session: after a stop, or over a draft left on disk. | `./barc_cmd.sh teach_resume` |
+| `teach_finish` | `name[\|folder[\|overwrite[\|description]]]` | Closes the session and keeps the draft as routine `name`, in the library unless a folder is given. A routine already there is replaced only with `overwrite` (or `1`, `true`, `yes`), or if it is the one the session started from; the description says what the routine is for. | `./barc_cmd.sh teach_finish pick` |
+| `teach_discard` | none | Closes the session and throws the draft away. | `./barc_cmd.sh teach_discard` |
+| `teach_save` | a point name, optional | Saves where the arm is as a new point, after the cursor. | `./barc_cmd.sh teach_save p3` |
+| `teach_reteach` | none | Puts where the arm is into the point under the cursor. | `./barc_cmd.sh teach_reteach` |
+| `teach_tool` | `action[:value]`, optional; none: the tool's own | Works the tool and writes the step after the cursor, with the value it ran with. | `./barc_cmd.sh teach_tool close` |
+| `teach_delete` | none | Deletes the step under the cursor. | `./barc_cmd.sh teach_delete` |
+| `teach_move` | `up` or `down` | Moves the step under the cursor one place. | `./barc_cmd.sh teach_move up` |
+| `teach_cursor` | `n`, counted from 1 | Puts the cursor on step n. | `./barc_cmd.sh teach_cursor 2` |
+| `teach_cursor_next` | none | Moves the cursor to the next step. | `./barc_cmd.sh teach_cursor_next` |
+| `teach_cursor_prev` | none | Moves the cursor to the previous step. | `./barc_cmd.sh teach_cursor_prev` |
+| `teach_goto` | none | Sends the arm to the point under the cursor. | `./barc_cmd.sh teach_goto` |
+| `teach_update` | `motion=PTP\|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text`, every part optional | Sets what the point under the cursor is. | `./barc_cmd.sh teach_update "motion=LIN;speed=0.5"` |
+| `teach_blend` | `first:last:percent` | Joins steps first..last into one movement: the ends exact, the corners rounded by that percentage of the way to the nearer point (45 at most); `0` splits them. | `./barc_cmd.sh teach_blend 2:5:20` |
+| `teach_step_next` | none | Rehearses: moves the cursor on and does that step (goes to the point, or works the tool). | `./barc_cmd.sh teach_step_next` |
+| `teach_step_prev` | none | Rehearses backwards: moves the cursor back and goes to that point. | `./barc_cmd.sh teach_step_prev` |
+
+`teach_toggle` and `save_point`, in the table above, are the old way, writing
+straight into the routine; the session is the one to prefer.
+
 **Moving**
 
 | Action | Argument | What it does | Example |
@@ -201,16 +269,21 @@ degrees.
 
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
-| `tool` | the tool's action | Works the fitted tool by hand; the actions are the tool's own, e.g. `open` and `close` for the gripper. | `./barc_cmd.sh tool open` |
-| `set_tool` | a tool's name; none removes it | Fits a tool from the library, which moves the working point every routine was taught against. | `./barc_cmd.sh set_tool ar4_gripper` |
+| `tool` | `action[:value]`, optional; none: the tool's own, chosen by `tool_manager` | Works the fitted tool by hand; the actions are the tool's own, e.g. `open` and `close` for the gripper, or `close_to:22` for one that takes a value (in its unit; without it, its default). | `./barc_cmd.sh tool open` |
+| `set_tool` | a tool's name; none removes it | Fits a tool from the library, in IDLE only, which moves the working point every routine was taught against. | `./barc_cmd.sh set_tool ar4_gripper` |
+| `tool_set` | `channel=value`, in the channel's unit | One channel of the fitted tool by hand: an output (`true`/`false` for a digital one), or, simulated, an input forced. | `./barc_cmd.sh tool_set pump=50` |
+| `tool_save` | `name[\|previous]`, a newline, then the sheet's YAML | Saves a sheet of the tool library, renaming `previous` if given: what the Tool tab's editor sends. | — |
+| `tool_delete` | a sheet's name | Deletes a sheet of the tool library; not the fitted one. | `./barc_cmd.sh tool_delete old_gripper` |
+| `tool_save_action` | an action's name | Adds an action to the fitted tool: its outputs as they are now. | `./barc_cmd.sh tool_save_action half_open` |
 
-**The port**
+**The port and the simulator**
 
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
 | `connect` | `sim`, `usb` or `wifi`, then optionally its option: a world, a serial device, the arm's network | Opens a port. `link_manager` refuses a port already open or one this machine cannot offer, and says why. | `./barc_cmd.sh connect sim arm_world_cubo.sdf` |
 | `disconnect` | none | Closes the port that is open. Refused while the arm is moving. | `./barc_cmd.sh disconnect` |
 | `rescan` | `sim`, `usb` or `wifi`; `sim` by default | Looks again at what a port offers: the worlds, the serial devices, the network. | `./barc_cmd.sh rescan usb` |
+| `reset_world` | none | Simulator only: leaves the world as its file says (the loose objects back in place and at rest, whatever was added by hand removed), without restarting the simulation. | `./barc_cmd.sh reset_world` |
 
 Arguments with a `;` need quotes, or the shell takes the `;` as the end of the
 command: `./barc_cmd.sh move "cart:250,0,300;lin"`.

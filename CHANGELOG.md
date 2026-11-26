@@ -17,6 +17,48 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
+## [Unreleased]
+
+### Added
+- **`/help` in both consoles, from one command catalogue.**
+  `barc_input_router/config/commands.yaml` holds every command's name, how it
+  is written, its topic, a one-line summary and keywords in English and
+  Spanish, and an example, in three sections: `door` (input_router's
+  actions), `gui` (the interface's `/` commands) and `terminal` (barc_cmd.sh's
+  own). Each console shows the door and its own section, nothing of
+  another's.
+  - The interface, by topic and as lists read downwards, one item per line, so
+    the eight-line log is never flooded: `/help` (the topics), `/help <topic>`
+    (its commands), `/help <command>` (usage, summary, example), `/help
+    <word>` (a search by name, keyword and summary, either language, accents
+    ignored) and `/help console` (how the box works). In the interface's
+    language, repainted on a switch; works with the system down.
+  - The command box drops down, as one types, the commands the text finds
+    (`zero`, `pinza`); arrows, Enter or click, Tab (the highlighted or the
+    first, with a space for an argument), Esc.
+  - `barc_cmd.sh help [topic|command|word] [--es|--en]`: the whole list, one
+    topic, one command or a search, in English (default) or Spanish, with
+    BARC down and nothing sourced. `commands.py` loads, checks, searches and
+    formats the catalogue.
+  - Topics: `safety`, `spaces`, `motion`, `routines`, `teaching`, `editing`,
+    `cursor`, `tools`, `port`, `window`, `terminal` (teaching split in three).
+  - Tests: every `_act_*` method has an entry and every door entry a method;
+    TERMINAL.md has a row for each; the `gui` section equals the commands
+    `Window::localCommand` answers; summaries in both languages; no topic
+    named like a command; search, topics and the drop-down rows.
+
+### Changed
+- barc_cmd.sh's help no longer keeps its own descriptions (`describe()`) nor
+  reads the router's source: both now come from the catalogue.
+- The interface's command-box tooltip, the Shortcuts dialog and "not a command
+  of this window" point at `/help`.
+
+### Fixed
+- TERMINAL.md lacked rows for 24 actions (the teaching session's,
+  `work_space_next`/`prev`, `tool_set`, `tool_save`, `tool_delete`,
+  `tool_save_action`, `reset_world`) and had `set_work_space` and `set_zero`
+  out of date; now it names every one, and a test keeps it so.
+
 ## [0.5.0] — 2026-11-26 — the Tool menu, second part: tools with a node of their own
 
 ### Added

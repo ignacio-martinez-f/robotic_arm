@@ -1,8 +1,11 @@
 #include "barc_gui/window.hpp"
 
+#include "barc_gui/commands.hpp"
+
 #include <map>
 
 #include <QActionGroup>
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -140,9 +143,80 @@ void NoWheelCombo::wheelEvent(QWheelEvent * event)
 }
 
 // ------------------------------------------------------------ CommandLine
+namespace
+{
+// The roles of a row of the command list: what goes into the box, and
+// whether a space follows it. Its DisplayRole is what the list shows.
+constexpr int kInsertRole = Qt::UserRole + 1;
+constexpr int kTakesArgumentRole = Qt::UserRole + 2;
+}  // namespace
+
 CommandLine::CommandLine()
 {
   setFont(mono());
+  rows_ = new QStandardItemModel(this);
+  completer_ = new QCompleter(rows_, this);
+  // Unfiltered: the rows are already the search's answer, in its order. And
+  // setWidget, not QLineEdit::setCompleter, which would filter them again by
+  // prefix and write into the box on its own.
+  completer_->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+  completer_->setModelSorting(QCompleter::UnsortedModel);
+  completer_->setMaxVisibleItems(10);
+  completer_->setWidget(this);
+  completer_->popup()->setFont(mono());
+  connect(completer_, QOverload<const QModelIndex &>::of(&QCompleter::activated),
+    this, &CommandLine::take);
+  // Only what the operator types: a line put back from the history or
+  // cleared after sending opens nothing.
+  connect(this, &QLineEdit::textEdited, this, &CommandLine::refreshList);
+}
+
+void CommandLine::refreshList(const QString & text)
+{
+  rows_->clear();
+  for (const auto & c : commands().completions(text)) {
+    auto * item = new QStandardItem(c.display);
+    item->setData(c.insert, kInsertRole);
+    item->setData(c.takes_argument, kTakesArgumentRole);
+    item->setEditable(false);
+    rows_->appendRow(item);
+  }
+  if (rows_->rowCount() == 0) {
+    completer_->popup()->hide();
+    return;
+  }
+  completer_->setCompletionPrefix(QString());
+  completer_->complete();
+}
+
+void CommandLine::take(const QModelIndex & row)
+{
+  if (!row.isValid()) {
+    return;
+  }
+  const QString text = row.data(kInsertRole).toString();
+  const bool argument = row.data(kTakesArgumentRole).toBool();
+  completer_->popup()->hide();
+  // The rows were for the text that is now replaced: a second Tab must not
+  // take one of them again.
+  rows_->clear();
+  setText(argument ? text + QLatin1Char(' ') : text);
+}
+
+bool CommandLine::event(QEvent * event)
+{
+  // Tab would move the focus to the next widget; here it completes. With the
+  // list open the completer takes Tab itself (the highlighted row); this is
+  // the list closed, or open with nothing highlighted: the first row.
+  if (event->type() == QEvent::KeyPress &&
+    static_cast<QKeyEvent *>(event)->key() == Qt::Key_Tab)
+  {
+    if (rows_->rowCount() > 0 && !text().trimmed().isEmpty()) {
+      take(rows_->index(0, 0));
+    }
+    return true;
+  }
+  return QLineEdit::event(event);
 }
 
 void CommandLine::keyPressEvent(QKeyEvent * event)
@@ -402,13 +476,29 @@ void LogPanel::writeLine(const LogLine & line)
 
   QString body = foreign_(line.text);
   if (!line.key.isEmpty()) {
+    // The help lines (/help) carry ids, not texts: a group id, or a command
+    // as "section:name". They are looked up in the command catalogue now, in
+    // the language of now.
+    QString a1 = line.a1;
+    QString a2 = line.a2;
+    if (line.key == QLatin1String("cmd_help_group")) {
+      a1 = commands().groupTitle(a1);
+    } else if (line.key == QLatin1String("cmd_help_topic")) {
+      a2 = commands().groupTitle(a1) + QStringLiteral(" (") + a2 + QLatin1Char(')');
+    } else if (line.key == QLatin1String("cmd_help_line")) {
+      a2 = commands().summary(a2);
+    } else if (line.key == QLatin1String("cmd_help_usage")) {
+      a2 = commands().groupTitle(a2);
+    } else if (line.key == QLatin1String("cmd_help_summary")) {
+      a1 = commands().summary(a1);
+    }
     body = T(line.key.toStdString());
-    if (!line.a1.isNull()) {body = body.arg(line.a1);}
-    if (!line.a2.isNull()) {
+    if (!a1.isNull()) {body = body.arg(a1);}
+    if (!a2.isNull()) {
       // A rejection carries input_router's reason, written in English by that
       // node; the action name in a1 is machine vocabulary and stays as it is.
       const bool is_foreign = line.key == QLatin1String("log_rejected");
-      body = body.arg(is_foreign ? foreign_(line.a2) : line.a2);
+      body = body.arg(is_foreign ? foreign_(a2) : a2);
     }
   }
 
@@ -424,7 +514,9 @@ void LogPanel::writeLine(const LogLine & line)
   view_->append(
     QStringLiteral("<span style=\"color:#888\">%1</span>"
       "<span style=\"color:%2\"><b>%3</b>  %4</span>")
-    .arg(line.source, QString::fromLatin1(color), mark, body.toHtmlEscaped()));
+    .arg(line.source, QString::fromLatin1(color), mark,
+    // A text with line breaks (/help console) is a list: one item per line.
+    body.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>&nbsp;&nbsp;"))));
   // Only follow the end if it was already at the end: if the operator is
   // reading further up, dragging away takes what they were looking at.
   if (pinned) {

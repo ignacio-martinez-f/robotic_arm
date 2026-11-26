@@ -1,5 +1,7 @@
 #include "barc_gui/window.hpp"
 
+#include "barc_gui/commands.hpp"
+
 #include <QActionGroup>
 #include <QApplication>
 #include <QButtonGroup>
@@ -1100,6 +1102,13 @@ bool Window::localCommand(const QString & text)
     printStatus();
     return true;
   }
+  // The help of this console: its own commands and the door's, from the one
+  // catalogue every console reads. barc_cmd.sh's own (`status`, `gui`) are
+  // not listed: they are answered there, not here.
+  if (command_name == QLatin1String("help") || command_name.startsWith(QLatin1String("help "))) {
+    printHelp(command_name.mid(4).trimmed());
+    return true;
+  }
   if (command_name == QLatin1String("gui_off")) {
     // The window alone. Closing it from its X stops the whole system; this
     // is the way to leave the system up, as `barc_cmd.sh gui off` is from a
@@ -1160,6 +1169,67 @@ void Window::printStatus()
   if (!bridge_->padCommand().isEmpty()) {
     log_->addOwn(0, QStringLiteral("cmd_status_pad"),
       T(pad_on_ ? "status_on" : "status_off"), QString());
+  }
+}
+
+void Window::printHelp(const QString & what)
+{
+  const CommandCatalog & catalog = commands();
+  if (!catalog.ok()) {
+    log_->addOwn(2, QStringLiteral("cmd_help_unreadable"), catalog.error(), QString());
+    return;
+  }
+  // Every answer is a list read downwards, one item per line, and only what
+  // was asked for. Each line keeps ids ("door:tool", a topic id), not text:
+  // the log resolves them when painting, so a language switch repaints them.
+  const QStringList sections = {QStringLiteral("gui"), QStringLiteral("door")};
+  const QString topic = CommandCatalog::fold(what);
+  if (what.isEmpty()) {
+    log_->addOwn(0, QStringLiteral("cmd_help_header"), QString(), QString());
+    for (const auto & id : catalog.topics(sections)) {
+      log_->addOwn(0, QStringLiteral("cmd_help_topic"), id,
+        QString::number(catalog.inTopic(sections, id).size()));
+    }
+    log_->addOwn(0, QStringLiteral("cmd_help_topic_console"), QString(), QString());
+    return;
+  }
+  if (topic == QLatin1String("console")) {
+    log_->addOwn(0, QStringLiteral("cmd_help_console"), QString(), QString());
+    return;
+  }
+  if (catalog.topics(sections).contains(topic)) {
+    log_->addOwn(0, QStringLiteral("cmd_help_group"), topic, QString());
+    for (const auto & hit : catalog.inTopic(sections, topic)) {
+      log_->addOwn(0, QStringLiteral("cmd_help_line"), hit.second->usage,
+        hit.first + QLatin1Char(':') + hit.second->name);
+    }
+    return;
+  }
+  const auto hits = catalog.find(sections, what);
+  if (!hits.empty()) {
+    for (const auto & hit : hits) {
+      const CommandEntry & e = *hit.second;
+      log_->addOwn(0, QStringLiteral("cmd_help_usage"), e.usage, e.group);
+      log_->addOwn(0, QStringLiteral("cmd_help_summary"),
+        hit.first + QLatin1Char(':') + e.name, QString());
+      if (!e.example.isEmpty()) {
+        log_->addOwn(0, QStringLiteral("cmd_help_example"), e.example, QString());
+      }
+    }
+    return;
+  }
+  // Not a topic nor a command: a search, by name, keyword and summary.
+  const auto found = catalog.search(sections, what);
+  if (found.empty()) {
+    log_->addOwn(1, QStringLiteral("cmd_help_unknown"), what, QString());
+    return;
+  }
+  log_->addOwn(0, QStringLiteral("cmd_help_found"), what, QString());
+  for (const auto & hit : found) {
+    const QString typed = (hit.first == QLatin1String("gui") ? QStringLiteral("/") : QString()) +
+      hit.second->name;
+    log_->addOwn(0, QStringLiteral("cmd_help_line"), typed,
+      hit.first + QLatin1Char(':') + hit.second->name);
   }
 }
 

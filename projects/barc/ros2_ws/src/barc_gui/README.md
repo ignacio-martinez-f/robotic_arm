@@ -340,11 +340,46 @@ It is cleared with `/clear`.
 **The command line takes the system's orders and the window's own.** A line
 without a slash goes to `input_router`, the same vocabulary as
 `barc_cmd.sh <action>` from a terminal. A line with one belongs to this
-window and never reaches the arm: `/clear` empties the log, `/status` writes
+window and never reaches the arm: `/help` is the help (below); `/clear`
+empties the log (this window's only), `/status` writes
 the mode, the port and its phase, the routine in progress and the pad as lines
 of the log, `/gui_off` closes this window alone and leaves the system up
 (closing it from its X stops everything), and `/pad on|off` switches the pad
 as Utilities does (`/pad` alone says whether it is on).
+
+**The help comes by topic, as lists read downwards.** The log shows eight
+lines, so the help never pours the whole catalogue into it: every answer is
+only what was asked, one item per line.
+
+| Typed | What the log shows |
+|-------|--------------------|
+| `/help` | how to ask, then the topics, one per line with its title and how many commands it has (`· /help motion — Moving (6)`), and `/help console` |
+| `/help <topic>` | that topic's commands, one per line: how it is written and what it does. Topics: `safety`, `spaces`, `motion`, `routines`, `teaching`, `editing`, `cursor`, `tools`, `port`, `window` (this window's `/` commands) |
+| `/help <command>` | one command: how it is written and its topic, what it does, an example. With or without its slash (`/help tool`, `/help /pad`), and the numbered form too (`/help clear_point_3`) |
+| `/help <word>...` | a search: every command whose name, keywords or summary hold every word, in either language and without accents (`/help pinza`, `/help ensenar punto`), names that start with it first |
+| `/help console` | how the command box works: slash or not, the list, the arrows, Tab, Esc |
+
+**As one types, the commands drop down.** Under the command box a list opens
+with the commands the text finds, the same search as `/help <word>`, one per
+row with its summary: `zero` offers `set_zero` and `clear_zero`, `pinza` the
+tool's. Up and down walk it (and the history when it is closed); Enter or a
+click takes the highlighted row, and Enter with none highlighted sends what is
+written as always; Tab takes the highlighted row or the first; Esc closes it.
+A command that takes an argument comes with a space after it, and once the
+first word is a command the list stays closed, so it never wipes an argument.
+`/help ` (with its space) offers the topics.
+
+**`/help` reads the command catalogue, not this window's code.** The names,
+arguments and one-line summaries in both languages are in
+`barc_input_router/config/commands.yaml`, the one source every console's help
+reads (`barc_cmd.sh help` too); the window takes its `door` and `gui` sections,
+not the `terminal` one, because each console answers its own commands. It is
+read from `barc_input_router`'s share/ on first use, so `/help` answers with the
+system down; if the file cannot be read, the log says so in red. A help line
+keeps the command's id, not its text, so a language switch repaints it.
+texts.cpp has only the frame around them (`cmd_help_*`). `test_commands`
+checks that the `gui` section and `Window::localCommand` name the same
+commands.
 
 **Drop-downs ignore the mouse wheel.** Inside a scrolling area, the wheel over a
 drop-down changes *its* value instead of moving the panel, which can change the

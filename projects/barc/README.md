@@ -253,7 +253,11 @@ grep -n 'def _act_' \
 
 `projects/barc/scripts/barc_cmd.sh <action> [argument]` makes that call and prints the
 answer, and `barc_cmd.sh help` lists the same vocabulary with what each action
-does. The raw call is shown below because it is what any other client — a
+does (`barc_cmd.sh help <topic>` for a group, `help <action>` for one with an
+example, `help <word>` to search; `--es` in Spanish).
+That help, and the interface's `/help`, come from one command catalogue,
+`barc_input_router/config/commands.yaml`, which a test keeps equal to the
+`_act_*` methods (see [TERMINAL.md](scripts/TERMINAL.md)). The raw call is shown below because it is what any other client — a
 script, another node, an HTTP bridge — has to send.
 
 The calling shell has to have the workspace on it. `launch_barc.sh` sources

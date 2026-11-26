@@ -6,14 +6,16 @@
 #   barc_cmd.sh gui [on|off]             open the interface on the running system,
 #                                        or close it and leave the system up
 #   barc_cmd.sh pad on|off|status        switch the pad (gamepad.sh)
-#   barc_cmd.sh help                     all of it, with input_router's vocabulary
+#   barc_cmd.sh help [command] [--es]    all of it, or one command in full;
+#                                        --es in Spanish (--en, the default)
 #
 # THROUGH THE SAME DOOR AS THE INTERFACE
 # An action goes to /input_router/ui_action, exactly what a button of the
 # interface or of the pad sends: a terminal is one more peripheral, with no
 # privilege they lack, and whatever input_router refuses to them it refuses
 # here, saying why. So the vocabulary is input_router's, not this script's:
-# `help` reads it from input_router's code (its _act_* methods), and an
+# `help` reads it from the command catalogue next to input_router's code
+# (config/commands.yaml, kept equal to its _act_* methods by a test), and an
 # action this script has never heard of still goes through and gets its
 # answer there.
 #
@@ -41,106 +43,40 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
 
-# Where the vocabulary is read from. With --symlink-install the source is
-# what runs, so this is the vocabulary of the node that is up.
-ROUTER_SOURCE="$WS/src/barc_input_router/barc_input_router/input_router_node.py"
+# The help of every command, this script's own and input_router's, comes from
+# the command catalogue that every console reads (barc_gui's /help too):
+# barc_input_router/config/commands.yaml, formatted by commands.py next to the
+# router. Both are read from THIS tree's sources, so `help` works with BARC
+# down and nothing sourced, and shows the vocabulary of the code beside it.
+# A test of barc_input_router keeps the catalogue equal to the door's
+# `_act_*` methods. /usr/bin/python3 on purpose: another Python first in the
+# PATH (ESP-IDF's) may lack PyYAML.
+ROUTER_PKG="$WS/src/barc_input_router"
+COMMANDS_PY="$ROUTER_PKG/barc_input_router/commands.py"
+CATALOGUE="$ROUTER_PKG/config/commands.yaml"
 
-# How an action is written and what it does, for `help`. The list of names
-# comes from ROUTER_SOURCE; this only describes them, and a name missing here
-# is still listed, pointing at the code.
-describe() {   # describe <action>   -> prints "<usage>|<what it does>", split at the LAST '|'
-    case "$1" in
-        estop)          echo "estop|latch the emergency stop; with it latched, rearm (refused while the physical button is pressed)" ;;
-        estop_button)   echo "estop_button [on|off]|press or release the simulated physical button, SIM or no port only; no argument toggles it" ;;
-        clear_alarm)    echo "clear_alarm|clear the alarm; if its cause is still there it is raised again" ;;
-        set_zero)       echo "set_zero [x|y|z|xy...][;rot][;space:N] | at:x,y,z[;rpy:r,p,y][;space:N]|mark a work zero where the TCP is (axes given, all three with none; rot: with the TCP's orientation), or from BPos numbers in mm and degrees" ;;
-        set_work_space) echo "set_work_space tcp|1|2|3|mpos|bpos|choose the space coordinates are read and written in: the TCP origin, WPos1..3, MPos (goals place the flange) or BPos" ;;
-        clear_zero)     echo "clear_zero|forget the zero of the active work space" ;;
-        frame_next)     echo "frame_next|switch the reference frame between base_link and tcp" ;;
-        set_frame)      echo "set_frame <frame>|choose the reference frame by name" ;;
-        teach_start)    echo "teach_start [routine or file.yaml]|open a teaching session: a new routine, or a copy of a routine of the library or of a file; what is taught goes into a draft" ;;
-        teach_resume)   echo "teach_resume|go on with the teaching session: after a stop, or over a draft left on disk" ;;
-        teach_finish)   echo "teach_finish name[|folder[|overwrite[|description]]]|close the session and keep the draft as routine <name>, in the library unless a folder is given" ;;
-        teach_discard)  echo "teach_discard|close the teaching session and throw the draft away" ;;
-        teach_save)     echo "teach_save [name]|save where the arm is as a new point, after the cursor" ;;
-        teach_reteach)  echo "teach_reteach|put where the arm is into the point under the cursor" ;;
-        teach_tool)     echo "teach_tool [action[:value]]|work the tool and write the step after the cursor, with the value it ran with; no action: the tool's own" ;;
-        teach_delete)   echo "teach_delete|delete the step under the cursor" ;;
-        teach_move)     echo "teach_move up|down|move the step under the cursor one place" ;;
-        teach_cursor)   echo "teach_cursor <n>|put the cursor on step n, counted from 1" ;;
-        teach_cursor_next) echo "teach_cursor_next|move the cursor to the next step" ;;
-        teach_cursor_prev) echo "teach_cursor_prev|move the cursor to the previous step" ;;
-        teach_goto)     echo "teach_goto|send the arm to the point under the cursor" ;;
-        teach_update)   echo "teach_update motion=PTP|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text|set what the point under the cursor is; every part is optional" ;;
-        teach_blend)    echo "teach_blend first:last:percent|join the points from step first to step last into one movement: the two ends are reached exactly, the corners in between rounded with a radius of that percentage of the way to the nearer point (45 at most); 0 splits them" ;;
-        teach_step_next) echo "teach_step_next|rehearse: move the cursor on and do that step (go to the point, or work the tool)" ;;
-        teach_step_prev) echo "teach_step_prev|rehearse backwards: move the cursor back and go to that point" ;;
-        work_space_next) echo "work_space_next|switch to the next work space: absolute, 1, 2, 3 and round" ;;
-        work_space_prev) echo "work_space_prev|switch to the previous work space" ;;
-        teach_toggle)   echo "teach_toggle [routine]|the old way: enter TEACH writing straight into <routine>, or leave it. Prefer teach_start" ;;
-        save_point)     echo "save_point [routine[:point]]|the old way: in TEACH, save into the routine itself. Prefer teach_save" ;;
-        run_routine)      echo "run_routine routine[:loop[:from[:speed[:accel]]]]|run a stored routine; loop is loop or once, from the step index (0 first), speed and accel 0..1 (0: the routine's own)" ;;
-        routine_edit)     echo "routine_edit op:routine[:point[:extra]]|edit a stored routine; op is delete, move, rename, clear, delete_routine or rename_routine" ;;
-        set_library)    echo "set_library <folder>|point routine_manager at another routine library (created if missing)" ;;
-        play)           echo "play|resume the routine or goal that is paused" ;;
-        pause)          echo "pause|pause the routine or goal in progress" ;;
-        stop)           echo "stop|stop the routine or goal in progress (not BARC: that is stop.sh)" ;;
-        joint)          echo "joint jN:<degrees>|take one joint to an angle, checked against its limits" ;;
-        jog)            echo "jog <+|-><axis>[:<amount>]|one increment: x y z in mm, rx ry rz or j1..j6 in degrees; +x+y for two axes" ;;
-        set_jog_step)   echo "set_jog_step <mm>|deg:<degrees>|what one jog is worth when no amount is given" ;;
-        home)           echo "home|go to the rest pose, or to the zero of the active work space" ;;
-        goto)           echo "goto routine/point|go to a taught point" ;;
-        move)           echo "move cart:x,y,z[;rpy:r,p,y][;lin|ptp]|go to a point written in mm (and degrees), in the active frame and work space" ;;
-        tool)           echo "tool [action[:value]]|work the fitted tool by hand, e.g. open, or close_to:22 for an action that takes a value (its unit; none: its default); no action: the tool's own, chosen by tool_manager" ;;
-        reset_world)    echo "reset_world|simulator: put the world's loose objects (the cubes) back where its file has them" ;;
-        set_tool)       echo "set_tool [name]|fit a tool from the library; no name removes the fitted one" ;;
-        tool_set)       echo "tool_set channel=value|one channel of the fitted tool by hand, in its unit: an output (true/false for a digital one), or, simulated, an input forced" ;;
-        tool_save)      echo "tool_save name[|previous]<newline>yaml|save a sheet of the tool library (what the Tool tab editor sends)" ;;
-        tool_delete)    echo "tool_delete name|delete a sheet of the tool library; not the fitted one" ;;
-        tool_save_action) echo "tool_save_action name|add an action to the fitted tool: its outputs as they are now" ;;
-        connect)        echo "connect sim|usb|wifi [option]|open a port; the option is a world, a serial device or the arm's network" ;;
-        disconnect)     echo "disconnect|close the port that is open" ;;
-        rescan)         echo "rescan [sim|usb|wifi]|look again at what a port offers (sim by default)" ;;
-        *)              echo "$1|see _act_$1 in $ROUTER_SOURCE" ;;
-    esac
-}
-
-vocabulary() {   # vocabulary   -> prints input_router's action names, in the order of its code
-    sed -n 's/^ *def _act_\([a-z_0-9]*\)(.*/\1/p' "$ROUTER_SOURCE" 2>/dev/null
-}
-
-usage() {   # usage   -> prints every command this script takes
-    local name line
-    echo "usage: $(basename "$0") <command> [argument...]"
-    echo ""
-    echo "This script's own commands:"
-    echo "  status               mode, port and phase, the routine in progress, the peripherals"
-    echo "  gui [on|off]         open the interface on the system that is running, or"
-    echo "                       close it (off) and leave the rest of the system up"
-    echo "  pad on|off|status    switch the pad on or off, or say whether it is on"
-    echo "  help                 this list"
-    echo ""
-    echo "input_router's actions, read from $ROUTER_SOURCE:"
-    if [ -z "$(vocabulary)" ]; then
-        echo "  (could not be read: is the source tree there?)"
+usage() {   # usage [command] [--es|--en]   -> every command, or one; exit 0, 2 unknown
+    /usr/bin/python3 "$COMMANDS_PY" terminal "$@"         --prog "$(basename "$0")" --file "$CATALOGUE" || return $?
+    # Under the whole list (not under one command): where the rest is.
+    if [ $# -eq 0 ] || { [ $# -eq 1 ] && [[ "$1" == --* ]]; }; then
+        echo ""
+        if [ "${1:-}" = "--es" ]; then
+            echo "Arrancar sin pantalla: $SCRIPT_DIR/barc_headless.sh sim"
+            echo "Bajar BARC:            $SCRIPT_DIR/stop.sh"
+            echo "La guía completa:      $SCRIPT_DIR/TERMINAL.md"
+        else
+            echo "Start without a screen: $SCRIPT_DIR/barc_headless.sh sim"
+            echo "Bring BARC down:        $SCRIPT_DIR/stop.sh"
+            echo "The whole guide:        $SCRIPT_DIR/TERMINAL.md"
+        fi
     fi
-    for name in $(vocabulary); do
-        line=$(describe "$name")
-        printf '  %s\n      %s\n' "${line%|*}" "${line##*|}"
-    done
-    echo ""
-    echo "Examples:"
-    echo "  $(basename "$0") run_routine demo:once:0:0.5"
-    echo "  $(basename "$0") jog +z:5"
-    echo "  $(basename "$0") connect sim arm_world_cubo.sdf"
-    echo ""
-    echo "Start without a screen: $SCRIPT_DIR/barc_headless.sh sim"
-    echo "Bring BARC down:        $SCRIPT_DIR/stop.sh"
-    echo "The whole guide:        $SCRIPT_DIR/TERMINAL.md"
 }
 
 case "${1:-help}" in
-    help|-h|--help) usage; exit 0 ;;
+    help|-h|--help)
+        [ $# -gt 0 ] && shift
+        [ $# -le 2 ] || { usage; exit 2; }
+        usage "$@"; exit $? ;;
 esac
 
 # ROS's setup.bash files read unset variables, so `set -u` would kill them on

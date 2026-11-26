@@ -25,6 +25,8 @@ find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(rviz_common REQUIRED)
 find_package(rviz_rendering REQUIRED)
+# /help reads barc_input_router's command catalogue, a YAML file.
+find_package(yaml-cpp REQUIRED)
 
 # The library: everything but main, so that the tests can link it.
 # The HEADERS are in the list on purpose. AUTOMOC pairs `src/x.cpp` with
@@ -45,7 +47,9 @@ add_library(barc_gui_lib
   src/pad_map.cpp
   src/teach.cpp
   src/tool_tab.cpp
+  src/commands.cpp
   include/barc_gui/bridge.hpp
+  include/barc_gui/commands.hpp
   include/barc_gui/pad_map.hpp
   include/barc_gui/teach.hpp
   include/barc_gui/tool_tab.hpp
@@ -62,7 +66,8 @@ target_include_directories(barc_gui_lib PUBLIC
 target_link_libraries(barc_gui_lib PUBLIC
   Qt5::Widgets
   rviz_common::rviz_common
-  rviz_rendering::rviz_rendering)
+  rviz_rendering::rviz_rendering
+  yaml-cpp::yaml-cpp)
 ament_target_dependencies(barc_gui_lib PUBLIC
   rclcpp barc_interfaces ament_index_cpp
   sensor_msgs std_msgs moveit_msgs geometry_msgs tf2 tf2_ros
@@ -101,6 +106,14 @@ if(BUILD_TESTING)
   target_link_libraries(test_keys barc_gui_lib)
   target_compile_definitions(test_keys PRIVATE
     SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+
+  # The catalogue from the SOURCE tree, next door, for the same reason: the
+  # installed copy could be another checkout's.
+  ament_add_gtest(test_commands test/test_commands.cpp)
+  target_link_libraries(test_commands barc_gui_lib)
+  target_compile_definitions(test_commands PRIVATE
+    SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    CATALOGUE="${CMAKE_CURRENT_SOURCE_DIR}/../barc_input_router/config/commands.yaml")
 endif()
 
 ament_export_include_directories(include)

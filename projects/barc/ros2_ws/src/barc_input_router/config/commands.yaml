@@ -1,0 +1,698 @@
+# The commands every console can show: one source of truth for their help.
+#
+# WHAT IS HERE
+#   door      input_router's actions, the vocabulary of ~/ui_action. One entry
+#             per `_act_<name>` method of input_router_node.py, no more and no
+#             fewer: test_commands.py checks it both ways.
+#   gui       barc_gui's own commands, the ones that start with `/` in its
+#             command box. They never reach the arm. barc_gui's test_commands
+#             checks them against Window::localCommand.
+#   terminal  barc_cmd.sh's own commands (status, gui, pad, help).
+#
+#   A console shows the `door` section plus its own section, and nothing of
+#   another console's: `/status` is the GUI's and `status` is barc_cmd's, each
+#   answered by its own console. A future console adds its own section here.
+#
+# AN ENTRY
+#   name      what is typed (for gui, without the slash). Required.
+#   group     one of `groups` below. Required. Groups are kept small (a
+#             handful of commands) so a topic reads as one short list. A group is also a help TOPIC:
+#             `/help <group id>` (and `barc_cmd.sh help <group id>`) lists
+#             its commands. So no group id may equal a command's name; the
+#             tests check it.
+#   usage     how it is written, with its arguments: [optional], a|b for a
+#             choice, <placeholder>. Required.
+#   summary   one line of what it does, in every language of `languages`.
+#             Required. Operator-facing, so the Spanish is Spanish.
+#   keywords  words an operator might type for it, per language (`pinza`,
+#             `cero`, `gripper`). Optional. A search (`/help <word>`, the
+#             command box's list, `barc_cmd.sh help <word>`) looks at the
+#             name, the keywords and the summary, in every language and
+#             without accents.
+#   example   one argument line as typed after the console's own prefix
+#             (barc_cmd.sh prepends its name; the GUI types it as it is).
+#             Optional: without one, `help <name>` shows no example line.
+#
+# WHO READS IT
+#   barc_gui (`/help`, `/help <topic>`, `/help <command>`, and the list that
+#   pops up under its command box as one types) through ament_index, from this
+#   package's share/; barc_cmd.sh (`help`, `help <topic|command>`, `--es`) through
+#   barc_input_router/commands.py, straight from the source tree, so it works
+#   with BARC down. The longer guide, with every option, stays in
+#   scripts/TERMINAL.md; test_commands.py checks it names every door action.
+#
+# Code and keys in English; the `es` texts are for the operator.
+
+languages: [en, es]
+
+groups:
+  - id: safety
+    title: {en: "Stop and alarms", es: "Paro y alarmas"}
+  - id: spaces
+    title: {en: "Work spaces and frames", es: "Espacios de trabajo y marcos"}
+  - id: motion
+    title: {en: "Moving", es: "Movimiento"}
+  - id: routines
+    title: {en: "Routines", es: "Rutinas"}
+  - id: teaching
+    title: {en: "Teaching: the session", es: "Enseñar: la sesión"}
+  - id: editing
+    title: {en: "Teaching: editing the steps", es: "Enseñar: editar los pasos"}
+  - id: cursor
+    title: {en: "Teaching: the cursor and rehearsing", es: "Enseñar: el cursor y el ensayo"}
+  - id: tools
+    title: {en: "The tool", es: "La herramienta"}
+  - id: port
+    title: {en: "The port and the simulator", es: "El puerto y el simulador"}
+  - id: window
+    title: {en: "This window (with /, never reach the arm)", es: "Esta ventana (con /, no llegan al brazo)"}
+  - id: terminal
+    title: {en: "barc_cmd.sh's own commands", es: "Órdenes propias de barc_cmd.sh"}
+
+door:
+  # ---- stop and alarms
+  - name: estop
+    group: safety
+    usage: "estop"
+    summary:
+      en: "latch the emergency stop; with it latched, rearm (refused while the physical button is pressed)"
+      es: "activa el paro de emergencia; con el paro activo, rearma (se rechaza con el botón físico pulsado)"
+    keywords:
+      en: [emergency, stop, rearm, mushroom button]
+      es: [paro, emergencia, rearmar, seta]
+    example: "estop"
+  - name: estop_button
+    group: safety
+    usage: "estop_button [on|off]"
+    summary:
+      en: "press or release the simulated physical button, SIM or no port only; no argument toggles it"
+      es: "pulsa o suelta el botón físico simulado, solo en SIM o sin puerto; sin argumento lo alterna"
+    keywords:
+      en: [emergency, mushroom button, simulated]
+      es: [paro, emergencia, seta, botón, simulado]
+    example: "estop_button on"
+  - name: clear_alarm
+    group: safety
+    usage: "clear_alarm"
+    summary:
+      en: "clear the alarm; if its cause is still there it is raised again"
+      es: "borra la alarma; si su causa sigue ahí, vuelve a saltar"
+    keywords:
+      en: [alarm, fault, error, reset]
+      es: [alarma, falla, error, reiniciar]
+    example: "clear_alarm"
+
+  # ---- work spaces and frames
+  - name: set_zero
+    group: spaces
+    usage: "set_zero [x|y|z|xy...][;rot][;space:N] | at:x,y,z[;rpy:r,p,y][;space:N]"
+    summary:
+      en: "mark a work zero where the TCP is (the axes given, all three with none; rot: with the TCP's orientation), or from BPos numbers in mm and degrees"
+      es: "marca un cero de trabajo donde está el TCP (en los ejes dados, los tres si no se dan; rot: con la orientación del TCP), o desde números BPos en mm y grados"
+    keywords:
+      en: [zero, origin, part, work offset]
+      es: [cero, origen, pieza, referencia]
+    example: "set_zero xy"
+  - name: set_work_space
+    group: spaces
+    usage: "set_work_space tcp|1|2|3|mpos|bpos"
+    summary:
+      en: "choose the space coordinates are read and written in: the TCP origin, WPos1..3, MPos (goals place the flange) or BPos"
+      es: "elige el espacio en que se leen y escriben las coordenadas: origen TCP, WPos1..3, MPos (las metas colocan la brida) o BPos"
+    keywords:
+      en: [work space, coordinates, wpos, mpos, bpos, offset]
+      es: [espacio, coordenadas, wpos, mpos, bpos, sistema]
+    example: "set_work_space 1"
+  - name: work_space_next
+    group: spaces
+    usage: "work_space_next"
+    summary:
+      en: "switch to the next work space, round the whole list"
+      es: "pasa al espacio de trabajo siguiente, dando la vuelta a la lista"
+    keywords:
+      en: [work space, coordinates, next]
+      es: [espacio, coordenadas, siguiente]
+    example: "work_space_next"
+  - name: work_space_prev
+    group: spaces
+    usage: "work_space_prev"
+    summary:
+      en: "switch to the previous work space"
+      es: "pasa al espacio de trabajo anterior"
+    keywords:
+      en: [work space, coordinates, previous]
+      es: [espacio, coordenadas, anterior]
+    example: "work_space_prev"
+  - name: clear_zero
+    group: spaces
+    usage: "clear_zero"
+    summary:
+      en: "forget the zero of the active work space"
+      es: "olvida el cero del espacio de trabajo activo"
+    keywords:
+      en: [zero, origin, forget, erase]
+      es: [cero, origen, olvidar, borrar]
+    example: "clear_zero"
+  - name: frame_next
+    group: spaces
+    usage: "frame_next"
+    summary:
+      en: "switch the reference frame between base_link and tcp"
+      es: "alterna el marco de referencia entre base_link y tcp"
+    keywords:
+      en: [frame, reference, tcp, base]
+      es: [marco, referencia, tcp, base]
+    example: "frame_next"
+  - name: set_frame
+    group: spaces
+    usage: "set_frame <frame>"
+    summary:
+      en: "choose the reference frame by name"
+      es: "elige el marco de referencia por su nombre"
+    keywords:
+      en: [frame, reference, tcp, base]
+      es: [marco, referencia, tcp, base]
+    example: "set_frame base_link"
+
+  # ---- moving
+  - name: jog
+    group: motion
+    usage: "jog <+|-><axis>[:<amount>]"
+    summary:
+      en: "one increment: x y z in mm, rx ry rz or j1..j6 in degrees; +x+y for two axes"
+      es: "un incremento: x y z en mm, rx ry rz o j1..j6 en grados; +x+y para dos ejes"
+    keywords:
+      en: [move, nudge, step, axis, increment]
+      es: [mover, paso, eje, incremento, desplazar]
+    example: "jog +z:5"
+  - name: set_jog_step
+    group: motion
+    usage: "set_jog_step <mm> | deg:<degrees>"
+    summary:
+      en: "what one jog is worth when no amount is given"
+      es: "cuánto vale un jog cuando no se da la cantidad"
+    keywords:
+      en: [jog, step, increment, size]
+      es: [jog, paso, incremento, tamaño]
+    example: "set_jog_step deg:2"
+  - name: joint
+    group: motion
+    usage: "joint jN:<degrees>"
+    summary:
+      en: "take one joint to an angle, checked against its limits"
+      es: "lleva una junta a un ángulo, revisado contra sus límites"
+    keywords:
+      en: [axis, angle, joint, rotate]
+      es: [junta, articulación, eje, ángulo, girar]
+    example: "joint j3:45"
+  - name: home
+    group: motion
+    usage: "home"
+    summary:
+      en: "go to the rest pose, or to the zero of the active work space"
+      es: "va a la postura de reposo, o al cero del espacio de trabajo activo"
+    keywords:
+      en: [home, rest, origin, park]
+      es: [inicio, reposo, casa, origen]
+    example: "home"
+  - name: goto
+    group: motion
+    usage: "goto <routine>/<point>"
+    summary:
+      en: "go to a taught point"
+      es: "va a un punto enseñado"
+    keywords:
+      en: [go, point, taught]
+      es: [ir, punto, enseñado]
+    example: "goto pick/p1"
+  - name: move
+    group: motion
+    usage: "move cart:x,y,z[;rpy:r,p,y][;lin|ptp]"
+    summary:
+      en: "go to a point written in mm (and degrees), in the active frame and work space"
+      es: "va a un punto escrito en mm (y grados), en el marco y el espacio de trabajo activos"
+    keywords:
+      en: [go, cartesian, coordinates, linear, point]
+      es: [ir, cartesiano, coordenadas, lineal, punto, mover]
+    example: "move cart:250,0,300;lin"
+
+  # ---- routines
+  - name: run_routine
+    group: routines
+    usage: "run_routine <routine>[:loop[:from[:speed[:accel]]]]"
+    summary:
+      en: "run a stored routine; loop is loop or once, from the step index (0 first), speed and accel 0..1 (0: the routine's own)"
+      es: "ejecuta una rutina guardada; loop es loop u once, from el índice del paso (0 el primero), speed y accel 0..1 (0: los de la rutina)"
+    keywords:
+      en: [run, program, start, loop, cycle]
+      es: [ejecutar, correr, programa, iniciar, ciclo, rutina]
+    example: "run_routine demo:once:0:0.5:0.2"
+  - name: routine_edit
+    group: routines
+    usage: "routine_edit <op>:<routine>[:point[:extra]]"
+    summary:
+      en: "edit a stored routine; op is delete, move, rename, clear, delete_routine or rename_routine"
+      es: "edita una rutina guardada; op es delete, move, rename, clear, delete_routine o rename_routine"
+    keywords:
+      en: [edit, rename, delete, program]
+      es: [editar, renombrar, borrar, programa, rutina]
+    example: "routine_edit rename:pick:p3:base"
+  - name: set_library
+    group: routines
+    usage: "set_library <folder>"
+    summary:
+      en: "point routine_manager at another routine library (created if missing)"
+      es: "apunta routine_manager a otra biblioteca de rutinas (se crea si no existe)"
+    keywords:
+      en: [folder, library, routines]
+      es: [carpeta, biblioteca, rutinas]
+    example: "set_library ~/routines_test"
+  - name: play
+    group: routines
+    usage: "play"
+    summary:
+      en: "resume the routine or goal that is paused"
+      es: "continúa la rutina o la meta en pausa"
+    keywords:
+      en: [resume, continue, run]
+      es: [continuar, reanudar, seguir]
+    example: "play"
+  - name: pause
+    group: routines
+    usage: "pause"
+    summary:
+      en: "pause the routine or goal in progress"
+      es: "pausa la rutina o la meta en curso"
+    keywords:
+      en: [pause, hold]
+      es: [pausa, pausar, detener]
+    example: "pause"
+  - name: stop
+    group: routines
+    usage: "stop"
+    summary:
+      en: "stop the routine or goal in progress (not BARC: that is stop.sh)"
+      es: "detiene la rutina o la meta en curso (no a BARC: eso es stop.sh)"
+    keywords:
+      en: [stop, abort, cancel]
+      es: [detener, parar, abortar, cancelar]
+    example: "stop"
+
+  # ---- teaching
+  - name: teach_start
+    group: teaching
+    usage: "teach_start [routine | file.yaml]"
+    summary:
+      en: "open a teaching session: a new routine, or a copy of one of the library or of a file; what is taught goes into a draft"
+      es: "abre una sesión de enseñanza: una rutina nueva, o copia de una de la biblioteca o de un archivo; lo enseñado va a un borrador"
+    keywords:
+      en: [teach, record, new routine, program]
+      es: [enseñar, grabar, nueva rutina, programa]
+    example: "teach_start pick"
+  - name: teach_resume
+    group: teaching
+    usage: "teach_resume"
+    summary:
+      en: "go on with the teaching session: after a stop, or over a draft left on disk"
+      es: "sigue con la sesión de enseñanza: tras un paro, o sobre un borrador que quedó en disco"
+    keywords:
+      en: [teach, resume, draft]
+      es: [enseñar, continuar, borrador]
+    example: "teach_resume"
+  - name: teach_finish
+    group: teaching
+    usage: "teach_finish <name>[|folder[|overwrite[|description]]]"
+    summary:
+      en: "close the session and keep the draft as routine <name>, in the library unless a folder is given"
+      es: "cierra la sesión y guarda el borrador como la rutina <name>, en la biblioteca salvo que se dé una carpeta"
+    keywords:
+      en: [teach, finish, save routine]
+      es: [enseñar, terminar, guardar rutina]
+    example: "teach_finish pick"
+  - name: teach_discard
+    group: teaching
+    usage: "teach_discard"
+    summary:
+      en: "close the teaching session and throw the draft away"
+      es: "cierra la sesión de enseñanza y descarta el borrador"
+    keywords:
+      en: [teach, discard, cancel, draft]
+      es: [enseñar, descartar, cancelar, borrador]
+    example: "teach_discard"
+  - name: teach_save
+    group: editing
+    usage: "teach_save [name]"
+    summary:
+      en: "save where the arm is as a new point, after the cursor"
+      es: "guarda donde está el brazo como un punto nuevo, después del cursor"
+    keywords:
+      en: [teach, record, point, add]
+      es: [enseñar, grabar, punto, agregar]
+    example: "teach_save p3"
+  - name: teach_reteach
+    group: editing
+    usage: "teach_reteach"
+    summary:
+      en: "put where the arm is into the point under the cursor"
+      es: "pone donde está el brazo en el punto bajo el cursor"
+    keywords:
+      en: [teach, replace, point, correct]
+      es: [enseñar, reemplazar, punto, corregir]
+    example: "teach_reteach"
+  - name: teach_tool
+    group: editing
+    usage: "teach_tool [action[:value]]"
+    summary:
+      en: "work the tool and write the step after the cursor, with the value it ran with; no action: the tool's own"
+      es: "acciona la herramienta y escribe el paso después del cursor, con el valor con que corrió; sin acción: la propia de la herramienta"
+    keywords:
+      en: [teach, gripper, tool step]
+      es: [enseñar, pinza, paso de herramienta]
+    example: "teach_tool close"
+  - name: teach_delete
+    group: editing
+    usage: "teach_delete"
+    summary:
+      en: "delete the step under the cursor"
+      es: "borra el paso bajo el cursor"
+    keywords:
+      en: [teach, delete, step]
+      es: [enseñar, borrar, paso]
+    example: "teach_delete"
+  - name: teach_move
+    group: editing
+    usage: "teach_move up|down"
+    summary:
+      en: "move the step under the cursor one place"
+      es: "mueve un lugar el paso bajo el cursor"
+    keywords:
+      en: [teach, reorder, step, up, down]
+      es: [enseñar, reordenar, paso, subir, bajar]
+    example: "teach_move up"
+  - name: teach_cursor
+    group: cursor
+    usage: "teach_cursor <n>"
+    summary:
+      en: "put the cursor on step n, counted from 1"
+      es: "pone el cursor en el paso n, contando desde 1"
+    keywords:
+      en: [cursor, step, select]
+      es: [cursor, paso, elegir]
+    example: "teach_cursor 2"
+  - name: teach_cursor_next
+    group: cursor
+    usage: "teach_cursor_next"
+    summary:
+      en: "move the cursor to the next step"
+      es: "mueve el cursor al paso siguiente"
+    keywords:
+      en: [cursor, next, step]
+      es: [cursor, siguiente, paso]
+    example: "teach_cursor_next"
+  - name: teach_cursor_prev
+    group: cursor
+    usage: "teach_cursor_prev"
+    summary:
+      en: "move the cursor to the previous step"
+      es: "mueve el cursor al paso anterior"
+    keywords:
+      en: [cursor, previous, step]
+      es: [cursor, anterior, paso]
+    example: "teach_cursor_prev"
+  - name: teach_goto
+    group: cursor
+    usage: "teach_goto"
+    summary:
+      en: "send the arm to the point under the cursor"
+      es: "manda el brazo al punto bajo el cursor"
+    keywords:
+      en: [go, point, cursor]
+      es: [ir, punto, cursor]
+    example: "teach_goto"
+  - name: teach_update
+    group: editing
+    usage: "teach_update motion=PTP|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text"
+    summary:
+      en: "set what the point under the cursor is; every part is optional"
+      es: "cambia cómo es el punto bajo el cursor; cada parte es opcional"
+    keywords:
+      en: [speed, linear, dwell, blend, point]
+      es: [velocidad, lineal, espera, suavizado, punto]
+    example: "teach_update motion=LIN;speed=0.5"
+  - name: teach_blend
+    group: editing
+    usage: "teach_blend <first>:<last>:<percent>"
+    summary:
+      en: "join steps first..last into one movement, the ends exact and the corners rounded by that percentage of the way to the nearer point (45 at most); 0 splits them"
+      es: "une los pasos first..last en un solo movimiento, los extremos exactos y las esquinas redondeadas con ese porcentaje del camino al punto más cercano (45 como máximo); 0 los separa"
+    keywords:
+      en: [blend, smooth, corner, round]
+      es: [suavizar, unir, esquina, redondear]
+    example: "teach_blend 2:5:20"
+  - name: teach_step_next
+    group: cursor
+    usage: "teach_step_next"
+    summary:
+      en: "rehearse: move the cursor on and do that step (go to the point, or work the tool)"
+      es: "ensaya: avanza el cursor y hace ese paso (ir al punto, o accionar la herramienta)"
+    keywords:
+      en: [rehearse, test, step, next]
+      es: [ensayar, probar, paso, siguiente]
+    example: "teach_step_next"
+  - name: teach_step_prev
+    group: cursor
+    usage: "teach_step_prev"
+    summary:
+      en: "rehearse backwards: move the cursor back and go to that point"
+      es: "ensaya hacia atrás: retrocede el cursor y va a ese punto"
+    keywords:
+      en: [rehearse, test, step, back]
+      es: [ensayar, probar, paso, atrás]
+    example: "teach_step_prev"
+  - name: teach_toggle
+    group: teaching
+    usage: "teach_toggle [routine]"
+    summary:
+      en: "the old way: enter TEACH writing straight into <routine>, or leave it. Prefer teach_start"
+      es: "la forma antigua: entra en TEACH escribiendo directo en <routine>, o sale. Mejor teach_start"
+    keywords:
+      en: [teach, old, legacy]
+      es: [enseñar, antigua]
+    example: "teach_toggle pick"
+  - name: save_point
+    group: teaching
+    usage: "save_point [routine[:point]]"
+    summary:
+      en: "the old way: in TEACH, save into the routine itself. Prefer teach_save"
+      es: "la forma antigua: en TEACH, guarda en la rutina misma. Mejor teach_save"
+    keywords:
+      en: [teach, point, old, legacy]
+      es: [enseñar, punto, antigua]
+    example: "save_point pick:p3"
+
+  # ---- the tool
+  - name: tool
+    group: tools
+    usage: "tool [action[:value]]"
+    summary:
+      en: "work the fitted tool by hand, e.g. open, or close_to:22 for an action that takes a value (in its unit; none: its default); no action: the tool's own"
+      es: "acciona a mano la herramienta montada, p. ej. open, o close_to:22 para una acción con valor (en su unidad; sin él: el de omisión); sin acción: la propia de la herramienta"
+    keywords:
+      en: [gripper, suction, end effector, open, close]
+      es: [pinza, ventosa, efector, abrir, cerrar]
+    example: "tool open"
+  - name: set_tool
+    group: tools
+    usage: "set_tool [name]"
+    summary:
+      en: "fit a tool from the library, in IDLE only; no name removes the fitted one"
+      es: "monta una herramienta de la biblioteca, solo en IDLE; sin nombre desmonta la montada"
+    keywords:
+      en: [gripper, fit, mount, change tool]
+      es: [pinza, montar, cambiar herramienta]
+    example: "set_tool ar4_gripper"
+  - name: tool_set
+    group: tools
+    usage: "tool_set <channel>=<value>"
+    summary:
+      en: "one channel of the fitted tool by hand, in its unit: an output (true/false for a digital one), or, simulated, an input forced"
+      es: "un canal de la herramienta montada a mano, en su unidad: una salida (true/false si es digital) o, en simulación, una entrada forzada"
+    keywords:
+      en: [gripper, channel, output, input, force]
+      es: [pinza, canal, salida, entrada, forzar]
+    example: "tool_set pump=50"
+  - name: tool_save
+    group: tools
+    usage: "tool_save <name>[|previous]<newline><yaml>"
+    summary:
+      en: "save a sheet of the tool library (what the Tool tab editor sends)"
+      es: "guarda una ficha de la biblioteca de herramientas (lo que manda el editor de la pestaña Herramienta)"
+    keywords:
+      en: [tool sheet, library, save]
+      es: [ficha, biblioteca, guardar]
+  - name: tool_delete
+    group: tools
+    usage: "tool_delete <name>"
+    summary:
+      en: "delete a sheet of the tool library; not the fitted one"
+      es: "borra una ficha de la biblioteca de herramientas; no la montada"
+    keywords:
+      en: [tool sheet, library, delete]
+      es: [ficha, biblioteca, borrar]
+    example: "tool_delete old_gripper"
+  - name: tool_save_action
+    group: tools
+    usage: "tool_save_action <name>"
+    summary:
+      en: "add an action to the fitted tool: its outputs as they are now"
+      es: "agrega una acción a la herramienta montada: sus salidas tal como están ahora"
+    keywords:
+      en: [gripper, action, save]
+      es: [pinza, acción, guardar]
+    example: "tool_save_action half_open"
+
+  # ---- the port and the simulator
+  - name: connect
+    group: port
+    usage: "connect sim|usb|wifi [option]"
+    summary:
+      en: "open a port; the option is a world, a serial device or the arm's network"
+      es: "abre un puerto; la opción es un mundo, un dispositivo serie o la red del brazo"
+    keywords:
+      en: [port, connect, simulator, usb, wifi, arm]
+      es: [puerto, conectar, simulador, usb, wifi, brazo]
+    example: "connect sim arm_world_cubo.sdf"
+  - name: disconnect
+    group: port
+    usage: "disconnect"
+    summary:
+      en: "close the port that is open; refused while the arm is moving"
+      es: "cierra el puerto abierto; se rechaza con el brazo en movimiento"
+    keywords:
+      en: [port, disconnect, close]
+      es: [puerto, desconectar, cerrar]
+    example: "disconnect"
+  - name: rescan
+    group: port
+    usage: "rescan [sim|usb|wifi]"
+    summary:
+      en: "look again at what a port offers (sim by default)"
+      es: "vuelve a mirar lo que ofrece un puerto (sim por omisión)"
+    keywords:
+      en: [port, scan, devices, worlds]
+      es: [puerto, buscar, dispositivos, mundos]
+    example: "rescan usb"
+  - name: reset_world
+    group: port
+    usage: "reset_world"
+    summary:
+      en: "simulator: leave the world as its file says (the loose objects back in place, at rest; whatever was added by hand removed)"
+      es: "simulador: deja el mundo como dice su archivo (los objetos sueltos a su lugar, quietos; lo agregado a mano se quita)"
+    keywords:
+      en: [simulator, gazebo, cubes, reset, world]
+      es: [simulador, gazebo, cubos, reiniciar, mundo]
+    example: "reset_world"
+
+gui:
+  - name: help
+    group: window
+    usage: "/help [topic | command | console]"
+    summary:
+      en: "the topics; with a topic, its commands; with a command, how it is written, what it does and an example; console: how this box works"
+      es: "los temas; con un tema, sus órdenes; con una orden, cómo se escribe, qué hace y un ejemplo; console: cómo se usa esta caja"
+    keywords:
+      en: [help, commands, list]
+      es: [ayuda, órdenes, comandos, lista]
+    example: "/help motion"
+  - name: status
+    group: window
+    usage: "/status"
+    summary:
+      en: "the state in one look: mode, port and phase, the routine in progress, the pad"
+      es: "el estado de un vistazo: modo, puerto y fase, la rutina en curso, el mando"
+    keywords:
+      en: [state, status, mode, port]
+      es: [estado, modo, puerto]
+    example: "/status"
+  - name: pad
+    group: window
+    usage: "/pad [on|off]"
+    summary:
+      en: "switch the pad on or off; with no argument, say whether it is on"
+      es: "enciende o apaga el mando; sin argumento, dice si está encendido"
+    keywords:
+      en: [gamepad, joystick, controller]
+      es: [mando, joystick, control]
+    example: "/pad on"
+  - name: gui_off
+    group: window
+    usage: "/gui_off"
+    summary:
+      en: "close this window alone and leave the system running"
+      es: "cierra solo esta ventana y deja el sistema en marcha"
+    keywords:
+      en: [close, window, interface]
+      es: [cerrar, ventana, interfaz]
+    example: "/gui_off"
+  - name: clear
+    group: window
+    usage: "/clear"
+    summary:
+      en: "empty this window's log (only this window's: nothing else is deleted)"
+      es: "vacía el registro de esta ventana (solo el de esta ventana: no se borra nada más)"
+    keywords:
+      en: [clear, log, empty]
+      es: [limpiar, registro, vaciar]
+    example: "/clear"
+  - name: clear_point
+    group: window
+    usage: "/clear_point_N | /clear_point_all"
+    summary:
+      en: "delete saved point N (1 to 10) of the Motion tab, or all of them"
+      es: "borra el punto guardado N (1 a 10) de la pestaña Movimiento, o todos"
+    keywords:
+      en: [delete, point, saved]
+      es: [borrar, punto, guardado]
+    example: "/clear_point_3"
+
+terminal:
+  - name: help
+    group: terminal
+    usage: "help [topic | command] [--es|--en]"
+    summary:
+      en: "every command (also with no command at all); with a topic, its commands; with a command, how it is written, what it does and an example; --es in Spanish, --en in English (the default)"
+      es: "todas las órdenes (también sin ninguna orden); con un tema, sus órdenes; con una orden, cómo se escribe, qué hace y un ejemplo; --es en castellano, --en en inglés (por omisión)"
+    keywords:
+      en: [help, commands, list]
+      es: [ayuda, órdenes, comandos, lista]
+    example: "help run_routine"
+  - name: status
+    group: terminal
+    usage: "status"
+    summary:
+      en: "mode, port and phase, the routine in progress, the peripherals"
+      es: "modo, puerto y fase, la rutina en curso, los periféricos"
+    keywords:
+      en: [state, status, mode, port]
+      es: [estado, modo, puerto]
+    example: "status"
+  - name: gui
+    group: terminal
+    usage: "gui [on|off]"
+    summary:
+      en: "open the interface on the running system, or close it (off) and leave the rest of the system up"
+      es: "abre la interfaz sobre el sistema en marcha, o la cierra (off) y deja el resto del sistema arriba"
+    keywords:
+      en: [interface, window, open, close]
+      es: [interfaz, ventana, abrir, cerrar]
+    example: "gui off"
+  - name: pad
+    group: terminal
+    usage: "pad on|off|status"
+    summary:
+      en: "switch the pad on or off, or say whether it is on"
+      es: "enciende o apaga el mando, o dice si está encendido"
+    keywords:
+      en: [gamepad, joystick, controller]
+      es: [mando, joystick, control]
+    example: "pad on"

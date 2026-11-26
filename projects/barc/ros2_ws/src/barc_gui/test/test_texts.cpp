@@ -34,6 +34,11 @@ TEST(Texts, key_count_is_exact)
   // the name of the pad on the pad map. +8 for an external tool in the Tool
   // tab: its node, its readings, a result with values, simulated or real,
   // and what fitting it starts (in the library and in the mount question).
+  // +12 for /help: its header, a topic line and the console's, the console
+  // help, a topic's heading and its list line, the usage, summary and example
+  // of one command, what a word finds, nothing found, and an unreadable
+  // catalogue (the summaries and topic titles themselves are in
+  // barc_input_router's commands.yaml, not here).
   //
   // 316 keys: the window's own and its Extras menu (the Gazebo window and
   // the pad), the link panel (the NO_PORT and DISCONNECTED
@@ -41,9 +46,9 @@ TEST(Texts, key_count_is_exact)
   // alarm cause name per code, one Open/Close tooltip per branch, and the
   // Routines tab with its Library and Teach sub-tabs, its run panel and a
   // reason for every button it can leave disabled, and the window's own
-  // commands (/status, /pad), and the File and Help menus. The window has
+  // commands (/status, /pad, /help), and the File and Help menus. The window has
   // no jog stick, so its keys are not in the table.
-  EXPECT_EQ(barc_gui::table().size(), 556u);
+  EXPECT_EQ(barc_gui::table().size(), 568u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

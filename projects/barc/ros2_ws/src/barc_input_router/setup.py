@@ -10,6 +10,9 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml", "README.md"]),
         ("share/" + package_name + "/launch", ["launch/input_router.launch.py"]),
+        # The command catalogue every console's help reads (barc_gui through
+        # ament_index; barc_cmd.sh from the source tree).
+        ("share/" + package_name + "/config", ["config/commands.yaml"]),
     ],
     install_requires=["setuptools"],
     zip_safe=True,

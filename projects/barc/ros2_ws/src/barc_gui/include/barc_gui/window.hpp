@@ -20,6 +20,7 @@
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCompleter>
 #include <QFrame>
 #include <QGroupBox>
 #include <QLabel>
@@ -27,6 +28,7 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QPushButton>
+#include <QStandardItemModel>
 #include <QStringList>
 #include <QTabWidget>
 #include <QTextEdit>
@@ -145,7 +147,21 @@ protected:
   void wheelEvent(QWheelEvent * event) override;
 };
 
-/// The text box for commands, with history on the arrow keys.
+/// The text box for commands, with history on the arrow keys and, as one
+/// types, a list under it of the commands the text finds.
+/**
+ * The list is a search, not a prefix match (CommandCatalog::completions()):
+ * `zero` offers `set_zero` and `clear_zero`, `pinza` the tool's commands, by
+ * name, keyword or summary, in either language. One command per row, read
+ * downwards, with its summary. `/help ` offers the topics.
+ *
+ * Up and down walk the list while it is open and the history when it is
+ * not; Enter or a click takes the highlighted row (Enter with none
+ * highlighted sends what is written, as always); Tab takes the highlighted
+ * row or the first; a command that takes an argument comes with a space after
+ * it. Esc closes the list. Once the first word is a command the list stays
+ * closed: what follows is its argument.
+ */
 class CommandLine : public QLineEdit
 {
   Q_OBJECT
@@ -154,11 +170,17 @@ public:
   CommandLine();
 
 protected:
+  bool event(QEvent * event) override;
   void keyPressEvent(QKeyEvent * event) override;
 
 private:
+  void refreshList(const QString & text);
+  void take(const QModelIndex & row);
+
   QStringList history_;
   int index_ {-1};
+  QCompleter * completer_ {nullptr};
+  QStandardItemModel * rows_ {nullptr};
   friend class Window;
 };
 
@@ -253,6 +275,10 @@ private:
   /// /status: the mode, the port, the routine in progress and the pad, as
   /// lines of the log.
   void printStatus();
+  /// /help [topic | command | word | console]: this window's commands and
+  /// the door's, from the command catalogue (commands.hpp), as lines of the
+  /// log, one item per line.
+  void printHelp(const QString & what);
   void sendCommand();
   void launchDetached(const QString & command);
   void restartLayer();

@@ -120,7 +120,17 @@ peripheral cannot do, and would therefore have to reach around this node to do,
 which is the one thing that must not happen. When something is missing, the fix
 is a new action here, not a client somewhere else.
 
-Twenty-seven of them. The argument is always one string, because that is what
+How each one is written and a one-line summary, in English and Spanish, are
+also in `config/commands.yaml`, the **command catalogue** every console's help
+reads (`barc_cmd.sh help`, the interface's `/help`); `commands.py` loads, checks
+and formats it for a terminal. It describes the vocabulary, it does not define
+it: dispatch stays by method name. `test_commands.py` fails if a method has no
+entry or an entry has no method, and if `scripts/TERMINAL.md` has no row for
+one.
+
+Fifty-one of them today; the catalogue and TERMINAL.md list every one, and the
+tables below go by area (the teaching session's are under "Teaching through
+the door"). The argument is always one string, because that is what
 `TriggerAction` carries and what a YAML binding in a pad profile can hold —
 hence the `:`-separated forms below rather than typed fields.
 
@@ -460,7 +470,10 @@ indistinguishable from one that reached a dead node.
 
 **To add an action**: add a `_act_<name>` method. Dispatch is by method name, so
 the vocabulary and the code cannot drift apart and an unknown action fails by
-name instead of doing nothing. A screen then calls it by name; a pad binds it in
+name instead of doing nothing. Then give it its entry in `config/commands.yaml`
+(`name`, `group`, `usage`, `summary` in `en` and `es`, optionally `keywords`
+and `example`) and
+its row in `scripts/TERMINAL.md`; `test_commands.py` fails until both exist. A screen then calls it by name; a pad binds it in
 its profile YAML, which is `gamepad_driver`'s file and not this node's.
 
 **To add a peripheral**: give it a jog topic, add that topic to `jog_sources`,
