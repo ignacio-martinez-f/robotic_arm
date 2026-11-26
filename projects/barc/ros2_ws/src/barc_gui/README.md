@@ -296,7 +296,7 @@ survives it.**
 | `version` | *(empty)* | Branch and version (`git describe`: the release tag, or how far past it), shown in About. The launcher reads them from the tree it runs. |
 | `fk_service` | `/compute_fk` | move_group's kinematics, asked where the tip is at the draft's taught points. |
 | `joint_names` | `joint_1` .. `joint_6` | The joints a taught point stores, in its order. |
-| `joy_topic` | `/joy` | Where joy_node publishes the pad, for the pad map's live view. |
+| `joy_topic` | `/gamepad_driver/joy` | The pad in the canonical order, as `gamepad_driver` republishes it, for the pad map's live view. |
 | `pad_input_period` | 0.03 | s. How often the pad's controls reach the pad map, at most. |
 
 The last four empty mean **not offered**: an installation that has not said
@@ -1111,12 +1111,12 @@ control in the middle of the pad does not strike through the ones it passes.
   and grey outside the profiles where the sticks jog (idle and teach).
 - **It only watches.** It reads two topics and asks for nothing: it sends no
   action, publishes nothing and takes no focus, so the pad works the same
-  with the map open or closed. `/joy` is read best effort, so the map can
+  with the map open or closed. `/gamepad_driver/joy` is read best effort, so the map can
   never hold back the topic `gamepad_driver` moves the arm from.
 - **The sticks' clicks and the pairs** (`L3`, `R3`, `L3+R3`) are written under
   the pad, one line each: a click has no place of its own on the drawing --
   the stick's label says what the stick jogs -- and a pair has none at all.
-- **Live.** `/joy` lights up what is pressed: buttons fill, the sticks' knobs
+- **Live.** `/gamepad_driver/joy` lights up what is pressed: buttons fill, the sticks' knobs
   move, the triggers fill as far as they go. At most every
   `pad_input_period`. An analogue axis counts for nothing until it has been
   seen in mid travel, as in `gamepad_driver`: a freshly connected pad reports
@@ -1125,12 +1125,18 @@ control in the middle of the pad does not strike through the ones it passes.
   and the words go grey: all grey on a translucent box cannot be read, and
   this way the pad is legible without looking connected.
 - **Without a pad** it says so: the driver off (and how to switch it on), or
-  the driver running with no `/joy` for a second and a half (plug the pad in).
-- **The layout is an Xbox pad's**, which is how the `glap.play p/1` is laid
-  out: the left stick above the d-pad, the right stick below the four
-  buttons, Y on top and A at the bottom. The positions (`kSpots` in
-  `pad_map.cpp`) and the joy indices mirror `gamepad_driver`'s tables.
-  Another pad is another table.
+  the driver running with no `/gamepad_driver/joy` for a second and a half
+  (plug the pad in).
+- **One drawing for every pad.** It is an Xbox pad's, which is how both of
+  BARC's pads are laid out (the `glap.play p/1` and the Xbox Wireless
+  Controller): the left stick above the d-pad, the right stick below the four
+  buttons, Y on top and A at the bottom (`kSpots` in `pad_map.cpp`). The
+  indices are the canonical ones `gamepad_driver` republishes every pad in,
+  so a new pad is a layout in `barc_gamepad_driver/layouts.py` and nothing
+  here. The header names the pad (`Pad: Xbox Wireless Controller`), and the
+  small keys carry the marks of the layout `/controller_bindings` names: "-"
+  and "+" on the glap, View and Menu on an Xbox. Share, the small square
+  under the centre, lights up when pressed but does nothing.
 
 ## Tool
 

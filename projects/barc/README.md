@@ -87,7 +87,7 @@ These seven are the ones that travel to the real arm.
 | Package | What it is |
 |---------|-----------|
 | `barc_gui` | BARC — the operator interface, in C++. It embeds the RViz 3D view inside its own window, which RViz only allows natively from C++. Everything in it is in English; `texts.*` and `translator.cpp` carry bilingual comments because the Spanish of the interface lives there. |
-| `barc_gamepad_driver` | The pad and nothing else: axis indices, profiles, arming, how far a thumb has to push. It asks through `input_router` like any other peripheral and holds no privilege a screen does not. |
+| `barc_gamepad_driver` | The pad and nothing else: which pad it is and its layout of indices, profiles, arming, how far a thumb has to push. It asks through `input_router` like any other peripheral and holds no privilege a screen does not. |
 | `barc_translator` | Translates the other nodes' text for whoever is displaying it. The nodes write in English; if it is absent, interfaces show the English original — that is not a fault and is not alarmed on. |
 
 ## Building it

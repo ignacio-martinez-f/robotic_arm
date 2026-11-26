@@ -22,4 +22,10 @@ float32 disarm_in         # [s] left before it disarms itself. 0 when disarmed.
 float32 speed             # the multiplier on the stick steps, x0.25..x10
 uint8 space               # the jog space: JogStep.SPACE_CARTESIAN or SPACE_JOINT
 
+# Which pad is plugged in, and the table its controls are read with
+# (barc_gamepad_driver/layouts.py). Every control named in `bindings` is in
+# the same place on every pad: the driver reads each through its layout.
+string pad                # the device's name, as the kernel gives it; empty: none found
+string layout             # glap, xbox_bt...
+
 ControllerBinding[] bindings

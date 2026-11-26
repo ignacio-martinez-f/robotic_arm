@@ -35,14 +35,17 @@ It cannot move the arm, and it calls no node except `input_router`.
 | Topic | Type | Notes |
 |-------|------|-------|
 | `/gamepad_driver/jog` | `barc_interfaces/JogStep` | Its own channel. See below. |
-| `/controller_bindings` | `barc_interfaces/ControllerBindings` | **Latched.** What each button does now. |
+| `/controller_bindings` | `barc_interfaces/ControllerBindings` | **Latched.** What each button does now, and which pad and layout (`pad`, `layout`). |
+| `/gamepad_driver/joy` | `sensor_msgs/Joy` | The pad in the canonical order, whatever the pad: what the GUI's pad map lights up. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | Including the refusal `input_router` sent back. |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc_utils.heartbeat`. |
 
 ### Subscribes
 | Topic | Type | Used for |
 |-------|------|----------|
-| `/joy` | `sensor_msgs/Joy` | From `joy_node`. |
+| `/joy` | `sensor_msgs/Joy` | From `joy_node`, in the pad's own indices; read through its layout. |
+
+And `/proc/bus/input/devices`, to know which pad is plugged in.
 | `/system_state` | `barc_interfaces/SystemState` | Picks the profile; gates the jog. |
 
 ### Calls
@@ -67,7 +70,9 @@ why each peripheral gets its own name in `jog_sources`.
 | `joy_topic` | `/joy` | |
 | `publish_rate` | 25.0 | Hz the jog is emitted at. |
 | `deadzone` | 0.15 | Rescaled, so usable travel still spans 0..1. |
-| `arm_button` | `PLAY` | The "menu" key on this pad. |
+| `arm_button` | `PLAY` | The "+" key; Menu on an Xbox pad. |
+| `pad_layout` | `auto` | Which layout `/joy` is read with: `auto` picks it from the device, a name (`glap`, `xbox_bt`) forces one. See "Any pad, one order". |
+| `input_devices_file` | `/proc/bus/input/devices` | Where the device is looked up. |
 | `disarm_timeout` | 30.0 | Seconds of quiet before it disarms itself. |
 | `linear_step` · `angular_step` · `joint_step` | 0.001 m · 1.0° · 1.0° | One step at full deflection and x1. |
 | `button_debounce` | 0.25 | |
@@ -211,7 +216,8 @@ pad that has just connected reports what it has not measured. A trigger rests at
 `+1` and reads `-1` fully pressed, but one untouched since connecting reports a
 flat `0`, which reads as *half pressed*. A stick is worse: in the messages that
 carry a button it reports a flat `+1`, full deflection, until it is first moved
-(measured on this pad, `glap.play p/1`). Armed, the first button pressed on a
+(measured on the `glap.play p/1`; the Xbox over Bluetooth reports real values
+from the start, and the guard costs it nothing). Armed, the first button pressed on a
 freshly connected pad would jog full speed along both sticks and Z. A real
 movement always passes through values strictly between `0` and `1`, and those
 two are exactly what the pad makes up, so each axis becomes live the first time
@@ -239,6 +245,69 @@ nothing new is arriving.
 pad dies silently the first time it sleeps. The launch file gives it
 `autorepeat_rate: 20.0` and a `deadzone: 0.05` of its own, well inside the 0.15
 applied here, so the shaping is done in one place.
+
+## Any pad, one order
+
+Every model numbers its axes and buttons its own way. So `/joy` is read
+through a **layout** -- a table from each control's name to the index this
+model gives it, in `barc_gamepad_driver/layouts.py` -- into one fixed order,
+the **canonical** one, and everything after that sees only that order: the
+jog, the profiles, the GUI's pad map. The canonical order is the `glap.play
+p/1`'s, BARC's first pad, so with it the translation changes nothing.
+
+| layout | pad | matched by (bus:vendor:product) |
+|--------|-----|------------|
+| `glap` | glap.play p/1 | nothing: the default, for any pad no other layout matches |
+| `xbox_bt` | Xbox Wireless Controller (Series X/S) over Bluetooth, kernel driver `hid-microsoft` | `0005:045e:0b13` |
+
+**Which one** is decided from the device, on every connection: the first
+joystick in `/proc/bus/input/devices` (the one `joy_node` opens) is matched
+by bus, vendor and product. The bus is part of it because the same pad is
+read by another kernel driver over USB, which numbers its controls
+differently: the Xbox over USB (`xpad`) is not `xbox_bt`, and until it is
+measured it is read with the default. An unknown pad is read with `glap` and
+the log says so, with its ids: `unknown pad 'Some Pad' (0003:1234:abcd); read
+with the glap layout`. A known one: `pad 'Xbox Wireless Controller', xbox_bt
+layout`. `pad_layout` forces one.
+
+**The canonical controls**, and where each pad has them:
+
+| control | canonical | glap | xbox_bt |
+|---------|-----------|------|---------|
+| left stick X / Y | axes 0 / 1 | 0 / 1 | 0 / 1 |
+| right stick X / Y | 2 / 3 | 2 / 3 | 2 / 3 |
+| R2 / L2 (+1 at rest, -1 pressed) | 4 / 5 | 4 / 5 | RT 4 / LT 5 |
+| d-pad X / Y (left, up +) | 6 / 7 | 6 / 7 | 6 / 7 |
+| A B X Y | buttons 0 1 3 4 | 0 1 3 4 | 0 1 3 4 |
+| L1 R1 | 6 7 | 6 7 | LB 6, RB 7 |
+| L2D R2D (digital trigger) | 8 9 | 8 9 | none |
+| SELECT PLAY | 10 11 | "-" 10, "+" 11 | View 10, Menu 11 |
+| CAPTURE | 12 | none | Share 15 |
+| L3 R3 | 13 14 | 13 14 | 13 14 |
+| HOME | 15 | 15 | Xbox key 12 |
+
+**The profiles name controls, never indices**, so one profiles file holds for
+every pad: on the Xbox, the stop is View, arming is Menu and HOME is the Xbox
+key. A control a pad does not have reads at rest.
+
+**A new pad** is an entry in `LAYOUTS`: run `joy_node`, move each control
+alone, write down the index, and add its `match` from
+`/proc/bus/input/devices`. Nothing else changes, the GUI included: the driver
+republishes the pad in the canonical order on `/gamepad_driver/joy`, which is
+what the pad map reads, and names the pad and the layout on
+`/controller_bindings`.
+
+## A pad that goes quiet is gone
+
+`joy` repeats its message at 20 Hz while a pad is there. If none arrives for
+more than a second -- Bluetooth lost, a flat battery, the Xbox key held until
+the pad switches off -- the last message is not what the pad is doing any
+more: the driver drops it, so the sticks read at rest, brakes a jog in flight
+(the same `stop` as letting go), and **disarms** the pad, saying so:
+`the pad went quiet: jog stopped and pad disarmed`. Back, it has to be armed
+again by hand. Before this, the last message stayed: a link lost with a stick
+pushed kept the arm jogging, and a stick off centre counts as use, so the pad
+did not even disarm itself.
 
 ## Where the profiles file lives
 

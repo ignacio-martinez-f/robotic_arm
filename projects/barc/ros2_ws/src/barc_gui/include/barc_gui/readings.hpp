@@ -172,6 +172,8 @@ struct PadState
   double disarm_in {0.0}; // s
   double speed {1.0};     // multiplier on the stick steps
   uint8_t space {0};      // JogStep.SPACE_*
+  QString pad;            // the device's name; empty: none found
+  QString layout;         // the table it is read with: glap, xbox_bt...
   QVector<PadBinding> bindings;
 };
 
@@ -187,7 +189,8 @@ struct StepPosition
 /// One per step of the draft, in its order.
 using TeachPositions = QVector<StepPosition>;
 
-/// The pad's controls as they are now, from /joy: raw, in joy's indices.
+/// The pad's controls as they are now, in the canonical order gamepad_driver
+/// republishes them in (/gamepad_driver/joy), whatever the pad.
 struct PadInput
 {
   QVector<float> axes;

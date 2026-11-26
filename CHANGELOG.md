@@ -149,11 +149,28 @@ and `setup.py` carry the same number.
     and a routine may declare its own zeros (`work_zeros:`), set when it
     starts, like a G10.
 
+- **Any pad, one order** (`barc_gamepad_driver/layouts.py`). The driver
+  finds the plugged-in pad in `/proc/bus/input/devices` (bus, vendor,
+  product) on every connection and reads `/joy` through its layout into one
+  canonical order, so the profiles and the GUI hold for every pad. Layouts:
+  `glap` (the glap.play p/1, the default) and `xbox_bt` (Xbox Wireless
+  Controller over Bluetooth: HOME on the Xbox key, View the stop, Menu
+  arms). An unknown pad is read with `glap` and named in the log;
+  `pad_layout` forces one. The pad in canonical order on
+  `/gamepad_driver/joy`; `/controller_bindings` names the pad and the
+  layout; the GUI's pad map reads those, shows the pad's name and the
+  Xbox's key marks, and keeps no copy of the indices.
+
 ### To come, for 1.0
 - The tool in the simulator, and a pick-and-place example; tools with a
   node of their own. See projects/barc/ROADMAP.md.
 
 ### Fixed
+- **A pad that goes quiet stops the jog and disarms.** With no `/joy` for
+  more than a second (Bluetooth lost, battery, the pad switched off), the
+  driver kept the last message: a stick pushed when the link went kept the
+  arm jogging, and the pad never disarmed itself. Now the sticks read at
+  rest, the jog in flight is braked and the pad disarms, saying so.
 - The simulator's move_group, when it died, was relaunched under the
   package's old name and never came back.
 - A routine refused before its first move said nothing: the reason is now in

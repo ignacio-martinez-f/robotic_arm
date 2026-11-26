@@ -122,9 +122,10 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // [s] How long a routine's steps may take to arrive. routine_manager answers in
   // milliseconds; past this it is not there, and the tab says so.
   node_->declare_parameter<double>("load_timeout", 3.0);
-  // The pad, for Help > Pad map: the topic joy_node publishes on, and how
-  // often its controls reach the map [s].
-  node_->declare_parameter<std::string>("joy_topic", "/joy");
+  // The pad, for Help > Pad map: gamepad_driver's copy of /joy, in the
+  // canonical order whatever the pad (not joy_node's raw one, whose indices
+  // are each model's own).
+  node_->declare_parameter<std::string>("joy_topic", "/gamepad_driver/joy");
   // The kinematics, to turn a taught point's joint values into where the tip
   // is: move_group's own service, the one motion_controller uses. Reading,
   // like load_routine: it does not go through the door. The joints are the
@@ -244,6 +245,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       pad.disarm_in = msg->disarm_in;
       pad.speed = msg->speed;
       pad.space = msg->space;
+      pad.pad = QString::fromStdString(msg->pad);
+      pad.layout = QString::fromStdString(msg->layout);
       for (const auto & b : msg->bindings) {
         pad.bindings.push_back(PadBinding{QString::fromStdString(b.control),
             QString::fromStdString(b.action), QString::fromStdString(b.label)});
@@ -280,9 +283,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       emit padRequest(QString::fromStdString(msg->data));
     });
   // BEST EFFORT, on purpose. The map only watches: a reliable reader that
-  // fell behind could hold joy_node back, and gamepad_driver reads the same
-  // topic to move the arm. A best-effort one can only lose a sample of its
-  // own, which here is a frame of a drawing.
+  // fell behind could hold gamepad_driver back, which publishes this topic
+  // from the callback that moves the arm. A best-effort one can only lose a
+  // sample of its own, which here is a frame of a drawing.
   sub_joy_ = node_->create_subscription<sensor_msgs::msg::Joy>(
     node_->get_parameter("joy_topic").as_string(), rclcpp::SensorDataQoS(),
     [this](sensor_msgs::msg::Joy::ConstSharedPtr msg) {

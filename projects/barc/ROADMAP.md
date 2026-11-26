@@ -34,8 +34,9 @@ Independent of the Tool menu and of each other, so they can go in parallel
   next to `home_position`). The example routines' `ready` posture is the
   workaround until then. The real arm's encoder zero is not home and does
   not change.
-- **A new gamepad.** Check that the pad mapping (barc_gamepad_driver,
-  the GUI's pad_map) is right for it, or adapt it. Needs the pad on arthos-IX.
+- ~~**A new gamepad.**~~ Done (branch `gamepad`): the Xbox Wireless
+  Controller over Bluetooth has its layout (`xbox_bt`), picked from the
+  device. Left: the same pad over USB (`xpad`), not measured.
 
 ## To 1.0
 

@@ -108,3 +108,16 @@ def test_arm_stop():
                         "del host)", True)
     assert tr("STOP sent to the arm over USB", "es") == (
         "PARO enviado al brazo por USB", True)
+
+
+def test_pad_detection():
+    tr = Translator()
+    # gamepad_driver says which pad it found, and when one goes quiet.
+    # gamepad_driver dice que mando encontro, y cuando uno se calla.
+    assert tr("pad 'Xbox Wireless Controller', xbox_bt layout", "es") == (
+        "mando 'Xbox Wireless Controller', tabla xbox_bt", True)
+    assert tr("unknown pad 'Some Pad' (0003:1234:abcd); read with the glap layout",
+              "es") == ("mando desconocido 'Some Pad' (0003:1234:abcd); se lee con la "
+                        "tabla glap", True)
+    assert tr("the pad went quiet: jog stopped and pad disarmed", "es") == (
+        "el mando dejo de responder: jog detenido y mando desarmado", True)

@@ -252,8 +252,9 @@ LATCHED, which throughout this system means exactly
 | `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back), `mode_manager` (its TCP, to enter TOOL_CHANGE when the planner's differs) | **LATCHED** | What tool is fitted and whether it is busy. |
 | `/routine_catalogue` | `barc_interfaces/RoutineCatalogue` | `routine_manager` | `barc_gui` | **LATCHED** | The routine list, and the library folder it was read from. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | `barc_gui` | **LATCHED** | Where the running routine is, for observers that did not start it. |
-| `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | **nobody** | **LATCHED** | What each control on the pad does in the current profile. |
-| `/joy` | `sensor_msgs/Joy` | `joy_node` | `gamepad_driver` | 10 | The raw pad. `joy`, never `joy_linux`: `joy_linux` does not reconnect over Bluetooth. |
+| `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | `barc_gui` (pad map) | **LATCHED** | What each control on the pad does in the current profile, and which pad and layout. |
+| `/joy` | `sensor_msgs/Joy` | `joy_node` | `gamepad_driver` | 10 | The raw pad, in its own indices. `joy`, never `joy_linux`: `joy_linux` does not reconnect over Bluetooth. |
+| `/gamepad_driver/joy` | `sensor_msgs/Joy` | `gamepad_driver` | `barc_gui` (pad map, best effort) | 10 | The pad in the canonical order, read through its layout (`barc_gamepad_driver/layouts.py`). |
 | `<firmware>/trajectory_chunk`, `<firmware>/exec_command` | `arm_interfaces/TrajectoryChunk`, `ExecCommand` | `arm_control` | the arm's firmware | RELIABLE | The samples of a trajectory, and STOP. With USB and WiFi only; see *Taking it to the real arm*. |
 | `<firmware>/estop` | `arm_interfaces/Estop` | `arm_control` | the arm's firmware | RELIABLE | The host's emergency stop and its release, repeated twice a second while it holds. With USB and WiFi only. |
 | `<firmware>/exec_status` | `arm_interfaces/ExecStatus` | the arm's firmware | `arm_control` | RELIABLE | What the ring holds and plays, who holds the arm stopped and whether its drives are powered; 20 Hz and on change. |

@@ -22,14 +22,17 @@ WHAT IT OWNS
 
 WHAT IT READS
   /joy (the `joy` package's joy_node) and /system_state (latched), which picks
-  the profile and says whether jogging is allowed.
+  the profile and says whether jogging is allowed. /proc/bus/input/devices,
+  to know which pad it is.
 
 WHAT IT SERVES
   Nothing. It is a client of input_router/ui_action.
 
 WHAT IT PUBLISHES
   Its jog steps on `jog_topic`, one of input_router's `jog_sources`.
-  /controller_bindings (latched): what each control does right now.
+  /controller_bindings (latched): what each control does right now, and
+  which pad and layout.
+  ~/joy: the pad in the canonical order, for the GUI's pad map.
   /ui/event_log and /node_heartbeat.
 
 THE PENDANT FOLLOWS, IT DOES NOT DECIDE
@@ -45,12 +48,24 @@ ARMED OR INERT
   what the arm is doing -- it only lets the pad ask. The emergency stop works
   armed or not: one that needs arming first is not an emergency stop.
 
+ANY PAD, READ IN ONE ORDER
+  Which index each pad gives each control is in layouts.py, one table per
+  model, picked by the device's bus, vendor and product on every connection.
+  /joy is translated into the canonical order there before anything here
+  reads it, and republished in that order on ~/joy for the GUI's pad map. So
+  the profiles name controls, never indices, and hold for every pad.
+
 THE DEVICE TABLES, ONCE EACH
   The AXIS_* indices, BUTTONS, SPACES, SPEEDS, PROFILE_FOR_MODE, ALWAYS_ALLOWED
-  and DEFAULT_PROFILES below are the whole description of this pad, each
+  and DEFAULT_PROFILES below are the whole description of the pendant, each
   written once. Python keeps the LAST assignment to a module-level name, so a
-  second copy further down would win in silence. A different pad gets its own
-  profiles file, never a second copy of these.
+  second copy further down would win in silence. A different pad gets a
+  layout in layouts.py, never a second copy of these.
+
+A PAD THAT GOES QUIET IS GONE
+  joy repeats its message at 20 Hz while a pad is there. A silence longer
+  than a second drops the last message, brakes a jog in flight and disarms
+  the pad: a link lost with a stick pushed must not keep the arm moving.
 
 WHAT IT DOES NOT DO
   It owns no authority and cannot move the arm. It reads /system_state like
@@ -83,26 +98,24 @@ from barc_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog
                                 JogStep, SystemState)
 from barc_interfaces.srv import TriggerAction
 
+from barc_gamepad_driver.layouts import (CANONICAL_AXES, CANONICAL_BUTTONS, LAYOUTS,
+                                         parse_input_devices, pick_layout,
+                                         to_canonical)
 
-# The pad's axes, as the `joy` package reports them. Validated against this
-# pendant with `joy`, NOT joy_linux: it reconnects over Bluetooth and joy_linux
-# does not. The indices are the pad's, so a different pad is a change here and
-# in its profiles file, not anywhere else in the system.
-AXIS_LX, AXIS_LY = 0, 1          # left stick.  LX reads inverted on this pad.
-AXIS_RX, AXIS_RY = 2, 3          # right stick
-AXIS_R2, AXIS_L2 = 4, 5          # analogue triggers
-AXIS_PADX, AXIS_PADY = 6, 7      # d-pad, reported as an axis
+
+# The axes and buttons in the CANONICAL order (layouts.py): /joy is read
+# through the plugged-in pad's layout into this order first, so nothing below
+# knows which pad it is. Read with `joy`, NOT joy_linux: it reconnects over
+# Bluetooth and joy_linux does not. A different pad is an entry in
+# layouts.LAYOUTS, not a change here.
+AXIS_LX, AXIS_LY = CANONICAL_AXES["LX"], CANONICAL_AXES["LY"]
+AXIS_RX, AXIS_RY = CANONICAL_AXES["RX"], CANONICAL_AXES["RY"]
+AXIS_R2, AXIS_L2 = CANONICAL_AXES["R2"], CANONICAL_AXES["L2"]
+AXIS_PADX, AXIS_PADY = CANONICAL_AXES["PADX"], CANONICAL_AXES["PADY"]
 
 # The buttons by the name the profiles use, so a profile file never carries a
 # raw index.
-BUTTONS = {
-    "A": 0, "B": 1, "X": 3, "Y": 4,
-    "L1": 6, "R1": 7,
-    "L2D": 8, "R2D": 9,
-    "SELECT": 10, "PLAY": 11,     # the pad's "-" and "+"
-    "L3": 13, "R3": 14,
-    "HOME": 15,
-}
+BUTTONS = CANONICAL_BUTTONS
 
 # The jog spaces `space_next` switches between, with the word the log shows:
 # the two the interface's jog has. Cartesian is where the pad starts. Joints
@@ -245,7 +258,7 @@ class GamepadDriver(Node):
         # deflection: a stick at rest never reads exactly zero, and without it
         # an armed pad would creep.
         self.declare_parameter("deadzone", 0.15)
-        # The button that arms the pad. PLAY is the "menu" key on this one.
+        # The button that arms the pad. PLAY is the "+" or menu key (Menu on an Xbox).
         self.declare_parameter("arm_button", "PLAY")
         # Seconds without input before the pad disarms itself. Long enough not
         # to interrupt someone thinking between moves, short enough that a pad
@@ -270,6 +283,11 @@ class GamepadDriver(Node):
         # Relative, like input_router's own clients: resolved against this
         # node's namespace, the door is found inside one as well as outside.
         self.declare_parameter("action_service", "input_router/ui_action")
+        # Which layout /joy is read with (layouts.LAYOUTS). "auto": the one
+        # that matches the first joystick in `input_devices_file`, checked
+        # again on every connection; a name forces that one.
+        self.declare_parameter("pad_layout", "auto")
+        self.declare_parameter("input_devices_file", "/proc/bus/input/devices")
 
         g = self.get_parameter
         self._joy_topic = g("joy_topic").value
@@ -281,6 +299,8 @@ class GamepadDriver(Node):
         self._ang_step = math.radians(g("angular_step").value)
         self._joint_step = math.radians(g("joint_step").value)
         self._debounce = g("button_debounce").value
+        self._forced_layout = g("pad_layout").value
+        self._devices_file = g("input_devices_file").value
 
         self._profiles_file = self._resolve_profiles(g("profiles_file").value)
         self._profiles = self._load_profiles()
@@ -310,6 +330,15 @@ class GamepadDriver(Node):
         # pad that went away, and what comes next is a new connection.
         self._joy_at = None
         self._reconnect_gap = 1.0     # [s]
+        # The same silence while the pad is in use is a pad that went away
+        # with a stick pushed (Bluetooth lost, battery, the Xbox key held):
+        # its last message would otherwise keep jogging, and keep the pad
+        # armed, since a stick off centre counts as use. _tick drops it.
+        self._quiet = False
+        # Which pad, and the layout it is read with (_detect_pad), found
+        # again on every connection.
+        self._layout = pick_layout([], self._forced_layout)[0]
+        self._pad_name = ""
 
         # What the pad is working in. Its own, not the system's: a GUI jogging
         # at the same time has its own space and its own step.
@@ -333,6 +362,9 @@ class GamepadDriver(Node):
         self._jog_pub = self.create_publisher(JogStep, g("jog_topic").value, 10)
         # What the pad asks of the interface (GUI_ACTIONS).
         self._ui_pub = self.create_publisher(String, "~/ui_request", 10)
+        # The pad as it is, in the canonical order: what the GUI's pad map
+        # lights up, so it never needs to know which pad is plugged in.
+        self._joy_pub = self.create_publisher(Joy, "~/joy", 10)
         self._bind_pub = self.create_publisher(ControllerBindings,
                                                "/controller_bindings", LATCHED)
         self._log = EventLogger(self).log
@@ -427,14 +459,52 @@ class GamepadDriver(Node):
             self._profile_name = name
             self._publish_bindings()
 
-    def _on_joy(self, msg: Joy):
-        self._axes = list(msg.axes)
-        self._buttons = list(msg.buttons)
+    def _detect_pad(self):
+        """Find the plugged-in pad and the layout to read it with.
 
+        On every connection, not once: a pad swapped for another while the
+        driver runs is read with its own table from its first message.
+        """
+        try:
+            with open(self._devices_file, encoding="utf-8", errors="replace") as fh:
+                pads = parse_input_devices(fh.read())
+        except OSError:
+            pads = []
+        layout, pad, why = pick_layout(pads, self._forced_layout)
+        name = pad["name"] if pad else ""
+        ids = f"{pad['bus']}:{pad['vendor']}:{pad['product']}" if pad else ""
+        if why == "bad":
+            self._log(EventLog.LEVEL_WARN,
+                      f"unknown pad_layout '{self._forced_layout}'; using {layout} "
+                      f"(known: {', '.join(LAYOUTS)})")
+        elif why == "unknown":
+            self._log(EventLog.LEVEL_WARN,
+                      f"unknown pad '{name}' ({ids}); read with the {layout} layout")
+        elif why == "none":
+            self._log(EventLog.LEVEL_WARN,
+                      f"no pad found in {self._devices_file}; read with the "
+                      f"{layout} layout")
+        else:
+            self._log(EventLog.LEVEL_INFO, f"pad '{name}', {layout} layout")
+        changed = (layout, name) != (self._layout, self._pad_name)
+        self._layout, self._pad_name = layout, name
+        if changed:
+            self._publish_bindings()
+
+    def _on_joy(self, msg: Joy):
         now = time.monotonic()
         if self._joy_at is None or now - self._joy_at > self._reconnect_gap:
             self._live = {ax: False for ax in self._live}
+            self._detect_pad()
         self._joy_at = now
+        self._quiet = False
+
+        self._axes, self._buttons = to_canonical(self._layout, msg.axes, msg.buttons)
+        out = Joy()
+        out.header = msg.header
+        out.axes = self._axes
+        out.buttons = self._buttons
+        self._joy_pub.publish(out)
         for ax in self._live:
             if not self._live[ax] and ax < len(self._axes) \
                     and 1e-3 < abs(self._axes[ax]) < 0.99:
@@ -727,7 +797,28 @@ class GamepadDriver(Node):
         if st is not None and st.mode == SystemState.MODE_JOG:
             self._ask("stop", quiet=True)
 
+    def _went_quiet(self):
+        """No /joy for longer than a reconnection gap: the pad is gone.
+
+        What it last sent is not what it is doing now, so it is dropped: the
+        sticks read at rest (a jog in flight is braked below, in _tick) and
+        the pad disarms, to be armed again by hand once it is back.
+        """
+        if self._quiet or self._joy_at is None:
+            return self._quiet
+        if time.monotonic() - self._joy_at <= self._reconnect_gap:
+            return False
+        self._quiet = True
+        self._axes, self._buttons = [], []
+        if self._armed or self._jogging:
+            self._armed = False
+            self._log(EventLog.LEVEL_WARN,
+                      "the pad went quiet: jog stopped and pad disarmed")
+            self._publish_bindings()
+        return True
+
     def _tick(self):
+        self._went_quiet()
         if not self._armed or not self._axes:
             self._clashing = set()
             if self._jogging:
@@ -745,7 +836,7 @@ class GamepadDriver(Node):
         # Sticks for the two planes, triggers for the vertical, bumpers for
         # yaw. L1/R1 are buttons on this pad -- there is no third stick -- so
         # yaw is all or nothing, a full step.
-        lx = self._axis(AXIS_LX, invert=True)   # this pad reports LX inverted
+        lx = self._axis(AXIS_LX, invert=True)   # joy reads left positive
         ly = self._axis(AXIS_LY)
         rx = self._axis(AXIS_RX)
         ry = self._axis(AXIS_RY)
@@ -821,7 +912,7 @@ class GamepadDriver(Node):
             # The left stick as the interface's pad is laid out: up and down
             # is X, left and right is Y, with +Y to the left, as it is seen
             # from behind the arm looking along +X. lx is positive to the
-            # right (it is read inverted, see above).
+            # right (joy reads it left positive, so it is inverted above).
             msg.linear.x = ly * lr
             msg.linear.y = -lx * lr
             msg.linear.z = up * lr
@@ -847,6 +938,8 @@ class GamepadDriver(Node):
             if self._armed else 0.0)
         msg.speed = float(SPEEDS[self._speed])
         msg.space = SPACES[self._space][0]
+        msg.pad = self._pad_name
+        msg.layout = self._layout
 
         for control, binding in self._profile().items():
             b = ControllerBinding()

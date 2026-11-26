@@ -47,7 +47,9 @@ const QColor kIdleFill(0xf2, 0xf2, 0xf2);
 const QColor kBodyFill(0xfa, 0xfa, 0xfa);
 const QColor kBodyLine(0x88, 0x88, 0x88);
 
-// joy's indices on this pad, as gamepad_driver has them (BUTTONS, AXIS_*).
+// The indices in the canonical order: gamepad_driver reads every pad through
+// its layout (barc_gamepad_driver/layouts.py) and republishes it in this order
+// on /gamepad_driver/joy, so this file never knows which pad is plugged in.
 constexpr int kAxisLX = 0, kAxisLY = 1, kAxisRX = 2, kAxisRY = 3;
 constexpr int kAxisR2 = 4, kAxisL2 = 5, kAxisPadX = 6, kAxisPadY = 7;
 
@@ -78,7 +80,7 @@ const Spot kSpots[] = {
   {"SELECT", "−", Shape::Small, 452, 160, 11, 11, -1, 104, 10},
   {"PLAY", "+", Shape::Small, 548, 160, 11, 11, +1, 132, 11},
   {"HOME", "⌂", Shape::Round, 500, 122, 13, 13, +1, 98, 15},
-  {"CAPTURE", "", Shape::Square, 500, 196, 9, 9, 0, 0, -1},
+  {"CAPTURE", "", Shape::Square, 500, 196, 9, 9, 0, 0, 12},
   {"STICK_L", "L", Shape::Stick, 345, 160, 36, 36, -1, 160, 13},
   {"STICK_R", "R", Shape::Stick, 590, 252, 36, 36, +1, 332, 14},
   {"PAD_UP", "↑", Shape::Arrow, 410, 228, 11, 11, -1, 216, -1},
@@ -91,7 +93,29 @@ const Spot kSpots[] = {
   {"A", "A", Shape::Round, 655, 194, 15, 15, +1, 268, 0},
 };
 
+/// What is written on a control. The spots are drawn the same for every pad;
+/// only the small keys change their mark: on an Xbox pad they are View and
+/// Menu, not "-" and "+".
+QString glyphFor(const Spot & spot, const QString & layout)
+{
+  if (layout.startsWith(QLatin1String("xbox"))) {
+    if (qstrcmp(spot.control, "SELECT") == 0) {return QStringLiteral("⧉");}
+    if (qstrcmp(spot.control, "PLAY") == 0) {return QStringLiteral("≡");}
+  }
+  return QString::fromUtf8(spot.name);
+}
+
 }  // namespace
+
+QString padArmGlyph(const QString & layout)
+{
+  for (const auto & spot : kSpots) {
+    if (qstrcmp(spot.control, "PLAY") == 0) {
+      return glyphFor(spot, layout);
+    }
+  }
+  return QStringLiteral("+");
+}
 
 // ---------------------------------------------------------------- canvas
 PadCanvas::PadCanvas(QWidget * parent)
@@ -339,7 +363,9 @@ void PadCanvas::paintEvent(QPaintEvent *)
           break;
         }
       case Shape::Square: {
-          p.setBrush(kIdleFill);
+          // Bound to nothing, but lit when pressed: it shows the key reaches
+          // the system.
+          p.setBrush(amount > 0.0 ? kAccent : kIdleFill);
           p.setPen(QPen(kGrey, 1.2));
           p.drawRoundedRect(QRectF(spot.x - spot.w, spot.y - spot.h, 2 * spot.w, 2 * spot.h), 3, 3);
           break;
@@ -359,7 +385,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
           p.drawEllipse(c, spot.w, spot.h);
           p.setPen(amount > 0.0 ? Qt::white : (active ? text : name_off));
           p.drawText(QRectF(c.x() - spot.w, c.y() - spot.h, 2 * spot.w, 2 * spot.h),
-            Qt::AlignCenter, QString::fromUtf8(spot.name));
+            Qt::AlignCenter, glyphFor(spot, pad_.layout));
           break;
         }
     }
@@ -619,10 +645,13 @@ void PadMap::refresh()
   if (profile == QLatin1String("alarm")) {profile = T("mode_alarm");}
 
   QStringList state;
+  if (!pad_.pad.isEmpty()) {
+    state << T("padmap_pad").arg(pad_.pad.toHtmlEscaped());
+  }
   state << T("padmap_profile").arg(profile.toHtmlEscaped());
   state << (pad_.armed ?
     T("padmap_armed").arg(static_cast<int>(std::ceil(pad_.disarm_in))) :
-    T("padmap_disarmed"));
+    T("padmap_disarmed").arg(padArmGlyph(pad_.layout)));
   state << T("padmap_speed").arg(QString::number(pad_.speed, 'g', 3));
   state << (pad_.space == 1 ? T("padmap_space_joint") : T("padmap_space_cart"));
   parts << state.join(QStringLiteral(" &nbsp;·&nbsp; "));

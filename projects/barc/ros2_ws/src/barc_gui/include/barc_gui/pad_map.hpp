@@ -20,17 +20,20 @@
 //   only the fallback for an action this file does not know.
 //
 // LIVE
-//   /joy lights up what is being pressed: the buttons fill, the sticks' knobs
+//   /gamepad_driver/joy lights up what is being pressed: the buttons fill, the sticks' knobs
 //   move, the triggers fill as far as they are pressed. It is how the pad is
 //   learnt, and how it is checked: a control that does not light up does not
 //   reach the system.
 //
-// THE LAYOUT IS THIS PAD'S
+// ONE DRAWING FOR EVERY PAD
 //   The positions in pad_map.cpp (kSpots) are those of an Xbox pad, which is
-//   how the "glap.play p/1", the pad of BARC, is laid out: left stick above
-//   the d-pad, the right stick below the four buttons, Y on top and A at the
-//   bottom. The joy indices mirror gamepad_driver's tables. Another pad is
-//   another table.
+//   how both pads of BARC are laid out (the "glap.play p/1" and the Xbox
+//   Wireless Controller): left stick above the d-pad, the right stick below
+//   the four buttons, Y on top and A at the bottom. The indices are the
+//   canonical ones gamepad_driver republishes every pad in
+//   (barc_gamepad_driver/layouts.py), so a new pad is a layout there and
+//   nothing here; only the marks on the small keys follow the layout the
+//   driver names on /controller_bindings (glyphFor).
 
 #ifndef BARC_GUI__PAD_MAP_HPP_
 #define BARC_GUI__PAD_MAP_HPP_
@@ -46,6 +49,9 @@ class QTimer;
 
 namespace barc_gui
 {
+
+/// The mark on the arming key (PLAY) for a layout: "+", or Menu's on an Xbox.
+QString padArmGlyph(const QString & layout);
 
 /// The pad, drawn and labelled. It only paints: PadMap feeds it.
 class PadCanvas : public QWidget
