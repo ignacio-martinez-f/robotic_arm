@@ -41,6 +41,13 @@ and `setup.py` carry the same number.
   progress, an unknown action, one at a time, cancelling, the stop without
   BARC cancelling, no hardware; the adapter without, with and after losing
   its driver.
+- **`new_tool`, the generator**: `ros2 run barc_tool_sdk new_tool NAME
+  [--lang python|cpp] [--adapter]` writes a tool's package with BARC's side
+  in place and one method per action, taken from the tool's sheet (its value
+  and results in the comments) or from `--actions`, and a draft sheet in the
+  library (`driver: external`, `start` already listing the node) when there
+  is none. Nothing is overwritten. The four kinds are built and started by
+  `test_generated.py`.
 - **The contract** in `barc_interfaces`: `ToolAction`, `ExternalToolState`,
   `NamedValue`; `values` in `ToolCommand` and `ToolState`.
 

@@ -10,6 +10,50 @@ La idea: **BARC no sabe nada de tu hardware y tu hardware no sabe nada de
 BARC.** Entre los dos hay un contrato fijo, y `barc_tool_sdk` lo escribe por
 ti. Tú escribes la herramienta.
 
+## 0. Empezar en un minuto: `new_tool`
+
+El generador escribe el paquete completo, con la parte de BARC ya puesta y un
+método vacío por acción:
+
+```bash
+cd ~/mi_ws/src            # o ros2_ws/src de BARC
+ros2 run barc_tool_sdk new_tool mi_herramienta                       # Python, desde cero
+ros2 run barc_tool_sdk new_tool mi_herramienta --lang cpp            # C++
+ros2 run barc_tool_sdk new_tool mi_pinza --adapter                   # un adaptador
+cd .. && colcon build --packages-select mi_herramienta
+ros2 run mi_herramienta mi_herramienta_node --ros-args -p simulated:=true
+```
+
+| Opción | Qué hace |
+|---|---|
+| `NAME` | el nombre del paquete y del nodo (minúsculas, dígitos y `_`); el ejecutable es `NAME_node` |
+| `--lang python` / `--lang cpp` | el lenguaje (por defecto, Python) |
+| `--adapter` | un adaptador: trae un cliente de un servicio `std_srvs/Trigger` que hace de "driver", para reemplazarlo por la acción, topic o servicio del driver real, y espera a que el driver esté arriba antes de decir que está listo |
+| `--sheet FICHA` | las acciones salen de esa ficha |
+| *(sin `--sheet`)* | si la biblioteca de BARC ya tiene `NAME.yaml`, las acciones salen de ahí |
+| `--actions a,b,c` | las acciones, cuando no hay ficha (sin ficha ni `--actions`: una acción `run`) |
+| `--dest CARPETA` | dónde escribir el paquete (por defecto, la carpeta actual) |
+| `--no-sheet` | no escribir el borrador de ficha |
+
+Lo que escribe:
+- **El paquete**: `package.xml`, `setup.py` o `CMakeLists.txt`, el nodo y un
+  README con la tabla de acciones. Compila y arranca tal cual.
+- **Un método por acción**: si la acción viene de una ficha, el comentario del
+  método dice su valor (unidad, rango y valor por defecto) y los `results`
+  que la ficha espera. Desde cero, cada método responde "is not written yet"
+  hasta que lo completes; en un adaptador, ya llama al driver.
+- **El borrador de ficha** en la biblioteca (`NAME.yaml`), si no existía: con
+  `driver: external`, el `node` y la lista `start` ya apuntando al paquete
+  (para un adaptador, con la entrada del driver primero), y las acciones.
+  Quedan `TODO` por llenar: la descripción, la tensión, el montaje, los
+  `timeout`.
+
+No sobrescribe nada: si el paquete ya existe, se detiene; si la ficha ya
+existe, la lee y no la toca. Las acciones `toggle` de una ficha (listas de
+otras acciones) no generan método, porque se arman con las demás. Si el nombre
+de una acción choca con una palabra del lenguaje o un nombre de `BarcTool`,
+el método se llama `<acción>_action`.
+
 ## 1. Primero: ¿driver propio o adaptador?
 
 | Camino | Cuándo | Qué escribes |
@@ -278,6 +322,5 @@ hará BARC con una entrada `launch` de `start`: en su propio grupo de procesos,
 y lo detiene con SIGINT al grupo completo, para que no quede ningún nodo
 suelto.
 
-*(Próximamente: `ros2 run barc_tool_sdk new_tool <nombre> --lang python|cpp
-[--adapter]` crea el paquete y la ficha; `ros2 run barc_tool_sdk check
-<ficha>` prueba tu nodo contra el contrato y contra su ficha.)*
+*(Próximamente: `ros2 run barc_tool_sdk check <ficha>` prueba tu nodo contra
+el contrato y contra su ficha.)*

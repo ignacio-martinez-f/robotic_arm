@@ -33,5 +33,7 @@ ros2 action send_goal /gripper_adapter/execute barc_interfaces/action/ToolAction
 action with its results and progress, an unknown action, one at a time,
 cancelling, the stop without BARC cancelling, and the node without its
 hardware; and for the adapter, that it waits for its driver, drives the
-gripper through it, and notices the driver gone. The same tests on both are
+gripper through it, and notices the driver gone. `test/test_generated.py`
+builds the four kinds of package `new_tool` writes (Python and C++, from
+scratch and adapter) in a workspace of their own and starts each node. The same tests on both are
 the proof that both SDKs keep one contract.

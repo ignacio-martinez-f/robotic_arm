@@ -35,9 +35,13 @@ install(TARGETS barc_tool_sdk
 # Python: the same, as the module barc_tool_sdk.
 ament_python_install_package(${PROJECT_NAME})
 
+# The generator of a tool's package: ros2 run barc_tool_sdk new_tool NAME ...
+install(PROGRAMS scripts/new_tool DESTINATION lib/${PROJECT_NAME})
+
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_python_sdk test/test_python_sdk.py TIMEOUT 60)
+  ament_add_pytest_test(test_new_tool test/test_new_tool.py TIMEOUT 60)
   ament_add_pytest_test(test_flake8 test/test_flake8.py TIMEOUT 60)
 endif()
 

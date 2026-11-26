@@ -43,6 +43,8 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_contract test/test_contract.py TIMEOUT 300
     ENV EXAMPLES_LIB=${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME}
         EXAMPLES_SHARE=${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME})
+  # What new_tool writes, built and started: four packages, so it takes a while.
+  ament_add_pytest_test(test_generated test/test_generated.py TIMEOUT 600)
   ament_add_pytest_test(test_flake8 test/test_flake8.py TIMEOUT 60)
 endif()
 

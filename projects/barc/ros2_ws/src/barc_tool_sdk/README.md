@@ -21,5 +21,14 @@ Files:
 barc_tool_sdk/barc_tool.py        Python: BarcTool, Goal, ToolError, run
 include/barc_tool_sdk/barc_tool.hpp   C++: BarcTool, Goal, Result, Value, run<T>
 src/barc_tool.cpp
+barc_tool_sdk/new_tool.py         the generator: ros2 run barc_tool_sdk new_tool NAME ...
+scripts/new_tool                  its entry point
 test/test_python_sdk.py           what the Python SDK asks of a tool and does with results
+test/test_new_tool.py             what the generator writes, read
 ```
+
+`ros2 run barc_tool_sdk new_tool NAME [--lang python|cpp] [--adapter]
+[--actions a,b] [--sheet FILE] [--dest DIR] [--no-sheet]` writes a tool's
+package from a template, its actions from the sheet when there is one, and a
+draft sheet in the library when there is not. That what it writes builds and
+runs is tested in `barc_tool_examples` (`test_generated.py`).
