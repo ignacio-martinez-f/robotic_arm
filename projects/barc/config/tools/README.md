@@ -399,8 +399,7 @@ In short:
 
 ## External tools: a node of their own
 
-> Being built on branch `tool-external` (the way to 1.0). This section is the
-> design; what is not done yet is marked *(to come)*.
+> Built on branch `tool-external` (the way to 1.0).
 
 A tool whose logic is its own runs in its own ROS 2 node, and the sheet says
 `driver: external` instead of listing pins. Everything else stays as with a
@@ -500,7 +499,8 @@ actions:
 - **`start` is optional**: without it, BARC starts nothing and only waits for
   the node.
 - Since `command` runs any program, the mount confirmation lists everything
-  the sheet will start *(to come: the Tool tab)*. Fit sheets you trust.
+  the sheet will start, in order, and the library's line for the sheet says
+  it too. Fit sheets you trust.
 - **Before fitting it, check it**: `ros2 run barc_tool_sdk check SHEET` starts
   the tool exactly so, in a ROS domain of its own, and holds it to the
   contract and to its sheet (see `NEW_TOOL_NODE.md`, "Probarlo"). The example
@@ -539,6 +539,12 @@ the tool not ready, and says so once in the log (and again when it answers).
 - Each action is a button. **Save as action…** takes the outputs as they are
   now and adds them to the sheet as a new action: positions are made by
   moving the sliders, not by typing.
+- **An external tool** shows its node instead of channels: how it is
+  (green when ready, red with why when not: starting, not answering, a
+  fault...), what it reads now (its `values`), a bar with the running
+  action's progress and what it is doing, and the last action's results.
+  Its action buttons work only while its node is ready, and there is no
+  **Save as action…**: its actions are its node's.
 - The library is a drop-down of the sheets, with **Folder…** to open this
   folder: tools are written, copied and deleted here, on their files.
   **Mount** and **Remove** ask first, saying how the TCP and the payload

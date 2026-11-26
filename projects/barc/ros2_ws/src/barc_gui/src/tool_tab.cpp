@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -40,6 +41,22 @@ QString num(double v, int decimals = 1)
 QString vec(double x, double y, double z, int decimals = 1)
 {
   return QStringLiteral("%1, %2, %3").arg(num(x, decimals), num(y, decimals), num(z, decimals));
+}
+
+/// Named values (an external tool's readings or results): `torque 1.2 N·m, turns 5`.
+QString valuesText(const std::vector<barc_interfaces::msg::NamedValue> & values)
+{
+  QStringList parts;
+  for (const auto & v : values) {
+    QString shown = v.text.empty() ? QString::number(v.value, 'g', 6) :
+      QString::fromStdString(v.text);
+    QString part = QString::fromStdString(v.name) + QStringLiteral(" ") + shown;
+    if (!v.unit.empty()) {
+      part += QStringLiteral(" ") + QString::fromStdString(v.unit);
+    }
+    parts << part;
+  }
+  return parts.join(QStringLiteral(", "));
 }
 
 /// A tooltip that wraps instead of running across the screen.
@@ -154,6 +171,17 @@ ToolTab::ToolTab(Bridge * bridge)
   simulated_->setWordWrap(true);
   simulated_->setStyleSheet(QStringLiteral("color: #888;"));
   f->addWidget(simulated_);
+  // An external tool: its node, what it reads, how far the action is.
+  node_ = new QLabel();
+  node_->setWordWrap(true);
+  f->addWidget(node_);
+  values_ = new QLabel();
+  values_->setWordWrap(true);
+  f->addWidget(values_);
+  progress_ = new QProgressBar();
+  progress_->setRange(0, 100);
+  progress_->setTextVisible(true);
+  f->addWidget(progress_);
   col->addWidget(g_fitted_);
 
   // ------------------------------------------------------- outputs, inputs
@@ -250,6 +278,9 @@ void ToolTab::paintFitted()
     mass_->clear();
     status_->clear();
     simulated_->clear();
+    node_->hide();
+    values_->hide();
+    progress_->hide();
     return;
   }
   const auto & t = *tool_;
@@ -270,13 +301,40 @@ void ToolTab::paintFitted()
     status_->setText(T("tool_status_ready"));
   } else if (t.last_action_ok) {
     status_->setStyleSheet(QStringLiteral("color: #27823b;"));
-    status_->setText(T("tool_status_ok").arg(QString::fromStdString(t.last_action)));
+    if (t.last_values.empty()) {
+      status_->setText(T("tool_status_ok").arg(QString::fromStdString(t.last_action)));
+    } else {
+      status_->setText(T("tool_status_ok_values").arg(QString::fromStdString(t.last_action),
+        valuesText(t.last_values)));
+    }
   } else {
     status_->setStyleSheet(QStringLiteral("color: #c0392b;"));
     status_->setText(T("tool_status_fail").arg(QString::fromStdString(t.last_action),
       bridge_->text(QString::fromStdString(t.last_action_message))));
   }
-  simulated_->setText(t.simulated ? T("tool_simulated") : T("tool_real_pending"));
+  if (!t.external) {
+    simulated_->setText(t.simulated ? T("tool_simulated") : T("tool_real_pending"));
+    node_->hide();
+    values_->hide();
+    progress_->hide();
+    return;
+  }
+  // An external tool: its own node does the work, and says how it is.
+  simulated_->setText(t.simulated ? T("tool_external_simulated") : T("tool_external_real"));
+  node_->show();
+  node_->setStyleSheet(t.node_ready ? QStringLiteral("color: #27823b;") :
+    QStringLiteral("color: #c0392b;"));
+  node_->setText(T("tool_node").arg(bridge_->text(QString::fromStdString(t.node_status))));
+  values_->setVisible(!t.values.empty());
+  values_->setText(T("tool_node_values").arg(valuesText(t.values)));
+  const bool going = t.busy && t.progress >= 0.0F;
+  progress_->setVisible(going);
+  if (going) {
+    progress_->setValue(static_cast<int>(t.progress * 100.0F + 0.5F));
+    const QString what = QString::fromStdString(t.progress_status);
+    progress_->setFormat(what.isEmpty() ? QStringLiteral("%p%") :
+      QStringLiteral("%p% · ") + bridge_->text(what));
+  }
 }
 
 QString ToolTab::channelText(const Channel & c) const
@@ -693,8 +751,13 @@ void ToolTab::paintSelection()
   }
   if (e->valid) {
     detail_->setStyleSheet(QStringLiteral("color: #555;"));
-    detail_->setText(T("tool_detail").arg(bridge_->text(QString::fromStdString(e->description)),
-      num(e->mass, 3)));
+    QString text = T("tool_detail").arg(bridge_->text(QString::fromStdString(e->description)),
+      num(e->mass, 3));
+    if (e->external) {
+      text += QStringLiteral("\n") + (e->start.empty() ? T("tool_detail_external_nothing") :
+        T("tool_detail_external").arg(startList(*e)));
+    }
+    detail_->setText(text);
     return;
   }
   QStringList lines;
@@ -755,14 +818,35 @@ void ToolTab::sync()
       [](const Row & r) {return r.direction == Channel::OUTPUT;});
   save_action_->setEnabled(hands && any_output);
   const bool fitted = tool_ && !tool_->name.empty();
-  g_out_->setVisible(fitted);
-  g_in_->setVisible(fitted);
+  // An external tool has no pins: no channels, nothing to save as an action,
+  // and its actions only while its node is ready.
+  const bool external = fitted && tool_->external;
+  g_out_->setVisible(fitted && !external);
+  g_in_->setVisible(fitted && !external);
   g_act_->setVisible(fitted);
+  save_action_->setVisible(!external);
+  if (external && !tool_->node_ready) {
+    for (auto * b : action_buttons_) {
+      b->setEnabled(false);
+    }
+    for (auto * v : action_values_) {
+      v->setEnabled(false);
+    }
+  }
 
   const auto * e = selected();
   const bool is_fitted = e != nullptr && fitted && e->name == tool_->name;
   mount_->setEnabled(e != nullptr && e->valid && !is_fitted && changeAllowed());
   remove_->setEnabled(fitted && changeAllowed());
+}
+
+QString ToolTab::startList(const barc_interfaces::msg::ToolEntry & e) const
+{
+  QStringList lines;
+  for (const auto & s : e.start) {
+    lines << QStringLiteral("• ") + QString::fromStdString(s);
+  }
+  return lines.join(QLatin1Char('\n'));
 }
 
 // ------------------------------------------------------------------- orders
@@ -789,9 +873,13 @@ void ToolTab::mountSelected()
     to = QStringLiteral("[%1]").arg(vec(e->tcp_mm[0], e->tcp_mm[1], e->tcp_mm[2]));
   }
   const double left = library_ ? library_->payload_kg - e->mass : 0.0;
-  if (!confirm(this, T("tool_mount_title"),
-    T("tool_mount_text").arg(name, from, to, num(e->mass, 3), num(left, 3)),
-    T("tool_mount")))
+  QString text = T("tool_mount_text").arg(name, from, to, num(e->mass, 3), num(left, 3));
+  if (e->external && !e->start.empty()) {
+    // What fitting it will start on this machine, programs included: said
+    // before, not discovered after.
+    text += QStringLiteral("\n\n") + T("tool_mount_starts").arg(startList(*e));
+  }
+  if (!confirm(this, T("tool_mount_title"), text, T("tool_mount")))
   {
     return;
   }

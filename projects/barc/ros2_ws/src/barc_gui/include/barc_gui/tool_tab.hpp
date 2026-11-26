@@ -46,6 +46,7 @@ class QCheckBox;
 class QDoubleSpinBox;
 class QGridLayout;
 class QGroupBox;
+class QProgressBar;
 class QLabel;
 class QPushButton;
 class QToolButton;
@@ -126,6 +127,8 @@ private:
   void saveAction();
 
   const barc_interfaces::msg::ToolEntry * selected() const;
+  /// What fitting an external tool starts, one bullet per entry.
+  QString startList(const barc_interfaces::msg::ToolEntry & e) const;
   QString channelText(const Channel & c) const;
   /// An output's reading: where it was SENT (its target).
   QString targetText(const Channel & c) const;
@@ -159,6 +162,11 @@ private:
   QLabel * mass_ {nullptr};
   QLabel * status_ {nullptr};
   QLabel * simulated_ {nullptr};
+  /// An external tool (driver: external): how its node is, its live
+  /// readings, and the running action's progress.
+  QLabel * node_ {nullptr};
+  QLabel * values_ {nullptr};
+  QProgressBar * progress_ {nullptr};
 
   QGroupBox * g_out_ {nullptr};
   QGridLayout * out_grid_ {nullptr};

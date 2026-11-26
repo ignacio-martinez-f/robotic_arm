@@ -60,6 +60,18 @@ and `setup.py` carry the same number.
   left. Each line ✓, ! or ✗; exit 1 on any ✗. `sheet.py` and `processes.py`,
   the reading of the driver block and the starting of `start`, are shared
   with BARC. The examples' sheets go in `barc_tool_examples/sheets/`.
+- **External tools in BARC**: a sheet with `driver: external` is checked
+  (tool_schema, with barc_tool_sdk's `sheet.py`) and fitted like any other.
+  tool_manager brings its `start` entries up once the port is known
+  (`simulated` on SIM), waits for its node to be ready and to serve the
+  sheet's actions, forwards its actions with their timeout, cancels on the
+  E-stop, notices a silent node, and brings everything down in reverse when
+  it is removed, its sheet edited or the port changed. What a killed
+  tool_manager leaves is reaped by stop.sh or the next one. The Tool tab
+  shows the node, its readings, the progress and the results, and the mount
+  question lists what fitting starts. Tried end to end in the simulator: the
+  example gripper (driver and adapter) and screwdriver fitted, their actions
+  from the terminal and from a routine, swapped, and nothing left after.
 - **The contract** in `barc_interfaces`: `ToolAction`, `ExternalToolState`,
   `NamedValue`; `values` in `ToolCommand` and `ToolState`.
 
