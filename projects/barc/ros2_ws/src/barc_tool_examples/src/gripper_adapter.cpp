@@ -27,6 +27,9 @@ namespace
 {
 constexpr auto kPoll = std::chrono::milliseconds(20);   // while waiting on the driver
 constexpr double kLiveStepMm = 0.1;   // the live opening is shown again when it moved this much
+// Without joint_states for this long the driver is taken as gone: the ROS
+// graph can take far longer to notice a dead process.
+constexpr auto kDriverSilence = std::chrono::seconds(1);
 
 double round1(double v) {return std::round(v * 10.0) / 10.0;}
 
@@ -164,6 +167,7 @@ private:
       bool moved = false;
       {
         std::lock_guard<std::mutex> lock(mutex_);
+        heard_ = std::chrono::steady_clock::now();
         moved = !opening_ || std::abs(now_mm - *opening_) >= kLiveStepMm;
         if (moved) {
           opening_ = now_mm;
@@ -177,12 +181,12 @@ private:
 
   void watch_driver()
   {
-    bool have_opening = false;
+    bool heard = false;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      have_opening = opening_.has_value();
+      heard = heard_ && std::chrono::steady_clock::now() - *heard_ < kDriverSilence;
     }
-    const bool up = driver_->action_server_is_ready() && have_opening;
+    const bool up = driver_->action_server_is_ready() && heard;
     if (!up_ || *up_ != up) {
       up_ = up;
       set_status(up ? "idle" : "waiting for the driver (" + action_name_ + ")");
@@ -195,6 +199,7 @@ private:
   double max_opening_{80.0};
   double max_effort_{20.0};
   std::optional<double> opening_;
+  std::optional<std::chrono::steady_clock::time_point> heard_;   // its last joint_states
   std::optional<bool> up_;
   std::mutex mutex_;
   DriverGoal::SharedPtr running_;

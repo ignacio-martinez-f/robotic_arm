@@ -88,7 +88,11 @@ cualquier máquina. El driver no sabe nada de BARC; el adaptador:
 - **traduce el estado del driver al de BARC**: lee `joint_states` del
   driver y publica la apertura en vivo con `set_value`;
 - **solo está listo con el driver arriba**: si el driver no responde, o se
-  cae, pasa a "waiting for the driver" y se rechazan sus acciones;
+  cae, pasa a "waiting for the driver" y se rechazan sus acciones. Ojo: para
+  saber si el driver sigue vivo no basta con preguntarle al grafo de ROS si
+  su acción existe. Cuando un proceso muere de golpe, DDS puede tardar unos
+  20 s en notarlo. El adaptador mira además algo que el driver publica todo
+  el tiempo (aquí, `joint_states`): más de 1 s sin eso y lo da por caído;
 - **con el paro, cancela el goal del driver**: la pinza se detiene donde está
   y no suelta lo que tiene;
 - **recibe por parámetros dónde está el driver** (`gripper_action`, `joint`,

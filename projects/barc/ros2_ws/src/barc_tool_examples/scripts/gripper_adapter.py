@@ -30,6 +30,8 @@ from barc_tool_sdk import BarcTool, ToolError, run      # BARC: the link
 
 POLL = 0.02            # [s] while waiting on the driver
 LIVE_STEP_MM = 0.1     # the live opening is shown again when it moved this much
+DRIVER_SILENCE = 1.0   # [s] without joint_states the driver is taken as gone: the
+                       # ROS graph can take far longer to notice a dead process
 
 
 class GripperAdapter(BarcTool):
@@ -54,6 +56,7 @@ class GripperAdapter(BarcTool):
         self.create_timer(0.5, self._watch_driver, callback_group=group)
         self._running = None      # the driver's goal now, to cancel on the stop
         self._opening = None      # [mm] what the driver reads
+        self._heard = None        # time.monotonic() of its last joint_states
         self._up = None
         self._watch_driver()
 
@@ -117,13 +120,15 @@ class GripperAdapter(BarcTool):
     def _on_joints(self, msg):
         if self.joint not in msg.name:
             return
+        self._heard = time.monotonic()
         mm = 2000.0 * msg.position[msg.name.index(self.joint)]
         if self._opening is None or abs(mm - self._opening) >= LIVE_STEP_MM:
             self._opening = mm
             self.set_value("opening", round(mm, 1), "mm")   # BARC: live, in the Tool tab
 
     def _watch_driver(self):
-        up = self.driver.server_is_ready() and self._opening is not None
+        heard = self._heard is not None and time.monotonic() - self._heard < DRIVER_SILENCE
+        up = self.driver.server_is_ready() and heard
         if up != self._up:
             self._up = up
             self.set_status("idle" if up else f"waiting for the driver ({self.action_name})")
