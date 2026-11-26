@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """ros2 run barc_tool_sdk check SHEET ...: see barc_tool_sdk/check.py."""
 import sys
 

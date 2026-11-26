@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """A screwdriver that stops at a torque: a BARC external tool written from scratch.
 
 The template of a driver from scratch (config/tools/README.md, "External

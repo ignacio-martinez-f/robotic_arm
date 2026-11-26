@@ -10,6 +10,31 @@ La idea: **BARC no sabe nada de tu hardware y tu hardware no sabe nada de
 BARC.** Entre los dos hay un contrato fijo, y `barc_tool_sdk` lo escribe por
 ti. Tú escribes la herramienta.
 
+## Antes de los comandos: el entorno
+
+Los comandos de esta guía (`ros2 run barc_tool_sdk ...`, `ros2 run
+barc_tool_examples ...`) necesitan el espacio de trabajo de BARC cargado en
+la terminal. Los scripts de BARC (`launch_barc.sh`, `barc_cmd.sh`) lo cargan
+solos; una terminal nueva, no:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/tesis_robotic_arm/robotic_arm/projects/barc/ros2_ws/install/setup.bash
+```
+
+Sin la segunda línea, ROS responde `Package 'barc_tool_sdk' not found`. Para
+no repetirla, va al final de `~/.bashrc`, después de la de `/opt/ros/jazzy`.
+
+**Otros entornos de Python.** ROS usa el Python del sistema
+(`/usr/bin/python3`), con sus paquetes (numpy entre ellos). Un entorno que
+pone otro `python3` primero en el PATH -- un venv activado, o el de ESP-IDF
+(`. ~/esp/esp-idf/export.sh`) -- hace fallar a todo script que empiece con
+`#!/usr/bin/env python3`, con errores como `No module named 'numpy'`. Los
+nodos y comandos de BARC empiezan con `#!/usr/bin/python3` y no se ven
+afectados; un nodo tuyo instalado como `console_scripts` (lo que escribe
+`new_tool`) tampoco, porque ROS le pone el mismo. Si escribes un script suelto,
+usa `#!/usr/bin/python3`.
+
 ## 0. Empezar en un minuto: `new_tool`
 
 El generador escribe el paquete completo, con la parte de BARC ya puesta y un

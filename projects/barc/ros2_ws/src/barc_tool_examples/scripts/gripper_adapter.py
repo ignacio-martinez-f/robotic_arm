@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """A gripper on a ROS 2 driver that already exists: a BARC adapter.
 
 The template of an adapter (barc_tool_sdk/NEW_TOOL_NODE.md). The gripper's
