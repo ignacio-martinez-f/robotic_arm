@@ -56,6 +56,12 @@ THE TOOL'S 3D MODEL
   Static for the reason the TCP is. A URDF edited by hand is read again when
   its sheet is saved, or when the tool is fitted again.
 
+AN EXTERNAL TOOL (driver: external)
+  has no pins: its logic runs in its own node (config/tools/README.md,
+  "External tools"). Fitting it brings up its sheet's `start` entries and
+  waits for its node to say ready; its actions are forwarded to that node;
+  removing it brings them down. external.py; barc_tool_sdk is the node's side.
+
 WHAT IT OWNS
   * the tool library, and checking every sheet in it
   * which tool is fitted, and the TCP: end_efector -> tcp on /tf_static
@@ -88,6 +94,9 @@ import time
 
 import yaml
 
+from barc_tool_sdk import processes
+from barc_tool_sdk import sheet as ext_sheet
+
 import rclpy
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -114,6 +123,7 @@ from barc_interfaces.msg import (EventLog, LinkState, SystemState, ToolArg, Tool
 from barc_interfaces.srv import EditTool, SetTool, ToolCommand
 
 from barc_tool_manager import tool_schema as schema
+from barc_tool_manager.external import ExternalTool
 
 # The tool a machine gets when there are no examples to copy either: the
 # gripper as the old library declared it, a name and a time per action.
@@ -230,6 +240,11 @@ class ToolManager(Node):
         self._last_msg = ""
         self._estop = False
         self._mode = None      # /system_state's mode; None until it is heard
+        # An external tool fitted: its node and what it started (external.py).
+        # Not started before the port is known: `simulated` goes to it.
+        self._ext = None
+        self._port_heard = False
+        self._last_values = []
         self._lock = threading.RLock()
 
         cb = ReentrantCallbackGroup()
@@ -275,6 +290,11 @@ class ToolManager(Node):
         self.create_subscription(LinkState, "/link_state", self._on_link, LATCHED,
                                  callback_group=cb)
 
+        # What an external tool of a tool_manager that was killed left running.
+        reaped = processes.reap()
+        if reaped:
+            self._log(EventLog.LEVEL_WARN, f"brought down {reaped} process group(s) a "
+                      "previous tool_manager left running for its tool")
         self._load_ports()
         self._prepare_library()
         self._scan(force=True)
@@ -484,6 +504,7 @@ class ToolManager(Node):
                 return False, f"no tool '{name}' in the library"
             if entry["errors"]:
                 return False, f"'{name}' has errors in its sheet: fix it first"
+        self._stop_external()
         with self._lock:
             self._fitted = name or None
             self._spec = self._sheets[name]["sheet"] if name else None
@@ -492,13 +513,37 @@ class ToolManager(Node):
             self._in = {}
             self._forced = set()
             self._last_action, self._last_ok, self._last_msg = "", True, ""
+            self._last_values = []
             self._default_inputs()
+        self._start_external()
         self._publish_tcp()
         self._publish_state()
+        if name and self._is_external():
+            return True, f"fitted '{name}'; starting its node"
         return True, (f"fitted '{name}'" if name else "tool removed")
+
+    def _is_external(self):
+        return ext_sheet.is_external(self._spec or {})
+
+    def _start_external(self):
+        """The fitted external tool's node, up -- once the port is known."""
+        if not self._fitted or not self._is_external() or self._ext is not None:
+            return
+        if not self._port_heard:
+            return                    # _on_link starts it: `simulated` is the port's
+        self._ext = ExternalTool(self, self._fitted, self._spec, self._sim, self._log,
+                                 self._publish_state)
+
+    def _stop_external(self):
+        ext, self._ext = self._ext, None
+        if ext is not None:
+            ext.close()
 
     def _refit(self):
         """The fitted tool from its sheet again, keeping what its channels hold."""
+        if self._is_external() or ext_sheet.is_external(self._sheets[self._fitted]["sheet"]):
+            # Its node was started from the sheet as it was: again, from the new one.
+            self._stop_external()
         with self._lock:
             keep_out, keep_in, forced = dict(self._out), dict(self._in), set(self._forced)
             self._spec = self._sheets[self._fitted]["sheet"]
@@ -509,6 +554,7 @@ class ToolManager(Node):
             self._default_inputs()
             self._in.update({k: v for k, v in keep_in.items() if k in ins})
             self._forced = {k for k in forced if k in ins}
+        self._start_external()
         self._publish_tcp()
         self._publish_state()
 
@@ -831,6 +877,8 @@ class ToolManager(Node):
         # none refuses a value, except the 0 every routine step carried
         # before actions had arguments.
         act = actions[req.action]
+        if self._is_external():
+            return self._command_external(req, res, act)
         arg = schema.action_arg(act, self._outputs())
         if arg is None and req.has_value and req.value != 0.0:
             res.success = False
@@ -860,6 +908,60 @@ class ToolManager(Node):
                              daemon=True).start()
             res.success, res.message = True, f"'{req.action}' started on '{self._fitted}'"
         return res
+
+    def _command_external(self, req, res, act):
+        """An external tool's action: its value checked here, the work its node's."""
+        arg = schema.action_arg(act, {})
+        if arg is None and req.has_value and req.value != 0.0:
+            res.success, res.message = False, f"'{req.action}' takes no value"
+            return res
+        value = None
+        if arg is not None:
+            _targets, why = schema.resolve_set(act, {}, req.value if req.has_value else None)
+            if why:
+                res.success, res.message = False, f"'{req.action}' {why}"
+                return res
+            value = float(req.value) if req.has_value else float(arg["default"])
+            res.has_value, res.value = True, value
+        ext = self._ext
+        if ext is None or not ext.ready:
+            res.success = False
+            res.message = ext.why_not_ready() if ext is not None else \
+                f"'{self._fitted}' is not ready (its node is not started yet)"
+            return res
+        with self._lock:
+            if self._busy:
+                res.success, res.message = False, "the tool is still busy"
+                return res
+            self._busy = True
+        self._publish_state()
+        res.action = req.action
+        if req.wait_for_completion:
+            ok, msg, values = self._run_external(req.action, value)
+            res.success, res.message, res.values = ok, msg, values
+        else:
+            threading.Thread(target=self._run_external, args=(req.action, value),
+                             daemon=True).start()
+            res.success, res.message = True, f"'{req.action}' started on '{self._fitted}'"
+        return res
+
+    def _run_external(self, name, value):
+        ext = self._ext
+        try:
+            ok, msg, values = ext.run(name, value) if ext is not None else \
+                (False, f"'{name}': the tool was removed", [])
+        except Exception as exc:          # the node's side failing in a way not foreseen
+            ok, msg, values = False, f"'{name}' failed on '{self._fitted}': {exc}", []
+        if ok and values:
+            msg += ": " + ", ".join(_value_text(v) for v in values)
+        with self._lock:
+            self._busy = False
+            self._last_action, self._last_ok = name, ok
+            self._last_msg = "" if ok else msg
+            self._last_values = values
+        self._log(EventLog.LEVEL_INFO if ok else EventLog.LEVEL_WARN, msg)
+        self._publish_state()
+        return ok, msg, values
 
     def _run(self, name, act, sets=None):
         """One action, in order: set, until, wait. (ok, message).
@@ -1094,7 +1196,15 @@ class ToolManager(Node):
     # ------------------------------------------------------------------
     def _on_link(self, msg):
         sim = msg.port == LinkState.SIM
-        if sim == self._sim:
+        first = not self._port_heard
+        self._port_heard = True
+        if self._is_external() and (first or sim != self._sim):
+            # Its node is told whether it runs in the simulator: started now,
+            # or again when that changed.
+            self._stop_external()
+            self._sim = sim
+            self._start_external()
+        if sim == self._sim and not first:
             return
         with self._lock:
             self._sim = sim
@@ -1113,6 +1223,8 @@ class ToolManager(Node):
 
     def _apply_estop(self):
         """Each output does what its sheet says when the stop latches."""
+        if self._ext is not None:
+            self._ext.cancel()        # its node stops by itself too
         targets = {}
         with self._lock:
             for name, ch in self._outputs().items():
@@ -1210,6 +1322,19 @@ class ToolManager(Node):
             m.last_action = self._last_action
             m.last_action_ok = self._last_ok
             m.last_action_message = self._last_msg
+            m.last_values = list(self._last_values)
+            m.progress = -1.0
+            if self._is_external():
+                m.external = True
+                ext = self._ext
+                if ext is None:
+                    m.node_status = "waiting for the port to start its node"
+                else:
+                    m.node_ready = ext.ready
+                    m.node_status = ext.status()
+                    m.values = ext.values()
+                    m.progress = ext.progress
+                    m.progress_status = ext.progress_status
         return m
 
     def _publish_state(self):
@@ -1255,8 +1380,18 @@ class ToolManager(Node):
             outs = sheet.get("outputs") if isinstance(sheet.get("outputs"), dict) else {}
             entry.action_args = ([_arg_msg(acts[k], outs) for k in entry.actions]
                                  if e["sheet"] is not None and not e["errors"] else [])
+            if ext_sheet.is_external(sheet):
+                entry.external = True
+                if not e["errors"]:
+                    entry.start = [f"{x.name}: {x.describe()}"
+                                   for x in ext_sheet.start_entries(sheet)]
             m.tools.append(entry)
         self._lib_pub.publish(m)
+
+
+def _value_text(v):
+    shown = v.text or f"{v.value:g}"
+    return f"{v.name} {shown}" + (f" {v.unit}" if v.unit else "")
 
 
 def _arg_msg(act, outputs):
@@ -1285,6 +1420,8 @@ def main(args=None):
         if rclpy.ok():
             raise
     finally:
+        # An external tool's node and driver go down with tool_manager.
+        node._stop_external()
         node.destroy_node()
         rclpy.try_shutdown()
 

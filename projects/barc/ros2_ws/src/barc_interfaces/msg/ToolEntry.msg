@@ -10,3 +10,5 @@ float64[] tcp_mm           # [mm] its working point, from the flange; empty when
 float64[] rpy_deg          # [deg] how its working point is turned; empty when it cannot be read
 string[] actions           # what a routine made for it may call; empty when it cannot be read
 ToolArg[] action_args      # the argument of each, in the same order
+bool external              # driver: external: its own node does the work
+string[] start             # what fitting it starts, one line each (shown before fitting)

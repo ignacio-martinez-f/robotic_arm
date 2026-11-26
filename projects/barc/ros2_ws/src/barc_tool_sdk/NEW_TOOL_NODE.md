@@ -335,8 +335,11 @@ launcher).
 - **Si algo ya corría antes de montar**, BARC lo usa y no lo detiene.
 - **Sin `start`**, BARC no lanza nada: tú levantas el nodo y BARC lo espera.
 
-*(Que BARC lance las entradas de `start` al montar: próximamente. `check` ya
-las lanza exactamente así, con el mismo código.)*
+BARC (tool_manager) las lanza con el mismo código que `check`. Espera a
+conocer el puerto antes de lanzarlas, porque `simulated` depende de él; si el
+puerto cambia entre el simulador y el brazo real, las baja y las vuelve a
+lanzar con el valor nuevo. Si tool_manager muere de golpe, lo que lanzó no
+queda huérfano: `stop.sh`, o el siguiente tool_manager al arrancar, lo baja.
 
 ## 9. Probarlo
 

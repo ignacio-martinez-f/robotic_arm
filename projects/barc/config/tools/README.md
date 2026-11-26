@@ -484,7 +484,10 @@ actions:
   launch file).
 - **When the tool is fitted**, BARC starts the entries in order, each after
   the one before is ready, then waits for the node's state to say `ready`
-  and checks that it serves the sheet's actions. If anything does not come
+  and checks that it serves the sheet's actions. Not before BARC knows the
+  port (simulator or real arm), since `simulated` goes to every entry; when
+  the port changes between the two, it brings them down and up again with
+  the new value. If anything does not come
   up, what started is brought down again and the tool stays fitted but
   marked *node not answering*: its actions are refused and routines that use
   it do not start.
@@ -497,7 +500,7 @@ actions:
 - **`start` is optional**: without it, BARC starts nothing and only waits for
   the node.
 - Since `command` runs any program, the mount confirmation lists everything
-  the sheet will start. Fit sheets you trust.
+  the sheet will start *(to come: the Tool tab)*. Fit sheets you trust.
 - **Before fitting it, check it**: `ros2 run barc_tool_sdk check SHEET` starts
   the tool exactly so, in a ROS domain of its own, and holds it to the
   contract and to its sheet (see `NEW_TOOL_NODE.md`, "Probarlo"). The example
@@ -515,9 +518,9 @@ Written by the SDK; a node written without it must keep the same
 | The stop | `/system_state` | the node stops by itself when `estop_latched`, without waiting for BARC's cancel |
 | Simulation | parameter `simulated` | true in the simulator: the node fakes its hardware |
 
-BARC cancels an action on a stop, an E-stop, its `timeout`, or when the tool
-is removed. A state silent for more than 1 s while fitted raises an alarm and
-marks the tool not ready.
+BARC (tool_manager) cancels an action on an E-stop, past its `timeout`, or
+when the tool is removed. A state silent for more than 1 s while fitted marks
+the tool not ready, and says so once in the log (and again when it answers).
 
 ## In the Tool tab
 

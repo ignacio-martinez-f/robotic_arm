@@ -15,18 +15,25 @@ tools"):
     here is stopped here;
   * what BARC knows goes to every entry: the parameters `simulated` and
     `tool` to a `run`, the arguments `simulated:=` and `tool:=` to a
-    `launch`, and BARC_SIMULATED / BARC_TOOL in the environment of all.
+    `launch`, and BARC_SIMULATED / BARC_TOOL in the environment of all;
+  * whoever starts entries for good (tool_manager) writes their process
+    groups down (record), so that what outlives it -- a SIGKILL, stop.sh's
+    last pass -- is brought down by stop.sh or by the next start (reap).
 """
 
 import os
 import shlex
 import signal
 import subprocess
+import tempfile
 import time
 
 from barc_tool_sdk.sheet import Entry  # noqa: F401 -- what `entries` are
 
 POLL = 0.1            # [s]
+# Where the process groups of a fitted tool are written down: one per line.
+# stop.sh reads the same path (TOOL_GROUPS_FILE in nodes_common.sh).
+GROUPS_FILE = os.path.join(tempfile.gettempdir(), f"barc_tool_groups_{os.getuid()}")
 STOP_GRACE = 10.0     # [s] after SIGINT, before SIGTERM
 TERM_GRACE = 3.0      # [s] after SIGTERM, before SIGKILL
 
@@ -215,3 +222,58 @@ def _reap_group(pgid):
         os.killpg(pgid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+
+
+# ----------------------------------------------------------------------
+# What outlives its starter
+# ----------------------------------------------------------------------
+def record(up, path=GROUPS_FILE):
+    """Write down the process groups started here, for whoever has to reap them."""
+    groups = [str(r.proc.pid) for r in up if r.started_here]
+    if not groups:
+        forget(path)
+        return
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("".join(g + "\n" for g in groups))
+
+
+def forget(path=GROUPS_FILE):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
+def reap(path=GROUPS_FILE):
+    """Bring down the groups written down by a starter that is gone. Returns how many."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            groups = [int(line) for line in fh if line.strip().isdigit()]
+    except FileNotFoundError:
+        return 0
+    alive = []
+    for g in groups:
+        try:
+            os.killpg(g, signal.SIGINT)
+            alive.append(g)
+        except (ProcessLookupError, PermissionError):
+            pass
+    end = time.monotonic() + TERM_GRACE
+    while alive and time.monotonic() < end:
+        alive = [g for g in alive if _group_alive(g)]
+        time.sleep(POLL)
+    for g in alive:
+        try:
+            os.killpg(g, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    forget(path)
+    return len(groups)
+
+
+def _group_alive(g):
+    try:
+        os.killpg(g, 0)
+        return True
+    except ProcessLookupError:
+        return False

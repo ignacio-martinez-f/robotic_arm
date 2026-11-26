@@ -43,4 +43,12 @@ bool busy                    # an action is still running
 string last_action
 bool last_action_ok
 NamedValue[] last_values  # what the last action returned (external tools)
+# An external tool (driver: external): its own node does the work.
+bool external
+bool node_ready           # its node is up and says ready: actions may go
+string node_status        # how its node is, for the operator: starting, ready,
+                          # not answering, not ready: why...
+NamedValue[] values       # its node's live readings
+float32 progress          # the running action's, 0..1; negative: none or unknown
+string progress_status    # what the running action is doing now
 string last_action_message   # why it failed, for the operator, in English

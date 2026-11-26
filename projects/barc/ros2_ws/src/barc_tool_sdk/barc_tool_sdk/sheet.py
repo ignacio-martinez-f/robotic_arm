@@ -26,7 +26,7 @@ config/tools/README.md, "External tools":
         timeout: 5                    # mandatory
         results: {opening: mm, gripped: ""}
         description: cerrar hasta una apertura
-      toggle: [close_to, open]        # a toggle: a list of two other actions
+      toggle: [close_to, open]        # what one press of "the tool" alternates
 
 Errors come back as "where: what", in English, the way tool_schema says them.
 """
@@ -230,8 +230,13 @@ def _check_actions(errs, acts):
     for name, spec in acts.items():
         where = f"actions.{name}"
         if isinstance(spec, list):
-            if len(spec) != 2 or not all(a in plain for a in spec):
+            if name != "toggle":
+                errs.append(f"{where}: only `toggle` is a list; an action is a block")
+            elif len(spec) != 2 or not all(a in plain for a in spec):
                 errs.append(f"{where}: a toggle is a list of two other actions")
+            continue
+        if name == "toggle":
+            errs.append(f"{where}: must be a list of two other actions")
             continue
         if not isinstance(spec, dict):
             errs.append(f"{where}: must be a block: arg, timeout, results, description")
@@ -269,8 +274,11 @@ def _check_arg(errs, where, arg):
     if not isinstance(arg.get("unit"), str) or not arg.get("unit"):
         errs.append(f"{where}.unit: is missing: the value's unit (mm, N·m, %...)")
     rng = arg.get("range")
-    if rng is not None and not (isinstance(rng, list) and len(rng) == 2
-                                and all(_number(x) for x in rng) and rng[0] < rng[1]):
+    if rng is None and arg.get("unit") != "%":
+        # The Tool tab's box and every check need bounds; % has them (0 to 100).
+        errs.append(f"{where}.range: is missing: [low, high] in its unit")
+    elif rng is not None and not (isinstance(rng, list) and len(rng) == 2
+                                  and all(_number(x) for x in rng) and rng[0] < rng[1]):
         errs.append(f"{where}.range: must be [low, high]")
         rng = None
     if "default" in arg:

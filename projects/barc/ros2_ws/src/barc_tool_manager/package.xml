@@ -18,9 +18,11 @@
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>barc_interfaces</exec_depend>
   <exec_depend>barc_utils</exec_depend>
+  <exec_depend>barc_tool_sdk</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
 
+  <test_depend>barc_tool_examples</test_depend>
   <test_depend>python3-flake8</test_depend>
   <test_depend>python3-pytest</test_depend>
 

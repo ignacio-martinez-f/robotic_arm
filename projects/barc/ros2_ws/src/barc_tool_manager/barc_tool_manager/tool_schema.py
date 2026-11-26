@@ -38,8 +38,10 @@ import re
 
 import yaml
 
-BLOCKS = ("info", "mount", "model", "outputs", "inputs", "streams", "actions")
-BLOCK_LIST = "info, mount, model, outputs, inputs, streams, actions"
+from barc_tool_sdk import sheet as external_sheet
+
+BLOCKS = ("info", "mount", "model", "driver", "outputs", "inputs", "streams", "actions")
+BLOCK_LIST = "info, mount, model, driver, outputs, inputs, streams, actions"
 NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
 OUTPUT_SIGNALS = ("servo", "pwm", "digital")
@@ -236,6 +238,12 @@ def validate(name, sheet, ports, others=()):
     _check_info(c, sheet.get("info"), ports)
     _check_mount(c, sheet.get("mount"), ports)
     _check_model(c, sheet.get("model"))
+    if "driver" in sheet:
+        # A tool with a node of its own: no pins, its driver block and its
+        # actions read as barc_tool_sdk reads them (check, and the node's side).
+        for e in external_sheet.errors(sheet):
+            c.err("", e)
+        return c.errors
     used = {}
     outputs = _check_channels(c, "outputs", "output", sheet.get("outputs"), ports, used)
     _check_joints(c, sheet.get("outputs"), "model" in sheet)

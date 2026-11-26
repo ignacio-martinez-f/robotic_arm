@@ -121,6 +121,23 @@ stop_pass -TERM
 # Whatever is still up after a SIGTERM is not going to leave by itself.
 stop_pass -KILL
 
+# An external tool's node and driver (a sheet's driver.start): tool_manager
+# brings them down when it closes, and writes their process groups down while
+# they run (barc_tool_sdk.processes.GROUPS_FILE), so that what outlives a
+# tool_manager killed half-way is brought down here. SIGINT first, as a
+# Ctrl+C, then SIGKILL; each group is its own, so nothing else is touched.
+TOOL_GROUPS_FILE="${TMPDIR:-/tmp}/barc_tool_groups_$(id -u)"
+if [ -f "$TOOL_GROUPS_FILE" ]; then
+    while read -r group; do
+        [ -n "$group" ] && kill -INT -- "-$group" 2>/dev/null && echo "  tool group $group: SIGINT"
+    done < "$TOOL_GROUPS_FILE"
+    sleep 3
+    while read -r group; do
+        [ -n "$group" ] && kill -KILL -- "-$group" 2>/dev/null && echo "  tool group $group: SIGKILL"
+    done < "$TOOL_GROUPS_FILE"
+    rm -f "$TOOL_GROUPS_FILE"
+fi
+
 # The ports' stacks, last: whatever used them is already down. Each script
 # does its own TERM and KILL and prints every process with its PID before
 # bringing it down. Their exit codes are not looked at here: the check below

@@ -134,6 +134,41 @@ and `moving`; while anything moves `/tool_state` goes out every 50 ms, so the
 menu shows it travel. The real driver will do the same: the servo is trusted
 to go where it is sent, as fast as its sheet says.
 
+## An external tool
+
+A sheet with `driver: external` has no pins: its logic runs in its own node
+(config/tools/README.md, "External tools"; barc_tool_sdk is the node's
+side). `external.py` is tool_manager's side, with barc_tool_sdk's
+`sheet.py` (the sheet's driver block and actions, checked as tool_schema
+checks the rest) and `processes.py` (the `start` entries, the same code
+`check` uses):
+
+- **Fitted**: once the port is known, the `start` entries go up in order,
+  each in a process group of its own, with `simulated` true on the SIM port
+  and `tool` the sheet's name. Then it waits, within `ready_timeout`, for
+  `<node>/state` to say ready and for the node to serve the sheet's actions.
+  All in a thread: `~/set_tool` answers at once ("starting its node"), and
+  /tool_state says how it goes (`external`, `node_ready`, `node_status`).
+  What does not come up leaves the tool fitted and not ready, with why.
+- **An action**: its value checked against the sheet here, then a goal on
+  `<node>/execute` with the sheet's `timeout`, cancelled past it. Its
+  progress (`progress`, `progress_status`) and its results (`last_values`;
+  `values` in ToolCommand's answer) go out; the node's live readings are
+  `values` in /tool_state.
+- **The stop** cancels the running goal; the node stops by itself too.
+- **Silence**: no `<node>/state` for more than 1 s: not ready, said once.
+- **Removed**, or the sheet edited, or the port changed between SIM and a
+  real one: the goal cancelled, the entries down in reverse (SIGINT to each
+  group, then SIGTERM, then SIGKILL).
+- **Killed**: the groups are written down while they run
+  (`$TMPDIR/barc_tool_groups_<uid>`). stop.sh brings them down after its
+  passes, and a tool_manager starting reaps what one before it left.
+
+`test/test_external_tool.py` runs the real tool_manager with the example
+screwdriver's sheet: started once the port is known, an action with its
+results and a value out of range refused, the stop halfway and no change of
+tool out of IDLE, removed and its node gone, killed and reaped by the next.
+
 ## The stop
 
 When `/system_state` says the stop has latched, each output of the fitted tool

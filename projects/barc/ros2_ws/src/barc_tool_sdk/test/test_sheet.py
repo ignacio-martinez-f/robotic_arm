@@ -85,6 +85,8 @@ def test_what_barc_passes_to_each_entry():
     (lambda s: s["actions"]["close_to"]["arg"].update(default=90), "is outside the range"),
     (lambda s: s["actions"].update(toggle=["open", "nope"]), "actions.toggle: a toggle"),
     (lambda s: s["actions"]["close_to"].update(results={"opening": 3}), "results: must be"),
+    (lambda s: s["actions"].update(both=["open", "close_to"]), "only `toggle` is a list"),
+    (lambda s: s["actions"]["close_to"]["arg"].pop("range"), "arg.range: is missing"),
 ])
 def test_what_is_wrong_is_said_where(change, expected):
     bad = copy.deepcopy(GOOD)
