@@ -62,7 +62,7 @@ Independent of the Tool menu and of each other, so they can go in parallel
      - for the same routine to run on the real arm, the cubes must be where
        the world says from the arm's base: a plate with marked places,
        measured once against the arm;
-  4. **tools with a node of their own** (branch `tool-external`): a tool
+  4. ~~**tools with a node of their own**~~ done in 0.5.0 (branch `tool-external`): a tool
      whose logic is its own runs in its own ROS 2 node -- a driver written
      from scratch, or an adapter to a ROS 2 driver that already exists -- and
      BARC talks to it through a fixed contract instead of driving pins:
@@ -87,7 +87,10 @@ Independent of the Tool menu and of each other, so they can go in parallel
      - tool_manager forwards the actions and reads the state; the Tool tab
        shows the node's values and the progress; a tool is changed only in
        IDLE (done).
-  With it every menu is finished, and that is 1.0.
+  With it every menu is finished. Before 1.0 is declared (the user's
+  decision, 2026-11-26): `/help` in the command consoles; the simulator's
+  performance and the gripper's routines when it starts; and a full audit of
+  the program in several aspects.
 
 ## After 1.0: to study
 

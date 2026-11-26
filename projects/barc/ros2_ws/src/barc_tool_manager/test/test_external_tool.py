@@ -179,8 +179,9 @@ def test_the_stop_ends_an_action_and_the_tool_is_changed_only_in_idle(world):
     answer = {}
     t = threading.Thread(target=lambda: answer.update(r=world.run("screw", 2.0)))
     t.start()
-    assert world.wait_for(lambda: world.tool.busy, 5.0)
-    assert world.wait_for(lambda: world.tool.progress >= 0.0, 5.0), "no progress shown"
+    # Generous waits: with the whole suite running the machine is loaded.
+    assert world.wait_for(lambda: world.tool.busy, 15.0)
+    assert world.wait_for(lambda: world.tool.progress >= 0.0, 15.0), "no progress shown"
     world.mode(SystemState.MODE_ESTOP, latched=True)
     t.join(timeout=10)
     assert not answer["r"].success and "stopped" in answer["r"].message

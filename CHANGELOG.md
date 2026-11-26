@@ -17,7 +17,7 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
-## [Unreleased] — the Tool menu, second part: tools with a node of their own
+## [0.5.0] — 2026-11-26 — the Tool menu, second part: tools with a node of their own
 
 ### Added
 - **`barc_tool_sdk`: the template of an external tool's node, in Python and
@@ -82,6 +82,11 @@ and `setup.py` carry the same number.
   the arm can drop under its own weight. Before, it was refused only while a
   routine ran or the arm moved. The door, tool_manager's own `~/set_tool` and
   the Tool tab's buttons all say so.
+
+### To come, for 1.0
+- `/help` in the command consoles of the GUI and of barc_cmd.
+- The simulator's performance, and the gripper's routines when it starts.
+- A full audit of the program, in several aspects, before 1.0 is declared.
 
 ## [0.4.0] — 2026-11-26 — the Tool menu, first part
 
