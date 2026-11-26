@@ -101,7 +101,7 @@ from barc_interfaces.msg import (ControllerBinding, ControllerBindings, EventLog
 from barc_interfaces.srv import TriggerAction
 
 from barc_gamepad_driver.layouts import (CANONICAL_AXES, CANONICAL_BUTTONS, LAYOUTS,
-                                         parse_input_devices, pick_layout,
+                                         key_name, parse_input_devices, pick_layout,
                                          to_canonical)
 
 
@@ -596,7 +596,7 @@ class GamepadDriver(Node):
         if not self._armed and action not in ALLOWED_DISARMED:
             self._log(EventLog.LEVEL_WARN,
                       f"'{binding.get('label', action)}' moves the arm: arm the pad "
-                      f"first ({self._arm_button})")
+                      f"first ({key_name(self._layout, self._arm_button)})")
             return
 
         self._last_input = now

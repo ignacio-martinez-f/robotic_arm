@@ -162,7 +162,8 @@ needs arming until it is put there on purpose):
 | `pause`, `stop`, `clear_alarm` | anything not in the left column |
 
 A key that needs arming, pressed disarmed, says so instead of doing nothing in
-silence: `'Home' moves the arm: arm the pad first (PLAY)`.
+silence, naming the key as the pad in hand prints it: `'Home' moves the arm: arm the pad
+first (Menu)` on an Xbox, `(+)` on the glap.
 
 **The emergency stop works armed or not.** One that needs arming first is not an
 emergency stop.

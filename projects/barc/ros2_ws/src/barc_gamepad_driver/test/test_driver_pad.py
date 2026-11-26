@@ -133,7 +133,7 @@ def test_disarmed_moves_nothing_but_does_the_rest(driver):
     # The Xbox key is home: motion, so it waits for arming, and says why.
     _press(driver, 12)
     assert driver.asked == []
-    assert any("moves the arm: arm the pad first" in t for t in driver.logged)
+    assert "'Home' moves the arm: arm the pad first (Menu)" in driver.logged
     # B switches the jog space: nothing moves, so it works disarmed.
     space = driver._space
     _press(driver, 1)

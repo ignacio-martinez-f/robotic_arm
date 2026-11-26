@@ -57,6 +57,7 @@ LAYOUTS = {
     "glap": {
         "title": "glap.play p/1",
         "match": [],
+        "names": {"SELECT": "-", "PLAY": "+"},
         "axes": dict(CANONICAL_AXES),
         "buttons": {name: idx for name, idx in CANONICAL_BUTTONS.items()
                     if name != "CAPTURE"},
@@ -67,6 +68,9 @@ LAYOUTS = {
     "xbox_bt": {
         "title": "Xbox Wireless Controller",
         "match": [{"bus": "0005", "vendor": "045e", "product": "0b13"}],
+        # What is printed on the keys, for the operator's messages.
+        "names": {"SELECT": "View", "PLAY": "Menu", "HOME": "Xbox", "CAPTURE": "Share",
+                  "L1": "LB", "R1": "RB", "L2": "LT", "R2": "RT"},
         "axes": dict(CANONICAL_AXES),
         "buttons": {
             "A": 0, "B": 1, "X": 3, "Y": 4,
@@ -144,6 +148,11 @@ def pick_layout(pads, forced="auto"):
     if name is None:
         return DEFAULT_LAYOUT, pad, "unknown"
     return name, pad, "matched"
+
+
+def key_name(layout_name, control):
+    """A control as it is printed on this pad's key ("Menu" for PLAY on an Xbox)."""
+    return LAYOUTS.get(layout_name, {}).get("names", {}).get(control, control)
 
 
 def to_canonical(layout_name, axes, buttons):

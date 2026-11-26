@@ -116,3 +116,13 @@ def test_every_layout_is_whole():
         assert len(set(layout["buttons"].values())) == len(layout["buttons"]), name
         assert len(set(layout["axes"].values())) == len(layout["axes"]), name
         assert DEFAULT_LAYOUT in LAYOUTS
+
+
+def test_key_names():
+    # Messages name the key as it is printed on the pad in hand.
+    from barc_gamepad_driver.layouts import key_name
+    assert key_name("xbox_bt", "PLAY") == "Menu"
+    assert key_name("xbox_bt", "HOME") == "Xbox"
+    assert key_name("glap", "PLAY") == "+"
+    assert key_name("glap", "A") == "A"
+    assert key_name("nonsense", "PLAY") == "PLAY"
