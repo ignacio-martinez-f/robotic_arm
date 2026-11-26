@@ -189,6 +189,9 @@ and `setup.py` carry the same number.
   package's old name and never came back.
 - A routine refused before its first move said nothing: the reason is now in
   the log.
+- A pad jog ignored a work space marked with surface normal: the pad writes
+  base_link, and input_router now gives its steps the work space's axes, as
+  it does for the screen's.
 - A `move` with the tool frame chosen added the work origin to a
   TCP-relative goal, and the fields a goal left out were filled from
   base_link whatever frame it was written in.

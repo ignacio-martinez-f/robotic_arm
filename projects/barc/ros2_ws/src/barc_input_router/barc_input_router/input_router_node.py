@@ -411,6 +411,15 @@ class InputRouter(Node):
         # screen already shows why nothing moves.
         if self._motion_refused("jog") is not None:
             return
+        # THE WORK SPACE'S AXES, as for a jog asked from the screen. A pad
+        # writes the frame it knows, the active one (base_link or tcp), and
+        # knows nothing of work spaces: a step in base_link with a work zero
+        # marked on a tilted surface would move along the base and not along
+        # the part. Rewritten here, in the one place every jog goes through,
+        # so the screen, the terminal and any pad move the same way.
+        if (msg.space == JogStep.SPACE_CARTESIAN and self._state is not None
+                and msg.header.frame_id in ("", self._base_frame)):
+            msg.header.frame_id = self._jog_frame(self._state)
         self._jog_pub.publish(msg)
 
     # ------------------------------------------------------------------
