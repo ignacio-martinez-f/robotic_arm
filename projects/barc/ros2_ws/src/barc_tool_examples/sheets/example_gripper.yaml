@@ -7,10 +7,10 @@ info:
   supply_v: 5.0
 
 mount:
-  tcp_mm: [0.0, 0.0, 80.0]          # between the finger pads
+  tcp_mm: [80.0, 0.0, 0.0]          # between the finger pads; +x is out of the flange
   rpy_deg: [0.0, 0.0, 0.0]
   mass_kg: 0.20
-  com_mm: [0.0, 0.0, 35.0]
+  com_mm: [35.0, 0.0, 0.0]
 
 driver:
   type: external

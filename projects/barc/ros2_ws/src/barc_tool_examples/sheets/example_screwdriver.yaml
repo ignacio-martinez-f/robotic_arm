@@ -7,10 +7,10 @@ info:
   supply_v: 5.0
 
 mount:
-  tcp_mm: [0.0, 0.0, 92.0]          # the bit's tip
+  tcp_mm: [92.0, 0.0, 0.0]          # the bit's tip; +x is out of the flange
   rpy_deg: [0.0, 0.0, 0.0]
   mass_kg: 0.25
-  com_mm: [0.0, 0.0, 40.0]
+  com_mm: [40.0, 0.0, 0.0]
 
 driver:
   type: external
