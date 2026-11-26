@@ -260,7 +260,7 @@ def reap(path=GROUPS_FILE):
             pass
     end = time.monotonic() + TERM_GRACE
     while alive and time.monotonic() < end:
-        alive = [g for g in alive if _group_alive(g)]
+        alive = [g for g in alive if group_alive(g)]
         time.sleep(POLL)
     for g in alive:
         try:
@@ -271,9 +271,31 @@ def reap(path=GROUPS_FILE):
     return len(groups)
 
 
-def _group_alive(g):
+def group_alive(g):
+    """Whether any process of group g is still running: a zombie does not count.
+
+    killpg(g, 0) counts zombies too, and a process whose parent is gone may stay
+    one for good where nothing reaps orphans (PID 1 of a container). /proc says
+    each process's group and state; without /proc, killpg is the answer.
+    """
     try:
-        os.killpg(g, 0)
-        return True
-    except ProcessLookupError:
-        return False
+        names = os.listdir("/proc")
+    except OSError:
+        try:
+            os.killpg(g, 0)
+            return True
+        except ProcessLookupError:
+            return False
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", encoding="utf-8") as fh:
+                stat = fh.read()
+        except OSError:
+            continue
+        # pid (comm) state ppid pgrp ...: comm may hold spaces, so from its ')'.
+        fields = stat[stat.rfind(")") + 2:].split()
+        if len(fields) > 2 and int(fields[2]) == g and fields[0] != "Z":
+            return True
+    return False

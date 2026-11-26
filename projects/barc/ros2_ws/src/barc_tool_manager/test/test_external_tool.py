@@ -23,6 +23,7 @@ from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPo
 
 from barc_interfaces.msg import LinkState, SystemState, ToolState
 from barc_interfaces.srv import SetTool, ToolCommand
+from barc_tool_sdk.processes import group_alive
 
 DOMAIN = 106
 LATCHED = QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
@@ -210,15 +211,18 @@ def test_a_killed_tool_manager_leaves_it_for_the_next_to_reap(world):
     group = int(open(world.groups_file).read().split()[0])
     os.killpg(first.pid, signal.SIGKILL)
     first.wait(timeout=10)
-    os.killpg(group, 0)                       # still there: nobody brought it down
+    assert group_alive(group)                 # still there: nobody brought it down
     world.start_tool_manager(fitted="")       # the next one, with no tool
-    end = time.monotonic() + 20
-    gone = False
-    while time.monotonic() < end and not gone:
+    # Gone, or only zombies left: where nothing reaps orphans (a container's
+    # PID 1) they stay zombies, which are not running.
+    assert world.wait_for(lambda: not group_alive(group), 20.0),         "the next tool_manager did not reap the orphaned group"
+    # The reaped group is struck off right after it ends. The next one fits
+    # again the tool that was on the arm (the fitted file) and starts its node
+    # anew: a group of its own may be written down then, never the reaped one.
+
+    def struck_off():
         try:
-            os.killpg(group, 0)
-            time.sleep(0.2)
-        except ProcessLookupError:
-            gone = True
-    assert gone, "the next tool_manager did not reap the orphaned group"
-    assert not os.path.exists(world.groups_file)
+            return open(world.groups_file).read().split()[:1] != [str(group)]
+        except FileNotFoundError:
+            return True
+    assert world.wait_for(struck_off, 10.0), "the reaped group is still written down"
