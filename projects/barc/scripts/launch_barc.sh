@@ -176,6 +176,10 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
+# The name, the version and the branch, first thing on screen (not for
+# --status, which only reports).
+[ -z "$STATUS_ONLY" ] && barc_banner "$REPO_ROOT"
+
 display_env
 
 # ----------------------------------------------------------------------

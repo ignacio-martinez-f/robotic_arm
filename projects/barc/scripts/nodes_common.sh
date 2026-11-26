@@ -335,11 +335,9 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # is empty and About says so.
     local root version
     root=$(cd "$dir/../../.." && pwd)
-    # `git describe`: the release tag ("v0.3.2"), or how far past it this
-    # tree is ("v0.3.2-4-g1a2b3c4"), "-dirty" with uncommitted changes; the
-    # bare commit where there is no tag yet. The branch before it.
-    version=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null)
-    [ -n "$version" ] && version="$version $(git -C "$root" describe --tags --match "v[0-9]*" --always --dirty 2>/dev/null)"
+    # The branch and `git describe` (barc_version_of, below), the same pair
+    # the launcher's banner shows.
+    version=$(barc_version_of "$root")
     GUI_COMMAND=(ros2 run barc_gui barc_gui --ros-args
         -p restart_command:="$dir/restart_app.sh"
         -p language:="${BARC_LANG:-es}"
@@ -421,4 +419,47 @@ read_link() {   # read_link   -> LINK_PORT, LINK_PHASE, LINK_DETAIL set; 1 if no
         *) return 1 ;;
     esac
     return 0
+}
+
+# ---------------------------------------------------------------- banner
+# barc_version_of ROOT: "branch describe" of the tree, as About shows it:
+# the branch, then `git describe` -- the release tag ("v0.3.3"), how far past
+# it ("v0.3.3-25-gf8dc320"), "-dirty" with uncommitted changes. Empty outside
+# a git tree.
+barc_version_of() {
+    local root=$1 branch describe
+    branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
+    describe=$(git -C "$root" describe --tags --match "v[0-9]*" --always --dirty 2>/dev/null)
+    echo "$branch $describe"
+}
+
+# barc_banner ROOT: the name in large letters, the version and the branch,
+# at the top of the launcher's console. The first thing on screen says WHICH
+# BARC is starting: with several checkouts (worktrees, branches) the icon
+# and a terminal can start different ones, and the console is where to see
+# it. In colour only on a terminal; into a log it goes plain.
+barc_banner() {
+    local root=$1 info branch describe c="" b="" d="" r=""
+    info=$(barc_version_of "$root")
+    branch=${info%% *}
+    describe=${info#* }
+    if [ -t 1 ]; then
+        c=$'\e[1;38;5;208m'; b=$'\e[1m'; d=$'\e[2m'; r=$'\e[0m'
+    fi
+    echo ""
+    echo "${c}   ██████╗  █████╗ ██████╗  ██████╗ ${r}"
+    echo "${c}   ██╔══██╗██╔══██╗██╔══██╗██╔════╝ ${r}"
+    echo "${c}   ██████╔╝███████║██████╔╝██║      ${r}"
+    echo "${c}   ██╔══██╗██╔══██║██╔══██╗██║      ${r}"
+    echo "${c}   ██████╔╝██║  ██║██║  ██║╚██████╗ ${r}"
+    echo "${c}   ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝ ${r}"
+    echo ""
+    if [ -n "$info" ]; then
+        echo "   ${b}version${r}  ${describe}"
+        echo "   ${b}rama${r}     ${branch}"
+    else
+        echo "   ${b}version${r}  desconocida (no es un arbol git)"
+    fi
+    echo "   ${d}${root}${r}"
+    echo ""
 }

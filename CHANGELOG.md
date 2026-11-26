@@ -117,6 +117,8 @@ and `setup.py` carry the same number.
     `home_position` and the SRDF `home`), out of the wrist singularity. The
     origins stay at the joint zeros: at HOME, MPos and the TCP origin read a
     few mm instead of 0.
+  - **The launcher opens with a banner**: BARC in large letters, the
+    version and the branch, so the console says which BARC is starting.
   - **Goals written in MPos place the flange** (MoveToPosition.tip_frame),
     as MPos reads; in BPos they are the TCP in base_link.
   - **mode_manager computes the three** and publishes them on
