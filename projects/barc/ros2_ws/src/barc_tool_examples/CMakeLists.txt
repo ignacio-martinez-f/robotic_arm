@@ -37,6 +37,9 @@ install(PROGRAMS scripts/gripper_adapter.py
 # The stand-in for the maker's driver: ros2_control on mock hardware.
 install(DIRECTORY gripper_driver DESTINATION share/${PROJECT_NAME})
 
+# Their sheets, to fit them in BARC or hold them to the contract with check.
+install(DIRECTORY sheets DESTINATION share/${PROJECT_NAME})
+
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   # The examples, started as BARC starts a tool, held to the contract.
@@ -45,6 +48,9 @@ if(BUILD_TESTING)
         EXAMPLES_SHARE=${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME})
   # What new_tool writes, built and started: four packages, so it takes a while.
   ament_add_pytest_test(test_generated test/test_generated.py TIMEOUT 600)
+  # check on the examples' sheets, in both languages, and on broken tools.
+  ament_add_pytest_test(test_check test/test_check.py TIMEOUT 600
+    ENV EXAMPLES_SHARE=${CMAKE_INSTALL_PREFIX}/share/${PROJECT_NAME})
   ament_add_pytest_test(test_flake8 test/test_flake8.py TIMEOUT 60)
 endif()
 

@@ -1,0 +1,217 @@
+"""Bringing a tool's `start` entries up in order, and down in reverse.
+
+Shared: `check` uses it to start a tool as BARC does, and BARC itself when a
+tool is fitted and removed. The rules (config/tools/README.md, "External
+tools"):
+
+  * each entry runs in a process group of its own, so that a stop reaches
+    every process it started -- `ros2 run`'s node, every node of a launch
+    file -- and SIGINT is not ignored by it as a background job;
+  * up in order, each entry after the one before is ready; down in reverse:
+    SIGINT to the group (a Ctrl+C: the nodes close cleanly), then SIGTERM,
+    then SIGKILL, each after its grace;
+  * an entry whose `ready` already holds before it is started (a driver
+    somebody started by hand) is used and left alone: only what was started
+    here is stopped here;
+  * what BARC knows goes to every entry: the parameters `simulated` and
+    `tool` to a `run`, the arguments `simulated:=` and `tool:=` to a
+    `launch`, and BARC_SIMULATED / BARC_TOOL in the environment of all.
+"""
+
+import os
+import shlex
+import signal
+import subprocess
+import time
+
+from barc_tool_sdk.sheet import Entry  # noqa: F401 -- what `entries` are
+
+POLL = 0.1            # [s]
+STOP_GRACE = 10.0     # [s] after SIGINT, before SIGTERM
+TERM_GRACE = 3.0      # [s] after SIGTERM, before SIGKILL
+
+
+def command_line(entry, simulated, tool):
+    """The command that starts an entry, with what BARC passes to it."""
+    flag = "true" if simulated else "false"
+    if entry.kind == "run":
+        cmd = ["ros2", "run", entry.what["package"], entry.what["executable"]]
+        cmd += [str(a) for a in (entry.args or [])]
+        cmd += ["--ros-args", "-p", f"simulated:={flag}", "-p", f"tool:={tool}"]
+        for k, v in entry.params.items():
+            cmd += ["-p", f"{k}:={_param(v)}"]
+        return cmd
+    if entry.kind == "launch":
+        cmd = ["ros2", "launch", entry.what["package"], entry.what["file"],
+               f"simulated:={flag}", f"tool:={tool}"]
+        cmd += [f"{k}:={v}" for k, v in (entry.args or {}).items()]
+        return cmd
+    what = entry.what
+    parts = shlex.split(what) if isinstance(what, str) else [str(c) for c in what]
+    return [os.path.expanduser(p) for p in parts]
+
+
+def _param(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (list, dict)):
+        import yaml
+        return yaml.safe_dump(v, default_flow_style=True).strip()
+    return str(v)
+
+
+class Graph:
+    """What `ready` asks of the ROS graph, through a node of the caller's."""
+
+    def __init__(self, node):
+        self.node = node
+
+    def holds(self, kind, name):
+        if kind == "node":
+            return name in {(ns.rstrip("/") + "/" + n) for n, ns in
+                            self.node.get_node_names_and_namespaces()}
+        if kind == "topic":
+            return name in {t for t, _ in self.node.get_topic_names_and_types()}
+        if kind == "service":
+            return name in {s for s, _ in self.node.get_service_names_and_types()}
+        if kind == "action":
+            from rclpy.action import get_action_names_and_types
+            return name in {a for a, _ in get_action_names_and_types(self.node)}
+        return False
+
+
+class Running:
+    """One entry: started here (proc set) or found already up (proc None)."""
+
+    def __init__(self, entry, proc=None, log=None):
+        self.entry = entry
+        self.proc = proc
+        self.log = log
+
+    @property
+    def started_here(self):
+        return self.proc is not None
+
+
+class StartError(Exception):
+    """An entry did not come up; what was started before it is down again."""
+
+
+def start(entries, graph, *, simulated, tool, deadline, env=None, log_dir=None,
+          report=lambda line: None):
+    """Bring the entries up in order; returns the Running list.
+
+    deadline: time.monotonic() by which all of them must be ready. On a
+    failure everything started here is stopped again and StartError raised.
+    """
+    up = []
+    base = dict(os.environ if env is None else env)
+    base["BARC_SIMULATED"] = "1" if simulated else "0"
+    base["BARC_TOOL"] = tool
+    try:
+        for entry in entries:
+            if entry.ready_kind != "alive" and graph.holds(entry.ready_kind, entry.ready_what):
+                report(f"{entry.name}: already running ({entry.ready_kind} "
+                       f"{entry.ready_what}): used, and left running")
+                up.append(Running(entry))
+                continue
+            cmd = command_line(entry, simulated, tool)
+            log = None
+            out = subprocess.DEVNULL
+            if log_dir:
+                os.makedirs(log_dir, exist_ok=True)
+                log = os.path.join(log_dir, f"{entry.name}.log")
+                out = open(log, "w", encoding="utf-8")
+            proc = subprocess.Popen(cmd, env=dict(base, **entry.env), start_new_session=True,
+                                    stdout=out, stderr=subprocess.STDOUT)
+            if out is not subprocess.DEVNULL:
+                out.close()
+            running = Running(entry, proc, log)
+            up.append(running)
+            report(f"{entry.name}: started ({entry.describe()})")
+            _wait_ready(running, graph, deadline)
+            report(f"{entry.name}: ready")
+    except BaseException:
+        stop(up)
+        raise
+    return up
+
+
+def _wait_ready(running, graph, deadline):
+    entry = running.entry
+    if entry.ready_kind == "alive":
+        until = min(time.monotonic() + float(entry.ready_what), deadline)
+        while time.monotonic() < until:
+            if running.proc.poll() is not None:
+                raise StartError(_ended(running))
+            time.sleep(POLL)
+        if running.proc.poll() is not None:
+            raise StartError(_ended(running))
+        return
+    while not graph.holds(entry.ready_kind, entry.ready_what):
+        if running.proc.poll() is not None:
+            raise StartError(_ended(running))
+        if time.monotonic() > deadline:
+            raise StartError(f"{entry.name}: not ready in time: no {entry.ready_kind} "
+                             f"{entry.ready_what}" + _see(running))
+        time.sleep(POLL)
+
+
+def _ended(running):
+    return (f"{running.entry.name}: ended by itself (exit {running.proc.returncode})"
+            + _see(running))
+
+
+def _see(running):
+    return f"; its output is in {running.log}" if running.log else ""
+
+
+def stop(up, report=lambda line: None):
+    """Bring down what was started here, in reverse. Returns the entries that had to be killed."""
+    killed = []
+    for running in reversed(up):
+        if not running.started_here:
+            continue
+        how = stop_one(running.proc)
+        if how != "SIGINT":
+            killed.append(running.entry.name)
+        report(f"{running.entry.name}: stopped ({how})")
+    return killed
+
+
+def stop_one(proc, grace=STOP_GRACE):
+    """SIGINT to its group, then SIGTERM, then SIGKILL. Returns which one ended it."""
+    if proc.poll() is not None:
+        return "had ended"
+    for sig, wait in ((signal.SIGINT, grace), (signal.SIGTERM, TERM_GRACE),
+                      (signal.SIGKILL, TERM_GRACE)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return sig.name
+        try:
+            proc.wait(timeout=wait)
+            _reap_group(proc.pid)
+            return sig.name
+        except subprocess.TimeoutExpired:
+            continue
+    return "SIGKILL (still there)"
+
+
+def _reap_group(pgid):
+    """What the group's leader left behind gets SIGINT too, and then SIGKILL."""
+    try:
+        os.killpg(pgid, signal.SIGINT)
+    except ProcessLookupError:
+        return
+    end = time.monotonic() + STOP_GRACE
+    while time.monotonic() < end:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(POLL)
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass

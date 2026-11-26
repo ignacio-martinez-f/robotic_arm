@@ -48,6 +48,18 @@ and `setup.py` carry the same number.
   library (`driver: external`, `start` already listing the node) when there
   is none. Nothing is overwritten. The four kinds are built and started by
   `test_generated.py`.
+- **`check`, the checker**: `ros2 run barc_tool_sdk check SHEET` starts a
+  tool from its sheet as BARC does -- each `start` entry in order, in a
+  process group of its own, with `simulated` and `tool` passed to it -- in a
+  ROS domain of its own, and holds it to the contract and its sheet: the
+  sheet's driver block and actions, the state (its period, ready, fault), the
+  actions served, an unknown action refused, every action run with its
+  results and units (in the simulator; with `--real` only those asked with
+  `--action`), the stop halfway, refusal while latched and work after it, a
+  cancel, and everything brought down in reverse by SIGINT with nothing
+  left. Each line ✓, ! or ✗; exit 1 on any ✗. `sheet.py` and `processes.py`,
+  the reading of the driver block and the starting of `start`, are shared
+  with BARC. The examples' sheets go in `barc_tool_examples/sheets/`.
 - **The contract** in `barc_interfaces`: `ToolAction`, `ExternalToolState`,
   `NamedValue`; `values` in `ToolCommand` and `ToolState`.
 

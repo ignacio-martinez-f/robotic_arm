@@ -21,11 +21,24 @@ Files:
 barc_tool_sdk/barc_tool.py        Python: BarcTool, Goal, ToolError, run
 include/barc_tool_sdk/barc_tool.hpp   C++: BarcTool, Goal, Result, Value, run<T>
 src/barc_tool.cpp
+barc_tool_sdk/sheet.py            an external sheet's driver block and actions, read and checked
+                                  (tool_manager's validator uses it too)
+barc_tool_sdk/processes.py        the `start` entries brought up in order and down in reverse,
+                                  each in its own process group (BARC uses it too)
+barc_tool_sdk/check.py            the checker: ros2 run barc_tool_sdk check SHEET ...
 barc_tool_sdk/new_tool.py         the generator: ros2 run barc_tool_sdk new_tool NAME ...
 scripts/new_tool                  its entry point
 test/test_python_sdk.py           what the Python SDK asks of a tool and does with results
 test/test_new_tool.py             what the generator writes, read
+test/test_sheet.py                the sheet's checks, and the command each entry runs
 ```
+
+`ros2 run barc_tool_sdk check SHEET [--real] [--action NAME[=VALUE]]
+[--no-start] [--domain N] [--logs DIR]` starts a tool from its sheet as BARC
+does, in a ROS domain of its own, and holds it to the contract and its sheet:
+the state, the actions served, an unknown action, every action with its
+results, the stop and a cancel, and everything brought down again. Tested on
+the examples and on broken tools in `barc_tool_examples` (`test_check.py`).
 
 `ros2 run barc_tool_sdk new_tool NAME [--lang python|cpp] [--adapter]
 [--actions a,b] [--sheet FILE] [--dest DIR] [--no-sheet]` writes a tool's

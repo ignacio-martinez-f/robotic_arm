@@ -470,6 +470,18 @@ actions:
   a `service` appearing, or `alive: <s>` (still running after that long).
   A tool from scratch has one entry; an adapter, two or more. It is the same
   for BARC.
+- **What BARC passes to every entry**, so that each piece knows whether it
+  runs in the simulator and for which sheet:
+
+  | Entry | How |
+  |---|---|
+  | `run` | the parameters `simulated` (true/false) and `tool` (the sheet's name) |
+  | `launch` | the launch arguments `simulated:=` and `tool:=` (a launch file that does not declare them ignores them) |
+  | all, `command` too | the environment variables `BARC_SIMULATED` (1/0) and `BARC_TOOL` |
+
+  Each entry runs in a process group of its own, so that stopping it reaches
+  every process it started (the node behind `ros2 run`, every node of a
+  launch file).
 - **When the tool is fitted**, BARC starts the entries in order, each after
   the one before is ready, then waits for the node's state to say `ready`
   and checks that it serves the sheet's actions. If anything does not come
@@ -477,14 +489,19 @@ actions:
   marked *node not answering*: its actions are refused and routines that use
   it do not start.
 - **When it is removed** (in IDLE), BARC cancels what is running and stops
-  the entries in reverse order, the adapter before its driver; one that does
-  not end in time is killed.
+  the entries in reverse order, the adapter before its driver: SIGINT to the
+  entry's group (a Ctrl+C, the nodes close cleanly), SIGTERM after 10 s,
+  SIGKILL after 3 s more.
 - **What was already running** when the tool was fitted (a driver you started
   by hand) BARC uses, and leaves running: it stops only what it started.
 - **`start` is optional**: without it, BARC starts nothing and only waits for
   the node.
 - Since `command` runs any program, the mount confirmation lists everything
   the sheet will start. Fit sheets you trust.
+- **Before fitting it, check it**: `ros2 run barc_tool_sdk check SHEET` starts
+  the tool exactly so, in a ROS domain of its own, and holds it to the
+  contract and to its sheet (see `NEW_TOOL_NODE.md`, "Probarlo"). The example
+  sheets are in `barc_tool_examples/sheets/`.
 
 ### The contract
 

@@ -1,0 +1,34 @@
+# A screwdriver that stops at a torque: an external tool written from scratch
+# (barc_tool_examples: screwdriver_py, or screwdriver_cpp). Its hardware is
+# simulated: it only works in the simulator. See config/tools/README.md,
+# "External tools".
+info:
+  description: Atornillador de ejemplo (simulado)
+  supply_v: 5.0
+
+mount:
+  tcp_mm: [0.0, 0.0, 92.0]          # the bit's tip
+  rpy_deg: [0.0, 0.0, 0.0]
+  mass_kg: 0.25
+  com_mm: [0.0, 0.0, 40.0]
+
+driver:
+  type: external
+  node: /screwdriver
+  start:
+    - name: screwdriver
+      run: {package: barc_tool_examples, executable: screwdriver_py}
+      ready: {node: /screwdriver}
+  ready_timeout: 15
+
+actions:
+  screw:
+    arg: {unit: "N·m", range: [0.2, 2.0], default: 1.0}
+    timeout: 15
+    results: {torque: "N·m", turns: ""}
+    description: atornillar hasta el torque
+  unscrew:
+    timeout: 15
+    results: {turns: ""}
+    description: soltar el tornillo
+  toggle: [screw, unscrew]

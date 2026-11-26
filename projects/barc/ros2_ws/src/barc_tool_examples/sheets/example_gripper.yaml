@@ -1,0 +1,45 @@
+# A gripper on a ROS 2 driver that already exists: an adapter (barc_tool_examples:
+# gripper_adapter_py, or gripper_adapter_cpp) to ros2_control's
+# parallel_gripper_controller, here on mock hardware. `start` brings up the
+# driver first, then the adapter. See config/tools/README.md, "External tools".
+info:
+  description: Pinza de ejemplo sobre parallel_gripper_controller (simulada)
+  supply_v: 5.0
+
+mount:
+  tcp_mm: [0.0, 0.0, 80.0]          # between the finger pads
+  rpy_deg: [0.0, 0.0, 0.0]
+  mass_kg: 0.20
+  com_mm: [0.0, 0.0, 35.0]
+
+driver:
+  type: external
+  node: /gripper_adapter
+  start:
+    - name: driver                  # the maker's driver: here, the stand-in
+      launch: {package: barc_tool_examples, file: gripper_driver.launch.py}
+      ready: {action: /example_gripper/gripper_controller/gripper_cmd}
+    - name: adapter
+      run: {package: barc_tool_examples, executable: gripper_adapter_py}
+      params:
+        gripper_action: /example_gripper/gripper_controller/gripper_cmd
+        joint_states: /example_gripper/joint_states
+        max_opening_mm: 80.0
+      ready: {node: /gripper_adapter}
+  ready_timeout: 30
+
+actions:
+  open:
+    timeout: 5
+    results: {opening: mm, gripped: "", reached: ""}
+    description: abrir del todo
+  close:
+    timeout: 5
+    results: {opening: mm, gripped: "", reached: ""}
+    description: cerrar hasta agarrar o cerrar del todo
+  close_to:
+    arg: {unit: mm, range: [0, 80], default: 40}
+    timeout: 5
+    results: {opening: mm, gripped: "", reached: ""}
+    description: cerrar hasta una apertura
+  toggle: [close, open]

@@ -289,19 +289,78 @@ corriendo. Cada entrada puede ser:
 
 Cada entrada puede llevar:
 - `args`, `params` o `env`;
-- `ready`: cómo sabe BARC que esa pieza está arriba. Puede ser que aparezca un `node`, una `action`, un `topic` o un `service`, o `alive: <s>`.
+- `ready`: cómo sabe BARC que esa pieza está arriba. Puede ser que aparezca un `node`, una `action`, un `topic` o un `service`, o `alive: <s>` (sigue viva después de esos segundos; es lo que se usa si no se pone `ready`).
+
+**Lo que BARC le pasa a cada entrada**, para que sepa si corre en el
+simulador y para qué ficha:
+
+| Entrada | Cómo |
+|---|---|
+| `run` | los parámetros `simulated` (true/false) y `tool` (el nombre de la ficha): el SDK los lee por ti |
+| `launch` | los argumentos `simulated:=` y `tool:=`; un launcher que no los declara los ignora, y uno que sí puede elegir, por ejemplo, el hardware simulado |
+| todas, también `command` | las variables de entorno `BARC_SIMULATED` (1/0) y `BARC_TOOL` |
+
+Cada entrada corre en su propio grupo de procesos: al detenerla, la señal
+llega a todo lo que lanzó (el nodo detrás de `ros2 run`, cada nodo de un
+launcher).
 
 **El orden de BARC:**
 - **Al montar:** las lanza en orden, cada una cuando la anterior está lista, y espera que tu estado diga `ready`.
-- **Al desmontar** (siempre en IDLE): cancela lo que corre y las detiene en orden inverso, primero con SIGINT, como un Ctrl+C. Por eso `run()` cierra limpio y llama a `on_shutdown()`.
+- **Al desmontar** (siempre en IDLE): cancela lo que corre y las detiene en orden inverso: SIGINT al grupo, como un Ctrl+C (por eso `run()` cierra limpio y llama a `on_shutdown()`); si a los 10 s sigue, SIGTERM, y 3 s después, SIGKILL.
 - **Si algo ya corría antes de montar**, BARC lo usa y no lo detiene.
 - **Sin `start`**, BARC no lanza nada: tú levantas el nodo y BARC lo espera.
 
-*(Que BARC lance las entradas de `start`: próximamente.)*
+*(Que BARC lance las entradas de `start` al montar: próximamente. `check` ya
+las lanza exactamente así, con el mismo código.)*
 
 ## 9. Probarlo
 
-Sin BARC, como cualquier nodo:
+### Con `check`: como lo hará BARC
+
+```bash
+ros2 run barc_tool_sdk check mi_herramienta          # la ficha de la biblioteca
+ros2 run barc_tool_sdk check ruta/a/la_ficha.yaml
+```
+
+`check` hace con tu herramienta lo mismo que BARC, en un dominio de ROS propio
+(así su paro de prueba nunca llega a un BARC que esté corriendo), y escribe un
+informe: ✓ como debe, ! funciona pero revísalo, ✗ BARC no podría trabajar con
+ella. Termina con código 1 si hay algún ✗. En orden:
+
+1. **La ficha**: el bloque `driver` y las acciones, con cada error dicho dónde.
+2. **El arranque**: las entradas de `start`, en orden, cada una cuando la
+   anterior está lista. La salida de cada una queda en un archivo, para leerla
+   si algo no levanta.
+3. **El estado**: que llegue, que vuelva antes de 1 s, que diga el nombre de la
+   ficha y que quede listo dentro de `ready_timeout`, sin falla.
+4. **Las acciones**: que el nodo sirva todas las de la ficha (si sirve una que
+   la ficha no tiene, es un !).
+5. **Una acción que no existe**: que se rechace con un motivo.
+6. **Correr las acciones**: en el simulador, todas las de la ficha en su
+   orden, con su valor por defecto (o el medio del rango). Cada una tiene que
+   terminar dentro de su `timeout` y devolver los `results` de la ficha, con
+   sus unidades.
+7. **El paro y la cancelación**: enclava el paro durante la acción más larga
+   (tiene que terminar en menos de 1 s), comprueba que con el paro se
+   rechacen las acciones y que vuelvan a funcionar al soltarlo, y cancela una.
+8. **El cierre**: detiene las entradas en orden inverso con SIGINT; cada una
+   tiene que terminar sola en menos de 10 s, sin dejar procesos sueltos.
+
+| Opción | Qué hace |
+|---|---|
+| `--real` | `simulated:=false`, con el hardware de verdad: no corre ninguna acción salvo las que pidas con `--action` |
+| `--action NOMBRE[=VALOR]` | corre esa acción (se puede repetir); sin ninguna, en el simulador corre todas |
+| `--no-start` | la herramienta ya está corriendo (la levantaste tú): no lanza nada y usa el dominio actual. **Ojo**: su paro de prueba se publica en ese dominio; no lo uses con BARC corriendo |
+| `--domain N` | el dominio de ROS donde lanzarla |
+| `--logs CARPETA` | dónde dejar la salida de cada entrada |
+
+Con las fichas de los ejemplos:
+
+```bash
+ros2 run barc_tool_sdk check $(ros2 pkg prefix barc_tool_examples)/share/barc_tool_examples/sheets/example_gripper.yaml
+```
+
+### A mano, sin BARC, como cualquier nodo
 
 ```bash
 ros2 run barc_tool_examples screwdriver_py --ros-args -p simulated:=true
@@ -326,5 +385,7 @@ hará BARC con una entrada `launch` de `start`: en su propio grupo de procesos,
 y lo detiene con SIGINT al grupo completo, para que no quede ningún nodo
 suelto.
 
-*(Próximamente: `ros2 run barc_tool_sdk check <ficha>` prueba tu nodo contra
-el contrato y contra su ficha.)*
+`barc_tool_examples/test/test_check.py` corre `check` sobre las fichas de los
+ejemplos, en los dos lenguajes, y sobre herramientas rotas (una acción que el
+nodo no sirve, un nodo que nunca aparece): sirve de modelo para un test de tu
+herramienta.
