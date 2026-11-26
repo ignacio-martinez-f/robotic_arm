@@ -283,6 +283,9 @@ private:
   void showBlockingAlarm();
   void refreshPosition();
   void openGazebo();
+  /// The Gazebo window and Put the world back: enabled only with the
+  /// simulator port connected, grey otherwise.
+  void updateSimActions();
   /// Switches the pad the other way from what its heartbeat says.
   void togglePad();
   /// Opens the restart companion and notes whom to wait for.

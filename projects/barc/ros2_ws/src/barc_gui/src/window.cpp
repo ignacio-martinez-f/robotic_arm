@@ -425,15 +425,14 @@ void Window::buildMenus()
   b_extras_ = attachMenu(m_extras_);
   a_gazebo_ = m_extras_->addAction(QString());
   connect(a_gazebo_, &QAction::triggered, this, &Window::openGazebo);
-  // If the installation has not said how to open it, it is not offered. Same
-  // as shutdown and restart: nothing is guessed.
-  a_gazebo_->setEnabled(!bridge_->gazeboCommand().isEmpty());
-  // The cubes of an example back in their places, the simulator running on.
-  // Always offered: link_manager refuses it without the simulator, or with
-  // the arm moving, and says why in the log.
+  // The world back as its file says, the simulator running on.
   a_reset_world_ = m_extras_->addAction(QString());
   connect(a_reset_world_, &QAction::triggered, this,
     [this]() {bridge_->request(QStringLiteral("reset_world"));});
+  // Both belong to the simulator: grey until /link_state says SIM CONNECTED
+  // (updateSimActions). link_manager still refuses reset_world with the arm
+  // moving, and says why in the log.
+  updateSimActions();
   // The pad, switched on and off while the rest runs. Its mark follows
   // gamepad_driver's heartbeat (onNodes), not the click: a pad asked for
   // and not started must not look on. Without the script it is not offered
@@ -682,7 +681,11 @@ QWidget * Window::buildColumn()
 void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
 {
   last_state_ = *state;
+  const bool first = !has_state_;
   has_state_ = true;
+  if (first) {
+    updateSimActions();   // the system answers again: the port decides
+  }
   mode_->refresh(last_state_);
   link_->refresh(last_state_);
   // The work zero is set by the system, not by this window. Here it is only
@@ -719,6 +722,7 @@ void Window::onConnectionChanged(bool connected)
     has_state_ = false;
     mode_->markDisconnected();
     link_->markDisconnected();
+    updateSimActions();
     updateStatusBar();
     return;
   }
@@ -730,12 +734,27 @@ void Window::onConnectionChanged(bool connected)
     link_->refreshPort(port_);
     view_->onPort(port_);
   }
+  updateSimActions();
+}
+
+void Window::updateSimActions()
+{
+  // Only with the simulator connected: with USB, WiFi, no port, a port still
+  // connecting or lost, or the system not answering, there is no Gazebo to
+  // open a window on or to put a world back in. The Gazebo window also needs
+  // the installation to say how to open it: nothing is guessed, as with
+  // shutdown and restart.
+  const bool sim = has_state_ && has_port_ && port_.port == PortState::SIM &&
+    port_.phase == PortState::CONNECTED;
+  a_gazebo_->setEnabled(sim && !bridge_->gazeboCommand().isEmpty());
+  a_reset_world_->setEnabled(sim);
 }
 
 void Window::onPort(barc_gui::PortState port)
 {
   port_ = port;
   has_port_ = true;
+  updateSimActions();
   link_->refreshPort(port);
   // The title follows the port: BARC Sim with the simulator, BARC with the rest.
   if (port.port != current_port_) {

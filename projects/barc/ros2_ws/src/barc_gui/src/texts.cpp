@@ -684,17 +684,19 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("Gazebo window")}},
     {"extras_gazebo_help",
       {QStringLiteral("Abre la vista 3D del simulador. Cerrarla no para la "
-       "simulacion."),
+       "simulacion. Solo con el simulador conectado."),
        QStringLiteral("Opens the simulator's own 3D view. Closing it does not "
-       "stop the simulation.")}},
+       "stop the simulation. Only with the simulator connected.")}},
     {"extras_reset_world",
       {QStringLiteral("Reponer el mundo"),
        QStringLiteral("Put the world back")}},
     {"extras_reset_world_help",
-      {QStringLiteral("Simulador: devuelve los objetos sueltos del mundo (los cubos) a donde los "
-       "pone su archivo, sin reiniciar la simulacion."),
-       QStringLiteral("Simulator: puts the world's loose objects (the cubes) back where its file "
-       "has them, without restarting the simulation.")}},
+      {QStringLiteral("Simulador: deja el mundo como dice su archivo (los cubos a su lugar, "
+       "quietos; lo agregado a mano se quita), sin reiniciar la simulacion. Solo con el "
+       "simulador conectado."),
+       QStringLiteral("Simulator: leaves the world as its file says (the cubes back in place, "
+       "at rest; whatever was added by hand is removed), without restarting the simulation. "
+       "Only with the simulator connected.")}},
     {"extras_gazebo_launched",
       {QStringLiteral("abriendo la ventana de Gazebo"),
        QStringLiteral("opening the Gazebo window")}},
