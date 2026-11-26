@@ -380,9 +380,9 @@ things live, in sight of the whole process.
 
 **A tool that needs its own logic is not a simple tool.** A camera that finds
 parts, a screwdriver that controls its torque, a tool changer: their logic
-runs in their OWN node, and BARC talks to them through a protocol (planned:
-see `projects/barc/ROADMAP.md`) — it asks their actions and reads their
-results, as it does with a simple tool's. Do not rebuild that logic out of
+runs in their OWN node, and BARC talks to them through a protocol (see
+"External tools" below) — it asks their actions and reads their results, as
+it does with a simple tool's. Do not rebuild that logic out of
 `set` and `until` in a sheet.
 
 **Every tool action is open to the rest of ROS 2**: `/tool_manager/command`
@@ -396,6 +396,108 @@ In short:
 | What it holds | gestures: set, until, wait | the process: arm moves, tool steps, decisions | its own logic |
 | Branches, loops | no | yes | its own business |
 | Who runs it | tool_manager | motion_controller | its node |
+
+## External tools: a node of their own
+
+> Being built on branch `tool-external` (the way to 1.0). This section is the
+> design; what is not done yet is marked *(to come)*.
+
+A tool whose logic is its own runs in its own ROS 2 node, and the sheet says
+`driver: external` instead of listing pins. Everything else stays as with a
+simple tool: the sheet in the library, mounting with confirmation, the TCP and
+the model, the Tool tab, `tool:` and tool steps in the routines,
+`/tool_manager/command`.
+
+### Two ways to get the node
+
+- **An adapter to a driver that already exists.** Look for this first: many
+  tools already have a ROS 2 driver from their maker or the community
+  (Robotiq, OnRobot, Schunk grippers, any gripper on ros2_control's
+  `parallel_gripper_controller` / `gripper_controllers`, RealSense or Orbbec
+  cameras). The driver stays as it is; a short node translates BARC's
+  actions into the driver's actions, topics or services and its answers back
+  into results. The driver does not know BARC, and can be used elsewhere.
+- **A driver from scratch.** When nothing exists, the node talks to the
+  hardware itself: a serial port, USB, a library of the maker.
+
+Both are written from the same template (`barc_tool_sdk`, Python or C++)
+*(to come)*: its base class does BARC's side -- the action server, the state,
+the stop, cancelling, the `simulated` parameter -- and the programmer writes
+only the tool. Inside the node everything is free: how it reaches the
+hardware, its own topics, services, parameters and threads. The one rule: it
+never moves the arm; the routine does, through BARC.
+
+### The sheet
+
+```yaml
+driver:
+  type: external
+  node: /gripper_adapter            # BARC talks to <node>/execute and <node>/state
+  start:                            # what this tool needs running, in order
+    - name: driver
+      launch: {package: robotiq_driver, file: robotiq_gripper.launch.py}
+      args: {com_port: /dev/ttyUSB0}
+      ready: {action: /robotiq_gripper_controller/gripper_cmd}
+    - name: adapter
+      run: {package: my_gripper_tool, executable: gripper_adapter}
+      params: {gripper_action: /robotiq_gripper_controller/gripper_cmd}
+  ready_timeout: 15                 # [s] all of it up and the node ready
+
+actions:
+  close_to:
+    arg: {unit: mm, range: [0, 85], default: 20}
+    timeout: 5                      # [s] mandatory: BARC cancels it after this
+    results: {opening: mm, gripped: ""}
+    description: cerrar hasta una apertura
+```
+
+- An external sheet has no `outputs`, `inputs` or `streams`, and its actions
+  no `set`, `until` or `wait`: the node does that. `arg` works as for a simple
+  tool (unit, range, default, `%`), and is checked before it is sent.
+  `results` names what the action returns, to show and log it.
+- **`start` is the list of what the tool needs**, and each entry may be any of:
+
+  | Entry | For | Example |
+  |---|---|---|
+  | `run: {package, executable}` | a ROS 2 node: a driver of your own, an adapter | `run: {package: my_tool, executable: screwdriver_node}` |
+  | `launch: {package, file}` | a launch file, which may bring up several nodes | `launch: {package: robotiq_driver, file: gripper.launch.py}` |
+  | `command: [...]` | any program that is not ROS 2: a serial bridge, a camera server, a script | `command: [python3, ~/tools/cam_server.py, --port, "5000"]` |
+
+  Each may carry `args` (launch arguments), `params` (node parameters), `env`,
+  and `ready`: what tells BARC it is up -- a `node`, an `action`, a `topic` or
+  a `service` appearing, or `alive: <s>` (still running after that long).
+  A tool from scratch has one entry; an adapter, two or more. It is the same
+  for BARC.
+- **When the tool is fitted**, BARC starts the entries in order, each after
+  the one before is ready, then waits for the node's state to say `ready`
+  and checks that it serves the sheet's actions. If anything does not come
+  up, what started is brought down again and the tool stays fitted but
+  marked *node not answering*: its actions are refused and routines that use
+  it do not start.
+- **When it is removed** (in IDLE), BARC cancels what is running and stops
+  the entries in reverse order, the adapter before its driver; one that does
+  not end in time is killed.
+- **What was already running** when the tool was fitted (a driver you started
+  by hand) BARC uses, and leaves running: it stops only what it started.
+- **`start` is optional**: without it, BARC starts nothing and only waits for
+  the node.
+- Since `command` runs any program, the mount confirmation lists everything
+  the sheet will start. Fit sheets you trust.
+
+### The contract
+
+Written by the SDK; a node written without it must keep the same:
+
+| | Name | Type |
+|---|---|---|
+| The actions | `<node>/execute` | action `barc_interfaces/action/ToolAction`: the action and its value; progress while it works; success, a message and named values |
+| Its state | `<node>/state` | `barc_interfaces/msg/ExternalToolState`, latched, again at least every 0.5 s: ready, busy, its actions, live values, fault |
+| The stop | `/system_state` | the node stops by itself when `estop_latched`, without waiting for BARC's cancel |
+| Simulation | parameter `simulated` | true in the simulator: the node fakes its hardware |
+
+BARC cancels an action on a stop, an E-stop, its `timeout`, or when the tool
+is removed. A state silent for more than 1 s while fitted raises an alarm and
+marks the tool not ready.
 
 ## In the Tool tab
 
@@ -417,7 +519,9 @@ In short:
 - The library is a drop-down of the sheets, with **Folder…** to open this
   folder: tools are written, copied and deleted here, on their files.
   **Mount** and **Remove** ask first, saying how the TCP and the payload
-  change.
+  change, and only with the arm **IDLE**: someone works at the flange, and
+  with the stop latched some motors are unpowered and the arm can drop under
+  its own weight.
 
 ## What BARC can and cannot drive
 

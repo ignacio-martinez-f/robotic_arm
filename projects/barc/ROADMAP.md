@@ -62,7 +62,31 @@ Independent of the Tool menu and of each other, so they can go in parallel
      - for the same routine to run on the real arm, the cubes must be where
        the world says from the arm's base: a plate with marked places,
        measured once against the arm;
-  4. the protocol for tools with a node of their own (below).
+  4. **tools with a node of their own** (branch `tool-external`): a tool
+     whose logic is its own runs in its own ROS 2 node -- a driver written
+     from scratch, or an adapter to a ROS 2 driver that already exists -- and
+     BARC talks to it through a fixed contract instead of driving pins:
+     - the contract, in `barc_interfaces`: the action `<node>/execute`
+       (`ToolAction`: the action and its value; progress; success, message
+       and named values) and the state `<node>/state` (`ExternalToolState`,
+       latched, at least 2 Hz: ready, busy, its actions, live values, fault);
+     - `barc_tool_sdk`, Python and C++: a base class that does all of BARC's
+       side (the action server, the state, the stop, cancelling, the
+       `simulated` parameter) so the programmer writes only the tool; a
+       generator (`new_tool`, from scratch or `--adapter`) and a checker
+       (`check`); examples: a screwdriver from scratch, and an adapter to
+       ros2_control's `parallel_gripper_controller` on mock hardware;
+     - the sheet: `driver: {type: external, node, start, ready_timeout}`,
+       `actions` with `arg`, a mandatory `timeout` and their `results`, no
+       outputs/inputs/streams; `start` lists what the tool needs running,
+       in order -- each entry a node (`run`), a launch file (`launch`) or any
+       program (`command`), with its args/params and how it tells it is
+       `ready` -- and BARC brings them up when fitting (shown at the mount
+       confirmation) and down in reverse when removing; what was already
+       running it uses and leaves alone;
+     - tool_manager forwards the actions and reads the state; the Tool tab
+       shows the node's values and the progress; a tool is changed only in
+       IDLE (done).
   With it every menu is finished, and that is 1.0.
 
 ## After 1.0: to study
@@ -105,7 +129,7 @@ why not.
   controller managers, namespaced topics for the tool's controllers, and the
   physics of attaching and detaching. Worth it with a tool station.
 
-- **Complex tools with a node of their own.** A tool whose logic is its own
+- ~~**Complex tools with a node of their own.**~~ Moved to 1.0, point 4. A tool whose logic is its own
   (a camera that finds parts, a screwdriver that controls torque, a tool
   changer) runs in its own ROS 2 node, and BARC talks to it through a fixed
   contract instead of driving pins: its actions asked as a ROS 2 action

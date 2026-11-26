@@ -19,6 +19,7 @@ destination and an increment are not the same kind of request.
 | **State** | `SystemState`, `ExecutionState`, `PlaybackState`, `ToolState`, `EventLog` | what is allowed, what is happening |
 | **Health** | `Heartbeat`, `ArmFault`, `Alarm`, `ActiveAlarms` | who is alive, and what the arm says is wrong |
 | **Input** | `ControllerBindings` | what each control on a peripheral does right now |
+| **External tools** | `ToolAction` action + `ExternalToolState` | BARC asking a tool's own node for an action, and the node saying how it is (see `config/tools/README.md`, "External tools") |
 
 A goal is planned, executed and reported on. A jog is throwaway: no plan, no
 result, and losing one is invisible. Folding them together would give both a
@@ -323,6 +324,9 @@ msg/   SystemState    what is allowed and what is happening
                       the session, latched (link_manager)
        LinkPort       what one port offers on this machine
        LinkOption     one entry of a port's list: a world, a device, an arm
+       NamedValue     one named value a tool reports: `torque: 1.21 N·m`
+       ExternalToolState  what an external tool's node says about itself,
+                      on <node>/state, latched, at least every 0.5 s
 
 srv/   SetMode              request an operating mode
        SetReferenceFrame    choose the jog/goal frame
@@ -344,6 +348,7 @@ srv/   SetMode              request an operating mode
 
 action/ MoveToPosition   one destination, and how to travel to it
         ExecuteRoutine     play back a stored routine
+        ToolAction         one action of an external tool, on <node>/execute
 ```
 
 ## Localisation

@@ -32,4 +32,6 @@ string action              # the action that ran: the one asked for, or the
                            # one tool_manager chose when none was named
 bool has_value             # the action took an argument, and this one:
 float64 value              # the value it ran with (given, or its default)
+NamedValue[] values       # what the action returned: an external tool's
+                           # `results`; empty for a tool of pins
 string[] supported         # filled on failure, so the caller can see the options

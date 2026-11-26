@@ -34,6 +34,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TeachState.msg"
   "msg/ArmPosition.msg"
   "msg/WorkZero.msg"
+  "msg/NamedValue.msg"
+  "msg/ExternalToolState.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
@@ -57,6 +59,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
 
   "action/MoveToPosition.action"
   "action/ExecuteRoutine.action"
+  "action/ToolAction.action"
 
   DEPENDENCIES builtin_interfaces geometry_msgs std_msgs
 )

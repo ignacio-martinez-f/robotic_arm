@@ -42,4 +42,5 @@ bool simulated
 bool busy                    # an action is still running
 string last_action
 bool last_action_ok
+NamedValue[] last_values  # what the last action returned (external tools)
 string last_action_message   # why it failed, for the operator, in English

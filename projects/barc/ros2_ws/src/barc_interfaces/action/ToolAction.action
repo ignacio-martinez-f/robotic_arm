@@ -1,0 +1,19 @@
+# One action of an external tool, on <node>/execute.
+#
+# BARC sends it when a routine step, a button or /tool_manager/command asks for
+# one of the sheet's actions. The value was already checked against the sheet's
+# `arg` (its unit and range). BARC cancels the goal on a stop, an E-stop, its
+# own `timeout`, or when the tool is removed; the node must also stop by itself
+# when /system_state says the stop is latched.
+
+string action             # one of the sheet's actions
+bool has_value            # the action takes an argument and this is it:
+float64 value             # in the sheet's `arg` unit (given, or its default)
+float64 timeout           # [s] when BARC will cancel it; 0: no limit
+---
+bool success
+string message            # for the operator, in English; why it failed
+NamedValue[] values       # the sheet's `results` for this action
+---
+float32 progress          # 0..1; negative when it cannot tell
+string status             # what it is doing now: "approaching", "tightening"...
