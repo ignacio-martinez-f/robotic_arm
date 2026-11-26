@@ -338,6 +338,13 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # The branch and `git describe` (barc_version_of, below), the same pair
     # the launcher's banner shows.
     version=$(barc_version_of "$root")
+    # Where the project's repository is, for About: the tree's `origin`, as
+    # an https address (an ssh one, git@host:owner/repo.git, is turned into
+    # https://host/owner/repo). Empty outside a git tree: About then shows
+    # the interface's own default.
+    local repo_url
+    repo_url=$(git -C "$root" remote get-url origin 2>/dev/null \
+        | sed -E 's#^git@([^:]+):#https://\1/#; s#\.git$##')
     GUI_COMMAND=(ros2 run barc_gui barc_gui --ros-args
         -p restart_command:="$dir/restart_app.sh"
         -p language:="${BARC_LANG:-es}"
@@ -345,7 +352,8 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
         -p gazebo_gui_command:="$dir/gazebo_gui.sh"
         -p gamepad_command:="$dir/gamepad.sh"
         -p log_folder:="$(dirname "$LOG_NODES")"
-        -p version:="$version")
+        -p version:="$version"
+        -p repo_url:="$repo_url")
 }
 
 

@@ -76,6 +76,10 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::string>("docs_url", "https://github.com/ignacio-martinez-f/robotic_arm/blob/main");
   node_->declare_parameter<std::string>("log_folder", "");
   node_->declare_parameter<std::string>("version", "");
+  // The project's repository, for About. The launcher passes the tree's
+  // `origin`; this default is for a GUI started by hand.
+  node_->declare_parameter<std::string>(
+    "repo_url", "https://github.com/ignacio-martinez-f/robotic_arm");
   // THE STEPS ON OFFER, and only those. A continuous step lets anyone ask for
   // 0.01 mm and this arm cannot give it: one microstep of J1 -- the one with
   // the lowest reduction and the longest lever -- moves the tip 0.45 mm
@@ -146,6 +150,10 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   docs_url_ = QString::fromStdString(node_->get_parameter("docs_url").as_string());
   log_folder_ = QString::fromStdString(node_->get_parameter("log_folder").as_string());
   version_ = QString::fromStdString(node_->get_parameter("version").as_string());
+  repo_url_ = QString::fromStdString(node_->get_parameter("repo_url").as_string());
+  if (repo_url_.isEmpty()) {
+    repo_url_ = QStringLiteral("https://github.com/ignacio-martinez-f/robotic_arm");
+  }
   steps_mm_ = node_->get_parameter("jog_steps_mm").as_double_array();
   steps_deg_ = node_->get_parameter("jog_steps_deg").as_double_array();
 

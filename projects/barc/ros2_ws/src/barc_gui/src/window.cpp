@@ -1292,9 +1292,14 @@ void Window::showAbout()
   // The version it is, and that it is a beta: what whoever reports a
   // problem has to say first.
   const QString ros = QString::fromLocal8Bit(qgetenv("ROS_DISTRO"));
+  // And where the project lives: a link that opens in the browser.
+  const QString repo = bridge_->repoUrl().toHtmlEscaped();
   about.setText(T("about_text") + QStringLiteral("<br><br>") + T("about_version")
     .arg(bridge_->version().isEmpty() ? T("about_unknown") : bridge_->version().toHtmlEscaped(),
-    ros.isEmpty() ? T("about_unknown") : ros.toHtmlEscaped()));
+    ros.isEmpty() ? T("about_unknown") : ros.toHtmlEscaped()) +
+    QStringLiteral("<br>") + T("about_repo")
+    .arg(QStringLiteral("<a href=\"%1\">%1</a>").arg(repo)));
+  about.setTextInteractionFlags(Qt::TextBrowserInteraction);
   about.addButton(T("button_close"), QMessageBox::AcceptRole);
   about.exec();
 }

@@ -179,6 +179,7 @@ public:
   QString logFolder() const {return log_folder_;}
   /// Branch and commit of the tree the interface runs from.
   QString version() const {return version_;}
+  QString repoUrl() const {return repo_url_;}
   /// The jog steps on offer. They come by parameter because they depend on
   /// the machine -- each joint's reduction and the microstepping -- and not
   /// on this window.
@@ -381,6 +382,7 @@ private:
   QString docs_url_;
   QString log_folder_;
   QString version_;
+  QString repo_url_;
   std::vector<double> steps_mm_;
   std::vector<double> steps_deg_;
   Language initial_language_ {Language::ES};
