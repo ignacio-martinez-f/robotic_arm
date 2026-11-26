@@ -160,6 +160,17 @@ and `setup.py` carry the same number.
   `/gamepad_driver/joy`; `/controller_bindings` names the pad and the
   layout; the GUI's pad map reads those, shows the pad's name and the
   Xbox's key marks, and keeps no copy of the indices.
+- **The pad's arming guards motion only.** Disarmed, the keys that move
+  nothing work (saving and walking points and steps, the jog space, the
+  speed, the work spaces and the zero, pause, stop, clear alarm; the stop as
+  always); the sticks and the keys that move the arm or the tool (go to the
+  point, home, the tool, resume) need arming, and say so when pressed
+  disarmed.
+- **The pad map's leaders** are black, thicker and routed in lanes of
+  horizontal, vertical and 45-degree stretches that never touch (checked by
+  `test_pad_map`): with single diagonal lines X and B were read for each
+  other. On an Xbox the keys carry its own marks (View, Menu, the Xbox key,
+  LB/RB/LT/RT), on the drawing and in the labels.
 
 ### To come, for 1.0
 - The tool in the simulator, and a pick-and-place example; tools with a

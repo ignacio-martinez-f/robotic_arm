@@ -39,6 +39,9 @@
 #define BARC_GUI__PAD_MAP_HPP_
 
 #include <QFrame>
+#include <QPointF>
+#include <QRectF>
+#include <QVector>
 #include <QWidget>
 
 #include "barc_gui/readings.hpp"
@@ -52,6 +55,29 @@ namespace barc_gui
 
 /// The mark on the arming key (PLAY) for a layout: "+", or Menu's on an Xbox.
 QString padArmGlyph(const QString & layout);
+
+/// One leader of the map, in the drawing's units: the control it points at,
+/// and its path from the end of the label to the edge of the control.
+struct PadLeader
+{
+  QString control;
+  QVector<QPointF> path;
+  int side {0};             // -1 the left column, +1 the right
+  double label_y {0.0};     // the row of its label
+};
+/// Every leader, for test_pad_map: they must not touch each other, nor cross
+/// a control that is not theirs.
+QVector<PadLeader> padLeaders();
+
+/// Every control's outline, in the drawing's units, for the same test.
+struct PadControlShape
+{
+  QString control;
+  bool round {false};       // an ellipse in `rect`; otherwise the rectangle
+  QRectF rect;
+  bool labelled {false};    // it has a label, and so a leader
+};
+QVector<PadControlShape> padControls();
 
 /// The pad, drawn and labelled. It only paints: PadMap feeds it.
 class PadCanvas : public QWidget

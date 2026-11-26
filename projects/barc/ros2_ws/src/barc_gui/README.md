@@ -1134,9 +1134,15 @@ control in the middle of the pad does not strike through the ones it passes.
   indices are the canonical ones `gamepad_driver` republishes every pad in,
   so a new pad is a layout in `barc_gamepad_driver/layouts.py` and nothing
   here. The header names the pad (`Pad: Xbox Wireless Controller`), and the
-  small keys carry the marks of the layout `/controller_bindings` names: "-"
-  and "+" on the glap, View and Menu on an Xbox. Share, the small square
-  under the centre, lights up when pressed but does nothing.
+  keys carry the marks of the layout `/controller_bindings` names, on the
+  drawing and in the labels alike: "-", "+", the house and L1/R1/L2/R2 on
+  the glap; View, Menu, the Xbox key and LB/RB/LT/RT on an Xbox. Share, the
+  small square under the centre, lights up when pressed but does nothing.
+- **The leaders are black, 3 px, and routed by hand** (`kRoutes` in
+  `pad_map.cpp`): horizontal, vertical and 45-degree stretches, each in a
+  lane of its own, so a word can be followed to its key. `test_pad_map`
+  checks that no two touch and none passes over another control. That is
+  why HOME is labelled on the left and the right column reads Y, B, A, X.
 
 ## Tool
 

@@ -77,35 +77,127 @@ const Spot kSpots[] = {
   {"L1", "L1", Shape::Bumper, 290, 50, 110, 24, -1, 62, 6},
   {"R2", "R2", Shape::Trigger, 600, 14, 110, 30, +1, 29, 9},
   {"R1", "R1", Shape::Bumper, 600, 50, 110, 24, +1, 62, 7},
-  {"SELECT", "−", Shape::Small, 452, 160, 11, 11, -1, 104, 10},
-  {"PLAY", "+", Shape::Small, 548, 160, 11, 11, +1, 132, 11},
-  {"HOME", "⌂", Shape::Round, 500, 122, 13, 13, +1, 98, 15},
+  {"SELECT", "−", Shape::Small, 452, 160, 11, 11, -1, 130, 10},
+  {"PLAY", "+", Shape::Small, 548, 160, 11, 11, +1, 98, 11},
+  {"HOME", "⌂", Shape::Round, 500, 122, 13, 13, -1, 96, 15},
   {"CAPTURE", "", Shape::Square, 500, 196, 9, 9, 0, 0, 12},
-  {"STICK_L", "L", Shape::Stick, 345, 160, 36, 36, -1, 160, 13},
+  {"STICK_L", "L", Shape::Stick, 345, 160, 36, 36, -1, 164, 13},
   {"STICK_R", "R", Shape::Stick, 590, 252, 36, 36, +1, 332, 14},
   {"PAD_UP", "↑", Shape::Arrow, 410, 228, 11, 11, -1, 216, -1},
-  {"PAD_LEFT", "←", Shape::Arrow, 387, 251, 11, 11, -1, 250, -1},
-  {"PAD_RIGHT", "→", Shape::Arrow, 433, 251, 11, 11, -1, 284, -1},
-  {"PAD_DOWN", "↓", Shape::Arrow, 410, 274, 11, 11, -1, 318, -1},
-  {"Y", "Y", Shape::Round, 655, 126, 15, 15, +1, 166, 4},
-  {"B", "B", Shape::Round, 689, 160, 15, 15, +1, 200, 1},
+  {"PAD_LEFT", "←", Shape::Arrow, 387, 251, 11, 11, -1, 251, -1},
+  {"PAD_RIGHT", "→", Shape::Arrow, 433, 251, 11, 11, -1, 318, -1},
+  {"PAD_DOWN", "↓", Shape::Arrow, 410, 274, 11, 11, -1, 285, -1},
+  {"Y", "Y", Shape::Round, 655, 126, 15, 15, +1, 132, 4},
+  {"B", "B", Shape::Round, 689, 160, 15, 15, +1, 166, 1},
   {"X", "X", Shape::Round, 621, 160, 15, 15, +1, 234, 3},
-  {"A", "A", Shape::Round, 655, 194, 15, 15, +1, 268, 0},
+  {"A", "A", Shape::Round, 655, 194, 15, 15, +1, 200, 0},
 };
 
-/// What is written on a control. The spots are drawn the same for every pad;
-/// only the small keys change their mark: on an Xbox pad they are View and
-/// Menu, not "-" and "+".
+// THE LEADERS, ROUTED BY HAND. Each runs from the end of its label to the
+// edge of its control in horizontal, vertical and 45-degree stretches, in a
+// lane of its own: no two touch and none crosses a control that is not its
+// own (test_pad_map checks both), so a line can be followed by eye from a
+// word to its key. The rows of the labels (Spot::label_y) are the lanes'
+// starts, which is why HOME is labelled on the left and the right column
+// reads Y, B, A, X from the top: the order in which their lanes do not cross.
+constexpr double kR = 0.70710678;        // cos 45
+struct Route
+{
+  const char * control;
+  int n;
+  QPointF points[5];
+};
+const Route kRoutes[] = {
+  {"L2", 2, {{251, 29}, {290, 29}}},
+  {"L1", 2, {{251, 62}, {290, 62}}},
+  {"HOME", 3, {{251, 96}, {474, 96}, {500 - 13 * kR, 122 - 13 * kR}}},
+  {"SELECT", 5, {{251, 130}, {275, 130}, {295, 110}, {402, 110},
+    {452 - 11 * kR, 160 - 11 * kR}}},
+  {"STICK_L", 2, {{251, 164}, {309.22, 164}}},
+  {"PAD_UP", 3, {{251, 216}, {387, 216}, {399, 228}}},
+  {"PAD_LEFT", 2, {{251, 251}, {376, 251}}},
+  {"PAD_DOWN", 3, {{251, 285}, {388, 285}, {399, 274}}},
+  {"PAD_RIGHT", 3, {{251, 318}, {433, 318}, {433, 262}}},
+  {"R2", 2, {{749, 29}, {710, 29}}},
+  {"R1", 2, {{749, 62}, {710, 62}}},
+  {"PLAY", 3, {{749, 98}, {548, 98}, {548, 149}}},
+  {"Y", 2, {{749, 132}, {668.75, 132}}},
+  {"B", 2, {{749, 166}, {702.75, 166}}},
+  {"A", 2, {{749, 200}, {668.75, 200}}},
+  {"X", 4, {{749, 234}, {650, 234}, {631, 215}, {631, 171.18}}},
+  {"STICK_R", 3, {{749, 332}, {670, 332}, {590 + 36 * kR, 252 + 36 * kR}}},
+};
+
+QPainterPath leaderPath(const QString & control)
+{
+  QPainterPath path;
+  for (const auto & r : kRoutes) {
+    if (control == QLatin1String(r.control)) {
+      path.moveTo(r.points[0]);
+      for (int i = 1; i < r.n; ++i) {
+        path.lineTo(r.points[i]);
+      }
+    }
+  }
+  return path;
+}
+
+/// What is written on a control, on the drawing and in its label. The spots
+/// are drawn the same for every pad; the marks follow the pad, so the map
+/// reads like the pad in the hand: on an Xbox pad the small keys are View and
+/// Menu, the centre one the Xbox key, and the shoulders LB, RB, LT, RT.
 QString glyphFor(const Spot & spot, const QString & layout)
 {
   if (layout.startsWith(QLatin1String("xbox"))) {
-    if (qstrcmp(spot.control, "SELECT") == 0) {return QStringLiteral("⧉");}
-    if (qstrcmp(spot.control, "PLAY") == 0) {return QStringLiteral("≡");}
+    static const struct {const char * control; const char * mark;} kXbox[] = {
+      {"SELECT", "⧉"}, {"PLAY", "≡"}, {"HOME", "⊗"},
+      {"L1", "LB"}, {"R1", "RB"}, {"L2", "LT"}, {"R2", "RT"},
+    };
+    for (const auto & m : kXbox) {
+      if (qstrcmp(spot.control, m.control) == 0) {return QString::fromUtf8(m.mark);}
+    }
   }
   return QString::fromUtf8(spot.name);
 }
 
 }  // namespace
+
+QVector<PadLeader> padLeaders()
+{
+  QVector<PadLeader> out;
+  for (const auto & r : kRoutes) {
+    PadLeader l;
+    l.control = QString::fromLatin1(r.control);
+    for (int i = 0; i < r.n; ++i) {
+      l.path.push_back(r.points[i]);
+    }
+    for (const auto & spot : kSpots) {
+      if (qstrcmp(spot.control, r.control) == 0) {
+        l.side = spot.side;
+        l.label_y = spot.label_y;
+      }
+    }
+    out.push_back(l);
+  }
+  return out;
+}
+
+QVector<PadControlShape> padControls()
+{
+  QVector<PadControlShape> out;
+  for (const auto & spot : kSpots) {
+    PadControlShape c;
+    c.control = QString::fromLatin1(spot.control);
+    c.round = spot.shape != Shape::Trigger && spot.shape != Shape::Bumper &&
+      spot.shape != Shape::Arrow && spot.shape != Shape::Square;
+    c.rect = (spot.shape == Shape::Trigger || spot.shape == Shape::Bumper) ?
+      QRectF(spot.x, spot.y, spot.w, spot.h) :
+      QRectF(spot.x - spot.w, spot.y - spot.h, 2 * spot.w, 2 * spot.h);
+    c.labelled = spot.side != 0;
+    out.push_back(c);
+  }
+  return out;
+}
 
 QString padArmGlyph(const QString & layout)
 {
@@ -250,7 +342,9 @@ void PadCanvas::paintEvent(QPaintEvent *)
   // fills and the words stay grey, so it still does not look connected.
   // With a pad, grey is for the control that does nothing in this profile.
   const QColor name_off = live_ ? kGrey : text;
-  const QColor leader = live_ ? kBodyLine : text;
+  // The leaders black, always: they are what the eye follows from a word to
+  // its key, and grey ones were lost against the body's outline.
+  const QColor leader = text;
 
   // ---- the body: a rounded slab with two grips.
   // One outline: united, not three shapes drawn over each other.
@@ -281,20 +375,16 @@ void PadCanvas::paintEvent(QPaintEvent *)
   p.drawRoundedRect(QRectF(399, 217, 22, 68), 4, 4);
   p.drawRoundedRect(QRectF(376, 240, 68, 22), 4, 4);
 
-  // THE LEADERS FIRST, under the controls: a line from a label to a control
-  // in the middle of the pad has to pass others on its way, and drawn on
-  // top it would strike them through.
+  // THE LEADERS FIRST, under the controls, along their lanes (kRoutes):
+  // black and thick enough to follow, and drawn first so a control is never struck
+  // through even where a lane passes close to it.
+  p.setBrush(Qt::NoBrush);
   for (const auto & spot : kSpots) {
     if (spot.side == 0 || textFor(QString::fromLatin1(spot.control)).isEmpty()) {
       continue;
     }
-    const double lx = spot.side < 0 ? kLeftColumn : kRightColumn;
-    p.setPen(QPen(leader, 1.0));
-    p.drawLine(QPointF(lx + spot.side * -5.0, spot.label_y), QPointF(spot.x +
-      ((spot.shape == Shape::Trigger || spot.shape == Shape::Bumper) ?
-      (spot.side < 0 ? 0.0 : spot.w) : 0.0),
-      spot.y + ((spot.shape == Shape::Trigger || spot.shape == Shape::Bumper) ?
-      spot.h / 2.0 : 0.0)));
+    p.setPen(QPen(leader, 3.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawPath(leaderPath(QString::fromLatin1(spot.control)));
   }
 
   const float pad_x = axis(kAxisPadX);
@@ -344,7 +434,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
             p.drawRoundedRect(QRectF(r.x(), r.y(), r.width() * amount, r.height()), 8, 8);
           }
           p.setPen(amount > 0.5 ? Qt::white : (active ? text : name_off));
-          p.drawText(r, Qt::AlignCenter, QString::fromLatin1(spot.name));
+          p.drawText(r, Qt::AlignCenter, glyphFor(spot, pad_.layout));
           break;
         }
       case Shape::Stick: {
@@ -399,7 +489,7 @@ void PadCanvas::paintEvent(QPaintEvent *)
     // ---- the label, in its column, with a leader to the control.
     const double lx = spot.side < 0 ? kLeftColumn : kRightColumn;
 
-    QString name = QString::fromUtf8(spot.name);
+    QString name = glyphFor(spot, pad_.layout);
     if (spot.shape == Shape::Stick) {
       name = control == QLatin1String("STICK_L") ? QStringLiteral("L") : QStringLiteral("R");
     }

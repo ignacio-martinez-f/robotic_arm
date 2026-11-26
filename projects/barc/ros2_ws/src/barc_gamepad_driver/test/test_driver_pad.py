@@ -117,3 +117,37 @@ def test_a_quiet_disarmed_pad_says_nothing(driver):
     driver._joy_at = time.monotonic() - 2.0
     driver._tick()
     assert not any("went quiet" in t for t in driver.logged)
+
+
+def _press(node, raw_button):
+    """One press and release of a raw Xbox button."""
+    buttons = [0] * 16
+    buttons[raw_button] = 1
+    node._on_joy(_joy(buttons=buttons))
+    node._on_joy(_joy())
+
+
+def test_disarmed_moves_nothing_but_does_the_rest(driver):
+    driver._on_joy(_joy())
+    assert not driver._armed
+    # The Xbox key is home: motion, so it waits for arming, and says why.
+    _press(driver, 12)
+    assert driver.asked == []
+    assert any("moves the arm: arm the pad first" in t for t in driver.logged)
+    # B switches the jog space: nothing moves, so it works disarmed.
+    space = driver._space
+    _press(driver, 1)
+    assert driver._space != space
+    # The d-pad's up is the speed.
+    speed = driver._speed
+    driver._on_joy(_joy(axes=[0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0]))
+    driver._on_joy(_joy())
+    assert driver._speed == speed + 1
+    # View is the emergency stop, armed or not.
+    _press(driver, 10)
+    assert driver.asked == ["estop"]
+    # And arming lets home through.
+    driver._toggle_arm()
+    time.sleep(0.3)                      # past the debounce of the first press
+    _press(driver, 12)
+    assert driver.asked == ["estop", "home"]

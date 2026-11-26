@@ -143,8 +143,26 @@ over a held enabling device for two reasons: there is no comfortable way to hold
 a button on a game pad while moving both sticks, and **a held device can be
 defeated with tape** while one that expires cannot.
 
-**Arming does not change what the arm is doing.** It only lets the pad ask.
-Arming while a routine runs adopts the AUTO profile and leaves the routine alone.
+**Arming does not change what the arm is doing.** It only lets the pad ask
+for motion. Arming while a routine runs adopts the AUTO profile and leaves the
+routine alone.
+
+**Arming guards motion, and only motion.** The sticks and the keys that move
+the arm or the tool need it; what moves nothing works disarmed too
+(`ALLOWED_DISARMED`, an allow list, so an action added to a profile later
+needs arming until it is put there on purpose):
+
+| works disarmed | needs arming |
+|----------------|--------------|
+| `estop` | the sticks, triggers and bumpers (jog) |
+| `point_save`, `point_prev`, `point_next` | `point_go`, `teach_goto` |
+| `teach_save`, `teach_cursor_prev`, `teach_cursor_next` | `home` |
+| `work_space_prev`, `work_space_next`, `set_zero` | `tool`, `teach_tool` |
+| `space_next`, `speed_up`, `speed_down` | `play` (resumes a routine) |
+| `pause`, `stop`, `clear_alarm` | anything not in the left column |
+
+A key that needs arming, pressed disarmed, says so instead of doing nothing in
+silence: `'Home' moves the arm: arm the pad first (PLAY)`.
 
 **The emergency stop works armed or not.** One that needs arming first is not an
 emergency stop.

@@ -42,11 +42,13 @@ THE PENDANT FOLLOWS, IT DOES NOT DECIDE
   thumb. AUTO and the fault states are real contexts and do get their own.
 
 ARMED OR INERT
-  It does nothing until armed, and disarms itself after a period of quiet. A pad
-  left on a bench cannot move the arm because something fell on it, and unlike a
-  held enabling device this cannot be defeated with tape. Arming does NOT change
-  what the arm is doing -- it only lets the pad ask. The emergency stop works
-  armed or not: one that needs arming first is not an emergency stop.
+  It moves nothing until armed, and disarms itself after a period of quiet. A
+  pad left on a bench cannot move the arm because something fell on it, and
+  unlike a held enabling device this cannot be defeated with tape. Arming does
+  NOT change what the arm is doing -- it only lets the pad ask for motion: the
+  sticks, and the keys that move the arm or the tool. What moves nothing
+  (ALLOWED_DISARMED) works disarmed too, and the emergency stop above all: one
+  that needs arming first is not an emergency stop.
 
 ANY PAD, READ IN ONE ORDER
   Which index each pad gives each control is in layouts.py, one table per
@@ -56,7 +58,7 @@ ANY PAD, READ IN ONE ORDER
   the profiles name controls, never indices, and hold for every pad.
 
 THE DEVICE TABLES, ONCE EACH
-  The AXIS_* indices, BUTTONS, SPACES, SPEEDS, PROFILE_FOR_MODE, ALWAYS_ALLOWED
+  The AXIS_* indices, BUTTONS, SPACES, SPEEDS, PROFILE_FOR_MODE, ALLOWED_DISARMED
   and DEFAULT_PROFILES below are the whole description of the pendant, each
   written once. Python keeps the LAST assignment to a module-level name, so a
   second copy further down would win in silence. A different pad gets a
@@ -147,8 +149,22 @@ PROFILE_FOR_MODE = {
     SystemState.MODE_ALARM: "alarm",
 }
 
-# An emergency stop is not subject to arming, to arbitration, or to the profile.
-ALWAYS_ALLOWED = {"estop"}
+# What works with the pad DISARMED: everything that moves neither the arm nor
+# the tool. Arming exists so that a pad knocked or picked up cannot move
+# anything; saving a point, walking the points or the steps, switching the
+# jog space or the speed, setting a zero, pausing or stopping a routine and
+# clearing an alarm move nothing, and making them wait for arming only costs
+# the operator a press. An ALLOW list, not a block list: an action added to a
+# profile later needs arming until it is put here on purpose. The emergency
+# stop is here too, and is not subject to arbitration or to the profile.
+ALLOWED_DISARMED = {
+    "estop",
+    "point_save", "point_prev", "point_next",
+    "teach_save", "teach_cursor_prev", "teach_cursor_next",
+    "work_space_prev", "work_space_next", "set_zero",
+    "space_next", "speed_up", "speed_down",
+    "pause", "stop", "clear_alarm",
+}
 
 # WHAT THE PAD ASKS OF THE INTERFACE, not of the system. The points of the
 # Goals box live in the interface -- they are its session's -- so saving one,
@@ -573,9 +589,14 @@ class GamepadDriver(Node):
             return
         action = binding.get("action", "")
 
-        # The stop works whether or not the pad is armed. Everything else needs
-        # arming, which is the point of arming.
-        if not self._armed and action not in ALWAYS_ALLOWED:
+        # Arming guards MOTION: what moves the arm or the tool needs it, and
+        # said so when it is pressed disarmed, since a key that does nothing
+        # without a word cannot be told from a dead pad. What does not move
+        # anything works either way (ALLOWED_DISARMED), the stop above all.
+        if not self._armed and action not in ALLOWED_DISARMED:
+            self._log(EventLog.LEVEL_WARN,
+                      f"'{binding.get('label', action)}' moves the arm: arm the pad "
+                      f"first ({self._arm_button})")
             return
 
         self._last_input = now

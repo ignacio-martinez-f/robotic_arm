@@ -91,6 +91,8 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_texts test/test_texts.cpp)
   target_link_libraries(test_texts barc_gui_lib)
+  ament_add_gtest(test_pad_map test/test_pad_map.cpp)
+  target_link_libraries(test_pad_map barc_gui_lib)
 
   # This test READS THE SOURCES, so it needs to know where they are. It gets
   # the directory instead of a copy of the files: a copy goes stale, and a test

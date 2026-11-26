@@ -724,6 +724,8 @@ ENTRIES = [
        "no se encontro un mando en {}; se lee con la tabla {}"),
     _e("unknown pad_layout '{}'; using {} (known: {})",
        "pad_layout desconocido '{}'; se usa {} (conocidas: {})"),
+    _e("'{}' moves the arm: arm the pad first ({})",
+       "'{}' mueve el brazo: arma primero el mando ({})"),
     _e("the pad went quiet: jog stopped and pad disarmed",
        "el mando dejo de responder: jog detenido y mando desarmado"),
     _e("starter profiles written to {}", "perfiles de partida escritos en {}"),
