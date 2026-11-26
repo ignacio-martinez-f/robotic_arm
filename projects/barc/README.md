@@ -81,6 +81,8 @@ These seven are the ones that travel to the real arm.
 |---------|-----------|
 | `barc_interfaces` | Every message, service and action the application nodes speak. Definitions only: no nodes, no logic. |
 | `barc_utils` | The little every node must do *identically*: the heartbeat, the event log line, the latched QoS, the paths of the repo and of the out-of-git tree described below, the rotation convention. |
+| `barc_tool_sdk` | BARC's side of an external tool's node, in Python and C++: a tool's programmer subclasses `BarcTool` and writes only the tool. Its guide, [`NEW_TOOL_NODE.md`](ros2_ws/src/barc_tool_sdk/NEW_TOOL_NODE.md). |
+| `barc_tool_examples` | External tools written with it, to copy from, held to the contract by their tests. Nothing in them runs unless a tool's sheet starts it. |
 
 ### The operator side
 

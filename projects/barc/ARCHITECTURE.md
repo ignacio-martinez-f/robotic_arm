@@ -196,7 +196,7 @@ there, is in the BARC README under *Commanding it with no screen*;
 | `barc_translator` | `barc_translator` | Translates other nodes' strings for whoever displays them. | with a GUI |
 | `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_view` for the 3D view. | on request |
 
-Ten rows above; seventeen packages in `ros2_ws/src`. Six of the other seven
+Ten rows above; nineteen packages in `ros2_ws/src`. Six of the other nine
 build nothing that runs on its own, which is why they are not in the table —
 and why counting packages and expecting processes is the first way to get
 lost here. Three of them are shared code and vocabulary — `barc`, which holds
@@ -209,7 +209,10 @@ every change of the application. Three are resources with no Python or C++
 at all: `barc_description` (the model), `barc_gazebo` (`urdf/`, `worlds/`,
 `config/`, `launch/`) and `barc_moveit_config` (the planning model). The last
 two are what the SIM port's stack is made of. The seventh, `arm_control`, is
-a node, but of the real arm's stack rather than of the layer.
+a node, but of the real arm's stack rather than of the layer. The last two
+are for tools with a node of their own: `barc_tool_sdk`, BARC's side of such
+a node written once (Python and C++), and `barc_tool_examples`, tools written
+with it; their nodes run only when a fitted tool's sheet starts them.
 
 The ports' stacks are not in the table either, because the launcher starts
 none of them: Gazebo, `robot_state_publisher`, the `/clock` bridge and

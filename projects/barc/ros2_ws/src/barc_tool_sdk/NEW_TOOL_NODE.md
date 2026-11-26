@@ -1,0 +1,250 @@
+# Escribir el nodo de una herramienta externa
+
+Guía para quien programa una herramienta con lógica propia para BARC: un
+atornillador que controla el torque, una cámara que busca piezas, una pinza
+comercial con su propio driver. El diseño completo, del lado de la ficha, está
+en [`config/tools/README.md`](../../../config/tools/README.md), sección
+"External tools".
+
+La idea: **BARC no sabe nada de tu hardware y tu hardware no sabe nada de
+BARC.** Entre los dos hay un contrato fijo, y `barc_tool_sdk` lo escribe por
+ti. Tú escribes la herramienta.
+
+## 1. Primero: ¿driver propio o adaptador?
+
+| Camino | Cuándo | Qué escribes |
+|---|---|---|
+| **Adaptador** | la herramienta ya tiene un driver de ROS 2 (del fabricante o de la comunidad: Robotiq, OnRobot, Schunk, pinzas con `parallel_gripper_controller`, cámaras RealSense u Orbbec...) | un nodo corto que traduce cada acción de BARC a una acción, topic o servicio del driver, y su respuesta a un resultado |
+| **Driver desde cero** | no existe nada | un nodo que habla con el hardware: puerto serial, USB, la biblioteca del fabricante |
+
+**Busca primero un driver.** Un adaptador es corto, el driver ya está probado
+por otros, y sigue sirviendo fuera de BARC. Las dos formas usan la misma
+plantilla y, para BARC, son lo mismo.
+
+Ejemplos funcionando, en `barc_tool_examples`:
+
+| Ejemplo | Camino | Python | C++ |
+|---|---|---|---|
+| atornillador con torque (hardware simulado) | desde cero | `scripts/screwdriver.py` | `src/screwdriver.cpp` |
+| pinza sobre `parallel_gripper_controller` | adaptador | *(próximamente)* | *(próximamente)* |
+
+## 2. La plantilla
+
+Las líneas marcadas `BARC` son el vínculo con BARC: son iguales en todas las
+herramientas. Todo lo demás es tuyo.
+
+### Python
+
+```python
+#!/usr/bin/env python3
+from barc_tool_sdk import BarcTool, ToolError, run      # BARC
+
+# Tus importaciones: lo que tu herramienta necesite
+import serial
+
+
+class MyTool(BarcTool):
+
+    def __init__(self):
+        super().__init__("my_tool")                  # BARC: el driver.node de la ficha
+        # Tuyo: conectar con el hardware
+        self.port = serial.Serial("/dev/ttyUSB0", 115200)
+        self.set_ready(True)                         # BARC: ya puede recibir acciones
+
+    @BarcTool.action("grip")                         # BARC: un método por acción de la ficha
+    def grip(self, goal):
+        ...                                          # tuyo
+        if goal.stopped:                             # paro, E-stop, timeout o cancelación
+            raise ToolError("stopped")               # el texto llega al operador
+        goal.feedback(0.5, "closing")                # progreso 0..1
+        return {"force": (12.5, "N"), "gripped": True}   # los `results` de la ficha
+
+    def on_estop(self):                              # BARC: obligatorio
+        self.port.write(b"STOP\n")                   # tuyo: dejarla segura, YA
+
+
+def main():
+    run(MyTool)                                      # BARC
+```
+
+### C++
+
+```cpp
+#include <barc_tool_sdk/barc_tool.hpp>               // BARC
+
+class MyTool : public barc_tool_sdk::BarcTool
+{
+public:
+  MyTool() : BarcTool("my_tool")                      // BARC: el driver.node de la ficha
+  {
+    // Tuyo: conectar con el hardware
+    register_action("grip", [this](Goal & g) {return grip(g);});   // BARC
+    set_ready(true);                                  // BARC
+  }
+  void on_estop() override { /* tuyo: dejarla segura, YA */ }      // BARC: obligatorio
+
+private:
+  using Goal = barc_tool_sdk::Goal;
+  using Result = barc_tool_sdk::Result;
+
+  Result grip(Goal & goal)
+  {
+    if (goal.stopped()) {return Result::fail("stopped");}
+    goal.feedback(0.5, "closing");
+    return Result::ok({{"force", 12.5, "N"}, {"gripped", true}});
+  }
+};
+
+int main(int argc, char ** argv) {return barc_tool_sdk::run<MyTool>(argc, argv);}   // BARC
+```
+
+## 3. Lo que te da el SDK
+
+Los mismos nombres en los dos lenguajes:
+
+| Python | C++ | Qué es |
+|---|---|---|
+| `@BarcTool.action("name")` | `register_action("name", handler)` | registra el método de una acción de la ficha |
+| `goal.action`, `goal.value`, `goal.has_value` | `goal.action`, `goal.value`, `goal.has_value` | qué se pidió; `value` ya viene revisado contra el `arg` de la ficha (unidad y rango). En Python, `value` es `None` si no se dio |
+| `goal.timeout` | `goal.timeout` | [s] cuándo BARC la va a cancelar; 0 = sin límite |
+| `goal.stopped` | `goal.stopped()` | si la acción debe terminar ya: cancelación, paro, timeout o cierre |
+| `goal.wait(s)` | `goal.wait(s)` | duerme, pero despierta apenas se detiene: `False` si se detuvo. Úsalo en vez de `sleep` |
+| `goal.feedback(p, status)` | `goal.feedback(p, status)` | progreso 0..1 (negativo: no se sabe) y qué está haciendo |
+| devolver un `dict` | `Result::ok({...})` | terminó bien, con sus valores con nombre |
+| `raise ToolError("...")` | `Result::fail("...")` | no pudo; el texto, en inglés, es para el operador |
+| `set_ready(bool)` | `set_ready(bool)` | si puede recibir acciones (hardware encontrado, en cero...) |
+| `set_status("...")` | `set_status("...")` | una línea corta para el operador |
+| `set_value(name, v, unit)` | `set_value(name, v, unit)` | una lectura en vivo para la pestaña Herramienta: número, bool o texto |
+| `set_fault("...")` / `set_fault("")` | igual | por qué no puede funcionar; mientras haya falla, se rechazan las acciones |
+| `self.simulated` | `simulated()` | `true` en el simulador: tu nodo simula su hardware |
+| `self.tool_name` | `tool_name()` | la ficha que implementa |
+| `self.estop` | `estop()` | si el paro está enclavado ahora |
+| `on_estop()` | `on_estop()` | **obligatorio**: se llama cada vez que se enclava el paro |
+| `on_shutdown()` | `on_shutdown()` | opcional: el nodo se cierra (BARC bajó la herramienta, o Ctrl+C) |
+
+Los valores con nombre de un resultado pueden ser:
+- **en Python:** un número o un bool (`1` / `0`), un par `(número, "unidad")`, o un texto;
+- **en C++:** `{"name", 1.2, "N·m"}`, `{"name", true}` o `{"name", "text"}`.
+
+## 4. Lo que hace el SDK por ti
+
+| | Nombre | Lo hace |
+|---|---|---|
+| Recibir acciones | acción `~/execute` (`barc_interfaces/action/ToolAction`) | cada acción en su propio hilo, así tus métodos pueden bloquear. Rechaza con el motivo una acción desconocida, una mientras otra corre, con el paro enclavado, con una falla o antes de `set_ready` |
+| Informar el estado | `~/state` (`barc_interfaces/msg/ExternalToolState`, latched) | al cambiar algo y cada 0,5 s: BARC toma más de 1 s de silencio como nodo caído |
+| El paro | se suscribe a `/system_state` | al enclavarse: `goal.stopped` pasa a verdadero y llama a `on_estop()`, sin esperar a que BARC cancele |
+| La simulación | parámetro `simulated` | `self.simulated` / `simulated()` |
+| La ficha | parámetro `tool` | `self.tool_name` / `tool_name()` |
+
+`~` es el nombre del nodo: con `super().__init__("my_tool")`, BARC le habla a
+`/my_tool/execute` y lee `/my_tool/state`. Es el `node` del bloque `driver` de
+la ficha.
+
+## 5. Lo que es libre
+
+Todo lo demás:
+- tus importaciones y bibliotecas;
+- cómo hablas con el hardware;
+- tus propios topics, servicios, parámetros, timers e hilos;
+- otros nodos tuyos;
+- un launcher que levante varias piezas.
+
+El SDK no se mete en nada de eso.
+
+**Las únicas reglas:**
+1. El nodo **nunca mueve el brazo**. Lo mueve la rutina, a través de BARC.
+2. `on_estop()` deja la herramienta segura **de inmediato**: corta motores,
+   suelta presión, apaga la herramienta. No espera, ni pregunta.
+3. Una acción larga mira `goal.stopped` (o usa `goal.wait()`) en cada vuelta,
+   y termina con un error si se detuvo.
+4. Una acción es un gesto: hace una cosa y termina. Las decisiones (reintentar
+   o elegir otro camino) van en la rutina, que lee el resultado.
+
+## 6. Simulación
+
+BARC lanza tu nodo con `simulated:=true` en el simulador. Tu nodo decide qué
+significa eso:
+- simular el hardware, como el atornillador de ejemplo;
+- o hablar con su modelo en Gazebo, si lo tiene;
+- o decir con `set_fault(...)` que no sabe simularse.
+
+Sin el hardware ni la simulación, lo correcto es avisar con `set_fault` (el
+ejemplo lo hace) y no fingir que está listo.
+
+## 7. Tu paquete
+
+**Python** (`ament_python`). En `package.xml`:
+
+```xml
+<exec_depend>rclpy</exec_depend>
+<exec_depend>barc_tool_sdk</exec_depend>
+```
+
+y el nodo como `console_scripts` en `setup.py`, como cualquier nodo de ROS 2.
+
+**C++** (`ament_cmake`). En `package.xml`:
+
+```xml
+<depend>barc_tool_sdk</depend>
+```
+
+y en `CMakeLists.txt`:
+
+```cmake
+find_package(barc_tool_sdk REQUIRED)
+add_executable(my_tool src/my_tool.cpp)
+target_link_libraries(my_tool barc_tool_sdk::barc_tool_sdk)
+install(TARGETS my_tool DESTINATION lib/${PROJECT_NAME})
+```
+
+El paquete va en el espacio de trabajo de BARC (`ros2_ws/src/`) o en otro
+espacio de trabajo cargado encima del de BARC.
+
+## 8. Cómo lo lanza BARC
+
+En la ficha, `driver.start` es la lista de lo que tu herramienta necesita
+corriendo. Cada entrada puede ser:
+
+| Entrada | Para |
+|---|---|
+| `run: {package, executable}` | tu nodo, o cualquier nodo de ROS 2 |
+| `launch: {package, file}` | un launcher, que puede levantar varias piezas (el driver del fabricante con sus controladores) |
+| `command: [...]` | cualquier programa que no sea de ROS 2: un script, un puente serial, un servidor |
+
+Cada entrada puede llevar:
+- `args`, `params` o `env`;
+- `ready`: cómo sabe BARC que esa pieza está arriba. Puede ser que aparezca un `node`, una `action`, un `topic` o un `service`, o `alive: <s>`.
+
+**El orden de BARC:**
+- **Al montar:** las lanza en orden, cada una cuando la anterior está lista, y espera que tu estado diga `ready`.
+- **Al desmontar** (siempre en IDLE): cancela lo que corre y las detiene en orden inverso, primero con SIGINT, como un Ctrl+C. Por eso `run()` cierra limpio y llama a `on_shutdown()`.
+- **Si algo ya corría antes de montar**, BARC lo usa y no lo detiene.
+- **Sin `start`**, BARC no lanza nada: tú levantas el nodo y BARC lo espera.
+
+*(Que BARC lance las entradas de `start`: próximamente.)*
+
+## 9. Probarlo
+
+Sin BARC, como cualquier nodo:
+
+```bash
+ros2 run barc_tool_examples screwdriver_py --ros-args -p simulated:=true
+ros2 topic echo /screwdriver/state
+ros2 action send_goal --feedback /screwdriver/execute barc_interfaces/action/ToolAction \
+  "{action: screw, has_value: true, value: 1.2}"
+```
+
+Los tests de `barc_tool_examples/test/test_contract.py` hacen de BARC con los
+dos ejemplos:
+- leen el estado;
+- piden acciones y comprueban el rechazo de una desconocida;
+- verifican que corra una acción a la vez;
+- cancelan;
+- prueban el paro sin que BARC cancele;
+- prueban el nodo sin hardware.
+
+Copia ese archivo para probar tu herramienta.
+
+*(Próximamente: `ros2 run barc_tool_sdk new_tool <nombre> --lang python|cpp
+[--adapter]` crea el paquete y la ficha; `ros2 run barc_tool_sdk check
+<ficha>` prueba tu nodo contra el contrato y contra su ficha.)*

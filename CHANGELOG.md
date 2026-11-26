@@ -19,6 +19,22 @@ and `setup.py` carry the same number.
 
 ## [Unreleased] — the Tool menu, second part: tools with a node of their own
 
+### Added
+- **`barc_tool_sdk`: the template of an external tool's node, in Python and
+  C++.** A base class `BarcTool` does BARC's side -- the action
+  `~/execute` (each goal in a thread of its own, refusals with their reason),
+  the latched state `~/state` every 0.5 s, the stop from `/system_state`
+  (`goal.stopped`, a mandatory `on_estop()`), the `simulated` and `tool`
+  parameters -- so the programmer writes only the tool. The same names in both
+  languages. Guide: `NEW_TOOL_NODE.md` (adapter or driver from scratch, the
+  template, the API, the rules, the package).
+- **`barc_tool_examples`**: a screwdriver that stops at a torque, written
+  from scratch in Python and in C++ on simulated hardware. `test_contract.py`
+  plays BARC against both: state, results and progress, an unknown action,
+  one at a time, cancelling, the stop without BARC cancelling, no hardware.
+- **The contract** in `barc_interfaces`: `ToolAction`, `ExternalToolState`,
+  `NamedValue`; `values` in `ToolCommand` and `ToolState`.
+
 ### Changed
 - **The tool is changed only with the arm IDLE.** Fitting, removing or
   swapping a tool is refused in every other mode, the stop included: someone

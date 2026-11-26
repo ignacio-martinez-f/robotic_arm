@@ -420,8 +420,9 @@ the model, the Tool tab, `tool:` and tool steps in the routines,
 - **A driver from scratch.** When nothing exists, the node talks to the
   hardware itself: a serial port, USB, a library of the maker.
 
-Both are written from the same template (`barc_tool_sdk`, Python or C++)
-*(to come)*: its base class does BARC's side -- the action server, the state,
+Both are written from the same template (`barc_tool_sdk`, Python or C++;
+its guide, `ros2_ws/src/barc_tool_sdk/NEW_TOOL_NODE.md`, and working examples
+in `barc_tool_examples`): its base class does BARC's side -- the action server, the state,
 the stop, cancelling, the `simulated` parameter -- and the programmer writes
 only the tool. Inside the node everything is free: how it reaches the
 hardware, its own topics, services, parameters and threads. The one rule: it
@@ -486,7 +487,8 @@ actions:
 
 ### The contract
 
-Written by the SDK; a node written without it must keep the same:
+Written by the SDK; a node written without it must keep the same
+(`barc_tool_examples/test/test_contract.py` checks it):
 
 | | Name | Type |
 |---|---|---|

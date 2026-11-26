@@ -1,0 +1,246 @@
+"""The examples, held to the contract as BARC sees it, in both languages.
+
+Each test starts the example's executable as BARC would start a tool (a
+process of its own, `simulated` set) and plays BARC: it reads <node>/state,
+sends goals to <node>/execute, cancels them, and latches the stop on
+/system_state. The same tests on the Python and the C++ screwdriver are the
+proof that both SDKs keep the same contract.
+
+In a domain of its own, so that it never meets a live BARC.
+"""
+
+import os
+import subprocess
+import threading
+import time
+
+import pytest
+import rclpy
+from action_msgs.msg import GoalStatus
+from rclpy.action import ActionClient
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+from barc_interfaces.action import ToolAction
+from barc_interfaces.msg import ExternalToolState, SystemState
+
+DOMAIN = 104
+LATCHED = QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
+                     reliability=ReliabilityPolicy.RELIABLE,
+                     durability=DurabilityPolicy.TRANSIENT_LOCAL)
+EXAMPLES_LIB = os.environ.get("EXAMPLES_LIB", "")
+
+
+class Barc:
+    """What BARC does with an external tool, reduced to the contract."""
+
+    def __init__(self, node_name="screwdriver"):
+        self.node = rclpy.create_node("fake_barc")
+        self.state = None
+        self.node.create_subscription(ExternalToolState, f"/{node_name}/state",
+                                      self._on_state, LATCHED)
+        self.system = self.node.create_publisher(SystemState, "/system_state", LATCHED)
+        self.client = ActionClient(self.node, ToolAction, f"/{node_name}/execute")
+        self.executor = SingleThreadedExecutor()
+        self.executor.add_node(self.node)
+        self._spin = threading.Thread(target=self.executor.spin, daemon=True)
+        self._spin.start()
+
+    def _on_state(self, msg):
+        self.state = msg
+
+    def close(self):
+        self.executor.shutdown()
+        self.node.destroy_node()
+
+    def wait_for(self, predicate, timeout=20.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if predicate():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def stop(self, latched):
+        msg = SystemState()
+        msg.mode = SystemState.MODE_ESTOP if latched else SystemState.MODE_IDLE
+        msg.estop_latched = latched
+        self.system.publish(msg)
+
+    def send(self, action, value=None, timeout=0.0):
+        """Send a goal; returns an object to wait on."""
+        assert self.client.wait_for_server(timeout_sec=10.0), "no <node>/execute"
+        goal = ToolAction.Goal()
+        goal.action = action
+        goal.has_value = value is not None
+        goal.value = float(value or 0.0)
+        goal.timeout = float(timeout)
+        sent = _Sent()
+        sent.future = self.client.send_goal_async(goal, feedback_callback=sent.on_feedback)
+        return sent
+
+    def run(self, action, value=None):
+        return self.send(action, value).result()
+
+
+class _Sent:
+    def __init__(self):
+        self.future = None
+        self.feedback = []
+        self._handle = None
+
+    def on_feedback(self, msg):
+        self.feedback.append(msg.feedback)
+
+    def handle(self, timeout=10.0):
+        if self._handle is None:
+            end = time.monotonic() + timeout
+            while not self.future.done():
+                assert time.monotonic() < end, "the goal was never answered"
+                time.sleep(0.02)
+            self._handle = self.future.result()
+            assert self._handle.accepted, "every goal is accepted, so a refusal can say why"
+        return self._handle
+
+    def cancel(self):
+        self.handle().cancel_goal_async()
+
+    def result(self, timeout=30.0):
+        f = self.handle().get_result_async()
+        end = time.monotonic() + timeout
+        while not f.done():
+            assert time.monotonic() < end, "the action never ended"
+            time.sleep(0.02)
+        r = f.result()
+        return r.status, r.result
+
+
+@pytest.fixture(params=["screwdriver_py", "screwdriver_cpp"])
+def example(request):
+    return request.param
+
+
+@pytest.fixture
+def ros():
+    rclpy.init(domain_id=DOMAIN)
+    yield
+    rclpy.try_shutdown()
+
+
+def _start(executable, simulated=True):
+    path = os.path.join(EXAMPLES_LIB, executable)
+    assert os.path.exists(path), f"{path} is not installed"
+    env = dict(os.environ, ROS_DOMAIN_ID=str(DOMAIN))
+    return subprocess.Popen(
+        [path, "--ros-args", "-p", f"simulated:={'true' if simulated else 'false'}",
+         "-p", "tool:=example_screwdriver"],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _end(proc):
+    proc.send_signal(2)          # SIGINT, as BARC brings a tool down
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        pytest.fail("the node did not end on SIGINT within 10 s")
+
+
+@pytest.fixture
+def barc(ros, example):
+    proc = _start(example)
+    barc = Barc()
+    assert barc.wait_for(lambda: barc.state is not None and barc.state.ready), \
+        "the node never said it was ready"
+    yield barc
+    barc.close()
+    _end(proc)
+
+
+def test_the_state_says_what_it_is(barc):
+    s = barc.state
+    assert s.tool == "example_screwdriver"
+    assert list(s.actions) == ["screw", "unscrew"]
+    assert s.ready and not s.busy and s.simulated and s.fault == ""
+    units = {v.name: v.unit for v in s.values}
+    assert units == {"torque": "N·m", "turns": ""}
+
+
+def test_the_state_comes_again_while_nothing_changes(barc):
+    first = barc.state.header.stamp
+    assert barc.wait_for(lambda: barc.state.header.stamp != first, timeout=2.0), \
+        "silent for more than 1 s: BARC would take the node as gone"
+
+
+def test_screw_reaches_the_torque(barc):
+    sent = barc.send("screw", 1.0)
+    status, result = sent.result()
+    assert status == GoalStatus.STATUS_SUCCEEDED
+    assert result.success and result.message == ""
+    values = {v.name: v for v in result.values}
+    assert values["torque"].value >= 1.0 and values["torque"].unit == "N·m"
+    assert values["turns"].value == pytest.approx(5.0)
+    assert sent.feedback, "a long action says how far it is"
+    assert all(0.0 <= f.progress <= 1.0 for f in sent.feedback)
+    assert barc.wait_for(lambda: not barc.state.busy)
+
+
+def test_an_unknown_action_is_refused_with_the_reason(barc):
+    status, result = barc.run("drill")
+    assert status == GoalStatus.STATUS_ABORTED
+    assert not result.success
+    assert result.message == "'drill' is not an action of this tool: screw, unscrew"
+
+
+def test_one_action_at_a_time(barc):
+    first = barc.send("screw", 1.0)
+    assert barc.wait_for(lambda: barc.state.busy)
+    status, result = barc.run("unscrew")
+    assert status == GoalStatus.STATUS_ABORTED
+    assert result.message == "another action is running"
+    assert first.result()[0] == GoalStatus.STATUS_SUCCEEDED
+
+
+def test_cancelling_stops_it(barc):
+    sent = barc.send("screw", 1.5)
+    assert barc.wait_for(lambda: barc.state.busy)
+    time.sleep(0.3)
+    sent.cancel()
+    status, result = sent.result()
+    assert status == GoalStatus.STATUS_CANCELED
+    assert not result.success and result.message.startswith("stopped at")
+
+
+def test_the_stop_ends_it_without_barc_cancelling(barc):
+    sent = barc.send("screw", 1.5)
+    assert barc.wait_for(lambda: barc.state.busy)
+    time.sleep(0.3)
+    barc.stop(True)
+    status, result = sent.result(timeout=2.0)
+    assert status == GoalStatus.STATUS_ABORTED
+    assert result.message.startswith("stopped at")
+    # While it is latched nothing runs ...
+    status, result = barc.run("unscrew")
+    assert status == GoalStatus.STATUS_ABORTED
+    assert result.message == "the stop is latched"
+    # ... and once released the tool works again.
+    barc.stop(False)
+    time.sleep(0.3)
+    status, result = barc.run("unscrew")
+    assert status == GoalStatus.STATUS_SUCCEEDED
+    assert result.values[0].name == "turns"
+
+
+def test_without_its_hardware_it_says_why(ros, example):
+    proc = _start(example, simulated=False)
+    barc = Barc()
+    try:
+        assert barc.wait_for(lambda: barc.state is not None)
+        assert not barc.state.ready
+        assert "no real hardware" in barc.state.fault
+        status, result = barc.run("screw", 1.0)
+        assert status == GoalStatus.STATUS_ABORTED
+        assert result.message.startswith("the tool has a fault: ")
+    finally:
+        barc.close()
+        _end(proc)

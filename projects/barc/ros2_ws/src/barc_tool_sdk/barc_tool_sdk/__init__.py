@@ -1,0 +1,5 @@
+"""BARC's side of an external tool's node: subclass BarcTool, end main() with run()."""
+
+from barc_tool_sdk.barc_tool import BarcTool, Goal, ToolError, run
+
+__all__ = ["BarcTool", "Goal", "ToolError", "run"]

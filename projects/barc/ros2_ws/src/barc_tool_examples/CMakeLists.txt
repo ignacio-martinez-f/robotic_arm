@@ -1,0 +1,31 @@
+cmake_minimum_required(VERSION 3.16)
+project(barc_tool_examples)
+
+if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(ament_cmake REQUIRED)
+find_package(barc_tool_sdk REQUIRED)
+
+# A driver from scratch, in C++ ...
+add_executable(screwdriver_cpp src/screwdriver.cpp)
+target_link_libraries(screwdriver_cpp barc_tool_sdk::barc_tool_sdk)
+install(TARGETS screwdriver_cpp DESTINATION lib/${PROJECT_NAME})
+
+# ... and the same in Python.
+install(PROGRAMS scripts/screwdriver.py
+  DESTINATION lib/${PROJECT_NAME} RENAME screwdriver_py)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  # The examples, started as BARC starts a tool, held to the contract.
+  ament_add_pytest_test(test_contract test/test_contract.py TIMEOUT 300
+    ENV EXAMPLES_LIB=${CMAKE_INSTALL_PREFIX}/lib/${PROJECT_NAME})
+  ament_add_pytest_test(test_flake8 test/test_flake8.py TIMEOUT 60)
+endif()
+
+ament_package()
