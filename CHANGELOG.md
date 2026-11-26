@@ -160,6 +160,9 @@ and `setup.py` carry the same number.
   `/gamepad_driver/joy`; `/controller_bindings` names the pad and the
   layout; the GUI's pad map reads those, shows the pad's name and the
   Xbox's key marks, and keeps no copy of the indices.
+- **`NEW_PAD.md` next to the pad's profiles**: the operator's guide, in
+  Spanish, to the profiles and to adding a pad (measuring it, writing its
+  layout). gamepad_driver writes it into the data folder on start.
 - **The pad's arming guards motion only.** Disarmed, the keys that move
   nothing work (saving and walking points and steps, the jog space, the
   speed, the work spaces and the zero, pause, stop, clear alarm; the stop as

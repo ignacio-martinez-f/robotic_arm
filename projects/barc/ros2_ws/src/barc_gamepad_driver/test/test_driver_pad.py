@@ -151,3 +151,15 @@ def test_disarmed_moves_nothing_but_does_the_rest(driver):
     time.sleep(0.3)                      # past the debounce of the first press
     _press(driver, 12)
     assert driver.asked == ["estop", "home"]
+
+
+def test_the_guide_is_next_to_the_profiles(driver, tmp_path):
+    # NEW_PAD.md, the operator's guide to a new pad and to the profiles, is
+    # written next to the profiles file, and put back when it differs.
+    guide = tmp_path / "NEW_PAD.md"
+    assert guide.is_file()
+    text = guide.read_text(encoding="utf-8")
+    assert "controller_profiles.yaml" in text and "layouts.py" in text
+    guide.write_text("edited", encoding="utf-8")
+    driver._write_guide()
+    assert guide.read_text(encoding="utf-8") == text

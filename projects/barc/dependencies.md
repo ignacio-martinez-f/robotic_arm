@@ -198,6 +198,7 @@ operator's data, outside git, in the data folder of the desktop:
     routines/                        taught routines, one YAML each  (routine_manager)
     tools.yaml                     the tool library              (tool_manager)
     controller_profiles.yaml       the pendant's bindings        (gamepad_driver)
+    NEW_PAD.md                     guide: profiles and a new pad (gamepad_driver)
     worlds/                        extra Gazebo worlds           (link_manager)
 ```
 
@@ -216,7 +217,7 @@ version before 0.3.3 kept this data beside the repo, in
 the old folder as it was.
 
 It is optional: the nodes fill the folder on first use — `tools.yaml`,
-`controller_profiles.yaml` and `worlds/` when their node starts,
+`controller_profiles.yaml` (and `NEW_PAD.md` beside it) and `worlds/` when their node starts,
 `routines/<name>.yaml` when a point is taught. An empty routine catalogue on a
 machine that has routines means the nodes are looking somewhere else:
 `routine_manager` logs the folder it scanned at startup. To keep the data

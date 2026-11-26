@@ -84,6 +84,7 @@ import time
 import yaml
 
 import rclpy
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -173,6 +174,11 @@ ALLOWED_DISARMED = {
 # button does, and whatever moves the arm goes through the door from there.
 # With no interface open they have nothing to press, and say so.
 GUI_ACTIONS = {"point_save", "point_prev", "point_next", "point_go"}
+
+# The guide to configuring a new pad and the profiles, in Spanish for the
+# operator: installed with the package and copied next to the profiles file
+# (_write_guide).
+GUIDE_NAME = "NEW_PAD.md"
 
 # The profiles written to the profiles file the first time the node runs, and
 # used whenever that file cannot be read.
@@ -320,6 +326,7 @@ class GamepadDriver(Node):
 
         self._profiles_file = self._resolve_profiles(g("profiles_file").value)
         self._profiles = self._load_profiles()
+        self._write_guide()
 
         # What the pad itself is doing.
         self._armed = False
@@ -446,6 +453,34 @@ class GamepadDriver(Node):
         except (OSError, yaml.YAMLError) as exc:
             self.get_logger().error(f"profiles unreadable ({exc}); using the built-in ones")
             return DEFAULT_PROFILES["profiles"]
+
+    def _write_guide(self):
+        """Put the guide to a new pad and to the profiles next to the profiles.
+
+        Where an operator who opens the profiles to rearrange the buttons
+        looks next. Written on every start when it differs from the installed
+        one, so it always matches the version that runs: it is documentation,
+        not the operator's data, and its first lines say not to edit it there.
+        """
+        try:
+            src = os.path.join(get_package_share_directory("barc_gamepad_driver"),
+                               GUIDE_NAME)
+            with open(src, encoding="utf-8") as fh:
+                text = fh.read()
+        except (PackageNotFoundError, OSError) as exc:
+            self.get_logger().warning(f"the new-pad guide is not installed: {exc}")
+            return
+        dst = os.path.join(os.path.dirname(self._profiles_file), GUIDE_NAME)
+        try:
+            if os.path.isfile(dst):
+                with open(dst, encoding="utf-8") as fh:
+                    if fh.read() == text:
+                        return
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "w", encoding="utf-8") as fh:
+                fh.write(text)
+        except OSError as exc:
+            self.get_logger().warning(f"could not write {dst}: {exc}")
 
     def _profile(self):
         return self._profiles.get(self._profile_name, {})

@@ -359,6 +359,13 @@ starting empty means the pad works the first time it runs, and the file that
 appears documents its own format. If the file is unreadable or its YAML is
 broken, the compiled defaults are used and the log says so.
 
+Next to the profiles file the driver writes **`NEW_PAD.md`**, the operator's guide (in
+Spanish) to the profiles and to adding a pad: how to tell whether a pad needs
+a layout, how to measure one with `joy_node`, how to write it in
+`layouts.py`, and the profiles' format. Its source is `NEW_PAD.md` in this
+package; it is rewritten on every start where it differs, so it always
+matches the version that runs, and it says not to edit it there.
+
 ## Profiles are data
 
 One YAML, one block per profile, and the bindings can be rearranged: adding a
