@@ -17,7 +17,7 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
-## [Unreleased] — the Tool menu, first part
+## [0.4.0] — 2026-11-26 — the Tool menu, first part
 
 ### Added
 - **Tool sheets.** A tool is one YAML file in `~/.local/share/barc/tools/`,
@@ -176,8 +176,8 @@ and `setup.py` carry the same number.
   LB/RB/LT/RT), on the drawing and in the labels.
 
 ### To come, for 1.0
-- The tool in the simulator, and a pick-and-place example; tools with a
-  node of their own. See projects/barc/ROADMAP.md.
+- Tools with a node of their own (`driver: external`), which closes the Tool
+  menu. See projects/barc/ROADMAP.md.
 
 ### Fixed
 - **A pad that goes quiet stops the jog and disarms.** With no `/joy` for

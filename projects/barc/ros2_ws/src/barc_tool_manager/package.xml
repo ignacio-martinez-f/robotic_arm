@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>barc_tool_manager</name>
-  <version>0.3.3</version>
+  <version>0.4.0</version>
   <description>
     What tool is fitted, where its TCP is and what it can be asked to do.
     Publishes the TCP frame and exposes the fitted tool's actions.
