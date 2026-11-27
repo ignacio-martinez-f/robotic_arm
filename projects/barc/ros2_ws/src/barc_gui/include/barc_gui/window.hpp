@@ -412,6 +412,11 @@ private:
   QCheckBox * zero_rot_ {nullptr};
   QPushButton * estop_ {nullptr};
   bool estop_latched_ {false};
+  /// How the stop button looks: 0 the stop, 1 rearm possible (the strip's
+  /// orange: an action), 2 latched and not rearmable (the button down, or an
+  /// alarm). Painted again only when it changes (paintEstop).
+  int estop_look_ {-1};
+  void paintEstop(bool force = false);
   LogPanel * log_ {nullptr};
   CommandLine * command_ {nullptr};
   View * view_ {nullptr};

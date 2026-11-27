@@ -730,6 +730,8 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
       askDraft(T("teach_rearmed_text"));
     }
   }
+  // The button down and up again changes the look with the latch unchanged.
+  paintEstop();
   updateStatusBar();
 }
 
@@ -1039,16 +1041,7 @@ void Window::retranslate()
   zero_rot_->setText(T("zero_rot"));
   zero_rot_->setToolTip(T("zero_rot_help"));
 
-  static const QString kRed = QStringLiteral(
-    "QPushButton { background: #a4161a; color: white; font-size: 14pt;"
-    " font-weight: bold; border: none; border-radius: 4px; }"
-    "QPushButton:hover { background: #c1272d; }");
-  static const QString kGreen = QStringLiteral(
-    "QPushButton { background: #2d6a4f; color: white; font-size: 14pt;"
-    " font-weight: bold; border: none; border-radius: 4px; }"
-    "QPushButton:hover { background: #3d8a66; }");
-  estop_->setText(estop_latched_ ? T("rearm") : T("estop_button"));
-  estop_->setStyleSheet(estop_latched_ ? kGreen : kRed);
+  paintEstop(true);
 
   command_->setPlaceholderText(T("cmd_hint"));
   command_->setToolTip(T("cmd_help"));
@@ -1066,6 +1059,37 @@ void Window::retranslate()
   log_->retranslate();
   refreshPosition();
   updateStatusBar();
+}
+
+void Window::paintEstop(bool force)
+{
+  // The same colours as the drives strip (LinkPanel::drawDrives), so that a
+  // REARM reads as an action and not as a sign: red, the stop; orange, a
+  // rearm that can be done now; dark red, latched with the physical button
+  // down or a blocking alarm, when pressing it would only be refused.
+  static const QString kRed = QStringLiteral(
+    "QPushButton { background: #a4161a; color: white; font-size: 14pt;"
+    " font-weight: bold; border: none; border-radius: 4px; }"
+    "QPushButton:hover { background: #c1272d; }");
+  static const QString kOrange = QStringLiteral(
+    "QPushButton { background: #c2570c; color: white; font-size: 14pt;"
+    " font-weight: bold; border: none; border-radius: 4px; }"
+    "QPushButton:hover { background: #dd6b17; }");
+  static const QString kDark = QStringLiteral(
+    "QPushButton { background: #6a040f; color: white; font-size: 14pt;"
+    " font-weight: bold; border: none; border-radius: 4px; }");
+  int look = 0;
+  if (estop_latched_) {
+    const bool rearmable = has_state_ && !last_state_.estop_hw &&
+      last_state_.mode != barc_interfaces::msg::SystemState::MODE_ALARM;
+    look = rearmable ? 1 : 2;
+  }
+  if (look == estop_look_ && !force) {
+    return;
+  }
+  estop_look_ = look;
+  estop_->setText(estop_latched_ ? T("rearm") : T("estop_button"));
+  estop_->setStyleSheet(look == 0 ? kRed : (look == 1 ? kOrange : kDark));
 }
 
 void Window::updateStatusBar()

@@ -185,6 +185,12 @@ on purpose (the user's):
 What it shows comes from `/system_state` (`drives_enabled`, `homed`,
 `estop_latched`, `estop_hw`) only: a press paints nothing.
 
+The big **emergency stop** button under the panels follows the same colours
+(`Window::paintEstop`): red while it stops, **orange** with *REARMAR* when a
+rearm can be done now -- an action, like the strip's *Rearmar*, and the same
+one -- and dark red while the stop is latched with the physical button down
+or an alarm blocks, when pressing it would only be refused.
+
 It is chosen, not typed: no paths, no IPs, no baud rates. What is not available
 shows greyed out with its reason on hover, in both rows, because seeing what is
 missing tells which cable to check. The first entry of each list is
