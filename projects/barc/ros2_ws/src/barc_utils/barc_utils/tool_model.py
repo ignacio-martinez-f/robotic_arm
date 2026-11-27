@@ -90,6 +90,10 @@ SIM_OMEGA_T = 0.5            # omega times the period: 0.5 is a quarter of the l
 SIM_ZETA = 1.0               # critically damped: arrives without overshoot
 SIM_I_SLOWER = 5.0           # the integral's corner, this many times under omega
 SIM_SQUEEZE = {"prismatic": 2.0, "revolute": 0.1, "continuous": 0.1}   # [N] or [N m]
+# Where Gazebo's servo is sent is kept this fraction of the joint's travel
+# inside its limits (sim_target): sent onto a limit, the jaw rests against the
+# stop, its error never reaches zero and the integral keeps pushing into it.
+SIM_LIMIT_MARGIN = 0.01
 # Floors for a link with no <inertial>, or a tiny one, so the gains are never
 # zero: [kg] and [kg m^2].
 SIM_MIN_MASS = 0.005
@@ -382,6 +386,15 @@ class ToolModel:
         return _robot(self.name, parts)
 
     # -- the simulator ---------------------------------------------------
+    def sim_target(self, name, q):
+        """Where Gazebo's servo of joint `name` is sent for position q: q,
+        kept SIM_LIMIT_MARGIN of its travel inside its limits."""
+        j = self.joints[name]
+        if j.type not in ("prismatic", "revolute") or j.upper <= j.lower:
+            return q
+        m = SIM_LIMIT_MARGIN * (j.upper - j.lower)
+        return min(max(q, j.lower + m), j.upper - m)
+
     def sim_joints(self):
         """Every joint that moves, mimics included: what tool_controller commands."""
         return [j.name for j in self.order if j.type in MOVING]

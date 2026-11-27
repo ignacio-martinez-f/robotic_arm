@@ -162,6 +162,14 @@ when the port opens (`sim_model()`).
   units (control_toolbox 4 says legacy goes in Kilted; it is there in Jazzy).
   A jaw moving freely follows its point closely, so the integral barely
   builds there.
+- **Never sent onto a limit.** tool_manager sends each joint 1 % of its travel
+  inside its limits (`ToolModel.sim_target`, `SIM_LIMIT_MARGIN`): 0.15 mm for
+  the AR4 jaws. Sent exactly onto the stop, a jaw that lagged on a long move
+  arrived with its integral loaded and could not unload it -- its target was
+  the stop itself -- so it pushed 2 N into the stop for good, and the physics
+  turned that into the wrist (joint_6) swinging ±50° every two seconds with
+  the gripper open (measured 2026-11-26; closed, or opened by a little, it
+  did not happen). With the margin, joint_6 stays at 0.0°.
 - Changing `update_rate` means changing `SIM_CONTROL_PERIOD` with it (a test
   checks the two agree).
 - **An action ends when the jaws are at rest** in Gazebo -- arrived, or

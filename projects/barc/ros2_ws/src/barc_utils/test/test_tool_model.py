@@ -245,3 +245,13 @@ def test_a_joint_and_its_mimics_share_their_gains(tmp_path):
     from barc_utils import tool_model as tm
     omega = tm.SIM_OMEGA_T / tm.SIM_CONTROL_PERIOD
     assert m.sim_gains("g_jaw_1_joint")["p"] == pytest.approx(tm.SIM_MIN_MASS * omega ** 2)
+
+
+def test_gazebo_is_sent_off_the_limits(tmp_path):
+    """A servo sent onto its stop would push into it for good (the integral)."""
+    from barc_utils import tool_model as tm
+    m = ToolModel(write(tmp_path))
+    margin = tm.SIM_LIMIT_MARGIN * 0.0145
+    assert m.sim_target("g_jaw_1_joint", 0.0145) == pytest.approx(0.0145 - margin)
+    assert m.sim_target("g_jaw_1_joint", 0.0) == pytest.approx(margin)
+    assert m.sim_target("g_jaw_1_joint", 0.007) == 0.007

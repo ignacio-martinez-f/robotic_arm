@@ -74,7 +74,9 @@ and `setup.py` carry the same number.
   (`i_clamp_max`/`i_clamp_min`, `antiwindup_strategy: legacy`). A joint and
   its mimics share the gains of the lightest, so two jaws hold a part
   centred. For the AR4 gripper: p 80 N/m, i 1600, d 1.6 (was p 2000, d 10
-  for every tool).
+  for every tool). Each joint is sent 1 % of its travel inside its limits
+  (`sim_target`): sent onto the stop, the integral loaded on a long opening
+  pushed into it for good and the wrist swung ±50° with the gripper open.
 - **The AR4 gripper's jaws collide as boxes**, the bounding box of each
   finger beyond the body (16.9 x 13.3 x 20.9 mm), in the library's URDF and
   the repository's (`config/tools/ar4_gripper/`), and in the authors' generator

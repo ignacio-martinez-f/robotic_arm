@@ -710,7 +710,9 @@ class ToolManager(Node):
         msg = JointTrajectory()
         msg.joint_names = list(joints)
         point = JointTrajectoryPoint()
-        point.positions = [float(q.get(j, 0.0)) for j in joints]
+        # Off the limits by a hair (ToolModel.sim_target): a jaw sent onto its
+        # stop would have the PID's integral pushing into it for good.
+        point.positions = [float(model.sim_target(j, q.get(j, 0.0))) for j in joints]
         point.time_from_start = Duration(seconds=GZ_LEAD).to_msg()
         msg.points = [point]
         self._gz_cmd.publish(msg)
