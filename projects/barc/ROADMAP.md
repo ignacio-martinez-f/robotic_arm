@@ -88,14 +88,30 @@ Independent of the Tool menu and of each other, so they can go in parallel
        shows the node's values and the progress; a tool is changed only in
        IDLE (done).
   With it every menu is finished. Before 1.0 is declared (the user's
-  decision, 2026-11-26): `/help` in the command consoles; the simulator's
-  performance and the gripper's routines when it starts; and a full audit of
+  decision, 2026-11-26): ~~`/help` in the command consoles~~ (done); ~~the
+  simulator's performance and the gripper's routines when it starts~~ (done
+  on branch `sim-gripper`: the simulated servo's gains, the jaws as boxes,
+  the toggle from where the outputs are; measurements in
+  `ros2_ws/src/barc_gazebo/README.md`, "Performance"); and a full audit of
   the program in several aspects.
 
 ## After 1.0: to study
 
 Each of these is a decision, not a task: study it, then do it or write down
 why not.
+
+- **What the cube world still costs at rest.** Measured on 2026-11-26
+  (`barc_gazebo/README.md`, "Performance"): with nothing moving, `gz sim`
+  takes 80 % of a core, and the two nodes on simulated time,
+  `motion_controller` and `tool_manager`, 95 % and 89 %, because the 2 ms
+  step puts `/clock` at 500 Hz (arm_world.sdf's 4 ms: about 55 and 45).
+  Tried and left: the 4 ms step in the cube world (half of all that, but the
+  grip let a cube go) and DART's `bullet` collision detector (worse: the
+  real-time factor fell to 0.1 at times, and cubes were lost). To study:
+  `/clock` at a lower rate than the physics (a relay, or a bridge option, if
+  the nodes can live with it); primitives for the arm's links in Gazebo only
+  (their meshes have 59 000 triangles, and the base sits on the ground plane
+  all the time), not measured yet.
 
 - **ros2_control for the real arm.** Today the simulator is driven by
   `gz_ros2_control` and the real arm by `barc_arm_control`, a

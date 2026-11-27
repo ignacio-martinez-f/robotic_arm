@@ -37,8 +37,10 @@ That one file is used twice, and the two uses want different things:
   a velocity one, which left these small prismatic joints where they were.
   And an effort is what a servo is: it pushes towards where it is sent, as
   hard as it can and no harder, so a jaw closing on a part stops on it and
-  squeezes it with a bounded force instead of going through it. SIM_GAINS
-  are that servo; the effort limit of the joint in the URDF is its strength.
+  squeezes it with a bounded force instead of going through it. sim_gains()
+  is that servo, worked out from the mass the joint moves so that the loop
+  is stable at the controller's rate; the effort limit of the joint in the
+  URDF is its strength.
 
 Meshes are written as absolute file:// paths: the model is read from the tool
 library, not from a ROS package, and both move_group and RViz run on this
@@ -61,9 +63,37 @@ from barc_utils.rotations import matrix_to_quat, matrix_to_rpy, rpy_to_matrix
 # The joint that bolts the tool's root to the flange, in both models. A tool
 # URDF may not use the name.
 MOUNT_JOINT = "barc_tool_mount"
-# The PID of each joint's effort in Gazebo, the simulated servo: per metre
-# (or radian) of error, and per metre a second.
-SIM_GAINS = {"p": 2000.0, "i": 0.0, "d": 10.0}
+# The PID of each joint's effort in Gazebo, the simulated servo, is worked out
+# from what the joint moves (sim_gains), not fixed: a fixed p of 2000 N/m and
+# d of 10 N s/m on a 12.7 g jaw put the loop's natural frequency at 400 rad/s,
+# two radians per control period, and the jaws shook +-0.15 mm at ~75 Hz with
+# nothing between them. The controller writes an effort once per period and
+# Gazebo holds it until the next, so the loop is only stable well below the
+# controller's rate. The gains place it there:
+#   omega = SIM_OMEGA_T / SIM_CONTROL_PERIOD   the loop's natural frequency
+#   p = m omega^2,  d = 2 SIM_ZETA m omega,  i = p omega / SIM_I_SLOWER
+# m is the moving mass (prismatic) or the inertia about the axis (revolute)
+# of the joint's child and everything hanging from it, from the URDF's
+# <inertial>; a joint and its mimics take the smallest of theirs.
+# SIM_CONTROL_PERIOD is the controller manager's: update_rate 200 in
+# barc_gazebo/config/controllers.yaml -- change both together.
+#
+# A loop that slow is a soft spring: p alone squeezes a part with p times how
+# far the jaw is short of where it was sent, 0.16 N for 2 mm, and the cubes
+# slipped out of the gripper on the way. The integral is the squeeze: while a
+# part holds the jaw back it pushes harder and harder, as a servo does, up to
+# SIM_SQUEEZE (the integral's clamp, in the effort's units), never more than
+# the joint's effort limit. Five times slower than the loop, so a jaw moving
+# freely, which follows its point closely, is not disturbed by it.
+SIM_CONTROL_PERIOD = 0.005   # [s]
+SIM_OMEGA_T = 0.5            # omega times the period: 0.5 is a quarter of the limit
+SIM_ZETA = 1.0               # critically damped: arrives without overshoot
+SIM_I_SLOWER = 5.0           # the integral's corner, this many times under omega
+SIM_SQUEEZE = {"prismatic": 2.0, "revolute": 0.1, "continuous": 0.1}   # [N] or [N m]
+# Floors for a link with no <inertial>, or a tiny one, so the gains are never
+# zero: [kg] and [kg m^2].
+SIM_MIN_MASS = 0.005
+SIM_MIN_INERTIA = 1e-6
 # The friction of the parts that move (a gripper's pads) in Gazebo: a printed
 # face on a printed part, high enough to hold one by squeezing it.
 SIM_FRICTION = 1.5
@@ -380,13 +410,91 @@ class ToolModel:
                          f'<state_interface name="velocity"/></joint>')
         return _robot(self.name, parts)
 
+    def _inertial(self, link):
+        """(mass, com xyz, 3x3 inertia at the com in the link's frame) of a link."""
+        el = self.links[link].find("inertial")
+        if el is None:
+            return 0.0, np.zeros(3), np.zeros((3, 3))
+        xyz, rpy = _origin(el)
+        m_el, i_el = el.find("mass"), el.find("inertia")
+        try:
+            mass = float(m_el.get("value", "0")) if m_el is not None else 0.0
+            k = {n: float(i_el.get(n, "0")) if i_el is not None else 0.0
+                 for n in ("ixx", "ixy", "ixz", "iyy", "iyz", "izz")}
+        except ValueError:
+            raise ModelError(f"link '{link}': its <inertial> is not numbers") from None
+        tensor = np.array([[k["ixx"], k["ixy"], k["ixz"]],
+                           [k["ixy"], k["iyy"], k["iyz"]],
+                           [k["ixz"], k["iyz"], k["izz"]]])
+        r = rpy_to_matrix(*rpy)
+        return mass, np.asarray(xyz, dtype=float), r @ tensor @ r.T
+
+    def moving_inertia(self, name):
+        """What joint `name` moves, from the URDF's <inertial>: the mass [kg] of
+        its child and everything hanging from it (prismatic), or their inertia
+        about its axis [kg m^2] (revolute, continuous), with the joints below
+        at 0. Floored at SIM_MIN_MASS / SIM_MIN_INERTIA."""
+        j = self.joints[name]
+        a = np.asarray(j.axis, dtype=float)
+        a = a / np.linalg.norm(a)
+        frames = {j.child: np.eye(4)}          # each link in the child's frame
+        total = 0.0
+        stack = [j.child]
+        while stack:
+            link = stack.pop()
+            mass, com, tensor = self._inertial(link)
+            f = frames[link]
+            if j.type == "prismatic":
+                total += mass
+            else:
+                r = f[:3, :3]
+                c = f[:3, :3] @ com + f[:3, 3]
+                total += float(a @ (r @ tensor @ r.T) @ a) + mass * float(c @ c - (a @ c) ** 2)
+            for k in self.order:
+                if k.parent == link:
+                    frames[k.child] = f @ k.local(0.0)
+                    stack.append(k.child)
+        floor = SIM_MIN_MASS if j.type == "prismatic" else SIM_MIN_INERTIA
+        return max(total, floor)
+
+    def sim_gains(self, name):
+        """The simulated servo's PID for joint `name`: {p, i, d, i_clamp} (see
+        SIM_OMEGA_T and SIM_SQUEEZE).
+
+        A joint and the ones that mimic it (of the same type) share their
+        gains, worked out from the LIGHTEST of them: the two jaws of a gripper
+        then squeeze alike and hold a part centred, where gains of their own
+        would let the stiffer jaw push it towards the other. The lightest sets
+        them because the damping is the term that runs out of room first
+        (d T / m under about 2): gains from a heavier jaw put a lighter one
+        near that limit, and it shook again. The heavier ones are only a
+        little less damped."""
+        j = self.joints[name]
+        master = j.mimic[0] if j.mimic is not None else name
+        group = [k.name for k in self.order
+                 if k.type == j.type and (k.name == master
+                                          or (k.mimic is not None and k.mimic[0] == master))]
+        m = min(self.moving_inertia(n) for n in group)
+        omega = SIM_OMEGA_T / SIM_CONTROL_PERIOD
+        p = m * omega * omega
+        squeeze = SIM_SQUEEZE[j.type]
+        if j.effort > 0.0:
+            squeeze = min(squeeze, j.effort)
+        return {"p": p, "i": p * omega / SIM_I_SLOWER, "d": 2.0 * SIM_ZETA * m * omega,
+                "i_clamp": squeeze}
+
     def sim_controllers(self):
         """The controllers' parameters file, for gz_ros2_control."""
         names = self.sim_joints()
         joints = ", ".join(names)
         # Floats written as floats: the controller refuses a gain read as an integer.
-        gains = "".join(f"      {n}: {{p: {float(SIM_GAINS['p'])!r}, i: {float(SIM_GAINS['i'])!r}, "
-                        f"d: {float(SIM_GAINS['d'])!r}}}\n" for n in names)
+        gains = ""
+        for n in names:
+            g = {k: float(f"{v:.6g}") for k, v in self.sim_gains(n).items()}
+            # legacy: the clamp bounds the integral term itself, in effort units.
+            gains += (f"      {n}: {{p: {g['p']!r}, i: {g['i']!r}, d: {g['d']!r}, "
+                      f"i_clamp_max: {g['i_clamp']!r}, i_clamp_min: {-g['i_clamp']!r}, "
+                      "antiwindup_strategy: legacy}\n")
         return (f"# The tool's controllers in Gazebo, written by tool_manager for "
                 f"'{self.name}'.\n"
                 "controller_manager:\n  ros__parameters:\n"

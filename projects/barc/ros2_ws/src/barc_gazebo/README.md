@@ -128,11 +128,42 @@ when the port opens (`sim_model()`).
   `/sim_description/robot_description`: the spawn reads it from there, and
   the controller manager too (a remapping in `arm.ros2_control.xacro`).
 - **The tool's joints are driven like a servo.** Each one takes an EFFORT
-  through a PID: `tool_controller`, a JointTrajectoryController with gains
-  (`barc_utils.tool_model.SIM_GAINS`). It pushes towards where it is sent, as
-  hard as the joint's effort limit in the URDF and no harder, so a jaw stops
-  on a part and squeezes it. A position command was tried first: gz_ros2_control
-  makes it a velocity command, and it left the jaws where they were.
+  through a PID: `tool_controller`, a JointTrajectoryController with gains.
+  It pushes towards where it is sent, as hard as the joint's effort limit in
+  the URDF and no harder, so a jaw stops on a part and squeezes it. A position
+  command was tried first: gz_ros2_control makes it a velocity command, and it
+  left the jaws where they were.
+- **The gains come from what the joint moves** (`ToolModel.sim_gains`): the
+  controller writes an effort once per period (5 ms, `update_rate` 200 in
+  `config/controllers.yaml`) and Gazebo holds it until the next, so the loop
+  is only stable well below that rate. They put its natural frequency at
+  `SIM_OMEGA_T / SIM_CONTROL_PERIOD` = 100 rad/s, critically damped:
+  `p = m w^2`, `d = 2 m w`, with `m` the mass (prismatic) or the inertia
+  about the axis (revolute) of the joint's child and what hangs from it, from
+  the URDF's `<inertial>` -- give the moving links their masses. A joint and
+  its mimics share the gains of the LIGHTEST of them, so two jaws squeeze
+  alike and hold a part centred; the lightest because the damping runs out
+  of room first (`d T / m` under about 2), and gains from the heavier jaw put
+  the lighter one near that limit. For the AR4 gripper (jaws of 12.7 and
+  8 g) that is p 80 N/m and d 1.6 N s/m. The fixed gains before (p 2000,
+  d 10) put the loop at 400 rad/s, two radians per period: the jaws shook
+  +-0.15 mm at ~75 Hz with nothing between them -- in the 3D view too, which
+  draws them where Gazebo has them -- and kept shaking against a part, which
+  made every grip cost the simulator (see "Performance" below).
+- **The integral is the squeeze.** A loop that slow is a soft spring: p alone
+  pushes with p times how far the jaw is short of where it was sent, 0.16 N
+  for the 2 mm of `close_to 16` on a 20 mm cube, and the cubes slipped out on
+  the way. So the PID has an integral, five times slower than the loop
+  (`SIM_I_SLOWER`): while a part holds a jaw back it pushes harder and
+  harder, as a servo does, up to `SIM_SQUEEZE` -- 2 N for a prismatic joint,
+  0.1 N m for a revolute one -- or the joint's effort limit if that is less.
+  The clamp is `i_clamp_max`/`i_clamp_min` with `antiwindup_strategy:
+  legacy`, the strategy that bounds the integral term itself, in effort
+  units (control_toolbox 4 says legacy goes in Kilted; it is there in Jazzy).
+  A jaw moving freely follows its point closely, so the integral barely
+  builds there.
+- Changing `update_rate` means changing `SIM_CONTROL_PERIOD` with it (a test
+  checks the two agree).
 - **An action ends when the jaws are at rest** in Gazebo -- arrived, or
   stopped on a part -- and not only after the time the sheet's speed gives:
   they follow through the PID a little behind, and a routine that moved on
@@ -184,6 +215,48 @@ list (link_manager copies the shipped worlds into the data folder), or
   wrist turned half a turn, joint_4 at the end of its travel.
 - **For the real arm**, the cubes have to be at the same places from the
   arm's base: a plate with the squares marked, measured once against it.
+
+## Performance (measured on 2026-11-26)
+
+Gazebo headless with the cube world, `ar4_gripper` fitted, no GUI and no pad
+(`barc_headless.sh sim cube_stacking.sdf`), on the 8-thread laptop BARC is
+developed on. Gazebo's real-time factor read from
+`/world/cube_stacking/stats`, the jaws from
+`/tool_state_broadcaster/joint_states`, CPU with `top` over 10 s (% of one
+core), `stack_cubes` run five times in one session with `reset_world`
+between, a stack counted good when each cube is within 10 mm of its place
+and at its height.
+
+| | Before (gains p 2000, d 10; jaws as meshes) | Now (gains from the masses, integral; jaws as boxes) |
+|---|---|---|
+| Jaws still at mid-travel, nothing between them | shaking, ±0.15 mm at ~75 Hz, 50 mm/s rms | still, 0 mm/s |
+| Jaws holding a cube | 50 mm/s rms | 0.6-1.7 mm/s rms |
+| Real-time factor while gripping (mean, worst) | 0.86, 0.53 | 0.99, 0.59 |
+| Real-time factor over `stack_cubes`, five runs | 0.91-0.93 | 0.996-0.998 |
+| Stacks good | 5 of 5, cubes up to 1.5 mm off | 5 of 5, under 0.3 mm off |
+| `stack_cubes` | ~60 s | ~50 s |
+| The tool key's first press after starting | `close`, on jaws already closed | `open` |
+| CPU at rest: `gz sim`, `motion_controller`, `tool_manager` | 80, 96, 89 | 79, 95, 87 |
+
+What made the difference, one change at a time (one run each unless said):
+
+| Variant | Real-time factor | Stacks | Note |
+|---|---|---|---|
+| gains from each jaw's mass, no integral; meshes | 0.94 gripping (worst 0.46) | 1 of 1 | the shaking is gone; gripping a mesh still costs |
+| the same, jaws as thin boxes (5 mm, a test) | 1.00 gripping (worst 0.74) | 1 of 1 | the cost of gripping is the mesh |
+| boxes, both jaws on the HEAVIER's gains | 0.99 | 0 of 1 | the lighter jaw near its damping limit shook again (0.85 → 2.1 mm/s rms holding) |
+| boxes, both jaws on the lighter's gains | 0.99-1.00 | **2 of 5** | p 80 N/m squeezes 0.16 N: cubes slipped out |
+| + the integral (the squeeze); meshes | 0.90-0.96 | 5 of 5 | holds; a mesh against a cube still costs |
+| + the integral; the finger's whole box | 0.995-0.998 | 5 of 5 | **what is in place** |
+| 4 ms step instead of 2 (own gains, no integral, meshes) | 1.00; CPU `gz sim` 47, the two clock nodes 60 and 54 | 0 of 1 | a cube slipped out: contact needs the 2 ms |
+| DART's `bullet` collision detector (the same) | down to 0.09 | 0 of 1 | worse |
+
+What it still costs, and is left to study (ROADMAP, "What the cube world
+still costs at rest"): at rest, with nothing moving, `gz sim` takes 80 % of a
+core, and the two nodes on simulated time 95 and 87 %, because the 2 ms step
+puts `/clock` at 500 Hz (ARCHITECTURE.md, "The two clocks"). The worst-case
+dips of the real-time factor (0.5-0.7 for a moment) come with the whole
+machine busy and appear with nothing gripped as well.
 
 ## Putting any world back (`reset_world`)
 

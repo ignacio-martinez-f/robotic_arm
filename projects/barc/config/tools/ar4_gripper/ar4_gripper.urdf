@@ -99,9 +99,9 @@
       <material name="ar4_gripper_jaw_1"><color rgba="0.18 0.18 0.18 1"/></material>
     </visual>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0.05521 -0.00706 0.00008" rpy="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/jaw_1.stl" scale="0.001 0.001 0.001"/>
+        <box size="0.01692 0.01325 0.02092"/>
       </geometry>
     </collision>
   </link>
@@ -119,9 +119,9 @@
       <material name="ar4_gripper_jaw_2"><color rgba="0.3 0.3 0.3 1"/></material>
     </visual>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="0.05521 0.00706 0.00003" rpy="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/jaw_2.stl" scale="0.001 0.001 0.001"/>
+        <box size="0.01692 0.01325 0.02092"/>
       </geometry>
     </collision>
   </link>

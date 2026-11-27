@@ -465,6 +465,13 @@ At 1 kHz for both rates, a node on simulated time burns a full core on
 timestamping alone, and the application layer has no need of millisecond
 control — the arm tops out near 2 rad/s and 2.25 rad/s².
 
+The cube world (`cube_stacking.sdf`) is the exception that proves the rule:
+its step is 2 ms, because a gripper holding a part needs it (at 4 ms a cube
+slipped out on the way, measured on 2026-11-26), so `/clock` ticks at 500 Hz
+there, and at rest `motion_controller` and `tool_manager` take about 95 % and
+89 % of a core, `gz sim` 80 %. The measurements, and what was tried to bring
+it down: `barc_gazebo/README.md`, "Performance".
+
 **The rule: a node that does not interact with the simulator directly does not
 need its clock.** The launcher starts every node on the wall clock; the two
 that need the port's clock are restarted on it by `link_manager` when a port

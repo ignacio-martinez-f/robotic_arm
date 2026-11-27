@@ -127,7 +127,22 @@ What BARC does with it:
   with the flange.
 - **The 3D view** draws it as it is: each joint driven by an output's `joint`
   (below) is where that output is.
-- **Gazebo** does not get it: the simulated arm has no tool in its physics.
+- **Gazebo** gets it in its physics, its moving joints free and each driven
+  by a simulated servo: a PID on the joint's effort whose gains are worked out
+  from the `<inertial>` of what the joint moves, so give the moving links
+  their masses. A jaw held back by a part squeezes it harder and harder, up
+  to 2 N (0.1 N m for a revolute joint) or the joint's `effort` limit if that
+  is less; its `velocity` is the top speed. Details:
+  `ros2_ws/src/barc_gazebo/README.md`, "The fitted tool is in the simulator".
+- **Collisions: primitives where the tool touches the work.** MoveIt and
+  Gazebo both use the URDF's `<collision>`. A mesh is allowed, but every
+  contact with it costs the simulator far more than a box, a cylinder or a
+  sphere: with the AR4 gripper's jaws as meshes the cube example ran at a
+  real-time factor of 0.90-0.96 while gripping; with the jaws' fingers as
+  boxes, at 0.995-0.998 (ros2_ws/src/barc_gazebo/README.md, "Performance").
+  Give the parts that grip, push or touch a part a primitive -- a box that
+  holds the whole of it, so MoveIt plans no closer than with the mesh -- and
+  keep meshes, if anywhere, for the body, which touches nothing.
 
 A sheet without `model` is a tool with a TCP only, invisible. Fitting a tool
 with a different model relaunches move_group, like a different TCP does. A
@@ -282,8 +297,17 @@ actions:
 - A `set` takes as long as its slowest servo needs at its `speed`.
 - `until` is how an action knows it worked: a gripper that closes on nothing
   fails instead of reporting success, and a routine stops there.
-- `toggle` names the two actions the tool key alternates between, the first
-  one from rest. With no `toggle`, a tool with a single action does that one.
+- `toggle` names the two actions the tool key alternates between. Which one
+  a press does is read from where the outputs are: the second when the first
+  would change nothing (every output it sets is already there, an `arg` at
+  its default), the first otherwise. An output never set stands at the low
+  end of its `range`, so write the pair so that the low end is what the first
+  undoes: `[close, open]` with `0` closed. A gripper then starts closed --
+  as Gazebo spawns it and the view draws it -- and the first press opens it;
+  a jaw set by hand or by another action counts too. An external tool's
+  outputs are its node's: there the key goes by the last action it did, the
+  first from rest. With no `toggle`, a tool with a single action does that
+  one.
 - An action may have a `description` for the menu.
 
 #### An action that takes a value: `arg`

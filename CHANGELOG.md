@@ -48,12 +48,42 @@ and `setup.py` carry the same number.
     named like a command; search, topics and the drop-down rows.
 
 ### Changed
+- **The simulated servo of a tool's joints is tuned to what the joint moves.**
+  `ToolModel.sim_gains` works the PID out from the `<inertial>` of the joint's
+  child and what hangs from it, for a loop at 100 rad/s (a quarter of what the
+  5 ms control period allows), critically damped, with an integral five times
+  slower that is the squeeze: a jaw held back by a part pushes harder and
+  harder, up to 2 N (0.1 N m revolute) or the joint's effort limit
+  (`i_clamp_max`/`i_clamp_min`, `antiwindup_strategy: legacy`). A joint and
+  its mimics share the gains of the lightest, so two jaws hold a part
+  centred. For the AR4 gripper: p 80 N/m, i 1600, d 1.6 (was p 2000, d 10
+  for every tool).
+- **The AR4 gripper's jaws collide as boxes**, the bounding box of each
+  finger beyond the body (16.9 x 13.3 x 20.9 mm), in the library's URDF and
+  the repository's (`config/tools/ar4_gripper/`), and in the authors' generator
+  (`export_urdf.py`, outside the repository); drawn with their meshes. The
+  sheet guide says to give the parts that touch the work primitives.
 - barc_cmd.sh's help no longer keeps its own descriptions (`describe()`) nor
   reads the router's source: both now come from the catalogue.
 - The interface's command-box tooltip, the Shortcuts dialog and "not a command
   of this window" point at `/help`.
 
 ### Fixed
+- **The gripper's jaws shook in the simulator**, ±0.15 mm at ~75 Hz with
+  nothing between them and against a part, and the 3D view drew them shaking:
+  the fixed gains put the loop at two radians per control period, at the edge
+  of what a 5 ms controller can hold. Gripping a cube with them cost Gazebo
+  its real time (factor 0.86 on average while gripping, down to 0.5), and a
+  tool action could wait up to its 1.5 s more for jaws that never came to
+  rest (`GZ_SETTLE_MAX`).
+  Now still, and with the jaws as boxes the cube example runs at 0.995-0.998.
+- **The first press of the tool key did nothing on a gripper just started.**
+  The toggle went by the last action done, and with none it did the first of
+  the pair, `close`, on a gripper that starts closed (an output never set is
+  at the low end of its range, where Gazebo spawns the jaws and the view draws
+  them): BARC and the gripper disagreed until a second press. A tool on pins
+  now goes by where its outputs are: the second action when the first would
+  change nothing. An external tool still goes by its last action.
 - TERMINAL.md lacked rows for 24 actions (the teaching session's,
   `work_space_next`/`prev`, `tool_set`, `tool_save`, `tool_delete`,
   `tool_save_action`, `reset_world`) and had `set_work_space` and `set_zero`

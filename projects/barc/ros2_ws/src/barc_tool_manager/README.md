@@ -115,9 +115,14 @@ With `wait_for_completion` the call answers when the action is over; without
 it, at once, and the action goes on in the background with the tool busy. A
 tool runs one action at a time.
 
-With no action named, the tool's own: the other one of its `toggle` from the
-last it did (the first from rest), its only action if it has one, and a
-refusal otherwise. That is what the pad's tool key and an unnamed tool step
+With no action named, the tool's own: one of its `toggle`, its only action if
+it has one, and a refusal otherwise. Of the `toggle` pair, a tool on pins does
+the second when the first would change nothing -- its outputs already where
+the first sets them, an output never set or with no pulse counting at the low
+end of its range -- and the first otherwise (`_own_action`, `_already_there`):
+it goes by where the outputs are, not by what it did last, so a gripper that
+starts closed opens on the first press. An external tool goes by the last
+action it did, the first from rest: its outputs are its node's. That is what the pad's tool key and an unnamed tool step
 ask for.
 
 **By hand** (`channel` set in the request): an output is sent to that value,

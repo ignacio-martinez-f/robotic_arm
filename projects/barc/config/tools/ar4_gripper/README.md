@@ -47,5 +47,12 @@ chris-annin and the adaptation to its authors.
   not its mesh: the servo's 3D model is its maker's and is not redistributed
   here. The model the authors use locally has the mesh; the box is the same
   envelope for collisions.
+- **The jaws collide as boxes**, 16.9 × 13.3 × 20.9 mm each: the bounding box
+  of the finger, the part of the jaw beyond the body's front face (x 46.75 to
+  63.7 mm), which is all of a jaw that can touch a part. Drawn with their
+  meshes. A box against a part costs the simulator far less than a mesh
+  (real-time factor 0.90-0.96 gripping with the meshes, 0.995-0.998 with the
+  boxes, in the cube example), and it holds the whole finger, so MoveIt
+  plans no closer than before. The body keeps its meshes: it touches nothing.
 - Generated from the authors' CAD (cadquery) by `export_urdf.py`; the
   printable files are kept with that project, not here.
