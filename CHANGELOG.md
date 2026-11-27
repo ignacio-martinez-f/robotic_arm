@@ -17,7 +17,7 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
-## [Unreleased]
+## [0.5.1] — 2026-11-27 — the gripper in the simulator, /help, and arming the arm
 
 ### Added
 - **Enabling the arm: the power-on protocol.** Every connection starts
@@ -27,7 +27,9 @@ and `setup.py` carry the same number.
   grey and dead with no port -- or the door's `enable`. A stop is in between:
   rearming arms the arm again if it was armed and sends it to the first HOME
   without the soft limits (a stop does not de-energise everything, and the
-  arm may be anywhere). Enabling turns the drives on and sends the arm HOME at once -- the
+  arm may be anywhere). The big stop button follows the strip's colours: red
+  to stop, orange to rearm (an action), dark red latched with the button down
+  (it was green to rearm). Enabling turns the drives on and sends the arm HOME at once -- the
   first HOME in joint angles, **unplanned and without the soft limits**
   (`MoveToPosition.unplanned`: one point to the controller, at half the jog's
   pace; MoveIt refuses a start outside the limits, and the real arm with its
@@ -129,6 +131,11 @@ and `setup.py` carry the same number.
   `work_space_next`/`prev`, `tool_set`, `tool_save`, `tool_delete`,
   `tool_save_action`, `reset_world`) and had `set_work_space` and `set_zero`
   out of date; now it names every one, and a test keeps it so.
+
+### To come, for 1.0
+- A full audit of the program, in several aspects, before 1.0 is declared.
+- The drives' order in the firmware (`arm_interfaces/Drives`): until then the
+  real arm cannot be armed from BARC over USB or WiFi.
 
 ## [0.5.0] — 2026-11-26 — the Tool menu, second part: tools with a node of their own
 

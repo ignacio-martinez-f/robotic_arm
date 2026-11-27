@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>barc_tool_sdk</name>
-  <version>0.5.0</version>
+  <version>0.5.1</version>
   <description>
     BARC's side of an external tool's node, written once, in Python and C++:
     the action server, the latched state, the stop and the parameters BARC
