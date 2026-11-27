@@ -12,6 +12,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ExecStatus.msg"
   "msg/ExecCommand.msg"
   "msg/Estop.msg"
+  "msg/Drives.msg"
 )
 
 if(BUILD_TESTING)

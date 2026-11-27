@@ -19,6 +19,7 @@ import rclpy
 
 from barc_interfaces.msg import ExecutionState, LinkState, SystemState, ToolState
 from barc_mode_manager.mode_manager_node import ModeManager
+from std_srvs.srv import Trigger
 
 
 ISOLATED_DOMAIN = 101
@@ -62,6 +63,9 @@ def _connected_with_gripper(node):
     _phase(node, LinkState.PHASE_CONNECTED)
     _tool(node, "ar4_gripper", GRIPPER)
     _planner(node, ExecutionState.MODEL_OK, GRIPPER)
+    assert node._mode() == SystemState.MODE_DISABLED     # every connection starts so
+    assert node._srv_enable(Trigger.Request(), Trigger.Response()).success
+    assert node._srv_homed(Trigger.Request(), Trigger.Response()).success
     assert node._mode() == SystemState.MODE_IDLE
 
 

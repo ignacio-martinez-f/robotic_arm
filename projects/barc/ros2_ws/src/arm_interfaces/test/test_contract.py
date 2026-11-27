@@ -1,4 +1,4 @@
-"""Pin the four messages to the layout the arm's firmware was built with.
+"""Pin the messages to the layout the arm's firmware was built with.
 
 The host and the firmware each compile their own copy of these definitions:
 the host from this package, the firmware inside its micro-ROS build. Nothing
@@ -52,6 +52,11 @@ FIELDS = {
         ("bool", "engage"),
         ("uint32", "seq"),
     ],
+    # 2026-11-27: the drives' order, not in the firmware yet (Drives.msg).
+    "Drives": [
+        ("bool", "on"),
+        ("uint32", "seq"),
+    ],
 }
 
 CONSTANTS = {
@@ -80,6 +85,7 @@ CONSTANTS = {
         "COMMAND_CLEAR": 1,
     },
     "Estop": {},
+    "Drives": {},
 }
 
 

@@ -1,0 +1,109 @@
+"""The drives: DISABLED at every connection, ENABLE, the first HOME, DISABLE.
+
+  connect     DISABLED, nothing authorised
+  enable      IDLE, only a goal (the first HOME) until ~/homed
+  homed       everything, as before this existed
+  stop        DISABLED again once rearmed; a new session or a lost port too
+  disable     DISABLED; refused while the arm moves
+
+The real ModeManager, without spin, in the isolated domain of the other tests.
+"""
+
+import pytest
+import rclpy
+
+from barc_interfaces.msg import ExecutionState, LinkState, SystemState
+from barc_interfaces.srv import RaiseAlarm, SetMode
+from barc_mode_manager.mode_manager_node import ModeManager
+from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
+
+ISOLATED_DOMAIN = 101
+
+
+@pytest.fixture
+def node():
+    rclpy.init(domain_id=ISOLATED_DOMAIN)
+    node = ModeManager()
+    yield node
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+def _phase(node, phase, port=LinkState.SIM, session=1):
+    msg = LinkState()
+    msg.phase, msg.port, msg.session = phase, port, session
+    node._on_link_state(msg)
+    node._on_link_ok(Bool(data=phase == LinkState.PHASE_CONNECTED))
+
+
+def _call(srv, node):
+    return srv(Trigger.Request(), Trigger.Response())
+
+
+def _perms(node):
+    p = node._permissions()
+    return (p.jog, p.goal, p.routine)
+
+
+def test_a_connection_starts_disabled_and_enable_wants_home_first(node):
+    _phase(node, LinkState.PHASE_CONNECTED)
+    assert node._mode() == SystemState.MODE_DISABLED
+    assert _perms(node) == (False, False, False)
+    assert _call(node._srv_enable, node).success
+    assert node._mode() == SystemState.MODE_IDLE
+    assert _perms(node) == (False, True, False)      # only the first HOME
+    assert _call(node._srv_homed, node).success
+    assert _perms(node) == (True, True, True)
+    assert _call(node._srv_enable, node).success     # again: the same order
+    assert node._homed
+
+
+def test_enable_is_refused_without_arm_with_the_stop_and_with_an_alarm(node):
+    assert not _call(node._srv_enable, node).success          # no port
+    _phase(node, LinkState.PHASE_CONNECTED)
+    node._enter_estop("test")
+    res = _call(node._srv_enable, node)
+    assert not res.success and "rearm" in res.message
+    assert _call(node._srv_rearm, node).success
+    assert node._mode() == SystemState.MODE_DISABLED          # rearmed: still off
+    req = RaiseAlarm.Request()
+    req.cause, req.severity, req.detail = (SystemState.ALARM_TILT,
+                                           SystemState.SEVERITY_HALT, "x")
+    node._srv_raise_alarm(req, RaiseAlarm.Response())
+    assert not _call(node._srv_enable, node).success
+
+
+def test_the_stop_a_new_session_and_a_lost_port_turn_them_off(node):
+    _phase(node, LinkState.PHASE_CONNECTED)
+    for cut in (lambda: node._enter_estop("test"),
+                lambda: _phase(node, LinkState.PHASE_CONNECTED, session=7),
+                lambda: _phase(node, LinkState.PHASE_LINK_LOST, session=7)):
+        if node._estop_latched():
+            _call(node._srv_rearm, node)
+        _phase(node, LinkState.PHASE_CONNECTED, session=node._link_state.session)
+        assert _call(node._srv_enable, node).success
+        _call(node._srv_homed, node)
+        cut()
+        assert not node._enabled and not node._homed
+
+
+def test_disable_waits_for_the_arm_to_stop(node):
+    _phase(node, LinkState.PHASE_CONNECTED)
+    _call(node._srv_enable, node)
+    _call(node._srv_homed, node)
+    node._activity = ExecutionState.ACTIVITY_GOAL
+    assert not _call(node._srv_disable, node).success
+    node._activity = ExecutionState.ACTIVITY_NONE
+    assert _call(node._srv_disable, node).success
+    assert node._mode() == SystemState.MODE_DISABLED
+    assert not _call(node._srv_homed, node).success          # off: nothing to home
+
+
+def test_teach_wants_the_drives_on_and_the_first_home(node):
+    _phase(node, LinkState.PHASE_CONNECTED)
+    req = SetMode.Request()
+    req.mode = SystemState.MODE_TEACH
+    assert not node._srv_set_mode(req, SetMode.Response()).success
+    _call(node._srv_enable, node)
+    assert not node._srv_set_mode(req, SetMode.Response()).success

@@ -314,11 +314,13 @@ actions:
   BARC cannot read where a servo is -- it only sends it pulses, and until it
   sends one it counts an output at the low end of its range, which need not
   be where the tool is. So the action is done whenever the two could have
-  parted: when the port reaches CONNECTED (simulator, USB or WiFi; every new
-  connection), when the tool is fitted, and when the simulator gives the arm
-  back after a tool change (its joints spawn at 0 again). It waits for the
-  port to be up and not reloading, the stop released and the tool free (an
-  external one, ready), runs as any action does and is logged. **A part in
+  parted: when the arm is **enabled** (the power-on protocol: drives on,
+  HOME, then this; ARCHITECTURE.md, "Enabling the arm"), when the tool is
+  fitted, and when the simulator gives the arm back after a tool change (its
+  joints spawn at 0 again) -- always with the arm enabled: a tool fitted to a
+  DISABLED arm waits for the enable. It waits for the port to be up and not
+  reloading, the stop released and the tool free (an external one, ready),
+  runs as any action does and is logged. **A part in
   the tool is let go**: that is the price of starting from a known state,
   and the arm is at rest then. An action that takes a value needs a
   default. `toggle` and `initial` go last in `actions`; saving an action

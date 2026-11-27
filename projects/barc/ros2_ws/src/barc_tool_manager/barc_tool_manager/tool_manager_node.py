@@ -248,15 +248,16 @@ class ToolManager(Node):
         self._ext = None
         self._port_heard = False
         self._last_values = []
-        # The sheet's `initial` action (_try_initial): due when the port reaches
-        # CONNECTED (a new session), when a tool is fitted, and when the
-        # simulator gave the arm back after a tool change (its jaws spawn at 0
-        # again); done as soon as the port is up, not reloading, the stop not
-        # latched and the tool free (an external one, ready).
+        # The sheet's `initial` action (_try_initial): due when the arm is
+        # ENABLED (SystemState.drives_enabled rising: the power-on protocol),
+        # when a tool is fitted, and when the simulator gave the arm back after
+        # a tool change (its jaws spawn at 0 again); done as soon as the port
+        # is up, not reloading, the arm enabled, the stop not latched and the
+        # tool free (an external one, ready).
         self._initial_due = False
         self._connected = False
         self._reloading = False
-        self._session = None
+        self._enabled = False
         self._lock = threading.RLock()
 
         cb = ReentrantCallbackGroup()
@@ -837,8 +838,9 @@ class ToolManager(Node):
         why = None
         if self._estop:
             why = "the stop is latched: the tool is changed only with the arm IDLE"
-        elif self._mode is not None and self._mode != SystemState.MODE_IDLE:
-            why = "the tool is changed only with the arm IDLE"
+        elif self._mode is not None and self._mode not in (SystemState.MODE_IDLE,
+                                                          SystemState.MODE_DISABLED):
+            why = "the tool is changed only with the arm IDLE or DISABLED"
         with self._lock:
             if why is None and self._busy:
                 why = "a tool action is running"
@@ -1239,11 +1241,8 @@ class ToolManager(Node):
     # ------------------------------------------------------------------
     def _on_link(self, msg):
         connected = msg.phase == LinkState.PHASE_CONNECTED
-        if connected and (msg.session != self._session
-                          or (self._reloading and not msg.reloading)):
-            self._initial_due = True
-        if connected:
-            self._session = msg.session
+        if connected and self._reloading and not msg.reloading:
+            self._initial_due = True      # the simulator gave the arm back
         self._connected, self._reloading = connected, bool(msg.reloading)
         self._on_link_port(msg)
         self._try_initial()
@@ -1274,6 +1273,10 @@ class ToolManager(Node):
         if latched and not self._estop and self._fitted:
             self._apply_estop()
         self._estop = latched
+        enabled = bool(msg.drives_enabled)
+        if enabled and not self._enabled:
+            self._initial_due = True      # ENABLE: the power-on protocol's step
+        self._enabled = enabled
         self._try_initial()
 
     def _initial_action(self):
@@ -1288,16 +1291,19 @@ class ToolManager(Node):
         it sends one it counts the output at the low end of its range, which
         need not be where the tool is. So a sheet may name an action that
         puts the tool in a known state (`initial: open` for a gripper), and
-        it is done here whenever the two could have parted: the port reaching
-        CONNECTED, the tool fitted, the simulator giving the arm back after a
-        tool change. It runs as any action does, logged; a part in the jaws
-        is let go, which is the price of starting from a known state.
+        it is done here whenever the two could have parted: the arm enabled
+        (the power-on protocol: drives on, HOME, the tool's initial), the tool
+        fitted, the simulator giving the arm back after a tool change -- and
+        only with the arm enabled: a tool fitted to a DISABLED arm waits for
+        ENABLE. It runs as any action does, logged; a part in the jaws is let
+        go, which is the price of starting from a known state.
         """
         with self._lock:                  # callbacks run in parallel: decide once
             name = self._initial_action()
             if not self._initial_due or name is None or not self._fitted:
                 return
-            if not self._connected or self._reloading or self._estop or self._busy:
+            if not (self._connected and self._enabled) or self._reloading \
+                    or self._estop or self._busy:
                 return                    # due still: tried again when that changes
             if self._is_external() and (self._ext is None or not self._ext.ready):
                 return                    # _tick tries again

@@ -214,8 +214,13 @@ signals:
   void rescanRequested(int port);
   /// Open the worlds folder in the file browser: a desktop matter.
   void worldsRequested();
+  /// The drives strip pressed while DISABLED: enable (the door's `enable`).
+  void enableRequested();
+  /// The drives strip pressed while enabled: disable, once confirmed.
+  void disableRequested();
 
 private:
+  void drawDrives();
   QString howToConnect() const;
   QString portName(uint8_t port) const;
   uint8_t shownMode() const;
@@ -229,6 +234,7 @@ private:
   NoWheelCombo * port_ {nullptr};
   QToolButton * rescan_ {nullptr};
   QPushButton * open_ {nullptr};
+  QPushButton * drives_ {nullptr};
   QLabel * e_option_ {nullptr};
   NoWheelCombo * option_ {nullptr};
   QLabel * help_ {nullptr};

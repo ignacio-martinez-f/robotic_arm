@@ -95,12 +95,12 @@ def test_close_drops_encoder_and_keeps_the_stop(node):
     assert node._estop_latched()
 
 
-def test_close_without_stop_returns_to_idle(node):
+def test_close_without_stop_returns_to_disabled(node):
     _connect(node)
     _raise(node, SystemState.ALARM_ENCODER_LOST, SystemState.SEVERITY_HALT)
     _close(node)
     _connect(node, session=2)
-    assert node._mode() == SystemState.MODE_IDLE
+    assert node._mode() == SystemState.MODE_DISABLED
     assert node._alarm_cause == SystemState.ALARM_NONE
 
 
@@ -129,7 +129,7 @@ def test_close_drops_the_arm_alarms(node, cause, severity):
     _close(node)
     assert node._alarm_cause == SystemState.ALARM_NONE
     _connect(node, session=2)
-    assert node._mode() == SystemState.MODE_IDLE
+    assert node._mode() == SystemState.MODE_DISABLED
 
 
 def test_a_tilt_goes_on_close_and_the_stop_stays(node):
@@ -244,6 +244,7 @@ def test_link_lost_drops_nothing(node):
 
 def test_a_notice_does_not_latch(node):
     _connect(node)
+    node._enabled = node._homed = True     # drives on, so TEACH can show
     node._base = SystemState.MODE_TEACH
     _raise(node, SystemState.ALARM_OTHER, SystemState.SEVERITY_NOTICE,
            "link_manager: move_group closed, relaunching")

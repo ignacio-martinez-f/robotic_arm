@@ -288,9 +288,13 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/set_zero` | `SetZero` | `mode_manager` | `input_router`, `motion_controller` | Mark a work zero where the TCP IS, read from TF, per axis, with base_link's or the TCP's axes; or from a BPos pose (`set_zero at:`, a routine's `work_zeros:`). |
 | `/mode_manager/clear_zero` | `Trigger` | `mode_manager` | `input_router` | Unmark it. |
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
-| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. |
+| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. Leaves the arm DISABLED. |
+| `/mode_manager/enable` | `Trigger` | `mode_manager` | `input_router` | Drives on: DISABLED -> IDLE, the first HOME still to do. Refused with no arm, the stop, a blocking alarm, a tool change. See "Enabling the arm". |
+| `/mode_manager/disable` | `Trigger` | `mode_manager` | `input_router` | Drives off: -> DISABLED. Refused while the arm moves; the door goes to the rest posture first. |
+| `/mode_manager/homed` | `Trigger` | `mode_manager` | `input_router` | The first HOME since enabling ended: the soft limits hold. |
+| `/arm_control/set_drives` | `std_srvs/SetBool` | `arm_control` | `system_watchdog` | The drives to the firmware (`arm_interfaces/Drives`), from `drives_enabled`. USB and WiFi only. |
 | `/mode_manager/clear_alarm` | `Trigger` | `mode_manager` | `input_router` | Clear a detected fault. Whatever detected it raises it again on the next check. |
-| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other eight all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
+| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other eleven all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
 | `/link_manager/set_port` | `SetPort` | `link_manager` | `input_router` (`connect`) | Open a port with an option (for SIM, the world). Only from `NO_PORT`. |
 | `/link_manager/disconnect` | `Trigger` | `link_manager` | `input_router` (`disconnect`) | Close the port. Refused while the arm is moving, except in `LINK_LOST` and `FAILED`. |
 | `/link_manager/rescan` | `SetPort` | `link_manager` | `input_router` (`rescan`) | Look again at what a port offers: the worlds folder, the serial devices, the network this machine is on. |
@@ -530,6 +534,46 @@ earlier than the last one did.
 Alarms follow their source: a Close the operator asked for drops the arm's
 alarms and the port stack's, and keeps the system's; the stop stays until
 rearm. `mode_manager`'s README has the table.
+
+## Enabling the arm: the power-on protocol
+
+Every connection starts **DISABLED** (`MODE_DISABLED`, `drives_enabled`
+false): the firmware boots with its drives off, and the simulator is told the
+same. Nothing moves until the operator enables the arm -- the strip under the
+port selector in the Status tab (red / green), or the door's `enable`:
+
+1. **Enable.** `input_router` asks `mode_manager/enable`; the state turns IDLE
+   with `drives_enabled` true, and `system_watchdog`, watching it as it watches
+   `estop_sw`, forwards it to the arm (`arm_control/set_drives` ->
+   `arm_interfaces/Drives`; in the simulator it logs "[sim] would be sent").
+2. **The first HOME**, at once, sent by `input_router` as soon as the state
+   says the drives are on: `home_position` in joints, **unplanned**
+   (`MoveToPosition.unplanned`): `motion_controller` hands the controller one
+   point, at half the jog's pace, without MoveIt and without the soft limits.
+   The real arm whose drives were off rests where it fell, often past a soft
+   limit (J2 resting on its shoulder), and MoveIt refuses to plan from there;
+   joint angles need no IK either. Until that HOME ends `homed` is false: only
+   a goal is authorised, `motion_controller` takes an unplanned one only then,
+   and `system_watchdog` raises no "joint outside its travel". Its end calls
+   `mode_manager/homed`, and from then the soft limits hold.
+3. **The tool's `initial`** action (`initial: open` for the grippers),
+   `tool_manager`'s, on the same edge of `drives_enabled`.
+
+**Disable** (from IDLE, confirmed in the interface): `input_router` takes the
+arm to `rest_position` -- J1 0, J2 and J3 at their lower limits (the arm
+leaning back on its shoulder, the elbow down), J5 at -95 degrees, the tool
+looking down, so that it falls little -- planned like any goal, and then calls
+`mode_manager/disable`. The next enable starts from there.
+
+**The drives go off by themselves** with a stop (the stop cuts them, and a
+rearm leaves the arm DISABLED: it may have moved meanwhile), with a power-cut
+alarm (`SEVERITY_DEENERGISE`), with a new session and with a lost or closed
+port. Each time, the next HOME is the first again. A tool may be changed with
+the arm DISABLED.
+
+The firmware's side (`Drives`) is defined but not written yet: until it is,
+over USB and WiFi the order reaches the topic and nothing turns the drives on
+(arm_interfaces/README.md).
 
 ## Bring-up, and why in that order
 

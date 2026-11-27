@@ -523,6 +523,22 @@ QWidget * Window::buildStatusTab()
   // does it by itself, with the path link_manager publishes.
   connect(link_, &LinkPanel::worldsRequested, this,
     [this]() {bridge_->openWorldsFolder();});
+  // The drives: enabling asks nothing (the arm only goes HOME); disabling
+  // asks first, because the real arm drops on its links when they go off.
+  connect(link_, &LinkPanel::enableRequested, this,
+    [this]() {bridge_->request(QStringLiteral("enable"));});
+  connect(link_, &LinkPanel::disableRequested, this, [this]() {
+      QMessageBox ask(this);
+      ask.setWindowTitle(T("drives_confirm_title"));
+      ask.setText(T("drives_confirm"));
+      ask.setIcon(QMessageBox::Question);
+      auto * yes = ask.addButton(T("button_yes"), QMessageBox::YesRole);
+      ask.addButton(T("button_no"), QMessageBox::NoRole);
+      ask.exec();
+      if (ask.clickedButton() == yes) {
+        bridge_->request(QStringLiteral("disable"));
+      }
+    });
   col->addWidget(link_);
 
   position_ = new PositionPanel();

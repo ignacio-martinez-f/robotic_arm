@@ -135,6 +135,7 @@ MODE_NAMES = {
     SystemState.MODE_NO_PORT: "NO_PORT",
     SystemState.MODE_DISCONNECTED: "DISCONNECTED",
     SystemState.MODE_TOOL_CHANGE: "TOOL_CHANGE",
+    SystemState.MODE_DISABLED: "DISABLED",
 }
 
 # How each port is named in status_message. Only for the text: the modes
@@ -284,6 +285,7 @@ HOW_TO_ENTER = {
     SystemState.MODE_NO_PORT: "choose a port: connect through ui_action",
     SystemState.MODE_DISCONNECTED: "entered on its own: the chosen port does not answer",
     SystemState.MODE_TOOL_CHANGE: "change the tool: fit another one from the Tool tab",
+    SystemState.MODE_DISABLED: "call ~/disable, or connect: every connection starts there",
 }
 
 
@@ -461,6 +463,15 @@ class ModeManager(Node):
         self._latched = False
         self._estop_hw = False      # the physical button, mirrored from the arm
         self._estop_sw = False      # asked for from the GUI or the pendant
+        # THE DRIVES, and the first HOME (SystemState.drives_enabled, homed;
+        # ARCHITECTURE.md, "Enabling the arm"). Off at every connection, after
+        # every stop and on DISABLE: the arm's drives are off then, and the
+        # real arm may have dropped under its own weight. ~/enable turns them
+        # on (system_watchdog forwards it to the arm, as it does the stop);
+        # until the first HOME since then (~/homed, said by input_router) the
+        # soft limits are not applied and only that HOME is authorised.
+        self._enabled = False
+        self._homed = False
         self._alarm_cause = SystemState.ALARM_NONE
         self._alarm_severity = SystemState.SEVERITY_HALT
         self._alarm_detail = ""
@@ -536,6 +547,9 @@ class ModeManager(Node):
         self.create_service(SetWorkSpace, "~/set_work_space", self._srv_set_work_space)
         self.create_service(Trigger, "~/estop", self._srv_estop)
         self.create_service(Trigger, "~/rearm", self._srv_rearm)
+        self.create_service(Trigger, "~/enable", self._srv_enable)
+        self.create_service(Trigger, "~/disable", self._srv_disable)
+        self.create_service(Trigger, "~/homed", self._srv_homed)
         self.create_service(RaiseAlarm, "~/raise_alarm", self._srv_raise_alarm)
         self.create_service(Trigger, "~/clear_alarm", self._srv_clear_alarm)
         self.create_service(SetZero, "~/set_zero", self._srv_set_zero)
@@ -617,6 +631,11 @@ class ModeManager(Node):
         # caught by a change of tool is still a motion planned for the old one.
         if self._tool_changing():
             return SystemState.MODE_TOOL_CHANGE
+        # The drives off: after the fault, the stop and the tool change, which
+        # say more about what to do, and before anything the arm could be
+        # doing, which with its drives off it is not.
+        if not self._enabled:
+            return SystemState.MODE_DISABLED
         if self._activity != ExecutionState.ACTIVITY_NONE:
             return ACTIVITY_MODE.get(self._activity, self._base)
         # Just arrived: a short while in which the arm is still but accepts
@@ -684,6 +703,19 @@ class ModeManager(Node):
         if self._tool_changing():
             return Permissions(False, False, False)
 
+        # The drives off, nothing. On, and the first HOME not done yet, only a
+        # goal -- that HOME, unplanned, the only one motion_controller takes
+        # then (input_router sends it on enabling) -- and the rest only once
+        # the soft limits hold.
+        if not self._enabled:
+            return Permissions(False, False, False)
+        if not self._homed:
+            p = self._permissions_enabled()
+            return Permissions(jog=False, goal=p.goal, routine=False)
+        return self._permissions_enabled()
+
+    def _permissions_enabled(self):
+        """_permissions with the drives on: what the activity and the hold allow."""
         # Just arrived, NOTHING is authorised. That is what makes the ARRIVED
         # sign true: while it is read the arm accepts no new order, so nobody
         # chains one motion onto another without having seen the first end.
@@ -801,9 +833,11 @@ class ModeManager(Node):
         if (msg.model == ExecutionState.MODEL_OK and self._changing and not reloading
                 and (not self._tool_tcp or _same_tcp(self._model_tcp, self._tool_tcp))):
             self._changing = False
-            self._status = MODE_NAMES[self._base]
+            # After the change: its base, or DISABLED with the drives off.
+            after = self._mode()
+            self._status = MODE_NAMES[after]
             self._log(EventLog.LEVEL_INFO,
-                      f"TOOL_CHANGE -> {MODE_NAMES[self._base]}: the planner "
+                      f"TOOL_CHANGE -> {MODE_NAMES[after]}: the planner "
                       "has the fitted tool")
             self._transition_explained()
             return True
@@ -844,6 +878,7 @@ class ModeManager(Node):
         self._estop_hw = msg.data
         if msg.data:
             self._latched = True
+            self._drives_off()
             self._base = SystemState.MODE_IDLE
             self._status = "physical emergency stop"
             self._transition_explained()
@@ -911,6 +946,9 @@ class ModeManager(Node):
             # A new session: compared on CHANGE, not on increase, because a
             # restarted link_manager counts from 0 again.
             self._tf.clear()
+            # Every connection starts DISABLED: the firmware boots with its
+            # drives off, and a simulator just opened is told the same.
+            self._drives_off()
         if (msg.phase == LinkState.PHASE_NO_PORT
                 and old_phase in (LinkState.PHASE_DISCONNECTING,
                                   LinkState.PHASE_FAILED)):
@@ -923,6 +961,9 @@ class ModeManager(Node):
             # not survive a stop: on the way back the base is IDLE, and
             # entering TEACH is a decision again.
             self._base = SystemState.MODE_IDLE
+            # Nor do the drives: a firmware that lost its host turns them off,
+            # and what comes back is DISABLED.
+            self._drives_off()
         self._publish_state()
 
     def _on_active_alarms(self, msg: ActiveAlarms):
@@ -1127,6 +1168,13 @@ class ModeManager(Node):
             res.message = "estop is latched; call rearm first"
             return res
 
+        # Teaching moves the arm: its drives on and its soft limits holding.
+        if requested == SystemState.MODE_TEACH and not (self._enabled and self._homed):
+            res.success, res.current_mode = False, self._mode()
+            res.message = ("the arm is disabled: enable it first" if not self._enabled
+                           else "the first HOME is not done yet")
+            return res
+
         if requested == SystemState.MODE_TEACH:
             blocked = self._link_blocks_motion()
             if blocked:
@@ -1240,12 +1288,85 @@ class ModeManager(Node):
         self._estop_sw = False
         self._latched = False
         self._base = SystemState.MODE_IDLE
-        self._status = "rearmed, IDLE"
+        self._status = "rearmed, DISABLED"
         self._transition_explained()
         self._publish_state()
-        self._log(EventLog.LEVEL_WARN, "stop released; IDLE")
+        self._log(EventLog.LEVEL_WARN, "stop released; DISABLED: enable the arm to go on")
 
-        res.success, res.message = True, "rearmed; IDLE"
+        res.success, res.message = True, "rearmed; DISABLED"
+        return res
+
+    # ------------------------------------------------------------------
+    # The drives: the power-on protocol
+    # ------------------------------------------------------------------
+    def _srv_enable(self, req, res):
+        """Turn the drives on: DISABLED -> IDLE, the first HOME still to do.
+
+        Only the state: system_watchdog sees drives_enabled change and orders
+        the arm (as it does the stop), and input_router, which asked, sends the
+        first HOME as soon as this answers. Refused with no arm, with the stop
+        latched, with a blocking alarm and while the tool is being changed --
+        each with what to do instead. Already on is a success: a repeated call
+        is the same order.
+        """
+        why = None
+        if self._no_port() or self._disconnected():
+            why = "no arm connected: open a port first"
+        elif self._estop_latched():
+            why = "the stop is latched: rearm first"
+        elif self._blocking():
+            why = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}): "
+                   "clear it first")
+        elif self._tool_changing():
+            why = "the tool is being changed: wait until the planner has it"
+        if why:
+            res.success, res.message = False, why
+            return res
+        if self._enabled:
+            res.success, res.message = True, "already enabled"
+            return res
+        self._enabled = True
+        self._homed = False
+        self._status = "enabled: HOME first"
+        self._transition_explained()
+        self._publish_state()
+        self._log(EventLog.LEVEL_INFO, "DISABLED -> IDLE: drives on; the first HOME goes "
+                  "without the soft limits")
+        res.success, res.message = True, "enabled"
+        return res
+
+    def _srv_disable(self, req, res):
+        """Turn the drives off: -> DISABLED.
+
+        input_router takes the arm to its rest posture first and calls this
+        when it is there; called on its own it turns them off where the arm
+        is. Refused while the arm moves: a goal or a routine has to end first.
+        """
+        if not self._enabled:
+            res.success, res.message = True, "already disabled"
+            return res
+        if self._activity != ExecutionState.ACTIVITY_NONE:
+            res.success, res.message = False, "the arm is moving: stop it first"
+            return res
+        self._drives_off()
+        self._base = SystemState.MODE_IDLE
+        self._status = "disabled"
+        self._transition_explained()
+        self._publish_state()
+        self._log(EventLog.LEVEL_WARN, "IDLE -> DISABLED: drives off")
+        res.success, res.message = True, "disabled"
+        return res
+
+    def _srv_homed(self, req, res):
+        """The first HOME since enabling is done: the soft limits hold now."""
+        if not self._enabled:
+            res.success, res.message = False, "the drives are off"
+            return res
+        if not self._homed:
+            self._homed = True
+            self._publish_state()
+            self._log(EventLog.LEVEL_INFO, "first HOME done: the soft limits hold")
+        res.success, res.message = True, "homed"
         return res
 
     def _srv_raise_alarm(self, req, res):
@@ -1265,6 +1386,10 @@ class ModeManager(Node):
         if (repeated or self._alarm_cause == SystemState.ALARM_NONE
                 or SEVERITY_RANK[severity] >= SEVERITY_RANK[self._alarm_severity]):
             self._alarm_severity = severity
+        if severity == SystemState.SEVERITY_DEENERGISE:
+            # A power cut (system_watchdog cuts the drives): DISABLED once the
+            # alarm is cleared, and the next HOME is the first again.
+            self._drives_off()
         # Remembered even when a milder alarm covers the cause: it is what
         # stops a Close, or a notice going away, from taking a covered dead
         # node with it (see __init__). Only if it latches: a system notice (an
@@ -1634,10 +1759,20 @@ class ModeManager(Node):
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
+    def _drives_off(self):
+        """The drives are off now (a stop, a power cut, a new or lost port):
+        DISABLED, and the next HOME is the first again. Not logged here: the
+        cause is, by whoever calls."""
+        self._enabled = False
+        self._homed = False
+
     def _enter_estop(self, reason: str):
         already = self._estop_latched()
         self._estop_sw = True
         self._latched = True
+        # The stop cuts the drives; rearming leaves them off (DISABLED): the
+        # arm may have moved meanwhile, and enabling sends it HOME.
+        self._drives_off()
         # Drop the base state too: whatever session was open does not survive a
         # stop, for the same reason rearming does not resume one.
         self._base = SystemState.MODE_IDLE
@@ -1701,6 +1836,8 @@ class ModeManager(Node):
         msg.estop_latched = self._estop_latched()
         msg.estop_hw = self._estop_hw
         msg.estop_sw = self._estop_sw
+        msg.drives_enabled = self._enabled
+        msg.homed = self._homed
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame
         # The origin of the space ALREADY CHOSEN is published, so whoever does

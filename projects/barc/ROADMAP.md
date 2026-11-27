@@ -174,6 +174,13 @@ why not.
   actions it calls -- for the operator to read before running it. Needs the
   new tool fitted, at least in the simulator, for MoveIt to have its model.
 
+- **The drives' order in the firmware** (`arm_interfaces/Drives`, defined
+  2026-11-27): boot with the drives off, turn them on and off as the host
+  says, off with the stop and with the host's silence, and off after a stop
+  is released until asked again. BARC's side (ENABLE, the first HOME without
+  the soft limits, DISABLE to the rest posture) is done and tried in the
+  simulator; until the firmware does its part the arm cannot be enabled over
+  USB or WiFi.
 - **Closed loop in the firmware**: a PID per joint with the encoders, keeping
   the open-loop mode with braking by acceleration working.
 - **Teaching**: CIRC points, and a button to try the draft before saving it.

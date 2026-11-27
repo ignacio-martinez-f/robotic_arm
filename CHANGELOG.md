@@ -20,11 +20,30 @@ and `setup.py` carry the same number.
 ## [Unreleased]
 
 ### Added
+- **Enabling the arm: the power-on protocol.** Every connection starts
+  DISABLED (`MODE_DISABLED`, `SystemState.drives_enabled` false), and so does
+  every rearm: nothing moves until the operator enables the arm, from a
+  red/green strip under the port selector in the Status tab or the door's
+  `enable`. Enabling turns the drives on and sends the arm HOME at once -- the
+  first HOME in joint angles, **unplanned and without the soft limits**
+  (`MoveToPosition.unplanned`: one point to the controller, at half the jog's
+  pace; MoveIt refuses a start outside the limits, and the real arm with its
+  drives off rests where it fell, past them), with the joint-limit alarm held
+  until it ends (`SystemState.homed`) -- and then the tool's `initial`
+  action. Disabling (from IDLE, confirmed) takes the arm to `rest_position`
+  -- J1 0, J2 -34.9, J3 -28.9, J5 -95 degrees: leaning on its shoulder, the
+  tool looking down -- and turns the drives off. A stop, a power-cut alarm, a
+  new session and a lost port turn them off too. `mode_manager` keeps the
+  state (`~/enable`, `~/disable`, `~/homed`), `input_router` the sequence,
+  `system_watchdog` forwards it to the arm as it does the stop, and
+  `arm_control/set_drives` sends `arm_interfaces/Drives`, **defined for the
+  firmware, not in it yet**. A tool may be changed with the arm DISABLED.
+  ARCHITECTURE.md, "Enabling the arm".
 - **A tool's `initial` action: BARC and the tool start in the same state.**
   A sheet may name, beside its `toggle`, the action that puts the tool in a
   known state (`initial: open` for the grippers). BARC cannot read where a
   servo is, so tool_manager does it whenever the two could have parted: the
-  port reaching CONNECTED (each new session, any port), the tool fitted (the
+  arm enabled (the last step of the power-on protocol), the tool fitted (the
   one remembered from last time too), and the simulator giving the arm back
   after a tool change. It waits for the port up and not reloading, the stop
   released and the tool free (an external one, ready), and is logged; a part

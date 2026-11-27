@@ -75,6 +75,10 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modes()
     // Teal: the arm is fine and waiting, like ARRIVED, but for longer and
     // for a reason of its own -- the planner is being given the new tool.
     {E::MODE_TOOL_CHANGE, {"mode_tool_change", "#16697a"}},
+    // Dark slate: connected and fine, the drives off. Not red: nothing is
+    // wrong and nothing was stopped; the strip under the port selector is the
+    // red/green switch, and this is the banner of the arm at rest unpowered.
+    {E::MODE_DISABLED, {"mode_disabled", "#495057"}},
   };
   return M;
 }

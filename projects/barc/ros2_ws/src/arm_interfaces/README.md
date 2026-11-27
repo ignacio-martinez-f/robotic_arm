@@ -2,7 +2,7 @@
 
 The contract between the host and the arm's firmware for executing a
 trajectory on the real arm, and for stopping it, through the USB and WiFi
-ports. Four messages and nothing else — no nodes, no logic.
+ports. Five messages and nothing else — no nodes, no logic.
 
 | Message | Direction | Topic (firmware node) | What it carries |
 |---------|-----------|-----------------------|-----------------|
@@ -10,8 +10,9 @@ ports. Four messages and nothing else — no nodes, no logic.
 | `ExecStatus` | firmware → host | `~/exec_status` | what is loaded, what is played, room left, state, why it ended, the arm's stop and whether its drives are powered |
 | `ExecCommand` | host → firmware | `~/exec_command` | `STOP` and `CLEAR` for the trajectory held |
 | `Estop` | host → firmware | `~/estop` | the host's emergency stop and its release, repeated twice a second while it holds |
+| `Drives` | host → firmware | `~/drives` | the drives on or off: the power-on protocol (ENABLE, DISABLE), repeated twice a second while on. **Defined 2026-11-27, not in the firmware yet** |
 
-All four are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
+All five are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
 What the arm already reports — `/joint_states`, `/estop_button`,
 `/arm_fault` — is not part of this package and does not change with it.
 

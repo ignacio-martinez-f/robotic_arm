@@ -130,7 +130,8 @@ while :; do
             CONNECTED)
                 report_launcher
                 echo ""
-                echo "CONNECTED via $LINK_PORT after $((SECONDS - started)) s."
+                echo "CONNECTED via $LINK_PORT after $((SECONDS - started)) s, and DISABLED:"
+                echo "Enable it:  $SCRIPT_DIR/barc_cmd.sh enable   (drives on, the first HOME, the tool's initial)"
                 echo "Orders:     $SCRIPT_DIR/barc_cmd.sh help"
                 echo "Stop it:    $SCRIPT_DIR/stop.sh"
                 echo "Launcher:   $LOG_HEADLESS   (nodes: $LOG_NODES)"

@@ -47,12 +47,17 @@ SERVES
       CANCELED    after a cancel, once the firmware holds
   ~/estop   std_srvs/SetBool: true engages the host's stop, false releases it.
             system_watchdog calls it; it answers at once.
+  ~/set_drives   std_srvs/SetBool: the drives on (true) or off (false), the
+            power-on protocol. system_watchdog calls it from drives_enabled;
+            it answers at once. The firmware's side is not written yet.
 
 PUBLISHES
   <firmware_node>/trajectory_chunk   arm_interfaces/TrajectoryChunk
   <firmware_node>/exec_command       arm_interfaces/ExecCommand: STOP only
   <firmware_node>/estop              arm_interfaces/Estop, while the host's
                                      stop holds and on its release
+  <firmware_node>/drives             arm_interfaces/Drives, on every order and
+                                     again with the stop's period while on
   /ui/event_log                      startup, every result that is not
                                      SUCCESSFUL, and every change of the
                                      arm's stop or of its drives
@@ -83,7 +88,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.task import Future
 
-from arm_interfaces.msg import Estop, ExecCommand, ExecStatus, TrajectoryChunk
+from arm_interfaces.msg import Drives, Estop, ExecCommand, ExecStatus, TrajectoryChunk
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from sensor_msgs.msg import JointState
@@ -234,6 +239,10 @@ class ArmControl(Node):
         # It starts released, and only _srv_estop changes it.
         self._estop = False
         self._estop_seq = 0
+        # The drives as the host last ordered them (~/set_drives), and the seq
+        # of that order. It starts off: what the firmware boots with.
+        self._drives = False
+        self._drives_seq = 0
         # (stop, energised) of the last status, for the line on a change.
         self._arm_stop = None
 
@@ -246,6 +255,8 @@ class ArmControl(Node):
             ExecCommand, f"{firmware}/exec_command", reliable)
         self._estop_pub = self.create_publisher(
             Estop, f"{firmware}/estop", reliable)
+        self._drives_pub = self.create_publisher(
+            Drives, f"{firmware}/drives", reliable)
         self.create_subscription(ExecStatus, f"{firmware}/exec_status",
                                  self._on_status, reliable)
         # Best effort takes a publisher of either reliability.
@@ -261,6 +272,7 @@ class ArmControl(Node):
             goal_callback=self._on_goal,
             cancel_callback=self._on_cancel)
         self.create_service(SetBool, "~/estop", self._srv_estop)
+        self.create_service(SetBool, "~/set_drives", self._srv_set_drives)
         # The flow of chunks follows the status; this timer covers what has
         # to happen between two of them: the first chunk, a lost chunk, a
         # STOP to repeat, a silence to notice.
@@ -407,9 +419,36 @@ class ArmControl(Node):
         res.message = f"{what} sent to {self._firmware}"
         return res
 
+    def _srv_set_drives(self, req, res):
+        """Turn the arm's drives on (true) or off (false): the power-on protocol.
+
+        Forwarded, never decided here, like the stop: system_watchdog calls it
+        from mode_manager's drives_enabled. A new order gets a new seq; the
+        same order again is sent with the same one. It answers at once; what
+        the arm did about it comes back in ExecStatus.energised, logged on a
+        change. NOT IN THE FIRMWARE YET (arm_interfaces/Drives.msg): a
+        firmware without it ignores the topic, and the drives stay as they
+        are -- off after a boot.
+        """
+        on = bool(req.data)
+        if on != self._drives:
+            self._drives_seq = max(self._drives_seq + 1, int(time.time())) & ID_MAX
+        self._drives = on
+        self._send_drives()
+        what = "drives on" if on else "drives off"
+        self.get_logger().info(f"{what} sent to {self._firmware} (seq {self._drives_seq})")
+        res.success = True
+        res.message = f"{what} sent to {self._firmware}"
+        return res
+
+    def _send_drives(self):
+        self._drives_pub.publish(Drives(on=self._drives, seq=self._drives_seq))
+
     def _repeat_estop(self):
         if self._estop:
             self._send_estop()
+        if self._drives:
+            self._send_drives()
 
     def _send_estop(self):
         self._estop_pub.publish(Estop(engage=self._estop, seq=self._estop_seq))

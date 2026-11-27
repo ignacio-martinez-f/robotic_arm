@@ -208,6 +208,21 @@ all. Measured in simulation it lasts about 7 s. One that lasts
 `tool_change_timeout` raises `ALARM_OTHER` at BLOCK, because a planner that does
 not come back with the new tool will not do it by waiting longer.
 
+## The drives are a state: DISABLED, and the first HOME
+
+| Mode / flag | When | What is authorised | Way out |
+|------|------|---------------|---------|
+| `MODE_DISABLED` (12), `drives_enabled` false | every new session, a stop (rearmed, it stays), a `SEVERITY_DEENERGISE` alarm, a lost or closed port, `~/disable` | nothing | `~/enable` |
+| enabled, `homed` false | from `~/enable` until `~/homed` | a goal only: the first HOME, which `input_router` sends unplanned | the HOME ends: `input_router` calls `~/homed` |
+| enabled, `homed` true | after the first HOME | as before this existed | `~/disable`, or any of the causes above |
+
+DISABLED is outranked by ALARM, ESTOP and TOOL_CHANGE, which say more about
+what to do, and a tool may be changed in it. TEACH cannot be entered with the
+drives off or before the first HOME. This node only keeps the state: the
+order to the arm is `system_watchdog`'s, from `drives_enabled`, the way the
+stop is. The whole protocol, and why the first HOME goes without the soft
+limits: ARCHITECTURE.md, "Enabling the arm". Tests: `test/test_drives.py`.
+
 ## Interfaces
 
 ### Publishes
@@ -278,7 +293,10 @@ authorised again 2.5 s after it comes back.
 | `~/set_mode` | `barc_interfaces/SetMode` | Request IDLE or TEACH. `force` skips the "is it safe to switch now" check; for commissioning, not for a GUI. |
 | `~/set_reference_frame` | `barc_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
-| `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. |
+| `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. The arm stays DISABLED. |
+| `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change; already on is a success. |
+| `~/disable` | `std_srvs/Trigger` | Drives off: -> DISABLED. Refused while the arm moves. |
+| `~/homed` | `std_srvs/Trigger` | The first HOME since enabling is done: the soft limits hold. Refused with the drives off. |
 | `~/raise_alarm` | `barc_interfaces/RaiseAlarm` | Report a detected fault. |
 | `~/clear_alarm` | `std_srvs/Trigger` | Leave the alarm state. |
 | `~/set_work_space` | `barc_interfaces/SetWorkSpace` | Choose which work space is in force. Choosing is not marking. |

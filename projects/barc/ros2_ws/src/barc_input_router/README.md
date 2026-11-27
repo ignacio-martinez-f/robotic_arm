@@ -140,6 +140,8 @@ hence the `:`-separated forms below rather than typed fields.
 | `estop` | — | Engage, or rearm if something is already latched. See below. |
 | `estop_button` | `0`/`1`, or empty to toggle | Press or release the **simulated** physical mushroom, through `system_watchdog`. |
 | `clear_alarm` | — | `mode_manager/clear_alarm`. |
+| `enable` | — | `mode_manager/enable`, then, as soon as `/system_state` says the drives are on, the first HOME: `home_position` unplanned (`MoveToPosition.unplanned`), whose end calls `mode_manager/homed`. `home` itself does the same while `homed` is false. |
+| `disable` | — | From IDLE: a planned joint goal to `rest_position`, and at its end `mode_manager/disable`. Before the first HOME, the drives go off where the arm is. The interface confirms first. |
 
 ### Where the numbers are measured from
 | Action | Argument | Asks for |
@@ -252,7 +254,8 @@ business, one module per port there.
 | `jog_sources` | `~/ui_jog`, `/gamepad_driver/jog` | One topic per peripheral. See below. |
 | `owner_hold` | 0.5 | How long the last source to jog keeps the arm. |
 | `teach_routine` | `taught` | Routine a keyboardless peripheral teaches into. |
-| `home_position` | the joint zeros, `joint_3` at -8° and `joint_5` at +8° | Where `home` goes with a fixed space active. A parameter, not a taught point. |
+| `home_position` | the joint zeros, `joint_3` at -8° and `joint_5` at +8° | Where `home` goes with a fixed space active, and where the first HOME after enabling always goes. A parameter, not a taught point. |
+| `rest_position` | J1 0, J2 -34.9°, J3 -28.9°, J4 0, J5 -95°, J6 0 (in radians) | Where `disable` takes the arm before its drives go off: leaning back on its shoulder, the elbow down, the tool looking down, so it falls little. 0.1° inside the limits. |
 | `jog_step_mm` | 1.0 | What one `jog` press is worth. |
 | `jog_step_deg` | 1.0 | The same, for rotations and joints. |
 | `jog_step_warn_mm` | 20.0 | Past this a discrete jog is warned about, not refused. |

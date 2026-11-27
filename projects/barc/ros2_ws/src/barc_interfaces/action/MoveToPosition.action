@@ -149,6 +149,17 @@ bool arc_clockwise                 # CIRC: which way round, seen from above --
                                    # measured, and the matching one is taken. So
                                    # the word cannot disagree with the motion.
 
+bool unplanned                     # TARGET_JOINTS only, and only before the
+                                   # first HOME since enabling
+                                   # (SystemState.homed false): straight to the
+                                   # joints, interpolated in joint space by the
+                                   # controller, without MoveIt and without the
+                                   # soft limits. It is the first HOME: an arm
+                                   # whose drives were off rests where it fell,
+                                   # often past a soft limit, and MoveIt refuses
+                                   # to plan from there. Refused at any other
+                                   # time; every other motion is planned.
+
 ---
 # =========================== RESULT ===========================
 bool success

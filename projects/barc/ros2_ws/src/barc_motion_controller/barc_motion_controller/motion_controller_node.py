@@ -146,6 +146,10 @@ SERVER_TIMEOUT = 2.0
 # refusal that does not reach the log is a press that did nothing for no
 # reason anyone can see.
 JOG_NOTICE_INTERVAL = 2.0
+# The first HOME after enabling goes unplanned (_move_unplanned) at the jog's
+# speed and accelerations, this many times slower: the arm comes from where it
+# fell, and nobody chose the path.
+HOMING_SLOWER = 2.0
 
 # THE ARM AT REST AFTER A HOLD: no joint moving more than SETTLE_TOL [rad] for
 # SETTLE_WINDOW [s], waited for at most SETTLE_TIMEOUT [s]. A pause is worked
@@ -1012,6 +1016,44 @@ class MotionController(Node):
         c.position_constraints = [pc]
         return c
 
+    async def _move_unplanned(self, req, targets):
+        """The first HOME after enabling: straight to the joints, no MoveIt.
+
+        With its drives off the real arm falls and comes to rest where its links
+        stop it, often past a soft limit, and MoveIt refuses to plan from a
+        start outside the limits. So this one goal goes as the jog goes: one
+        point, interpolated in joint space by the controller, in the time the
+        jog's speed and accelerations give (_jog_duration) times
+        HOMING_SLOWER. Only joint targets, and only while SystemState.homed is
+        false: once the soft limits hold every motion is planned.
+        """
+        st = self._state
+        if req.target_type != MoveToPosition.Goal.TARGET_JOINTS:
+            return (False, MoveToPosition.Result.ERROR_NO_PLAN,
+                    "an unplanned move takes joint values only")
+        if st is None or st.homed:
+            return (False, MoveToPosition.Result.ERROR_NOT_AUTHORISED,
+                    "an unplanned move is only the first HOME after enabling")
+        cur = self._current_positions()
+        if cur is None:
+            return (False, MoveToPosition.Result.ERROR_EXECUTION_FAILED,
+                    "no joint readings to start from")
+        dt = HOMING_SLOWER * self._jog_duration([abs(t - c) for t, c in zip(targets, cur)])
+        traj = JointTrajectory()
+        traj.joint_names = list(self._joint_names)
+        pt = JointTrajectoryPoint()
+        pt.positions = [float(v) for v in targets]
+        sec = int(dt)
+        pt.time_from_start = Duration(sec=sec, nanosec=int((dt - sec) * 1e9))
+        traj.points = [pt]
+        self._log(EventLog.LEVEL_INFO, f"first HOME, unplanned, in {dt:.1f} s")
+        outcome, text = await self._execute(traj)
+        if outcome == "done":
+            return True, MoveToPosition.Result.ERROR_NONE, ""
+        if outcome == "preempted":
+            return False, MoveToPosition.Result.ERROR_CANCELLED, "preempted"
+        return False, MoveToPosition.Result.ERROR_EXECUTION_FAILED, text
+
     async def _plan_and_move(self, req, targets):
         """Plan to the joint targets with move_group, and execute the plan.
 
@@ -1019,6 +1061,8 @@ class MotionController(Node):
         a stop from here ended it, so the caller can tell which; otherwise it
         is the sentence the operator reads.
         """
+        if req.unplanned:
+            return await self._move_unplanned(req, targets)
         if not self._move_client.wait_for_server(timeout_sec=3.0):
             return False, MoveToPosition.Result.ERROR_NO_PLAN, "move_group not available"
 

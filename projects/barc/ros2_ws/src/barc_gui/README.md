@@ -167,6 +167,7 @@ levels**:
 | Row | What | Filled with |
 |---|---|---|
 | **Connect via:** | Simulator, USB or WiFi, and the Open/Close button | what `link_manager` says can be opened on this machine |
+| **The drives** | a strip as wide as the panel: grey with no arm; red, *DESACTIVADO — pulsa para activar*, while DISABLED (every connection and every rearm); amber while the first HOME is under way or missing; green, *ACTIVADO*, once HOMEd. Red pressed: the door's `enable` (drives on, the first HOME unplanned, the tool's `initial`). Green pressed, only in IDLE: a confirmation, then `disable` (to the rest posture, drives off) | `/system_state`'s `drives_enabled` and `homed`: a press paints nothing. ARCHITECTURE.md, "Enabling the arm" |
 | **To what** | the world (Simulator), the serial port (USB) or the network this PC is on (WiFi), with ↻ to look again | the list `link_manager` found: worlds; serial devices with their chip; for WiFi one entry, the network, with the signal of this PC's link to it |
 
 It is chosen, not typed: no paths, no IPs, no baud rates. What is not available

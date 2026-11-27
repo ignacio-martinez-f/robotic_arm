@@ -96,6 +96,17 @@ uint8 MODE_TOOL_CHANGE=11
                          # planner's TCP with the one the tool declares), never
                          # selected. Ends on its own when the two agree; one
                          # that lasts tool_change_timeout becomes an alarm.
+uint8 MODE_DISABLED=12
+                         # connected, and the arm's drives are off: the first
+                         # state of every connection, the state after a stop is
+                         # rearmed, and the one the operator leaves the arm in.
+                         # Nothing is authorised. ENABLE (the strip under the
+                         # port selector, the door's `enable`) turns the drives
+                         # on and sends the arm HOME, and the tool to its
+                         # `initial`; DISABLE takes the arm to its rest posture
+                         # first and then turns them off (see drives_enabled).
+                         # Outranked by ALARM, ESTOP and TOOL_CHANGE, which say
+                         # more about what to do; a tool may be changed in it.
 uint8 mode
 
 # The state the system RETURNS TO when the current activity ends: IDLE or TEACH.
@@ -274,6 +285,19 @@ bool estop_sw             # asked for from the GUI or the pendant. Those two are
 # de-energise is firmware policy and must never travel as a ROS message: J2 and
 # J3 hold the arm against gravity, and a stale config that dropped them would
 # turn a safety stop into a fall.
+# ---------------- The drives, and the first HOME ----------------
+# The power-on protocol (ARCHITECTURE.md, "Enabling the arm"): connect, ENABLE
+# -- drives on, and HOME at once -- work, DISABLE -- to the rest posture, drives
+# off. The real arm with its drives off falls under its own weight, and comes
+# to rest wherever its links stop it, as often as not past the soft limits; so
+# until the first HOME after enabling, the soft limits are not applied: the
+# first HOME goes straight in joint space, unplanned (MoveIt refuses a start
+# outside the limits), and a joint out of its travel is not an alarm yet. From
+# that HOME on they hold. A stop, a lost or closed port and DISABLE all leave
+# both false.
+bool drives_enabled       # the arm's drives are on (MODE_DISABLED when false)
+bool homed                # the first HOME since enabling is done: the soft
+                          # limits hold. While false only HOME is authorised.
 bool link_ok              # the bridge to the arm is alive (system_watchdog)
 string active_frame       # reference frame for jog and cartesian goals
 string status_message     # short reason for the GUI header, in English

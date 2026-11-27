@@ -81,6 +81,26 @@ door:
       en: [emergency, stop, rearm, mushroom button]
       es: [paro, emergencia, rearmar, seta]
     example: "estop"
+  - name: enable
+    group: safety
+    usage: "enable"
+    summary:
+      en: "turn the arm's drives on and go HOME, the first one unplanned and without the soft limits; then the tool's initial action"
+      es: "activa los drivers del brazo y va a HOME, el primero sin planificar y sin límites de software; luego la acción inicial de la herramienta"
+    keywords:
+      en: [drives, power on, enable, activate, home]
+      es: [drivers, encender, activar, habilitar, home]
+    example: "enable"
+  - name: disable
+    group: safety
+    usage: "disable"
+    summary:
+      en: "from IDLE: take the arm to its rest posture, then turn its drives off"
+      es: "desde REPOSO: lleva el brazo a su postura de descanso y luego apaga sus drivers"
+    keywords:
+      en: [drives, power off, disable, deactivate, rest]
+      es: [drivers, apagar, desactivar, deshabilitar, descanso]
+    example: "disable"
   - name: estop_button
     group: safety
     usage: "estop_button [on|off]"

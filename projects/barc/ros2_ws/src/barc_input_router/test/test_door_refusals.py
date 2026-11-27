@@ -149,18 +149,20 @@ def test_what_is_not_motion_is_not_gated(node):
     assert node._run("set_jog_step", "gui", "5") == (True, "5 mm")
 
 
-def test_the_tool_is_changed_only_in_idle(node):
+def test_the_tool_is_changed_only_in_idle_or_disabled(node):
     _link(node)
     for mode in (SystemState.MODE_ARRIVED, SystemState.MODE_UNREACHABLE,
                  SystemState.MODE_ALARM, SystemState.MODE_TEACH,
                  SystemState.MODE_NO_PORT, SystemState.MODE_DISCONNECTED):
         _state(node, mode, jog=False, goal=False, routine=False)
         why = node._tool_refused(changing=True)
-        assert why == "the tool is changed only with the arm IDLE", mode
+        assert why == "the tool is changed only with the arm IDLE or DISABLED", mode
         # Working the fitted tool by hand is another matter: not gated here.
         assert node._tool_refused() is None, mode
     _state(node, SystemState.MODE_IDLE)
     assert node._tool_refused(changing=True) is None
+    _state(node, SystemState.MODE_DISABLED, jog=False, goal=False, routine=False)
+    assert node._tool_refused(changing=True) is None      # drives off: the safest
 
 
 def test_the_tool_is_not_changed_with_the_stop_latched(node):

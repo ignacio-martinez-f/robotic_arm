@@ -70,6 +70,7 @@ WHAT IT DOES NOT DO
 """
 
 import re
+import threading
 import time
 from xml.etree import ElementTree
 
@@ -122,6 +123,11 @@ SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
 # Why a motion is refused while its allow_* flag is down, by mode. Only the
 # words: which modes refuse is mode_manager's, read from the flags, and a mode
 # missing here still refuses, with the generic sentence.
+# After ~/enable answers, how long the door waits for /system_state to say the
+# drives are on before it sends the first HOME, and how often it looks [s].
+ENABLE_STATE_WAIT = 3.0
+ENABLE_STATE_POLL = 0.1
+
 REFUSED_IN_MODE = {
     SystemState.MODE_ESTOP: "the stop is latched: rearm first",
     SystemState.MODE_ARRIVED: "the arm has just arrived: wait until it is IDLE again",
@@ -134,6 +140,7 @@ REFUSED_IN_MODE = {
     SystemState.MODE_DISCONNECTED: "the arm is not connected",
     SystemState.MODE_TOOL_CHANGE: ("the tool is being changed: wait until the "
                                    "planner has the new one"),
+    SystemState.MODE_DISABLED: "the arm is disabled: enable it first",
 }
 
 # Why a motion is refused when the port is chosen and the arm is not there, by
@@ -186,6 +193,16 @@ class InputRouter(Node):
         # at zero, so at HOME MPos and the TCP origin read a few mm, not 0.
         self.declare_parameter("home_position",
                                [0.0, 0.0, -0.13962634, 0.0, 0.13962634, 0.0])
+        # THE REST POSTURE [rad], where DISABLE takes the arm before its
+        # drives go off (the user's, 2026-11-27): joint_1 at 0, joint_2 at its
+        # lower limit so the arm leans back onto its own shoulder, joint_3 at
+        # its lower limit (the elbow down), the wrist at 0 and joint_5 at -95
+        # degrees, the tool looking down: the drives off, the wrist falls
+        # little and the links rest on each other. 0.1 degree inside the
+        # limits (-34.9 and -28.9): on them the joint goal is refused. The
+        # power-on cycle is then disable -> rest here -> enable -> HOME.
+        self.declare_parameter("rest_position",
+                               [0.0, -0.60912, -0.50440, 0.0, -1.65806, 0.0])
         # How far ONE discrete press moves, linear in mm and angular in
         # degrees. The stick is a speed control and measures nothing; a button
         # is a distance, and an operator who asks for a millimetre means a
@@ -210,6 +227,7 @@ class InputRouter(Node):
         self._hold_for = g("owner_hold").value
         self._teach_routine = g("teach_routine").value
         self._home = list(g("home_position").value)
+        self._rest = list(g("rest_position").value)
         self._step_mm = g("jog_step_mm").value
         self._step_deg = g("jog_step_deg").value
         self._step_warn = g("jog_step_warn_mm").value
@@ -285,6 +303,9 @@ class InputRouter(Node):
         self._cli = {
             "estop": self.create_client(Trigger, "mode_manager/estop", callback_group=cb),
             "rearm": self.create_client(Trigger, "mode_manager/rearm", callback_group=cb),
+            "enable": self.create_client(Trigger, "mode_manager/enable", callback_group=cb),
+            "disable": self.create_client(Trigger, "mode_manager/disable", callback_group=cb),
+            "homed": self.create_client(Trigger, "mode_manager/homed", callback_group=cb),
             "clear_alarm": self.create_client(Trigger, "mode_manager/clear_alarm",
                                               callback_group=cb),
             "set_work_space": self.create_client(
@@ -509,6 +530,8 @@ class InputRouter(Node):
             return f"alarm active: {st.alarm_detail or 'fault'}"
         if st.mode == SystemState.MODE_TEACH and kind == "routine":
             return "routines do not run in TEACH: leave TEACH first"
+        if st.drives_enabled and not st.homed and st.mode != SystemState.MODE_MOVE:
+            return "HOME first: the soft limits hold only after it"
         return REFUSED_IN_MODE.get(st.mode, "moving is not allowed right now")
 
     def _call(self, name, request):
@@ -1158,6 +1181,114 @@ class InputRouter(Node):
             self._step_mm = value
         return True, f"{value:g} {'degrees' if angular else 'mm'}"
 
+    def _send_joints(self, targets, what, unplanned=False, then=None):
+        """Send a joint goal and, if it is reached, call `then` (no arguments).
+
+        Not awaited, like every call of this door: the outcome comes on
+        callbacks, and a goal refused or failed is logged with `what`.
+        """
+        goal = MoveToPosition.Goal()
+        goal.target_type = MoveToPosition.Goal.TARGET_JOINTS
+        goal.joint_positions = [float(x) for x in targets]
+        goal.unplanned = unplanned
+
+        def ended(fut):
+            res = fut.result()
+            if res is not None and res.result.success:
+                if then is not None:
+                    then()
+                return
+            why = res.result.message if res is not None else "no answer"
+            self._log(EventLog.LEVEL_WARN, f"{what} did not end: {why}")
+
+        def accepted(fut):
+            handle = fut.result()
+            if handle is None or not handle.accepted:
+                self._log(EventLog.LEVEL_WARN, f"{what} refused by motion_controller")
+                return
+            handle.get_result_async().add_done_callback(ended)
+
+        self._goal_cli.send_goal_async(goal).add_done_callback(accepted)
+        self._log(EventLog.LEVEL_INFO, f"going to {what}")
+
+    # ------------------------------------------------------------------
+    # The drives: the power-on protocol
+    # ------------------------------------------------------------------
+    def _act_enable(self, source, argument=""):
+        """ENABLE: the drives on, and the first HOME at once.
+
+        mode_manager turns DISABLED into IDLE (system_watchdog passes it on to
+        the arm); as soon as /system_state says so, HOME goes, unplanned, and
+        its end makes the soft limits hold. The tool's `initial` action is
+        tool_manager's, on the same edge. Refused by mode_manager with its
+        reason (no arm, the stop, an alarm, a tool change).
+        """
+        st = self._state
+        if st is not None and st.drives_enabled:
+            return True, "already enabled"
+        cli = self._cli["enable"]
+        if not cli.service_is_ready():
+            return False, "enable is not answering"
+
+        def done(fut):
+            res = fut.result()
+            if res is None or not res.success:
+                why = res.message if res is not None else "no answer"
+                self._log(EventLog.LEVEL_WARN, f"enable refused: {why}")
+                return
+            self._home_once_enabled(time.monotonic() + ENABLE_STATE_WAIT)
+
+        cli.call_async(Trigger.Request()).add_done_callback(done)
+        return True, "enabling"
+
+    def _home_once_enabled(self, deadline):
+        """HOME as soon as /system_state says the drives are on.
+
+        The answer of ~/enable and the state that follows it come on two
+        channels with no order between them; HOME asked before the state has
+        arrived would be refused as DISABLED. So it is asked again every
+        ENABLE_STATE_POLL until the state says so, up to the deadline.
+        """
+        st = self._state
+        if st is not None and st.drives_enabled:
+            ok, msg = self._act_home("enable")
+            if not ok:
+                self._log(EventLog.LEVEL_WARN, f"enabled, but HOME did not go: {msg}")
+            return
+        if time.monotonic() > deadline:
+            self._log(EventLog.LEVEL_WARN, "enabled, but the state did not say so: "
+                      "press HOME")
+            return
+        t = threading.Timer(ENABLE_STATE_POLL, self._home_once_enabled, args=(deadline,))
+        t.daemon = True
+        t.start()
+
+    def _act_disable(self, source, argument=""):
+        """DISABLE: to the rest posture (`rest_position`), then the drives off.
+
+        Only from IDLE: the arm at rest, nothing running, no session. The rest
+        posture is planned like any goal, with the soft limits; its end calls
+        mode_manager's ~/disable. Before the first HOME, with the arm wherever
+        it fell, there is no planned way there, and the drives go off where it
+        is. The interface asks for a confirmation first: the real arm drops on
+        its links when they go off.
+        """
+        st = self._state
+        if st is None or not st.drives_enabled:
+            return True, "already disabled"
+        if st.mode != SystemState.MODE_IDLE:
+            return False, "disable only from IDLE, with the arm at rest"
+        if not st.homed:
+            return self._call("disable", Trigger.Request())
+        why = self._motion_refused("goal")
+        if why:
+            return False, why
+        if not self._goal_cli.server_is_ready():
+            return False, "move_to_position is not answering"
+        self._send_joints(self._rest, "the rest posture",
+                          then=lambda: self._call("disable", Trigger.Request()))
+        return True, "to the rest posture, then the drives off"
+
     def _act_home(self, source, argument=""):
         """Go back to the origin THE OPERATOR IS WORKING FROM.
 
@@ -1192,6 +1323,16 @@ class InputRouter(Node):
             return False, "move_to_position is not answering"
 
         st = self._state
+        if st is not None and st.drives_enabled and not st.homed:
+            # THE FIRST HOME since enabling: in joints, unplanned and without
+            # the soft limits, from wherever the arm came to rest with its
+            # drives off (MoveToPosition.unplanned). Always the fixed home,
+            # whatever the work space: it is the machine finding itself. Its
+            # success is what makes the soft limits hold (mode_manager ~/homed).
+            self._send_joints(self._home, "the first HOME", unplanned=True,
+                              then=lambda: self._call("homed", Trigger.Request()))
+            return True, "first HOME"
+
         # The TCP origin, MPos and BPos are fixed: HOME is the rest posture.
         relative = (st is not None
                     and 1 <= st.active_work_space <= SystemState.WORK_SPACES)
@@ -1768,8 +1909,8 @@ class InputRouter(Node):
             return "a routine is running: the tool is the routine's until it ends"
         if changing and st.mode in (SystemState.MODE_JOG, SystemState.MODE_MOVE):
             return "the arm is moving: change the tool when it is still"
-        if changing and st.mode != SystemState.MODE_IDLE:
-            return "the tool is changed only with the arm IDLE"
+        if changing and st.mode not in (SystemState.MODE_IDLE, SystemState.MODE_DISABLED):
+            return "the tool is changed only with the arm IDLE or DISABLED"
         return None
 
     def _act_tool_set(self, source, argument=""):

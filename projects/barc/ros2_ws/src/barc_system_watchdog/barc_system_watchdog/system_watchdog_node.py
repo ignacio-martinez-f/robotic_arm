@@ -306,6 +306,11 @@ class SystemWatchdog(Node):
         # reason as the one above.
         self._arm_estop_cli = self.create_client(
             SetBool, "arm_control/estop", callback_group=cb)
+        # The drives' way, the same: SystemState.drives_enabled, forwarded to
+        # arm_control's ~/set_drives (_command_arm_drives).
+        self._arm_drives_cli = self.create_client(
+            SetBool, "arm_control/set_drives", callback_group=cb)
+        self._drives_commanded = False
 
         # Whoever is going to restart the layer says so BEFORE killing anything.
         self.create_service(Trigger, "~/expect_restart",
@@ -497,6 +502,12 @@ class SystemWatchdog(Node):
                 self._command_arm_estop(msg.estop_sw)
         elif cut_over and not msg.estop_sw:
             self._command_arm_estop(False)
+        # The drives, the same way: commanded by watching drives_enabled. Off
+        # by a stop needs no order of its own (the stop cuts them), but it is
+        # sent all the same, so the firmware keeps them off after the release.
+        if msg.drives_enabled != self._drives_commanded:
+            self._drives_commanded = msg.drives_enabled
+            self._command_arm_drives(msg.drives_enabled)
 
     def _follow_power_cut(self, msg):
         """Whether the power cut of a DEENERGISE alarm has just ended.
@@ -610,6 +621,39 @@ class SystemWatchdog(Node):
         timer = threading.Timer(ARM_ESTOP_TIMEOUT, expired)
         timer.daemon = True
         timer.start()
+
+    def _command_arm_drives(self, on: bool):
+        """Turn the arm's drives on or off, as mode_manager's state says.
+
+        The stop's seam (_command_arm_estop), for the power-on protocol: over
+        USB and WiFi to arm_control's ~/set_drives, which sends
+        arm_interfaces/Drives; in the simulator logged and no more. Not
+        retried: a refusal or no answer is logged, and with the drives off the
+        arm does not follow the HOME that comes next -- motion_controller's
+        goal fails, saying so, and the operator disables and enables again.
+        """
+        what = "drives on" if on else "drives off"
+        name = self._real_port()
+        if not name:
+            self._log(EventLog.LEVEL_INFO,
+                      f"[sim] would be sent to the arm: {what} (no firmware connected)")
+            return
+        if not self._arm_drives_cli.service_is_ready():
+            self._log(EventLog.LEVEL_WARN,
+                      f"{what} not sent to the arm over {name}: arm_control is not "
+                      "answering")
+            return
+
+        def answered(fut):
+            res = fut.result()
+            if res is None or not res.success:
+                why = res.message if res is not None else "no answer"
+                self._log(EventLog.LEVEL_WARN,
+                          f"{what} not sent to the arm over {name}: {why}")
+            else:
+                self._log(EventLog.LEVEL_INFO, f"{what} sent to the arm over {name}")
+
+        self._arm_drives_cli.call_async(SetBool.Request(data=on)).add_done_callback(answered)
 
     def _arm_estop_unanswered(self, what, name, engage, again=False):
         if engage:
@@ -835,6 +879,13 @@ class SystemWatchdog(Node):
 
     def _check_joint_limits(self):
         if not self._joints:
+            return None
+        # Before the first HOME since enabling the soft limits are not
+        # applied: the real arm whose drives were off rests where it fell,
+        # often past one, and that HOME is what brings it back
+        # (SystemState.homed). From that HOME on, out of its travel is an alarm.
+        st = self._state
+        if st is not None and not st.homed:
             return None
         for i, name in enumerate(self._joint_names):
             if name not in self._joints:

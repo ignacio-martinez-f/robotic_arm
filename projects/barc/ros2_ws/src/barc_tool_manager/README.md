@@ -128,13 +128,14 @@ the pad's tool key and an unnamed tool step ask for.
 **The initial action** (the sheet's `actions.initial`, `_try_initial`): done by
 this node itself, through the same `_command` as any other and logged, so that
 BARC and the tool start in the same state -- a servo cannot be read, only sent.
-It is due when `/link_state` reaches CONNECTED with a new `session`, when a
+It is due when `/system_state`'s `drives_enabled` rises (the arm enabled: the
+power-on protocol's last step, after the drives and the first HOME), when a
 tool is fitted (`_fit`, also the one remembered at start-up), and when
 `reloading` goes back to false (the simulator spawned the arm again, its
 joints at 0); and it is done as soon as the port is CONNECTED and not
-reloading, the stop is not latched and the tool is not busy -- an external
-tool, once its node is ready (`_tick` tries again every 2 s). Once per
-occasion: the same session again does not repeat it.
+reloading, the arm is enabled, the stop is not latched and the tool is not
+busy -- an external tool, once its node is ready (`_tick` tries again every
+2 s). Once per occasion. A tool may be fitted with the arm IDLE or DISABLED.
 
 **By hand** (`channel` set in the request): an output is sent to that value,
 clamped to its range; an input is FORCED to it — only while the simulator's

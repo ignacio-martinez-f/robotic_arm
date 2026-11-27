@@ -850,6 +850,45 @@ const std::map<std::string, Entry> & table()
     {"mode_tool_change",
       {QStringLiteral("CAMBIO DE HERRAMIENTA"),
        QStringLiteral("TOOL CHANGE")}},
+    // DISABLED of SystemState: connected, the drives off
+    // DISABLED de SystemState: conectado, los drivers apagados
+    {"mode_disabled",
+      {QStringLiteral("DESACTIVADO"),
+       QStringLiteral("DISABLED")}},
+    // The drives strip under the port selector, and its confirmation
+    // La franja de los drivers bajo el selector de puerto, y su confirmacion
+    {"drives_off",
+      {QStringLiteral("DESACTIVADO — pulsa para activar"),
+       QStringLiteral("DISABLED — press to enable")}},
+    {"drives_homing",
+      {QStringLiteral("ACTIVADO — yendo a HOME"),
+       QStringLiteral("ENABLED — going HOME")}},
+    {"drives_no_home",
+      {QStringLiteral("ACTIVADO — falta el primer HOME"),
+       QStringLiteral("ENABLED — the first HOME is missing")}},
+    {"drives_on",
+      {QStringLiteral("ACTIVADO"),
+       QStringLiteral("ENABLED")}},
+    {"drives_unavailable",
+      {QStringLiteral("DESACTIVADO"),
+       QStringLiteral("DISABLED")}},
+    {"drives_tip",
+      {QStringLiteral("Los drivers del brazo. Al activar, el brazo va a HOME (el primero sin "
+                      "planificar ni límites de software) y la herramienta a su estado "
+                      "inicial. Al desactivar, va a su postura de descanso y luego se apagan."),
+       QStringLiteral("The arm's drives. Enabling sends the arm HOME (the first one unplanned "
+                      "and without the soft limits) and the tool to its initial state. "
+                      "Disabling takes it to its rest posture, then turns them off.")}},
+    {"drives_confirm_title",
+      {QStringLiteral("Desactivar el brazo"),
+       QStringLiteral("Disable the arm")}},
+    {"drives_confirm",
+      {QStringLiteral("El brazo irá a su postura de descanso y luego se apagarán sus "
+                      "drivers. El brazo real queda sin fuerza y puede asentarse por su "
+                      "peso. ¿Desactivar?"),
+       QStringLiteral("The arm will go to its rest posture and then its drives will be "
+                      "turned off. The real arm is left without force and may settle under "
+                      "its own weight. Disable?")}},
     {"port_label",
       {QStringLiteral("Puerto:"),
        QStringLiteral("Port:")}},
