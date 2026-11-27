@@ -571,23 +571,32 @@ LinkPanel::LinkPanel(
   row->addWidget(open_);
   col->addLayout(row);
 
-  // THE DRIVES, right under the port: the power-on protocol (the user's
-  // design, 2026-11-27). A strip as wide as the panel, red while the arm is
-  // DISABLED -- every connection and every rearm starts so -- and green once
-  // enabled and HOMEd. Pressed red: enable (drives on, the first HOME, the
-  // tool's initial). Pressed green: disable, after a confirmation (to the
-  // rest posture, then the drives off). What it shows comes from
-  // /system_state only: a press paints nothing.
+  // THE DRIVES: the power-on protocol (the user's design, 2026-11-27), a
+  // strip as wide as the panel, at its bottom (added last, below). Its words
+  // are kept short on purpose: Armado, Desarmado, En paro, Rearmar.
+  //   grey       no arm: nothing to press
+  //   red        Desarmado (every connection starts so): press to arm --
+  //              drives on, the first HOME, the tool's initial
+  //   amber      Armado, the first HOME not done yet
+  //   green      Armado: press, in IDLE, to disarm, after a confirmation --
+  //              to the rest posture, then the drives off
+  //   dark red   En paro: the stop latched with the button down (or an
+  //              alarm that blocks): nothing to press
+  //   orange     Rearmar: the stop can be released -- press to rearm, which
+  //              arms the arm again if it was armed, and HOME without the
+  //              soft limits
+  // What it shows comes from /system_state only: a press paints nothing.
   drives_ = new QPushButton();
   drives_->setMinimumHeight(30);
   connect(drives_, &QPushButton::clicked, this, [this]() {
-      if (has_state_ && last_state_.drives_enabled) {
+      if (has_state_ && last_state_.estop_latched) {
+        emit rearmRequested();
+      } else if (has_state_ && last_state_.drives_enabled) {
         emit disableRequested();
       } else {
         emit enableRequested();
       }
     });
-  col->addWidget(drives_);
 
   // Second row: to what. The label and the list change with the port. The
   // rescan button goes HERE and not in the first row: what gets scanned again
@@ -671,6 +680,9 @@ LinkPanel::LinkPanel(
   how_->setVisible(false);
   col->addWidget(how_);
 
+  // The drives strip, at the bottom of the panel (built above).
+  col->addWidget(drives_);
+
   retranslate();
 }
 
@@ -708,25 +720,28 @@ void LinkPanel::refresh(const StateMsg & state)
 void LinkPanel::drawDrives()
 {
   using E = barc_interfaces::msg::SystemState;
-  QString text = T("drives_unavailable");
+  QString text = T("drives_disarmed");
   QString colour = QStringLiteral("#6c757d");
   bool can = false;
   if (has_state_) {
     const auto & s = last_state_;
     const bool connected = s.mode != E::MODE_NO_PORT && s.mode != E::MODE_DISCONNECTED;
     if (!connected) {
-      // grey, and nothing to press: there is no arm to enable
+      // grey, and nothing to press: there is no arm to arm
+    } else if (s.estop_latched) {
+      // Stopped. Rearmable once the button is up and no alarm blocks.
+      const bool rearmable = !s.estop_hw && s.mode != E::MODE_ALARM;
+      text = rearmable ? T("drives_rearm") : T("drives_stopped");
+      colour = rearmable ? QStringLiteral("#c2570c") : QStringLiteral("#6a040f");
+      can = rearmable;
     } else if (!s.drives_enabled) {
-      text = T("drives_off");
+      text = T("drives_disarmed");
       colour = QStringLiteral("#a4161a");
-      can = !s.estop_latched;
-    } else if (!s.homed) {
-      text = s.mode == E::MODE_MOVE ? T("drives_homing") : T("drives_no_home");
-      colour = QStringLiteral("#a06000");
-      can = s.mode == E::MODE_IDLE;
+      can = s.mode == E::MODE_DISABLED;
     } else {
-      text = T("drives_on");
-      colour = QStringLiteral("#2d6a4f");
+      // Armed: amber until the first HOME is done, green after.
+      text = T("drives_armed");
+      colour = s.homed ? QStringLiteral("#2d6a4f") : QStringLiteral("#a06000");
       can = s.mode == E::MODE_IDLE;
     }
   }

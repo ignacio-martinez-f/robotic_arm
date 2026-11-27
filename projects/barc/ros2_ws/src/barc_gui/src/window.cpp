@@ -527,6 +527,10 @@ QWidget * Window::buildStatusTab()
   // asks first, because the real arm drops on its links when they go off.
   connect(link_, &LinkPanel::enableRequested, this,
     [this]() {bridge_->request(QStringLiteral("enable"));});
+  // Rearm is the door's `estop` with the stop latched: it rearms, and if the
+  // arm was armed, arms it again and sends it HOME without the soft limits.
+  connect(link_, &LinkPanel::rearmRequested, this,
+    [this]() {bridge_->request(QStringLiteral("estop"));});
   connect(link_, &LinkPanel::disableRequested, this, [this]() {
       QMessageBox ask(this);
       ask.setWindowTitle(T("drives_confirm_title"));

@@ -218,6 +218,8 @@ signals:
   void enableRequested();
   /// The drives strip pressed while enabled: disable, once confirmed.
   void disableRequested();
+  /// The strip pressed while stopped and rearmable: rearm (the door's `estop`).
+  void rearmRequested();
 
 private:
   void drawDrives();

@@ -200,9 +200,9 @@ option.
 
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
-| `estop` | none | Latches the emergency stop. With the stop already latched, the same action **rearms** — there is no separate `rearm` — and it is refused while the physical button is pressed. A rearmed arm is DISABLED: `enable` again. | `./barc_cmd.sh estop` |
-| `enable` | none | Turns the arm's drives on (every connection, and every rearm, starts DISABLED) and sends it HOME at once: the first HOME goes in joints, unplanned and without the soft limits, from wherever the arm came to rest; from its end the limits hold. Then the tool's `initial` action. | `./barc_cmd.sh enable` |
-| `disable` | none | From IDLE: takes the arm to its rest posture (`rest_position`) and then turns its drives off. Before the first HOME it turns them off where the arm is. | `./barc_cmd.sh disable` |
+| `estop` | none | Latches the emergency stop. With the stop already latched, the same action **rearms** — there is no separate `rearm` — and it is refused while the physical button is pressed. A rearm arms the arm again if it was armed and sends it HOME without the soft limits, which hold again when it arrives (a stop does not de-energise everything, and the arm may be anywhere). | `./barc_cmd.sh estop` |
+| `enable` | none | Arms the arm: turns its drives on (every connection starts DISABLED) and sends it HOME at once: the first HOME goes in joints, unplanned and without the soft limits, from wherever the arm came to rest; from its end the limits hold. Then the tool's `initial` action. | `./barc_cmd.sh enable` |
+| `disable` | none | Disarms the arm, from IDLE: takes it to its rest posture (`rest_position`) and then turns its drives off. Before the first HOME it turns them off where the arm is. | `./barc_cmd.sh disable` |
 | `estop_button` | `on` or `off`; none toggles it | Presses or releases the **simulated** physical button, so the stop sequence can be shown without an arm: press, rearm refused, release, rearm. SIM or no port only; over USB and WiFi it is refused, the button is the arm's. | `./barc_cmd.sh estop_button on` |
 | `clear_alarm` | none | Clears the alarm. If its cause is still there, the watchdog raises it again. | `./barc_cmd.sh clear_alarm` |
 

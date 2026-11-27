@@ -573,8 +573,32 @@ class InputRouter(Node):
             if st.estop_hw:
                 return False, ("the physical stop is still pressed: release the "
                                "button on the arm")
-            return self._call("rearm", Trigger.Request())
+            return self._rearm()
         return self._call("estop", Trigger.Request())
+
+    def _rearm(self):
+        """Rearm, and if that arms the arm again, its first HOME at once.
+
+        A stop does not de-energise everything and the arm may have moved:
+        mode_manager arms it again (if it was armed) with the soft limits off,
+        and the HOME that follows -- unplanned, to home_position -- is what
+        turns them back on when it arrives.
+        """
+        cli = self._cli["rearm"]
+        if not cli.service_is_ready():
+            return False, "rearm is not answering"
+
+        def done(fut):
+            res = fut.result()
+            if res is None or not res.success:
+                why = res.message if res is not None else "no answer"
+                self._log(EventLog.LEVEL_WARN, f"rearm refused: {why}")
+                return
+            if "HOME" in res.message:
+                self._home_once_enabled(time.monotonic() + ENABLE_STATE_WAIT)
+
+        cli.call_async(Trigger.Request()).add_done_callback(done)
+        return True, "rearming"
 
     def _act_estop_button(self, source, argument=""):
         """Press or release the PHYSICAL button, simulated.

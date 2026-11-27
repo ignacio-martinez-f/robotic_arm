@@ -212,7 +212,7 @@ not come back with the new tool will not do it by waiting longer.
 
 | Mode / flag | When | What is authorised | Way out |
 |------|------|---------------|---------|
-| `MODE_DISABLED` (12), `drives_enabled` false | every new session, a stop (rearmed, it stays), a `SEVERITY_DEENERGISE` alarm, a lost or closed port, `~/disable` | nothing | `~/enable` |
+| `MODE_DISABLED` (12), `drives_enabled` false | every new session, a stop (the rearm arms it again if it was armed), a `SEVERITY_DEENERGISE` alarm, a lost or closed port, `~/disable` | nothing | `~/enable` |
 | enabled, `homed` false | from `~/enable` until `~/homed` | a goal only: the first HOME, which `input_router` sends unplanned | the HOME ends: `input_router` calls `~/homed` |
 | enabled, `homed` true | after the first HOME | as before this existed | `~/disable`, or any of the causes above |
 
@@ -293,7 +293,7 @@ authorised again 2.5 s after it comes back.
 | `~/set_mode` | `barc_interfaces/SetMode` | Request IDLE or TEACH. `force` skips the "is it safe to switch now" check; for commissioning, not for a GUI. |
 | `~/set_reference_frame` | `barc_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
-| `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. The arm stays DISABLED. |
+| `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. Arms the arm again if it was armed when the stop came, with `homed` false: input_router sends the first HOME, without the soft limits. A disarmed arm stays DISABLED. |
 | `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change; already on is a success. |
 | `~/disable` | `std_srvs/Trigger` | Drives off: -> DISABLED. Refused while the arm moves. |
 | `~/homed` | `std_srvs/Trigger` | The first HOME since enabling is done: the soft limits hold. Refused with the drives off. |

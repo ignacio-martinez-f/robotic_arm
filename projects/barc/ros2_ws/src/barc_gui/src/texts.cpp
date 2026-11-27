@@ -853,42 +853,43 @@ const std::map<std::string, Entry> & table()
     // DISABLED of SystemState: connected, the drives off
     // DISABLED de SystemState: conectado, los drivers apagados
     {"mode_disabled",
-      {QStringLiteral("DESACTIVADO"),
-       QStringLiteral("DISABLED")}},
-    // The drives strip under the port selector, and its confirmation
-    // La franja de los drivers bajo el selector de puerto, y su confirmacion
-    {"drives_off",
-      {QStringLiteral("DESACTIVADO — pulsa para activar"),
-       QStringLiteral("DISABLED — press to enable")}},
-    {"drives_homing",
-      {QStringLiteral("ACTIVADO — yendo a HOME"),
-       QStringLiteral("ENABLED — going HOME")}},
-    {"drives_no_home",
-      {QStringLiteral("ACTIVADO — falta el primer HOME"),
-       QStringLiteral("ENABLED — the first HOME is missing")}},
-    {"drives_on",
-      {QStringLiteral("ACTIVADO"),
-       QStringLiteral("ENABLED")}},
-    {"drives_unavailable",
-      {QStringLiteral("DESACTIVADO"),
-       QStringLiteral("DISABLED")}},
+      {QStringLiteral("DESARMADO"),
+       QStringLiteral("DISARMED")}},
+    // The drives strip at the bottom of the link panel: short words only (the
+    // user's), and the confirmation of disarming
+    // La franja de los drivers al pie del panel de enlace: solo palabras
+    // cortas (las del usuario), y la confirmacion de desarmar
+    {"drives_disarmed",
+      {QStringLiteral("Desarmado"),
+       QStringLiteral("Disarmed")}},
+    {"drives_armed",
+      {QStringLiteral("Armado"),
+       QStringLiteral("Armed")}},
+    {"drives_stopped",
+      {QStringLiteral("En paro"),
+       QStringLiteral("Stopped")}},
+    {"drives_rearm",
+      {QStringLiteral("Rearmar"),
+       QStringLiteral("Rearm")}},
     {"drives_tip",
-      {QStringLiteral("Los drivers del brazo. Al activar, el brazo va a HOME (el primero sin "
-                      "planificar ni límites de software) y la herramienta a su estado "
-                      "inicial. Al desactivar, va a su postura de descanso y luego se apagan."),
-       QStringLiteral("The arm's drives. Enabling sends the arm HOME (the first one unplanned "
-                      "and without the soft limits) and the tool to its initial state. "
-                      "Disabling takes it to its rest posture, then turns them off.")}},
+      {QStringLiteral("Armar: drivers encendidos, el brazo va a HOME (el primero sin planificar "
+                      "ni límites de software) y la herramienta a su estado inicial. "
+                      "Desarmar: a la postura de descanso y drivers apagados. Rearmar, tras "
+                      "un paro: arma de nuevo y va a HOME sin límites."),
+       QStringLiteral("Arm: drives on, the arm goes HOME (the first one unplanned and without "
+                      "the soft limits) and the tool to its initial state. Disarm: to the "
+                      "rest posture, drives off. Rearm, after a stop: arms again and goes "
+                      "HOME without the limits.")}},
     {"drives_confirm_title",
-      {QStringLiteral("Desactivar el brazo"),
-       QStringLiteral("Disable the arm")}},
+      {QStringLiteral("Desarmar el brazo"),
+       QStringLiteral("Disarm the arm")}},
     {"drives_confirm",
       {QStringLiteral("El brazo irá a su postura de descanso y luego se apagarán sus "
                       "drivers. El brazo real queda sin fuerza y puede asentarse por su "
-                      "peso. ¿Desactivar?"),
+                      "peso. ¿Desarmar?"),
        QStringLiteral("The arm will go to its rest posture and then its drives will be "
                       "turned off. The real arm is left without force and may settle under "
-                      "its own weight. Disable?")}},
+                      "its own weight. Disarm?")}},
     {"port_label",
       {QStringLiteral("Puerto:"),
        QStringLiteral("Port:")}},

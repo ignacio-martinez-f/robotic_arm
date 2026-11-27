@@ -48,8 +48,9 @@ TEST(Texts, key_count_is_exact)
   // reason for every button it can leave disabled, and the window's own
   // commands (/status, /pad, /help), and the File and Help menus. The window has
   // no jog stick, so its keys are not in the table.
-  // 2026-11-27: + the DISABLED mode and the drives strip (8) with its tooltip.
-  EXPECT_EQ(barc_gui::table().size(), 577u);
+  // 2026-11-27: + the DISABLED mode, the drives strip's four words, its tooltip
+  // and its confirmation (8).
+  EXPECT_EQ(barc_gui::table().size(), 576u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

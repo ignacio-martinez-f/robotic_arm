@@ -3,7 +3,8 @@
   connect     DISABLED, nothing authorised
   enable      IDLE, only a goal (the first HOME) until ~/homed
   homed       everything, as before this existed
-  stop        DISABLED again once rearmed; a new session or a lost port too
+  stop        drives off; a rearm arms it again (first HOME to do) if it was
+              armed, else it stays DISABLED; a new session or a lost port too
   disable     DISABLED; refused while the arm moves
 
 The real ModeManager, without spin, in the isolated domain of the other tests.
@@ -107,3 +108,24 @@ def test_teach_wants_the_drives_on_and_the_first_home(node):
     assert not node._srv_set_mode(req, SetMode.Response()).success
     _call(node._srv_enable, node)
     assert not node._srv_set_mode(req, SetMode.Response()).success
+
+
+def test_a_rearm_arms_again_if_it_was_armed_and_home_is_the_first_again(node):
+    """A stop does not de-energise everything and where the arm is now is
+    anybody's guess: rearmed, it is armed again, its next HOME the first
+    (unplanned, no soft limits). A new session in between forgets it."""
+    _phase(node, LinkState.PHASE_CONNECTED)
+    _call(node._srv_enable, node)
+    _call(node._srv_homed, node)
+    node._enter_estop("test")
+    assert node._mode() == SystemState.MODE_ESTOP and not node._enabled
+    res = _call(node._srv_rearm, node)
+    assert res.success and "HOME" in res.message
+    assert node._enabled and not node._homed
+    assert _perms(node) == (False, True, False)      # only that HOME
+    # Stopped armed, but the port came back as a new session: disarmed.
+    node._enter_estop("test")
+    _phase(node, LinkState.PHASE_CONNECTED, session=2)
+    res = _call(node._srv_rearm, node)
+    assert res.success and "DISABLED" in res.message
+    assert node._mode() == SystemState.MODE_DISABLED

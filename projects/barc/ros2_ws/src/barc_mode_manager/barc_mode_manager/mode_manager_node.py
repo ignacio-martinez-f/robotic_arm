@@ -465,13 +465,16 @@ class ModeManager(Node):
         self._estop_sw = False      # asked for from the GUI or the pendant
         # THE DRIVES, and the first HOME (SystemState.drives_enabled, homed;
         # ARCHITECTURE.md, "Enabling the arm"). Off at every connection, after
-        # every stop and on DISABLE: the arm's drives are off then, and the
+        # every stop (a rearm arms it again) and on DISABLE: the drives are off, and the
         # real arm may have dropped under its own weight. ~/enable turns them
         # on (system_watchdog forwards it to the arm, as it does the stop);
         # until the first HOME since then (~/homed, said by input_router) the
         # soft limits are not applied and only that HOME is authorised.
         self._enabled = False
         self._homed = False
+        # Whether the arm was armed when the stop latched: a rearm arms it
+        # again (and its next HOME is the first); a disarmed one stays so.
+        self._armed_at_stop = False
         self._alarm_cause = SystemState.ALARM_NONE
         self._alarm_severity = SystemState.SEVERITY_HALT
         self._alarm_detail = ""
@@ -877,6 +880,8 @@ class ModeManager(Node):
             return
         self._estop_hw = msg.data
         if msg.data:
+            if not self._latched:
+                self._armed_at_stop = self._enabled
             self._latched = True
             self._drives_off()
             self._base = SystemState.MODE_IDLE
@@ -949,6 +954,7 @@ class ModeManager(Node):
             # Every connection starts DISABLED: the firmware boots with its
             # drives off, and a simulator just opened is told the same.
             self._drives_off()
+            self._armed_at_stop = False
         if (msg.phase == LinkState.PHASE_NO_PORT
                 and old_phase in (LinkState.PHASE_DISCONNECTING,
                                   LinkState.PHASE_FAILED)):
@@ -964,6 +970,7 @@ class ModeManager(Node):
             # Nor do the drives: a firmware that lost its host turns them off,
             # and what comes back is DISABLED.
             self._drives_off()
+            self._armed_at_stop = False
         self._publish_state()
 
     def _on_active_alarms(self, msg: ActiveAlarms):
@@ -1288,12 +1295,26 @@ class ModeManager(Node):
         self._estop_sw = False
         self._latched = False
         self._base = SystemState.MODE_IDLE
-        self._status = "rearmed, DISABLED"
+        # A stop does not de-energise everything, and where the arm is now is
+        # anybody's guess: armed again, with the first HOME still to do --
+        # input_router sends it, unplanned and without the soft limits, and
+        # they hold again when it arrives. An arm that was disarmed when the
+        # stop came stays disarmed.
+        rearmed = self._armed_at_stop
+        self._armed_at_stop = False
+        if rearmed:
+            self._enabled = True
+            self._homed = False
+        self._status = "rearmed: HOME first" if rearmed else "rearmed, DISABLED"
         self._transition_explained()
         self._publish_state()
-        self._log(EventLog.LEVEL_WARN, "stop released; DISABLED: enable the arm to go on")
-
-        res.success, res.message = True, "rearmed; DISABLED"
+        if rearmed:
+            self._log(EventLog.LEVEL_WARN, "stop released; the first HOME goes without "
+                      "the soft limits")
+            res.success, res.message = True, "rearmed; HOME next"
+        else:
+            self._log(EventLog.LEVEL_WARN, "stop released; DISABLED")
+            res.success, res.message = True, "rearmed; DISABLED"
         return res
 
     # ------------------------------------------------------------------
@@ -1390,6 +1411,7 @@ class ModeManager(Node):
             # A power cut (system_watchdog cuts the drives): DISABLED once the
             # alarm is cleared, and the next HOME is the first again.
             self._drives_off()
+            self._armed_at_stop = False
         # Remembered even when a milder alarm covers the cause: it is what
         # stops a Close, or a notice going away, from taking a covered dead
         # node with it (see __init__). Only if it latches: a system notice (an
@@ -1769,9 +1791,13 @@ class ModeManager(Node):
     def _enter_estop(self, reason: str):
         already = self._estop_latched()
         self._estop_sw = True
+        if not self._latched:
+            self._armed_at_stop = self._enabled
         self._latched = True
-        # The stop cuts the drives; rearming leaves them off (DISABLED): the
-        # arm may have moved meanwhile, and enabling sends it HOME.
+        # The stop cuts the drives (not all of them: which is the firmware's)
+        # and the arm may move meanwhile; rearming arms it again if it was
+        # armed, and its next HOME is the first: from wherever it is, without
+        # the soft limits (_srv_rearm).
         self._drives_off()
         # Drop the base state too: whatever session was open does not survive a
         # stop, for the same reason rearming does not resume one.

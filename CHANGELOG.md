@@ -21,10 +21,13 @@ and `setup.py` carry the same number.
 
 ### Added
 - **Enabling the arm: the power-on protocol.** Every connection starts
-  DISABLED (`MODE_DISABLED`, `SystemState.drives_enabled` false), and so does
-  every rearm: nothing moves until the operator enables the arm, from a
-  red/green strip under the port selector in the Status tab or the door's
-  `enable`. Enabling turns the drives on and sends the arm HOME at once -- the
+  DISARMED (`MODE_DISABLED`, `SystemState.drives_enabled` false): nothing
+  moves until the operator arms the arm, from a strip at the bottom of the
+  link panel in the Status tab -- *Desarmado*, *Armado*, *En paro*, *Rearmar*,
+  grey and dead with no port -- or the door's `enable`. A stop is in between:
+  rearming arms the arm again if it was armed and sends it to the first HOME
+  without the soft limits (a stop does not de-energise everything, and the
+  arm may be anywhere). Enabling turns the drives on and sends the arm HOME at once -- the
   first HOME in joint angles, **unplanned and without the soft limits**
   (`MoveToPosition.unplanned`: one point to the controller, at half the jog's
   pace; MoveIt refuses a start outside the limits, and the real arm with its

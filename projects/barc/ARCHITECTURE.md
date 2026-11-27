@@ -288,7 +288,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/set_zero` | `SetZero` | `mode_manager` | `input_router`, `motion_controller` | Mark a work zero where the TCP IS, read from TF, per axis, with base_link's or the TCP's axes; or from a BPos pose (`set_zero at:`, a routine's `work_zeros:`). |
 | `/mode_manager/clear_zero` | `Trigger` | `mode_manager` | `input_router` | Unmark it. |
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
-| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. Leaves the arm DISABLED. |
+| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. Arms the arm again if it was armed (the first HOME to do, which the door sends); a disarmed one stays DISABLED. |
 | `/mode_manager/enable` | `Trigger` | `mode_manager` | `input_router` | Drives on: DISABLED -> IDLE, the first HOME still to do. Refused with no arm, the stop, a blocking alarm, a tool change. See "Enabling the arm". |
 | `/mode_manager/disable` | `Trigger` | `mode_manager` | `input_router` | Drives off: -> DISABLED. Refused while the arm moves; the door goes to the rest posture first. |
 | `/mode_manager/homed` | `Trigger` | `mode_manager` | `input_router` | The first HOME since enabling ended: the soft limits hold. |
@@ -539,8 +539,11 @@ rearm. `mode_manager`'s README has the table.
 
 Every connection starts **DISABLED** (`MODE_DISABLED`, `drives_enabled`
 false): the firmware boots with its drives off, and the simulator is told the
-same. Nothing moves until the operator enables the arm -- the strip under the
-port selector in the Status tab (red / green), or the door's `enable`:
+same. Nothing moves until the operator arms it -- the strip at the bottom of
+the link panel in the Status tab, or the door's `enable`. The strip says only
+*Desarmado* (red), *Armado* (amber until the first HOME, then green), *En paro*
+(the stop latched, the button down) or *Rearmar* (the stop can be released);
+with no port it is grey and cannot be pressed:
 
 1. **Enable.** `input_router` asks `mode_manager/enable`; the state turns IDLE
    with `drives_enabled` true, and `system_watchdog`, watching it as it watches
@@ -565,11 +568,17 @@ leaning back on its shoulder, the elbow down), J5 at -95 degrees, the tool
 looking down, so that it falls little -- planned like any goal, and then calls
 `mode_manager/disable`. The next enable starts from there.
 
-**The drives go off by themselves** with a stop (the stop cuts them, and a
-rearm leaves the arm DISABLED: it may have moved meanwhile), with a power-cut
-alarm (`SEVERITY_DEENERGISE`), with a new session and with a lost or closed
-port. Each time, the next HOME is the first again. A tool may be changed with
-the arm DISABLED.
+**A stop is in between.** It cuts the drives -- not all of them: which ones is
+the firmware's -- and the arm may move meanwhile, so where it starts from is
+anybody's guess. The rearm (*Rearmar*, or the door's `estop` again) arms it
+again if it was armed when the stop came, and `input_router` sends the first
+HOME at once: unplanned, without the soft limits, which hold again when it
+arrives. An arm that was disarmed stays so.
+
+**The drives go off and stay off** with a power-cut alarm
+(`SEVERITY_DEENERGISE`), a new session and a lost or closed port: DISABLED,
+and the next HOME is the first again. A tool may be changed with the arm
+DISABLED.
 
 The firmware's side (`Drives`) is defined but not written yet: until it is,
 over USB and WiFi the order reaches the topic and nothing turns the drives on

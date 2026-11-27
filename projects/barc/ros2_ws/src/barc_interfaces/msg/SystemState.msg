@@ -97,14 +97,15 @@ uint8 MODE_TOOL_CHANGE=11
                          # selected. Ends on its own when the two agree; one
                          # that lasts tool_change_timeout becomes an alarm.
 uint8 MODE_DISABLED=12
-                         # connected, and the arm's drives are off: the first
-                         # state of every connection, the state after a stop is
-                         # rearmed, and the one the operator leaves the arm in.
-                         # Nothing is authorised. ENABLE (the strip under the
-                         # port selector, the door's `enable`) turns the drives
-                         # on and sends the arm HOME, and the tool to its
-                         # `initial`; DISABLE takes the arm to its rest posture
-                         # first and then turns them off (see drives_enabled).
+                         # connected, and the arm's drives are off (DISARMED in
+                         # the interface): the first state of every connection,
+                         # and the one the operator leaves the arm in. Nothing
+                         # is authorised. ENABLE (the strip at the bottom of the
+                         # link panel, the door's `enable`) arms it: drives on,
+                         # the arm HOME, the tool to its `initial`; DISABLE
+                         # takes it to its rest posture first and then turns
+                         # them off. A rearm after a stop arms it again if it
+                         # was armed (see drives_enabled).
                          # Outranked by ALARM, ESTOP and TOOL_CHANGE, which say
                          # more about what to do; a tool may be changed in it.
 uint8 mode

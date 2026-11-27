@@ -167,8 +167,23 @@ levels**:
 | Row | What | Filled with |
 |---|---|---|
 | **Connect via:** | Simulator, USB or WiFi, and the Open/Close button | what `link_manager` says can be opened on this machine |
-| **The drives** | a strip as wide as the panel: grey with no arm; red, *DESACTIVADO — pulsa para activar*, while DISABLED (every connection and every rearm); amber while the first HOME is under way or missing; green, *ACTIVADO*, once HOMEd. Red pressed: the door's `enable` (drives on, the first HOME unplanned, the tool's `initial`). Green pressed, only in IDLE: a confirmation, then `disable` (to the rest posture, drives off) | `/system_state`'s `drives_enabled` and `homed`: a press paints nothing. ARCHITECTURE.md, "Enabling the arm" |
 | **To what** | the world (Simulator), the serial port (USB) or the network this PC is on (WiFi), with ↻ to look again | the list `link_manager` found: worlds; serial devices with their chip; for WiFi one entry, the network, with the signal of this PC's link to it |
+
+**The drives strip**, at the bottom of the panel, as wide as it: the
+power-on protocol (ARCHITECTURE.md, "Enabling the arm"). Its words are short
+on purpose (the user's):
+
+| It says | When | Pressed |
+|---|---|---|
+| *Desarmado*, grey | no port, or no arm answering | cannot be pressed |
+| *Desarmado*, red | connected, the drives off (every connection starts so) | the door's `enable`: drives on, the first HOME (unplanned, without the soft limits), the tool's `initial` |
+| *Armado*, amber | armed, the first HOME not done yet | in IDLE, as green |
+| *Armado*, green | armed and HOMEd | in IDLE only: a confirmation, then `disable` (to the rest posture, drives off) |
+| *En paro*, dark red | the stop latched with the physical button down, or a blocking alarm | cannot be pressed |
+| *Rearmar*, orange | the stop latched and releasable | the door's `estop`, which rearms: armed again if it was, and the first HOME without the soft limits |
+
+What it shows comes from `/system_state` (`drives_enabled`, `homed`,
+`estop_latched`, `estop_hw`) only: a press paints nothing.
 
 It is chosen, not typed: no paths, no IPs, no baud rates. What is not available
 shows greyed out with its reason on hover, in both rows, because seeing what is
