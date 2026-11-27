@@ -292,6 +292,7 @@ actions:
   grab:  {set: {jaw: 0}, until: {part_present: true}, timeout: 1.5}
   release_and_wait: {set: {jaw: 40}, wait: 0.5}
   toggle: [close, open]
+  initial: open          # optional: done on connecting and on fitting
 ```
 
 - A `set` takes as long as its slowest servo needs at its `speed`.
@@ -308,6 +309,21 @@ actions:
   outputs are its node's: there the key goes by the last action it did, the
   first from rest. With no `toggle`, a tool with a single action does that
   one.
+- `initial` (optional) names the action BARC does by itself so that it and
+  the tool start in the same, known state: `initial: open` for a gripper.
+  BARC cannot read where a servo is -- it only sends it pulses, and until it
+  sends one it counts an output at the low end of its range, which need not
+  be where the tool is. So the action is done whenever the two could have
+  parted: when the port reaches CONNECTED (simulator, USB or WiFi; every new
+  connection), when the tool is fitted, and when the simulator gives the arm
+  back after a tool change (its joints spawn at 0 again). It waits for the
+  port to be up and not reloading, the stop released and the tool free (an
+  external one, ready), runs as any action does and is logged. **A part in
+  the tool is let go**: that is the price of starting from a known state,
+  and the arm is at rest then. An action that takes a value needs a
+  default. `toggle` and `initial` go last in `actions`; saving an action
+  from the Tool tab keeps them there. An external tool's sheet takes
+  `initial` too, sent to its node once it is ready.
 - An action may have a `description` for the menu.
 
 #### An action that takes a value: `arg`

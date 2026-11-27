@@ -1302,6 +1302,10 @@ ENTRIES = [
     _e("'{}' on '{}' gave up after {} s waiting for {}",
        "'{}' en '{}' se rindio tras {} s esperando {}"),
     _e("'{}' failed on '{}': {}", "'{}' fallo en '{}': {}"),
+    _e("'{}' on '{}', its sheet's initial action: the tool and BARC start from a known state",
+       "'{}' en '{}', la accion inicial de su ficha: la herramienta y BARC parten de un "
+       "estado conocido"),
+    _e("the initial action did not run: {}", "la accion inicial no se ejecuto: {}"),
 
     # an external tool: its node, started, asked and brought down
     # una herramienta externa: su nodo, arrancado, consultado y bajado

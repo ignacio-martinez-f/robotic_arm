@@ -50,3 +50,4 @@ actions:
     wait: 0.2
     description: cerrar un porcentaje del recorrido
   toggle: [close, open]
+  initial: open                     # on connecting and on fitting: BARC and the jaws start alike

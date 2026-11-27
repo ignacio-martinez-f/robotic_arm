@@ -27,6 +27,7 @@ config/tools/README.md, "External tools":
         results: {opening: mm, gripped: ""}
         description: cerrar hasta una apertura
       toggle: [close_to, open]        # what one press of "the tool" alternates
+      initial: open                   # optional: done on connecting and on fitting
 
 Errors come back as "where: what", in English, the way tool_schema says them.
 """
@@ -95,9 +96,14 @@ def ready_timeout(sheet):
 
 
 def actions(sheet):
-    """(the actions with a spec, in order, {name: spec}; the toggles, {name: [a, b]})."""
+    """(the actions with a spec, in order, {name: spec}; the toggles, {name: [a, b]}).
+
+    `initial`, which names one of the actions, is in neither.
+    """
     specs, toggles = {}, {}
     for name, spec in (sheet.get("actions") or {}).items():
+        if name == "initial":
+            continue
         if isinstance(spec, list):
             toggles[str(name)] = spec
         else:
@@ -226,9 +232,17 @@ def _check_actions(errs, acts):
     if not isinstance(acts, dict) or not acts:
         errs.append("actions: an external tool needs at least one action")
         return
-    plain = {n for n, s in acts.items() if not isinstance(s, list)}
+    plain = {n for n, s in acts.items() if not isinstance(s, list) and n != "initial"}
     for name, spec in acts.items():
         where = f"actions.{name}"
+        if name == "initial":
+            if not isinstance(spec, str) or spec not in plain:
+                errs.append(f"{where}: must name one of the tool's actions, e.g. open")
+            elif isinstance(acts[spec], dict) and isinstance(acts[spec].get("arg"), dict) \
+                    and "default" not in acts[spec]["arg"]:
+                errs.append(f"{where}: '{spec}' takes a value and has no default: "
+                            "BARC gives it none")
+            continue
         if isinstance(spec, list):
             if name != "toggle":
                 errs.append(f"{where}: only `toggle` is a list; an action is a block")

@@ -180,7 +180,7 @@ def test_saving_an_action_keeps_the_sheet(ports):
     assert text.split("actions:")[0] in out          # comments and blocks as they were
     data = sheet(out)
     assert data["actions"]["screw"] == {"set": {"jaw": 8.0}}
-    assert list(data["actions"])[-1] == "toggle"     # the toggle stays last
+    assert list(data["actions"])[-2:] == ["toggle", "initial"]   # they stay last
     assert schema.validate("ar4_gripper", data, ports) == []
 
 
@@ -274,3 +274,34 @@ def test_the_shipped_gripper_model():
     assert model.root == "ar4_gripper_base"
     assert model.movable() == [sheet["outputs"]["jaw"]["joint"]["name"]]
     assert os.path.isfile(os.path.join(EXAMPLES, "ar4_gripper", "README.md"))
+
+
+def test_the_initial_action(ports):
+    """`initial` names one of the actions, given no value: BARC does it alone."""
+    good = BASE + "outputs:\n" + SERVO + """
+actions:
+  open: {set: {jaw: 40}}
+  close: {set: {jaw: 0}}
+  toggle: [close, open]
+  initial: open
+"""
+    assert errors_of(good, ports) == []
+    bad = good.replace("initial: open", "initial: wave")
+    assert any("actions.initial" in e and "must name one of" in e
+               for e in errors_of(bad, ports))
+    needs = good.replace("open: {set: {jaw: 40}}", "open: {arg: {unit: mm}, set: {jaw: arg}}")
+    assert any("actions.initial" in e and "has no default" in e
+               for e in errors_of(needs.replace("  toggle: [close, open]\n", ""), ports))
+
+
+def test_saving_an_action_keeps_toggle_and_initial_last(ports):
+    with open(os.path.join(EXAMPLES, "ar4_gripper.yaml"), encoding="utf-8") as fh:
+        text = fh.read()
+    assert "initial: open" in text
+    out, kept = schema.add_action(text, "screw", {"jaw": 8.0})
+    assert kept
+    assert list(sheet(out)["actions"])[-2:] == ["toggle", "initial"]
+    data = sheet(text)
+    data["actions"].pop("toggle")
+    out, kept = schema.add_action(schema.dump(data), "screw", {"jaw": 8.0})
+    assert list(sheet(out)["actions"])[-1] == "initial"

@@ -44,6 +44,7 @@
 
 class QCheckBox;
 class QDoubleSpinBox;
+class QFrame;
 class QGridLayout;
 class QGroupBox;
 class QProgressBar;
@@ -155,8 +156,11 @@ private:
   QPushButton * mount_ {nullptr};
   QPushButton * remove_ {nullptr};
 
-  QGroupBox * g_fitted_ {nullptr};
+  /// First on the page: the fitted tool's name and how it is now.
+  QFrame * now_ {nullptr};
   QLabel * name_ {nullptr};
+  /// Further down: what it is, from its sheet.
+  QGroupBox * g_fitted_ {nullptr};
   QLabel * desc_ {nullptr};
   QLabel * mount_line_ {nullptr};
   QLabel * mass_ {nullptr};

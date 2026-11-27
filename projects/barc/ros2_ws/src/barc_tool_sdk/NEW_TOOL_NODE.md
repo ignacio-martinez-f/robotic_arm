@@ -75,7 +75,9 @@ Lo que escribe:
 
 No sobrescribe nada: si el paquete ya existe, se detiene; si la ficha ya
 existe, la lee y no la toca. Las acciones `toggle` de una ficha (listas de
-otras acciones) no generan método, porque se arman con las demás. Si el nombre
+otras acciones) y la entrada `initial` (la acción que BARC hace sola al
+conectar y al montar, para partir de un estado conocido) no generan método,
+porque nombran a las demás. Si el nombre
 de una acción choca con una palabra del lenguaje o un nombre de `BarcTool`,
 el método se llama `<acción>_action`.
 

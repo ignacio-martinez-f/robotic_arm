@@ -41,6 +41,11 @@ import yaml
 from barc_tool_sdk import sheet as external_sheet
 
 BLOCKS = ("info", "mount", "model", "driver", "outputs", "inputs", "streams", "actions")
+# Entries of `actions` that are not actions but say which of them BARC does on
+# its own: `toggle` (the two the tool key alternates between) and `initial`
+# (the one done when the port connects and when the tool is fitted, so BARC and
+# the tool start in the same, known state). They stay the last of the block.
+RESERVED = ("toggle", "initial")
 BLOCK_LIST = "info, mount, model, driver, outputs, inputs, streams, actions"
 NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -550,7 +555,7 @@ def _check_actions(c, actions, outputs, inputs):
     if not isinstance(actions, dict):
         c.err("actions", "must be a block with one entry per action")
         return
-    names = [a for a in actions if a != "toggle"]
+    names = [a for a in actions if a not in RESERVED]
     for name in names:
         act = actions[name]
         where = f"actions.{name}"
@@ -608,6 +613,15 @@ def _check_actions(c, actions, outputs, inputs):
             if isinstance(arg, dict) and "default" not in arg:
                 c.err("actions.toggle", f"'{t}' takes a value and has no default: the tool "
                                         "key gives none")
+    initial = actions.get("initial")
+    if initial is not None:
+        a = actions.get(initial) if isinstance(initial, str) else None
+        if initial not in names:
+            c.err("actions.initial", "must name one of the tool's actions, e.g. open")
+        elif isinstance(a, dict) and isinstance(a.get("arg"), dict) \
+                and "default" not in a["arg"]:
+            c.err("actions.initial", f"'{initial}' takes a value and has no default: "
+                                     "BARC gives it none")
 
 
 def _check_arg(c, where, act, outputs):
@@ -781,21 +795,20 @@ def add_action(text, name, values):
             if m and not ln.strip().startswith("#"):
                 indent = m.group(1)
                 break
-        # Before the toggle line, if there is one, so it stays the last.
+        # Before the toggle or initial line, if there is one, so they stay the last.
         body = lines[start + 1:]
         at = len(lines)
         for j, ln in enumerate(body):
-            if ln.strip().startswith("toggle:"):
+            if any(ln.strip().startswith(f"{r}:") for r in RESERVED):
                 at = start + 1 + j
                 break
         lines.insert(at, f"{indent}{flow}")
         return "\n".join(lines) + "\n", True
     sheet, _ = load_text(text)
     sheet.setdefault("actions", {})
-    toggle = sheet["actions"].pop("toggle", None)
+    kept = {r: sheet["actions"].pop(r) for r in RESERVED if r in sheet["actions"]}
     sheet["actions"][name] = {"set": values}
-    if toggle is not None:
-        sheet["actions"]["toggle"] = toggle
+    sheet["actions"].update(kept)
     return dump(sheet), False
 
 

@@ -122,8 +122,19 @@ the first sets them, an output never set or with no pulse counting at the low
 end of its range -- and the first otherwise (`_own_action`, `_already_there`):
 it goes by where the outputs are, not by what it did last, so a gripper that
 starts closed opens on the first press. An external tool goes by the last
-action it did, the first from rest: its outputs are its node's. That is what the pad's tool key and an unnamed tool step
-ask for.
+action it did, the first from rest: its outputs are its node's. That is what
+the pad's tool key and an unnamed tool step ask for.
+
+**The initial action** (the sheet's `actions.initial`, `_try_initial`): done by
+this node itself, through the same `_command` as any other and logged, so that
+BARC and the tool start in the same state -- a servo cannot be read, only sent.
+It is due when `/link_state` reaches CONNECTED with a new `session`, when a
+tool is fitted (`_fit`, also the one remembered at start-up), and when
+`reloading` goes back to false (the simulator spawned the arm again, its
+joints at 0); and it is done as soon as the port is CONNECTED and not
+reloading, the stop is not latched and the tool is not busy -- an external
+tool, once its node is ready (`_tick` tries again every 2 s). Once per
+occasion: the same session again does not repeat it.
 
 **By hand** (`channel` set in the request): an output is sent to that value,
 clamped to its range; an input is FORCED to it — only while the simulator's

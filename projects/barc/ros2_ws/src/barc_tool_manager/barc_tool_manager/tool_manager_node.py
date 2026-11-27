@@ -248,6 +248,15 @@ class ToolManager(Node):
         self._ext = None
         self._port_heard = False
         self._last_values = []
+        # The sheet's `initial` action (_try_initial): due when the port reaches
+        # CONNECTED (a new session), when a tool is fitted, and when the
+        # simulator gave the arm back after a tool change (its jaws spawn at 0
+        # again); done as soon as the port is up, not reloading, the stop not
+        # latched and the tool free (an external one, ready).
+        self._initial_due = False
+        self._connected = False
+        self._reloading = False
+        self._session = None
         self._lock = threading.RLock()
 
         cb = ReentrantCallbackGroup()
@@ -486,6 +495,7 @@ class ToolManager(Node):
                     self._log(EventLog.LEVEL_WARN,
                               f"the sheet of '{self._fitted}' has errors now; the tool "
                               f"stays fitted as it was read")
+        self._try_initial()
         self._publish_state()
 
     def _model_changed(self, entry):
@@ -518,9 +528,11 @@ class ToolManager(Node):
             self._last_action, self._last_ok, self._last_msg = "", True, ""
             self._last_values = []
             self._default_inputs()
+            self._initial_due = bool(name)
         self._start_external()
         self._publish_tcp()
         self._publish_state()
+        self._try_initial()
         if name and self._is_external():
             return True, f"fitted '{name}'; starting its node"
         return True, (f"fitted '{name}'" if name else "tool removed")
@@ -859,7 +871,7 @@ class ToolManager(Node):
             return self._by_hand(req, res)
 
         actions = {k: v for k, v in ((self._spec.get("actions") or {}).items())
-                   if k != "toggle"}
+                   if k not in schema.RESERVED}
         if not req.action:
             # No action named: the tool's own, chosen HERE. The caller only
             # says "the tool", and which action that is depends on the tool
@@ -1183,7 +1195,7 @@ class ToolManager(Node):
         if not self._fitted:
             res.success, res.message = False, "no tool fitted"
             return res
-        if not schema.NAME.match(name) or name == "toggle":
+        if not schema.NAME.match(name) or name in schema.RESERVED:
             res.success, res.message = False, "an action's name is letters, digits, - and _"
             return res
         if name in ((self._spec.get("actions") or {})):
@@ -1224,6 +1236,17 @@ class ToolManager(Node):
     # The stop
     # ------------------------------------------------------------------
     def _on_link(self, msg):
+        connected = msg.phase == LinkState.PHASE_CONNECTED
+        if connected and (msg.session != self._session
+                          or (self._reloading and not msg.reloading)):
+            self._initial_due = True
+        if connected:
+            self._session = msg.session
+        self._connected, self._reloading = connected, bool(msg.reloading)
+        self._on_link_port(msg)
+        self._try_initial()
+
+    def _on_link_port(self, msg):
         sim = msg.port == LinkState.SIM
         first = not self._port_heard
         self._port_heard = True
@@ -1249,6 +1272,41 @@ class ToolManager(Node):
         if latched and not self._estop and self._fitted:
             self._apply_estop()
         self._estop = latched
+        self._try_initial()
+
+    def _initial_action(self):
+        """The fitted sheet's `initial` action, or None."""
+        name = ((self._spec or {}).get("actions") or {}).get("initial")
+        return name if isinstance(name, str) else None
+
+    def _try_initial(self):
+        """Do the sheet's `initial` action, when it is due and can be done.
+
+        BARC cannot read where a servo is: it only sends it pulses, and until
+        it sends one it counts the output at the low end of its range, which
+        need not be where the tool is. So a sheet may name an action that
+        puts the tool in a known state (`initial: open` for a gripper), and
+        it is done here whenever the two could have parted: the port reaching
+        CONNECTED, the tool fitted, the simulator giving the arm back after a
+        tool change. It runs as any action does, logged; a part in the jaws
+        is let go, which is the price of starting from a known state.
+        """
+        with self._lock:                  # callbacks run in parallel: decide once
+            name = self._initial_action()
+            if not self._initial_due or name is None or not self._fitted:
+                return
+            if not self._connected or self._reloading or self._estop or self._busy:
+                return                    # due still: tried again when that changes
+            if self._is_external() and (self._ext is None or not self._ext.ready):
+                return                    # _tick tries again
+            self._initial_due = False
+        self._log(EventLog.LEVEL_INFO, f"'{name}' on '{self._fitted}', its sheet's initial "
+                  "action: the tool and BARC start from a known state")
+        req = ToolCommand.Request()
+        req.action = name
+        res = self._command(req, ToolCommand.Response())
+        if not res.success and not res.action:
+            self._log(EventLog.LEVEL_WARN, f"the initial action did not run: {res.message}")
 
     def _apply_estop(self):
         """Each output does what its sheet says when the stop latches."""
@@ -1341,7 +1399,8 @@ class ToolManager(Node):
                 m.channels.append(self._channel(name, ch, ToolChannel.INPUT))
             for name, ch in (spec.get("streams") or {}).items():
                 m.channels.append(self._channel(name, ch, ToolChannel.STREAM))
-            actions = {k: v for k, v in (spec.get("actions") or {}).items() if k != "toggle"}
+            actions = {k: v for k, v in (spec.get("actions") or {}).items()
+                       if k not in schema.RESERVED}
             m.actions = list(actions)
             m.action_descriptions = [str((v or {}).get("description", ""))
                                      for v in actions.values()]
@@ -1405,7 +1464,7 @@ class ToolManager(Node):
             # What a routine made for this tool may call (routine_manager
             # checks its tool steps against it, fitted or not).
             acts = sheet.get("actions") if isinstance(sheet.get("actions"), dict) else {}
-            entry.actions = [str(k) for k in acts if k != "toggle"]
+            entry.actions = [str(k) for k in acts if k not in schema.RESERVED]
             outs = sheet.get("outputs") if isinstance(sheet.get("outputs"), dict) else {}
             entry.action_args = ([_arg_msg(acts[k], outs) for k in entry.actions]
                                  if e["sheet"] is not None and not e["errors"] else [])

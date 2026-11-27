@@ -7,6 +7,7 @@
 #include <QDesktopServices>
 #include <QColor>
 #include <QDoubleSpinBox>
+#include <QFrame>
 #include <QFont>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -146,15 +147,41 @@ ToolTab::ToolTab(Bridge * bridge)
   connect(remove_, &QPushButton::clicked, this, &ToolTab::removeFitted);
   buttons->addWidget(remove_);
   l->addLayout(buttons);
-  col->addWidget(g_lib_);
 
-  // ------------------------------------------------------------ the fitted
+  // ------------------------------------------- the fitted: how it is now
+  // A frame without a title, first on the page: which tool and how it is
+  // (ready, busy, the last action, simulated; an external tool's node,
+  // readings and progress) is what the action buttons below it act on.
+  now_ = new QFrame();
+  now_->setFrameShape(QFrame::StyledPanel);
+  auto * n = new QVBoxLayout(now_);
+  n->setSpacing(3);
+  name_ = new QLabel();
+  name_->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 11pt;"));
+  n->addWidget(name_);
+  status_ = new QLabel();
+  status_->setWordWrap(true);
+  n->addWidget(status_);
+  simulated_ = new QLabel();
+  simulated_->setWordWrap(true);
+  simulated_->setStyleSheet(QStringLiteral("color: #888;"));
+  n->addWidget(simulated_);
+  // An external tool: its node, what it reads, how far the action is.
+  node_ = new QLabel();
+  node_->setWordWrap(true);
+  n->addWidget(node_);
+  values_ = new QLabel();
+  values_->setWordWrap(true);
+  n->addWidget(values_);
+  progress_ = new QProgressBar();
+  progress_->setRange(0, 100);
+  progress_->setTextVisible(true);
+  n->addWidget(progress_);
+
+  // ------------------------------------- the fitted: what it is (its sheet)
   g_fitted_ = new QGroupBox();
   auto * f = new QVBoxLayout(g_fitted_);
   f->setSpacing(3);
-  name_ = new QLabel();
-  name_->setStyleSheet(QStringLiteral("font-weight: bold; font-size: 11pt;"));
-  f->addWidget(name_);
   desc_ = new QLabel();
   desc_->setWordWrap(true);
   f->addWidget(desc_);
@@ -164,35 +191,14 @@ ToolTab::ToolTab(Bridge * bridge)
   mass_ = new QLabel();
   mass_->setWordWrap(true);
   f->addWidget(mass_);
-  status_ = new QLabel();
-  status_->setWordWrap(true);
-  f->addWidget(status_);
-  simulated_ = new QLabel();
-  simulated_->setWordWrap(true);
-  simulated_->setStyleSheet(QStringLiteral("color: #888;"));
-  f->addWidget(simulated_);
-  // An external tool: its node, what it reads, how far the action is.
-  node_ = new QLabel();
-  node_->setWordWrap(true);
-  f->addWidget(node_);
-  values_ = new QLabel();
-  values_->setWordWrap(true);
-  f->addWidget(values_);
-  progress_ = new QProgressBar();
-  progress_->setRange(0, 100);
-  progress_->setTextVisible(true);
-  f->addWidget(progress_);
-  col->addWidget(g_fitted_);
 
   // ------------------------------------------------------- outputs, inputs
   g_out_ = new QGroupBox();
   out_grid_ = new QGridLayout(g_out_);
   out_grid_->setHorizontalSpacing(6);
-  col->addWidget(g_out_);
   g_in_ = new QGroupBox();
   in_grid_ = new QGridLayout(g_in_);
   in_grid_->setHorizontalSpacing(6);
-  col->addWidget(g_in_);
 
   // --------------------------------------------------------------- actions
   g_act_ = new QGroupBox();
@@ -206,7 +212,17 @@ ToolTab::ToolTab(Bridge * bridge)
   save_action_ = new QPushButton();
   connect(save_action_, &QPushButton::clicked, this, &ToolTab::saveAction);
   a->addWidget(save_action_);
+
+  // The page in the order of daily use (the user's choice, 2026-11-26):
+  // changing tools is rare in manual work, working the fitted one is not.
+  // How it is, its actions, its outputs and inputs, what it is, and last the
+  // library, where a tool is changed.
+  col->addWidget(now_);
   col->addWidget(g_act_);
+  col->addWidget(g_out_);
+  col->addWidget(g_in_);
+  col->addWidget(g_fitted_);
+  col->addWidget(g_lib_);
   col->addStretch(1);
 
   connect(bridge_, &Bridge::toolChanged, this, &ToolTab::onTool);

@@ -98,12 +98,12 @@ class Action:
 
 
 def actions_from_sheet(path):
-    """The actions of a sheet, and the ones skipped (toggles), in its order."""
+    """The actions of a sheet, and the ones skipped (toggle, initial), in its order."""
     with open(path, encoding="utf-8") as fh:
         sheet = yaml.safe_load(fh) or {}
     actions, skipped = [], []
     for name, spec in (sheet.get("actions") or {}).items():
-        if isinstance(spec, list):      # a toggle: made of the others
+        if not isinstance(spec, dict) and spec is not None:   # toggle, initial: name others
             skipped.append(name)
         else:
             actions.append(Action(str(name), spec))
@@ -634,7 +634,7 @@ def generate(name, lang="python", adapter=False, actions=None, sheet=None,
         if actions:
             notes.append("--actions ignored: the actions come from the sheet")
         if skipped:
-            notes.append("toggles left out (they are made of the others): " + ", ".join(skipped))
+            notes.append("toggles left out (they name the others): " + ", ".join(skipped))
         actions = found
     else:
         names = actions or ["run"]

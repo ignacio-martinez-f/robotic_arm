@@ -20,6 +20,18 @@ and `setup.py` carry the same number.
 ## [Unreleased]
 
 ### Added
+- **A tool's `initial` action: BARC and the tool start in the same state.**
+  A sheet may name, beside its `toggle`, the action that puts the tool in a
+  known state (`initial: open` for the grippers). BARC cannot read where a
+  servo is, so tool_manager does it whenever the two could have parted: the
+  port reaching CONNECTED (each new session, any port), the tool fitted (the
+  one remembered from last time too), and the simulator giving the arm back
+  after a tool change. It waits for the port up and not reloading, the stop
+  released and the tool free (an external one, ready), and is logged; a part
+  in the tool is let go (the user's choice). Checked in both sheet checkers
+  (an action of the tool's, with a default if it takes a value); saving an
+  action from the Tool tab keeps `toggle` and `initial` last; `new_tool`
+  skips it. `ar4_gripper` and `example_gripper` have `initial: open`.
 - **`/help` in both consoles, from one command catalogue.**
   `barc_input_router/config/commands.yaml` holds every command's name, how it
   is written, its topic, a one-line summary and keywords in English and
@@ -48,6 +60,11 @@ and `setup.py` carry the same number.
     named like a command; search, topics and the drop-down rows.
 
 ### Changed
+- **The Tool tab in the order of daily use**: how the fitted tool is now (a
+  frame on top: name, last action, simulated, an external tool's node and
+  progress), then its actions, outputs and inputs, what it is (its sheet's
+  description, TCP, mass), and the library -- where a tool is changed, which
+  is rare in manual work -- last. Was: library first, actions last.
 - **The simulated servo of a tool's joints is tuned to what the joint moves.**
   `ToolModel.sim_gains` works the PID out from the `<inertial>` of the joint's
   child and what hangs from it, for a loop at 100 rad/s (a quarter of what the

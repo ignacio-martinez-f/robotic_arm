@@ -1186,21 +1186,18 @@ the page is written for a particular tool: it is built from the fitted tool's
 SHEET (`/tool_state`), so a new tool brings its menu with it. How a sheet is
 written is in [`projects/barc/config/tools/README.md`](../../../config/tools/README.md).
 
-From the top: the library, the tool fitted, and what it has and does.
+From the top, in the order of daily use (the user's choice, 2026-11-26:
+changing tools is rare in manual work, working the fitted one is not): how
+the fitted tool is now, its actions, its outputs and inputs, what it is, and
+last the library, where a tool is changed.
 
-- **Library**: the Routines tab's row — *Tool:*, a drop-down of the sheets (the
-  fitted one marked, the wrong ones in red) and **Folder…**, which opens the
-  folder of the sheets. Writing, copying and deleting a tool is done there, on
-  its file, with the README beside them; `tool_manager` reads the folder again
-  by itself and the drop-down follows. Under it, the chosen sheet's
-  description and mass, or its errors. **Mount** asks first, saying how the
-  TCP and the payload change — every taught cartesian point is the TCP's —,
-  and **Remove** too: the TCP goes back to the flange. Either one puts the
-  system in TOOL CHANGE (a teal banner, "CAMBIO DE HERRAMIENTA" in Spanish)
-  until the planner has the new TCP, a few seconds, and nothing moves meanwhile.
-- **Fitted tool**: name, description, TCP, centre of mass, supply, mass and the
-  payload left; the last action and, if it failed, why; whether the driver is
-  simulated.
+- **How it is now** (a frame with no title): the fitted tool's name; the last
+  action and, if it failed, why, or that it is busy; whether the driver is
+  simulated; for an external tool, its node, its readings and the running
+  action's progress. With no tool, "no tool".
+- **Actions**: one button per action of the sheet, what the pad's tool key
+  would do now, and **Save as action…**, which names the outputs as they are
+  and adds them to the sheet: positions are made by moving the controls.
 - **Outputs**: each one a control in its PHYSICAL unit. A servo or a PWM is a
   number, **Go** to send it, and a **min/max** button that takes it to one end
   of its range or the other — it says which end it is at, and each click goes
@@ -1217,9 +1214,21 @@ From the top: the library, the tool fitted, and what it has and does.
   with the simulator's port open, each can be FORCED by hand, to try an
   action's `until`; on the real arm an input is read, and the control is not
   there.
-- **Actions**: one button per action of the sheet, what the pad's tool key
-  would do now, and **Save as action…**, which names the outputs as they are
-  and adds them to the sheet: positions are made by moving the controls.
+- **Fitted tool**: what it is, from its sheet: description, TCP, centre of
+  mass, supply, mass and the payload left. With no tool, how to fit one.
+- **Library**: the Routines tab's row — *Tool:*, a drop-down of the sheets (the
+  fitted one marked, the wrong ones in red) and **Folder…**, which opens the
+  folder of the sheets. Writing, copying and deleting a tool is done there, on
+  its file, with the README beside them; `tool_manager` reads the folder again
+  by itself and the drop-down follows. Under it, the chosen sheet's
+  description and mass, or its errors. **Mount** asks first, saying how the
+  TCP and the payload change — every taught cartesian point is the TCP's —,
+  and **Remove** too: the TCP goes back to the flange. Either one puts the
+  system in TOOL CHANGE (a teal banner, "CAMBIO DE HERRAMIENTA" in Spanish)
+  until the planner has the new TCP, a few seconds, and nothing moves meanwhile.
+  The tool fitted is remembered: BARC starts with it, on every port
+  (`fitted_tool.yaml`), and does its sheet's `initial` action, if any, when
+  the port connects (config/tools/README.md, `actions`).
 
 Working the tool by hand is refused while a routine runs or the stop is latched,
 and changing it while the arm moves: the controls are greyed then, and the door

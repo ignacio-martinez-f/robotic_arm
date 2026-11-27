@@ -99,3 +99,16 @@ def test_start_may_be_left_out():
     s = copy.deepcopy(GOOD)
     del s["driver"]["start"]
     assert sheet.errors(s) == [] and sheet.start_entries(s) == []
+
+
+def test_the_initial_action_of_an_external_tool():
+    s = copy.deepcopy(GOOD)
+    s["actions"]["initial"] = "open"
+    assert sheet.errors(s) == []
+    specs, toggles = sheet.actions(s)
+    assert list(specs) == ["close_to", "open"] and "initial" not in toggles
+    s["actions"]["initial"] = "wave"
+    assert any(e.startswith("actions.initial") for e in sheet.errors(s))
+    del s["actions"]["close_to"]["arg"]["default"]
+    s["actions"]["initial"] = "close_to"
+    assert any("has no default" in e for e in sheet.errors(s))

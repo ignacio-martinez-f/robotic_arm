@@ -43,3 +43,4 @@ actions:
     results: {opening: mm, gripped: "", reached: ""}
     description: cerrar hasta una apertura
   toggle: [close, open]
+  initial: open                     # on connecting and on fitting: BARC and the jaws start alike
