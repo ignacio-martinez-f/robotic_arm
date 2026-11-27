@@ -903,8 +903,8 @@ class ToolManager(Node):
             res.success = False
             res.message = f"'{req.action}' takes no value"
             return res
-        targets, why = schema.resolve_set(act, self._outputs(),
-                                          req.value if req.has_value else None)
+        targets, why = schema.resolve_steps(act, self._outputs(),
+                                            req.value if req.has_value else None)
         if targets is None:
             res.success, res.message = False, f"'{req.action}' {why}"
             return res
@@ -982,18 +982,20 @@ class ToolManager(Node):
         self._publish_state()
         return ok, msg, values
 
-    def _run(self, name, act, sets=None):
-        """One action, in order: set, until, wait. (ok, message).
+    def _run(self, name, act, steps=None):
+        """One action, in order: set, then, squeeze, until, wait. (ok, message).
 
-        sets: what it sets, its argument already put in (schema.resolve_set);
-        None: the sheet's set as written.
+        steps: what it sets, in order, its argument already put in
+        (schema.resolve_steps); None: the sheet's as written.
         """
         ok, msg = True, f"'{name}' done on '{self._fitted}'"
         try:
-            if sets is None:
-                sets = act.get("set") or {}
-            targets = {k: self._clamp(self._outputs()[k], v) for k, v in sets.items()}
-            if targets:
+            if steps is None:
+                steps, _why = schema.resolve_steps(act, self._outputs(), None)
+            for targets in self._with_squeeze(act, steps or []):
+                targets = {k: self._clamp(self._outputs()[k], v) for k, v in targets.items()}
+                if not targets:
+                    continue
                 took = self._move_time(targets)
                 self._set_outputs(targets)
                 self._publish_state()
@@ -1024,6 +1026,20 @@ class ToolManager(Node):
         self._log(EventLog.LEVEL_INFO if ok else EventLog.LEVEL_WARN, msg)
         self._publish_state()
         return ok, msg
+
+    def _with_squeeze(self, act, steps):
+        """The steps of an action with its squeeze (`squeeze_us`) as one more:
+        each servo it names pushed on from where the last step left it."""
+        sq = (act or {}).get("squeeze_us") or {}
+        if not sq or not steps:
+            return list(steps)
+        last = {}
+        for targets in steps:
+            last.update(targets)
+        outs = self._outputs()
+        push = {ch: schema.squeezed(outs[ch], self._clamp(outs[ch], last[ch]), us)
+                for ch, us in sq.items() if ch in last and ch in outs}
+        return list(steps) + ([push] if push else [])
 
     def _by_hand(self, req, res):
         """One channel set by hand: an output, or a simulated input forced."""
@@ -1104,7 +1120,10 @@ class ToolManager(Node):
         is already set there (an argument at its default). An output never
         set, or left with no pulse, counts at the low end of its range."""
         outs = self._outputs()
-        targets, _why = schema.resolve_set(act, outs, None)
+        steps, _why = schema.resolve_steps(act, outs, None)
+        targets = {}
+        for step in self._with_squeeze(act, steps or []):
+            targets.update(step)
         if not targets:
             return False
         for name, value in targets.items():

@@ -80,7 +80,7 @@ FIELDS = {
     ("input", "frequency"): {"port", "signal", "unit", "calibration", "range", "if",
                              "description"},
     "stream": {"topic", "type", "description"},
-    "action": {"arg", "set", "wait", "until", "timeout", "description"},
+    "action": {"arg", "set", "then", "squeeze_us", "wait", "until", "timeout", "description"},
     "arg": {"unit", "range", "default", "description"},
 }
 
@@ -564,30 +564,12 @@ def _check_actions(c, actions, outputs, inputs):
         if not any(k in act for k in ("set", "wait", "until")):
             c.err(where, "an action needs set, wait or until")
         _check_arg(c, where, act, outputs)
-        sets = act.get("set")
-        if sets is not None:
-            if not isinstance(sets, dict) or not sets:
-                c.err(f"{where}.set", "must name outputs and their values")
-            else:
-                for ch, v in sets.items():
-                    if ch not in outputs:
-                        c.err(f"{where}.set", f"'{ch}' is not one of the tool's outputs")
-                        continue
-                    signal, rng = outputs[ch]["signal"], outputs[ch]["range"]
-                    if v == ARG:
-                        if "arg" not in act:
-                            c.err(f"{where}.set", f"{ch} takes the argument, and the action "
-                                                  f"declares none: add arg")
-                        elif signal == "digital":
-                            c.err(f"{where}.set", f"{ch} is digital: it cannot take an argument")
-                    elif signal == "digital":
-                        if not isinstance(v, bool):
-                            c.err(f"{where}.set", f"{ch} is digital: true or false")
-                    elif not _num(v):
-                        c.err(f"{where}.set", f"{ch} needs a number")
-                    elif rng is not None and not rng[0] <= v <= rng[1]:
-                        c.err(f"{where}.set", f"{ch} {_fmt(v)} is outside its range "
-                                              f"{_fmt(rng[0])} to {_fmt(rng[1])}")
+        for key in ("set", "then"):
+            if act.get(key) is not None:
+                _check_set(c, f"{where}.{key}", act, act[key], outputs)
+        if "then" in act and act.get("set") is None:
+            c.err(f"{where}.then", "comes after a set: the action has none")
+        _check_squeeze(c, where, act, outputs)
         until = act.get("until")
         if until is not None:
             if not isinstance(until, dict) or not until:
@@ -624,11 +606,57 @@ def _check_actions(c, actions, outputs, inputs):
                                      "BARC gives it none")
 
 
+def _check_set(c, w, act, sets, outputs):
+    """One `set` (or `then`): outputs of the tool, at values each can take."""
+    if not isinstance(sets, dict) or not sets:
+        c.err(w, "must name outputs and their values")
+        return
+    for ch, v in sets.items():
+        if ch not in outputs:
+            c.err(w, f"'{ch}' is not one of the tool's outputs")
+            continue
+        signal, rng = outputs[ch]["signal"], outputs[ch]["range"]
+        if v == ARG:
+            if "arg" not in act:
+                c.err(w, f"{ch} takes the argument, and the action declares none: add arg")
+            elif signal == "digital":
+                c.err(w, f"{ch} is digital: it cannot take an argument")
+        elif signal == "digital":
+            if not isinstance(v, bool):
+                c.err(w, f"{ch} is digital: true or false")
+        elif not _num(v):
+            c.err(w, f"{ch} needs a number")
+        elif rng is not None and not rng[0] <= v <= rng[1]:
+            c.err(w, f"{ch} {_fmt(v)} is outside its range {_fmt(rng[0])} to {_fmt(rng[1])}")
+
+
+def _check_squeeze(c, where, act, outputs):
+    """`squeeze_us`: servos the action moves, pushed on by so many us at the end."""
+    sq = act.get("squeeze_us")
+    if sq is None:
+        return
+    w = f"{where}.squeeze_us"
+    if not isinstance(sq, dict) or not sq:
+        c.err(w, "must name servos and how many us to push on, e.g. {jaw: -166}")
+        return
+    moved = set()
+    for key in ("set", "then"):
+        if isinstance(act.get(key), dict):
+            moved |= set(act[key])
+    span = SERVO_PULSE[1] - SERVO_PULSE[0]
+    for ch, v in sq.items():
+        if ch not in outputs or outputs[ch]["signal"] != "servo":
+            c.err(w, f"'{ch}' is not one of the tool's servos")
+        elif ch not in moved:
+            c.err(w, f"{ch} is not set by the action: the squeeze goes on from where it sets it")
+        elif not _num(v) or v == 0 or abs(v) > span:
+            c.err(w, f"{ch} needs a number of us, not 0, within ±{_fmt(span)}")
+
+
 def _check_arg(c, where, act, outputs):
     """An action's `arg`: its unit, range and default, against the outputs that take it."""
     arg = act.get("arg")
-    takers = [ch for ch, v in (act.get("set") or {}).items()
-              if v == ARG and ch in outputs] if isinstance(act.get("set"), dict) else []
+    takers = [ch for ch, v in _arg_sets(act) if ch in outputs]
     if arg is None:
         return
     w = f"{where}.arg"
@@ -677,6 +705,16 @@ ARG = "arg"
 ARG_TOLERANCE = 1e-9
 
 
+def _arg_sets(act):
+    """(output, "arg") for each output that takes the argument, in set or then."""
+    out = []
+    for key in ("set", "then"):
+        sets = act.get(key) if isinstance(act, dict) else None
+        if isinstance(sets, dict):
+            out += [(ch, v) for ch, v in sets.items() if v == ARG]
+    return out
+
+
 def action_arg(act, outputs):
     """An action's argument, resolved: None when it takes none, else
     {unit, lo, hi, default (None if none), percent}.
@@ -696,7 +734,7 @@ def action_arg(act, outputs):
         else:
             # A checked output's range is a tuple, a sheet's a list.
             rngs = [list((outputs.get(ch) or {}).get("range") or [])
-                    for ch, v in (act.get("set") or {}).items() if v == ARG]
+                    for ch, _v in _arg_sets(act)]
             rngs = [r for r in rngs if _vec(r, 2)]
             rng = ([max(r[0] for r in rngs), min(r[1] for r in rngs)] if rngs
                    else [0.0, 0.0])
@@ -713,31 +751,58 @@ def resolve_set(act, outputs, value=None):
     `value` is not looked at (whether a value may be given to it is the
     caller's to say). With unit % the value spreads over each output's range.
     """
-    sets = dict((act or {}).get("set") or {})
+    steps, why = resolve_steps(act, outputs, value)
+    if steps is None:
+        return None, why
+    return (steps[0] if steps else {}), ""
+
+
+def resolve_steps(act, outputs, value=None):
+    """(steps, error): what an action sets, in order -- its `set`, then its
+    `then` if it has one -- each a {output: value} with the argument put in.
+    No set: no steps. The squeeze (`squeeze_us`) is not here: it needs the
+    outputs' calibrations (squeezed)."""
+    act = act or {}
     arg = action_arg(act, outputs)
-    if arg is None:
-        return sets, ""
-    if value is None:
-        if arg["default"] is None:
-            return None, f"needs a value in {arg['unit']}: it has no default"
-        value = arg["default"]
-    value = float(value)
-    if not arg["lo"] - ARG_TOLERANCE <= value <= arg["hi"] + ARG_TOLERANCE:
-        return None, (f"{_fmt(value)} {arg['unit']} is outside {_fmt(arg['lo'])} to "
-                      f"{_fmt(arg['hi'])} {arg['unit']}")
-    out = {}
-    for ch, v in sets.items():
-        if v == ARG:
-            if arg["percent"]:
-                lo, hi = outputs[ch]["range"]
-                out[ch] = lo + (hi - lo) * value / 100.0
+    if arg is not None:
+        if value is None:
+            if arg["default"] is None:
+                return None, f"needs a value in {arg['unit']}: it has no default"
+            value = arg["default"]
+        value = float(value)
+        if not arg["lo"] - ARG_TOLERANCE <= value <= arg["hi"] + ARG_TOLERANCE:
+            return None, (f"{_fmt(value)} {arg['unit']} is outside {_fmt(arg['lo'])} to "
+                          f"{_fmt(arg['hi'])} {arg['unit']}")
+    steps = []
+    for key in ("set", "then"):
+        sets = act.get(key)
+        if not isinstance(sets, dict) or not sets:
+            continue
+        out = {}
+        for ch, v in sets.items():
+            if v == ARG and arg is not None:
+                if arg["percent"]:
+                    lo, hi = outputs[ch]["range"]
+                    out[ch] = lo + (hi - lo) * value / 100.0
+                else:
+                    out[ch] = value
             else:
-                out[ch] = value
-        else:
-            out[ch] = v
-    return out, ""
+                out[ch] = v
+        steps.append(out)
+    return steps, ""
 
 
+def squeezed(ch, value, offset_us):
+    """Where a servo set at `value` (its unit) ends when pushed on by
+    `offset_us`: the pulse moved that much, kept inside `pulse_us` and the
+    calibration, and read back in the unit. A gripper set at the part's width
+    and squeezed past it: the servo pushes against the part, and stops at the
+    end of its pulse if the part gives way."""
+    cal = Calibration(ch.get("calibration") or identity_calibration(ch.get("signal")))
+    lo, hi = ch.get("pulse_us", list(SERVO_PULSE))
+    lo, hi = max(lo, min(cal.raw)), min(hi, max(cal.raw))
+    raw = min(max(cal.to_raw(value) + float(offset_us), lo), hi)
+    return cal.to_physical(raw)
 
 
 # ----------------------------------------------------------------------

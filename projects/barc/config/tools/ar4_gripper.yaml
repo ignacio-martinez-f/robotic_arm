@@ -2,11 +2,24 @@
 # Derived from "AR4 Robot Servo Gripper" by chris-annin (Thingiverse 5461202,
 # CC BY). One servo drives jaw 1 through a pinion and rack; an idler gear
 # mirrors jaw 2. Nothing tells whether a part is held: this example is blind,
-# so it declares an output and no inputs. The calibration is a placeholder
-# until the gripper is built and measured (servo_rango gives the pulses; time
-# a full stroke for `speed`). Its 3D model is the folder ar4_gripper/ beside
-# this sheet: credits to the original design and what was changed from it are
-# in ar4_gripper/README.md.
+# so it declares an output and no inputs. Its 3D model is the folder
+# ar4_gripper/ beside this sheet: credits to the original design and what was
+# changed from it are in ar4_gripper/README.md.
+#
+# Calibrated on the built gripper (2026-11-27, caliper, steps of 10 deg always
+# OPENING: the gear train has ~5 deg of backlash, and the opening read closing
+# down to a pulse is up to ~3.5 mm wider). Past 60 deg (1166 us) the jaws reach
+# the mechanical stop at 65 deg (29.8 mm), so 1166 us is the hard limit.
+# Closed, the pads stay 2 mm apart; 0 mm stands for 500 us, the pulse the servo
+# squeezes at, not an opening. Made for pick and place:
+# - open_*: the only openings, at the measured points;
+# - close: down to 500 us and back up to 2 mm, so the jaws rest closed with
+#   the backlash taken up on the opening side and the servo not pushing;
+# - grip: to the part's width, then the pulse 166 us (~15 deg) on, so the
+#   servo presses against the part; a thin part stops at 500 us. 5 deg held a
+#   24 mm part loosely, 15 deg held it firmly.
+# From fully closed, small steps up can stick (friction near the centre):
+# open in one jump.
 
 info:
   description: Pinza AR4 adaptada, servo DS3218MG, piñón-cremallera
@@ -25,29 +38,30 @@ outputs:
   jaw:
     port: output1
     signal: servo
-    pulse_us: [500, 2500]
+    pulse_us: [500, 1166]           # 0 to 60 deg: never past the safe opening
     unit: mm
-    calibration: [[1050, 0.0], [1702, 29.0]]
-    range: [0, 29]                  # mechanical stroke: 14.5 mm per jaw
-    speed: 70
+    calibration: [[500, 0.0], [611, 2.0], [722, 9.0], [833, 13.3], [944, 17.7], [1055, 22.5], [1166, 27.7]]
+    range: [0, 27.7]
+    speed: 30                       # [mm/s] a full stroke in ~1 s, with time to settle
     on_estop: hold
     joint: {name: ar4_gripper_jaw_1_joint, per_unit: 0.0005}   # each jaw moves half the opening, in m
     if:
-      0: cerrada
-      29: abierta del todo
+      0: apretada a fondo
+      2: cerrada
+      27.7: abierta
 
 actions:
-  open: {set: {jaw: 29}, description: abrir del todo}
-  close: {set: {jaw: 0}, wait: 0.2, description: cerrar del todo y dar tiempo a apretar}
-  close_to:
-    arg: {unit: mm, default: 20}    # the opening between the pads; range: the jaw's
+  open_9: {set: {jaw: 9.0}, description: abrir ~9 mm (20°)}
+  open_13: {set: {jaw: 13.3}, description: abrir ~13 mm (30°)}
+  open_18: {set: {jaw: 17.7}, description: abrir ~18 mm (40°)}
+  open_22: {set: {jaw: 22.5}, description: abrir ~22 mm (50°)}
+  open: {set: {jaw: 27.7}, description: "abrir del todo, ~28 mm (60°)"}
+  close: {set: {jaw: 0}, then: {jaw: 2.0}, description: cerrar sin pieza (contra-apriete)}
+  grip:
+    arg: {unit: mm, range: [2, 27.7], default: 20}    # the part's width
     set: {jaw: arg}
+    squeeze_us: {jaw: -166}         # ~15 deg past the part: the grip
     wait: 0.2
-    description: cerrar hasta una apertura
-  close_pct:
-    arg: {unit: "%", default: 70}   # 0 % closed, 100 % open
-    set: {jaw: arg}
-    wait: 0.2
-    description: cerrar un porcentaje del recorrido
+    description: apretar una pieza de este ancho
   toggle: [close, open]
   initial: open                     # on connecting and on fitting: BARC and the jaws start alike

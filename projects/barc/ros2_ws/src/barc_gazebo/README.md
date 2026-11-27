@@ -206,8 +206,8 @@ when the port opens (`sim_model()`).
 green, blue) in a row at y -0.15 (x 0.25, 0.30, 0.35) and a grey square at
 (0.30, 0.12) where the stack goes; base_link, metres. The routines
 `config/examples/routines/stack_cubes.yaml` and `unstack_cubes.yaml` stack
-them with `ar4_gripper` (gripper pointing down, `close_to` 16 mm on a 20 mm
-cube) and put them back. Open the simulator with it from the port's world
+them with `ar4_gripper` (gripper pointing down, `grip` 20 mm on a 20 mm
+cube: 166 µs past it) and put them back. Open the simulator with it from the port's world
 list (link_manager copies the shipped worlds into the data folder), or
 `barc_headless.sh sim cube_stacking.sdf`.
 

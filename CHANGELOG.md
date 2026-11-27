@@ -17,6 +17,25 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
+## [Unreleased]
+
+### Added
+- **Actions in two steps, and a squeeze.** A tool sheet's action may say
+  `then:` -- a second `set` once the first has arrived -- and `squeeze_us:`
+  -- each servo named pushed on, last, by so many µs of pulse, never past its
+  `pulse_us`. For a gear train with backlash (come to a place always from the
+  same side) and for gripping (sent to the part's width, then past it). The
+  toggle goes by where an action ends. External tools' sheets refuse both.
+
+### Changed
+- **`ar4_gripper` calibrated on the built gripper** (2026-11-27, caliper):
+  `pulse_us` 500–1166 µs (60°: past it the jaws hit the stop), seven measured
+  points, opening 2–27.7 mm. Made for pick and place: `open_9`, `open_13`,
+  `open_18`, `open_22` and `open` (the only openings, at measured points),
+  `close` (down to 500 µs and back to 2 mm) and `grip` (the part's width, then
+  166 µs, ~15°, on). `close_to` and `close_pct` are gone; the example cube
+  routines use `grip 20`.
+
 ## [0.5.1] — 2026-11-27 — the gripper in the simulator, /help, and arming the arm
 
 ### Added

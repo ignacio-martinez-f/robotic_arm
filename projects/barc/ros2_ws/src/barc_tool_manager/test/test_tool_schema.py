@@ -305,3 +305,62 @@ def test_saving_an_action_keeps_toggle_and_initial_last(ports):
     data["actions"].pop("toggle")
     out, kept = schema.add_action(schema.dump(data), "screw", {"jaw": 8.0})
     assert list(sheet(out)["actions"])[-1] == "initial"
+
+
+# A servo gripper calibrated by hand: 0 mm is the pulse it squeezes at, the
+# rest measured opening (the AR4 gripper, 2026-11-27).
+CALIBRATED = """
+  jaw: {port: output1, signal: servo, pulse_us: [500, 1166], unit: mm,
+        calibration: [[500, 0.0], [611, 2.0], [722, 9.0], [1166, 27.7]],
+        range: [0, 27.7], speed: 30}
+"""
+
+
+def test_then_and_squeeze_are_checked(ports):
+    ok = BASE + "outputs:\n" + CALIBRATED + """actions:
+  close: {set: {jaw: 0}, then: {jaw: 2.0}}
+  grip:
+    arg: {unit: mm, range: [2, 27.7], default: 20}
+    set: {jaw: arg}
+    squeeze_us: {jaw: -166}
+"""
+    assert errors_of(ok, ports) == []
+    bad = BASE + "outputs:\n" + CALIBRATED + """actions:
+  a: {then: {jaw: 2.0}, wait: 1}
+  b: {set: {jaw: 2}, then: {jaw: 40}}
+  c: {set: {jaw: 2}, squeeze_us: {claw: -100}}
+  d: {wait: 1, squeeze_us: {jaw: -100}}
+  e: {set: {jaw: 2}, squeeze_us: {jaw: 0}}
+  f: {set: {jaw: 2}, then: {jaw: arg}}
+"""
+    errs = errors_of(bad, ports)
+    for where in ("actions.a.then", "actions.b.then", "actions.c.squeeze_us",
+                  "actions.d.squeeze_us", "actions.e.squeeze_us", "actions.f.then"):
+        assert any(e.startswith(where) for e in errs), (where, errs)
+
+
+def test_the_steps_of_an_action():
+    outs = {"jaw": {"range": [0, 27.7]}}
+    close = {"set": {"jaw": 0}, "then": {"jaw": 2.0}}
+    grip = {"arg": {"unit": "mm", "default": 20}, "set": {"jaw": "arg"},
+            "squeeze_us": {"jaw": -166}}
+    late = {"arg": {"unit": "mm", "default": 5}, "set": {"jaw": 0}, "then": {"jaw": "arg"}}
+    assert schema.resolve_steps(close, outs) == ([{"jaw": 0}, {"jaw": 2.0}], "")
+    assert schema.resolve_steps(grip, outs, 24) == ([{"jaw": 24.0}], "")
+    # the argument may go in then; its range is the outputs' there too
+    assert schema.resolve_steps(late, outs, 9) == ([{"jaw": 0}, {"jaw": 9.0}], "")
+    assert schema.resolve_steps(late, outs, 30)[0] is None
+    # resolve_set keeps saying the first one
+    assert schema.resolve_set(close, outs) == ({"jaw": 0}, "")
+
+
+def test_the_squeeze_moves_the_pulse_and_stops_at_its_end():
+    ch = yaml.safe_load("x:" + CALIBRATED)["x"]["jaw"]
+    # the pulse of 24 mm, 166 us less
+    got = schema.squeezed(ch, 24.0, -166)
+    cal = schema.Calibration(ch["calibration"])
+    assert abs(cal.to_raw(got) - (cal.to_raw(24.0) - 166)) < 1e-6
+    # a thin part: the push stops at 500 us, the end of pulse_us (0 mm here)
+    assert schema.squeezed(ch, 5.0, -166) == 0.0
+    # and opening past pulse_us is cut too
+    assert schema.squeezed(ch, 27.0, +500) == 27.7

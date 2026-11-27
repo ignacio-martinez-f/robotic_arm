@@ -277,11 +277,13 @@ streams:
 ### `actions`
 
 What the menu's buttons, the pad's tool key and a routine's tool steps ask for.
-Each action is one line, made of up to three parts that run in this order:
+Each action is one line, made of up to five parts that run in this order:
 
 | Part | What it does |
 |---|---|
 | `set: {channel: value, ...}` | puts outputs at physical values, **all at once** (one command: two servos start together) |
+| `then: {channel: value, ...}` | when the `set` has arrived, a second one: down and back up, to come to a place always from the same side |
+| `squeeze_us: {servo: µs, ...}` | last, each servo named pushed on from where `set`/`then` left it by that many µs of pulse, never past `pulse_us`: a gripper sent to the part's width and squeezed past it |
 | `until: {input: condition, ...}` | waits until the inputs say so: `true`/`false` for a digital input, `"< 40"`, `"> 12.5"` for a measure. If `timeout` [s] (2 s if not given) passes first, the action **fails** |
 | `wait: s` | then waits that long |
 
@@ -296,6 +298,24 @@ actions:
 ```
 
 - A `set` takes as long as its slowest servo needs at its `speed`.
+- `then` and `squeeze_us` are for servos that cannot be trusted to land on a
+  pulse from either side, and for gripping. A gear train with backlash ends
+  wider closing down to a pulse than opening up to it: `close: {set: {jaw:
+  0}, then: {jaw: 2}}` goes down to the end and comes back up, so the jaws
+  always stop the same way. A servo sent exactly to where the part's faces
+  are does not hold it; `squeeze_us` sends it on past them by a number of µs
+  (raw, as the servo counts it: on the AR4 gripper 166 µs, ~15°, held a part
+  that 55 µs let slip), and a part thinner than the squeeze leaves the pulse
+  at the end of `pulse_us`. `then` may take `arg` as `set` does; the
+  squeeze is in µs and takes none. The toggle reads where the action ENDS.
+
+  ```yaml
+  close: {set: {jaw: 0}, then: {jaw: 2.0}}
+  grip:
+    arg: {unit: mm, range: [2, 27.7], default: 20}   # the part's width
+    set: {jaw: arg}
+    squeeze_us: {jaw: -166}
+  ```
 - `until` is how an action knows it worked: a gripper that closes on nothing
   fails instead of reporting success, and a routine stops there.
 - `toggle` names the two actions the tool key alternates between. Which one

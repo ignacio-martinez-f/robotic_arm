@@ -3,7 +3,7 @@
 # The places are the world's: cubes in a row at y -0.15 (x 0.25, 0.30, 0.35),
 # the stack at (0.30, 0.12), base_link, metres; the gripper points down
 # (pitch 90). For the real arm, the cubes on a plate at the same places from
-# the arm's base. Needs ar4_gripper with close_to (its sheet's `arg`).
+# the arm's base. Needs ar4_gripper with grip (the cube's width, its sheet's `arg`).
 # It starts and ends at `ready`, a posture given in joints with the wrist bent:
 # the IK of each point starts from the point before it, and from the straight
 # wrist of the zero posture "gripper down" may come out with the wrist turned
@@ -33,7 +33,7 @@ points:
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
   description: down to grasp it
-- {action: close_to, value: 16, wait: true}
+- {action: grip, value: 20, wait: true}
 - name: lift_red
   motion: LIN
   coordinates: CARTESIAN
@@ -77,7 +77,7 @@ points:
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
   description: down to grasp it
-- {action: close_to, value: 16, wait: true}
+- {action: grip, value: 20, wait: true}
 - name: lift_green
   motion: LIN
   coordinates: CARTESIAN
@@ -121,7 +121,7 @@ points:
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
   description: down to grasp it
-- {action: close_to, value: 16, wait: true}
+- {action: grip, value: 20, wait: true}
 - name: lift_blue
   motion: LIN
   coordinates: CARTESIAN
