@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Build the central's firmware.
+#
+#   build.sh hw|mock|all
+#
+# Each variant builds in its own directory (build_hw, build_mock) with its own
+# sdkconfig. The first build fetches micro-ROS at its pinned commits and
+# builds libmicroros, which takes several minutes and needs the network: run
+# it in the background with a log. Both variants share the one libmicroros
+# (it is built inside the component, not per build directory), and later
+# builds are incremental. After the build, tools/check_arm_interfaces.sh
+# confirms the library carries arm_interfaces as it is in the repo.
+#
+# This script only builds. Flashing is a later step (PLAN.md).
+set -u
+
+CENTRAL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+FW_DIR=$(cd "$CENTRAL_DIR/.." && pwd)
+IDF_DIR=${IDF_PATH:-$HOME/esp/esp-idf}
+TARGET=esp32p4
+
+usage() {
+    echo "usage: $(basename "$0") hw|mock|all" >&2
+    exit 2
+}
+
+load_idf() {
+    if ! command -v idf.py >/dev/null 2>&1; then
+        # shellcheck disable=SC1091
+        . "$IDF_DIR/export.sh" >/dev/null 2>&1 || {
+            echo "cannot load ESP-IDF from $IDF_DIR" >&2
+            exit 1
+        }
+    fi
+}
+
+build_variant() {
+    local variant=$1
+    local build="$CENTRAL_DIR/build_$variant"
+    local defaults="sdkconfig.defaults;sdkconfig.$variant"
+    echo "=== central $variant ($build)"
+    if [ -f "$build/CMakeCache.txt" ]; then
+        idf.py -C "$CENTRAL_DIR" -B "$build" -DSDKCONFIG_DEFAULTS="$defaults" build || return 1
+    else
+        idf.py -C "$CENTRAL_DIR" -B "$build" -DSDKCONFIG_DEFAULTS="$defaults" \
+            set-target "$TARGET" build || return 1
+    fi
+}
+
+[ $# -eq 1 ] || usage
+case "$1" in
+    hw|mock) variants=("$1") ;;
+    all)     variants=(hw mock) ;;
+    *)       usage ;;
+esac
+
+load_idf
+status=0
+for v in "${variants[@]}"; do
+    build_variant "$v" || { echo "build of $v failed" >&2; status=1; }
+done
+if [ "$status" -eq 0 ]; then
+    bash "$FW_DIR/tools/check_arm_interfaces.sh" \
+        "$CENTRAL_DIR/components/micro_ros_espidf_component" || status=1
+fi
+exit "$status"

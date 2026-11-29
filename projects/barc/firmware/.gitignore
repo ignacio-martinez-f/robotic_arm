@@ -1,0 +1,9 @@
+# Build trees of each board and of the host tests.
+central/build_*/
+node/build/
+test/build/
+
+# Fetched or generated on every build of the central (tools/).
+central/components/
+central/extra_ros_packages/
+central/sdkconfig

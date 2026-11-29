@@ -1,0 +1,42 @@
+# micro-ROS for the central, pinned: every repository its build clones, at
+# the commit the link mock (~/pruebas/barc_link_mock, usb variant) was built
+# and proven with on arthos-IX (read there on 2026-11-29). The component's
+# own libmicroros.mk clones the heads of the jazzy branches; tools/
+# fetch_micro_ros.sh rewrites those clones to check out these commits, so a
+# new upstream commit never changes the firmware by itself.
+#
+# <url> <commit>          (the first line is the component itself, branch jazzy)
+https://github.com/micro-ROS/micro_ros_espidf_component.git 576f03983f2d7be2a5fd6f1742a2b894f38ab597
+
+# micro_ros_dev: the host-side build tools (ament)
+https://github.com/ament/ament_cmake 5741cff5b9f83253bf3521bd8f44108fde3504ad
+https://github.com/ament/ament_lint 9121ac787058642730206a52daba614f9c86b0fb
+https://github.com/ament/ament_package ee3c5eda4fbc4df2c7a135d0ac1385e4a53fa0ee
+https://github.com/ament/googletest 449327bfc17e58db5ce53955b8e250427909a1c8
+https://github.com/ros2/ament_cmake_ros 5b77a227b940a25be5224d78d37591c8baccd756
+https://github.com/ament/ament_index 2ccdcb8fd19a364fc793273b5793459207a440b9
+
+# micro_ros_src: what goes into libmicroros.a (Micro XRCE-DDS middleware)
+https://github.com/eProsima/Micro-XRCE-DDS-Client 83f129a80770a09aac9e823896ecbf6a0eddf0fc
+https://github.com/micro-ROS/rmw_microxrcedds a698d4e9fc7f6780c44cc900a279d3f2d0c90856
+https://github.com/eProsima/micro-CDR ed4fd513a24a53b93d548d342cb7aa0a18716f04
+https://github.com/micro-ROS/rcl 101c8f459a384aba727e284965166d436571adb7
+https://github.com/ros2/rclc 45ef3de567588652c7f05017a91ea29921dd6862
+https://github.com/micro-ROS/rcutils 4584427a1f1283bbafbccadd5b63ffa320af623a
+https://github.com/micro-ROS/micro_ros_msgs e65ab21bd0733ebff2af6317d573cc584efa5893
+https://github.com/micro-ROS/rosidl_typesupport 7505a5f4ec8794ec1bb716bb54e0db89398dcd93
+https://github.com/micro-ROS/rosidl_typesupport_microxrcedds 9672e11175e616bc3fb7449288d0868ab36419bf
+https://github.com/ros2/rosidl 59c1cefa98edfb764fbeb09704d7f5e48a7af0c1
+https://github.com/ros2/rosidl_dynamic_typesupport cb8c54d12c678daa70410bb0626ed8626f561e45
+https://github.com/ros2/rmw 9f42ff0f18c8c4fd2a84a7c27d11ec8371e968ea
+https://github.com/ros2/rcl_interfaces be602f8aab4dd20ff51a34c49fd2844ec11cce76
+https://github.com/ros2/rosidl_defaults 95834cca83ee0d3d783bb68e4932cffd6673274c
+https://github.com/ros2/unique_identifier_msgs 51ec3931400feba6cc0ef0ebd045b5866f63fdd1
+https://github.com/ros2/common_interfaces 81e2f6baa6eb9ac734d4c174dfd231b54d5fa1ef
+https://github.com/ros2/example_interfaces 3fac5497d76b1425cfbd556d3010f33d905d5f73
+https://github.com/ros2/test_interface_files 21bb632b8d61ccaff4730d760f806b67132c3e4b
+https://github.com/ros2/rmw_implementation 23fe893a860545da06ec98d0a22fdc8554d5c0ac
+https://github.com/ros2/rcl_logging 727920c2592be6deb6983f0fe1b57cbc929cbb70
+https://github.com/ros2/ros2_tracing 00f7331e33886372957e88466e224c9c9f514a8c
+https://github.com/micro-ROS/micro_ros_utilities 097bde134ded13eb142bf89a49804b618deedb57
+https://github.com/ros2/rosidl_core c6eb22b0e77cf57b19e9c6ffd114a00749404215

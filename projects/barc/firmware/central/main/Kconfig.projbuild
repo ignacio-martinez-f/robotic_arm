@@ -1,0 +1,22 @@
+menu "BARC PCB-Central"
+
+choice BARC_VARIANT
+    prompt "Firmware variant"
+    default BARC_VARIANT_HW
+    help
+        The same code builds two firmwares (PLAN.md, decision 10). Set by
+        sdkconfig.hw or sdkconfig.mock; build.sh passes one of them.
+
+    config BARC_VARIANT_HW
+        bool "hw: drives the arm"
+        help
+            The six drivers, the CAN bus to the node, the STOP button.
+
+    config BARC_VARIANT_MOCK
+        bool "mock: no drivers, no CAN"
+        help
+            Plays the trajectory ring and reports the samples as joint
+            states, like barc_link_mock: BARC's side tried without the arm.
+endchoice
+
+endmenu
