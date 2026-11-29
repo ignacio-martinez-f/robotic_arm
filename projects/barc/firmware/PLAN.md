@@ -171,6 +171,13 @@ Both ways (the owner chose both):
   `save`, `defaults`, `show`; the flash block has a layout version and a
   CRC, and a bad or older block falls back to the defaults and fails the
   arming checklist ("configuration") until saved again.
+- **The console's port** (the owner, 2026-11-29): the board has a single
+  USB (the CH343 on UART0). In **USB mode** micro-ROS owns it, so the
+  console goes **through micro-ROS**: a pair of topics of the contract,
+  lines in and lines out with fixed sizes (Stage 3), and a client in
+  `tools/` (and later BARC). In **WiFi mode** the USB is free and the same
+  console also answers on it as plain serial. One set of commands, two ways
+  in; writing the flash is refused while the arm is armed.
 
 ## Stages
 
@@ -216,6 +223,8 @@ and `test_contract.py` updated on purpose:
 - `ArmFault` moved from `barc_interfaces` into `arm_interfaces`, with fixed
   sizes (no `std_msgs/Header`, no unbounded strings), so the firmware
   depends on this package only.
+- The console over micro-ROS (`~/console_in`, `~/console_out`: one line
+  each, fixed-size), for USB mode (Configuration).
 - Set zero per joint (with BARC's confirmation dialog), and the tool's
   outputs, servo pulses and safe mode (today "to come" in
   `barc_tool_manager/README.md`).
@@ -245,8 +254,8 @@ Done when: `hw` builds; this is `central-v0.x` ready for the first flash.
 
 **Stage 6 — configuration and console.** Decision "Configuration": the
 compiled defaults, the flash block (layout version, CRC), the console and
-its host client in `tools/`. **Open question for the owner**: which port the
-console uses while micro-ROS holds UART0 over USB (see below).
+its host client in `tools/`; over micro-ROS in USB mode, also plain serial
+in WiFi mode (Configuration).
 
 **Stage 7 — calibration and closed loop.** The calibration table above, rows
 1–4: the tests in the firmware, the data streamed, the analysis scripts in
@@ -271,9 +280,5 @@ kept. Row 5 is BARC's (the URDF), studied on its own.
 
 ## Open questions
 
-1. **The console's port.** In USB mode micro-ROS owns UART0 (the CH343). Does
-   the board expose a second port (the ESP32-P4's own USB Serial/JTAG) for
-   the console? Otherwise the console works only in WiFi mode, or through
-   micro-ROS itself.
-2. The bus speed and the encoder rate: measured in Stage 4 (decision 12).
-3. J4's and J6's backlash protocol: when we get there (owner).
+1. The bus speed and the encoder rate: measured in Stage 4 (decision 12).
+2. J4's and J6's backlash protocol: when we get there (owner).
