@@ -487,7 +487,10 @@ emergency stop reaches it as `Estop`, from `arm_control`: it stops the
 playback within one period, without the ramp, reports `stop` and
 `energised` false, and drops every chunk until the release, and scenario 3
 does the same as the physical button. It has no drives to cut: `energised`
-is what a firmware with motors would report. Its session loop is the real firmware's: it pings the agent until it
+is what a firmware with motors would report. (A firmware with motors brakes
+every joint at its maximum deceleration first and then cuts all but J2 and
+J3: `projects/barc/firmware/PLAN.md`, which also brings this test firmware
+into the repo as the central's `mock` variant.) Its session loop is the real firmware's: it pings the agent until it
 answers, creates its entities, and destroys and creates them again when the
 agent stops answering, so a relaunched agent or a reset board brings the
 session back by itself; the ring and its playback outlive the session.

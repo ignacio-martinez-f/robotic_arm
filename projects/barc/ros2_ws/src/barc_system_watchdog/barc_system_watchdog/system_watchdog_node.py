@@ -556,8 +556,9 @@ class SystemWatchdog(Node):
         """Tell the arm to de-energise and stop, or release it.
 
         THE SEAM. On the real arm the order has to reach the firmware, which
-        does what the physical button does in hardware: stop without a ramp,
-        empty its ring, cut the drivers, and stay stopped until released.
+        does what the physical button does in hardware: brake every joint at
+        its maximum deceleration (not along the path), empty its ring, cut
+        the drivers but J2 and J3, and stay stopped until released.
         Over USB and WiFi it goes through arm_control's ~/estop, because
         arm_control is the only node that talks to the firmware; it sends the
         order as arm_interfaces/Estop and repeats it while it holds. In

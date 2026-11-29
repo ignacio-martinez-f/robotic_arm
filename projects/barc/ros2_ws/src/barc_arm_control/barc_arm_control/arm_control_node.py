@@ -355,7 +355,7 @@ class ArmControl(Node):
         if why is not None:
             # Stopped: the firmware has emptied the ring, or is about to, and
             # drops every chunk until the stop is released. Both goals end
-            # here, saying so; the arm is still, or stopping without a ramp.
+            # here, saying so; the arm is still, or braking on its own.
             for run in (self._run, self._waiting):
                 if run is not None:
                     self._finish(run, ABORTED, f"the arm is stopped ({why})")

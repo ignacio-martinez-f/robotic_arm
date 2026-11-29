@@ -203,7 +203,8 @@ that talks to the firmware: `_command_arm_estop` calls its `~/estop`
 (`std_srvs/SetBool`) with `estop_sw`, `true` when the stop is latched and
 `false` on the rearm, and `arm_control` publishes it as
 `arm_interfaces/Estop`, repeated twice a second while it holds. The firmware
-stops the arm within one period, without a ramp, cuts the drives and drops
+acts within one period: it brakes every joint at its maximum deceleration
+(not along the path), cuts the drives but J2 and J3, and drops
 every trajectory until the release; it reports that in `ExecStatus.stop`
 and `energised`, which `arm_control` puts in its heartbeat and the event
 log. The call never blocks this node: it goes out with `call_async`, and

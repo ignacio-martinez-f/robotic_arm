@@ -28,7 +28,11 @@ change here means rebuilding that build and reflashing the arm.
 `barc_interfaces` changes whenever the application does, and if the firmware
 depended on it, every new service for the GUI would be a reflash. So this
 package is small, meant to stay put, and depends on no other message package:
-whatever it depended on, the firmware would have to compile too.
+whatever it depended on, the firmware would have to compile too. One message
+the firmware publishes still lives outside it, `barc_interfaces/ArmFault`;
+the firmware's plan (`projects/barc/firmware/PLAN.md`, Stage 3) moves it in,
+with the contract's own version number, so that this package is the whole
+contract between the arm and BARC.
 `test/test_contract.py` pins the fields, their order, their types and the
 constants' values, because the micro-ROS agent matches topics by type name
 only, and a layout that changed on one side still connects and is read wrong.
@@ -50,7 +54,8 @@ only, and a layout that changed on one side still connects and is read wrong.
    lost session — is the same one in the firmware: a velocity ramp from 1 to
    0 over the samples it already has, so the arm brakes along its path, then
    the ring is emptied and the position held. The emergency stop is the one
-   exception (below).
+   exception (below). (The ramp is shaped by each joint's acceleration, 90 %
+   of `joint_limits.yaml`, not by a fixed time: ExecStatus.msg.)
 
 What the host does after a stop is its own business and not in the contract:
 a paused goal or routine resumes as a new trajectory planned from where the arm
@@ -66,15 +71,17 @@ ways, and each is why `Estop` is a message of its own and not a third command:
   on every tick before it takes the next sample, so the stop acts within one
   period (10 ms) however many chunks are queued. On the topic of the
   trajectory's commands it would wait its turn.
-- **No ramp.** The arm stops where it is and its drives are cut. Which drives
-  is the firmware's policy and never travels in the message: J2 and J3 hold
-  the arm against gravity.
+- **Not along the path.** Every joint brakes on its own at its maximum
+  deceleration, and then the drives are cut. Which drives is the firmware's
+  policy and never travels in the message: all but J2 and J3, which stay
+  energised holding, because they hold the arm against gravity.
 - **Latched.** It holds until it is released, and while it holds every chunk
   is dropped. `ExecStatus.stop` says who holds it: `STOP_BUTTON` (the
   physical button), `STOP_HOST` (`Estop`) or `STOP_BOTH`. Each source
   releases only its own: an `Estop` with `engage` false never clears the
-  button. With `stop` back at `STOP_NONE` the drives are powered again
-  (`energised`) and the arm waits in `IDLE`; nothing resumes on its own.
+  button. With `stop` back at `STOP_NONE` the arm waits in `IDLE` with its
+  drives still off: only `Drives` (the rearm) powers them again, and the
+  host sends HOME; nothing resumes on its own.
 
 Side by side, as the firmware has to honour them:
 
@@ -83,11 +90,11 @@ Side by side, as the firmware has to honour them:
 | About | the trajectory held | the arm |
 | Topic | `~/exec_command`, in its turn with what the host sent before it | `~/estop`, its own |
 | Acts | when the firmware reads it | on the next tick, before the next sample: within one period |
-| The arm | brakes along its path, each joint at most at 90 % of its studied acceleration limit: a slow motion stops in tenths of a second, a fast one in up to about 2.3 s | stops where it is, no ramp |
+| The arm | brakes along its path, each joint at most at 90 % of its studied acceleration limit: a slow motion stops in tenths of a second, a fast one in up to about 2.3 s | each joint brakes on its own at its maximum deceleration (100 % by default, the firmware's configuration), not along the path |
 | The ring | emptied | emptied, and every chunk dropped while it holds |
-| The drives | powered | cut, as the firmware's policy says (`energised` false) |
+| The drives | powered | cut once braked, all but J2 and J3, as the firmware's policy says (`energised` false) |
 | The status | `HOLDING`, `ERROR_STOPPED` | `HOLDING`, `ERROR_ESTOP`, `stop` `STOP_HOST`, or `STOP_BOTH` with the button |
-| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, drives on and `IDLE` |
+| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, `IDLE` with the drives off until `Drives` turns them on (the rearm) |
 | Sent again | while the trajectory still plays | twice a second while it holds |
 | On the host | `arm_control`, for `motion_controller`'s stop, pause and hold, and for a goal over a running one | `arm_control`, when `system_watchdog` calls its `~/estop` |
 

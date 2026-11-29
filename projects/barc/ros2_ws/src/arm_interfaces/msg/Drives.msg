@@ -5,12 +5,16 @@
 # (its ~/set_drives service), for the firmware to implement. Until it does,
 # arm_control answers that the arm does not take the order, and the arm cannot
 # be enabled from BARC over USB or WiFi. Adding it means rebuilding the
-# firmware's micro-ROS library with this package (test_contract.py).
+# firmware's micro-ROS library with this package (test_contract.py). The
+# firmware's plan (projects/barc/firmware/PLAN.md, Stage 3) makes it per
+# driver, for the Status tab's Advanced section.
 #
 # The firmware boots with its drives OFF: an arm that comes up powered would
 # hold, or jump to, whatever its first sample says. They go on only when the
 # host asks (on: true), and off when it asks (on: false), when the host's
-# Estop engages, when the button is pressed, and when the host goes silent.
+# Estop engages, when the button is pressed, and when the host goes silent
+# for 3 s or the CAN bus to the encoders' node does (the emergency stop:
+# braked first, then every drive but J2 and J3 cut).
 # After a stop is released they stay OFF until asked again: the arm may have
 # moved under its own weight, and the host sends it HOME after enabling.
 #

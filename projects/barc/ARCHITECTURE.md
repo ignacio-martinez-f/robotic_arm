@@ -582,7 +582,11 @@ DISABLED.
 
 The firmware's side (`Drives`) is defined but not written yet: until it is,
 over USB and WiFi the order reaches the topic and nothing turns the drives on
-(arm_interfaces/README.md).
+(arm_interfaces/README.md). The firmware is planned in
+[`firmware/PLAN.md`](firmware/PLAN.md), outside the road to 1.0: the drivers
+start disabled, a stop leaves them off until the rearm, the emergency stop
+brakes every joint at its maximum deceleration before cutting all but J2 and
+J3, and 3 s of silence from the host or the CAN bus is an emergency stop.
 
 ## Bring-up, and why in that order
 
@@ -702,7 +706,7 @@ firmware has to honour on this side:
 | `~/trajectory_chunk` | `arm_interfaces/TrajectoryChunk`: id, first index, period, `last`, count, 32 samples × 6 joints of position and velocity | host → arm, RELIABLE | appends it to the ring when it is the next one expected, drops it without a word otherwise; a new id starts only while it is idle or holding, and only at sample 0 |
 | `~/exec_status` | `arm_interfaces/ExecStatus`: id, executed and loaded index, free slots, capacity, state, error, period, `stop`, `energised` | arm → host, RELIABLE, 20 Hz and on every change | says what it holds and plays, who holds the arm stopped (`STOP_BUTTON`, `STOP_HOST`, `STOP_BOTH`) and whether its drives are powered; the host sends a chunk only when a whole one fits, and a status quiet for 1 s ends the goal |
 | `~/exec_command` | `arm_interfaces/ExecCommand`: `STOP` or `CLEAR`, for the id it holds | host → arm, RELIABLE | STOP brakes the trajectory along its path (below); CLEAR on a still arm goes back to `IDLE` |
-| `~/estop` | `arm_interfaces/Estop`: `engage`, `seq` | host → arm, RELIABLE, again every 0.5 s while it holds | the emergency stop: on the next tick, before the next sample, it stops the arm without a ramp, empties the ring, cuts the drives and drops every chunk until it is released; an order whose `seq` is lower than the last one obeyed is ignored |
+| `~/estop` | `arm_interfaces/Estop`: `engage`, `seq` | host → arm, RELIABLE, again every 0.5 s while it holds | the emergency stop: on the next tick, before the next sample, it brakes every joint at its maximum deceleration (not along the path), empties the ring, cuts the drives but J2 and J3 and drops every chunk until it is released; an order whose `seq` is lower than the last one obeyed is ignored |
 | `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6` | arm → host | where the joints are: on the real arm the encoders, stamped on the host's time |
 | `/estop_button` | `std_msgs/Bool` | arm → host, latched, on change | the physical stop, resolved in the firmware |
 | `/arm_fault` | `barc_interfaces/ArmFault` | arm → host | what the machine says about itself |
@@ -726,9 +730,9 @@ from opposite ends:
 
 | | Decided by | Travels | In the firmware | Reported | Released by |
 |---|---|---|---|---|---|
-| The physical button | the operator, at the arm | nowhere: the button is wired to the firmware, which acts on it without ROS | at once and without a ramp: the ring emptied, the drives cut, every chunk dropped; `stop` `STOP_BUTTON` | up: `/estop_button` (latched) to `mode_manager`, which latches the stop; `ExecStatus` to `arm_control`, which ends the goal | the button released, then the rearm in `mode_manager`, refused while the button is down |
+| The physical button | the operator, at the arm | nowhere: the button is wired to the firmware, which acts on it without ROS | at once: every joint braked at its maximum deceleration, the ring emptied, the drives cut but J2 and J3, every chunk dropped; `stop` `STOP_BUTTON` | up: `/estop_button` (latched) to `mode_manager`, which latches the stop; `ExecStatus` to `arm_control`, which ends the goal | the button released, then the rearm in `mode_manager`, refused while the button is down |
 | The host's stop: the door's `estop`, or a `DEENERGISE` alarm | `mode_manager` (`estop_sw`); `system_watchdog` for the alarm | down: `system_watchdog` sees `estop_sw` on `/system_state` and calls `arm_control`'s `~/estop`; `arm_control` publishes `Estop` on `<firmware>/estop` and repeats it every 0.5 s while it holds | the same, within one period (10 ms) however many chunks are queued; `stop` `STOP_HOST`, `STOP_BOTH` with the button | `ExecStatus.stop` and `energised` to `arm_control`, which ends the goal, refuses new ones and reports degraded until the release; "STOP sent to the arm over USB" from the watchdog | the rearm in `mode_manager` (clearing the alarm, for the alarm): the watchdog calls `~/estop` with `false`, and `arm_control` sends one `Estop` with `engage` false. It clears `STOP_HOST` only |
-| A trajectory's STOP: stop, pause, a goal over a running one, the hold | `motion_controller`; `arm_control` for a goal that preempts another | down: `ExecCommand` STOP on `<firmware>/exec_command` | the ramp, about 300 ms along the path; the drives stay powered | `ExecStatus`: `HOLDING` with `ERROR_STOPPED` | nothing: the next trajectory plays |
+| A trajectory's STOP: stop, pause, a goal over a running one, the hold | `motion_controller`; `arm_control` for a goal that preempts another | down: `ExecCommand` STOP on `<firmware>/exec_command` | the ramp along the path, each joint at 90 % of its acceleration limit (tenths of a second to about 2.3 s); the drives stay powered | `ExecStatus`: `HOLDING` with `ERROR_STOPPED` | nothing: the next trajectory plays |
 
 `motion_controller` still holds the arm on the estop edge, whichever stop
 it is, and `mode_manager` refuses every motion until the rearm. If
@@ -745,11 +749,12 @@ the status going quiet, the emergency stop from the door with its rearm,
 and the button on top of it. A firmware that drives the motors from its
 ring and reports its encoders, honouring the contract above, is the arm;
 nothing above it changes, `moveit_controllers.yaml` included. On either
-emergency stop, the button or `Estop`, it has to cut the drivers itself, at
-once and without a ramp, the ones its own policy names, and take no
-trajectory until every source that stopped it is released: the test
-firmware only reports `energised`, a firmware with motors switches the
-drivers and reports what they are. It builds `arm_interfaces`
+emergency stop, the button or `Estop`, it has to brake every joint at its
+maximum deceleration and then cut the drivers itself, the ones its own
+policy names (all but J2 and J3), take no trajectory until every source that
+stopped it is released, and leave them off until `Drives` turns them on: the
+test firmware only reports `energised`, a firmware with motors switches the
+drivers and reports what they are ([`firmware/PLAN.md`](firmware/PLAN.md)). It builds `arm_interfaces`
 into its micro-ROS library ([`dependencies.md`](dependencies.md), section 7),
 and its node name goes in `arm_control`'s `firmware_node`.
 

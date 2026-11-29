@@ -38,8 +38,8 @@ uint16 ring_capacity      # size of the ring, in samples, fixed at boot.
 # the firmware keeps. No fixed time: a slow motion stops sooner, a fast one
 # takes longer. Then the ring is emptied and the position held. The braking
 # lives here and not on the host because only the firmware can apply it
-# without the link's latency. The emergency stop is the one exception, with
-# no ramp: see `stop` below.
+# without the link's latency. The emergency stop is the one exception, not
+# along the path: see `stop` below.
 uint8 STATE_IDLE=0        # nothing loaded: after boot, after CLEAR, or once
                           # a stop is released
 uint8 STATE_FILLING=1     # samples arriving, below the start fill and no
@@ -60,9 +60,10 @@ uint8 ERROR_UNDERRUN=1    # the ring ran dry before the `last` mark: the host
 uint8 ERROR_STOPPED=2     # the host asked for it (ExecCommand STOP)
 uint8 ERROR_ESTOP=3       # an emergency stop cut it: the physical button
                           # or the host's Estop, `stop` says which. The one
-                          # case WITHOUT the ramp: the arm stops within one
-                          # period and its drives are cut, whether ROS
-                          # listens or not.
+                          # case NOT along the path: within one period every
+                          # joint brakes on its own at its maximum
+                          # deceleration, then the drives are cut (all but
+                          # J2 and J3), whether ROS listens or not.
 uint8 ERROR_REJECTED=4    # a chunk broke the contract (period changed or
                           # 0, count 0 or above SAMPLES_PER_CHUNK, more
                           # samples than free_slots, a new trajectory whose
@@ -79,8 +80,9 @@ uint16 period_ms          # the period of the trajectory held, echoed from
 # REJECTED: this field already says why) and the drives are cut. The two
 # sources are latched apart because each one releases only its own: the
 # host's Estop with engage false clears STOP_HOST, and only the button, once
-# released, clears STOP_BUTTON. With both gone the arm is energised again and
-# back to IDLE, waiting for a new trajectory; nothing resumes on its own.
+# released, clears STOP_BUTTON. With both gone the arm is back to IDLE with
+# its drives still OFF: only the host's Drives (the rearm) energises them
+# again, and the host sends HOME. Nothing resumes on its own.
 uint8 STOP_NONE=0         # no stop: the arm may move
 uint8 STOP_BUTTON=1       # the physical button is pressed
 uint8 STOP_HOST=2         # the host's Estop holds
@@ -88,5 +90,7 @@ uint8 STOP_BOTH=3         # both; the two values above are bits
 uint8 stop
 
 bool energised            # the drives are powered, as the firmware's policy
-                          # sets them: false from the moment a stop engages,
-                          # true again once `stop` is STOP_NONE
+                          # sets them: false from the moment a stop engages
+                          # (J2 and J3 still hold), true again only when the
+                          # host's Drives turns them on with `stop` at
+                          # STOP_NONE

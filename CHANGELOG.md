@@ -19,6 +19,15 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Planned
+- **The arm's firmware, both boards**: `projects/barc/firmware/PLAN.md`
+  (2026-11-29), outside the road to 1.0, each board with its own version.
+  The documents now agree with it: the drivers start disabled, a released
+  stop leaves them off until the rearm, the emergency stop brakes every
+  joint at its maximum deceleration and then cuts all but J2 and J3, and 3 s
+  of silence from the host or the CAN bus is an emergency stop
+  (`arm_interfaces`' comments, ARCHITECTURE.md, ROADMAP.md).
+
 ### Added
 - **Actions in two steps, and a squeeze.** A tool sheet's action may say
   `then:` -- a second `set` once the first has arrived -- and `squeeze_us:`
@@ -154,7 +163,9 @@ and `setup.py` carry the same number.
 ### To come, for 1.0
 - A full audit of the program, in several aspects, before 1.0 is declared.
 - The drives' order in the firmware (`arm_interfaces/Drives`): until then the
-  real arm cannot be armed from BARC over USB or WiFi.
+  real arm cannot be armed from BARC over USB or WiFi. (Moved off the road to
+  1.0 by the owner, 2026-11-27: the firmware has a plan of its own,
+  `projects/barc/firmware/PLAN.md`.)
 
 ## [0.5.0] — 2026-11-26 — the Tool menu, second part: tools with a node of their own
 
