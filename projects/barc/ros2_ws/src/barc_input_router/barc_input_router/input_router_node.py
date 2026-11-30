@@ -92,7 +92,7 @@ from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import (EventLog, JogStep, LinkState, RoutineStep, SystemState,
                                  TeachState)
 from barc_interfaces.srv import (EditRoutine, EditTool, ListRoutines, SaveWaypoint,
-                                SetLibraryPath,
+                                SetDriver, SetLibraryPath, ZeroJoint,
                                 SetWorkSpace, SetZero,
                                 SetMode, SetPlayback, SetPort, SetReferenceFrame,
                                 SetTool, TeachCommand, ToolCommand, TriggerAction)
@@ -118,7 +118,7 @@ PORT_BY_WORD = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WI
 # action it runs and every request it refuses.
 SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
                                   "link_rescan", "link_reset_world", "tool", "set_tool",
-                                  "tool_edit"})
+                                  "tool_edit", "zero_joint"})
 
 # Why a motion is refused while its allow_* flag is down, by mode. Only the
 # words: which modes refuse is mode_manager's, read from the flags, and a mode
@@ -152,6 +152,16 @@ REFUSED_IN_PHASE = {
     LinkState.PHASE_FAILED: ("the connection gave up: close the port and open "
                              "it again"),
 }
+
+
+def _joint_number(text):
+    """'j3' or '3' -> 3; None unless 1..6."""
+    text = text[1:] if text.startswith("j") else text
+    try:
+        n = int(text)
+    except ValueError:
+        return None
+    return n if 1 <= n <= 6 else None
 
 
 class InputRouter(Node):
@@ -305,6 +315,10 @@ class InputRouter(Node):
             "rearm": self.create_client(Trigger, "mode_manager/rearm", callback_group=cb),
             "enable": self.create_client(Trigger, "mode_manager/enable", callback_group=cb),
             "disable": self.create_client(Trigger, "mode_manager/disable", callback_group=cb),
+            "set_driver": self.create_client(SetDriver, "mode_manager/set_driver",
+                                             callback_group=cb),
+            "zero_joint": self.create_client(ZeroJoint, "arm_control/zero_joint",
+                                             callback_group=cb),
             "homed": self.create_client(Trigger, "mode_manager/homed", callback_group=cb),
             "clear_alarm": self.create_client(Trigger, "mode_manager/clear_alarm",
                                               callback_group=cb),
@@ -1288,6 +1302,31 @@ class InputRouter(Node):
         t = threading.Timer(ENABLE_STATE_POLL, self._home_once_enabled, args=(deadline,))
         t.daemon = True
         t.start()
+
+    def _act_set_driver(self, source, argument=""):
+        """SET_DRIVER jN:on|off: one driver by hand (Status -> Advanced).
+
+        Whoever asks has warned first (the GUI does). mode_manager decides:
+        only on the real arm, armed, with no stop and the arm still; then
+        every motion is refused until the rearm (ENABLE).
+        """
+        joint, _, state = argument.strip().lower().partition(":")
+        joint = _joint_number(joint)
+        if joint is None or state not in ("on", "off"):
+            return False, "set_driver takes jN:on or jN:off, N from 1 to 6"
+        return self._call("set_driver", SetDriver.Request(joint=joint, on=state == "on"))
+
+    def _act_zero_joint(self, source, argument=""):
+        """ZERO_JOINT jN: the position of joint N now becomes its encoder's zero.
+
+        Whoever asks has asked "are you sure?" first (the GUI does).
+        arm_control sends it to the firmware, which refuses it while the arm
+        is armed, and writes the firmware's answer to the event log.
+        """
+        joint = _joint_number(argument.strip().lower())
+        if joint is None:
+            return False, "zero_joint takes jN, N from 1 to 6"
+        return self._call("zero_joint", ZeroJoint.Request(joint=joint))
 
     def _act_disable(self, source, argument=""):
         """DISABLE: to the rest posture (`rest_position`), then the drives off.

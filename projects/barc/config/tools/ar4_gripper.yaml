@@ -44,11 +44,18 @@ outputs:
     range: [0, 27.7]
     speed: 30                       # [mm/s] a full stroke in ~1 s, with time to settle
     on_estop: hold
+    on_can_loss: hold               # the node lost the central: keep the part (decision 9)
     joint: {name: ar4_gripper_jaw_1_joint, per_unit: 0.0005}   # each jaw moves half the opening, in m
     if:
       0: apretada a fondo
       2: cerrada
       27.7: abierta
+
+# The tool's safe mode: what the node does when its E1+E6 buttons are held
+# 1 s with the CAN bus down -- open, to release the part before rearming
+# (firmware PLAN.md, decision 9). 27.7 mm is "abierta", the `open` action.
+safe_mode:
+  jaw: 27.7
 
 actions:
   open_9: {set: {jaw: 9.0}, description: abrir ~9 mm (20°)}

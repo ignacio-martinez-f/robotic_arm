@@ -142,6 +142,8 @@ hence the `:`-separated forms below rather than typed fields.
 | `clear_alarm` | — | `mode_manager/clear_alarm`. |
 | `enable` | — | `mode_manager/enable`, then, as soon as `/system_state` says the drives are on, the first HOME: `home_position` unplanned (`MoveToPosition.unplanned`), whose end calls `mode_manager/homed`. `home` itself does the same while `homed` is false. |
 | `disable` | — | From IDLE: a planned joint goal to `rest_position`, and at its end `mode_manager/disable`. Before the first HOME, the drives go off where the arm is. The interface confirms first. |
+| `set_driver` | `jN:on` or `jN:off` (N 1..6) | One driver by hand: `mode_manager/set_driver`, which allows it only on the real arm, armed, with no stop and the arm still; then every motion is refused until `enable` (the rearm). The interface warns first. |
+| `zero_joint` | `jN` (N 1..6) | Joint N's position now becomes its encoder's zero: `arm_control/zero_joint`; the firmware refuses it while the arm is armed, and arm_control logs its answer. The interface asks "are you sure?" first. |
 
 ### Where the numbers are measured from
 | Action | Argument | Asks for |

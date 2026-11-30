@@ -208,6 +208,11 @@ ENTRIES = [
     # armado se escribe tambien a este nivel: anidada bajo "{} refused: {}"
     # (input_router) quedaria un nivel mas hondo de lo que llega el traductor.
     _e("the arm cannot be armed: {}", "el brazo no se puede armar: {}"),
+    _e("cannot rearm: the arm cannot be armed: {}",
+       "no se puede rearmar: el brazo no se puede armar: {}"),
+    _e("set_driver takes jN:on or jN:off, N from 1 to 6",
+       "set_driver lleva jN:on o jN:off, N de 1 a 6"),
+    _e("zero_joint takes jN, N from 1 to 6", "zero_joint lleva jN, N de 1 a 6"),
     _e("the arm cannot be armed: arming checklist: {}",
        "el brazo no se puede armar: lista de armado: {}"),
     _e("the arm cannot be armed: arming checklist: {}; {}",

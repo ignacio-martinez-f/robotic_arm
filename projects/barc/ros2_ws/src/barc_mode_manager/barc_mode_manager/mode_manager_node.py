@@ -1313,6 +1313,15 @@ class ModeManager(Node):
             res.success, res.message = False, f"cannot rearm: {blocked}"
             return res
 
+        # Arming and rearming are one protocol: the rearm of an arm that was
+        # armed at the stop energises it again, so on the real arm it waits
+        # for the same check as ~/enable. The one failing check it may find
+        # is the stop itself, which is what this releases.
+        if self._armed_at_stop and self._real_arm() and not self._arm_ready(ignore_stop=True):
+            res.success = False
+            res.message = f"cannot rearm: the arm cannot be armed: {self._arm_not_ready()}"
+            return res
+
         # Rearming clears the latch and drops the base state to IDLE, never back
         # into a session that was open: resuming has to be a deliberate act.
         self._estop_sw = False
@@ -1842,8 +1851,16 @@ class ModeManager(Node):
     def _on_readiness(self, msg):
         self._readiness = msg
 
-    def _arm_ready(self):
-        return self._readiness is not None and self._readiness.ready
+    def _arm_ready(self, ignore_stop=False):
+        """/arm_readiness says the arm may be armed. ignore_stop: a failing
+        "stop" check alone is fine (the rearm is what releases it)."""
+        r = self._readiness
+        if r is None:
+            return False
+        if r.ready:
+            return True
+        return (ignore_stop and r.firmware_known and r.contract_ok
+                and list(r.checks_failed) == ["stop"])
 
     def _arm_not_ready(self):
         if self._readiness is None:

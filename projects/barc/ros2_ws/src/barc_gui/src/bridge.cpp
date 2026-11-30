@@ -140,8 +140,6 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   // (input_router has no action for them): one driver by hand (Status >
   // Advanced) and one encoder's zero (Status > Joints > Set zero). Relative,
   // like the rest.
-  node_->declare_parameter<std::string>("set_driver_service", "mode_manager/set_driver");
-  node_->declare_parameter<std::string>("zero_joint_service", "arm_control/zero_joint");
   // [s] An /arm_encoders older than this shows dashes. The firmware sends it
   // at 5 Hz.
   node_->declare_parameter<double>("encoder_timeout", 1.0);
@@ -355,13 +353,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     node_->get_parameter("action_service").as_string());
   cli_translate_ = node_->create_client<barc_interfaces::srv::Translate>(
     node_->get_parameter("translate_service").as_string());
-  cli_set_driver_ = node_->create_client<barc_interfaces::srv::SetDriver>(
-    node_->get_parameter("set_driver_service").as_string());
-  cli_zero_ = node_->create_client<barc_interfaces::srv::ZeroJoint>(
-    node_->get_parameter("zero_joint_service").as_string());
 
   queue_timer_ = node_->create_wall_timer(
-    std::chrono::milliseconds(50), [this]() {drainQueue(); drainDirect(); drainLoads();});
+    std::chrono::milliseconds(50), [this]() {drainQueue(); drainLoads();});
   connection_timer_ = node_->create_wall_timer(
     std::chrono::milliseconds(500), [this]() {watchConnection();});
 
@@ -876,11 +870,21 @@ void Bridge::drainQueue()
     req->argument = pending_request.second.toStdString();
 
     const QString action = pending_request.first;
+    // zero_joint: the panel waits for the door's answer before it lets the
+    // button be pressed again (the firmware's result reaches the event log
+    // through arm_control).
+    const int zero_joint = action == QStringLiteral("zero_joint")
+      ? pending_request.second.mid(1).toInt() : 0;
     cli_action_->async_send_request(
       req,
-      [this, action](
+      [this, action, zero_joint](
         rclcpp::Client<barc_interfaces::srv::TriggerAction>::SharedFuture future) {
         auto response = future.get();
+        if (zero_joint > 0) {
+          emit zeroAnswered(zero_joint, static_cast<bool>(response),
+            response && response->success,
+            response ? QString::fromStdString(response->message) : QString());
+        }
         if (!response) {
           localLine(1, "log_no_response", action);
         } else if (!response->success) {
@@ -895,80 +899,14 @@ void Bridge::drainQueue()
 
 void Bridge::setDriver(int joint, bool on)
 {
-  std::lock_guard<std::mutex> lock(queue_mutex_);
-  direct_.push_back(DirectCall{DirectCall::SET_DRIVER, joint, on});
+  // A command like any other: the door (input_router) runs it.
+  request(QStringLiteral("set_driver"),
+    QStringLiteral("j%1:%2").arg(joint).arg(on ? QStringLiteral("on") : QStringLiteral("off")));
 }
 
 void Bridge::zeroJoint(int joint)
 {
-  std::lock_guard<std::mutex> lock(queue_mutex_);
-  direct_.push_back(DirectCall{DirectCall::ZERO_JOINT, joint, false});
-}
-
-void Bridge::drainDirect()
-{
-  for (;;) {
-    DirectCall call {DirectCall::SET_DRIVER, 0, false};
-    {
-      std::lock_guard<std::mutex> lock(queue_mutex_);
-      if (direct_.empty()) {
-        return;
-      }
-      call = direct_.front();
-      direct_.pop_front();
-    }
-    const int joint = call.joint;
-    const QString what = QStringLiteral("%1 J%2").arg(
-      call.kind == DirectCall::SET_DRIVER ? QStringLiteral("set_driver")
-      : QStringLiteral("zero_joint")).arg(joint);
-
-    if (call.kind == DirectCall::SET_DRIVER) {
-      if (!cli_set_driver_->service_is_ready()) {
-        localLine(2, "log_no_service", what,
-          QString::fromStdString(cli_set_driver_->get_service_name()));
-        continue;
-      }
-      auto req = std::make_shared<barc_interfaces::srv::SetDriver::Request>();
-      req->joint = static_cast<uint8_t>(joint);
-      req->on = call.on;
-      cli_set_driver_->async_send_request(
-        req,
-        [this, what](rclcpp::Client<barc_interfaces::srv::SetDriver>::SharedFuture future) {
-          auto response = future.get();
-          if (!response) {
-            localLine(1, "log_no_response", what);
-          } else if (!response->success) {
-            // mode_manager's reason, framed like a refusal at the door. A
-            // success needs no line: mode_manager writes its own.
-            localLine(1, "log_rejected", what, QString::fromStdString(response->message));
-          }
-        });
-      continue;
-    }
-
-    if (!cli_zero_->service_is_ready()) {
-      localLine(2, "log_no_service", what,
-        QString::fromStdString(cli_zero_->get_service_name()));
-      emit zeroAnswered(joint, false, false, QString());
-      continue;
-    }
-    auto req = std::make_shared<barc_interfaces::srv::ZeroJoint::Request>();
-    req->joint = static_cast<uint8_t>(joint);
-    cli_zero_->async_send_request(
-      req,
-      [this, joint, what](rclcpp::Client<barc_interfaces::srv::ZeroJoint>::SharedFuture future) {
-        auto response = future.get();
-        if (!response) {
-          localLine(1, "log_no_response", what);
-          emit zeroAnswered(joint, false, false, QString());
-          return;
-        }
-        // The answer is in /ui/event_log already, written by arm_control:
-        // writing it here as well would show every zero twice.
-        emit zeroAnswered(joint, true, response->success,
-          QString::fromStdString(response->message));
-      });
-  }
+  request(QStringLiteral("zero_joint"), QStringLiteral("j%1").arg(joint));
 }
 
 void Bridge::loadRoutine(const QString & name)

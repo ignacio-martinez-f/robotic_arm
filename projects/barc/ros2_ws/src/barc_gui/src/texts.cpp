@@ -1030,9 +1030,6 @@ const std::map<std::string, Entry> & table()
                       "and may move under its own weight.\n\nThe arm stays still and will "
                       "accept no motion until it is armed again with every driver on "
                       "(Rearm, which goes HOME first).\n\nTurn J%1's driver off?")}},
-    {"log_no_service",
-      {QStringLiteral("%1: %2 no responde; no se envió"),
-       QStringLiteral("%1: %2 is not answering; not sent")}},
     {"port_label",
       {QStringLiteral("Puerto:"),
        QStringLiteral("Port:")}},

@@ -81,6 +81,12 @@ and `setup.py` carry the same number.
     one toggle per driver with a warning; the power strip invites the
     rearm after a driver changed by hand. `barc_translator` translates the
     new messages.
+  - Arming and rearming are one protocol: on the real arm the rearm
+    waits for `/arm_readiness` like `enable`.
+  - The door's `set_driver jN:on|off` and `zero_joint jN`: the GUI (and any
+    other interface) asks input_router, which calls the services.
+  - `ar4_gripper`'s sheet: `safe_mode` open (27.7 mm) and `on_can_loss:
+    hold`; `config/tools/README.md` documents both keys.
   - `input_router`: ENABLE with a driver changed by hand is the rearm, and
     its HOME waits until the state is no longer by hand.
   - `tool_manager`'s firmware driver on USB and WiFi: the fitted tool's

@@ -101,6 +101,26 @@ door:
       en: [drives, power off, disable, deactivate, rest]
       es: [desarmar, drivers, apagar, desactivar, deshabilitar, descanso]
     example: "disable"
+  - name: set_driver
+    group: safety
+    usage: "set_driver jN:on|off"
+    summary:
+      en: "one driver by hand, on the real arm armed and still; then no motion until the rearm (enable)"
+      es: "un driver a mano, con el brazo real armado y quieto; luego ningún movimiento hasta rearmar (enable)"
+    keywords:
+      en: [driver, drives, energise, de-energise, by hand, advanced]
+      es: [driver, drivers, energizar, desenergizar, a mano, avanzado]
+    example: "set_driver j3:off"
+  - name: zero_joint
+    group: safety
+    usage: "zero_joint jN"
+    summary:
+      en: "joint N's position now becomes its encoder's zero, kept in the board's flash; refused while armed"
+      es: "la posición actual de la articulación N pasa a ser el cero de su encoder, guardado en la placa; rechazado con el brazo armado"
+    keywords:
+      en: [zero, encoder, calibrate, joint]
+      es: [cero, encoder, calibrar, articulación]
+    example: "zero_joint j2"
   - name: estop_button
     group: safety
     usage: "estop_button [on|off]"

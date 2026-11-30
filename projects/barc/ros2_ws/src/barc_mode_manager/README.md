@@ -326,6 +326,7 @@ authorised again 2.5 s after it comes back.
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
 | `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. Arms the arm again if it was armed when the stop came, with `homed` false: input_router sends the first HOME, without the soft limits. A disarmed arm stays DISABLED. |
 | `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"); already on is a success. After a driver changed by hand it turns every driver on again, `homed` false. |
+| `~/rearm` (the readiness) | `std_srvs/Trigger` | Arming and rearming are one protocol: on USB and WiFi a rearm that arms the arm again waits for `/arm_readiness` like `enable` ("cannot rearm: the arm cannot be armed: <reason>"), the stop it releases being the one failing check it may find. A disarmed arm rearms without it: nothing is energised then. |
 | `~/set_driver` | `barc_interfaces/SetDriver` | One driver on or off by hand (`joint` 1..6, `on`). Only on the real arm, armed, no stop, still; then `drivers_by_hand` and no motion until the next `~/enable`. |
 | `~/disable` | `std_srvs/Trigger` | Drives off: -> DISABLED. Refused while the arm moves. |
 | `~/homed` | `std_srvs/Trigger` | The first HOME since enabling is done: the soft limits hold. Refused with the drives off. |

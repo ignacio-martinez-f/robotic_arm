@@ -119,3 +119,36 @@ def test_disarming_turns_every_driver_off_and_forgets_by_hand(node):
     assert _call(node._srv_disable).success
     assert node._drives_mask() == 0 and not node._by_hand
     assert node._mode() == SystemState.MODE_DISABLED
+
+
+def test_the_rearm_checks_like_the_arming(node):
+    # Arming and rearming are one protocol: an arm armed at the stop is
+    # energised again by the rearm, so the real arm waits for the check.
+    _connect(node)
+    _ready(node)
+    assert _call(node._srv_enable).success
+    node._enter_estop("test")
+    # The latched stop alone fails "stop": that is what the rearm releases.
+    node._on_readiness(ArmReadiness(ready=False, firmware_known=True, contract_ok=True,
+                                    checks_failed=["stop"], reason="arming checklist: "
+                                    "a stop is latched"))
+    node._on_readiness(ArmReadiness(ready=False, firmware_known=True, contract_ok=True,
+                                    checks_failed=["stop", "tilt"],
+                                    reason="arming checklist: the arm is tilted past its "
+                                    "limit; a stop is latched"))
+    res = _call(node._srv_rearm)
+    assert not res.success and "tilted" in res.message
+    assert node._estop_latched()                              # the stop stays
+    node._on_readiness(ArmReadiness(ready=False, firmware_known=True, contract_ok=True,
+                                    checks_failed=["stop"], reason="x"))
+    assert _call(node._srv_rearm).success
+    assert node._enabled and not node._homed
+
+
+def test_a_disarmed_arm_rearms_without_the_check(node):
+    # Nothing is energised by that rearm: the check comes with the arming.
+    _connect(node)
+    node._enter_estop("test")
+    _ready(node, False, "arming checklist: the arm is tilted past its limit")
+    assert _call(node._srv_rearm).success
+    assert not node._enabled

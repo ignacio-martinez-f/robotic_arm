@@ -73,3 +73,36 @@ def test_home_waits_until_not_by_hand(node):
     _state(node, True, False)
     node._home_once_enabled(0.0)
     assert sent == ["enable"]
+
+
+class _Recorder(_Client):
+    """Stands in for a service client: keeps the requests."""
+
+    def __init__(self):
+        super().__init__()
+        self.requests = []
+
+    def call_async(self, request):
+        self.requests.append(request)
+        return super().call_async(request)
+
+
+def test_set_driver_goes_through_the_door(node):
+    rec = node._cli["set_driver"] = _Recorder()
+    ok, _ = node._run("set_driver", "gui", "j3:off")
+    assert ok and rec.requests[-1].joint == 3 and rec.requests[-1].on is False
+    ok, _ = node._run("set_driver", "gui", "6:on")
+    assert ok and rec.requests[-1].joint == 6 and rec.requests[-1].on is True
+    for bad in ("j7:on", "j3", "j3:maybe", ""):
+        ok, why = node._run("set_driver", "gui", bad)
+        assert not ok and "jN:on or jN:off" in why
+    assert len(rec.requests) == 2
+
+
+def test_zero_joint_goes_through_the_door(node):
+    rec = node._cli["zero_joint"] = _Recorder()
+    ok, _ = node._run("zero_joint", "gui", "j2")
+    assert ok and rec.requests[-1].joint == 2
+    ok, why = node._run("zero_joint", "gui", "j0")
+    assert not ok and "jN" in why
+    assert len(rec.requests) == 1

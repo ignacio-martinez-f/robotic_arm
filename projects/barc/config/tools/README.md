@@ -59,14 +59,15 @@ reached from the ESP32-P4 over CAN. Half of them are outputs, half inputs:
 
 ## A sheet
 
-Six blocks, always in this order, always meaning the same thing. Only `info`
-and `mount` are required.
+Seven blocks, always in this order, always meaning the same thing. Only
+`info` and `mount` are required.
 
 ```yaml
 info:        # what it is, and what it is powered with
 mount:       # where it sits on the flange: working point, mass, centre of mass
 outputs:     # what it MOVES or SWITCHES: one entry per port used
 inputs:      # what it MEASURES or DETECTS: one entry per port used
+safe_mode:   # optional: what the outputs do when the node runs the tool's safe mode
 streams:     # sensors with a ROS driver of their own (cameras...)
 actions:     # what the menu's buttons and a routine can ask of it
 ```
@@ -168,9 +169,9 @@ round: `[[1900, 0], [1050, 40]]`.
 
 | `signal` | Raw | Fields |
 |---|---|---|
-| `servo` | pulse [µs], at 50 Hz | `pulse_us`, `unit`, `calibration`, `range`, `speed`, `on_estop`, `joint` |
-| `pwm` | duty [%] | `freq_hz`, `unit`, `calibration`, `range`, `on_estop`, `joint` |
-| `digital` | 0 / 1 | `when_active`, `when_inactive`, `on_estop` |
+| `servo` | pulse [µs], at 50 Hz | `pulse_us`, `unit`, `calibration`, `range`, `speed`, `on_estop`, `on_can_loss`, `joint` |
+| `pwm` | duty [%] | `freq_hz`, `unit`, `calibration`, `range`, `on_estop`, `on_can_loss`, `joint` |
+| `digital` | 0 / 1 | `when_active`, `when_inactive`, `on_estop`, `on_can_loss` |
 
 ```yaml
 outputs:
@@ -222,6 +223,11 @@ outputs:
   inactive) or a value in its unit. A stop that drops what the tool holds can
   be worse than the movement it stopped: choose per tool.
   (YAML reads `off` and `on` as false and true; both forms work here.)
+- `on_can_loss` (optional, default `hold`) is what the channel does when
+  the arm's node loses the central board (the CAN bus silent): the same
+  values as `on_estop`. The node does it on its own, with nobody to ask.
+  `hold` keeps a gripper's part where a drop could hurt (firmware PLAN.md,
+  decision 9).
 - `joint` (optional, needs `model`) is the joint of the model the output
   moves, and how far per unit of the channel: `q = value × per_unit +
   offset`, in metres for a prismatic joint and radians for a revolute one.
@@ -260,6 +266,26 @@ inputs:
     calibration: [[10, 20], [90, 400]]          # [duty %, mm]
     range: [20, 400]
 ```
+
+### `safe_mode`
+
+Optional. What the outputs do when the arm's node runs the tool's **safe
+mode**: its E1+E6 buttons held 1 s while the CAN bus is down, so that
+the tool can be made safe by hand with BARC unable to reach it -- a
+gripper opens to release its part before the arm is rearmed (firmware
+PLAN.md, decision 9). Each output it names goes to `hold`, `off` or a
+value in its unit; an output it does not name holds. A sheet without it
+has no safe mode: E1+E6 then changes nothing. Not for external tools
+(their outputs are not on the node's ports). An empty block is an error.
+
+```yaml
+safe_mode:
+  jaw: 27.7      # open (ar4_gripper)
+```
+
+BARC sends it to the node with the rest of the ports' configuration when
+the tool is fitted, when the arm is armed and when a session opens
+(barc_tool_manager's README, "The firmware driver").
 
 ### `streams`
 

@@ -153,8 +153,6 @@ code in them (identifiers, keys) is English like the rest.
 | `input_router/ui_action` | everything that is requested: stop, home, zero, clear alarm, the port's `connect`/`disconnect`/`rescan` |
 | `barc_translator/translate` | the other nodes' text |
 | `routine_manager/load_routine` | a routine's steps and the ones that cannot be flown (Routines tab). Read directly: reading cannot move the arm, so it does not need the door |
-| `mode_manager/set_driver` | one driver on or off by hand (Status > Drivers, behind Advanced), after a warning. Called directly: input_router has no action for it. mode_manager refuses it unless the real arm is armed, still and with no stop; a refusal is a `set_driver J<n>: <reason>` line in the log, a success is mode_manager's own line |
-| `arm_control/zero_joint` | one encoder's new zero (Status > Joints > *Fijar cero*), after an explicit yes. Called directly and asynchronously: it answers when the firmware reports, within about 3 s, and arm_control writes the answer to `/ui/event_log` itself, so this window does not write it again (it only says so when the service is not there or does not answer) |
 
 The names are relative, like every client in the layer, so they follow the
 node's namespace.
@@ -296,7 +294,7 @@ Both only on USB and WiFi; in the simulator they are not there.
 | Column | Shows |
 |---|---|
 | *enc* | that encoder's own angle (minus its zero) in the window's unit, from `/arm_encoders`; grey dashes when its `valid` bit is clear, nothing recent arrived, or the port is not CONNECTED. The SENSOR, not the joint: on J4 and J6 it sits on the motor |
-| *Fijar cero* | asks *¿Seguro? La posición actual de J<n> pasará a ser su cero...* (No is the default, and closing it is a No) and only on Yes calls `arm_control/zero_joint` |
+| *Fijar cero* | asks *¿Seguro? La posición actual de J<n> pasará a ser su cero...* (No is the default, and closing it is a No) and only on Yes asks the door for `zero_joint jN` (input_router calls `arm_control/zero_joint`) |
 
 *Fijar cero* is dim, with the reason on hover, when: not the real arm
 connected; the arm armed (the firmware refuses a zero then: disarm first); that
@@ -309,7 +307,7 @@ the firmware reports it (`ArmReadiness.drives`); disarmed, every one is off.
 
 | Box | Enabled when | Clicked |
 |---|---|---|
-| J1..J6 | the real arm connected, armed, no stop latched, nothing moving (`driversBlocked()`: what set_driver asks too) | the box stays as it was; a warning says the arm stays still and accepts no motion until it is armed again with every driver on (*Rearmar*); only on Yes, `mode_manager/set_driver` |
+| J1..J6 | the real arm connected, armed, no stop latched, nothing moving (`driversBlocked()`: what set_driver asks too) | the box stays as it was; a warning says the arm stays still and accepts no motion until it is armed again with every driver on (*Rearmar*); only on Yes, the door's `set_driver jN:on` or `jN:off` (input_router calls `mode_manager/set_driver`) |
 
 While `drivers_by_hand` holds, the panel says so in amber and the drives strip
 reads *Rearmar*.
@@ -370,8 +368,6 @@ survives it.**
 | `joint_names` | `joint_1` .. `joint_6` | The joints a taught point stores, in its order. |
 | `joy_topic` | `/gamepad_driver/joy` | The pad in the canonical order, as `gamepad_driver` republishes it, for the pad map's live view. |
 | `pad_input_period` | 0.03 | s. How often the pad's controls reach the pad map, at most. |
-| `set_driver_service` | `mode_manager/set_driver` | One driver by hand (Status > Drivers). |
-| `zero_joint_service` | `arm_control/zero_joint` | One encoder's zero (Status > Joints > *Fijar cero*). |
 | `encoder_timeout` | `1.0` | s. An `/arm_encoders` older than this shows dashes (the firmware sends it at 5 Hz). |
 
 The last four empty mean **not offered**: an installation that has not said

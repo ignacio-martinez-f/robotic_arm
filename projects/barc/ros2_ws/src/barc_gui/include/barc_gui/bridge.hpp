@@ -54,12 +54,10 @@
 //   load_routine. Running, pausing and stopping one still go through
 //   `request()`, like every other order.
 //
-// TWO ORDERS DO NOT GO THROUGH THE DOOR EITHER
-//   One driver by hand (mode_manager's set_driver) and one encoder's zero
-//   (arm_control's zero_joint): input_router has no action for them. They
-//   are queued from the Qt thread and sent from the ROS one all the same
-//   (`setDriver`, `zeroJoint`), the window asks before either, and the
-//   services refuse them unless the arm is as they need it.
+// One driver by hand and one encoder's zero are orders like the rest: the
+// door's `set_driver` and `zero_joint` (`setDriver`, `zeroJoint`), after the
+// window has asked; input_router calls mode_manager's and arm_control's
+// services, which refuse them unless the arm is as they need it.
 
 #ifndef BARC_GUI__BRIDGE_HPP_
 #define BARC_GUI__BRIDGE_HPP_
@@ -147,22 +145,21 @@ public:
 
   /// Energise or de-energise ONE driver by hand: mode_manager's set_driver.
   /**
-   * Called from the Qt thread, run on the ROS one, like `request()`. NOT
-   * through the door: input_router has no action for it; mode_manager refuses
-   * it unless the real arm is armed, still and with no stop, and the window
-   * has warned first. A refusal comes back as a `log_rejected` line; the
-   * success is mode_manager's own line in /ui/event_log.
+   * The door's `set_driver jN:on|off`, through `request()`: input_router
+   * calls mode_manager's set_driver, which refuses it unless the real arm
+   * is armed, still and with no stop; the window has warned first. A
+   * refusal comes back as a `log_rejected` line; the success is
+   * mode_manager's own line in /ui/event_log.
    */
   void setDriver(int joint, bool on);
 
   /// Make the current position of one encoder its zero: arm_control's
   /// zero_joint. Called from the Qt thread, after an explicit yes.
   /**
-   * Asynchronous: arm_control answers when the firmware reports, up to about
-   * 3 s. Its answer, whatever it is, is written by arm_control itself to
-   * /ui/event_log, so this window does not write it again; it only says so
-   * when nobody answers. `zeroAnswered` goes out in every case, so whoever
-   * asked can stop waiting.
+   * The door's `zero_joint jN`, through `request()`: input_router calls
+   * arm_control's zero_joint, and the firmware's result (up to about 3 s
+   * later) is written by arm_control to /ui/event_log. `zeroAnswered` goes
+   * out when the door answers, so whoever asked can stop waiting.
    */
   void zeroJoint(int joint);
 
@@ -302,8 +299,6 @@ private:
   JointReadings jointReadings() const;
   NodeReadings nodeReadings() const;
   EncoderReadings encoderReadings() const;
-  /// Sends the queued set_driver and zero_joint calls.
-  void drainDirect();
   TcpReading tcpReading() const;
   void localLine(int level, const std::string & key,
     const QString & a1 = QString(), const QString & a2 = QString());
@@ -399,16 +394,6 @@ private:
 
   std::mutex queue_mutex_;
   std::deque<std::pair<QString, QString>> queue_;
-  /// The calls that do not go through the door, queued like the rest.
-  struct DirectCall
-  {
-    enum Kind {SET_DRIVER, ZERO_JOINT} kind;
-    int joint;
-    bool on;
-  };
-  std::deque<DirectCall> direct_;
-  rclcpp::Client<barc_interfaces::srv::SetDriver>::SharedPtr cli_set_driver_;
-  rclcpp::Client<barc_interfaces::srv::ZeroJoint>::SharedPtr cli_zero_;
 
   rclcpp::Subscription<CatalogueMsg>::SharedPtr sub_catalogue_;
   rclcpp::Subscription<PlaybackMsg>::SharedPtr sub_playback_;

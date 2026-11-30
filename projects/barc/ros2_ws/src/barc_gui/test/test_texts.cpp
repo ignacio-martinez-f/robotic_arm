@@ -56,8 +56,9 @@ TEST(Texts, key_count_is_exact)
   // and its "Set zero" (value, help, button, its help, three reasons it is
   // dim, the question); the Drivers panel behind Advanced (title, note, box
   // help, three reasons it is dim, the by-hand line, the two questions); the
-  // "real arm only" reason both share; and a service that is not answering.
-  EXPECT_EQ(barc_gui::table().size(), 609u);
+  // "real arm only" reason both share (32: the two orders go through the
+  // door, which says itself when a service is not answering).
+  EXPECT_EQ(barc_gui::table().size(), 608u);
 }
 
 TEST(Texts, changing_language_changes_the_text)
