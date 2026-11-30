@@ -161,3 +161,51 @@ def test_disarming_turns_every_driver_off_and_forgets_by_hand(node):
     assert _call(node._srv_disable).success
     assert node._drives_mask() == 0 and not node._by_hand
     assert node._mode() == SystemState.MODE_DISABLED
+
+
+def _button(node, down):
+    node._on_estop_button(Bool(data=down))
+
+
+def test_the_button_stops_and_its_release_releases(node):
+    # The physical stop: pressed, the system stops; released, the stop is
+    # released and the arm stays disarmed. Arming it again is the rearm.
+    _connect(node)
+    _ready(node)
+    _call(node._srv_enable)
+    _button(node, True)
+    assert node._estop_latched() and node._mode() == SystemState.MODE_ESTOP
+    res = _call(node._srv_rearm)
+    assert not res.success and "release the emergency button" in res.message
+    _button(node, False)
+    assert not node._estop_latched()
+    assert node._mode() == SystemState.MODE_DISABLED and node._rearm_due
+    assert _call(node._srv_enable).success                    # the rearm
+
+
+def test_the_button_takes_command_of_a_virtual_stop(node):
+    # Virtual first, then the button: the button takes command, and its
+    # release releases the whole stop.
+    _connect(node)
+    node._enter_estop("test")
+    assert node._estop_sw
+    _button(node, True)
+    assert not node._estop_sw and node._estop_latched()
+    _button(node, False)
+    assert not node._estop_latched()
+
+
+def test_a_virtual_stop_is_ignored_while_the_button_holds(node):
+    _connect(node)
+    _button(node, True)
+    node._enter_estop("test")
+    assert not node._estop_sw
+    _button(node, False)
+    assert not node._estop_latched()
+
+
+def test_a_virtual_stop_is_released_by_its_own_release(node):
+    _connect(node)
+    node._enter_estop("test")
+    assert _call(node._srv_rearm).success
+    assert not node._estop_latched()

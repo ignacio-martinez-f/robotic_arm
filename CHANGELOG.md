@@ -90,6 +90,10 @@ and `setup.py` carry the same number.
     (`rearm_due`) and "Rearmar" is the first arming; a driver by hand, armed
     or disarmed, leaves it DISABLED; zeros whenever disarmed, from BARC or
     one node button held 2 s; E1+E6 (the safe mode) works with the bus down.
+    Each stop is released by its own means: the button by releasing it
+    (the virtual stop follows the button: pressed during a virtual stop it
+    takes command, and a virtual stop while it is down is ignored), the
+    virtual one by "Liberar paro".
   - The door's `set_driver jN:on|off` and `zero_joint jN`: the GUI (and any
     other interface) asks input_router, which calls the services.
   - `ar4_gripper`'s sheet: `safe_mode` open (27.7 mm) and `on_can_loss:

@@ -378,7 +378,7 @@ class SystemWatchdog(Node):
             self._button_pub.publish(Bool(data=down))
         self._log(EventLog.LEVEL_ERROR if down else EventLog.LEVEL_WARN,
                   "stop button PRESSED" if down
-                  else "stop button released; it still needs rearming")
+                  else "stop button released; the arm is disarmed")
 
     # ------------------------------------------------------------------
     # Who drives the button and the faults

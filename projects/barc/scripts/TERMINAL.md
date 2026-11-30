@@ -205,7 +205,7 @@ option.
 | `disable` | none | Disarms the arm, from IDLE: takes it to its rest posture (`rest_position`) and then turns its drives off. Before the first HOME it turns them off where the arm is. | `./barc_cmd.sh disable` |
 | `set_driver` | `jN:on` or `jN:off` | One driver by hand, as the Status tab's Advanced section does: only on the real arm (USB or WiFi), armed or disarmed, with no stop and the arm still. Afterwards the arm is disarmed with that mask and refuses every motion until `enable` (the rearm: every driver on, HOME first). | `./barc_cmd.sh set_driver j3:off` |
 | `zero_joint` | `jN` | Joint N's position now becomes its encoder's zero, kept in the board's flash. Allowed whenever the arm is disarmed, also with J2 and J3 holding after a stop or drivers on by hand; refused while it is armed. The firmware's answer goes to the log. | `./barc_cmd.sh zero_joint j2` |
-| `estop_button` | `on` or `off`; none toggles it | Presses or releases the **simulated** physical button, so the stop sequence can be shown without an arm: press, release refused, button up, release, arm again. SIM or no port only; over USB and WiFi it is refused, the button is the arm's. | `./barc_cmd.sh estop_button on` |
+| `estop_button` | `on` or `off`; none toggles it | Presses or releases the **simulated** physical button, so the stop sequence can be shown without an arm: press (the stop; `estop` cannot release it), button up (the stop released, the arm disarmed), arm again (`enable`, the rearm). SIM or no port only; over USB and WiFi it is refused, the button is the arm's. | `./barc_cmd.sh estop_button on` |
 | `clear_alarm` | none | Clears the alarm. If its cause is still there, the watchdog raises it again. | `./barc_cmd.sh clear_alarm` |
 
 **Work spaces and frames**

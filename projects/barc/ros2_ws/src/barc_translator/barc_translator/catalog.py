@@ -243,6 +243,9 @@ ENTRIES = [
     _e("stop released, DISABLED: rearm to work",
        "paro liberado, DESARMADO: rearma para trabajar"),
     _e("stop released, DISABLED", "paro liberado, DESARMADO"),
+    _e("button released, DISABLED: rearm to work",
+       "boton liberado, DESARMADO: rearma para trabajar"),
+    _e("button released, DISABLED", "boton liberado, DESARMADO"),
     _e("HOME first: the soft limits hold only after it",
        "primero HOME: los limites de software rigen solo despues"),
     _e("enable refused: {}", "armar rechazado: {}"),
@@ -1173,7 +1176,7 @@ ENTRIES = [
     # the stop button
     # el boton de paro
     _e("stop button PRESSED", "boton de paro PULSADO"),
-    _e("stop button released; it still needs rearming", "boton de paro liberado; falta rearmar"),
+    _e("stop button released; the arm is disarmed", "boton de paro liberado; el brazo esta desarmado"),
     _e("stop button (simulated) PRESSED", "boton de paro (simulado) PULSADO"),
     _e("stop button (simulated) released", "boton de paro (simulado) liberado"),
     _e("[sim] would be sent to the arm: {} (no firmware connected)",

@@ -88,9 +88,12 @@ corrected on this branch (Stage 0).
    is a list of named checks the central reports (Stage 3), so new checks
    are added without changing the message's layout.
 2. **Releasing a stop leaves the arm disarmed** (the owner, 2026-11-30).
-   Released (BARC's release; for the button, releasing it and then that
-   same release in BARC), the arm stays DISABLED with J2 and J3 still
-   holding it: nothing re-arms by itself. The **rearm is exactly the first
+   Each stop is released by its own means: the button by releasing it,
+   the virtual stop by BARC's release ("Liberar paro"). The virtual stop
+   follows the button: pressed while a virtual stop holds, the button takes
+   command, and a virtual stop asked for while the button is down is
+   ignored. Released, the arm stays DISABLED with J2 and J3 still holding
+   it: nothing re-arms by itself. The **rearm is exactly the first
    arming**: the arming checklist, a new `Drives` order with every driver
    on, and the first HOME (unplanned, no soft limits). BARC only calls it
    "Rearmar" when the arm was armed at the stop.

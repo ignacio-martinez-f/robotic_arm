@@ -461,10 +461,10 @@ class ModeManager(Node):
         # is what makes the two estops compose instead of clash.
         #
         # The sources say where the stop came from and therefore what has to
-        # happen for each to go away. The latch is the stop itself, and it
-        # survives the source: releasing the button does NOT restart the arm.
-        # That is ISO 13850, and the reason is that a mushroom is often released
-        # by whoever is closest, not by whoever knows why it was hit.
+        # happen for each to go away (the owner, 2026-11-30): the button's
+        # release releases a stop the button holds, ~/rearm a virtual one; the
+        # virtual follows the button. Released, the arm stays DISABLED: nothing
+        # restarts until it is armed again on purpose (ISO 13850's reset).
         self._latched = False
         self._estop_hw = False      # the physical button, mirrored from the arm
         self._estop_sw = False      # asked for from the GUI or the pendant
@@ -910,6 +910,11 @@ class ModeManager(Node):
             if not self._latched:
                 self._armed_at_stop = self._enabled
             self._latched = True
+            # The button takes command (the owner, 2026-11-30): a virtual stop
+            # already latched now follows it, so releasing the button releases
+            # the whole stop. system_watchdog sees estop_sw fall and releases
+            # the host's stop in the firmware, which the button still holds.
+            self._estop_sw = False
             self._drives_off()
             self._base = SystemState.MODE_IDLE
             self._status = "physical emergency stop"
@@ -917,14 +922,16 @@ class ModeManager(Node):
             self._publish_state()
             self._log(EventLog.LEVEL_ERROR,
                       "physical ESTOP: the button is pressed")
+        elif self._latched and not self._estop_sw:
+            # Released, the button releases the stop it holds (the virtual one
+            # follows it): the arm stays DISABLED, J2 and J3 holding it, and
+            # nothing restarts -- arming it again, the rearm, is the operator's
+            # own act, with the arming's check and its first HOME.
+            self._release_stop("button released")
         else:
-            # The latch stays. Releasing the button makes rearming POSSIBLE, it
-            # does not do it: restarting an arm because somebody untwisted a
-            # mushroom is exactly what the standard forbids.
-            self._status = "button released; rearm to continue"
+            # A virtual stop latched after the button was released again, or
+            # no stop at all: the button had nothing of its own to release.
             self._publish_state()
-            self._log(EventLog.LEVEL_WARN,
-                      "the emergency button was released; rearm still needed")
 
     def _on_link_ok(self, msg: Bool):
         self._link_reported = True
@@ -1317,8 +1324,18 @@ class ModeManager(Node):
             res.success, res.message = False, f"cannot rearm: {blocked}"
             return res
 
-        # Rearming clears the latch and drops the base state to IDLE, never back
-        # into a session that was open: resuming has to be a deliberate act.
+        self._release_stop("stop released")
+        res.success, res.message = True, "stop released; DISABLED"
+        return res
+
+    def _release_stop(self, what):
+        """Release the latched stop: the arm stays DISABLED (2026-11-30).
+
+        Called by ~/rearm (the virtual stop's release) and by the physical
+        button's release. Clears the latch and drops the base state to IDLE,
+        never back into a session that was open: resuming has to be a
+        deliberate act.
+        """
         self._estop_sw = False
         self._latched = False
         self._base = SystemState.MODE_IDLE
@@ -1330,13 +1347,11 @@ class ModeManager(Node):
         # interface to call it Rearm.
         self._rearm_due = self._armed_at_stop
         self._armed_at_stop = False
-        self._status = ("stop released, DISABLED: rearm to work" if self._rearm_due
-                        else "stop released, DISABLED")
+        self._status = (f"{what}, DISABLED: rearm to work" if self._rearm_due
+                        else f"{what}, DISABLED")
         self._transition_explained()
         self._publish_state()
         self._log(EventLog.LEVEL_WARN, self._status)
-        res.success, res.message = True, "stop released; DISABLED"
-        return res
 
     # ------------------------------------------------------------------
     # The drives: the power-on protocol
@@ -1889,7 +1904,10 @@ class ModeManager(Node):
 
     def _enter_estop(self, reason: str):
         already = self._estop_latched()
-        self._estop_sw = True
+        # With the button down the stop is the button's: a virtual stop adds
+        # nothing, and must not outlive the button's release (2026-11-30).
+        if not self._estop_hw:
+            self._estop_sw = True
         if not self._latched:
             self._armed_at_stop = self._enabled
         self._latched = True

@@ -618,8 +618,9 @@ class InputRouter(Node):
         """Press or release the PHYSICAL button, simulated.
 
         Only exists because the simulator has no mushroom. It is what makes the
-        ISO 13850 sequence demonstrable end to end -- press, watch rearm be
-        refused, release, rearm -- and over USB and WiFi the service behind it
+        ISO 13850 sequence demonstrable end to end -- press, watch the release
+        be refused, button up (the stop released, the arm disarmed), arm it
+        again (the rearm) -- and over USB and WiFi the service behind it
         refuses, saying why: there the button is the arm's own, and releasing a
         physical latch from a screen is the one thing that protocol forbids.
         """

@@ -257,25 +257,27 @@ bool motion_active        # a goal or routine is executing
 # button is resolved in hardware, and a virtual stop is pressed by a human whose
 # reaction time dwarfs a topic hop.
 #
-# THE LATCH IS ITS OWN STATE, not a function of the two flags below. Either
-# source raises it and only `rearm` lowers it, so the ordinary state of a stop
-# somebody has already untwisted is hw false, sw false, LATCHED TRUE, mode
-# ESTOP, "button released; rearm to continue". Whoever recomputes hw||sw
-# from here reads "safe" in exactly the state that demands a rearm. Releasing
-# the mushroom does not restart the arm because a mushroom is often released by
-# whoever is closest, not by whoever knows why it was hit.
+# THE LATCH IS ITS OWN STATE, not a function of the two flags below (the
+# owner, 2026-11-30): either source raises it; the button's release lowers a
+# stop the button holds, and `rearm` (the strip's "Liberar paro") lowers a
+# virtual one. The virtual stop follows the button: pressed while a virtual
+# stop holds, the button takes command (estop_sw falls), and a virtual stop
+# asked for while the button is down is ignored. Released, nothing restarts:
+# the arm is DISABLED, and arming it again (the rearm) is a deliberate act --
+# the reset ISO 13850 asks for, against a mushroom released by whoever is
+# closest.
 #
 # The flags below are the SOURCES: they say where the stop came from, and each
 # one governs what it takes to get out of it.
 bool estop_latched        # the stop itself. Read this to decide
 bool estop_hw             # the physical button. Mirrored from what the arm
                           # reports; ROS never writes it. Clears only when the
-                          # button is released, and while it is up `rearm`
-                          # refuses: it clears estop_sw, says the button is
-                          # still down and leaves the latch up, because
-                          # releasing a physical latch from a screen would tell
-                          # an operator the machine is ready with the mushroom
-                          # still down.
+                          # button is released, which releases the stop. While
+                          # it is DOWN `rearm` refuses: it clears estop_sw,
+                          # says the button is still down and leaves the latch
+                          # up, because releasing a physical latch from a
+                          # screen would tell an operator the machine is ready
+                          # with the mushroom still down.
 bool estop_sw             # asked for from the GUI or the pendant. Those two are
                           # deliberately NOT distinguished: nothing downstream
                           # cares which screen or which thumb it came from. The

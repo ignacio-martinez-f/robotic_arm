@@ -584,19 +584,18 @@ separate, deliberate acts.
 Two sources, one latch, and the standard decides how they compose.
 
 ```
-estop_latched   the stop itself. Survives its source; only rearm clears it.
+estop_latched   the stop itself. The button's release clears a stop the button
+                holds; rearm clears a virtual one.
 estop_hw        the physical button, mirrored from the arm. ROS never writes it.
 estop_sw        asked for by a peripheral: a screen, a pad, anything.
 ```
 
-**The latch is separate from its sources, because releasing the actuator must
-not restart the machine** (ISO 13850, 4.1.4). A mushroom is often released by
-whoever is closest rather than by whoever knows why it was hit, so untwisting it
-makes rearming *possible* and does nothing else. `estop_hw` goes false, the
-latch stays, and the arm waits for a deliberate reset.
+**The latch is separate from its sources, and releasing the actuator does
+not restart the machine** (ISO 13850, 4.1.4). The owner's rule (2026-11-30):
+each stop is released by its own means: the button by releasing it, the virtual stop by its release (`rearm`, the strip's *Liberar paro*); the virtual stop follows the button -- pressed while a virtual stop holds, the button takes command, and a virtual stop asked for while the button is down is ignored. Released, the arm stays DISABLED (J2 and J3 holding it): nothing restarts, and arming it again (the rearm: the check, every driver on, the first HOME) is the operator's deliberate act, which is what ISO 13850 asks of the reset.
 
-**`rearm` is the only thing that lowers the latch**, and there is exactly one
-latch, not one per source. With the button still down it refuses — clearing
+**`rearm` lowers a virtual stop's latch**, and there is exactly one latch, not
+one per source. With the button still down it refuses — clearing
 `estop_sw` on the way out, so the software half is not left standing when it is
 not what is holding the arm — and says where to go: *"the physical stop is
 still engaged: release the emergency button on the arm"*. A screen that could clear a
