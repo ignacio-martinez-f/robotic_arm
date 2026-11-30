@@ -601,10 +601,11 @@ class ArmControl(Node):
             msg.contract_ok = self._info.contract_version == readiness.CONTRACT_VERSION
         msg.checks_failed = checks
         msg.drives = self._status.drives if (fresh and self._status is not None) else 0
+        msg.stop = self._status.stop if (fresh and self._status is not None) else 0
         msg.ready = ready
         msg.reason = reason
         key = (msg.firmware_known, msg.contract_ok, msg.firmware, tuple(checks),
-               msg.drives, ready, reason)
+               msg.drives, msg.stop, ready, reason)
         if key == self._readiness:
             return
         self._readiness = key

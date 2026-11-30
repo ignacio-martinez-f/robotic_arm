@@ -94,6 +94,13 @@ and `setup.py` carry the same number.
     (the virtual stop follows the button: pressed during a virtual stop it
     takes command, and a virtual stop while it is down is ignored), the
     virtual one by "Liberar paro".
+  - The silent stop (the owner, 2026-11-30): the host or the CAN bus silent
+    for 3 s, or a joint that does not follow its order (`STOP_FOLLOWING`,
+    `FAULT_FOLLOWING` naming the joint), brake and cut no driver; BARC
+    latches it like any stop (`ArmReadiness.stop`), and the rearm's check
+    makes sure the CAN bus is back. While any stop holds the firmware
+    takes no `Drives` order; arming only energises, the disarm at rest is
+    the one order that cuts them all.
   - The door's `set_driver jN:on|off` and `zero_joint jN`: the GUI (and any
     other interface) asks input_router, which calls the services.
   - `ar4_gripper`'s sheet: `safe_mode` open (27.7 mm) and `on_can_loss:

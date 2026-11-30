@@ -103,7 +103,8 @@ corrected on this branch (Stage 0).
    It leaves the arm DISABLED with that mask (J2 and J3 holding after a
    stop count as the mask they start from) until it is armed again, which
    turns every driver on.
-4. **The emergency stop** (the button, BARC's `Estop`, a lost link): **every
+4. **The emergency stop** (the button, BARC's `Estop`; a lost link is point 5's
+   silent stop): **every
    joint brakes at its maximum deceleration first**, each on its own, not
    along the path; **then** every driver is cut **except J2 and J3**, which
    stay energised holding their position (they carry the arm's weight: cut,
@@ -116,10 +117,27 @@ corrected on this branch (Stage 0).
    differs: the button acts on the hardware in the firmware without asking
    BARC and reports the change, and BARC latches the stop for the rest of
    the system.
-5. **Silence.** CAN silent for 3 s (central↔node) → the emergency stop of
-   point 4, its reason in BARC's log. The host silent for 3 s (no `Drives`
-   repeat, no session) → the same. Arming and rearming are refused while
-   either link is not healthy.
+5. **Silence: a silent stop** (the owner, 2026-11-30). CAN silent for 3 s
+   (central↔node), or the host silent for 3 s (no `Drives` repeat, no
+   session) → a **silent stop**: every joint brakes as in point 4, but no
+   driver is cut -- it is a loss of information, not a physical risk. It
+   follows a stop's sequence all the same: BARC latches it
+   (`/arm_readiness` carries the stop bits), it is released, and the
+   rearm's check is what makes sure every subsystem is back, the CAN bus
+   included (`CHECK_CAN`, `CHECK_NODE`). Which drivers each case leaves:
+   a disarm at rest, none; the button or `Estop`, J2 and J3; a silent stop,
+   all of them as they were. While any stop holds no `Drives` order
+   changes them; arming only energises (every driver on), never cuts.
+   **The link between the boards is their own contract**, not BARC's: the
+   node, having lost the bus, puts the tool in its safe state (each
+   output's `on_can_loss`: the gripper holds) and keeps trying to reach
+   the central; once the link is back and both boards judge it sound they
+   accept each other (Stage 4's handshake). BARC only hears the central.
+   **A joint that does not follow** (the owner, 2026-11-30) is a silent
+   stop too: ordered to move, its encoder does not see the motion (the
+   closed loop's following error, Stages 5 and 7) → `STOP_FOLLOWING`, and
+   `ArmFault` `FAULT_FOLLOWING` names the joint, so BARC's log says which
+   one does not respond.
 6. **Transport: one firmware, both ports, chosen at boot.** At boot the
    central looks for the micro-ROS agent on USB for 10 s; if nobody answers
    it goes to WiFi (its access point). The session is then **married** to

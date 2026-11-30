@@ -24,6 +24,7 @@ STOP_SOURCES = (
     (ExecStatus.STOP_HOST, "host stop"),
     (ExecStatus.STOP_HOST_SILENT, "host silent 3 s"),
     (ExecStatus.STOP_CAN_SILENT, "CAN bus silent 3 s"),
+    (ExecStatus.STOP_FOLLOWING, "a joint does not follow"),
 )
 
 # ExecStatus.checks_failed's checks, by the name the GUI shows.

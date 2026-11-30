@@ -33,6 +33,7 @@
 #define CONTRACT_STOP_BOTH        3
 #define CONTRACT_STOP_HOST_SILENT 4
 #define CONTRACT_STOP_CAN_SILENT  8
+#define CONTRACT_STOP_FOLLOWING   16
 
 /* ExecStatus.checks_failed (bits): the arming checklist */
 #define CONTRACT_CHECK_CAN        1

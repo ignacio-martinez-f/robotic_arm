@@ -6,19 +6,24 @@
  * In the mock variant nothing is switched: the masks are only reported. In
  * the hw variant (Stage 5) `actual` drives the 74HC595's enables.
  *
- * The rules (PLAN.md, decisions 1-5; arm_interfaces/msg/Drives.msg):
+ * The rules (PLAN.md, decisions 1-5; arm_interfaces/msg/Drives.msg; the
+ * owner, 2026-11-30):
  *   - boot: every driver off;
  *   - an order with a seq lower than the last obeyed is ignored, and the
  *     same seq again only confirms: it never turns on what a stop cut;
- *   - an order is obeyed only with the arm at rest; turning drivers ON also
- *     needs the arming checklist passing and no stop latched;
- *   - a stop engaging cuts every driver but J2 and J3, which hold the arm;
- *     while it holds no order cuts J2 and J3 (the host disarms on a stop)
- *     nor turns anything on; released, they stay as the stop left them
- *     until a NEW order (the rearm);
+ *   - an order is obeyed only with the arm at rest and NO stop latched;
+ *     turning drivers ON also needs the arming checklist passing. While a
+ *     stop holds no order changes anything (the host disarms on a stop):
+ *     the drivers stay as the stop left them, also after its release,
+ *     until a NEW order: the arming (every driver on, it only energises)
+ *     or a disarm at rest (every driver off);
+ *   - the button and the host's Estop cut every driver but J2 and J3,
+ *     which hold the arm (drives_on_stop); a SILENT stop -- the host or
+ *     the CAN bus silent -- cuts nothing: it is a loss of information, not
+ *     a physical risk;
  *   - the host silent for DRIVES_HOST_SILENCE_US while any driver is on is
- *     an emergency stop of its own (ExecStatus.STOP_HOST_SILENT), cleared
- *     when the host is heard again.
+ *     a silent stop of its own (ExecStatus.STOP_HOST_SILENT), cleared when
+ *     the host is heard again.
  */
 #ifndef BARC_DRIVES_H
 #define BARC_DRIVES_H
@@ -39,7 +44,8 @@ typedef enum {
     DRIVES_REPEATED,        /* the same order again: nothing to do */
     DRIVES_IGNORED_SEQ,     /* older than the last one obeyed */
     DRIVES_REFUSED_MOVING,  /* the arm is not at rest */
-    DRIVES_REFUSED_CHECKS,  /* turning on with a failing check or a stop */
+    DRIVES_REFUSED_CHECKS,  /* turning on with a failing check */
+    DRIVES_REFUSED_STOP,    /* a stop holds: nothing changes */
 } drives_result_t;
 
 void drives_reset(int64_t now_us);
@@ -53,7 +59,8 @@ drives_result_t drives_order(uint8_t mask, uint32_t seq, int64_t now_us, bool at
 /* The host was heard (any order or a session open): the silence restarts. */
 void drives_host_heard(int64_t now_us);
 
-/* A stop engaged: cut every driver but J2 and J3. */
+/* The button or the host's Estop engaged: cut every driver but J2 and J3.
+ * Not for a silent stop, which cuts nothing. */
 void drives_on_stop(void);
 
 /* Whether the host has been silent too long with a driver on, now. */

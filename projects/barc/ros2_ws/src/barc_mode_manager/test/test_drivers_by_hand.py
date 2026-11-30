@@ -209,3 +209,35 @@ def test_a_virtual_stop_is_released_by_its_own_release(node):
     node._enter_estop("test")
     assert _call(node._srv_rearm).success
     assert not node._estop_latched()
+
+
+def test_a_silent_stop_latches_like_any_stop(node):
+    # The CAN bus silent: the firmware stopped without cutting a driver;
+    # here it is a stop all the same, released and then rearmed.
+    _connect(node)
+    _ready(node, drives=ALL)
+    _call(node._srv_enable)
+    node._on_readiness(ArmReadiness(ready=False, stop=8, drives=ALL,
+                                    reason="arming checklist: the CAN bus to the "
+                                    "encoders' node is down"))
+    assert node._estop_latched() and "CAN bus" in node._status
+    assert _call(node._srv_rearm).success                     # released
+    assert not node._estop_latched() and node._rearm_due
+    res = _call(node._srv_enable)                             # the bus still down
+    assert not res.success and "CAN bus" in res.message
+    _ready(node, drives=ALL)
+    assert _call(node._srv_enable).success
+
+
+def test_a_silent_stop_on_the_simulator_means_nothing(node):
+    _connect(node, LinkState.SIM)
+    node._on_readiness(ArmReadiness(stop=4))
+    assert not node._estop_latched()
+
+
+def test_a_joint_that_does_not_follow_is_a_silent_stop(node):
+    _connect(node)
+    _ready(node, drives=ALL)
+    _call(node._srv_enable)
+    node._on_readiness(ArmReadiness(ready=False, stop=16, drives=ALL, reason="x"))
+    assert node._estop_latched() and "does not follow" in node._status

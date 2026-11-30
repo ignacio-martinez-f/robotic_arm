@@ -124,6 +124,10 @@ from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
 # Every driver on: armed (arm_interfaces/Drives.DRIVES_ALL, one bit per joint).
 DRIVES_ALL = 63
 JOINTS = 6
+# arm_interfaces/ExecStatus' silent stop sources, as /arm_readiness carries them.
+STOP_HOST_SILENT = 4
+STOP_CAN_SILENT = 8
+STOP_FOLLOWING = 16
 
 # How each mode is named in the log and in status_message. Machine vocabulary,
 # the same in every language: barc_translator leaves these words alone.
@@ -1846,7 +1850,23 @@ class ModeManager(Node):
                 and self._link_state.port in (LinkState.USB, LinkState.WIFI))
 
     def _on_readiness(self, msg):
+        before = self._readiness.stop if self._readiness is not None else 0
         self._readiness = msg
+        # A silent stop (the owner, 2026-11-30): the firmware lost the host
+        # or the CAN bus to its node for 3 s and stopped, cutting no driver
+        # -- a loss of information, not a physical risk. It follows a stop's
+        # sequence all the same: latched here, released (Liberar paro), and
+        # the rearm's check is what makes sure every subsystem, the CAN bus
+        # included, is back.
+        new = msg.stop & ~before & (STOP_HOST_SILENT | STOP_CAN_SILENT | STOP_FOLLOWING)
+        if new and self._real_arm():
+            if new & STOP_FOLLOWING:
+                # Which joint: ArmFault FAULT_FOLLOWING, in the watchdog's alarm.
+                self._enter_estop("silent stop: a joint does not follow its order")
+            else:
+                what = ("the CAN bus to the encoders' node" if new & STOP_CAN_SILENT
+                        else "the host")
+                self._enter_estop(f"silent stop: the arm lost {what} for 3 s")
 
     def _arm_ready(self):
         return self._readiness is not None and self._readiness.ready

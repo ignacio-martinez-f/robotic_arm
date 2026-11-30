@@ -92,9 +92,16 @@ uint8 STOP_HOST=2         # the host's Estop holds
 uint8 STOP_BOTH=3         # button and host; the values are bits
 uint8 STOP_HOST_SILENT=4  # contract 2: the host was silent for 3 s (no
                           # Drives repeat, no session); the firmware stopped
-                          # on its own. Cleared when the host is heard again.
+                          # on its own, a SILENT stop: braked, no driver cut.
+                          # Cleared when the host is heard again.
 uint8 STOP_CAN_SILENT=8   # contract 2: the CAN bus to the encoders' node was
-                          # silent for 3 s. Cleared when the node is heard.
+                          # silent for 3 s: a silent stop too. Cleared when
+                          # the two boards agree the link is back.
+uint8 STOP_FOLLOWING=16   # contract 2: a joint does not follow its order --
+                          # commanded to move, its encoder does not see it
+                          # (the closed loop's following error). A silent
+                          # stop; ArmFault FAULT_FOLLOWING names the joint.
+                          # Cleared by the host's release of the stop.
 uint8 stop
 
 uint8 drives              # contract 2 (version 1: bool energised): bit j

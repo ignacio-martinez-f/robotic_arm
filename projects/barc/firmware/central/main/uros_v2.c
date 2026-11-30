@@ -27,10 +27,11 @@
  *                      commands answer that they arrive in Stage 6
  *
  * THE STOPS
- *   A stop engaging cuts every driver but J2 and J3 (drives_on_stop). The
- *   host silent for 3 s with a driver on is a stop of its own
- *   (STOP_HOST_SILENT), released when the host is heard again. The mock has
- *   no CAN: STOP_CAN_SILENT never shows. The checklist fails only on a
+ *   The button or the host's Estop cuts every driver but J2 and J3
+ *   (drives_on_stop). The host silent for 3 s with a driver on is a SILENT
+ *   stop of its own (STOP_HOST_SILENT): it stops, cuts nothing, and clears
+ *   when the host is heard again. While any stop holds no Drives order
+ *   changes the drivers. The mock has no CAN: STOP_CAN_SILENT never shows. The checklist fails only on a
  *   latched stop (CHECK_STOP): the mock has nothing else to check.
  */
 #include <math.h>
@@ -150,9 +151,11 @@ static void on_drives(const void *msg)
                                            uros_v2_checks_failed());
     if (r == DRIVES_OBEYED && drives_actual() != before) {
         ESP_LOGI(TAG, "drives 0x%02X (seq %lu)", drives_actual(), (unsigned long)d->seq);
-    } else if (r == DRIVES_REFUSED_CHECKS || r == DRIVES_REFUSED_MOVING) {
+    } else if (r == DRIVES_REFUSED_CHECKS || r == DRIVES_REFUSED_MOVING ||
+               r == DRIVES_REFUSED_STOP) {
         ESP_LOGW(TAG, "drives 0x%02X refused (%s), seq %lu", d->mask,
-                 r == DRIVES_REFUSED_MOVING ? "moving" : "checklist or stop",
+                 r == DRIVES_REFUSED_MOVING ? "moving"
+                 : r == DRIVES_REFUSED_STOP ? "a stop holds" : "checklist",
                  (unsigned long)d->seq);
     }
 }
@@ -397,12 +400,21 @@ void uros_v2_host_heard(void)
 
 void uros_v2_tick(int64_t now_us)
 {
-    /* A stop engaging cuts every driver but J2 and J3. */
+    /* The button or the host's Estop cuts every driver but J2 and J3; a
+     * silent stop (the host or the CAN bus silent) cuts nothing: it is a
+     * loss of information, not a physical risk (the owner, 2026-11-30). */
     const uint8_t stop = player_stop();
-    if (s_last_stop == CONTRACT_STOP_NONE && stop != CONTRACT_STOP_NONE) {
+    const uint8_t cutting = CONTRACT_STOP_BUTTON | CONTRACT_STOP_HOST;
+    if ((stop & cutting) && !(s_last_stop & cutting)) {
         drives_on_stop();
         ESP_LOGW(TAG, "stop %u: drivers cut but J2 and J3 (0x%02X)", (unsigned)stop,
                  drives_actual());
+    }
+    if (s_last_stop == CONTRACT_STOP_NONE && stop != CONTRACT_STOP_NONE) {
+        if (!(stop & cutting)) {
+            ESP_LOGW(TAG, "silent stop %u: the drivers stay as they are (0x%02X)",
+                     (unsigned)stop, drives_actual());
+        }
         /* The tool's outputs do what their sheet says on a stop. */
         for (int p = 0; p < TOOL_PORTS; p++) {
             if (!is_output(p)) {

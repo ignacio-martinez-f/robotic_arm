@@ -34,17 +34,19 @@ drives_result_t drives_order(uint8_t mask, uint32_t seq, int64_t now_us,
     if (D.seen && seq == D.seq) {
         return DRIVES_REPEATED;
     }
+    /* While a stop holds nothing changes: the drivers stay as the stop left
+     * them (J2 and J3 holding after the button or the host's Estop, every
+     * one after a silent stop). The order is not taken: once the stop is
+     * released only a new order changes them. */
+    if (stop_latched) {
+        return DRIVES_REFUSED_STOP;
+    }
     if (!at_rest) {
         return DRIVES_REFUSED_MOVING;
     }
     const uint8_t turning_on = (uint8_t)(mask & ~D.actual);
-    if (turning_on != 0 && (checks_failed != 0 || stop_latched)) {
+    if (turning_on != 0 && checks_failed != 0) {
         return DRIVES_REFUSED_CHECKS;
-    }
-    if (stop_latched) {
-        /* While a stop holds, J2 and J3 hold the arm wherever it stopped:
-         * an order may cut the others, never them. */
-        mask |= (uint8_t)(D.actual & DRIVES_HOLD_MASK);
     }
     D.actual  = mask;
     D.ordered = mask;

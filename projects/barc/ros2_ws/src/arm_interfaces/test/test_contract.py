@@ -29,7 +29,10 @@ PACKAGE = Path(__file__).resolve().parent.parent
 #                  drives mask, the silences in `stop` and the arming
 #                  checklist; FirmwareInfo; ArmFault moved in with fixed
 #                  sizes; the console; the encoders and their zero; the
-#                  tool's configuration, outputs and status
+#                  tool's configuration, outputs and status; and, before
+#                  any firmware with it was flashed (2026-11-30), the silent
+#                  stop of a joint that does not follow (STOP_FOLLOWING,
+#                  FAULT_FOLLOWING)
 CONTRACT_VERSION = 2
 
 # (type, name) in wire order.
@@ -145,6 +148,7 @@ CONSTANTS = {
         "STOP_BOTH": 3,
         "STOP_HOST_SILENT": 4,
         "STOP_CAN_SILENT": 8,
+        "STOP_FOLLOWING": 16,
         "CHECK_CAN": 1,
         "CHECK_NODE": 2,
         "CHECK_ENCODERS": 4,
@@ -177,6 +181,7 @@ CONSTANTS = {
         "FAULT_ENCODER_LOST": 3,
         "FAULT_ENCODER_BUS": 4,
         "FAULT_DRIVER": 5,
+        "FAULT_FOLLOWING": 6,
     },
     "ConsoleLine": {
         "MAX_LENGTH": 96,
@@ -303,7 +308,7 @@ def _bits_apart(values):
 def test_stop_sources_are_distinct_bits():
     c = _constants("ExecStatus")
     _bits_apart([c["STOP_BUTTON"], c["STOP_HOST"],
-                 c["STOP_HOST_SILENT"], c["STOP_CAN_SILENT"]])
+                 c["STOP_HOST_SILENT"], c["STOP_CAN_SILENT"], c["STOP_FOLLOWING"]])
 
 
 def test_checks_are_distinct_bits():

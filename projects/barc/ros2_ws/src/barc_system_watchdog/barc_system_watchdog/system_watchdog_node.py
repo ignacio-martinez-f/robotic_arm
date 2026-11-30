@@ -859,6 +859,10 @@ class SystemWatchdog(Node):
                 SystemState.ALARM_DRIVER_FAULT, SystemState.SEVERITY_HALT,
                 f"driver de-energised for no reason{joint}",
                 "check that driver's power supply and enable"),
+            ArmFault.FAULT_FOLLOWING: (
+                SystemState.ALARM_ENCODER_MISMATCH, SystemState.SEVERITY_HALT,
+                f"a joint does not follow its order{joint}",
+                "check that joint's motor, driver and coupling, then rearm"),
         }
         entry = table.get(f.fault)
         if entry is None:

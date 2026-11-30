@@ -64,6 +64,7 @@ SAME(CONTRACT_COMMAND_CLEAR, arm_interfaces__msg__ExecCommand__COMMAND_CLEAR);
 SAME(CONTRACT_VERSION, arm_interfaces__msg__FirmwareInfo__CONTRACT_VERSION);
 SAME(CONTRACT_STOP_HOST_SILENT, arm_interfaces__msg__ExecStatus__STOP_HOST_SILENT);
 SAME(CONTRACT_STOP_CAN_SILENT,  arm_interfaces__msg__ExecStatus__STOP_CAN_SILENT);
+SAME(CONTRACT_STOP_FOLLOWING,   arm_interfaces__msg__ExecStatus__STOP_FOLLOWING);
 SAME(CONTRACT_CHECK_CAN,      arm_interfaces__msg__ExecStatus__CHECK_CAN);
 SAME(CONTRACT_CHECK_NODE,     arm_interfaces__msg__ExecStatus__CHECK_NODE);
 SAME(CONTRACT_CHECK_ENCODERS, arm_interfaces__msg__ExecStatus__CHECK_ENCODERS);

@@ -37,9 +37,10 @@ static void test_one_by_hand(void)
     CHECK(drives_order(ALL, 3, 0, true, false, 0) == DRIVES_OBEYED);
 }
 
-/* A stop cuts all but J2 and J3; the host's disarm during it never cuts
- * them; the old order repeated after the release turns nothing on; only a
- * new order (the rearm) does. */
+/* The button or the host's Estop cuts all but J2 and J3; while the stop
+ * holds no order changes anything (the host's disarm on the stop included);
+ * the old order repeated after the release turns nothing on; only a new
+ * order does -- the arming, which only energises. */
 static void test_stop_holds_j2_j3(void)
 {
     drives_reset(0);
@@ -47,14 +48,32 @@ static void test_stop_holds_j2_j3(void)
     drives_on_stop();
     CHECK(drives_actual() == HOLD);
     CHECK(drives_order(ALL, 1, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REPEATED);
-    CHECK(drives_order(0, 2, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_OBEYED);
+    CHECK(drives_order(0, 2, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
     CHECK(drives_actual() == HOLD);                               /* J2, J3 kept */
-    CHECK(drives_order(ALL, 3, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_CHECKS);
+    CHECK(drives_order(ALL, 3, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
     /* Released: still J2 and J3 only until a new order. */
-    CHECK(drives_order(0, 2, 0, true, false, 0) == DRIVES_REPEATED);
+    CHECK(drives_order(ALL, 1, 0, true, false, 0) == DRIVES_REPEATED);
     CHECK(drives_actual() == HOLD);
+    CHECK(drives_order(ALL, 4, 0, true, false, 0) == DRIVES_OBEYED);   /* the rearm */
+    CHECK(drives_actual() == ALL);
+}
+
+/* A silent stop (host or CAN silent) cuts nothing, and while it holds no
+ * order changes anything: released, the drivers are as they were. */
+static void test_silent_stop_cuts_nothing(void)
+{
+    drives_reset(0);
+    drives_order(ALL, 1, 0, true, false, 0);
+    /* No drives_on_stop: the session calls it for the button and the
+     * host's Estop only. The host disarms on the stop: refused. */
+    CHECK(drives_order(0, 2, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
+    CHECK(drives_actual() == ALL);
+    /* Released, the arming again is an order that only energises. */
     CHECK(drives_order(ALL, 3, 0, true, false, 0) == DRIVES_OBEYED);
     CHECK(drives_actual() == ALL);
+    /* A disarm at rest, with no stop, cuts every driver. */
+    CHECK(drives_order(0, 4, 0, true, false, 0) == DRIVES_OBEYED);
+    CHECK(drives_actual() == 0);
 }
 
 /* The host silent 3 s with a driver on is a stop; disarmed it is not. */
@@ -74,6 +93,7 @@ int main(void)
     test_boot_and_arming();
     test_one_by_hand();
     test_stop_holds_j2_j3();
+    test_silent_stop_cuts_nothing();
     test_host_silence();
     return TEST_RESULT();
 }

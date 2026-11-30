@@ -25,6 +25,10 @@ uint8 FAULT_TILT_CRITICAL=2   # going over                      -> DEENERGISE
 uint8 FAULT_ENCODER_LOST=3    # one joint has no reading              -> HALT
 uint8 FAULT_ENCODER_BUS=4     # the node reading them went quiet      -> HALT
 uint8 FAULT_DRIVER=5          # a driver that should be on is not     -> HALT
+uint8 FAULT_FOLLOWING=6       # a joint does not follow its order: moved,
+                              # its encoder does not see it; the firmware has
+                              # made a silent stop (ExecStatus.STOP_FOLLOWING)
+                              #                                       -> HALT
 uint8 fault
 
 uint8 joint                   # which joint, 1..6, when the fault is about
