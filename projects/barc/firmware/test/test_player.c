@@ -128,7 +128,6 @@ static void test_idle(void)
     CHECK(st.ring_capacity == PLAYER_RING_CAPACITY);
     CHECK(st.free_slots == PLAYER_RING_CAPACITY);
     CHECK(st.stop == CONTRACT_STOP_NONE);
-    CHECK(st.energised);
     double p[J], v[J];
     CHECK(!player_output(p, v));
 }
@@ -364,7 +363,6 @@ static void test_estop(void)
     CHECK(st.state == CONTRACT_STATE_HOLDING);
     CHECK(st.error == CONTRACT_ERROR_ESTOP);
     CHECK(st.stop == CONTRACT_STOP_HOST);
-    CHECK(!st.energised);
     CHECK(st.loaded_index == st.executed_index);      /* the ring emptied */
     double p[J];
     player_output(p, v);
@@ -395,10 +393,6 @@ static void test_estop(void)
     CHECK(st.stop == CONTRACT_STOP_NONE);
     CHECK(st.state == CONTRACT_STATE_IDLE);
     CHECK(st.trajectory_id == 0);
-    /* Stage 2 keeps the link mock's behaviour: released, the drives are
-     * reported powered again. PLAN.md, decision 2 (they stay off until
-     * Drives) arrives with the contract's version 2 (Stage 3). */
-    CHECK(st.energised);
 }
 
 /* The status is published on every change: the counter moves with them. */

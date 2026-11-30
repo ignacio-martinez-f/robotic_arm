@@ -31,6 +31,21 @@
 #define CONTRACT_STOP_BUTTON      1
 #define CONTRACT_STOP_HOST        2
 #define CONTRACT_STOP_BOTH        3
+#define CONTRACT_STOP_HOST_SILENT 4
+#define CONTRACT_STOP_CAN_SILENT  8
+
+/* ExecStatus.checks_failed (bits): the arming checklist */
+#define CONTRACT_CHECK_CAN        1
+#define CONTRACT_CHECK_NODE       2
+#define CONTRACT_CHECK_ENCODERS   4
+#define CONTRACT_CHECK_DRIVERS    8
+#define CONTRACT_CHECK_TILT       16
+#define CONTRACT_CHECK_CONFIG     32
+#define CONTRACT_CHECK_STOP       64
+
+/* Drives.mask */
+#define CONTRACT_DRIVES_NONE      0
+#define CONTRACT_DRIVES_ALL       63
 
 /* ExecCommand.command */
 #define CONTRACT_COMMAND_STOP     0
@@ -39,5 +54,11 @@
 /* TrajectoryChunk */
 #define CONTRACT_SAMPLES_PER_CHUNK 32
 #define CONTRACT_JOINT_COUNT       6
+
+/* FirmwareInfo: the contract's version this firmware is built with */
+#define CONTRACT_VERSION          2
+
+/* ToolConfig */
+#define CONTRACT_TOOL_PORTS       10
 
 #endif /* BARC_CONTRACT_H */

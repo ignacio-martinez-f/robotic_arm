@@ -38,7 +38,7 @@
  *                               on every change of state, error, trajectory or
  *                               stop, RELIABLE. The host's only flow control
  *                               and the heartbeat it times out on. `stop` and
- *                               `energised` say who holds the emergency stop
+ *                               `drives` say who holds the emergency stop
  *                               and whether the drives are powered.
  *
  * SUBSCRIBES (all RELIABLE)
@@ -123,6 +123,7 @@
 
 #include "link.h"
 #include "player.h"
+#include "uros_v2.h"
 #include "uros.h"
 
 #define TAG "uros"
@@ -378,7 +379,8 @@ static void status_fill(void)
     s_status.error          = st.error;
     s_status.period_ms      = st.period_ms;
     s_status.stop           = st.stop;
-    s_status.energised      = st.energised;
+    s_status.drives         = uros_v2_drives();
+    s_status.checks_failed  = uros_v2_checks_failed();
 }
 
 /* rmw calls these around a /joint_states publish; the second one only when
@@ -444,6 +446,7 @@ static void on_host_stop(const void *msg)
         s_host_stop_order_head = player_playhead();
         s_host_stop_report     = s_host_stop_order_head >= 0.0;
     }
+    uros_v2_host_heard();
     player_set_host_stop(e->engage);
     if (!repeated) {
         ESP_LOGW(TAG, "host stop %s (seq %lu)", e->engage ? "engaged" : "released",
@@ -552,6 +555,7 @@ static void entities_destroy(bool agent_alive)
     if (s_status_ok)   { IGNORE_RC(rcl_publisher_fini(&s_pub_status, &s_node)); }
     if (s_estop_ok)    { IGNORE_RC(rcl_publisher_fini(&s_pub_estop, &s_node)); }
     if (s_joints_ok)   { IGNORE_RC(rcl_publisher_fini(&s_pub_joints, &s_node)); }
+    if (s_node_ok)     { uros_v2_destroy(&s_node); }
     if (s_node_ok)     { IGNORE_RC(rcl_node_fini(&s_node)); }
     if (s_support_ok)  { IGNORE_RC(rclc_support_fini(&s_support)); }
     s_executor_ok = s_knob_ok = s_command_ok = s_chunk_ok = s_host_stop_ok = false;
@@ -652,8 +656,13 @@ static bool entities_create(void)
         return false;
     }
 
+    /* Contract version 2: its publishers and subscriptions (uros_v2.c). */
+    if (!uros_v2_create(&s_node)) {
+        return false;
+    }
+
     s_executor = rclc_executor_get_zero_initialized_executor();
-    rc = rclc_executor_init(&s_executor, &s_support.context, 4, &s_alloc);
+    rc = rclc_executor_init(&s_executor, &s_support.context, 4 + UROS_V2_HANDLES, &s_alloc);
     if (rc != RCL_RET_OK) {
         ESP_LOGW(TAG, "executor init failed (rc=%d)", (int)rc);
         return false;
@@ -668,7 +677,8 @@ static bool entities_create(void)
         rclc_executor_add_subscription(&s_executor, &s_sub_command, &s_command,
                                        on_command, ON_NEW_DATA) != RCL_RET_OK ||
         rclc_executor_add_subscription(&s_executor, &s_sub_knob, &s_knob,
-                                       on_knob, ON_NEW_DATA) != RCL_RET_OK) {
+                                       on_knob, ON_NEW_DATA) != RCL_RET_OK ||
+        !uros_v2_add_to_executor(&s_executor)) {
         ESP_LOGW(TAG, "executor could not take the subscriptions");
         return false;
     }
@@ -710,6 +720,7 @@ static bool session_run(void)
         }
 
         int64_t now = esp_timer_get_time();
+        uros_v2_tick(now);
         if (now >= next_sync) {
             next_sync = now + (int64_t)CLOCK_SYNC_EVERY_MS * 1000;
             clock_sync();
@@ -744,11 +755,11 @@ static bool session_run(void)
             if (changes != seen_changes) {
                 status_fill();
                 ESP_LOGI(TAG, "trajectory %lu: %s, error %s, executed %lu of %lu loaded, "
-                         "stop %u, drives %s",
+                         "stop %u, drives 0x%02X",
                          (unsigned long)s_status.trajectory_id, state_name(s_status.state),
                          error_name(s_status.error), (unsigned long)s_status.executed_index,
                          (unsigned long)s_status.loaded_index, (unsigned)s_status.stop,
-                         s_status.energised ? "on" : "cut");
+                         (unsigned)s_status.drives);
             }
             seen_changes = changes;
             if (now >= s_status_mute_until_us) {
@@ -806,6 +817,7 @@ void uros_task(void *arg)
     s_alloc = rcl_get_default_allocator();
     client_key_init();
     joints_bind();
+    uros_v2_init();
     /* The transport first: the USB window, then WiFi (link.c). Every
      * session of this boot uses the one chosen here. */
     if (link_marry() == LINK_NONE) {
@@ -828,6 +840,7 @@ void uros_task(void *arg)
         }
         session++;
         clock_sync();
+        uros_v2_session_opened();
         ESP_LOGI(TAG, "session %lu up: /joint_states at %d Hz, exec_status at %d Hz",
                  (unsigned long)session, JOINT_STATES_HZ, EXEC_STATUS_HZ);
         const bool agent_alive = session_run();

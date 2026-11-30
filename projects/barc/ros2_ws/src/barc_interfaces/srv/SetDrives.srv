@@ -1,0 +1,9 @@
+# arm_control ~/set_drives: which drivers of the real arm are on.
+# system_watchdog calls it from SystemState.drives (mode_manager's order);
+# arm_control sends arm_interfaces/Drives and repeats it while any is on.
+# It answers at once: what the arm did comes back in /arm_readiness.
+
+uint8 mask           # bit j = driver of joint_(j+1); 63 all, 0 none
+---
+bool success
+string message       # for the operator, in English

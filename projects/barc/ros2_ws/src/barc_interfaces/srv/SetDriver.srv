@@ -1,0 +1,10 @@
+# mode_manager ~/set_driver: energise or de-energise ONE driver by hand,
+# from the GUI's Status tab -> Advanced, after a warning. Only on the real
+# arm, armed and still; afterwards every motion is refused until the rearm
+# (SystemState.drivers_by_hand). Disarmed, every driver is off.
+
+uint8 joint          # 1..6
+bool on              # true: energise, false: de-energise
+---
+bool success
+string message       # for the operator, in English

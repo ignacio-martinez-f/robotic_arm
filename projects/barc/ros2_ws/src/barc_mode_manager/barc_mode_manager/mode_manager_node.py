@@ -114,11 +114,16 @@ from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import matrix_to_quat, quat_to_matrix, rpy_to_matrix
-from barc_interfaces.msg import (ActiveAlarms, ArmPosition, ExecutionState, SystemState,
+from barc_interfaces.msg import (ActiveAlarms, ArmPosition, ArmReadiness, ExecutionState,
+                                SystemState,
                                 EventLog, LinkState, ToolState)
 from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
-                                SetWorkSpace, SetZero)
+                                SetDriver, SetWorkSpace, SetZero)
 
+
+# Every driver on: armed (arm_interfaces/Drives.DRIVES_ALL, one bit per joint).
+DRIVES_ALL = 63
+JOINTS = 6
 
 # How each mode is named in the log and in status_message. Machine vocabulary,
 # the same in every language: barc_translator leaves these words alone.
@@ -472,6 +477,17 @@ class ModeManager(Node):
         # soft limits are not applied and only that HOME is authorised.
         self._enabled = False
         self._homed = False
+        # One driver changed by hand (~/set_driver, the Status tab's Advanced
+        # section): the drivers ordered on, and that it happened. While
+        # by hand nothing moves; the next arming or rearm turns every driver
+        # on again and clears it (SystemState.drives, drivers_by_hand).
+        self._drivers = DRIVES_ALL
+        self._by_hand = False
+        # Whether the real arm may be armed (/arm_readiness, arm_control's,
+        # latched): its firmware, its contract version and its arming
+        # checklist. None until arm_control has said; only USB and WiFi wait
+        # for it.
+        self._readiness = None
         # Whether the arm was armed when the stop latched: a rearm arms it
         # again (and its next HOME is the first); a disarmed one stays so.
         self._armed_at_stop = False
@@ -552,6 +568,9 @@ class ModeManager(Node):
         self.create_service(Trigger, "~/rearm", self._srv_rearm)
         self.create_service(Trigger, "~/enable", self._srv_enable)
         self.create_service(Trigger, "~/disable", self._srv_disable)
+        self.create_service(SetDriver, "~/set_driver", self._srv_set_driver)
+        self.create_subscription(ArmReadiness, "/arm_readiness",
+                                 self._on_readiness, LATCHED)
         self.create_service(Trigger, "~/homed", self._srv_homed)
         self.create_service(RaiseAlarm, "~/raise_alarm", self._srv_raise_alarm)
         self.create_service(Trigger, "~/clear_alarm", self._srv_clear_alarm)
@@ -711,6 +730,10 @@ class ModeManager(Node):
         # then (input_router sends it on enabling) -- and the rest only once
         # the soft limits hold.
         if not self._enabled:
+            return Permissions(False, False, False)
+        # A driver changed by hand: the arm is not armed for work until the
+        # rearm turns them all on again.
+        if self._by_hand:
             return Permissions(False, False, False)
         if not self._homed:
             p = self._permissions_enabled()
@@ -1340,11 +1363,26 @@ class ModeManager(Node):
                    "clear it first")
         elif self._tool_changing():
             why = "the tool is being changed: wait until the planner has it"
+        elif self._real_arm() and not self._arm_ready():
+            why = f"the arm cannot be armed: {self._arm_not_ready()}"
         if why:
             res.success, res.message = False, why
             return res
-        if self._enabled:
+        if self._enabled and not self._by_hand:
             res.success, res.message = True, "already enabled"
+            return res
+        # Arming, or rearming after a driver changed by hand: every driver on.
+        rearm = self._by_hand
+        self._drivers = DRIVES_ALL
+        self._by_hand = False
+        if rearm:
+            self._homed = False
+            self._status = "rearmed: every driver on, HOME first"
+            self._transition_explained()
+            self._publish_state()
+            self._log(EventLog.LEVEL_WARN, "every driver on again; the first HOME goes "
+                      "without the soft limits")
+            res.success, res.message = True, "enabled"
             return res
         self._enabled = True
         self._homed = False
@@ -1787,6 +1825,68 @@ class ModeManager(Node):
         cause is, by whoever calls."""
         self._enabled = False
         self._homed = False
+        self._drivers = DRIVES_ALL
+        self._by_hand = False
+
+    def _drives_mask(self):
+        """SystemState.drives: the drivers ordered on, one bit per joint."""
+        if not self._enabled:
+            return 0
+        return self._drivers if self._by_hand else DRIVES_ALL
+
+    def _real_arm(self):
+        """USB or WiFi: a firmware that answers for itself."""
+        return (self._link_state is not None
+                and self._link_state.port in (LinkState.USB, LinkState.WIFI))
+
+    def _on_readiness(self, msg):
+        self._readiness = msg
+
+    def _arm_ready(self):
+        return self._readiness is not None and self._readiness.ready
+
+    def _arm_not_ready(self):
+        if self._readiness is None:
+            return "arm_control has not said whether the arm is ready"
+        return self._readiness.reason or "not ready"
+
+    def _srv_set_driver(self, req, res):
+        """Energise or de-energise ONE driver by hand (Status tab -> Advanced).
+
+        Only on the real arm, armed, with no stop latched and nothing moving:
+        the GUI has warned first. From then on the arm is not armed for work
+        (drivers_by_hand): every motion is refused until the next arming,
+        which turns every driver on again. system_watchdog sees the mask
+        change in SystemState.drives and orders the arm.
+        """
+        joint = int(req.joint)
+        why = None
+        if not 1 <= joint <= JOINTS:
+            why = f"no joint {joint}: 1 to {JOINTS}"
+        elif not self._real_arm() or self._disconnected():
+            why = "only on the real arm, over USB or WiFi"
+        elif self._estop_latched():
+            why = "the stop is latched: rearm first"
+        elif not self._enabled:
+            why = "the arm is disarmed: every driver is off; arm it first"
+        elif self._activity != ExecutionState.ACTIVITY_NONE:
+            why = "the arm is moving: stop it first"
+        if why:
+            res.success, res.message = False, why
+            return res
+        bit = 1 << (joint - 1)
+        mask = self._drivers if self._by_hand else DRIVES_ALL
+        mask = (mask | bit) if req.on else (mask & ~bit)
+        self._drivers = mask
+        self._by_hand = True
+        what = "energised" if req.on else "de-energised"
+        self._status = f"J{joint} {what} by hand: arm again to work"
+        self._transition_explained()
+        self._publish_state()
+        self._log(EventLog.LEVEL_WARN, f"driver J{joint} {what} by hand; motion is refused "
+                  "until the arm is armed again")
+        res.success, res.message = True, f"J{joint} {what}"
+        return res
 
     def _enter_estop(self, reason: str):
         already = self._estop_latched()
@@ -1863,6 +1963,8 @@ class ModeManager(Node):
         msg.estop_hw = self._estop_hw
         msg.estop_sw = self._estop_sw
         msg.drives_enabled = self._enabled
+        msg.drives = self._drives_mask()
+        msg.drivers_by_hand = self._by_hand
         msg.homed = self._homed
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame

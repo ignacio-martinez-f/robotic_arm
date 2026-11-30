@@ -13,7 +13,8 @@ called by hand, in a separate domain so as not to show up in the live graph.
 import pytest
 import rclpy
 
-from barc_interfaces.msg import ArmFault, LinkState, SystemState
+from arm_interfaces.msg import ArmFault
+from barc_interfaces.msg import LinkState, SystemState
 from barc_system_watchdog.system_watchdog_node import SystemWatchdog
 
 
@@ -42,7 +43,7 @@ def _phase(node, phase, port=LinkState.SIM):
 def _encoder_j2(node):
     f = ArmFault()
     f.fault = ArmFault.FAULT_ENCODER_LOST
-    f.joint = "joint_2"
+    f.joint = 2
     node._on_arm_fault(f)
 
 
@@ -79,3 +80,14 @@ def test_fault_reported_while_connecting_survives_the_next_connecting(node):
     _phase(node, LinkState.PHASE_CONNECTING)
     _phase(node, LinkState.PHASE_CONNECTED)
     assert node._check_arm_fault()[0] == SystemState.ALARM_ENCODER_LOST
+
+
+def test_fault_words_name_the_joint(node):
+    # Contract 2: the joint travels as a number, the words are this node's.
+    f = ArmFault()
+    f.fault = ArmFault.FAULT_DRIVER
+    f.joint = 3
+    node._arm_fault = f
+    cause, severity, detail, action = node._check_arm_fault()
+    assert cause == SystemState.ALARM_DRIVER_FAULT
+    assert detail == "driver de-energised for no reason (joint_3)"

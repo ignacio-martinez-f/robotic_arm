@@ -558,6 +558,11 @@ bool player_estop_pressed(void)
     return (atomic_load(&s_stop_wanted) & STOP_BUTTON) != 0;
 }
 
+void player_set_stop_source(uint8_t bit, bool on)
+{
+    stop_source(bit, on);
+}
+
 void player_set_host_stop(bool engaged)
 {
     stop_source(STOP_HOST, engaged);
@@ -602,7 +607,7 @@ void player_status(player_status_t *out)
     out->state          = P.state;
     out->error          = P.error;
     out->stop           = P.stop;
-    out->energised      = P.stop == STOP_NONE;
+
     player_port_unlock();
 }
 

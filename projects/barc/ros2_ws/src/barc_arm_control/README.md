@@ -38,12 +38,22 @@ node is the host side of it.
 - **The host's emergency stop on its way to the arm**: this is the only node
   that talks to the firmware, so the stop `system_watchdog` orders goes out
   from here (*The emergency stop*, below).
+- **The drivers' order on its way to the arm**, the same way: the mask
+  `system_watchdog` forwards from `SystemState.drives`, with its `seq`
+  (*The drivers*, below).
+- **Whether the arm may be armed** (`/arm_readiness`), and the relays of the
+  rest of contract version 2 (*Contract version 2*, below).
 
 ## Reads
 
 | Topic | Type | What for |
 |---|---|---|
-| `<firmware_node>/exec_status` | `arm_interfaces/ExecStatus` | flow control, progress and the end. Silence longer than `status_timeout` ends the goal. `stop` and `energised`: the arm's emergency stop and its drives |
+| `<firmware_node>/exec_status` | `arm_interfaces/ExecStatus` | flow control, progress and the end. Silence longer than `status_timeout` ends the goal. `stop`: the arm's emergency stop (its sources as bits); `drives`: the drivers energised (a mask); `checks_failed`: the arming checklist |
+| `<firmware_node>/firmware_info` | `arm_interfaces/FirmwareInfo` | RELIABLE, TRANSIENT_LOCAL depth 1 (latched): who the firmware is and its contract version, once a session. A new one is a new session: the tool's configuration goes again |
+| `<firmware_node>/encoders`, `tool_status`, `console_out` | `arm_interfaces/EncoderState`, `ToolStatus`, `ConsoleLine` | relayed (*Contract version 2*); an `EncoderState` also answers a waiting `~/zero_joint` |
+| `/arm_tool_config` | `arm_interfaces/ToolConfig` | LATCHED: `tool_manager`'s configuration of the tool's ports, relayed and kept |
+| `/arm_tool_outputs` | `arm_interfaces/ToolOutputs` | `tool_manager`'s outputs, relayed |
+| `/arm_console_in` | `std_msgs/String` | a console command, relayed as one `ConsoleLine` |
 | `/joint_states` | `sensor_msgs/JointState` | where the arm is: the start of a trajectory whose first point is not at t = 0, and the feedback's `actual` |
 
 ## Serves
@@ -62,9 +72,11 @@ stopped ("the arm is stopped: rearm first"). The feedback, once per status,
 carries the sample being played (`desired`), the last `/joint_states`
 (`actual`) and their difference.
 
-`~/estop`, `std_srvs/SetBool`: `true` engages the host's stop, `false`
-releases it. `system_watchdog` calls it; it answers at once, once the order
-has gone out.
+| Service | Type | What it does |
+|---|---|---|
+| `~/estop` | `std_srvs/SetBool` | `true` engages the host's stop, `false` releases it. `system_watchdog` calls it; it answers at once, once the order has gone out |
+| `~/set_drives` | `barc_interfaces/SetDrives` | which drivers are on, a mask (63 armed, 0 disarmed, another after one changed by hand). `system_watchdog` calls it from `SystemState.drives`; it answers at once, and what the arm did comes back in `ExecStatus.drives` and `/arm_readiness`. It replaces the `std_srvs/SetBool` of contract version 1 |
+| `~/zero_joint` | `barc_interfaces/ZeroJoint` | set one encoder's zero (`joint` 1..6). The GUI calls it after "are you sure?"; it sends `arm_interfaces/ZeroJoint` with a new `seq` and answers with the firmware's result (`EncoderState.zero_result`: set and saved, or refused because the arm is armed, the encoder does not read, the CAN bus is down, no such joint), or after 3 s with "the arm did not answer" |
 
 ## Publishes
 
@@ -73,8 +85,65 @@ has gone out.
 | `<firmware_node>/trajectory_chunk` | `arm_interfaces/TrajectoryChunk` | RELIABLE; only while a goal executes |
 | `<firmware_node>/exec_command` | `arm_interfaces/ExecCommand` | RELIABLE; STOP only |
 | `<firmware_node>/estop` | `arm_interfaces/Estop` | RELIABLE; on every order of `~/estop`, and every `estop_repeat` while the stop holds |
-| `/ui/event_log` | `barc_interfaces/EventLog` | startup, every result that is not SUCCESSFUL, with its reason, and every change of the arm's stop or of its drives, as the arm reports them |
-| `/node_heartbeat` | `barc_interfaces/Heartbeat` | busy while a trajectory executes; degraded while the arm is stopped ("the arm is stopped (host stop)") or its drives are de-energised |
+| `<firmware_node>/drives` | `arm_interfaces/Drives` | RELIABLE; on every call of `~/set_drives`, and every `estop_repeat` while any driver is ordered on |
+| `<firmware_node>/zero_joint` | `arm_interfaces/ZeroJoint` | RELIABLE; one per call of `~/zero_joint` |
+| `<firmware_node>/tool_config`, `tool_outputs`, `console_in` | `arm_interfaces/ToolConfig`, `ToolOutputs`, `ConsoleLine` | RELIABLE; relayed (*Contract version 2*) |
+| `/arm_readiness` | `barc_interfaces/ArmReadiness` | LATCHED; on every change of what it says, checked every 0.5 s so that a status gone quiet shows too |
+| `/arm_encoders`, `/arm_tool_status` | `arm_interfaces/EncoderState`, `ToolStatus` | RELIABLE; relayed from the firmware |
+| `/arm_console_out` | `std_msgs/String` | RELIABLE; each line of the firmware's console |
+| `/ui/event_log` | `barc_interfaces/EventLog` | startup, every result that is not SUCCESSFUL, with its reason, every change of the arm's stop or of its drives, as the arm reports them, who the firmware is when a session opens (an ERROR when its contract version is not this BARC's: "it will not be armed"), and every zero's result |
+| `/node_heartbeat` | `barc_interfaces/Heartbeat` | busy while a trajectory executes; degraded while the arm is stopped ("the arm is stopped (host stop)") or any driver is off, naming them ("the arm's drives are de-energised" when all are, "the arm's drivers J1, J4, J5, J6 are de-energised" after a stop) |
+
+## The drivers
+
+Since contract version 2 the order is a mask, one bit per driver (bit j =
+`joint_(j+1)`), not one bool. `system_watchdog` forwards
+`SystemState.drives` to `~/set_drives`; this node sends `Drives`, with a new
+`seq` when the mask changed and the same one when it did not, and sends it
+again every `estop_repeat` while any driver is ordered on, so a firmware that
+rebooted or reconnected does not stay powered by an order it no longer has.
+`seq` never falls below the wall clock in seconds, like the stop's.
+
+The firmware obeys it only by its own rules (`arm_interfaces/msg/Drives.msg`):
+at rest; on only with the arming checklist passing and no stop latched; while
+a stop holds it never cuts J2 and J3. An order it does not obey is not an
+error of the topic: `ExecStatus.drives` keeps saying what the drivers are and
+`checks_failed` says why, and both reach the operator through
+`/arm_readiness`. Like the stop, this node decides nothing about the drives.
+
+## Contract version 2
+
+**`/arm_readiness`** (`barc_interfaces/ArmReadiness`, latched) says whether
+the real arm may be armed, from `barc_arm_control/readiness.py`, pure
+functions over the contract's messages:
+
+| It is not ready when | `reason` |
+|---|---|
+| the firmware has not said who it is this session (no `FirmwareInfo`) | "the arm's firmware has not said who it is (no FirmwareInfo)" |
+| its `contract_version` is not `FirmwareInfo.CONTRACT_VERSION` | "the arm's firmware speaks contract N, this BARC speaks 2: flash a matching firmware" |
+| no status, or one older than `status_timeout` | "no status from the arm" |
+| a check of `ExecStatus.checks_failed` fails | "arming checklist: " and what each failing check means (the CAN bus, the node's CAN protocol, an encoder, the drivers, the tilt, the configuration, a latched stop); a bit this BARC does not know is "check N" |
+
+It also carries the firmware in one line ("PCB-Central 0.1.0 mock, USB,
+contract 2"), both contract versions, the failing checks by name and the
+drivers energised. `mode_manager` refuses `enable` with its `reason` while it
+is not ready; the GUI's Status tab shows it.
+
+**The relays.** This is still the only node that talks to the firmware, so the
+rest of version 2 goes through it, on fixed host topics that do not depend on
+`firmware_node`:
+
+| Host topic | Way | Firmware topic | Type |
+|---|---|---|---|
+| `/arm_encoders` | ← | `<firmware_node>/encoders` | `EncoderState` |
+| `/arm_tool_config` | → | `<firmware_node>/tool_config` | `ToolConfig`; latched on the host side, kept, and sent again to every new session (a new `FirmwareInfo`): a firmware that rebooted knows nothing of the tool |
+| `/arm_tool_outputs` | → | `<firmware_node>/tool_outputs` | `ToolOutputs` |
+| `/arm_tool_status` | ← | `<firmware_node>/tool_status` | `ToolStatus` |
+| `/arm_console_in` | → | `<firmware_node>/console_in` | `std_msgs/String` → `ConsoleLine` (ASCII, cut to 96 bytes, a growing `seq`) |
+| `/arm_console_out` | ← | `<firmware_node>/console_out` | `ConsoleLine` → `std_msgs/String` |
+
+`/arm_fault` (`arm_interfaces/ArmFault`) is not relayed: the firmware
+publishes it itself, as it does `/joint_states`.
 
 ## What a goal becomes
 
@@ -144,9 +213,11 @@ the ramp, cuts its drives and stays stopped until the stop is released
 - **While the arm is stopped** — this node's own order, or `stop` in a fresh
   status — the goal executing and the one waiting end ABORTED, "trajectory
   aborted: the arm is stopped (physical button)", "(host stop)" or
-  "(physical button and host stop)", and new goals are refused. The heartbeat
-  says the same, degraded, until the stop is released, and says "the arm's
-  drives are de-energised" while the arm reports so without a stop.
+  "(physical button and host stop)", and new goals are refused (since
+  version 2 also "(host silent 3 s)" and "(CAN bus silent 3 s)", the
+  firmware's own stops). The heartbeat says the same, degraded, until the
+  stop is released, and then names the drivers that are off while the arm
+  reports any off without a stop.
 
 It never engages or releases a stop on its own: it starts with no stop of its
 own, and a restart of it does not release one the firmware holds.
@@ -163,7 +234,8 @@ stopped (host stop)") and refuses the hold order that follows ("trajectory
 refused: the arm is stopped: rearm first"); and `system_watchdog` says the
 order went out ("STOP sent to the arm over USB", or WiFi). Then the arm's
 own report, as this node reads it in the status: "the arm is stopped (host
-stop)" and "the arm's drives are de-energised". The button pressed on top
+stop)" and, since version 2, "the arm's drivers energised: J2, J3 only"
+(the firmware keeps those two holding the arm). The button pressed on top
 of it gives "the arm is stopped (physical button and host stop)", and
 released, "(host stop)" again: only the rearm clears the host's stop. The
 rearm reads "stop released; IDLE" (`mode_manager`), "stop release sent
@@ -205,6 +277,11 @@ a firmware of another name is one more entry in the node's `parameters` in
 With the test firmware on the controller board (an ESP32-P4 with no motors,
 which plays the samples and reports them as its joint states), through the
 door, with the GUI up:
+
+These tables were measured with **contract version 1** and
+`~/pruebas/barc_link_mock` (one build per transport, a bool `energised` for
+the drives); version 2 and the central's `mock` variant are not measured on
+the board yet.
 
 | | USB (921600 baud) | WiFi |
 |---|---|---|

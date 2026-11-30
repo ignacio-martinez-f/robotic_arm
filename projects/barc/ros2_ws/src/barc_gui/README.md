@@ -139,7 +139,9 @@ code in them (identifiers, keys) is English like the rest.
 | `/link_state` (latched) | the port, its phase, the session and what each one offers (link panel, title, view label, per-session clearing) |
 | `/ui/event_log` | the log |
 | `/active_alarms` (latched) | which conditions are visible now |
-| `/arm_fault` | what the arm says about a joint's encoder |
+| `/arm_fault` | what the arm says about a joint's encoder. `arm_interfaces/ArmFault` (the firmware contract, version 2): the joint comes as a number, 1..6 (0: none), matched to `joint_names` in order; there is no detail text |
+| `/arm_encoders` (RELIABLE) | the real arm's encoders, `arm_interfaces/EncoderState`, relayed by `arm_control` at 5 Hz: each one's own angle beside its joint, and its *Fijar cero* (Status > Joints). Older than `encoder_timeout`, outside CONNECTED or off USB/WiFi: not shown |
+| `/arm_readiness` (latched) | whether the real arm may be armed, `barc_interfaces/ArmReadiness`, published by `arm_control` on USB and WiFi only: the firmware line and why it cannot be armed (link panel), and which drivers are energised (Drivers, behind Advanced). Not cleared on a new session: it is published once per change, and one that arrived just before the session changed would be lost |
 | `/node_heartbeat` | who is alive (advanced panel, in four groups: the running nodes; the ones **starting**, in yellow, already in the ROS graph with no heartbeat yet; the core nodes that went quiet, **down** in red; and the rest of `known_nodes`, inactive in grey. A node that starts climbs, one that stops goes down. The nodes of a port's own stack, such as `arm_control`, are forgotten when another port opens), and whether the pad is on (its mark in Utilities) |
 | `/joint_states` | where each joint is |
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
@@ -151,6 +153,8 @@ code in them (identifiers, keys) is English like the rest.
 | `input_router/ui_action` | everything that is requested: stop, home, zero, clear alarm, the port's `connect`/`disconnect`/`rescan` |
 | `barc_translator/translate` | the other nodes' text |
 | `routine_manager/load_routine` | a routine's steps and the ones that cannot be flown (Routines tab). Read directly: reading cannot move the arm, so it does not need the door |
+| `mode_manager/set_driver` | one driver on or off by hand (Status > Drivers, behind Advanced), after a warning. Called directly: input_router has no action for it. mode_manager refuses it unless the real arm is armed, still and with no stop; a refusal is a `set_driver J<n>: <reason>` line in the log, a success is mode_manager's own line |
+| `arm_control/zero_joint` | one encoder's new zero (Status > Joints > *Fijar cero*), after an explicit yes. Called directly and asynchronously: it answers when the firmware reports, within about 3 s, and arm_control writes the answer to `/ui/event_log` itself, so this window does not write it again (it only says so when the service is not there or does not answer) |
 
 The names are relative, like every client in the layer, so they follow the
 node's namespace.
@@ -181,9 +185,28 @@ on purpose (the user's):
 | *Armado*, green | armed and HOMEd | in IDLE only: a confirmation, then `disable` (to the rest posture, drives off) |
 | *En paro*, dark red | the stop latched with the physical button down, or a blocking alarm | cannot be pressed |
 | *Rearmar*, orange | the stop latched and releasable | the door's `estop`, which rearms: armed again if it was, and the first HOME without the soft limits |
+| *Rearmar*, orange | armed, and a driver was changed by hand (`drivers_by_hand`): nothing moves | the door's `enable`, as arming: mode_manager turns every driver on again and the first HOME goes without the soft limits. Dim while something moves |
 
 What it shows comes from `/system_state` (`drives_enabled`, `homed`,
-`estop_latched`, `estop_hw`) only: a press paints nothing.
+`estop_latched`, `estop_hw`, `drivers_by_hand`, `motion_active`) only: a
+press paints nothing. The decision is `drivesLook()` (status_panels.hpp), a
+plain function `test_status_logic` pins: a latched stop outranks a driver by
+hand, and both read *Rearmar*, but the stop's is the door's `estop` and the
+driver's is `enable`.
+
+**The firmware and the arming checklist**, right above the strip, only on USB
+and WiFi and only CONNECTED (`/arm_readiness`):
+
+| Line | When | Says |
+|---|---|---|
+| *Firmware: ...* | always, there | the firmware as arm_control words it (`PCB-Central 0.1.0 mock, USB, contract 2`), or *sin identificar todavía* before it said who it is |
+| *No se puede armar. Falla: ...*, red | not ready, with failing checks | the checks in this window's words: *bus CAN caído*, *nodo de encoders con otro protocolo*, *un encoder sin lectura*, *drivers fuera del estado ordenado*, *brazo inclinado*, *configuración de la placa no válida*, *paro enclavado*; a check this window does not know yet comes as its name (`check 128`) |
+| *No se puede armar: ...*, red | not ready, no failing check (no firmware identity, another contract version, no status) | arm_control's reason, through barc_translator |
+| *(nothing)* | ready | |
+
+The reason, translated, is on hover in both red cases. mode_manager refuses the
+arming with the same reason (`the arm cannot be armed: ...`), which reaches the
+log through the door.
 
 The big **emergency stop** button under the panels follows the same colours
 (`Window::paintEstop`): red while it stops, **orange** with *REARMAR* when a
@@ -264,6 +287,33 @@ over the render, and anything inside the label stays on top with it, where a
 widget of the view would be drawn under the render. Its timer runs only while
 it is shown.
 
+## The real arm's encoders and drivers
+
+Both only on USB and WiFi; in the simulator they are not there.
+
+**Encoders**, in the Joints box, two more columns per joint:
+
+| Column | Shows |
+|---|---|
+| *enc* | that encoder's own angle (minus its zero) in the window's unit, from `/arm_encoders`; grey dashes when its `valid` bit is clear, nothing recent arrived, or the port is not CONNECTED. The SENSOR, not the joint: on J4 and J6 it sits on the motor |
+| *Fijar cero* | asks *¿Seguro? La posición actual de J<n> pasará a ser su cero...* (No is the default, and closing it is a No) and only on Yes calls `arm_control/zero_joint` |
+
+*Fijar cero* is dim, with the reason on hover, when: not the real arm
+connected; the arm armed (the firmware refuses a zero then: disarm first); that
+encoder not reading; or another zero still waiting for its answer (one at a
+time; given up after 6 s if none comes). The decision is `zeroBlocked()`.
+
+**Drivers**, behind the same **Advanced** switch as the nodes (hidden by
+default): one box per driver J1..J6, ticked when that driver is ENERGISED as
+the firmware reports it (`ArmReadiness.drives`); disarmed, every one is off.
+
+| Box | Enabled when | Clicked |
+|---|---|---|
+| J1..J6 | the real arm connected, armed, no stop latched, nothing moving (`driversBlocked()`: what set_driver asks too) | the box stays as it was; a warning says the arm stays still and accepts no motion until it is armed again with every driver on (*Rearmar*); only on Yes, `mode_manager/set_driver` |
+
+While `drivers_by_hand` holds, the panel says so in amber and the drives strip
+reads *Rearmar*.
+
 ## A connection is a session
 
 The interface does not restart with the port, and it keeps things that depend
@@ -320,6 +370,9 @@ survives it.**
 | `joint_names` | `joint_1` .. `joint_6` | The joints a taught point stores, in its order. |
 | `joy_topic` | `/gamepad_driver/joy` | The pad in the canonical order, as `gamepad_driver` republishes it, for the pad map's live view. |
 | `pad_input_period` | 0.03 | s. How often the pad's controls reach the pad map, at most. |
+| `set_driver_service` | `mode_manager/set_driver` | One driver by hand (Status > Drivers). |
+| `zero_joint_service` | `arm_control/zero_joint` | One encoder's zero (Status > Joints > *Fijar cero*). |
+| `encoder_timeout` | `1.0` | s. An `/arm_encoders` older than this shows dashes (the firmware sends it at 5 Hz). |
 
 The last four empty mean **not offered**: an installation that has not said
 how it shuts down must not be guessed.
@@ -479,6 +532,11 @@ or run time; it paints `<key?>` and is only seen by looking.
 What is left over can be kept, but it has to be **said**: `kept()` lists the
 keys kept on purpose, with the reason. If one stops being used and is not
 there, the test fails and a decision is needed.
+
+`test_status_logic` pins what the Status tab lets be pressed, from what is
+published: the drives strip (`drivesLook`), the driver boxes
+(`driversBlocked`), *Fijar cero* (`zeroBlocked`) and the names of the arming
+checklist (`checkKey`). They are plain functions, so no display is needed.
 
 ## The 3D view
 

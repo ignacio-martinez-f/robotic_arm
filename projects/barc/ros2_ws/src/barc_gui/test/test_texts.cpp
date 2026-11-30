@@ -50,7 +50,14 @@ TEST(Texts, key_count_is_exact)
   // no jog stick, so its keys are not in the table.
   // 2026-11-27: + the DISABLED mode, the drives strip's four words, its tooltip
   // and its confirmation (8).
-  EXPECT_EQ(barc_gui::table().size(), 576u);
+  // 2026-11-29, arm_interfaces contract 2 (33): the strip's tooltip after a
+  // driver changed by hand; the firmware line, why the arm cannot be armed
+  // and one name per check of the arming checklist (7); the encoder column
+  // and its "Set zero" (value, help, button, its help, three reasons it is
+  // dim, the question); the Drivers panel behind Advanced (title, note, box
+  // help, three reasons it is dim, the by-hand line, the two questions); the
+  // "real arm only" reason both share; and a service that is not answering.
+  EXPECT_EQ(barc_gui::table().size(), 609u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

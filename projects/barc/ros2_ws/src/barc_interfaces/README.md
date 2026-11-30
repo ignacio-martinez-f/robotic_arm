@@ -17,7 +17,8 @@ destination and an increment are not the same kind of request.
 | **Routines** | `ExecuteRoutine` action + `SetPlayback` | play back a stored routine, with transport controls |
 | **Commands** | services | mode, reference frame, work space, teaching, routines, tools |
 | **State** | `SystemState`, `ExecutionState`, `PlaybackState`, `ToolState`, `EventLog` | what is allowed, what is happening |
-| **Health** | `Heartbeat`, `ArmFault`, `Alarm`, `ActiveAlarms` | who is alive, and what the arm says is wrong |
+| **Health** | `Heartbeat`, `Alarm`, `ActiveAlarms`; the arm's `ArmFault` is `arm_interfaces`' | who is alive, and what the arm says is wrong |
+| **The real arm** | `ArmReadiness`, `SetDrives`, `SetDriver`, `ZeroJoint` | whether it may be armed, its drivers, one encoder's zero |
 | **Input** | `ControllerBindings` | what each control on a peripheral does right now |
 | **External tools** | `ToolAction` action + `ExternalToolState` | BARC asking a tool's own node for an action, and the node saying how it is (see `config/tools/README.md`, "External tools") |
 
@@ -49,7 +50,28 @@ told.
 the measurement behind it. The thresholds are firmware policy: the firmware
 holds the sensor and has to act whether or not ROS is listening, so a tilt limit
 in a ROS parameter would be a second opinion that is wrong exactly when it
-matters.
+matters. It is no longer in this package: since contract version 2 it is
+`arm_interfaces/ArmFault`, with fixed sizes (a fault number and a joint
+number, no header and no strings), because the firmware compiles
+`arm_interfaces` and nothing else; `system_watchdog` writes the words.
+
+## The real arm's side, outside the contract
+
+The firmware speaks only `arm_interfaces`. What BARC's own nodes say to each
+other about it is here, so that a new service for the GUI never means a
+reflash:
+
+| Definition | Between | What it carries |
+|---|---|---|
+| `msg/ArmReadiness` | `arm_control` → `mode_manager`, the GUI; `/arm_readiness`, latched | whether the real arm may be armed and why not: who the firmware is, its contract version against this BARC's, the arming checklist's failing checks by name, the drivers energised |
+| `srv/SetDrives` | `system_watchdog` → `arm_control` `~/set_drives` | which drivers are on, a mask (63 all, 0 none); replaces the `std_srvs/SetBool` of contract version 1 |
+| `srv/SetDriver` | the GUI → `mode_manager` `~/set_driver` | one driver on or off by hand (Status tab → Advanced) |
+| `srv/ZeroJoint` | the GUI → `arm_control` `~/zero_joint` | one encoder's zero, after "are you sure?"; answered with the firmware's result |
+
+`SystemState` carries the drivers too: `drives`, the mask ordered on (63
+armed, 0 disarmed, another after one changed by hand), and `drivers_by_hand`,
+true from a `SetDriver` until the next arming, while every motion is refused.
+`SimulateFault.joint` is a number (1..6, 0 for none), as `ArmFault` carries it.
 
 ## Why jog is a topic of increments
 
@@ -315,7 +337,8 @@ msg/   SystemState    what is allowed and what is happening
        RoutineCatalogue what routines exist. Published, latched, not asked for
        ToolState      what tool is fitted and what it can do
        Heartbeat      a node saying it is alive, and reporting its symptoms
-       ArmFault       what the arm says is wrong with ITSELF
+       ArmReadiness   whether the real arm may be armed, and why not
+                      (arm_control, /arm_readiness, latched)
        Alarm          one detected condition. Its codes are SystemState's
        ActiveAlarms   every condition standing right now, latched
        ControllerBinding   one control on the pendant, and what it does now
@@ -343,6 +366,9 @@ srv/   SetMode              request an operating mode
        SetTool              fit a tool, or remove the one fitted
        TriggerAction        run a pendant action from somewhere else
        SimulateFault        make the arm report a fault. SIM or no port only
+       SetDrives            the real arm's drivers, a mask (arm_control)
+       SetDriver            one driver by hand (mode_manager)
+       ZeroJoint            one encoder's zero (arm_control)
        Translate            translate finished operator text for an interface
        SetPort              open a port (~/set_port), or rescan it (~/rescan)
 

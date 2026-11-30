@@ -203,9 +203,9 @@ lost here. Three of them are shared code and vocabulary — `barc`, which holds
 what every node has to do identically (the heartbeat, the event log line, the
 latched QoS, where the repo and the out-of-git data folder are, the
 rotation convention), `barc_interfaces`, the message vocabulary the rest is
-written in, and `arm_interfaces`, the four messages the arm's firmware
-speaks, kept apart so that the firmware does not have to be rebuilt with
-every change of the application. Three are resources with no Python or C++
+written in, and `arm_interfaces`, the thirteen messages the arm's firmware
+speaks (contract version 2), kept apart so that the firmware does not have
+to be rebuilt with every change of the application. Three are resources with no Python or C++
 at all: `barc_description` (the model), `barc_gazebo` (`urdf/`, `worlds/`,
 `config/`, `launch/`) and `barc_moveit_config` (the planning model). The last
 two are what the SIM port's stack is made of. The seventh, `arm_control`, is
@@ -251,7 +251,12 @@ LATCHED, which throughout this system means exactly
 | `/active_alarms` | `barc_interfaces/ActiveAlarms` | `system_watchdog` | `barc_gui`, `mode_manager` | **LATCHED** | What is wrong now. Latched so an interface opened later learns what was already broken; `mode_manager` reads it only to withdraw a `NOTICE` whose cause is gone. |
 | `/estop_button` | `std_msgs/Bool` | `system_watchdog` with SIM or no port; the arm's firmware, through the agent, with USB and WiFi (the watchdog destroys its own publisher then) | `mode_manager` | **LATCHED**, and published ON CHANGE ONLY | The physical mushroom. See the trap below. |
 | `/link_ok` | `std_msgs/Bool` | `system_watchdog` | `mode_manager`, `link_manager` | 10, VOLATILE **on purpose** | The arm is reachable: `/joint_states` is arriving, on any port. Published on every check whether or not it changed, so there is nothing to retain. |
-| `/arm_fault` | `barc_interfaces/ArmFault` | `system_watchdog`, only with SIM or no port and a fault injected; the arm's firmware with USB and WiFi | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself. In the simulator nothing speaks here unless a fault is injected. |
+| `/arm_fault` | `arm_interfaces/ArmFault` | `system_watchdog`, only with SIM or no port and a fault injected; the arm's firmware with USB and WiFi | `system_watchdog`, `barc_gui` | 10 | What the machine says about itself: the fault and the joint (1..6, 0 for none), no text; the words are the watchdog's. In the simulator nothing speaks here unless a fault is injected. |
+| `/arm_readiness` | `barc_interfaces/ArmReadiness` | `arm_control`, with USB and WiFi | `mode_manager`, `barc_gui` | **LATCHED** | Whether the real arm may be armed, and why not: who the firmware is, its contract version against this BARC's, the arming checklist's failing checks, the drivers on. `mode_manager` refuses `enable` while it is not `ready`. Nobody publishes it with SIM, and nothing waits for it. |
+| `/arm_encoders` | `arm_interfaces/EncoderState` | `arm_control`, relaying `<firmware>/encoders` | `barc_gui` (Status tab) | RELIABLE, 10 | Each encoder's own angle and whether it reads, 5 Hz, and the result of the last zero. With USB and WiFi only. |
+| `/arm_tool_config`, `/arm_tool_outputs` | `arm_interfaces/ToolConfig`, `ToolOutputs` | `tool_manager` (its firmware driver) | `arm_control`, which relays them to `<firmware>/tool_config` and `tool_outputs` | the config **LATCHED** (and sent again by `arm_control` to every new session of the firmware); the outputs RELIABLE | How the tool's ten ports are used and what each does on a stop, a CAN loss and in the safe mode; each `set` of an action as one message. Raw values. |
+| `/arm_tool_status` | `arm_interfaces/ToolStatus` | `arm_control`, relaying `<firmware>/tool_status` | `tool_manager` | RELIABLE | The ports as the node has them, 10 Hz. |
+| `/arm_console_in`, `/arm_console_out` | `std_msgs/String` | `/arm_console_in`: whoever types a console command; `/arm_console_out`: `arm_control` | `arm_control`; whoever reads the answers | RELIABLE | The firmware's console inside the session (in USB mode micro-ROS owns the only USB): `arm_control` turns each line into a `ConsoleLine` on `<firmware>/console_in` and each answer back into a string. |
 | `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back), `mode_manager` (its TCP, to enter TOOL_CHANGE when the planner's differs) | **LATCHED** | What tool is fitted and whether it is busy. |
 | `/routine_catalogue` | `barc_interfaces/RoutineCatalogue` | `routine_manager` | `barc_gui` | **LATCHED** | The routine list, and the library folder it was read from. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | `barc_gui` | **LATCHED** | Where the running routine is, for observers that did not start it. |
@@ -260,7 +265,9 @@ LATCHED, which throughout this system means exactly
 | `/gamepad_driver/joy` | `sensor_msgs/Joy` | `gamepad_driver` | `barc_gui` (pad map, best effort) | 10 | The pad in the canonical order, read through its layout (`barc_gamepad_driver/layouts.py`). |
 | `<firmware>/trajectory_chunk`, `<firmware>/exec_command` | `arm_interfaces/TrajectoryChunk`, `ExecCommand` | `arm_control` | the arm's firmware | RELIABLE | The samples of a trajectory, and STOP. With USB and WiFi only; see *Taking it to the real arm*. |
 | `<firmware>/estop` | `arm_interfaces/Estop` | `arm_control` | the arm's firmware | RELIABLE | The host's emergency stop and its release, repeated twice a second while it holds. With USB and WiFi only. |
-| `<firmware>/exec_status` | `arm_interfaces/ExecStatus` | the arm's firmware | `arm_control` | RELIABLE | What the ring holds and plays, who holds the arm stopped and whether its drives are powered; 20 Hz and on change. |
+| `<firmware>/exec_status` | `arm_interfaces/ExecStatus` | the arm's firmware | `arm_control` | RELIABLE | What the ring holds and plays, who holds the arm stopped, which drivers are energised (a mask) and which checks of the arming checklist fail; 20 Hz and on change. |
+| `<firmware>/drives`, `<firmware>/zero_joint` | `arm_interfaces/Drives`, `ZeroJoint` | `arm_control` | the arm's firmware | RELIABLE | Which drivers are on, a mask, repeated twice a second while any is on; one encoder's zero. With USB and WiFi only. |
+| `<firmware>/firmware_info` | `arm_interfaces/FirmwareInfo` | the arm's firmware | `arm_control` | RELIABLE, TRANSIENT_LOCAL depth 1 | Who the firmware is and the contract version it was built with, when each session opens. |
 
 `barc_gui` never appears in a "Published by" column above, and that is not an
 omission: `grep -rn create_publisher barc_gui/` returns nothing. It subscribes,
@@ -289,12 +296,14 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/clear_zero` | `Trigger` | `mode_manager` | `input_router` | Unmark it. |
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
 | `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. Arms the arm again if it was armed (the first HOME to do, which the door sends); a disarmed one stays DISABLED. |
-| `/mode_manager/enable` | `Trigger` | `mode_manager` | `input_router` | Drives on: DISABLED -> IDLE, the first HOME still to do. Refused with no arm, the stop, a blocking alarm, a tool change. See "Enabling the arm". |
+| `/mode_manager/enable` | `Trigger` | `mode_manager` | `input_router` | Drives on: DISABLED -> IDLE, the first HOME still to do. Refused with no arm, the stop, a blocking alarm, a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"). After a driver changed by hand it turns every driver on again, HOME first. See "Enabling the arm". |
+| `/mode_manager/set_driver` | `SetDriver` | `mode_manager` | `barc_gui` (Status tab → Advanced, after a warning) | One driver on or off by hand. Only on the real arm over USB or WiFi, armed, with no stop latched and the arm still; from then on `drivers_by_hand` and every motion refused until the next `enable`. |
 | `/mode_manager/disable` | `Trigger` | `mode_manager` | `input_router` | Drives off: -> DISABLED. Refused while the arm moves; the door goes to the rest posture first. |
 | `/mode_manager/homed` | `Trigger` | `mode_manager` | `input_router` | The first HOME since enabling ended: the soft limits hold. |
-| `/arm_control/set_drives` | `std_srvs/SetBool` | `arm_control` | `system_watchdog` | The drives to the firmware (`arm_interfaces/Drives`), from `drives_enabled`. USB and WiFi only. |
+| `/arm_control/set_drives` | `SetDrives` | `arm_control` | `system_watchdog` | The drivers to the firmware (`arm_interfaces/Drives`), a mask, from `SystemState.drives`: 63 armed, 0 disarmed, another after one changed by hand. Answers at once; what the arm did comes back in `/arm_readiness`. USB and WiFi only. |
+| `/arm_control/zero_joint` | `ZeroJoint` | `arm_control` | `barc_gui` (Status tab, after "are you sure?") | Set one encoder's zero (`arm_interfaces/ZeroJoint`); answers with the firmware's result (`EncoderState.zero_result`), or after 3 s. The firmware obeys only disarmed. USB and WiFi only. |
 | `/mode_manager/clear_alarm` | `Trigger` | `mode_manager` | `input_router` | Clear a detected fault. Whatever detected it raises it again on the next check. |
-| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other eleven all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
+| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | One of the two `mode_manager` services the door does not call (the other is `set_driver`, which the GUI calls directly) — its other eleven all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
 | `/link_manager/set_port` | `SetPort` | `link_manager` | `input_router` (`connect`) | Open a port with an option (for SIM, the world). Only from `NO_PORT`. |
 | `/link_manager/disconnect` | `Trigger` | `link_manager` | `input_router` (`disconnect`) | Close the port. Refused while the arm is moving, except in `LINK_LOST` and `FAILED`. |
 | `/link_manager/rescan` | `SetPort` | `link_manager` | `input_router` (`rescan`) | Look again at what a port offers: the worlds folder, the serial devices, the network this machine is on. |
@@ -546,9 +555,16 @@ the link panel in the Status tab, or the door's `enable`. The strip says only
 with no port it is grey and cannot be pressed:
 
 1. **Enable.** `input_router` asks `mode_manager/enable`; the state turns IDLE
-   with `drives_enabled` true, and `system_watchdog`, watching it as it watches
-   `estop_sw`, forwards it to the arm (`arm_control/set_drives` ->
-   `arm_interfaces/Drives`; in the simulator it logs "[sim] would be sent").
+   with `drives_enabled` true and `drives` 63 (every driver), and
+   `system_watchdog`, watching `drives` as it watches `estop_sw`, forwards
+   the mask to the arm (`arm_control/set_drives` -> `arm_interfaces/Drives`;
+   in the simulator it logs "[sim] would be sent"). On the real arm the
+   enable is **refused until `/arm_readiness` is ready**: "the arm cannot be
+   armed: <reason>" -- a firmware that has not said who it is, one of
+   another contract version, or a failing check of the firmware's arming
+   checklist (CAN, the node, the encoders, the drivers, the tilt, the
+   configuration, a latched stop). The firmware refuses the order on its own
+   for the same reasons; the check here is so that the operator reads why.
 2. **The first HOME**, at once, sent by `input_router` as soon as the state
    says the drives are on: `home_position` in joints, **unplanned**
    (`MoveToPosition.unplanned`): `motion_controller` hands the controller one
@@ -575,18 +591,35 @@ again if it was armed when the stop came, and `input_router` sends the first
 HOME at once: unplanned, without the soft limits, which hold again when it
 arrives. An arm that was disarmed stays so.
 
+**What a stop leaves on.** The firmware brakes every joint at its maximum
+deceleration and then cuts every driver **but J2 and J3**, which hold the arm
+against gravity (`ExecStatus.drives` reads J2 and J3 only). While the stop
+holds no order cuts those two, nor turns anything on. Released, they keep
+holding until a **new** `Drives` order: the rearm (`DRIVES_ALL`), or
+`DRIVES_NONE` with the arm at rest; the same `seq` repeated only confirms
+the old order. The stop's sources are the button, the host's `Estop`, and
+since contract version 2 the host silent for 3 s (`STOP_HOST_SILENT`) and the
+CAN bus silent for 3 s (`STOP_CAN_SILENT`). The rules are written in
+`arm_interfaces/msg/Drives.msg`.
+
+**One driver by hand.** The Status tab's Advanced section turns ONE driver on
+or off (`mode_manager/set_driver`), after a warning: only on the real arm
+over USB or WiFi, armed, with no stop latched and the arm still. From then
+on the arm is not armed for work: `SystemState.drivers_by_hand` is true,
+`SystemState.drives` carries that mask, and every motion is refused until
+the next enable, which turns every driver on again and wants the first HOME
+again. A disarm or a stop clears it.
+
 **The drives go off and stay off** with a power-cut alarm
 (`SEVERITY_DEENERGISE`), a new session and a lost or closed port: DISABLED,
 and the next HOME is the first again. A tool may be changed with the arm
 DISABLED.
 
-The firmware's side (`Drives`) is defined but not written yet: until it is,
-over USB and WiFi the order reaches the topic and nothing turns the drives on
-(arm_interfaces/README.md). The firmware is planned in
-[`firmware/PLAN.md`](firmware/PLAN.md), outside the road to 1.0: the drivers
-start disabled, a stop leaves them off until the rearm, the emergency stop
-brakes every joint at its maximum deceleration before cutting all but J2 and
-J3, and 3 s of silence from the host or the CAN bus is an emergency stop.
+The firmware's side of `Drives` is written in the central's firmware
+(`firmware/central/main/drives.c`, host-tested): its `mock` variant, the
+test firmware, applies every rule above to masks it only reports; the `hw`
+variant, which switches the drivers, comes in its Stage 5. The firmware is
+planned in [`firmware/PLAN.md`](firmware/PLAN.md), outside the road to 1.0.
 
 ## Bring-up, and why in that order
 
@@ -683,7 +716,7 @@ and on the arm J2 and J3 hold it against gravity.
 |---|---|---|---|---|
 | `/move_action`, `/sequence_move_group`, `/compute_ik`, `/compute_fk` | `motion_controller` | `move_group` of the SIM stack, simulated clock | `move_group` of the real stack, wall clock | none; `mode_manager` authorises nothing, so nobody asks |
 | `/arm_controller/follow_joint_trajectory` | `motion_controller`: goals, routines, jog, the hold | the JTC inside `gz_ros2_control` | `arm_control` | none |
-| `<firmware>/trajectory_chunk`, `exec_command`, `estop`, `exec_status` | `arm_control` | does not exist | the firmware, through the agent | none |
+| `<firmware>/trajectory_chunk`, `exec_command`, `estop`, `exec_status`, `drives` and the rest of `arm_interfaces` | `arm_control` | does not exist | the firmware, through the agent | none |
 | `/arm_control/estop` | `system_watchdog` | does not exist: the watchdog logs the stop as "[sim] would be sent" | `arm_control` | none |
 | `/joint_states` | `motion_controller`, `input_router`, `routine_manager`, `system_watchdog`, `barc_gui`; `link_manager` and `arm_control` with USB or WiFi | `joint_state_broadcaster` | the firmware, through the agent | none, so `/link_ok` is false |
 | `/robot_description` (latched) | `input_router`, `motion_controller`, the GUI's RViz | `robot_state_publisher`, Gazebo's URDF | `robot_state_publisher`, the plain URDF | none; the nodes start without it and read it when it arrives |
@@ -704,12 +737,24 @@ firmware has to honour on this side:
 | Topic | Type | Way | What the firmware does |
 |---|---|---|---|
 | `~/trajectory_chunk` | `arm_interfaces/TrajectoryChunk`: id, first index, period, `last`, count, 32 samples × 6 joints of position and velocity | host → arm, RELIABLE | appends it to the ring when it is the next one expected, drops it without a word otherwise; a new id starts only while it is idle or holding, and only at sample 0 |
-| `~/exec_status` | `arm_interfaces/ExecStatus`: id, executed and loaded index, free slots, capacity, state, error, period, `stop`, `energised` | arm → host, RELIABLE, 20 Hz and on every change | says what it holds and plays, who holds the arm stopped (`STOP_BUTTON`, `STOP_HOST`, `STOP_BOTH`) and whether its drives are powered; the host sends a chunk only when a whole one fits, and a status quiet for 1 s ends the goal |
+| `~/exec_status` | `arm_interfaces/ExecStatus`: id, executed and loaded index, free slots, capacity, state, error, period, `stop`, `drives`, `checks_failed` | arm → host, RELIABLE, 20 Hz and on every change | says what it holds and plays, who holds the arm stopped (bits: `STOP_BUTTON`, `STOP_HOST`, `STOP_HOST_SILENT`, `STOP_CAN_SILENT`), which drivers are energised (a mask) and which checks of the arming checklist fail (`CHECK_*` bits, 0 = it may be armed); the host sends a chunk only when a whole one fits, and a status quiet for 1 s ends the goal |
 | `~/exec_command` | `arm_interfaces/ExecCommand`: `STOP` or `CLEAR`, for the id it holds | host → arm, RELIABLE | STOP brakes the trajectory along its path (below); CLEAR on a still arm goes back to `IDLE` |
 | `~/estop` | `arm_interfaces/Estop`: `engage`, `seq` | host → arm, RELIABLE, again every 0.5 s while it holds | the emergency stop: on the next tick, before the next sample, it brakes every joint at its maximum deceleration (not along the path), empties the ring, cuts the drives but J2 and J3 and drops every chunk until it is released; an order whose `seq` is lower than the last one obeyed is ignored |
+| `~/drives` | `arm_interfaces/Drives`: `mask`, `seq` | host → arm, RELIABLE, again every 0.5 s while any driver is on | which drivers are on (`DRIVES_ALL` 63 to arm, `DRIVES_NONE` 0 to disarm, another mask for one driver by hand). Obeyed only at rest, and on only with the checklist passing and no stop; while a stop holds no order cuts J2 and J3 nor turns anything on; the same `seq` again only confirms. Its rules are in `Drives.msg` |
+| `~/firmware_info` | `arm_interfaces/FirmwareInfo` | arm → host, RELIABLE, latched, when each session opens | who it is (board, `hw` or `mock`, version, transport) and the `contract_version` it was built with; BARC refuses to arm another version |
+| `~/encoders`, `~/zero_joint` | `arm_interfaces/EncoderState`, `ZeroJoint` | arm → host 5 Hz; host → arm | each encoder's angle and whether it reads; one encoder's zero, obeyed only disarmed, its result in `EncoderState` |
+| `~/tool_config`, `~/tool_outputs`, `~/tool_status` | `arm_interfaces/ToolConfig`, `ToolOutputs`, `ToolStatus` | host → arm; host → arm; arm → host 10 Hz | the tool's ten ports in raw values: their modes and limits, what each does on a stop, a CAN loss and in the safe mode; outputs set together; what the ports have |
+| `~/console_in`, `~/console_out` | `arm_interfaces/ConsoleLine` | both ways | the firmware's console, one line per message |
 | `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6` | arm → host | where the joints are: on the real arm the encoders, stamped on the host's time |
 | `/estop_button` | `std_msgs/Bool` | arm → host, latched, on change | the physical stop, resolved in the firmware |
-| `/arm_fault` | `barc_interfaces/ArmFault` | arm → host | what the machine says about itself |
+| `/arm_fault` | `arm_interfaces/ArmFault` | arm → host | what the machine says about itself: a fault and a joint number, no text |
+
+This is **contract version 2** (`FirmwareInfo.CONTRACT_VERSION`): the
+firmware says which version it was built with when its session opens, and
+`arm_control` publishes on `/arm_readiness` whether it matches, because the
+micro-ROS agent matches topics by type name only and a firmware of another
+version would connect and read the layout wrong. What each version changed
+is in [`arm_interfaces`' README](ros2_ws/src/arm_interfaces/README.md).
 
 `~` is the firmware's node, which `arm_control` knows by its `firmware_node`
 parameter. Playback starts with 50 samples loaded (0.5 s), or at the `last`
@@ -731,7 +776,7 @@ from opposite ends:
 | | Decided by | Travels | In the firmware | Reported | Released by |
 |---|---|---|---|---|---|
 | The physical button | the operator, at the arm | nowhere: the button is wired to the firmware, which acts on it without ROS | at once: every joint braked at its maximum deceleration, the ring emptied, the drives cut but J2 and J3, every chunk dropped; `stop` `STOP_BUTTON` | up: `/estop_button` (latched) to `mode_manager`, which latches the stop; `ExecStatus` to `arm_control`, which ends the goal | the button released, then the rearm in `mode_manager`, refused while the button is down |
-| The host's stop: the door's `estop`, or a `DEENERGISE` alarm | `mode_manager` (`estop_sw`); `system_watchdog` for the alarm | down: `system_watchdog` sees `estop_sw` on `/system_state` and calls `arm_control`'s `~/estop`; `arm_control` publishes `Estop` on `<firmware>/estop` and repeats it every 0.5 s while it holds | the same, within one period (10 ms) however many chunks are queued; `stop` `STOP_HOST`, `STOP_BOTH` with the button | `ExecStatus.stop` and `energised` to `arm_control`, which ends the goal, refuses new ones and reports degraded until the release; "STOP sent to the arm over USB" from the watchdog | the rearm in `mode_manager` (clearing the alarm, for the alarm): the watchdog calls `~/estop` with `false`, and `arm_control` sends one `Estop` with `engage` false. It clears `STOP_HOST` only |
+| The host's stop: the door's `estop`, or a `DEENERGISE` alarm | `mode_manager` (`estop_sw`); `system_watchdog` for the alarm | down: `system_watchdog` sees `estop_sw` on `/system_state` and calls `arm_control`'s `~/estop`; `arm_control` publishes `Estop` on `<firmware>/estop` and repeats it every 0.5 s while it holds | the same, within one period (10 ms) however many chunks are queued; `stop` `STOP_HOST`, `STOP_BOTH` with the button | `ExecStatus.stop` and `drives` to `arm_control`, which ends the goal, refuses new ones and reports degraded until the release; "STOP sent to the arm over USB" from the watchdog | the rearm in `mode_manager` (clearing the alarm, for the alarm): the watchdog calls `~/estop` with `false`, and `arm_control` sends one `Estop` with `engage` false. It clears `STOP_HOST` only |
 | A trajectory's STOP: stop, pause, a goal over a running one, the hold | `motion_controller`; `arm_control` for a goal that preempts another | down: `ExecCommand` STOP on `<firmware>/exec_command` | the ramp along the path, each joint at 90 % of its acceleration limit (tenths of a second to about 2.3 s); the drives stay powered | `ExecStatus`: `HOLDING` with `ERROR_STOPPED` | nothing: the next trajectory plays |
 
 `motion_controller` still holds the arm on the estop edge, whichever stop
@@ -743,7 +788,9 @@ to, and the watchdog logs the order as "[sim] would be sent".
 
 **What is left for the real arm is the firmware with motors.** Everything on
 this side is in place and measured end to end against a test firmware on the
-controller board that plays each trajectory as its joint states: goals, jog,
+controller board that plays each trajectory as its joint states
+(`barc_link_mock`, with contract version 1; version 2's additions are not
+measured on the board yet): goals, jog,
 routines, a pause in the middle of a move and its resume, stop, a ring run dry,
 the status going quiet, the emergency stop from the door with its rearm,
 and the button on top of it. A firmware that drives the motors from its
@@ -752,11 +799,13 @@ nothing above it changes, `moveit_controllers.yaml` included. On either
 emergency stop, the button or `Estop`, it has to brake every joint at its
 maximum deceleration and then cut the drivers itself, the ones its own
 policy names (all but J2 and J3), take no trajectory until every source that
-stopped it is released, and leave them off until `Drives` turns them on: the
-test firmware only reports `energised`, a firmware with motors switches the
+stopped it is released, and leave the drivers as the stop left them until a
+new `Drives` order: the test firmware (the central's `mock` variant) applies
+these rules to masks it only reports, a firmware with motors switches the
 drivers and reports what they are ([`firmware/PLAN.md`](firmware/PLAN.md)). It builds `arm_interfaces`
-into its micro-ROS library ([`dependencies.md`](dependencies.md), section 7),
-and its node name goes in `arm_control`'s `firmware_node`.
+into its micro-ROS library, copied in on every build
+([`dependencies.md`](dependencies.md), section 7), and its node name goes in
+`arm_control`'s `firmware_node`.
 
 | Replaced on USB and WiFi | Kept |
 |---|---|
@@ -783,5 +832,8 @@ fall: `Estop` says stop, never which joints.
 
 A test firmware for the controller board, with no motors, that honours the
 contract and reports the samples it plays as its joint states, for trying
-both ports without the arm, is described in `link_manager`'s README (*Trying
-USB and WiFi without the arm*).
+both ports without the arm, is the `mock` variant of the central's firmware:
+one build for USB and WiFi, the port chosen at boot, speaking contract
+version 2 ([`firmware/central/README.md`](firmware/central/README.md)).
+How BARC is tried with it is in `link_manager`'s README (*Trying USB and
+WiFi without the arm*).

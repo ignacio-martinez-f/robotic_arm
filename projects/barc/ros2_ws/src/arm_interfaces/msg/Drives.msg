@@ -1,37 +1,44 @@
-# The host's order to turn the arm's drives on or off: the power-on protocol.
+# The host's order for the arm's drives: which of the six drivers are on.
 # Host -> firmware, topic ~/drives of the firmware's node, RELIABLE.
 #
-# NOT YET IN THE FIRMWARE (2026-11-27): defined here, with arm_control's side
-# (its ~/set_drives service), for the firmware to implement. Until it does,
-# arm_control answers that the arm does not take the order, and the arm cannot
-# be enabled from BARC over USB or WiFi. Adding it means rebuilding the
-# firmware's micro-ROS library with this package (test_contract.py). The
-# firmware's plan (projects/barc/firmware/PLAN.md, Stage 3) makes it per
-# driver, for the Status tab's Advanced section.
+# Contract version 2 (FirmwareInfo.CONTRACT_VERSION): a mask, one bit per
+# driver, where version 1 had one bool for all. Two uses:
 #
-# The firmware boots with its drives OFF: an arm that comes up powered would
-# hold, or jump to, whatever its first sample says. They go on only when the
-# host asks (on: true), and off when it asks (on: false), when the host's
-# Estop engages, when the button is pressed, and when the host goes silent
-# for 3 s or the CAN bus to the encoders' node does (the emergency stop:
-# braked first, then every drive but J2 and J3 cut).
-# After a stop is released they stay OFF until asked again: the arm may have
-# moved under its own weight, and the host sends it HOME after enabling.
+#   ARMING, the power-on protocol: DRIVES_ALL to arm (and to rearm after a
+#   stop), DRIVES_NONE to disarm. The host sends HOME after arming.
+#   ONE DRIVER BY HAND, from BARC's Status tab -> Advanced: the mask of an
+#   armed arm with one bit changed, after a warning, with the arm still.
+#   The arm is then not armed for work: the host refuses every motion until
+#   the next rearm (DRIVES_ALL).
 #
-# Not an ExecCommand and not the Estop: a STOP is about a trajectory and the
-# Estop about an emergency, while this is the arm's ordinary on and off. Off
-# from here is not urgent and goes with the ramp: the host only sends it with
-# the arm at rest in its rest posture.
+# The firmware boots with every driver OFF (the 74HC595 loaded "all
+# disabled" before anything else). It obeys a mask only:
+#   - with the arm at rest (no trajectory playing or stopping), and
+#   - to turn drivers ON, with the arming checklist passing
+#     (ExecStatus.checks_failed == 0) and no stop latched.
+# Turning drivers OFF at rest is obeyed, with one exception: while a stop
+# holds, J2 and J3 are never cut (they hold the arm wherever it stopped,
+# and the host disarms on every stop). An order it does not obey is not an
+# error of the topic: ExecStatus.drives keeps saying what the drivers are,
+# and checks_failed says why. The same seq again only confirms the order:
+# it never turns on what a stop cut since (that takes a new seq).
 #
-# WHICH DRIVES is the firmware's policy, as for the Estop; never in this
-# message.
+# They also go off without an order: the host's Estop, the button, the
+# host silent for 3 s, the CAN bus silent for 3 s (the emergency stop:
+# every joint braked at its maximum deceleration, then every driver cut but
+# J2 and J3, which hold the arm). After a stop is released they stay as the
+# stop left them -- J2 and J3 holding -- until the host sends a new order:
+# DRIVES_ALL (the rearm) or, at rest, DRIVES_NONE.
 #
-# REPEATED like the Estop: while on, the host sends it again twice a second, so
-# a firmware that rebooted or reconnected does not stay powered by an order it
-# no longer has, nor unpowered by one it lost. What the arm does about it is
-# reported in ExecStatus.energised.
+# REPEATED like the Estop: the host sends the current mask again twice a
+# second while any driver is on, so a firmware that rebooted or reconnected
+# does not stay powered by an order it no longer has, nor unpowered by one
+# it lost.
 
-bool on                   # true: drives on. false: drives off.
+uint8 DRIVES_NONE=0       # every driver off: disarmed
+uint8 DRIVES_ALL=63       # J1..J6 on: armed (bits 0..5)
+
+uint8 mask                # bit j (0..5) = driver of joint_(j+1) on
 
 uint32 seq                # grows with every new order, also across restarts
                           # of the host's node; an order with a lower seq

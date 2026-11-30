@@ -215,13 +215,43 @@ not come back with the new tool will not do it by waiting longer.
 | `MODE_DISABLED` (12), `drives_enabled` false | every new session, a stop (the rearm arms it again if it was armed), a `SEVERITY_DEENERGISE` alarm, a lost or closed port, `~/disable` | nothing | `~/enable` |
 | enabled, `homed` false | from `~/enable` until `~/homed` | a goal only: the first HOME, which `input_router` sends unplanned | the HOME ends: `input_router` calls `~/homed` |
 | enabled, `homed` true | after the first HOME | as before this existed | `~/disable`, or any of the causes above |
+| enabled, `drivers_by_hand` true | `~/set_driver`: one driver changed by hand | nothing | `~/enable`, which turns every driver on again, `homed` false; or `~/disable`, or any of the causes above |
 
 DISABLED is outranked by ALARM, ESTOP and TOOL_CHANGE, which say more about
 what to do, and a tool may be changed in it. TEACH cannot be entered with the
 drives off or before the first HOME. This node only keeps the state: the
-order to the arm is `system_watchdog`'s, from `drives_enabled`, the way the
-stop is. The whole protocol, and why the first HOME goes without the soft
-limits: ARCHITECTURE.md, "Enabling the arm". Tests: `test/test_drives.py`.
+order to the arm is `system_watchdog`'s, from `SystemState.drives`, the way
+the stop is. The whole protocol, and why the first HOME goes without the soft
+limits: ARCHITECTURE.md, "Enabling the arm". Tests: `test/test_drives.py`,
+`test/test_drivers_by_hand.py`.
+
+**`SystemState.drives`** is the mask of the drivers ordered on, one bit per
+joint (bit j = `joint_(j+1)`): 63 when armed, 0 when disarmed (DISABLED, a
+stop included), and the by-hand mask after `~/set_driver`. `drives_enabled`
+stays the bool "the arm is armed". What the firmware made of the order is not
+here: it is in `/arm_readiness` (`ArmReadiness.drives`).
+
+**The real arm is armed only when it is ready.** On USB and WiFi, `~/enable`
+is refused while `/arm_readiness` (`arm_control`'s, latched) is not `ready`,
+with its reason: "the arm cannot be armed: <reason>" -- a firmware that has
+not said who it is, one of another contract version, no status, or a failing
+check of the firmware's arming checklist. Before `arm_control` has said
+anything at all, the reason is "arm_control has not said whether the arm is
+ready". With the simulator nobody publishes it and nothing waits for it. The
+firmware refuses the order on its own for the same reasons; the check here
+is so that the refusal comes with words.
+
+**One driver by hand** (`~/set_driver`, from the GUI's Status tab ->
+Advanced, after a warning) turns one driver on or off. Refused, each with its
+reason, unless: the joint is 1..6; the port is USB or WiFi and connected
+("only on the real arm, over USB or WiFi"); no stop is latched; the arm is
+armed ("the arm is disarmed: every driver is off; arm it first"); nothing
+moves ("the arm is moving: stop it first"). Then `drivers_by_hand` is true,
+`drives` carries the new mask, the status reads "J5 de-energised by hand: arm
+again to work", and **every motion is refused** until the next `~/enable`,
+which turns every driver on again and wants the first HOME again ("rearmed:
+every driver on, HOME first"). A disarm, a stop, a power cut or a lost port
+clear it with the rest of the drives' state.
 
 ## Interfaces
 
@@ -246,6 +276,7 @@ for ever if this node died, and a watchdog needs to notice that.
 | `/estop_button` | `std_msgs/Bool` | **latched** | Is the **physical** button engaged. Mirrored, never written. |
 | `/link_state` | `barc_interfaces/LinkState` | **latched** | NO_PORT: nobody chose a port. Published by `link_manager` on change only, so it is latched for the same reason as `/estop_button`. A change of `session` empties the tf buffer `set_zero` reads. Arriving at `NO_PORT` from `DISCONNECTING` or `FAILED` drops the session's alarm (see *What survives closing the port*). |
 | `/active_alarms` | `barc_interfaces/ActiveAlarms` | **latched** | A standing `NOTICE` stays until the list says otherwise. Read only to withdraw a `NOTICE` whose cause the list does not carry; it never raises anything. |
+| `/arm_readiness` | `barc_interfaces/ArmReadiness` | **latched** | On USB and WiFi, `~/enable` is refused: "arm_control has not said whether the arm is ready". With the simulator it is not read. |
 
 ### The two subscriptions have opposite QoS, and both are right
 
@@ -294,7 +325,8 @@ authorised again 2.5 s after it comes back.
 | `~/set_reference_frame` | `barc_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
 | `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. Arms the arm again if it was armed when the stop came, with `homed` false: input_router sends the first HOME, without the soft limits. A disarmed arm stays DISABLED. |
-| `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change; already on is a success. |
+| `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"); already on is a success. After a driver changed by hand it turns every driver on again, `homed` false. |
+| `~/set_driver` | `barc_interfaces/SetDriver` | One driver on or off by hand (`joint` 1..6, `on`). Only on the real arm, armed, no stop, still; then `drivers_by_hand` and no motion until the next `~/enable`. |
 | `~/disable` | `std_srvs/Trigger` | Drives off: -> DISABLED. Refused while the arm moves. |
 | `~/homed` | `std_srvs/Trigger` | The first HOME since enabling is done: the soft limits hold. Refused with the drives off. |
 | `~/raise_alarm` | `barc_interfaces/RaiseAlarm` | Report a detected fault. |

@@ -8,8 +8,9 @@
 # along the path: a joint stopped dead at speed loses steps), empties the
 # ring, THEN cuts the drives, and stays stopped, dropping every chunk, until
 # the host releases it. Both empty the ring; only this one de-energises the
-# motors and has to be rearmed. Released, the drives stay OFF until the
-# host's Drives turns them on again (the rearm), and the host sends HOME.
+# motors and has to be rearmed. Released, the drives stay as the stop left
+# them (J2 and J3 holding, the rest off) until a new Drives order: the rearm,
+# after which the host sends HOME (Drives.msg has the rules).
 #
 # PRIORITY. It travels on a topic of its own so that it never queues behind
 # the trajectory. The firmware sets a flag from it, and its player reads that
@@ -27,7 +28,7 @@
 # anybody asking again.
 #
 # What the arm does about it is reported in ExecStatus.stop and
-# ExecStatus.energised. The physical button stops the arm the same way on its
+# ExecStatus.drives. The physical button stops the arm the same way on its
 # own, and a release from here never clears it: STOP_BUTTON goes only with the
 # button.
 

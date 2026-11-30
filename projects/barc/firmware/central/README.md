@@ -5,25 +5,35 @@ WiFi), the six drivers and the STOP button (Stage 5), the CAN bus to the
 node (Stages 4–5). One code base, two variants (`hw`, `mock`); how to build
 them is in [`../README.md`](../README.md).
 
-**State: Stage 2.** The `mock` variant is `barc_link_mock` brought into the
-repo, with both transports in one build. The `hw` variant is still an empty
-`app_main`: **do not flash it on a board wired to the drivers** until
+**State: Stage 3.** The `mock` variant is `barc_link_mock` brought into the
+repo, with both transports in one build, and it speaks the contract's
+version 2 (it is the contract's reference). The `hw` variant is still an
+empty `app_main`: **do not flash it on a board wired to the drivers** until
 Stage 5, which first loads the 74HC595 with "all disabled".
 
 ## The mock variant
 
 The arm with the motors taken out, for trying BARC's side without the arm
-(PLAN.md, decision 10). Same behaviour as `~/pruebas/barc_link_mock`, same
-node name and topics, so BARC drives it with no configuration:
+(PLAN.md, decision 10). The link mock's behaviour, node name and topics,
+plus what contract version 2 adds:
 
 | Topic | Type | Direction | Rate | QoS |
 |---|---|---|---|---|
 | `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6` | up | 25 Hz | reliable |
 | `/estop_button` | `std_msgs/Bool` | up | 2 Hz and on a change | reliable, transient local, depth 1 |
 | `~/exec_status` | `arm_interfaces/ExecStatus` | up | 20 Hz and on a change | reliable |
+| `~/firmware_info` | `arm_interfaces/FirmwareInfo` | up | at session start | reliable, transient local, depth 1 |
+| `/arm_fault` | `arm_interfaces/ArmFault` | up | `FAULT_NONE` at session start | reliable |
+| `~/encoders` | `arm_interfaces/EncoderState` | up | 5 Hz and on a zero | reliable |
+| `~/tool_status` | `arm_interfaces/ToolStatus` | up | 10 Hz | reliable |
+| `~/console_out` | `arm_interfaces/ConsoleLine` | up | per command | reliable |
 | `~/estop` | `arm_interfaces/Estop` | down | the host repeats it at 2 Hz while it holds | reliable, depth 10 |
 | `~/trajectory_chunk` | `arm_interfaces/TrajectoryChunk` | down | | reliable, depth 16 |
 | `~/exec_command` | `arm_interfaces/ExecCommand` | down | | reliable |
+| `~/drives` | `arm_interfaces/Drives` | down | the host repeats it at 2 Hz while any is on | reliable |
+| `~/zero_joint` | `arm_interfaces/ZeroJoint` | down | | reliable |
+| `~/tool_config`, `~/tool_outputs` | `arm_interfaces/ToolConfig`, `ToolOutputs` | down | | reliable |
+| `~/console_in` | `arm_interfaces/ConsoleLine` | down | | reliable |
 | `~/test_knob` | `std_msgs/UInt8` | down | | reliable |
 
 `~` is `/barc_link_mock`, the default of `arm_control`'s `firmware_node`
@@ -31,12 +41,27 @@ node name and topics, so BARC drives it with no configuration:
 `~/test_knob`: 1 drop the next chunk, 2 run the ring dry now, 3 press or
 release the physical stop, 4 publish no status for 3 s.
 
+What the mock does with version 2, where it has nothing behind:
+
+| | In the mock |
+|---|---|
+| Drivers (`Drives`, `ExecStatus.drives`) | the rules of `main/drives.c`, the same the hw variant will use: boot all off; obeyed only at rest; on only with the checklist passing and no stop; the same `seq` again only confirms; a stop cuts all but J2 and J3, and while it holds no order cuts those two; released, they stay until a new order (the rearm). Nothing is switched: the masks are only reported |
+| The host's silence | 3 s without `Drives` or `Estop` with a driver on: `STOP_HOST_SILENT`, released when the host is heard again |
+| CAN silence | never: the mock has no CAN |
+| Arming checklist | fails only on a latched stop (`CHECK_STOP`) |
+| Encoders | the played position as each encoder's angle, minus the zeros set since boot (no flash yet) |
+| Zero (`ZeroJoint`) | refused while armed (`ZERO_REFUSED_ARMED`), else `ZERO_DONE` |
+| Tool | the configuration kept, outputs applied and clamped where the mode is an output, `on_estop` applied on a stop; inputs read 0 |
+| Console | `help`, `version`, `show`; `get`, `set`, `save`, `defaults` answer that they arrive in Stage 6 |
+
 | File | What it is |
 |---|---|
 | `main/main.c` | starts the player and the session task (mock); empty for hw |
 | `main/player.c` | the ring and its playback: pure logic, also compiled by the host tests |
 | `main/player_port_esp.c` | the player's clock, lock and 2 ms tick on the board |
+| `main/drives.c` | the drivers' masks and their rules: pure logic, host-tested |
 | `main/uros.c` | the micro-ROS session: entities, publishing, reconnection, the clock, the client key |
+| `main/uros_v2.c` | the entities of contract version 2, hooked into the session |
 | `main/link.c` | the choice of transport at boot (below) |
 | `main/link_uart.c`, `main/link_udp.c` | the two custom transports |
 | `main/link_softap.c`, `main/reset_listener.c` | the access point, and the UDP reset |
@@ -44,11 +69,9 @@ release the physical stop, 4 publish no status for 3 s.
 | `config/arm_default.h` | compiled-in defaults: the STOP's braking (90 % of `joint_limits.yaml`) |
 | `config/network.defaults` | the arm's WiFi network, generic (below) |
 
-**Known difference from the contract, on purpose for now.** As in the link
-mock, a released emergency stop reports the drives powered again
-(`energised` true). PLAN.md, decision 2 (they stay off until `Drives`)
-arrives in Stage 3, with the contract's version 2, where the mock
-implements `Drives`.
+**micro-ROS's entity limits** (`micro_ros/colcon.meta`): 10 publishers and
+10 subscriptions per node, for the 8 and 9 the session uses with
+version 2 (the link mock had 4 and 5).
 
 ## The connection protocol
 

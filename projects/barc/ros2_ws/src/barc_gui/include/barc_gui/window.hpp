@@ -381,6 +381,7 @@ private:
   LinkPanel * link_ {nullptr};
   PositionPanel * position_ {nullptr};
   JointsPanel * joints_ {nullptr};
+  DriversPanel * drivers_ {nullptr};
   NodesPanel * nodes_ {nullptr};
   QCheckBox * advanced_ {nullptr};
   QLabel * corner_ {nullptr};

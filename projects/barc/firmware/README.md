@@ -6,12 +6,14 @@ the encoders, the tilt, the buttons, the tool's outputs), talking over CAN.
 [`PLAN.md`](PLAN.md) is the plan agreed with the owner, stage by stage; this
 page is how to build what exists.
 
-**State: Stage 2.** The central's `mock` variant is the link mock brought
-in, with USB and WiFi in one build, chosen at boot
-([`central/README.md`](central/README.md): the connection protocol and the
-arm's network). The central's `hw` variant and the node are still empty.
-The CI builds all three on every push and runs the host tests. Nothing
-drives the arm yet, and nothing here flashes a board.
+**State: Stage 3.** The central's `mock` variant is the link mock brought
+in, with USB and WiFi in one build, chosen at boot, and it speaks the
+contract's version 2 (`ros2_ws/src/arm_interfaces`), whose reference it
+is ([`central/README.md`](central/README.md): the connection protocol,
+the arm's network, what the mock does with version 2). The central's
+`hw` variant and the node are still empty. The CI builds all three on
+every push and runs the host tests. Nothing drives the arm yet, and
+nothing here flashes a board.
 
 ## Layout
 
@@ -73,7 +75,7 @@ file on the command line; each builds in its own directory with its own
 | Variant | Defaults | Build dir | What it is |
 |---|---|---|---|
 | `hw` | `sdkconfig.defaults;sdkconfig.hw` | `central/build_hw` | the arm: drivers, CAN, STOP button (Stage 5) |
-| `mock` | `sdkconfig.defaults;sdkconfig.mock` | `central/build_mock` | no drivers, no CAN: plays the ring as its joint states, like `barc_link_mock` (Stage 2) |
+| `mock` | `sdkconfig.defaults;sdkconfig.mock` | `central/build_mock` | no drivers, no CAN: plays the ring as its joint states, like `barc_link_mock`, contract 2 (Stages 2-3) |
 
 `CONFIG_BARC_VARIANT_HW` / `CONFIG_BARC_VARIANT_MOCK` (main/Kconfig.projbuild)
 is what the code tests. Both variants share one `libmicroros.a`: the

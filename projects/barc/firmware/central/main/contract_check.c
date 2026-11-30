@@ -50,3 +50,30 @@ SAME(CONTRACT_STOP_BOTH,   arm_interfaces__msg__ExecStatus__STOP_BOTH);
 
 SAME(CONTRACT_COMMAND_STOP,  arm_interfaces__msg__ExecCommand__COMMAND_STOP);
 SAME(CONTRACT_COMMAND_CLEAR, arm_interfaces__msg__ExecCommand__COMMAND_CLEAR);
+
+/* Contract version 2 */
+#include <arm_interfaces/msg/arm_fault.h>
+#include <arm_interfaces/msg/console_line.h>
+#include <arm_interfaces/msg/encoder_state.h>
+#include <arm_interfaces/msg/firmware_info.h>
+#include <arm_interfaces/msg/tool_config.h>
+#include <arm_interfaces/msg/tool_outputs.h>
+#include <arm_interfaces/msg/tool_status.h>
+#include <arm_interfaces/msg/zero_joint.h>
+
+SAME(CONTRACT_VERSION, arm_interfaces__msg__FirmwareInfo__CONTRACT_VERSION);
+SAME(CONTRACT_STOP_HOST_SILENT, arm_interfaces__msg__ExecStatus__STOP_HOST_SILENT);
+SAME(CONTRACT_STOP_CAN_SILENT,  arm_interfaces__msg__ExecStatus__STOP_CAN_SILENT);
+SAME(CONTRACT_CHECK_CAN,      arm_interfaces__msg__ExecStatus__CHECK_CAN);
+SAME(CONTRACT_CHECK_NODE,     arm_interfaces__msg__ExecStatus__CHECK_NODE);
+SAME(CONTRACT_CHECK_ENCODERS, arm_interfaces__msg__ExecStatus__CHECK_ENCODERS);
+SAME(CONTRACT_CHECK_DRIVERS,  arm_interfaces__msg__ExecStatus__CHECK_DRIVERS);
+SAME(CONTRACT_CHECK_TILT,     arm_interfaces__msg__ExecStatus__CHECK_TILT);
+SAME(CONTRACT_CHECK_CONFIG,   arm_interfaces__msg__ExecStatus__CHECK_CONFIG);
+SAME(CONTRACT_CHECK_STOP,     arm_interfaces__msg__ExecStatus__CHECK_STOP);
+SAME(CONTRACT_DRIVES_NONE, arm_interfaces__msg__Drives__DRIVES_NONE);
+SAME(CONTRACT_DRIVES_ALL,  arm_interfaces__msg__Drives__DRIVES_ALL);
+SAME(CONTRACT_TOOL_PORTS,  arm_interfaces__msg__ToolConfig__PORTS);
+SAME(FIELD_LEN(arm_interfaces__msg__ToolOutputs, value), arm_interfaces__msg__ToolConfig__PORTS);
+SAME(FIELD_LEN(arm_interfaces__msg__ConsoleLine, text), arm_interfaces__msg__ConsoleLine__MAX_LENGTH);
+SAME(FIELD_LEN(arm_interfaces__msg__EncoderState, angle), CONTRACT_JOINT_COUNT);

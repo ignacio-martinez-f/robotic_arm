@@ -198,6 +198,49 @@ ENTRIES = [
     _e("the drives are off", "los drivers estan apagados"),
     _e("the arm is disabled: enable it first", "el brazo esta desarmado: armalo primero"),
     _e("the first HOME is not done yet", "el primer HOME aun no esta hecho"),
+
+    # the real arm's readiness (arm_control's /arm_readiness) refusing the
+    # arming; the reason itself is arm_control's, in its own section. The
+    # checklist is spelled out at this level too: nested under "{} refused: {}"
+    # (input_router) it would sit one level deeper than the translator goes.
+    # la disposicion del brazo real (/arm_readiness de arm_control) negando el
+    # armado; el motivo es de arm_control, en su propia seccion. La lista de
+    # armado se escribe tambien a este nivel: anidada bajo "{} refused: {}"
+    # (input_router) quedaria un nivel mas hondo de lo que llega el traductor.
+    _e("the arm cannot be armed: {}", "el brazo no se puede armar: {}"),
+    _e("the arm cannot be armed: arming checklist: {}",
+       "el brazo no se puede armar: lista de armado: {}"),
+    _e("the arm cannot be armed: arming checklist: {}; {}",
+       "el brazo no se puede armar: lista de armado: {}; {}"),
+    _e("arm_control has not said whether the arm is ready",
+       "arm_control no ha dicho si el brazo esta listo"),
+    _e("not ready", "no listo"),
+
+    # one driver changed by hand (~/set_driver, the GUI's Status > Advanced)
+    # and the rearm that turns them all on again
+    # un driver cambiado a mano (~/set_driver, Estado > Avanzado de la GUI) y
+    # el rearme que los vuelve a encender todos
+    _e("no joint {}: 1 to {}", "no hay junta {}: de 1 a {}"),
+    _e("only on the real arm, over USB or WiFi", "solo con el brazo real, por USB o WiFi"),
+    _e("the arm is disarmed: every driver is off; arm it first",
+       "el brazo esta desarmado: todos los drivers estan apagados; armalo primero"),
+    _e("J{} energised", "J{} energizado"),
+    _e("J{} de-energised", "J{} desenergizado"),
+    _e("J{} energised by hand: arm again to work",
+       "J{} energizado a mano: arma de nuevo para trabajar"),
+    _e("J{} de-energised by hand: arm again to work",
+       "J{} desenergizado a mano: arma de nuevo para trabajar"),
+    _e("driver J{} energised by hand; motion is refused until the arm is armed again",
+       "driver J{} energizado a mano; se rechaza todo movimiento hasta armar de nuevo "
+       "el brazo"),
+    _e("driver J{} de-energised by hand; motion is refused until the arm is armed again",
+       "driver J{} desenergizado a mano; se rechaza todo movimiento hasta armar de "
+       "nuevo el brazo"),
+    _e("rearmed: every driver on, HOME first",
+       "rearmado: todos los drivers encendidos, primero HOME"),
+    _e("every driver on again; the first HOME goes without the soft limits",
+       "todos los drivers encendidos de nuevo; el primer HOME va sin los limites de "
+       "software"),
     _e("HOME first: the soft limits hold only after it",
        "primero HOME: los limites de software rigen solo despues"),
     _e("enable refused: {}", "armar rechazado: {}"),
@@ -1679,6 +1722,51 @@ ENTRIES = [
     _e("the arm's stop is released", "el paro del brazo se ha liberado"),
     _e("the arm's drives are de-energised", "los drivers del brazo estan desenergizados"),
     _e("the arm's drives are energised", "los drivers del brazo estan energizados"),
+    _e("the arm's drivers {} are de-energised", "los drivers {} del brazo estan desenergizados"),
+    _e("the arm's drivers energised: {} only", "drivers del brazo energizados: solo {}"),
+
+    # contract version 2: who the firmware is, and whether the arm may be
+    # armed (readiness.py: judge() and CHECK_TEXT)
+    # version 2 del contrato: quien es el firmware, y si el brazo se puede
+    # armar (readiness.py: judge() y CHECK_TEXT)
+    _e("the arm's firmware is {}", "el firmware del brazo es {}"),
+    _e("the arm's firmware is {}; this BARC speaks contract {}: it will not be armed",
+       "el firmware del brazo es {}; este BARC habla el contrato {}: no se armara"),
+    _e("the arm's firmware has not said who it is (no FirmwareInfo)",
+       "el firmware del brazo no ha dicho quien es (sin FirmwareInfo)"),
+    _e("the arm's firmware speaks contract {}, this BARC speaks {}: flash a matching "
+       "firmware",
+       "el firmware del brazo habla el contrato {}, este BARC habla el {}: graba un "
+       "firmware que coincida"),
+    _e("no status from the arm", "sin estado del brazo"),
+    _e("arming checklist: {}", "lista de armado: {}"),
+    _e("arming checklist: {}; {}", "lista de armado: {}; {}"),
+    _e("the CAN bus to the encoders' node is down",
+       "el bus CAN al nodo de los encoders esta caido"),
+    _e("the encoders' node speaks another CAN protocol",
+       "el nodo de los encoders habla otro protocolo CAN"),
+    _e("an encoder is not reading", "un encoder no esta leyendo"),
+    _e("the drivers are not in the state ordered",
+       "los drivers no estan en el estado ordenado"),
+    _e("the arm is tilted past its limit", "el brazo esta inclinado mas alla de su limite"),
+    _e("the board's configuration is not valid: save it again",
+       "la configuracion de la placa no es valida: guardala de nuevo"),
+    _e("a stop is latched", "hay un paro enclavado"),
+
+    # one encoder's zero (~/zero_joint, the GUI's Status > Joints > Set zero)
+    # el cero de un encoder (~/zero_joint, Estado > Juntas > Fijar cero de la GUI)
+    _e("J{} zero: the arm did not answer in {} s", "cero de J{}: el brazo no contesto en {} s"),
+    # "J2 zero refused: ..." is spelled out: "{} refused: {}" has more fixed
+    # text than "J{} zero {}" and would win.
+    # "J2 zero refused: ..." va escrito entero: "{} refused: {}" tiene mas
+    # texto fijo que "J{} zero {}" y ganaria.
+    _e("J{} zero refused: {}", "cero de J{} rechazado: {}"),
+    _e("J{} zero {}", "cero de J{}: {}"),
+    _e("set and saved", "fijado y guardado"),
+    _e("the arm is armed, disarm it first", "el brazo esta armado, desarmalo primero"),
+    _e("that encoder is not reading", "ese encoder no esta leyendo"),
+    _e("no such joint", "no existe esa junta"),
+    _e("result {}", "resultado {}"),
 
     # ----------------------------------------------------------------------
     # barc_translator

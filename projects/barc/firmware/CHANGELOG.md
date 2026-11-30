@@ -43,11 +43,19 @@ version is tagged only when the owner asks. The version lives in
   `dependencies.lock.esp32p4`.
 - `main/contract.h`: the contract's constants as plain C for the pure
   logic, checked against the generated headers in `contract_check.c`.
+- Stage 3, contract version 2 in the mock (`uros_v2.c`): `FirmwareInfo`
+  (latched, at session start), `/arm_fault` from `arm_interfaces`, the
+  encoders and their zero, the tool's configuration, outputs and status,
+  the console (`help`, `version`, `show`), `Drives` as a mask with the
+  rules of `drives.c` (boot off, only at rest, on only with the checklist
+  passing, a stop cuts all but J2 and J3 and no order cuts those two while
+  it holds, the same seq only confirms, released they stay until the
+  rearm), the host silent 3 s as `STOP_HOST_SILENT`, the arming checklist
+  (`CHECK_STOP` in the mock). micro-ROS's limits raised to 10 publishers
+  and 10 subscriptions.
 
 #### Known
 - Not run on a board yet: nothing measured with this code.
-- As in the link mock, a released emergency stop reports the drives on
-  again; PLAN.md decision 2 (off until `Drives`) comes with Stage 3.
 - The hw variant is an empty `app_main`: not to be flashed on a board wired
   to the drivers before Stage 5.
 
@@ -68,5 +76,7 @@ version is tagged only when the owner asks. The version lives in
   the STOP along the path within 90 % of each joint's limit and lasting
   max(|v|/a), the ring run dry, which chunks are taken, overflow, the
   emergency stop and its two sources.
+- `test/test_drives.c` (Stage 3): the drivers' rules of contract 2: boot
+  and arming, one by hand, a stop holding J2 and J3, the host's silence.
 - CI: `.github/workflows/firmware.yml` builds both boards and both central
   variants and runs the host tests on every push.

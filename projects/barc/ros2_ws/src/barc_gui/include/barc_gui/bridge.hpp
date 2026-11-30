@@ -28,7 +28,7 @@
 // ONE CONNECTION IS ONE SESSION
 //   This interface is not restarted with the port, and it keeps things that
 //   depend on the port's time: the TF buffer, the last joints, the last arm
-//   fault. A new port is a new clock underneath it, and without clearing them
+//   fault (and the encoders). A new port is a new clock underneath it, and without clearing them
 //   the TCP position would stay at the previous session's pose until the new
 //   clock caught up with the old one. So when `session` in /link_state
 //   changes, the three are cleared and `sessionStarted` is emitted, which the
@@ -53,6 +53,13 @@
 //   by subscription, and a routine's steps straight from routine_manager's
 //   load_routine. Running, pausing and stopping one still go through
 //   `request()`, like every other order.
+//
+// TWO ORDERS DO NOT GO THROUGH THE DOOR EITHER
+//   One driver by hand (mode_manager's set_driver) and one encoder's zero
+//   (arm_control's zero_joint): input_router has no action for them. They
+//   are queued from the Qt thread and sent from the ROS one all the same
+//   (`setDriver`, `zeroJoint`), the window asks before either, and the
+//   services refuse them unless the arm is as they need it.
 
 #ifndef BARC_GUI__BRIDGE_HPP_
 #define BARC_GUI__BRIDGE_HPP_
@@ -78,9 +85,11 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <arm_interfaces/msg/arm_fault.hpp>
+#include <arm_interfaces/msg/encoder_state.hpp>
 #include <barc_interfaces/msg/active_alarms.hpp>
 #include <barc_interfaces/msg/arm_position.hpp>
-#include <barc_interfaces/msg/arm_fault.hpp>
+#include <barc_interfaces/msg/arm_readiness.hpp>
 #include <barc_interfaces/msg/controller_bindings.hpp>
 #include <barc_interfaces/msg/event_log.hpp>
 #include <barc_interfaces/msg/heartbeat.hpp>
@@ -92,8 +101,10 @@
 #include <barc_interfaces/msg/tool_library.hpp>
 #include <barc_interfaces/msg/tool_state.hpp>
 #include <barc_interfaces/srv/load_routine.hpp>
+#include <barc_interfaces/srv/set_driver.hpp>
 #include <barc_interfaces/srv/translate.hpp>
 #include <barc_interfaces/srv/trigger_action.hpp>
+#include <barc_interfaces/srv/zero_joint.hpp>
 
 #include "barc_gui/readings.hpp"
 #include "barc_gui/texts.hpp"
@@ -133,6 +144,27 @@ public:
    * catalogue would otherwise fire them all at once.
    */
   void loadRoutine(const QString & name);
+
+  /// Energise or de-energise ONE driver by hand: mode_manager's set_driver.
+  /**
+   * Called from the Qt thread, run on the ROS one, like `request()`. NOT
+   * through the door: input_router has no action for it; mode_manager refuses
+   * it unless the real arm is armed, still and with no stop, and the window
+   * has warned first. A refusal comes back as a `log_rejected` line; the
+   * success is mode_manager's own line in /ui/event_log.
+   */
+  void setDriver(int joint, bool on);
+
+  /// Make the current position of one encoder its zero: arm_control's
+  /// zero_joint. Called from the Qt thread, after an explicit yes.
+  /**
+   * Asynchronous: arm_control answers when the firmware reports, up to about
+   * 3 s. Its answer, whatever it is, is written by arm_control itself to
+   * /ui/event_log, so this window does not write it again; it only says so
+   * when nobody answers. `zeroAnswered` goes out in every case, so whoever
+   * asked can stop waiting.
+   */
+  void zeroJoint(int joint);
 
   /// How `original` is shown in the current language.
   /**
@@ -241,6 +273,14 @@ signals:
   void toolChanged(barc_interfaces::msg::ToolState::ConstSharedPtr tool);
   /// /tool_library: every sheet of the library, and the arm's ports. Latched.
   void toolLibraryChanged(barc_interfaces::msg::ToolLibrary::ConstSharedPtr library);
+  /// /arm_encoders: each encoder's own angle, at the readout rate. Empty
+  /// outside CONNECTED or when none is recent.
+  void encodersChanged(barc_gui::EncoderReadings encoders);
+  /// /arm_readiness: whether the real arm may be armed. Latched.
+  void readinessChanged(barc_gui::ReadinessReading readiness);
+  /// The answer to `zeroJoint(joint)`, or `answered` false when there was
+  /// none (no service, no response).
+  void zeroAnswered(int joint, bool answered, bool success, QString message);
   /// The pad pressing one of the interface's own buttons: `point_save`,
   /// `point_prev`, `point_next`, `point_go` (gamepad_driver's GUI_ACTIONS).
   void padRequest(QString what);
@@ -261,6 +301,9 @@ private:
   void flushTranslations();
   JointReadings jointReadings() const;
   NodeReadings nodeReadings() const;
+  EncoderReadings encoderReadings() const;
+  /// Sends the queued set_driver and zero_joint calls.
+  void drainDirect();
   TcpReading tcpReading() const;
   void localLine(int level, const std::string & key,
     const QString & a1 = QString(), const QString & a2 = QString());
@@ -276,7 +319,9 @@ private:
   mutable std::mutex position_mutex_;
   rclcpp::Subscription<EventMsg>::SharedPtr sub_event_;
   rclcpp::Subscription<AlarmsMsg>::SharedPtr sub_alarms_;
-  rclcpp::Subscription<barc_interfaces::msg::ArmFault>::SharedPtr sub_fault_;
+  rclcpp::Subscription<arm_interfaces::msg::ArmFault>::SharedPtr sub_fault_;
+  rclcpp::Subscription<arm_interfaces::msg::EncoderState>::SharedPtr sub_encoders_;
+  rclcpp::Subscription<barc_interfaces::msg::ArmReadiness>::SharedPtr sub_readiness_;
   rclcpp::Subscription<barc_interfaces::msg::Heartbeat>::SharedPtr sub_heartbeat_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joints_;
   rclcpp::Subscription<barc_interfaces::msg::LinkState>::SharedPtr sub_link_;
@@ -324,7 +369,12 @@ private:
   std::string tcp_frame_;
 
   sensor_msgs::msg::JointState::ConstSharedPtr joints_;
-  barc_interfaces::msg::ArmFault::ConstSharedPtr arm_fault_;
+  arm_interfaces::msg::ArmFault::ConstSharedPtr arm_fault_;
+  // Only touched on the ROS thread, like joints_: the subscription and the
+  // readings timer run on the same executor.
+  arm_interfaces::msg::EncoderState::ConstSharedPtr encoders_;
+  double encoders_time_ {-1.0};
+  double encoder_timeout_ {1.0};
   struct NodeHeartbeat {double seen; uint8_t state; QString detail;};
   std::map<QString, NodeHeartbeat> heartbeats_;
   double heartbeat_timeout_ {5.0};
@@ -349,6 +399,16 @@ private:
 
   std::mutex queue_mutex_;
   std::deque<std::pair<QString, QString>> queue_;
+  /// The calls that do not go through the door, queued like the rest.
+  struct DirectCall
+  {
+    enum Kind {SET_DRIVER, ZERO_JOINT} kind;
+    int joint;
+    bool on;
+  };
+  std::deque<DirectCall> direct_;
+  rclcpp::Client<barc_interfaces::srv::SetDriver>::SharedPtr cli_set_driver_;
+  rclcpp::Client<barc_interfaces::srv::ZeroJoint>::SharedPtr cli_zero_;
 
   rclcpp::Subscription<CatalogueMsg>::SharedPtr sub_catalogue_;
   rclcpp::Subscription<PlaybackMsg>::SharedPtr sub_playback_;

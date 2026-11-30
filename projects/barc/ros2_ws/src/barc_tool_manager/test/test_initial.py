@@ -27,6 +27,7 @@ def manager(spec=SPEC):
     tm._mode = None
     tm._port_heard = True
     tm._sim = True
+    tm._indices = None                        # no ports: the firmware driver sends nothing
     tm._ext = None
     tm.ran = []
     tm.logged = []

@@ -53,7 +53,7 @@ typedef struct {
     uint8_t  state;
     uint8_t  error;
     uint8_t  stop;          /* who holds the emergency stop: STOP_* bits */
-    bool     energised;     /* the drives: cut while any stop holds */
+
 } player_status_t;
 
 /* What happened to an offered chunk, for the console. */
@@ -85,11 +85,14 @@ void player_drain(void);
  * within a tick however many chunks are waiting. The first source to engage
  * holds the arm where it is, without the ramp, empties the ring and cuts the
  * drives, and chunks are dropped while either holds. Each source releases
- * only itself; with both gone the state is back to IDLE (and, in this
- * Stage 2 mock, the drives report powered again: see central/README.md). */
+ * only itself; with every source gone the state is back to IDLE. The
+ * drives are not the player's: drives.c (contract 2). */
 void player_set_estop(bool pressed);        /* the physical button */
 bool player_estop_pressed(void);
 void player_set_host_stop(bool engaged);    /* the host's Estop */
+/* Any source by its STOP_* bit (STOP_HOST_SILENT, STOP_CAN_SILENT): the
+ * same latch, released only by the same source. */
+void player_set_stop_source(uint8_t bit, bool on);
 
 /* STOP_* bits of the sources holding the stop now. */
 uint8_t player_stop(void);

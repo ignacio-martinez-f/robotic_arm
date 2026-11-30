@@ -30,3 +30,7 @@ add_test(NAME can_protocol_cxx COMMAND test_can_protocol_cxx)
 add_executable(test_player test_player.c player_port_host.c "${FW_DIR}/central/main/player.c")
 target_link_libraries(test_player m)
 add_test(NAME player COMMAND test_player)
+
+# The drivers' masks and their rules (central/main/drives.c), contract 2.
+add_executable(test_drives test_drives.c "${FW_DIR}/central/main/drives.c")
+add_test(NAME drives COMMAND test_drives)

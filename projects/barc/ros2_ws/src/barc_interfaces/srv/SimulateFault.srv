@@ -6,8 +6,9 @@
 # WiFi is open the faults are the arm's own, published on /arm_fault by its
 # firmware, and this service answers success false with the reason.
 
-uint8 fault          # ArmFault.FAULT_*. FAULT_NONE clears.
-string joint         # which joint, when the fault is about one
+uint8 fault          # arm_interfaces/ArmFault.FAULT_*. FAULT_NONE clears.
+uint8 joint          # which joint, 1..6, when the fault is about one; 0 otherwise
+                     # (a number, as arm_interfaces/ArmFault carries it)
 ---
 bool success
 string message       # for the operator, in English

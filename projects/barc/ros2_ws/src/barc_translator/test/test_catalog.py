@@ -121,3 +121,35 @@ def test_pad_detection():
                         "tabla glap", True)
     assert tr("the pad went quiet: jog stopped and pad disarmed", "es") == (
         "el mando dejo de responder: jog detenido y mando desarmado", True)
+
+
+def test_arm_readiness():
+    tr = Translator()
+    # mode_manager refusing the arming with arm_control's reason, and the same
+    # refusal framed by input_router ("enable" is a word of the catalog too):
+    # the checklist still comes out whole.
+    # mode_manager negando el armado con el motivo de arm_control, y el mismo
+    # rechazo enmarcado por input_router ("enable" tambien es una palabra del
+    # catalogo): la lista sale entera igualmente.
+    assert tr("the arm cannot be armed: arming checklist: an encoder is not reading",
+              "es") == ("el brazo no se puede armar: lista de armado: un encoder no "
+                        "esta leyendo", True)
+    assert tr("enable refused: the arm cannot be armed: arming checklist: a stop is "
+              "latched; the arm is tilted past its limit", "es") == (
+        "armar rechazado: el brazo no se puede armar: lista de armado: hay un paro "
+        "enclavado; el brazo esta inclinado mas alla de su limite", True)
+    assert tr("the arm cannot be armed: the arm's firmware speaks contract 1, this BARC "
+              "speaks 2: flash a matching firmware", "es") == (
+        "el brazo no se puede armar: el firmware del brazo habla el contrato 1, este "
+        "BARC habla el 2: graba un firmware que coincida", True)
+    # One driver by hand, and one encoder's zero.
+    # Un driver a mano, y el cero de un encoder.
+    assert tr("J3 de-energised", "es") == ("J3 desenergizado", True)
+    assert tr("J3 energised", "es") == ("J3 energizado", True)
+    assert tr("J2 zero set and saved", "es") == ("cero de J2: fijado y guardado", True)
+    assert tr("J2 zero refused: the arm is armed, disarm it first", "es") == (
+        "cero de J2 rechazado: el brazo esta armado, desarmalo primero", True)
+    assert tr("J5 zero refused: the CAN bus to the encoders' node is down", "es") == (
+        "cero de J5 rechazado: el bus CAN al nodo de los encoders esta caido", True)
+    assert tr("J2 zero: the arm did not answer in 3 s", "es") == (
+        "cero de J2: el brazo no contesto en 3 s", True)

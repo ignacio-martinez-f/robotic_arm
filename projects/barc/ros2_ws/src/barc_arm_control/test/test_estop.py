@@ -17,7 +17,7 @@ import pytest
 import rclpy
 from rclpy.action import GoalResponse
 
-from arm_interfaces.msg import ExecStatus
+from arm_interfaces.msg import Drives, ExecStatus
 from barc_interfaces.msg import EventLog
 from barc_interfaces.msg import Heartbeat as HeartbeatMsg
 from builtin_interfaces.msg import Duration
@@ -99,7 +99,7 @@ def _status(node, stop=ExecStatus.STOP_NONE, energised=True,
     st.state = state
     st.error = error
     st.stop = stop
-    st.energised = energised
+    st.drives = Drives.DRIVES_ALL if energised else Drives.DRIVES_NONE
     node._on_status(st)
 
 

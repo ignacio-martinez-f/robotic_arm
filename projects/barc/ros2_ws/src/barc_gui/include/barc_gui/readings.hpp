@@ -91,6 +91,47 @@ struct TcpReading
 using JointReadings = QVector<JointReading>;
 using NodeReadings = QVector<NodeReading>;
 
+/// One encoder of the real arm, from /arm_encoders (arm_interfaces/EncoderState).
+/**
+ * The SENSOR, not the joint: its own angle minus its zero, which on J4 and J6
+ * sits on the motor and not on the joint's output. /joint_states stays the
+ * arm's position; this is what "Set zero" changes.
+ */
+struct EncoderReading
+{
+  QString name;            ///< the joint it belongs to: joint_names[index]
+  double degrees {0.0};
+  /// EncoderState.valid's bit for it: a clear bit means the angle is nothing.
+  bool valid {false};
+};
+
+/// Every encoder, in joint order. Empty: nothing recent (no real arm, the
+/// port not CONNECTED, or no /arm_encoders for `encoder_timeout`).
+using EncoderReadings = QVector<EncoderReading>;
+
+/// Whether the real arm may be armed: /arm_readiness (barc_interfaces/ArmReadiness).
+/**
+ * Published by arm_control only on USB and WiFi; the screen shows it only
+ * there. `reason` and `firmware` come in English, as arm_control writes them.
+ */
+struct ReadinessReading
+{
+  /// False until the first message: nothing known yet.
+  bool received {false};
+  bool firmware_known {false};
+  bool contract_ok {false};
+  QString firmware;
+  int contract_version {0};
+  int contract_expected {0};
+  /// The failing checks by name: can, node, encoders, drivers, tilt, config,
+  /// stop (or "check N" for a bit nobody named yet).
+  QVector<QString> checks;
+  /// The drivers energised as the firmware reports them, bit j = joint_(j+1).
+  uint8_t drives {0};
+  bool ready {false};
+  QString reason;
+};
+
 /// One entry of the second row of the link panel: a world, a serial port, the
 /// WiFi network this computer is on. It is a LinkOption already turned into
 /// Qt: what link_manager found on this computer. It is chosen, not typed, and
@@ -206,5 +247,7 @@ Q_DECLARE_METATYPE(barc_gui::JointReadings)
 Q_DECLARE_METATYPE(barc_gui::NodeReadings)
 Q_DECLARE_METATYPE(barc_gui::TcpReading)
 Q_DECLARE_METATYPE(barc_gui::PortState)
+Q_DECLARE_METATYPE(barc_gui::EncoderReadings)
+Q_DECLARE_METATYPE(barc_gui::ReadinessReading)
 
 #endif  // BARC_GUI__READINGS_HPP_

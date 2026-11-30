@@ -3,7 +3,7 @@
 set(srcs "main.c" "contract_check.c")
 if(CONFIG_BARC_VARIANT_MOCK)
     list(APPEND srcs
-        "player.c" "player_port_esp.c" "uros.c"
+        "player.c" "player_port_esp.c" "uros.c" "uros_v2.c" "drives.c"
         "link.c" "link_uart.c" "link_udp.c" "link_softap.c" "reset_listener.c")
 endif()
 

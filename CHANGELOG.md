@@ -44,6 +44,56 @@ and `setup.py` carry the same number.
   `close` (down to 500 µs and back to 2 mm) and `grip` (the part's width, then
   166 µs, ~15°, on). `close_to` and `close_pct` are gone; the example cube
   routines use `grip 20`.
+- **The firmware contract, version 2** (`arm_interfaces`, 2026-11-29, the
+  firmware's Stage 3; `arm_interfaces/README.md` has every change and why).
+  Thirteen messages where there were five. `Drives` is a mask, one bit per
+  driver (`DRIVES_ALL` 63, `DRIVES_NONE` 0), with the firmware's rules in
+  `Drives.msg`: a stop cuts all but J2 and J3; while it holds no order cuts
+  those two nor turns anything on; the same `seq` only confirms; released,
+  J2 and J3 keep holding until a new order. `ExecStatus.energised` became
+  `ExecStatus.drives` (a mask), and `ExecStatus` gained `checks_failed` (the
+  arming checklist, `CHECK_*` bits) and the stop sources `STOP_HOST_SILENT`
+  and `STOP_CAN_SILENT` (3 s of silence). `ArmFault` moved in from
+  `barc_interfaces`, with fixed sizes: the joint a number, no header, no
+  text. New: `FirmwareInfo` (with `CONTRACT_VERSION`, 2), `EncoderState`,
+  `ZeroJoint`, `ToolConfig`, `ToolOutputs`, `ToolStatus`, `ConsoleLine`.
+  A firmware built with contract 1 is not armed.
+  - `barc_interfaces`: `ArmReadiness`; `SetDrives` (a mask, replacing
+    `std_srvs/SetBool`), `SetDriver`, `ZeroJoint`; `SystemState.drives` and
+    `drivers_by_hand`; `SimulateFault.joint` a number.
+  - `arm_control` publishes `/arm_readiness` (latched: who the firmware is,
+    its contract version, the failing checks), serves `~/set_drives` with a
+    mask and `~/zero_joint`, and relays the encoders, the tool's ports and
+    the console on `/arm_encoders`, `/arm_tool_config` (sent again to every
+    new session), `/arm_tool_outputs`, `/arm_tool_status`, `/arm_console_in`
+    and `/arm_console_out`. Its heartbeat names the drivers that are off.
+  - `system_watchdog` reads `arm_interfaces/ArmFault` and writes each
+    fault's words itself, and forwards `SystemState.drives` (the mask) to
+    `arm_control/set_drives`.
+  - `mode_manager` refuses arming on USB and WiFi until `/arm_readiness` is
+    ready ("the arm cannot be armed: <reason>"), and has `~/set_driver`:
+    one driver by hand, on the real arm, armed, with no stop and the arm
+    still; then every motion is refused until the next enable, which turns
+    every driver on again and wants HOME first.
+  - The GUI's Status tab: the firmware and why it cannot be armed (the
+    failing checks named in Spanish), each encoder's angle with a "Fijar
+    cero" button behind an explicit confirmation, and, behind "Avanzado",
+    one toggle per driver with a warning; the power strip invites the
+    rearm after a driver changed by hand. `barc_translator` translates the
+    new messages.
+  - `input_router`: ENABLE with a driver changed by hand is the rearm, and
+    its HOME waits until the state is no longer by hand.
+  - `tool_manager`'s firmware driver on USB and WiFi: the fitted tool's
+    `ToolConfig` (latched, on fitting, on arming, on a new port) and one
+    `ToolOutputs` per `set`, the inputs from `ToolStatus`; the sheets gain
+    the optional `on_can_loss` per output and a `safe_mode` block (the
+    node's E1+E6), both `hold` by default.
+  - The firmware builds `arm_interfaces` into its micro-ROS library on
+    every build (`firmware/tools`), no longer by hand; the central's `mock`
+    variant speaks version 2, in one build for USB and WiFi, and replaces
+    `~/pruebas/barc_link_mock` as the test firmware (dependencies.md,
+    section 7). The measurements in `arm_control`'s README are still
+    version 1's.
 
 ## [0.5.1] — 2026-11-27 — the gripper in the simulator, /help, and arming the arm
 

@@ -19,6 +19,7 @@
   <depend>rcutils</depend>
   <depend>qtbase5-dev</depend>
   <depend>barc_interfaces</depend>
+  <depend>arm_interfaces</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
   <depend>moveit_msgs</depend>

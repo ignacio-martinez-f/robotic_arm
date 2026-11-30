@@ -52,6 +52,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   qRegisterMetaType<barc_gui::PadState>("barc_gui::PadState");
   qRegisterMetaType<barc_gui::TeachPositions>("barc_gui::TeachPositions");
   qRegisterMetaType<barc_gui::PadInput>("barc_gui::PadInput");
+  qRegisterMetaType<barc_gui::EncoderReadings>("barc_gui::EncoderReadings");
+  qRegisterMetaType<barc_gui::ReadinessReading>("barc_gui::ReadinessReading");
 
   node_ = std::make_shared<rclcpp::Node>("barc_gui", options);
 
@@ -134,11 +136,21 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::vector<std::string>>("joint_names", {
       "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"});
   node_->declare_parameter<double>("pad_input_period", 0.03);
+  // The real arm's own services, called directly and not through the door
+  // (input_router has no action for them): one driver by hand (Status >
+  // Advanced) and one encoder's zero (Status > Joints > Set zero). Relative,
+  // like the rest.
+  node_->declare_parameter<std::string>("set_driver_service", "mode_manager/set_driver");
+  node_->declare_parameter<std::string>("zero_joint_service", "arm_control/zero_joint");
+  // [s] An /arm_encoders older than this shows dashes. The firmware sends it
+  // at 5 Hz.
+  node_->declare_parameter<double>("encoder_timeout", 1.0);
 
   state_timeout_ = node_->get_parameter("state_timeout").as_double();
   load_timeout_ = node_->get_parameter("load_timeout").as_double();
   pad_input_period_ = node_->get_parameter("pad_input_period").as_double();
   heartbeat_timeout_ = node_->get_parameter("heartbeat_timeout").as_double();
+  encoder_timeout_ = node_->get_parameter("encoder_timeout").as_double();
   known_nodes_ = node_->get_parameter("known_nodes").as_string_array();
   core_nodes_ = node_->get_parameter("core_nodes").as_string_array();
   base_frame_ = node_->get_parameter("base_frame").as_string();
@@ -191,11 +203,45 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "/active_alarms", latched(),
     [this](AlarmsMsg::ConstSharedPtr msg) {emit alarmsChanged(msg);});
 
-  sub_fault_ = node_->create_subscription<barc_interfaces::msg::ArmFault>(
+  // The firmware's own message (arm_interfaces, contract version 2): the
+  // joint is a number, 1..6, and 0 when the fault is about none.
+  sub_fault_ = node_->create_subscription<arm_interfaces::msg::ArmFault>(
     "/arm_fault", 10,
-    [this](barc_interfaces::msg::ArmFault::ConstSharedPtr msg) {
-      arm_fault_ = (msg->fault != barc_interfaces::msg::ArmFault::FAULT_NONE)
+    [this](arm_interfaces::msg::ArmFault::ConstSharedPtr msg) {
+      arm_fault_ = (msg->fault != arm_interfaces::msg::ArmFault::FAULT_NONE)
       ? msg : nullptr;
+    });
+
+  // The real arm's encoders, relayed by arm_control (RELIABLE, 5 Hz): kept
+  // here and painted at the readout rate, like the joints.
+  sub_encoders_ = node_->create_subscription<arm_interfaces::msg::EncoderState>(
+    "/arm_encoders", rclcpp::QoS(10).reliable(),
+    [this](arm_interfaces::msg::EncoderState::ConstSharedPtr msg) {
+      encoders_ = msg;
+      encoders_time_ = now();
+    });
+
+  // Whether the real arm may be armed, latched like arm_control publishes it.
+  // NOT cleared with the session: arm_control publishes it once per change,
+  // and one that arrived just before the new session would be lost for
+  // good. The screen shows it only on USB and WiFi, connected.
+  sub_readiness_ = node_->create_subscription<barc_interfaces::msg::ArmReadiness>(
+    "/arm_readiness", latched(),
+    [this](barc_interfaces::msg::ArmReadiness::ConstSharedPtr msg) {
+      ReadinessReading r;
+      r.received = true;
+      r.firmware_known = msg->firmware_known;
+      r.contract_ok = msg->contract_ok;
+      r.firmware = QString::fromStdString(msg->firmware);
+      r.contract_version = msg->contract_version;
+      r.contract_expected = msg->contract_expected;
+      for (const auto & c : msg->checks_failed) {
+        r.checks.push_back(QString::fromStdString(c));
+      }
+      r.drives = msg->drives;
+      r.ready = msg->ready;
+      r.reason = QString::fromStdString(msg->reason);
+      emit readinessChanged(r);
     });
 
   sub_heartbeat_ = node_->create_subscription<barc_interfaces::msg::Heartbeat>(
@@ -309,9 +355,13 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     node_->get_parameter("action_service").as_string());
   cli_translate_ = node_->create_client<barc_interfaces::srv::Translate>(
     node_->get_parameter("translate_service").as_string());
+  cli_set_driver_ = node_->create_client<barc_interfaces::srv::SetDriver>(
+    node_->get_parameter("set_driver_service").as_string());
+  cli_zero_ = node_->create_client<barc_interfaces::srv::ZeroJoint>(
+    node_->get_parameter("zero_joint_service").as_string());
 
   queue_timer_ = node_->create_wall_timer(
-    std::chrono::milliseconds(50), [this]() {drainQueue(); drainLoads();});
+    std::chrono::milliseconds(50), [this]() {drainQueue(); drainDirect(); drainLoads();});
   connection_timer_ = node_->create_wall_timer(
     std::chrono::milliseconds(500), [this]() {watchConnection();});
 
@@ -498,6 +548,8 @@ void Bridge::clearReadings()
   tf_->clear();
   joints_.reset();
   arm_fault_.reset();
+  encoders_.reset();
+  encoders_time_ = -1.0;
 }
 
 PortState Bridge::port() const
@@ -536,6 +588,7 @@ void Bridge::emitReadings()
   emit jointsChanged(jointReadings());
   emit tcpChanged(tcpReading());
   emit nodesChanged(nodeReadings());
+  emit encodersChanged(encoderReadings());
 }
 
 JointReadings Bridge::jointReadings() const
@@ -560,11 +613,36 @@ JointReadings Bridge::jointReadings() const
     j.degrees = msg->position[i] * 180.0 / M_PI;
     // Only if the arm spoke about THIS joint. Leaving it false does not say
     // "good", it says "nobody has said anything about it".
-    if (fault && fault->joint == msg->name[i]) {
+    // The fault names its joint by number (1..6); the names are this
+    // window's `joint_names`, in that order.
+    const size_t fault_joint = fault ? fault->joint : 0;
+    if (fault && fault_joint >= 1 && fault_joint <= joint_names_.size() &&
+      joint_names_[fault_joint - 1] == msg->name[i])
+    {
       j.has_fault = true;
       j.fault = fault->fault;
     }
     out.push_back(j);
+  }
+  return out;
+}
+
+EncoderReadings Bridge::encoderReadings() const
+{
+  EncoderReadings out;
+  // Like the joints: outside CONNECTED, or with nothing recent, dashes.
+  if (phase_ != PortState::CONNECTED || !encoders_ || encoders_time_ < 0.0 ||
+    now() - encoders_time_ > encoder_timeout_)
+  {
+    return out;
+  }
+  const size_t n = std::min(joint_names_.size(), encoders_->angle.size());
+  for (size_t i = 0; i < n; ++i) {
+    EncoderReading e;
+    e.name = QString::fromStdString(joint_names_[i]);
+    e.degrees = static_cast<double>(encoders_->angle[i]) * 180.0 / M_PI;
+    e.valid = (encoders_->valid & (1u << i)) != 0;
+    out.push_back(e);
   }
   return out;
 }
@@ -811,6 +889,84 @@ void Bridge::drainQueue()
           localLine(1, "log_rejected", action,
             QString::fromStdString(response->message));
         }
+      });
+  }
+}
+
+void Bridge::setDriver(int joint, bool on)
+{
+  std::lock_guard<std::mutex> lock(queue_mutex_);
+  direct_.push_back(DirectCall{DirectCall::SET_DRIVER, joint, on});
+}
+
+void Bridge::zeroJoint(int joint)
+{
+  std::lock_guard<std::mutex> lock(queue_mutex_);
+  direct_.push_back(DirectCall{DirectCall::ZERO_JOINT, joint, false});
+}
+
+void Bridge::drainDirect()
+{
+  for (;;) {
+    DirectCall call {DirectCall::SET_DRIVER, 0, false};
+    {
+      std::lock_guard<std::mutex> lock(queue_mutex_);
+      if (direct_.empty()) {
+        return;
+      }
+      call = direct_.front();
+      direct_.pop_front();
+    }
+    const int joint = call.joint;
+    const QString what = QStringLiteral("%1 J%2").arg(
+      call.kind == DirectCall::SET_DRIVER ? QStringLiteral("set_driver")
+      : QStringLiteral("zero_joint")).arg(joint);
+
+    if (call.kind == DirectCall::SET_DRIVER) {
+      if (!cli_set_driver_->service_is_ready()) {
+        localLine(2, "log_no_service", what,
+          QString::fromStdString(cli_set_driver_->get_service_name()));
+        continue;
+      }
+      auto req = std::make_shared<barc_interfaces::srv::SetDriver::Request>();
+      req->joint = static_cast<uint8_t>(joint);
+      req->on = call.on;
+      cli_set_driver_->async_send_request(
+        req,
+        [this, what](rclcpp::Client<barc_interfaces::srv::SetDriver>::SharedFuture future) {
+          auto response = future.get();
+          if (!response) {
+            localLine(1, "log_no_response", what);
+          } else if (!response->success) {
+            // mode_manager's reason, framed like a refusal at the door. A
+            // success needs no line: mode_manager writes its own.
+            localLine(1, "log_rejected", what, QString::fromStdString(response->message));
+          }
+        });
+      continue;
+    }
+
+    if (!cli_zero_->service_is_ready()) {
+      localLine(2, "log_no_service", what,
+        QString::fromStdString(cli_zero_->get_service_name()));
+      emit zeroAnswered(joint, false, false, QString());
+      continue;
+    }
+    auto req = std::make_shared<barc_interfaces::srv::ZeroJoint::Request>();
+    req->joint = static_cast<uint8_t>(joint);
+    cli_zero_->async_send_request(
+      req,
+      [this, joint, what](rclcpp::Client<barc_interfaces::srv::ZeroJoint>::SharedFuture future) {
+        auto response = future.get();
+        if (!response) {
+          localLine(1, "log_no_response", what);
+          emit zeroAnswered(joint, false, false, QString());
+          return;
+        }
+        // The answer is in /ui/event_log already, written by arm_control:
+        // writing it here as well would show every zero twice.
+        emit zeroAnswered(joint, true, response->success,
+          QString::fromStdString(response->message));
       });
   }
 }

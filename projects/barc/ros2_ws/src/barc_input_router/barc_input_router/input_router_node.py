@@ -1248,7 +1248,9 @@ class InputRouter(Node):
         reason (no arm, the stop, an alarm, a tool change).
         """
         st = self._state
-        if st is not None and st.drives_enabled:
+        # Armed with a driver changed by hand is not armed for work: ENABLE
+        # is then the rearm (every driver on, HOME first), so it goes through.
+        if st is not None and st.drives_enabled and not st.drivers_by_hand:
             return True, "already enabled"
         cli = self._cli["enable"]
         if not cli.service_is_ready():
@@ -1274,7 +1276,7 @@ class InputRouter(Node):
         ENABLE_STATE_POLL until the state says so, up to the deadline.
         """
         st = self._state
-        if st is not None and st.drives_enabled:
+        if st is not None and st.drives_enabled and not st.drivers_by_hand:
             ok, msg = self._act_home("enable")
             if not ok:
                 self._log(EventLog.LEVEL_WARN, f"enabled, but HOME did not go: {msg}")

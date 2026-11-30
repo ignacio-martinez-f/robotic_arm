@@ -461,39 +461,54 @@ controller's side of both ports with no motors and no encoders. It opens the
 micro-ROS session, and it executes trajectories the way the real controller
 does: `arm_control` feeds its ring, it plays the samples with its own clock
 and reports the sample it plays as its joint states, so the model on the
-screen follows the planned path. It is not part of this repository and
-nothing here needs it; it lives in its own ESP-IDF project, `barc_link_mock`,
-with one build per transport:
+screen follows the planned path. It is the **`mock` variant of the central's
+firmware**, in this repository: `projects/barc/firmware/central`, whose
+README has what it speaks and how to build and flash it. It speaks contract
+version 2, and it is the contract's reference on the firmware side.
 
-| Variant | Transport | Network |
+**One build for both ports**, chosen at boot: the board looks for the agent
+on USB for 10 s, and with no answer raises its access point and goes over
+WiFi; the choice holds until the board resets.
+
+| Port | Transport | Network |
 |---|---|---|
-| `usb` | micro-ROS serial on the board's USB-UART bridge (a CH343, `1a86:55d3`), 921600 baud; nothing else goes out on that line | none |
-| `wifi` | micro-ROS UDP to `192.168.4.2:8888` | the board is the access point `ArmNet` (192.168.4.1); it also restarts on a UDP packet to port 9999, the one `reset_p4.sh wifi` sends |
+| USB | micro-ROS serial on the board's USB-UART bridge (a CH343, `1a86:55d3`), 921600 baud; nothing else goes out on that line | none |
+| WiFi | micro-ROS UDP to `192.168.4.2:8888` | the board is the access point `ArmNet` (192.168.4.1); it also restarts on a UDP packet to port 9999, the one `reset_p4.sh wifi` sends |
 
-What it speaks, as node `barc_link_mock` (the default of `arm_control`'s
-`firmware_node`):
+So a board already married to one port does not answer on the other: reset
+it (`reset_p4.sh usb` or `wifi`, or its button) with BARC's port of choice
+open (`firmware/central/README.md`, *The connection protocol*).
 
-| Topic | Type | Direction | Rate | QoS |
-|---|---|---|---|---|
-| `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6`: the sample being played, and before the first trajectory a slow sine of ±0.3 rad each; stamped on this machine's time, which the board asks the agent for | up | 25 Hz | RELIABLE, VOLATILE |
-| `/estop_button` | `std_msgs/Bool` | up | 2 Hz, and at once on a change | RELIABLE, TRANSIENT_LOCAL: it matches `mode_manager`'s latched subscription |
-| `~/exec_status` | `arm_interfaces/ExecStatus` | up | 20 Hz, and at once on a change | RELIABLE |
-| `~/trajectory_chunk`, `~/exec_command` | `arm_interfaces/TrajectoryChunk`, `ExecCommand` | down | | RELIABLE |
-| `~/estop` | `arm_interfaces/Estop` | down | `arm_control` repeats it at 2 Hz while it holds | RELIABLE |
-| `~/test_knob` | `std_msgs/UInt8` | down | | the test scenarios: 1 drop the next chunk, 2 run the ring dry now, 3 press or release the physical stop, 4 publish no status for 3 s |
+It speaks as node `barc_link_mock`, the default of `arm_control`'s
+`firmware_node`: `/joint_states` (the sample being played, and before the
+first trajectory a slow sine of ±0.3 rad each, stamped on this machine's
+time), `/estop_button`, `~/exec_status`, `~/firmware_info`, `/arm_fault`
+(`FAULT_NONE` at session start, and no fault after it), the encoders, the
+tool's ports and the console, and it takes the trajectory, the stops, the
+drivers' mask, the zeros, the tool's configuration and outputs, and
+`~/test_knob`, the test scenarios: 1 drop the next chunk, 2 run the ring dry
+now, 3 press or release the physical stop, 4 publish no status for 3 s.
 
-It publishes no `/arm_fault`, so no arm fault ever arrives. The host's
-emergency stop reaches it as `Estop`, from `arm_control`: it stops the
-playback within one period, without the ramp, reports `stop` and
-`energised` false, and drops every chunk until the release, and scenario 3
-does the same as the physical button. It has no drives to cut: `energised`
-is what a firmware with motors would report. (A firmware with motors brakes
-every joint at its maximum deceleration first and then cuts all but J2 and
-J3: `projects/barc/firmware/PLAN.md`, which also brings this test firmware
-into the repo as the central's `mock` variant.) Its session loop is the real firmware's: it pings the agent until it
-answers, creates its entities, and destroys and creates them again when the
-agent stops answering, so a relaunched agent or a reset board brings the
-session back by itself; the ring and its playback outlive the session.
+The host's emergency stop reaches it as `Estop`, from `arm_control`: it stops
+the playback within one period, without the ramp, reports `stop` and
+`drives` J2 and J3 only, and drops every chunk until the release, and
+scenario 3 does the same as the physical button. It has no drives to cut:
+the drivers' masks follow the firmware's own rules (`main/drives.c`, the
+same the `hw` variant will use) and are only reported. Its arming checklist
+fails only on a latched stop. (A firmware with motors brakes every joint at
+its maximum deceleration first and then cuts all but J2 and J3:
+`projects/barc/firmware/PLAN.md`.) Its session loop is the real firmware's:
+it pings the agent until it answers, creates its entities, and destroys and
+creates them again when the agent stops answering, so a relaunched agent or
+a reset board brings the session back by itself; the ring and its playback
+outlive the session.
+
+It began as a project of its own outside the repository,
+`~/pruebas/barc_link_mock`, with one build per transport and contract
+version 1 (a bool `energised` for the drives); the measurements below and in
+`arm_control`'s README were taken with that one. The central's `mock`
+variant replaces it as the reference: same node name, same topics, plus
+version 2.
 
 With it the whole path can be exercised. USB and WiFi open (12 to 15 s from
 Open to `CONNECTED`), `/joint_states` flows at 25 Hz and the model moves on

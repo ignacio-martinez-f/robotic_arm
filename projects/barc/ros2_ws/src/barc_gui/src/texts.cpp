@@ -890,6 +890,149 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("The arm will go to its rest posture and then its drives will be "
                       "turned off. The real arm is left without force and may settle under "
                       "its own weight. Disarm?")}},
+    // The strip after a driver was changed by hand (drivers_by_hand)
+    // La franja tras cambiar un driver a mano (drivers_by_hand)
+    {"drives_hand_tip",
+      {QStringLiteral("Se cambió un driver a mano: el brazo no acepta ningún movimiento. "
+                      "Rearmar enciende todos los drivers y lleva el brazo a HOME, el "
+                      "primero sin límites de software."),
+       QStringLiteral("A driver was changed by hand: the arm accepts no motion. Rearm turns "
+                      "every driver on and takes the arm HOME, the first one without the "
+                      "soft limits.")}},
+    // The real arm's firmware and whether it may be armed (/arm_readiness),
+    // above the strip; one name per check of the arming checklist
+    // El firmware del brazo real y si se puede armar (/arm_readiness), sobre
+    // la franja; un nombre por comprobacion de la lista de armado
+    {"firmware_line",
+      {QStringLiteral("Firmware: %1"),
+       QStringLiteral("Firmware: %1")}},
+    {"firmware_unknown",
+      {QStringLiteral("Firmware: sin identificar todavía"),
+       QStringLiteral("Firmware: not identified yet")}},
+    {"readiness_not_ready",
+      {QStringLiteral("No se puede armar: %1"),
+       QStringLiteral("Cannot be armed: %1")}},
+    {"readiness_checks",
+      {QStringLiteral("No se puede armar. Falla: %1"),
+       QStringLiteral("Cannot be armed. Failing: %1")}},
+    {"check_can",
+      {QStringLiteral("bus CAN caído"),
+       QStringLiteral("CAN bus down")}},
+    {"check_node",
+      {QStringLiteral("nodo de encoders con otro protocolo"),
+       QStringLiteral("encoders' node on another protocol")}},
+    {"check_encoders",
+      {QStringLiteral("un encoder sin lectura"),
+       QStringLiteral("an encoder not reading")}},
+    {"check_drivers",
+      {QStringLiteral("drivers fuera del estado ordenado"),
+       QStringLiteral("drivers not as ordered")}},
+    {"check_tilt",
+      {QStringLiteral("brazo inclinado"),
+       QStringLiteral("arm tilted")}},
+    {"check_config",
+      {QStringLiteral("configuración de la placa no válida"),
+       QStringLiteral("board configuration not valid")}},
+    {"check_stop",
+      {QStringLiteral("paro enclavado"),
+       QStringLiteral("stop latched")}},
+    {"real_arm_only",
+      {QStringLiteral("Solo con el brazo real conectado por USB o WiFi."),
+       QStringLiteral("Only with the real arm connected over USB or WiFi.")}},
+    // Each encoder of the real arm and its zero (Status > Joints)
+    // Cada encoder del brazo real y su cero (Estado > Juntas)
+    {"enc_value",
+      {QStringLiteral("enc %1"),
+       QStringLiteral("enc %1")}},
+    {"enc_help",
+      {QStringLiteral("Encoder: su propio ángulo menos su cero (en J4 y J6 está en el "
+                      "motor, no en la salida de la junta). En gris: ese encoder no está "
+                      "leyendo."),
+       QStringLiteral("Encoder: its own angle minus its zero (on J4 and J6 it sits on the "
+                      "motor, not on the joint's output). In grey: that encoder is not "
+                      "reading.")}},
+    {"zero_button",
+      {QStringLiteral("Fijar cero"),
+       QStringLiteral("Set zero")}},
+    {"enc_zero_help",
+      {QStringLiteral("Hace de la posición actual de esta junta el cero de su encoder, y "
+                      "lo guarda en la placa. Pregunta antes."),
+       QStringLiteral("Makes this joint's current position its encoder's zero, and saves "
+                      "it on the board. Asks first.")}},
+    {"zero_block_armed",
+      {QStringLiteral("Con el brazo armado el firmware lo rechaza: desármalo primero."),
+       QStringLiteral("With the arm armed the firmware refuses it: disarm it first.")}},
+    {"zero_block_invalid",
+      {QStringLiteral("Ese encoder no está leyendo."),
+       QStringLiteral("That encoder is not reading.")}},
+    {"zero_block_pending",
+      {QStringLiteral("Esperando la respuesta del brazo a un cero."),
+       QStringLiteral("Waiting for the arm's answer to a zero.")}},
+    {"zero_confirm_title",
+      {QStringLiteral("Fijar cero de J%1"),
+       QStringLiteral("Set zero of J%1")}},
+    {"zero_confirm",
+      {QStringLiteral("¿Seguro? La posición actual de J%1 pasará a ser su cero: su "
+                      "encoder leerá 0 aquí, y quedará guardado en la placa. Lo medido "
+                      "con el cero anterior (HOME, puntos y rutinas enseñados) dejará de "
+                      "caer donde caía.\n\n¿Fijar el cero de J%1?"),
+       QStringLiteral("Sure? J%1's current position will become its zero: its encoder will "
+                      "read 0 here, and it will be saved on the board. What was measured "
+                      "with the old zero (HOME, taught points and routines) will no longer "
+                      "land where it did.\n\nSet J%1's zero?")}},
+    // One driver by hand, behind the Advanced switch (Status > Drivers)
+    // Un driver a mano, tras el interruptor Avanzado (Estado > Drivers)
+    {"group_drivers",
+      {QStringLiteral("Drivers (avanzado)"),
+       QStringLiteral("Drivers (advanced)")}},
+    {"drv_note",
+      {QStringLiteral("Cada casilla dice si el driver de esa junta está energizado, según "
+                      "el firmware. Desarmado, todos están apagados."),
+       QStringLiteral("Each box says whether that joint's driver is energised, as the "
+                      "firmware reports it. Disarmed, all of them are off.")}},
+    {"drv_box_help",
+      {QStringLiteral("Encender o apagar este driver a mano. Pregunta antes: después el "
+                      "brazo no acepta movimientos hasta Rearmar."),
+       QStringLiteral("Turn this driver on or off by hand. Asks first: afterwards the arm "
+                      "accepts no motion until Rearm.")}},
+    {"drv_block_stop",
+      {QStringLiteral("Paro enclavado: rearma primero."),
+       QStringLiteral("Stop latched: rearm first.")}},
+    {"drv_block_disarmed",
+      {QStringLiteral("Brazo desarmado: todos los drivers están apagados. Ármalo primero."),
+       QStringLiteral("Arm disarmed: every driver is off. Arm it first.")}},
+    {"drv_block_moving",
+      {QStringLiteral("El brazo se está moviendo."),
+       QStringLiteral("The arm is moving.")}},
+    {"drv_by_hand",
+      {QStringLiteral("Driver cambiado a mano: no se acepta ningún movimiento hasta Rearmar "
+                      "(la franja de abajo del enlace), que enciende todos los drivers."),
+       QStringLiteral("Driver changed by hand: no motion is accepted until Rearm (the "
+                      "link panel's strip), which turns every driver on.")}},
+    {"drv_confirm_title",
+      {QStringLiteral("Driver de J%1 a mano"),
+       QStringLiteral("J%1's driver by hand")}},
+    {"drv_confirm_on",
+      {QStringLiteral("Se encenderá el driver de J%1.\n\nEl brazo se queda quieto y no "
+                      "aceptará ningún movimiento hasta que se vuelva a armar con todos "
+                      "los drivers encendidos (Rearmar, que va primero a HOME).\n\n"
+                      "¿Encender el driver de J%1?"),
+       QStringLiteral("J%1's driver will be turned on.\n\nThe arm stays still and will "
+                      "accept no motion until it is armed again with every driver on "
+                      "(Rearm, which goes HOME first).\n\nTurn J%1's driver on?")}},
+    {"drv_confirm_off",
+      {QStringLiteral("Se apagará el driver de J%1: esa junta queda sin fuerza y puede "
+                      "moverse por su peso.\n\nEl brazo se queda quieto y no aceptará "
+                      "ningún movimiento hasta que se vuelva a armar con todos los "
+                      "drivers encendidos (Rearmar, que va primero a HOME).\n\n"
+                      "¿Apagar el driver de J%1?"),
+       QStringLiteral("J%1's driver will be turned off: that joint is left without force "
+                      "and may move under its own weight.\n\nThe arm stays still and will "
+                      "accept no motion until it is armed again with every driver on "
+                      "(Rearm, which goes HOME first).\n\nTurn J%1's driver off?")}},
+    {"log_no_service",
+      {QStringLiteral("%1: %2 no responde; no se envió"),
+       QStringLiteral("%1: %2 is not answering; not sent")}},
     {"port_label",
       {QStringLiteral("Puerto:"),
        QStringLiteral("Port:")}},

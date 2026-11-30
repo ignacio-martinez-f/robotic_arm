@@ -38,15 +38,15 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 | `/estop_button` | `std_msgs/Bool` | **Latched.** The physical button. On change only. Only while it simulates the button: with USB or WiFi open the publisher is destroyed and the arm's firmware publishes the topic. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | Its own. It is not exempt. |
-| `/arm_fault` | `barc_interfaces/ArmFault` | Only while `simulated_arm_faults` is true and a fault is injected with SIM or no port, standing in for the firmware. It then subscribes to its own topic, which is the point: the path is identical to the real one. |
+| `/arm_fault` | `arm_interfaces/ArmFault` | Only while `simulated_arm_faults` is true and a fault is injected with SIM or no port, standing in for the firmware. It then subscribes to its own topic, which is the point: the path is identical to the real one. |
 
 ### Subscribes
 | Topic | Type | Used for |
 |-------|------|----------|
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | Liveness and reported symptoms. |
 | `/joint_states` | `sensor_msgs/JointState` | Link health, and joint travel. |
-| `/system_state` | `barc_interfaces/SystemState` | Commanding the virtual estop. |
-| `/arm_fault` | `barc_interfaces/ArmFault` | What the arm says is wrong with itself. Kept until the arm says otherwise **or the phase leaves CONNECTED**. |
+| `/system_state` | `barc_interfaces/SystemState` | Commanding the virtual estop (`estop_sw`) and the arm's drivers (`drives`, a mask). |
+| `/arm_fault` | `arm_interfaces/ArmFault` | What the arm says is wrong with itself: the fault and the joint (1..6, 0 for none), no text. Kept until the arm says otherwise **or the phase leaves CONNECTED**. |
 | `/link_state` | `barc_interfaces/LinkState` | **Latched**, like `mode_manager`. For two things: the port, which decides who drives the button and the faults (see *The port decides who drives them*), and the phase leaving CONNECTED, to forget the arm's last fault and joint positions (see *What the arm said belongs to its session*). |
 
 ### Services
@@ -62,6 +62,7 @@ a node's executor stops turning, the timer behind its heartbeat stops too, and
 |---------|------|---------|
 | `mode_manager/raise_alarm` | `barc_interfaces/RaiseAlarm` | The alarm it judged. |
 | `arm_control/estop` | `std_srvs/SetBool` | The arm's emergency stop over USB and WiFi: `true` engages it, `false` releases it. See *The emergency stop, both directions*. |
+| `arm_control/set_drives` | `barc_interfaces/SetDrives` | The arm's drivers over USB and WiFi, a mask (bit j = `joint_(j+1)`) from `SystemState.drives`. See *The drivers, the same way*. |
 
 ## Parameters
 
@@ -206,8 +207,8 @@ that talks to the firmware: `_command_arm_estop` calls its `~/estop`
 acts within one period: it brakes every joint at its maximum deceleration
 (not along the path), cuts the drives but J2 and J3, and drops
 every trajectory until the release; it reports that in `ExecStatus.stop`
-and `energised`, which `arm_control` puts in its heartbeat and the event
-log. The call never blocks this node: it goes out with `call_async`, and
+and `drives` (J2 and J3 only), which `arm_control` puts in its heartbeat
+and the event log. The call never blocks this node: it goes out with `call_async`, and
 one line says how it went:
 
 | What happened | The line in `/ui/event_log` |
@@ -227,6 +228,32 @@ anyway: `motion_controller` holds the arm on the estop edge and
 **The rearm stays `mode_manager`'s.** A release from here clears only the
 host's stop in the firmware; with the physical button down, `rearm` is
 refused and the firmware keeps `STOP_BUTTON` until the button is released.
+
+### The drivers, the same way
+
+The drivers are commanded the way the stop is: by **watching `drives`** on
+`/system_state`, the mask of the drivers `mode_manager` orders on -- 63 when
+armed, 0 when disarmed (and on a stop, whose own cut needs no order, but the
+mask is sent all the same so the firmware keeps them off after the release),
+another mask after one driver was changed by hand (`mode_manager`'s
+`~/set_driver`). Every change of the mask goes to `arm_control`'s
+`~/set_drives` (`barc_interfaces/SetDrives`), which sends
+`arm_interfaces/Drives`. Contract version 1 forwarded `drives_enabled`, a
+bool, through a `std_srvs/SetBool`; one bool cannot say "J2 and J3 only" nor
+"every driver but one".
+
+| What happened | The line in `/ui/event_log` |
+|---|---|
+| `arm_control` took the order | INFO "drives on sent to the arm over USB", "drives off ...", or "drivers J1, J2, J3, J5, J6 on, the rest off ..." |
+| `arm_control` refused it or did not answer | WARN "drives on not sent to the arm over USB: <why>" |
+| `arm_control` is not there | WARN "drives on not sent to the arm over USB: arm_control is not answering" |
+| with the simulator or no port | INFO "[sim] would be sent to the arm: drives on (no firmware connected)" |
+
+It is not retried: with the drives off the arm does not follow the HOME that
+comes next, `motion_controller`'s goal fails saying so, and the operator
+disables and enables again. Whether the firmware obeyed is not this node's
+to judge: it answers in `ExecStatus.drives`, and `arm_control` publishes it
+on `/arm_readiness`.
 
 ### The port decides who drives them
 
@@ -310,6 +337,14 @@ found is still reported; that distinction has its own section further down.
 | `FAULT_ENCODER_LOST` | `ALARM_ENCODER_LOST` | `HALT` |
 | `FAULT_ENCODER_BUS` | `ALARM_ENCODER_BUS` | `HALT` |
 | `FAULT_DRIVER` | `ALARM_DRIVER_FAULT` | `HALT` |
+
+**The words are this node's.** Since contract version 2 `ArmFault` lives in
+`arm_interfaces`, with fixed sizes for the firmware: a fault number and a
+`joint` number (1..6, 0 when the fault is about no joint), no header and no
+text. Each fault's detail and action are written here, the joint shown as
+"(joint_N)": "no encoder reading (joint_3)", "driver de-energised for no
+reason (joint_5)"; a fault number this node does not know is "the arm
+reports an unknown fault (N)", `ALARM_OTHER`, `HALT`.
 
 **The thresholds are not here, and must not be.** The firmware holds the sensor
 and has to act on it whether or not ROS is listening, so a tilt limit living in
@@ -642,10 +677,11 @@ machine that has stopped for reasons of its own.
 firmware drives `/estop_button` and `/arm_fault` and this node stops
 simulating them (*The port decides who drives them*), and the outbound
 order goes to the firmware through `arm_control`'s `~/estop` (*The
-emergency stop, both directions*). A firmware that honours
-`arm_interfaces`, `Estop` included, is all the arm needs on its side;
-`_command_arm_estop` is the one point here that knows how the order
-travels.
+emergency stop, both directions*), and the drivers' through its
+`~/set_drives`. A firmware that honours `arm_interfaces`, `Estop` and
+`Drives` included, is all the arm needs on its side; `_command_arm_estop`
+and `_command_arm_drives` are the two points here that know how the orders
+travel.
 
 **Do not** call `mode_manager/raise_alarm` from anywhere else. Nodes report
 symptoms through their heartbeat; the debouncing that keeps a single bad reading

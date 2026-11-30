@@ -59,7 +59,7 @@ models.
 | Package | What it is |
 |---------|-----------|
 | `barc_arm_control` | The trajectory server of the real arm: serves `/arm_controller/follow_joint_trajectory` on USB and WiFi, resamples each trajectory and feeds it to the firmware's ring, the role of the controller inside Gazebo. Started by `arm_stack.sh` with the rest of that stack, not by the launcher. |
-| `arm_interfaces` | The contract with the arm's firmware: four messages (the chunks of a trajectory, the status of the ring and of the arm's stop, the stop of a trajectory, the emergency stop). Kept apart from `barc_interfaces` because the firmware builds it into its micro-ROS library. |
+| `arm_interfaces` | The contract with the arm's firmware, version 2: thirteen messages (the chunks of a trajectory and the status of the ring, the stop of a trajectory, the emergency stop, the drivers as a mask and the arming checklist, who the firmware is and its contract version, the arm's faults, the encoders and their zero, the tool's ports, the console). Kept apart from `barc_interfaces` because the firmware builds it into its micro-ROS library. |
 
 ### The application layer
 
