@@ -128,6 +128,15 @@ up.
 
 ## Versions
 
+`CAN_PROTOCOL_VERSION` versions **the bus only** -- its ids, each frame's
+format and meaning -- and nothing else (the owner, 2026-11-30). It is
+independent of each board's own version (`central-vX.Y.Z`,
+`node-vX.Y.Z`): the central may move on for years without the node being
+touched, as long as the bus does not change; the node's firmware version
+travels in its status only to be shown, and plays no part in accepting
+it. That leaves the bus's format free to change when it has to: a new
+version, both boards updated together.
+
 The node reports its `CAN_PROTOCOL_VERSION` in every status; the central
 refuses a node of another one (`CHECK_NODE`), and the node does not accept a
 central of another one. A change of any layout here is a new version, with
