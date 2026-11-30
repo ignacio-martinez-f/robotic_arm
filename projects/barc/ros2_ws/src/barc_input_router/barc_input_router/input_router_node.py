@@ -591,12 +591,12 @@ class InputRouter(Node):
         return self._call("estop", Trigger.Request())
 
     def _rearm(self):
-        """Rearm, and if that arms the arm again, its first HOME at once.
+        """Release the stop: mode_manager's rearm, which leaves the arm DISABLED.
 
-        A stop does not de-energise everything and the arm may have moved:
-        mode_manager arms it again (if it was armed) with the soft limits off,
-        and the HOME that follows -- unplanned, to home_position -- is what
-        turns them back on when it arrives.
+        Released, the arm stays disarmed with J2 and J3 holding it (the
+        owner, 2026-11-30); arming it again -- the rearm, `enable` -- is a
+        step of its own, with the arming's check and its first HOME. A
+        mode_manager that still answered "HOME" (an older one) gets it here.
         """
         cli = self._cli["rearm"]
         if not cli.service_is_ready():

@@ -64,34 +64,40 @@ TEST(DrivesStrip, disarmed_arms_armed_disarms)
   EXPECT_EQ(look.action, DrivesLook::DISABLE);
 }
 
-TEST(DrivesStrip, a_driver_by_hand_invites_the_rearm_through_enable)
+TEST(DrivesStrip, a_driver_by_hand_leaves_it_disarmed_and_invites_the_rearm)
 {
-  State s = armedIdle();
+  State s;
+  s.mode = State::MODE_DISABLED;
   s.drivers_by_hand = true;
   s.drives = 63 & ~(1 << 2);
   const DrivesLook look = barc_gui::drivesLook(true, s);
   EXPECT_STREQ(look.key, "drives_rearm");
   EXPECT_STREQ(look.tip, "drives_hand_tip");
   EXPECT_TRUE(look.can);
-  // The same order as arming: mode_manager's enable is the rearm then.
+  // The same order as arming: mode_manager's enable is the rearm.
   EXPECT_EQ(look.action, DrivesLook::ENABLE);
-  s.motion_active = true;
-  EXPECT_FALSE(barc_gui::drivesLook(true, s).can);
 }
 
-TEST(DrivesStrip, the_stop_outranks_a_driver_by_hand)
+TEST(DrivesStrip, the_stop_is_released_first_then_rearmed)
 {
   State s = armedIdle();
-  s.drivers_by_hand = true;
   s.estop_latched = true;
-  const DrivesLook look = barc_gui::drivesLook(true, s);
+  DrivesLook look = barc_gui::drivesLook(true, s);
+  EXPECT_STREQ(look.key, "drives_release");
   EXPECT_EQ(look.action, DrivesLook::REARM);
   s.estop_hw = true;
   EXPECT_STREQ(barc_gui::drivesLook(true, s).key, "drives_stopped");
   EXPECT_FALSE(barc_gui::drivesLook(true, s).can);
+  // Released: disarmed, and its arming is the rearm.
+  State released;
+  released.mode = State::MODE_DISABLED;
+  released.rearm_due = true;
+  look = barc_gui::drivesLook(true, released);
+  EXPECT_STREQ(look.key, "drives_rearm");
+  EXPECT_EQ(look.action, DrivesLook::ENABLE);
 }
 
-TEST(Drivers, only_on_the_real_arm_armed_still_and_unstopped)
+TEST(Drivers, only_on_the_real_arm_still_and_unstopped_armed_or_not)
 {
   const State s = armedIdle();
   EXPECT_TRUE(barc_gui::driversBlocked(true, s, port(PortState::USB)).isEmpty());
@@ -106,8 +112,7 @@ TEST(Drivers, only_on_the_real_arm_armed_still_and_unstopped)
   EXPECT_EQ(barc_gui::driversBlocked(true, stopped, port(PortState::USB)), "drv_block_stop");
   State disarmed = s;
   disarmed.drives_enabled = false;
-  EXPECT_EQ(barc_gui::driversBlocked(true, disarmed, port(PortState::USB)),
-    "drv_block_disarmed");
+  EXPECT_TRUE(barc_gui::driversBlocked(true, disarmed, port(PortState::USB)).isEmpty());
   State moving = s;
   moving.motion_active = true;
   EXPECT_EQ(barc_gui::driversBlocked(true, moving, port(PortState::USB)), "drv_block_moving");
@@ -138,7 +143,7 @@ TEST(Checks, every_named_check_has_a_text_and_an_unknown_one_none)
 
 TEST(Keys, every_key_these_decisions_return_is_in_the_table)
 {
-  for (const char * key : {"real_arm_only", "drv_block_stop", "drv_block_disarmed",
+  for (const char * key : {"real_arm_only", "drv_block_stop", "drives_release",
       "drv_block_moving", "zero_block_armed", "zero_block_invalid", "zero_block_pending",
       "drives_rearm", "drives_stopped", "drives_armed", "drives_disarmed", "drives_tip",
       "drives_hand_tip"})

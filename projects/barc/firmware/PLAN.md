@@ -87,12 +87,19 @@ corrected on this branch (Stage 0).
    tilt within limits, a valid configuration, no stop latched. The checklist
    is a list of named checks the central reports (Stage 3), so new checks
    are added without changing the message's layout.
-2. **Releasing a stop leaves the drives off.** Only BARC's rearm (`Drives`
-   on, after the stop is released) energises them again, and HOME follows.
-3. **Each driver on its own**, from BARC's Status tab → Advanced: energise
-   or de-energise one driver, accepted only with the arm at rest and after a
-   warning; afterwards the arm is not armed, and a rearm is needed to work
-   normally.
+2. **Releasing a stop leaves the arm disarmed** (the owner, 2026-11-30).
+   Released (BARC's release; for the button, releasing it and then that
+   same release in BARC), the arm stays DISABLED with J2 and J3 still
+   holding it: nothing re-arms by itself. The **rearm is exactly the first
+   arming**: the arming checklist, a new `Drives` order with every driver
+   on, and the first HOME (unplanned, no soft limits). BARC only calls it
+   "Rearmar" when the arm was armed at the stop.
+3. **Each driver on its own** (the owner, 2026-11-30), from BARC's Status
+   tab → Advanced: energise or de-energise one driver, after a warning,
+   accepted only with the arm still and no stop latched, armed or disarmed.
+   It leaves the arm DISABLED with that mask (J2 and J3 holding after a
+   stop count as the mask they start from) until it is armed again, which
+   turns every driver on.
 4. **The emergency stop** (the button, BARC's `Estop`, a lost link): **every
    joint brakes at its maximum deceleration first**, each on its own, not
    along the path; **then** every driver is cut **except J2 and J3**, which
@@ -100,7 +107,12 @@ corrected on this branch (Stage 0).
    the arm falls and can hurt itself and the operator). The maximum
    deceleration is per joint, in the configuration; default 100 % of
    `joint_limits.yaml` (the trajectory STOP keeps braking at 90 %, along the
-   path).
+   path). The stop is latched and every motion blocked; the tool's outputs
+   do what their sheet's `on_estop` says. The physical and the virtual stop
+   do the same task (the owner, 2026-11-30); only their propagation
+   differs: the button acts on the hardware in the firmware without asking
+   BARC and reports the change, and BARC latches the stop for the rest of
+   the system.
 5. **Silence.** CAN silent for 3 s (central↔node) → the emergency stop of
    point 4, its reason in BARC's log. The host silent for 3 s (no `Drives`
    repeat, no session) → the same. Arming and rearming are refused while
@@ -118,17 +130,28 @@ corrected on this branch (Stage 0).
    explicit yes sends it. The zero is kept in the board's flash. J4's motor
    turn count is kept in flash too, so its joint angle survives a power
    cycle; the zero button is the practical fix whenever BARC and the real
-   arm disagree.
-8. **The node's buttons.** Holding a joint's button 2 s sets that joint's
-   zero, as today, **only with the arm disarmed and the CAN bus up** (it is
-   how the initial zero calibration is done). If the node finds the bus
-   down, only **E1+E6 held 1 s** is accepted: it runs the fitted tool's
-   **safe mode**.
+   arm disagree. A zero is accepted **whenever the arm is disarmed** (not
+   every driver ordered on), also with J2 and J3 holding after a stop or
+   drivers on by hand, from BARC (the Status tab, the door's
+   `zero_joint jN`) or from the node's buttons (decision 8) (the owner,
+   2026-11-30). With the CAN bus down a zero is refused: the central and
+   BARC would not know it.
+8. **The node's buttons** (the owner, 2026-11-30). **One** joint's button
+   held 2 s sets that joint's zero, as today, **only with the arm disarmed
+   and the CAN bus up** (it is how the initial zero calibration is done).
+   Two or more buttons at once set nothing, and a log message says the
+   combination ("Ex+Ey") is not valid, **except E1+E6 held 1 s**: it runs
+   the fitted tool's **safe mode**, with the CAN bus up or down (down, the
+   node does it alone).
 9. **The tool's safe mode.** Each tool sheet may describe one (a position of
    its servos and outputs, or a designated protocol); BARC loads it into the
-   node when the tool is fitted or the arm armed. On a CAN loss the gripper's
-   servo **holds its place** (it does not drop the part); E1+E6 then opens
-   it (the safe mode of the gripper), to release the part before rearming.
+   node when the tool is fitted or the arm armed. On an emergency stop the
+   tool's outputs do what the sheet's `on_estop` says: the AR4 gripper's
+   servo **holds its place**, it does **not** open on a stop (the owner,
+   2026-11-30). On a CAN loss it **holds its place** too (`on_can_loss`
+   hold: it does not drop the part). E1+E6 then opens it (the safe mode of
+   the gripper), with the arm disarmed and the bus up or down, to release
+   the part before rearming.
 10. **The mock stays.** The central builds in two variants from the same
     code: `hw` (the arm) and `mock` (no drivers, no CAN: it plays the ring
     and reports the samples as joint states, like `barc_link_mock` today).
@@ -239,8 +262,9 @@ mode, the zero; bus speed chosen by measurement (250 kbps today; the
 SN65HVD230 and the MCP2515 take 1 Mbps). This replaces the two incompatible
 schemes (`nodo_brazo`'s single node and `test_bench`'s node per joint, where
 `0x10` means different things). The node's final firmware from `nodo_brazo`:
-buttons (decision 8), safe mode on CAN loss and E1+E6 (decision 9), outputs
-safe on CAN loss as the sheet says. Host tests: pack/unpack.
+buttons and E1+E6, bus up or down (decision 8), the safe mode (decision 9),
+outputs safe on CAN loss and on a stop as the sheet says. Host tests:
+pack/unpack.
 Done when: `node` builds and `CAN_PROTOCOL_VERSION` is 1.
 
 **Stage 5 — the central drives the arm (open loop).** The `hw` variant: the

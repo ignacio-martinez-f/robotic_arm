@@ -137,13 +137,13 @@ hence the `:`-separated forms below rather than typed fields.
 ### Stopping and faults
 | Action | Argument | Asks for |
 |--------|----------|----------|
-| `estop` | — | Engage, or rearm if something is already latched. See below. |
+| `estop` | — | Engage, or release the stop if something is already latched (`mode_manager/rearm`): released, the arm stays disarmed (the owner, 2026-11-30); `enable` arms it again. See below. |
 | `estop_button` | `0`/`1`, or empty to toggle | Press or release the **simulated** physical mushroom, through `system_watchdog`. |
 | `clear_alarm` | — | `mode_manager/clear_alarm`. |
-| `enable` | — | `mode_manager/enable`, then, as soon as `/system_state` says the drives are on, the first HOME: `home_position` unplanned (`MoveToPosition.unplanned`), whose end calls `mode_manager/homed`. `home` itself does the same while `homed` is false. |
+| `enable` | — | The arming, and the rearm after a stop or drivers set by hand (one protocol): `mode_manager/enable`, then, as soon as `/system_state` says the drives are on, the first HOME: `home_position` unplanned (`MoveToPosition.unplanned`), whose end calls `mode_manager/homed`. `home` itself does the same while `homed` is false. |
 | `disable` | — | From IDLE: a planned joint goal to `rest_position`, and at its end `mode_manager/disable`. Before the first HOME, the drives go off where the arm is. The interface confirms first. |
-| `set_driver` | `jN:on` or `jN:off` (N 1..6) | One driver by hand: `mode_manager/set_driver`, which allows it only on the real arm, armed, with no stop and the arm still; then every motion is refused until `enable` (the rearm). The interface warns first. |
-| `zero_joint` | `jN` (N 1..6) | Joint N's position now becomes its encoder's zero: `arm_control/zero_joint`; the firmware refuses it while the arm is armed, and arm_control logs its answer. The interface asks "are you sure?" first. |
+| `set_driver` | `jN:on` or `jN:off` (N 1..6) | One driver by hand: `mode_manager/set_driver`, which allows it only on the real arm, armed or disarmed, with no stop and the arm still; then the arm is disarmed with that mask and every motion is refused until `enable` (the rearm). The interface warns first. |
+| `zero_joint` | `jN` (N 1..6) | Joint N's position now becomes its encoder's zero: `arm_control/zero_joint`; allowed whenever the arm is disarmed (J2 and J3 holding after a stop, or drivers on by hand, included), the firmware refuses it while the arm is armed, and arm_control logs its answer. The interface asks "are you sure?" first. |
 
 ### Where the numbers are measured from
 | Action | Argument | Asks for |
@@ -358,7 +358,8 @@ adding a name to that list.
 ## The estop button is a toggle; the service is not
 
 One button, two meanings, decided by the state: engage when nothing is latched,
-rearm when something is. But the *service* stays `estop` and `rearm` separately,
+release when something is (`rearm`, which leaves the arm disarmed: arming it
+again is `enable`). But the *service* stays `estop` and `rearm` separately,
 because **a toggling service would release the stop on a repeated or retried
 call**, which is ordinary on a network.
 

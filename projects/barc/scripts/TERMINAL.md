@@ -110,7 +110,7 @@ accepted the pause and `motion_controller`, behind it, had nothing to pause.)
   make on its own — the mode allows it, a port is open, an arm answers behind
   it — and was sent on. It is not yet a result: the lines the nodes write to
   `/ui/event_log` during the next second and a half are printed below the
-  answer, and that is where a refusal from further in (a rearm refused, a goal
+  answer, and that is where a refusal from further in (a release refused, a goal
   with no solution) shows.
 - **`refused: <reason>`** is a refusal from `input_router` itself, with its
   reason. Exit code 1.
@@ -200,12 +200,12 @@ option.
 
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
-| `estop` | none | Latches the emergency stop. With the stop already latched, the same action **rearms** — there is no separate `rearm` — and it is refused while the physical button is pressed. A rearm arms the arm again if it was armed and sends it HOME without the soft limits, which hold again when it arrives (a stop does not de-energise everything, and the arm may be anywhere). | `./barc_cmd.sh estop` |
-| `enable` | none | Arms the arm: turns its drives on (every connection starts DISABLED) and sends it HOME at once: the first HOME goes in joints, unplanned and without the soft limits, from wherever the arm came to rest; from its end the limits hold. Then the tool's `initial` action. | `./barc_cmd.sh enable` |
+| `estop` | none | Latches the emergency stop. With the stop already latched, the same action **releases** it — there is no separate `rearm` — and it is refused while the physical button is pressed. Released, the arm stays **disarmed**, J2 and J3 still holding it (the owner, 2026-11-30); arming it again is `enable` (the rearm). | `./barc_cmd.sh estop` |
+| `enable` | none | Arms the arm, and rearms it after a stop or after drivers set by hand (the same protocol): on the real arm only once it is ready to be armed, it turns every driver on (every connection starts DISABLED) and sends it HOME at once: the first HOME goes in joints, unplanned and without the soft limits, from wherever the arm came to rest; from its end the limits hold. Then the tool's `initial` action. | `./barc_cmd.sh enable` |
 | `disable` | none | Disarms the arm, from IDLE: takes it to its rest posture (`rest_position`) and then turns its drives off. Before the first HOME it turns them off where the arm is. | `./barc_cmd.sh disable` |
-| `set_driver` | `jN:on` or `jN:off` | One driver by hand, as the Status tab's Advanced section does: only on the real arm (USB or WiFi), armed, with no stop and the arm still. Afterwards the arm refuses every motion until `enable` (the rearm: every driver on, HOME first). | `./barc_cmd.sh set_driver j3:off` |
-| `zero_joint` | `jN` | Joint N's position now becomes its encoder's zero, kept in the board's flash. Refused while the arm is armed; the firmware's answer goes to the log. | `./barc_cmd.sh zero_joint j2` |
-| `estop_button` | `on` or `off`; none toggles it | Presses or releases the **simulated** physical button, so the stop sequence can be shown without an arm: press, rearm refused, release, rearm. SIM or no port only; over USB and WiFi it is refused, the button is the arm's. | `./barc_cmd.sh estop_button on` |
+| `set_driver` | `jN:on` or `jN:off` | One driver by hand, as the Status tab's Advanced section does: only on the real arm (USB or WiFi), armed or disarmed, with no stop and the arm still. Afterwards the arm is disarmed with that mask and refuses every motion until `enable` (the rearm: every driver on, HOME first). | `./barc_cmd.sh set_driver j3:off` |
+| `zero_joint` | `jN` | Joint N's position now becomes its encoder's zero, kept in the board's flash. Allowed whenever the arm is disarmed, also with J2 and J3 holding after a stop or drivers on by hand; refused while it is armed. The firmware's answer goes to the log. | `./barc_cmd.sh zero_joint j2` |
+| `estop_button` | `on` or `off`; none toggles it | Presses or releases the **simulated** physical button, so the stop sequence can be shown without an arm: press, release refused, button up, release, arm again. SIM or no port only; over USB and WiFi it is refused, the button is the arm's. | `./barc_cmd.sh estop_button on` |
 | `clear_alarm` | none | Clears the alarm. If its cause is still there, the watchdog raises it again. | `./barc_cmd.sh clear_alarm` |
 
 **Work spaces and frames**

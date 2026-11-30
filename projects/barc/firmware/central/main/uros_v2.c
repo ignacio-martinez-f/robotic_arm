@@ -166,7 +166,9 @@ static void on_zero(const void *msg)
     s_zero_seq = z->seq;
     if (z->joint < 1 || z->joint > CONTRACT_JOINT_COUNT) {
         s_zero_result = arm_interfaces__msg__EncoderState__ZERO_REFUSED_JOINT;
-    } else if (drives_ordered() != CONTRACT_DRIVES_NONE) {
+    } else if (drives_ordered() == CONTRACT_DRIVES_ALL) {
+        /* Armed. Disarmed is fine with J2 and J3 still holding after a
+         * stop, or drivers on by hand (the owner, 2026-11-30). */
         s_zero_result = arm_interfaces__msg__EncoderState__ZERO_REFUSED_ARMED;
     } else {
         double pos[CONTRACT_JOINT_COUNT], vel[CONTRACT_JOINT_COUNT];

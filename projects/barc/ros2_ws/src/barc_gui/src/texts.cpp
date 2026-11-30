@@ -871,6 +871,9 @@ const std::map<std::string, Entry> & table()
     {"drives_rearm",
       {QStringLiteral("Rearmar"),
        QStringLiteral("Rearm")}},
+    {"drives_release",
+      {QStringLiteral("Liberar paro"),
+       QStringLiteral("Release stop")}},
     {"drives_tip",
       {QStringLiteral("Armar: drivers encendidos, el brazo va a HOME (el primero sin planificar "
                       "ni límites de software) y la herramienta a su estado inicial. "
@@ -893,12 +896,12 @@ const std::map<std::string, Entry> & table()
     // The strip after a driver was changed by hand (drivers_by_hand)
     // La franja tras cambiar un driver a mano (drivers_by_hand)
     {"drives_hand_tip",
-      {QStringLiteral("Se cambió un driver a mano: el brazo no acepta ningún movimiento. "
-                      "Rearmar enciende todos los drivers y lleva el brazo a HOME, el "
-                      "primero sin límites de software."),
-       QStringLiteral("A driver was changed by hand: the arm accepts no motion. Rearm turns "
-                      "every driver on and takes the arm HOME, the first one without the "
-                      "soft limits.")}},
+      {QStringLiteral("Se cambió un driver a mano: el brazo está desarmado y no acepta "
+                      "ningún movimiento. Rearmar hace el chequeo, enciende todos los "
+                      "drivers y lleva el brazo a HOME, el primero sin límites de software."),
+       QStringLiteral("A driver was changed by hand: the arm is disarmed and accepts no "
+                      "motion. Rearm runs the check, turns every driver on and takes the "
+                      "arm HOME, the first one without the soft limits.")}},
     // The real arm's firmware and whether it may be armed (/arm_readiness),
     // above the strip; one name per check of the arming checklist
     // El firmware del brazo real y si se puede armar (/arm_readiness), sobre
@@ -998,9 +1001,6 @@ const std::map<std::string, Entry> & table()
     {"drv_block_stop",
       {QStringLiteral("Paro enclavado: rearma primero."),
        QStringLiteral("Stop latched: rearm first.")}},
-    {"drv_block_disarmed",
-      {QStringLiteral("Brazo desarmado: todos los drivers están apagados. Ármalo primero."),
-       QStringLiteral("Arm disarmed: every driver is off. Arm it first.")}},
     {"drv_block_moving",
       {QStringLiteral("El brazo se está moviendo."),
        QStringLiteral("The arm is moving.")}},

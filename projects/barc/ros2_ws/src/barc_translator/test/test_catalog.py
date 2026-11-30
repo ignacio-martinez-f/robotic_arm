@@ -146,6 +146,10 @@ def test_arm_readiness():
     # Un driver a mano, y el cero de un encoder.
     assert tr("J3 de-energised", "es") == ("J3 desenergizado", True)
     assert tr("J3 energised", "es") == ("J3 energizado", True)
+    assert tr("J3 de-energised by hand, DISABLED: arm to work", "es") == (
+        "J3 desenergizado a mano, DESARMADO: arma para trabajar", True)
+    assert tr("stop released, DISABLED: rearm to work", "es") == (
+        "paro liberado, DESARMADO: rearma para trabajar", True)
     assert tr("J2 zero set and saved", "es") == ("cero de J2: fijado y guardado", True)
     assert tr("J2 zero refused: the arm is armed, disarm it first", "es") == (
         "cero de J2 rechazado: el brazo esta armado, desarmalo primero", True)

@@ -15,7 +15,8 @@ uint8 valid               # bit j (0..5): encoder j+1 is reading; an angle
 uint32 zero_seq           # the seq of the last ZeroJoint handled (0: none)
 uint8 ZERO_NONE=0         # none handled since boot
 uint8 ZERO_DONE=1         # set and saved to flash
-uint8 ZERO_REFUSED_ARMED=2    # refused: the arm is armed (disarm first)
+uint8 ZERO_REFUSED_ARMED=2    # refused: the arm is armed, every driver
+                              # ordered on (disarm first)
 uint8 ZERO_REFUSED_ENCODER=3  # refused: that encoder is not reading
 uint8 ZERO_REFUSED_CAN=4      # refused: the CAN bus to the node is down
 uint8 ZERO_REFUSED_JOINT=5    # refused: no such joint

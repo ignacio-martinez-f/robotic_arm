@@ -104,8 +104,10 @@ uint8 MODE_DISABLED=12
                          # link panel, the door's `enable`) arms it: drives on,
                          # the arm HOME, the tool to its `initial`; DISABLE
                          # takes it to its rest posture first and then turns
-                         # them off. A rearm after a stop arms it again if it
-                         # was armed (see drives_enabled).
+                         # them off. A released stop leaves the arm here, J2
+                         # and J3 still holding it; ENABLE again is the rearm
+                         # (see rearm_due). A driver set by hand leaves it here
+                         # too (see drivers_by_hand).
                          # Outranked by ALARM, ESTOP and TOOL_CHANGE, which say
                          # more about what to do; a tool may be changed in it.
 uint8 mode
@@ -299,12 +301,19 @@ bool estop_sw             # asked for from the GUI or the pendant. Those two are
 bool drives_enabled       # the arm is armed: its drives are on (MODE_DISABLED
                           # when false)
 uint8 drives              # the drivers ordered on, one bit per joint (bit j =
-                          # joint_(j+1)): 63 when armed, 0 when disarmed,
-                          # another mask after a driver was changed by hand
-                          # (mode_manager ~/set_driver). What the firmware
-                          # does about it is in /arm_readiness.
-bool drivers_by_hand      # a driver was changed by hand since the arm was
-                          # armed: every motion is refused until the rearm
+                          # joint_(j+1)): 63 when armed, 0 when disarmed (a
+                          # stop included), the mask set by hand when
+                          # drivers_by_hand (mode_manager ~/set_driver). What
+                          # the firmware does about it is in /arm_readiness
+                          # (J2 and J3 still holding after a stop).
+bool rearm_due            # the stop was released on an arm that was armed:
+                          # it stays DISABLED, and its next arming is the
+                          # REARM (the same protocol as the first arming,
+                          # only its name differs on the screen)
+bool drivers_by_hand      # a driver was changed by hand (armed or disarmed):
+                          # the arm is DISABLED with SystemState.drives as set
+                          # by hand, and every motion is refused; arming
+                          # (the rearm) turns every driver on
 bool homed                # the first HOME since enabling is done: the soft
                           # limits hold. While false only HOME is authorised.
 bool link_ok              # the bridge to the arm is alive (system_watchdog)

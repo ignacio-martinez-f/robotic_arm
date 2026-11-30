@@ -132,30 +132,27 @@ DrivesLook drivesLook(bool has_state, const StateMsg & s)
     return look;
   }
   if (s.estop_latched) {
-    // Stopped. Rearmable once the button is up and no alarm blocks.
-    const bool rearmable = !s.estop_hw && s.mode != StateMsg::MODE_ALARM;
-    look.key = rearmable ? "drives_rearm" : "drives_stopped";
-    look.colour = rearmable ? "#c2570c" : "#6a040f";
-    look.can = rearmable;
+    // Stopped. The stop can be released once the button is up and no alarm
+    // blocks; releasing it leaves the arm disarmed (the owner, 2026-11-30).
+    const bool releasable = !s.estop_hw && s.mode != StateMsg::MODE_ALARM;
+    look.key = releasable ? "drives_release" : "drives_stopped";
+    look.colour = releasable ? "#c2570c" : "#6a040f";
+    look.can = releasable;
     look.action = DrivesLook::REARM;
     return look;
   }
   if (!s.drives_enabled) {
-    look.key = "drives_disarmed";
-    look.colour = "#a4161a";
+    // Disarmed. After a stop of an armed arm, or drivers set by hand, its
+    // arming is called the rearm: the same order (mode_manager's enable),
+    // the same check, every driver on, HOME first.
+    const bool rearm = s.rearm_due || s.drivers_by_hand;
+    look.key = rearm ? "drives_rearm" : "drives_disarmed";
+    look.colour = rearm ? "#c2570c" : "#a4161a";
     look.can = s.mode == StateMsg::MODE_DISABLED;
     look.action = DrivesLook::ENABLE;
-    return look;
-  }
-  if (s.drivers_by_hand) {
-    // A driver changed by hand: armed, but nothing moves until every driver
-    // is on again. The same look as the rearm after a stop, and the same
-    // order as arming: mode_manager's enable turns them all on, HOME first.
-    look.key = "drives_rearm";
-    look.colour = "#c2570c";
-    look.can = !s.motion_active;
-    look.action = DrivesLook::ENABLE;
-    look.tip = "drives_hand_tip";
+    if (s.drivers_by_hand) {
+      look.tip = "drives_hand_tip";
+    }
     return look;
   }
   // Armed: amber until the first HOME is done, green after.
@@ -178,9 +175,6 @@ QString driversBlocked(bool has_state, const StateMsg & s, const PortState & por
   }
   if (s.estop_latched) {
     return QStringLiteral("drv_block_stop");
-  }
-  if (!s.drives_enabled) {
-    return QStringLiteral("drv_block_disarmed");
   }
   if (s.motion_active) {
     return QStringLiteral("drv_block_moving");
@@ -637,10 +631,11 @@ void DriversPanel::markDisconnected()
 void DriversPanel::draw()
 {
   const QString blocked = driversBlocked(has_state_, state_, port_);
-  // Energised as the FIRMWARE reports it; disarmed, every one is off.
-  const bool armed = has_state_ && state_.drives_enabled;
+  // Energised as the FIRMWARE reports it, armed or not: after a stop J2 and
+  // J3 keep holding the disarmed arm, and the box says so.
+  const bool known = has_state_ && realArm(port_) && readiness_.received;
   for (int j = 0; j < 6; ++j) {
-    const bool on = armed && readiness_.received && (readiness_.drives & (1u << j));
+    const bool on = known && (readiness_.drives & (1u << j));
     const bool before = boxes_[j]->blockSignals(true);
     boxes_[j]->setChecked(on);
     boxes_[j]->blockSignals(before);
@@ -893,9 +888,11 @@ LinkPanel::LinkPanel(
   //              to the rest posture, then the drives off
   //   dark red   En paro: the stop latched with the button down (or an
   //              alarm that blocks): nothing to press
-  //   orange     Rearmar: the stop can be released -- press to rearm, which
-  //              arms the arm again if it was armed, and HOME without the
-  //              soft limits
+  //   orange     Liberar paro: the stop can be released -- press to release
+  //              it; the arm stays disarmed (J2 and J3 holding)
+  //   orange     Rearmar: disarmed after a stop of an armed arm (rearm_due)
+  //              -- press to arm it again: the check, every driver on, HOME
+  //              first without the soft limits
   // What it shows comes from /system_state only: a press paints nothing.
   //   orange     also after a driver was changed by hand (drivers_by_hand):
   //              press to arm again, every driver on and HOME first (the

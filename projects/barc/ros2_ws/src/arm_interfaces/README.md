@@ -101,7 +101,10 @@ stands (`motion_controller`'s README, *Stop and pause*).
 ## The emergency stop
 
 `ExecCommand` STOP and `Estop` both empty the ring; only the emergency stop
-also de-energises the motors and has to be rearmed. They differ in three more
+also de-energises the motors, and after it the arm has to be armed again. The
+button and `Estop` do the same task; only their propagation differs: the
+button acts in the firmware without asking the host and reports it, and the
+host latches the stop for the rest of BARC. They differ in three more
 ways, and each is why `Estop` is a message of its own and not a third command:
 
 - **Priority.** The firmware sets a flag from `Estop` and its player reads it
@@ -119,9 +122,12 @@ ways, and each is why `Estop` is a message of its own and not a third command:
   releases only its own: an `Estop` with `engage` false never clears the
   button; a silence clears when its link speaks again. With `stop` back at
   `STOP_NONE` the arm waits in `IDLE` with its
-  drives as the stop left them (J2 and J3 holding): only a new `Drives`
-  order (the rearm) powers the rest again, and the
-  host sends HOME; nothing resumes on its own.
+  drives as the stop left them (J2 and J3 holding), and BARC leaves it
+  disarmed (the owner, 2026-11-30): nothing re-arms on its own. The rearm is
+  the first arming again: after the arming checklist passes, a new `Drives`
+  order with `DRIVES_ALL` powers the rest, and the host sends the first
+  HOME. While it is disarmed a mask set by hand (one driver at a time) is a
+  new order too, and a zero (`ZeroJoint`) is accepted.
 
 Side by side, as the firmware has to honour them:
 
@@ -134,7 +140,7 @@ Side by side, as the firmware has to honour them:
 | The ring | emptied | emptied, and every chunk dropped while it holds |
 | The drives | powered | cut once braked, all but J2 and J3, as the firmware's policy says (`drives` shows J2 and J3 only) |
 | The status | `HOLDING`, `ERROR_STOPPED` | `HOLDING`, `ERROR_ESTOP`, `stop` `STOP_HOST`, or `STOP_BOTH` with the button |
-| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, `IDLE` with the drives as the stop left them (J2 and J3 holding) until a new `Drives` order (the rearm) |
+| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, `IDLE` with the drives as the stop left them (J2 and J3 holding), disarmed, until a new `Drives` order: the rearm (`DRIVES_ALL`, after the arming check) or a mask set by hand |
 | Sent again | while the trajectory still plays | twice a second while it holds |
 | On the host | `arm_control`, for `motion_controller`'s stop, pause and hold, and for a goal over a running one | `arm_control`, when `system_watchdog` calls its `~/estop` |
 

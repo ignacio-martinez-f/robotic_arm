@@ -59,8 +59,8 @@ and `setup.py` carry the same number.
   `ZeroJoint`, `ToolConfig`, `ToolOutputs`, `ToolStatus`, `ConsoleLine`.
   A firmware built with contract 1 is not armed.
   - `barc_interfaces`: `ArmReadiness`; `SetDrives` (a mask, replacing
-    `std_srvs/SetBool`), `SetDriver`, `ZeroJoint`; `SystemState.drives` and
-    `drivers_by_hand`; `SimulateFault.joint` a number.
+    `std_srvs/SetBool`), `SetDriver`, `ZeroJoint`; `SystemState.drives`,
+    `drivers_by_hand` and `rearm_due`; `SimulateFault.joint` a number.
   - `arm_control` publishes `/arm_readiness` (latched: who the firmware is,
     its contract version, the failing checks), serves `~/set_drives` with a
     mask and `~/zero_joint`, and relays the encoders, the tool's ports and
@@ -72,17 +72,24 @@ and `setup.py` carry the same number.
     `arm_control/set_drives`.
   - `mode_manager` refuses arming on USB and WiFi until `/arm_readiness` is
     ready ("the arm cannot be armed: <reason>"), and has `~/set_driver`:
-    one driver by hand, on the real arm, armed, with no stop and the arm
-    still; then every motion is refused until the next enable, which turns
-    every driver on again and wants HOME first.
+    one driver by hand, on the real arm, armed or disarmed, with no stop and
+    the arm still; then the arm is DISABLED with that mask and every motion
+    is refused until the next enable, which turns every driver on again and
+    wants HOME first.
   - The GUI's Status tab: the firmware and why it cannot be armed (the
     failing checks named in Spanish), each encoder's angle with a "Fijar
     cero" button behind an explicit confirmation, and, behind "Avanzado",
     one toggle per driver with a warning; the power strip invites the
     rearm after a driver changed by hand. `barc_translator` translates the
     new messages.
-  - Arming and rearming are one protocol: on the real arm the rearm
-    waits for `/arm_readiness` like `enable`.
+  - Releasing a stop leaves the arm disarmed; the rearm is the arming
+    (`enable`), one protocol: on the real arm it waits for `/arm_readiness`.
+  - The stop's sequence (the owner, 2026-11-30): button and `Estop` do the
+    same (brake, all but J2 and J3 cut, latched, the tool per `on_estop`: the
+    gripper holds); released ("Liberar paro"), the arm stays DISABLED
+    (`rearm_due`) and "Rearmar" is the first arming; a driver by hand, armed
+    or disarmed, leaves it DISABLED; zeros whenever disarmed, from BARC or
+    one node button held 2 s; E1+E6 (the safe mode) works with the bus down.
   - The door's `set_driver jN:on|off` and `zero_joint jN`: the GUI (and any
     other interface) asks input_router, which calls the services.
   - `ar4_gripper`'s sheet: `safe_mode` open (27.7 mm) and `on_can_loss:

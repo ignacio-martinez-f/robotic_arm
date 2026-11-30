@@ -212,10 +212,10 @@ not come back with the new tool will not do it by waiting longer.
 
 | Mode / flag | When | What is authorised | Way out |
 |------|------|---------------|---------|
-| `MODE_DISABLED` (12), `drives_enabled` false | every new session, a stop (the rearm arms it again if it was armed), a `SEVERITY_DEENERGISE` alarm, a lost or closed port, `~/disable` | nothing | `~/enable` |
+| `MODE_DISABLED` (12), `drives_enabled` false | every new session, a stop (released, it stays DISABLED: `rearm_due` if it was armed), a `SEVERITY_DEENERGISE` alarm, a lost or closed port, `~/disable` | no motion (what needs none stays allowed: a zero, `~/set_driver`) | `~/enable`: the arming, also called the rearm |
 | enabled, `homed` false | from `~/enable` until `~/homed` | a goal only: the first HOME, which `input_router` sends unplanned | the HOME ends: `input_router` calls `~/homed` |
 | enabled, `homed` true | after the first HOME | as before this existed | `~/disable`, or any of the causes above |
-| enabled, `drivers_by_hand` true | `~/set_driver`: one driver changed by hand | nothing | `~/enable`, which turns every driver on again, `homed` false; or `~/disable`, or any of the causes above |
+| `MODE_DISABLED`, `drivers_by_hand` true | `~/set_driver`: one driver changed by hand, armed or disarmed | no motion | `~/enable`, which turns every driver on again, `homed` false; or `~/disable`, or any of the causes above |
 
 DISABLED is outranked by ALARM, ESTOP and TOOL_CHANGE, which say more about
 what to do, and a tool may be changed in it. TEACH cannot be entered with the
@@ -227,9 +227,18 @@ limits: ARCHITECTURE.md, "Enabling the arm". Tests: `test/test_drives.py`,
 
 **`SystemState.drives`** is the mask of the drivers ordered on, one bit per
 joint (bit j = `joint_(j+1)`): 63 when armed, 0 when disarmed (DISABLED, a
-stop included), and the by-hand mask after `~/set_driver`. `drives_enabled`
+stop included: J2 and J3 still holding after one is the firmware's, reported
+in `/arm_readiness`), and the by-hand mask after `~/set_driver`. `drives_enabled`
 stays the bool "the arm is armed". What the firmware made of the order is not
 here: it is in `/arm_readiness` (`ArmReadiness.drives`).
+
+**Releasing a stop leaves the arm DISABLED** (the owner, 2026-11-30): `~/rearm`
+lowers the latch and energises nothing; the real arm keeps J2 and J3 holding
+it. If it was armed when the stop came, **`rearm_due`** is set, and the
+interface calls its next arming *Rearmar*. That arming is `~/enable`, exactly
+the first one: the check below, every driver on, the first HOME; it clears
+`rearm_due`. The status reads "stop released, DISABLED: rearm to work" (or
+"stop released, DISABLED" for an arm that was disarmed).
 
 **The real arm is armed only when it is ready.** On USB and WiFi, `~/enable`
 is refused while `/arm_readiness` (`arm_control`'s, latched) is not `ready`,
@@ -241,17 +250,20 @@ ready". With the simulator nobody publishes it and nothing waits for it. The
 firmware refuses the order on its own for the same reasons; the check here
 is so that the refusal comes with words.
 
-**One driver by hand** (`~/set_driver`, from the GUI's Status tab ->
-Advanced, after a warning) turns one driver on or off. Refused, each with its
+**One driver by hand** (`~/set_driver`, the door's `set_driver jN:on|off`,
+from the GUI's Status tab -> Advanced, after a warning) turns one driver on or
+off, **armed or disarmed** (the owner, 2026-11-30). Refused, each with its
 reason, unless: the joint is 1..6; the port is USB or WiFi and connected
-("only on the real arm, over USB or WiFi"); no stop is latched; the arm is
-armed ("the arm is disarmed: every driver is off; arm it first"); nothing
-moves ("the arm is moving: stop it first"). Then `drivers_by_hand` is true,
-`drives` carries the new mask, the status reads "J5 de-energised by hand: arm
-again to work", and **every motion is refused** until the next `~/enable`,
-which turns every driver on again and wants the first HOME again ("rearmed:
-every driver on, HOME first"). A disarm, a stop, a power cut or a lost port
-clear it with the rest of the drives' state.
+("only on the real arm, over USB or WiFi"); no stop is latched ("the stop is
+latched: release it first"); nothing moves ("the arm is moving: stop it
+first"). It starts from the drivers as they are -- every one when armed, the
+mask set by hand, or what the firmware reports (`ArmReadiness.drives`: J2 and
+J3 after a stop) -- and leaves the arm **DISABLED** with the new mask:
+`drivers_by_hand` is true, `drives` carries it, the status reads "J5
+de-energised by hand, DISABLED: arm to work", and **every motion is refused**
+until the next `~/enable` (the strip's *Rearmar*), which turns every driver on
+again and wants the first HOME again. A disarm, a stop, a power cut or a lost
+port clear it with the rest of the drives' state.
 
 ## Interfaces
 
@@ -324,10 +336,9 @@ authorised again 2.5 s after it comes back.
 | `~/set_mode` | `barc_interfaces/SetMode` | Request IDLE or TEACH. `force` skips the "is it safe to switch now" check; for commissioning, not for a GUI. |
 | `~/set_reference_frame` | `barc_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
-| `~/rearm` | `std_srvs/Trigger` | Clear the estop latch. Arms the arm again if it was armed when the stop came, with `homed` false: input_router sends the first HOME, without the soft limits. A disarmed arm stays DISABLED. |
-| `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"); already on is a success. After a driver changed by hand it turns every driver on again, `homed` false. |
-| `~/rearm` (the readiness) | `std_srvs/Trigger` | Arming and rearming are one protocol: on USB and WiFi a rearm that arms the arm again waits for `/arm_readiness` like `enable` ("cannot rearm: the arm cannot be armed: <reason>"), the stop it releases being the one failing check it may find. A disarmed arm rearms without it: nothing is energised then. |
-| `~/set_driver` | `barc_interfaces/SetDriver` | One driver on or off by hand (`joint` 1..6, `on`). Only on the real arm, armed, no stop, still; then `drivers_by_hand` and no motion until the next `~/enable`. |
+| `~/rearm` | `std_srvs/Trigger` | Release the stop: clear the estop latch. The arm stays DISABLED (the owner, 2026-11-30): nothing is energised here, J2 and J3 keep holding the real arm. Sets `rearm_due` if it was armed when the stop came; arming it again is `~/enable`. |
+| `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"); already on is a success. The rearm too (after a stop, or after a driver changed by hand): every driver on, `homed` false, `rearm_due` and `drivers_by_hand` cleared. |
+| `~/set_driver` | `barc_interfaces/SetDriver` | One driver on or off by hand (`joint` 1..6, `on`). Only on the real arm, armed or disarmed, no stop, still; then DISABLED with that mask (`drivers_by_hand`) and no motion until the next `~/enable`. |
 | `~/disable` | `std_srvs/Trigger` | Drives off: -> DISABLED. Refused while the arm moves. |
 | `~/homed` | `std_srvs/Trigger` | The first HOME since enabling is done: the soft limits hold. Refused with the drives off. |
 | `~/raise_alarm` | `barc_interfaces/RaiseAlarm` | Report a detected fault. |
@@ -564,8 +575,9 @@ the system already teaching without having asked.
 conditions. It also drops `base_mode` to IDLE: a session does not survive a
 stop, for the same reason rearming does not resume one.
 
-**Rearming drops to IDLE**, never back into what was running. Resuming motion
-has to be a separate, deliberate act.
+**Releasing the stop drops the base to IDLE** and leaves the arm DISABLED,
+never back into what was running. Arming it again and resuming motion are
+separate, deliberate acts.
 
 ## The estop follows ISO 13850
 

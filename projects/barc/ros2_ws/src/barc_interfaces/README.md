@@ -65,12 +65,16 @@ reflash:
 |---|---|---|
 | `msg/ArmReadiness` | `arm_control` → `mode_manager`, the GUI; `/arm_readiness`, latched | whether the real arm may be armed and why not: who the firmware is, its contract version against this BARC's, the arming checklist's failing checks by name, the drivers energised |
 | `srv/SetDrives` | `system_watchdog` → `arm_control` `~/set_drives` | which drivers are on, a mask (63 all, 0 none); replaces the `std_srvs/SetBool` of contract version 1 |
-| `srv/SetDriver` | the GUI → `mode_manager` `~/set_driver` | one driver on or off by hand (Status tab → Advanced) |
-| `srv/ZeroJoint` | the GUI → `arm_control` `~/zero_joint` | one encoder's zero, after "are you sure?"; answered with the firmware's result |
+| `srv/SetDriver` | `input_router` (the door's `set_driver`, which the GUI's Status tab → Advanced sends) → `mode_manager` `~/set_driver` | one driver on or off by hand, armed or disarmed |
+| `srv/ZeroJoint` | `input_router` (the door's `zero_joint`, which the GUI sends) → `arm_control` `~/zero_joint` | one encoder's zero, after "are you sure?", whenever the arm is disarmed; answered with the firmware's result |
 
 `SystemState` carries the drivers too: `drives`, the mask ordered on (63
-armed, 0 disarmed, another after one changed by hand), and `drivers_by_hand`,
-true from a `SetDriver` until the next arming, while every motion is refused.
+armed, 0 disarmed, another after one changed by hand); `drivers_by_hand`,
+true from a `SetDriver` until the next arming: the arm is DISABLED with that
+mask and every motion is refused; and `rearm_due`, true when a stop was
+released on an arm that was armed: released, the arm stays DISABLED (the
+owner, 2026-11-30), and its next arming, the same protocol as the first, is
+called the rearm on screen. Arming clears both.
 `SimulateFault.joint` is a number (1..6, 0 for none), as `ArmFault` carries it.
 
 ## Why jog is a topic of increments

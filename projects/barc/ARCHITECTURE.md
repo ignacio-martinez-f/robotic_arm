@@ -295,15 +295,15 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/set_zero` | `SetZero` | `mode_manager` | `input_router`, `motion_controller` | Mark a work zero where the TCP IS, read from TF, per axis, with base_link's or the TCP's axes; or from a BPos pose (`set_zero at:`, a routine's `work_zeros:`). |
 | `/mode_manager/clear_zero` | `Trigger` | `mode_manager` | `input_router` | Unmark it. |
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
-| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Clear a requested stop. Refused while the physical button is down, and with no link to the arm. Arms the arm again if it was armed (the first HOME to do, which the door sends); a disarmed one stays DISABLED. Arming and rearming are one protocol: on USB and WiFi a rearm that arms the arm again waits for `/arm_readiness` like `enable` ("cannot rearm: the arm cannot be armed: <reason>"), the stop it releases being the one failing check it may find. |
-| `/mode_manager/enable` | `Trigger` | `mode_manager` | `input_router` | Drives on: DISABLED -> IDLE, the first HOME still to do. Refused with no arm, the stop, a blocking alarm, a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"). After a driver changed by hand it turns every driver on again, HOME first. See "Enabling the arm". |
-| `/mode_manager/set_driver` | `SetDriver` | `mode_manager` | `barc_gui` (Status tab → Advanced, after a warning) | One driver on or off by hand. Only on the real arm over USB or WiFi, armed, with no stop latched and the arm still; from then on `drivers_by_hand` and every motion refused until the next `enable`. |
+| `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Release a requested stop. Refused while the physical button is down, and with no link to the arm. Released, the arm stays DISABLED (the owner, 2026-11-30), with J2 and J3 still holding it on the real arm: nothing is energised here. If it was armed at the stop `rearm_due` is set, and its next arming (`enable`, shown as *Rearmar*) is the rearm. |
+| `/mode_manager/enable` | `Trigger` | `mode_manager` | `input_router` | Drives on: DISABLED -> IDLE, the first HOME still to do. The first arming and the rearm alike (after a stop, or after drivers set by hand): the same check, every driver on, HOME first; it clears `rearm_due` and `drivers_by_hand`. Refused with no arm, the stop latched ("rearm first": release it), a blocking alarm, a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"). See "Enabling the arm". |
+| `/mode_manager/set_driver` | `SetDriver` | `mode_manager` | `input_router` (the door's `set_driver jN:on\|off`; the Status tab → Advanced sends it, after a warning) | One driver on or off by hand. Only on the real arm over USB or WiFi, armed or disarmed (the owner, 2026-11-30), with no stop latched and the arm still. It leaves the arm DISABLED with that mask (`drivers_by_hand`; starting from every driver when armed, the mask set by hand, or what the firmware reports, J2 and J3 after a stop) and every motion refused until the next `enable`. |
 | `/mode_manager/disable` | `Trigger` | `mode_manager` | `input_router` | Drives off: -> DISABLED. Refused while the arm moves; the door goes to the rest posture first. |
 | `/mode_manager/homed` | `Trigger` | `mode_manager` | `input_router` | The first HOME since enabling ended: the soft limits hold. |
 | `/arm_control/set_drives` | `SetDrives` | `arm_control` | `system_watchdog` | The drivers to the firmware (`arm_interfaces/Drives`), a mask, from `SystemState.drives`: 63 armed, 0 disarmed, another after one changed by hand. Answers at once; what the arm did comes back in `/arm_readiness`. USB and WiFi only. |
 | `/arm_control/zero_joint` | `ZeroJoint` | `arm_control` | `barc_gui` (Status tab, after "are you sure?") | Set one encoder's zero (`arm_interfaces/ZeroJoint`); answers with the firmware's result (`EncoderState.zero_result`), or after 3 s. The firmware obeys only disarmed. USB and WiFi only. |
 | `/mode_manager/clear_alarm` | `Trigger` | `mode_manager` | `input_router` | Clear a detected fault. Whatever detected it raises it again on the next check. |
-| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | One of the two `mode_manager` services the door does not call (the other is `set_driver`, which the GUI calls directly) — its other eleven all come from `input_router` — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
+| `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other twelve all come from `input_router`, the GUI's drivers by hand included — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
 | `/link_manager/set_port` | `SetPort` | `link_manager` | `input_router` (`connect`) | Open a port with an option (for SIM, the world). Only from `NO_PORT`. |
 | `/link_manager/disconnect` | `Trigger` | `link_manager` | `input_router` (`disconnect`) | Close the port. Refused while the arm is moving, except in `LINK_LOST` and `FAILED`. |
 | `/link_manager/rescan` | `SetPort` | `link_manager` | `input_router` (`rescan`) | Look again at what a port offers: the worlds folder, the serial devices, the network this machine is on. |
@@ -542,7 +542,7 @@ earlier than the last one did.
 
 Alarms follow their source: a Close the operator asked for drops the arm's
 alarms and the port stack's, and keeps the system's; the stop stays until
-rearm. `mode_manager`'s README has the table.
+released. `mode_manager`'s README has the table.
 
 ## Enabling the arm: the power-on protocol
 
@@ -551,8 +551,10 @@ false): the firmware boots with its drives off, and the simulator is told the
 same. Nothing moves until the operator arms it -- the strip at the bottom of
 the link panel in the Status tab, or the door's `enable`. The strip says only
 *Desarmado* (red), *Armado* (amber until the first HOME, then green), *En paro*
-(the stop latched, the button down) or *Rearmar* (the stop can be released);
-with no port it is grey and cannot be pressed:
+(the stop latched, the button down), *Liberar paro* (the stop can be
+released) or *Rearmar* (disarmed after a stop of an armed arm, or after a
+driver set by hand: the arming, under that name); with no port it is grey and
+cannot be pressed:
 
 1. **Enable.** `input_router` asks `mode_manager/enable`; the state turns IDLE
    with `drives_enabled` true and `drives` 63 (every driver), and
@@ -584,31 +586,52 @@ leaning back on its shoulder, the elbow down), J5 at -95 degrees, the tool
 looking down, so that it falls little -- planned like any goal, and then calls
 `mode_manager/disable`. The next enable starts from there.
 
-**A stop is in between.** It cuts the drives -- not all of them: which ones is
-the firmware's -- and the arm may move meanwhile, so where it starts from is
-anybody's guess. The rearm (*Rearmar*, or the door's `estop` again) arms it
-again if it was armed when the stop came, and `input_router` sends the first
+**A stop is in between.** The virtual stop (the host's `Estop`) and the
+physical one (the button) do the same task (the owner, 2026-11-30); only
+their propagation differs: the button acts on the hardware in the firmware
+without asking BARC and reports the change, and BARC latches the stop for
+the rest of the system. Every joint brakes at its maximum deceleration, then
+every driver is cut but J2 and J3; the stop is latched and every motion
+blocked; the tool's outputs do what its sheet's `on_estop` says (the AR4
+gripper holds: it does not open on a stop). The arm may move meanwhile, so
+where it starts from is anybody's guess. **Releasing the stop** (*Liberar
+paro*, or the door's `estop` again; for the button, releasing it and then
+that same release) **leaves the arm DISARMED** (`MODE_DISABLED`), with J2
+and J3 still holding it: it no longer re-arms by itself. If it was armed
+when the stop came, `SystemState.rearm_due` is set and its next arming is
+called *Rearmar*. **The rearm is exactly the first arming**: the door's
+`enable`, the same check of `/arm_readiness`, every driver on, and the first
 HOME at once: unplanned, without the soft limits, which hold again when it
-arrives. An arm that was disarmed stays so.
+arrives.
 
 **What a stop leaves on.** The firmware brakes every joint at its maximum
 deceleration and then cuts every driver **but J2 and J3**, which hold the arm
 against gravity (`ExecStatus.drives` reads J2 and J3 only). While the stop
 holds no order cuts those two, nor turns anything on. Released, they keep
-holding until a **new** `Drives` order: the rearm (`DRIVES_ALL`), or
-`DRIVES_NONE` with the arm at rest; the same `seq` repeated only confirms
-the old order. The stop's sources are the button, the host's `Estop`, and
+holding until a **new** `Drives` order: the rearm's (`DRIVES_ALL`, after the
+arming check), a mask set by hand, or `DRIVES_NONE` with the arm at rest;
+the same `seq` repeated only confirms the old order. The drivers panel shows
+what the firmware reports, J2 and J3 holding included. The stop's sources are the button, the host's `Estop`, and
 since contract version 2 the host silent for 3 s (`STOP_HOST_SILENT`) and the
 CAN bus silent for 3 s (`STOP_CAN_SILENT`). The rules are written in
 `arm_interfaces/msg/Drives.msg`.
 
 **One driver by hand.** The Status tab's Advanced section turns ONE driver on
-or off (`mode_manager/set_driver`), after a warning: only on the real arm
-over USB or WiFi, armed, with no stop latched and the arm still. From then
-on the arm is not armed for work: `SystemState.drivers_by_hand` is true,
-`SystemState.drives` carries that mask, and every motion is refused until
-the next enable, which turns every driver on again and wants the first HOME
+or off (the door's `set_driver jN:on|off`, `mode_manager/set_driver`), after
+a warning: only on the real arm over USB or WiFi, with no stop latched and
+the arm still, armed or disarmed (the owner, 2026-11-30). It starts from the
+drivers as they are (every one when armed, the mask set by hand, or what the
+firmware reports: J2 and J3 after a stop) and leaves the arm DISARMED with
+that mask: `SystemState.drivers_by_hand` is true, `SystemState.drives`
+carries the mask, and every motion is refused until the next enable (shown
+as *Rearmar*), which turns every driver on again and wants the first HOME
 again. A disarm or a stop clears it.
+
+**Zeros while disarmed.** An encoder's zero (the door's `zero_joint jN`, or
+one of the node's buttons held 2 s) is accepted whenever the arm is
+disarmed -- not every driver ordered on -- also with J2 and J3 holding after
+a stop or drivers on by hand (the owner, 2026-11-30); with the CAN bus down
+it is refused. Everything else allowed while disarmed stays allowed.
 
 **The drives go off and stay off** with a power-cut alarm
 (`SEVERITY_DEENERGISE`), a new session and a lost or closed port: DISABLED,
@@ -775,12 +798,13 @@ from opposite ends:
 
 | | Decided by | Travels | In the firmware | Reported | Released by |
 |---|---|---|---|---|---|
-| The physical button | the operator, at the arm | nowhere: the button is wired to the firmware, which acts on it without ROS | at once: every joint braked at its maximum deceleration, the ring emptied, the drives cut but J2 and J3, every chunk dropped; `stop` `STOP_BUTTON` | up: `/estop_button` (latched) to `mode_manager`, which latches the stop; `ExecStatus` to `arm_control`, which ends the goal | the button released, then the rearm in `mode_manager`, refused while the button is down |
-| The host's stop: the door's `estop`, or a `DEENERGISE` alarm | `mode_manager` (`estop_sw`); `system_watchdog` for the alarm | down: `system_watchdog` sees `estop_sw` on `/system_state` and calls `arm_control`'s `~/estop`; `arm_control` publishes `Estop` on `<firmware>/estop` and repeats it every 0.5 s while it holds | the same, within one period (10 ms) however many chunks are queued; `stop` `STOP_HOST`, `STOP_BOTH` with the button | `ExecStatus.stop` and `drives` to `arm_control`, which ends the goal, refuses new ones and reports degraded until the release; "STOP sent to the arm over USB" from the watchdog | the rearm in `mode_manager` (clearing the alarm, for the alarm): the watchdog calls `~/estop` with `false`, and `arm_control` sends one `Estop` with `engage` false. It clears `STOP_HOST` only |
+| The physical button | the operator, at the arm | nowhere: the button is wired to the firmware, which acts on it without ROS | at once: every joint braked at its maximum deceleration, the ring emptied, the drives cut but J2 and J3, every chunk dropped; `stop` `STOP_BUTTON` | up: `/estop_button` (latched) to `mode_manager`, which latches the stop; `ExecStatus` to `arm_control`, which ends the goal | the button released, then the same release in `mode_manager` (its `rearm`), refused while the button is down; the arm stays DISABLED with J2 and J3 holding |
+| The host's stop: the door's `estop`, or a `DEENERGISE` alarm | `mode_manager` (`estop_sw`); `system_watchdog` for the alarm | down: `system_watchdog` sees `estop_sw` on `/system_state` and calls `arm_control`'s `~/estop`; `arm_control` publishes `Estop` on `<firmware>/estop` and repeats it every 0.5 s while it holds | the same, within one period (10 ms) however many chunks are queued; `stop` `STOP_HOST`, `STOP_BOTH` with the button | `ExecStatus.stop` and `drives` to `arm_control`, which ends the goal, refuses new ones and reports degraded until the release; "STOP sent to the arm over USB" from the watchdog | the release in `mode_manager` (its `rearm`; clearing the alarm, for the alarm): the watchdog calls `~/estop` with `false`, and `arm_control` sends one `Estop` with `engage` false. It clears `STOP_HOST` only; the arm stays DISABLED with J2 and J3 holding until it is armed again |
 | A trajectory's STOP: stop, pause, a goal over a running one, the hold | `motion_controller`; `arm_control` for a goal that preempts another | down: `ExecCommand` STOP on `<firmware>/exec_command` | the ramp along the path, each joint at 90 % of its acceleration limit (tenths of a second to about 2.3 s); the drives stay powered | `ExecStatus`: `HOLDING` with `ERROR_STOPPED` | nothing: the next trajectory plays |
 
 `motion_controller` still holds the arm on the estop edge, whichever stop
-it is, and `mode_manager` refuses every motion until the rearm. If
+it is, and `mode_manager` refuses every motion until the stop is released
+and the arm armed again (the rearm). If
 `arm_control` does not answer, the watchdog says so (a WARN in the event
 log), sends the stop again as soon as `arm_control` is back, and the motion
 stays held meanwhile. With the simulator there is no firmware to send it
@@ -792,7 +816,7 @@ controller board that plays each trajectory as its joint states
 (`barc_link_mock`, with contract version 1; version 2's additions are not
 measured on the board yet): goals, jog,
 routines, a pause in the middle of a move and its resume, stop, a ring run dry,
-the status going quiet, the emergency stop from the door with its rearm,
+the status going quiet, the emergency stop from the door with its release,
 and the button on top of it. A firmware that drives the motors from its
 ring and reports its encoders, honouring the contract above, is the arm;
 nothing above it changes, `moveit_controllers.yaml` included. On either

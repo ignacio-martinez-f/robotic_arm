@@ -182,15 +182,15 @@ on purpose (the user's):
 | *Armado*, amber | armed, the first HOME not done yet | in IDLE, as green |
 | *Armado*, green | armed and HOMEd | in IDLE only: a confirmation, then `disable` (to the rest posture, drives off) |
 | *En paro*, dark red | the stop latched with the physical button down, or a blocking alarm | cannot be pressed |
-| *Rearmar*, orange | the stop latched and releasable | the door's `estop`, which rearms: armed again if it was, and the first HOME without the soft limits |
-| *Rearmar*, orange | armed, and a driver was changed by hand (`drivers_by_hand`): nothing moves | the door's `enable`, as arming: mode_manager turns every driver on again and the first HOME goes without the soft limits. Dim while something moves |
+| *Liberar paro*, orange | the stop latched and releasable | the door's `estop`, which releases the stop: the arm stays disarmed (J2 and J3 still holding it) |
+| *Rearmar*, orange | disarmed after the release of a stop of an armed arm (`rearm_due`), or with drivers set by hand (`drivers_by_hand`) | the door's `enable`: the arming itself -- the check, every driver on, the first HOME without the soft limits |
 
 What it shows comes from `/system_state` (`drives_enabled`, `homed`,
-`estop_latched`, `estop_hw`, `drivers_by_hand`, `motion_active`) only: a
-press paints nothing. The decision is `drivesLook()` (status_panels.hpp), a
-plain function `test_status_logic` pins: a latched stop outranks a driver by
-hand, and both read *Rearmar*, but the stop's is the door's `estop` and the
-driver's is `enable`.
+`estop_latched`, `estop_hw`, `rearm_due`, `drivers_by_hand`,
+`motion_active`) only: a press paints nothing. The decision is
+`drivesLook()` (status_panels.hpp), a plain function `test_status_logic`
+pins. The stop's sequence (the owner, 2026-11-30): *Liberar paro* only
+releases it, the arm stays disarmed, and *Rearmar* is the arming again.
 
 **The firmware and the arming checklist**, right above the strip, only on USB
 and WiFi and only CONNECTED (`/arm_readiness`):
@@ -303,11 +303,12 @@ time; given up after 6 s if none comes). The decision is `zeroBlocked()`.
 
 **Drivers**, behind the same **Advanced** switch as the nodes (hidden by
 default): one box per driver J1..J6, ticked when that driver is ENERGISED as
-the firmware reports it (`ArmReadiness.drives`); disarmed, every one is off.
+the firmware reports it (`ArmReadiness.drives`), armed or not: after a stop
+J2 and J3 keep holding the disarmed arm, and their boxes say so.
 
 | Box | Enabled when | Clicked |
 |---|---|---|
-| J1..J6 | the real arm connected, armed, no stop latched, nothing moving (`driversBlocked()`: what set_driver asks too) | the box stays as it was; a warning says the arm stays still and accepts no motion until it is armed again with every driver on (*Rearmar*); only on Yes, the door's `set_driver jN:on` or `jN:off` (input_router calls `mode_manager/set_driver`) |
+| J1..J6 | the real arm connected, no stop latched, nothing moving, armed or disarmed (`driversBlocked()`: what set_driver asks too) | the box stays as it was; a warning says the arm stays still and, disarmed, accepts no motion until it is armed again with every driver on (*Rearmar*); only on Yes, the door's `set_driver jN:on` or `jN:off` (input_router calls `mode_manager/set_driver`) |
 
 While `drivers_by_hand` holds, the panel says so in amber and the drives strip
 reads *Rearmar*.

@@ -470,7 +470,8 @@ class ModeManager(Node):
         self._estop_sw = False      # asked for from the GUI or the pendant
         # THE DRIVES, and the first HOME (SystemState.drives_enabled, homed;
         # ARCHITECTURE.md, "Enabling the arm"). Off at every connection, after
-        # every stop (a rearm arms it again) and on DISABLE: the drives are off, and the
+        # every stop (released, it stays so: arming it again is the rearm) and on
+        # DISABLE: the drives are off, and the
         # real arm may have dropped under its own weight. ~/enable turns them
         # on (system_watchdog forwards it to the arm, as it does the stop);
         # until the first HOME since then (~/homed, said by input_router) the
@@ -483,13 +484,16 @@ class ModeManager(Node):
         # on again and clears it (SystemState.drives, drivers_by_hand).
         self._drivers = DRIVES_ALL
         self._by_hand = False
+        # The stop was released on an arm that was armed: the next arming is
+        # the rearm (SystemState.rearm_due; only a name, the protocol is one).
+        self._rearm_due = False
         # Whether the real arm may be armed (/arm_readiness, arm_control's,
         # latched): its firmware, its contract version and its arming
         # checklist. None until arm_control has said; only USB and WiFi wait
         # for it.
         self._readiness = None
-        # Whether the arm was armed when the stop latched: a rearm arms it
-        # again (and its next HOME is the first); a disarmed one stays so.
+        # Whether the arm was armed when the stop latched: its release then
+        # sets rearm_due (the next arming is called the rearm).
         self._armed_at_stop = False
         self._alarm_cause = SystemState.ALARM_NONE
         self._alarm_severity = SystemState.SEVERITY_HALT
@@ -1313,40 +1317,25 @@ class ModeManager(Node):
             res.success, res.message = False, f"cannot rearm: {blocked}"
             return res
 
-        # Arming and rearming are one protocol: the rearm of an arm that was
-        # armed at the stop energises it again, so on the real arm it waits
-        # for the same check as ~/enable. The one failing check it may find
-        # is the stop itself, which is what this releases.
-        if self._armed_at_stop and self._real_arm() and not self._arm_ready(ignore_stop=True):
-            res.success = False
-            res.message = f"cannot rearm: the arm cannot be armed: {self._arm_not_ready()}"
-            return res
-
         # Rearming clears the latch and drops the base state to IDLE, never back
         # into a session that was open: resuming has to be a deliberate act.
         self._estop_sw = False
         self._latched = False
         self._base = SystemState.MODE_IDLE
-        # A stop does not de-energise everything, and where the arm is now is
-        # anybody's guess: armed again, with the first HOME still to do --
-        # input_router sends it, unplanned and without the soft limits, and
-        # they hold again when it arrives. An arm that was disarmed when the
-        # stop came stays disarmed.
-        rearmed = self._armed_at_stop
+        # Released, the arm stays DISABLED (the owner, 2026-11-30): the stop
+        # cut every driver but J2 and J3, which keep holding it, and where it
+        # is now is anybody's guess. Arming it again is a step of its own,
+        # the rearm, which is the first arming's protocol: the check, every
+        # driver on, the first HOME (~/enable). rearm_due only tells the
+        # interface to call it Rearm.
+        self._rearm_due = self._armed_at_stop
         self._armed_at_stop = False
-        if rearmed:
-            self._enabled = True
-            self._homed = False
-        self._status = "rearmed: HOME first" if rearmed else "rearmed, DISABLED"
+        self._status = ("stop released, DISABLED: rearm to work" if self._rearm_due
+                        else "stop released, DISABLED")
         self._transition_explained()
         self._publish_state()
-        if rearmed:
-            self._log(EventLog.LEVEL_WARN, "stop released; the first HOME goes without "
-                      "the soft limits")
-            res.success, res.message = True, "rearmed; HOME next"
-        else:
-            self._log(EventLog.LEVEL_WARN, "stop released; DISABLED")
-            res.success, res.message = True, "rearmed; DISABLED"
+        self._log(EventLog.LEVEL_WARN, self._status)
+        res.success, res.message = True, "stop released; DISABLED"
         return res
 
     # ------------------------------------------------------------------
@@ -1377,22 +1366,14 @@ class ModeManager(Node):
         if why:
             res.success, res.message = False, why
             return res
-        if self._enabled and not self._by_hand:
+        if self._enabled:
             res.success, res.message = True, "already enabled"
             return res
-        # Arming, or rearming after a driver changed by hand: every driver on.
-        rearm = self._by_hand
+        # Arming and rearming (after a stop, or after drivers set by hand)
+        # are one protocol: the check above, every driver on, the first HOME.
         self._drivers = DRIVES_ALL
         self._by_hand = False
-        if rearm:
-            self._homed = False
-            self._status = "rearmed: every driver on, HOME first"
-            self._transition_explained()
-            self._publish_state()
-            self._log(EventLog.LEVEL_WARN, "every driver on again; the first HOME goes "
-                      "without the soft limits")
-            res.success, res.message = True, "enabled"
-            return res
+        self._rearm_due = False
         self._enabled = True
         self._homed = False
         self._status = "enabled: HOME first"
@@ -1838,10 +1819,11 @@ class ModeManager(Node):
         self._by_hand = False
 
     def _drives_mask(self):
-        """SystemState.drives: the drivers ordered on, one bit per joint."""
-        if not self._enabled:
-            return 0
-        return self._drivers if self._by_hand else DRIVES_ALL
+        """SystemState.drives: the drivers ordered on, one bit per joint:
+        all when armed, the mask set by hand, none otherwise."""
+        if self._enabled:
+            return DRIVES_ALL
+        return self._drivers if self._by_hand else 0
 
     def _real_arm(self):
         """USB or WiFi: a firmware that answers for itself."""
@@ -1851,16 +1833,8 @@ class ModeManager(Node):
     def _on_readiness(self, msg):
         self._readiness = msg
 
-    def _arm_ready(self, ignore_stop=False):
-        """/arm_readiness says the arm may be armed. ignore_stop: a failing
-        "stop" check alone is fine (the rearm is what releases it)."""
-        r = self._readiness
-        if r is None:
-            return False
-        if r.ready:
-            return True
-        return (ignore_stop and r.firmware_known and r.contract_ok
-                and list(r.checks_failed) == ["stop"])
+    def _arm_ready(self):
+        return self._readiness is not None and self._readiness.ready
 
     def _arm_not_ready(self):
         if self._readiness is None:
@@ -1870,11 +1844,12 @@ class ModeManager(Node):
     def _srv_set_driver(self, req, res):
         """Energise or de-energise ONE driver by hand (Status tab -> Advanced).
 
-        Only on the real arm, armed, with no stop latched and nothing moving:
-        the GUI has warned first. From then on the arm is not armed for work
-        (drivers_by_hand): every motion is refused until the next arming,
-        which turns every driver on again. system_watchdog sees the mask
-        change in SystemState.drives and orders the arm.
+        Only on the real arm, with no stop latched and nothing moving, armed
+        or disarmed (the owner, 2026-11-30): the GUI has warned first. It
+        leaves the arm DISABLED with the drivers as they are now plus this
+        change (drivers_by_hand): nothing moves until the arm is armed again,
+        which turns every driver on and goes HOME. system_watchdog sees the
+        mask in SystemState.drives and orders the arm.
         """
         joint = int(req.joint)
         why = None
@@ -1883,25 +1858,32 @@ class ModeManager(Node):
         elif not self._real_arm() or self._disconnected():
             why = "only on the real arm, over USB or WiFi"
         elif self._estop_latched():
-            why = "the stop is latched: rearm first"
-        elif not self._enabled:
-            why = "the arm is disarmed: every driver is off; arm it first"
+            why = "the stop is latched: release it first"
         elif self._activity != ExecutionState.ACTIVITY_NONE:
             why = "the arm is moving: stop it first"
         if why:
             res.success, res.message = False, why
             return res
+        # From the drivers as they are: all when armed, the mask set by hand,
+        # or what the firmware reports (J2 and J3 holding after a stop).
+        if self._enabled:
+            mask = DRIVES_ALL
+        elif self._by_hand:
+            mask = self._drivers
+        else:
+            mask = self._readiness.drives if self._readiness is not None else 0
         bit = 1 << (joint - 1)
-        mask = self._drivers if self._by_hand else DRIVES_ALL
         mask = (mask | bit) if req.on else (mask & ~bit)
+        self._enabled = False
+        self._homed = False
         self._drivers = mask
         self._by_hand = True
         what = "energised" if req.on else "de-energised"
-        self._status = f"J{joint} {what} by hand: arm again to work"
+        self._status = f"J{joint} {what} by hand, DISABLED: arm to work"
         self._transition_explained()
         self._publish_state()
-        self._log(EventLog.LEVEL_WARN, f"driver J{joint} {what} by hand; motion is refused "
-                  "until the arm is armed again")
+        self._log(EventLog.LEVEL_WARN, f"driver J{joint} {what} by hand; DISABLED until the "
+                  "arm is armed again")
         res.success, res.message = True, f"J{joint} {what}"
         return res
 
@@ -1912,9 +1894,9 @@ class ModeManager(Node):
             self._armed_at_stop = self._enabled
         self._latched = True
         # The stop cuts the drives (not all of them: which is the firmware's)
-        # and the arm may move meanwhile; rearming arms it again if it was
-        # armed, and its next HOME is the first: from wherever it is, without
-        # the soft limits (_srv_rearm).
+        # and the arm may move meanwhile. Released, it stays DISABLED; arming
+        # it again is the rearm, whose HOME is the first: from wherever it is,
+        # without the soft limits (_srv_rearm, _srv_enable).
         self._drives_off()
         # Drop the base state too: whatever session was open does not survive a
         # stop, for the same reason rearming does not resume one.
@@ -1982,6 +1964,7 @@ class ModeManager(Node):
         msg.drives_enabled = self._enabled
         msg.drives = self._drives_mask()
         msg.drivers_by_hand = self._by_hand
+        msg.rearm_due = self._rearm_due
         msg.homed = self._homed
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame

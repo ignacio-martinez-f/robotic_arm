@@ -50,7 +50,7 @@ What the mock does with version 2, where it has nothing behind:
 | CAN silence | never: the mock has no CAN |
 | Arming checklist | fails only on a latched stop (`CHECK_STOP`) |
 | Encoders | the played position as each encoder's angle, minus the zeros set since boot (no flash yet) |
-| Zero (`ZeroJoint`) | refused while armed (`ZERO_REFUSED_ARMED`), else `ZERO_DONE` |
+| Zero (`ZeroJoint`) | refused while armed, every driver ordered on (`ZERO_REFUSED_ARMED`), else `ZERO_DONE` |
 | Tool | the configuration kept, outputs applied and clamped where the mode is an output, `on_estop` applied on a stop; inputs read 0 |
 | Console | `help`, `version`, `show`; `get`, `set`, `save`, `defaults` answer that they arrive in Stage 6 |
 
