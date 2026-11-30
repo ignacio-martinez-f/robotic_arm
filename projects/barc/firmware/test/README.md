@@ -11,10 +11,13 @@ and on the MCU. Warnings are errors.
 
 | Test | What it checks | Since |
 |---|---|---|
-| `can_protocol`, `can_protocol_cxx` | `common/can_protocol.h` builds alone as C and as C++; its version is 0 until Stage 4 | Stage 1 |
+| `can_protocol`, `can_protocol_cxx` | `common/can_protocol.h`, version 1: every frame packed and unpacked again, the byte order, the ids' ranks; it builds as C and as C++ | Stage 1, 4 |
+| `node_buttons` | the node's buttons: one held 2 s sets its zero (refused armed or without the link), E1+E6 the safe mode, other combinations an event, no zero once two were held | Stage 4 |
+| `node_link` | the node's side of the link: up only when both boards accept each other, another protocol not heard, 3 s of silence a loss | Stage 4 |
+| `node_tool` | the tool's ports on the node: configuration and outputs on commit (refused with a frame lost), clamping, the stop (hold), the CAN loss (the gripper holds), the safe mode (it opens), the status in six frames | Stage 4 |
 | `drives` | the drivers' masks and rules of contract 2 (`central/main/drives.c`): boot and arming, one by hand, a stop holding J2 and J3, the host's silence | Stage 3 |
 | `player` | the central's ring and braking (`central/main/player.c`, with `player_port_host.c` for its clock): plays to the end and on the path, STOP along the path within 90 % of each joint's limit lasting max(abs(v)/a), the ring run dry, chunk rules, overflow, the emergency stop and its two sources | Stage 2 |
 
 **To come**, with their stages (PLAN.md):
-CAN pack/unpack (Stage 4), the emergency braking and the arming
+the emergency braking and the arming
 checklist (Stage 5).

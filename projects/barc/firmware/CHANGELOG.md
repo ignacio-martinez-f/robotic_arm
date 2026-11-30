@@ -66,8 +66,33 @@ version is tagged only when the owner asks. The version lives in
 #### Added
 - The Pico SDK project (SDK 2.2.0, arm-none-eabi-gcc 13.2.1, board `pico`):
   an empty `main` with USB stdio (PLAN.md, Stage 1).
+- Stage 4, the node's firmware, from `nodo_brazo`'s proven drivers: the six
+  AS5600 through the TCA9548A on software I2C, the MPU6050 (tilt and
+  temperature), the zeros in flash (nodo_brazo's layout, so calibrated zeros
+  carry over), the MCP2515 (autowp/arduino-mcp2515, MIT, in `node/mcp2515/`)
+  and the tool's ten ports (servo, PWM, digital in and out), speaking the CAN
+  protocol version 1 at 50 Hz (angles) and 10 Hz (status, tilt, tool status).
+- The buttons as the owner set them (one held 2 s: that joint's zero,
+  disarmed with the link up; E1+E6 held 1 s: the tool's safe mode, also with
+  the link down; any other combination: nothing, and an event saying so),
+  the link with the central (accepted on the same protocol version; 3 s of
+  silence: the tool's CAN-loss state, and retries), and the tool's
+  situations; all pure logic (`node_buttons.c`, `node_link.c`,
+  `node_tool.c`), host-tested.
+
+#### Known
+- Not run on a board yet. `PWM_IN` and `FREQUENCY_IN` inputs are to come
+  (they read 0). The central's side of the protocol is Stage 5.
 
 ## Common
+
+- `common/can_protocol.h`, **CAN protocol version 1** (Stage 4): the link as
+  the boards' own contract (heartbeat and status, each accepting the other on
+  the same version; 3 s of silence a loss on both sides), the angles in two
+  frames with a seq, the tilt, events, diagnostics with the I2C timing, the
+  zero, the tool's ports (configuration and outputs applied on a commit,
+  refused when a frame was lost) and status; packing for every frame.
+  `common/CAN_PROTOCOL.md` explains it.
 
 - `common/can_protocol.h` with `CAN_PROTOCOL_VERSION` 0 ("no protocol yet";
   Stage 4 writes it and makes it 1), and the host unit tests (`test/`).

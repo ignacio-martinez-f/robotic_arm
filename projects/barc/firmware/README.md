@@ -6,12 +6,13 @@ the encoders, the tilt, the buttons, the tool's outputs), talking over CAN.
 [`PLAN.md`](PLAN.md) is the plan agreed with the owner, stage by stage; this
 page is how to build what exists.
 
-**State: Stage 3.** The central's `mock` variant is the link mock brought
+**State: Stage 4.** The node's firmware speaks the CAN protocol version 1
+(`common/CAN_PROTOCOL.md`, `node/README.md`). The central's `mock` variant is the link mock brought
 in, with USB and WiFi in one build, chosen at boot, and it speaks the
 contract's version 2 (`ros2_ws/src/arm_interfaces`), whose reference it
 is ([`central/README.md`](central/README.md): the connection protocol,
 the arm's network, what the mock does with version 2). The central's
-`hw` variant and the node are still empty. The CI builds all three on
+`hw` variant is still empty (Stage 5: it drives the arm and speaks CAN). The CI builds all three on
 every push and runs the host tests. Nothing drives the arm yet, and
 nothing here flashes a board.
 
@@ -41,7 +42,10 @@ firmware/
     components/            (fetched, not in git) micro_ros_espidf_component
     extra_ros_packages/    (generated, not in git) the copy of arm_interfaces
   node/                    Pico SDK project, PCB-Nodo
-    CMakeLists.txt, main.c, version.txt, build.sh
+    README.md              what the node does, its pins, rates, frames and options
+    node_main.cpp, node_*  the loop, the hardware layer, the pure modules (host tested)
+    mcp2515/               the MCP2515 driver (autowp/arduino-mcp2515 port, MIT)
+    CMakeLists.txt, version.txt, build.sh
   tools/                   host-side scripts (README.md there)
   test/                    host unit tests, gcc, no board (README.md there)
 ```

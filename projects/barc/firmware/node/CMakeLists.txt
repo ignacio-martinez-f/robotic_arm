@@ -58,17 +58,45 @@ endif()
 pico_sdk_init()
 
 add_executable(barc_node
-    main.c
+    node_main.cpp
+    node_hw.cpp
+    node_i2c.cpp
+    node_flash.cpp
+    node_can.cpp
+    node_buttons.c
+    node_link.c
+    node_tool.c
+    mcp2515/mcp2515.cpp
 )
 target_include_directories(barc_node PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}"
     "${BARC_FIRMWARE_DIR}/common"
 )
+# The version (version.txt), whole and in parts for NODE_STATUS.
 target_compile_definitions(barc_node PRIVATE
     BARC_NODE_VERSION="${BARC_NODE_VERSION}"
+    BARC_NODE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    BARC_NODE_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    BARC_NODE_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+    # The console never holds the loop more than one pass when the host
+    # stops reading (the SDK's default is 500 ms).
+    PICO_STDIO_USB_STDOUT_TIMEOUT_US=20000
+)
+# Warnings on the node's own sources only (not the SDK's, nor the MCP2515
+# driver's, which is kept as ported).
+set_source_files_properties(
+    node_main.cpp node_hw.cpp node_i2c.cpp node_flash.cpp node_can.cpp
+    node_buttons.c node_link.c node_tool.c
+    PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra"
 )
 target_link_libraries(barc_node
     pico_stdlib
+    hardware_spi
+    hardware_gpio
+    hardware_flash
+    hardware_sync
+    hardware_pwm
+    hardware_clocks
 )
 # USB stdio, as in nodo_brazo: the node's console.
 pico_enable_stdio_usb(barc_node 1)

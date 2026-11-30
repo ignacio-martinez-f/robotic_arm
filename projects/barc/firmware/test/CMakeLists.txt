@@ -34,3 +34,13 @@ add_test(NAME player COMMAND test_player)
 # The drivers' masks and their rules (central/main/drives.c), contract 2.
 add_executable(test_drives test_drives.c "${FW_DIR}/central/main/drives.c")
 add_test(NAME drives COMMAND test_drives)
+
+# The node's pure logic (node/): its buttons, its side of the boards' link,
+# and the tool's ports in every situation (Stage 4).
+include_directories("${FW_DIR}/node")
+add_executable(test_node_buttons test_node_buttons.c "${FW_DIR}/node/node_buttons.c")
+add_test(NAME node_buttons COMMAND test_node_buttons)
+add_executable(test_node_link test_node_link.c "${FW_DIR}/node/node_link.c")
+add_test(NAME node_link COMMAND test_node_link)
+add_executable(test_node_tool test_node_tool.c "${FW_DIR}/node/node_tool.c")
+add_test(NAME node_tool COMMAND test_node_tool)
