@@ -1,0 +1,16 @@
+## The P4 has no radio of its own: WiFi goes through the on-board ESP32-C6,
+## driven over SDIO by esp_hosted and exposed as the esp_wifi API by
+## esp_wifi_remote. Exact versions: the ones the link mock's wifi variant
+## was proven with against the slave firmware on the board's C6. The
+## resolved tree is pinned in ../dependencies.lock.esp32p4.
+dependencies:
+  idf:
+    version: "==5.3.5"
+  espressif/esp_wifi_remote:
+    version: "==1.5.2"
+    rules:
+      - if: "target in [esp32p4]"
+  espressif/esp_hosted:
+    version: "==2.12.7"
+    rules:
+      - if: "target in [esp32p4]"

@@ -19,4 +19,27 @@ choice BARC_VARIANT
             states, like barc_link_mock: BARC's side tried without the arm.
 endchoice
 
+config BARC_USB_BAUD
+    int "USB link: UART0 baud rate"
+    default 921600
+    help
+        The rate of the micro-ROS serial link on UART0 (the CH343). It must
+        be the rate BARC gives its agent (-b): the CH343 line of
+        SERIAL_CHIPS in config/link.env.
+        A trajectory chunk is about 1.6 KB and the joint states and the
+        playback status go up at 25 and 20 Hz, all of it reliable: at
+        115200 baud the chunks going down hold back the acknowledgements
+        long enough that the reliable streams resend in a loop and the
+        joint states fall under 10 Hz (measured with barc_link_mock).
+        921600 leaves the line mostly idle.
+
+config BARC_USB_WINDOW_MS
+    int "USB window at boot, ms"
+    default 10000
+    range 1000 60000
+    help
+        At boot the agent is looked for on USB for this long; if nobody
+        answers, the board raises its access point and the session goes
+        over WiFi until the board resets (PLAN.md, decision 6).
+
 endmenu

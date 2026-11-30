@@ -7,3 +7,6 @@ test/build/
 central/components/
 central/extra_ros_packages/
 central/sdkconfig
+
+# The user's own WiFi network for the arm (central/config/network.defaults).
+central/config/network.local

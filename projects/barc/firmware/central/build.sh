@@ -55,6 +55,10 @@ case "$1" in
 esac
 
 load_idf
+# The versions are pinned (main/idf_component.yml, dependencies.lock.esp32p4):
+# the component manager must not ask the registry for newer ones. Asking also
+# breaks today: the registry's metadata for esp_hosted fails its validator.
+export IDF_COMPONENT_CHECK_NEW_VERSION=0
 status=0
 for v in "${variants[@]}"; do
     build_variant "$v" || { echo "build of $v failed" >&2; status=1; }

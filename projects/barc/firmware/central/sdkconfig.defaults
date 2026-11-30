@@ -22,3 +22,11 @@ CONFIG_MICRO_ROS_ESP_UART_TRANSPORT=y
 # console goes to the chip's own USB-Serial-JTAG port, as in the link mock.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# WiFi through the on-board ESP32-C6 (esp_hosted over SDIO, esp_wifi_remote),
+# raised only when the boot chooses WiFi (main/link.c). From the link mock's
+# wifi variant:
+# esp_hosted's mempool asks for one large contiguous DRAM block that is not
+# there once the micro-ROS buffers are allocated: use the heap directly.
+CONFIG_ESP_HOSTED_USE_MEMPOOL=n
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y

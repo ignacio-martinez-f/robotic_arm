@@ -13,7 +13,8 @@ set(CMAKE_CXX_STANDARD 17)
 add_compile_options(-Wall -Wextra -Werror)
 
 set(FW_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
-include_directories("${CMAKE_CURRENT_LIST_DIR}" "${FW_DIR}/common" "${FW_DIR}/central/config")
+include_directories("${CMAKE_CURRENT_LIST_DIR}" "${FW_DIR}/common" "${FW_DIR}/central/config"
+                    "${FW_DIR}/central/main")
 
 enable_testing()
 
@@ -23,3 +24,9 @@ add_executable(test_can_protocol test_can_protocol.c)
 add_test(NAME can_protocol COMMAND test_can_protocol)
 add_executable(test_can_protocol_cxx test_can_protocol_cxx.cpp)
 add_test(NAME can_protocol_cxx COMMAND test_can_protocol_cxx)
+
+# The central's trajectory ring and braking: the board's own player.c, with
+# a clock the test moves (player_port_host.c).
+add_executable(test_player test_player.c player_port_host.c "${FW_DIR}/central/main/player.c")
+target_link_libraries(test_player m)
+add_test(NAME player COMMAND test_player)

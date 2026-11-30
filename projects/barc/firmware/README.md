@@ -6,9 +6,12 @@ the encoders, the tilt, the buttons, the tool's outputs), talking over CAN.
 [`PLAN.md`](PLAN.md) is the plan agreed with the owner, stage by stage; this
 page is how to build what exists.
 
-**State: Stage 1, the skeleton.** Both boards build with an empty `app_main`
-and an empty `main`, the central in both variants, and the CI builds them on
-every push. Nothing drives the arm yet, and nothing here flashes a board.
+**State: Stage 2.** The central's `mock` variant is the link mock brought
+in, with USB and WiFi in one build, chosen at boot
+([`central/README.md`](central/README.md): the connection protocol and the
+arm's network). The central's `hw` variant and the node are still empty.
+The CI builds all three on every push and runs the host tests. Nothing
+drives the arm yet, and nothing here flashes a board.
 
 ## Layout
 
@@ -28,7 +31,9 @@ firmware/
     sdkconfig.hw           the hw variant
     sdkconfig.mock         the mock variant
     build.sh               hw|mock|all
-    main/                  app_main, the variant's Kconfig, contract_check.c
+    main/                  app_main, the player, the session, the link
+    config/network.defaults  the arm's WiFi, generic; network.local is yours (not in git)
+    README.md              the connection protocol, the network, the options
     config/arm_default.h   the per-arm defaults, compiled in
     micro_ros/             the micro-ROS pins (sources.lock) and colcon.meta
     components/            (fetched, not in git) micro_ros_espidf_component

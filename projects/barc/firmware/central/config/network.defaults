@@ -1,0 +1,40 @@
+# =============================================================================
+#  AVISO: RED Y CONTRASEÑA GENÉRICAS. CONVIENE CAMBIARLAS.
+#
+#  Estos valores vienen por defecto con el firmware y están en el
+#  repositorio: cualquiera que tenga el código conoce esta contraseña.
+#  Para usar los tuyos, copia este archivo a network.local, en esta misma
+#  carpeta, y cámbialos ahí:
+#
+#      cp network.defaults network.local
+#
+#  network.local no va a git, y si existe el build lo usa en lugar de
+#  este. Después de cambiarlo: vuelve a compilar y a cargar el firmware, y
+#  conecta el PC a la red nueva desde la configuración de red del sistema.
+#  Si cambias el nombre de la red o la dirección del agente, cambia lo
+#  mismo en BARC: ARM_NETWORK, AGENT_ADDRESS y AGENT_UDP_PORT en
+#  projects/barc/config/link.env.
+#
+#  WARNING (English): generic network and password, public in the
+#  repository. Copy this file to network.local and change them there.
+# =============================================================================
+#
+# The WiFi network the central raises when the boot chooses WiFi (no agent
+# on USB within the USB window: central/README.md, "The connection
+# protocol"). KEY=VALUE, one per line; '#' starts a comment; no quotes. The
+# names are the ones BARC's config/link.env uses for the same things.
+
+# Name of the access point (1 to 32 characters). BARC: ARM_NETWORK.
+ARM_NETWORK=ArmNet
+
+# WPA2 password: 8 to 63 characters, or empty for an open network (not
+# advised). Only here and in the PC's network settings, never in BARC.
+ARM_NETWORK_PASSWORD=brazo12345678
+
+# 2.4 GHz channel, 1 to 13. 11 keeps clear of the crowded channel 6.
+ARM_NETWORK_CHANNEL=11
+
+# The micro-ROS agent: the board is 192.168.4.1 and leases from .2, so the
+# first machine that joins is the agent. BARC: AGENT_ADDRESS, AGENT_UDP_PORT.
+AGENT_ADDRESS=192.168.4.2
+AGENT_UDP_PORT=8888

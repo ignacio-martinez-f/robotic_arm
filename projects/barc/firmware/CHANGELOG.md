@@ -23,8 +23,33 @@ version is tagged only when the owner asks. The version lives in
   library rebuilt when it changed, and checked after the build
   (`tools/sync_arm_interfaces.sh`, `tools/check_arm_interfaces.sh`,
   `main/contract_check.c`).
-- `config/arm_default.h`, the compiled-in defaults (only the joint count
-  yet).
+- `config/arm_default.h`, the compiled-in defaults: the joint count, and
+  the trajectory STOP's braking (90 % of `joint_limits.yaml`, Stage 2).
+- Stage 2, the mock variant: `barc_link_mock` brought into the repo with
+  the same behaviour, node name (`/barc_link_mock`) and topics: the ring
+  and its playback (`player.c`, now pure logic with its clock and lock in
+  `player_port_esp.c`), the micro-ROS session (`uros.c`), the test knob.
+- Stage 2, one firmware for both ports: the transport chosen at boot, USB
+  for 10 s and then WiFi, married until the board resets, a lost session
+  looked for on the same port only (`link.c`); micro-ROS over UART0 and
+  over UDP as custom transports (`link_uart.c`, `link_udp.c`); the access
+  point and the UDP reset from the mock (`link_softap.c`,
+  `reset_listener.c`). The protocol is written in `central/README.md`.
+- Stage 2, the arm's network in a file: `config/network.defaults` (generic,
+  in git, with a warning to change it) and `config/network.local` (the
+  user's, not in git), read on every build; the build warns while the
+  password is the generic one.
+- `esp_hosted` 2.12.7 and `esp_wifi_remote` 1.5.2 pinned, with their tree in
+  `dependencies.lock.esp32p4`.
+- `main/contract.h`: the contract's constants as plain C for the pure
+  logic, checked against the generated headers in `contract_check.c`.
+
+#### Known
+- Not run on a board yet: nothing measured with this code.
+- As in the link mock, a released emergency stop reports the drives on
+  again; PLAN.md decision 2 (off until `Drives`) comes with Stage 3.
+- The hw variant is an empty `app_main`: not to be flashed on a board wired
+  to the drivers before Stage 5.
 
 ## PCB-Nodo
 
@@ -38,5 +63,10 @@ version is tagged only when the owner asks. The version lives in
 
 - `common/can_protocol.h` with `CAN_PROTOCOL_VERSION` 0 ("no protocol yet";
   Stage 4 writes it and makes it 1), and the host unit tests (`test/`).
+- `test/test_player.c` (Stage 2): the central's ring and braking on the
+  host, with a clock moved by hand: playing to the end, following the path,
+  the STOP along the path within 90 % of each joint's limit and lasting
+  max(|v|/a), the ring run dry, which chunks are taken, overflow, the
+  emergency stop and its two sources.
 - CI: `.github/workflows/firmware.yml` builds both boards and both central
   variants and runs the host tests on every push.
