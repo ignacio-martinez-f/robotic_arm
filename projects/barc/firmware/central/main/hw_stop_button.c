@@ -5,17 +5,17 @@
  * contact taking it to GND through the STOP connector
  * (t1_enable_drivers/main/main.c: "STOP: GPIO27 (entrada, a GND por el
  * conector STOP)", HIGH = "abierto", LOW = "a GND"; t2_lazo_abierto the
- * same). No test or document says whether the contact is normally open or
- * normally closed; hw_io.h takes it as normally closed (a broken wire reads
- * as pressed), so pressed = contact open = HIGH. STOP_PRESSED_LEVEL is the
- * one line to change if the button turns out to be normally open.
+ * same). At rest the pin is open, HIGH through the pull-up; pressing the
+ * button closes the contact to GND (the owner, 2026-12-01: the LA38-11ZS's
+ * normally open contact). So pressed = LOW. A broken wire therefore reads
+ * as released: it does not stop the arm (see central/README.md).
  *
  * DEBOUNCE, for a caller polling every 2 ms (arm_hw.c's control task, the
  * only caller, so no lock). Time-based, from esp_timer, so a late poll does
  * not stretch it:
  *  - PRESS is safety and is reported fast: the raw level must read pressed
  *    on consecutive polls spanning STOP_PRESS_MS = 4 ms (3 polls at 2 ms),
- *    so it is reported at most ~6 ms after the contact opens (up to one
+ *    so it is reported at most ~6 ms after the contact closes (up to one
  *    poll to see it, 4 ms to confirm). A single noisy sample is ignored.
  *  - RELEASE must read released on every poll for STOP_RELEASE_MS = 50 ms:
  *    a bouncing or chattering contact keeps the stop engaged.
@@ -30,10 +30,8 @@
 /* GPIO27 (t1_enable_drivers/README.md "STOP=GPIO27", t1/t2 main.c
  * PIN_STOP; PLAN.md "the STOP button (GPIO27)"). */
 #define STOP_PIN GPIO_NUM_27
-/* CHECK: the contact type is not documented in the tests; HIGH (contact
- * open, pulled up) = pressed assumes a normally closed button, as hw_io.h
- * says. Verify on the bench before relying on it. */
-#define STOP_PRESSED_LEVEL 1
+/* Normally open contact to GND: pressed = LOW (the owner, 2026-12-01). */
+#define STOP_PRESSED_LEVEL 0
 
 #define STOP_PRESS_MS   4
 #define STOP_RELEASE_MS 50
