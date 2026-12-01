@@ -1125,6 +1125,45 @@ const std::map<std::string, Entry> & table()
                       "Only accepted with the arm disarmed and still. A joint in closed "
                       "loop with no encoder or no zero runs open loop until it has them."
                       "\n\nApply the control mode?")}},
+    // One button for everything in each Advanced box (2026-12-01)
+    // Un boton para todo en cada caja de Avanzado (2026-12-01)
+    {"drv_all_off",
+      {QStringLiteral("Desenergizar todos"),
+       QStringLiteral("De-energise all")}},
+    {"drv_all_help",
+      {QStringLiteral("Apaga todos los drivers a mano, también J2 y J3. Pregunta antes: "
+                      "después el brazo no acepta movimientos hasta Rearmar."),
+       QStringLiteral("Turns every driver off by hand, J2 and J3 too. Asks first: "
+                      "afterwards the arm accepts no motion until Rearm.")}},
+    {"drv_block_none_on",
+      {QStringLiteral("Ningún driver está energizado."),
+       QStringLiteral("No driver is energised.")}},
+    {"drv_all_confirm_title",
+      {QStringLiteral("Todos los drivers a mano"),
+       QStringLiteral("Every driver by hand")}},
+    {"drv_all_confirm_off",
+      {QStringLiteral("Se apagarán todos los drivers, también J2 y J3: las juntas quedan "
+                      "sin fuerza y el brazo puede caer por su peso.\n\nEl brazo no "
+                      "aceptará ningún movimiento hasta que se vuelva a armar con todos los "
+                      "drivers encendidos (Rearmar, que va primero a HOME).\n\n"
+                      "¿Apagar todos los drivers?"),
+       QStringLiteral("Every driver will be turned off, J2 and J3 too: the joints are left "
+                      "without force and the arm may drop under its own weight.\n\nThe "
+                      "arm will accept no motion until it is armed again with every driver "
+                      "on (Rearm, which goes HOME first).\n\nTurn every driver off?")}},
+    {"ctl_all_closed_button",
+      {QStringLiteral("Todas en lazo cerrado"),
+       QStringLiteral("All in closed loop")}},
+    {"ctl_all_open_button",
+      {QStringLiteral("Todas en lazo abierto"),
+       QStringLiteral("All in open loop")}},
+    {"ctl_all_help",
+      {QStringLiteral("Pone todas las juntas en ese modo, con la misma pregunta que "
+                      "Aplicar. El texto sigue a la placa: con todas en lazo cerrado, "
+                      "ofrece lazo abierto."),
+       QStringLiteral("Puts every joint in that mode, with the same question as Apply. "
+                      "The text follows the board: with every joint closed loop, it "
+                      "offers open loop.")}},
     {"port_label",
       {QStringLiteral("Puerto:"),
        QStringLiteral("Port:")}},

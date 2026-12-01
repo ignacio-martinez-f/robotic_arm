@@ -152,6 +152,43 @@ def test_by_hand_needs_a_still_real_arm(node):
     assert not _driver(node, 7, False).success                # no such joint
 
 
+def test_every_driver_off_by_hand_armed_or_disarmed(node):
+    # "Desenergizar todos": joint 0, off; the same rules and result as one.
+    _connect(node)
+    _ready(node)
+    _call(node._srv_enable)
+    _call(node._srv_homed)
+    res = _driver(node, 0, False)
+    assert res.success and res.message == "every driver de-energised"
+    assert node._drives_mask() == 0 and node._by_hand and not node._enabled
+    assert node._mode() == SystemState.MODE_DISABLED
+    assert _perms(node) == (False, False, False)
+    assert _driver(node, 0, False).success                    # again: still none
+    assert node._drives_mask() == 0
+    # Disarmed after a stop, J2 and J3 holding: they go off too.
+    node._enter_estop("test")
+    assert not _driver(node, 0, False).success                # the stop latched
+    _call(node._srv_rearm)
+    _ready(node, drives=HOLD)
+    assert _driver(node, 0, False).success and node._drives_mask() == 0
+    # Moving: refused.
+    node._activity = ExecutionState.ACTIVITY_GOAL
+    assert "moving" in _driver(node, 0, False).message
+    node._activity = ExecutionState.ACTIVITY_NONE
+    # Arming from there is the rearm: every driver on, HOME first.
+    assert _call(node._srv_enable).success
+    assert node._enabled and not node._by_hand and node._drives_mask() == ALL
+
+
+def test_every_driver_on_by_hand_is_refused(node):
+    # To the firmware every driver on is the arming: that is ~/enable's.
+    _connect(node)
+    _ready(node)
+    res = _driver(node, 0, True)
+    assert not res.success and "arm the arm instead" in res.message
+    assert not node._by_hand and node._drives_mask() == 0
+
+
 def test_disarming_turns_every_driver_off_and_forgets_by_hand(node):
     _connect(node)
     _ready(node)

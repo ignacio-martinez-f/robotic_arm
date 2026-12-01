@@ -93,10 +93,12 @@ def test_set_driver_goes_through_the_door(node):
     assert ok and rec.requests[-1].joint == 3 and rec.requests[-1].on is False
     ok, _ = node._run("set_driver", "gui", "6:on")
     assert ok and rec.requests[-1].joint == 6 and rec.requests[-1].on is True
-    for bad in ("j7:on", "j3", "j3:maybe", ""):
+    ok, _ = node._run("set_driver", "gui", " All:OFF ")
+    assert ok and rec.requests[-1].joint == 0 and rec.requests[-1].on is False
+    for bad in ("j7:on", "j3", "j3:maybe", "", "all:on", "all", "all:maybe"):
         ok, why = node._run("set_driver", "gui", bad)
-        assert not ok and "jN:on or jN:off" in why
-    assert len(rec.requests) == 2
+        assert not ok and "jN:on, jN:off or all:off" in why, bad
+    assert len(rec.requests) == 3
 
 
 def test_zero_joint_goes_through_the_door(node):

@@ -1888,7 +1888,12 @@ class ModeManager(Node):
         """
         joint = int(req.joint)
         why = None
-        if not 1 <= joint <= JOINTS:
+        if joint == 0 and req.on:
+            # Every driver on is the mask the firmware takes as the arming
+            # (Drives.DRIVES_ALL): that is ~/enable's, with its check and its
+            # HOME, never a by-hand order.
+            why = "every driver on is the arming: arm the arm instead"
+        elif not 0 <= joint <= JOINTS:
             why = f"no joint {joint}: 1 to {JOINTS}"
         elif not self._real_arm() or self._disconnected():
             why = "only on the real arm, over USB or WiFi"
@@ -1907,19 +1912,26 @@ class ModeManager(Node):
             mask = self._drivers
         else:
             mask = self._readiness.drives if self._readiness is not None else 0
-        bit = 1 << (joint - 1)
+        # Joint 0: every driver, off (refused above for on).
+        bit = DRIVES_ALL if joint == 0 else 1 << (joint - 1)
         mask = (mask | bit) if req.on else (mask & ~bit)
         self._enabled = False
         self._homed = False
         self._drivers = mask
         self._by_hand = True
         what = "energised" if req.on else "de-energised"
-        self._status = f"J{joint} {what} by hand, DISABLED: arm to work"
+        if joint == 0:
+            self._status = "every driver de-energised by hand, DISABLED: arm to work"
+            log = "every driver de-energised by hand; DISABLED until the arm is armed again"
+            res.message = "every driver de-energised"
+        else:
+            self._status = f"J{joint} {what} by hand, DISABLED: arm to work"
+            log = f"driver J{joint} {what} by hand; DISABLED until the arm is armed again"
+            res.message = f"J{joint} {what}"
         self._transition_explained()
         self._publish_state()
-        self._log(EventLog.LEVEL_WARN, f"driver J{joint} {what} by hand; DISABLED until the "
-                  "arm is armed again")
-        res.success, res.message = True, f"J{joint} {what}"
+        self._log(EventLog.LEVEL_WARN, log)
+        res.success = True
         return res
 
     def _enter_estop(self, reason: str):

@@ -182,6 +182,19 @@ QString driversBlocked(bool has_state, const StateMsg & s, const PortState & por
   return QString();
 }
 
+QString allDriversOffBlocked(
+  bool has_state, const StateMsg & s, const PortState & port, const ReadinessReading & readiness)
+{
+  const QString why = driversBlocked(has_state, s, port);
+  if (!why.isEmpty()) {
+    return why;
+  }
+  if (!readiness.received || (readiness.drives & 0b111111u) == 0) {
+    return QStringLiteral("drv_block_none_on");
+  }
+  return QString();
+}
+
 QString zeroBlocked(
   bool has_state, const StateMsg & s, const PortState & port, bool encoder_valid, bool pending)
 {
@@ -233,6 +246,16 @@ QString controlModeBlocked(
     return QStringLiteral("drv_block_moving");
   }
   return QString();
+}
+
+const char * controlModeToggle(int board_mask, unsigned * target)
+{
+  if (board_mask == 0b111111) {
+    *target = 0;
+    return "ctl_all_open_button";
+  }
+  *target = 0b111111u;
+  return "ctl_all_closed_button";
 }
 
 QString controlModeArgument(unsigned closed_mask)
@@ -666,6 +689,9 @@ DriversPanel::DriversPanel()
     row->addWidget(box);
   }
   row->addStretch(1);
+  all_off_ = new QPushButton();
+  connect(all_off_, &QPushButton::clicked, this, [this]() {emit allDriversOffRequested();});
+  row->addWidget(all_off_);
   col->addLayout(row);
 
   why_ = new QLabel();
@@ -714,6 +740,10 @@ void DriversPanel::draw()
     boxes_[j]->setEnabled(blocked.isEmpty());
     boxes_[j]->setToolTip(blocked.isEmpty() ? T("drv_box_help") : T(blocked));
   }
+  const QString all_blocked = allDriversOffBlocked(has_state_, state_, port_, readiness_);
+  all_off_->setEnabled(all_blocked.isEmpty());
+  all_off_->setToolTip(all_blocked.isEmpty() ? T("drv_all_help")
+    : T("drv_all_help") + QStringLiteral("\n\n") + T(all_blocked));
   // What matters most first: a driver changed by hand stops everything.
   if (has_state_ && state_.drivers_by_hand && realArm(port_)) {
     why_->setText(T("drv_by_hand"));
@@ -732,6 +762,7 @@ void DriversPanel::retranslate()
 {
   setTitle(T("group_drivers"));
   note_->setText(T("drv_note"));
+  all_off_->setText(T("drv_all_off"));
   draw();
 }
 
@@ -768,6 +799,18 @@ ControlModePanel::ControlModePanel()
     });
   row->addWidget(apply_);
   col->addLayout(row);
+
+  // One button that turns everything over, its label following the board.
+  all_ = new QPushButton();
+  connect(all_, &QPushButton::clicked, this, [this]() {
+      unsigned target = 0;
+      controlModeToggle(boardMask(), &target);
+      emit modeRequested(target);
+    });
+  auto * all_row = new QHBoxLayout();
+  all_row->addWidget(all_);
+  all_row->addStretch(1);
+  col->addLayout(all_row);
 
   board_ = new QLabel();
   board_->setWordWrap(true);
@@ -894,6 +937,11 @@ void ControlModePanel::draw()
   }
   apply_->setEnabled(blocked.isEmpty() && edited_ >= 0 && edited_ != board);
   apply_->setToolTip(blocked.isEmpty() ? T("ctl_apply_help") : T(blocked));
+  unsigned target = 0;
+  all_->setText(T(controlModeToggle(board, &target)));
+  all_->setEnabled(blocked.isEmpty());
+  all_->setToolTip(blocked.isEmpty() ? T("ctl_all_help")
+    : T("ctl_all_help") + QStringLiteral("\n\n") + T(blocked));
 
   // What the board has, and the joints running open loop though set closed.
   if (board < 0 || !realArm(port_)) {

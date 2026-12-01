@@ -914,6 +914,11 @@ void Bridge::setDriver(int joint, bool on)
     QStringLiteral("j%1:%2").arg(joint).arg(on ? QStringLiteral("on") : QStringLiteral("off")));
 }
 
+void Bridge::setAllDriversOff()
+{
+  request(QStringLiteral("set_driver"), QStringLiteral("all:off"));
+}
+
 void Bridge::zeroJoint(int joint)
 {
   request(QStringLiteral("zero_joint"), QStringLiteral("j%1").arg(joint));

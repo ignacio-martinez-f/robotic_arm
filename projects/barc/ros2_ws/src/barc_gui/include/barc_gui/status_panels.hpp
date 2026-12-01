@@ -90,6 +90,14 @@ bool realArm(const PortState & port);
 QString driversBlocked(
   bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port);
 
+/// Why "Desenergizar todos" cannot be used now, as a text key; empty when it
+/// can: what the driver toggles need (driversBlocked) and some driver
+/// energised as the firmware reports it (ArmReadiness.drives). Every driver
+/// ON by hand has no button: to the firmware that mask is the arming.
+QString allDriversOffBlocked(
+  bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
+  const ReadinessReading & readiness);
+
 /// Why one encoder's "Set zero" cannot be used now, as a text key; empty when
 /// it can: the real arm, connected, disarmed (the firmware refuses a zero
 /// while armed), that encoder reading, and no other zero waiting for its
@@ -112,6 +120,12 @@ const char * controlModeKey(bool closed_loop, bool closed_active);
 QString controlModeBlocked(
   bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
   const ReadinessReading & readiness, bool encoders_known, bool pending);
+
+/// The Control mode box's one button that turns everything over: its text
+/// key and the mask it asks for. Every joint closed loop on the board:
+/// `ctl_all_open_button`, mask 0; anything else (none known included):
+/// `ctl_all_closed_button`, mask 63.
+const char * controlModeToggle(int board_mask, unsigned * target);
 
 /// The door's argument for a closed-loop mask: `closed:j1,j2,j5`,
 /// `closed:all` or `closed:none` (input_router's `control_mode`).
@@ -253,12 +267,15 @@ public:
 signals:
   /// A box clicked: turn joint `joint`'s driver on or off. Nothing changed yet.
   void driverRequested(int joint, bool on);
+  /// "Desenergizar todos" pressed. Nothing changed yet: the window warns.
+  void allDriversOffRequested();
 
 private:
   void draw();
 
   QLabel * note_ {nullptr};
   QCheckBox * boxes_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  QPushButton * all_off_ {nullptr};
   QLabel * why_ {nullptr};
   barc_interfaces::msg::SystemState state_;
   bool has_state_ {false};
@@ -308,6 +325,8 @@ private:
   QLabel * note_ {nullptr};
   QCheckBox * boxes_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   QPushButton * apply_ {nullptr};
+  /// Every joint closed, or every joint open: the label follows the board.
+  QPushButton * all_ {nullptr};
   QLabel * board_ {nullptr};
   QLabel * why_ {nullptr};
   EncoderReadings encoders_;

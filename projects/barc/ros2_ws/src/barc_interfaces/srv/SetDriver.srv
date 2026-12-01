@@ -3,7 +3,13 @@
 # arm, armed and still; afterwards every motion is refused until the rearm
 # (SystemState.drivers_by_hand). Disarmed, every driver is off.
 
-uint8 joint          # 1..6
+# joint 0 is EVERY driver, and only to de-energise them (the Advanced
+# panel's "Desenergizar todos", the door's `set_driver all:off`), with the
+# same rules and the same result: DISABLED with the mask 0, by hand. Every
+# driver ON by hand is refused: to the firmware the mask of all six is the
+# arming (Drives.DRIVES_ALL), and arming is ~/enable's.
+
+uint8 joint          # 1..6, or 0: every driver (off only)
 bool on              # true: energise, false: de-energise
 ---
 bool success

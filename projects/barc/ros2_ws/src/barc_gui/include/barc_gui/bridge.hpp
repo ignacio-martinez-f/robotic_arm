@@ -154,6 +154,11 @@ public:
    */
   void setDriver(int joint, bool on);
 
+  /// Every driver off by hand: the door's `set_driver all:off`, the same
+  /// rules and result as one driver (DISABLED with the mask 0). There is no
+  /// "every driver on": to the firmware that is the arming.
+  void setAllDriversOff();
+
   /// Make the current position of one encoder its zero: arm_control's
   /// zero_joint. Called from the Qt thread, after an explicit yes.
   /**

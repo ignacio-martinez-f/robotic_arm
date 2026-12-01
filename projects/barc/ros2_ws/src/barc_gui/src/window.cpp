@@ -608,6 +608,22 @@ QWidget * Window::buildStatusTab()
         bridge_->setDriver(joint, on);
       }
     });
+  // Every driver off: warned first (J2 and J3 go too: the arm may drop),
+  // sent only on an explicit yes.
+  connect(drivers_, &DriversPanel::allDriversOffRequested, this, [this]() {
+      QMessageBox ask(this);
+      ask.setWindowTitle(T("drv_all_confirm_title"));
+      ask.setText(T("drv_all_confirm_off"));
+      ask.setIcon(QMessageBox::Warning);
+      auto * yes = ask.addButton(T("button_yes"), QMessageBox::YesRole);
+      auto * no = ask.addButton(T("button_no"), QMessageBox::NoRole);
+      ask.setDefaultButton(no);
+      ask.setEscapeButton(no);
+      ask.exec();
+      if (ask.clickedButton() == yes) {
+        bridge_->setAllDriversOff();
+      }
+    });
   col->addWidget(drivers_);
   // Each joint's control mode: its own box behind the same switch, a tool for
   // the bench too. Asked first, sent through the door only on an explicit yes.

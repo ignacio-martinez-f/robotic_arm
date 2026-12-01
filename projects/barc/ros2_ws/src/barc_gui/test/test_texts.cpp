@@ -64,7 +64,10 @@ TEST(Texts, key_count_is_exact)
   // help, the board's line with its four forms, the joints running open,
   // three reasons it is dim of its own -- armed and moving are the zero's
   // and the drivers' --, "none" and the question with its title).
-  EXPECT_EQ(barc_gui::table().size(), 630u);
+  // 2026-12-01, one button for everything (8): "Desenergizar todos" with its
+  // help, its reason to be dim and its question with title; the Control mode
+  // box's toggle, its two labels and its help.
+  EXPECT_EQ(barc_gui::table().size(), 638u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

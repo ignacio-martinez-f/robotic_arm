@@ -177,6 +177,44 @@ TEST(ControlMode, the_joints_label_and_the_doors_argument)
   EXPECT_EQ(barc_gui::controlModeArgument(0b100000), "closed:j6");
 }
 
+TEST(Drivers, every_driver_off_needs_what_one_needs_and_one_on)
+{
+  const State s = armedIdle();
+  const PortState usb = port(PortState::USB);
+  barc_gui::ReadinessReading r;
+  r.received = true;
+  r.drives = 63;
+  EXPECT_TRUE(barc_gui::allDriversOffBlocked(true, s, usb, r).isEmpty());
+  State disarmed = s;
+  disarmed.drives_enabled = false;
+  r.drives = 0b000110;                   // J2 and J3 holding after a stop
+  EXPECT_TRUE(barc_gui::allDriversOffBlocked(true, disarmed, usb, r).isEmpty());
+  r.drives = 0;
+  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, disarmed, usb, r), "drv_block_none_on");
+  barc_gui::ReadinessReading none;
+  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, disarmed, usb, none), "drv_block_none_on");
+  r.drives = 63;
+  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, s, port(PortState::SIM), r), "real_arm_only");
+  State stopped = s;
+  stopped.estop_latched = true;
+  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, stopped, usb, r), "drv_block_stop");
+  State moving = s;
+  moving.motion_active = true;
+  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, moving, usb, r), "drv_block_moving");
+}
+
+TEST(ControlMode, one_button_turns_everything_over)
+{
+  unsigned target = 99;
+  EXPECT_STREQ(barc_gui::controlModeToggle(0b111111, &target), "ctl_all_open_button");
+  EXPECT_EQ(target, 0u);
+  EXPECT_STREQ(barc_gui::controlModeToggle(0, &target), "ctl_all_closed_button");
+  EXPECT_EQ(target, 63u);
+  EXPECT_STREQ(barc_gui::controlModeToggle(0b010111, &target), "ctl_all_closed_button");
+  EXPECT_EQ(target, 63u);
+  EXPECT_STREQ(barc_gui::controlModeToggle(-1, &target), "ctl_all_closed_button");
+}
+
 TEST(Checks, every_named_check_has_a_text_and_an_unknown_one_none)
 {
   for (const char * name : {"can", "node", "encoders", "drivers", "tilt", "config", "stop"}) {
@@ -193,7 +231,8 @@ TEST(Keys, every_key_these_decisions_return_is_in_the_table)
       "drv_block_moving", "zero_block_armed", "zero_block_invalid", "zero_block_pending",
       "drives_rearm", "drives_stopped", "drives_armed", "drives_disarmed", "drives_tip",
       "drives_hand_tip", "ctl_open", "ctl_closed", "ctl_closed_open", "ctl_block_contract",
-      "ctl_block_no_data", "ctl_block_pending"})
+      "ctl_block_no_data", "ctl_block_pending", "drv_block_none_on", "ctl_all_open_button",
+      "ctl_all_closed_button"})
   {
     EXPECT_EQ(barc_gui::table().count(key), 1u) << key;
   }

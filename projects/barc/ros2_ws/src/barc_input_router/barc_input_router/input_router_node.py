@@ -1332,16 +1332,21 @@ class InputRouter(Node):
         t.start()
 
     def _act_set_driver(self, source, argument=""):
-        """SET_DRIVER jN:on|off: one driver by hand (Status -> Advanced).
+        """SET_DRIVER jN:on|off | all:off: one driver, or every one off, by hand.
 
-        Whoever asks has warned first (the GUI does). mode_manager decides:
-        only on the real arm, armed, with no stop and the arm still; then
-        every motion is refused until the rearm (ENABLE).
+        From the Status tab -> Advanced. Whoever asks has warned first (the
+        GUI does). mode_manager decides: only on the real arm, armed or
+        disarmed, with no stop and the arm still; then every motion is
+        refused until the rearm (ENABLE). `all:off` is joint 0 there; every
+        driver ON by hand is not an order of this door: to the firmware it is
+        the arming, which is `enable`.
         """
         joint, _, state = argument.strip().lower().partition(":")
+        if joint == "all" and state == "off":
+            return self._call("set_driver", SetDriver.Request(joint=0, on=False))
         joint = _joint_number(joint)
         if joint is None or state not in ("on", "off"):
-            return False, "set_driver takes jN:on or jN:off, N from 1 to 6"
+            return False, "set_driver takes jN:on, jN:off or all:off, N from 1 to 6"
         return self._call("set_driver", SetDriver.Request(joint=joint, on=state == "on"))
 
     def _act_zero_joint(self, source, argument=""):
