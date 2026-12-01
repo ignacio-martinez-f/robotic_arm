@@ -48,6 +48,7 @@
  * rate): a positive rate sets DIR high and makes the count go up.
  */
 #include "hw_io.h"
+#include "config_store.h"
 
 #include <math.h>
 
@@ -202,9 +203,10 @@ static bool IRAM_ATTR on_cycle(mcpwm_cmpr_handle_t cmpr, const mcpwm_compare_eve
 
 static esp_err_t init_channel(int j)
 {
-    static const uint8_t drv_conn[ARM_JOINT_COUNT] = ARM_DRV_CONN;
-    int conn = drv_conn[j];
-    ESP_RETURN_ON_FALSE(conn < STEP_CONNECTORS, ESP_ERR_INVALID_ARG, TAG, "bad ARM_DRV_CONN");
+    /* The active configuration's drv_conn, read after config_store_boot. */
+    int conn = config_store_drv_conn(j);
+    ESP_RETURN_ON_FALSE(conn >= 0 && conn < STEP_CONNECTORS, ESP_ERR_INVALID_ARG, TAG,
+                        "bad drv_conn");
     step_chan_t *c = &s_ch[j];
     portMUX_INITIALIZE(&c->lock);
     c->interval_ns = 0;

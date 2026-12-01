@@ -28,16 +28,16 @@
  *   ~/zero_joint       ZeroJoint: refused while armed
  *   ~/tool_config      ToolConfig: kept, the outputs clamped to it
  *   ~/tool_outputs     ToolOutputs: applied where the mode is an output
- *   ~/console_in       ConsoleLine: help, version, show; the configuration's
- *                      commands answer that they arrive in Stage 6
+ *   ~/console_in       ConsoleLine: the console (console.c): help, version,
+ *                      show, get, set, defaults, discard, save
  *
  * THE STOPS
  *   The button or the host's Estop cuts every driver but J2 and J3
  *   (drives_on_stop). The host silent for 3 s with a driver on is a SILENT
  *   stop of its own (STOP_HOST_SILENT): it stops, cuts nothing, and clears
  *   when the host is heard again. While any stop holds no Drives order
- *   changes the drivers. The mock has no CAN: STOP_CAN_SILENT never shows. The checklist fails only on a
- *   latched stop (CHECK_STOP): the mock has nothing else to check.
+ *   changes the drivers. The mock has no CAN: STOP_CAN_SILENT never shows. The checklist fails on a
+ *   latched stop (CHECK_STOP) and on a bad flash block (CHECK_CONFIG).
  */
 #include <math.h>
 #include <stdio.h>
@@ -62,6 +62,8 @@
 
 #include "can_protocol.h"
 #include "contract.h"
+#include "config_store.h"
+#include "console_port.h"
 #include "drives.h"
 #include "link.h"
 #include "player.h"
@@ -137,7 +139,8 @@ uint32_t uros_v2_checks_failed(void)
 #if CONFIG_BARC_VARIANT_HW
     return arm_hw_checks_failed();
 #else
-    return player_stop() != CONTRACT_STOP_NONE ? CONTRACT_CHECK_STOP : 0u;
+    return (player_stop() != CONTRACT_STOP_NONE ? CONTRACT_CHECK_STOP : 0u) |
+           (config_store_faulty() ? CONTRACT_CHECK_CONFIG : 0u);
 #endif
 }
 
@@ -295,6 +298,12 @@ static void on_outputs(const void *msg)
     s_tool.outputs_seq = o->seq;
 }
 
+static void console_say(void *ctx, uint32_t seq, const char *line)
+{
+    (void)ctx;
+    say(seq, line);
+}
+
 static void on_console(const void *msg)
 {
     const arm_interfaces__msg__ConsoleLine *in = msg;
@@ -302,33 +311,8 @@ static void on_console(const void *msg)
     const size_t n = in->length < LINE_MAX ? in->length : LINE_MAX;
     memcpy(line, in->text, n);
     line[n] = '\0';
-    char out[LINE_MAX + 1];
-    if (strcmp(line, "help") == 0) {
-        say(in->seq, "commands: help, version, show (get, set, save, defaults: Stage 6)");
-    } else if (strcmp(line, "version") == 0) {
-        snprintf(out, sizeof(out), "PCB-Central %s " VARIANT_NAME ", contract %d, CAN %u",
-                 esp_app_get_description()->version, CONTRACT_VERSION,
-                 (unsigned)CAN_PROTOCOL_VERSION);
-        say(in->seq, out);
-    } else if (strcmp(line, "show") == 0) {
-#if CONFIG_BARC_VARIANT_HW
-        arm_hw_show(out, sizeof(out));
-        say(in->seq, out);
-        return;
-#endif
-        player_status_t st;
-        player_status(&st);
-        snprintf(out, sizeof(out), "state %u stop %u drives 0x%02X ordered 0x%02X checks 0x%lX",
-                 (unsigned)st.state, (unsigned)st.stop, drives_actual(), drives_ordered(),
-                 (unsigned long)uros_v2_checks_failed());
-        say(in->seq, out);
-    } else if (strncmp(line, "get", 3) == 0 || strncmp(line, "set", 3) == 0 ||
-               strncmp(line, "save", 4) == 0 || strncmp(line, "defaults", 8) == 0) {
-        say(in->seq, "not yet: the configuration in flash arrives in Stage 6");
-    } else {
-        snprintf(out, sizeof(out), "unknown command: %.60s (help)", line);
-        say(in->seq, out);
-    }
+    /* The same console as the serial one in WiFi mode (console.c). */
+    console_port_line(in->seq, line, console_say, NULL);
 }
 
 /* ── Entities ───────────────────────────────────────────────────────────── */

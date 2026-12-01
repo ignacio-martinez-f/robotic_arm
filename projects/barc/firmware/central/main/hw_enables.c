@@ -46,8 +46,10 @@ static const uint8_t EN_BIT[ARM_JOINT_COUNT] = { 3, 2, 1, 4, 5, 6 };
  * (TRABAJO_FUTURO_PCB_CENTRAL.md, 2026-11-17). */
 #define EN_LEVEL_DISABLED 1
 
-/* Joint j drives connector ARM_DRV_CONN[j] (0-based M1..M6). */
-static const uint8_t DRV_CONN[ARM_JOINT_COUNT] = ARM_DRV_CONN;
+/* Joint j drives connector drv_conn[j] (0-based M1..M6): the active
+ * configuration's, fixed from boot (config_store.h); before it is read, the
+ * defaults. Only a mask with drivers on depends on it: 0 sets every EN. */
+#include "config_store.h"
 
 static uint8_t s_applied;  /* the joint mask last latched */
 static bool    s_ok;       /* the last write went out whole */
@@ -82,7 +84,7 @@ static uint8_t byte_of_mask(uint8_t mask)
         bool enabled = (mask >> j) & 1u;
         int level = enabled ? !EN_LEVEL_DISABLED : EN_LEVEL_DISABLED;
         if (level) {
-            v |= (uint8_t)(1u << EN_BIT[DRV_CONN[j]]);
+            v |= (uint8_t)(1u << EN_BIT[config_store_drv_conn(j)]);
         }
     }
     return v;

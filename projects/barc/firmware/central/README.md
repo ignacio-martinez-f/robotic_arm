@@ -58,7 +58,7 @@ where the brake left it, not following, until it is armed again.
 | `CHECK_ENCODERS` | an encoder does not read (or no angles for 200 ms) |
 | `CHECK_DRIVERS` | the 595 does not hold the mask ordered (its last write failed) |
 | `CHECK_TILT` | the tilt is past `ARM_TILT_WARN_DEG`, or the MPU does not read |
-| `CHECK_CONFIG` | never yet: Stage 6's flash block |
+| `CHECK_CONFIG` | the flash block was bad or of another layout, until a configuration is saved |
 | `CHECK_STOP` | a stop is latched |
 
 **Faults** (`/arm_fault`, the worst one): `TILT_CRITICAL`, `FOLLOWING` (with
@@ -96,8 +96,8 @@ source:
 | CAN | `hw_can.c` | TWAI on GPIO20 (TX) / 21 (RX), SN65HVD230, 250 kbps; bus-off recovered |
 | Flash | `hw_store.c` | NVS namespace `barc`, `cnt0`..`cnt5` |
 
-**Not measured yet** (to check at the first flash; Stage 6's console sets
-them without recompiling): each joint's direction `ARM_DIRECTION` (+1 for
+**Not measured yet** (to check at the first flash; the console sets them
+without recompiling, below): each joint's direction `ARM_DIRECTION` (+1 for
 all; t2 inverted J3 and J6), the encoders' signs `ARM_ENCODER_SIGN`, the
 and the tilt limits.
 
@@ -109,6 +109,63 @@ stops (fail-safe). The board cannot arm until the button reads closed.
 
 The node name is still `/barc_link_mock` in both variants (`firmware_node`'s
 default in `arm_control`); `FirmwareInfo.variant` tells them apart.
+
+## The configuration and the console
+
+**The configuration** (`main/arm_config.c`, `main/config_store.c`) has three
+copies: the **defaults** compiled in (`config/arm_default.h`, in git), the
+**active** one the firmware runs with, and the **staged** one the console
+edits. At boot the flash block (NVS `barc`/`config`: magic, layout version,
+size, CRC-32 and the values) is read:
+
+| Block in flash | Runs with | `CHECK_CONFIG` |
+|---|---|---|
+| none (a new board) | the defaults | passes |
+| good | the block | passes |
+| damaged (CRC), another layout, wrong size, a value out of range | the defaults | **fails** until a configuration is saved |
+
+**The console** answers the same commands on two ways in: micro-ROS
+(`~/console_in` / `~/console_out`, both modes; BARC relays it as
+`/arm_console_in` / `/arm_console_out`) and, in WiFi mode, plain serial on
+the USB (UART0, the CH343, 115200 baud), which micro-ROS leaves free then.
+From the host: `tools/arm_console.py` (micro-ROS, or `--serial` in WiFi
+mode).
+
+| Command | What |
+|---|---|
+| `help [keys]` | the commands; every key with its unit and whether it waits for a boot |
+| `version` | board, version, variant, contract, CAN protocol, config layout |
+| `show [config\|staged]` | the arm's state and where the configuration came from; every key as it runs; what is staged |
+| `get KEY[.N]` | a key as it runs (all six joints, or joint N); also as saved for the next boot and as staged, where they differ |
+| `set KEY[.N] VALUES` | stages a change: `set direction.3 -1`, `set encoder_sign 1 -1 1 1 1 -1`, `set tilt_warn 7` |
+| `defaults` | stages the compiled defaults |
+| `discard` | stages what is saved again |
+| `save` | validates what is staged, writes it and runs with it: refused while the arm is armed or moving |
+
+Nothing changes in the running arm until `save`. Keys marked **boot**
+(`drv_conn`, `encoder_on_motor`) are saved like the rest but take effect at
+the next boot: changing a driver's connector or an encoder's mounting under
+a running control task is not done.
+
+| Key | Per joint | Unit, range | Default |
+|---|---|---|---|
+| `steps_per_rev` | yes | pulses per motor turn, 200–51200 | 1600 |
+| `reduction` | yes | motor turns per joint turn, 0.1–1000 | 1.5 20 20 26.8512 1.5 1 |
+| `direction` | yes | ±1 | +1 (not measured) |
+| `drv_conn` | yes, boot | connector 0..5 = M1..M6, each once | 5 4 3 2 1 0 |
+| `max_vel`, `max_accel` | yes | rad/s, rad/s² | `joint_limits.yaml` |
+| `stop_accel` | yes | rad/s², STOP along the path | 90 % of max_accel |
+| `estop_accel` | yes | rad/s², the emergency brake | 100 % of max_accel |
+| `follow_vel_margin`, `follow_accel_factor` | no | 1–2, 1–5 | 1.1, 2 |
+| `encoder_on_motor` | yes, boot | 0 or 1 | 0 0 0 1 0 1 |
+| `encoder_sign` | yes | ±1 | +1 (not measured) |
+| `following_limit` | yes | degrees, 0.5–90 | 5 |
+| `following_time_ms` | no | 20–5000 | 200 |
+| `tilt_warn`, `tilt_critical` | no | degrees, critical above warn | 5, 15 (not measured) |
+
+A new field is a new layout (`ARM_CONFIG_LAYOUT`): a block of the old one
+is then refused (defaults and `CHECK_CONFIG`) until saved again. Stage 7
+adds the PID gains and the backlash that way.
 
 ## The mock variant
 
@@ -151,7 +208,7 @@ What the mock does with version 2, where it has nothing behind:
 | Encoders | the played position as each encoder's angle, minus the zeros set since boot (no flash yet) |
 | Zero (`ZeroJoint`) | refused while armed, every driver ordered on (`ZERO_REFUSED_ARMED`), else `ZERO_DONE` |
 | Tool | the configuration kept, outputs applied and clamped where the mode is an output, `on_estop` applied on a stop; inputs read 0 |
-| Console | `help`, `version`, `show`; `get`, `set`, `save`, `defaults` answer that they arrive in Stage 6 |
+| Console | the same as the hw variant's ("The configuration and the console"); `save` only applies STOP's braking (the mock has nothing else) |
 
 | File | What it is |
 |---|---|
@@ -268,15 +325,18 @@ lock, and change `main/idf_component.yml` only on purpose.
 | USB rate | 921600 | `CONFIG_BARC_USB_BAUD` | must match BARC's `link.env`; 115200 does not carry a trajectory |
 | The network | generic defaults | `config/network.defaults` | your own in `config/network.local` |
 | Open network | no | empty `ARM_NETWORK_PASSWORD` | not advised |
-| Console | USB-Serial-JTAG (the chip's own USB) in both modes | `sdkconfig.defaults` | UART0 in WiFi mode, as plain serial: Stage 6 |
+| Logs | USB-Serial-JTAG (the chip's own USB) in both modes | `sdkconfig.defaults` | |
+| Console | micro-ROS in both modes; also plain serial on the USB (UART0) in WiFi mode, 115200 baud | `main/console_port.c`, `CONFIG_BARC_CONSOLE_BAUD` | |
+| Configuration | compiled defaults, overridden by the flash block; `set` only stages, `save` applies (disarmed, still) | `main/arm_config.c`, `main/config_store.c` | |
+| No block in flash | the defaults, not a fault | `arm_config_unpack` | treat it as a fault (every new board saved once on purpose) |
 | Reset over WiFi | UDP `RESET_NEMA_P4` to port 9999 | `main/reset_listener.c` | the board's button, DTR/RTS over USB |
 | Ring | 400 samples (4 s), start at 50 | `main/player.h` | |
-| STOP's braking | 90 % of `joint_limits.yaml` per joint | `config/arm_default.h` | the console (Stage 6) |
-| Emergency brake (hw) | 100 % of `joint_limits.yaml` per joint, each joint on its own | `ARM_ESTOP_ACCEL`, `ARM_ESTOP_ACCEL_FRACTION` | the console (Stage 6) |
+| STOP's braking | 90 % of `joint_limits.yaml` per joint | `config/arm_default.h` | the console: `stop_accel` |
+| Emergency brake (hw) | 100 % of `joint_limits.yaml` per joint, each joint on its own | `ARM_ESTOP_ACCEL`, `ARM_ESTOP_ACCEL_FRACTION` | the console: `estop_accel` |
 | Step follower (hw) | 110 % of max velocity, twice max acceleration | `ARM_FOLLOW_VEL_MARGIN`, `ARM_FOLLOW_ACCEL_FACTOR` | |
-| A joint that does not follow (hw) | 5° for 200 ms, per joint, only with its zero saved | `ARM_FOLLOWING_LIMIT_RAD`, `ARM_FOLLOWING_TIME_MS` | the console (Stage 6) |
+| A joint that does not follow (hw) | 5° for 200 ms, per joint, only with its zero saved | `ARM_FOLLOWING_LIMIT_DEG`, `ARM_FOLLOWING_TIME_MS` | the console: `following_limit`, `following_time_ms` |
 | Silences (hw) | 3 s, host and CAN | `ARM_SILENCE_MS`, `CAN_LINK_TIMEOUT_MS` | |
 | Tilt (hw) | warn 5°, critical 15° (not measured) | `ARM_TILT_WARN_DEG`, `ARM_TILT_CRITICAL_DEG` | |
-| Drivers (hw) | reductions, `DRV_CONN` (D1->M6 ... D6->M1), 1600 pulses/turn, directions +1 (not measured) | `config/arm_default.h` | the console (Stage 6) |
+| Drivers (hw) | reductions, `DRV_CONN` (D1->M6 ... D6->M1), 1600 pulses/turn, directions +1 (not measured) | `config/arm_default.h` | the console: `reduction`, `steps_per_rev`, `direction`, `drv_conn` (boot) |
 | STOP button (hw) | normally closed contact to GND (pressed or a broken wire = high: fail-safe) | `hw_stop_button.c`, `STOP_PRESSED_LEVEL` 1 | the normally open contact, `STOP_PRESSED_LEVEL` 0: not advised, a broken wire would not stop the arm |
 | J4's turns to flash (hw) | disarmed, still, moved a quarter turn | `main/arm_hw.c`, `SAVE_DRIFT` | |

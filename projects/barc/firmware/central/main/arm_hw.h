@@ -89,4 +89,8 @@ bool arm_hw_next_line(char *out, size_t size);
 /* For the console's "show". */
 void arm_hw_show(char *out, size_t size);
 
+/* Whether the console may write the flash now: disarmed and still (an NVS
+ * write holds the step ISR back, hw_stepper.c). If not, why. */
+bool arm_hw_may_write_flash(char *why, size_t size);
+
 #endif /* BARC_ARM_HW_H */

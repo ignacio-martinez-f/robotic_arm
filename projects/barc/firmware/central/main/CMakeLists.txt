@@ -3,6 +3,7 @@
 # Both variants: the session, the transports, the player, the drivers' rules.
 set(srcs "main.c" "contract_check.c"
     "player.c" "uros.c" "uros_v2.c" "drives.c"
+    "arm_config.c" "config_store.c" "console.c" "console_port.c"
     "link.c" "link_uart.c" "link_udp.c" "link_softap.c" "reset_listener.c")
 if(CONFIG_BARC_VARIANT_MOCK)
     # The player's clock as an esp_timer of its own.

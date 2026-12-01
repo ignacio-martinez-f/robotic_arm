@@ -1,6 +1,7 @@
 # tools — host-side scripts of the firmware
 
-Bash, run on the build machine (arthos-IX or the CI), never on a board.
+Bash, run on the build machine (arthos-IX or the CI), never on a board;
+and the console client, run by the operator.
 
 | Script | Run by | What it does |
 |---|---|---|
@@ -15,7 +16,7 @@ What the micro-ROS patches are, and why each, is written at the top of
 from the same micro-ROS every time, and from the contract as it is in the
 repo, or the build fails.
 
-**To come** (PLAN.md): the console client (Stage 6, over micro-ROS in USB
-mode and plain serial in WiFi mode) and the calibration analysis scripts
-(Stage 7). Python scripts here use `#!/usr/bin/python3`: the Python that
+| `arm_console.py [--node N] [--serial PORT] [command]` | the operator, on the host | the central's console: over micro-ROS (the agent running, `arm_interfaces` sourced), or plain serial on the USB in WiFi mode; one command or interactive |
+
+**To come** (PLAN.md): the calibration analysis scripts (Stage 7). Python scripts here use `#!/usr/bin/python3`: the Python that
 ESP-IDF puts on the PATH has no numpy.

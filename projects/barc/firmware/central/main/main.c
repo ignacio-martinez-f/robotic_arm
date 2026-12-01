@@ -20,11 +20,14 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 
+#include "config_store.h"
+#include "console_port.h"
 #include "uros.h"
 #if CONFIG_BARC_VARIANT_HW
 #include "arm_hw.h"
 #define VARIANT_NAME "hw"
 #else
+#include "player.h"
 #include "player_port_esp.h"
 #define VARIANT_NAME "mock"
 #endif
@@ -41,8 +44,13 @@ void app_main(void)
 #if CONFIG_BARC_VARIANT_HW
     arm_hw_boot();                  /* the drivers disabled before anything else */
 #else
+    config_store_boot();
     player_start();
+    arm_config_t cfg;
+    config_store_active(&cfg);
+    player_set_brake_accel(cfg.stop_accel);
 #endif
+    console_port_init();
     ESP_LOGI(TAG, "PCB-Central %s, variant " VARIANT_NAME, esp_app_get_description()->version);
     if (xTaskCreatePinnedToCore(uros_task, "uros", UROS_TASK_STACK, NULL,
                                 UROS_TASK_PRIO, NULL, UROS_TASK_CORE) != pdPASS) {

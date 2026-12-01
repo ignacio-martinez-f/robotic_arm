@@ -16,6 +16,7 @@
 #include "arm_default.h"
 #include "arm_hw.h"
 #include "central_link.h"
+#include "config_store.h"
 #include "following.h"
 #include "hw_io.h"
 #include "joint_unwrap.h"
@@ -39,7 +40,12 @@
 #define LINES             8
 #define LINE_LEN          96
 
-static const int ON_MOTOR[JOINTS] = ARM_ENCODER_ON_MOTOR;
+static int ON_MOTOR[JOINTS];         /* the boot configuration's encoder_on_motor */
+
+/* The active configuration as the control task runs it, and the
+ * generation it was taken at (config_store.h). */
+static arm_config_t s_cfg;
+static uint32_t s_cfg_generation;
 
 typedef enum {
     MODE_HOLD,        /* rates 0: disarmed, or armed waiting for a trajectory */
@@ -336,6 +342,17 @@ static bool tilt_known(uint32_t t)
     return central_link_up() && t - A.last_tilt_ms < TILT_STALE_MS && (A.tilt.flags & 0x01u);
 }
 
+/* A new configuration was saved (only possible disarmed and still): the
+ * modules take it at the start of a tick. */
+static void take_config(void)
+{
+    config_store_active(&s_cfg);
+    step_follow_init(&s_cfg);
+    unwrap_configure(&s_cfg);
+    following_configure(&s_cfg);
+    player_set_brake_accel(s_cfg.stop_accel);
+}
+
 static double tilt_deg(void)
 {
     const double r = fabs(A.tilt.roll_cdeg / 100.0), p = fabs(A.tilt.pitch_cdeg / 100.0);
@@ -351,7 +368,8 @@ static uint32_t checks_now(uint32_t t)
         .drivers_as_ordered = hw_enables_ok() && hw_enables_applied() == drives_actual(),
         .tilt_known = tilt_known(t),
         .tilt_deg = tilt_deg(),
-        .config_valid = true,                   /* Stage 6: the flash block */
+        .tilt_warn_deg = s_cfg.tilt_warn_deg,
+        .config_valid = !config_store_faulty(),
         .stop_latched = player_stop() != CONTRACT_STOP_NONE,
     };
     return arm_checks(&in);
@@ -420,6 +438,11 @@ static void control_tick(void)
 {
     const uint32_t t = now_ms();
     const int64_t t_us = esp_timer_get_time();
+
+    if (config_store_generation() != s_cfg_generation) {
+        s_cfg_generation = config_store_generation();
+        take_config();
+    }
 
     /* 1. The player's clock, and the button into its latch. */
     player_tick();
@@ -608,14 +631,21 @@ void arm_hw_boot(void)
     /* The 595 powers up random: "all disabled" before anything else. */
     ESP_ERROR_CHECK(hw_enables_init());
     ESP_ERROR_CHECK(hw_stop_button_init());
-    ESP_ERROR_CHECK(hw_stepper_init());
     ESP_ERROR_CHECK(hw_store_init());
+    config_store_boot();            /* drv_conn and the mounting, before the steps */
+    ESP_ERROR_CHECK(hw_stepper_init());
     ESP_ERROR_CHECK(hw_can_init());
 
     memset(&A, 0, sizeof A);
     A.follow_from_id = UINT32_MAX;
-    step_follow_init();
-    unwrap_init();
+    config_store_active(&s_cfg);
+    s_cfg_generation = config_store_generation();
+    for (int j = 0; j < JOINTS; j++) {
+        ON_MOTOR[j] = s_cfg.encoder_on_motor[j];
+    }
+    step_follow_init(&s_cfg);
+    unwrap_init(&s_cfg);
+    following_configure(&s_cfg);
     following_reset();
     for (int j = 0; j < JOINTS; j++) {
         int32_t c;
@@ -630,6 +660,7 @@ void arm_hw_boot(void)
     drives_reset(t);
     central_link_reset((uint32_t)(t / 1000));
     player_reset();
+    player_set_brake_accel(s_cfg.stop_accel);
     A.button = hw_stop_button_pressed();
     player_set_estop(A.button);
 
@@ -748,6 +779,14 @@ void arm_hw_tool_outputs(uint32_t seq, uint16_t mask, const uint16_t value[CAN_T
     send_tool_outputs(seq, mask, value);
 }
 
+static uint8_t arm_hw_drives_ordered(void)
+{
+    LOCK();
+    const uint8_t d = drives_ordered();
+    UNLOCK();
+    return d;
+}
+
 uint8_t arm_hw_drives(void)
 {
     LOCK();
@@ -811,7 +850,7 @@ void arm_hw_fault(uint8_t *fault, uint8_t *joint)
 {
     const uint32_t t = now_ms();
     *joint = 0;
-    if (tilt_known(t) && tilt_deg() > ARM_TILT_CRITICAL_DEG) {
+    if (tilt_known(t) && tilt_deg() > s_cfg.tilt_critical_deg) {
         *fault = CONTRACT_FAULT_TILT_CRITICAL;
     } else if (A.following_joint) {
         *fault = CONTRACT_FAULT_FOLLOWING;
@@ -829,7 +868,7 @@ void arm_hw_fault(uint8_t *fault, uint8_t *joint)
         }
     } else if (!hw_enables_ok()) {
         *fault = CONTRACT_FAULT_DRIVER;
-    } else if (tilt_known(t) && tilt_deg() > ARM_TILT_WARN_DEG) {
+    } else if (tilt_known(t) && tilt_deg() > s_cfg.tilt_warn_deg) {
         *fault = CONTRACT_FAULT_TILT_WARN;
     } else {
         *fault = CONTRACT_FAULT_NONE;
@@ -844,4 +883,24 @@ void arm_hw_show(char *out, size_t size)
     snprintf(out, size, "%s link %s stop %u drives 0x%02X checks 0x%lX tec %u rec %u",
              modes[A.mode], central_link_up() ? "up" : "down", (unsigned)player_stop(),
              arm_hw_drives(), (unsigned long)arm_hw_checks_failed(), cs.tec, cs.rec);
+}
+
+bool arm_hw_may_write_flash(char *why, size_t size)
+{
+    player_status_t st;
+    player_status(&st);
+    if (arm_hw_drives_ordered() == CONTRACT_DRIVES_ALL) {
+        snprintf(why, size, "the arm is armed: disarm it first");
+        return false;
+    }
+    bool still = A.mode == MODE_HOLD && st.state != CONTRACT_STATE_PLAYING &&
+                 st.state != CONTRACT_STATE_STOPPING;
+    for (int j = 0; still && j < JOINTS; j++) {
+        still = A.velocity[j] == 0.0;
+    }
+    if (!still) {
+        snprintf(why, size, "the arm is moving");
+        return false;
+    }
+    return true;
 }

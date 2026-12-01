@@ -68,6 +68,15 @@ version is tagged only when the owner asks. The version lives in
   host-tested: `step_follow.c`, `joint_unwrap.c`, `following.c`,
   `arm_checks.c`, `central_link.c`, `node_words.c`.
 
+- Stage 6, **the configuration and the console**: the defaults compiled in,
+  overridden by a flash block (NVS, with magic, layout version and CRC-32;
+  a bad or older block runs the defaults and fails `CHECK_CONFIG` until
+  saved), keys with ranges per joint or single (`drv_conn` and
+  `encoder_on_motor` at the next boot); the console (`help`, `version`,
+  `show`, `get`, `set`, `defaults`, `discard`, `save`, the last refused
+  armed or moving) over micro-ROS and, in WiFi mode, plain serial on the
+  USB; `tools/arm_console.py`. Both variants.
+
 #### Known
 - Not run on a board yet: nothing measured with this code. The directions,
   the encoders' signs and the tilt limits are to check at the first flash.

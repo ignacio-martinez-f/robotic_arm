@@ -121,6 +121,7 @@
 #include <arm_interfaces/msg/exec_status.h>
 #include <arm_interfaces/msg/trajectory_chunk.h>
 
+#include "console_port.h"
 #include "link.h"
 #include "player.h"
 #include "sdkconfig.h"
@@ -842,6 +843,9 @@ void uros_task(void *arg)
         ESP_LOGE(TAG, "no transport: the micro-ROS session will not start");
         vTaskDelete(NULL);
         return;
+    }
+    if (link_transport() == LINK_WIFI) {
+        console_serial_start();                 /* the USB is free: the console there too */
     }
     s_estop.data = false;
 
