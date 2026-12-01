@@ -23,6 +23,9 @@
  *                         run with it -- refused while the arm is armed or
  *                         moving; keys marked "boot" take effect at the
  *                         next boot
+ *   cal ...               a calibration test (cal_profile.h): reduction,
+ *                         backlash, step, sweep, stop; its samples are
+ *                         streamed as "cal ..." lines with the same seq
  */
 #ifndef BARC_CONSOLE_H
 #define BARC_CONSOLE_H
@@ -50,6 +53,9 @@ typedef struct {
     bool (*save)(void *ctx, const arm_config_t *staged, char *why, size_t size);
     /* Where the running configuration came from (arm_config_load_words). */
     const char *(*source)(void *ctx);
+    /* `cal ARGS` (Stage 7): start or stop a calibration test; the samples
+     * follow later with this seq. False, and why, when refused. */
+    bool (*cal)(void *ctx, uint32_t seq, const char *args, char *why, size_t size);
 
     arm_config_t       *staged;   /* what the console edits */
     const arm_config_t *active;   /* what runs */

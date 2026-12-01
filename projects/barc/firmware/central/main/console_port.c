@@ -107,6 +107,50 @@ static bool hook_save(void *ctx, const arm_config_t *staged, char *why, size_t s
     return true;
 }
 
+/* The way in that asked for the running test: its lines go there only, from
+ * that way's own task (micro-ROS publishes only from the session's). */
+#if CONFIG_BARC_VARIANT_HW
+static console_say_t s_cal_say;
+static void *s_cal_ctx;
+#endif
+
+static bool hook_cal(void *ctx, uint32_t seq, const char *args, char *why, size_t size)
+{
+#if CONFIG_BARC_VARIANT_HW
+    const sink_t *s = ctx;
+    if (!arm_hw_cal(seq, args, why, size)) {
+        return false;
+    }
+    if (strncmp(args, "stop", 4) != 0) {
+        s_cal_say = s->say;
+        s_cal_ctx = s->ctx;
+    }
+    return true;
+#else
+    (void)ctx;
+    (void)seq;
+    (void)args;
+    snprintf(why, size, "the mock variant has no arm to calibrate");
+    return false;
+#endif
+}
+
+void console_port_poll(console_say_t say)
+{
+#if CONFIG_BARC_VARIANT_HW
+    if (s_cal_say != say) {
+        return;
+    }
+    uint32_t seq;
+    char line[CONSOLE_LINE_MAX + 1];
+    for (int n = 0; n < 8 && arm_hw_next_cal_line(&seq, line, sizeof line); n++) {
+        say(s_cal_ctx, seq, line);
+    }
+#else
+    (void)say;
+#endif
+}
+
 static const char *hook_source(void *ctx)
 {
     (void)ctx;
@@ -127,7 +171,7 @@ void console_port_line(uint32_t seq, const char *line, console_say_t say, void *
     sink_t sink = {.say = say, .ctx = ctx};
     const console_t c = {
         .ctx = &sink, .say = hook_say, .version = hook_version, .status = hook_status,
-        .may_write = hook_may_write, .save = hook_save, .source = hook_source,
+        .may_write = hook_may_write, .save = hook_save, .source = hook_source, .cal = hook_cal,
         .staged = config_store_staged(), .active = config_store_active_ref(),
         .saved = config_store_saved(),
     };
@@ -154,7 +198,8 @@ static void serial_task(void *arg)
     serial_say(NULL, 0, "PCB-Central console (help)");
     for (;;) {
         uint8_t ch;
-        if (uart_read_bytes(SERIAL_UART, &ch, 1, portMAX_DELAY) != 1) {
+        console_port_poll(serial_say);          /* a calibration test's lines */
+        if (uart_read_bytes(SERIAL_UART, &ch, 1, pdMS_TO_TICKS(20)) != 1) {
             continue;
         }
         if (ch == '\r' || ch == '\n') {

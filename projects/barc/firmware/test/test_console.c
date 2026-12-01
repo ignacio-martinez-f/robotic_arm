@@ -65,9 +65,23 @@ static const char *source(void *ctx)
     return "the defaults (nothing saved yet)";
 }
 
+static char cal_args[64];
+
+static bool cal(void *ctx, uint32_t seq, const char *args, char *why, size_t size)
+{
+    (void)ctx;
+    (void)seq;
+    snprintf(cal_args, sizeof cal_args, "%s", args);
+    if (armed) {
+        return true;
+    }
+    snprintf(why, size, "arm it first");
+    return false;
+}
+
 static const console_t C = {
     .ctx = NULL, .say = say, .version = version, .status = status, .may_write = may_write,
-    .save = save, .source = source, .staged = &staged, .active = &active, .saved = &saved,
+    .save = save, .source = source, .cal = cal, .staged = &staged, .active = &active, .saved = &saved,
 };
 
 static void run(const char *cmd)
@@ -102,7 +116,7 @@ static void test_help_and_version(void)
 {
     reset();
     run("help");
-    CHECK(nlines == 2 && said("set KEY[.N] VALUES"));
+    CHECK(nlines == 3 && said("set KEY[.N] VALUES") && said("cal stop"));
     run("help keys");
     CHECK(nlines == (int)arm_config_key_count());
     CHECK(said("drv_conn (boot): connector"));
@@ -172,8 +186,19 @@ static void test_boot_keys_and_defaults(void)
     CHECK(nlines == (int)arm_config_key_count());
 }
 
+static void test_cal(void)
+{
+    reset();
+    run("cal step 2 5");
+    CHECK(said("cal refused: arm it first") && strcmp(cal_args, "step 2 5") == 0);
+    armed = true;
+    run("cal step 2 5");
+    CHECK(nlines == 0);                             /* the samples come later */
+}
+
 int main(void)
 {
+    test_cal();
     test_help_and_version();
     test_set_get_save();
     test_refusals();

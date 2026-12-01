@@ -89,6 +89,13 @@ bool arm_hw_next_line(char *out, size_t size);
 /* For the console's "show". */
 void arm_hw_show(char *out, size_t size);
 
+/* The console's `cal ARGS` (Stage 7, cal_profile.h): checks and asks the
+ * control task to start (or stop) a calibration test; false and why when
+ * refused. The test's lines (header, samples at the encoders' rate, the
+ * end) come out of arm_hw_next_cal_line with this seq. */
+bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size);
+bool arm_hw_next_cal_line(uint32_t *seq, char *out, size_t size);
+
 /* Whether the console may write the flash now: disarmed and still (an NVS
  * write holds the step ISR back, hw_stepper.c). If not, why. */
 bool arm_hw_may_write_flash(char *why, size_t size);

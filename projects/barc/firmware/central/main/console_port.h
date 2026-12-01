@@ -19,6 +19,10 @@ void console_port_init(void);
 /* One command line. Safe from any task: one command runs at a time. */
 void console_port_line(uint32_t seq, const char *line, console_say_t say, void *ctx);
 
+/* The calibration test's lines (Stage 7), to the way in that asked for it,
+ * if `say` is that way's: each way in calls it from its own task. */
+void console_port_poll(console_say_t say);
+
 /* WiFi mode: the serial console on UART0 at CONFIG_BARC_CONSOLE_BAUD. */
 void console_serial_start(void);
 

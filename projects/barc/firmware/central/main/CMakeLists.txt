@@ -14,6 +14,7 @@ else()
     # its clock and lock; the control task runs the tick.
     list(APPEND srcs "player_port_esp.c" "arm_hw.c"
         "step_follow.c" "joint_unwrap.c" "following.c" "arm_checks.c"
+        "closed_loop.c" "cal_profile.c"
         "central_link.c" "node_words.c"
         "hw_enables.c" "hw_stepper.c" "hw_stop_button.c" "hw_can.c" "hw_store.c")
 endif()

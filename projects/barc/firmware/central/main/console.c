@@ -78,7 +78,8 @@ static void cmd_help(const console_t *c, uint32_t seq, const char *arg)
         return;
     }
     say(c, seq, "commands: help [keys], version, show [config|staged], get KEY[.N],");
-    say(c, seq, "  set KEY[.N] VALUES, defaults, discard, save (N: joint 1..6)");
+    say(c, seq, "  set KEY[.N] VALUES, defaults, discard, save (N: joint 1..6),");
+    say(c, seq, "  cal reduction|backlash|step|sweep J ..., cal stop");
 }
 
 static void cmd_show(const console_t *c, uint32_t seq, const char *arg)
@@ -200,6 +201,12 @@ void console_line(const console_t *c, uint32_t seq, const char *text)
         say(c, seq, "staged: what is saved (nothing to apply)");
     } else if (strcmp(cmd, "save") == 0) {
         cmd_save(c, seq);
+    } else if (strcmp(cmd, "cal") == 0) {
+        char why[LINE - 16], line[LINE];
+        if (!c->cal(c->ctx, seq, p, why, sizeof why)) {
+            snprintf(line, sizeof line, "cal refused: %s", why);
+            say(c, seq, line);
+        }
     } else if (cmd[0] == '\0') {
         return;                                     /* an empty line */
     } else {

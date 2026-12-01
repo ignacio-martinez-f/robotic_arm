@@ -80,4 +80,12 @@ double cal_profile_duration(const cal_profile_t *p);
 
 const char *cal_kind_name(cal_kind_t k);
 
+/* The console's `cal` arguments:
+ *   reduction J DEG | backlash J DEG [REPS] | step J DEG |
+ *   sweep J DEG F0 F1 SECONDS | stop
+ * Fills the parameters and the joint (1..6); *stop is true for `cal stop`.
+ * False, and why, when the line is not one of those. */
+bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, char *why,
+               size_t size);
+
 #endif /* BARC_CAL_PROFILE_H */

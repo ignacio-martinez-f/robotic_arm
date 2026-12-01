@@ -143,8 +143,32 @@ static void test_amplitudes(void)
     CHECK(strcmp(cal_kind_name(CAL_SWEEP), "sweep") == 0);
 }
 
+static void test_parse(void)
+{
+    cal_params_t q;
+    int j;
+    bool stop;
+    CHECK(cal_parse("reduction 2 30", &q, &j, &stop, why, sizeof why));
+    CHECK(q.kind == CAL_REDUCTION && j == 2 && q.amp_deg == 30 && !stop);
+    CHECK(cal_parse("backlash 1 3", &q, &j, &stop, why, sizeof why) && q.reps == 3);
+    CHECK(cal_parse("backlash 1 3 5", &q, &j, &stop, why, sizeof why) && q.reps == 5);
+    CHECK(cal_parse("step 6 2.5", &q, &j, &stop, why, sizeof why) && q.amp_deg == 2.5);
+    CHECK(cal_parse("sweep 3 2 0.1 2 20", &q, &j, &stop, why, sizeof why));
+    CHECK(q.kind == CAL_SWEEP && q.f0 == 0.1 && q.f1 == 2 && q.seconds == 20);
+    CHECK(cal_parse("stop", &q, &j, &stop, why, sizeof why) && stop);
+    CHECK(!cal_parse("step 7 2", &q, &j, &stop, why, sizeof why));
+    CHECK(!cal_parse("step 2", &q, &j, &stop, why, sizeof why));
+    CHECK(!cal_parse("step 2.5 2", &q, &j, &stop, why, sizeof why));
+    CHECK(!cal_parse("backlash 1 3 2.5", &q, &j, &stop, why, sizeof why));
+    CHECK(!cal_parse("sweep 3 2 0.1 2", &q, &j, &stop, why, sizeof why));
+    CHECK(!cal_parse("dance 1 2", &q, &j, &stop, why, sizeof why));
+    CHECK(strstr(why, "cal reduction") != NULL);
+    CHECK(!cal_parse("", &q, &j, &stop, why, sizeof why));
+}
+
 int main(void)
 {
+    test_parse();
     test_reduction();
     test_backlash();
     test_step();

@@ -114,6 +114,8 @@ static uint8_t  s_last_stop;     /* hw: the control task's */
 #endif
 static int64_t  s_next_encoders, s_next_tool;
 
+static void console_say(void *ctx, uint32_t seq, const char *line);
+
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 
 #if !CONFIG_BARC_VARIANT_HW
@@ -473,6 +475,7 @@ void uros_v2_tick(int64_t now_us)
     while (arm_hw_next_line(line, sizeof(line))) {
         say(0, line);                               /* unsolicited: BARC's event log */
     }
+    console_port_poll(console_say);                 /* a calibration test asked from here */
 
     uint8_t fault, joint;
     arm_hw_fault(&fault, &joint);

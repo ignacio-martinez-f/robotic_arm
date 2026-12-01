@@ -15,7 +15,9 @@
 #include "arm_checks.h"
 #include "arm_default.h"
 #include "arm_hw.h"
+#include "cal_profile.h"
 #include "central_link.h"
+#include "closed_loop.h"
 #include "config_store.h"
 #include "following.h"
 #include "hw_io.h"
@@ -39,6 +41,8 @@
                                       last saved: the restore takes the nearest within half */
 #define LINES             8
 #define LINE_LEN          96
+#define CAL_LINES         32       /* the calibration's samples waiting for the console */
+#define PID_DT_MAX_S      0.1      /* a reading after a longer gap: as if this late */
 
 static int ON_MOTOR[JOINTS];         /* the boot configuration's encoder_on_motor */
 
@@ -51,6 +55,7 @@ typedef enum {
     MODE_HOLD,        /* rates 0: disarmed, or armed waiting for a trajectory */
     MODE_FOLLOW,      /* following the player */
     MODE_BRAKING,     /* a stop: each joint to 0 at its full deceleration */
+    MODE_CAL,         /* a calibration test moves one joint (cal_profile.h) */
 } arm_mode_t;
 
 /* Everything the session and the control task share, under s_lock. */
@@ -66,6 +71,25 @@ static struct {
     uint8_t  last_ordered;
     bool     button;
     double   velocity[JOINTS];   /* rad/s, as the steps run */
+    double   target[JOINTS];     /* rad: the setpoint followed (FOLLOW, CAL) */
+    double   corr[JOINTS];       /* rad/s: the PID's correction, held between readings */
+    bool     new_angles;         /* a reading arrived since the last tick */
+    uint32_t last_pid_ms;
+
+    /* the calibration test */
+    cal_profile_t cal;
+    int      cal_joint;          /* 0-based */
+    uint32_t cal_seq, cal_t0_ms;
+    const char *cal_end;         /* why it ended, said when the mode leaves CAL */
+    bool     cal_request, cal_stop_request;
+    cal_params_t cal_params;
+    int      cal_req_joint;
+    uint32_t cal_req_seq;
+    struct {
+        uint32_t seq;
+        char     text[LINE_LEN];
+    } cal_line[CAL_LINES];
+    unsigned cal_head, cal_tail;
     int32_t  count[JOINTS];
 
     /* CAN */
@@ -302,6 +326,9 @@ static void can_drain(uint32_t t)
                 unwrap_update(first + k, a.angle[k], (a.valid >> k) & 1u);
             }
             A.last_angles_ms = t;
+            if (id == CAN_ID_ANGLES_B) {
+                A.new_angles = true;            /* A and B of one pass are in */
+            }
             break;
         }
         case CAN_ID_TILT:
@@ -350,6 +377,7 @@ static void take_config(void)
     step_follow_init(&s_cfg);
     unwrap_configure(&s_cfg);
     following_configure(&s_cfg);
+    closed_loop_configure(&s_cfg);
     player_set_brake_accel(s_cfg.stop_accel);
 }
 
@@ -417,6 +445,12 @@ static void sync_counts_to_encoders(void)
     }
     step_follow_still();
     following_reset();
+    backlash_reset();
+    for (int j = 0; j < JOINTS; j++) {
+        A.target[j] = step_follow_rad_of(j, A.count[j]);
+        A.corr[j] = 0.0;
+        pid_reset(j);
+    }
 }
 
 static void apply_rates(const double rate[JOINTS])
@@ -432,6 +466,93 @@ static void hold(void)
     const double zero[JOINTS] = {0};
     step_follow_still();
     apply_rates(zero);
+}
+
+/* One line of the calibration's stream (the console that asked drains it). */
+static void cal_say(uint32_t seq, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void cal_say(uint32_t seq, const char *fmt, ...)
+{
+    char text[LINE_LEN];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    LOCK();
+    if (A.cal_head - A.cal_tail < CAL_LINES) {      /* full: the sample is lost */
+        A.cal_line[A.cal_head % CAL_LINES].seq = seq;
+        memcpy(A.cal_line[A.cal_head % CAL_LINES].text, text, LINE_LEN);
+        A.cal_head++;
+    }
+    UNLOCK();
+}
+
+static double deg(double rad)
+{
+    return rad * 180.0 / M_PI;
+}
+
+/* FOLLOW and CAL: the setpoints into steps, with the backlash and, on the
+ * joints closed and reading with their zero, the PID. */
+static void follow_targets(uint32_t t, double rate[JOINTS])
+{
+    const bool reading = A.new_angles;
+    A.new_angles = false;
+    double dt = (t - A.last_pid_ms) / 1000.0;
+    if (reading) {
+        A.last_pid_ms = t;
+        dt = dt > PID_DT_MAX_S ? PID_DT_MAX_S : dt;
+    }
+    const uint8_t valid = encoders_valid(t);
+    const bool zeroed = (central_link_node()->flags & CAN_NS_ZEROS_SAVED) != 0;
+    double aim[JOINTS];
+    for (int j = 0; j < JOINTS; j++) {
+        const bool closed = pid_enabled(j) && ((valid >> j) & 1u) && zeroed;
+        if (!closed) {
+            if (A.corr[j] != 0.0) {
+                pid_reset(j);
+            }
+            A.corr[j] = 0.0;
+        } else if (reading) {
+            A.corr[j] = pid_update(j, A.target[j], measured(j), dt);
+        }
+        aim[j] = A.target[j] + backlash_offset(j, A.target[j]);
+    }
+    step_follow_tick_corrected(A.count, aim, A.corr, TICK_S, rate);
+    if (A.mode == MODE_CAL && reading) {
+        const int j = A.cal_joint;
+        cal_say(A.cal_seq, "cal %lu %.4f %.4f %.4f", (unsigned long)(t - A.cal_t0_ms),
+                deg(A.target[j]), deg(measured(j)), deg(step_follow_rad_of(j, A.count[j])));
+    }
+}
+
+/* A test asked for and still possible: it starts from where the joints are. */
+static void cal_begin(uint32_t t)
+{
+    const int j = A.cal_req_joint;
+    for (int k = 0; k < JOINTS; k++) {
+        A.target[k] = step_follow_rad_of(k, A.count[k]);
+        A.corr[k] = 0.0;
+        pid_reset(k);
+    }
+    char why[LINE_LEN];
+    if (!cal_profile_start(&A.cal, &A.cal_params, A.target[j], s_cfg.max_vel[j],
+                           s_cfg.max_accel[j], why, sizeof why)) {
+        cal_say(A.cal_req_seq, "cal aborted: %s", why);
+        return;
+    }
+    A.cal_joint = j;
+    A.cal_seq = A.cal_req_seq;
+    A.cal_t0_ms = t;
+    A.cal_end = NULL;
+    A.mode = MODE_CAL;
+    const cal_params_t *q = &A.cal_params;
+    cal_say(A.cal_seq, "cal start %s j=%d amp=%g reps=%d f0=%g f1=%g s=%g",
+            cal_kind_name(q->kind), j + 1, q->amp_deg, q->reps, q->f0, q->f1, q->seconds);
+    cal_say(A.cal_seq, "cal config red=%g closed=%d kp=%g ki=%g kd=%g bu=%g bd=%g",
+            s_cfg.reduction[j], (int)s_cfg.closed_loop[j], s_cfg.pid_kp[j], s_cfg.pid_ki[j],
+            s_cfg.pid_kd[j], s_cfg.backlash_up_deg[j], s_cfg.backlash_down_deg[j]);
+    tell("calibration: %s test on J%d (%.0f s)", cal_kind_name(q->kind), j + 1,
+         cal_profile_duration(&A.cal));
 }
 
 static void control_tick(void)
@@ -496,7 +617,8 @@ static void control_tick(void)
         const uint8_t zeroed = (ns->flags & CAN_NS_ZEROS_SAVED) ? CONTRACT_DRIVES_ALL : 0;
         double ord[JOINTS], meas[JOINTS];
         for (int j = 0; j < JOINTS; j++) {
-            ord[j] = step_follow_rad_of(j, A.count[j]);
+            ord[j] = (A.mode == MODE_FOLLOW || A.mode == MODE_CAL)
+                     ? A.target[j] : step_follow_rad_of(j, A.count[j]);
             meas[j] = measured(j);
         }
         const int tripped = following_tick(ord, meas, (uint8_t)(actual & encoders_valid(t) & zeroed), t);
@@ -530,10 +652,43 @@ static void control_tick(void)
         A.follow_from_id = st.trajectory_id;
         A.following_joint = 0;
         A.mode = MODE_HOLD;
-    } else if (ordered != CONTRACT_DRIVES_ALL && A.mode == MODE_FOLLOW) {
+    } else if (ordered != CONTRACT_DRIVES_ALL && (A.mode == MODE_FOLLOW || A.mode == MODE_CAL)) {
+        if (A.mode == MODE_CAL) {
+            A.cal_end = "cal aborted: disarmed";
+        }
         A.mode = MODE_HOLD;
     }
     A.last_ordered = ordered;
+
+    /* The calibration test: asked for, stopped, or overtaken. */
+    LOCK();
+    const bool cal_request = A.cal_request, cal_stop = A.cal_stop_request;
+    A.cal_request = A.cal_stop_request = false;
+    UNLOCK();
+    {
+        player_status_t st;
+        player_status(&st);
+        const bool playing = st.state == CONTRACT_STATE_PLAYING || st.state == CONTRACT_STATE_STOPPING;
+        if (A.mode == MODE_CAL) {
+            if (cal_stop) {
+                A.cal_end = "cal aborted: stopped from the console";
+                A.mode = MODE_HOLD;
+            } else if (playing) {
+                A.cal_end = "cal aborted: a trajectory arrived";
+                A.mode = MODE_HOLD;
+            } else if (!((encoders_valid(t) >> A.cal_joint) & 1u)) {
+                A.cal_end = "cal aborted: the joint's encoder does not read";
+                A.mode = MODE_HOLD;
+            }
+        } else if (cal_request) {
+            if (A.mode == MODE_HOLD && ordered == CONTRACT_DRIVES_ALL &&
+                stop == CONTRACT_STOP_NONE && !playing) {
+                cal_begin(t);
+            } else {
+                cal_say(A.cal_req_seq, "cal aborted: the arm is not armed and at rest");
+            }
+        }
+    }
 
     if (A.mode == MODE_HOLD && ordered == CONTRACT_DRIVES_ALL && stop == CONTRACT_STOP_NONE &&
         A.follow_from_id != UINT32_MAX) {
@@ -570,13 +725,32 @@ static void control_tick(void)
     case MODE_FOLLOW: {
         double pos[JOINTS], vel[JOINTS];
         if (player_output(pos, vel)) {
-            step_follow_tick(A.count, pos, TICK_S, rate);
+            for (int j = 0; j < JOINTS; j++) {
+                A.target[j] = pos[j];
+            }
+            follow_targets(t, rate);
             apply_rates(rate);
         } else {
             hold();
         }
         break;
     }
+    case MODE_CAL:
+        if (cal_profile_next(&A.cal, TICK_S, &A.target[A.cal_joint])) {
+            follow_targets(t, rate);
+            apply_rates(rate);
+        } else {
+            A.cal_end = "cal done";
+            A.mode = MODE_HOLD;
+            hold();
+        }
+        break;
+    }
+    if (A.mode != MODE_CAL && A.cal_seq != 0) {
+        /* The test is over, one way or another (a stop brakes it). */
+        cal_say(A.cal_seq, "%s", A.cal_end ? A.cal_end : "cal aborted: a stop");
+        tell("calibration: %s", A.cal_end ? A.cal_end : "aborted by a stop");
+        A.cal_seq = 0;
     }
 
     /* 5. The enables, the heartbeat, the turns to flash. */
@@ -647,6 +821,8 @@ void arm_hw_boot(void)
     unwrap_init(&s_cfg);
     following_configure(&s_cfg);
     following_reset();
+    closed_loop_configure(&s_cfg);
+    backlash_reset();
     for (int j = 0; j < JOINTS; j++) {
         int32_t c;
         if (ON_MOTOR[j] && hw_store_load_count(j, &c)) {
@@ -694,7 +870,8 @@ drives_result_t arm_hw_order_drives(uint8_t mask, uint32_t seq)
     player_status_t st;
     player_status(&st);
     const bool at_rest = st.state != CONTRACT_STATE_PLAYING &&
-                         st.state != CONTRACT_STATE_STOPPING && A.mode != MODE_BRAKING;
+                         st.state != CONTRACT_STATE_STOPPING && A.mode != MODE_BRAKING &&
+                         A.mode != MODE_CAL;
     const uint32_t checks = checks_now(now_ms());
     LOCK();
     const drives_result_t r = drives_order(mask, seq, esp_timer_get_time(), at_rest,
@@ -877,7 +1054,7 @@ void arm_hw_fault(uint8_t *fault, uint8_t *joint)
 
 void arm_hw_show(char *out, size_t size)
 {
-    static const char *modes[] = {"hold", "follow", "braking"};
+    static const char *modes[] = {"hold", "follow", "braking", "calibrating"};
     hw_can_stats_t cs;
     hw_can_stats(&cs);
     snprintf(out, size, "%s link %s stop %u drives 0x%02X checks 0x%lX tec %u rec %u",
@@ -903,4 +1080,65 @@ bool arm_hw_may_write_flash(char *why, size_t size)
         return false;
     }
     return true;
+}
+
+bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size)
+{
+    cal_params_t q;
+    int joint;
+    bool stop;
+    if (!cal_parse(args, &q, &joint, &stop, why, size)) {
+        return false;
+    }
+    if (stop) {
+        if (A.mode != MODE_CAL) {
+            snprintf(why, size, "no test is running");
+            return false;
+        }
+        LOCK();
+        A.cal_stop_request = true;
+        UNLOCK();
+        return true;
+    }
+    const int j = joint - 1;
+    if ((q.kind == CAL_REDUCTION || q.kind == CAL_BACKLASH) && ON_MOTOR[j]) {
+        snprintf(why, size, "J%d's encoder is on the motor: its %s is measured from outside",
+                 joint, cal_kind_name(q.kind));
+        return false;
+    }
+    if (arm_hw_drives_ordered() != CONTRACT_DRIVES_ALL || A.mode != MODE_HOLD ||
+        player_stop() != CONTRACT_STOP_NONE) {
+        snprintf(why, size, "arm it first, at rest and with no stop");
+        return false;
+    }
+    if (!((encoders_valid(now_ms()) >> j) & 1u)) {
+        snprintf(why, size, "J%d's encoder does not read", joint);
+        return false;
+    }
+    /* The parameters, checked against the joint's limits now. */
+    static cal_profile_t probe;
+    if (!cal_profile_start(&probe, &q, 0.0, s_cfg.max_vel[j], s_cfg.max_accel[j], why, size)) {
+        return false;
+    }
+    LOCK();
+    A.cal_params = q;
+    A.cal_req_joint = j;
+    A.cal_req_seq = seq ? seq : 1;      /* 0 is the firmware's own lines */
+    A.cal_request = true;
+    UNLOCK();
+    return true;
+}
+
+bool arm_hw_next_cal_line(uint32_t *seq, char *out, size_t size)
+{
+    bool got = false;
+    LOCK();
+    if (A.cal_tail != A.cal_head) {
+        *seq = A.cal_line[A.cal_tail % CAL_LINES].seq;
+        strlcpy(out, A.cal_line[A.cal_tail % CAL_LINES].text, size);
+        A.cal_tail++;
+        got = true;
+    }
+    UNLOCK();
+    return got;
 }

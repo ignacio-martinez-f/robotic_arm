@@ -3,6 +3,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cal_profile.h"
@@ -183,4 +184,56 @@ bool cal_profile_next(cal_profile_t *p, double dt, double *setpoint)
     }
     *setpoint = p->pos;
     return !p->done;
+}
+
+bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, char *why,
+               size_t size)
+{
+    static const char *USAGE =
+        "cal reduction J DEG | backlash J DEG [REPS] | step J DEG | sweep J DEG F0 F1 S | stop";
+    char kind[16] = "";
+    double v[5] = {0};
+    int n = sscanf(args, "%15s %lf %lf %lf %lf %lf", kind, &v[0], &v[1], &v[2], &v[3], &v[4]);
+    memset(out, 0, sizeof *out);
+    *stop = false;
+    *joint = 0;
+    if (n >= 1 && strcmp(kind, "stop") == 0 && n == 1) {
+        *stop = true;
+        return true;
+    }
+    int want_min, want_max;
+    if (strcmp(kind, "reduction") == 0) {
+        out->kind = CAL_REDUCTION;
+        want_min = want_max = 3;
+    } else if (strcmp(kind, "backlash") == 0) {
+        out->kind = CAL_BACKLASH;
+        want_min = 3;
+        want_max = 4;
+    } else if (strcmp(kind, "step") == 0) {
+        out->kind = CAL_STEP;
+        want_min = want_max = 3;
+    } else if (strcmp(kind, "sweep") == 0) {
+        out->kind = CAL_SWEEP;
+        want_min = want_max = 6;
+    } else {
+        snprintf(why, size, "%s", USAGE);
+        return false;
+    }
+    if (n < want_min || n > want_max || v[0] != floor(v[0]) || v[0] < 1 || v[0] > 6) {
+        snprintf(why, size, "%s", USAGE);
+        return false;
+    }
+    *joint = (int)v[0];
+    out->amp_deg = v[1];
+    out->reps = out->kind == CAL_BACKLASH ? (n == 4 ? (int)v[2] : 3) : 0;
+    if (out->kind == CAL_BACKLASH && n == 4 && v[2] != floor(v[2])) {
+        snprintf(why, size, "%s", USAGE);
+        return false;
+    }
+    if (out->kind == CAL_SWEEP) {
+        out->f0 = v[2];
+        out->f1 = v[3];
+        out->seconds = v[4];
+    }
+    return true;
 }
