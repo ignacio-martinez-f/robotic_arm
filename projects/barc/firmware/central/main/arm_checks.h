@@ -10,8 +10,8 @@
  * | CHECK_NODE          | the node is of another CAN protocol, or never heard |
  * | CHECK_ENCODERS      | an encoder does not read                           |
  * | CHECK_DRIVERS       | the 74HC595 does not hold the mask ordered         |
- * | CHECK_TILT          | the tilt is past ARM_TILT_WARN_DEG, or the MPU fails |
- * | CHECK_CONFIG        | the configuration is not valid (Stage 6: a bad flash block) |
+ * | CHECK_TILT          | the tilt is past tilt_warn, or the MPU fails       |
+ * | CHECK_CONFIG        | the flash block was bad or old, until saved again  |
  * | CHECK_STOP          | a stop is latched                                  |
  *
  * New checks take a new bit (ExecStatus.checks_failed): the layout of the
@@ -30,6 +30,7 @@ typedef struct {
     bool    drivers_as_ordered; /* the 595's outputs are the mask ordered */
     bool    tilt_known;         /* the MPU reads */
     double  tilt_deg;           /* the larger of |roll|, |pitch| */
+    double  tilt_warn_deg;      /* the configuration's tilt_warn */
     bool    config_valid;
     bool    stop_latched;
 } arm_checks_in_t;

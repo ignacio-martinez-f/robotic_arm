@@ -69,7 +69,7 @@
 /* A joint that does not follow (the owner, 2026-11-30): the commanded and
  * the measured angle of a joint apart by more than this for this long, on
  * a joint whose zero is saved, is a silent stop (STOP_FOLLOWING). */
-#define ARM_FOLLOWING_LIMIT_RAD { 0.0873, 0.0873, 0.0873, 0.0873, 0.0873, 0.0873 } /* 5 deg */
+#define ARM_FOLLOWING_LIMIT_DEG { 5.0, 5.0, 5.0, 5.0, 5.0, 5.0 }
 #define ARM_FOLLOWING_TIME_MS 200
 
 /* Silences (PLAN.md, decision 5): the host or the CAN bus silent this long

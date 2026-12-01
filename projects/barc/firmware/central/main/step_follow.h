@@ -28,13 +28,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "arm_default.h"
+#include "arm_config.h"
 
 #define STEP_JOINTS ARM_JOINT_COUNT
 
-/* Load the configuration (arm_default.h; Stage 6: the flash block) and
- * start still. */
-void step_follow_init(void);
+/* Take the configuration (the active one: arm_config.h) and start still.
+ * Called again with the arm disarmed when a new one is saved. */
+void step_follow_init(const arm_config_t *c);
 
 /* Steps per radian of joint j, with its direction's sign. */
 double step_follow_steps_per_rad(int j);

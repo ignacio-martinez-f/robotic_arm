@@ -32,9 +32,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "arm_default.h"
+#include "arm_config.h"
 
-void unwrap_init(void);
+/* Start with nothing read, mounted as the configuration says. */
+void unwrap_init(const arm_config_t *c);
+/* A new configuration saved: the signs and reductions change, the counts
+ * and the mounting stay (encoder_on_motor waits for a boot). */
+void unwrap_configure(const arm_config_t *c);
 
 /* The count saved before the last power cycle (a motor-side joint):
  * the next good word is taken as the nearest to it. */

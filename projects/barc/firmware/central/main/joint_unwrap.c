@@ -9,9 +9,9 @@
 #define COUNTS ((int32_t)CAN_ANGLE_COUNTS)
 #define HALF   (COUNTS / 2)
 
-static const int    ON_MOTOR[ARM_JOINT_COUNT] = ARM_ENCODER_ON_MOTOR;
-static const int    SIGN[ARM_JOINT_COUNT]     = ARM_ENCODER_SIGN;
-static const double RED[ARM_JOINT_COUNT]      = ARM_REDUCTION;
+static int    ON_MOTOR[ARM_JOINT_COUNT];
+static int    SIGN[ARM_JOINT_COUNT];
+static double RED[ARM_JOINT_COUNT];
 
 static struct {
     bool    valid;      /* the last word read */
@@ -22,8 +22,20 @@ static struct {
     bool    dirty;
 } U[ARM_JOINT_COUNT];
 
-void unwrap_init(void)
+void unwrap_configure(const arm_config_t *c)
 {
+    for (int j = 0; j < ARM_JOINT_COUNT; j++) {
+        SIGN[j] = c->encoder_sign[j];
+        RED[j] = c->reduction[j];
+    }
+}
+
+void unwrap_init(const arm_config_t *c)
+{
+    for (int j = 0; j < ARM_JOINT_COUNT; j++) {
+        ON_MOTOR[j] = c->encoder_on_motor[j];
+    }
+    unwrap_configure(c);
     for (int j = 0; j < ARM_JOINT_COUNT; j++) {
         U[j].valid = false;
         U[j].seeded = false;

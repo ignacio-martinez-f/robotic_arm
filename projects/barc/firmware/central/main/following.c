@@ -5,7 +5,16 @@
 
 #include "following.h"
 
-static const double LIMIT[ARM_JOINT_COUNT] = ARM_FOLLOWING_LIMIT_RAD;
+static double   LIMIT[ARM_JOINT_COUNT];             /* rad */
+static uint32_t TIME_MS = ARM_FOLLOWING_TIME_MS;
+
+void following_configure(const arm_config_t *c)
+{
+    for (int j = 0; j < ARM_JOINT_COUNT; j++) {
+        LIMIT[j] = c->following_limit_deg[j] * M_PI / 180.0;
+    }
+    TIME_MS = (uint32_t)c->following_time_ms;
+}
 
 static struct {
     bool     apart[ARM_JOINT_COUNT];
@@ -38,7 +47,7 @@ int following_tick(const double ordered_rad[ARM_JOINT_COUNT],
             F.apart[j] = true;
             F.since[j] = now_ms;
         }
-        if (!F.tripped && !trips && now_ms - F.since[j] >= ARM_FOLLOWING_TIME_MS) {
+        if (!F.tripped && !trips && now_ms - F.since[j] >= TIME_MS) {
             trips = j + 1;
         }
     }

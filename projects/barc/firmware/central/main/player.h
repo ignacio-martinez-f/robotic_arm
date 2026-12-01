@@ -68,6 +68,10 @@ typedef enum {
  * case). The board's port then calls player_tick every PLAYER_TICK_US. */
 void player_reset(void);
 
+/* STOP's braking along the path, rad/s^2 per joint (the configuration's
+ * stop_accel; ARM_STOP_ACCEL until set). Kept across player_reset. */
+void player_set_brake_accel(const double accel[PLAYER_JOINTS]);
+
 /* One step of the playback clock, at player_port_now_us(). */
 void player_tick(void);
 

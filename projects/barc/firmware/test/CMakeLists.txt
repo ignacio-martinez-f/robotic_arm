@@ -50,13 +50,25 @@ add_test(NAME node_tool COMMAND test_node_tool)
 # following monitor, the arming checklist, the central's side of the link,
 # the node's events in words.
 set(CENTRAL_MAIN "${FW_DIR}/central/main")
-add_executable(test_step_follow test_step_follow.c "${CENTRAL_MAIN}/step_follow.c")
+add_executable(test_step_follow test_step_follow.c "${CENTRAL_MAIN}/step_follow.c"
+               "${CENTRAL_MAIN}/arm_config.c")
 target_link_libraries(test_step_follow m)
 add_test(NAME step_follow COMMAND test_step_follow)
-add_executable(test_joint_unwrap test_joint_unwrap.c "${CENTRAL_MAIN}/joint_unwrap.c")
+add_executable(test_joint_unwrap test_joint_unwrap.c "${CENTRAL_MAIN}/joint_unwrap.c"
+               "${CENTRAL_MAIN}/arm_config.c")
+target_link_libraries(test_joint_unwrap m)
 add_test(NAME joint_unwrap COMMAND test_joint_unwrap)
 add_executable(test_central_checks test_central_checks.c "${CENTRAL_MAIN}/following.c"
                "${CENTRAL_MAIN}/arm_checks.c" "${CENTRAL_MAIN}/central_link.c"
-               "${CENTRAL_MAIN}/node_words.c")
+               "${CENTRAL_MAIN}/node_words.c" "${CENTRAL_MAIN}/arm_config.c")
 target_link_libraries(test_central_checks m)
 add_test(NAME central_checks COMMAND test_central_checks)
+
+# The configuration (Stage 6): defaults, the flash block, the keys, and the
+# console that reads and writes them.
+add_executable(test_arm_config test_arm_config.c "${CENTRAL_MAIN}/arm_config.c")
+target_link_libraries(test_arm_config m)
+add_test(NAME arm_config COMMAND test_arm_config)
+add_executable(test_console test_console.c "${CENTRAL_MAIN}/console.c" "${CENTRAL_MAIN}/arm_config.c")
+target_link_libraries(test_console m)
+add_test(NAME console COMMAND test_console)

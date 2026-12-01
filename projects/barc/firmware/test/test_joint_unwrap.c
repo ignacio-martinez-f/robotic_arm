@@ -5,12 +5,20 @@
 #include <math.h>
 
 #include "can_protocol.h"
+#include "arm_config.h"
 #include "joint_unwrap.h"
 #include "test_util.h"
 
 #define TWO_PI 6.283185307179586
 #define J4 3
 #define J6 5
+
+static void init(void)
+{
+    arm_config_t c;
+    arm_config_defaults(&c);
+    unwrap_init(&c);
+}
 
 static uint16_t word(int32_t count)
 {
@@ -20,7 +28,7 @@ static uint16_t word(int32_t count)
 /* An output joint: one turn, centred on zero. */
 static void test_output_joint(void)
 {
-    unwrap_init();
+    init();
     CHECK(!unwrap_valid(0));
     unwrap_update(0, 1024, true);
     CHECK(unwrap_valid(0));
@@ -38,7 +46,7 @@ static void test_output_joint(void)
 static void test_motor_joint_counts_turns(void)
 {
     const double red[6] = ARM_REDUCTION;
-    unwrap_init();
+    init();
     int32_t c = 0;
     for (int k = 0; k < 3 * 4096 / 300; k++) {      /* three turns forward */
         c += 300;
@@ -57,7 +65,7 @@ static void test_motor_joint_counts_turns(void)
 /* J4's count restored after a power cycle, the motor moved a little. */
 static void test_restore(void)
 {
-    unwrap_init();
+    init();
     const int32_t saved = 7 * 4096 + 100;
     unwrap_restore(J4, saved);
     CHECK(!unwrap_valid(J4));
@@ -74,7 +82,7 @@ static void test_restore(void)
 /* A bad magnet or an invalid bit: not reading, and the count waits. */
 static void test_bad_words(void)
 {
-    unwrap_init();
+    init();
     unwrap_update(J6, 100, true);
     CHECK(unwrap_valid_mask() == (1u << J6));
     unwrap_update(J6, 200 | CAN_ANGLE_MAGNET_BAD, true);
@@ -90,7 +98,7 @@ static void test_bad_words(void)
 /* A new zero: counting starts again, no turns. */
 static void test_zeroed(void)
 {
-    unwrap_init();
+    init();
     int32_t c = 0;
     for (int k = 0; k < 40; k++) {
         c += 1000;
@@ -106,7 +114,7 @@ static void test_zeroed(void)
 /* Dirty only when the count moved; saved clears it. */
 static void test_dirty(void)
 {
-    unwrap_init();
+    init();
     unwrap_restore(J4, 4096);
     CHECK(!unwrap_dirty(J4));
     unwrap_update(J4, 0, true);

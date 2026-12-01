@@ -7,7 +7,7 @@
  * step_follow_rad_of) and the angle measured (joint_unwrap). A joint is
  * WATCHED only while its driver is on, its encoder reads and its zero is
  * saved (without a zero the measured angle means nothing). A watched joint
- * apart from its order by more than ARM_FOLLOWING_LIMIT_RAD for
+ * apart from its order by more than its following_limit (degrees) for
  * ARM_FOLLOWING_TIME_MS in a row trips the monitor; it stays tripped (the
  * first joint that tripped) until following_reset, which the arming calls.
  */
@@ -17,8 +17,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "arm_default.h"
+#include "arm_config.h"
 
+/* The limits (following_limit, following_time_ms). */
+void following_configure(const arm_config_t *c);
 void following_reset(void);
 
 /* One tick. `watch`: bit j = joint j watched. Returns the joint that

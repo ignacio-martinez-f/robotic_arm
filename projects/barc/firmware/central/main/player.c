@@ -86,7 +86,16 @@ _Static_assert(ARM_JOINT_COUNT == PLAYER_JOINTS, "a chunk carries every joint of
  * acceleration limit (config/arm_default.h, where the table and its source
  * are). A stop takes as long as the fastest of these allows and no less:
  * there is no fixed ramp. */
-static const double BRAKE_ACCEL[PLAYER_JOINTS] = ARM_STOP_ACCEL;
+static double BRAKE_ACCEL[PLAYER_JOINTS] = ARM_STOP_ACCEL;
+
+void player_set_brake_accel(const double accel[PLAYER_JOINTS])
+{
+    player_port_lock();
+    for (int j = 0; j < PLAYER_JOINTS; j++) {
+        BRAKE_ACCEL[j] = accel[j];
+    }
+    player_port_unlock();
+}
 
 /* What counts as a joint that moves, rad/s: one below it brakes nothing. */
 #define BRAKE_MOVING   1e-6

@@ -8,13 +8,6 @@
 
 #define TWO_PI 6.283185307179586
 
-static const int    SPR[STEP_JOINTS]   = ARM_STEPS_PER_REV;
-static const double RED[STEP_JOINTS]   = ARM_REDUCTION;
-static const int    DIRS[STEP_JOINTS]  = ARM_DIRECTION;
-static const double VMAX[STEP_JOINTS]  = ARM_JOINT_MAX_VEL;
-static const double AMAX[STEP_JOINTS]  = ARM_JOINT_MAX_ACCEL;
-static const double ESTOP[STEP_JOINTS] = ARM_ESTOP_ACCEL;
-
 static struct {
     double spr[STEP_JOINTS];        /* steps per rad, signed */
     double vmax[STEP_JOINTS];       /* steps/s */
@@ -25,14 +18,14 @@ static struct {
     bool   have_last;               /* last_target stands for something */
 } S;
 
-void step_follow_init(void)
+void step_follow_init(const arm_config_t *c)
 {
     for (int j = 0; j < STEP_JOINTS; j++) {
-        const double per_rad = (double)SPR[j] * RED[j] / TWO_PI;
-        S.spr[j] = per_rad * (DIRS[j] < 0 ? -1.0 : 1.0);
-        S.vmax[j] = VMAX[j] * ARM_FOLLOW_VEL_MARGIN * per_rad;
-        S.amax[j] = AMAX[j] * ARM_FOLLOW_ACCEL_FACTOR * per_rad;
-        S.brake[j] = ESTOP[j] * ARM_ESTOP_ACCEL_FRACTION * per_rad;
+        const double per_rad = (double)c->steps_per_rev[j] * c->reduction[j] / TWO_PI;
+        S.spr[j] = per_rad * (c->direction[j] < 0 ? -1.0 : 1.0);
+        S.vmax[j] = c->max_vel[j] * c->follow_vel_margin * per_rad;
+        S.amax[j] = c->max_accel[j] * c->follow_accel_factor * per_rad;
+        S.brake[j] = c->estop_accel[j] * per_rad;
         S.rate[j] = 0.0;
     }
     S.have_last = false;

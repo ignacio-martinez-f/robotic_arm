@@ -24,7 +24,7 @@ uint32_t arm_checks(const arm_checks_in_t *in)
     if (!in->drivers_as_ordered) {
         failed |= CONTRACT_CHECK_DRIVERS;
     }
-    if (!in->tilt_known || !(fabs(in->tilt_deg) <= ARM_TILT_WARN_DEG)) {
+    if (!in->tilt_known || !(fabs(in->tilt_deg) <= in->tilt_warn_deg)) {
         failed |= CONTRACT_CHECK_TILT;
     }
     if (!in->config_valid) {

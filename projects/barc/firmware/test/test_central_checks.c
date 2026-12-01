@@ -7,18 +7,27 @@
 #include <string.h>
 
 #include "arm_checks.h"
+#include "arm_config.h"
 #include "central_link.h"
 #include "contract.h"
 #include "following.h"
 #include "node_words.h"
 #include "test_util.h"
 
+static void configure(void)
+{
+    arm_config_t c;
+    arm_config_defaults(&c);
+    following_configure(&c);
+    following_reset();
+}
+
 /* ── following ─────────────────────────────────────────────────────────── */
 
 static void test_following_trips_after_the_time(void)
 {
     double ord[6] = {0}, meas[6] = {0};
-    following_reset();
+    configure();
     meas[2] = 0.10;                                  /* J3 5.7 deg off */
     uint32_t t = 1000;
     CHECK(following_tick(ord, meas, 0x3F, t) == 0);
@@ -30,14 +39,14 @@ static void test_following_trips_after_the_time(void)
     /* Tripped once: no second report. */
     CHECK(following_tick(ord, meas, 0x3F, 2000) == 0);
     CHECK(following_tripped() == 3);
-    following_reset();
+    configure();
     CHECK(following_tripped() == 0);
 }
 
 static void test_following_needs_the_time_in_a_row(void)
 {
     double ord[6] = {0}, meas[6] = {0};
-    following_reset();
+    configure();
     for (uint32_t t = 0; t < 2000; t += 10) {
         meas[0] = (t / 100) % 2 ? 0.2 : 0.0;          /* apart 100 ms, back 100 ms */
         CHECK(following_tick(ord, meas, 0x3F, t) == 0);
@@ -47,7 +56,7 @@ static void test_following_needs_the_time_in_a_row(void)
 static void test_following_only_watched_joints(void)
 {
     double ord[6] = {0}, meas[6] = {0};
-    following_reset();
+    configure();
     meas[4] = 1.0;
     for (uint32_t t = 0; t < 1000; t += 10) {
         CHECK(following_tick(ord, meas, (uint8_t)(0x3F & ~(1u << 4)), t) == 0);
@@ -66,7 +75,7 @@ static arm_checks_in_t good(void)
 {
     arm_checks_in_t in = {
         .link_up = true, .node_compatible = true, .encoders_valid = 0x3F,
-        .drivers_as_ordered = true, .tilt_known = true, .tilt_deg = 1.0,
+        .drivers_as_ordered = true, .tilt_known = true, .tilt_deg = 1.0, .tilt_warn_deg = ARM_TILT_WARN_DEG,
         .config_valid = true, .stop_latched = false,
     };
     return in;
@@ -99,6 +108,7 @@ static void test_checklist(void)
     /* Nothing at all: every check fails. */
     arm_checks_in_t none;
     memset(&none, 0, sizeof none);
+    none.tilt_warn_deg = ARM_TILT_WARN_DEG;
     CHECK(arm_checks(&none) == (CONTRACT_CHECK_CAN | CONTRACT_CHECK_NODE | CONTRACT_CHECK_ENCODERS
                                 | CONTRACT_CHECK_DRIVERS | CONTRACT_CHECK_TILT
                                 | CONTRACT_CHECK_CONFIG));

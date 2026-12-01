@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdlib.h>
 
+#include "arm_config.h"
 #include "step_follow.h"
 #include "test_util.h"
 
@@ -31,7 +32,9 @@ static void emit(const double rate[6])
 
 static void reset(void)
 {
-    step_follow_init();
+    arm_config_t c;
+    arm_config_defaults(&c);
+    step_follow_init(&c);
     for (int j = 0; j < 6; j++) {
         acc[j] = 0.0;
         count[j] = 0;
