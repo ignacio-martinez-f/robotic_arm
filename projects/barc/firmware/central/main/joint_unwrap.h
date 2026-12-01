@@ -13,7 +13,7 @@
  *     divides by the reduction.
  *
  * J4'S TURNS SURVIVE A POWER CYCLE: arm_hw.c saves the continuous count
- * (unwrap_count) in the central's flash when the arm is disarmed and still and
+ * (unwrap_count) in the central's flash when the arm is still and
  * the count has moved more than a quarter turn from the one saved (not on
  * every turn: flash wears; and the restore only needs it within half a
  * turn), and gives it back at boot (unwrap_restore); the first word after

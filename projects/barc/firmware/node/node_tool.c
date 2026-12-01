@@ -160,7 +160,10 @@ uint8_t node_tool_outputs_commit(uint32_t seq, uint16_t mask, uint8_t *missing)
     if (*missing) {
         return CAN_TREF_OUTPUTS_INCOMPLETE;
     }
-    if (!T.configured || T.stop || !T.link_up) {
+    /* A stop stopped the tool (on_estop) but does not lock it: BARC may
+     * command it afterwards (open the gripper). Only with nobody to command
+     * it is it refused. */
+    if (!T.configured || !T.link_up) {
         return CAN_TREF_OUTPUTS_REFUSED;
     }
     for (unsigned p = 0; p < PORTS; p++) {
@@ -169,7 +172,8 @@ uint8_t node_tool_outputs_commit(uint32_t seq, uint16_t mask, uint8_t *missing)
         }
     }
     T.outputs_seq = seq;
-    enter(CAN_TOOL_NORMAL);                /* also the way out of a safe mode */
+    /* Also the way out of a safe mode; during a stop the situation stays. */
+    enter(T.stop ? CAN_TOOL_ESTOP : CAN_TOOL_NORMAL);
     return 0;
 }
 

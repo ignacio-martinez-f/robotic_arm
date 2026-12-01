@@ -148,9 +148,10 @@ def test_arm_readiness():
     assert tr("J3 energised", "es") == ("J3 energizado", True)
     assert tr("every driver de-energised by hand, DISABLED: arm to work", "es") == (
         "todos los drivers desenergizados a mano, DESARMADO: arma para trabajar", True)
-    assert tr("set_driver refused: every driver on is the arming: arm the arm instead",
-              "es") == ("set_driver rechazado: todos los drivers encendidos es el armado: "
-                        "arma el brazo en su lugar", True)
+    assert tr("every driver energised by hand, DISABLED: arm to work", "es") == (
+        "todos los drivers energizados a mano, DESARMADO: arma para trabajar", True)
+    assert tr("J2 zero refused: the arm is moving", "es") == (
+        "cero de J2 rechazado: el brazo se esta moviendo", True)
     assert tr("J3 de-energised by hand, DISABLED: arm to work", "es") == (
         "J3 desenergizado a mano, DESARMADO: arma para trabajar", True)
     assert tr("stop released, DISABLED: rearm to work", "es") == (
@@ -170,9 +171,8 @@ def test_arm_readiness():
         "modo de control guardado: todas las juntas en lazo abierto", True)
     assert tr("control mode refused: the arm is armed, disarm it first", "es") == (
         "modo de control rechazado: el brazo esta armado, desarmalo primero", True)
-    assert tr("control mode refused: the arm is armed or moving, disarm it first",
-              "es") == ("modo de control rechazado: el brazo esta armado o en movimiento, "
-                        "desarmalo primero", True)
+    assert tr("control mode refused: the arm is moving", "es") == (
+        "modo de control rechazado: el brazo se esta moviendo", True)
     assert tr("control mode refused: the arm's firmware speaks contract 2, this BARC "
               "speaks 3: flash a matching firmware", "es") == (
         "modo de control rechazado: el firmware del brazo habla el contrato 2, este "

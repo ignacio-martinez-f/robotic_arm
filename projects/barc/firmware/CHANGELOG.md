@@ -94,6 +94,16 @@ version is tagged only when the owner asks. The version lives in
   at each dwell for the operator's measurement of the link (`cal wait`,
   `cal next`); the recorder asks for it and the analysis takes the
   difference of the two ways.
+- **Master-slave** (the owner, 2026-12-01): the board obeys BARC and
+  refuses only for physical reasons. Zeros ordered by BARC, the control mode
+  and the console's save are no longer refused for "every driver on" (only
+  while the arm moves); the node obeys a zero ordered through the central
+  (its buttons keep their local rule); J4's turns are saved whenever the
+  arm is still.
+- **The stop stops the tool, it does not lock it** (the owner, 2026-12-01):
+  on a stop each output does its `on_estop` once (a screwdriver turns off),
+  and BARC's `ToolOutputs` are still obeyed afterwards (it may open the
+  gripper); only without BARC or the bus is E1+E6 the one way left.
 
 #### Known
 - Not run on a board yet: nothing measured with this code. The directions,

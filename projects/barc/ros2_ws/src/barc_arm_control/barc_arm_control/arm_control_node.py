@@ -157,7 +157,10 @@ ID_MAX = 0xFFFFFFFF
 ZERO_TIMEOUT = 3.0
 ZERO_RESULT = {
     EncoderState.ZERO_DONE: "set and saved",
-    EncoderState.ZERO_REFUSED_ARMED: "refused: the arm is armed, disarm it first",
+    # The board obeys and reports (master-slave, the owner, 2026-12-01): it no
+    # longer refuses for being armed, which is BARC's to decide; this code
+    # now means it is not at rest.
+    EncoderState.ZERO_REFUSED_ARMED: "refused: the arm is moving",
     EncoderState.ZERO_REFUSED_ENCODER: "refused: that encoder is not reading",
     EncoderState.ZERO_REFUSED_CAN: "refused: the CAN bus to the encoders' node is down",
     EncoderState.ZERO_REFUSED_JOINT: "refused: no such joint",
@@ -167,7 +170,7 @@ ZERO_RESULT = {
 # and at once on a change.
 MODE_TIMEOUT = 3.0
 MODE_REFUSED = {
-    EncoderState.MODE_REFUSED_ARMED: "the arm is armed or moving, disarm it first",
+    EncoderState.MODE_REFUSED_ARMED: "the arm is moving",
     EncoderState.MODE_REFUSED_FLASH: "the board could not write its flash",
 }
 
@@ -318,6 +321,12 @@ class ArmControl(Node):
         # the firmware boots with.
         self._drives = Drives.DRIVES_NONE
         self._drives_seq = 0
+        # Whether that order is BARC's arming (SetDrives.armed: mode_manager's
+        # drives_enabled, forwarded by system_watchdog). Energised is not
+        # armed (the owner, 2026-12-01): all six on by hand is not armed. The
+        # zero and the control mode are refused here while armed: BARC's
+        # rule, the board obeys.
+        self._armed = False
         # (stop, drives) of the last status, for the line on a change.
         self._arm_stop = None
         # Who the firmware is, this session (FirmwareInfo, latched), and the
@@ -567,6 +576,7 @@ class ArmControl(Node):
         (/arm_readiness).
         """
         mask = int(req.mask) & Drives.DRIVES_ALL
+        self._armed = bool(req.armed)
         if mask != self._drives:
             self._drives_seq = max(self._drives_seq + 1, int(time.time())) & ID_MAX
         self._drives = mask
@@ -686,6 +696,13 @@ class ArmControl(Node):
         if not 1 <= joint <= readiness.JOINTS:
             res.success, res.message = False, f"no joint {joint}: 1 to {readiness.JOINTS}"
             return res
+        # BARC's rule: not while armed (the board obeys, and only says when
+        # it physically cannot). Drivers by hand, all six included, are not.
+        if self._armed:
+            res.success = False
+            res.message = f"J{joint} zero refused: the arm is armed, disarm it first"
+            self._log(EventLog.LEVEL_WARN, res.message)
+            return res
         self._zero_seq = (self._zero_seq + 1) & ID_MAX
         seq = self._zero_seq
         future = Future()
@@ -713,11 +730,12 @@ class ArmControl(Node):
     def _mode_refused(self):
         """Why a ControlMode cannot go out now, in words, or None if it can.
 
-        The firmware has the last word (it refuses with the arm armed or
-        moving, MODE_REFUSED_ARMED); this only spares the operator an order
-        that is sure to be refused, or that a firmware of another contract
-        would read wrong. Armed is what the firmware calls armed: every
-        driver ordered on, here or as the arm reports it.
+        BARC's rule (master-slave, the owner, 2026-12-01): not while the arm
+        is armed -- BARC's arming, SetDrives.armed, not the drivers' mask: all
+        six on by hand is not armed -- nor while it moves, and never to a
+        firmware that has not said who it is, speaks another contract or has
+        not reported its encoders. The board obeys, and refuses only what it
+        physically cannot do (moving, the flash).
         """
         if self._info is None:
             return "the arm's firmware has not said who it is (no FirmwareInfo)"
@@ -729,8 +747,7 @@ class ArmControl(Node):
             return "the arm has not reported its encoders yet"
         fresh = (self._status is not None
                  and time.monotonic() - self._status_at <= self._status_timeout)
-        if self._drives == Drives.DRIVES_ALL or (
-                fresh and self._status.drives == Drives.DRIVES_ALL):
+        if self._armed:
             return "the arm is armed, disarm it first"
         if self._run is not None or self._waiting is not None or (
                 fresh and self._status.state in BUSY):

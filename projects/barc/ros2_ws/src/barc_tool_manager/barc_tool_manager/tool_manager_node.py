@@ -175,7 +175,8 @@ STATUS_STALE = 1.0
 # The ToolStatus situations, said once each time the board changes to one.
 SITUATIONS = {
     ToolStatus.SITUATION_NORMAL: "following BARC",
-    ToolStatus.SITUATION_ESTOP: "the stop holds: each output did its on_estop",
+    ToolStatus.SITUATION_ESTOP: "the stop holds: each output did its on_estop; the "
+                                "tool can still be worked by hand from BARC",
     ToolStatus.SITUATION_CAN_LOSS: "the node lost the central: each output did its "
                                    "on_can_loss",
     ToolStatus.SITUATION_SAFE_MODE: "E1+E6 ran the tool's safe mode",
@@ -271,6 +272,11 @@ class ToolManager(Node):
         self._last_ok = True
         self._last_msg = ""
         self._estop = False
+        # Stops seen (each latch): an action running when one latches ends
+        # there, so the tool does not go on working (a screwdriver, a moving
+        # tool). Afterwards the tool obeys again: the stop stops it, it does
+        # not lock it (the owner, 2026-12-01).
+        self._stop_count = 0
         self._mode = None      # /system_state's mode; None until it is heard
         # An external tool fitted: its node and what it started (external.py).
         # Not started before the port is known: `simulated` goes to it.
@@ -324,8 +330,9 @@ class ToolManager(Node):
         self.create_service(SetTool, "~/set_tool", self._srv_set_tool, callback_group=cb)
         self.create_service(EditTool, "~/edit_tool", self._srv_edit, callback_group=cb)
         # The stop: each output does what its sheet says (on_estop) when it
-        # latches. The firmware will do the same on its own; the simulated
-        # driver does it here.
+        # latches, once; a running action ends. The firmware does the same on
+        # its own; the simulated driver does it here. Afterwards the tool is
+        # worked by hand as usual (~/command), stop or no stop.
         self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
         # The port: forcing an input is the simulator's, never the real arm's.
@@ -962,13 +969,14 @@ class ToolManager(Node):
     # Services
     # ------------------------------------------------------------------
     def _srv_set_tool(self, req, res):
-        # Only in IDLE, whoever asks (the door says it first, with its words):
-        # someone works at the flange, and with the stop latched some motors
-        # are unpowered and the arm can drop. Before /system_state is heard
+        # With the arm IDLE or DISABLED, whoever asks (the door says it first,
+        # with its words), whatever drivers are on by hand (the owner,
+        # 2026-12-01: in manual work the tool is changed disarmed); not with
+        # the stop still latched: release it first. Before /system_state is heard
         # there is nobody to ask: tool_manager alone, in a test or a script.
         why = None
         if self._estop:
-            why = "the stop is latched: the tool is changed only with the arm IDLE"
+            why = "the stop is latched: release it first, then change the tool"
         elif self._mode is not None and self._mode not in (SystemState.MODE_IDLE,
                                                           SystemState.MODE_DISABLED):
             why = "the tool is changed only with the arm IDLE or DISABLED"
@@ -1120,10 +1128,16 @@ class ToolManager(Node):
         (schema.resolve_steps); None: the sheet's as written.
         """
         ok, msg = True, f"'{name}' done on '{self._fitted}'"
+        stops = self._stop_count
+        stopped = (f"'{name}' stopped on '{self._fitted}': the stop latched, each output "
+                   "did its on_estop")
         try:
             if steps is None:
                 steps, _why = schema.resolve_steps(act, self._outputs(), None)
             for targets in self._with_squeeze(act, steps or []):
+                if self._stop_count != stops:
+                    ok, msg = False, stopped
+                    break
                 targets = {k: self._clamp(self._outputs()[k], v) for k, v in targets.items()}
                 if not targets:
                     continue
@@ -1133,10 +1147,15 @@ class ToolManager(Node):
                 self._sleep(took)
                 self._settle_gz()
             until = act.get("until") or {}
-            if until:
+            if ok and self._stop_count != stops:
+                ok, msg = False, stopped
+            if ok and until:
                 timeout = float(act.get("timeout", schema.DEFAULT_TIMEOUT))
                 start = time.monotonic()
                 while not all(self._condition(k, v) for k, v in until.items()):
+                    if self._stop_count != stops:
+                        ok, msg = False, stopped
+                        break
                     if time.monotonic() - start > timeout:
                         waited = ", ".join(
                             f"{k} {str(v).lower() if isinstance(v, bool) else v}"
@@ -1477,11 +1496,16 @@ class ToolManager(Node):
             self._log(EventLog.LEVEL_WARN, f"the initial action did not run: {res.message}")
 
     def _apply_estop(self):
-        """Each output does what its sheet says when the stop latches.
+        """Each output does what its sheet says when the stop latches, once.
 
-        On the firmware driver the node does it on its own (ToolConfig's
-        on_estop) and ignores ToolOutputs while the stop holds: here only
-        where the outputs are is written down."""
+        The stop STOPS the tool, it does not lock it (the owner, 2026-12-01):
+        an action running ends (_run sees _stop_count change), and any later
+        command is obeyed -- the operator may open the gripper from BARC. On
+        the firmware driver the node does the on_estop on its own (ToolConfig)
+        and obeys ToolOutputs again afterwards: here only where the outputs
+        are is written down."""
+        with self._lock:
+            self._stop_count += 1
         if self._ext is not None:
             self._ext.cancel()        # its node stops by itself too
         targets = {}

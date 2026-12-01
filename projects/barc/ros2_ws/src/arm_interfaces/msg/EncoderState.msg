@@ -16,8 +16,10 @@ uint8 valid               # bit j (0..5): encoder j+1 is reading; an angle
 uint32 zero_seq           # the seq of the last ZeroJoint handled (0: none)
 uint8 ZERO_NONE=0         # none handled since boot
 uint8 ZERO_DONE=1         # set and saved to flash
-uint8 ZERO_REFUSED_ARMED=2    # refused: the arm is armed, every driver
-                              # ordered on (disarm first)
+uint8 ZERO_REFUSED_ARMED=2    # refused: the arm is moving. BARC decides
+                              # when a zero may be set (master-slave, the
+                              # owner, 2026-12-01); the board refuses only
+                              # what it cannot do
 uint8 ZERO_REFUSED_ENCODER=3  # refused: that encoder is not reading
 uint8 ZERO_REFUSED_CAN=4      # refused: the CAN bus to the node is down
 uint8 ZERO_REFUSED_JOINT=5    # refused: no such joint
@@ -34,6 +36,7 @@ uint8 closed_active       # running closed loop now: configured closed, its
 uint32 mode_seq           # the seq of the last ControlMode handled (0: none)
 uint8 MODE_NONE=0         # none handled since boot
 uint8 MODE_DONE=1         # saved to flash and running
-uint8 MODE_REFUSED_ARMED=2    # refused: the arm is armed or moving (disarm first)
+uint8 MODE_REFUSED_ARMED=2    # refused: the arm is moving (a flash write
+                              # would hold its steps back)
 uint8 MODE_REFUSED_FLASH=3    # refused: the flash could not be written
 uint8 mode_result

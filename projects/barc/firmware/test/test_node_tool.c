@@ -69,7 +69,9 @@ static void test_outputs_clamped_and_inputs_read(void)
     CHECK(node_tool_value(0) == 500);
 }
 
-static void test_the_stop_holds_and_refuses_outputs(void)
+/* The stop holds the gripper, and BARC may still open it: the tool is not
+ * stopped (the owner, 2026-12-01). */
+static void test_the_stop_holds_and_barc_still_commands(void)
 {
     node_tool_reset();
     node_tool_link(true);
@@ -77,10 +79,11 @@ static void test_the_stop_holds_and_refuses_outputs(void)
     set_jaw(800, 2);
     node_tool_stop(true);
     CHECK(node_tool_situation() == CAN_TOOL_ESTOP && node_tool_value(0) == 800);
-    CHECK(!set_jaw(1000, 3) && node_tool_value(0) == 800);
+    CHECK(set_jaw(1000, 3) && node_tool_value(0) == 1000);
+    CHECK(node_tool_situation() == CAN_TOOL_ESTOP);          /* the arm still stopped */
     node_tool_stop(false);
-    CHECK(node_tool_situation() == CAN_TOOL_NORMAL && node_tool_value(0) == 800);
-    CHECK(set_jaw(1000, 4));
+    CHECK(node_tool_situation() == CAN_TOOL_NORMAL && node_tool_value(0) == 1000);
+    CHECK(set_jaw(900, 4));
 }
 
 static void test_can_loss_holds_the_part_and_e1_e6_opens(void)
@@ -141,9 +144,12 @@ static void test_incomplete_commits_are_refused(void)
     can_pack_tool_outputs(4, 0, values, d);
     node_tool_outputs_frame(d, 8);
     CHECK(node_tool_outputs_commit(4, 1u << 0, &missing) == 0 && node_tool_value(0) == 900);
-    node_tool_stop(true);
+    node_tool_stop(true);                         /* stopped, not locked */
     node_tool_outputs_frame(d, 8);
-    CHECK(node_tool_outputs_commit(5, 1u << 0, &missing) == CAN_TREF_OUTPUTS_REFUSED);
+    CHECK(node_tool_outputs_commit(5, 1u << 0, &missing) == 0);
+    node_tool_link(false);                        /* nobody to command it */
+    node_tool_outputs_frame(d, 8);
+    CHECK(node_tool_outputs_commit(6, 1u << 0, &missing) == CAN_TREF_OUTPUTS_REFUSED);
 }
 
 /* The status in six parts carries all ten ports and both seqs. */
@@ -172,7 +178,7 @@ int main(void)
 {
     test_configuration_applies_on_commit();
     test_outputs_clamped_and_inputs_read();
-    test_the_stop_holds_and_refuses_outputs();
+    test_the_stop_holds_and_barc_still_commands();
     test_can_loss_holds_the_part_and_e1_e6_opens();
     test_a_tool_without_safe_mode_does_nothing();
     test_incomplete_commits_are_refused();

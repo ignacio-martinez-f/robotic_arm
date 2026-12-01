@@ -82,10 +82,6 @@ static bool hook_may_write(void *ctx, char *why, size_t size)
 #else
     player_status_t st;
     player_status(&st);
-    if (drives_ordered() == CONTRACT_DRIVES_ALL) {
-        snprintf(why, size, "the arm is armed: disarm it first");
-        return false;
-    }
     if (st.state == CONTRACT_STATE_PLAYING || st.state == CONTRACT_STATE_STOPPING) {
         snprintf(why, size, "the arm is moving");
         return false;

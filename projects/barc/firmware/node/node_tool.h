@@ -7,12 +7,17 @@
  * Situations (arm_interfaces/ToolStatus, CAN_TOOL_*):
  *   NORMAL     outputs follow the central's ToolOutputs (applied on commit)
  *   ESTOP      the arm's stop holds (the central's heartbeat): each output
- *              did its on_estop once; ToolOutputs are refused
+ *              did its on_estop once: the stop STOPS the tool (a
+ *              screwdriver turns off, the gripper holds) but does not LOCK
+ *              it, so ToolOutputs are still obeyed afterwards (BARC may
+ *              open the gripper; the owner, 2026-12-01)
  *   CAN_LOSS   the link to the central is down: each output did its
- *              on_can_loss once (the gripper holds); ToolOutputs refused
+ *              on_can_loss once (the gripper holds); nobody can command it
+ *              but the node's E1+E6 (the safe mode)
  *   SAFE_MODE  E1+E6 ran the tool's safe mode: each output its safe_mode
  * The way back to NORMAL: the stop released, the link up again, or the next
- * ToolOutputs accepted after a safe mode. Going back changes no output: they
+ * ToolOutputs accepted after a safe mode (during a stop they are obeyed and
+ * the situation stays ESTOP until it is released). Going back changes no output: they
  * stay where the last situation left them until the central orders.
  *
  * Actions (CAN_ACTION_*): HOLD stays, VALUE goes to the paired value

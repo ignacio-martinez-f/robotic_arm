@@ -103,10 +103,10 @@ door:
     example: "disable"
   - name: set_driver
     group: safety
-    usage: "set_driver jN:on|off | all:off"
+    usage: "set_driver jN:on|off | all:on|off"
     summary:
-      en: "one driver by hand, or every driver off, on the real arm still, armed or not; then no motion until the rearm (enable)"
-      es: "un driver a mano, o todos apagados, con el brazo real quieto, armado o no; luego ningún movimiento hasta rearmar (enable)"
+      en: "one driver, or all, on or off by hand, on the real arm still, armed or not; then DISARMED, no motion until the rearm (enable)"
+      es: "un driver, o todos, encendido o apagado a mano, con el brazo real quieto, armado o no; luego DESARMADO, ningún movimiento hasta rearmar (enable)"
     keywords:
       en: [driver, drives, energise, de-energise, by hand, advanced]
       es: [driver, drivers, energizar, desenergizar, a mano, avanzado]

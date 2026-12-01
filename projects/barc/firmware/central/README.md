@@ -41,7 +41,7 @@ Each tick:
    the button or the host's Estop cut every driver but J2 and J3, a silent
    stop cuts none;
 5. the enables as `drives.c` says, the central's heartbeat (10 Hz), and
-   J4's turn count to flash (only disarmed and still).
+   J4's turn count to flash (only still).
 
 **The arming** (`Drives` with every driver on, obeyed only with the
 checklist passing): the step counts are set to where the encoders say the
@@ -110,6 +110,27 @@ stops (fail-safe). The board cannot arm until the button reads closed.
 The node name is still `/barc_link_mock` in both variants (`firmware_node`'s
 default in `arm_control`); `FirmwareInfo.variant` tells them apart.
 
+## Master and slave
+
+The contract between BARC and the arm is **master-slave** (the owner,
+2026-12-01): BARC decides, the board obeys and reports when it fails or
+cannot comply. So the firmware holds no policy of BARC's, such as "armed,
+so no zero": it refuses only what it physically cannot do, and says why --
+a zero or a flash write while the arm moves, drivers on with a check
+failing or a stop latched, a zero with the CAN bus down or the encoder not
+reading. Energised is not armed: armed (HOME, motion accepted) is BARC's
+state; the drivers on by hand, all six too, are only drivers on. The one
+local rule left is the node's own buttons (a zero by hand only while not
+armed, the safe mode), which are not BARC's orders.
+
+**With no master, the arm decides** (the owner, 2026-12-01): when the host
+or the CAN bus goes silent there is nobody commanding it, so it acts on its
+own -- the safe mode: the silent stop (brake, hold, cut nothing), the
+tool's `on_can_loss`, the node retrying the link -- and follows the
+rejoining protocols (the link's handshake; the stop latched until BARC
+releases it and rearms with the checklist). That is the one place where
+the board takes decisions.
+
 ## The configuration and the console
 
 **The configuration** (`main/arm_config.c`, `main/config_store.c`) has three
@@ -140,7 +161,7 @@ mode).
 | `set KEY[.N] VALUES` | stages a change: `set direction.3 -1`, `set encoder_sign 1 -1 1 1 1 -1`, `set tilt_warn 7` |
 | `defaults` | stages the compiled defaults |
 | `discard` | stages what is saved again |
-| `save` | validates what is staged, writes it and runs with it: refused while the arm is armed or moving |
+| `save` | validates what is staged, writes it and runs with it: refused only while the arm moves (BARC decides the rest: master-slave) |
 
 Nothing changes in the running arm until `save`. Keys marked **boot**
 (`drv_conn`, `encoder_on_motor`) are saved like the rest but take effect at
@@ -198,7 +219,7 @@ contract 3). `EncoderState` reports `closed_loop` (configured) and
 its zero saved), shown beside each encoder's angle in BARC's Status tab.
 `ControlMode` (from its own box in Advanced, through input_router's door)
 sets the modes: the board saves them in its flash, like `set closed_loop`
-and `save`, only disarmed and at rest, and answers in `EncoderState`
+and `save`, refused only while the arm moves, and answers in `EncoderState`
 `mode_seq` / `mode_result`. The mock reports the configured modes as
 running.
 
@@ -300,7 +321,7 @@ What the mock does with version 2, where it has nothing behind:
 | CAN silence | never: the mock has no CAN |
 | Arming checklist | fails only on a latched stop (`CHECK_STOP`) |
 | Encoders | the played position as each encoder's angle, minus the zeros set since boot (no flash yet) |
-| Zero (`ZeroJoint`) | refused while armed, every driver ordered on (`ZERO_REFUSED_ARMED`), else `ZERO_DONE` |
+| Zero (`ZeroJoint`) | refused while the arm moves (`ZERO_REFUSED_ARMED`), else `ZERO_DONE` |
 | Tool | the configuration kept, outputs applied and clamped where the mode is an output, `on_estop` applied on a stop; inputs read 0 |
 | Console | the same as the hw variant's ("The configuration and the console"); `save` only applies STOP's braking (the mock has nothing else) |
 
@@ -421,7 +442,7 @@ lock, and change `main/idf_component.yml` only on purpose.
 | Open network | no | empty `ARM_NETWORK_PASSWORD` | not advised |
 | Logs | USB-Serial-JTAG (the chip's own USB) in both modes | `sdkconfig.defaults` | |
 | Console | micro-ROS in both modes; also plain serial on the USB (UART0) in WiFi mode, 115200 baud | `main/console_port.c`, `CONFIG_BARC_CONSOLE_BAUD` | |
-| Configuration | compiled defaults, overridden by the flash block; `set` only stages, `save` applies (disarmed, still) | `main/arm_config.c`, `main/config_store.c` | |
+| Configuration | compiled defaults, overridden by the flash block; `set` only stages, `save` applies (still) | `main/arm_config.c`, `main/config_store.c` | |
 | No block in flash | the defaults, not a fault | `arm_config_unpack` | treat it as a fault (every new board saved once on purpose) |
 | Reset over WiFi | UDP `RESET_NEMA_P4` to port 9999 | `main/reset_listener.c` | the board's button, DTR/RTS over USB |
 | Ring | 400 samples (4 s), start at 50 | `main/player.h` | |
@@ -436,4 +457,4 @@ lock, and change `main/idf_component.yml` only on purpose.
 | Control (hw) | open loop per joint by default; closed loop with a PID per joint | `closed_loop`, `pid_*` | |
 | Backlash (hw) | by direction, compensated in the steps | `backlash_up`, `backlash_down` | 0: none |
 | Calibration (hw) | tests in the firmware, analysis on the host, values by hand | `main/cal_profile.c`, `tools/cal_analyze.py` | |
-| J4's turns to flash (hw) | disarmed, still, moved a quarter turn | `main/arm_hw.c`, `SAVE_DRIFT` | |
+| J4's turns to flash (hw) | still, moved a quarter turn | `main/arm_hw.c`, `SAVE_DRIFT` | |

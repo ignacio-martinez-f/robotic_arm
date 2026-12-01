@@ -26,6 +26,7 @@ def manager(spec, out=None, last=""):
     tm._fitted, tm._spec = "g", spec
     tm._out = dict(out or {})
     tm._last_action = last
+    tm._stop_count = 0
     return tm
 
 

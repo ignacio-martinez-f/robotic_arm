@@ -100,8 +100,12 @@ bool arm_hw_next_cal_line(uint32_t *seq, char *out, size_t size);
  * reads and whose zero is saved (the PID runs on them while following). */
 uint8_t arm_hw_closed_active(void);
 
-/* Whether the console may write the flash now: disarmed and still (an NVS
- * write holds the step ISR back, hw_stepper.c). If not, why. */
+/* The arm moving or about to: following, braking, testing, or the player
+ * playing or stopping (what the board refuses zeros and flash writes for). */
+bool arm_hw_moving(void);
+
+/* Whether the console may write the flash now: still (an NVS write holds
+ * the step ISR back, hw_stepper.c), whatever the drivers. If not, why. */
 bool arm_hw_may_write_flash(char *why, size_t size);
 
 #endif /* BARC_ARM_HW_H */

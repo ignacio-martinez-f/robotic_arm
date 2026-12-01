@@ -42,8 +42,9 @@ page is how the node behind it works.
 Everything that CHANGES something comes through the door (`input_router`):
 `tool`, `tool_set`, `set_tool`, `tool_save`, `tool_delete`,
 `tool_save_action`. The door refuses working the tool while a routine runs or the
-stop is latched, and changing it while the arm moves; during TOOL_CHANGE it
-refuses both.
+stop is latched only for changing it (the arm can drop), and changing it
+while the arm moves; during TOOL_CHANGE it refuses both. Working it by hand
+is allowed with the stop latched (below).
 
 ## Parameters
 
@@ -139,7 +140,9 @@ tool is fitted (`_fit`, also the one remembered at start-up), and when
 joints at 0); and it is done as soon as the port is CONNECTED and not
 reloading, the arm is enabled, the stop is not latched and the tool is not
 busy -- an external tool, once its node is ready (`_tick` tries again every
-2 s). Once per occasion. A tool may be fitted with the arm IDLE or DISABLED.
+2 s). Once per occasion. A tool may be fitted with the arm IDLE or DISABLED, whatever drivers are on by
+hand (none, some, all six; the owner, 2026-12-01: in manual work it is done
+disarmed); not while it moves nor with the stop still latched.
 
 **By hand** (`channel` set in the request): an output is sent to that value,
 clamped to its range; an input is FORCED to it — only while the simulator's
@@ -197,8 +200,19 @@ does what its sheet says: `hold` stays, `off` drops (no pulse, 0 %, inactive), a
 value goes there. A stop that drops what the tool holds can be worse than the
 movement it stopped, which is why it is per channel. On the firmware driver
 the board does it on its own, without waiting for this node (ToolConfig's
-`on_estop`), and ignores ToolOutputs while the stop holds: this node only
-writes down where the outputs went, and sends nothing.
+`on_estop`): this node only writes down where the outputs went, and sends
+nothing.
+
+**The stop stops the tool, it does not lock it** (the owner, 2026-12-01).
+The `on_estop` is done once, when the stop latches, and an action running
+then ends there ("'close' stopped on 'ar4_gripper': the stop latched, each
+output did its on_estop"): a screwdriver or a moving tool must not go on
+working. Afterwards `~/command` is obeyed as usual, stop or no stop: the
+operator may open the gripper from BARC (the door's `tool`, `tool_set`; the
+GUI's Tool tab), and on the firmware driver it goes as ToolOutputs, which the
+board obeys during the stop. Only without BARC or the CAN bus is the node's
+safe mode (E1+E6) the one way left. Changing the tool stays refused with the
+stop latched.
 
 ## The driver is separate from the sheet
 
@@ -320,7 +334,8 @@ by hand): the raw value of every output of the set at its port, `mask` with
 bit p for port T(p+1) of each of them and only them, and a `seq` one more
 than the last (from 1 at every start; compare for change). Nothing is sent
 for an external tool, with no tool, or on the simulated driver. The board
-obeys it with or without the arm armed, and not while the stop holds.
+obeys it with or without the arm armed, also while the stop holds (it
+refuses it only with its link down).
 
 **Where an output is** stays as on the simulated driver: a servo is trusted
 to go where it is sent, at its sheet's `speed` (`_Motion`); the board's

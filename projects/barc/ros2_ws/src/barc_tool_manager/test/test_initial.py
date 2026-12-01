@@ -24,6 +24,7 @@ def manager(spec=SPEC):
     tm._fitted, tm._spec = "g", spec
     tm._initial_due = False
     tm._connected = tm._reloading = tm._estop = tm._busy = tm._enabled = False
+    tm._stop_count = 0
     tm._mode = None
     tm._port_heard = True
     tm._sim = True
@@ -111,3 +112,45 @@ def test_a_sheet_without_it_does_nothing():
     tm._on_link(link())
     tm._on_state(state(True))
     assert tm.ran == []
+
+
+
+def test_the_stop_stops_the_tool_and_does_not_lock_it():
+    # The on_estop once, on the rising edge; a command afterwards is obeyed.
+    tm = manager()
+    stops = []
+    tm._apply_estop = lambda: stops.append(1)
+    tm._send_config = lambda: None
+    tm._on_state(state(True, latched=True))
+    tm._on_state(state(True, latched=True))
+    assert stops == [1] and tm._estop                         # once, not again
+    real = ToolManager._command.__get__(tm)
+    tm._outputs = lambda: SPEC["outputs"]
+    tm._is_external = lambda: False
+    tm._run = lambda name, act, steps=None: (True, f"'{name}' done")
+    from barc_interfaces.srv import ToolCommand
+    req = ToolCommand.Request()
+    req.action, req.wait_for_completion = "open", True
+    res = real(req, ToolCommand.Response())
+    assert res.success and res.action == "open"
+
+
+def test_an_action_running_when_the_stop_latches_ends_there():
+    tm = manager()
+    tm._stop_count = 0
+    tm._outputs = lambda: SPEC["outputs"]
+    tm._clamp = lambda ch, v: v
+    tm._move_time = lambda targets: 0.0
+    tm._sleep = lambda seconds: None
+    tm._settle_gz = lambda: None
+    tm._busy = True
+    sent = []
+
+    def set_outputs(targets, send=True):
+        sent.append(dict(targets))
+        tm._stop_count += 1                   # the stop latches during the first step
+    tm._set_outputs = set_outputs
+    act = {"set": [{"jaw": 10}, {"jaw": 29}]}
+    ok, msg = ToolManager._run(tm, "open", act, [{"jaw": 10}, {"jaw": 29}])
+    assert not ok and "the stop latched" in msg
+    assert sent == [{"jaw": 10}] and not tm._busy

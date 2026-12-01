@@ -145,9 +145,10 @@ static void cmd_zero(const uint8_t *d, uint8_t len)
         zero_refused(z.joint, CAN_ZREF_JOINT, z.seq);
     } else if (!node_link_up()) {
         zero_refused(z.joint, CAN_ZREF_NO_LINK, z.seq);
-    } else if (node_link_armed()) {
-        zero_refused(z.joint, CAN_ZREF_ARMED, z.seq);
     } else {
+        /* Ordered by BARC through the central: obeyed (master-slave, the
+         * owner, 2026-12-01). Only the node's own buttons keep the "not
+         * armed" rule, a local one. */
         zero_set(z.joint, CAN_ZERO_BY_COMMAND, z.seq);
     }
 }

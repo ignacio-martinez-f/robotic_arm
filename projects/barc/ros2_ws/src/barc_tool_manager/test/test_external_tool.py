@@ -172,7 +172,7 @@ def test_an_action_goes_to_its_node_and_comes_back_with_results(world):
     assert not res.success and res.message == "'unscrew' takes no value"
 
 
-def test_the_stop_ends_an_action_and_the_tool_is_changed_only_in_idle(world):
+def test_the_stop_ends_an_action_and_the_tool_is_not_changed_while_latched(world):
     world.start_tool_manager()
     world.port(LinkState.SIM)
     assert world.wait_for(lambda: _ready(world))
@@ -188,7 +188,7 @@ def test_the_stop_ends_an_action_and_the_tool_is_changed_only_in_idle(world):
     req = SetTool.Request()
     req.name = ""
     res = world.call(world.set_tool, req)
-    assert not res.success and "IDLE" in res.message
+    assert not res.success and "release it first" in res.message
     assert world.screwdriver_up()
 
 

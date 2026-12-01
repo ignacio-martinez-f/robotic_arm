@@ -608,12 +608,13 @@ QWidget * Window::buildStatusTab()
         bridge_->setDriver(joint, on);
       }
     });
-  // Every driver off: warned first (J2 and J3 go too: the arm may drop),
-  // sent only on an explicit yes.
-  connect(drivers_, &DriversPanel::allDriversOffRequested, this, [this]() {
+  // Every driver on or off by hand: warned first (on: the arm stays
+  // DISARMED, and the board refuses zeros and control modes while all six
+  // are on; off: J2 and J3 go too, the arm may drop), sent only on yes.
+  connect(drivers_, &DriversPanel::allDriversRequested, this, [this](bool on) {
       QMessageBox ask(this);
       ask.setWindowTitle(T("drv_all_confirm_title"));
-      ask.setText(T("drv_all_confirm_off"));
+      ask.setText(T(on ? "drv_all_confirm_on" : "drv_all_confirm_off"));
       ask.setIcon(QMessageBox::Warning);
       auto * yes = ask.addButton(T("button_yes"), QMessageBox::YesRole);
       auto * no = ask.addButton(T("button_no"), QMessageBox::NoRole);
@@ -621,7 +622,7 @@ QWidget * Window::buildStatusTab()
       ask.setEscapeButton(no);
       ask.exec();
       if (ask.clickedButton() == yes) {
-        bridge_->setAllDriversOff();
+        bridge_->setAllDrivers(on);
       }
     });
   col->addWidget(drivers_);

@@ -148,7 +148,9 @@ typedef struct {
  * Values: [0] seq (low byte of the command's)  [1] first port (0, 3, 6, 9)
  *   [2..7] three uint16 raw values (past T10 ignored)
  * Commit: [0..3] outputs seq  [4..5] mask of the ports that take their value.
- * Applied all at once on the commit, only while no stop holds. */
+ * Applied all at once on the commit, also while a stop holds (the stop
+ * stopped the tool with on_estop, it does not lock it: BARC may open the
+ * gripper); refused with no configuration or the link down. */
 
 /* ── Tilt (0x300) ──────────────────────────────────────────────────────────
  *   [0..1] roll  [2..3] pitch  (int16, hundredths of a degree, from the
@@ -187,13 +189,13 @@ typedef struct {
 #define CAN_TREF_CONFIG_INCOMPLETE  1u  /* a config commit with a port's frame missing:
                                            nothing applied, the central sends it again */
 #define CAN_TREF_OUTPUTS_INCOMPLETE 2u  /* an outputs commit with a value frame missing */
-#define CAN_TREF_OUTPUTS_REFUSED    3u  /* outputs while a stop holds, the link is down
-                                           or no configuration is applied */
+#define CAN_TREF_OUTPUTS_REFUSED    3u  /* outputs with the link down or no
+                                           configuration applied */
 
 #define CAN_ZERO_BY_BUTTON  1u
 #define CAN_ZERO_BY_COMMAND 2u
 
-#define CAN_ZREF_ARMED      1u      /* the arm is armed */
+#define CAN_ZREF_ARMED      1u      /* the arm is armed (the node's buttons only) */
 #define CAN_ZREF_ENCODER    2u      /* that encoder does not read */
 #define CAN_ZREF_JOINT      3u      /* no such joint */
 #define CAN_ZREF_NO_LINK    4u      /* the link is down: nobody would know */

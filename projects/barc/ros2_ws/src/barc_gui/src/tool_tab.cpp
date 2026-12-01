@@ -793,8 +793,10 @@ bool ToolTab::handsAllowed() const
   if (!has_state_) {
     return true;
   }
-  return !state_.estop_latched &&
-         state_.mode != barc_interfaces::msg::SystemState::MODE_AUTO;
+  // With the stop latched too (the owner, 2026-12-01): the stop stops the
+  // tool, each output's on_estop, but does not lock it -- the gripper may be
+  // opened from here. Changing the tool stays refused (changeAllowed).
+  return state_.mode != barc_interfaces::msg::SystemState::MODE_AUTO;
 }
 
 bool ToolTab::changeAllowed() const
@@ -805,10 +807,12 @@ bool ToolTab::changeAllowed() const
   if (!has_state_) {
     return true;
   }
-  // Only in IDLE: someone works at the flange. With the stop latched some
-  // motors are unpowered and the arm can drop under its own weight.
+  // IDLE or DISABLED, whatever drivers are on by hand (the owner,
+  // 2026-12-01: in manual work the tool is changed disarmed). Not with the
+  // stop still latched: release it first.
   using S = barc_interfaces::msg::SystemState;
-  return state_.mode == S::MODE_IDLE && !state_.estop_latched;
+  return (state_.mode == S::MODE_IDLE || state_.mode == S::MODE_DISABLED) &&
+         !state_.estop_latched;
 }
 
 void ToolTab::sync()

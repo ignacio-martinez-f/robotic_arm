@@ -20,8 +20,9 @@
  *   defaults              stage the compiled defaults
  *   discard               stage what is saved again (drop the changes)
  *   save                  validate what is staged, write it to flash and
- *                         run with it -- refused while the arm is armed or
- *                         moving; keys marked "boot" take effect at the
+ *                         run with it -- refused while the arm moves (a
+ *                         flash write holds the steps back); keys marked
+ *                         "boot" take effect at the
  *                         next boot
  *   cal ...               a calibration test (cal_profile.h): reduction,
  *                         backlash, step, sweep, stop; its samples are

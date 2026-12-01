@@ -27,7 +27,8 @@
  *   ~/drives           Drives: drives.c's rules (only reported in the mock)
  *   ~/zero_joint       ZeroJoint: refused while armed
  *   ~/tool_config      ToolConfig: kept, the outputs clamped to it
- *   ~/tool_outputs     ToolOutputs: applied where the mode is an output
+ *   ~/tool_outputs     ToolOutputs: applied where the mode is an output, also
+ *                      after a stop (it stops the tool, not locks it)
  *   ~/control_mode     ControlMode (contract 3): each joint open or closed
  *                      loop, saved to flash, disarmed and at rest only
  *   ~/console_in       ConsoleLine: the console (console.c): help, version,
@@ -123,14 +124,12 @@ static void console_say(void *ctx, uint32_t seq, const char *line);
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 
-#if !CONFIG_BARC_VARIANT_HW
 static bool at_rest(void)
 {
     player_status_t st;
     player_status(&st);
     return st.state != CONTRACT_STATE_PLAYING && st.state != CONTRACT_STATE_STOPPING;
 }
-#endif
 
 uint8_t uros_v2_drives(void)
 {
@@ -213,9 +212,9 @@ static void on_zero(const void *msg)
     s_zero_seq = z->seq;
     if (z->joint < 1 || z->joint > CONTRACT_JOINT_COUNT) {
         s_zero_result = arm_interfaces__msg__EncoderState__ZERO_REFUSED_JOINT;
-    } else if (drives_ordered() == CONTRACT_DRIVES_ALL) {
-        /* Armed. Disarmed is fine with J2 and J3 still holding after a
-         * stop, or drivers on by hand (the owner, 2026-11-30). */
+    } else if (!at_rest()) {
+        /* Master-slave: BARC decides; the board refuses only a zero while
+         * the arm moves (the owner, 2026-12-01). */
         s_zero_result = arm_interfaces__msg__EncoderState__ZERO_REFUSED_ARMED;
     } else {
         double pos[CONTRACT_JOINT_COUNT], vel[CONTRACT_JOINT_COUNT];
@@ -294,9 +293,8 @@ static void on_outputs(const void *msg)
     arm_hw_tool_outputs(o->seq, o->mask, o->value);
     return;
 #endif
-    if (player_stop() != CONTRACT_STOP_NONE) {
-        return;                                     /* on_estop holds them */
-    }
+    /* A stop stops the tool (on_estop, applied when it came) but does not
+     * lock it: BARC may command it afterwards (the owner, 2026-12-01). */
     for (int p = 0; p < TOOL_PORTS; p++) {
         if ((o->mask & (1u << p)) && is_output(p)) {
             s_tool.value[p] = clamp_port(p, o->value[p]);

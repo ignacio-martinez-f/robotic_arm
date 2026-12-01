@@ -1888,12 +1888,7 @@ class ModeManager(Node):
         """
         joint = int(req.joint)
         why = None
-        if joint == 0 and req.on:
-            # Every driver on is the mask the firmware takes as the arming
-            # (Drives.DRIVES_ALL): that is ~/enable's, with its check and its
-            # HOME, never a by-hand order.
-            why = "every driver on is the arming: arm the arm instead"
-        elif not 0 <= joint <= JOINTS:
+        if not 0 <= joint <= JOINTS:
             why = f"no joint {joint}: 1 to {JOINTS}"
         elif not self._real_arm() or self._disconnected():
             why = "only on the real arm, over USB or WiFi"
@@ -1912,7 +1907,10 @@ class ModeManager(Node):
             mask = self._drivers
         else:
             mask = self._readiness.drives if self._readiness is not None else 0
-        # Joint 0: every driver, off (refused above for on).
+        # Joint 0: every driver. All six on by hand is NOT the arming (the
+        # owner, 2026-12-01: energised is not armed): the arm stays DISABLED,
+        # holding its pose, and accepts no motion; the arming is ~/enable's,
+        # with its check and its HOME.
         bit = DRIVES_ALL if joint == 0 else 1 << (joint - 1)
         mask = (mask | bit) if req.on else (mask & ~bit)
         self._enabled = False
@@ -1921,9 +1919,9 @@ class ModeManager(Node):
         self._by_hand = True
         what = "energised" if req.on else "de-energised"
         if joint == 0:
-            self._status = "every driver de-energised by hand, DISABLED: arm to work"
-            log = "every driver de-energised by hand; DISABLED until the arm is armed again"
-            res.message = "every driver de-energised"
+            self._status = f"every driver {what} by hand, DISABLED: arm to work"
+            log = f"every driver {what} by hand; DISABLED until the arm is armed again"
+            res.message = f"every driver {what}"
         else:
             self._status = f"J{joint} {what} by hand, DISABLED: arm to work"
             log = f"driver J{joint} {what} by hand; DISABLED until the arm is armed again"

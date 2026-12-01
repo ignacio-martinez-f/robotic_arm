@@ -113,14 +113,20 @@ def test_refused_before_the_firmware_spoke(node):
 
 def test_refused_armed_or_moving(node):
     _ready(node)
-    node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_ALL), SetDrives.Response())
+    node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_ALL, armed=True),
+                         SetDrives.Response())
     _, res = _start(node, 0b000001)
     assert not res.success and res.message == \
         "control mode refused: the arm is armed, disarm it first"
+    # All six on by hand: energised is not armed, BARC lets it through.
+    node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_ALL, armed=False),
+                         SetDrives.Response())
+    node._on_status(_status(drives=Drives.DRIVES_ALL))
+    coro, res = _start(node, 0b000001)
+    assert res is None and node._mode_pub.sent[-1].closed_mask == 0b000001
+    coro.close()
+    node._mode_pub.sent.clear()
     node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_NONE), SetDrives.Response())
-    node._on_status(_status(drives=Drives.DRIVES_ALL))         # the arm says armed
-    _, res = _start(node, 0b000001)
-    assert not res.success and "armed" in res.message
     node._on_status(_status(state=ExecStatus.STATE_PLAYING))
     _, res = _start(node, 0b000001)
     assert not res.success and "moving" in res.message
@@ -163,13 +169,35 @@ def test_answered_refused(node):
     node._on_encoders(_encoders(mode_seq=seq, mode_result=EncoderState.MODE_REFUSED_ARMED))
     res = _finish(coro)
     assert not res.success
-    assert res.message == "control mode refused: the arm is armed or moving, disarm it first"
+    assert res.message == "control mode refused: the arm is moving"
     coro, _ = _start(node, 0b111111)
     seq = node._mode_pub.sent[-1].seq
     node._on_encoders(_encoders(mode_seq=seq, mode_result=EncoderState.MODE_REFUSED_FLASH))
     res = _finish(coro)
     assert not res.success and res.message.endswith("the board could not write its flash")
     assert node.logs[-1][0] == EventLog.LEVEL_WARN
+
+
+def test_zero_refused_only_when_armed(node):
+    from barc_interfaces.srv import ZeroJoint
+    node._zero_pub = Sink()
+    node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_ALL, armed=True),
+                         SetDrives.Response())
+    coro = node._srv_zero_joint(ZeroJoint.Request(joint=2), ZeroJoint.Response())
+    try:
+        coro.send(None)
+        raise AssertionError("it should have answered at once")
+    except StopIteration as done:
+        res = done.value
+    assert not res.success and res.message == "J2 zero refused: the arm is armed, disarm it first"
+    assert node._zero_pub.sent == []
+    # All six on by hand: sent, the board obeys.
+    node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_ALL, armed=False),
+                         SetDrives.Response())
+    coro = node._srv_zero_joint(ZeroJoint.Request(joint=2), ZeroJoint.Response())
+    coro.send(None)
+    assert node._zero_pub.sent[-1].joint == 2
+    coro.close()
 
 
 def test_timeout(node, monkeypatch):

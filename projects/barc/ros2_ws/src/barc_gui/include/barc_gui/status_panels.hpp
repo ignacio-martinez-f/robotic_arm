@@ -90,18 +90,18 @@ bool realArm(const PortState & port);
 QString driversBlocked(
   bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port);
 
-/// Why "Desenergizar todos" cannot be used now, as a text key; empty when it
-/// can: what the driver toggles need (driversBlocked) and some driver
-/// energised as the firmware reports it (ArmReadiness.drives). Every driver
-/// ON by hand has no button: to the firmware that mask is the arming.
-QString allDriversOffBlocked(
-  bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
-  const ReadinessReading & readiness);
+/// The drivers panel's one button for all six: its text key and what it
+/// asks for, from the drivers energised as the firmware reports them
+/// (ArmReadiness.drives). Any off (or nothing known): `drv_all_on`, every
+/// driver on; all six on: `drv_all_off`, every driver off. Either way by
+/// hand: the arm stays DISABLED (energised is not armed). It can be pressed
+/// when the boxes can (driversBlocked).
+const char * allDriversToggle(const ReadinessReading & readiness, bool * on);
 
 /// Why one encoder's "Set zero" cannot be used now, as a text key; empty when
 /// it can: the real arm, connected, disarmed (the firmware refuses a zero
-/// while armed), that encoder reading, and no other zero waiting for its
-/// answer.
+/// while armed; all six drivers on by hand is not armed), that encoder
+/// reading, and no other zero waiting for its answer.
 QString zeroBlocked(
   bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
   bool encoder_valid, bool pending);
@@ -114,8 +114,9 @@ const char * controlModeKey(bool closed_loop, bool closed_active);
 /// Why the Control mode box cannot be used now, as a text key; empty when it
 /// can: the real arm connected, a firmware of this BARC's contract (version
 /// 3 has the control mode; one of another version does not), its encoders
-/// reported, no other change waiting for its answer, not armed (every driver
-/// ordered on: what the firmware refuses) and nothing moving. arm_control
+/// reported, no other change waiting for its answer, not armed (BARC's
+/// state, SystemState.drives_enabled; all six on by hand is not armed) and
+/// nothing moving. arm_control
 /// asks the same before it sends it, and the firmware has the last word.
 QString controlModeBlocked(
   bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
@@ -267,15 +268,16 @@ public:
 signals:
   /// A box clicked: turn joint `joint`'s driver on or off. Nothing changed yet.
   void driverRequested(int joint, bool on);
-  /// "Desenergizar todos" pressed. Nothing changed yet: the window warns.
-  void allDriversOffRequested();
+  /// "Energizar todos" (true) or "Desenergizar todos" (false) pressed.
+  /// Nothing changed yet: the window warns.
+  void allDriversRequested(bool on);
 
 private:
   void draw();
 
   QLabel * note_ {nullptr};
   QCheckBox * boxes_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-  QPushButton * all_off_ {nullptr};
+  QPushButton * all_ {nullptr};
   QLabel * why_ {nullptr};
   barc_interfaces::msg::SystemState state_;
   bool has_state_ {false};

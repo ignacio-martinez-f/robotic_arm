@@ -124,7 +124,9 @@ BACK_FRESH = 1.5
 # milliseconds; a second without an answer is a node that is not there or not
 # turning, and saying so then beats waiting on it.
 ARM_ESTOP_TIMEOUT = 1.0
-# Every driver on: the arm armed (arm_interfaces/Drives.DRIVES_ALL).
+# Every driver on (arm_interfaces/Drives.DRIVES_ALL): the arming, or all six on
+# by hand with the arm DISABLED. Only for the log's words: armed is
+# mode_manager's state (SystemState.drives_enabled), not this mask.
 ALL_DRIVERS = 63
 
 
@@ -313,7 +315,8 @@ class SystemWatchdog(Node):
         # forwarded to arm_control's ~/set_drives (_command_arm_drives).
         self._arm_drives_cli = self.create_client(
             SetDrives, "arm_control/set_drives", callback_group=cb)
-        self._drives_commanded = 0
+        # (mask, armed) last forwarded: SystemState.drives and drives_enabled.
+        self._drives_commanded = (0, False)
 
         # Whoever is going to restart the layer says so BEFORE killing anything.
         self.create_service(Trigger, "~/expect_restart",
@@ -507,12 +510,14 @@ class SystemWatchdog(Node):
             self._command_arm_estop(False)
         # The drives, the same way: commanded by watching the drivers ordered
         # on (SystemState.drives: all when armed, none when disarmed, another
-        # mask after one changed by hand). Off by a stop needs no order of its
-        # own (the stop cuts them), but it is sent all the same, so the
-        # firmware keeps them off after the release.
-        if msg.drives != self._drives_commanded:
-            self._drives_commanded = msg.drives
-            self._command_arm_drives(msg.drives)
+        # mask after one changed by hand, all six too) and whether that is the
+        # arming (drives_enabled: energised is not armed). Off by a stop needs
+        # no order of its own (the stop cuts them), but it is sent all the
+        # same, so the firmware keeps them off after the release.
+        drives = (msg.drives, bool(msg.drives_enabled))
+        if drives != self._drives_commanded:
+            self._drives_commanded = drives
+            self._command_arm_drives(*drives)
 
     def _follow_power_cut(self, msg):
         """Whether the power cut of a DEENERGISE alarm has just ended.
@@ -628,7 +633,7 @@ class SystemWatchdog(Node):
         timer.daemon = True
         timer.start()
 
-    def _command_arm_drives(self, mask: int):
+    def _command_arm_drives(self, mask: int, armed: bool = False):
         """Turn the arm's drivers on or off, as mode_manager's state says.
 
         The stop's seam (_command_arm_estop), for the power-on protocol and
@@ -639,8 +644,10 @@ class SystemWatchdog(Node):
         comes next -- motion_controller's goal fails, saying so, and the
         operator disables and enables again.
         """
-        if mask == ALL_DRIVERS:
+        if mask == ALL_DRIVERS and armed:
             what = "drives on"
+        elif mask == ALL_DRIVERS:
+            what = "every driver on by hand"
         elif mask == 0:
             what = "drives off"
         else:
@@ -666,7 +673,8 @@ class SystemWatchdog(Node):
             else:
                 self._log(EventLog.LEVEL_INFO, f"{what} sent to the arm over {name}")
 
-        self._arm_drives_cli.call_async(SetDrives.Request(mask=mask)).add_done_callback(answered)
+        self._arm_drives_cli.call_async(
+            SetDrives.Request(mask=mask, armed=armed)).add_done_callback(answered)
 
     def _arm_estop_unanswered(self, what, name, engage, again=False):
         if engage:

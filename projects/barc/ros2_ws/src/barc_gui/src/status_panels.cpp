@@ -182,17 +182,14 @@ QString driversBlocked(bool has_state, const StateMsg & s, const PortState & por
   return QString();
 }
 
-QString allDriversOffBlocked(
-  bool has_state, const StateMsg & s, const PortState & port, const ReadinessReading & readiness)
+const char * allDriversToggle(const ReadinessReading & readiness, bool * on)
 {
-  const QString why = driversBlocked(has_state, s, port);
-  if (!why.isEmpty()) {
-    return why;
+  if (readiness.received && (readiness.drives & 0b111111u) == 0b111111u) {
+    *on = false;
+    return "drv_all_off";
   }
-  if (!readiness.received || (readiness.drives & 0b111111u) == 0) {
-    return QStringLiteral("drv_block_none_on");
-  }
-  return QString();
+  *on = true;
+  return "drv_all_on";
 }
 
 QString zeroBlocked(
@@ -237,9 +234,9 @@ QString controlModeBlocked(
   if (pending) {
     return QStringLiteral("ctl_block_pending");
   }
-  // Armed as the firmware counts it: every driver ordered on. J2 and J3
-  // holding after a stop, or drivers by hand, are not.
-  if (s.drives == 0b111111) {
+  // Armed is BARC's state (energised is not armed): all six on by hand,
+  // disarmed, may change it.
+  if (s.drives_enabled) {
     return QStringLiteral("zero_block_armed");
   }
   if (s.motion_active) {
@@ -689,9 +686,13 @@ DriversPanel::DriversPanel()
     row->addWidget(box);
   }
   row->addStretch(1);
-  all_off_ = new QPushButton();
-  connect(all_off_, &QPushButton::clicked, this, [this]() {emit allDriversOffRequested();});
-  row->addWidget(all_off_);
+  all_ = new QPushButton();
+  connect(all_, &QPushButton::clicked, this, [this]() {
+      bool on = true;
+      allDriversToggle(readiness_, &on);
+      emit allDriversRequested(on);
+    });
+  row->addWidget(all_);
   col->addLayout(row);
 
   why_ = new QLabel();
@@ -740,10 +741,12 @@ void DriversPanel::draw()
     boxes_[j]->setEnabled(blocked.isEmpty());
     boxes_[j]->setToolTip(blocked.isEmpty() ? T("drv_box_help") : T(blocked));
   }
-  const QString all_blocked = allDriversOffBlocked(has_state_, state_, port_, readiness_);
-  all_off_->setEnabled(all_blocked.isEmpty());
-  all_off_->setToolTip(all_blocked.isEmpty() ? T("drv_all_help")
-    : T("drv_all_help") + QStringLiteral("\n\n") + T(all_blocked));
+  // One button for all six, its label following the firmware's drivers.
+  bool all_on = true;
+  all_->setText(T(allDriversToggle(readiness_, &all_on)));
+  all_->setEnabled(blocked.isEmpty());
+  all_->setToolTip(blocked.isEmpty() ? T("drv_all_help")
+    : T("drv_all_help") + QStringLiteral("\n\n") + T(blocked));
   // What matters most first: a driver changed by hand stops everything.
   if (has_state_ && state_.drivers_by_hand && realArm(port_)) {
     why_->setText(T("drv_by_hand"));
@@ -762,7 +765,6 @@ void DriversPanel::retranslate()
 {
   setTitle(T("group_drivers"));
   note_->setText(T("drv_note"));
-  all_off_->setText(T("drv_all_off"));
   draw();
 }
 

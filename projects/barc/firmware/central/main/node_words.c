@@ -21,7 +21,7 @@ static const char *tool_refused(unsigned arg)
     switch (arg) {
     case CAN_TREF_CONFIG_INCOMPLETE:  return "configuration incomplete, sent again";
     case CAN_TREF_OUTPUTS_INCOMPLETE: return "outputs incomplete, sent again";
-    case CAN_TREF_OUTPUTS_REFUSED:    return "outputs refused (stop, link down or no configuration)";
+    case CAN_TREF_OUTPUTS_REFUSED:    return "outputs refused (link down or no configuration)";
     default:                          return "unknown reason";
     }
 }

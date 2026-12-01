@@ -177,30 +177,42 @@ TEST(ControlMode, the_joints_label_and_the_doors_argument)
   EXPECT_EQ(barc_gui::controlModeArgument(0b100000), "closed:j6");
 }
 
-TEST(Drivers, every_driver_off_needs_what_one_needs_and_one_on)
+TEST(Drivers, one_button_for_all_six_rotates_with_the_firmwares_drivers)
 {
-  const State s = armedIdle();
+  barc_gui::ReadinessReading r;
+  bool on = false;
+  EXPECT_STREQ(barc_gui::allDriversToggle(r, &on), "drv_all_on");   // nothing known
+  EXPECT_TRUE(on);
+  r.received = true;
+  r.drives = 0;
+  EXPECT_STREQ(barc_gui::allDriversToggle(r, &on), "drv_all_on");
+  EXPECT_TRUE(on);
+  r.drives = 0b000110;                   // J2 and J3 holding: some off
+  EXPECT_STREQ(barc_gui::allDriversToggle(r, &on), "drv_all_on");
+  EXPECT_TRUE(on);
+  r.drives = 63;                         // armed, or all six by hand
+  EXPECT_STREQ(barc_gui::allDriversToggle(r, &on), "drv_all_off");
+  EXPECT_FALSE(on);
+}
+
+TEST(Zero, every_driver_on_by_hand_is_disarmed_and_allowed)
+{
+  State by_hand;
+  by_hand.mode = State::MODE_DISABLED;
+  by_hand.drivers_by_hand = true;
+  by_hand.drives = 63;
   const PortState usb = port(PortState::USB);
+  // Energised is not armed: BARC decides, the board obeys.
+  EXPECT_TRUE(barc_gui::zeroBlocked(true, by_hand, usb, true, false).isEmpty());
   barc_gui::ReadinessReading r;
   r.received = true;
-  r.drives = 63;
-  EXPECT_TRUE(barc_gui::allDriversOffBlocked(true, s, usb, r).isEmpty());
-  State disarmed = s;
-  disarmed.drives_enabled = false;
-  r.drives = 0b000110;                   // J2 and J3 holding after a stop
-  EXPECT_TRUE(barc_gui::allDriversOffBlocked(true, disarmed, usb, r).isEmpty());
-  r.drives = 0;
-  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, disarmed, usb, r), "drv_block_none_on");
-  barc_gui::ReadinessReading none;
-  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, disarmed, usb, none), "drv_block_none_on");
-  r.drives = 63;
-  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, s, port(PortState::SIM), r), "real_arm_only");
-  State stopped = s;
-  stopped.estop_latched = true;
-  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, stopped, usb, r), "drv_block_stop");
-  State moving = s;
-  moving.motion_active = true;
-  EXPECT_EQ(barc_gui::allDriversOffBlocked(true, moving, usb, r), "drv_block_moving");
+  r.firmware_known = true;
+  r.contract_ok = true;
+  EXPECT_TRUE(barc_gui::controlModeBlocked(true, by_hand, usb, r, true, false).isEmpty());
+  // Armed: refused, whatever the mask.
+  EXPECT_EQ(barc_gui::zeroBlocked(true, armedIdle(), usb, true, false), "zero_block_armed");
+  EXPECT_EQ(barc_gui::controlModeBlocked(true, armedIdle(), usb, r, true, false),
+    "zero_block_armed");
 }
 
 TEST(ControlMode, one_button_turns_everything_over)
@@ -231,7 +243,7 @@ TEST(Keys, every_key_these_decisions_return_is_in_the_table)
       "drv_block_moving", "zero_block_armed", "zero_block_invalid", "zero_block_pending",
       "drives_rearm", "drives_stopped", "drives_armed", "drives_disarmed", "drives_tip",
       "drives_hand_tip", "ctl_open", "ctl_closed", "ctl_closed_open", "ctl_block_contract",
-      "ctl_block_no_data", "ctl_block_pending", "drv_block_none_on", "ctl_all_open_button",
+      "ctl_block_no_data", "ctl_block_pending", "drv_all_on", "drv_all_off", "ctl_all_open_button",
       "ctl_all_closed_button"})
   {
     EXPECT_EQ(barc_gui::table().count(key), 1u) << key;

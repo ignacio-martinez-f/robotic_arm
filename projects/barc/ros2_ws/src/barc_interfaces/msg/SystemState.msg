@@ -300,8 +300,11 @@ bool estop_sw             # asked for from the GUI or the pendant. Those two are
 # outside the limits), and a joint out of its travel is not an alarm yet. From
 # that HOME on they hold. A stop, a lost or closed port and DISABLE all leave
 # both false.
-bool drives_enabled       # the arm is armed: its drives are on (MODE_DISABLED
-                          # when false)
+bool drives_enabled       # the arm is armed: the arming (or the rearm) done,
+                          # every driver on (MODE_DISABLED when false).
+                          # Energised is not armed (the owner, 2026-12-01):
+                          # drivers by hand, all six on included, leave it
+                          # false, and `drives` may then be 63
 uint8 drives              # the drivers ordered on, one bit per joint (bit j =
                           # joint_(j+1)): 63 when armed, 0 when disarmed (a
                           # stop included), the mask set by hand when

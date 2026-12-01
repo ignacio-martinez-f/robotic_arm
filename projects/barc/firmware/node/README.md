@@ -108,9 +108,11 @@ bus. Whether 50 Hz can go higher is what `i2c_read_us` will tell
   outputs' seq applied, part 5 the configuration's seq applied.
 - **Refused tool commits**: a configuration or outputs commit naming a
   port whose frames did not all arrive applies nothing, and the node sends
-  `EVENT TOOL_REFUSED` (14) with the first missing port; outputs while a
-  stop holds, the link is down or no configuration is applied are refused
-  the same way (arg 3). The central sends them again (Stage 5).
+  `EVENT TOOL_REFUSED` (14) with the first missing port; outputs with the
+  link down or no configuration applied are refused the same way (arg 3).
+  During a stop they are obeyed: the stop stops the tool (`on_estop`: a
+  screwdriver turns off) but does not lock it, so BARC may open the gripper
+  (the owner, 2026-12-01); without BARC or the bus only E1+E6 is left. The central sends them again (Stage 5).
 - **Diag**: `i2c_read_us` = the **longest** pass's six reads since the last
   DIAG (the worst case decides the rate; the console line also shows the
   last one), I²C errors (saturating), the MCP2515's TEC and REC, uptime.

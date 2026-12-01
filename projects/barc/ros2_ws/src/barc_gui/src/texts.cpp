@@ -963,8 +963,10 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("Makes this joint's current position its encoder's zero, and saves "
                       "it on the board. Asks first.")}},
     {"zero_block_armed",
-      {QStringLiteral("Con el brazo armado el firmware lo rechaza: desármalo primero."),
-       QStringLiteral("With the arm armed the firmware refuses it: disarm it first.")}},
+      {QStringLiteral("Con el brazo armado BARC no lo permite: desármalo primero (los "
+                      "drivers a mano, aunque sean los seis, no son armado)."),
+       QStringLiteral("With the arm armed BARC does not allow it: disarm it first (drivers "
+                      "by hand, even all six, are not armed).")}},
     {"zero_block_invalid",
       {QStringLiteral("Ese encoder no está leyendo."),
        QStringLiteral("That encoder is not reading.")}},
@@ -990,9 +992,11 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("Drivers (advanced)")}},
     {"drv_note",
       {QStringLiteral("Cada casilla dice si el driver de esa junta está energizado, según "
-                      "el firmware. Desarmado, todos están apagados."),
+                      "el firmware. Energizado no es armado: a mano, aunque sean los seis, "
+                      "el brazo queda desarmado y no acepta movimientos."),
        QStringLiteral("Each box says whether that joint's driver is energised, as the "
-                      "firmware reports it. Disarmed, all of them are off.")}},
+                      "firmware reports it. Energised is not armed: by hand, even all six, "
+                      "the arm stays disarmed and accepts no motion.")}},
     {"drv_box_help",
       {QStringLiteral("Encender o apagar este driver a mano. Pregunta antes: después el "
                       "brazo no acepta movimientos hasta Rearmar."),
@@ -1130,14 +1134,27 @@ const std::map<std::string, Entry> & table()
     {"drv_all_off",
       {QStringLiteral("Desenergizar todos"),
        QStringLiteral("De-energise all")}},
+    {"drv_all_on",
+      {QStringLiteral("Energizar todos"),
+       QStringLiteral("Energise all")}},
     {"drv_all_help",
-      {QStringLiteral("Apaga todos los drivers a mano, también J2 y J3. Pregunta antes: "
-                      "después el brazo no acepta movimientos hasta Rearmar."),
-       QStringLiteral("Turns every driver off by hand, J2 and J3 too. Asks first: "
-                      "afterwards the arm accepts no motion until Rearm.")}},
-    {"drv_block_none_on",
-      {QStringLiteral("Ningún driver está energizado."),
-       QStringLiteral("No driver is energised.")}},
+      {QStringLiteral("Enciende los seis drivers a mano, o los apaga cuando los seis están "
+                      "encendidos (también J2 y J3). Pregunta antes. Energizado no es "
+                      "armado: el brazo queda DESARMADO y no acepta movimientos hasta "
+                      "Rearmar."),
+       QStringLiteral("Turns the six drivers on by hand, or off when all six are on (J2 "
+                      "and J3 too). Asks first. Energised is not armed: the arm stays "
+                      "DISARMED and accepts no motion until Rearm.")}},
+    {"drv_all_confirm_on",
+      {QStringLiteral("Se encenderán todos los drivers a mano.\n\nEsto NO arma el brazo: "
+                      "queda DESARMADO, sostiene la pose y no acepta ningún movimiento hasta "
+                      "que se vuelva a armar (Rearmar, que va primero a HOME). Los ceros y "
+                      "el modo de control se pueden cambiar.\n\n¿Encender todos los "
+                      "drivers?"),
+       QStringLiteral("Every driver will be turned on by hand.\n\nThis does NOT arm the "
+                      "arm: it stays DISARMED, holds its pose and accepts no motion until "
+                      "it is armed again (Rearm, which goes HOME first). Zeros and the "
+                      "control mode may be changed.\n\nTurn every driver on?")}},
     {"drv_all_confirm_title",
       {QStringLiteral("Todos los drivers a mano"),
        QStringLiteral("Every driver by hand")}},
@@ -1152,11 +1169,11 @@ const std::map<std::string, Entry> & table()
                       "arm will accept no motion until it is armed again with every driver "
                       "on (Rearm, which goes HOME first).\n\nTurn every driver off?")}},
     {"ctl_all_closed_button",
-      {QStringLiteral("Todas en lazo cerrado"),
-       QStringLiteral("All in closed loop")}},
+      {QStringLiteral("Pasar todo a lazo cerrado"),
+       QStringLiteral("Switch all to closed loop")}},
     {"ctl_all_open_button",
-      {QStringLiteral("Todas en lazo abierto"),
-       QStringLiteral("All in open loop")}},
+      {QStringLiteral("Pasar todo a lazo abierto"),
+       QStringLiteral("Switch all to open loop")}},
     {"ctl_all_help",
       {QStringLiteral("Pone todas las juntas en ese modo, con la misma pregunta que "
                       "Aplicar. El texto sigue a la placa: con todas en lazo cerrado, "

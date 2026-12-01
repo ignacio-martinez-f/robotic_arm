@@ -1332,21 +1332,20 @@ class InputRouter(Node):
         t.start()
 
     def _act_set_driver(self, source, argument=""):
-        """SET_DRIVER jN:on|off | all:off: one driver, or every one off, by hand.
+        """SET_DRIVER jN:on|off | all:on|off: one driver, or all, by hand.
 
         From the Status tab -> Advanced. Whoever asks has warned first (the
         GUI does). mode_manager decides: only on the real arm, armed or
         disarmed, with no stop and the arm still; then every motion is
-        refused until the rearm (ENABLE). `all:off` is joint 0 there; every
-        driver ON by hand is not an order of this door: to the firmware it is
-        the arming, which is `enable`.
+        refused until the rearm (ENABLE). `all` is joint 0 there. All six
+        on by hand is not the arming: the arm stays DISABLED.
         """
         joint, _, state = argument.strip().lower().partition(":")
-        if joint == "all" and state == "off":
-            return self._call("set_driver", SetDriver.Request(joint=0, on=False))
+        if joint == "all" and state in ("on", "off"):
+            return self._call("set_driver", SetDriver.Request(joint=0, on=state == "on"))
         joint = _joint_number(joint)
         if joint is None or state not in ("on", "off"):
-            return False, "set_driver takes jN:on, jN:off or all:off, N from 1 to 6"
+            return False, "set_driver takes jN:on|off or all:on|off, N from 1 to 6"
         return self._call("set_driver", SetDriver.Request(joint=joint, on=state == "on"))
 
     def _act_zero_joint(self, source, argument=""):
@@ -1999,23 +1998,27 @@ class InputRouter(Node):
     def _tool_refused(self, changing=False):
         """Why the tool cannot be worked by hand now, or None if it can.
 
-        Never with the stop latched, and never while a routine runs: the routine
-        works the tool itself, between its movements, and a hand on it then
-        is a second hand. `changing` -- fitting, removing or swapping a tool --
-        only in IDLE: someone works at the flange, so the arm must be powered,
-        holding and still. Not with the stop latched either: some motors lose
-        power then and the arm can drop under its own weight. And nothing
-        during TOOL_CHANGE: like a movement, it takes no order but the stop
-        until it ends.
+        Never while a routine runs: the routine works the tool itself, between
+        its movements, and a hand on it then is a second hand. With the stop
+        latched it CAN be worked by hand (the owner, 2026-12-01): the stop
+        stops the tool -- each output did its on_estop when it latched -- but
+        does not lock it, so the operator may open the gripper from BARC.
+        Without BARC or the CAN bus only the node's safe mode (E1+E6) is left.
+        `changing` -- fitting, removing or swapping a tool -- with the arm
+        IDLE or DISABLED (the owner, 2026-12-01: in manual work it is done
+        disarmed), whatever drivers are on by hand: none, some (J2 and J3
+        holding after a stop released) or all six. Never while it moves, and
+        never with the stop still latched: release it first. And nothing during
+        TOOL_CHANGE: like a movement, it takes no order but the stop until it
+        ends.
         """
         st = self._state
         if st is None:
             return None
         if st.estop_latched:
             if changing:
-                return ("the stop is latched and some motors are unpowered, the arm "
-                        "can drop: rearm, and change the tool in IDLE")
-            return "the stop is latched: rearm first"
+                return "the stop is latched: release it first, then change the tool"
+            return None
         if st.mode == SystemState.MODE_TOOL_CHANGE:
             return REFUSED_IN_MODE[SystemState.MODE_TOOL_CHANGE]
         if st.mode == SystemState.MODE_AUTO:

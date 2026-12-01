@@ -298,7 +298,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/estop` | `Trigger` | `mode_manager` | `input_router` | Request a stop. Not a toggle — a retried call must not release the stop. |
 | `/mode_manager/rearm` | `Trigger` | `mode_manager` | `input_router` | Release a requested stop. Refused while the physical button is down, and with no link to the arm. Released, the arm stays DISABLED (the owner, 2026-11-30), with J2 and J3 still holding it on the real arm: nothing is energised here. If it was armed at the stop `rearm_due` is set, and its next arming (`enable`, shown as *Rearmar*) is the rearm. |
 | `/mode_manager/enable` | `Trigger` | `mode_manager` | `input_router` | Drives on: DISABLED -> IDLE, the first HOME still to do. The first arming and the rearm alike (after a stop, or after drivers set by hand): the same check, every driver on, HOME first; it clears `rearm_due` and `drivers_by_hand`. Refused with no arm, the stop latched ("rearm first": release it), a blocking alarm, a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"). See "Enabling the arm". |
-| `/mode_manager/set_driver` | `SetDriver` | `mode_manager` | `input_router` (the door's `set_driver jN:on\|off`; the Status tab → Advanced sends it, after a warning) | One driver on or off by hand. Only on the real arm over USB or WiFi, armed or disarmed (the owner, 2026-11-30), with no stop latched and the arm still. It leaves the arm DISABLED with that mask (`drivers_by_hand`; starting from every driver when armed, the mask set by hand, or what the firmware reports, J2 and J3 after a stop) and every motion refused until the next `enable`. |
+| `/mode_manager/set_driver` | `SetDriver` | `mode_manager` | `input_router` (the door's `set_driver jN:on\|off`, or `all:on\|off` for all six, joint 0 -- all on by hand is not armed, 2026-12-01; the Status tab → Advanced sends it, after a warning) | One driver on or off by hand. Only on the real arm over USB or WiFi, armed or disarmed (the owner, 2026-11-30), with no stop latched and the arm still. It leaves the arm DISABLED with that mask (`drivers_by_hand`; starting from every driver when armed, the mask set by hand, or what the firmware reports, J2 and J3 after a stop) and every motion refused until the next `enable`. |
 | `/mode_manager/disable` | `Trigger` | `mode_manager` | `input_router` | Drives off: -> DISABLED. Refused while the arm moves; the door goes to the rest posture first. |
 | `/mode_manager/homed` | `Trigger` | `mode_manager` | `input_router` | The first HOME since enabling ended: the soft limits hold. |
 | `/arm_control/set_drives` | `SetDrives` | `arm_control` | `system_watchdog` | The drivers to the firmware (`arm_interfaces/Drives`), a mask, from `SystemState.drives`: 63 armed, 0 disarmed, another after one changed by hand. Answers at once; what the arm did comes back in `/arm_readiness`. USB and WiFi only. |
@@ -595,7 +595,11 @@ without asking BARC and reports the change, and BARC latches the stop for
 the rest of the system. Every joint brakes at its maximum deceleration, then
 every driver is cut but J2 and J3; the stop is latched and every motion
 blocked; the tool's outputs do what its sheet's `on_estop` says (the AR4
-gripper holds: it does not open on a stop). The arm may move meanwhile, so
+gripper holds: it does not open on a stop) and an action running ends. The
+stop stops the tool but does not lock it (the owner, 2026-12-01): while BARC
+is connected the operator may still work it by hand (`tool`, `tool_set`, the
+Tool tab), e.g. open the gripper; without BARC or the CAN bus only E1+E6 (the
+node's safe mode) opens it. Changing the tool stays refused. The arm may move meanwhile, so
 where it starts from is anybody's guess. **Releasing the stop** (*Liberar
 paro*, or the door's `estop` again; for the button, releasing it and then
 that same release) **leaves the arm DISARMED** (`MODE_DISABLED`), with J2

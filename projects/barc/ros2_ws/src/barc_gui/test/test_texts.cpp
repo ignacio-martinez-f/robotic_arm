@@ -67,7 +67,9 @@ TEST(Texts, key_count_is_exact)
   // 2026-12-01, one button for everything (8): "Desenergizar todos" with its
   // help, its reason to be dim and its question with title; the Control mode
   // box's toggle, its two labels and its help.
-  EXPECT_EQ(barc_gui::table().size(), 638u);
+  // The same day, energised is not armed (+1): "Energizar todos" and its
+  // question (its "none on" reason gone: the button rotates).
+  EXPECT_EQ(barc_gui::table().size(), 639u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

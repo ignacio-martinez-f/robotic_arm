@@ -92,7 +92,11 @@ node clamps every output to its limits, and applies on its own:
 | CAN_LOSS | the link is down | its `on_can_loss` (the AR4 gripper: hold) |
 | SAFE_MODE | E1+E6 held 1 s | its `safe_mode` (the AR4 gripper: open, 27.7 mm) |
 
-Outputs ordered while a stop holds or the link is down are refused; back to
+The arm's stop **stops the tool but does not lock it** (the owner,
+2026-12-01): each output does its `on_estop` once -- a screwdriver or any
+moving tool must stop, it is dangerous that it keeps working -- and then
+**the central's outputs are still obeyed**: BARC may open the gripper. With the link down they are
+refused: nobody but E1+E6 (the safe mode) commands the tool then. Back to
 NORMAL nothing moves until the central orders.
 
 ### Events
@@ -100,10 +104,10 @@ NORMAL nothing moves until the central orders.
 | Code | Name | Joint | Arg | BARC's log (through the central) |
 |---|---|---|---|---|
 | 1 | `ZERO_DONE` | joint | 1 button, 2 command | "J*n* zero set" |
-| 2 | `ZERO_REFUSED` | joint | 1 armed, 2 encoder not reading, 3 no such joint, 4 link down | "J*n* zero refused: …" |
+| 2 | `ZERO_REFUSED` | joint | 1 armed (the node's buttons only; a zero ordered by the central is obeyed: master-slave), 2 encoder not reading, 3 no such joint, 4 link down | "J*n* zero refused: …" |
 | 3 | `INVALID_COMBO` | — | the buttons held (b0 E1 … b5 E6) | "the buttons E2+E4 are not a valid combination" |
 | 4 | `SAFE_MODE` | — | 1 done, 0 the tool has none, 2 refused (armed) | "the tool's safe mode ran" |
-| 14 | `TOOL_REFUSED` | the first port missing (1-based) | 1 a configuration with a frame lost (nothing applied: the central sends it again), 2 outputs with a value frame lost, 3 outputs while a stop holds, the link is down or no configuration is applied | "the node refused the tool's …" |
+| 14 | `TOOL_REFUSED` | the first port missing (1-based) | 1 a configuration with a frame lost (nothing applied: the central sends it again), 2 outputs with a value frame lost, 3 outputs with the link down or no configuration applied | "the node refused the tool's …" |
 | 5 / 6 | `MAGNET_BAD` / `MAGNET_OK` | joint | | |
 | 7 / 8 | `ENCODER_LOST` / `ENCODER_BACK` | joint | | |
 | 9 / 10 | `MPU_LOST` / `MPU_BACK` | | | |

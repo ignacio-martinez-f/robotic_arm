@@ -416,6 +416,7 @@ static double measured(int j)
 /* ── The control task ────────────────────────────────────────────────────── */
 
 static TaskHandle_t s_task;
+bool arm_hw_moving(void);
 static QueueHandle_t s_store_queue;
 
 typedef struct {
@@ -815,9 +816,9 @@ static void control_tick(void)
         A.zero_changes++;
     }
     UNLOCK();
-    /* Only disarmed and still: the step ISR is not in IRAM and waits out a
-     * flash write (hw_stepper.c), so nothing may be about to move. */
-    bool still = ordered != CONTRACT_DRIVES_ALL;
+    /* Only still: the step ISR is not in IRAM and waits out a flash write
+     * (hw_stepper.c), so nothing may be about to move. */
+    bool still = A.mode == MODE_HOLD;
     for (int j = 0; j < JOINTS; j++) {
         still = still && A.velocity[j] == 0.0;
     }
@@ -943,15 +944,17 @@ void arm_hw_zero(uint8_t joint, uint32_t seq)
     uint8_t result = CONTRACT_ZERO_NONE;
     LOCK();
     const bool repeated = A.zero_seq != 0 && seq <= A.zero_seq;
-    const uint8_t ordered = drives_ordered();
     UNLOCK();
     if (repeated) {
         return;
     }
     if (joint < 1 || joint > JOINTS) {
         result = CONTRACT_ZERO_REFUSED_JOINT;
-    } else if (ordered == CONTRACT_DRIVES_ALL) {
-        result = CONTRACT_ZERO_REFUSED_ARMED;
+    } else if (arm_hw_moving()) {
+        /* BARC decides whether a zero is wanted (master-slave, the owner,
+         * 2026-12-01); the board only refuses what it physically cannot do:
+         * a zero while the joint moves means nothing. */
+        result = CONTRACT_ZERO_REFUSED_ARMED;   /* "moving" (EncoderState) */
     } else if (!central_link_up()) {
         result = CONTRACT_ZERO_REFUSED_CAN;
     } else if (!(encoders_valid(now_ms()) & (1u << (joint - 1)))) {
@@ -1106,14 +1109,20 @@ void arm_hw_show(char *out, size_t size)
              arm_hw_drives(), (unsigned long)arm_hw_checks_failed(), cs.tec, cs.rec);
 }
 
-bool arm_hw_may_write_flash(char *why, size_t size)
+bool arm_hw_moving(void)
 {
     player_status_t st;
     player_status(&st);
-    if (arm_hw_drives_ordered() == CONTRACT_DRIVES_ALL) {
-        snprintf(why, size, "the arm is armed: disarm it first");
-        return false;
-    }
+    return A.mode != MODE_HOLD || st.state == CONTRACT_STATE_PLAYING ||
+           st.state == CONTRACT_STATE_STOPPING;
+}
+
+bool arm_hw_may_write_flash(char *why, size_t size)
+{
+    /* No "armed" rule here: BARC decides (master-slave). A flash write holds
+     * the step ISR back (hw_stepper.c), so only a still arm is written. */
+    player_status_t st;
+    player_status(&st);
     bool still = A.mode == MODE_HOLD && st.state != CONTRACT_STATE_PLAYING &&
                  st.state != CONTRACT_STATE_STOPPING;
     for (int j = 0; still && j < JOINTS; j++) {
@@ -1165,7 +1174,7 @@ bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size)
     q.wait = q.kind == CAL_BACKLASH && ON_MOTOR[j];
     if (arm_hw_drives_ordered() != CONTRACT_DRIVES_ALL || A.mode != MODE_HOLD ||
         player_stop() != CONTRACT_STOP_NONE) {
-        snprintf(why, size, "arm it first, at rest and with no stop");
+        snprintf(why, size, "every driver must be on, the arm at rest and no stop");
         return false;
     }
     if (!((encoders_valid(now_ms()) >> j) & 1u)) {

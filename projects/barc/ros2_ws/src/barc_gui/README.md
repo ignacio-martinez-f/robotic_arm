@@ -298,7 +298,8 @@ Both only on USB and WiFi; in the simulator they are not there.
 | *Fijar cero* | asks *¿Seguro? La posición actual de J<n> pasará a ser su cero...* (No is the default, and closing it is a No) and only on Yes asks the door for `zero_joint jN` (input_router calls `arm_control/zero_joint`) |
 
 *Fijar cero* is dim, with the reason on hover, when: not the real arm
-connected; the arm armed (the firmware refuses a zero then: disarm first); that
+connected; the arm armed (BARC's rule: disarm first; all six drivers on by hand is
+not armed); that
 encoder not reading; or another zero still waiting for its answer (one at a
 time; given up after 6 s if none comes). The decision is `zeroBlocked()`.
 
@@ -310,15 +311,15 @@ J2 and J3 keep holding the disarmed arm, and their boxes say so.
 | Box | Enabled when | Clicked |
 |---|---|---|
 | J1..J6 | the real arm connected, no stop latched, nothing moving, armed or disarmed (`driversBlocked()`: what set_driver asks too) | the box stays as it was; a warning says the arm stays still and, disarmed, accepts no motion until it is armed again with every driver on (*Rearmar*); only on Yes, the door's `set_driver jN:on` or `jN:off` (input_router calls `mode_manager/set_driver`) |
-| *Desenergizar todos* | the same as the boxes (`driversBlocked()`), and some driver energised as the firmware reports it (`allDriversOffBlocked()`; none: *Ningún driver está energizado.*) | a warning that every driver goes off, J2 and J3 too, so the arm may drop under its own weight, and that no motion is accepted until *Rearmar*; only on Yes, the door's `set_driver all:off` (`mode_manager/set_driver` with joint 0): the arm DISABLED by hand with the mask 0 |
+| *Energizar todos* / *Desenergizar todos* | the same as the boxes (`driversBlocked()`) | one button that rotates (2026-12-01; `allDriversToggle()`): *Desenergizar todos* when the firmware reports all six on, *Energizar todos* otherwise (some off, none on, or nothing known). On: a warning that this does NOT arm the arm -- it stays DISARMED, holds its pose and accepts no motion until *Rearmar*, and zeros and the control mode may be changed; off: that every driver goes off, J2 and J3 too, so the arm may drop under its own weight. Only on Yes, the door's `set_driver all:on` or `all:off` (`mode_manager/set_driver` with joint 0): DISABLED by hand with the mask 63 or 0 |
 
-The owner asked (2026-12-01) for one button that rotates between turning
-every driver on and off. Only the *off* half exists: every driver ON by hand
-is the mask the firmware takes as the arming (`Drives.DRIVES_ALL`: it syncs
-its counts, follows the host's trajectories and supervises the following
-error) while BARC would be DISABLED by hand, so mode_manager refuses it and
-the button never reads *Energizar todos*; arming is the drives strip's
-(pressed while disarmed, or *Rearmar*). The decision is pending.
+**Energised is not armed** (the owner, 2026-12-01). Armed is mode_manager's
+state (`SystemState.drives_enabled`: the arming or the rearm done); drivers
+by hand, all six on included, leave the arm DISABLED: it holds the pose and
+accepts no motion. Only BARC makes the distinction, and BARC decides (the
+board obeys and reports, master-slave): with all six on by hand
+(`SystemState.drives` 63, disarmed) *Fijar cero* and the *Modo de control*
+box can be used; armed, they are dim.
 
 While `drivers_by_hand` holds, the panel says so in amber and the drives strip
 reads *Rearmar*.
@@ -333,7 +334,7 @@ board and only accepted with the arm disarmed and still.
 |---|---|
 | J1..J6 | the mode configured on the board (`EncoderState.closed_loop`) until one is clicked; a click is only the operator's choice, nothing is sent |
 | *Aplicar* | enabled when the choice differs from the board; asks *Se guardará en la placa: lazo cerrado: ..., lazo abierto: ... Solo se acepta con el brazo desarmado y quieto...* (No is the default, closing it is a No) and only on Yes asks the door for `control_mode closed:j1,j2,...` (`closed:all`, `closed:none`; `controlModeArgument()`), which calls `arm_control/set_control_mode` with the whole mask |
-| *Todas en lazo abierto* / *Todas en lazo cerrado* | one button that turns everything over (2026-12-01), its label following the board: *Todas en lazo abierto* when every joint is configured closed loop, *Todas en lazo cerrado* otherwise (`controlModeToggle()`). Pressed, the same question as *Aplicar* with the resulting lists, and the door's `control_mode closed:none` or `closed:all`. Dim exactly when the boxes are |
+| *Pasar todo a lazo abierto* / *Pasar todo a lazo cerrado* | one button that turns everything over (2026-12-01), its label following the board: *Pasar todo a lazo abierto* when every joint is configured closed loop, *Pasar todo a lazo cerrado* otherwise (`controlModeToggle()`). Pressed, the same question as *Aplicar* with the resulting lists, and the door's `control_mode closed:none` or `closed:all`. Dim exactly when the boxes are |
 | *En la placa: ...* | the configured modes (*todas en lazo abierto*, *todas en lazo cerrado*, or *lazo cerrado J1, J2; lazo abierto J3...*), *sin datos todavía* without encoders; in amber, a second line with the joints configured closed and running open (*sin encoder o sin cero*) |
 
 Everything is dim, with the reason under the boxes and on hover, when
@@ -342,9 +343,8 @@ Everything is dim, with the reason under the boxes and on hover, when
 control mode); a firmware of another contract (`/arm_readiness`: a version 2
 firmware has no control mode); no `/arm_encoders` yet; a change still
 waiting for its answer (until the board reports the mask sent, the door
-refuses it, or 6 s pass); the arm armed, every driver ordered on
-(`SystemState.drives` 63: what the firmware refuses; J2 and J3 holding
-after a stop, or drivers by hand, are not armed); or the arm moving. While
+refuses it, or 6 s pass); the arm armed (`SystemState.drives_enabled`; drivers by
+hand, all six included, are not armed); or the arm moving. While
 dim, the boxes show the board and a choice not applied is dropped. After a
 change the boxes follow the board again once it reports the new modes; if
 the firmware refuses it, arm_control's line in the event log says why and
@@ -570,7 +570,7 @@ there, the test fails and a decision is needed.
 
 `test_status_logic` pins what the Status tab lets be pressed, from what is
 published: the drives strip (`drivesLook`), the driver boxes
-(`driversBlocked`) and *Desenergizar todos* (`allDriversOffBlocked`),
+(`driversBlocked`) and the all-six button (`allDriversToggle`),
 *Fijar cero* (`zeroBlocked`), the Control mode box (`controlModeBlocked`)
 and its one button (`controlModeToggle`), each joint's mode label (`controlModeKey`), the
 door's argument for a mask (`controlModeArgument`) and the names of the
@@ -1348,9 +1348,14 @@ last the library, where a tool is changed.
   (`fitted_tool.yaml`), and does its sheet's `initial` action, if any, when
   the port connects (config/tools/README.md, `actions`).
 
-Working the tool by hand is refused while a routine runs or the stop is latched,
-and changing it while the arm moves: the controls are greyed then, and the door
-says no anyway.
+Working the tool by hand is refused while a routine runs, and changing it
+unless the arm is IDLE or DISABLED (whatever drivers are on by hand: none,
+some, all six; the owner, 2026-12-01) or with the stop still latched: the controls are greyed then, and
+the door says no anyway. With the stop latched the tool CAN be worked by hand
+(the owner, 2026-12-01): the stop stops it -- each output did its `on_estop`,
+an action running ended -- but does not lock it, so the gripper can be opened
+from here; without BARC or the CAN bus only E1+E6 (the node's safe mode) is
+left.
 
 ## What is missing
 

@@ -237,8 +237,6 @@ ENTRIES = [
        "todos los drivers desenergizados a mano, DESARMADO: arma para trabajar"),
     _e("every driver de-energised by hand; DISABLED until the arm is armed again",
        "todos los drivers desenergizados a mano; DESARMADO hasta armar de nuevo el brazo"),
-    _e("every driver on is the arming: arm the arm instead",
-       "todos los drivers encendidos es el armado: arma el brazo en su lugar"),
     _e("J{} energised by hand, DISABLED: arm to work",
        "J{} energizado a mano, DESARMADO: arma para trabajar"),
     _e("J{} de-energised by hand, DISABLED: arm to work",
@@ -354,6 +352,13 @@ ENTRIES = [
        "drivers apagados no enviado al brazo por {}: {}"),
     _e("drives on sent to the arm over {}", "drivers encendidos enviado al brazo por {}"),
     _e("drives off sent to the arm over {}", "drivers apagados enviado al brazo por {}"),
+    _e("every driver on by hand sent to the arm over {}",
+       "todos los drivers encendidos a mano enviado al brazo por {}"),
+    _e("every driver on by hand not sent to the arm over {}: {}",
+       "todos los drivers encendidos a mano no enviado al brazo por {}: {}"),
+    _e("[sim] would be sent to the arm: every driver on by hand (no firmware connected)",
+       "[sim] se enviaria al brazo: todos los drivers encendidos a mano (sin firmware "
+       "conectado)"),
 
     # alarms
     # alarmas
@@ -1679,12 +1684,8 @@ ENTRIES = [
        "el brazo se esta moviendo: cambia la herramienta cuando este quieto"),
     _e("the tool is changed only with the arm IDLE or DISABLED",
        "la herramienta se cambia solo con el brazo en IDLE o DESARMADO"),
-    _e("the stop is latched and some motors are unpowered, the arm can drop: rearm, "
-       "and change the tool in IDLE",
-       "el paro esta enclavado y algunos motores estan sin energia, el brazo puede caer: "
-       "rearma, y cambia la herramienta en IDLE"),
-    _e("the stop is latched: the tool is changed only with the arm IDLE",
-       "el paro esta enclavado: la herramienta se cambia solo con el brazo en IDLE"),
+    _e("the stop is latched: release it first, then change the tool",
+       "el paro esta enclavado: liberalo primero, luego cambia la herramienta"),
     _e("use channel=value, e.g. jaw=25", "usa canal=valor, p. ej. jaw=25"),
     _e("'{}' is not a value: use action:number, e.g. close_to:22",
        "'{}' no es un valor: usa accion:numero, p. ej. close_to:22"),
@@ -1866,6 +1867,21 @@ ENTRIES = [
        "el brazo aun no ha informado de sus encoders"),
     _e("the arm is moving: wait until it is still",
        "el brazo se esta moviendo: espera a que este quieto"),
+    _e("the arm is moving", "el brazo se esta moviendo"),
+    _e("every driver energised", "todos los drivers energizados"),
+    # the stop stops the tool, it does not lock it (2026-12-01)
+    # el paro detiene la herramienta, no la bloquea (2026-12-01)
+    _e("'{}' stopped on '{}': the stop latched, each output did its on_estop",
+       "'{}' detenida en '{}': el paro se enclavo, cada salida hizo su on_estop"),
+    _e("the tool's node: {}", "el nodo de la herramienta: {}"),
+    _e("the stop holds: each output did its on_estop; the tool can still be worked by "
+       "hand from BARC",
+       "el paro se mantiene: cada salida hizo su on_estop; la herramienta aun se puede "
+       "manejar a mano desde BARC"),
+    _e("every driver energised by hand, DISABLED: arm to work",
+       "todos los drivers energizados a mano, DESARMADO: arma para trabajar"),
+    _e("every driver energised by hand; DISABLED until the arm is armed again",
+       "todos los drivers energizados a mano; DESARMADO hasta armar de nuevo el brazo"),
     _e("the arm is armed or moving, disarm it first",
        "el brazo esta armado o en movimiento, desarmalo primero"),
     _e("the board could not write its flash", "la placa no pudo escribir su flash"),

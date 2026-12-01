@@ -238,13 +238,17 @@ mask is sent all the same so the firmware keeps them off after the release),
 another mask after one driver was changed by hand (`mode_manager`'s
 `~/set_driver`). Every change of the mask goes to `arm_control`'s
 `~/set_drives` (`barc_interfaces/SetDrives`), which sends
-`arm_interfaces/Drives`. Contract version 1 forwarded `drives_enabled`, a
+`arm_interfaces/Drives`, with `armed` = `drives_enabled`: whether the order
+is BARC's arming. Energised is not armed (the owner, 2026-12-01): all six on
+by hand go as 63 with `armed` false, and a change of `armed` alone is sent
+too. The firmware gets the mask only; `arm_control` keeps `armed` for BARC's
+own rule (no zero nor control-mode change while armed). Contract version 1 forwarded `drives_enabled`, a
 bool, through a `std_srvs/SetBool`; one bool cannot say "J2 and J3 only" nor
 "every driver but one".
 
 | What happened | The line in `/ui/event_log` |
 |---|---|
-| `arm_control` took the order | INFO "drives on sent to the arm over USB", "drives off ...", or "drivers J1, J2, J3, J5, J6 on, the rest off ..." |
+| `arm_control` took the order | INFO "drives on sent to the arm over USB" (the arming), "every driver on by hand ...", "drives off ...", or "drivers J1, J2, J3, J5, J6 on, the rest off ..." |
 | `arm_control` refused it or did not answer | WARN "drives on not sent to the arm over USB: <why>" |
 | `arm_control` is not there | WARN "drives on not sent to the arm over USB: arm_control is not answering" |
 | with the simulator or no port | INFO "[sim] would be sent to the arm: drives on (no firmware connected)" |

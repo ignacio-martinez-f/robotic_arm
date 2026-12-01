@@ -6,10 +6,12 @@
 #
 #   ARMING, the power-on protocol: DRIVES_ALL to arm (and to rearm after a
 #   stop), DRIVES_NONE to disarm. The host sends HOME after arming.
-#   ONE DRIVER BY HAND, from BARC's Status tab -> Advanced: the mask of an
-#   armed arm with one bit changed, after a warning, with the arm still.
-#   The arm is then not armed for work: the host refuses every motion until
-#   the next rearm (DRIVES_ALL).
+#   DRIVERS BY HAND, from BARC's Status tab -> Advanced: one driver or all
+#   six on or off, after a warning, with the arm still. ENERGISED IS NOT
+#   ARMED (the owner, 2026-12-01): armed is BARC's state (HOME done, motion
+#   accepted); the drivers by hand, all six included, leave BARC DISABLED
+#   and it refuses every motion until the next arming. The board does not
+#   tell them apart: it obeys the mask (master-slave).
 #
 # The firmware boots with every driver OFF (the 74HC595 loaded "all
 # disabled" before anything else). It obeys a mask only:
@@ -37,8 +39,9 @@
 # does not stay powered by an order it no longer has, nor unpowered by one
 # it lost.
 
-uint8 DRIVES_NONE=0       # every driver off: disarmed
-uint8 DRIVES_ALL=63       # J1..J6 on: armed (bits 0..5)
+uint8 DRIVES_NONE=0       # every driver off
+uint8 DRIVES_ALL=63       # J1..J6 on (bits 0..5): the arming's mask, and also
+                          # every driver on by hand (not armed: BARC's state)
 
 uint8 mask                # bit j (0..5) = driver of joint_(j+1) on
 

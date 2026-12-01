@@ -250,17 +250,22 @@ ready". With the simulator nobody publishes it and nothing waits for it. The
 firmware refuses the order on its own for the same reasons; the check here
 is so that the refusal comes with words.
 
-**Every driver off by hand** (`~/set_driver` with `joint` 0 and `on`
-false, the door's `set_driver all:off`, the Advanced panel's *Desenergizar
-todos*, 2026-12-01) follows exactly the rules of one driver below and leaves
-the arm DISABLED by hand with the mask 0 ("every driver de-energised by hand,
-DISABLED: arm to work"); J2 and J3 go off too, so the arm may drop under its
-own weight (the GUI says so before asking). Every driver ON by hand is
-refused, "every driver on is the arming: arm the arm instead": the firmware
-takes the mask of all six (`Drives.DRIVES_ALL`) as the arming -- it syncs its
-counts, follows the host's trajectories, supervises the following error and
-refuses zeros, control modes and flash writes -- while this node would be
-DISABLED by hand; arming is `~/enable`'s, with its check and its HOME.
+**Every driver on or off by hand** (`~/set_driver` with `joint` 0, the
+door's `set_driver all:on|off`, the Advanced panel's *Energizar todos* /
+*Desenergizar todos*, 2026-12-01) follows exactly the rules of one driver
+below and leaves the arm DISABLED by hand with the mask 63 or 0 ("every
+driver energised by hand, DISABLED: arm to work", "... de-energised ...").
+Off, J2 and J3 go too, so the arm may drop under its own weight (the GUI says
+so before asking).
+
+**Energised is not armed** (the owner, 2026-12-01). Armed is this node's
+state: `~/enable` (the arming, or the rearm) done -- the check, every driver
+on, HOME first -- and nothing since that disarmed it. Drivers by hand, all
+six on included (at once or one by one), leave the arm DISABLED: it holds
+its pose and accepts no motion nor action; `drives_enabled` stays false and
+`drives` is 63. Only BARC makes the distinction (the board obeys and
+reports, master-slave): zeros and control-mode changes are allowed then,
+refused while armed (`arm_control`, told by `SetDrives.armed`).
 
 **One driver by hand** (`~/set_driver`, the door's `set_driver jN:on|off`,
 from the GUI's Status tab -> Advanced, after a warning) turns one driver on or
@@ -350,7 +355,7 @@ authorised again 2.5 s after it comes back.
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
 | `~/rearm` | `std_srvs/Trigger` | Release the stop: clear the estop latch. The arm stays DISABLED (the owner, 2026-11-30): nothing is energised here, J2 and J3 keep holding the real arm. Sets `rearm_due` if it was armed when the stop came; arming it again is `~/enable`. |
 | `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"); already on is a success. The rearm too (after a stop, or after a driver changed by hand): every driver on, `homed` false, `rearm_due` and `drivers_by_hand` cleared. |
-| `~/set_driver` | `barc_interfaces/SetDriver` | One driver on or off by hand (`joint` 1..6, `on`), or every driver off (`joint` 0, `on` false). Only on the real arm, armed or disarmed, no stop, still; then DISABLED with that mask (`drivers_by_hand`) and no motion until the next `~/enable`. Every driver ON by hand (`joint` 0, `on` true) is refused: to the firmware that mask is the arming. |
+| `~/set_driver` | `barc_interfaces/SetDriver` | One driver on or off by hand (`joint` 1..6, `on`), or every driver on or off (`joint` 0). Only on the real arm, armed or disarmed, no stop, still; then DISABLED with that mask (`drivers_by_hand`; all six on included: energised is not armed) and no motion until the next `~/enable`. |
 | `~/disable` | `std_srvs/Trigger` | Drives off: -> DISABLED. Refused while the arm moves. |
 | `~/homed` | `std_srvs/Trigger` | The first HOME since enabling is done: the soft limits hold. Refused with the drives off. |
 | `~/raise_alarm` | `barc_interfaces/RaiseAlarm` | Report a detected fault. |

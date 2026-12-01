@@ -180,13 +180,30 @@ def test_every_driver_off_by_hand_armed_or_disarmed(node):
     assert node._enabled and not node._by_hand and node._drives_mask() == ALL
 
 
-def test_every_driver_on_by_hand_is_refused(node):
-    # To the firmware every driver on is the arming: that is ~/enable's.
+def test_every_driver_on_by_hand_is_not_armed(node):
+    # Energised is not armed (the owner, 2026-12-01): all six on by hand
+    # leave the arm DISABLED, no motion, and the arming stays enable's.
     _connect(node)
     _ready(node)
     res = _driver(node, 0, True)
-    assert not res.success and "arm the arm instead" in res.message
-    assert not node._by_hand and node._drives_mask() == 0
+    assert res.success and res.message == "every driver energised"
+    assert node._drives_mask() == ALL and node._by_hand and not node._enabled
+    assert node._mode() == SystemState.MODE_DISABLED
+    assert _perms(node) == (False, False, False)
+    # The same one by one.
+    _driver(node, 0, False)
+    for joint in range(1, 7):
+        assert _driver(node, joint, True).success
+    assert node._drives_mask() == ALL and node._by_hand and not node._enabled
+    assert _perms(node) == (False, False, False)
+    # From armed: the same, DISABLED by hand.
+    assert _call(node._srv_enable).success
+    assert node._enabled and not node._by_hand
+    assert _driver(node, 0, True).success
+    assert not node._enabled and node._by_hand and node._drives_mask() == ALL
+    # The arming stays the arming: every driver on, armed, HOME first.
+    assert _call(node._srv_enable).success
+    assert node._enabled and not node._homed and not node._by_hand
 
 
 def test_disarming_turns_every_driver_off_and_forgets_by_hand(node):
