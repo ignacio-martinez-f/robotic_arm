@@ -33,7 +33,12 @@ ToolChannel[] channels
 string[] actions
 string[] action_descriptions # one per action, empty where the sheet has none
 ToolArg[] action_args        # one per action: what value it takes, if any
+bool[] action_saved          # one per action: added later with Save as action
+                             # (`saved: true`); false = one of the sheet's own
 string toggle_next           # what one press of the tool key would do now
+string[] toggle_pair         # the sheet's `toggle`: the tool key's two actions,
+                             # in its order; empty when it declares none. The
+                             # GUI shows them first among the action buttons
 
 # The driver behind the channels. Simulated, the outputs only change on
 # screen and the inputs read what is forced by hand.

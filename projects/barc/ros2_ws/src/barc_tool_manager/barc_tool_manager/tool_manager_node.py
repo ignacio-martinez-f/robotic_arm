@@ -1087,6 +1087,13 @@ class ToolManager(Node):
                 ch.get("when_inactive", "inactive")
         return f"{value:g} {ch.get('unit', '')}".strip()
 
+    def _toggle_pair(self, actions):
+        """The sheet's `toggle` pair, both of them actions it has; else []."""
+        toggle = [str(a) for a in
+                  ((self._spec or {}).get("actions") or {}).get("toggle") or []
+                  if a in actions]
+        return toggle if len(toggle) == 2 else []
+
     def _own_action(self, actions):
         """The action one press of "the tool" means now: (name, None) or (None, why).
 
@@ -1102,9 +1109,8 @@ class ToolManager(Node):
         that one. A tool with none has nothing to actuate, and one with
         several and no `toggle` cannot be guessed: both refuse and say why.
         """
-        toggle = [a for a in ((self._spec or {}).get("actions") or {}).get("toggle") or []
-                  if a in actions]
-        if len(toggle) == 2:
+        toggle = self._toggle_pair(actions)
+        if toggle:
             if self._is_external():
                 return (toggle[1] if self._last_action == toggle[0] else toggle[0]), None
             return (toggle[1] if self._already_there(actions[toggle[0]]) else toggle[0]), None
@@ -1432,8 +1438,10 @@ class ToolManager(Node):
             m.action_descriptions = [str((v or {}).get("description", ""))
                                      for v in actions.values()]
             m.action_args = [_arg_msg(v, self._outputs()) for v in actions.values()]
+            m.action_saved = [(v or {}).get("saved") is True for v in actions.values()]
             own, _why = self._own_action(actions)
             m.toggle_next = own or ""
+            m.toggle_pair = self._toggle_pair(actions)
             m.last_action = self._last_action
             m.last_action_ok = self._last_ok
             m.last_action_message = self._last_msg

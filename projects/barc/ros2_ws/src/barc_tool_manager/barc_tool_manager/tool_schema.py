@@ -80,7 +80,8 @@ FIELDS = {
     ("input", "frequency"): {"port", "signal", "unit", "calibration", "range", "if",
                              "description"},
     "stream": {"topic", "type", "description"},
-    "action": {"arg", "set", "then", "squeeze_us", "wait", "until", "timeout", "description"},
+    "action": {"arg", "set", "then", "squeeze_us", "wait", "until", "timeout", "description",
+               "saved"},
     "arg": {"unit", "range", "default", "description"},
 }
 
@@ -563,6 +564,8 @@ def _check_actions(c, actions, outputs, inputs):
             continue
         if not any(k in act for k in ("set", "wait", "until")):
             c.err(where, "an action needs set, wait or until")
+        if "saved" in act and not isinstance(act["saved"], bool):
+            c.err(f"{where}.saved", "true (added with Save as action) or false")
         _check_arg(c, where, act, outputs)
         for key in ("set", "then"):
             if act.get(key) is not None:
@@ -836,14 +839,17 @@ def dump(sheet):
 
 
 def add_action(text, name, values):
-    """The sheet's text with one more action, `name: {set: values}`.
+    """The sheet's text with one more action, `name: {set: values, saved: true}`.
+
+    `saved` marks it as added afterwards, not one of the sheet's own: the GUI
+    shows these below the sheet's, with less weight.
 
     Written as a line at the end of the actions block when that block is the
     last one, which is where the sheets keep it: the operator's comments and
     layout stay as they were. Otherwise the sheet is written out again whole,
     and the second item of the answer says so (comments are lost).
     """
-    flow = yaml.safe_dump({name: {"set": values}}, default_flow_style=True,
+    flow = yaml.safe_dump({name: {"set": values, "saved": True}}, default_flow_style=True,
                           allow_unicode=True, width=1000).strip()
     if flow.startswith("{") and flow.endswith("}"):
         flow = flow[1:-1]
@@ -872,7 +878,7 @@ def add_action(text, name, values):
     sheet, _ = load_text(text)
     sheet.setdefault("actions", {})
     kept = {r: sheet["actions"].pop(r) for r in RESERVED if r in sheet["actions"]}
-    sheet["actions"][name] = {"set": values}
+    sheet["actions"][name] = {"set": values, "saved": True}
     sheet["actions"].update(kept)
     return dump(sheet), False
 

@@ -596,44 +596,106 @@ void ToolTab::buildActions()
     act_grid_->addWidget(none, 0, 0);
     return;
   }
+  // Two blocks (the user's choice, 2026-12-01). On top, the sheet's own
+  // actions, the ones it was designed with: taller, bold buttons. Below,
+  // under "Saved", the ones added later with Save as action (`saved: true`):
+  // more specific, so plain buttons. Each block is three columns of the same
+  // width, every button filling its cell. In the sheet's block the tool key's
+  // pair (`toggle`) comes first; otherwise each keeps the sheet's order. An
+  // action that takes a value goes last in its block, on a row of its own:
+  // its button across two columns and the value in the third, so the box
+  // never makes one column wider than the others.
   const int columns = 3;
+  for (int c = 0; c < columns; ++c) {
+    act_grid_->setColumnStretch(c, 1);
+  }
+  const auto saved = [this](std::size_t i) {
+      return i < tool_->action_saved.size() && tool_->action_saved[i];
+    };
+  const auto takes = [this](std::size_t i) {
+      return i < tool_->action_args.size() && tool_->action_args[i].has_arg;
+    };
+  std::vector<std::size_t> own;
+  std::vector<std::size_t> later;
+  for (const auto & first : tool_->toggle_pair) {
+    for (std::size_t i = 0; i < tool_->actions.size(); ++i) {
+      if (tool_->actions[i] == first && !saved(i) &&
+        std::find(own.begin(), own.end(), i) == own.end())
+      {
+        own.push_back(i);
+      }
+    }
+  }
   for (std::size_t i = 0; i < tool_->actions.size(); ++i) {
-    const QString action = QString::fromStdString(tool_->actions[i]);
-    auto * b = new QPushButton(action);
-    if (i < tool_->action_descriptions.size() && !tool_->action_descriptions[i].empty()) {
-      b->setToolTip(wrapped(QString::fromStdString(tool_->action_descriptions[i])));
+    if (saved(i)) {
+      later.push_back(i);
+    } else if (std::find(own.begin(), own.end(), i) == own.end()) {
+      own.push_back(i);
     }
-    const int row = static_cast<int>(i) / columns;
-    const int column = static_cast<int>(i) % columns;
-    action_buttons_.push_back(b);
-    const bool takes = i < tool_->action_args.size() && tool_->action_args[i].has_arg;
-    if (!takes) {
-      connect(b, &QPushButton::clicked, this,
-        [this, action]() {bridge_->request(QStringLiteral("tool"), action);});
-      act_grid_->addWidget(b, row, column);
-      continue;
-    }
-    // An action that takes a value: the button sends the one in the box,
-    // `action:value` in the action's unit. The box opens at its default.
-    const auto & g = tool_->action_args[i];
-    auto * cell = new QWidget();
-    auto * h = new QHBoxLayout(cell);
-    h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(2);
-    auto * box = new QDoubleSpinBox();
-    box->setRange(g.min, g.max);
-    box->setDecimals(1);
-    box->setSingleStep(g.unit == "%" ? 5.0 : 1.0);
-    box->setSuffix(QStringLiteral(" ") + QString::fromStdString(g.unit));
-    box->setValue(g.has_default ? g.default_value : g.min);
-    h->addWidget(b, 1);
-    h->addWidget(box);
-    connect(b, &QPushButton::clicked, this, [this, action, box]() {
-        bridge_->request(QStringLiteral("tool"),
-        action + QStringLiteral(":") + QString::number(box->value(), 'g', 6));
-      });
-    act_grid_->addWidget(cell, row, column);
-    action_values_.push_back(box);
+  }
+  const auto button = [this](std::size_t i, bool strong) {
+      auto * b = new QPushButton(QString::fromStdString(tool_->actions[i]));
+      b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+      if (strong) {
+        QFont font = b->font();
+        font.setBold(true);
+        b->setFont(font);
+        b->setMinimumHeight(b->sizeHint().height() + 10);
+      }
+      if (i < tool_->action_descriptions.size() && !tool_->action_descriptions[i].empty()) {
+        b->setToolTip(wrapped(QString::fromStdString(tool_->action_descriptions[i])));
+      }
+      action_buttons_.push_back(b);
+      return b;
+    };
+  int row = 0;
+  const auto block = [&](const std::vector<std::size_t> & which, bool strong) {
+      int cell = 0;
+      for (const std::size_t i : which) {
+        if (takes(i)) {
+          continue;
+        }
+        const QString action = QString::fromStdString(tool_->actions[i]);
+        auto * b = button(i, strong);
+        connect(b, &QPushButton::clicked, this,
+          [this, action]() {bridge_->request(QStringLiteral("tool"), action);});
+        act_grid_->addWidget(b, row + cell / columns, cell % columns);
+        ++cell;
+      }
+      row += (cell + columns - 1) / columns;
+      for (const std::size_t i : which) {
+        if (!takes(i)) {
+          continue;
+        }
+        // The button sends the value in the box, `action:value` in the
+        // action's unit. The box opens at its default.
+        const QString action = QString::fromStdString(tool_->actions[i]);
+        const auto & g = tool_->action_args[i];
+        auto * b = button(i, strong);
+        auto * box = new QDoubleSpinBox();
+        box->setRange(g.min, g.max);
+        box->setDecimals(1);
+        box->setSingleStep(g.unit == "%" ? 5.0 : 1.0);
+        box->setSuffix(QStringLiteral(" ") + QString::fromStdString(g.unit));
+        box->setValue(g.has_default ? g.default_value : g.min);
+        box->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        box->setMinimumHeight(b->minimumHeight());
+        connect(b, &QPushButton::clicked, this, [this, action, box]() {
+            bridge_->request(QStringLiteral("tool"),
+            action + QStringLiteral(":") + QString::number(box->value(), 'g', 6));
+          });
+        act_grid_->addWidget(b, row, 0, 1, columns - 1);
+        act_grid_->addWidget(box, row, columns - 1);
+        action_values_.push_back(box);
+        ++row;
+      }
+    };
+  block(own, true);
+  if (!later.empty()) {
+    auto * title = new QLabel(T("tool_saved_actions"));
+    title->setStyleSheet(QStringLiteral("color: #555; margin-top: 6px;"));
+    act_grid_->addWidget(title, row++, 0, 1, columns);
+    block(later, false);
   }
 }
 

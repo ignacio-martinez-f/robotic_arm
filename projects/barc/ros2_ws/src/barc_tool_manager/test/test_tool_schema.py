@@ -179,7 +179,7 @@ def test_saving_an_action_keeps_the_sheet(ports):
     assert kept
     assert text.split("actions:")[0] in out          # comments and blocks as they were
     data = sheet(out)
-    assert data["actions"]["screw"] == {"set": {"jaw": 8.0}}
+    assert data["actions"]["screw"] == {"set": {"jaw": 8.0}, "saved": True}
     assert list(data["actions"])[-2:] == ["toggle", "initial"]   # they stay last
     assert schema.validate("ar4_gripper", data, ports) == []
 
@@ -305,6 +305,20 @@ def test_saving_an_action_keeps_toggle_and_initial_last(ports):
     data["actions"].pop("toggle")
     out, kept = schema.add_action(schema.dump(data), "screw", {"jaw": 8.0})
     assert list(sheet(out)["actions"])[-1] == "initial"
+
+
+def test_saved_marks_an_action_added_later(ports):
+    # `saved` is what Save as action writes; the GUI shows those below the
+    # sheet's own. Only true or false.
+    with open(os.path.join(EXAMPLES, "ar4_gripper.yaml"), encoding="utf-8") as fh:
+        data = sheet(fh.read())
+    assert data["actions"]["open_9"]["saved"] is True
+    assert "saved" not in data["actions"]["open"]
+    data["actions"]["open"]["saved"] = False
+    assert schema.validate("ar4_gripper", data, ports) == []
+    data["actions"]["open"]["saved"] = "yes"
+    errors = schema.validate("ar4_gripper", data, ports)
+    assert any("actions.open.saved" in str(e) for e in errors)
 
 
 # A servo gripper calibrated by hand: 0 mm is the pulse it squeezes at, the

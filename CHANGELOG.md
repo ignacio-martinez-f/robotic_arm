@@ -28,6 +28,15 @@ and `setup.py` carry the same number.
   toggle goes by where an action ends. External tools' sheets refuse both.
 
 ### Changed
+- **The Tool tab's action buttons, the sheet's own first.** Two blocks of
+  three equal columns: on top the sheet's own actions (taller, bold), the
+  `toggle` pair first; below, under *Saved*, the ones added later with Save
+  as action, plain. An action with a value takes a row of its own, button
+  across two columns and the box in the third. Before, the value box widened
+  the first column and `open`/`close` came out smaller than saved actions.
+  Save as action now writes `saved: true` (new optional action key);
+  `ToolState` carries `toggle_pair` and `action_saved`. The example
+  `ar4_gripper` marks `open_9`…`open_22` as saved.
 - **`ar4_gripper` calibrated on the built gripper** (2026-11-27, caliper):
   `pulse_us` 500–1166 µs (60°: past it the jaws hit the stop), seven measured
   points, opening 2–27.7 mm. Made for pick and place: `open_9`, `open_13`,

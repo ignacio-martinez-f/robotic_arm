@@ -297,6 +297,12 @@ actions:
   initial: open          # optional: done on connecting and on fitting
 ```
 
+- `saved: true` (optional) marks an action added afterwards with **Save as
+  action…**, which writes it: more specific than the sheet's own, so the
+  Tool tab shows it below them and with less weight. Without it (or with
+  `false`) the action is one of the sheet's own. It changes nothing in how
+  the action runs; take it off by hand to promote a saved action, put it on
+  to demote one.
 - A `set` takes as long as its slowest servo needs at its `speed`.
 - `then` and `squeeze_us` are for servos that cannot be trusted to land on a
   pulse from either side, and for gripping. A gear train with backlash ends
@@ -598,9 +604,27 @@ the tool not ready, and says so once in the log (and again when it answers).
 - Each input shows its value with its meaning. In the simulator there is no
   real sensor: the tab lets you force an input by hand, to try an action's
   `until`. On the real arm inputs are read, never forced.
-- Each action is a button. **Save as action…** takes the outputs as they are
-  now and adds them to the sheet as a new action: positions are made by
-  moving the sliders, not by typing.
+- Each action is a button, in two blocks, each of three columns of the same
+  width:
+
+  | Block | Which actions | How they look |
+  |---|---|---|
+  | the sheet's own, on top | every action without `saved: true` | taller, bold buttons |
+  | **Saved**, below | the ones with `saved: true` (written by **Save as action…**) | plain buttons |
+
+  Inside each block:
+
+  | Place | Which actions |
+  |---|---|
+  | first (sheet's block only) | the `toggle` pair, in its order: the tool key's daily two |
+  | then | every other action without a value, in the sheet's order |
+  | last, one row each | an action that takes a value (`arg`): its button across two columns, the value box in the third |
+
+  A sheet without `toggle` keeps its own order. To move a button, move its
+  action in the sheet; to move it between blocks, its `saved`.
+- **Save as action…** takes the outputs as they are now and adds them to the
+  sheet as a new action: positions are made by moving the sliders, not by
+  typing.
 - **An external tool** shows its node instead of channels: how it is
   (green when ready, red with why when not: starting, not answering, a
   fault...), what it reads now (its `values`), a bar with the running

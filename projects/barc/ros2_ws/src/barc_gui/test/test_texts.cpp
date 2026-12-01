@@ -50,7 +50,7 @@ TEST(Texts, key_count_is_exact)
   // no jog stick, so its keys are not in the table.
   // 2026-11-27: + the DISABLED mode, the drives strip's four words, its tooltip
   // and its confirmation (8).
-  EXPECT_EQ(barc_gui::table().size(), 576u);
+  EXPECT_EQ(barc_gui::table().size(), 577u);
 }
 
 TEST(Texts, changing_language_changes_the_text)
