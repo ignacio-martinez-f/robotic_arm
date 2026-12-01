@@ -169,8 +169,32 @@ static void test_the_brake_backwards(void)
     }
 }
 
+/* A still target between two steps: the joint settles, the rate is 0 and
+ * stays 0 (no dither around a fractional count). */
+static void test_still_target_settles(void)
+{
+    reset();
+    double target[6], rate[6];
+    for (int j = 0; j < 6; j++) {
+        target[j] = 100.37 / step_follow_steps_per_rad(j);   /* 100.37 steps */
+    }
+    for (int k = 0; k < 3000; k++) {
+        step_follow_tick(count, target, DT, rate);
+        emit(rate);
+    }
+    for (int k = 0; k < 500; k++) {
+        step_follow_tick(count, target, DT, rate);
+        emit(rate);
+        for (int j = 0; j < 6; j++) {
+            CHECK(rate[j] == 0.0);
+            CHECK(count[j] == 100);
+        }
+    }
+}
+
 int main(void)
 {
+    test_still_target_settles();
     test_steps_per_rad();
     test_follows_a_ramp();
     test_a_jump_is_limited();

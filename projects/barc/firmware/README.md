@@ -19,7 +19,9 @@ the connection protocol, the arm's network, what the mock does with it). The cen
 `hw` variant drives the arm in open loop and speaks CAN with the node
 (Stage 5, [`central/README.md`](central/README.md), "The hw variant"); it
 has not run on a board yet. The CI builds all three on every push and runs
-the host tests. Nothing here flashes a board.
+the host tests. **To flash the boards and calibrate the arm the first
+time: [`FIRST_FLASH.md`](FIRST_FLASH.md)** (`central/flash.sh`,
+`node/flash.sh`; only with the owner present).
 
 ## Layout
 
@@ -63,6 +65,8 @@ On arthos-IX, from this folder:
 bash test/run.sh                 # host unit tests
 bash node/build.sh               # node/build/barc_node.uf2
 bash central/build.sh all        # central/build_hw and central/build_mock
+bash central/flash.sh hw         # writes build_hw to /dev/ttyACM0 (FIRST_FLASH.md)
+bash node/flash.sh               # the node in BOOTSEL: picotool or the RPI-RP2 drive
 ```
 
 - **The central's first build** fetches micro-ROS at its pinned commits and

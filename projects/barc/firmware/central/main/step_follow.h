@@ -14,7 +14,8 @@
  * ARM_FOLLOW_ACCEL_FACTOR times the acceleration limit, and never above the
  * speed it can still stop at the target from (sqrt(2 a d)): the trajectory
  * already respects the limits; this guards against a jump, which it then
- * reaches without overshooting.
+ * reaches without overshooting. A still target within half a step is
+ * reached: the rate is 0 there (the counts are whole steps).
  *
  * THE EMERGENCY BRAKE (PLAN.md, decision 4). Each joint on its own, not
  * along the path: its rate falls to 0 at its maximum deceleration

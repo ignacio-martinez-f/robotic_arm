@@ -104,6 +104,14 @@ version is tagged only when the owner asks. The version lives in
   on a stop each output does its `on_estop` once (a screwdriver turns off),
   and BARC's `ToolOutputs` are still obeyed afterwards (it may open the
   gripper); only without BARC or the bus is E1+E6 the one way left.
+- After a trajectory the arm holds its last sample, and that is still:
+  zeros, `save`, the calibration tests and J4's turns were refused as
+  "moving" until the next arming (found writing FIRST_FLASH.md). Moving is
+  now braking, a test, the player playing or stopping, or a step rate on;
+  and a still target within half a step is reached with the rate 0 (no
+  dither around a fractional count; a host test).
+- `central/flash.sh hw|mock [port]` and `node/flash.sh`, and
+  `FIRST_FLASH.md`: the first flash and the calibration, step by step.
 
 #### Known
 - Not run on a board yet: nothing measured with this code. The directions,

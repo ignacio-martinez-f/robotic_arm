@@ -98,6 +98,12 @@ void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
         const double half = S.amax[j] * dt / 2.0;
         const double cap = sqrt(half * half + 2.0 * S.amax[j] * fabs(excess)) - half;
         double r = vt + limit(excess / dt, -cap, cap);
+        /* A still target within half a step is reached: the counts are whole
+         * steps, and without this the joint would dither around a fractional
+         * target and never read as still. */
+        if (vt == 0.0 && correction[j] == 0.0 && fabs(target - (double)count[j]) < 0.5) {
+            r = 0.0;
+        }
         r = limit(r, -S.vmax[j], S.vmax[j]);
         const double dv = S.amax[j] * dt;
         r = limit(r, S.rate[j] - dv, S.rate[j] + dv);

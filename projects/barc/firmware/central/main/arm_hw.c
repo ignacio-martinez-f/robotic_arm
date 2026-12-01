@@ -551,6 +551,7 @@ static void follow_targets(uint32_t t, double rate[JOINTS])
 static void cal_begin(uint32_t t)
 {
     const int j = A.cal_req_joint;
+    step_follow_still();                /* the closed loop's shift starts again */
     for (int k = 0; k < JOINTS; k++) {
         A.target[k] = step_follow_rad_of(k, A.count[k]);
         A.corr[k] = 0.0;
@@ -725,7 +726,7 @@ static void control_tick(void)
                 }
             }
         } else if (cal_request) {
-            if (A.mode == MODE_HOLD && ordered == CONTRACT_DRIVES_ALL &&
+            if (!arm_hw_moving() && ordered == CONTRACT_DRIVES_ALL &&
                 stop == CONTRACT_STOP_NONE && !playing) {
                 cal_begin(t);
             } else {
@@ -818,7 +819,7 @@ static void control_tick(void)
     UNLOCK();
     /* Only still: the step ISR is not in IRAM and waits out a flash write
      * (hw_stepper.c), so nothing may be about to move. */
-    bool still = A.mode == MODE_HOLD;
+    bool still = !arm_hw_moving();
     for (int j = 0; j < JOINTS; j++) {
         still = still && A.velocity[j] == 0.0;
     }
@@ -1111,24 +1112,30 @@ void arm_hw_show(char *out, size_t size)
 
 bool arm_hw_moving(void)
 {
+    /* After a trajectory the arm holds its last sample in FOLLOW: that is
+     * still. Moving is braking, a test, the player playing or stopping, or
+     * a step rate on. */
+    if (A.mode == MODE_BRAKING || A.mode == MODE_CAL) {
+        return true;
+    }
     player_status_t st;
     player_status(&st);
-    return A.mode != MODE_HOLD || st.state == CONTRACT_STATE_PLAYING ||
-           st.state == CONTRACT_STATE_STOPPING;
+    if (st.state == CONTRACT_STATE_PLAYING || st.state == CONTRACT_STATE_STOPPING) {
+        return true;
+    }
+    for (int j = 0; j < JOINTS; j++) {
+        if (A.velocity[j] != 0.0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool arm_hw_may_write_flash(char *why, size_t size)
 {
     /* No "armed" rule here: BARC decides (master-slave). A flash write holds
      * the step ISR back (hw_stepper.c), so only a still arm is written. */
-    player_status_t st;
-    player_status(&st);
-    bool still = A.mode == MODE_HOLD && st.state != CONTRACT_STATE_PLAYING &&
-                 st.state != CONTRACT_STATE_STOPPING;
-    for (int j = 0; still && j < JOINTS; j++) {
-        still = A.velocity[j] == 0.0;
-    }
-    if (!still) {
+    if (arm_hw_moving()) {
         snprintf(why, size, "the arm is moving");
         return false;
     }
@@ -1172,7 +1179,7 @@ bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size)
     /* J4, J6: the encoder on the motor does not see the backlash; the link
      * is measured from outside at each dwell (the owner, 2026-12-01). */
     q.wait = q.kind == CAL_BACKLASH && ON_MOTOR[j];
-    if (arm_hw_drives_ordered() != CONTRACT_DRIVES_ALL || A.mode != MODE_HOLD ||
+    if (arm_hw_drives_ordered() != CONTRACT_DRIVES_ALL || arm_hw_moving() ||
         player_stop() != CONTRACT_STOP_NONE) {
         snprintf(why, size, "every driver must be on, the arm at rest and no stop");
         return false;
