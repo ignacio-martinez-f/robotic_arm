@@ -15,6 +15,7 @@ static struct {
     double brake[STEP_JOINTS];      /* steps/s^2, the emergency */
     double rate[STEP_JOINTS];       /* steps/s, the last tick's */
     double last_target[STEP_JOINTS]; /* the last tick's target, steps (not rounded) */
+    double shift[STEP_JOINTS];      /* steps: the closed loop's corrections, integrated */
     bool   have_last;               /* last_target stands for something */
 } S;
 
@@ -27,6 +28,7 @@ void step_follow_init(const arm_config_t *c)
         S.amax[j] = c->max_accel[j] * c->follow_accel_factor * per_rad;
         S.brake[j] = c->estop_accel[j] * per_rad;
         S.rate[j] = 0.0;
+        S.shift[j] = 0.0;
     }
     S.have_last = false;
 }
@@ -50,6 +52,7 @@ void step_follow_still(void)
 {
     for (int j = 0; j < STEP_JOINTS; j++) {
         S.rate[j] = 0.0;
+        S.shift[j] = 0.0;
     }
     S.have_last = false;
 }
@@ -62,8 +65,26 @@ static double limit(double v, double lo, double hi)
 void step_follow_tick(const int32_t count[STEP_JOINTS], const double target_rad[STEP_JOINTS],
                       double dt, double rate_out[STEP_JOINTS])
 {
+    static const double none[STEP_JOINTS] = {0};
+    step_follow_tick_corrected(count, target_rad, none, dt, rate_out);
+}
+
+double step_follow_shift_rad(int j)
+{
+    return S.shift[j] / S.spr[j];
+}
+
+void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
+                                const double target_rad[STEP_JOINTS],
+                                const double correction[STEP_JOINTS], double dt,
+                                double rate_out[STEP_JOINTS])
+{
     for (int j = 0; j < STEP_JOINTS; j++) {
-        const double target = target_rad[j] * S.spr[j];
+        /* The closed loop moves the target the steps aim at, at the PID's
+         * speed: the steps then follow it like any target, within the same
+         * limits, and never fight the correction. */
+        S.shift[j] += correction[j] * S.spr[j] * dt;
+        const double target = target_rad[j] * S.spr[j] + S.shift[j];
         /* The target's own speed, fed forward (within the limit: a jump is
          * not a speed), and what is left to make up beyond it, no faster
          * than it can still stop from: after a jump it arrives instead of

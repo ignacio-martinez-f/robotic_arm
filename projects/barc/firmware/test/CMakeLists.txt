@@ -72,3 +72,13 @@ add_test(NAME arm_config COMMAND test_arm_config)
 add_executable(test_console test_console.c "${CENTRAL_MAIN}/console.c" "${CENTRAL_MAIN}/arm_config.c")
 target_link_libraries(test_console m)
 add_test(NAME console COMMAND test_console)
+
+# The closed loop and the calibration (Stage 7): the PID, the backlash, the
+# follower with the PID on a joint that loses steps, the tests' motions.
+add_executable(test_closed_loop test_closed_loop.c "${CENTRAL_MAIN}/closed_loop.c"
+               "${CENTRAL_MAIN}/step_follow.c" "${CENTRAL_MAIN}/arm_config.c")
+target_link_libraries(test_closed_loop m)
+add_test(NAME closed_loop COMMAND test_closed_loop)
+add_executable(test_cal_profile test_cal_profile.c "${CENTRAL_MAIN}/cal_profile.c")
+target_link_libraries(test_cal_profile m)
+add_test(NAME cal_profile COMMAND test_cal_profile)

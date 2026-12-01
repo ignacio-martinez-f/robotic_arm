@@ -83,4 +83,29 @@
 #define ARM_TILT_WARN_DEG 5.0
 #define ARM_TILT_CRITICAL_DEG 15.0
 
+/* ── Stage 7: the closed loop and the backlash ──────────────────────────── */
+
+/* Per joint: 1 closes the loop on the encoder (a PID on the angle adds a
+ * speed correction to the step follower), 0 runs open loop with the same
+ * braking (the owner: both, selectable). Open until the PID is calibrated. */
+#define ARM_CLOSED_LOOP { 0, 0, 0, 0, 0, 0 }
+
+/* The PID per joint, on the angle error (rad) to a speed correction
+ * (rad/s): kp 1/s, ki 1/s^2, kd s. NOT CALIBRATED: a gentle proportional
+ * start, to be set from the step tests (tools/cal_analyze.py). */
+#define ARM_PID_KP { 2.0, 2.0, 2.0, 2.0, 2.0, 2.0 }
+#define ARM_PID_KI { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+#define ARM_PID_KD { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+
+/* The most the PID may add, as a fraction of the joint's max_vel. */
+#define ARM_PID_MAX_CORRECTION 0.20
+
+/* The backlash per joint and direction, degrees: the output's error
+ * (measured minus ordered) after approaching a position going up (UP) and
+ * going down (DOWN); the steps are shifted by minus that, by the direction
+ * the joint is moving (the backlash test, tools/cal_analyze.py). 0 until
+ * measured. */
+#define ARM_BACKLASH_UP_DEG   { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+#define ARM_BACKLASH_DOWN_DEG { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+
 #endif /* BARC_ARM_DEFAULT_H */

@@ -27,6 +27,12 @@ void arm_config_defaults(arm_config_t *c)
     static const int32_t on_motor[J] = ARM_ENCODER_ON_MOTOR;
     static const int32_t sign[J] = ARM_ENCODER_SIGN;
     static const double follow[J] = ARM_FOLLOWING_LIMIT_DEG;
+    static const int32_t closed[J] = ARM_CLOSED_LOOP;
+    static const double kp[J] = ARM_PID_KP;
+    static const double ki[J] = ARM_PID_KI;
+    static const double kd[J] = ARM_PID_KD;
+    static const double bl_up[J] = ARM_BACKLASH_UP_DEG;
+    static const double bl_down[J] = ARM_BACKLASH_DOWN_DEG;
 
     memset(c, 0, sizeof *c);
     for (int j = 0; j < J; j++) {
@@ -41,7 +47,14 @@ void arm_config_defaults(arm_config_t *c)
         c->encoder_on_motor[j] = on_motor[j];
         c->encoder_sign[j] = sign[j];
         c->following_limit_deg[j] = follow[j];
+        c->closed_loop[j] = closed[j];
+        c->pid_kp[j] = kp[j];
+        c->pid_ki[j] = ki[j];
+        c->pid_kd[j] = kd[j];
+        c->backlash_up_deg[j] = bl_up[j];
+        c->backlash_down_deg[j] = bl_down[j];
     }
+    c->pid_max_correction = ARM_PID_MAX_CORRECTION;
     c->follow_vel_margin = ARM_FOLLOW_VEL_MARGIN;
     c->follow_accel_factor = ARM_FOLLOW_ACCEL_FACTOR;
     c->following_time_ms = ARM_FOLLOWING_TIME_MS;
@@ -96,6 +109,17 @@ static const cfg_key_t KEYS[] = {
      "degrees: the arm halts, and arming is refused"},
     {"tilt_critical", K_REAL, false, false, OFF(tilt_critical_deg), 1, 90,
      "degrees: the arm is tipping"},
+    {"closed_loop", K_INT, true, false, OFF(closed_loop), 0, 1,
+     "1: a PID on the encoder corrects the steps; 0: open loop"},
+    {"pid_kp", K_REAL, true, false, OFF(pid_kp), 0, 100, "1/s: rad/s per rad of error"},
+    {"pid_ki", K_REAL, true, false, OFF(pid_ki), 0, 1000, "1/s2: rad/s per rad*s of error"},
+    {"pid_kd", K_REAL, true, false, OFF(pid_kd), 0, 10, "s: rad/s per rad/s of error"},
+    {"pid_max_correction", K_REAL, false, false, OFF(pid_max_correction), 0, 1,
+     "the most the PID adds, a fraction of max_vel"},
+    {"backlash_up", K_REAL, true, false, OFF(backlash_up_deg), -10, 10,
+     "degrees off after approaching going up (compensated)"},
+    {"backlash_down", K_REAL, true, false, OFF(backlash_down_deg), -10, 10,
+     "degrees off after approaching going down (compensated)"},
 };
 
 #define KEY_COUNT (sizeof KEYS / sizeof KEYS[0])

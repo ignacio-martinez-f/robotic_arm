@@ -107,7 +107,7 @@ static void test_help_and_version(void)
     CHECK(nlines == (int)arm_config_key_count());
     CHECK(said("drv_conn (boot): connector"));
     run("version");
-    CHECK(said("contract 2, CAN 1, config layout 1"));
+    CHECK(said("contract 2, CAN 1, config layout 2"));
     run("");
     CHECK(nlines == 0);
     run("fly");

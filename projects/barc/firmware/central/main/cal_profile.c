@@ -1,0 +1,186 @@
+/*
+ * cal_profile.c - the calibration tests' motions (cal_profile.h).
+ */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "cal_profile.h"
+
+#define DEG (M_PI / 180.0)
+
+const char *cal_kind_name(cal_kind_t k)
+{
+    switch (k) {
+    case CAL_REDUCTION: return "reduction";
+    case CAL_BACKLASH:  return "backlash";
+    case CAL_STEP:      return "step";
+    case CAL_SWEEP:     return "sweep";
+    }
+    return "?";
+}
+
+static void add(cal_profile_t *p, cal_seg_kind_t kind, double to, double duration)
+{
+    if (p->count < CAL_MAX_SEGMENTS) {
+        p->seg[p->count++] = (cal_seg_t){.kind = kind, .to = to, .duration = duration};
+    }
+}
+
+/* A trapezoid (or triangle) over distance d at v, a: its duration. */
+static double move_time(double d, double v, double a)
+{
+    d = fabs(d);
+    if (d * a <= v * v) {
+        return 2.0 * sqrt(d / a);                   /* never reaches v */
+    }
+    return d / v + v / a;
+}
+
+/* Where the trapezoid is after t, as a fraction-free distance from 0. */
+static double move_at(double d, double v, double a, double t)
+{
+    const double sign = d < 0 ? -1.0 : 1.0;
+    d = fabs(d);
+    const double T = move_time(d, v, a);
+    if (t >= T) {
+        return sign * d;
+    }
+    double vp = v;
+    if (d * a <= v * v) {
+        vp = sqrt(d * a);                           /* the triangle's peak */
+    }
+    const double ta = vp / a;                       /* accelerating */
+    double s;
+    if (t < ta) {
+        s = 0.5 * a * t * t;
+    } else if (t < T - ta) {
+        s = 0.5 * a * ta * ta + vp * (t - ta);
+    } else {
+        const double r = T - t;
+        s = d - 0.5 * a * r * r;
+    }
+    return sign * s;
+}
+
+bool cal_profile_start(cal_profile_t *p, const cal_params_t *q, double start, double vmax,
+                       double amax, char *why, size_t size)
+{
+    memset(p, 0, sizeof *p);
+    p->s0 = p->pos = start;
+    p->vel = vmax * CAL_MOVE_FRACTION;
+    p->acc = amax * CAL_MOVE_FRACTION;
+    const double amp = q->amp_deg * DEG;
+    const double top = q->kind == CAL_STEP ? CAL_STEP_MAX_DEG : CAL_AMP_MAX_DEG;
+    if (!(q->amp_deg >= CAL_AMP_MIN_DEG && q->amp_deg <= top) || !(vmax > 0) || !(amax > 0)) {
+        snprintf(why, size, "amplitude %.4g deg: %.1f to %.0f", q->amp_deg, CAL_AMP_MIN_DEG, top);
+        return false;
+    }
+    add(p, SEG_DWELL, 0, 1.0);
+    switch (q->kind) {
+    case CAL_REDUCTION:
+        add(p, SEG_MOVE, start + amp, 0);
+        add(p, SEG_DWELL, 0, 1.0);
+        add(p, SEG_MOVE, start, 0);
+        add(p, SEG_DWELL, 0, 1.0);
+        break;
+    case CAL_BACKLASH:
+        if (q->reps < 1 || q->reps > CAL_REPS_MAX) {
+            snprintf(why, size, "repetitions: 1 to %d", CAL_REPS_MAX);
+            return false;
+        }
+        for (int r = 0; r < q->reps; r++) {
+            add(p, SEG_MOVE, start - amp, 0);
+            add(p, SEG_MOVE, start, 0);             /* approached going up */
+            add(p, SEG_DWELL, 0, 1.5);
+            add(p, SEG_MOVE, start + amp, 0);
+            add(p, SEG_MOVE, start, 0);             /* approached going down */
+            add(p, SEG_DWELL, 0, 1.5);
+        }
+        break;
+    case CAL_STEP:
+        add(p, SEG_JUMP, start + amp, 0);
+        add(p, SEG_DWELL, 0, 2.0);
+        add(p, SEG_JUMP, start, 0);
+        add(p, SEG_DWELL, 0, 2.0);
+        break;
+    case CAL_SWEEP: {
+        const double w1 = 2.0 * M_PI * q->f1;
+        if (!(q->f0 > 0 && q->f1 >= q->f0 && q->f1 <= CAL_FREQ_MAX_HZ)) {
+            snprintf(why, size, "frequencies: 0 < f0 <= f1 <= %.0f Hz", CAL_FREQ_MAX_HZ);
+            return false;
+        }
+        if (!(q->seconds >= CAL_SWEEP_MIN_S && q->seconds <= CAL_SWEEP_MAX_S)) {
+            snprintf(why, size, "duration: %.0f to %.0f s", CAL_SWEEP_MIN_S, CAL_SWEEP_MAX_S);
+            return false;
+        }
+        if (amp * w1 > CAL_SWEEP_FRACTION * vmax || amp * w1 * w1 > CAL_SWEEP_FRACTION * amax) {
+            snprintf(why, size, "too fast for the joint: lower the amplitude or f1");
+            return false;
+        }
+        p->amp = amp;
+        p->f0 = q->f0;
+        p->f1 = q->f1;
+        p->T = q->seconds;
+        add(p, SEG_CHIRP, start, q->seconds);
+        add(p, SEG_DWELL, 0, 1.0);
+        break;
+    }
+    }
+    /* The moves' durations, from where each starts. */
+    double at = start;
+    for (int i = 0; i < p->count; i++) {
+        cal_seg_t *s = &p->seg[i];
+        if (s->kind == SEG_MOVE) {
+            s->duration = move_time(s->to - at, p->vel, p->acc);
+            at = s->to;
+        } else if (s->kind == SEG_JUMP) {
+            at = s->to;
+        }
+    }
+    p->from = start;
+    return true;
+}
+
+double cal_profile_duration(const cal_profile_t *p)
+{
+    double d = 0;
+    for (int i = 0; i < p->count; i++) {
+        d += p->seg[i].duration;
+    }
+    return d;
+}
+
+bool cal_profile_next(cal_profile_t *p, double dt, double *setpoint)
+{
+    p->t += dt;
+    while (!p->done) {
+        const cal_seg_t *s = &p->seg[p->cur];
+        if (s->kind == SEG_JUMP) {
+            p->pos = s->to;
+        } else if (s->kind == SEG_MOVE) {
+            p->pos = p->from + move_at(s->to - p->from, p->vel, p->acc, fmin(p->t, s->duration));
+        } else if (s->kind == SEG_CHIRP) {
+            const double t = fmin(p->t, p->T);
+            const double phase = p->f0 * t + (p->f1 - p->f0) * t * t / (2.0 * p->T);
+            p->pos = p->s0 + p->amp * sin(2.0 * M_PI * phase);
+            if (p->t >= p->T) {
+                p->pos = p->s0;
+            }
+        }
+        if (p->t < s->duration) {
+            break;
+        }
+        /* The segment is over: on to the next, carrying the time left. */
+        p->t -= s->duration;
+        if (s->kind == SEG_MOVE || s->kind == SEG_JUMP) {
+            p->pos = s->to;
+        }
+        p->from = p->pos;
+        if (++p->cur >= p->count) {
+            p->done = true;
+        }
+    }
+    *setpoint = p->pos;
+    return !p->done;
+}

@@ -1,0 +1,60 @@
+/*
+ * closed_loop.h - the closed loop and the backlash (PLAN.md, Stage 7;
+ * the owner, notas/ideas_futuras.md "Firmware final: PID y frenado").
+ * Pure logic: the host tests compile it (test/test_closed_loop.c).
+ *
+ * HOW THEY FIT
+ *   The braking decides the SETPOINT (the player slows its clock along the
+ *   path; the emergency brake stops each joint): nothing here changes it.
+ *   The step follower (step_follow.c) turns the setpoint into steps in open
+ *   loop. On a joint with closed_loop = 1 a PID on the encoder adds a speed
+ *   correction to those steps; with closed_loop = 0, or while its encoder
+ *   does not read, or without its zero, the joint runs open loop. The
+ *   contract with the host (the ring, STOP, ExecStatus) is the same in both.
+ *
+ * THE PID (one per joint, at the encoders' rate, 50 Hz)
+ *   e = setpoint - measured (rad);  correction (rad/s) = kp e + ki S + kd de/dt,
+ *   clamped to pid_max_correction x max_vel; S, the integral of e, grows
+ *   only while the output is not clamped or the error pulls it back off
+ *   the clamp (anti-windup), and everything
+ *   starts again from zero whenever the joint goes back to open loop.
+ *
+ * THE BACKLASH (one offset per joint)
+ *   The output's error after approaching a position going up is
+ *   backlash_up, going down backlash_down (the backlash test). The steps
+ *   are aimed at setpoint - that error, by the way the setpoint last moved
+ *   (more than BACKLASH_HYSTERESIS_RAD, so a still or trembling setpoint
+ *   does not flip it). In closed loop the PID sees the encoder and corrects
+ *   what remains.
+ */
+#ifndef BARC_CLOSED_LOOP_H
+#define BARC_CLOSED_LOOP_H
+
+#include <stdbool.h>
+
+#include "arm_config.h"
+
+#define CL_JOINTS ARM_CONFIG_JOINTS
+
+/* A setpoint has to move this much (rad) the other way to flip the backlash. */
+#define BACKLASH_HYSTERESIS_RAD 0.0005
+
+void closed_loop_configure(const arm_config_t *c);
+
+/* ── The PID ─────────────────────────────────────────────────────────────── */
+/* Whether joint j is configured closed. */
+bool pid_enabled(int j);
+void pid_reset(int j);
+/* One update with a new reading: the correction, rad/s. */
+double pid_update(int j, double setpoint, double measured, double dt);
+/* The last correction (held between readings), rad/s. */
+double pid_correction(int j);
+
+/* ── The backlash ────────────────────────────────────────────────────────── */
+/* Forget the direction (at the arming): the next motion sets it. */
+void backlash_reset(void);
+/* The offset to add to joint j's setpoint for its steps, rad, after seeing
+ * where the setpoint is now. */
+double backlash_offset(int j, double setpoint);
+
+#endif /* BARC_CLOSED_LOOP_H */

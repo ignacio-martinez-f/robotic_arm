@@ -21,7 +21,8 @@
  *   of another layout (an older firmware wrote it), or whose values are out
  *   of range, is NOT used: the defaults run, and the arming checklist fails
  *   CHECK_CONFIG until a configuration is saved again (PLAN.md). A new
- *   field is a new ARM_CONFIG_LAYOUT (Stage 7 adds the PID and backlash).
+ *   field is a new ARM_CONFIG_LAYOUT (layout 2, Stage 7: the PID, the closed
+ *   loop and the backlash).
  */
 #ifndef BARC_ARM_CONFIG_H
 #define BARC_ARM_CONFIG_H
@@ -34,7 +35,7 @@
 
 #define ARM_CONFIG_JOINTS ARM_JOINT_COUNT
 #define ARM_CONFIG_MAGIC  0x43524142u       /* "BARC", little endian */
-#define ARM_CONFIG_LAYOUT 1u
+#define ARM_CONFIG_LAYOUT 2u       /* 2: the closed loop and the backlash (Stage 7) */
 
 typedef struct {
     /* the drivers and the motion */
@@ -56,6 +57,14 @@ typedef struct {
     /* the tilt */
     double  tilt_warn_deg;
     double  tilt_critical_deg;
+    /* the closed loop and the backlash (layout 2) */
+    int32_t closed_loop[ARM_CONFIG_JOINTS];     /* 0 open, 1 closed */
+    double  pid_kp[ARM_CONFIG_JOINTS];          /* 1/s */
+    double  pid_ki[ARM_CONFIG_JOINTS];          /* 1/s^2 */
+    double  pid_kd[ARM_CONFIG_JOINTS];          /* s */
+    double  pid_max_correction;                 /* fraction of max_vel */
+    double  backlash_up_deg[ARM_CONFIG_JOINTS];
+    double  backlash_down_deg[ARM_CONFIG_JOINTS];
 } arm_config_t;
 
 /* The header before the payload in flash. */
