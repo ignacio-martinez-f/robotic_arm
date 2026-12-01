@@ -33,7 +33,10 @@ PACKAGE = Path(__file__).resolve().parent.parent
 #                  any firmware with it was flashed (2026-11-30), the silent
 #                  stop of a joint that does not follow (STOP_FOLLOWING,
 #                  FAULT_FOLLOWING)
-CONTRACT_VERSION = 2
+#   3  2026-12-01  firmware Stage 7: the control mode per joint (ControlMode;
+#                  EncoderState closed_loop, closed_active, mode_seq,
+#                  mode_result), chosen in BARC's Status tab
+CONTRACT_VERSION = 3
 
 # (type, name) in wire order.
 FIELDS = {
@@ -95,9 +98,17 @@ FIELDS = {
         ("uint8", "valid"),
         ("uint32", "zero_seq"),
         ("uint8", "zero_result"),
+        ("uint8", "closed_loop"),
+        ("uint8", "closed_active"),
+        ("uint32", "mode_seq"),
+        ("uint8", "mode_result"),
     ],
     "ZeroJoint": [
         ("uint8", "joint"),
+        ("uint32", "seq"),
+    ],
+    "ControlMode": [
+        ("uint8", "closed_mask"),
         ("uint32", "seq"),
     ],
     "ToolConfig": [
@@ -193,8 +204,13 @@ CONSTANTS = {
         "ZERO_REFUSED_ENCODER": 3,
         "ZERO_REFUSED_CAN": 4,
         "ZERO_REFUSED_JOINT": 5,
+        "MODE_NONE": 0,
+        "MODE_DONE": 1,
+        "MODE_REFUSED_ARMED": 2,
+        "MODE_REFUSED_FLASH": 3,
     },
     "ZeroJoint": {},
+    "ControlMode": {},
     "ToolConfig": {
         "PORTS": 10,
         "MODE_OFF": 0,

@@ -14,6 +14,9 @@
  * |           | dwell 2 s                                                         |
  * | sweep     | dwell 1 s, s0 + amp sin(2 pi (f0 t + (f1-f0) t^2 / 2T)) for T s, |
  * |           | dwell 1 s                                                         |
+ * | backlash, | as backlash, but each dwell WAITS for the operator's measurement |
+ * | outside   | of the link (J4, J6: the encoder is on the motor and cannot see  |
+ * |           | the backlash; the owner, 2026-12-01)                              |
  *
  * Moves are trapezoids at CAL_MOVE_FRACTION of the joint's max velocity and
  * acceleration. A jump is a jump of the setpoint: the step follower (and the
@@ -46,13 +49,16 @@ typedef struct {
     double amp_deg;
     int    reps;                /* backlash */
     double f0, f1, seconds;     /* sweep */
+    bool   wait;                /* backlash measured from outside: each dwell
+                                   waits for cal_profile_release (J4, J6) */
 } cal_params_t;
 
-typedef enum { SEG_DWELL, SEG_MOVE, SEG_JUMP, SEG_CHIRP } cal_seg_kind_t;
+typedef enum { SEG_DWELL, SEG_MOVE, SEG_JUMP, SEG_CHIRP, SEG_WAIT } cal_seg_kind_t;
 
 typedef struct {
     cal_seg_kind_t kind;
-    double to;                  /* MOVE, JUMP: where, rad */
+    double to;                  /* MOVE, JUMP: where, rad; WAIT: +1 approached
+                                   going up, -1 going down */
     double duration;            /* s (MOVE: computed when it starts) */
 } cal_seg_t;
 
@@ -64,6 +70,8 @@ typedef struct {
     double vel, acc;            /* the moves' limits */
     double amp, f0, f1, T;      /* the sweep */
     bool   done;
+    bool   released;            /* the operator measured: the wait ends */
+    int    waits;               /* WAIT segments begun so far */
 } cal_profile_t;
 
 /* Build the test for a joint standing at `start` (rad) whose limits are
@@ -75,17 +83,25 @@ bool cal_profile_start(cal_profile_t *p, const cal_params_t *params, double star
  * (the setpoint then stays at its last value, s0). */
 bool cal_profile_next(cal_profile_t *p, double dt, double *setpoint);
 
-/* How long the whole test lasts, s. */
+/* A WAIT segment holds the joint until this (the console's `cal next`). */
+void cal_profile_release(cal_profile_t *p);
+
+/* Whether the test is waiting now; if so, the way the joint approached
+ * (+1 up, -1 down) and the wait's number (1, 2, ...). */
+bool cal_profile_waiting(const cal_profile_t *p, int *dir, int *number);
+
+/* How long the whole test lasts, s (the waits not counted). */
 double cal_profile_duration(const cal_profile_t *p);
 
 const char *cal_kind_name(cal_kind_t k);
 
 /* The console's `cal` arguments:
  *   reduction J DEG | backlash J DEG [REPS] | step J DEG |
- *   sweep J DEG F0 F1 SECONDS | stop
- * Fills the parameters and the joint (1..6); *stop is true for `cal stop`.
+ *   sweep J DEG F0 F1 SECONDS | stop | next
+ * Fills the parameters and the joint (1..6); *stop is true for `cal stop`,
+ * *next for `cal next` (the operator measured: a waiting test goes on).
  * False, and why, when the line is not one of those. */
-bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, char *why,
-               size_t size);
+bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, bool *next,
+               char *why, size_t size);
 
 #endif /* BARC_CAL_PROFILE_H */

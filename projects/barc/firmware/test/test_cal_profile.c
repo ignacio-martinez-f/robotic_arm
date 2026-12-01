@@ -147,27 +147,53 @@ static void test_parse(void)
 {
     cal_params_t q;
     int j;
-    bool stop;
-    CHECK(cal_parse("reduction 2 30", &q, &j, &stop, why, sizeof why));
+    bool stop, next;
+    CHECK(cal_parse("reduction 2 30", &q, &j, &stop, &next, why, sizeof why));
     CHECK(q.kind == CAL_REDUCTION && j == 2 && q.amp_deg == 30 && !stop);
-    CHECK(cal_parse("backlash 1 3", &q, &j, &stop, why, sizeof why) && q.reps == 3);
-    CHECK(cal_parse("backlash 1 3 5", &q, &j, &stop, why, sizeof why) && q.reps == 5);
-    CHECK(cal_parse("step 6 2.5", &q, &j, &stop, why, sizeof why) && q.amp_deg == 2.5);
-    CHECK(cal_parse("sweep 3 2 0.1 2 20", &q, &j, &stop, why, sizeof why));
+    CHECK(cal_parse("backlash 1 3", &q, &j, &stop, &next, why, sizeof why) && q.reps == 3);
+    CHECK(cal_parse("backlash 1 3 5", &q, &j, &stop, &next, why, sizeof why) && q.reps == 5);
+    CHECK(cal_parse("step 6 2.5", &q, &j, &stop, &next, why, sizeof why) && q.amp_deg == 2.5);
+    CHECK(cal_parse("sweep 3 2 0.1 2 20", &q, &j, &stop, &next, why, sizeof why));
     CHECK(q.kind == CAL_SWEEP && q.f0 == 0.1 && q.f1 == 2 && q.seconds == 20);
-    CHECK(cal_parse("stop", &q, &j, &stop, why, sizeof why) && stop);
-    CHECK(!cal_parse("step 7 2", &q, &j, &stop, why, sizeof why));
-    CHECK(!cal_parse("step 2", &q, &j, &stop, why, sizeof why));
-    CHECK(!cal_parse("step 2.5 2", &q, &j, &stop, why, sizeof why));
-    CHECK(!cal_parse("backlash 1 3 2.5", &q, &j, &stop, why, sizeof why));
-    CHECK(!cal_parse("sweep 3 2 0.1 2", &q, &j, &stop, why, sizeof why));
-    CHECK(!cal_parse("dance 1 2", &q, &j, &stop, why, sizeof why));
+    CHECK(cal_parse("stop", &q, &j, &stop, &next, why, sizeof why) && stop);
+    CHECK(cal_parse("next", &q, &j, &stop, &next, why, sizeof why) && next && !stop);
+    CHECK(!cal_parse("step 7 2", &q, &j, &stop, &next, why, sizeof why));
+    CHECK(!cal_parse("step 2", &q, &j, &stop, &next, why, sizeof why));
+    CHECK(!cal_parse("step 2.5 2", &q, &j, &stop, &next, why, sizeof why));
+    CHECK(!cal_parse("backlash 1 3 2.5", &q, &j, &stop, &next, why, sizeof why));
+    CHECK(!cal_parse("sweep 3 2 0.1 2", &q, &j, &stop, &next, why, sizeof why));
+    CHECK(!cal_parse("dance 1 2", &q, &j, &stop, &next, why, sizeof why));
     CHECK(strstr(why, "cal reduction") != NULL);
-    CHECK(!cal_parse("", &q, &j, &stop, why, sizeof why));
+    CHECK(!cal_parse("", &q, &j, &stop, &next, why, sizeof why));
+}
+
+/* Measured from outside: each dwell waits for the operator, as long as it
+ * takes, and says which way the joint came. */
+static void test_backlash_waits(void)
+{
+    cal_profile_t p;
+    const cal_params_t q = {.kind = CAL_BACKLASH, .amp_deg = 5.0, .reps = 2, .wait = true};
+    CHECK(cal_profile_start(&p, &q, 0.0, VMAX, AMAX, why, sizeof why));
+    double s;
+    int dir, n, seen = 0, ways[4];
+    for (int k = 0; k < 400000 && cal_profile_next(&p, DT, &s); k++) {
+        if (cal_profile_waiting(&p, &dir, &n)) {
+            CHECK(s == 0.0);                        /* held at the start */
+            if (k % 1000 == 999) {                  /* 2 s later the operator measured */
+                CHECK(n == seen + 1);
+                ways[seen++] = dir;
+                cal_profile_release(&p);
+            }
+        }
+    }
+    CHECK(seen == 4);
+    CHECK(ways[0] == 1 && ways[1] == -1 && ways[2] == 1 && ways[3] == -1);
+    CHECK(!cal_profile_waiting(&p, &dir, &n));
 }
 
 int main(void)
 {
+    test_backlash_waits();
     test_parse();
     test_reduction();
     test_backlash();

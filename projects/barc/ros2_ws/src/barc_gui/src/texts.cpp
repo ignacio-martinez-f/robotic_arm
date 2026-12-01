@@ -1030,6 +1030,101 @@ const std::map<std::string, Entry> & table()
                       "and may move under its own weight.\n\nThe arm stays still and will "
                       "accept no motion until it is armed again with every driver on "
                       "(Rearm, which goes HOME first).\n\nTurn J%1's driver off?")}},
+    // Each joint's control mode (contract 3): a column of the Joints box, and
+    // its own box behind the Advanced switch (Status > Control mode)
+    // El modo de control de cada junta (contrato 3): una columna de Juntas, y
+    // su propia caja tras el interruptor Avanzado (Estado > Modo de control)
+    {"ctl_open",
+      {QStringLiteral("lazo abierto"),
+       QStringLiteral("open loop")}},
+    {"ctl_closed",
+      {QStringLiteral("lazo cerrado"),
+       QStringLiteral("closed loop")}},
+    {"ctl_closed_open",
+      {QStringLiteral("cerrado (en abierto)"),
+       QStringLiteral("closed (running open)")}},
+    {"ctl_help",
+      {QStringLiteral("Modo de control de la junta, según la placa: lazo abierto (solo los "
+                      "pasos) o lazo cerrado (un PID sobre su encoder corrige los pasos). Se "
+                      "cambia en Avanzado, Modo de control."),
+       QStringLiteral("The joint's control mode, as the board reports it: open loop (the "
+                      "steps alone) or closed loop (a PID on its encoder corrects the "
+                      "steps). It is changed in Advanced, Control mode.")}},
+    {"ctl_closed_open_help",
+      {QStringLiteral("Configurada en lazo cerrado, pero va en lazo abierto: su encoder no "
+                      "está leyendo o no tiene cero guardado."),
+       QStringLiteral("Set to closed loop, but running open loop: its encoder is not "
+                      "reading or has no zero saved.")}},
+    {"group_control_mode",
+      {QStringLiteral("Modo de control (avanzado)"),
+       QStringLiteral("Control mode (advanced)")}},
+    {"ctl_note",
+      {QStringLiteral("Casilla marcada: esa junta en lazo cerrado (un PID sobre su encoder "
+                      "corrige los pasos); sin marcar, lazo abierto (solo los pasos). El "
+                      "cambio se guarda en la placa, y solo se acepta con el brazo "
+                      "desarmado y quieto."),
+       QStringLiteral("Ticked: that joint in closed loop (a PID on its encoder corrects the "
+                      "steps); clear, open loop (the steps alone). The change is saved on "
+                      "the board, and only accepted with the arm disarmed and still.")}},
+    {"ctl_box_help",
+      {QStringLiteral("Marcada: lazo cerrado. Sin marcar: lazo abierto. No cambia nada "
+                      "hasta Aplicar."),
+       QStringLiteral("Ticked: closed loop. Clear: open loop. Nothing changes until "
+                      "Apply.")}},
+    {"ctl_apply",
+      {QStringLiteral("Aplicar"),
+       QStringLiteral("Apply")}},
+    {"ctl_apply_help",
+      {QStringLiteral("Envía a la placa el modo de todas las juntas, como dicen las "
+                      "casillas. Pregunta antes."),
+       QStringLiteral("Sends every joint's mode to the board, as the boxes say. Asks "
+                      "first.")}},
+    {"ctl_board",
+      {QStringLiteral("En la placa: %1"),
+       QStringLiteral("On the board: %1")}},
+    {"ctl_board_unknown",
+      {QStringLiteral("sin datos todavía"),
+       QStringLiteral("no data yet")}},
+    {"ctl_all_open",
+      {QStringLiteral("todas en lazo abierto"),
+       QStringLiteral("all in open loop")}},
+    {"ctl_all_closed",
+      {QStringLiteral("todas en lazo cerrado"),
+       QStringLiteral("all in closed loop")}},
+    {"ctl_lists",
+      {QStringLiteral("lazo cerrado %1; lazo abierto %2"),
+       QStringLiteral("closed loop %1; open loop %2")}},
+    {"ctl_running_open",
+      {QStringLiteral("En lazo abierto aunque configuradas en cerrado: %1 (sin encoder o "
+                      "sin cero)."),
+       QStringLiteral("Running open loop although set to closed: %1 (no encoder or no "
+                      "zero).")}},
+    {"ctl_block_contract",
+      {QStringLiteral("El firmware del brazo habla otro contrato: no se puede cambiar su "
+                      "modo de control."),
+       QStringLiteral("The arm's firmware speaks another contract: its control mode cannot "
+                      "be changed.")}},
+    {"ctl_block_no_data",
+      {QStringLiteral("Sin datos de los encoders del firmware todavía."),
+       QStringLiteral("No encoder data from the firmware yet.")}},
+    {"ctl_block_pending",
+      {QStringLiteral("Esperando la respuesta del brazo al modo de control."),
+       QStringLiteral("Waiting for the arm's answer to the control mode.")}},
+    {"ctl_none",
+      {QStringLiteral("ninguna"),
+       QStringLiteral("none")}},
+    {"ctl_confirm_title",
+      {QStringLiteral("Modo de control"),
+       QStringLiteral("Control mode")}},
+    {"ctl_confirm",
+      {QStringLiteral("Se guardará en la placa:\n\nlazo cerrado: %1\nlazo abierto: %2\n\n"
+                      "Solo se acepta con el brazo desarmado y quieto. Una junta en lazo "
+                      "cerrado sin encoder o sin cero va en lazo abierto hasta tenerlos."
+                      "\n\n¿Aplicar el modo de control?"),
+       QStringLiteral("It will be saved on the board:\n\nclosed loop: %1\nopen loop: %2\n\n"
+                      "Only accepted with the arm disarmed and still. A joint in closed "
+                      "loop with no encoder or no zero runs open loop until it has them."
+                      "\n\nApply the control mode?")}},
     {"port_label",
       {QStringLiteral("Puerto:"),
        QStringLiteral("Port:")}},

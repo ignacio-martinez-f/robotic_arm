@@ -43,6 +43,7 @@
 #define LINE_LEN          96
 #define CAL_LINES         32       /* the calibration's samples waiting for the console */
 #define PID_DT_MAX_S      0.1      /* a reading after a longer gap: as if this late */
+#define CAL_WAIT_MAX_MS   300000   /* a test waiting for a measurement gives up */
 
 static int ON_MOTOR[JOINTS];         /* the boot configuration's encoder_on_motor */
 
@@ -81,7 +82,9 @@ static struct {
     int      cal_joint;          /* 0-based */
     uint32_t cal_seq, cal_t0_ms;
     const char *cal_end;         /* why it ended, said when the mode leaves CAL */
-    bool     cal_request, cal_stop_request;
+    bool     cal_request, cal_stop_request, cal_next_request;
+    int      cal_announced;      /* the last wait said to the operator */
+    uint32_t cal_wait_ms;        /* when it began */
     cal_params_t cal_params;
     int      cal_req_joint;
     uint32_t cal_req_seq;
@@ -561,13 +564,15 @@ static void cal_begin(uint32_t t)
     A.cal_joint = j;
     A.cal_seq = A.cal_req_seq;
     A.cal_dropped = 0;
+    A.cal_announced = 0;
     A.cal_plain = A.cal_params.kind == CAL_REDUCTION || A.cal_params.kind == CAL_BACKLASH;
     A.cal_t0_ms = t;
     A.cal_end = NULL;
     A.mode = MODE_CAL;
     const cal_params_t *q = &A.cal_params;
-    cal_say(A.cal_seq, "cal start %s j=%d amp=%g reps=%d f0=%g f1=%g s=%g",
-            cal_kind_name(q->kind), j + 1, q->amp_deg, q->reps, q->f0, q->f1, q->seconds);
+    cal_say(A.cal_seq, "cal start %s j=%d amp=%g reps=%d f0=%g f1=%g s=%g%s",
+            cal_kind_name(q->kind), j + 1, q->amp_deg, q->reps, q->f0, q->f1, q->seconds,
+            q->wait ? " outside=1" : "");
     /* What is in effect for this test (plain: open loop, no compensation). */
     const bool plain = A.cal_plain;
     cal_say(A.cal_seq, "cal config red=%.6g closed=%d kp=%.4g ki=%.4g kd=%.4g bu=%.4g bd=%.4g",
@@ -686,7 +691,8 @@ static void control_tick(void)
     /* The calibration test: asked for, stopped, or overtaken. */
     LOCK();
     const bool cal_request = A.cal_request, cal_stop = A.cal_stop_request;
-    A.cal_request = A.cal_stop_request = false;
+    const bool cal_next = A.cal_next_request;
+    A.cal_request = A.cal_stop_request = A.cal_next_request = false;
     UNLOCK();
     {
         player_status_t st;
@@ -702,6 +708,20 @@ static void control_tick(void)
             } else if (!((encoders_valid(t) >> A.cal_joint) & 1u)) {
                 A.cal_end = "cal aborted: the joint's encoder does not read";
                 A.mode = MODE_HOLD;
+            } else {
+                int dir, n;
+                if (cal_profile_waiting(&A.cal, &dir, &n)) {
+                    if (n != A.cal_announced) {
+                        A.cal_announced = n;
+                        A.cal_wait_ms = t;
+                        cal_say(A.cal_seq, "cal wait %s %d", dir > 0 ? "up" : "down", n);
+                    } else if (cal_next) {
+                        cal_profile_release(&A.cal);
+                    } else if (t - A.cal_wait_ms > CAL_WAIT_MAX_MS) {
+                        A.cal_end = "cal aborted: no measurement in 5 min";
+                        A.mode = MODE_HOLD;
+                    }
+                }
             }
         } else if (cal_request) {
             if (A.mode == MODE_HOLD && ordered == CONTRACT_DRIVES_ALL &&
@@ -1110,9 +1130,20 @@ bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size)
 {
     cal_params_t q;
     int joint;
-    bool stop;
-    if (!cal_parse(args, &q, &joint, &stop, why, size)) {
+    bool stop, next;
+    if (!cal_parse(args, &q, &joint, &stop, &next, why, size)) {
         return false;
+    }
+    if (next) {
+        int dir, n;
+        if (A.mode != MODE_CAL || !cal_profile_waiting(&A.cal, &dir, &n)) {
+            snprintf(why, size, "no test is waiting for a measurement");
+            return false;
+        }
+        LOCK();
+        A.cal_next_request = true;
+        UNLOCK();
+        return true;
     }
     if (stop) {
         if (A.mode != MODE_CAL) {
@@ -1125,11 +1156,13 @@ bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size)
         return true;
     }
     const int j = joint - 1;
-    if ((q.kind == CAL_REDUCTION || q.kind == CAL_BACKLASH) && ON_MOTOR[j]) {
-        snprintf(why, size, "J%d's encoder is on the motor: its %s is measured from outside",
-                 joint, cal_kind_name(q.kind));
+    if (q.kind == CAL_REDUCTION && ON_MOTOR[j]) {
+        snprintf(why, size, "J%d's encoder is on the motor: it cannot see its reduction", joint);
         return false;
     }
+    /* J4, J6: the encoder on the motor does not see the backlash; the link
+     * is measured from outside at each dwell (the owner, 2026-12-01). */
+    q.wait = q.kind == CAL_BACKLASH && ON_MOTOR[j];
     if (arm_hw_drives_ordered() != CONTRACT_DRIVES_ALL || A.mode != MODE_HOLD ||
         player_stop() != CONTRACT_STOP_NONE) {
         snprintf(why, size, "arm it first, at rest and with no stop");
@@ -1165,4 +1198,17 @@ bool arm_hw_next_cal_line(uint32_t *seq, char *out, size_t size)
     }
     UNLOCK();
     return got;
+}
+
+uint8_t arm_hw_closed_active(void)
+{
+    const uint8_t valid = encoders_valid(now_ms());
+    const bool zeroed = (central_link_node()->flags & CAN_NS_ZEROS_SAVED) != 0;
+    uint8_t m = 0;
+    for (int j = 0; zeroed && j < JOINTS; j++) {
+        if (pid_enabled(j) && ((valid >> j) & 1u)) {
+            m |= (uint8_t)(1u << j);
+        }
+    }
+    return m;
 }

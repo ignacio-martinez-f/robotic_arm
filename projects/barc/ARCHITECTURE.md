@@ -267,6 +267,7 @@ LATCHED, which throughout this system means exactly
 | `<firmware>/estop` | `arm_interfaces/Estop` | `arm_control` | the arm's firmware | RELIABLE | The host's emergency stop and its release, repeated twice a second while it holds. With USB and WiFi only. |
 | `<firmware>/exec_status` | `arm_interfaces/ExecStatus` | the arm's firmware | `arm_control` | RELIABLE | What the ring holds and plays, who holds the arm stopped, which drivers are energised (a mask) and which checks of the arming checklist fail; 20 Hz and on change. |
 | `<firmware>/drives`, `<firmware>/zero_joint` | `arm_interfaces/Drives`, `ZeroJoint` | `arm_control` | the arm's firmware | RELIABLE | Which drivers are on, a mask, repeated twice a second while any is on; one encoder's zero. With USB and WiFi only. |
+| `<firmware>/control_mode` | `arm_interfaces/ControlMode` | `arm_control` | the arm's firmware | RELIABLE | Each joint open or closed loop, a mask (contract version 3), one per `~/set_control_mode` not refused; the board saves it in its flash. With USB and WiFi only. |
 | `<firmware>/firmware_info` | `arm_interfaces/FirmwareInfo` | the arm's firmware | `arm_control` | RELIABLE, TRANSIENT_LOCAL depth 1 | Who the firmware is and the contract version it was built with, when each session opens. |
 
 `barc_gui` never appears in a "Published by" column above, and that is not an
@@ -302,6 +303,7 @@ qualified; `Trigger` and `SetBool` are `std_srvs`.
 | `/mode_manager/homed` | `Trigger` | `mode_manager` | `input_router` | The first HOME since enabling ended: the soft limits hold. |
 | `/arm_control/set_drives` | `SetDrives` | `arm_control` | `system_watchdog` | The drivers to the firmware (`arm_interfaces/Drives`), a mask, from `SystemState.drives`: 63 armed, 0 disarmed, another after one changed by hand. Answers at once; what the arm did comes back in `/arm_readiness`. USB and WiFi only. |
 | `/arm_control/zero_joint` | `ZeroJoint` | `arm_control` | `barc_gui` (Status tab, after "are you sure?") | Set one encoder's zero (`arm_interfaces/ZeroJoint`); answers with the firmware's result (`EncoderState.zero_result`), or after 3 s. The firmware obeys only disarmed. USB and WiFi only. |
+| `/arm_control/set_control_mode` | `SetControlMode` | `arm_control` | `input_router` (the door's `control_mode closed:jN,...`; the Status tab → Advanced → *Modo de control* sends it, after a question) | Each joint open or closed loop, a mask (`arm_interfaces/ControlMode`, contract version 3). Refused while the arm is armed or moving, or before the firmware said who it is and reported its encoders; answers with the firmware's result (`EncoderState.mode_result`), or after 3 s. USB and WiFi only. |
 | `/mode_manager/clear_alarm` | `Trigger` | `mode_manager` | `input_router` | Clear a detected fault. Whatever detected it raises it again on the next check. |
 | `/mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager` | `system_watchdog` | The one `mode_manager` service the door does not call — its other twelve all come from `input_router`, the GUI's drivers by hand included — and deliberately: nodes report symptoms, the watchdog judges, `mode_manager` is told. |
 | `/link_manager/set_port` | `SetPort` | `link_manager` | `input_router` (`connect`) | Open a port with an option (for SIM, the world). Only from `NO_PORT`. |
@@ -766,13 +768,14 @@ firmware has to honour on this side:
 | `~/drives` | `arm_interfaces/Drives`: `mask`, `seq` | host → arm, RELIABLE, again every 0.5 s while any driver is on | which drivers are on (`DRIVES_ALL` 63 to arm, `DRIVES_NONE` 0 to disarm, another mask for one driver by hand). Obeyed only at rest, and on only with the checklist passing and no stop; while a stop holds no order cuts J2 and J3 nor turns anything on; the same `seq` again only confirms. Its rules are in `Drives.msg` |
 | `~/firmware_info` | `arm_interfaces/FirmwareInfo` | arm → host, RELIABLE, latched, when each session opens | who it is (board, `hw` or `mock`, version, transport) and the `contract_version` it was built with; BARC refuses to arm another version |
 | `~/encoders`, `~/zero_joint` | `arm_interfaces/EncoderState`, `ZeroJoint` | arm → host 5 Hz; host → arm | each encoder's angle and whether it reads; one encoder's zero, obeyed only disarmed, its result in `EncoderState` |
+| `~/control_mode` | `arm_interfaces/ControlMode`: `closed_mask`, `seq` | host → arm, RELIABLE | each joint open or closed loop (contract version 3), saved in its flash and obeyed only disarmed and at rest; `EncoderState` reports the configured modes (`closed_loop`), the ones running closed now (`closed_active`: configured closed, encoder reading, zero saved) and the result (`mode_seq`, `mode_result`) |
 | `~/tool_config`, `~/tool_outputs`, `~/tool_status` | `arm_interfaces/ToolConfig`, `ToolOutputs`, `ToolStatus` | host → arm; host → arm; arm → host 10 Hz | the tool's ten ports in raw values: their modes and limits, what each does on a stop, a CAN loss and in the safe mode; outputs set together; what the ports have |
 | `~/console_in`, `~/console_out` | `arm_interfaces/ConsoleLine` | both ways | the firmware's console, one line per message |
 | `/joint_states` | `sensor_msgs/JointState`, `joint_1`..`joint_6` | arm → host | where the joints are: on the real arm the encoders, stamped on the host's time |
 | `/estop_button` | `std_msgs/Bool` | arm → host, latched, on change | the physical stop, resolved in the firmware |
 | `/arm_fault` | `arm_interfaces/ArmFault` | arm → host | what the machine says about itself: a fault and a joint number, no text |
 
-This is **contract version 2** (`FirmwareInfo.CONTRACT_VERSION`): the
+This is **contract version 3** (`FirmwareInfo.CONTRACT_VERSION`): the
 firmware says which version it was built with when its session opens, and
 `arm_control` publishes on `/arm_readiness` whether it matches, because the
 micro-ROS agent matches topics by type name only and a firmware of another

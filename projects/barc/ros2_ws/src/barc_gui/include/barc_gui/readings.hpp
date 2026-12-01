@@ -103,6 +103,13 @@ struct EncoderReading
   double degrees {0.0};
   /// EncoderState.valid's bit for it: a clear bit means the angle is nothing.
   bool valid {false};
+  /// Its control mode (contract version 3): EncoderState.closed_loop's bit,
+  /// configured closed loop on the board; and closed_active's, running
+  /// closed loop now (configured closed, the encoder reading and its zero
+  /// saved). Configured closed and not running closed: it runs open loop
+  /// until both are there.
+  bool closed_loop {false};
+  bool closed_active {false};
 };
 
 /// Every encoder, in joint order. Empty: nothing recent (no real arm, the

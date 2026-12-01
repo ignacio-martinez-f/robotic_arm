@@ -128,7 +128,7 @@ it: dispatch stays by method name. `test_commands.py` fails if a method has no
 entry or an entry has no method, and if `scripts/TERMINAL.md` has no row for
 one.
 
-Fifty-one of them today; the catalogue and TERMINAL.md list every one, and the
+Fifty-two of them today; the catalogue and TERMINAL.md list every one, and the
 tables below go by area (the teaching session's are under "Teaching through
 the door"). The argument is always one string, because that is what
 `TriggerAction` carries and what a YAML binding in a pad profile can hold —
@@ -144,6 +144,7 @@ hence the `:`-separated forms below rather than typed fields.
 | `disable` | — | From IDLE: a planned joint goal to `rest_position`, and at its end `mode_manager/disable`. Before the first HOME, the drives go off where the arm is. The interface confirms first. |
 | `set_driver` | `jN:on` or `jN:off` (N 1..6) | One driver by hand: `mode_manager/set_driver`, which allows it only on the real arm, armed or disarmed, with no stop and the arm still; then the arm is disarmed with that mask and every motion is refused until `enable` (the rearm). The interface warns first. |
 | `zero_joint` | `jN` (N 1..6) | Joint N's position now becomes its encoder's zero: `arm_control/zero_joint`; allowed whenever the arm is disarmed (J2 and J3 holding after a stop, or drivers on by hand, included), the firmware refuses it while the arm is armed, and arm_control logs its answer. The interface asks "are you sure?" first. |
+| `control_mode` | `closed:jN[,jN...]`, `closed:all` or `closed:none` (N 1..6) | Each joint's control mode, the whole set at once: the joints named closed loop, the rest open loop (`closed:none`: every joint open loop). `arm_control/set_control_mode` with the mask (bit j = joint j+1 closed), which refuses it while the arm is armed or moving, or before the firmware said who it is (contract 3) and reported its encoders; the board saves it in its flash, and arm_control logs its answer. The interface's Status tab → Advanced → *Modo de control* asks first. A joint out of 1..6, an empty list or another word: refused here, "control_mode takes closed:jN[,jN...], closed:all or closed:none, N from 1 to 6". |
 
 ### Where the numbers are measured from
 | Action | Argument | Asks for |

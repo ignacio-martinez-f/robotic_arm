@@ -1,11 +1,12 @@
 // What the Status tab lets the operator press, decided from what is published.
 //
 // WHAT IT GUARDS
-//   The drives strip, the driver toggles and "Set zero" each decide from
-//   /system_state and /link_state alone (drivesLook, driversBlocked,
-//   zeroBlocked in status_panels.hpp). These are the rules the backend
+//   The drives strip, the driver toggles, "Set zero" and the Control mode box
+//   each decide from /system_state and /link_state alone (drivesLook,
+//   driversBlocked, zeroBlocked, controlModeBlocked in status_panels.hpp; the
+//   last one also from /arm_readiness and whether /arm_encoders arrives). These are the rules the backend
 //   enforces as well -- mode_manager's enable and set_driver, the firmware's
-//   zero -- and a button lit where the backend says no is a button that only
+//   zero and control mode, arm_control's set_control_mode -- and a button lit where the backend says no is a button that only
 //   produces refusals. No display is needed: they are plain functions.
 
 #include <gtest/gtest.h>
@@ -131,6 +132,51 @@ TEST(Zero, only_disarmed_with_the_encoder_reading_and_one_at_a_time)
     "real_arm_only");
 }
 
+TEST(ControlMode, disarmed_still_known_and_of_this_contract)
+{
+  State disarmed;
+  disarmed.mode = State::MODE_DISABLED;
+  const PortState usb = port(PortState::USB);
+  barc_gui::ReadinessReading r;
+  r.received = true;
+  r.firmware_known = true;
+  r.contract_ok = true;
+  EXPECT_TRUE(barc_gui::controlModeBlocked(true, disarmed, usb, r, true, false).isEmpty());
+  EXPECT_EQ(barc_gui::controlModeBlocked(true, disarmed, port(PortState::SIM), r, true, false),
+    "real_arm_only");
+  EXPECT_EQ(barc_gui::controlModeBlocked(false, disarmed, usb, r, true, false), "real_arm_only");
+  EXPECT_EQ(barc_gui::controlModeBlocked(true, disarmed, usb, r, false, false),
+    "ctl_block_no_data");
+  EXPECT_EQ(barc_gui::controlModeBlocked(true, disarmed, usb, r, true, true),
+    "ctl_block_pending");
+  EXPECT_EQ(barc_gui::controlModeBlocked(true, armedIdle(), usb, r, true, false),
+    "zero_block_armed");
+  // J2 and J3 holding after a stop, or drivers by hand: not armed, as the
+  // firmware counts it.
+  State holding = disarmed;
+  holding.drives = 0b000110;
+  EXPECT_TRUE(barc_gui::controlModeBlocked(true, holding, usb, r, true, false).isEmpty());
+  State moving = disarmed;
+  moving.motion_active = true;
+  EXPECT_EQ(barc_gui::controlModeBlocked(true, moving, usb, r, true, false), "drv_block_moving");
+  // A firmware of another contract has no control mode.
+  barc_gui::ReadinessReading old = r;
+  old.contract_ok = false;
+  EXPECT_EQ(barc_gui::controlModeBlocked(true, disarmed, usb, old, true, false),
+    "ctl_block_contract");
+}
+
+TEST(ControlMode, the_joints_label_and_the_doors_argument)
+{
+  EXPECT_STREQ(barc_gui::controlModeKey(false, false), "ctl_open");
+  EXPECT_STREQ(barc_gui::controlModeKey(true, true), "ctl_closed");
+  EXPECT_STREQ(barc_gui::controlModeKey(true, false), "ctl_closed_open");
+  EXPECT_EQ(barc_gui::controlModeArgument(0), "closed:none");
+  EXPECT_EQ(barc_gui::controlModeArgument(0b111111), "closed:all");
+  EXPECT_EQ(barc_gui::controlModeArgument(0b010111), "closed:j1,j2,j3,j5");
+  EXPECT_EQ(barc_gui::controlModeArgument(0b100000), "closed:j6");
+}
+
 TEST(Checks, every_named_check_has_a_text_and_an_unknown_one_none)
 {
   for (const char * name : {"can", "node", "encoders", "drivers", "tilt", "config", "stop"}) {
@@ -146,7 +192,8 @@ TEST(Keys, every_key_these_decisions_return_is_in_the_table)
   for (const char * key : {"real_arm_only", "drv_block_stop", "drives_release",
       "drv_block_moving", "zero_block_armed", "zero_block_invalid", "zero_block_pending",
       "drives_rearm", "drives_stopped", "drives_armed", "drives_disarmed", "drives_tip",
-      "drives_hand_tip"})
+      "drives_hand_tip", "ctl_open", "ctl_closed", "ctl_closed_open", "ctl_block_contract",
+      "ctl_block_no_data", "ctl_block_pending"})
   {
     EXPECT_EQ(barc_gui::table().count(key), 1u) << key;
   }

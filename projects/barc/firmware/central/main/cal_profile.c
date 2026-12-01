@@ -93,10 +93,20 @@ bool cal_profile_start(cal_profile_t *p, const cal_params_t *q, double start, do
         for (int r = 0; r < q->reps; r++) {
             add(p, SEG_MOVE, start - amp, 0);
             add(p, SEG_MOVE, start, 0);             /* approached going up */
-            add(p, SEG_DWELL, 0, 1.5);
+            if (q->wait) {
+                add(p, SEG_DWELL, 0, 0.5);          /* settle, then the operator */
+                add(p, SEG_WAIT, +1, 0);
+            } else {
+                add(p, SEG_DWELL, 0, 1.5);
+            }
             add(p, SEG_MOVE, start + amp, 0);
             add(p, SEG_MOVE, start, 0);             /* approached going down */
-            add(p, SEG_DWELL, 0, 1.5);
+            if (q->wait) {
+                add(p, SEG_DWELL, 0, 0.5);
+                add(p, SEG_WAIT, -1, 0);
+            } else {
+                add(p, SEG_DWELL, 0, 1.5);
+            }
         }
         break;
     case CAL_STEP:
@@ -139,6 +149,11 @@ bool cal_profile_start(cal_profile_t *p, const cal_params_t *q, double start, do
             at = s->to;
         }
     }
+    for (int i = 0; i < p->count; i++) {
+        if (p->seg[i].kind == SEG_WAIT) {
+            p->seg[i].duration = 0;             /* its end is the release */
+        }
+    }
     p->from = start;
     return true;
 }
@@ -169,7 +184,13 @@ bool cal_profile_next(cal_profile_t *p, double dt, double *setpoint)
                 p->pos = p->s0;
             }
         }
-        if (p->t < s->duration) {
+        if (s->kind == SEG_WAIT) {
+            if (!p->released) {
+                p->t = 0;                           /* holds where it is */
+                break;
+            }
+            p->released = false;
+        } else if (p->t < s->duration) {
             break;
         }
         /* The segment is over: on to the next, carrying the time left. */
@@ -180,25 +201,33 @@ bool cal_profile_next(cal_profile_t *p, double dt, double *setpoint)
         p->from = p->pos;
         if (++p->cur >= p->count) {
             p->done = true;
+        } else if (p->seg[p->cur].kind == SEG_WAIT) {
+            p->waits++;
+            p->released = false;
         }
     }
     *setpoint = p->pos;
     return !p->done;
 }
 
-bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, char *why,
-               size_t size)
+bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, bool *next,
+               char *why, size_t size)
 {
     static const char *USAGE =
-        "cal reduction J DEG | backlash J DEG [REPS] | step J DEG | sweep J DEG F0 F1 S | stop";
+        "cal reduction J DEG | backlash J DEG [REPS] | step J DEG | sweep J DEG F0 F1 S | stop | next";
     char kind[16] = "";
     double v[5] = {0};
     int n = sscanf(args, "%15s %lf %lf %lf %lf %lf", kind, &v[0], &v[1], &v[2], &v[3], &v[4]);
     memset(out, 0, sizeof *out);
     *stop = false;
+    *next = false;
     *joint = 0;
     if (n >= 1 && strcmp(kind, "stop") == 0 && n == 1) {
         *stop = true;
+        return true;
+    }
+    if (n >= 1 && strcmp(kind, "next") == 0 && n == 1) {
+        *next = true;
         return true;
     }
     int want_min, want_max;
@@ -235,5 +264,22 @@ bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, char
         out->f1 = v[3];
         out->seconds = v[4];
     }
+    return true;
+}
+
+void cal_profile_release(cal_profile_t *p)
+{
+    if (!p->done && p->seg[p->cur].kind == SEG_WAIT) {
+        p->released = true;
+    }
+}
+
+bool cal_profile_waiting(const cal_profile_t *p, int *dir, int *number)
+{
+    if (p->done || p->seg[p->cur].kind != SEG_WAIT) {
+        return false;
+    }
+    *dir = p->seg[p->cur].to > 0 ? 1 : -1;
+    *number = p->waits;
     return true;
 }

@@ -92,7 +92,7 @@ from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import (EventLog, JogStep, LinkState, RoutineStep, SystemState,
                                  TeachState)
 from barc_interfaces.srv import (EditRoutine, EditTool, ListRoutines, SaveWaypoint,
-                                SetDriver, SetLibraryPath, ZeroJoint,
+                                SetControlMode, SetDriver, SetLibraryPath, ZeroJoint,
                                 SetWorkSpace, SetZero,
                                 SetMode, SetPlayback, SetPort, SetReferenceFrame,
                                 SetTool, TeachCommand, ToolCommand, TriggerAction)
@@ -118,7 +118,7 @@ PORT_BY_WORD = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WI
 # action it runs and every request it refuses.
 SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
                                   "link_rescan", "link_reset_world", "tool", "set_tool",
-                                  "tool_edit", "zero_joint"})
+                                  "tool_edit", "zero_joint", "control_mode"})
 
 # Why a motion is refused while its allow_* flag is down, by mode. Only the
 # words: which modes refuse is mode_manager's, read from the flags, and a mode
@@ -162,6 +162,30 @@ def _joint_number(text):
     except ValueError:
         return None
     return n if 1 <= n <= 6 else None
+
+
+def _closed_mask(text):
+    """'closed:j1,j2,j5' -> 0b010011; 'closed:all' -> 63; 'closed:none' -> 0.
+
+    The joints named run closed loop and the rest open loop: the whole mask,
+    never a change of one joint, so the order says everything the board will
+    keep. None for anything else (a joint out of 1..6, an empty list).
+    """
+    word, sep, joints = text.strip().lower().partition(":")
+    if word != "closed" or not sep:
+        return None
+    joints = joints.strip()
+    if joints == "all":
+        return 0b111111
+    if joints == "none":
+        return 0
+    mask = 0
+    for item in joints.split(","):
+        n = _joint_number(item.strip())
+        if n is None:
+            return None
+        mask |= 1 << (n - 1)
+    return mask
 
 
 class InputRouter(Node):
@@ -319,6 +343,9 @@ class InputRouter(Node):
                                              callback_group=cb),
             "zero_joint": self.create_client(ZeroJoint, "arm_control/zero_joint",
                                              callback_group=cb),
+            "control_mode": self.create_client(SetControlMode,
+                                               "arm_control/set_control_mode",
+                                               callback_group=cb),
             "homed": self.create_client(Trigger, "mode_manager/homed", callback_group=cb),
             "clear_alarm": self.create_client(Trigger, "mode_manager/clear_alarm",
                                               callback_group=cb),
@@ -1328,6 +1355,21 @@ class InputRouter(Node):
         if joint is None:
             return False, "zero_joint takes jN, N from 1 to 6"
         return self._call("zero_joint", ZeroJoint.Request(joint=joint))
+
+    def _act_control_mode(self, source, argument=""):
+        """CONTROL_MODE closed:jN[,jN...] | closed:all | closed:none (Status -> Advanced).
+
+        The joints named run closed loop (a PID on the encoder corrects the
+        steps), the rest open loop. arm_control refuses it while the arm is
+        armed or moving, or before the firmware reported who it is and its
+        encoders; the board saves it in its flash, and arm_control writes the
+        firmware's answer to the event log.
+        """
+        mask = _closed_mask(argument)
+        if mask is None:
+            return False, ("control_mode takes closed:jN[,jN...], closed:all or "
+                           "closed:none, N from 1 to 6")
+        return self._call("control_mode", SetControlMode.Request(closed_mask=mask))
 
     def _act_disable(self, source, argument=""):
         """DISABLE: to the rest posture (`rest_position`), then the drives off.

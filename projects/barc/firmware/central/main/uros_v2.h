@@ -12,7 +12,7 @@
 #include <rclc/executor.h>
 
 /* Subscriptions this file adds to the executor. */
-#define UROS_V2_HANDLES 5
+#define UROS_V2_HANDLES 6
 
 /* Once, at boot: the drivers off, the messages bound. */
 void uros_v2_init(void);

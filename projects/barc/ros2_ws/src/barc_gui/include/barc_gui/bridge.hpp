@@ -54,8 +54,9 @@
 //   load_routine. Running, pausing and stopping one still go through
 //   `request()`, like every other order.
 //
-// One driver by hand and one encoder's zero are orders like the rest: the
-// door's `set_driver` and `zero_joint` (`setDriver`, `zeroJoint`), after the
+// One driver by hand, one encoder's zero and the joints' control mode are
+// orders like the rest: the door's `set_driver`, `zero_joint` and
+// `control_mode` (`setDriver`, `zeroJoint`, `setControlMode`), after the
 // window has asked; input_router calls mode_manager's and arm_control's
 // services, which refuse them unless the arm is as they need it.
 
@@ -162,6 +163,17 @@ public:
    * out when the door answers, so whoever asked can stop waiting.
    */
   void zeroJoint(int joint);
+
+  /// Each joint's control mode, the whole set: arm_control's set_control_mode.
+  /**
+   * The door's `control_mode closed:...` (controlModeArgument), through
+   * `request()`, after the window asked: bit j of `closed_mask` is joint
+   * j+1 in closed loop, a clear bit open loop. arm_control refuses it while
+   * the arm is armed or moving, and writes the firmware's result to
+   * /ui/event_log; the board's modes come back in /arm_encoders.
+   * `controlModeAnswered` goes out when the door answers.
+   */
+  void setControlMode(unsigned closed_mask);
 
   /// How `original` is shown in the current language.
   /**
@@ -278,6 +290,9 @@ signals:
   /// The answer to `zeroJoint(joint)`, or `answered` false when there was
   /// none (no service, no response).
   void zeroAnswered(int joint, bool answered, bool success, QString message);
+  /// The door's answer to `setControlMode`, or `answered` false when there
+  /// was none. The firmware's own result comes later, in /arm_encoders.
+  void controlModeAnswered(bool answered, bool success, QString message);
   /// The pad pressing one of the interface's own buttons: `point_save`,
   /// `point_prev`, `point_next`, `point_go` (gamepad_driver's GUI_ACTIONS).
   void padRequest(QString what);

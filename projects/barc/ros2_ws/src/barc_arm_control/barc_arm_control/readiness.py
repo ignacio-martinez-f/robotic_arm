@@ -1,6 +1,7 @@
 """Whether the real arm may be armed, from what its firmware reports.
 
-Pure functions over the contract's messages (arm_interfaces version 2), so
+Pure functions over the contract's messages (arm_interfaces version 2 and
+later; the version itself is FirmwareInfo.CONTRACT_VERSION, 3 now), so
 that arm_control's node only wires them and the tests need no ROS graph:
 
   stop_words(stop)        ExecStatus.stop's bits, in words
@@ -93,7 +94,7 @@ def check_names(mask):
 
 
 def firmware_words(info):
-    """FirmwareInfo in one line, e.g. 'PCB-Central 0.1.0 mock, USB, contract 2'."""
+    """FirmwareInfo in one line, e.g. 'PCB-Central 0.1.0 mock, USB, contract 3'."""
     board = BOARDS.get(info.board, f"board {info.board}")
     variant = VARIANTS.get(info.variant, f"variant {info.variant}")
     transport = TRANSPORTS.get(info.transport, f"transport {info.transport}")

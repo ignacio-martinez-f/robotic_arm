@@ -96,6 +96,10 @@ void arm_hw_show(char *out, size_t size);
 bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size);
 bool arm_hw_next_cal_line(uint32_t *seq, char *out, size_t size);
 
+/* EncoderState.closed_active: the joints configured closed whose encoder
+ * reads and whose zero is saved (the PID runs on them while following). */
+uint8_t arm_hw_closed_active(void);
+
 /* Whether the console may write the flash now: disarmed and still (an NVS
  * write holds the step ISR back, hw_stepper.c). If not, why. */
 bool arm_hw_may_write_flash(char *why, size_t size);

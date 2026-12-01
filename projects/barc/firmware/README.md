@@ -13,9 +13,9 @@ console reads and writes it (`central/README.md`, "The configuration and
 the console"). The node's firmware speaks the CAN protocol version 1
 (`common/CAN_PROTOCOL.md`, `node/README.md`). The central's `mock` variant is the link mock brought
 in, with USB and WiFi in one build, chosen at boot, and it speaks the
-contract's version 2 (`ros2_ws/src/arm_interfaces`), whose reference it
-is ([`central/README.md`](central/README.md): the connection protocol,
-the arm's network, what the mock does with version 2). The central's
+contract's version 3 (`ros2_ws/src/arm_interfaces`; 3 adds each joint's
+control mode), whose reference it is ([`central/README.md`](central/README.md):
+the connection protocol, the arm's network, what the mock does with it). The central's
 `hw` variant drives the arm in open loop and speaks CAN with the node
 (Stage 5, [`central/README.md`](central/README.md), "The hw variant"); it
 has not run on a board yet. The CI builds all three on every push and runs

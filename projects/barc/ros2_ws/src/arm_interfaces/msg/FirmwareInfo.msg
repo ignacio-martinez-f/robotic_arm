@@ -11,7 +11,7 @@
 # a firmware whose contract_version differs, or that has not said who it is,
 # and says why.
 
-uint16 CONTRACT_VERSION=2
+uint16 CONTRACT_VERSION=3
 
 uint8 BOARD_CENTRAL=1     # PCB-Central, the ESP32-P4
 uint8 board

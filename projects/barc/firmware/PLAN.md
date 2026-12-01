@@ -326,4 +326,6 @@ kept. Row 5 is BARC's (the URDF), studied on its own.
 ## Open questions
 
 1. The bus speed and the encoder rate: measured in Stage 4 (decision 12).
-2. J4's and J6's backlash protocol: when we get there (owner).
+2. J4's and J6's backlash protocol: when we get there (owner). **Answered
+   2026-12-01:** the link's level (or a point's offset and its lever) measured
+   by hand at each dwell of the backlash test (central/README.md).

@@ -57,7 +57,7 @@
 #define CONTRACT_JOINT_COUNT       6
 
 /* FirmwareInfo: the contract's version this firmware is built with */
-#define CONTRACT_VERSION          2
+#define CONTRACT_VERSION          3
 
 /* ToolConfig */
 #define CONTRACT_TOOL_PORTS       10
@@ -78,5 +78,11 @@
 #define CONTRACT_ZERO_REFUSED_ENCODER 3
 #define CONTRACT_ZERO_REFUSED_CAN     4
 #define CONTRACT_ZERO_REFUSED_JOINT   5
+
+/* EncoderState.mode_result (contract 3) */
+#define CONTRACT_MODE_NONE            0
+#define CONTRACT_MODE_DONE            1
+#define CONTRACT_MODE_REFUSED_ARMED   2
+#define CONTRACT_MODE_REFUSED_FLASH   3
 
 #endif /* BARC_CONTRACT_H */

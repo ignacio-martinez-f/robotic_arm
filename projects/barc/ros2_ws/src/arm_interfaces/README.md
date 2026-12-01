@@ -3,10 +3,11 @@
 The contract between the host and the arm's firmware: executing a
 trajectory on the real arm, stopping it, arming it, and everything else the
 firmware and BARC say to each other, through the USB and WiFi ports.
-Thirteen messages and nothing else — no nodes, no logic.
+Fourteen messages and nothing else — no nodes, no logic.
 
-**Contract version 2** (`FirmwareInfo.CONTRACT_VERSION`, 2026-11-29,
-`projects/barc/firmware/PLAN.md`, Stage 3). The firmware reports the
+**Contract version 3** (`FirmwareInfo.CONTRACT_VERSION`, 2026-12-01: each
+joint's control mode; version 2, 2026-11-29, `projects/barc/firmware/PLAN.md`,
+Stage 3). The firmware reports the
 version it was built with when its session opens, and BARC refuses to arm
 a firmware of another one, saying why. The version is raised with every
 change of `test/test_contract.py`, which records the history.
@@ -20,8 +21,9 @@ change of `test/test_contract.py`, which records the history.
 | `Drives` | host → firmware | `~/drives` | which drivers are on, a mask: all to arm, none to disarm, one changed by hand from BARC's Advanced section; repeated twice a second while any is on |
 | `FirmwareInfo` | firmware → host | `~/firmware_info` (latched) | the board, its variant (hw, mock) and version, the contract version, the transport its session married |
 | `ArmFault` | firmware → host | `/arm_fault` | what the arm says is wrong with itself (tilt, encoders, driver); moved here from `barc_interfaces`, with fixed sizes |
-| `EncoderState` | firmware → host | `~/encoders` | each encoder's angle and whether it reads, 5 Hz; the result of the last zero |
+| `EncoderState` | firmware → host | `~/encoders` | each encoder's angle and whether it reads, 5 Hz; the result of the last zero; each joint's control mode, configured and running (version 3), and the result of the last `ControlMode` |
 | `ZeroJoint` | host → firmware | `~/zero_joint` | set one encoder's zero (BARC asks "are you sure?" first) |
+| `ControlMode` | host → firmware | `~/control_mode` | each joint open or closed loop (version 3), saved in the board's flash, only disarmed and at rest |
 | `ToolConfig` | host → firmware | `~/tool_config` | how the tool's ten ports are used, their raw limits, and what each does on a stop, on a CAN loss and in the tool's safe mode |
 | `ToolOutputs` | host → firmware | `~/tool_outputs` | some outputs, all at once, raw |
 | `ToolStatus` | firmware → host | `~/tool_status` | the ports as the node has them, 10 Hz |
@@ -32,6 +34,12 @@ All are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
 publishes as well; `~` is the firmware's node (`arm_control`'s
 `firmware_node`, `/barc_link_mock` today: the name the central's firmware
 keeps, in both variants, until BARC changes it on purpose).
+
+## What version 3 changed, and why
+
+| Change | Why |
+|---|---|
+| `ControlMode` (new); `EncoderState` + `closed_loop`, `closed_active`, `mode_seq`, `mode_result` | each joint may run open loop or closed loop (a PID on its encoder, firmware Stage 7), and a joint configured closed runs open while its encoder does not read or has no zero: the owner (2026-12-01) wants each joint's mode shown beside its encoder in the Status tab and chosen in its own box in Advanced |
 
 ## What version 2 changed, and why
 

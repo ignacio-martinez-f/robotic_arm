@@ -59,6 +59,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/SetDrives.srv"
   "srv/SetDriver.srv"
   "srv/ZeroJoint.srv"
+  "srv/SetControlMode.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoutine.action"

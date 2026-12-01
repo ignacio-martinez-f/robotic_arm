@@ -192,6 +192,16 @@ follower turns the setpoint into steps. Per joint (`closed_loop`):
 The contract with the host does not change between them. The following
 monitor (5° for 200 ms) compares the encoder with the setpoint in both.
 
+**Each joint's mode is BARC's to see and choose** (the owner, 2026-12-01;
+contract 3). `EncoderState` reports `closed_loop` (configured) and
+`closed_active` (running closed now: configured, its encoder reading and
+its zero saved), shown beside each encoder's angle in BARC's Status tab.
+`ControlMode` (from its own box in Advanced, through input_router's door)
+sets the modes: the board saves them in its flash, like `set closed_loop`
+and `save`, only disarmed and at rest, and answers in `EncoderState`
+`mode_seq` / `mode_result`. The mock reports the configured modes as
+running.
+
 **The calibration tests** (`main/cal_profile.c`), from the console, with
 the arm **armed, at rest, with no stop**, and with room around the joint:
 it moves relative to where it stands.
@@ -200,6 +210,8 @@ it moves relative to where it stands.
 |---|---|---|---|
 | `cal reduction J DEG` | DEG out and back at 25 % of the limits, dwelling 1 s | the real reduction (motor turns vs joint turns) | J1–J3, J5 (encoder on the joint) |
 | `cal backlash J DEG [REPS]` | REPS times below and up to the start, above and down to it, dwelling 1.5 s | `backlash_up`, `backlash_down` | J1–J3, J5 |
+| `cal backlash J DEG [REPS]` on J4, J6 | the same, but each dwell **waits** (`cal wait up\|down N`) until the operator measures the link and answers `cal next` (5 min at most) | `backlash_up`, `backlash_down`, from the measurements | J4, J6 |
+| `cal next` | the operator measured: the waiting test goes on | | |
 | `cal step J DEG` | the setpoint jumps DEG (≤ 10°) and back, 2 s each | rise, overshoot, settling, steady error: the PID | all |
 | `cal sweep J DEG F0 F1 S` | a chirp F0→F1 Hz for S s (refused past half the joint's limits) | gain and lag per frequency | all |
 | `cal stop` | ends the test (the joint holds) | | |
@@ -232,16 +244,27 @@ runs the tests and streams; the analysis is on the host; the values are
 written by hand (PLAN.md). **BARC** should be idle meanwhile: it sees the
 joint move in `/joint_states` without a trajectory of its own.
 
-**Not decided yet:** how J4's and J6's backlash is measured (their encoders
-are on the motor, so the backlash is not visible to them: "measured from
-outside", PLAN.md open question 2). Their `backlash_up/down` can be set by
-hand; `cal reduction` and `cal backlash` refuse them.
+**J4's and J6's backlash, measured from outside** (the owner, 2026-12-01;
+PLAN.md open question 2). Their encoders are on the motor, and the backlash
+is in the link after the joint, which the encoder does not see. So the
+link's **level** (its angle to the ground) is measured by hand at each
+dwell, with the joint's axis horizontal (J4: put the forearm level and
+measure the wrist; J6: measure the flange or the tool), always the same way,
+positive the joint's positive way; or, where a level is impractical, how far
+a point of the link moved (mm) and its distance to the joint's axis (the
+link's real dimension, measured: only that one is needed), which becomes an
+angle (atan(offset / lever)). `arm_console.py --record` asks for each
+measurement and writes it into the recording (`cal ext ...`);
+`cal_analyze.py` takes the difference between the two ways as the backlash,
+split evenly around their middle, or against `--expected DEG` (the level
+the link should read there) when it is known. `cal reduction` refuses J4
+and J6 (their encoder cannot see the reduction).
 
 ## The mock variant
 
 The arm with the motors taken out, for trying BARC's side without the arm
 (PLAN.md, decision 10). The link mock's behaviour, node name and topics,
-plus what contract version 2 adds:
+plus what contract versions 2 and 3 add:
 
 | Topic | Type | Direction | Rate | QoS |
 |---|---|---|---|---|
@@ -250,7 +273,7 @@ plus what contract version 2 adds:
 | `~/exec_status` | `arm_interfaces/ExecStatus` | up | 20 Hz and on a change | reliable |
 | `~/firmware_info` | `arm_interfaces/FirmwareInfo` | up | at session start | reliable, transient local, depth 1 |
 | `/arm_fault` | `arm_interfaces/ArmFault` | up | `FAULT_NONE` at session start | reliable |
-| `~/encoders` | `arm_interfaces/EncoderState` | up | 5 Hz and on a zero | reliable |
+| `~/encoders` | `arm_interfaces/EncoderState` | up | 5 Hz and on a zero or a mode | reliable |
 | `~/tool_status` | `arm_interfaces/ToolStatus` | up | 10 Hz | reliable |
 | `~/console_out` | `arm_interfaces/ConsoleLine` | up | per command | reliable |
 | `~/estop` | `arm_interfaces/Estop` | down | the host repeats it at 2 Hz while it holds | reliable, depth 10 |
@@ -258,6 +281,7 @@ plus what contract version 2 adds:
 | `~/exec_command` | `arm_interfaces/ExecCommand` | down | | reliable |
 | `~/drives` | `arm_interfaces/Drives` | down | the host repeats it at 2 Hz while any is on | reliable |
 | `~/zero_joint` | `arm_interfaces/ZeroJoint` | down | | reliable |
+| `~/control_mode` | `arm_interfaces/ControlMode` (contract 3) | down | | reliable |
 | `~/tool_config`, `~/tool_outputs` | `arm_interfaces/ToolConfig`, `ToolOutputs` | down | | reliable |
 | `~/console_in` | `arm_interfaces/ConsoleLine` | down | | reliable |
 | `~/test_knob` | `std_msgs/UInt8` | down | | reliable |
@@ -287,7 +311,7 @@ What the mock does with version 2, where it has nothing behind:
 | `main/player_port_esp.c` | the player's clock, lock and 2 ms tick on the board |
 | `main/drives.c` | the drivers' masks and their rules: pure logic, host-tested |
 | `main/uros.c` | the micro-ROS session: entities, publishing, reconnection, the clock, the client key |
-| `main/uros_v2.c` | the entities of contract version 2, hooked into the session |
+| `main/uros_v2.c` | the entities of contract versions 2 and 3, hooked into the session |
 | `main/link.c` | the choice of transport at boot (below) |
 | `main/link_uart.c`, `main/link_udp.c` | the two custom transports |
 | `main/link_softap.c`, `main/reset_listener.c` | the access point, and the UDP reset |

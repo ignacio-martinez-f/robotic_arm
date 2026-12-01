@@ -58,7 +58,13 @@ TEST(Texts, key_count_is_exact)
   // help, three reasons it is dim, the by-hand line, the two questions); the
   // "real arm only" reason both share (32: the two orders go through the
   // door, which says itself when a service is not answering).
-  EXPECT_EQ(barc_gui::table().size(), 608u);
+  // 2026-12-01, arm_interfaces contract 3 (22): each joint's control mode in
+  // the Joints box (open, closed, closed running open, two helps), and the
+  // Control mode box behind Advanced (title, note, box help, Apply and its
+  // help, the board's line with its four forms, the joints running open,
+  // three reasons it is dim of its own -- armed and moving are the zero's
+  // and the drivers' --, "none" and the question with its title).
+  EXPECT_EQ(barc_gui::table().size(), 630u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

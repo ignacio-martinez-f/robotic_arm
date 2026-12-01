@@ -106,3 +106,20 @@ def test_zero_joint_goes_through_the_door(node):
     ok, why = node._run("zero_joint", "gui", "j0")
     assert not ok and "jN" in why
     assert len(rec.requests) == 1
+
+
+def test_control_mode_goes_through_the_door(node):
+    rec = node._cli["control_mode"] = _Recorder()
+    ok, _ = node._run("control_mode", "gui", "closed:j1,j2,j3,j5")
+    assert ok and rec.requests[-1].closed_mask == 0b010111
+    ok, _ = node._run("control_mode", "gui", " Closed: 6 , j4 ")
+    assert ok and rec.requests[-1].closed_mask == 0b101000
+    ok, _ = node._run("control_mode", "gui", "closed:all")
+    assert ok and rec.requests[-1].closed_mask == 0b111111
+    ok, _ = node._run("control_mode", "gui", "closed:none")
+    assert ok and rec.requests[-1].closed_mask == 0
+    for bad in ("", "closed", "closed:", "closed:j7", "closed:j1,,j2", "open:j1",
+                "j1,j2", "closed:j1:on", "63"):
+        ok, why = node._run("control_mode", "gui", bad)
+        assert not ok and "closed:jN" in why, bad
+    assert len(rec.requests) == 4

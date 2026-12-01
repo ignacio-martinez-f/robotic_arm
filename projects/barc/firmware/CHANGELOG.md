@@ -85,8 +85,17 @@ version is tagged only when the owner asks. The version lives in
   `sweep`, `stop`) streamed to the console that asked;
   `tools/cal_analyze.py` and `arm_console.py --record` on the host.
 
+- **Contract 3** (the owner, 2026-12-01): each joint's control mode,
+  reported in `EncoderState` (`closed_loop`, `closed_active`, `mode_seq`,
+  `mode_result`) and set by `ControlMode` (saved to flash, disarmed and at
+  rest only); BARC shows it beside each encoder and chooses it in its own
+  box in Advanced.
+- J4's and J6's backlash measured from outside: their backlash test waits
+  at each dwell for the operator's measurement of the link (`cal wait`,
+  `cal next`); the recorder asks for it and the analysis takes the
+  difference of the two ways.
+
 #### Known
-- J4's and J6's backlash protocol is not decided (PLAN.md, open question 2).
 - Not run on a board yet: nothing measured with this code. The directions,
   the encoders' signs and the tilt limits are to check at the first flash.
   The STOP button is wired normally closed (pressed = GPIO27 high): a

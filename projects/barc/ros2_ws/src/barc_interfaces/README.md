@@ -18,7 +18,7 @@ destination and an increment are not the same kind of request.
 | **Commands** | services | mode, reference frame, work space, teaching, routines, tools |
 | **State** | `SystemState`, `ExecutionState`, `PlaybackState`, `ToolState`, `EventLog` | what is allowed, what is happening |
 | **Health** | `Heartbeat`, `Alarm`, `ActiveAlarms`; the arm's `ArmFault` is `arm_interfaces`' | who is alive, and what the arm says is wrong |
-| **The real arm** | `ArmReadiness`, `SetDrives`, `SetDriver`, `ZeroJoint` | whether it may be armed, its drivers, one encoder's zero |
+| **The real arm** | `ArmReadiness`, `SetDrives`, `SetDriver`, `ZeroJoint`, `SetControlMode` | whether it may be armed, its drivers, one encoder's zero, each joint's control mode |
 | **Input** | `ControllerBindings` | what each control on a peripheral does right now |
 | **External tools** | `ToolAction` action + `ExternalToolState` | BARC asking a tool's own node for an action, and the node saying how it is (see `config/tools/README.md`, "External tools") |
 
@@ -67,6 +67,7 @@ reflash:
 | `srv/SetDrives` | `system_watchdog` → `arm_control` `~/set_drives` | which drivers are on, a mask (63 all, 0 none); replaces the `std_srvs/SetBool` of contract version 1 |
 | `srv/SetDriver` | `input_router` (the door's `set_driver`, which the GUI's Status tab → Advanced sends) → `mode_manager` `~/set_driver` | one driver on or off by hand, armed or disarmed |
 | `srv/ZeroJoint` | `input_router` (the door's `zero_joint`, which the GUI sends) → `arm_control` `~/zero_joint` | one encoder's zero, after "are you sure?", whenever the arm is disarmed; answered with the firmware's result |
+| `srv/SetControlMode` | `input_router` (the door's `control_mode`, which the GUI's Status tab → Advanced sends) → `arm_control` `~/set_control_mode` | each joint open or closed loop, a mask (bit j = joint j+1 closed; contract version 3), saved in the board's flash; refused while the arm is armed or moving, or before the firmware said who it is and reported its encoders; answered with the firmware's result |
 
 `SystemState` carries the drivers too: `drives`, the mask ordered on (63
 armed, 0 disarmed, another after one changed by hand); `drivers_by_hand`,
@@ -369,6 +370,7 @@ srv/   SetMode              request an operating mode
        SetDrives            the real arm's drivers, a mask (arm_control)
        SetDriver            one driver by hand (mode_manager)
        ZeroJoint            one encoder's zero (arm_control)
+       SetControlMode       each joint open or closed loop (arm_control)
        Translate            translate finished operator text for an interface
        SetPort              open a port (~/set_port), or rescan it (~/rescan)
 

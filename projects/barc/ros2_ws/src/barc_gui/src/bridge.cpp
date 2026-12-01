@@ -1,4 +1,5 @@
 #include "barc_gui/bridge.hpp"
+#include "barc_gui/status_panels.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -636,6 +637,8 @@ EncoderReadings Bridge::encoderReadings() const
     e.name = QString::fromStdString(joint_names_[i]);
     e.degrees = static_cast<double>(encoders_->angle[i]) * 180.0 / M_PI;
     e.valid = (encoders_->valid & (1u << i)) != 0;
+    e.closed_loop = (encoders_->closed_loop & (1u << i)) != 0;
+    e.closed_active = (encoders_->closed_active & (1u << i)) != 0;
     out.push_back(e);
   }
   return out;
@@ -875,13 +878,20 @@ void Bridge::drainQueue()
     // through arm_control).
     const int zero_joint = action == QStringLiteral("zero_joint")
       ? pending_request.second.mid(1).toInt() : 0;
+    // control_mode: the same, for the Control mode box.
+    const bool control_mode = action == QStringLiteral("control_mode");
     cli_action_->async_send_request(
       req,
-      [this, action, zero_joint](
+      [this, action, zero_joint, control_mode](
         rclcpp::Client<barc_interfaces::srv::TriggerAction>::SharedFuture future) {
         auto response = future.get();
         if (zero_joint > 0) {
           emit zeroAnswered(zero_joint, static_cast<bool>(response),
+            response && response->success,
+            response ? QString::fromStdString(response->message) : QString());
+        }
+        if (control_mode) {
+          emit controlModeAnswered(static_cast<bool>(response),
             response && response->success,
             response ? QString::fromStdString(response->message) : QString());
         }
@@ -907,6 +917,11 @@ void Bridge::setDriver(int joint, bool on)
 void Bridge::zeroJoint(int joint)
 {
   request(QStringLiteral("zero_joint"), QStringLiteral("j%1").arg(joint));
+}
+
+void Bridge::setControlMode(unsigned closed_mask)
+{
+  request(QStringLiteral("control_mode"), controlModeArgument(closed_mask));
 }
 
 void Bridge::loadRoutine(const QString & name)

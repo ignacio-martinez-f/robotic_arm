@@ -19,6 +19,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ConsoleLine.msg"
   "msg/EncoderState.msg"
   "msg/ZeroJoint.msg"
+  "msg/ControlMode.msg"
   "msg/ToolConfig.msg"
   "msg/ToolOutputs.msg"
   "msg/ToolStatus.msg"

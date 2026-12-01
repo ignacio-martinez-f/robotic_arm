@@ -121,6 +121,16 @@ door:
       en: [zero, encoder, calibrate, joint]
       es: [cero, encoder, calibrar, articulación]
     example: "zero_joint j2"
+  - name: control_mode
+    group: safety
+    usage: "control_mode closed:jN[,jN...] | closed:all | closed:none"
+    summary:
+      en: "the joints named run closed loop (a PID on their encoder), the rest open loop; saved in the board, real arm disarmed and still only"
+      es: "las articulaciones nombradas van en lazo cerrado (un PID sobre su encoder), el resto en lazo abierto; se guarda en la placa, solo con el brazo real desarmado y quieto"
+    keywords:
+      en: [control mode, closed loop, open loop, pid, encoder, advanced]
+      es: [modo de control, lazo cerrado, lazo abierto, pid, encoder, avanzado]
+    example: "control_mode closed:j1,j2,j3,j5"
   - name: estop_button
     group: safety
     usage: "estop_button [on|off]"

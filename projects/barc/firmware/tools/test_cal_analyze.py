@@ -368,6 +368,45 @@ class DroppedTest(unittest.TestCase):
         self.assertEqual(rec["aborted"], "a stop")
         self.assertEqual(rec["dropped"], 2)
 
+
+class OutsideBacklashTest(unittest.TestCase):
+    """J4, J6: the link's level read by the operator at each wait."""
+
+    def lines(self, ups, downs):
+        out = ["cal start backlash j=4 amp=5 reps=%d f0=0 f1=0 s=0 outside=1" % len(ups),
+               "cal config red=26.8512 closed=0 kp=2 ki=0 kd=0 bu=0 bd=0"]
+        for k, (u, d) in enumerate(zip(ups, downs)):
+            out += ["cal %d 0 0 0" % (1000 * k), "cal wait up %d" % (2 * k + 1),
+                    "cal ext up %d deg %.4f" % (2 * k + 1, u),
+                    "cal wait down %d" % (2 * k + 2),
+                    "cal ext down %d deg %.4f mm 1.2 lever 150" % (2 * k + 2, d)]
+        return out + ["cal done dropped=0"]
+
+    def test_split_evenly(self):
+        rec = ca.parse_lines(self.lines([10.0 - 0.31, 10.0 - 0.29, 10.0 - 0.30],
+                                        [10.0 + 0.30, 10.0 + 0.31, 10.0 + 0.29]))
+        res = ca.analyze(rec)
+        self.assertAlmostEqual(res["gap"], 0.6, places=3)
+        self.assertAlmostEqual(res["backlash_up"], -0.3, places=3)
+        self.assertAlmostEqual(res["backlash_down"], 0.3, places=3)
+        self.assertIn("set backlash_up.4 -0.3", res["commands"])
+        self.assertTrue(any("split evenly" in w for w in res["warnings"]))
+
+    def test_expected_level(self):
+        rec = ca.parse_lines(self.lines([9.8, 9.8], [10.1, 10.1]))
+        rec["expected"] = 10.0
+        res = ca.analyze(rec)
+        self.assertAlmostEqual(res["backlash_up"], -0.2, places=6)
+        self.assertAlmostEqual(res["backlash_down"], 0.1, places=6)
+
+    def test_scatter_and_missing(self):
+        rec = ca.parse_lines(self.lines([9.0, 11.0], [10.1, 10.2]))
+        res = ca.analyze(rec)
+        self.assertTrue(any("scatter" in w for w in res["warnings"]))
+        rec = ca.parse_lines(self.lines([9.8], [10.1])[:-3] + ["cal done dropped=0"])
+        res = ca.analyze(rec)
+        self.assertTrue(res["errors"])
+
 if __name__ == "__main__":
     prog = unittest.main(exit=False, verbosity=2)
     sys.exit(0 if prog.result.wasSuccessful() else 1)

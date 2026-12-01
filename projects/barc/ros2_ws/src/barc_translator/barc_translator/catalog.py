@@ -213,6 +213,8 @@ ENTRIES = [
     _e("set_driver takes jN:on or jN:off, N from 1 to 6",
        "set_driver lleva jN:on o jN:off, N de 1 a 6"),
     _e("zero_joint takes jN, N from 1 to 6", "zero_joint lleva jN, N de 1 a 6"),
+    _e("control_mode takes closed:jN[,jN...], closed:all or closed:none, N from 1 to 6",
+       "control_mode lleva closed:jN[,jN...], closed:all o closed:none, N de 1 a 6"),
     _e("the arm cannot be armed: arming checklist: {}",
        "el brazo no se puede armar: lista de armado: {}"),
     _e("the arm cannot be armed: arming checklist: {}; {}",
@@ -1837,6 +1839,29 @@ ENTRIES = [
     _e("that encoder is not reading", "ese encoder no esta leyendo"),
     _e("no such joint", "no existe esa junta"),
     _e("result {}", "resultado {}"),
+
+    # each joint's control mode (~/set_control_mode, contract version 3, the
+    # GUI's Status > Advanced > Control mode). "control mode refused: {}" has
+    # more fixed text than "{} refused: {}" and wins; its reasons are spelled
+    # out below or above (the firmware, the contract, armed).
+    # el modo de control de cada junta (~/set_control_mode, version 3 del
+    # contrato, Estado > Avanzado > Modo de control de la GUI). "control mode
+    # refused: {}" tiene mas texto fijo que "{} refused: {}" y gana; sus
+    # motivos van escritos abajo o arriba (el firmware, el contrato, armado).
+    _e("control mode refused: {}", "modo de control rechazado: {}"),
+    _e("control mode saved: {}", "modo de control guardado: {}"),
+    _e("control mode: the arm did not answer in {} s",
+       "modo de control: el brazo no contesto en {} s"),
+    _e("every joint open loop", "todas las juntas en lazo abierto"),
+    _e("every joint closed loop", "todas las juntas en lazo cerrado"),
+    _e("closed loop {}; open loop {}", "lazo cerrado {}; lazo abierto {}"),
+    _e("the arm has not reported its encoders yet",
+       "el brazo aun no ha informado de sus encoders"),
+    _e("the arm is moving: wait until it is still",
+       "el brazo se esta moviendo: espera a que este quieto"),
+    _e("the arm is armed or moving, disarm it first",
+       "el brazo esta armado o en movimiento, desarmalo primero"),
+    _e("the board could not write its flash", "la placa no pudo escribir su flash"),
 
     # ----------------------------------------------------------------------
     # barc_translator

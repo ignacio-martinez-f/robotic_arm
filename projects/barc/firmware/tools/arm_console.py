@@ -17,6 +17,9 @@ Two ways in, the same commands (central/main/console.h):
       arm_console.py --serial /dev/ttyACM0 --record rec.txt "cal ..."
   sends the one command, prints every answer line and writes it raw to
   the file, and keeps listening until "cal done" or "cal aborted..."
+  (a backlash test on J4 or J6 waits at each dwell: the recorder asks the
+  operator for the link's measurement, writes it as a "cal ext" line and
+  sends "cal next")
   arrives (or --timeout, default 120 s) instead of the 2 s answer wait.
   It stops early when no "cal start" comes back within a few seconds (the
   board refused the test). Exit status 0 only after "cal done". Then:
@@ -28,6 +31,7 @@ Writing the flash ("save") is refused by the board while the arm is armed
 or moving.
 """
 import argparse
+import math
 import random
 import sys
 import threading
@@ -36,6 +40,39 @@ import time
 LINE_MAX = 96
 ANSWER_WAIT_S = 2.0
 RECORD_START_WAIT_S = 3.0     # --record: no "cal start" by then = refused
+
+MEASURE_HELP = """  Measure the link after the joint (J4: the wrist; J6: the flange or the
+  tool) with the joint's axis horizontal, the same way every time, and type:
+    <degrees>                the link's level (angle to the ground), or
+    mm <offset> <lever>      how far a point of the link moved, in mm, and
+                             its distance to the joint's axis, in mm
+  Positive the joint's positive way. 'stop' ends the test."""
+
+
+def ask_measurement(direction, number):
+    """The operator's measurement at one wait: a recording line, or None to stop."""
+    print(f"\n--- the joint approached going {direction} (wait {number}) ---")
+    print(MEASURE_HELP)
+    while True:
+        try:
+            text = input(f"measurement {number} ({direction}): ").strip()
+        except EOFError:
+            return None
+        if text == "stop":
+            return None
+        words = text.split()
+        try:
+            if len(words) == 1:
+                return f"cal ext {direction} {number} deg {float(words[0]):.4f}"
+            if len(words) == 3 and words[0] == "mm":
+                offset, lever = float(words[1]), float(words[2])
+                if lever > 0:
+                    deg = math.degrees(math.atan2(offset, lever))
+                    return (f"cal ext {direction} {number} deg {deg:.4f} "
+                            f"mm {offset:g} lever {lever:g}")
+        except ValueError:
+            pass
+        print("  not understood: a number of degrees, or: mm <offset> <lever>")
 
 
 def _cal_words(text):
@@ -55,6 +92,8 @@ class Recorder:
         self.ended = threading.Event()
         self.status = 1                      # 0 only after "cal done"
         self.lock = threading.Lock()
+        self.waiting = None                  # ("up"|"down", n): the board waits
+        self.send_next = None                # sends "cal next" / "cal stop"
 
     def line(self, text):
         print(text)
@@ -66,6 +105,8 @@ class Recorder:
         words = _cal_words(text)
         if words[:1] == ["start"]:
             self.started = True
+        elif words[:1] == ["wait"] and len(words) >= 3:
+            self.waiting = (words[1], words[2])     # asked in wait(), the main thread
         elif words[:1] == ["done"]:                # "cal done dropped=N"
             self.status = 0
             self.ended.set()
@@ -80,6 +121,18 @@ class Recorder:
                 poll()
             else:
                 self.ended.wait(0.1)
+            if self.waiting is not None and self.send_next is not None:
+                direction, number = self.waiting
+                self.waiting = None
+                line = ask_measurement(direction, number)
+                if line is None:
+                    self.send_next("cal stop")
+                else:
+                    with self.lock:
+                        self.fh.write(line + "\n")
+                        self.fh.flush()
+                    self.send_next("cal next")
+                t0 = time.monotonic()           # the operator's time does not count
             elapsed = time.monotonic() - t0
             if self.ended.is_set():
                 break
@@ -136,6 +189,7 @@ def record_serial(port, recorder):
             if text.strip():
                 recorder.line(text)
 
+    recorder.send_next = lambda cmd: port.write(cmd.encode("ascii") + b"\n")
     recorder.wait(poll)
 
 
@@ -152,7 +206,8 @@ def run_ros(args):
                      history=HistoryPolicy.KEEP_LAST)
     pub = node.create_publisher(ConsoleLine, f"{args.node}/console_in", qos)
     answered = threading.Event()
-    state = {"seq": random.randint(1_000_000, 2_000_000_000), "last": 0.0}
+    state = {"seq": random.randint(1_000_000, 2_000_000_000), "last": 0.0,
+             "test": None}                   # the recorded test's seq
 
     def on_line(msg):
         n = min(int(msg.length), LINE_MAX)
@@ -162,7 +217,7 @@ def run_ros(args):
                 args.recorder.line(f"[arm] {text}")
             else:
                 print(f"[arm] {text}")
-        elif msg.seq == state["seq"]:
+        elif msg.seq == state["seq"] or msg.seq == state["test"]:
             if args.recorder:
                 args.recorder.line(text)
             else:
@@ -183,7 +238,10 @@ def run_ros(args):
         line.text = list(data) + [0] * (LINE_MAX - len(data))
         pub.publish(line)
         if args.recorder:
-            args.recorder.wait()
+            if state["test"] is None:
+                state["test"] = state["seq"]
+                args.recorder.send_next = send
+                args.recorder.wait()
             return
         if not answered.wait(ANSWER_WAIT_S):
             print("(no answer: is the agent running and the board in a session?)")

@@ -121,7 +121,7 @@ static bool hook_cal(void *ctx, uint32_t seq, const char *args, char *why, size_
     if (!arm_hw_cal(seq, args, why, size)) {
         return false;
     }
-    if (strncmp(args, "stop", 4) != 0) {
+    if (strncmp(args, "stop", 4) != 0 && strncmp(args, "next", 4) != 0) {
         s_cal_say = s->say;
         s_cal_ctx = s->ctx;
     }
@@ -149,6 +149,69 @@ void console_port_poll(console_say_t say)
 #else
     (void)say;
 #endif
+}
+
+static uint32_t s_mode_seq;
+static uint8_t  s_mode_result = CONTRACT_MODE_NONE;
+static volatile uint32_t s_mode_changes;
+
+void console_port_control_mode(uint8_t closed_mask, uint32_t seq)
+{
+    if (s_lock == NULL || (s_mode_seq != 0 && seq <= s_mode_seq)) {
+        return;                                     /* not yet, repeated or older */
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    char why[80];
+    uint8_t result;
+    arm_config_t c = *config_store_saved();
+    for (int j = 0; j < ARM_CONFIG_JOINTS; j++) {
+        c.closed_loop[j] = (closed_mask >> j) & 1u;
+    }
+    if (!hook_may_write(NULL, why, sizeof why)) {
+        result = CONTRACT_MODE_REFUSED_ARMED;
+    } else if (!hook_save(NULL, &c, why, sizeof why)) {
+        result = CONTRACT_MODE_REFUSED_FLASH;
+    } else {
+        result = CONTRACT_MODE_DONE;
+        /* What the console has staged keeps the new modes, or a later save
+         * would put the old ones back. */
+        arm_config_t *staged = config_store_staged();
+        for (int j = 0; j < ARM_CONFIG_JOINTS; j++) {
+            staged->closed_loop[j] = c.closed_loop[j];
+        }
+    }
+    s_mode_seq = seq;
+    s_mode_result = result;
+    s_mode_changes++;
+    xSemaphoreGive(s_lock);
+    if (result == CONTRACT_MODE_DONE) {
+        ESP_LOGI(TAG, "control mode: closed loop mask 0x%02X (seq %lu)", closed_mask,
+                 (unsigned long)seq);
+    } else {
+        ESP_LOGW(TAG, "control mode 0x%02X refused: %s", closed_mask, why);
+    }
+}
+
+void console_port_mode_state(uint32_t *seq, uint8_t *result)
+{
+    *seq = s_mode_seq;
+    *result = s_mode_result;
+}
+
+uint32_t console_port_mode_changes(void)
+{
+    return s_mode_changes;
+}
+
+uint8_t console_port_closed_configured(void)
+{
+    arm_config_t c;
+    config_store_active(&c);
+    uint8_t m = 0;
+    for (int j = 0; j < ARM_CONFIG_JOINTS; j++) {
+        m |= (uint8_t)((c.closed_loop[j] ? 1u : 0u) << j);
+    }
+    return m;
 }
 
 static const char *hook_source(void *ctx)

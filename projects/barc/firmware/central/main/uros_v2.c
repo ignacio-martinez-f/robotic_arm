@@ -28,6 +28,8 @@
  *   ~/zero_joint       ZeroJoint: refused while armed
  *   ~/tool_config      ToolConfig: kept, the outputs clamped to it
  *   ~/tool_outputs     ToolOutputs: applied where the mode is an output
+ *   ~/control_mode     ControlMode (contract 3): each joint open or closed
+ *                      loop, saved to flash, disarmed and at rest only
  *   ~/console_in       ConsoleLine: the console (console.c): help, version,
  *                      show, get, set, defaults, discard, save
  *
@@ -52,6 +54,7 @@
 #include <rmw_microros/rmw_microros.h>
 #include <arm_interfaces/msg/arm_fault.h>
 #include <arm_interfaces/msg/console_line.h>
+#include <arm_interfaces/msg/control_mode.h>
 #include <arm_interfaces/msg/drives.h>
 #include <arm_interfaces/msg/encoder_state.h>
 #include <arm_interfaces/msg/firmware_info.h>
@@ -87,9 +90,10 @@
 #define IGNORE_RC(expr) do { int ignored_rc_ = (int)(expr); (void)ignored_rc_; } while (0)
 
 static rcl_publisher_t    s_pub_info, s_pub_fault, s_pub_encoders, s_pub_tool, s_pub_console;
-static rcl_subscription_t s_sub_drives, s_sub_zero, s_sub_config, s_sub_outputs, s_sub_console;
+static rcl_subscription_t s_sub_drives, s_sub_zero, s_sub_config, s_sub_outputs, s_sub_console,
+                          s_sub_mode;
 static bool s_info_ok, s_fault_ok, s_encoders_ok, s_tool_ok, s_console_ok;
-static bool s_drives_ok, s_zero_ok, s_config_ok, s_outputs_ok, s_console_in_ok;
+static bool s_drives_ok, s_zero_ok, s_config_ok, s_outputs_ok, s_console_in_ok, s_mode_ok;
 
 static arm_interfaces__msg__FirmwareInfo  s_info;
 static arm_interfaces__msg__ArmFault      s_fault;
@@ -101,6 +105,7 @@ static arm_interfaces__msg__ZeroJoint     s_zero_in;
 static arm_interfaces__msg__ToolConfig    s_config_in;
 static arm_interfaces__msg__ToolOutputs   s_outputs_in;
 static arm_interfaces__msg__ConsoleLine   s_console_in;
+static arm_interfaces__msg__ControlMode   s_mode_in;
 
 /* Kept across sessions, like the player. */
 static arm_interfaces__msg__ToolConfig s_config;
@@ -300,6 +305,12 @@ static void on_outputs(const void *msg)
     s_tool.outputs_seq = o->seq;
 }
 
+static void on_control_mode(const void *msg)
+{
+    const arm_interfaces__msg__ControlMode *m = msg;
+    console_port_control_mode(m->closed_mask, m->seq);
+}
+
 static void console_say(void *ctx, uint32_t seq, const char *line)
 {
     (void)ctx;
@@ -391,7 +402,10 @@ bool uros_v2_create(rcl_node_t *node)
                NODE_PREFIX "tool_outputs") &&
            sub(&s_sub_console, &s_console_in_ok, node,
                ROSIDL_GET_MSG_TYPE_SUPPORT(arm_interfaces, msg, ConsoleLine),
-               NODE_PREFIX "console_in");
+               NODE_PREFIX "console_in") &&
+           sub(&s_sub_mode, &s_mode_ok, node,
+               ROSIDL_GET_MSG_TYPE_SUPPORT(arm_interfaces, msg, ControlMode),
+               NODE_PREFIX "control_mode");
 }
 
 bool uros_v2_add_to_executor(rclc_executor_t *executor)
@@ -405,11 +419,14 @@ bool uros_v2_add_to_executor(rclc_executor_t *executor)
            rclc_executor_add_subscription(executor, &s_sub_outputs, &s_outputs_in,
                                           on_outputs, ON_NEW_DATA) == RCL_RET_OK &&
            rclc_executor_add_subscription(executor, &s_sub_console, &s_console_in,
-                                          on_console, ON_NEW_DATA) == RCL_RET_OK;
+                                          on_console, ON_NEW_DATA) == RCL_RET_OK &&
+           rclc_executor_add_subscription(executor, &s_sub_mode, &s_mode_in,
+                                          on_control_mode, ON_NEW_DATA) == RCL_RET_OK;
 }
 
 void uros_v2_destroy(rcl_node_t *node)
 {
+    if (s_mode_ok)       { IGNORE_RC(rcl_subscription_fini(&s_sub_mode, node)); }
     if (s_console_in_ok) { IGNORE_RC(rcl_subscription_fini(&s_sub_console, node)); }
     if (s_outputs_ok)    { IGNORE_RC(rcl_subscription_fini(&s_sub_outputs, node)); }
     if (s_config_ok)     { IGNORE_RC(rcl_subscription_fini(&s_sub_config, node)); }
@@ -420,7 +437,7 @@ void uros_v2_destroy(rcl_node_t *node)
     if (s_encoders_ok)   { IGNORE_RC(rcl_publisher_fini(&s_pub_encoders, node)); }
     if (s_fault_ok)      { IGNORE_RC(rcl_publisher_fini(&s_pub_fault, node)); }
     if (s_info_ok)       { IGNORE_RC(rcl_publisher_fini(&s_pub_info, node)); }
-    s_console_in_ok = s_outputs_ok = s_config_ok = s_zero_ok = s_drives_ok = false;
+    s_mode_ok = s_console_in_ok = s_outputs_ok = s_config_ok = s_zero_ok = s_drives_ok = false;
     s_console_ok = s_tool_ok = s_encoders_ok = s_fault_ok = s_info_ok = false;
 }
 
@@ -485,12 +502,17 @@ void uros_v2_tick(int64_t now_us)
         IGNORE_RC(rcl_publish(&s_pub_fault, &s_fault, NULL));
     }
 
-    const uint32_t zc = arm_hw_zero_changes();
-    if (now_us >= s_next_encoders || zc != seen_zero_changes) {
+    static uint32_t seen_mode_changes;
+    const uint32_t zc = arm_hw_zero_changes(), mc = console_port_mode_changes();
+    if (now_us >= s_next_encoders || zc != seen_zero_changes || mc != seen_mode_changes) {
         s_next_encoders = now_us + 1000000 / ENCODERS_HZ;
         seen_zero_changes = zc;
+        seen_mode_changes = mc;
         arm_hw_encoders(s_encoders.angle, &s_encoders.valid, &s_encoders.zero_seq,
                         &s_encoders.zero_result);
+        s_encoders.closed_loop = console_port_closed_configured();
+        s_encoders.closed_active = arm_hw_closed_active();
+        console_port_mode_state(&s_encoders.mode_seq, &s_encoders.mode_result);
         IGNORE_RC(rcl_publish(&s_pub_encoders, &s_encoders, NULL));
     }
 
@@ -543,9 +565,16 @@ void uros_v2_tick(int64_t now_us)
         ESP_LOGW(TAG, "host %s", silent ? "silent for 3 s: stopped" : "heard again");
     }
 
-    if (now_us >= s_next_encoders || s_zero_news) {
+    static uint32_t seen_mode_changes;
+    const uint32_t mc = console_port_mode_changes();
+    if (now_us >= s_next_encoders || s_zero_news || mc != seen_mode_changes) {
         s_next_encoders = now_us + 1000000 / ENCODERS_HZ;
         s_zero_news = false;
+        seen_mode_changes = mc;
+        /* The mock has no loop to close: it reports the configured modes. */
+        s_encoders.closed_loop = console_port_closed_configured();
+        s_encoders.closed_active = s_encoders.closed_loop;
+        console_port_mode_state(&s_encoders.mode_seq, &s_encoders.mode_result);
         double pos[CONTRACT_JOINT_COUNT], vel[CONTRACT_JOINT_COUNT];
         if (!player_output(pos, vel)) {
             memset(pos, 0, sizeof(pos));

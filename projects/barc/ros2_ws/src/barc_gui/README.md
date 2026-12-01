@@ -140,7 +140,7 @@ code in them (identifiers, keys) is English like the rest.
 | `/ui/event_log` | the log |
 | `/active_alarms` (latched) | which conditions are visible now |
 | `/arm_fault` | what the arm says about a joint's encoder. `arm_interfaces/ArmFault` (the firmware contract, version 2): the joint comes as a number, 1..6 (0: none), matched to `joint_names` in order; there is no detail text |
-| `/arm_encoders` (RELIABLE) | the real arm's encoders, `arm_interfaces/EncoderState`, relayed by `arm_control` at 5 Hz: each one's own angle beside its joint, and its *Fijar cero* (Status > Joints). Older than `encoder_timeout`, outside CONNECTED or off USB/WiFi: not shown |
+| `/arm_encoders` (RELIABLE) | the real arm's encoders, `arm_interfaces/EncoderState`, relayed by `arm_control` at 5 Hz: each one's own angle beside its joint, its control mode (contract version 3: `closed_loop`, `closed_active`) and its *Fijar cero* (Status > Joints); the configured modes also fill the *Modo de control* box (Status > Advanced). Older than `encoder_timeout`, outside CONNECTED or off USB/WiFi: not shown |
 | `/arm_readiness` (latched) | whether the real arm may be armed, `barc_interfaces/ArmReadiness`, published by `arm_control` on USB and WiFi only: the firmware line and why it cannot be armed (link panel), and which drivers are energised (Drivers, behind Advanced). Not cleared on a new session: it is published once per change, and one that arrived just before the session changed would be lost |
 | `/node_heartbeat` | who is alive (advanced panel, in four groups: the running nodes; the ones **starting**, in yellow, already in the ROS graph with no heartbeat yet; the core nodes that went quiet, **down** in red; and the rest of `known_nodes`, inactive in grey. A node that starts climbs, one that stops goes down. The nodes of a port's own stack, such as `arm_control`, are forgotten when another port opens), and whether the pad is on (its mark in Utilities) |
 | `/joint_states` | where each joint is |
@@ -197,7 +197,7 @@ and WiFi and only CONNECTED (`/arm_readiness`):
 
 | Line | When | Says |
 |---|---|---|
-| *Firmware: ...* | always, there | the firmware as arm_control words it (`PCB-Central 0.1.0 mock, USB, contract 2`), or *sin identificar todavía* before it said who it is |
+| *Firmware: ...* | always, there | the firmware as arm_control words it (`PCB-Central 0.1.0 mock, USB, contract 3`), or *sin identificar todavía* before it said who it is |
 | *No se puede armar. Falla: ...*, red | not ready, with failing checks | the checks in this window's words: *bus CAN caído*, *nodo de encoders con otro protocolo*, *un encoder sin lectura*, *drivers fuera del estado ordenado*, *brazo inclinado*, *configuración de la placa no válida*, *paro enclavado*; a check this window does not know yet comes as its name (`check 128`) |
 | *No se puede armar: ...*, red | not ready, no failing check (no firmware identity, another contract version, no status) | arm_control's reason, through barc_translator |
 | *(nothing)* | ready | |
@@ -289,11 +289,12 @@ it is shown.
 
 Both only on USB and WiFi; in the simulator they are not there.
 
-**Encoders**, in the Joints box, two more columns per joint:
+**Encoders**, in the Joints box, three more columns per joint:
 
 | Column | Shows |
 |---|---|
 | *enc* | that encoder's own angle (minus its zero) in the window's unit, from `/arm_encoders`; grey dashes when its `valid` bit is clear, nothing recent arrived, or the port is not CONNECTED. The SENSOR, not the joint: on J4 and J6 it sits on the motor |
+| mode | that joint's control mode as the board reports it (`EncoderState`, contract version 3), whether or not the encoder reads: *lazo abierto* (grey: the steps alone), *lazo cerrado* (green: a PID on its encoder corrects the steps), or *cerrado (en abierto)* (amber: configured closed loop, `closed_loop` set, but running open loop, `closed_active` clear, because its encoder is not reading or has no zero saved; the tooltip says so). Empty when nothing recent arrived. The decision is `controlModeKey()` |
 | *Fijar cero* | asks *¿Seguro? La posición actual de J<n> pasará a ser su cero...* (No is the default, and closing it is a No) and only on Yes asks the door for `zero_joint jN` (input_router calls `arm_control/zero_joint`) |
 
 *Fijar cero* is dim, with the reason on hover, when: not the real arm
@@ -312,6 +313,33 @@ J2 and J3 keep holding the disarmed arm, and their boxes say so.
 
 While `drivers_by_hand` holds, the panel says so in amber and the drives strip
 reads *Rearmar*.
+
+**Modo de control** (*Control mode*), its own box behind the same
+**Advanced** switch, under the drivers: one box per joint J1..J6, ticked for
+closed loop (a PID on its encoder corrects the steps), clear for open loop
+(the steps alone), and *Aplicar*. Its note says the change is saved on the
+board and only accepted with the arm disarmed and still.
+
+| Part | Shows / does |
+|---|---|
+| J1..J6 | the mode configured on the board (`EncoderState.closed_loop`) until one is clicked; a click is only the operator's choice, nothing is sent |
+| *Aplicar* | enabled when the choice differs from the board; asks *Se guardará en la placa: lazo cerrado: ..., lazo abierto: ... Solo se acepta con el brazo desarmado y quieto...* (No is the default, closing it is a No) and only on Yes asks the door for `control_mode closed:j1,j2,...` (`closed:all`, `closed:none`; `controlModeArgument()`), which calls `arm_control/set_control_mode` with the whole mask |
+| *En la placa: ...* | the configured modes (*todas en lazo abierto*, *todas en lazo cerrado*, or *lazo cerrado J1, J2; lazo abierto J3...*), *sin datos todavía* without encoders; in amber, a second line with the joints configured closed and running open (*sin encoder o sin cero*) |
+
+Everything is dim, with the reason under the boxes and on hover, when
+(`controlModeBlocked()`, in this order): not the real arm connected
+(*Solo con el brazo real...*: in the simulator there is no firmware, nor a
+control mode); a firmware of another contract (`/arm_readiness`: a version 2
+firmware has no control mode); no `/arm_encoders` yet; a change still
+waiting for its answer (until the board reports the mask sent, the door
+refuses it, or 6 s pass); the arm armed, every driver ordered on
+(`SystemState.drives` 63: what the firmware refuses; J2 and J3 holding
+after a stop, or drivers by hand, are not armed); or the arm moving. While
+dim, the boxes show the board and a choice not applied is dropped. After a
+change the boxes follow the board again once it reports the new modes; if
+the firmware refuses it, arm_control's line in the event log says why and
+the boxes go back to the board after 6 s. The mock firmware reports every
+joint configured closed as running closed.
 
 ## A connection is a session
 
@@ -532,8 +560,10 @@ there, the test fails and a decision is needed.
 
 `test_status_logic` pins what the Status tab lets be pressed, from what is
 published: the drives strip (`drivesLook`), the driver boxes
-(`driversBlocked`), *Fijar cero* (`zeroBlocked`) and the names of the arming
-checklist (`checkKey`). They are plain functions, so no display is needed.
+(`driversBlocked`), *Fijar cero* (`zeroBlocked`), the Control mode box
+(`controlModeBlocked`), each joint's mode label (`controlModeKey`), the
+door's argument for a mask (`controlModeArgument`) and the names of the
+arming checklist (`checkKey`). They are plain functions, so no display is needed.
 
 ## The 3D view
 

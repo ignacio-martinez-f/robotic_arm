@@ -98,6 +98,25 @@ QString zeroBlocked(
   bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
   bool encoder_valid, bool pending);
 
+/// The text key of one joint's control mode in the Joints box (contract 3):
+/// `ctl_open`, `ctl_closed`, or `ctl_closed_open` when it is configured
+/// closed loop and runs open loop (its encoder not reading, or no zero saved).
+const char * controlModeKey(bool closed_loop, bool closed_active);
+
+/// Why the Control mode box cannot be used now, as a text key; empty when it
+/// can: the real arm connected, a firmware of this BARC's contract (version
+/// 3 has the control mode; one of another version does not), its encoders
+/// reported, no other change waiting for its answer, not armed (every driver
+/// ordered on: what the firmware refuses) and nothing moving. arm_control
+/// asks the same before it sends it, and the firmware has the last word.
+QString controlModeBlocked(
+  bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
+  const ReadinessReading & readiness, bool encoders_known, bool pending);
+
+/// The door's argument for a closed-loop mask: `closed:j1,j2,j5`,
+/// `closed:all` or `closed:none` (input_router's `control_mode`).
+QString controlModeArgument(unsigned closed_mask);
+
 /// The text key of one of the arming checklist's checks (ArmReadiness.
 /// checks_failed: can, node, encoders, drivers, tilt, config, stop); empty for
 /// a name this window does not know, which is then shown as it came.
@@ -186,7 +205,7 @@ private:
   struct Row
   {
     QLabel * value; QLabel * state; QLabel * unit;
-    QLabel * encoder; QToolButton * zero;
+    QLabel * encoder; QLabel * mode; QToolButton * zero;
     int number;   ///< 1..6 once the encoders said which one it is; 0 before
     bool valid;   ///< its encoder's valid bit, last read
   };
@@ -245,6 +264,62 @@ private:
   bool has_state_ {false};
   PortState port_;
   ReadinessReading readiness_;
+};
+
+/// Each joint's control mode, behind the Advanced switch: the real arm only.
+/**
+ * One box per joint, ticked for closed loop (a PID on its encoder corrects the
+ * steps), clear for open loop (the steps alone), and Apply. The boxes show the
+ * mode configured on the board (EncoderState.closed_loop) until one is
+ * clicked; then they show the choice, and Apply sends the whole set after a
+ * question. The board saves it in its flash and takes it only with the arm
+ * disarmed and still; what it did comes back in /arm_encoders, and the boxes
+ * follow the board again once it says so (or 6 s later).
+ */
+class ControlModePanel : public QGroupBox
+{
+  Q_OBJECT
+
+public:
+  ControlModePanel();
+  void refreshEncoders(const EncoderReadings & encoders);
+  void refreshState(const barc_interfaces::msg::SystemState & state);
+  void refreshPort(const PortState & port);
+  void refreshReadiness(const ReadinessReading & readiness);
+  void markDisconnected();
+  /// The mask was sent: everything dim until the board reports it, the door
+  /// refuses it, or 6 s pass.
+  void startApply(unsigned closed_mask);
+  /// The door's answer: a refusal ends the wait at once.
+  void applyAnswered(bool answered, bool success);
+  void retranslate();
+
+signals:
+  /// Apply pressed with this mask (bit j: joint j+1 closed). Nothing sent yet:
+  /// the window asks first.
+  void modeRequested(unsigned closed_mask);
+
+private:
+  void draw();
+  unsigned boxesMask() const;
+  /// The board's configured mask; -1 with no encoders data.
+  int boardMask() const;
+
+  QLabel * note_ {nullptr};
+  QCheckBox * boxes_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  QPushButton * apply_ {nullptr};
+  QLabel * board_ {nullptr};
+  QLabel * why_ {nullptr};
+  EncoderReadings encoders_;
+  barc_interfaces::msg::SystemState state_;
+  bool has_state_ {false};
+  PortState port_;
+  ReadinessReading readiness_;
+  /// The operator's choice, -1 while the boxes follow the board.
+  int edited_ {-1};
+  /// The mask sent and not yet reported by the board, -1 for none.
+  int pending_ {-1};
+  QTimer * pending_timer_ {nullptr};
 };
 
 /// Who is alive. Behind the advanced switch.

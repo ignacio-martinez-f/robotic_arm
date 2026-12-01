@@ -70,7 +70,7 @@ def parse_lines(lines):
     understood), restarts (how many earlier tests the file held)."""
     rec = {"kind": None, "header": {}, "config": {}, "samples": [],
            "t_ms": [], "done": False, "aborted": None, "other": [],
-           "restarts": 0}
+           "restarts": 0, "ext": [], "expected": None}
     for raw in lines:
         tokens = raw.strip().split()
         if "cal" not in tokens:
@@ -83,11 +83,19 @@ def parse_lines(lines):
             if rec["kind"] is not None or rec["samples"]:
                 rec["restarts"] += 1               # keep the last test only
                 rec.update(samples=[], t_ms=[], done=False, aborted=None,
-                           config={})
+                           config={}, ext=[])
             rec["kind"] = tokens[2] if len(tokens) > 2 else None
             rec["header"] = _parse_kv(tokens[3:])
         elif word == "config":
             rec["config"] = _parse_kv(tokens[2:])
+        elif word == "wait":
+            continue                               # the board waited for the operator
+        elif word == "ext" and len(tokens) >= 6:
+            # cal ext <up|down> <n> deg <value> [mm <offset> lever <length>]
+            try:
+                rec["ext"].append((tokens[2], int(tokens[3]), float(tokens[5])))
+            except ValueError:
+                rec["other"].append(" ".join(tokens))
         elif word == "done":
             rec["done"] = True
             rec["dropped"] = int(_parse_kv(tokens[2:]).get("dropped", 0) or 0)
@@ -299,7 +307,59 @@ def _print_reduction(res):
 
 # ---------------------------------------------------------------- backlash
 
+def analyze_backlash_outside(rec):
+    """J4, J6: the link measured from outside at each wait (the owner,
+    2026-12-01). The readings going up and going down differ by the
+    backlash; with no absolute reference (--expected) the commanded angle is
+    taken in the middle of the two."""
+    res = _common(rec)
+    res["kind"] = "backlash (measured from outside)"
+    j = res["joint"]
+    ups = [d for way, _, d in rec["ext"] if way == "up"]
+    downs = [d for way, _, d in rec["ext"] if way == "down"]
+    res["up_readings"], res["down_readings"] = ups, downs
+    if not ups or not downs:
+        res["errors"].append("measurements going up and going down are both needed "
+                             "(%d up, %d down)" % (len(ups), len(downs)))
+        return res
+    mu, md = _mean(ups), _mean(downs)
+    res["gap"] = md - mu
+    if rec.get("expected") is None:
+        res["backlash_up"] = (mu - md) / 2.0
+        res["backlash_down"] = (md - mu) / 2.0
+        res["warnings"].append("no --expected level: the backlash is split evenly "
+                               "around the middle of the two readings")
+    else:
+        res["backlash_up"] = mu - rec["expected"]
+        res["backlash_down"] = md - rec["expected"]
+    res["up_spread"] = max(ups) - min(ups)
+    res["down_spread"] = max(downs) - min(downs)
+    if max(res["up_spread"], res["down_spread"]) >= abs(res["gap"]):
+        res["warnings"].append("the readings scatter as much as the backlash: measure "
+                               "more carefully or with more repetitions")
+    reps = int(rec["header"].get("reps", 0) or 0)
+    if reps and (len(ups) != reps or len(downs) != reps):
+        res["warnings"].append("%d repetitions asked, %d up and %d down measured"
+                               % (reps, len(ups), len(downs)))
+    res["commands"] += ["set backlash_up.%d %s" % (j, _cmd_value(res["backlash_up"])),
+                        "set backlash_down.%d %s" % (j, _cmd_value(res["backlash_down"]))]
+    return res
+
+
+def _print_backlash_outside(res):
+    if "gap" not in res:
+        return
+    print("readings going up:   " + " ".join("%.3f" % x for x in res["up_readings"]))
+    print("readings going down: " + " ".join("%.3f" % x for x in res["down_readings"]))
+    print("backlash (down - up) %.4f deg; spread up %.4f, down %.4f"
+          % (res["gap"], res["up_spread"], res["down_spread"]))
+    print("backlash_up %.4f deg, backlash_down %.4f deg"
+          % (res["backlash_up"], res["backlash_down"]))
+
+
 def analyze_backlash(rec):
+    if int(rec["header"].get("outside", 0) or 0) or rec["ext"]:
+        return analyze_backlash_outside(rec)
     res = _common(rec)
     s = rec["samples"]
     if res["closed"]:
@@ -344,6 +404,9 @@ def analyze_backlash(rec):
 
 
 def _print_backlash(res):
+    if res["kind"].startswith("backlash (measured"):
+        _print_backlash_outside(res)
+        return
     print("approach  rep  at(deg)   meas-set   meas-motor")
     for name in ("up", "down"):
         for k, e in enumerate(res.get(name, []), 1):
@@ -627,11 +690,15 @@ def main(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file", help="the recording (arm_console.py --record)")
     ap.add_argument("--csv", metavar="OUT", help="write the samples as CSV")
+    ap.add_argument("--expected", type=float, metavar="DEG",
+                    help="backlash from outside: the level the link should read "
+                         "at the test's position (else the two ways are split evenly)")
     ap.add_argument("--window", type=float, default=1.0,
                     help="sweep: window length in s (at least %g periods)"
                     % SWEEP_MIN_CYCLES)
     args = ap.parse_args(argv)
     rec = read_recording(args.file)
+    rec["expected"] = args.expected
     if args.csv:
         write_csv(rec, args.csv)
         print("%d samples written to %s" % (len(rec["samples"]), args.csv))

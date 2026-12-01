@@ -54,6 +54,7 @@ SAME(CONTRACT_COMMAND_CLEAR, arm_interfaces__msg__ExecCommand__COMMAND_CLEAR);
 /* Contract version 2 */
 #include <arm_interfaces/msg/arm_fault.h>
 #include <arm_interfaces/msg/console_line.h>
+#include <arm_interfaces/msg/control_mode.h>
 #include <arm_interfaces/msg/encoder_state.h>
 #include <arm_interfaces/msg/firmware_info.h>
 #include <arm_interfaces/msg/tool_config.h>
@@ -91,3 +92,7 @@ SAME(CONTRACT_ZERO_REFUSED_JOINT, arm_interfaces__msg__EncoderState__ZERO_REFUSE
 SAME(FIELD_LEN(arm_interfaces__msg__ToolOutputs, value), arm_interfaces__msg__ToolConfig__PORTS);
 SAME(FIELD_LEN(arm_interfaces__msg__ConsoleLine, text), arm_interfaces__msg__ConsoleLine__MAX_LENGTH);
 SAME(FIELD_LEN(arm_interfaces__msg__EncoderState, angle), CONTRACT_JOINT_COUNT);
+SAME(CONTRACT_MODE_NONE, arm_interfaces__msg__EncoderState__MODE_NONE);
+SAME(CONTRACT_MODE_DONE, arm_interfaces__msg__EncoderState__MODE_DONE);
+SAME(CONTRACT_MODE_REFUSED_ARMED, arm_interfaces__msg__EncoderState__MODE_REFUSED_ARMED);
+SAME(CONTRACT_MODE_REFUSED_FLASH, arm_interfaces__msg__EncoderState__MODE_REFUSED_FLASH);

@@ -200,6 +200,59 @@ QString zeroBlocked(
   return QString();
 }
 
+const char * controlModeKey(bool closed_loop, bool closed_active)
+{
+  if (!closed_loop) {
+    return "ctl_open";
+  }
+  return closed_active ? "ctl_closed" : "ctl_closed_open";
+}
+
+QString controlModeBlocked(
+  bool has_state, const StateMsg & s, const PortState & port,
+  const ReadinessReading & readiness, bool encoders_known, bool pending)
+{
+  if (!realArm(port) || port.phase != PortState::CONNECTED || !has_state) {
+    return QStringLiteral("real_arm_only");
+  }
+  if (readiness.received && readiness.firmware_known && !readiness.contract_ok) {
+    return QStringLiteral("ctl_block_contract");
+  }
+  if (!encoders_known) {
+    return QStringLiteral("ctl_block_no_data");
+  }
+  if (pending) {
+    return QStringLiteral("ctl_block_pending");
+  }
+  // Armed as the firmware counts it: every driver ordered on. J2 and J3
+  // holding after a stop, or drivers by hand, are not.
+  if (s.drives == 0b111111) {
+    return QStringLiteral("zero_block_armed");
+  }
+  if (s.motion_active) {
+    return QStringLiteral("drv_block_moving");
+  }
+  return QString();
+}
+
+QString controlModeArgument(unsigned closed_mask)
+{
+  closed_mask &= 0b111111u;
+  if (closed_mask == 0) {
+    return QStringLiteral("closed:none");
+  }
+  if (closed_mask == 0b111111u) {
+    return QStringLiteral("closed:all");
+  }
+  QStringList joints;
+  for (int j = 0; j < 6; ++j) {
+    if (closed_mask & (1u << j)) {
+      joints << QStringLiteral("j%1").arg(j + 1);
+    }
+  }
+  return QStringLiteral("closed:") + joints.join(QLatin1Char(','));
+}
+
 QString checkKey(const QString & name)
 {
   // Written out, not composed: the key-sweep test looks for every key as a
@@ -418,11 +471,13 @@ JointsPanel::Row & JointsPanel::row(const QString & name)
   degrees->setFont(mono());
   auto * state = new QLabel();
   state->setFont(mono(8));
-  // The real arm's encoder and its zero: two more columns, hidden off the
-  // real arm (drawEncoders).
+  // The real arm's encoder, its control mode and its zero: three more
+  // columns, hidden off the real arm (drawEncoders).
   auto * enc = new QLabel();
   enc->setFont(mono(8));
   enc->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  auto * mode = new QLabel();
+  mode->setFont(mono(8));
   auto * zero = new QToolButton();
   zero->setAutoRaise(false);
   const int index = i;
@@ -438,12 +493,13 @@ JointsPanel::Row & JointsPanel::row(const QString & name)
   grid_->addWidget(degrees, i, 2);
   grid_->addWidget(state, i, 3);
   grid_->addWidget(enc, i, 4);
-  grid_->addWidget(zero, i, 5);
+  grid_->addWidget(mode, i, 5);
+  grid_->addWidget(zero, i, 6);
   grid_->setColumnStretch(1, 1);
   grid_->setColumnStretch(3, 1);
 
   order_.push_back(name);
-  rows_.push_back(Row{value, state, degrees, enc, zero, 0, false});
+  rows_.push_back(Row{value, state, degrees, enc, mode, zero, 0, false});
   retranslateRow(rows_.back());
   return rows_.back();
 }
@@ -491,7 +547,7 @@ void JointsPanel::zeroAnswered(int joint)
 
 void JointsPanel::drawEncoders()
 {
-  // Off the real arm there are no encoders to show: the two columns go.
+  // Off the real arm there are no encoders to show: the three columns go.
   const bool real = realArm(port_);
   for (int i = 0; i < encoders_.size(); ++i) {
     Row & r = row(encoders_[i].name);
@@ -500,6 +556,7 @@ void JointsPanel::drawEncoders()
   for (size_t i = 0; i < rows_.size(); ++i) {
     Row & r = rows_[i];
     r.encoder->setVisible(real);
+    r.mode->setVisible(real);
     r.zero->setVisible(real);
     if (!real) {
       continue;
@@ -519,6 +576,21 @@ void JointsPanel::drawEncoders()
     } else {
       r.encoder->setText(T("enc_value").arg(T("no_data"), 7));
       r.encoder->setStyleSheet(QLatin1String(kGrey));
+    }
+    // Its control mode as the board reports it (contract 3), whether or not
+    // the encoder reads: configured closed and running open is the case to
+    // see, and it says so in amber.
+    if (e != nullptr) {
+      const char * key = controlModeKey(e->closed_loop, e->closed_active);
+      r.mode->setText(T(key));
+      const bool degraded = e->closed_loop && !e->closed_active;
+      r.mode->setStyleSheet(QLatin1String(degraded ? kAmber
+        : e->closed_loop ? kGreen : kGrey));
+      r.mode->setToolTip(degraded ? T("ctl_closed_open_help") + QStringLiteral("\n\n") +
+        T("ctl_help") : T("ctl_help"));
+    } else {
+      r.mode->setText(QString());
+      r.mode->setToolTip(T("ctl_help"));
     }
     const QString why = zeroBlocked(has_state_, state_, port_, r.valid && r.number > 0,
         pending_ != 0);
@@ -660,6 +732,216 @@ void DriversPanel::retranslate()
 {
   setTitle(T("group_drivers"));
   note_->setText(T("drv_note"));
+  draw();
+}
+
+// ------------------------------------------------------------ control mode
+ControlModePanel::ControlModePanel()
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(3);
+
+  note_ = new QLabel();
+  note_->setWordWrap(true);
+  note_->setStyleSheet(QLatin1String(kGreySmall));
+  col->addWidget(note_);
+
+  auto * row = new QHBoxLayout();
+  row->setSpacing(8);
+  for (int j = 0; j < 6; ++j) {
+    auto * box = new QCheckBox(QStringLiteral("J%1").arg(j + 1));
+    // A click is the operator's choice, not an order: nothing goes out
+    // until Apply.
+    connect(box, &QCheckBox::clicked, this, [this]() {
+        edited_ = static_cast<int>(boxesMask());
+        draw();
+      });
+    boxes_[j] = box;
+    row->addWidget(box);
+  }
+  row->addStretch(1);
+  apply_ = new QPushButton();
+  connect(apply_, &QPushButton::clicked, this, [this]() {
+      if (edited_ >= 0) {
+        emit modeRequested(static_cast<unsigned>(edited_));
+      }
+    });
+  row->addWidget(apply_);
+  col->addLayout(row);
+
+  board_ = new QLabel();
+  board_->setWordWrap(true);
+  col->addWidget(board_);
+
+  why_ = new QLabel();
+  why_->setWordWrap(true);
+  col->addWidget(why_);
+
+  // An answer that never comes (arm_control gone, a firmware that ignored
+  // it) does not leave the box dim for good: arm_control answers within
+  // about 3 s.
+  pending_timer_ = new QTimer(this);
+  pending_timer_->setSingleShot(true);
+  connect(pending_timer_, &QTimer::timeout, this, [this]() {
+      pending_ = -1;
+      edited_ = -1;
+      draw();
+    });
+
+  retranslate();
+}
+
+unsigned ControlModePanel::boxesMask() const
+{
+  unsigned mask = 0;
+  for (int j = 0; j < 6; ++j) {
+    if (boxes_[j]->isChecked()) {
+      mask |= 1u << j;
+    }
+  }
+  return mask;
+}
+
+int ControlModePanel::boardMask() const
+{
+  if (encoders_.isEmpty()) {
+    return -1;
+  }
+  int mask = 0;
+  for (int j = 0; j < encoders_.size() && j < 6; ++j) {
+    if (encoders_[j].closed_loop) {
+      mask |= 1 << j;
+    }
+  }
+  return mask;
+}
+
+void ControlModePanel::refreshEncoders(const EncoderReadings & encoders)
+{
+  encoders_ = encoders;
+  // The board reports what was sent: the wait is over, and the boxes
+  // follow the board again.
+  if (pending_ >= 0 && boardMask() == pending_) {
+    pending_ = -1;
+    edited_ = -1;
+    pending_timer_->stop();
+  }
+  draw();
+}
+
+void ControlModePanel::refreshState(const StateMsg & state)
+{
+  state_ = state;
+  has_state_ = true;
+  draw();
+}
+
+void ControlModePanel::refreshPort(const PortState & port)
+{
+  port_ = port;
+  draw();
+}
+
+void ControlModePanel::refreshReadiness(const ReadinessReading & readiness)
+{
+  readiness_ = readiness;
+  draw();
+}
+
+void ControlModePanel::markDisconnected()
+{
+  has_state_ = false;
+  draw();
+}
+
+void ControlModePanel::startApply(unsigned closed_mask)
+{
+  pending_ = static_cast<int>(closed_mask & 0b111111u);
+  pending_timer_->start(6000);
+  draw();
+}
+
+void ControlModePanel::applyAnswered(bool answered, bool success)
+{
+  if (pending_ < 0 || (answered && success)) {
+    // Sent: the board's answer comes in /arm_encoders.
+    return;
+  }
+  // Refused at the door, or no door: nothing was sent. The choice stays in
+  // the boxes, to apply again.
+  pending_ = -1;
+  pending_timer_->stop();
+  draw();
+}
+
+void ControlModePanel::draw()
+{
+  const int board = boardMask();
+  const QString blocked = controlModeBlocked(has_state_, state_, port_, readiness_,
+      board >= 0, pending_ >= 0);
+  // While it cannot be used the boxes show the board, not a choice that
+  // could not be applied anyway.
+  if (!blocked.isEmpty() && pending_ < 0) {
+    edited_ = -1;
+  }
+  const int shown = pending_ >= 0 ? pending_ : edited_ >= 0 ? edited_ : board;
+  for (int j = 0; j < 6; ++j) {
+    const bool before = boxes_[j]->blockSignals(true);
+    boxes_[j]->setChecked(shown >= 0 && (shown & (1 << j)));
+    boxes_[j]->blockSignals(before);
+    boxes_[j]->setEnabled(blocked.isEmpty());
+    boxes_[j]->setToolTip(blocked.isEmpty() ? T("ctl_box_help") : T(blocked));
+  }
+  apply_->setEnabled(blocked.isEmpty() && edited_ >= 0 && edited_ != board);
+  apply_->setToolTip(blocked.isEmpty() ? T("ctl_apply_help") : T(blocked));
+
+  // What the board has, and the joints running open loop though set closed.
+  if (board < 0 || !realArm(port_)) {
+    board_->setText(T("ctl_board").arg(T("ctl_board_unknown")));
+    board_->setStyleSheet(QLatin1String(kGreySmall));
+  } else {
+    QString words;
+    if (board == 0) {
+      words = T("ctl_all_open");
+    } else if (board == 0b111111) {
+      words = T("ctl_all_closed");
+    } else {
+      QStringList closed, open;
+      for (int j = 0; j < 6; ++j) {
+        ((board & (1 << j)) ? closed : open) << QStringLiteral("J%1").arg(j + 1);
+      }
+      words = T("ctl_lists").arg(closed.join(QStringLiteral(", ")),
+          open.join(QStringLiteral(", ")));
+    }
+    QStringList degraded;
+    for (int j = 0; j < encoders_.size() && j < 6; ++j) {
+      if (encoders_[j].closed_loop && !encoders_[j].closed_active) {
+        degraded << QStringLiteral("J%1").arg(j + 1);
+      }
+    }
+    QString text = T("ctl_board").arg(words);
+    if (!degraded.isEmpty()) {
+      text += QStringLiteral("\n") + T("ctl_running_open").arg(
+        degraded.join(QStringLiteral(", ")));
+    }
+    board_->setText(text);
+    board_->setStyleSheet(degraded.isEmpty() ? QString() : QLatin1String(kAmber));
+  }
+
+  if (!blocked.isEmpty()) {
+    why_->setText(T(blocked));
+    why_->setStyleSheet(QLatin1String(kGreySmall));
+    why_->setVisible(true);
+  } else {
+    why_->setVisible(false);
+  }
+}
+
+void ControlModePanel::retranslate()
+{
+  setTitle(T("group_control_mode"));
+  note_->setText(T("ctl_note"));
+  apply_->setText(T("ctl_apply"));
   draw();
 }
 
