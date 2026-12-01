@@ -71,8 +71,8 @@ version is tagged only when the owner asks. The version lives in
 #### Known
 - Not run on a board yet: nothing measured with this code. The directions,
   the encoders' signs and the tilt limits are to check at the first flash.
-  The STOP button is wired normally open (pressed = GPIO27 low): a broken
-  wire reads as released.
+  The STOP button is wired normally closed (pressed = GPIO27 high): a
+  broken wire stops the arm.
 
 ## PCB-Nodo
 

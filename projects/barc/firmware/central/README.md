@@ -92,7 +92,7 @@ source:
 |---|---|---|
 | Enables | `hw_enables.c` | 74HC595 on GPIO26/22/23, EN high = disabled, "all disabled" 0x7E |
 | Steps | `hw_stepper.c` | one MCPWM timer per connector, rate mode, period changed at the timer's empty event, every pulse counted in the comparator ISR; 10 µs pulses, at most 20 000 steps/s, 50 µs DIR setup |
-| STOP | `hw_stop_button.c` | GPIO27 with pull-up, normally open contact to GND (pressed = low); pressed reported after 4 ms steady, released after 50 ms |
+| STOP | `hw_stop_button.c` | GPIO27 with pull-up, normally closed contact to GND (pressed = high, fail-safe); pressed reported after 4 ms steady, released after 50 ms |
 | CAN | `hw_can.c` | TWAI on GPIO20 (TX) / 21 (RX), SN65HVD230, 250 kbps; bus-off recovered |
 | Flash | `hw_store.c` | NVS namespace `barc`, `cnt0`..`cnt5` |
 
@@ -101,14 +101,11 @@ them without recompiling): each joint's direction `ARM_DIRECTION` (+1 for
 all; t2 inverted J3 and J6), the encoders' signs `ARM_ENCODER_SIGN`, the
 and the tilt limits.
 
-**The STOP button** (an LA38-11ZS) is wired by its **normally open**
-contact: at rest GPIO27 is open, held high by the pull-up, and pressing it
-closes it to GND (the owner, 2026-12-01). So a broken wire or a loose
-connector reads as **released** and does not stop the arm: check the
-button at every power-on (press it, see the stop in BARC). Using the
-normally closed contact instead would make a broken wire a stop; that is
-`STOP_PRESSED_LEVEL` 1 in `hw_stop_button.c` and the other pair of
-terminals.
+**The STOP button** (an LA38-11ZS) is wired by its **normally closed**
+contact (the owner, 2026-12-01): at rest it holds GPIO27 at GND; pressing
+it opens the contact and the pull-up takes the pin high. So a broken wire,
+a loose connector or a failed button also reads as **pressed**: the arm
+stops (fail-safe). The board cannot arm until the button reads closed.
 
 The node name is still `/barc_link_mock` in both variants (`firmware_node`'s
 default in `arm_control`); `FirmwareInfo.variant` tells them apart.
@@ -281,5 +278,5 @@ lock, and change `main/idf_component.yml` only on purpose.
 | Silences (hw) | 3 s, host and CAN | `ARM_SILENCE_MS`, `CAN_LINK_TIMEOUT_MS` | |
 | Tilt (hw) | warn 5°, critical 15° (not measured) | `ARM_TILT_WARN_DEG`, `ARM_TILT_CRITICAL_DEG` | |
 | Drivers (hw) | reductions, `DRV_CONN` (D1->M6 ... D6->M1), 1600 pulses/turn, directions +1 (not measured) | `config/arm_default.h` | the console (Stage 6) |
-| STOP button (hw) | normally open contact to GND (pressed = low) | `hw_stop_button.c`, `STOP_PRESSED_LEVEL` 0 | the normally closed contact (a broken wire stops): `STOP_PRESSED_LEVEL` 1 |
+| STOP button (hw) | normally closed contact to GND (pressed or a broken wire = high: fail-safe) | `hw_stop_button.c`, `STOP_PRESSED_LEVEL` 1 | the normally open contact, `STOP_PRESSED_LEVEL` 0: not advised, a broken wire would not stop the arm |
 | J4's turns to flash (hw) | disarmed, still, moved a quarter turn | `main/arm_hw.c`, `SAVE_DRIFT` | |

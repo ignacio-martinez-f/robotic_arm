@@ -41,8 +41,9 @@ void hw_stepper_set_count(int joint, int32_t count);
 double hw_stepper_max_rate(void);
 
 /* ── The STOP button (hw_stop_button.c) ─────────────────────────────────────
- * GPIO27, debounced. Pressed = the stop engaged: the button's normally open
- * contact takes the pin to GND (open, the pull-up holds it HIGH). */
+ * GPIO27, debounced. Pressed = the stop engaged: the button's normally
+ * closed contact holds the pin at GND; pressed, or a broken wire, opens it
+ * and the pull-up takes it HIGH (fail-safe). */
 esp_err_t hw_stop_button_init(void);
 /* Polled from the control task every tick. */
 bool hw_stop_button_pressed(void);
