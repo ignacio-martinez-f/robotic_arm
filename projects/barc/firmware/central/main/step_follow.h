@@ -1,7 +1,7 @@
 /*
  * step_follow.h - from the joints' target angles to each driver's step rate,
  * in open loop (PLAN.md, Stage 5). Pure logic, no board header: the host
- * tests compile it (test/test_step_follow.c); stepper_hw.c turns the rates
+ * tests compile it (test/test_step_follow.c); hw_stepper.c turns the rates
  * into MCPWM periods and counts the pulses.
  *
  * FOLLOWING. Every tick (PLAYER_TICK_US) the player gives each joint's

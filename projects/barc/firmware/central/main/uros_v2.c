@@ -1,5 +1,10 @@
 /*
- * uros_v2.c - the contract's version 2 in the mock variant's session.
+ * uros_v2.c - the contract's version 2 in the session, both variants.
+ *
+ * In the hw variant (Stage 5) the arm is arm_hw.c's: the orders go to it
+ * and what it says is reported, and its control task, not this session,
+ * handles the stops, the silences and the drivers. What follows describes
+ * the mock; the hw differences are marked "hw:" in the code.
  *
  * WHY
  *   arm_interfaces version 2 (projects/barc/firmware/PLAN.md, Stage 3) adds
@@ -38,6 +43,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "sdkconfig.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -60,6 +66,12 @@
 #include "link.h"
 #include "player.h"
 #include "uros_v2.h"
+#if CONFIG_BARC_VARIANT_HW
+#include "arm_hw.h"
+#define VARIANT_NAME "hw"
+#else
+#define VARIANT_NAME "mock"
+#endif
 
 #define TAG "uros_v2"
 
@@ -95,26 +107,38 @@ static double   s_zero_offset[CONTRACT_JOINT_COUNT];
 static uint32_t s_zero_seq;
 static uint8_t  s_zero_result = arm_interfaces__msg__EncoderState__ZERO_NONE;
 static bool     s_zero_news;
-static uint8_t  s_last_stop;
+#if !CONFIG_BARC_VARIANT_HW
+static uint8_t  s_last_stop;     /* hw: the control task's */
+#endif
 static int64_t  s_next_encoders, s_next_tool;
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 
+#if !CONFIG_BARC_VARIANT_HW
 static bool at_rest(void)
 {
     player_status_t st;
     player_status(&st);
     return st.state != CONTRACT_STATE_PLAYING && st.state != CONTRACT_STATE_STOPPING;
 }
+#endif
 
 uint8_t uros_v2_drives(void)
 {
+#if CONFIG_BARC_VARIANT_HW
+    return arm_hw_drives();
+#else
     return drives_actual();
+#endif
 }
 
 uint32_t uros_v2_checks_failed(void)
 {
+#if CONFIG_BARC_VARIANT_HW
+    return arm_hw_checks_failed();
+#else
     return player_stop() != CONTRACT_STOP_NONE ? CONTRACT_CHECK_STOP : 0u;
+#endif
 }
 
 static void say(uint32_t seq, const char *text)
@@ -130,6 +154,7 @@ static void say(uint32_t seq, const char *text)
     IGNORE_RC(rcl_publish(&s_pub_console, &s_out, NULL));
 }
 
+#if !CONFIG_BARC_VARIANT_HW
 static double wrap_pi(double a)
 {
     a = fmod(a + M_PI, 2.0 * M_PI);
@@ -138,19 +163,23 @@ static double wrap_pi(double a)
     }
     return a - M_PI;
 }
+#endif
 
 /* ── Subscriptions ──────────────────────────────────────────────────────── */
 
 static void on_drives(const void *msg)
 {
     const arm_interfaces__msg__Drives *d = msg;
-    const int64_t now = esp_timer_get_time();
-    const uint8_t before = drives_actual();
-    const drives_result_t r = drives_order(d->mask, d->seq, now, at_rest(),
+    const uint8_t before = uros_v2_drives();
+#if CONFIG_BARC_VARIANT_HW
+    const drives_result_t r = arm_hw_order_drives(d->mask, d->seq);
+#else
+    const drives_result_t r = drives_order(d->mask, d->seq, esp_timer_get_time(), at_rest(),
                                            player_stop() != CONTRACT_STOP_NONE,
                                            uros_v2_checks_failed());
-    if (r == DRIVES_OBEYED && drives_actual() != before) {
-        ESP_LOGI(TAG, "drives 0x%02X (seq %lu)", drives_actual(), (unsigned long)d->seq);
+#endif
+    if (r == DRIVES_OBEYED && uros_v2_drives() != before) {
+        ESP_LOGI(TAG, "drives 0x%02X (seq %lu)", uros_v2_drives(), (unsigned long)d->seq);
     } else if (r == DRIVES_REFUSED_CHECKS || r == DRIVES_REFUSED_MOVING ||
                r == DRIVES_REFUSED_STOP) {
         ESP_LOGW(TAG, "drives 0x%02X refused (%s), seq %lu", d->mask,
@@ -163,6 +192,11 @@ static void on_drives(const void *msg)
 static void on_zero(const void *msg)
 {
     const arm_interfaces__msg__ZeroJoint *z = msg;
+#if CONFIG_BARC_VARIANT_HW
+    /* hw: the node sets it and answers; arm_hw.c keeps the result. */
+    arm_hw_zero(z->joint, z->seq);
+    return;
+#endif
     if (z->seq <= s_zero_seq && s_zero_seq != 0) {
         return;                                     /* repeated or older */
     }
@@ -214,6 +248,27 @@ static void on_config(const void *msg)
 {
     memcpy(&s_config, msg, sizeof(s_config));
     s_config_known = true;
+#if CONFIG_BARC_VARIANT_HW
+    /* hw: to the node, port by port; a port OFF is not sent (it is OFF
+     * there: a port not present in the commit is MODE_OFF). */
+    can_tool_port_t ports[TOOL_PORTS];
+    uint16_t present = 0;
+    for (int p = 0; p < TOOL_PORTS; p++) {
+        ports[p] = (can_tool_port_t){
+            .mode = s_config.mode[p], .frequency_hz = s_config.frequency_hz[p],
+            .raw_min = s_config.raw_min[p], .raw_max = s_config.raw_max[p],
+            .on_estop = s_config.on_estop[p], .on_can_loss = s_config.on_can_loss[p],
+            .safe_mode = s_config.safe_mode[p], .estop_value = s_config.estop_value[p],
+            .can_loss_value = s_config.can_loss_value[p], .safe_value = s_config.safe_value[p],
+        };
+        if (s_config.mode[p] != arm_interfaces__msg__ToolConfig__MODE_OFF) {
+            present |= (uint16_t)(1u << p);
+        }
+    }
+    arm_hw_tool_config(s_config.seq, ports, present);
+    ESP_LOGI(TAG, "tool configuration %lu to the node", (unsigned long)s_config.seq);
+    return;
+#endif
     s_tool.config_seq = s_config.seq;
     for (int p = 0; p < TOOL_PORTS; p++) {
         s_tool.value[p] = is_output(p) ? clamp_port(p, s_tool.value[p]) : 0;
@@ -224,6 +279,11 @@ static void on_config(const void *msg)
 static void on_outputs(const void *msg)
 {
     const arm_interfaces__msg__ToolOutputs *o = msg;
+#if CONFIG_BARC_VARIANT_HW
+    /* hw: the node clamps them, and refuses them while a stop holds. */
+    arm_hw_tool_outputs(o->seq, o->mask, o->value);
+    return;
+#endif
     if (player_stop() != CONTRACT_STOP_NONE) {
         return;                                     /* on_estop holds them */
     }
@@ -246,10 +306,16 @@ static void on_console(const void *msg)
     if (strcmp(line, "help") == 0) {
         say(in->seq, "commands: help, version, show (get, set, save, defaults: Stage 6)");
     } else if (strcmp(line, "version") == 0) {
-        snprintf(out, sizeof(out), "PCB-Central %s mock, contract %d",
-                 esp_app_get_description()->version, CONTRACT_VERSION);
+        snprintf(out, sizeof(out), "PCB-Central %s " VARIANT_NAME ", contract %d, CAN %u",
+                 esp_app_get_description()->version, CONTRACT_VERSION,
+                 (unsigned)CAN_PROTOCOL_VERSION);
         say(in->seq, out);
     } else if (strcmp(line, "show") == 0) {
+#if CONFIG_BARC_VARIANT_HW
+        arm_hw_show(out, sizeof(out));
+        say(in->seq, out);
+        return;
+#endif
         player_status_t st;
         player_status(&st);
         snprintf(out, sizeof(out), "state %u stop %u drives 0x%02X ordered 0x%02X checks 0x%lX",
@@ -304,7 +370,9 @@ static bool sub(rcl_subscription_t *s, bool *ok, rcl_node_t *node,
 
 void uros_v2_init(void)
 {
-    drives_reset(esp_timer_get_time());
+#if !CONFIG_BARC_VARIANT_HW
+    drives_reset(esp_timer_get_time());         /* hw: arm_hw_boot did */
+#endif
     memset(&s_tool, 0, sizeof(s_tool));
 }
 
@@ -375,7 +443,13 @@ void uros_v2_session_opened(void)
     unsigned major = 0, minor = 0, patch = 0;
     (void)sscanf(esp_app_get_description()->version, "%u.%u.%u", &major, &minor, &patch);
     s_info.board          = arm_interfaces__msg__FirmwareInfo__BOARD_CENTRAL;
+#if CONFIG_BARC_VARIANT_HW
+    s_info.variant        = arm_interfaces__msg__FirmwareInfo__VARIANT_HW;
+    s_info.can_protocol_version = CAN_PROTOCOL_VERSION;
+#else
     s_info.variant        = arm_interfaces__msg__FirmwareInfo__VARIANT_MOCK;
+    s_info.can_protocol_version = 0;                /* the mock speaks no CAN */
+#endif
     s_info.version_major  = (uint8_t)major;
     s_info.version_minor  = (uint8_t)minor;
     s_info.version_patch  = (uint8_t)patch;
@@ -383,21 +457,67 @@ void uros_v2_session_opened(void)
     s_info.transport      = link_transport() == LINK_WIFI
                             ? arm_interfaces__msg__FirmwareInfo__TRANSPORT_WIFI
                             : arm_interfaces__msg__FirmwareInfo__TRANSPORT_USB;
-    s_info.can_protocol_version = 0;                /* the mock speaks no CAN */
     IGNORE_RC(rcl_publish(&s_pub_info, &s_info, NULL));
+#if CONFIG_BARC_VARIANT_HW
+    arm_hw_fault(&s_fault.fault, &s_fault.joint);
+#else
     s_fault.fault = arm_interfaces__msg__ArmFault__FAULT_NONE;
     s_fault.joint = 0;
+#endif
     IGNORE_RC(rcl_publish(&s_pub_fault, &s_fault, NULL));
-    drives_host_heard(esp_timer_get_time());
-    ESP_LOGI(TAG, "session: PCB-Central %u.%u.%u mock, contract %d", major, minor, patch,
+    uros_v2_host_heard();
+    ESP_LOGI(TAG, "session: PCB-Central %u.%u.%u " VARIANT_NAME ", contract %d", major, minor,
+             patch,
              CONTRACT_VERSION);
 }
 
 void uros_v2_host_heard(void)
 {
+#if CONFIG_BARC_VARIANT_HW
+    arm_hw_host_heard();
+#else
     drives_host_heard(esp_timer_get_time());
+#endif
 }
 
+#if CONFIG_BARC_VARIANT_HW
+/* hw: the control task handles the stops; the session reports. */
+void uros_v2_tick(int64_t now_us)
+{
+    static uint32_t seen_zero_changes;
+    char line[LINE_MAX + 1];
+    while (arm_hw_next_line(line, sizeof(line))) {
+        say(0, line);                               /* unsolicited: BARC's event log */
+    }
+
+    uint8_t fault, joint;
+    arm_hw_fault(&fault, &joint);
+    if (fault != s_fault.fault || joint != s_fault.joint) {
+        s_fault.fault = fault;
+        s_fault.joint = joint;
+        IGNORE_RC(rcl_publish(&s_pub_fault, &s_fault, NULL));
+    }
+
+    const uint32_t zc = arm_hw_zero_changes();
+    if (now_us >= s_next_encoders || zc != seen_zero_changes) {
+        s_next_encoders = now_us + 1000000 / ENCODERS_HZ;
+        seen_zero_changes = zc;
+        arm_hw_encoders(s_encoders.angle, &s_encoders.valid, &s_encoders.zero_seq,
+                        &s_encoders.zero_result);
+        IGNORE_RC(rcl_publish(&s_pub_encoders, &s_encoders, NULL));
+    }
+
+    can_tool_status_t ts;
+    if (now_us >= s_next_tool && arm_hw_tool_status(&ts)) {
+        s_next_tool = now_us + 1000000 / TOOL_STATUS_HZ;
+        memcpy(s_tool.value, ts.value, sizeof(s_tool.value));
+        s_tool.situation   = ts.situation;
+        s_tool.outputs_seq = ts.outputs_seq;
+        s_tool.config_seq  = ts.config_seq;
+        IGNORE_RC(rcl_publish(&s_pub_tool, &s_tool, NULL));
+    }
+}
+#else
 void uros_v2_tick(int64_t now_us)
 {
     /* The button or the host's Estop cuts every driver but J2 and J3; a
@@ -460,3 +580,4 @@ void uros_v2_tick(int64_t now_us)
         IGNORE_RC(rcl_publish(&s_pub_tool, &s_tool, NULL));
     }
 }
+#endif /* CONFIG_BARC_VARIANT_HW */

@@ -6,15 +6,16 @@ the encoders, the tilt, the buttons, the tool's outputs), talking over CAN.
 [`PLAN.md`](PLAN.md) is the plan agreed with the owner, stage by stage; this
 page is how to build what exists.
 
-**State: Stage 4.** The node's firmware speaks the CAN protocol version 1
+**State: Stage 5.** The node's firmware speaks the CAN protocol version 1
 (`common/CAN_PROTOCOL.md`, `node/README.md`). The central's `mock` variant is the link mock brought
 in, with USB and WiFi in one build, chosen at boot, and it speaks the
 contract's version 2 (`ros2_ws/src/arm_interfaces`), whose reference it
 is ([`central/README.md`](central/README.md): the connection protocol,
 the arm's network, what the mock does with version 2). The central's
-`hw` variant is still empty (Stage 5: it drives the arm and speaks CAN). The CI builds all three on
-every push and runs the host tests. Nothing drives the arm yet, and
-nothing here flashes a board.
+`hw` variant drives the arm in open loop and speaks CAN with the node
+(Stage 5, [`central/README.md`](central/README.md), "The hw variant"); it
+has not run on a board yet. The CI builds all three on every push and runs
+the host tests. Nothing here flashes a board.
 
 ## Layout
 

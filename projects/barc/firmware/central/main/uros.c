@@ -123,6 +123,10 @@
 
 #include "link.h"
 #include "player.h"
+#include "sdkconfig.h"
+#if CONFIG_BARC_VARIANT_HW
+#include "arm_hw.h"
+#endif
 #include "uros_v2.h"
 #include "uros.h"
 
@@ -347,6 +351,11 @@ static void joints_fill(int64_t now_us)
     for (int i = 0; i < JOINT_COUNT; i++) {
         s_effort[i] = 0.0;
     }
+#if CONFIG_BARC_VARIANT_HW
+    /* hw: the encoders, and the speed the steps run at. */
+    arm_hw_joint_states(s_position, s_velocity);
+    return;
+#endif
     if (player_output(s_position, s_velocity)) {
         return;
     }
@@ -448,6 +457,11 @@ static void on_host_stop(const void *msg)
     }
     uros_v2_host_heard();
     player_set_host_stop(e->engage);
+#if CONFIG_BARC_VARIANT_HW
+    if (!e->engage) {
+        arm_hw_host_released();                 /* STOP_FOLLOWING goes with it */
+    }
+#endif
     if (!repeated) {
         ESP_LOGW(TAG, "host stop %s (seq %lu)", e->engage ? "engaged" : "released",
                  (unsigned long)e->seq);
@@ -475,6 +489,10 @@ static void on_knob(const void *msg)
         player_drain();
         break;
     case 3: {
+#if CONFIG_BARC_VARIANT_HW
+        ESP_LOGW(TAG, "test knob 3: the hw variant has the real button");
+        break;
+#endif
         const bool pressed = !player_estop_pressed();
         ESP_LOGW(TAG, "test knob 3: physical stop %s", pressed ? "pressed" : "released");
         player_set_estop(pressed);

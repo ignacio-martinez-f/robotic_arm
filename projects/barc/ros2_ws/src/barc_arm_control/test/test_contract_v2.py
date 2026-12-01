@@ -11,6 +11,7 @@ import rclpy
 
 from arm_interfaces.msg import (ConsoleLine, Drives, ExecStatus, FirmwareInfo,
                                 ToolConfig)
+from barc_interfaces.msg import EventLog
 from barc_interfaces.srv import SetDrives
 from std_msgs.msg import String
 
@@ -150,3 +151,23 @@ def test_console_relay(node):
     out.text = list(b"ok") + [0] * (ConsoleLine.MAX_LENGTH - 2)
     node._on_console_out(out)
     assert node._console_out_pub.sent[-1].data == "ok"
+    assert node.logs == []                      # an answer: not the event log
+
+
+def _line(text, seq=0):
+    out = ConsoleLine(seq=seq, length=len(text))
+    out.text = list(text.encode()) + [0] * (ConsoleLine.MAX_LENGTH - len(text))
+    return out
+
+
+def test_the_firmware_own_lines_go_to_the_event_log(node):
+    node._on_console_out(_line("node: J2 zero set (button)"))
+    node._on_console_out(_line("J4 does not follow its order (6.1 deg apart): silent stop"))
+    node._on_console_out(_line("node: E1+E3 is not a valid combination"))
+    assert node.logs == [
+        (EventLog.LEVEL_INFO, "node: J2 zero set (button)"),
+        (EventLog.LEVEL_WARN, "J4 does not follow its order (6.1 deg apart): silent stop"),
+        (EventLog.LEVEL_WARN, "node: E1+E3 is not a valid combination"),
+    ]
+    # And on the console as well.
+    assert node._console_out_pub.sent[-1].data == "node: E1+E3 is not a valid combination"

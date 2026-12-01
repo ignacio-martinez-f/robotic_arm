@@ -71,6 +71,9 @@ CONTRACT VERSION 2 (arm_interfaces)
     /arm_tool_status   <- <firmware_node>/tool_status   ToolStatus
     /arm_console_in    -> <firmware_node>/console_in    std_msgs/String -> ConsoleLine
     /arm_console_out   <- <firmware_node>/console_out   ConsoleLine -> std_msgs/String
+                       A line with seq 0 nobody asked for: the firmware's
+                       own (the node's events, the CAN link, the stops it
+                       made), also to /ui/event_log as it is written.
   /arm_fault (ArmFault) the firmware publishes itself, as /joint_states.
 
 PUBLISHES
@@ -125,6 +128,12 @@ from std_srvs.srv import SetBool
 from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_interfaces.msg import ArmReadiness, EventLog
+
+# The firmware's own lines (ConsoleLine seq 0) that are warnings: the rest
+# go to the event log as information.
+FIRMWARE_WARN_WORDS = ("refused", "lost", "silent", "does not follow", "fault",
+                       "critical", "high", "out of range", "pressed", "not accepted",
+                       "incomplete", "not a valid", "cut")
 from barc_interfaces.srv import SetDrives, ZeroJoint as ZeroJointSrv
 
 from barc_arm_control import readiness
@@ -669,6 +678,12 @@ class ArmControl(Node):
         n = min(int(msg.length), ConsoleLine.MAX_LENGTH)
         text = bytes(msg.text[:n]).decode("ascii", "replace")
         self._console_out_pub.publish(String(data=text))
+        if msg.seq == 0:
+            # The firmware speaking on its own (the hw variant, Stage 5):
+            # what the node did or saw, the CAN link, the stops it made.
+            level = (EventLog.LEVEL_WARN if any(w in text for w in FIRMWARE_WARN_WORDS)
+                     else EventLog.LEVEL_INFO)
+            self._log(level, text)
 
     def _start(self, run, now, silent):
         """Put the waiting goal on the arm, once the arm is still."""

@@ -44,7 +44,9 @@
 
 /* +1 or -1: the motor's step direction that turns the joint the URDF's
  * positive way. NOT MEASURED: +1 until the first flash, which checks each
- * joint (and Stage 6's console sets it without recompiling). */
+ * joint (and Stage 6's console sets it without recompiling). A hint:
+ * t2_lazo_abierto inverted DIR on J3 and J6 ("+ = CW looking at the
+ * shaft"), so those two may well end up -1. */
 #define ARM_DIRECTION { 1, 1, 1, 1, 1, 1 }
 
 /* Which connector M1..M6 (0-based) each joint's driver is on: the cables are

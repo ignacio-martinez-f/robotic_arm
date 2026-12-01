@@ -12,11 +12,12 @@
  *     turn between two reads: at 50 Hz that is 25 motor turns a second) and
  *     divides by the reduction.
  *
- * J4'S TURNS SURVIVE A POWER CYCLE: the hardware layer saves the
- * continuous count (unwrap_count) in the central's flash when the arm is
- * still (disarmed or stopped, not on every turn: flash wears) and gives it
- * back at boot (unwrap_restore); the first word after boot is then taken
- * as the nearest to that count. Moved by hand more than half a motor turn
+ * J4'S TURNS SURVIVE A POWER CYCLE: arm_hw.c saves the continuous count
+ * (unwrap_count) in the central's flash when the arm is disarmed and still and
+ * the count has moved more than a quarter turn from the one saved (not on
+ * every turn: flash wears; and the restore only needs it within half a
+ * turn), and gives it back at boot (unwrap_restore); the first word after
+ * boot is then taken as the nearest to that count. Moved by hand more than half a motor turn
  * while off, the joint is off by whole motor turns (13.4 deg each on J4):
  * the following monitor stops it at its first move (STOP_FOLLOWING), and
  * the zero is set again. A lost read that hid half a turn is caught the

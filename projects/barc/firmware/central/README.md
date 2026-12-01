@@ -5,11 +5,106 @@ WiFi), the six drivers and the STOP button (Stage 5), the CAN bus to the
 node (Stages 4–5). One code base, two variants (`hw`, `mock`); how to build
 them is in [`../README.md`](../README.md).
 
-**State: Stage 3.** The `mock` variant is `barc_link_mock` brought into the
+**State: Stage 5.** The `hw` variant drives the arm in open loop (below);
+it builds and is ready for its first flash, which nothing here does: it has
+not run on a board. The `mock` variant is `barc_link_mock` brought into the
 repo, with both transports in one build, and it speaks the contract's
-version 2 (it is the contract's reference). The `hw` variant is still an
-empty `app_main`: **do not flash it on a board wired to the drivers** until
-Stage 5, which first loads the 74HC595 with "all disabled".
+version 2 (it is the contract's reference). Both share the session, the
+transports and the player.
+
+## The hw variant
+
+`main/arm_hw.c` is the arm. `app_main` calls `arm_hw_boot` before anything
+else: the 74HC595 is loaded with "all disabled" (it powers up random), then
+the drivers, the flash and the **control task** start. That task runs every
+2 ms (`PLAYER_TICK_US`) on core 1, whether a micro-ROS session is up or
+not: safety does not wait for BARC. The session only hands orders in and
+reports what the task says.
+
+Each tick:
+
+1. the player's tick; the STOP button (GPIO27) into the player's latch;
+2. the CAN frames from the node: the link (`central_link.c`, the mirror of
+   the node's), the encoders (`joint_unwrap.c`), the tilt, the node's events
+   (`node_words.c`: into BARC's event log) and the tool's status;
+3. the silences and the following: the host silent 3 s with a driver on
+   (`STOP_HOST_SILENT`), the link down with a driver on (`STOP_CAN_SILENT`),
+   a joint apart from its order by more than 5° for 200 ms
+   (`STOP_FOLLOWING`, `following.c`; only joints with their zero saved);
+4. the steps (`step_follow.c`, `hw_stepper.c`): while armed and playing a
+   trajectory that began after the arming, each joint's step rate is the
+   one that reaches the player's position by the next tick (the target's
+   speed fed forward, limited to 110 % of the joint's velocity and twice its
+   acceleration, never faster than it can still stop at the target from).
+   On **any** stop, the **emergency brake**: each joint on its own to 0 at
+   100 % of its acceleration limit (`ARM_ESTOP_ACCEL`); once all are still,
+   the button or the host's Estop cut every driver but J2 and J3, a silent
+   stop cuts none;
+5. the enables as `drives.c` says, the central's heartbeat (10 Hz), and
+   J4's turn count to flash (only disarmed and still).
+
+**The arming** (`Drives` with every driver on, obeyed only with the
+checklist passing): the step counts are set to where the encoders say the
+joints are, the following monitor starts again, and the arm holds there
+until the host's next trajectory (BARC's HOME). A stop leaves the arm held
+where the brake left it, not following, until it is armed again.
+
+**The arming checklist** (`main/arm_checks.c`, `ExecStatus.checks_failed`):
+
+| Check | Fails when |
+|---|---|
+| `CHECK_CAN` | the link with the node is not up |
+| `CHECK_NODE` | the node was not heard on this CAN protocol |
+| `CHECK_ENCODERS` | an encoder does not read (or no angles for 200 ms) |
+| `CHECK_DRIVERS` | the 595 does not hold the mask ordered (its last write failed) |
+| `CHECK_TILT` | the tilt is past `ARM_TILT_WARN_DEG`, or the MPU does not read |
+| `CHECK_CONFIG` | never yet: Stage 6's flash block |
+| `CHECK_STOP` | a stop is latched |
+
+**Faults** (`/arm_fault`, the worst one): `TILT_CRITICAL`, `FOLLOWING` (with
+the joint), `ENCODER_BUS` (no angles), `ENCODER_LOST` (with the first joint
+not reading), `DRIVER`, `TILT_WARN`.
+
+**The stops' release.** `STOP_HOST_SILENT` clears when the host is heard,
+`STOP_CAN_SILENT` when the two boards accept each other again,
+`STOP_FOLLOWING` with the host's release of its Estop (BARC's "Liberar
+paro"). Released, the arm stays disarmed: the rearm is the arming.
+
+**The encoders.** `/joint_states` is the encoders where they read (the
+steps sent otherwise), with the speed the steps run at. J1, J2, J3 and J5
+have the encoder on the joint; J4 and J6 on the motor, so the central
+counts their turns, and J4's count survives a power cycle in NVS: saved when
+it moved a quarter turn from the saved one (the restore takes the nearest
+within half a turn). `~/encoders` is each encoder's own angle minus its
+zero. `~/zero_joint` goes to the node (`CMD_ZERO`) and is answered from its
+event (1 s without an answer: `ZERO_REFUSED_CAN`).
+
+**The tool.** `~/tool_config` goes to the node port by port and is committed
+there; `~/tool_outputs` as three-value frames and a commit. When the node
+says a frame was lost (`TOOL_REFUSED`), the central sends it all again, and
+it sends the configuration again whenever the link comes back.
+
+**The board's drivers** (`main/hw_io.h`), ported from
+`~/pruebas/pcb_central_test` (t1–t4), every pin in a `#define` naming its
+source:
+
+| Driver | File | What |
+|---|---|---|
+| Enables | `hw_enables.c` | 74HC595 on GPIO26/22/23, EN high = disabled, "all disabled" 0x7E |
+| Steps | `hw_stepper.c` | one MCPWM timer per connector, rate mode, period changed at the timer's empty event, every pulse counted in the comparator ISR; 10 µs pulses, at most 20 000 steps/s, 50 µs DIR setup |
+| STOP | `hw_stop_button.c` | GPIO27 with pull-up; pressed reported after 4 ms steady, released after 50 ms |
+| CAN | `hw_can.c` | TWAI on GPIO20 (TX) / 21 (RX), SN65HVD230, 250 kbps; bus-off recovered |
+| Flash | `hw_store.c` | NVS namespace `barc`, `cnt0`..`cnt5` |
+
+**Not measured yet** (to check at the first flash; Stage 6's console sets
+them without recompiling): each joint's direction `ARM_DIRECTION` (+1 for
+all; t2 inverted J3 and J6), the encoders' signs `ARM_ENCODER_SIGN`, the
+tilt limits, and **whether the STOP button is normally closed** — the
+driver assumes it (pressed = GPIO27 high, a broken wire reads as pressed);
+if it is normally open, `STOP_PRESSED_LEVEL` in `hw_stop_button.c` changes.
+
+The node name is still `/barc_link_mock` in both variants (`firmware_node`'s
+default in `arm_control`); `FirmwareInfo.variant` tells them apart.
 
 ## The mock variant
 
@@ -173,3 +268,11 @@ lock, and change `main/idf_component.yml` only on purpose.
 | Reset over WiFi | UDP `RESET_NEMA_P4` to port 9999 | `main/reset_listener.c` | the board's button, DTR/RTS over USB |
 | Ring | 400 samples (4 s), start at 50 | `main/player.h` | |
 | STOP's braking | 90 % of `joint_limits.yaml` per joint | `config/arm_default.h` | the console (Stage 6) |
+| Emergency brake (hw) | 100 % of `joint_limits.yaml` per joint, each joint on its own | `ARM_ESTOP_ACCEL`, `ARM_ESTOP_ACCEL_FRACTION` | the console (Stage 6) |
+| Step follower (hw) | 110 % of max velocity, twice max acceleration | `ARM_FOLLOW_VEL_MARGIN`, `ARM_FOLLOW_ACCEL_FACTOR` | |
+| A joint that does not follow (hw) | 5° for 200 ms, per joint, only with its zero saved | `ARM_FOLLOWING_LIMIT_RAD`, `ARM_FOLLOWING_TIME_MS` | the console (Stage 6) |
+| Silences (hw) | 3 s, host and CAN | `ARM_SILENCE_MS`, `CAN_LINK_TIMEOUT_MS` | |
+| Tilt (hw) | warn 5°, critical 15° (not measured) | `ARM_TILT_WARN_DEG`, `ARM_TILT_CRITICAL_DEG` | |
+| Drivers (hw) | reductions, `DRV_CONN` (D1->M6 ... D6->M1), 1600 pulses/turn, directions +1 (not measured) | `config/arm_default.h` | the console (Stage 6) |
+| STOP button (hw) | normally closed assumed (pressed = high) | `hw_stop_button.c`, `STOP_PRESSED_LEVEL` | normally open: change that define |
+| J4's turns to flash (hw) | disarmed, still, moved a quarter turn | `main/arm_hw.c`, `SAVE_DRIFT` | |

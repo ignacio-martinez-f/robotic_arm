@@ -54,10 +54,24 @@ version is tagged only when the owner asks. The version lives in
   (`CHECK_STOP` in the mock). micro-ROS's limits raised to 10 publishers
   and 10 subscriptions.
 
+- Stage 5, the **hw variant drives the arm in open loop**: a control task
+  every 2 ms whatever the session (the player into the steppers through a
+  step follower; the STOP button; the emergency brake, each joint on its
+  own at 100 % of its acceleration, then the drivers the stop cuts; the
+  host's and the bus's silences and a joint that does not follow as silent
+  stops; the arming checklist; the enables), the CAN protocol version 1
+  with the node (the link, the encoders to `/joint_states` with J4's turns
+  in NVS, the zero, the tool's configuration and outputs sent again when
+  refused, the node's events in words to BARC's event log), `ArmFault`,
+  `FirmwareInfo` with variant hw. The board's drivers ported from
+  `pcb_central_test` t1–t4 (595, MCPWM, GPIO27, TWAI, NVS). Pure logic
+  host-tested: `step_follow.c`, `joint_unwrap.c`, `following.c`,
+  `arm_checks.c`, `central_link.c`, `node_words.c`.
+
 #### Known
-- Not run on a board yet: nothing measured with this code.
-- The hw variant is an empty `app_main`: not to be flashed on a board wired
-  to the drivers before Stage 5.
+- Not run on a board yet: nothing measured with this code. The directions,
+  the encoders' signs, the tilt limits and the STOP button's contact
+  (normally closed assumed) are to check at the first flash.
 
 ## PCB-Nodo
 

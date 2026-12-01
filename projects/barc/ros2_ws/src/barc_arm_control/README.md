@@ -90,7 +90,7 @@ carries the sample being played (`desired`), the last `/joint_states`
 | `<firmware_node>/tool_config`, `tool_outputs`, `console_in` | `arm_interfaces/ToolConfig`, `ToolOutputs`, `ConsoleLine` | RELIABLE; relayed (*Contract version 2*) |
 | `/arm_readiness` | `barc_interfaces/ArmReadiness` | LATCHED; on every change of what it says, checked every 0.5 s so that a status gone quiet shows too |
 | `/arm_encoders`, `/arm_tool_status` | `arm_interfaces/EncoderState`, `ToolStatus` | RELIABLE; relayed from the firmware |
-| `/arm_console_out` | `std_msgs/String` | RELIABLE; each line of the firmware's console |
+| `/arm_console_out` | `std_msgs/String` | RELIABLE; each line of the firmware's console. A line with `seq` 0 nobody asked for is the firmware's own (the node's events, the CAN link, the stops it made, hw variant): it also goes to `/ui/event_log`, as written (a warning when it says refused, lost, silent, ...: `FIRMWARE_WARN_WORDS`) |
 | `/ui/event_log` | `barc_interfaces/EventLog` | startup, every result that is not SUCCESSFUL, with its reason, every change of the arm's stop or of its drives, as the arm reports them, who the firmware is when a session opens (an ERROR when its contract version is not this BARC's: "it will not be armed"), and every zero's result |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | busy while a trajectory executes; degraded while the arm is stopped ("the arm is stopped (host stop)") or any driver is off, naming them ("the arm's drives are de-energised" when all are, "the arm's drivers J1, J4, J5, J6 are de-energised" after a stop) |
 

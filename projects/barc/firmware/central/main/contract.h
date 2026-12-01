@@ -62,4 +62,21 @@
 /* ToolConfig */
 #define CONTRACT_TOOL_PORTS       10
 
+/* ArmFault.fault (the hw variant's faults, Stage 5) */
+#define CONTRACT_FAULT_NONE           0
+#define CONTRACT_FAULT_TILT_WARN      1
+#define CONTRACT_FAULT_TILT_CRITICAL  2
+#define CONTRACT_FAULT_ENCODER_LOST   3
+#define CONTRACT_FAULT_ENCODER_BUS    4
+#define CONTRACT_FAULT_DRIVER         5
+#define CONTRACT_FAULT_FOLLOWING      6
+
+/* EncoderState.zero_result */
+#define CONTRACT_ZERO_NONE            0
+#define CONTRACT_ZERO_DONE            1
+#define CONTRACT_ZERO_REFUSED_ARMED   2
+#define CONTRACT_ZERO_REFUSED_ENCODER 3
+#define CONTRACT_ZERO_REFUSED_CAN     4
+#define CONTRACT_ZERO_REFUSED_JOINT   5
+
 #endif /* BARC_CONTRACT_H */
