@@ -44,3 +44,19 @@ add_executable(test_node_link test_node_link.c "${FW_DIR}/node/node_link.c")
 add_test(NAME node_link COMMAND test_node_link)
 add_executable(test_node_tool test_node_tool.c "${FW_DIR}/node/node_tool.c")
 add_test(NAME node_tool COMMAND test_node_tool)
+
+# The central's hw variant (Stage 5): the step follower and the emergency
+# brake, the encoders' unwrapping (J4's turns), and the watchers: the
+# following monitor, the arming checklist, the central's side of the link,
+# the node's events in words.
+set(CENTRAL_MAIN "${FW_DIR}/central/main")
+add_executable(test_step_follow test_step_follow.c "${CENTRAL_MAIN}/step_follow.c")
+target_link_libraries(test_step_follow m)
+add_test(NAME step_follow COMMAND test_step_follow)
+add_executable(test_joint_unwrap test_joint_unwrap.c "${CENTRAL_MAIN}/joint_unwrap.c")
+add_test(NAME joint_unwrap COMMAND test_joint_unwrap)
+add_executable(test_central_checks test_central_checks.c "${CENTRAL_MAIN}/following.c"
+               "${CENTRAL_MAIN}/arm_checks.c" "${CENTRAL_MAIN}/central_link.c"
+               "${CENTRAL_MAIN}/node_words.c")
+target_link_libraries(test_central_checks m)
+add_test(NAME central_checks COMMAND test_central_checks)

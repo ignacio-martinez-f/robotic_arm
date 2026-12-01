@@ -1,0 +1,63 @@
+/*
+ * joint_unwrap.h - from the node's encoder words to joint angles (PLAN.md,
+ * Stage 5). Pure logic: the host tests compile it (test/test_joint_unwrap.c).
+ *
+ * The node sends each encoder's angle minus its zero, wrapped to one turn
+ * (0..4095, can_protocol.h). Then:
+ *   - an encoder on the joint's output (J1, J2, J3, J5) is the joint angle
+ *     itself, taken in [-pi, pi);
+ *   - an encoder on the motor (J4, J6; ARM_ENCODER_ON_MOTOR) turns many
+ *     times per joint turn: the central counts its turns (each new word
+ *     taken as the nearest to the last, so it must not move half a motor
+ *     turn between two reads: at 50 Hz that is 25 motor turns a second) and
+ *     divides by the reduction.
+ *
+ * J4'S TURNS SURVIVE A POWER CYCLE: the hardware layer saves the
+ * continuous count (unwrap_count) in the central's flash when the arm is
+ * still (disarmed or stopped, not on every turn: flash wears) and gives it
+ * back at boot (unwrap_restore); the first word after boot is then taken
+ * as the nearest to that count. Moved by hand more than half a motor turn
+ * while off, the joint is off by whole motor turns (13.4 deg each on J4):
+ * the following monitor stops it at its first move (STOP_FOLLOWING), and
+ * the zero is set again. A lost read that hid half a turn is caught the
+ * same way.
+ *
+ * A word with the magnet out of range, or a joint not in the frame's valid
+ * bits, leaves the joint not reading (unwrap_valid false) until a good one.
+ */
+#ifndef BARC_JOINT_UNWRAP_H
+#define BARC_JOINT_UNWRAP_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "arm_default.h"
+
+void unwrap_init(void);
+
+/* The count saved before the last power cycle (a motor-side joint):
+ * the next good word is taken as the nearest to it. */
+void unwrap_restore(int j, int32_t saved_count);
+
+/* A word from CAN (CAN_ANGLES_*): `raw` with its magnet bit, `valid` the
+ * frame's valid bit for that joint. */
+void unwrap_update(int j, uint16_t raw, bool valid);
+
+/* The node set a zero for this joint (EVENT ZERO_DONE): its count starts
+ * again from the next word, with no turns. */
+void unwrap_zeroed(int j);
+
+bool unwrap_valid(int j);
+/* Bit j set: joint j reads. */
+uint8_t unwrap_valid_mask(void);
+
+/* The joint angle, rad, URDF's way (ARM_ENCODER_SIGN applied). */
+double unwrap_joint_rad(int j);
+
+/* The continuous encoder count (4096 a turn), to save; and whether it
+ * changed since unwrap_mark_saved. */
+int32_t unwrap_count(int j);
+bool unwrap_dirty(int j);
+void unwrap_mark_saved(int j);
+
+#endif /* BARC_JOINT_UNWRAP_H */

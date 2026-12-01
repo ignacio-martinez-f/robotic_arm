@@ -26,4 +26,59 @@
 #define ARM_STOP_ACCEL_FRACTION 0.90
 #define ARM_STOP_ACCEL { 1.80, 0.90, 0.90, 1.80, 2.025, 1.80 }
 
+/* ── Stage 5: the arm itself ────────────────────────────────────────────── */
+
+/* The emergency stop's braking, each joint on its own, rad/s^2: 100 % of
+ * joint_limits.yaml by default (PLAN.md, decision 4). */
+#define ARM_ESTOP_ACCEL_FRACTION 1.00
+#define ARM_ESTOP_ACCEL { 2.0, 1.0, 1.0, 2.0, 2.25, 2.0 }
+
+/* max_velocity of joint_limits.yaml, rad/s (20 rpm; J4 a touch more). */
+#define ARM_JOINT_MAX_VEL { 2.0944, 2.0944, 2.0944, 2.1061, 2.0944, 2.0944 }
+
+/* The drivers: pulses per motor turn (DM542 on J1..J5, the TB6600 of J6 set
+ * to 1600 as well) and the reduction between motor and joint. J4's PG27 is
+ * 26 + 103/121 exactly, never 26.85 (TRABAJO_FUTURO_PCB_CENTRAL.md). */
+#define ARM_STEPS_PER_REV { 1600, 1600, 1600, 1600, 1600, 1600 }
+#define ARM_REDUCTION { 1.5, 20.0, 20.0, 26.0 + 103.0 / 121.0, 1.5, 1.0 }
+
+/* +1 or -1: the motor's step direction that turns the joint the URDF's
+ * positive way. NOT MEASURED: +1 until the first flash, which checks each
+ * joint (and Stage 6's console sets it without recompiling). */
+#define ARM_DIRECTION { 1, 1, 1, 1, 1, 1 }
+
+/* Which connector M1..M6 (0-based) each joint's driver is on: the cables are
+ * reversed on this board, D1->M6 ... D6->M1. */
+#define ARM_DRV_CONN { 5, 4, 3, 2, 1, 0 }
+
+/* The step follower (open loop): how far past the joint's velocity limit it
+ * may go to catch up with the trajectory, and how hard it may change speed
+ * (times the joint's acceleration limit; the trajectory itself already
+ * respects the limits, this only guards against a jump). */
+#define ARM_FOLLOW_VEL_MARGIN 1.10
+#define ARM_FOLLOW_ACCEL_FACTOR 2.0
+
+/* The encoders: on the joint's output for J1, J2, J3, J5; on the motor for
+ * J4 and J6 (PLAN.md, "The boards"). Sign +1 or -1: the encoder's counting
+ * way against the URDF's positive one. NOT MEASURED: +1 until calibrated. */
+#define ARM_ENCODER_ON_MOTOR { 0, 0, 0, 1, 0, 1 }
+#define ARM_ENCODER_SIGN { 1, 1, 1, 1, 1, 1 }
+
+/* A joint that does not follow (the owner, 2026-11-30): the commanded and
+ * the measured angle of a joint apart by more than this for this long, on
+ * a joint whose zero is saved, is a silent stop (STOP_FOLLOWING). */
+#define ARM_FOLLOWING_LIMIT_RAD { 0.0873, 0.0873, 0.0873, 0.0873, 0.0873, 0.0873 } /* 5 deg */
+#define ARM_FOLLOWING_TIME_MS 200
+
+/* Silences (PLAN.md, decision 5): the host or the CAN bus silent this long
+ * is a silent stop. */
+#define ARM_SILENCE_MS 3000
+
+/* The tilt's limits, degrees from the reference: past WARN the arm halts
+ * (FAULT_TILT_WARN), past CRITICAL it is tipping (FAULT_TILT_CRITICAL); the
+ * arming checklist fails past WARN. NOT MEASURED: to be set on the built
+ * arm. */
+#define ARM_TILT_WARN_DEG 5.0
+#define ARM_TILT_CRITICAL_DEG 15.0
+
 #endif /* BARC_ARM_DEFAULT_H */
