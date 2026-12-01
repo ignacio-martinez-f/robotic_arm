@@ -162,10 +162,80 @@ a running control task is not done.
 | `following_limit` | yes | degrees, 0.5–90 | 5 |
 | `following_time_ms` | no | 20–5000 | 200 |
 | `tilt_warn`, `tilt_critical` | no | degrees, critical above warn | 5, 15 (not measured) |
+| `closed_loop` | yes | 0 open loop, 1 closed (the PID) | 0 |
+| `pid_kp`, `pid_ki`, `pid_kd` | yes | 1/s, 1/s², s | 2, 0, 0 (not calibrated) |
+| `pid_max_correction` | no | fraction of max_vel, 0–1 | 0.2 |
+| `backlash_up`, `backlash_down` | yes | degrees, ±10: the output's error after approaching going up / down | 0 (not measured) |
 
 A new field is a new layout (`ARM_CONFIG_LAYOUT`): a block of the old one
-is then refused (defaults and `CHECK_CONFIG`) until saved again. Stage 7
-adds the PID gains and the backlash that way.
+is then refused (defaults and `CHECK_CONFIG`) until saved again. Layout 2
+(Stage 7) added the closed loop, the PID gains and the backlash.
+
+## The closed loop and the calibration
+
+**One firmware for both** (PLAN.md, "Calibration: a mode of the final
+firmware"). The braking decides the **setpoint** (the player slows its
+clock along the path; the emergency brake stops each joint); the step
+follower turns the setpoint into steps. Per joint (`closed_loop`):
+
+- **open loop** (the default): the steps alone, aimed at the setpoint minus
+  the joint's backlash for the way it is moving (`backlash_up` /
+  `backlash_down`, with a small hysteresis so a still setpoint never flips
+  it);
+- **closed loop**: the same, plus a PID on the encoder at every reading
+  (50 Hz) whose speed correction moves the target the steps aim at (so the
+  steps never fight it), within `pid_max_correction` of the joint's speed;
+  the integral grows only off the clamp, or when the error pulls it back.
+  A closed joint whose encoder does not read, or without its zero, runs
+  open loop meanwhile.
+
+The contract with the host does not change between them. The following
+monitor (5° for 200 ms) compares the encoder with the setpoint in both.
+
+**The calibration tests** (`main/cal_profile.c`), from the console, with
+the arm **armed, at rest, with no stop**, and with room around the joint:
+it moves relative to where it stands.
+
+| Command | Motion | Measures | Joints |
+|---|---|---|---|
+| `cal reduction J DEG` | DEG out and back at 25 % of the limits, dwelling 1 s | the real reduction (motor turns vs joint turns) | J1–J3, J5 (encoder on the joint) |
+| `cal backlash J DEG [REPS]` | REPS times below and up to the start, above and down to it, dwelling 1.5 s | `backlash_up`, `backlash_down` | J1–J3, J5 |
+| `cal step J DEG` | the setpoint jumps DEG (≤ 10°) and back, 2 s each | rise, overshoot, settling, steady error: the PID | all |
+| `cal sweep J DEG F0 F1 S` | a chirp F0→F1 Hz for S s (refused past half the joint's limits) | gain and lag per frequency | all |
+| `cal stop` | ends the test (the joint holds) | | |
+
+The reduction and backlash tests run their joint **open loop and without
+backlash compensation** (they measure the joint as the steps move it). A
+test ends by itself (`cal done`), with `cal stop`, a stop (it brakes as
+always), a disarm, a trajectory from the host, or its encoder lost
+(`cal aborted: ...`). It streams, with the command's seq, to the way in
+that asked (micro-ROS or the serial console):
+
+```
+cal start <kind> j=<J> amp=<deg> reps=<n> f0=<Hz> f1=<Hz> s=<s>
+cal config red=<> closed=<0|1> kp=<> ki=<> kd=<> bu=<deg> bd=<deg>   (in effect for the test)
+cal <t_ms> <set_deg> <meas_deg> <motor_deg>                         (every reading, ~50 Hz)
+cal done dropped=<n>          (or: cal aborted: <why> dropped=<n>)
+```
+
+`motor_deg` is the angle the steps sent stand for (configured reduction).
+Samples that find the queue full are lost and counted (`dropped`); the
+header and the end are never lost. On the host:
+
+```
+tools/arm_console.py --record step.txt "cal step 2 5"
+tools/cal_analyze.py step.txt
+```
+
+prints the analysis and the `set` lines to apply (then `save`). The firmware
+runs the tests and streams; the analysis is on the host; the values are
+written by hand (PLAN.md). **BARC** should be idle meanwhile: it sees the
+joint move in `/joint_states` without a trajectory of its own.
+
+**Not decided yet:** how J4's and J6's backlash is measured (their encoders
+are on the motor, so the backlash is not visible to them: "measured from
+outside", PLAN.md open question 2). Their `backlash_up/down` can be set by
+hand; `cal reduction` and `cal backlash` refuse them.
 
 ## The mock variant
 
@@ -339,4 +409,7 @@ lock, and change `main/idf_component.yml` only on purpose.
 | Tilt (hw) | warn 5°, critical 15° (not measured) | `ARM_TILT_WARN_DEG`, `ARM_TILT_CRITICAL_DEG` | |
 | Drivers (hw) | reductions, `DRV_CONN` (D1->M6 ... D6->M1), 1600 pulses/turn, directions +1 (not measured) | `config/arm_default.h` | the console: `reduction`, `steps_per_rev`, `direction`, `drv_conn` (boot) |
 | STOP button (hw) | normally closed contact to GND (pressed or a broken wire = high: fail-safe) | `hw_stop_button.c`, `STOP_PRESSED_LEVEL` 1 | the normally open contact, `STOP_PRESSED_LEVEL` 0: not advised, a broken wire would not stop the arm |
+| Control (hw) | open loop per joint by default; closed loop with a PID per joint | `closed_loop`, `pid_*` | |
+| Backlash (hw) | by direction, compensated in the steps | `backlash_up`, `backlash_down` | 0: none |
+| Calibration (hw) | tests in the firmware, analysis on the host, values by hand | `main/cal_profile.c`, `tools/cal_analyze.py` | |
 | J4's turns to flash (hw) | disarmed, still, moved a quarter turn | `main/arm_hw.c`, `SAVE_DRIFT` | |

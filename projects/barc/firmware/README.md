@@ -6,7 +6,9 @@ the encoders, the tilt, the buttons, the tool's outputs), talking over CAN.
 [`PLAN.md`](PLAN.md) is the plan agreed with the owner, stage by stage; this
 page is how to build what exists.
 
-**State: Stage 6.** The arm's configuration lives in flash and the
+**State: Stage 7.** The closed loop (a PID per joint, selectable) and the
+calibration tests with their host analysis (`central/README.md`, "The
+closed loop and the calibration"). Before: The arm's configuration lives in flash and the
 console reads and writes it (`central/README.md`, "The configuration and
 the console"). The node's firmware speaks the CAN protocol version 1
 (`common/CAN_PROTOCOL.md`, `node/README.md`). The central's `mock` variant is the link mock brought

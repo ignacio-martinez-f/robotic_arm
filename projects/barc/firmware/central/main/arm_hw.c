@@ -90,6 +90,8 @@ static struct {
         char     text[LINE_LEN];
     } cal_line[CAL_LINES];
     unsigned cal_head, cal_tail;
+    uint32_t cal_dropped;        /* samples lost to a full queue, this test */
+    bool     cal_plain;          /* the tested joint open loop, no backlash offset */
     int32_t  count[JOINTS];
 
     /* CAN */
@@ -468,9 +470,13 @@ static void hold(void)
     apply_rates(zero);
 }
 
-/* One line of the calibration's stream (the console that asked drains it). */
-static void cal_say(uint32_t seq, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void cal_say(uint32_t seq, const char *fmt, ...)
+/* One line of the calibration's stream (the console that asked drains it).
+ * A sample finds the queue full and is lost (counted, said at the end); the
+ * header and the end are never lost: they keep CAL_RESERVED slots. */
+#define CAL_RESERVED 3
+static void cal_put(bool sample, uint32_t seq, const char *fmt, ...)
+    __attribute__((format(printf, 3, 4)));
+static void cal_put(bool sample, uint32_t seq, const char *fmt, ...)
 {
     char text[LINE_LEN];
     va_list ap;
@@ -478,13 +484,22 @@ static void cal_say(uint32_t seq, const char *fmt, ...)
     vsnprintf(text, sizeof text, fmt, ap);
     va_end(ap);
     LOCK();
-    if (A.cal_head - A.cal_tail < CAL_LINES) {      /* full: the sample is lost */
+    const unsigned used = A.cal_head - A.cal_tail;
+    if (used < (sample ? CAL_LINES - CAL_RESERVED : CAL_LINES)) {
         A.cal_line[A.cal_head % CAL_LINES].seq = seq;
         memcpy(A.cal_line[A.cal_head % CAL_LINES].text, text, LINE_LEN);
         A.cal_head++;
+    } else if (sample) {
+        A.cal_dropped++;
+    } else {
+        /* An end with the queue full: it replaces the newest sample. */
+        A.cal_line[(A.cal_head - 1) % CAL_LINES].seq = seq;
+        memcpy(A.cal_line[(A.cal_head - 1) % CAL_LINES].text, text, LINE_LEN);
+        A.cal_dropped++;
     }
     UNLOCK();
 }
+#define cal_say(seq, ...) cal_put(false, (seq), __VA_ARGS__)
 
 static double deg(double rad)
 {
@@ -506,7 +521,10 @@ static void follow_targets(uint32_t t, double rate[JOINTS])
     const bool zeroed = (central_link_node()->flags & CAN_NS_ZEROS_SAVED) != 0;
     double aim[JOINTS];
     for (int j = 0; j < JOINTS; j++) {
-        const bool closed = pid_enabled(j) && ((valid >> j) & 1u) && zeroed;
+        /* The reduction and backlash tests measure the joint as the steps
+         * move it: no PID, no offset on the joint under test. */
+        const bool plain = A.mode == MODE_CAL && A.cal_plain && j == A.cal_joint;
+        const bool closed = !plain && pid_enabled(j) && ((valid >> j) & 1u) && zeroed;
         if (!closed) {
             if (A.corr[j] != 0.0) {
                 pid_reset(j);
@@ -515,12 +533,12 @@ static void follow_targets(uint32_t t, double rate[JOINTS])
         } else if (reading) {
             A.corr[j] = pid_update(j, A.target[j], measured(j), dt);
         }
-        aim[j] = A.target[j] + backlash_offset(j, A.target[j]);
+        aim[j] = A.target[j] + (plain ? 0.0 : backlash_offset(j, A.target[j]));
     }
     step_follow_tick_corrected(A.count, aim, A.corr, TICK_S, rate);
     if (A.mode == MODE_CAL && reading) {
         const int j = A.cal_joint;
-        cal_say(A.cal_seq, "cal %lu %.4f %.4f %.4f", (unsigned long)(t - A.cal_t0_ms),
+        cal_put(true, A.cal_seq, "cal %lu %.4f %.4f %.4f", (unsigned long)(t - A.cal_t0_ms),
                 deg(A.target[j]), deg(measured(j)), deg(step_follow_rad_of(j, A.count[j])));
     }
 }
@@ -542,15 +560,20 @@ static void cal_begin(uint32_t t)
     }
     A.cal_joint = j;
     A.cal_seq = A.cal_req_seq;
+    A.cal_dropped = 0;
+    A.cal_plain = A.cal_params.kind == CAL_REDUCTION || A.cal_params.kind == CAL_BACKLASH;
     A.cal_t0_ms = t;
     A.cal_end = NULL;
     A.mode = MODE_CAL;
     const cal_params_t *q = &A.cal_params;
     cal_say(A.cal_seq, "cal start %s j=%d amp=%g reps=%d f0=%g f1=%g s=%g",
             cal_kind_name(q->kind), j + 1, q->amp_deg, q->reps, q->f0, q->f1, q->seconds);
-    cal_say(A.cal_seq, "cal config red=%g closed=%d kp=%g ki=%g kd=%g bu=%g bd=%g",
-            s_cfg.reduction[j], (int)s_cfg.closed_loop[j], s_cfg.pid_kp[j], s_cfg.pid_ki[j],
-            s_cfg.pid_kd[j], s_cfg.backlash_up_deg[j], s_cfg.backlash_down_deg[j]);
+    /* What is in effect for this test (plain: open loop, no compensation). */
+    const bool plain = A.cal_plain;
+    cal_say(A.cal_seq, "cal config red=%.6g closed=%d kp=%.4g ki=%.4g kd=%.4g bu=%.4g bd=%.4g",
+            s_cfg.reduction[j], plain ? 0 : (int)s_cfg.closed_loop[j], s_cfg.pid_kp[j],
+            s_cfg.pid_ki[j], s_cfg.pid_kd[j], plain ? 0.0 : s_cfg.backlash_up_deg[j],
+            plain ? 0.0 : s_cfg.backlash_down_deg[j]);
     tell("calibration: %s test on J%d (%.0f s)", cal_kind_name(q->kind), j + 1,
          cal_profile_duration(&A.cal));
 }
@@ -748,7 +771,8 @@ static void control_tick(void)
     }
     if (A.mode != MODE_CAL && A.cal_seq != 0) {
         /* The test is over, one way or another (a stop brakes it). */
-        cal_say(A.cal_seq, "%s", A.cal_end ? A.cal_end : "cal aborted: a stop");
+        cal_say(A.cal_seq, "%s dropped=%lu", A.cal_end ? A.cal_end : "cal aborted: a stop",
+                (unsigned long)A.cal_dropped);
         tell("calibration: %s", A.cal_end ? A.cal_end : "aborted by a stop");
         A.cal_seq = 0;
     }

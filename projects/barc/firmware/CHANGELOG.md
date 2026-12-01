@@ -77,7 +77,16 @@ version is tagged only when the owner asks. The version lives in
   armed or moving) over micro-ROS and, in WiFi mode, plain serial on the
   USB; `tools/arm_console.py`. Both variants.
 
+- Stage 7, **the closed loop and the calibration**: configuration layout 2
+  (`closed_loop`, `pid_kp/ki/kd`, `pid_max_correction`, `backlash_up/down`);
+  a PID per joint on the encoder moving the steps' target, open loop with
+  the same braking kept and the default; backlash compensated by
+  direction; the calibration tests (`cal reduction`, `backlash`, `step`,
+  `sweep`, `stop`) streamed to the console that asked;
+  `tools/cal_analyze.py` and `arm_console.py --record` on the host.
+
 #### Known
+- J4's and J6's backlash protocol is not decided (PLAN.md, open question 2).
 - Not run on a board yet: nothing measured with this code. The directions,
   the encoders' signs and the tilt limits are to check at the first flash.
   The STOP button is wired normally closed (pressed = GPIO27 high): a

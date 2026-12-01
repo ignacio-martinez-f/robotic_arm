@@ -12,6 +12,16 @@ Two ways in, the same commands (central/main/console.h):
   plain serial, WiFi mode only (micro-ROS leaves the USB free then):
       arm_console.py --serial /dev/ttyACM0 [--baud 115200] [command]
 
+  recording a calibration test (PLAN.md, Stage 7), either way in:
+      arm_console.py --record rec.txt "cal ..."
+      arm_console.py --serial /dev/ttyACM0 --record rec.txt "cal ..."
+  sends the one command, prints every answer line and writes it raw to
+  the file, and keeps listening until "cal done" or "cal aborted..."
+  arrives (or --timeout, default 120 s) instead of the 2 s answer wait.
+  It stops early when no "cal start" comes back within a few seconds (the
+  board refused the test). Exit status 0 only after "cal done". Then:
+      cal_analyze.py rec.txt
+
 Answers carry the command's seq; lines with seq 0 are the firmware's own
 (the node's events, the stops it made) and are shown as "[arm] ...".
 Writing the flash ("save") is refused by the board while the arm is armed
@@ -25,6 +35,69 @@ import time
 
 LINE_MAX = 96
 ANSWER_WAIT_S = 2.0
+RECORD_START_WAIT_S = 3.0     # --record: no "cal start" by then = refused
+
+
+def _cal_words(text):
+    """The words after "cal", or [] (tolerates a prefix like "[arm] ")."""
+    tokens = text.split()
+    return tokens[tokens.index("cal") + 1:] if "cal" in tokens else []
+
+
+class Recorder:
+    """--record: prints and writes every answer line until the test ends."""
+
+    def __init__(self, path, timeout):
+        self.path = path
+        self.timeout = timeout
+        self.fh = open(path, "w", encoding="ascii", errors="replace")
+        self.started = False
+        self.ended = threading.Event()
+        self.status = 1                      # 0 only after "cal done"
+        self.lock = threading.Lock()
+
+    def line(self, text):
+        print(text)
+        with self.lock:
+            if self.fh.closed:
+                return
+            self.fh.write(text + "\n")
+            self.fh.flush()
+        words = _cal_words(text)
+        if words[:1] == ["start"]:
+            self.started = True
+        elif words[:1] == ["done"]:                # "cal done dropped=N"
+            self.status = 0
+            self.ended.set()
+        elif words[:1] and words[0].startswith(("aborted", "refused")):
+            self.ended.set()                 # "cal refused: ..." never starts
+
+    def wait(self, poll=None):
+        """Until the test ends; poll() reads the port when there is one."""
+        t0 = time.monotonic()
+        while not self.ended.is_set():
+            if poll is not None:
+                poll()
+            else:
+                self.ended.wait(0.1)
+            elapsed = time.monotonic() - t0
+            if self.ended.is_set():
+                break
+            if not self.started and elapsed > RECORD_START_WAIT_S:
+                print("(no 'cal start' in %g s: the board refused the test, "
+                      "or no answer)" % RECORD_START_WAIT_S)
+                break
+            if elapsed > self.timeout:
+                print("(timeout: no 'cal done' in %g s; stopped listening)"
+                      % self.timeout)
+                break
+        self.close()
+
+    def close(self):
+        with self.lock:
+            if not self.fh.closed:
+                self.fh.close()
+                print("(recorded in %s)" % self.path)
 
 
 def run_serial(args):
@@ -33,6 +106,9 @@ def run_serial(args):
 
     def send(cmd):
         port.write(cmd.encode("ascii", "replace")[:LINE_MAX] + b"\n")
+        if args.recorder:
+            record_serial(port, args.recorder)
+            return
         deadline = time.monotonic() + ANSWER_WAIT_S
         buf = b""
         while time.monotonic() < deadline:
@@ -47,6 +123,22 @@ def run_serial(args):
     loop(send, args.command)
 
 
+def record_serial(port, recorder):
+    pending = [b""]
+
+    def poll():
+        chunk = port.read(256)
+        if not chunk:
+            return
+        *lines, pending[0] = (pending[0] + chunk).split(b"\n")
+        for raw in lines:
+            text = raw.decode("ascii", "replace").rstrip("\r")
+            if text.strip():
+                recorder.line(text)
+
+    recorder.wait(poll)
+
+
 def run_ros(args):
     import rclpy
     from rclpy.node import Node
@@ -55,7 +147,8 @@ def run_ros(args):
 
     rclpy.init()
     node = Node("arm_console")
-    qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
+    qos = QoSProfile(depth=100 if args.recorder else 10,
+                     reliability=ReliabilityPolicy.RELIABLE,
                      history=HistoryPolicy.KEEP_LAST)
     pub = node.create_publisher(ConsoleLine, f"{args.node}/console_in", qos)
     answered = threading.Event()
@@ -65,9 +158,15 @@ def run_ros(args):
         n = min(int(msg.length), LINE_MAX)
         text = bytes(msg.text[:n]).decode("ascii", "replace")
         if msg.seq == 0:
-            print(f"[arm] {text}")
+            if args.recorder:
+                args.recorder.line(f"[arm] {text}")
+            else:
+                print(f"[arm] {text}")
         elif msg.seq == state["seq"]:
-            print(text)
+            if args.recorder:
+                args.recorder.line(text)
+            else:
+                print(text)
             state["last"] = time.monotonic()
             answered.set()
 
@@ -83,6 +182,9 @@ def run_ros(args):
         line = ConsoleLine(seq=state["seq"], length=len(data))
         line.text = list(data) + [0] * (LINE_MAX - len(data))
         pub.publish(line)
+        if args.recorder:
+            args.recorder.wait()
+            return
         if not answered.wait(ANSWER_WAIT_S):
             print("(no answer: is the agent running and the board in a session?)")
             return
@@ -118,12 +220,25 @@ def main():
                     help="the firmware's node (arm_control's firmware_node)")
     ap.add_argument("--serial", help="the USB serial port, WiFi mode only")
     ap.add_argument("--baud", type=int, default=115200, help="CONFIG_BARC_CONSOLE_BAUD")
+    ap.add_argument("--record", metavar="FILE",
+                    help="calibration: write the answers to FILE and listen "
+                         "until 'cal done' / 'cal aborted' (one command)")
+    ap.add_argument("--timeout", type=float, default=120.0,
+                    help="--record: give up after this many seconds")
     ap.add_argument("command", nargs="*", help="one command; none: interactive")
     args = ap.parse_args()
-    if args.serial:
-        run_serial(args)
-    else:
-        run_ros(args)
+    if args.record and not args.command:
+        ap.error('--record needs the command, e.g. --record rec.txt "cal ..."')
+    args.recorder = Recorder(args.record, args.timeout) if args.record else None
+    try:
+        if args.serial:
+            run_serial(args)
+        else:
+            run_ros(args)
+    finally:
+        if args.recorder:
+            args.recorder.close()
+    return args.recorder.status if args.recorder else 0
 
 
 if __name__ == "__main__":

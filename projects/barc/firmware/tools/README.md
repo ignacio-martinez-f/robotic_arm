@@ -18,5 +18,7 @@ repo, or the build fails.
 
 | `arm_console.py [--node N] [--serial PORT] [command]` | the operator, on the host | the central's console: over micro-ROS (the agent running, `arm_interfaces` sourced), or plain serial on the USB in WiFi mode; one command or interactive |
 
-**To come** (PLAN.md): the calibration analysis scripts (Stage 7). Python scripts here use `#!/usr/bin/python3`: the Python that
+| `arm_console.py --record FILE "cal ..."` | the operator | runs one calibration test and records its stream until `cal done` / `cal aborted` |
+| `cal_analyze.py FILE [--csv OUT] [--window S]` | the operator | analyses a recording: the real reduction, the backlash up and down, the step response, the sweep's gain and lag; prints the `set` lines to apply. Standard library only |
+| `test_cal_analyze.py` | `test/run.sh` (CTest), the CI | synthetic recordings of every test, analysed back within tolerances | Python scripts here use `#!/usr/bin/python3`: the Python that
 ESP-IDF puts on the PATH has no numpy.

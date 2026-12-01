@@ -82,3 +82,7 @@ add_test(NAME closed_loop COMMAND test_closed_loop)
 add_executable(test_cal_profile test_cal_profile.c "${CENTRAL_MAIN}/cal_profile.c")
 target_link_libraries(test_cal_profile m)
 add_test(NAME cal_profile COMMAND test_cal_profile)
+
+# The host's calibration analysis (tools/cal_analyze.py, Stage 7): synthetic
+# recordings of every test, analysed back. Standard library only.
+add_test(NAME cal_analyze COMMAND python3 "${FW_DIR}/tools/test_cal_analyze.py")
