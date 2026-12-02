@@ -48,6 +48,95 @@ class Clickable;   // in window.hpp
  */
 enum class CoordSystem {Cartesian, Cylindrical, Spherical};
 
+// ------------------------------------------------------------------------
+// What the drives strip, the driver toggles and "Set zero" may do, decided
+// from what is published and nothing else. Free functions, so the tests can
+// pin them without a display.
+// ------------------------------------------------------------------------
+
+/// The drives strip at the bottom of the link panel: what it says, its colour,
+/// whether it can be pressed and what pressing it asks for.
+struct DrivesLook
+{
+  enum Action {NONE, ENABLE, DISABLE, REARM};
+  const char * key;      ///< its word: drives_disarmed, _armed, _stopped, _rearm
+  const char * colour;
+  bool can;
+  Action action;
+  const char * tip;      ///< its tooltip's key
+};
+
+/// The strip from /system_state alone. `has_state` false: nothing known.
+/**
+ *   grey       no arm: nothing to press
+ *   red        Desarmado: press to arm (ENABLE)
+ *   amber      Armado, the first HOME not done yet
+ *   green      Armado: press, in IDLE, to disarm (DISABLE, after a question)
+ *   dark red   En paro: the stop latched with the button down or an alarm
+ *              that blocks: nothing to press
+ *   orange     Rearmar after a stop (REARM, the door's `estop`), or after a
+ *              driver was changed by hand (drivers_by_hand): ENABLE again,
+ *              which turns every driver on and sends the arm HOME first
+ */
+DrivesLook drivesLook(bool has_state, const barc_interfaces::msg::SystemState & state);
+
+/// Whether the port is the real arm's: USB or WiFi. The firmware's readiness,
+/// the encoders and the drivers exist only there.
+bool realArm(const PortState & port);
+
+/// Why the driver toggles cannot be used now, as a text key; empty when they
+/// can: the real arm, connected, armed, no stop latched and nothing moving
+/// (what mode_manager's set_driver asks too).
+QString driversBlocked(
+  bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port);
+
+/// The drivers panel's one button for all six: its text key and what it
+/// asks for, from the drivers energised as the firmware reports them
+/// (ArmReadiness.drives). Any off (or nothing known): `drv_all_on`, every
+/// driver on; all six on: `drv_all_off`, every driver off. Either way by
+/// hand: the arm stays DISABLED (energised is not armed). It can be pressed
+/// when the boxes can (driversBlocked).
+const char * allDriversToggle(const ReadinessReading & readiness, bool * on);
+
+/// Why one encoder's "Set zero" cannot be used now, as a text key; empty when
+/// it can: the real arm, connected, disarmed (the firmware refuses a zero
+/// while armed; all six drivers on by hand is not armed), that encoder
+/// reading, and no other zero waiting for its answer.
+QString zeroBlocked(
+  bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
+  bool encoder_valid, bool pending);
+
+/// The text key of one joint's control mode in the Joints box (contract 3):
+/// `ctl_open`, `ctl_closed`, or `ctl_closed_open` when it is configured
+/// closed loop and runs open loop (its encoder not reading, or no zero saved).
+const char * controlModeKey(bool closed_loop, bool closed_active);
+
+/// Why the Control mode box cannot be used now, as a text key; empty when it
+/// can: the real arm connected, a firmware of this BARC's contract (version
+/// 3 has the control mode; one of another version does not), its encoders
+/// reported, no other change waiting for its answer, not armed (BARC's
+/// state, SystemState.drives_enabled; all six on by hand is not armed) and
+/// nothing moving. arm_control
+/// asks the same before it sends it, and the firmware has the last word.
+QString controlModeBlocked(
+  bool has_state, const barc_interfaces::msg::SystemState & state, const PortState & port,
+  const ReadinessReading & readiness, bool encoders_known, bool pending);
+
+/// The Control mode box's one button that turns everything over: its text
+/// key and the mask it asks for. Every joint closed loop on the board:
+/// `ctl_all_open_button`, mask 0; anything else (none known included):
+/// `ctl_all_closed_button`, mask 63.
+const char * controlModeToggle(int board_mask, unsigned * target);
+
+/// The door's argument for a closed-loop mask: `closed:j1,j2,j5`,
+/// `closed:all` or `closed:none` (input_router's `control_mode`).
+QString controlModeArgument(unsigned closed_mask);
+
+/// The text key of one of the arming checklist's checks (ArmReadiness.
+/// checks_failed: can, node, encoders, drivers, tilt, config, stop); empty for
+/// a name this window does not know, which is then shown as it came.
+QString checkKey(const QString & name);
+
 /// Where the tip is. One line, in machine coordinates.
 /**
  * Compact on purpose: in this menu what matters is knowing WHERE it is, not
@@ -109,17 +198,149 @@ class JointsPanel : public QGroupBox
 public:
   JointsPanel();
   void refresh(const JointReadings & joints);
+  /// The real arm's encoders (/arm_encoders): each one's own angle beside its
+  /// joint, and its "Set zero" button. Both columns exist only on USB and
+  /// WiFi.
+  void refreshEncoders(const EncoderReadings & encoders);
+  void refreshState(const barc_interfaces::msg::SystemState & state);
+  void refreshPort(const PortState & port);
+  /// Without /system_state the buttons go dim: nothing is known.
+  void markDisconnected();
+  /// A zero of `joint` was sent: every "Set zero" goes dim until its answer.
+  void startZero(int joint);
+  /// The answer to a zero arrived (or never will): the buttons light again.
+  void zeroAnswered(int joint);
   void retranslate();
 
+signals:
+  /// "Set zero" pressed for joint `joint` (1..6). The window asks first.
+  void zeroRequested(int joint);
+
 private:
-  struct Row {QLabel * value; QLabel * state; QLabel * unit;};
+  struct Row
+  {
+    QLabel * value; QLabel * state; QLabel * unit;
+    QLabel * encoder; QLabel * mode; QToolButton * zero;
+    int number;   ///< 1..6 once the encoders said which one it is; 0 before
+    bool valid;   ///< its encoder's valid bit, last read
+  };
   Row & row(const QString & name);
+  void retranslateRow(Row & r);
+  void drawEncoders();
 
   QGridLayout * grid_ {nullptr};
   QLabel * note_ {nullptr};
   std::vector<QString> order_;
   std::vector<Row> rows_;
   JointReadings last_joints_read_;
+  EncoderReadings encoders_;
+  barc_interfaces::msg::SystemState state_;
+  bool has_state_ {false};
+  PortState port_;
+  /// The joint whose zero is waiting for its answer, 0 for none. A second
+  /// zero is not sent over the first; a timer gives up on an answer that
+  /// never comes (arm_control answers within about 3 s).
+  int pending_ {0};
+  QTimer * pending_timer_ {nullptr};
+};
+
+/// One toggle per driver, behind the Advanced switch: the real arm only.
+/**
+ * Each box says whether that joint's driver is ENERGISED as the firmware
+ * reports it (ArmReadiness.drives); disarmed, every one is off. A click does
+ * not change the box: the window warns first, and mode_manager's set_driver
+ * is called only on yes. From then on the arm stays still and refuses every
+ * motion (SystemState.drivers_by_hand) until it is armed again with every
+ * driver on: the drives strip says "Rearmar" for it.
+ */
+class DriversPanel : public QGroupBox
+{
+  Q_OBJECT
+
+public:
+  DriversPanel();
+  void refreshState(const barc_interfaces::msg::SystemState & state);
+  void refreshPort(const PortState & port);
+  void refreshReadiness(const ReadinessReading & readiness);
+  void markDisconnected();
+  void retranslate();
+
+signals:
+  /// A box clicked: turn joint `joint`'s driver on or off. Nothing changed yet.
+  void driverRequested(int joint, bool on);
+  /// "Energizar todos" (true) or "Desenergizar todos" (false) pressed.
+  /// Nothing changed yet: the window warns.
+  void allDriversRequested(bool on);
+
+private:
+  void draw();
+
+  QLabel * note_ {nullptr};
+  QCheckBox * boxes_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  QPushButton * all_ {nullptr};
+  QLabel * why_ {nullptr};
+  barc_interfaces::msg::SystemState state_;
+  bool has_state_ {false};
+  PortState port_;
+  ReadinessReading readiness_;
+};
+
+/// Each joint's control mode, behind the Advanced switch: the real arm only.
+/**
+ * One box per joint, ticked for closed loop (a PID on its encoder corrects the
+ * steps), clear for open loop (the steps alone), and Apply. The boxes show the
+ * mode configured on the board (EncoderState.closed_loop) until one is
+ * clicked; then they show the choice, and Apply sends the whole set after a
+ * question. The board saves it in its flash and takes it only with the arm
+ * disarmed and still; what it did comes back in /arm_encoders, and the boxes
+ * follow the board again once it says so (or 6 s later).
+ */
+class ControlModePanel : public QGroupBox
+{
+  Q_OBJECT
+
+public:
+  ControlModePanel();
+  void refreshEncoders(const EncoderReadings & encoders);
+  void refreshState(const barc_interfaces::msg::SystemState & state);
+  void refreshPort(const PortState & port);
+  void refreshReadiness(const ReadinessReading & readiness);
+  void markDisconnected();
+  /// The mask was sent: everything dim until the board reports it, the door
+  /// refuses it, or 6 s pass.
+  void startApply(unsigned closed_mask);
+  /// The door's answer: a refusal ends the wait at once.
+  void applyAnswered(bool answered, bool success);
+  void retranslate();
+
+signals:
+  /// Apply pressed with this mask (bit j: joint j+1 closed). Nothing sent yet:
+  /// the window asks first.
+  void modeRequested(unsigned closed_mask);
+
+private:
+  void draw();
+  unsigned boxesMask() const;
+  /// The board's configured mask; -1 with no encoders data.
+  int boardMask() const;
+
+  QLabel * note_ {nullptr};
+  QCheckBox * boxes_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+  QPushButton * apply_ {nullptr};
+  /// Every joint closed, or every joint open: the label follows the board.
+  QPushButton * all_ {nullptr};
+  QLabel * board_ {nullptr};
+  QLabel * why_ {nullptr};
+  EncoderReadings encoders_;
+  barc_interfaces::msg::SystemState state_;
+  bool has_state_ {false};
+  PortState port_;
+  ReadinessReading readiness_;
+  /// The operator's choice, -1 while the boxes follow the board.
+  int edited_ {-1};
+  /// The mask sent and not yet reported by the board, -1 for none.
+  int pending_ {-1};
+  QTimer * pending_timer_ {nullptr};
 };
 
 /// Who is alive. Behind the advanced switch.
@@ -195,6 +416,9 @@ public:
   LinkPanel(const QString & network, std::function<QString(const QString &)> foreign);
   void refresh(const barc_interfaces::msg::SystemState & state);
   void refreshPort(const PortState & port);
+  /// /arm_readiness: the firmware line and, when the arm cannot be armed,
+  /// why. Shown only on USB and WiFi, connected.
+  void refreshReadiness(const ReadinessReading & readiness);
   void markDisconnected();
   void setAge(double seconds);
   void retranslate();
@@ -220,6 +444,8 @@ signals:
   void disableRequested();
   /// The strip pressed while stopped and rearmable: rearm (the door's `estop`).
   void rearmRequested();
+  /// The strip pressed after a driver was changed by hand comes out as
+  /// enableRequested: mode_manager's enable is the rearm then.
 
 private:
   void drawDrives();
@@ -230,6 +456,7 @@ private:
   void drawOptions();
   void drawHelp();
   void drawLink();
+  void drawReadiness();
 
   std::function<QString(const QString &)> foreign_;
   QLabel * e_port_ {nullptr};
@@ -248,6 +475,9 @@ private:
   QLabel * frame_ {nullptr};
   QLabel * age_ {nullptr};
   QLabel * how_ {nullptr};
+  QLabel * firmware_ {nullptr};
+  QLabel * readiness_ {nullptr};
+  ReadinessReading readiness_state_;
   /// An Open or Close requested and not yet answered. It runs from the click
   /// until /link_state changes phase, or 3 s if it does not (a rejection), and
   /// while it runs the button is dim: a double click would send two requests,

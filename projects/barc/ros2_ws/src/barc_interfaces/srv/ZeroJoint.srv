@@ -1,0 +1,10 @@
+# arm_control ~/zero_joint: set one encoder's zero, so that the joint's
+# position now is its URDF zero (kept in the board's flash). The GUI calls
+# it only after asking "are you sure?" and an explicit yes. arm_control
+# sends arm_interfaces/ZeroJoint and answers when the firmware reports the
+# result (EncoderState.zero_result), or after a timeout.
+
+uint8 joint          # 1..6
+---
+bool success
+string message       # for the operator, in English

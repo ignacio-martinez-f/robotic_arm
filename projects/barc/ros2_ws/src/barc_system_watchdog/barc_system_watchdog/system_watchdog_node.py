@@ -102,10 +102,11 @@ from std_srvs.srv import SetBool, Trigger
 from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
-from barc_interfaces.msg import (ActiveAlarms, Alarm, ArmFault, EventLog,
+from arm_interfaces.msg import ArmFault
+from barc_interfaces.msg import (ActiveAlarms, Alarm, EventLog,
                                  Heartbeat as HeartbeatMsg, LinkState,
                                  SystemState)
-from barc_interfaces.srv import RaiseAlarm, SimulateFault
+from barc_interfaces.srv import RaiseAlarm, SetDrives, SimulateFault
 
 
 # A re-raise of the same cause goes out once every this many bad checks: it
@@ -123,6 +124,10 @@ BACK_FRESH = 1.5
 # milliseconds; a second without an answer is a node that is not there or not
 # turning, and saying so then beats waiting on it.
 ARM_ESTOP_TIMEOUT = 1.0
+# Every driver on (arm_interfaces/Drives.DRIVES_ALL): the arming, or all six on
+# by hand with the arm DISABLED. Only for the log's words: armed is
+# mode_manager's state (SystemState.drives_enabled), not this mask.
+ALL_DRIVERS = 63
 
 
 class SystemWatchdog(Node):
@@ -306,11 +311,12 @@ class SystemWatchdog(Node):
         # reason as the one above.
         self._arm_estop_cli = self.create_client(
             SetBool, "arm_control/estop", callback_group=cb)
-        # The drives' way, the same: SystemState.drives_enabled, forwarded to
-        # arm_control's ~/set_drives (_command_arm_drives).
+        # The drives' way, the same: SystemState.drives (a mask, contract 2),
+        # forwarded to arm_control's ~/set_drives (_command_arm_drives).
         self._arm_drives_cli = self.create_client(
-            SetBool, "arm_control/set_drives", callback_group=cb)
-        self._drives_commanded = False
+            SetDrives, "arm_control/set_drives", callback_group=cb)
+        # (mask, armed) last forwarded: SystemState.drives and drives_enabled.
+        self._drives_commanded = (0, False)
 
         # Whoever is going to restart the layer says so BEFORE killing anything.
         self.create_service(Trigger, "~/expect_restart",
@@ -375,7 +381,7 @@ class SystemWatchdog(Node):
             self._button_pub.publish(Bool(data=down))
         self._log(EventLog.LEVEL_ERROR if down else EventLog.LEVEL_WARN,
                   "stop button PRESSED" if down
-                  else "stop button released; it still needs rearming")
+                  else "stop button released; the arm is disarmed")
 
     # ------------------------------------------------------------------
     # Who drives the button and the faults
@@ -502,12 +508,16 @@ class SystemWatchdog(Node):
                 self._command_arm_estop(msg.estop_sw)
         elif cut_over and not msg.estop_sw:
             self._command_arm_estop(False)
-        # The drives, the same way: commanded by watching drives_enabled. Off
-        # by a stop needs no order of its own (the stop cuts them), but it is
-        # sent all the same, so the firmware keeps them off after the release.
-        if msg.drives_enabled != self._drives_commanded:
-            self._drives_commanded = msg.drives_enabled
-            self._command_arm_drives(msg.drives_enabled)
+        # The drives, the same way: commanded by watching the drivers ordered
+        # on (SystemState.drives: all when armed, none when disarmed, another
+        # mask after one changed by hand, all six too) and whether that is the
+        # arming (drives_enabled: energised is not armed). Off by a stop needs
+        # no order of its own (the stop cuts them), but it is sent all the
+        # same, so the firmware keeps them off after the release.
+        drives = (msg.drives, bool(msg.drives_enabled))
+        if drives != self._drives_commanded:
+            self._drives_commanded = drives
+            self._command_arm_drives(*drives)
 
     def _follow_power_cut(self, msg):
         """Whether the power cut of a DEENERGISE alarm has just ended.
@@ -556,8 +566,9 @@ class SystemWatchdog(Node):
         """Tell the arm to de-energise and stop, or release it.
 
         THE SEAM. On the real arm the order has to reach the firmware, which
-        does what the physical button does in hardware: stop without a ramp,
-        empty its ring, cut the drivers, and stay stopped until released.
+        does what the physical button does in hardware: brake every joint at
+        its maximum deceleration (not along the path), empty its ring, cut
+        the drivers but J2 and J3, and stay stopped until released.
         Over USB and WiFi it goes through arm_control's ~/estop, because
         arm_control is the only node that talks to the firmware; it sends the
         order as arm_interfaces/Estop and repeats it while it holds. In
@@ -622,17 +633,26 @@ class SystemWatchdog(Node):
         timer.daemon = True
         timer.start()
 
-    def _command_arm_drives(self, on: bool):
-        """Turn the arm's drives on or off, as mode_manager's state says.
+    def _command_arm_drives(self, mask: int, armed: bool = False):
+        """Turn the arm's drivers on or off, as mode_manager's state says.
 
-        The stop's seam (_command_arm_estop), for the power-on protocol: over
-        USB and WiFi to arm_control's ~/set_drives, which sends
-        arm_interfaces/Drives; in the simulator logged and no more. Not
-        retried: a refusal or no answer is logged, and with the drives off the
-        arm does not follow the HOME that comes next -- motion_controller's
-        goal fails, saying so, and the operator disables and enables again.
+        The stop's seam (_command_arm_estop), for the power-on protocol and
+        for one driver by hand: over USB and WiFi to arm_control's
+        ~/set_drives, which sends arm_interfaces/Drives (a mask); in the
+        simulator logged and no more. Not retried: a refusal or no answer is
+        logged, and with the drives off the arm does not follow the HOME that
+        comes next -- motion_controller's goal fails, saying so, and the
+        operator disables and enables again.
         """
-        what = "drives on" if on else "drives off"
+        if mask == ALL_DRIVERS and armed:
+            what = "drives on"
+        elif mask == ALL_DRIVERS:
+            what = "every driver on by hand"
+        elif mask == 0:
+            what = "drives off"
+        else:
+            on = ", ".join(f"J{j + 1}" for j in range(6) if mask & (1 << j))
+            what = f"drivers {on} on, the rest off"
         name = self._real_port()
         if not name:
             self._log(EventLog.LEVEL_INFO,
@@ -653,7 +673,8 @@ class SystemWatchdog(Node):
             else:
                 self._log(EventLog.LEVEL_INFO, f"{what} sent to the arm over {name}")
 
-        self._arm_drives_cli.call_async(SetBool.Request(data=on)).add_done_callback(answered)
+        self._arm_drives_cli.call_async(
+            SetDrives.Request(mask=mask, armed=armed)).add_done_callback(answered)
 
     def _arm_estop_unanswered(self, what, name, engage, again=False):
         if engage:
@@ -824,7 +845,7 @@ class SystemWatchdog(Node):
         f = self._arm_fault
         if f is None:
             return None
-        joint = f" ({f.joint})" if f.joint else ""
+        joint = f" (joint_{f.joint})" if f.joint else ""
         table = {
             ArmFault.FAULT_TILT_WARN: (
                 SystemState.ALARM_TILT, SystemState.SEVERITY_HALT,
@@ -846,14 +867,19 @@ class SystemWatchdog(Node):
                 SystemState.ALARM_DRIVER_FAULT, SystemState.SEVERITY_HALT,
                 f"driver de-energised for no reason{joint}",
                 "check that driver's power supply and enable"),
+            ArmFault.FAULT_FOLLOWING: (
+                SystemState.ALARM_ENCODER_MISMATCH, SystemState.SEVERITY_HALT,
+                f"a joint does not follow its order{joint}",
+                "check that joint's motor, driver and coupling, then rearm"),
         }
         entry = table.get(f.fault)
         if entry is None:
             return (SystemState.ALARM_OTHER, SystemState.SEVERITY_HALT,
-                    f.detail or f"the arm reports an unknown fault ({f.fault})",
+                    f"the arm reports an unknown fault ({f.fault}){joint}",
                     "check the firmware log")
-        cause, severity, detail, action = entry
-        return (cause, severity, f.detail or detail, action)
+        # The words are this node's: ArmFault carries no text since the
+        # contract's version 2 (fixed sizes for the firmware).
+        return entry
 
     def _srv_simulate_fault(self, req, res):
         """Make the arm report a fault, standing in for the firmware.
@@ -868,7 +894,6 @@ class SystemWatchdog(Node):
             res.success, res.message = False, why
             return res
         msg = ArmFault()
-        msg.header.stamp = self.get_clock().now().to_msg()
         msg.fault = req.fault
         msg.joint = req.joint
         self._fault_pub.publish(msg)

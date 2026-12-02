@@ -1,0 +1,14 @@
+# arm_control ~/set_control_mode: each joint's control mode, open loop (the
+# steps alone) or closed loop (a PID on its encoder corrects the steps). The
+# board saves it in its flash and runs it from then on, also after a reboot;
+# it accepts it only with the arm disarmed and at rest. The GUI's Status tab
+# -> Advanced sends it through input_router's door (`control_mode`).
+# arm_control refuses it itself while the arm is armed or moving, or before
+# the firmware said who it is (FirmwareInfo, contract 3) and reported its
+# encoders; otherwise it sends arm_interfaces/ControlMode and answers when the
+# firmware reports the result (EncoderState.mode_result), or after a timeout.
+
+uint8 closed_mask    # bit j (0..5): joint j+1 closed loop; clear: open loop
+---
+bool success
+string message       # for the operator, in English

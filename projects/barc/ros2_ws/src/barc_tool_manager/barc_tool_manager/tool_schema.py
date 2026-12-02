@@ -8,6 +8,8 @@ in the same order and always mean the same thing:
     model     its 3D model, a URDF beside the sheet      (optional)
     outputs   what it MOVES or SWITCHES, one per port    (optional)
     inputs    what it MEASURES or DETECTS, one per port  (optional)
+    safe_mode what the outputs do when the node's E1+E6  (optional)
+              run the tool's safe mode with the bus down
     streams   sensors with a ROS driver of their own     (optional)
     actions   what the menu's buttons and a routine ask    (optional)
 
@@ -40,13 +42,14 @@ import yaml
 
 from barc_tool_sdk import sheet as external_sheet
 
-BLOCKS = ("info", "mount", "model", "driver", "outputs", "inputs", "streams", "actions")
+BLOCKS = ("info", "mount", "model", "driver", "outputs", "inputs", "safe_mode", "streams",
+          "actions")
 # Entries of `actions` that are not actions but say which of them BARC does on
 # its own: `toggle` (the two the tool key alternates between) and `initial`
 # (the one done when the port connects and when the tool is fitted, so BARC and
 # the tool start in the same, known state). They stay the last of the block.
 RESERVED = ("toggle", "initial")
-BLOCK_LIST = "info, mount, model, driver, outputs, inputs, streams, actions"
+BLOCK_LIST = "info, mount, model, driver, outputs, inputs, safe_mode, streams, actions"
 NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 
 OUTPUT_SIGNALS = ("servo", "pwm", "digital")
@@ -68,12 +71,12 @@ FIELDS = {
     "mount": {"tcp_mm", "rpy_deg", "mass_kg", "com_mm"},
     "model": {"urdf", "xyz_mm", "rpy_deg"},
     ("output", "servo"): {"port", "signal", "pulse_us", "unit", "calibration", "range", "if",
-                          "speed", "on_estop", "joint", "description"},
+                          "speed", "on_estop", "on_can_loss", "joint", "description"},
     ("output", "pwm"): {"port", "signal", "freq_hz", "unit", "calibration", "range", "if",
-                        "on_estop", "joint", "description"},
+                        "on_estop", "on_can_loss", "joint", "description"},
     "joint": {"name", "per_unit", "offset"},
     ("output", "digital"): {"port", "signal", "when_active", "when_inactive", "on_estop",
-                            "description"},
+                            "on_can_loss", "description"},
     ("input", "digital"): {"port", "signal", "pull", "active", "when_active",
                            "when_inactive", "description"},
     ("input", "pwm_in"): {"port", "signal", "unit", "calibration", "range", "if", "description"},
@@ -249,11 +252,15 @@ def validate(name, sheet, ports, others=()):
         # actions read as barc_tool_sdk reads them (check, and the node's side).
         for e in external_sheet.errors(sheet):
             c.err("", e)
+        if "safe_mode" in sheet:
+            c.err("safe_mode", "is for a tool on pins: an external tool has no outputs "
+                               "of BARC's, its node decides what it does")
         return c.errors
     used = {}
     outputs = _check_channels(c, "outputs", "output", sheet.get("outputs"), ports, used)
     _check_joints(c, sheet.get("outputs"), "model" in sheet)
     inputs = _check_channels(c, "inputs", "input", sheet.get("inputs"), ports, used)
+    _check_safe_mode(c, sheet.get("safe_mode"), outputs, "safe_mode" in sheet)
     _check_pairs(c, outputs, ports)
     _check_streams(c, sheet.get("streams"))
     _check_actions(c, sheet.get("actions"), outputs, inputs)
@@ -392,6 +399,40 @@ def estop_value(v, signal):
     return v
 
 
+# What an output does when something goes wrong, said the same way in all
+# three places a sheet says it: `on_estop` and `on_can_loss` of each output,
+# and its entry in `safe_mode`. Unsaid, it holds (DEFAULT_FALLBACK).
+DEFAULT_FALLBACK = "hold"
+FALLBACK_ERROR = ("must be hold, off or a value inside the channel's range "
+                  "(true or false for a digital output)")
+
+
+def fallback_ok(v, signal, rng):
+    """Whether `v` is hold, off, or a value the channel can take."""
+    v = estop_value(v, signal)
+    if v in ("hold", "off"):
+        return True
+    if signal == "digital":
+        return isinstance(v, bool)
+    return rng is not None and _num(v) and rng[0] <= v <= rng[1]
+
+
+def _check_safe_mode(c, block, outputs, given):
+    """`safe_mode`: per output, what it does when the node runs the tool's
+    safe mode (E1+E6 held with the bus down). Outputs it does not name hold."""
+    if not given:
+        return
+    if not isinstance(block, dict) or not block:
+        c.err("safe_mode", "must name outputs and what each does, e.g. {jaw: 27.7}; "
+                           "leave the block out for a tool with no safe mode")
+        return
+    for name, v in block.items():
+        if name not in outputs:
+            c.err("safe_mode", f"'{name}' is not one of the tool's outputs")
+        elif not fallback_ok(v, outputs[name]["signal"], outputs[name]["range"]):
+            c.err(f"safe_mode.{name}", FALLBACK_ERROR)
+
+
 def _check_if(c, where, ch, rng):
     """`if`: values of the channel, each with the text the menu says there."""
     if "if" not in ch:
@@ -487,16 +528,10 @@ def _check_channels(c, block_name, kind, block, ports, used):
                     c.err(f"{where}.pull", "must be up, down or none")
                 if ch.get("active", "high") not in ("high", "low"):
                     c.err(f"{where}.active", "must be high or low")
-        if kind == "output" and "on_estop" in ch:
-            v = estop_value(ch["on_estop"], signal)
-            ok = v in ("hold", "off")
-            if not ok and signal == "digital":
-                ok = isinstance(v, bool)
-            elif not ok and rng is not None:
-                ok = _num(v) and rng[0] <= v <= rng[1]
-            if not ok:
-                c.err(f"{where}.on_estop", "must be hold, off or a value inside the "
-                                           "channel's range")
+        if kind == "output":
+            for key in ("on_estop", "on_can_loss"):
+                if key in ch and not fallback_ok(ch[key], signal, rng):
+                    c.err(f"{where}.{key}", FALLBACK_ERROR)
         if signal != "digital":
             _check_if(c, where, ch, rng)
         hz = None
@@ -935,7 +970,8 @@ def migrate_legacy(spec, supply=5.0):
 # right, so they can be trusted as a starting point.
 TEMPLATES = {
     "tool": """\
-# A tool of BARC. Blocks: info, mount, model, outputs, inputs, streams, actions.
+# A tool of BARC. Blocks: info, mount, model, outputs, inputs, safe_mode, streams,
+# actions.
 # See README.md in this folder for what each field means.
 info:
   description: What the tool is
@@ -963,6 +999,7 @@ actions:
     range: [0, 40]
     speed: 80                   # [mm/s]
     on_estop: hold              # hold | off | a value
+    on_can_loss: hold           # hold | off | a value (the node alone, bus silent)
 """,
     "output_pwm": """\
   pump:
@@ -1006,6 +1043,9 @@ actions:
     unit: l/min
     calibration: [[0, 0], [100, 10]]            # [Hz, l/min]
     range: [0, 10]
+""",
+    "safe_mode": """\
+  jaw: 40                       # a value | hold | off; an output not named holds
 """,
     "stream": """\
   camera:

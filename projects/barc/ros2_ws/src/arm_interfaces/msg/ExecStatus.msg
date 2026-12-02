@@ -38,8 +38,8 @@ uint16 ring_capacity      # size of the ring, in samples, fixed at boot.
 # the firmware keeps. No fixed time: a slow motion stops sooner, a fast one
 # takes longer. Then the ring is emptied and the position held. The braking
 # lives here and not on the host because only the firmware can apply it
-# without the link's latency. The emergency stop is the one exception, with
-# no ramp: see `stop` below.
+# without the link's latency. The emergency stop is the one exception, not
+# along the path: see `stop` below.
 uint8 STATE_IDLE=0        # nothing loaded: after boot, after CLEAR, or once
                           # a stop is released
 uint8 STATE_FILLING=1     # samples arriving, below the start fill and no
@@ -60,9 +60,10 @@ uint8 ERROR_UNDERRUN=1    # the ring ran dry before the `last` mark: the host
 uint8 ERROR_STOPPED=2     # the host asked for it (ExecCommand STOP)
 uint8 ERROR_ESTOP=3       # an emergency stop cut it: the physical button
                           # or the host's Estop, `stop` says which. The one
-                          # case WITHOUT the ramp: the arm stops within one
-                          # period and its drives are cut, whether ROS
-                          # listens or not.
+                          # case NOT along the path: within one period every
+                          # joint brakes on its own at its maximum
+                          # deceleration, then the drives are cut (all but
+                          # J2 and J3), whether ROS listens or not.
 uint8 ERROR_REJECTED=4    # a chunk broke the contract (period changed or
                           # 0, count 0 or above SAMPLES_PER_CHUNK, more
                           # samples than free_slots, a new trajectory whose
@@ -73,20 +74,53 @@ uint8 error
 uint16 period_ms          # the period of the trajectory held, echoed from
                           # its chunks; 0 while IDLE
 
-# The arm's emergency stop, whoever asked for it. `error` is about the
-# trajectory; this is about the arm. While it is not STOP_NONE the arm is
-# HOLDING with the ring empty, every chunk that arrives is dropped (not
-# REJECTED: this field already says why) and the drives are cut. The two
-# sources are latched apart because each one releases only its own: the
-# host's Estop with engage false clears STOP_HOST, and only the button, once
-# released, clears STOP_BUTTON. With both gone the arm is energised again and
-# back to IDLE, waiting for a new trajectory; nothing resumes on its own.
+# The arm's emergency stop, whoever or whatever caused it. `error` is about
+# the trajectory; this is about the arm. While it is not STOP_NONE the arm
+# is HOLDING with the ring empty, every chunk that arrives is dropped (not
+# REJECTED: this field already says why) and the drives are cut (every one
+# but J2 and J3, after braking each joint at its maximum deceleration). The
+# sources are bits, latched apart, because each one goes only by itself:
+# the host's Estop with engage false clears STOP_HOST; only the button,
+# once released, clears STOP_BUTTON; the two silences clear when their
+# link speaks again. With every source gone the arm is back to IDLE with
+# its drives as the stop left them: only the host's Drives with DRIVES_ALL
+# (the rearm) energises them again, and the host sends HOME. Nothing
+# resumes on its own.
 uint8 STOP_NONE=0         # no stop: the arm may move
 uint8 STOP_BUTTON=1       # the physical button is pressed
 uint8 STOP_HOST=2         # the host's Estop holds
-uint8 STOP_BOTH=3         # both; the two values above are bits
+uint8 STOP_BOTH=3         # button and host; the values are bits
+uint8 STOP_HOST_SILENT=4  # contract 2: the host was silent for 3 s (no
+                          # Drives repeat, no session); the firmware stopped
+                          # on its own, a SILENT stop: braked, no driver cut.
+                          # Cleared when the host is heard again.
+uint8 STOP_CAN_SILENT=8   # contract 2: the CAN bus to the encoders' node was
+                          # silent for 3 s: a silent stop too. Cleared when
+                          # the two boards agree the link is back.
+uint8 STOP_FOLLOWING=16   # contract 2: a joint does not follow its order --
+                          # commanded to move, its encoder does not see it
+                          # (the closed loop's following error). A silent
+                          # stop; ArmFault FAULT_FOLLOWING names the joint.
+                          # Cleared by the host's release of the stop.
 uint8 stop
 
-bool energised            # the drives are powered, as the firmware's policy
-                          # sets them: false from the moment a stop engages,
-                          # true again once `stop` is STOP_NONE
+uint8 drives              # contract 2 (version 1: bool energised): bit j
+                          # (0..5) = the driver of joint_(j+1) is energised,
+                          # as the firmware drives it now. Drives.DRIVES_ALL
+                          # when armed; after an emergency stop, J2 and J3
+                          # only (bits 1 and 2); 0 at boot.
+
+# Contract 2: the arming checklist, the checks that FAIL now (0 = every
+# check passes, the arm may be armed). The firmware refuses Drives that
+# turn drivers on while any bit is set. A bitmask of named checks, so that
+# a new check is a new constant, never a change of layout; a host that
+# does not know a bit still sees that the list is not empty.
+uint32 CHECK_CAN=1           # the CAN bus to the node is healthy
+uint32 CHECK_NODE=2          # the node answers with this firmware's
+                             # CAN_PROTOCOL_VERSION
+uint32 CHECK_ENCODERS=4      # every encoder is reading
+uint32 CHECK_DRIVERS=8       # the drivers are in the state ordered
+uint32 CHECK_TILT=16         # the tilt is within its limits
+uint32 CHECK_CONFIG=32       # the configuration in flash is valid
+uint32 CHECK_STOP=64         # no stop latched (`stop` is STOP_NONE)
+uint32 checks_failed

@@ -1,0 +1,102 @@
+# The arm's firmware: builds both boards and both central variants, and runs
+# the host unit tests, on every push that touches the firmware or the
+# contract it compiles (arm_interfaces). PLAN.md, decision 11: the CI
+# approves the firmware. Nothing here flashes a board.
+#
+# The toolchain versions are the ones in projects/barc/firmware/toolchains.env;
+# each board's CMake refuses another, so this file and that one cannot drift
+# apart silently.
+name: Firmware
+
+on:
+  push:
+    paths:
+      - "projects/barc/firmware/**"
+      - "projects/barc/ros2_ws/src/arm_interfaces/**"
+      - ".github/workflows/firmware.yml"
+  pull_request:
+    paths:
+      - "projects/barc/firmware/**"
+      - "projects/barc/ros2_ws/src/arm_interfaces/**"
+      - ".github/workflows/firmware.yml"
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Host unit tests
+        run: bash projects/barc/firmware/test/run.sh
+
+  central:
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.3.5
+    timeout-minutes: 60
+    env:
+      UROS: projects/barc/firmware/central/components/micro_ros_espidf_component
+    steps:
+      - uses: actions/checkout@v5
+
+      # The micro-ROS library takes most of the build. It is cached keyed on
+      # its pins and on arm_interfaces. A changed contract misses the exact
+      # key and restores the previous library through the prefix, so
+      # sync_arm_interfaces.sh has to notice the change and rebuild it: the
+      # path every developer's build takes too.
+      - name: Cache micro-ROS
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.UROS }}
+          key: uros-idf5.3.5-${{ hashFiles('projects/barc/firmware/central/micro_ros/**', 'projects/barc/firmware/tools/fetch_micro_ros.sh', 'projects/barc/firmware/tools/uros_pinned_clone.sh') }}-${{ hashFiles('projects/barc/ros2_ws/src/arm_interfaces/**') }}
+          restore-keys: |
+            uros-idf5.3.5-${{ hashFiles('projects/barc/firmware/central/micro_ros/**', 'projects/barc/firmware/tools/fetch_micro_ros.sh', 'projects/barc/firmware/tools/uros_pinned_clone.sh') }}-
+
+      - name: micro-ROS build tools in ESP-IDF's Python
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" >/dev/null
+          python -m pip install --quiet \
+              colcon-common-extensions catkin_pkg==1.1.0 empy==4.2.1 lark==1.3.1
+
+      - name: Build hw and mock
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          bash projects/barc/firmware/central/build.sh all
+
+      - name: arm_interfaces in the micro-ROS build is the package's
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          bash projects/barc/firmware/tools/check_arm_interfaces.sh "$UROS"
+
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: arm-none-eabi-gcc 13.2.rel1 (Ubuntu 24.04)
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+              cmake build-essential gcc-arm-none-eabi=15:13.2.rel1-2 \
+              libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+
+      - name: Cache the Pico SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: pico-sdk
+          key: pico-sdk-2.2.0
+
+      - name: Pico SDK 2.2.0
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 --branch 2.2.0 https://github.com/raspberrypi/pico-sdk.git pico-sdk
+          git -C pico-sdk submodule update -q --init --depth 1 lib/tinyusb
+
+      - name: Build the node
+        run: PICO_SDK_PATH="$PWD/pico-sdk" bash projects/barc/firmware/node/build.sh

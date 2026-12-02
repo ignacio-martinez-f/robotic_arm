@@ -50,7 +50,27 @@ TEST(Texts, key_count_is_exact)
   // no jog stick, so its keys are not in the table.
   // 2026-11-27: + the DISABLED mode, the drives strip's four words, its tooltip
   // and its confirmation (8).
-  EXPECT_EQ(barc_gui::table().size(), 577u);
+  // 2026-11-29, arm_interfaces contract 2 (33): the strip's tooltip after a
+  // driver changed by hand; the firmware line, why the arm cannot be armed
+  // and one name per check of the arming checklist (7); the encoder column
+  // and its "Set zero" (value, help, button, its help, three reasons it is
+  // dim, the question); the Drivers panel behind Advanced (title, note, box
+  // help, three reasons it is dim, the by-hand line, the two questions); the
+  // "real arm only" reason both share (32: the two orders go through the
+  // door, which says itself when a service is not answering).
+  // 2026-12-01, arm_interfaces contract 3 (22): each joint's control mode in
+  // the Joints box (open, closed, closed running open, two helps), and the
+  // Control mode box behind Advanced (title, note, box help, Apply and its
+  // help, the board's line with its four forms, the joints running open,
+  // three reasons it is dim of its own -- armed and moving are the zero's
+  // and the drivers' --, "none" and the question with its title).
+  // 2026-12-01, one button for everything (8): "Desenergizar todos" with its
+  // help, its reason to be dim and its question with title; the Control mode
+  // box's toggle, its two labels and its help.
+  // The same day, energised is not armed (+1): "Energizar todos" and its
+  // question (its "none on" reason gone: the button rotates).
+  // main, 2026-12-01: the Tool tab's "Saved" heading (+1).
+  EXPECT_EQ(barc_gui::table().size(), 640u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

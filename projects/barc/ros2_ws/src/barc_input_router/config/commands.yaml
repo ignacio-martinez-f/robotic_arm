@@ -101,6 +101,36 @@ door:
       en: [drives, power off, disable, deactivate, rest]
       es: [desarmar, drivers, apagar, desactivar, deshabilitar, descanso]
     example: "disable"
+  - name: set_driver
+    group: safety
+    usage: "set_driver jN:on|off | all:on|off"
+    summary:
+      en: "one driver, or all, on or off by hand, on the real arm still, armed or not; then DISARMED, no motion until the rearm (enable)"
+      es: "un driver, o todos, encendido o apagado a mano, con el brazo real quieto, armado o no; luego DESARMADO, ningún movimiento hasta rearmar (enable)"
+    keywords:
+      en: [driver, drives, energise, de-energise, by hand, advanced]
+      es: [driver, drivers, energizar, desenergizar, a mano, avanzado]
+    example: "set_driver j3:off"
+  - name: zero_joint
+    group: safety
+    usage: "zero_joint jN"
+    summary:
+      en: "joint N's position now becomes its encoder's zero, kept in the board's flash; refused while armed"
+      es: "la posición actual de la articulación N pasa a ser el cero de su encoder, guardado en la placa; rechazado con el brazo armado"
+    keywords:
+      en: [zero, encoder, calibrate, joint]
+      es: [cero, encoder, calibrar, articulación]
+    example: "zero_joint j2"
+  - name: control_mode
+    group: safety
+    usage: "control_mode closed:jN[,jN...] | closed:all | closed:none"
+    summary:
+      en: "the joints named run closed loop (a PID on their encoder), the rest open loop; saved in the board, real arm disarmed and still only"
+      es: "las articulaciones nombradas van en lazo cerrado (un PID sobre su encoder), el resto en lazo abierto; se guarda en la placa, solo con el brazo real desarmado y quieto"
+    keywords:
+      en: [control mode, closed loop, open loop, pid, encoder, advanced]
+      es: [modo de control, lazo cerrado, lazo abierto, pid, encoder, avanzado]
+    example: "control_mode closed:j1,j2,j3,j5"
   - name: estop_button
     group: safety
     usage: "estop_button [on|off]"

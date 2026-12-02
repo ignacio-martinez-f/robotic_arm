@@ -253,3 +253,20 @@ def test_power_cut_under_a_stop_waits_for_the_rearm(node):
         executor.shutdown()
         arm.destroy_node()
         mm.destroy_node()
+
+
+def test_the_drives_go_with_whether_they_are_the_arming(node):
+    # Energised is not armed (the owner, 2026-12-01): all six on by hand go
+    # to arm_control as the same mask, not armed.
+    sent = []
+    node._command_arm_drives = lambda mask, armed=False: sent.append((mask, armed))
+    armed = _state()
+    armed.drives, armed.drives_enabled = 63, True
+    node._on_state(armed)
+    by_hand = _state()
+    by_hand.drives, by_hand.drivers_by_hand = 63, True
+    node._on_state(by_hand)
+    node._on_state(by_hand)                                  # no change: nothing
+    off = _state()
+    node._on_state(off)
+    assert sent == [(63, True), (63, False), (0, False)]

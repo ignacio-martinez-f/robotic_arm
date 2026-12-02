@@ -80,7 +80,7 @@ void severity(uint8_t sev, QString * key, QString * color)
  */
 void encoder(bool known, uint8_t fault, QString * key, QString * color)
 {
-  using FaultMsg = barc_interfaces::msg::ArmFault;
+  using FaultMsg = arm_interfaces::msg::ArmFault;
   if (known && fault == FaultMsg::FAULT_ENCODER_LOST) {
     *key = QStringLiteral("enc_lost"); *color = QStringLiteral("#a4161a");
   } else if (known && fault == FaultMsg::FAULT_ENCODER_BUS) {
@@ -117,6 +117,177 @@ QString escapeHtml(const QString & text)
 }
 
 }  // namespace
+
+// ------------------------------------------------------------ the decisions
+DrivesLook drivesLook(bool has_state, const StateMsg & s)
+{
+  DrivesLook look {"drives_disarmed", "#6c757d", false, DrivesLook::NONE, "drives_tip"};
+  if (!has_state) {
+    return look;
+  }
+  const bool connected = s.mode != StateMsg::MODE_NO_PORT &&
+    s.mode != StateMsg::MODE_DISCONNECTED;
+  if (!connected) {
+    // grey, and nothing to press: there is no arm to arm
+    return look;
+  }
+  if (s.estop_latched) {
+    // Stopped. The stop can be released once the button is up and no alarm
+    // blocks; releasing it leaves the arm disarmed (the owner, 2026-11-30).
+    const bool releasable = !s.estop_hw && s.mode != StateMsg::MODE_ALARM;
+    look.key = releasable ? "drives_release" : "drives_stopped";
+    look.colour = releasable ? "#c2570c" : "#6a040f";
+    look.can = releasable;
+    look.action = DrivesLook::REARM;
+    return look;
+  }
+  if (!s.drives_enabled) {
+    // Disarmed. After a stop of an armed arm, or drivers set by hand, its
+    // arming is called the rearm: the same order (mode_manager's enable),
+    // the same check, every driver on, HOME first.
+    const bool rearm = s.rearm_due || s.drivers_by_hand;
+    look.key = rearm ? "drives_rearm" : "drives_disarmed";
+    look.colour = rearm ? "#c2570c" : "#a4161a";
+    look.can = s.mode == StateMsg::MODE_DISABLED;
+    look.action = DrivesLook::ENABLE;
+    if (s.drivers_by_hand) {
+      look.tip = "drives_hand_tip";
+    }
+    return look;
+  }
+  // Armed: amber until the first HOME is done, green after.
+  look.key = "drives_armed";
+  look.colour = s.homed ? "#2d6a4f" : "#a06000";
+  look.can = s.mode == StateMsg::MODE_IDLE;
+  look.action = DrivesLook::DISABLE;
+  return look;
+}
+
+bool realArm(const PortState & port)
+{
+  return port.port == PortState::USB || port.port == PortState::WIFI;
+}
+
+QString driversBlocked(bool has_state, const StateMsg & s, const PortState & port)
+{
+  if (!realArm(port) || port.phase != PortState::CONNECTED || !has_state) {
+    return QStringLiteral("real_arm_only");
+  }
+  if (s.estop_latched) {
+    return QStringLiteral("drv_block_stop");
+  }
+  if (s.motion_active) {
+    return QStringLiteral("drv_block_moving");
+  }
+  return QString();
+}
+
+const char * allDriversToggle(const ReadinessReading & readiness, bool * on)
+{
+  if (readiness.received && (readiness.drives & 0b111111u) == 0b111111u) {
+    *on = false;
+    return "drv_all_off";
+  }
+  *on = true;
+  return "drv_all_on";
+}
+
+QString zeroBlocked(
+  bool has_state, const StateMsg & s, const PortState & port, bool encoder_valid, bool pending)
+{
+  if (!realArm(port) || port.phase != PortState::CONNECTED || !has_state) {
+    return QStringLiteral("real_arm_only");
+  }
+  if (pending) {
+    return QStringLiteral("zero_block_pending");
+  }
+  if (s.drives_enabled) {
+    return QStringLiteral("zero_block_armed");
+  }
+  if (!encoder_valid) {
+    return QStringLiteral("zero_block_invalid");
+  }
+  return QString();
+}
+
+const char * controlModeKey(bool closed_loop, bool closed_active)
+{
+  if (!closed_loop) {
+    return "ctl_open";
+  }
+  return closed_active ? "ctl_closed" : "ctl_closed_open";
+}
+
+QString controlModeBlocked(
+  bool has_state, const StateMsg & s, const PortState & port,
+  const ReadinessReading & readiness, bool encoders_known, bool pending)
+{
+  if (!realArm(port) || port.phase != PortState::CONNECTED || !has_state) {
+    return QStringLiteral("real_arm_only");
+  }
+  if (readiness.received && readiness.firmware_known && !readiness.contract_ok) {
+    return QStringLiteral("ctl_block_contract");
+  }
+  if (!encoders_known) {
+    return QStringLiteral("ctl_block_no_data");
+  }
+  if (pending) {
+    return QStringLiteral("ctl_block_pending");
+  }
+  // Armed is BARC's state (energised is not armed): all six on by hand,
+  // disarmed, may change it.
+  if (s.drives_enabled) {
+    return QStringLiteral("zero_block_armed");
+  }
+  if (s.motion_active) {
+    return QStringLiteral("drv_block_moving");
+  }
+  return QString();
+}
+
+const char * controlModeToggle(int board_mask, unsigned * target)
+{
+  if (board_mask == 0b111111) {
+    *target = 0;
+    return "ctl_all_open_button";
+  }
+  *target = 0b111111u;
+  return "ctl_all_closed_button";
+}
+
+QString controlModeArgument(unsigned closed_mask)
+{
+  closed_mask &= 0b111111u;
+  if (closed_mask == 0) {
+    return QStringLiteral("closed:none");
+  }
+  if (closed_mask == 0b111111u) {
+    return QStringLiteral("closed:all");
+  }
+  QStringList joints;
+  for (int j = 0; j < 6; ++j) {
+    if (closed_mask & (1u << j)) {
+      joints << QStringLiteral("j%1").arg(j + 1);
+    }
+  }
+  return QStringLiteral("closed:") + joints.join(QLatin1Char(','));
+}
+
+QString checkKey(const QString & name)
+{
+  // Written out, not composed: the key-sweep test looks for every key as a
+  // literal, and the names are arm_control's (readiness.py CHECKS).
+  static const char * const kKeys[][2] = {
+    {"can", "check_can"}, {"node", "check_node"}, {"encoders", "check_encoders"},
+    {"drivers", "check_drivers"}, {"tilt", "check_tilt"}, {"config", "check_config"},
+    {"stop", "check_stop"}};
+  for (const auto & k : kKeys) {
+    if (name == QLatin1String(k[0])) {
+      return QString::fromLatin1(k[1]);
+    }
+  }
+  return QString();
+}
 
 // ---------------------------------------------------------------- position
 PositionPanel::PositionPanel()
@@ -288,6 +459,12 @@ JointsPanel::JointsPanel()
   note_->setWordWrap(true);
   col->addWidget(note_);
 
+  // A zero whose answer never comes (arm_control gone) does not leave the
+  // buttons dim for good: arm_control answers within about 3 s.
+  pending_timer_ = new QTimer(this);
+  pending_timer_->setSingleShot(true);
+  connect(pending_timer_, &QTimer::timeout, this, [this]() {zeroAnswered(pending_);});
+
   retranslate();
 }
 
@@ -314,17 +491,140 @@ JointsPanel::Row & JointsPanel::row(const QString & name)
   degrees->setFont(mono());
   auto * state = new QLabel();
   state->setFont(mono(8));
+  // The real arm's encoder, its control mode and its zero: three more
+  // columns, hidden off the real arm (drawEncoders).
+  auto * enc = new QLabel();
+  enc->setFont(mono(8));
+  enc->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+  auto * mode = new QLabel();
+  mode->setFont(mono(8));
+  auto * zero = new QToolButton();
+  zero->setAutoRaise(false);
+  const int index = i;
+  connect(zero, &QToolButton::clicked, this, [this, index]() {
+      const Row & r = rows_[static_cast<size_t>(index)];
+      if (r.number > 0) {
+        emit zeroRequested(r.number);
+      }
+    });
 
   grid_->addWidget(label, i, 0);
   grid_->addWidget(value, i, 1);
   grid_->addWidget(degrees, i, 2);
   grid_->addWidget(state, i, 3);
+  grid_->addWidget(enc, i, 4);
+  grid_->addWidget(mode, i, 5);
+  grid_->addWidget(zero, i, 6);
   grid_->setColumnStretch(1, 1);
   grid_->setColumnStretch(3, 1);
 
   order_.push_back(name);
-  rows_.push_back(Row{value, state, degrees});
+  rows_.push_back(Row{value, state, degrees, enc, mode, zero, 0, false});
+  retranslateRow(rows_.back());
   return rows_.back();
+}
+
+void JointsPanel::retranslateRow(Row & r)
+{
+  r.encoder->setToolTip(T("enc_help"));
+  r.zero->setText(T("zero_button"));
+}
+
+void JointsPanel::refreshEncoders(const EncoderReadings & encoders)
+{
+  encoders_ = encoders;
+  drawEncoders();
+}
+
+void JointsPanel::refreshState(const StateMsg & state)
+{
+  state_ = state;
+  has_state_ = true;
+  drawEncoders();
+}
+
+void JointsPanel::refreshPort(const PortState & port)
+{
+  port_ = port;
+  drawEncoders();
+}
+
+void JointsPanel::markDisconnected()
+{
+  has_state_ = false;
+  drawEncoders();
+}
+
+void JointsPanel::zeroAnswered(int joint)
+{
+  if (pending_ == 0 || (joint != 0 && joint != pending_)) {
+    return;
+  }
+  pending_ = 0;
+  pending_timer_->stop();
+  drawEncoders();
+}
+
+void JointsPanel::drawEncoders()
+{
+  // Off the real arm there are no encoders to show: the three columns go.
+  const bool real = realArm(port_);
+  for (int i = 0; i < encoders_.size(); ++i) {
+    Row & r = row(encoders_[i].name);
+    r.number = i + 1;
+  }
+  for (size_t i = 0; i < rows_.size(); ++i) {
+    Row & r = rows_[i];
+    r.encoder->setVisible(real);
+    r.mode->setVisible(real);
+    r.zero->setVisible(real);
+    if (!real) {
+      continue;
+    }
+    // The reading of THIS joint's encoder, by name; none is dashes.
+    const EncoderReading * e = nullptr;
+    for (const auto & candidate : encoders_) {
+      if (candidate.name == order_[i]) {
+        e = &candidate;
+      }
+    }
+    r.valid = e != nullptr && e->valid;
+    if (r.valid) {
+      r.encoder->setText(T("enc_value")
+        .arg(units().present(e->degrees), 7, 'f', units().decimals()));
+      r.encoder->setStyleSheet(QStringLiteral("color: #333;"));
+    } else {
+      r.encoder->setText(T("enc_value").arg(T("no_data"), 7));
+      r.encoder->setStyleSheet(QLatin1String(kGrey));
+    }
+    // Its control mode as the board reports it (contract 3), whether or not
+    // the encoder reads: configured closed and running open is the case to
+    // see, and it says so in amber.
+    if (e != nullptr) {
+      const char * key = controlModeKey(e->closed_loop, e->closed_active);
+      r.mode->setText(T(key));
+      const bool degraded = e->closed_loop && !e->closed_active;
+      r.mode->setStyleSheet(QLatin1String(degraded ? kAmber
+        : e->closed_loop ? kGreen : kGrey));
+      r.mode->setToolTip(degraded ? T("ctl_closed_open_help") + QStringLiteral("\n\n") +
+        T("ctl_help") : T("ctl_help"));
+    } else {
+      r.mode->setText(QString());
+      r.mode->setToolTip(T("ctl_help"));
+    }
+    const QString why = zeroBlocked(has_state_, state_, port_, r.valid && r.number > 0,
+        pending_ != 0);
+    r.zero->setEnabled(why.isEmpty());
+    r.zero->setToolTip(why.isEmpty() ? T("enc_zero_help")
+      : T("enc_zero_help") + QStringLiteral("\n\n") + T(why));
+  }
+}
+
+void JointsPanel::startZero(int joint)
+{
+  pending_ = joint;
+  pending_timer_->start(6000);
+  drawEncoders();
 }
 
 void JointsPanel::refresh(const JointReadings & joints)
@@ -354,7 +654,345 @@ void JointsPanel::refresh(const JointReadings & joints)
 void JointsPanel::retranslate()
 {
   setTitle(T("group_joints"));
+  for (auto & r : rows_) {
+    retranslateRow(r);
+  }
   refresh(last_joints_read_);
+  drawEncoders();
+}
+
+// ----------------------------------------------------------------- drivers
+DriversPanel::DriversPanel()
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(3);
+
+  note_ = new QLabel();
+  note_->setWordWrap(true);
+  note_->setStyleSheet(QLatin1String(kGreySmall));
+  col->addWidget(note_);
+
+  auto * row = new QHBoxLayout();
+  row->setSpacing(8);
+  for (int j = 0; j < 6; ++j) {
+    auto * box = new QCheckBox(QStringLiteral("J%1").arg(j + 1));
+    // A click is a REQUEST: the box goes back to what the firmware says at
+    // once, and changes only when /arm_readiness does.
+    connect(box, &QCheckBox::clicked, this, [this, j](bool checked) {
+        draw();
+        emit driverRequested(j + 1, checked);
+      });
+    boxes_[j] = box;
+    row->addWidget(box);
+  }
+  row->addStretch(1);
+  all_ = new QPushButton();
+  connect(all_, &QPushButton::clicked, this, [this]() {
+      bool on = true;
+      allDriversToggle(readiness_, &on);
+      emit allDriversRequested(on);
+    });
+  row->addWidget(all_);
+  col->addLayout(row);
+
+  why_ = new QLabel();
+  why_->setWordWrap(true);
+  col->addWidget(why_);
+
+  retranslate();
+}
+
+void DriversPanel::refreshState(const StateMsg & state)
+{
+  state_ = state;
+  has_state_ = true;
+  draw();
+}
+
+void DriversPanel::refreshPort(const PortState & port)
+{
+  port_ = port;
+  draw();
+}
+
+void DriversPanel::refreshReadiness(const ReadinessReading & readiness)
+{
+  readiness_ = readiness;
+  draw();
+}
+
+void DriversPanel::markDisconnected()
+{
+  has_state_ = false;
+  draw();
+}
+
+void DriversPanel::draw()
+{
+  const QString blocked = driversBlocked(has_state_, state_, port_);
+  // Energised as the FIRMWARE reports it, armed or not: after a stop J2 and
+  // J3 keep holding the disarmed arm, and the box says so.
+  const bool known = has_state_ && realArm(port_) && readiness_.received;
+  for (int j = 0; j < 6; ++j) {
+    const bool on = known && (readiness_.drives & (1u << j));
+    const bool before = boxes_[j]->blockSignals(true);
+    boxes_[j]->setChecked(on);
+    boxes_[j]->blockSignals(before);
+    boxes_[j]->setEnabled(blocked.isEmpty());
+    boxes_[j]->setToolTip(blocked.isEmpty() ? T("drv_box_help") : T(blocked));
+  }
+  // One button for all six, its label following the firmware's drivers.
+  bool all_on = true;
+  all_->setText(T(allDriversToggle(readiness_, &all_on)));
+  all_->setEnabled(blocked.isEmpty());
+  all_->setToolTip(blocked.isEmpty() ? T("drv_all_help")
+    : T("drv_all_help") + QStringLiteral("\n\n") + T(blocked));
+  // What matters most first: a driver changed by hand stops everything.
+  if (has_state_ && state_.drivers_by_hand && realArm(port_)) {
+    why_->setText(T("drv_by_hand"));
+    why_->setStyleSheet(QLatin1String(kAmber));
+    why_->setVisible(true);
+  } else if (!blocked.isEmpty()) {
+    why_->setText(T(blocked));
+    why_->setStyleSheet(QLatin1String(kGreySmall));
+    why_->setVisible(true);
+  } else {
+    why_->setVisible(false);
+  }
+}
+
+void DriversPanel::retranslate()
+{
+  setTitle(T("group_drivers"));
+  note_->setText(T("drv_note"));
+  draw();
+}
+
+// ------------------------------------------------------------ control mode
+ControlModePanel::ControlModePanel()
+{
+  auto * col = new QVBoxLayout(this);
+  col->setSpacing(3);
+
+  note_ = new QLabel();
+  note_->setWordWrap(true);
+  note_->setStyleSheet(QLatin1String(kGreySmall));
+  col->addWidget(note_);
+
+  auto * row = new QHBoxLayout();
+  row->setSpacing(8);
+  for (int j = 0; j < 6; ++j) {
+    auto * box = new QCheckBox(QStringLiteral("J%1").arg(j + 1));
+    // A click is the operator's choice, not an order: nothing goes out
+    // until Apply.
+    connect(box, &QCheckBox::clicked, this, [this]() {
+        edited_ = static_cast<int>(boxesMask());
+        draw();
+      });
+    boxes_[j] = box;
+    row->addWidget(box);
+  }
+  row->addStretch(1);
+  apply_ = new QPushButton();
+  connect(apply_, &QPushButton::clicked, this, [this]() {
+      if (edited_ >= 0) {
+        emit modeRequested(static_cast<unsigned>(edited_));
+      }
+    });
+  row->addWidget(apply_);
+  col->addLayout(row);
+
+  // One button that turns everything over, its label following the board.
+  all_ = new QPushButton();
+  connect(all_, &QPushButton::clicked, this, [this]() {
+      unsigned target = 0;
+      controlModeToggle(boardMask(), &target);
+      emit modeRequested(target);
+    });
+  auto * all_row = new QHBoxLayout();
+  all_row->addWidget(all_);
+  all_row->addStretch(1);
+  col->addLayout(all_row);
+
+  board_ = new QLabel();
+  board_->setWordWrap(true);
+  col->addWidget(board_);
+
+  why_ = new QLabel();
+  why_->setWordWrap(true);
+  col->addWidget(why_);
+
+  // An answer that never comes (arm_control gone, a firmware that ignored
+  // it) does not leave the box dim for good: arm_control answers within
+  // about 3 s.
+  pending_timer_ = new QTimer(this);
+  pending_timer_->setSingleShot(true);
+  connect(pending_timer_, &QTimer::timeout, this, [this]() {
+      pending_ = -1;
+      edited_ = -1;
+      draw();
+    });
+
+  retranslate();
+}
+
+unsigned ControlModePanel::boxesMask() const
+{
+  unsigned mask = 0;
+  for (int j = 0; j < 6; ++j) {
+    if (boxes_[j]->isChecked()) {
+      mask |= 1u << j;
+    }
+  }
+  return mask;
+}
+
+int ControlModePanel::boardMask() const
+{
+  if (encoders_.isEmpty()) {
+    return -1;
+  }
+  int mask = 0;
+  for (int j = 0; j < encoders_.size() && j < 6; ++j) {
+    if (encoders_[j].closed_loop) {
+      mask |= 1 << j;
+    }
+  }
+  return mask;
+}
+
+void ControlModePanel::refreshEncoders(const EncoderReadings & encoders)
+{
+  encoders_ = encoders;
+  // The board reports what was sent: the wait is over, and the boxes
+  // follow the board again.
+  if (pending_ >= 0 && boardMask() == pending_) {
+    pending_ = -1;
+    edited_ = -1;
+    pending_timer_->stop();
+  }
+  draw();
+}
+
+void ControlModePanel::refreshState(const StateMsg & state)
+{
+  state_ = state;
+  has_state_ = true;
+  draw();
+}
+
+void ControlModePanel::refreshPort(const PortState & port)
+{
+  port_ = port;
+  draw();
+}
+
+void ControlModePanel::refreshReadiness(const ReadinessReading & readiness)
+{
+  readiness_ = readiness;
+  draw();
+}
+
+void ControlModePanel::markDisconnected()
+{
+  has_state_ = false;
+  draw();
+}
+
+void ControlModePanel::startApply(unsigned closed_mask)
+{
+  pending_ = static_cast<int>(closed_mask & 0b111111u);
+  pending_timer_->start(6000);
+  draw();
+}
+
+void ControlModePanel::applyAnswered(bool answered, bool success)
+{
+  if (pending_ < 0 || (answered && success)) {
+    // Sent: the board's answer comes in /arm_encoders.
+    return;
+  }
+  // Refused at the door, or no door: nothing was sent. The choice stays in
+  // the boxes, to apply again.
+  pending_ = -1;
+  pending_timer_->stop();
+  draw();
+}
+
+void ControlModePanel::draw()
+{
+  const int board = boardMask();
+  const QString blocked = controlModeBlocked(has_state_, state_, port_, readiness_,
+      board >= 0, pending_ >= 0);
+  // While it cannot be used the boxes show the board, not a choice that
+  // could not be applied anyway.
+  if (!blocked.isEmpty() && pending_ < 0) {
+    edited_ = -1;
+  }
+  const int shown = pending_ >= 0 ? pending_ : edited_ >= 0 ? edited_ : board;
+  for (int j = 0; j < 6; ++j) {
+    const bool before = boxes_[j]->blockSignals(true);
+    boxes_[j]->setChecked(shown >= 0 && (shown & (1 << j)));
+    boxes_[j]->blockSignals(before);
+    boxes_[j]->setEnabled(blocked.isEmpty());
+    boxes_[j]->setToolTip(blocked.isEmpty() ? T("ctl_box_help") : T(blocked));
+  }
+  apply_->setEnabled(blocked.isEmpty() && edited_ >= 0 && edited_ != board);
+  apply_->setToolTip(blocked.isEmpty() ? T("ctl_apply_help") : T(blocked));
+  unsigned target = 0;
+  all_->setText(T(controlModeToggle(board, &target)));
+  all_->setEnabled(blocked.isEmpty());
+  all_->setToolTip(blocked.isEmpty() ? T("ctl_all_help")
+    : T("ctl_all_help") + QStringLiteral("\n\n") + T(blocked));
+
+  // What the board has, and the joints running open loop though set closed.
+  if (board < 0 || !realArm(port_)) {
+    board_->setText(T("ctl_board").arg(T("ctl_board_unknown")));
+    board_->setStyleSheet(QLatin1String(kGreySmall));
+  } else {
+    QString words;
+    if (board == 0) {
+      words = T("ctl_all_open");
+    } else if (board == 0b111111) {
+      words = T("ctl_all_closed");
+    } else {
+      QStringList closed, open;
+      for (int j = 0; j < 6; ++j) {
+        ((board & (1 << j)) ? closed : open) << QStringLiteral("J%1").arg(j + 1);
+      }
+      words = T("ctl_lists").arg(closed.join(QStringLiteral(", ")),
+          open.join(QStringLiteral(", ")));
+    }
+    QStringList degraded;
+    for (int j = 0; j < encoders_.size() && j < 6; ++j) {
+      if (encoders_[j].closed_loop && !encoders_[j].closed_active) {
+        degraded << QStringLiteral("J%1").arg(j + 1);
+      }
+    }
+    QString text = T("ctl_board").arg(words);
+    if (!degraded.isEmpty()) {
+      text += QStringLiteral("\n") + T("ctl_running_open").arg(
+        degraded.join(QStringLiteral(", ")));
+    }
+    board_->setText(text);
+    board_->setStyleSheet(degraded.isEmpty() ? QString() : QLatin1String(kAmber));
+  }
+
+  if (!blocked.isEmpty()) {
+    why_->setText(T(blocked));
+    why_->setStyleSheet(QLatin1String(kGreySmall));
+    why_->setVisible(true);
+  } else {
+    why_->setVisible(false);
+  }
+}
+
+void ControlModePanel::retranslate()
+{
+  setTitle(T("group_control_mode"));
+  note_->setText(T("ctl_note"));
+  apply_->setText(T("ctl_apply"));
+  draw();
 }
 
 // ------------------------------------------------------------------- nodes
@@ -582,19 +1220,25 @@ LinkPanel::LinkPanel(
   //              to the rest posture, then the drives off
   //   dark red   En paro: the stop latched with the button down (or an
   //              alarm that blocks): nothing to press
-  //   orange     Rearmar: the stop can be released -- press to rearm, which
-  //              arms the arm again if it was armed, and HOME without the
-  //              soft limits
+  //   orange     Liberar paro: the stop can be released -- press to release
+  //              it; the arm stays disarmed (J2 and J3 holding)
+  //   orange     Rearmar: disarmed after a stop of an armed arm (rearm_due)
+  //              -- press to arm it again: the check, every driver on, HOME
+  //              first without the soft limits
   // What it shows comes from /system_state only: a press paints nothing.
+  //   orange     also after a driver was changed by hand (drivers_by_hand):
+  //              press to arm again, every driver on and HOME first (the
+  //              same `enable` as arming)
+  // What it shows comes from /system_state only (drivesLook): a press paints
+  // nothing.
   drives_ = new QPushButton();
   drives_->setMinimumHeight(30);
   connect(drives_, &QPushButton::clicked, this, [this]() {
-      if (has_state_ && last_state_.estop_latched) {
-        emit rearmRequested();
-      } else if (has_state_ && last_state_.drives_enabled) {
-        emit disableRequested();
-      } else {
-        emit enableRequested();
+      switch (drivesLook(has_state_, last_state_).action) {
+        case DrivesLook::REARM: emit rearmRequested(); break;
+        case DrivesLook::DISABLE: emit disableRequested(); break;
+        case DrivesLook::ENABLE: emit enableRequested(); break;
+        default: break;
       }
     });
 
@@ -680,6 +1324,20 @@ LinkPanel::LinkPanel(
   how_->setVisible(false);
   col->addWidget(how_);
 
+  // The real arm's firmware and whether it may be armed (/arm_readiness),
+  // right above the strip that arms it: what it says is why the strip would
+  // be refused. Only on USB and WiFi.
+  firmware_ = new QLabel();
+  firmware_->setWordWrap(true);
+  firmware_->setStyleSheet(QLatin1String(kGreySmall));
+  firmware_->setVisible(false);
+  col->addWidget(firmware_);
+  readiness_ = new QLabel();
+  readiness_->setWordWrap(true);
+  readiness_->setStyleSheet(QLatin1String(kRed));
+  readiness_->setVisible(false);
+  col->addWidget(readiness_);
+
   // The drives strip, at the bottom of the panel (built above).
   col->addWidget(drives_);
 
@@ -719,39 +1377,52 @@ void LinkPanel::refresh(const StateMsg & state)
 
 void LinkPanel::drawDrives()
 {
-  using E = barc_interfaces::msg::SystemState;
-  QString text = T("drives_disarmed");
-  QString colour = QStringLiteral("#6c757d");
-  bool can = false;
-  if (has_state_) {
-    const auto & s = last_state_;
-    const bool connected = s.mode != E::MODE_NO_PORT && s.mode != E::MODE_DISCONNECTED;
-    if (!connected) {
-      // grey, and nothing to press: there is no arm to arm
-    } else if (s.estop_latched) {
-      // Stopped. Rearmable once the button is up and no alarm blocks.
-      const bool rearmable = !s.estop_hw && s.mode != E::MODE_ALARM;
-      text = rearmable ? T("drives_rearm") : T("drives_stopped");
-      colour = rearmable ? QStringLiteral("#c2570c") : QStringLiteral("#6a040f");
-      can = rearmable;
-    } else if (!s.drives_enabled) {
-      text = T("drives_disarmed");
-      colour = QStringLiteral("#a4161a");
-      can = s.mode == E::MODE_DISABLED;
-    } else {
-      // Armed: amber until the first HOME is done, green after.
-      text = T("drives_armed");
-      colour = s.homed ? QStringLiteral("#2d6a4f") : QStringLiteral("#a06000");
-      can = s.mode == E::MODE_IDLE;
-    }
-  }
-  drives_->setText(text);
-  drives_->setToolTip(T("drives_tip"));
-  drives_->setEnabled(can);
+  const DrivesLook look = drivesLook(has_state_, last_state_);
+  drives_->setText(T(look.key));
+  drives_->setToolTip(T(look.tip));
+  drives_->setEnabled(look.can);
   drives_->setStyleSheet(
     QStringLiteral("QPushButton { background-color: %1; color: white; font-weight: bold; "
                    "border: none; border-radius: 3px; padding: 4px; }"
-                   "QPushButton:disabled { color: #e0e0e0; }").arg(colour));
+                   "QPushButton:disabled { color: #e0e0e0; }")
+    .arg(QLatin1String(look.colour)));
+}
+
+void LinkPanel::refreshReadiness(const ReadinessReading & readiness)
+{
+  readiness_state_ = readiness;
+  drawReadiness();
+}
+
+void LinkPanel::drawReadiness()
+{
+  const auto & r = readiness_state_;
+  // Only the real arm has a firmware to speak of, and only while connected:
+  // the last one heard belongs to an arm nobody is talking to otherwise.
+  const bool show = has_port_ && realArm(port_state_) &&
+    port_state_.phase == PortState::CONNECTED && r.received;
+  firmware_->setVisible(show);
+  readiness_->setVisible(show && !r.ready);
+  if (!show) {
+    return;
+  }
+  firmware_->setText(r.firmware_known && !r.firmware.isEmpty()
+    ? T("firmware_line").arg(r.firmware) : T("firmware_unknown"));
+  if (r.ready) {
+    return;
+  }
+  // The failing checks in this window's words; with none (no firmware, a
+  // contract of another version, no status), arm_control's reason. The
+  // reason, translated, goes on hover in both cases.
+  QStringList checks;
+  for (const auto & c : r.checks) {
+    const QString key = checkKey(c);
+    checks << (key.isEmpty() ? c : T(key));
+  }
+  readiness_->setText(checks.isEmpty()
+    ? T("readiness_not_ready").arg(foreign_(r.reason))
+    : T("readiness_checks").arg(checks.join(QStringLiteral(", "))));
+  readiness_->setToolTip(foreign_(r.reason));
 }
 
 void LinkPanel::refreshPort(const PortState & port)
@@ -786,6 +1457,7 @@ void LinkPanel::refreshPort(const PortState & port)
   drawOptions();
   drawPort();
   drawLink();
+  drawReadiness();
 }
 
 void LinkPanel::drawPort()
@@ -1135,6 +1807,7 @@ void LinkPanel::redrawForeign()
   drawPort();
   drawHelp();
   drawLink();
+  drawReadiness();
 }
 
 void LinkPanel::retranslate()
@@ -1147,6 +1820,7 @@ void LinkPanel::retranslate()
   drawOptions();
   drawPort();
   drawDrives();
+  drawReadiness();
   if (has_state_) {
     refresh(last_state_);
     return;

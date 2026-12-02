@@ -110,7 +110,7 @@ accepted the pause and `motion_controller`, behind it, had nothing to pause.)
   make on its own — the mode allows it, a port is open, an arm answers behind
   it — and was sent on. It is not yet a result: the lines the nodes write to
   `/ui/event_log` during the next second and a half are printed below the
-  answer, and that is where a refusal from further in (a rearm refused, a goal
+  answer, and that is where a refusal from further in (a release refused, a goal
   with no solution) shows.
 - **`refused: <reason>`** is a refusal from `input_router` itself, with its
   reason. Exit code 1.
@@ -200,10 +200,13 @@ option.
 
 | Action | Argument | What it does | Example |
 |--------|----------|--------------|---------|
-| `estop` | none | Latches the emergency stop. With the stop already latched, the same action **rearms** — there is no separate `rearm` — and it is refused while the physical button is pressed. A rearm arms the arm again if it was armed and sends it HOME without the soft limits, which hold again when it arrives (a stop does not de-energise everything, and the arm may be anywhere). | `./barc_cmd.sh estop` |
-| `enable` | none | Arms the arm: turns its drives on (every connection starts DISABLED) and sends it HOME at once: the first HOME goes in joints, unplanned and without the soft limits, from wherever the arm came to rest; from its end the limits hold. Then the tool's `initial` action. | `./barc_cmd.sh enable` |
+| `estop` | none | Latches the emergency stop. With the stop already latched, the same action **releases** it — there is no separate `rearm` — and it is refused while the physical button is pressed. Released, the arm stays **disarmed**, J2 and J3 still holding it (the owner, 2026-11-30); arming it again is `enable` (the rearm). | `./barc_cmd.sh estop` |
+| `enable` | none | Arms the arm, and rearms it after a stop or after drivers set by hand (the same protocol): on the real arm only once it is ready to be armed, it turns every driver on (every connection starts DISABLED) and sends it HOME at once: the first HOME goes in joints, unplanned and without the soft limits, from wherever the arm came to rest; from its end the limits hold. Then the tool's `initial` action. | `./barc_cmd.sh enable` |
 | `disable` | none | Disarms the arm, from IDLE: takes it to its rest posture (`rest_position`) and then turns its drives off. Before the first HOME it turns them off where the arm is. | `./barc_cmd.sh disable` |
-| `estop_button` | `on` or `off`; none toggles it | Presses or releases the **simulated** physical button, so the stop sequence can be shown without an arm: press, rearm refused, release, rearm. SIM or no port only; over USB and WiFi it is refused, the button is the arm's. | `./barc_cmd.sh estop_button on` |
+| `set_driver` | `jN:on` or `jN:off`; or `all:on` / `all:off`, every driver (*Energizar todos* / *Desenergizar todos*; off, J2 and J3 go too, so the arm may drop under its own weight). All on by hand is NOT armed: the arm holds its pose and accepts no motion; zeros and control-mode changes are allowed | One driver by hand, or all, as the Status tab's Advanced section does: only on the real arm (USB or WiFi), armed or disarmed, with no stop and the arm still. Afterwards the arm is disarmed with that mask and refuses every motion until `enable` (the rearm: every driver on, HOME first). | `./barc_cmd.sh set_driver j3:off` |
+| `zero_joint` | `jN` | Joint N's position now becomes its encoder's zero, kept in the board's flash. Allowed whenever the arm is disarmed, also with J2 and J3 holding after a stop or drivers on by hand; refused while it is armed. The firmware's answer goes to the log. | `./barc_cmd.sh zero_joint j2` |
+| `control_mode` | `closed:jN[,jN...]` (the joints named), `closed:all` or `closed:none` (every joint open loop) | Each joint's control mode, as the Status tab's Advanced section sets it: the joints named run **closed loop** (a PID on their encoder corrects the steps), every other one **open loop** (the steps alone). Always the whole set: a joint not named goes open loop. The board saves it in its flash and keeps it after a reboot; a joint configured closed runs open loop while its encoder does not read or has no zero. Only on the real arm with a contract 3 firmware, disarmed and still (J2 and J3 holding after a stop count as disarmed); refused while it is armed or moving. The firmware's answer goes to the log. | `./barc_cmd.sh control_mode closed:j1,j2,j3,j5` |
+| `estop_button` | `on` or `off`; none toggles it | Presses or releases the **simulated** physical button, so the stop sequence can be shown without an arm: press (the stop; `estop` cannot release it), button up (the stop released, the arm disarmed), arm again (`enable`, the rearm). SIM or no port only; over USB and WiFi it is refused, the button is the arm's. | `./barc_cmd.sh estop_button on` |
 | `clear_alarm` | none | Clears the alarm. If its cause is still there, the watchdog raises it again. | `./barc_cmd.sh clear_alarm` |
 
 **Work spaces and frames**
@@ -273,7 +276,7 @@ straight into the routine; the session is the one to prefer.
 |--------|----------|--------------|---------|
 | `tool` | `action[:value]`, optional; none: the tool's own, chosen by `tool_manager` | Works the fitted tool by hand; the actions are the tool's own, e.g. `open` and `close` for the gripper, or `close_to:22` for one that takes a value (in its unit; without it, its default). | `./barc_cmd.sh tool open` |
 | `set_tool` | a tool's name; none removes it | Fits a tool from the library, in IDLE only, which moves the working point every routine was taught against. | `./barc_cmd.sh set_tool ar4_gripper` |
-| `tool_set` | `channel=value`, in the channel's unit | One channel of the fitted tool by hand: an output (`true`/`false` for a digital one), or, simulated, an input forced. | `./barc_cmd.sh tool_set pump=50` |
+| `tool_set` | `channel=value`, in the channel's unit | One channel of the fitted tool by hand: an output (`true`/`false` for a digital one), or, simulated, an input forced. Like `tool`, allowed with the stop latched: the stop stops the tool (each output's `on_estop`) but does not lock it, so the gripper can be opened from BARC; without BARC or the CAN bus only E1+E6 (the node's safe mode). Changing the tool (`set_tool`) is not. | `./barc_cmd.sh tool_set pump=50` |
 | `tool_save` | `name[\|previous]`, a newline, then the sheet's YAML | Saves a sheet of the tool library, renaming `previous` if given: what the Tool tab's editor sends. | — |
 | `tool_delete` | a sheet's name | Deletes a sheet of the tool library; not the fitted one. | `./barc_cmd.sh tool_delete old_gripper` |
 | `tool_save_action` | an action's name | Adds an action to the fitted tool: its outputs as they are now. | `./barc_cmd.sh tool_save_action half_open` |

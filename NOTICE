@@ -48,6 +48,21 @@ Notes     : Ported from Arduino to the Raspberry Pi Pico SDK (Arduino SPI /
             logic and bit timing unchanged.
 --------------------------------------------------------------------------------
 
+Component : MCP2515 CAN driver (BARC's node)
+Path      : projects/barc/firmware/node/mcp2515/
+Source    : Derived from autowp/arduino-mcp2515
+            https://github.com/autowp/arduino-mcp2515
+            (the same Pico SDK port as the test bench's, copied from the
+            proven node test nodo_brazo)
+License   : MIT
+            Copyright (c) 2013 Seeed Technology Inc.
+            Copyright (c) 2016 Dmitry
+            See: projects/barc/firmware/node/mcp2515/LICENSE
+Notes     : Ported from Arduino to the Raspberry Pi Pico SDK (Arduino SPI /
+            digitalWrite / delay replaced by Pico SDK equivalents); protocol
+            logic and bit timing unchanged.
+--------------------------------------------------------------------------------
+
 Component : AR4 Robot Servo Gripper (adapted to BARC)
 Path      : projects/barc/config/tools/ar4_gripper/ (3D model: URDF and STL
             meshes) and the sheet projects/barc/config/tools/ar4_gripper.yaml

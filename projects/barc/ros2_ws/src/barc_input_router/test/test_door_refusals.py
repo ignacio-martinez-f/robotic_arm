@@ -171,5 +171,60 @@ def test_the_tool_is_not_changed_with_the_stop_latched(node):
     msg.mode = SystemState.MODE_ESTOP
     msg.estop_latched = True
     node._on_state(msg)
-    assert "unpowered" in node._tool_refused(changing=True)
-    assert node._tool_refused() == "the stop is latched: rearm first"
+    assert node._tool_refused(changing=True) == \
+        "the stop is latched: release it first, then change the tool"
+    # Worked by hand, yes (the owner, 2026-12-01): the stop stops the tool,
+    # it does not lock it -- the gripper may be opened from BARC.
+    assert node._tool_refused() is None
+
+
+class _Recorder:
+    """Stands in for tool_manager's ~/command and ~/set_tool: keeps the calls."""
+
+    def __init__(self):
+        self.requests = []
+
+    def service_is_ready(self):
+        return True
+
+    def call_async(self, request):
+        self.requests.append(request)
+
+        class _Future:
+            def add_done_callback(self, cb):
+                pass
+        return _Future()
+
+
+def test_with_the_stop_latched_the_tool_is_worked_by_hand_not_changed(node):
+    _link(node)
+    msg = SystemState()
+    msg.mode = SystemState.MODE_ESTOP
+    msg.estop_latched = True
+    node._on_state(msg)
+    node._cli["tool"] = _Recorder()
+    node._cli["set_tool"] = _Recorder()
+    assert node._run("tool", "gui", "open")[0]
+    assert node._run("tool", "gui", "")[0]                 # the tool's own action
+    assert node._run("tool_set", "gui", "jaw=25")[0]
+    assert len(node._cli["tool"].requests) == 3
+    ok, why = node._run("set_tool", "gui", "ar4_gripper")
+    assert not ok and "release it first" in why
+    assert node._cli["set_tool"].requests == []
+
+
+def test_the_tool_is_changed_disarmed_whatever_drivers_are_on(node):
+    # The owner, 2026-12-01: disarmed (none, some or all six drivers by hand,
+    # J2 and J3 holding after a stop released) or IDLE.
+    _link(node)
+    for drives, by_hand in ((0, False), (0b000110, False), (0b000110, True), (63, True)):
+        msg = SystemState()
+        msg.mode = SystemState.MODE_DISABLED
+        msg.drives, msg.drivers_by_hand = drives, by_hand
+        node._on_state(msg)
+        assert node._tool_refused(changing=True) is None, (drives, by_hand)
+    msg = SystemState()
+    msg.mode = SystemState.MODE_IDLE
+    msg.drives_enabled, msg.drives = True, 63
+    node._on_state(msg)
+    assert node._tool_refused(changing=True) is None

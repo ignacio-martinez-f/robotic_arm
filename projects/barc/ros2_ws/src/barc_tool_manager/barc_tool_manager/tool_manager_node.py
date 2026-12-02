@@ -28,10 +28,13 @@ WHY THE TCP IS STATIC, AND SENT AGAIN WHEN THE TOOL CHANGES
 THE DRIVER IS SEPARATE FROM THE SHEET
   This node knows what a tool IS (its sheet) and runs what it is asked in
   PHYSICAL values. Turning those into pulses on pins is a driver's job: the
-  simulated one here, which keeps the outputs as they were set and reads the
-  inputs as they are forced by hand; the firmware's, later, through the same
-  few calls. The library, the menu and the routines do not change between the
-  two.
+  simulated one, which keeps the outputs as they were set and reads the
+  inputs as they are forced by hand (the SIM port, and no port); and the
+  firmware's (USB and WiFi ports), through the same few calls: the ports'
+  configuration on /arm_tool_config, each `set` as one ToolOutputs on
+  /arm_tool_outputs, the inputs read from /arm_tool_status, all in RAW values
+  (firmware.py; arm_control relays them to the board). The library, the
+  menu and the routines do not change between the two.
 
   IN GAZEBO the tool is in the physics (barc_gazebo spawns the arm with the
   fitted tool, barc_utils.fitted.sim_model), and its joints are driven from
@@ -78,6 +81,8 @@ PUBLISHES
   /tool_library  ToolLibrary, latched, on every change of the library
   /tool_description  String, latched: the fitted tool's URDF for RViz, hung
                      from end_efector; with no model, end_efector alone
+  /arm_tool_config   ToolConfig, latched: the ports for the fitted tool
+  /arm_tool_outputs  ToolOutputs: each `set`, on the firmware driver
   /tf_static, /node_heartbeat, /ui/event_log
 
 WHAT IT DOES NOT DO
@@ -103,6 +108,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
 from tf2_ros import StaticTransformBroadcaster
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 
@@ -121,7 +127,9 @@ from barc_utils.tool_model import ModelError, ToolModel, arm_links, empty_view
 from barc_interfaces.msg import (EventLog, LinkState, SystemState, ToolArg, ToolChannel,
                                  ToolEntry, ToolLibrary, ToolState)
 from barc_interfaces.srv import EditTool, SetTool, ToolCommand
+from arm_interfaces.msg import ToolConfig, ToolOutputs, ToolStatus
 
+from barc_tool_manager import firmware
 from barc_tool_manager import tool_schema as schema
 from barc_tool_manager.external import ExternalTool
 
@@ -161,6 +169,18 @@ GZ_LEAD = 0.1
 GZ_STILL = 0.002
 GZ_STILL_FOR = 0.1
 GZ_SETTLE_MAX = 1.5
+# The firmware driver: the board's status comes at 10 Hz; older than this,
+# the inputs are not known any more [s].
+STATUS_STALE = 1.0
+# The ToolStatus situations, said once each time the board changes to one.
+SITUATIONS = {
+    ToolStatus.SITUATION_NORMAL: "following BARC",
+    ToolStatus.SITUATION_ESTOP: "the stop holds: each output did its on_estop; the "
+                                "tool can still be worked by hand from BARC",
+    ToolStatus.SITUATION_CAN_LOSS: "the node lost the central: each output did its "
+                                   "on_can_loss",
+    ToolStatus.SITUATION_SAFE_MODE: "E1+E6 ran the tool's safe mode",
+}
 
 
 class _Motion:
@@ -232,6 +252,16 @@ class ToolManager(Node):
         # Whether the port open is the simulator's: only there can an input be
         # forced by hand. Nothing is known before /link_state, so not.
         self._sim = False
+        # Whether the port is a real arm's (USB, WiFi): the firmware driver.
+        # Otherwise the simulated one.
+        self._real = False
+        # The firmware driver: which pin is which port (from tool_ports.yaml),
+        # the numbers of what was sent, and the board's last status.
+        self._indices = None
+        self._cfg_seq = 0
+        self._outs_seq = 0
+        self._status_at = None
+        self._situation = None
         # The simulated driver: outputs as set (a _Motion; None = never set,
         # or switched off), inputs as forced (physical, digital 0/1).
         self._out = {}
@@ -242,6 +272,11 @@ class ToolManager(Node):
         self._last_ok = True
         self._last_msg = ""
         self._estop = False
+        # Stops seen (each latch): an action running when one latches ends
+        # there, so the tool does not go on working (a screwdriver, a moving
+        # tool). Afterwards the tool obeys again: the stop stops it, it does
+        # not lock it (the owner, 2026-12-01).
+        self._stop_count = 0
         self._mode = None      # /system_state's mode; None until it is heard
         # An external tool fitted: its node and what it started (external.py).
         # Not started before the port is known: `simulated` goes to it.
@@ -295,13 +330,23 @@ class ToolManager(Node):
         self.create_service(SetTool, "~/set_tool", self._srv_set_tool, callback_group=cb)
         self.create_service(EditTool, "~/edit_tool", self._srv_edit, callback_group=cb)
         # The stop: each output does what its sheet says (on_estop) when it
-        # latches. The firmware will do the same on its own; the simulated
-        # driver does it here.
+        # latches, once; a running action ends. The firmware does the same on
+        # its own; the simulated driver does it here. Afterwards the tool is
+        # worked by hand as usual (~/command), stop or no stop.
         self.create_subscription(SystemState, "/system_state", self._on_state, LATCHED,
                                  callback_group=cb)
         # The port: forcing an input is the simulator's, never the real arm's.
         self.create_subscription(LinkState, "/link_state", self._on_link, LATCHED,
                                  callback_group=cb)
+        # The firmware driver, through arm_control (the only node that talks
+        # to the firmware): the ports' configuration, latched, which
+        # arm_control sends again to every new session; each `set`; and the
+        # board's ports as it has them, 10 Hz.
+        reliable = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
+        self._cfg_pub = self.create_publisher(ToolConfig, "/arm_tool_config", LATCHED)
+        self._outs_pub = self.create_publisher(ToolOutputs, "/arm_tool_outputs", reliable)
+        self.create_subscription(ToolStatus, "/arm_tool_status", self._on_tool_status,
+                                 reliable, callback_group=cb)
 
         # What an external tool of a tool_manager that was killed left running.
         reaped = processes.reap()
@@ -345,6 +390,13 @@ class ToolManager(Node):
             self._ports = None
             self._ports_error = f"the arm's ports cannot be read ({self._ports_file}): {exc}"
             self.get_logger().error(self._ports_error)
+            return
+        try:
+            self._indices = firmware.port_indices(self._ports)
+        except ValueError as exc:
+            self._indices = None
+            self.get_logger().error(f"{exc}: the firmware driver cannot configure the "
+                                    "tool's ports")
 
     def _prepare_library(self):
         """A library folder, made from the old tools.yaml or the examples."""
@@ -530,6 +582,7 @@ class ToolManager(Node):
             self._last_values = []
             self._default_inputs()
             self._initial_due = bool(name)
+        self._send_config()
         self._start_external()
         self._publish_tcp()
         self._publish_state()
@@ -570,14 +623,18 @@ class ToolManager(Node):
             self._default_inputs()
             self._in.update({k: v for k, v in keep_in.items() if k in ins})
             self._forced = {k for k in forced if k in ins}
+        self._send_config()
         self._start_external()
         self._publish_tcp()
         self._publish_state()
 
     def _default_inputs(self):
-        """What the simulated inputs read before anything is forced."""
+        """What the simulated inputs read before anything is forced; on the
+        firmware driver, unknown until the board says."""
         for name, ch in ((self._spec or {}).get("inputs") or {}).items():
-            if ch.get("signal") == "digital":
+            if self._real:
+                self._in[name] = None
+            elif ch.get("signal") == "digital":
                 self._in[name] = 0.0
             else:
                 self._in[name] = float(ch["range"][0])
@@ -789,21 +846,102 @@ class ToolManager(Node):
         """How long setting `targets` takes: its slowest servo at its speed."""
         return max([DEFAULT_MOVE] + [self._travel(n, v) for n, v in targets.items()])
 
-    def _set_outputs(self, targets):
+    def _set_outputs(self, targets, send=True):
         """The driver: send the outputs to these physical values, all at once.
 
-        Each goes from where it is at its speed (_Motion). The firmware's will
-        send the raw values of all of them in ONE command, so two servos start
-        together.
+        Each goes from where it is at its speed (_Motion): a servo is trusted
+        to go where it is sent, on either driver. The firmware's also sends
+        the raw values of all of them in ONE ToolOutputs, so two servos start
+        together (send=False: only the bookkeeping, for what the board does
+        on its own, the stop).
         """
         with self._lock:
             for name, value in targets.items():
                 now = self._out_now(name)
                 self._out[name] = _Motion(value if now is None else now, value,
                                           self._travel(name, value))
+            if send and targets:
+                self._send_outputs(targets)
+
+    # ------------------------------------------------------------------
+    # The firmware driver
+    # ------------------------------------------------------------------
+    def _on_pins(self):
+        """Whether the fitted tool's ports are BARC's to drive: a tool on pins."""
+        return bool(self._fitted) and not self._is_external()
+
+    def _send_config(self):
+        """The ports for the tool fitted now on /arm_tool_config, latched.
+
+        On every fit and removal (no tool: every port MODE_OFF), on the port
+        becoming USB or WiFi and on the arm being enabled; arm_control keeps
+        the last and gives it to every new session of the firmware. Sent on
+        any port, so the latched message is always the fitted tool's.
+        """
+        if self._indices is None:
+            return
+        with self._lock:
+            self._cfg_seq += 1
+            msg = firmware.build_config(self._spec if self._fitted else None,
+                                        self._indices, self._cfg_seq)
+        self._cfg_pub.publish(msg)
+
+    def _send_outputs(self, targets):
+        """One `set` as one ToolOutputs, raw, on the firmware driver only."""
+        if not self._real or not self._on_pins() or self._indices is None:
+            return
+        self._outs_seq += 1
+        self._outs_pub.publish(firmware.outputs_msg(self._outputs(), self._indices,
+                                                    targets, self._outs_seq))
+
+    def _on_tool_status(self, msg):
+        """The board's ports: the inputs read, and what it did on its own."""
+        if not self._real or self._indices is None:
+            return
+        changed = False
+        with self._lock:
+            self._status_at = time.monotonic()
+            situation = msg.situation
+            if situation != self._situation:
+                self._situation = situation
+                text = SITUATIONS.get(situation, f"situation {situation}")
+                level = (EventLog.LEVEL_INFO if situation == ToolStatus.SITUATION_NORMAL
+                         else EventLog.LEVEL_WARN)
+                self._log(level, f"the tool's node: {text}")
+                if situation in (ToolStatus.SITUATION_CAN_LOSS,
+                                 ToolStatus.SITUATION_SAFE_MODE) and self._on_pins():
+                    # Moved by the node with BARC out of the loop: where it
+                    # put them is what the board drives now.
+                    for name, value in firmware.read_outputs(
+                            self._outputs(), self._indices, msg.value).items():
+                        self._out[name] = _Motion(value, value, 0.0)
+                    changed = True
+            if self._on_pins():
+                read = firmware.read_inputs(self._inputs(), self._indices, msg.value)
+                if any(self._in.get(k) != v for k, v in read.items()):
+                    self._in.update(read)
+                    changed = True
+        if changed:
+            self._publish_state()
+
+    def _check_status_age(self):
+        """On the firmware driver, inputs not heard for STATUS_STALE are unknown."""
+        if not self._real or self._status_at is None:
+            return
+        if time.monotonic() - self._status_at <= STATUS_STALE:
+            return
+        with self._lock:
+            self._status_at = None
+            self._situation = None
+            for name in self._inputs():
+                self._in[name] = None
+        self._log(EventLog.LEVEL_WARN, "no status from the tool's node for "
+                  f"{STATUS_STALE:g} s: its inputs are not known")
+        self._publish_state()
 
     def _animate(self):
         """/tool_state while an output moves, and once more when it stops."""
+        self._check_status_age()
         moving = any(m is not None and m.moving() for m in list(self._out.values()))
         if moving or self._was_moving:
             self._publish_state()
@@ -831,13 +969,14 @@ class ToolManager(Node):
     # Services
     # ------------------------------------------------------------------
     def _srv_set_tool(self, req, res):
-        # Only in IDLE, whoever asks (the door says it first, with its words):
-        # someone works at the flange, and with the stop latched some motors
-        # are unpowered and the arm can drop. Before /system_state is heard
+        # With the arm IDLE or DISABLED, whoever asks (the door says it first,
+        # with its words), whatever drivers are on by hand (the owner,
+        # 2026-12-01: in manual work the tool is changed disarmed); not with
+        # the stop still latched: release it first. Before /system_state is heard
         # there is nobody to ask: tool_manager alone, in a test or a script.
         why = None
         if self._estop:
-            why = "the stop is latched: the tool is changed only with the arm IDLE"
+            why = "the stop is latched: release it first, then change the tool"
         elif self._mode is not None and self._mode not in (SystemState.MODE_IDLE,
                                                           SystemState.MODE_DISABLED):
             why = "the tool is changed only with the arm IDLE or DISABLED"
@@ -989,10 +1128,16 @@ class ToolManager(Node):
         (schema.resolve_steps); None: the sheet's as written.
         """
         ok, msg = True, f"'{name}' done on '{self._fitted}'"
+        stops = self._stop_count
+        stopped = (f"'{name}' stopped on '{self._fitted}': the stop latched, each output "
+                   "did its on_estop")
         try:
             if steps is None:
                 steps, _why = schema.resolve_steps(act, self._outputs(), None)
             for targets in self._with_squeeze(act, steps or []):
+                if self._stop_count != stops:
+                    ok, msg = False, stopped
+                    break
                 targets = {k: self._clamp(self._outputs()[k], v) for k, v in targets.items()}
                 if not targets:
                     continue
@@ -1002,10 +1147,15 @@ class ToolManager(Node):
                 self._sleep(took)
                 self._settle_gz()
             until = act.get("until") or {}
-            if until:
+            if ok and self._stop_count != stops:
+                ok, msg = False, stopped
+            if ok and until:
                 timeout = float(act.get("timeout", schema.DEFAULT_TIMEOUT))
                 start = time.monotonic()
                 while not all(self._condition(k, v) for k, v in until.items()):
+                    if self._stop_count != stops:
+                        ok, msg = False, stopped
+                        break
                     if time.monotonic() - start > timeout:
                         waited = ", ".join(
                             f"{k} {str(v).lower() if isinstance(v, bool) else v}"
@@ -1274,6 +1424,7 @@ class ToolManager(Node):
 
     def _on_link_port(self, msg):
         sim = msg.port == LinkState.SIM
+        real = msg.port in (LinkState.USB, LinkState.WIFI)
         first = not self._port_heard
         self._port_heard = True
         if self._is_external() and (first or sim != self._sim):
@@ -1282,14 +1433,22 @@ class ToolManager(Node):
             self._stop_external()
             self._sim = sim
             self._start_external()
-        if sim == self._sim and not first:
+        rising = real and not self._real
+        if sim == self._sim and real == self._real and not first:
             return
         with self._lock:
             self._sim = sim
-            # What was forced belonged to the simulator.
+            # The driver: the firmware's on a real arm, the simulated one
+            # otherwise. What was forced belonged to the simulator, and what
+            # the board said, to the board.
+            self._real = real
+            self._status_at = None
+            self._situation = None
             self._forced = set()
             self._in = {}
             self._default_inputs()
+        if rising:
+            self._send_config()
         self._publish_state()
 
     def _on_state(self, msg):
@@ -1301,6 +1460,7 @@ class ToolManager(Node):
         enabled = bool(msg.drives_enabled)
         if enabled and not self._enabled:
             self._initial_due = True      # ENABLE: the power-on protocol's step
+            self._send_config()           # the arm armed: the board gets the ports again
         self._enabled = enabled
         self._try_initial()
 
@@ -1342,7 +1502,16 @@ class ToolManager(Node):
             self._log(EventLog.LEVEL_WARN, f"the initial action did not run: {res.message}")
 
     def _apply_estop(self):
-        """Each output does what its sheet says when the stop latches."""
+        """Each output does what its sheet says when the stop latches, once.
+
+        The stop STOPS the tool, it does not lock it (the owner, 2026-12-01):
+        an action running ends (_run sees _stop_count change), and any later
+        command is obeyed -- the operator may open the gripper from BARC. On
+        the firmware driver the node does the on_estop on its own (ToolConfig)
+        and obeys ToolOutputs again afterwards: here only where the outputs
+        are is written down."""
+        with self._lock:
+            self._stop_count += 1
         if self._ext is not None:
             self._ext.cancel()        # its node stops by itself too
         targets = {}
@@ -1361,7 +1530,7 @@ class ToolManager(Node):
                 else:
                     targets[name] = self._clamp(ch, v)
         if targets:
-            self._set_outputs(targets)
+            self._set_outputs(targets, send=False)
         self._publish_state()
 
     # ------------------------------------------------------------------

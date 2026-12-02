@@ -92,7 +92,7 @@ from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import (EventLog, JogStep, LinkState, RoutineStep, SystemState,
                                  TeachState)
 from barc_interfaces.srv import (EditRoutine, EditTool, ListRoutines, SaveWaypoint,
-                                SetLibraryPath,
+                                SetControlMode, SetDriver, SetLibraryPath, ZeroJoint,
                                 SetWorkSpace, SetZero,
                                 SetMode, SetPlayback, SetPort, SetReferenceFrame,
                                 SetTool, TeachCommand, ToolCommand, TriggerAction)
@@ -118,7 +118,7 @@ PORT_BY_WORD = {"sim": LinkState.SIM, "usb": LinkState.USB, "wifi": LinkState.WI
 # action it runs and every request it refuses.
 SELF_LOGGING_CLIENTS = frozenset({"link_set_port", "link_disconnect",
                                   "link_rescan", "link_reset_world", "tool", "set_tool",
-                                  "tool_edit"})
+                                  "tool_edit", "zero_joint", "control_mode"})
 
 # Why a motion is refused while its allow_* flag is down, by mode. Only the
 # words: which modes refuse is mode_manager's, read from the flags, and a mode
@@ -152,6 +152,40 @@ REFUSED_IN_PHASE = {
     LinkState.PHASE_FAILED: ("the connection gave up: close the port and open "
                              "it again"),
 }
+
+
+def _joint_number(text):
+    """'j3' or '3' -> 3; None unless 1..6."""
+    text = text[1:] if text.startswith("j") else text
+    try:
+        n = int(text)
+    except ValueError:
+        return None
+    return n if 1 <= n <= 6 else None
+
+
+def _closed_mask(text):
+    """'closed:j1,j2,j5' -> 0b010011; 'closed:all' -> 63; 'closed:none' -> 0.
+
+    The joints named run closed loop and the rest open loop: the whole mask,
+    never a change of one joint, so the order says everything the board will
+    keep. None for anything else (a joint out of 1..6, an empty list).
+    """
+    word, sep, joints = text.strip().lower().partition(":")
+    if word != "closed" or not sep:
+        return None
+    joints = joints.strip()
+    if joints == "all":
+        return 0b111111
+    if joints == "none":
+        return 0
+    mask = 0
+    for item in joints.split(","):
+        n = _joint_number(item.strip())
+        if n is None:
+            return None
+        mask |= 1 << (n - 1)
+    return mask
 
 
 class InputRouter(Node):
@@ -305,6 +339,13 @@ class InputRouter(Node):
             "rearm": self.create_client(Trigger, "mode_manager/rearm", callback_group=cb),
             "enable": self.create_client(Trigger, "mode_manager/enable", callback_group=cb),
             "disable": self.create_client(Trigger, "mode_manager/disable", callback_group=cb),
+            "set_driver": self.create_client(SetDriver, "mode_manager/set_driver",
+                                             callback_group=cb),
+            "zero_joint": self.create_client(ZeroJoint, "arm_control/zero_joint",
+                                             callback_group=cb),
+            "control_mode": self.create_client(SetControlMode,
+                                               "arm_control/set_control_mode",
+                                               callback_group=cb),
             "homed": self.create_client(Trigger, "mode_manager/homed", callback_group=cb),
             "clear_alarm": self.create_client(Trigger, "mode_manager/clear_alarm",
                                               callback_group=cb),
@@ -577,12 +618,12 @@ class InputRouter(Node):
         return self._call("estop", Trigger.Request())
 
     def _rearm(self):
-        """Rearm, and if that arms the arm again, its first HOME at once.
+        """Release the stop: mode_manager's rearm, which leaves the arm DISABLED.
 
-        A stop does not de-energise everything and the arm may have moved:
-        mode_manager arms it again (if it was armed) with the soft limits off,
-        and the HOME that follows -- unplanned, to home_position -- is what
-        turns them back on when it arrives.
+        Released, the arm stays disarmed with J2 and J3 holding it (the
+        owner, 2026-11-30); arming it again -- the rearm, `enable` -- is a
+        step of its own, with the arming's check and its first HOME. A
+        mode_manager that still answered "HOME" (an older one) gets it here.
         """
         cli = self._cli["rearm"]
         if not cli.service_is_ready():
@@ -604,8 +645,9 @@ class InputRouter(Node):
         """Press or release the PHYSICAL button, simulated.
 
         Only exists because the simulator has no mushroom. It is what makes the
-        ISO 13850 sequence demonstrable end to end -- press, watch rearm be
-        refused, release, rearm -- and over USB and WiFi the service behind it
+        ISO 13850 sequence demonstrable end to end -- press, watch the release
+        be refused, button up (the stop released, the arm disarmed), arm it
+        again (the rearm) -- and over USB and WiFi the service behind it
         refuses, saying why: there the button is the arm's own, and releasing a
         physical latch from a screen is the one thing that protocol forbids.
         """
@@ -1248,7 +1290,9 @@ class InputRouter(Node):
         reason (no arm, the stop, an alarm, a tool change).
         """
         st = self._state
-        if st is not None and st.drives_enabled:
+        # Armed with a driver changed by hand is not armed for work: ENABLE
+        # is then the rearm (every driver on, HOME first), so it goes through.
+        if st is not None and st.drives_enabled and not st.drivers_by_hand:
             return True, "already enabled"
         cli = self._cli["enable"]
         if not cli.service_is_ready():
@@ -1274,7 +1318,7 @@ class InputRouter(Node):
         ENABLE_STATE_POLL until the state says so, up to the deadline.
         """
         st = self._state
-        if st is not None and st.drives_enabled:
+        if st is not None and st.drives_enabled and not st.drivers_by_hand:
             ok, msg = self._act_home("enable")
             if not ok:
                 self._log(EventLog.LEVEL_WARN, f"enabled, but HOME did not go: {msg}")
@@ -1286,6 +1330,50 @@ class InputRouter(Node):
         t = threading.Timer(ENABLE_STATE_POLL, self._home_once_enabled, args=(deadline,))
         t.daemon = True
         t.start()
+
+    def _act_set_driver(self, source, argument=""):
+        """SET_DRIVER jN:on|off | all:on|off: one driver, or all, by hand.
+
+        From the Status tab -> Advanced. Whoever asks has warned first (the
+        GUI does). mode_manager decides: only on the real arm, armed or
+        disarmed, with no stop and the arm still; then every motion is
+        refused until the rearm (ENABLE). `all` is joint 0 there. All six
+        on by hand is not the arming: the arm stays DISABLED.
+        """
+        joint, _, state = argument.strip().lower().partition(":")
+        if joint == "all" and state in ("on", "off"):
+            return self._call("set_driver", SetDriver.Request(joint=0, on=state == "on"))
+        joint = _joint_number(joint)
+        if joint is None or state not in ("on", "off"):
+            return False, "set_driver takes jN:on|off or all:on|off, N from 1 to 6"
+        return self._call("set_driver", SetDriver.Request(joint=joint, on=state == "on"))
+
+    def _act_zero_joint(self, source, argument=""):
+        """ZERO_JOINT jN: the position of joint N now becomes its encoder's zero.
+
+        Whoever asks has asked "are you sure?" first (the GUI does).
+        arm_control sends it to the firmware, which refuses it while the arm
+        is armed, and writes the firmware's answer to the event log.
+        """
+        joint = _joint_number(argument.strip().lower())
+        if joint is None:
+            return False, "zero_joint takes jN, N from 1 to 6"
+        return self._call("zero_joint", ZeroJoint.Request(joint=joint))
+
+    def _act_control_mode(self, source, argument=""):
+        """CONTROL_MODE closed:jN[,jN...] | closed:all | closed:none (Status -> Advanced).
+
+        The joints named run closed loop (a PID on the encoder corrects the
+        steps), the rest open loop. arm_control refuses it while the arm is
+        armed or moving, or before the firmware reported who it is and its
+        encoders; the board saves it in its flash, and arm_control writes the
+        firmware's answer to the event log.
+        """
+        mask = _closed_mask(argument)
+        if mask is None:
+            return False, ("control_mode takes closed:jN[,jN...], closed:all or "
+                           "closed:none, N from 1 to 6")
+        return self._call("control_mode", SetControlMode.Request(closed_mask=mask))
 
     def _act_disable(self, source, argument=""):
         """DISABLE: to the rest posture (`rest_position`), then the drives off.
@@ -1910,23 +1998,27 @@ class InputRouter(Node):
     def _tool_refused(self, changing=False):
         """Why the tool cannot be worked by hand now, or None if it can.
 
-        Never with the stop latched, and never while a routine runs: the routine
-        works the tool itself, between its movements, and a hand on it then
-        is a second hand. `changing` -- fitting, removing or swapping a tool --
-        only in IDLE: someone works at the flange, so the arm must be powered,
-        holding and still. Not with the stop latched either: some motors lose
-        power then and the arm can drop under its own weight. And nothing
-        during TOOL_CHANGE: like a movement, it takes no order but the stop
-        until it ends.
+        Never while a routine runs: the routine works the tool itself, between
+        its movements, and a hand on it then is a second hand. With the stop
+        latched it CAN be worked by hand (the owner, 2026-12-01): the stop
+        stops the tool -- each output did its on_estop when it latched -- but
+        does not lock it, so the operator may open the gripper from BARC.
+        Without BARC or the CAN bus only the node's safe mode (E1+E6) is left.
+        `changing` -- fitting, removing or swapping a tool -- with the arm
+        IDLE or DISABLED (the owner, 2026-12-01: in manual work it is done
+        disarmed), whatever drivers are on by hand: none, some (J2 and J3
+        holding after a stop released) or all six. Never while it moves, and
+        never with the stop still latched: release it first. And nothing during
+        TOOL_CHANGE: like a movement, it takes no order but the stop until it
+        ends.
         """
         st = self._state
         if st is None:
             return None
         if st.estop_latched:
             if changing:
-                return ("the stop is latched and some motors are unpowered, the arm "
-                        "can drop: rearm, and change the tool in IDLE")
-            return "the stop is latched: rearm first"
+                return "the stop is latched: release it first, then change the tool"
+            return None
         if st.mode == SystemState.MODE_TOOL_CHANGE:
             return REFUSED_IN_MODE[SystemState.MODE_TOOL_CHANGE]
         if st.mode == SystemState.MODE_AUTO:

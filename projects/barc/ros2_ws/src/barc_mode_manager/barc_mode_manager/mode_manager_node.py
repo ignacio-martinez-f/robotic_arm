@@ -114,11 +114,20 @@ from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import matrix_to_quat, quat_to_matrix, rpy_to_matrix
-from barc_interfaces.msg import (ActiveAlarms, ArmPosition, ExecutionState, SystemState,
+from barc_interfaces.msg import (ActiveAlarms, ArmPosition, ArmReadiness, ExecutionState,
+                                SystemState,
                                 EventLog, LinkState, ToolState)
 from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
-                                SetWorkSpace, SetZero)
+                                SetDriver, SetWorkSpace, SetZero)
 
+
+# Every driver on: armed (arm_interfaces/Drives.DRIVES_ALL, one bit per joint).
+DRIVES_ALL = 63
+JOINTS = 6
+# arm_interfaces/ExecStatus' silent stop sources, as /arm_readiness carries them.
+STOP_HOST_SILENT = 4
+STOP_CAN_SILENT = 8
+STOP_FOLLOWING = 16
 
 # How each mode is named in the log and in status_message. Machine vocabulary,
 # the same in every language: barc_translator leaves these words alone.
@@ -456,24 +465,39 @@ class ModeManager(Node):
         # is what makes the two estops compose instead of clash.
         #
         # The sources say where the stop came from and therefore what has to
-        # happen for each to go away. The latch is the stop itself, and it
-        # survives the source: releasing the button does NOT restart the arm.
-        # That is ISO 13850, and the reason is that a mushroom is often released
-        # by whoever is closest, not by whoever knows why it was hit.
+        # happen for each to go away (the owner, 2026-11-30): the button's
+        # release releases a stop the button holds, ~/rearm a virtual one; the
+        # virtual follows the button. Released, the arm stays DISABLED: nothing
+        # restarts until it is armed again on purpose (ISO 13850's reset).
         self._latched = False
         self._estop_hw = False      # the physical button, mirrored from the arm
         self._estop_sw = False      # asked for from the GUI or the pendant
         # THE DRIVES, and the first HOME (SystemState.drives_enabled, homed;
         # ARCHITECTURE.md, "Enabling the arm"). Off at every connection, after
-        # every stop (a rearm arms it again) and on DISABLE: the drives are off, and the
+        # every stop (released, it stays so: arming it again is the rearm) and on
+        # DISABLE: the drives are off, and the
         # real arm may have dropped under its own weight. ~/enable turns them
         # on (system_watchdog forwards it to the arm, as it does the stop);
         # until the first HOME since then (~/homed, said by input_router) the
         # soft limits are not applied and only that HOME is authorised.
         self._enabled = False
         self._homed = False
-        # Whether the arm was armed when the stop latched: a rearm arms it
-        # again (and its next HOME is the first); a disarmed one stays so.
+        # One driver changed by hand (~/set_driver, the Status tab's Advanced
+        # section): the drivers ordered on, and that it happened. While
+        # by hand nothing moves; the next arming or rearm turns every driver
+        # on again and clears it (SystemState.drives, drivers_by_hand).
+        self._drivers = DRIVES_ALL
+        self._by_hand = False
+        # The stop was released on an arm that was armed: the next arming is
+        # the rearm (SystemState.rearm_due; only a name, the protocol is one).
+        self._rearm_due = False
+        # Whether the real arm may be armed (/arm_readiness, arm_control's,
+        # latched): its firmware, its contract version and its arming
+        # checklist. None until arm_control has said; only USB and WiFi wait
+        # for it.
+        self._readiness = None
+        # Whether the arm was armed when the stop latched: its release then
+        # sets rearm_due (the next arming is called the rearm).
         self._armed_at_stop = False
         self._alarm_cause = SystemState.ALARM_NONE
         self._alarm_severity = SystemState.SEVERITY_HALT
@@ -552,6 +576,9 @@ class ModeManager(Node):
         self.create_service(Trigger, "~/rearm", self._srv_rearm)
         self.create_service(Trigger, "~/enable", self._srv_enable)
         self.create_service(Trigger, "~/disable", self._srv_disable)
+        self.create_service(SetDriver, "~/set_driver", self._srv_set_driver)
+        self.create_subscription(ArmReadiness, "/arm_readiness",
+                                 self._on_readiness, LATCHED)
         self.create_service(Trigger, "~/homed", self._srv_homed)
         self.create_service(RaiseAlarm, "~/raise_alarm", self._srv_raise_alarm)
         self.create_service(Trigger, "~/clear_alarm", self._srv_clear_alarm)
@@ -711,6 +738,10 @@ class ModeManager(Node):
         # then (input_router sends it on enabling) -- and the rest only once
         # the soft limits hold.
         if not self._enabled:
+            return Permissions(False, False, False)
+        # A driver changed by hand: the arm is not armed for work until the
+        # rearm turns them all on again.
+        if self._by_hand:
             return Permissions(False, False, False)
         if not self._homed:
             p = self._permissions_enabled()
@@ -883,6 +914,11 @@ class ModeManager(Node):
             if not self._latched:
                 self._armed_at_stop = self._enabled
             self._latched = True
+            # The button takes command (the owner, 2026-11-30): a virtual stop
+            # already latched now follows it, so releasing the button releases
+            # the whole stop. system_watchdog sees estop_sw fall and releases
+            # the host's stop in the firmware, which the button still holds.
+            self._estop_sw = False
             self._drives_off()
             self._base = SystemState.MODE_IDLE
             self._status = "physical emergency stop"
@@ -890,14 +926,16 @@ class ModeManager(Node):
             self._publish_state()
             self._log(EventLog.LEVEL_ERROR,
                       "physical ESTOP: the button is pressed")
+        elif self._latched and not self._estop_sw:
+            # Released, the button releases the stop it holds (the virtual one
+            # follows it): the arm stays DISABLED, J2 and J3 holding it, and
+            # nothing restarts -- arming it again, the rearm, is the operator's
+            # own act, with the arming's check and its first HOME.
+            self._release_stop("button released")
         else:
-            # The latch stays. Releasing the button makes rearming POSSIBLE, it
-            # does not do it: restarting an arm because somebody untwisted a
-            # mushroom is exactly what the standard forbids.
-            self._status = "button released; rearm to continue"
+            # A virtual stop latched after the button was released again, or
+            # no stop at all: the button had nothing of its own to release.
             self._publish_state()
-            self._log(EventLog.LEVEL_WARN,
-                      "the emergency button was released; rearm still needed")
 
     def _on_link_ok(self, msg: Bool):
         self._link_reported = True
@@ -1290,32 +1328,34 @@ class ModeManager(Node):
             res.success, res.message = False, f"cannot rearm: {blocked}"
             return res
 
-        # Rearming clears the latch and drops the base state to IDLE, never back
-        # into a session that was open: resuming has to be a deliberate act.
+        self._release_stop("stop released")
+        res.success, res.message = True, "stop released; DISABLED"
+        return res
+
+    def _release_stop(self, what):
+        """Release the latched stop: the arm stays DISABLED (2026-11-30).
+
+        Called by ~/rearm (the virtual stop's release) and by the physical
+        button's release. Clears the latch and drops the base state to IDLE,
+        never back into a session that was open: resuming has to be a
+        deliberate act.
+        """
         self._estop_sw = False
         self._latched = False
         self._base = SystemState.MODE_IDLE
-        # A stop does not de-energise everything, and where the arm is now is
-        # anybody's guess: armed again, with the first HOME still to do --
-        # input_router sends it, unplanned and without the soft limits, and
-        # they hold again when it arrives. An arm that was disarmed when the
-        # stop came stays disarmed.
-        rearmed = self._armed_at_stop
+        # Released, the arm stays DISABLED (the owner, 2026-11-30): the stop
+        # cut every driver but J2 and J3, which keep holding it, and where it
+        # is now is anybody's guess. Arming it again is a step of its own,
+        # the rearm, which is the first arming's protocol: the check, every
+        # driver on, the first HOME (~/enable). rearm_due only tells the
+        # interface to call it Rearm.
+        self._rearm_due = self._armed_at_stop
         self._armed_at_stop = False
-        if rearmed:
-            self._enabled = True
-            self._homed = False
-        self._status = "rearmed: HOME first" if rearmed else "rearmed, DISABLED"
+        self._status = (f"{what}, DISABLED: rearm to work" if self._rearm_due
+                        else f"{what}, DISABLED")
         self._transition_explained()
         self._publish_state()
-        if rearmed:
-            self._log(EventLog.LEVEL_WARN, "stop released; the first HOME goes without "
-                      "the soft limits")
-            res.success, res.message = True, "rearmed; HOME next"
-        else:
-            self._log(EventLog.LEVEL_WARN, "stop released; DISABLED")
-            res.success, res.message = True, "rearmed; DISABLED"
-        return res
+        self._log(EventLog.LEVEL_WARN, self._status)
 
     # ------------------------------------------------------------------
     # The drives: the power-on protocol
@@ -1340,12 +1380,19 @@ class ModeManager(Node):
                    "clear it first")
         elif self._tool_changing():
             why = "the tool is being changed: wait until the planner has it"
+        elif self._real_arm() and not self._arm_ready():
+            why = f"the arm cannot be armed: {self._arm_not_ready()}"
         if why:
             res.success, res.message = False, why
             return res
         if self._enabled:
             res.success, res.message = True, "already enabled"
             return res
+        # Arming and rearming (after a stop, or after drivers set by hand)
+        # are one protocol: the check above, every driver on, the first HOME.
+        self._drivers = DRIVES_ALL
+        self._by_hand = False
+        self._rearm_due = False
         self._enabled = True
         self._homed = False
         self._status = "enabled: HOME first"
@@ -1787,17 +1834,117 @@ class ModeManager(Node):
         cause is, by whoever calls."""
         self._enabled = False
         self._homed = False
+        self._drivers = DRIVES_ALL
+        self._by_hand = False
+
+    def _drives_mask(self):
+        """SystemState.drives: the drivers ordered on, one bit per joint:
+        all when armed, the mask set by hand, none otherwise."""
+        if self._enabled:
+            return DRIVES_ALL
+        return self._drivers if self._by_hand else 0
+
+    def _real_arm(self):
+        """USB or WiFi: a firmware that answers for itself."""
+        return (self._link_state is not None
+                and self._link_state.port in (LinkState.USB, LinkState.WIFI))
+
+    def _on_readiness(self, msg):
+        before = self._readiness.stop if self._readiness is not None else 0
+        self._readiness = msg
+        # A silent stop (the owner, 2026-11-30): the firmware lost the host
+        # or the CAN bus to its node for 3 s and stopped, cutting no driver
+        # -- a loss of information, not a physical risk. It follows a stop's
+        # sequence all the same: latched here, released (Liberar paro), and
+        # the rearm's check is what makes sure every subsystem, the CAN bus
+        # included, is back.
+        new = msg.stop & ~before & (STOP_HOST_SILENT | STOP_CAN_SILENT | STOP_FOLLOWING)
+        if new and self._real_arm():
+            if new & STOP_FOLLOWING:
+                # Which joint: ArmFault FAULT_FOLLOWING, in the watchdog's alarm.
+                self._enter_estop("silent stop: a joint does not follow its order")
+            else:
+                what = ("the CAN bus to the encoders' node" if new & STOP_CAN_SILENT
+                        else "the host")
+                self._enter_estop(f"silent stop: the arm lost {what} for 3 s")
+
+    def _arm_ready(self):
+        return self._readiness is not None and self._readiness.ready
+
+    def _arm_not_ready(self):
+        if self._readiness is None:
+            return "arm_control has not said whether the arm is ready"
+        return self._readiness.reason or "not ready"
+
+    def _srv_set_driver(self, req, res):
+        """Energise or de-energise ONE driver by hand (Status tab -> Advanced).
+
+        Only on the real arm, with no stop latched and nothing moving, armed
+        or disarmed (the owner, 2026-11-30): the GUI has warned first. It
+        leaves the arm DISABLED with the drivers as they are now plus this
+        change (drivers_by_hand): nothing moves until the arm is armed again,
+        which turns every driver on and goes HOME. system_watchdog sees the
+        mask in SystemState.drives and orders the arm.
+        """
+        joint = int(req.joint)
+        why = None
+        if not 0 <= joint <= JOINTS:
+            why = f"no joint {joint}: 1 to {JOINTS}"
+        elif not self._real_arm() or self._disconnected():
+            why = "only on the real arm, over USB or WiFi"
+        elif self._estop_latched():
+            why = "the stop is latched: release it first"
+        elif self._activity != ExecutionState.ACTIVITY_NONE:
+            why = "the arm is moving: stop it first"
+        if why:
+            res.success, res.message = False, why
+            return res
+        # From the drivers as they are: all when armed, the mask set by hand,
+        # or what the firmware reports (J2 and J3 holding after a stop).
+        if self._enabled:
+            mask = DRIVES_ALL
+        elif self._by_hand:
+            mask = self._drivers
+        else:
+            mask = self._readiness.drives if self._readiness is not None else 0
+        # Joint 0: every driver. All six on by hand is NOT the arming (the
+        # owner, 2026-12-01: energised is not armed): the arm stays DISABLED,
+        # holding its pose, and accepts no motion; the arming is ~/enable's,
+        # with its check and its HOME.
+        bit = DRIVES_ALL if joint == 0 else 1 << (joint - 1)
+        mask = (mask | bit) if req.on else (mask & ~bit)
+        self._enabled = False
+        self._homed = False
+        self._drivers = mask
+        self._by_hand = True
+        what = "energised" if req.on else "de-energised"
+        if joint == 0:
+            self._status = f"every driver {what} by hand, DISABLED: arm to work"
+            log = f"every driver {what} by hand; DISABLED until the arm is armed again"
+            res.message = f"every driver {what}"
+        else:
+            self._status = f"J{joint} {what} by hand, DISABLED: arm to work"
+            log = f"driver J{joint} {what} by hand; DISABLED until the arm is armed again"
+            res.message = f"J{joint} {what}"
+        self._transition_explained()
+        self._publish_state()
+        self._log(EventLog.LEVEL_WARN, log)
+        res.success = True
+        return res
 
     def _enter_estop(self, reason: str):
         already = self._estop_latched()
-        self._estop_sw = True
+        # With the button down the stop is the button's: a virtual stop adds
+        # nothing, and must not outlive the button's release (2026-11-30).
+        if not self._estop_hw:
+            self._estop_sw = True
         if not self._latched:
             self._armed_at_stop = self._enabled
         self._latched = True
         # The stop cuts the drives (not all of them: which is the firmware's)
-        # and the arm may move meanwhile; rearming arms it again if it was
-        # armed, and its next HOME is the first: from wherever it is, without
-        # the soft limits (_srv_rearm).
+        # and the arm may move meanwhile. Released, it stays DISABLED; arming
+        # it again is the rearm, whose HOME is the first: from wherever it is,
+        # without the soft limits (_srv_rearm, _srv_enable).
         self._drives_off()
         # Drop the base state too: whatever session was open does not survive a
         # stop, for the same reason rearming does not resume one.
@@ -1863,6 +2010,9 @@ class ModeManager(Node):
         msg.estop_hw = self._estop_hw
         msg.estop_sw = self._estop_sw
         msg.drives_enabled = self._enabled
+        msg.drives = self._drives_mask()
+        msg.drivers_by_hand = self._by_hand
+        msg.rearm_due = self._rearm_due
         msg.homed = self._homed
         msg.link_ok = self._link_ok
         msg.active_frame = self._frame

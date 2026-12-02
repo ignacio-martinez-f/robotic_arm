@@ -1,0 +1,32 @@
+# Settings shared by both variants of the central (hw and mock).
+
+CONFIG_IDF_TARGET="esp32p4"
+
+# ESP32-P4NRW32: 32 MB of embedded HEX PSRAM, as in the link mock. Leaves
+# internal DRAM for the DMA buffers of the radio link (WiFi, Stage 2).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# micro-ROS over Micro XRCE-DDS with a custom transport (colcon.meta): the
+# firmware supplies the transport itself, so one build can speak USB or
+# WiFi, chosen at boot (PLAN.md, decision 6; written in Stage 2). In the
+# component's Kconfig the custom transport is the "UART" choice.
+CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE=y
+CONFIG_MICRO_ROS_ESP_UART_TRANSPORT=y
+
+# UART0 (the CH343 to the host) carries XRCE frames in USB mode: the log
+# console goes to the chip's own USB-Serial-JTAG port, as in the link mock.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# WiFi through the on-board ESP32-C6 (esp_hosted over SDIO, esp_wifi_remote),
+# raised only when the boot chooses WiFi (main/link.c). From the link mock's
+# wifi variant:
+# esp_hosted's mempool asks for one large contiguous DRAM block that is not
+# there once the micro-ROS buffers are allocated: use the heap directly.
+CONFIG_ESP_HOSTED_USE_MEMPOOL=n
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y

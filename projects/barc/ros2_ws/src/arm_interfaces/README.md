@@ -1,20 +1,65 @@
 # arm_interfaces
 
-The contract between the host and the arm's firmware for executing a
-trajectory on the real arm, and for stopping it, through the USB and WiFi
-ports. Five messages and nothing else — no nodes, no logic.
+The contract between the host and the arm's firmware: executing a
+trajectory on the real arm, stopping it, arming it, and everything else the
+firmware and BARC say to each other, through the USB and WiFi ports.
+Fourteen messages and nothing else — no nodes, no logic.
 
-| Message | Direction | Topic (firmware node) | What it carries |
-|---------|-----------|-----------------------|-----------------|
+**Contract version 3** (`FirmwareInfo.CONTRACT_VERSION`, 2026-12-01: each
+joint's control mode; version 2, 2026-11-29, `projects/barc/firmware/PLAN.md`,
+Stage 3). The firmware reports the
+version it was built with when its session opens, and BARC refuses to arm
+a firmware of another one, saying why. The version is raised with every
+change of `test/test_contract.py`, which records the history.
+
+| Message | Direction | Topic | What it carries |
+|---------|-----------|-------|-----------------|
 | `TrajectoryChunk` | host → firmware | `~/trajectory_chunk` | up to 32 resampled samples of one trajectory, with the end mark |
-| `ExecStatus` | firmware → host | `~/exec_status` | what is loaded, what is played, room left, state, why it ended, the arm's stop and whether its drives are powered |
+| `ExecStatus` | firmware → host | `~/exec_status` | what is loaded, what is played, room left, state, why it ended; the arm's stop (its sources as bits), the drivers energised (a mask) and the arming checklist's failing checks |
 | `ExecCommand` | host → firmware | `~/exec_command` | `STOP` and `CLEAR` for the trajectory held |
 | `Estop` | host → firmware | `~/estop` | the host's emergency stop and its release, repeated twice a second while it holds |
-| `Drives` | host → firmware | `~/drives` | the drives on or off: the power-on protocol (ENABLE, DISABLE), repeated twice a second while on. **Defined 2026-11-27, not in the firmware yet** |
+| `Drives` | host → firmware | `~/drives` | which drivers are on, a mask: all to arm, none to disarm, one changed by hand from BARC's Advanced section; repeated twice a second while any is on |
+| `FirmwareInfo` | firmware → host | `~/firmware_info` (latched) | the board, its variant (hw, mock) and version, the contract version, the transport its session married |
+| `ArmFault` | firmware → host | `/arm_fault` | what the arm says is wrong with itself (tilt, encoders, driver); moved here from `barc_interfaces`, with fixed sizes |
+| `EncoderState` | firmware → host | `~/encoders` | each encoder's angle and whether it reads, 5 Hz; the result of the last zero; each joint's control mode, configured and running (version 3), and the result of the last `ControlMode` |
+| `ZeroJoint` | host → firmware | `~/zero_joint` | set one encoder's zero (BARC asks "are you sure?" first) |
+| `ControlMode` | host → firmware | `~/control_mode` | each joint open or closed loop (version 3), saved in the board's flash, only disarmed and at rest |
+| `ToolConfig` | host → firmware | `~/tool_config` | how the tool's ten ports are used, their raw limits, and what each does on a stop, on a CAN loss and in the tool's safe mode |
+| `ToolOutputs` | host → firmware | `~/tool_outputs` | some outputs, all at once, raw |
+| `ToolStatus` | firmware → host | `~/tool_status` | the ports as the node has them, 10 Hz |
+| `ConsoleLine` | both | `~/console_in`, `~/console_out` | one line of the firmware's console, fixed size (the configuration in flash, PLAN.md "Configuration") |
 
-All five are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
-What the arm already reports — `/joint_states`, `/estop_button`,
-`/arm_fault` — is not part of this package and does not change with it.
+All are RELIABLE. `ExecStatus` is published at 20 Hz and on every change.
+`/joint_states` and `/estop_button` are standard messages the firmware
+publishes as well; `~` is the firmware's node (`arm_control`'s
+`firmware_node`, `/barc_link_mock` today: the name the central's firmware
+keeps, in both variants, until BARC changes it on purpose).
+
+## What version 3 changed, and why
+
+| Change | Why |
+|---|---|
+| `ControlMode` (new); `EncoderState` + `closed_loop`, `closed_active`, `mode_seq`, `mode_result` | each joint may run open loop or closed loop (a PID on its encoder, firmware Stage 7), and a joint configured closed runs open while its encoder does not read or has no zero: the owner (2026-12-01) wants each joint's mode shown beside its encoder in the Status tab and chosen in its own box in Advanced |
+
+## What version 2 changed, and why
+
+| Change | Why |
+|---|---|
+| `Drives.on` (bool) → `Drives.mask`; `ExecStatus.energised` → `ExecStatus.drives` (masks, bit j = joint_(j+1)) | each driver on its own from the Status tab's Advanced section (decision 3), and an emergency stop leaves J2 and J3 on: one bool could not say that |
+| `ExecStatus.stop` gains `STOP_HOST_SILENT` and `STOP_CAN_SILENT` | the host or the CAN bus silent for 3 s is an emergency stop of its own (decision 5), and its reason has to reach BARC's log |
+| `ExecStatus.checks_failed` and the `CHECK_*` bits | the arming checklist (decision 1): named checks, so a new one is a new constant, never a new layout |
+| `FirmwareInfo` and `CONTRACT_VERSION` | a firmware of another contract connects and reads the layout wrong; now BARC knows and refuses to arm it |
+| `ArmFault` moved in, `joint` a number, no header and no strings | the firmware depends on this package only, and micro-ROS allocates statically |
+| `EncoderState`, `ZeroJoint` | the encoders' angles beside their joints, and the zero button (decision 7) |
+| `ToolConfig`, `ToolOutputs`, `ToolStatus` | the tool's ports driven by the real arm (barc_tool_manager's firmware driver), its stop values, its CAN loss behaviour and its safe mode (decision 9) |
+| `ConsoleLine` | the console in USB mode, where micro-ROS owns the only USB |
+
+On BARC's side `arm_control` is still the only node that talks to the
+firmware: it publishes `/arm_readiness` (whether the arm may be armed, and
+why not) and relays the encoders, the tool and the console on fixed host
+topics (`/arm_encoders`, `/arm_tool_config`, `/arm_tool_outputs`,
+`/arm_tool_status`, `/arm_console_in`, `/arm_console_out`). Its README has
+the details.
 
 The host side is `arm_control`, the node that serves
 `/arm_controller/follow_joint_trajectory` for the two real ports, the role the
@@ -28,7 +73,11 @@ change here means rebuilding that build and reflashing the arm.
 `barc_interfaces` changes whenever the application does, and if the firmware
 depended on it, every new service for the GUI would be a reflash. So this
 package is small, meant to stay put, and depends on no other message package:
-whatever it depended on, the firmware would have to compile too.
+whatever it depended on, the firmware would have to compile too. Since
+version 2 it is the whole contract between the arm and BARC: `ArmFault`,
+which lived in `barc_interfaces` until then, moved in (with fixed sizes, no
+header and no strings), and every message the firmware publishes or reads
+is here, apart from the standard `/joint_states` and `/estop_button`.
 `test/test_contract.py` pins the fields, their order, their types and the
 constants' values, because the micro-ROS agent matches topics by type name
 only, and a layout that changed on one side still connects and is read wrong.
@@ -50,7 +99,8 @@ only, and a layout that changed on one side still connects and is read wrong.
    lost session — is the same one in the firmware: a velocity ramp from 1 to
    0 over the samples it already has, so the arm brakes along its path, then
    the ring is emptied and the position held. The emergency stop is the one
-   exception (below).
+   exception (below). (The ramp is shaped by each joint's acceleration, 90 %
+   of `joint_limits.yaml`, not by a fixed time: ExecStatus.msg.)
 
 What the host does after a stop is its own business and not in the contract:
 a paused goal or routine resumes as a new trajectory planned from where the arm
@@ -59,22 +109,33 @@ stands (`motion_controller`'s README, *Stop and pause*).
 ## The emergency stop
 
 `ExecCommand` STOP and `Estop` both empty the ring; only the emergency stop
-also de-energises the motors and has to be rearmed. They differ in three more
+also de-energises the motors, and after it the arm has to be armed again. The
+button and `Estop` do the same task; only their propagation differs: the
+button acts in the firmware without asking the host and reports it, and the
+host latches the stop for the rest of BARC. They differ in three more
 ways, and each is why `Estop` is a message of its own and not a third command:
 
 - **Priority.** The firmware sets a flag from `Estop` and its player reads it
   on every tick before it takes the next sample, so the stop acts within one
   period (10 ms) however many chunks are queued. On the topic of the
   trajectory's commands it would wait its turn.
-- **No ramp.** The arm stops where it is and its drives are cut. Which drives
-  is the firmware's policy and never travels in the message: J2 and J3 hold
-  the arm against gravity.
+- **Not along the path.** Every joint brakes on its own at its maximum
+  deceleration, and then the drives are cut. Which drives is the firmware's
+  policy and never travels in the message: all but J2 and J3, which stay
+  energised holding, because they hold the arm against gravity.
 - **Latched.** It holds until it is released, and while it holds every chunk
   is dropped. `ExecStatus.stop` says who holds it: `STOP_BUTTON` (the
-  physical button), `STOP_HOST` (`Estop`) or `STOP_BOTH`. Each source
+  physical button), `STOP_HOST` (`Estop`), `STOP_BOTH`, and since version 2
+  `STOP_HOST_SILENT` and `STOP_CAN_SILENT` (the silences). Each source
   releases only its own: an `Estop` with `engage` false never clears the
-  button. With `stop` back at `STOP_NONE` the drives are powered again
-  (`energised`) and the arm waits in `IDLE`; nothing resumes on its own.
+  button; a silence clears when its link speaks again. With `stop` back at
+  `STOP_NONE` the arm waits in `IDLE` with its
+  drives as the stop left them (J2 and J3 holding), and BARC leaves it
+  disarmed (the owner, 2026-11-30): nothing re-arms on its own. The rearm is
+  the first arming again: after the arming checklist passes, a new `Drives`
+  order with `DRIVES_ALL` powers the rest, and the host sends the first
+  HOME. While it is disarmed a mask set by hand (one driver at a time) is a
+  new order too, and a zero (`ZeroJoint`) is accepted.
 
 Side by side, as the firmware has to honour them:
 
@@ -83,11 +144,11 @@ Side by side, as the firmware has to honour them:
 | About | the trajectory held | the arm |
 | Topic | `~/exec_command`, in its turn with what the host sent before it | `~/estop`, its own |
 | Acts | when the firmware reads it | on the next tick, before the next sample: within one period |
-| The arm | brakes along its path, each joint at most at 90 % of its studied acceleration limit: a slow motion stops in tenths of a second, a fast one in up to about 2.3 s | stops where it is, no ramp |
+| The arm | brakes along its path, each joint at most at 90 % of its studied acceleration limit: a slow motion stops in tenths of a second, a fast one in up to about 2.3 s | each joint brakes on its own at its maximum deceleration (100 % by default, the firmware's configuration), not along the path |
 | The ring | emptied | emptied, and every chunk dropped while it holds |
-| The drives | powered | cut, as the firmware's policy says (`energised` false) |
+| The drives | powered | cut once braked, all but J2 and J3, as the firmware's policy says (`drives` shows J2 and J3 only) |
 | The status | `HOLDING`, `ERROR_STOPPED` | `HOLDING`, `ERROR_ESTOP`, `stop` `STOP_HOST`, or `STOP_BOTH` with the button |
-| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, drives on and `IDLE` |
+| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, `IDLE` with the drives as the stop left them (J2 and J3 holding), disarmed, until a new `Drives` order: the rearm (`DRIVES_ALL`, after the arming check) or a mask set by hand |
 | Sent again | while the trajectory still plays | twice a second while it holds |
 | On the host | `arm_control`, for `motion_controller`'s stop, pause and hold, and for a goal over a running one | `arm_control`, when `system_watchdog` calls its `~/estop` |
 
@@ -134,10 +195,14 @@ trajectory's length and the state is back at `HOLDING` with `ERROR_NONE`.
 
 ## In the firmware
 
-The firmware builds this package into its micro-ROS library as an extra
-package, from a copy of this folder, and nothing else of BARC:
-[`dependencies.md`](../../../dependencies.md), section 7, has the step.
-After any change here the copy is replaced and the library rebuilt, on
-every build of the firmware; a firmware built from an older copy still
-connects and reads the new layout wrong, which is what
-`test/test_contract.py` exists to make a deliberate act.
+The firmware (`projects/barc/firmware`) builds this package into its
+micro-ROS library as an extra package, from a copy of this folder, and
+nothing else of BARC. The copy is made **on every build** by
+`firmware/tools/sync_arm_interfaces.sh`, which rebuilds the library when
+the package changed, and `firmware/tools/check_arm_interfaces.sh` fails the
+build (and the CI) when the library does not carry the package as it is
+here. `firmware/central/main/contract_check.c` checks, at compile time,
+every constant the firmware's own logic uses (`contract.h`) against the
+generated headers. A firmware built from an older copy would still connect
+and read the new layout wrong: that is what `test/test_contract.py` and
+`FirmwareInfo.contract_version` exist to make a deliberate act.

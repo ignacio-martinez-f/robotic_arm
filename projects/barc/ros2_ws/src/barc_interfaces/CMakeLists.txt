@@ -23,7 +23,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ToolEntry.msg"
   "msg/ToolLibrary.msg"
   "msg/Heartbeat.msg"
-  "msg/ArmFault.msg"
   "msg/Alarm.msg"
   "msg/ActiveAlarms.msg"
   "msg/ControllerBinding.msg"
@@ -36,6 +35,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/WorkZero.msg"
   "msg/NamedValue.msg"
   "msg/ExternalToolState.msg"
+  "msg/ArmReadiness.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"
@@ -56,6 +56,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/Translate.srv"
   "srv/SetPort.srv"
   "srv/TeachCommand.srv"
+  "srv/SetDrives.srv"
+  "srv/SetDriver.srv"
+  "srv/ZeroJoint.srv"
+  "srv/SetControlMode.srv"
 
   "action/MoveToPosition.action"
   "action/ExecuteRoutine.action"

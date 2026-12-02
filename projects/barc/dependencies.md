@@ -329,71 +329,78 @@ where to look to learn whether the arm opened a session.
 
 ### The arm's firmware: `arm_interfaces` in its micro-ROS library
 
-The firmware speaks `arm_interfaces` — the trajectory chunks, the status, the
-stop of a trajectory, the emergency stop — so its micro-ROS library has to be built with that package inside.
-With micro-ROS for ESP-IDF (`micro_ros_espidf_component`, which the
-controller board's firmware builds on), a package placed in the component's
-`extra_packages/` folder is built into `libmicroros.a` with the rest:
+The firmware speaks `arm_interfaces` (contract version 2, thirteen messages:
+the trajectory chunks, the status, the stops, the drivers, who the firmware
+is, the faults, the encoders, the tool's ports, the console), so its
+micro-ROS library has to be built with that package inside. The central's
+firmware (`projects/barc/firmware/central`, on `micro_ros_espidf_component`)
+does it **on every build**, with no step by hand:
+
+| Step | Done by | When |
+|---|---|---|
+| fetch micro-ROS at its pinned commits, with BARC's `colcon.meta` | `firmware/tools/fetch_micro_ros.sh` | every configure; nothing to do when the lock and the meta did not change |
+| copy `arm_interfaces` into the build (`central/extra_ros_packages/`, and the micro-ROS workspace's own copy), and remove what was built from an older copy so `libmicroros.a` is rebuilt | `firmware/tools/sync_arm_interfaces.sh` | every configure, and the configure runs again whenever a file of `arm_interfaces` changes |
+| fail when the library does not carry the package as it is in the repo: the copy differs, a message has no header, the library is older than the copy, a type support is missing | `firmware/tools/check_arm_interfaces.sh` | at the end of `central/build.sh`, and in the CI |
+| check every constant the firmware's logic uses against the generated headers | `firmware/central/main/contract_check.c` | at compile time |
 
 ```bash
-cd <firmware>/<path of the component>/micro_ros_espidf_component
-rm -rf extra_packages/arm_interfaces
-cp -r ~/arm/robotic_arm/projects/barc/ros2_ws/src/arm_interfaces extra_packages/
-make -f libmicroros.mk clean
-cd <firmware> && idf.py build
+cd projects/barc/firmware          # from the repo's root
+bash central/build.sh mock       # or hw, or all
 ```
 
-- Checked on the USB build of the test firmware below (ESP-IDF v5.3.5,
-  ESP32-P4, micro-ROS on its Jazzy branches): every step exits 0, and the
-  build takes about three minutes on an 8-core machine. It needs the
-  network: `clean` also removes the micro-ROS sources, and the build clones
-  them again. colcon builds 75 packages in the component, `arm_interfaces`
-  among them in about 20 s, with nothing on its stderr but rosidl's
-  deprecation warning. The headers land in the component's
-  `include/arm_interfaces/arm_interfaces/msg/` (`trajectory_chunk.h`,
-  `exec_status.h`, `exec_command.h`, `estop.h`), and `libmicroros.a`
-  carries the four type supports
-  (`rosidl_typesupport_c__get_message_type_support_handle__arm_interfaces__msg__TrajectoryChunk`
-  and its three siblings).
-- **The clean is not optional.** The component copies `extra_packages/` into
-  its micro-ROS workspace only when it creates that workspace, and ESP-IDF
-  does not clean a make-based component, so a changed copy is otherwise
-  built from the old one. Do it after every change of `arm_interfaces`, in
-  every build of the firmware (one per transport, if it has several): a
-  firmware with an older copy still connects, because the agent matches
-  topics by type name only, and reads the new layout wrong.
+How to build, and the variants, are in `firmware/README.md`; the scripts in
+`firmware/tools/README.md`.
+
+- **The first build needs the network** and several minutes: it fetches the
+  micro-ROS sources and builds `libmicroros.a` (about three minutes on an
+  8-core machine was the measure with the link mock's build). Later builds
+  are incremental, and a change of `arm_interfaces` rebuilds only what
+  depends on it.
+- **Why automatic.** The component copies its extra packages into its
+  micro-ROS workspace only when it creates that workspace, and ESP-IDF does
+  not clean a make-based component, so a changed package used to be built
+  from the old copy unless the library was cleaned by hand. The link mock's
+  copy fell behind once that way. A firmware with an older copy still
+  connects, because the agent matches topics by type name only, and reads
+  the new layout wrong; since version 2 it also reports the contract version
+  it was built with (`FirmwareInfo`), and BARC refuses to arm another one.
 - **A chunk is about 1.5 KB**, more than one XRCE-DDS frame, so the reliable
   streams of the firmware's session have to hold a fragmented message. In
-  the component's `colcon.meta`, `RMW_UXRCE_STREAM_HISTORY_INPUT` and
-  `RMW_UXRCE_STREAM_HISTORY_OUTPUT` at 16: with the 512-byte frames a chunk
-  is four of them, and the agent sends up to 16 before it waits for an
-  acknowledgement. The entity limits in the same file
-  (`RMW_UXRCE_MAX_PUBLISHERS`, `RMW_UXRCE_MAX_SUBSCRIPTIONS`) have to count
-  the four topics of the contract on top of the firmware's own.
+  `firmware/central/micro_ros/colcon.meta`, `RMW_UXRCE_STREAM_HISTORY_INPUT`
+  and `RMW_UXRCE_STREAM_HISTORY_OUTPUT` at 16: with the 512-byte frames a
+  chunk is four of them, and the agent sends up to 16 before it waits for an
+  acknowledgement. The entity limits in the same file count the contract's
+  topics on top of the firmware's own: `RMW_UXRCE_MAX_PUBLISHERS` 10 and
+  `RMW_UXRCE_MAX_SUBSCRIPTIONS` 10, for the 8 and 9 the session uses with
+  version 2.
 
 ### Optional: a test firmware for the arm's controller board
 
 To try USB and WiFi without the arm, a firmware for its controller board (an
 ESP32-P4) with no motors and no encoders speaks the controller's side of
 both ports: it opens the micro-ROS session, publishes `/joint_states` and
-`/estop_button`, honours `arm_interfaces` and plays each trajectory with its
-own clock, reporting the sample it plays as its joint states, so goals, jog,
-routines, pause and stop can be exercised end to end; test scenarios on
-`~/test_knob` drop a chunk, run the ring dry, press the physical stop or
-silence the status. It is not part of this repository, and nothing in BARC
-needs it: it is an ESP-IDF project of its own, kept in its own folder,
-`barc_link_mock/`, with one build per transport (`usb` at 921600 baud, the
-rate `link.env` gives the CH343; `wifi`) and a `flash.sh usb|wifi` that
-writes the prebuilt images with esptool. What it speaks, and what it lets
-you exercise, is in `link_manager`'s README (*Trying USB and WiFi without
-the arm*); what `arm_control` measured with it, in `arm_control`'s README.
+`/estop_button`, honours `arm_interfaces` (version 2) and plays each
+trajectory with its own clock, reporting the sample it plays as its joint
+states, so goals, jog, routines, pause and stop can be exercised end to end;
+test scenarios on `~/test_knob` drop a chunk, run the ring dry, press the
+physical stop or silence the status. It is the **`mock` variant of the
+central's firmware**, in this repository (`firmware/central`, built as
+above into `central/build_mock`): **one build for USB and WiFi**, the port
+chosen at boot (USB for 10 s, then its own access point), at the 921600 baud
+`link.env` gives the CH343. What it speaks and how it chooses the port are
+in `firmware/central/README.md`; how BARC is tried with it, in
+`link_manager`'s README (*Trying USB and WiFi without the arm*).
 
-- Building it needs ESP-IDF v5.3 (`. ~/esp/esp-idf/export.sh`), a few
-  minutes per variant; each variant carries its own copy of the micro-ROS
-  component, with `arm_interfaces` in its `extra_packages/` as above.
-  Flashing needs only the images in its `bins/`.
+- Building it needs ESP-IDF v5.3 (`central/build.sh` loads it from
+  `$IDF_PATH` or `~/esp/esp-idf`) and, the first time, the network.
+- Nothing in `firmware/` flashes a board yet (`firmware/README.md`).
 - Flash with the port closed and the agent down: only one process can hold
   the serial device.
-- After flashing the `wifi` build the board is the access point `ArmNet`;
-  join it from the system's network settings (NetworkManager does not always
-  rejoin by itself after the board restarts) before opening WiFi.
+- When the board goes to WiFi it is the access point `ArmNet`; join it from
+  the system's network settings (NetworkManager does not always rejoin by
+  itself after the board restarts) before opening WiFi.
+- It replaces the link mock it came from, `~/pruebas/barc_link_mock`, an
+  ESP-IDF project outside the repository with one build per transport and a
+  `flash.sh usb|wifi`. That one speaks contract version 1 and says nothing
+  of who it is, so this BARC refuses to arm it; what `arm_control` measured
+  with it is still in `arm_control`'s README.

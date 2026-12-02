@@ -198,6 +198,126 @@ ENTRIES = [
     _e("the drives are off", "los drivers estan apagados"),
     _e("the arm is disabled: enable it first", "el brazo esta desarmado: armalo primero"),
     _e("the first HOME is not done yet", "el primer HOME aun no esta hecho"),
+
+    # the real arm's readiness (arm_control's /arm_readiness) refusing the
+    # arming; the reason itself is arm_control's, in its own section. The
+    # checklist is spelled out at this level too: nested under "{} refused: {}"
+    # (input_router) it would sit one level deeper than the translator goes.
+    # la disposicion del brazo real (/arm_readiness de arm_control) negando el
+    # armado; el motivo es de arm_control, en su propia seccion. La lista de
+    # armado se escribe tambien a este nivel: anidada bajo "{} refused: {}"
+    # (input_router) quedaria un nivel mas hondo de lo que llega el traductor.
+    _e("the arm cannot be armed: {}", "el brazo no se puede armar: {}"),
+    _e("cannot rearm: the arm cannot be armed: {}",
+       "no se puede rearmar: el brazo no se puede armar: {}"),
+    _e("set_driver takes jN:on, jN:off or all:off, N from 1 to 6",
+       "set_driver lleva jN:on, jN:off o all:off, N de 1 a 6"),
+    _e("zero_joint takes jN, N from 1 to 6", "zero_joint lleva jN, N de 1 a 6"),
+    _e("control_mode takes closed:jN[,jN...], closed:all or closed:none, N from 1 to 6",
+       "control_mode lleva closed:jN[,jN...], closed:all o closed:none, N de 1 a 6"),
+    _e("the arm cannot be armed: arming checklist: {}",
+       "el brazo no se puede armar: lista de armado: {}"),
+    _e("the arm cannot be armed: arming checklist: {}; {}",
+       "el brazo no se puede armar: lista de armado: {}; {}"),
+    _e("arm_control has not said whether the arm is ready",
+       "arm_control no ha dicho si el brazo esta listo"),
+    _e("not ready", "no listo"),
+
+    # one driver changed by hand (~/set_driver, the GUI's Status > Advanced)
+    # and the rearm that turns them all on again
+    # un driver cambiado a mano (~/set_driver, Estado > Avanzado de la GUI) y
+    # el rearme que los vuelve a encender todos
+    _e("no joint {}: 1 to {}", "no hay junta {}: de 1 a {}"),
+    _e("only on the real arm, over USB or WiFi", "solo con el brazo real, por USB o WiFi"),
+    _e("the stop is latched: release it first", "el paro esta enclavado: liberalo primero"),
+    _e("J{} energised", "J{} energizado"),
+    _e("J{} de-energised", "J{} desenergizado"),
+    _e("every driver de-energised", "todos los drivers desenergizados"),
+    _e("every driver de-energised by hand, DISABLED: arm to work",
+       "todos los drivers desenergizados a mano, DESARMADO: arma para trabajar"),
+    _e("every driver de-energised by hand; DISABLED until the arm is armed again",
+       "todos los drivers desenergizados a mano; DESARMADO hasta armar de nuevo el brazo"),
+    _e("J{} energised by hand, DISABLED: arm to work",
+       "J{} energizado a mano, DESARMADO: arma para trabajar"),
+    _e("J{} de-energised by hand, DISABLED: arm to work",
+       "J{} desenergizado a mano, DESARMADO: arma para trabajar"),
+    _e("driver J{} energised by hand; DISABLED until the arm is armed again",
+       "driver J{} energizado a mano; DESARMADO hasta armar de nuevo el brazo"),
+    _e("driver J{} de-energised by hand; DISABLED until the arm is armed again",
+       "driver J{} desenergizado a mano; DESARMADO hasta armar de nuevo el brazo"),
+    # the stop released: the arm disarmed, its next arming the rearm
+    # el paro liberado: el brazo desarmado, su proximo armado es el rearme
+    _e("stop released, DISABLED: rearm to work",
+       "paro liberado, DESARMADO: rearma para trabajar"),
+    _e("stop released, DISABLED", "paro liberado, DESARMADO"),
+    _e("button released, DISABLED: rearm to work",
+       "boton liberado, DESARMADO: rearma para trabajar"),
+    _e("button released, DISABLED", "boton liberado, DESARMADO"),
+    _e("silent stop: the arm lost the CAN bus to the encoders' node for 3 s",
+       "paro silencioso: el brazo perdio el bus CAN al nodo de los encoders por 3 s"),
+    _e("silent stop: the arm lost the host for 3 s",
+       "paro silencioso: el brazo perdio al host por 3 s"),
+    _e("silent stop: a joint does not follow its order",
+       "paro silencioso: una junta no sigue su orden"),
+    _e("a joint does not follow its order ({})", "una junta no sigue su orden ({})"),
+    # The central's own lines (firmware, hw variant, Stage 5): arm_control
+    # logs them as they come (ConsoleLine seq 0).
+    # Las lineas propias de la central (firmware, variante hw, Etapa 5):
+    # arm_control las registra tal cual llegan (ConsoleLine seq 0).
+    _e("STOP button pressed", "boton de PARO presionado"),
+    _e("STOP button released", "boton de PARO liberado"),
+    _e("CAN link with the node up", "enlace CAN con el nodo arriba"),
+    _e("CAN link with the node lost", "enlace CAN con el nodo perdido"),
+    _e("CAN link back", "enlace CAN de vuelta"),
+    _e("the node speaks CAN protocol {}, the central {}: not accepted",
+       "el nodo habla el protocolo CAN {}, la central el {}: no se acepta"),
+    _e("host silent for 3 s: silent stop", "host en silencio por 3 s: paro silencioso"),
+    _e("host heard again", "host escuchado de nuevo"),
+    _e("CAN bus silent with a driver on: silent stop",
+       "bus CAN en silencio con un driver encendido: paro silencioso"),
+    _e("J{} does not follow its order ({} deg apart): silent stop",
+       "J{} no sigue su orden ({} grados de diferencia): paro silencioso"),
+    _e("braked: drivers cut but J2 and J3", "frenado: drivers cortados salvo J2 y J3"),
+    _e("braked: the drivers stay as they are", "frenado: los drivers quedan como estaban"),
+    # The node's events, in the central's words (node_words.c).
+    # Los eventos del nodo, en palabras de la central (node_words.c).
+    _e("node: J{} zero set (button)", "nodo: cero de J{} fijado (boton)"),
+    _e("node: J{} zero set (command)", "nodo: cero de J{} fijado (comando)"),
+    _e("node: J{} zero refused: the arm is armed",
+       "nodo: cero de J{} rechazado: el brazo esta armado"),
+    _e("node: J{} zero refused: its encoder does not read",
+       "nodo: cero de J{} rechazado: su encoder no lee"),
+    _e("node: J{} zero refused: no such joint", "nodo: cero de J{} rechazado: no existe esa junta"),
+    _e("node: J{} zero refused: the CAN link is down",
+       "nodo: cero de J{} rechazado: el enlace CAN esta caido"),
+    _e("node: {} is not a valid combination", "nodo: {} no es una combinacion valida"),
+    _e("node: tool safe mode applied", "nodo: modo seguro de la herramienta aplicado"),
+    _e("node: tool safe mode refused: the arm is armed",
+       "nodo: modo seguro de la herramienta rechazado: el brazo esta armado"),
+    _e("node: tool safe mode not defined for this tool",
+       "nodo: esta herramienta no tiene modo seguro"),
+    _e("node: J{} encoder magnet out of range", "nodo: iman del encoder de J{} fuera de rango"),
+    _e("node: J{} encoder magnet back in range", "nodo: iman del encoder de J{} de vuelta en rango"),
+    _e("node: J{} encoder lost", "nodo: encoder de J{} perdido"),
+    _e("node: J{} encoder back", "nodo: encoder de J{} de vuelta"),
+    _e("node: tilt sensor lost", "nodo: sensor de inclinacion perdido"),
+    _e("node: tilt sensor back", "nodo: sensor de inclinacion de vuelta"),
+    _e("node: temperature normal", "nodo: temperatura normal"),
+    _e("node: temperature high", "nodo: temperatura alta"),
+    _e("node: temperature critical", "nodo: temperatura critica"),
+    _e("node: CAN link up", "nodo: enlace CAN arriba"),
+    _e("node: I2C bus fault", "nodo: falla del bus I2C"),
+    _e("node: tool T{} configuration incomplete, sent again",
+       "nodo: configuracion de T{} incompleta, enviada de nuevo"),
+    _e("node: tool T{} outputs incomplete, sent again",
+       "nodo: salidas de T{} incompletas, enviadas de nuevo"),
+    _e("node: tool outputs refused (stop, link down or no configuration)",
+       "nodo: salidas de la herramienta rechazadas (paro, enlace caido o sin configuracion)"),
+    _e("node: tool T{} outputs refused (stop, link down or no configuration)",
+       "nodo: salidas de T{} rechazadas (paro, enlace caido o sin configuracion)"),
+    _e("node: event {}", "nodo: evento {}"),
+    _e("check that joint's motor, driver and coupling, then rearm",
+       "revisa el motor, el driver y el acople de esa junta, y rearma"),
     _e("HOME first: the soft limits hold only after it",
        "primero HOME: los limites de software rigen solo despues"),
     _e("enable refused: {}", "armar rechazado: {}"),
@@ -232,6 +352,13 @@ ENTRIES = [
        "drivers apagados no enviado al brazo por {}: {}"),
     _e("drives on sent to the arm over {}", "drivers encendidos enviado al brazo por {}"),
     _e("drives off sent to the arm over {}", "drivers apagados enviado al brazo por {}"),
+    _e("every driver on by hand sent to the arm over {}",
+       "todos los drivers encendidos a mano enviado al brazo por {}"),
+    _e("every driver on by hand not sent to the arm over {}: {}",
+       "todos los drivers encendidos a mano no enviado al brazo por {}: {}"),
+    _e("[sim] would be sent to the arm: every driver on by hand (no firmware connected)",
+       "[sim] se enviaria al brazo: todos los drivers encendidos a mano (sin firmware "
+       "conectado)"),
 
     # alarms
     # alarmas
@@ -1128,7 +1255,7 @@ ENTRIES = [
     # the stop button
     # el boton de paro
     _e("stop button PRESSED", "boton de paro PULSADO"),
-    _e("stop button released; it still needs rearming", "boton de paro liberado; falta rearmar"),
+    _e("stop button released; the arm is disarmed", "boton de paro liberado; el brazo esta desarmado"),
     _e("stop button (simulated) PRESSED", "boton de paro (simulado) PULSADO"),
     _e("stop button (simulated) released", "boton de paro (simulado) liberado"),
     _e("[sim] would be sent to the arm: {} (no firmware connected)",
@@ -1557,12 +1684,8 @@ ENTRIES = [
        "el brazo se esta moviendo: cambia la herramienta cuando este quieto"),
     _e("the tool is changed only with the arm IDLE or DISABLED",
        "la herramienta se cambia solo con el brazo en IDLE o DESARMADO"),
-    _e("the stop is latched and some motors are unpowered, the arm can drop: rearm, "
-       "and change the tool in IDLE",
-       "el paro esta enclavado y algunos motores estan sin energia, el brazo puede caer: "
-       "rearma, y cambia la herramienta en IDLE"),
-    _e("the stop is latched: the tool is changed only with the arm IDLE",
-       "el paro esta enclavado: la herramienta se cambia solo con el brazo en IDLE"),
+    _e("the stop is latched: release it first, then change the tool",
+       "el paro esta enclavado: liberalo primero, luego cambia la herramienta"),
     _e("use channel=value, e.g. jaw=25", "usa canal=valor, p. ej. jaw=25"),
     _e("'{}' is not a value: use action:number, e.g. close_to:22",
        "'{}' no es un valor: usa accion:numero, p. ej. close_to:22"),
@@ -1679,6 +1802,89 @@ ENTRIES = [
     _e("the arm's stop is released", "el paro del brazo se ha liberado"),
     _e("the arm's drives are de-energised", "los drivers del brazo estan desenergizados"),
     _e("the arm's drives are energised", "los drivers del brazo estan energizados"),
+    _e("the arm's drivers {} are de-energised", "los drivers {} del brazo estan desenergizados"),
+    _e("the arm's drivers energised: {} only", "drivers del brazo energizados: solo {}"),
+
+    # contract version 2: who the firmware is, and whether the arm may be
+    # armed (readiness.py: judge() and CHECK_TEXT)
+    # version 2 del contrato: quien es el firmware, y si el brazo se puede
+    # armar (readiness.py: judge() y CHECK_TEXT)
+    _e("the arm's firmware is {}", "el firmware del brazo es {}"),
+    _e("the arm's firmware is {}; this BARC speaks contract {}: it will not be armed",
+       "el firmware del brazo es {}; este BARC habla el contrato {}: no se armara"),
+    _e("the arm's firmware has not said who it is (no FirmwareInfo)",
+       "el firmware del brazo no ha dicho quien es (sin FirmwareInfo)"),
+    _e("the arm's firmware speaks contract {}, this BARC speaks {}: flash a matching "
+       "firmware",
+       "el firmware del brazo habla el contrato {}, este BARC habla el {}: graba un "
+       "firmware que coincida"),
+    _e("no status from the arm", "sin estado del brazo"),
+    _e("arming checklist: {}", "lista de armado: {}"),
+    _e("arming checklist: {}; {}", "lista de armado: {}; {}"),
+    _e("the CAN bus to the encoders' node is down",
+       "el bus CAN al nodo de los encoders esta caido"),
+    _e("the encoders' node speaks another CAN protocol",
+       "el nodo de los encoders habla otro protocolo CAN"),
+    _e("an encoder is not reading", "un encoder no esta leyendo"),
+    _e("the drivers are not in the state ordered",
+       "los drivers no estan en el estado ordenado"),
+    _e("the arm is tilted past its limit", "el brazo esta inclinado mas alla de su limite"),
+    _e("the board's configuration is not valid: save it again",
+       "la configuracion de la placa no es valida: guardala de nuevo"),
+    _e("a stop is latched", "hay un paro enclavado"),
+
+    # one encoder's zero (~/zero_joint, the GUI's Status > Joints > Set zero)
+    # el cero de un encoder (~/zero_joint, Estado > Juntas > Fijar cero de la GUI)
+    _e("J{} zero: the arm did not answer in {} s", "cero de J{}: el brazo no contesto en {} s"),
+    # "J2 zero refused: ..." is spelled out: "{} refused: {}" has more fixed
+    # text than "J{} zero {}" and would win.
+    # "J2 zero refused: ..." va escrito entero: "{} refused: {}" tiene mas
+    # texto fijo que "J{} zero {}" y ganaria.
+    _e("J{} zero refused: {}", "cero de J{} rechazado: {}"),
+    _e("J{} zero {}", "cero de J{}: {}"),
+    _e("set and saved", "fijado y guardado"),
+    _e("the arm is armed, disarm it first", "el brazo esta armado, desarmalo primero"),
+    _e("that encoder is not reading", "ese encoder no esta leyendo"),
+    _e("no such joint", "no existe esa junta"),
+    _e("result {}", "resultado {}"),
+
+    # each joint's control mode (~/set_control_mode, contract version 3, the
+    # GUI's Status > Advanced > Control mode). "control mode refused: {}" has
+    # more fixed text than "{} refused: {}" and wins; its reasons are spelled
+    # out below or above (the firmware, the contract, armed).
+    # el modo de control de cada junta (~/set_control_mode, version 3 del
+    # contrato, Estado > Avanzado > Modo de control de la GUI). "control mode
+    # refused: {}" tiene mas texto fijo que "{} refused: {}" y gana; sus
+    # motivos van escritos abajo o arriba (el firmware, el contrato, armado).
+    _e("control mode refused: {}", "modo de control rechazado: {}"),
+    _e("control mode saved: {}", "modo de control guardado: {}"),
+    _e("control mode: the arm did not answer in {} s",
+       "modo de control: el brazo no contesto en {} s"),
+    _e("every joint open loop", "todas las juntas en lazo abierto"),
+    _e("every joint closed loop", "todas las juntas en lazo cerrado"),
+    _e("closed loop {}; open loop {}", "lazo cerrado {}; lazo abierto {}"),
+    _e("the arm has not reported its encoders yet",
+       "el brazo aun no ha informado de sus encoders"),
+    _e("the arm is moving: wait until it is still",
+       "el brazo se esta moviendo: espera a que este quieto"),
+    _e("the arm is moving", "el brazo se esta moviendo"),
+    _e("every driver energised", "todos los drivers energizados"),
+    # the stop stops the tool, it does not lock it (2026-12-01)
+    # el paro detiene la herramienta, no la bloquea (2026-12-01)
+    _e("'{}' stopped on '{}': the stop latched, each output did its on_estop",
+       "'{}' detenida en '{}': el paro se enclavo, cada salida hizo su on_estop"),
+    _e("the tool's node: {}", "el nodo de la herramienta: {}"),
+    _e("the stop holds: each output did its on_estop; the tool can still be worked by "
+       "hand from BARC",
+       "el paro se mantiene: cada salida hizo su on_estop; la herramienta aun se puede "
+       "manejar a mano desde BARC"),
+    _e("every driver energised by hand, DISABLED: arm to work",
+       "todos los drivers energizados a mano, DESARMADO: arma para trabajar"),
+    _e("every driver energised by hand; DISABLED until the arm is armed again",
+       "todos los drivers energizados a mano; DESARMADO hasta armar de nuevo el brazo"),
+    _e("the arm is armed or moving, disarm it first",
+       "el brazo esta armado o en movimiento, desarmalo primero"),
+    _e("the board could not write its flash", "la placa no pudo escribir su flash"),
 
     # ----------------------------------------------------------------------
     # barc_translator

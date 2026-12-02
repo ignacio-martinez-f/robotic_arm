@@ -6,13 +6,14 @@
 # install.sh refuses to run as root (the build and the data folder belong to
 # a user), so the container gets a user with passwordless sudo, which is what
 # a desktop user has after typing their password once.
+# Pushes that touch only projects/barc/firmware/ are left to firmware.yml.
 name: BARC
 
 on:
   push:
-    paths: ["projects/barc/**", ".github/workflows/barc.yml"]
+    paths: ["projects/barc/**", "!projects/barc/firmware/**", ".github/workflows/barc.yml"]
   pull_request:
-    paths: ["projects/barc/**", ".github/workflows/barc.yml"]
+    paths: ["projects/barc/**", "!projects/barc/firmware/**", ".github/workflows/barc.yml"]
   workflow_dispatch:
 
 jobs:

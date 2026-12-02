@@ -17,6 +17,8 @@ find_package(rcutils REQUIRED)
 find_package(Qt5 REQUIRED COMPONENTS Widgets)
 find_package(ament_index_cpp REQUIRED)
 find_package(barc_interfaces REQUIRED)
+# The firmware contract (version 2): ArmFault and EncoderState.
+find_package(arm_interfaces REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(moveit_msgs REQUIRED)
@@ -69,7 +71,7 @@ target_link_libraries(barc_gui_lib PUBLIC
   rviz_rendering::rviz_rendering
   yaml-cpp::yaml-cpp)
 ament_target_dependencies(barc_gui_lib PUBLIC
-  rclcpp barc_interfaces ament_index_cpp
+  rclcpp barc_interfaces arm_interfaces ament_index_cpp
   sensor_msgs std_msgs moveit_msgs geometry_msgs tf2 tf2_ros
   rviz_common rviz_rendering)
 
@@ -98,6 +100,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_texts barc_gui_lib)
   ament_add_gtest(test_pad_map test/test_pad_map.cpp)
   target_link_libraries(test_pad_map barc_gui_lib)
+  # What the Status tab lets be pressed (the drives strip, the driver
+  # toggles, Set zero): plain functions, no display needed.
+  ament_add_gtest(test_status_logic test/test_status_logic.cpp)
+  target_link_libraries(test_status_logic barc_gui_lib)
 
   # This test READS THE SOURCES, so it needs to know where they are. It gets
   # the directory instead of a copy of the files: a copy goes stale, and a test

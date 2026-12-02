@@ -33,7 +33,8 @@ WHAT IT OWNS
 READS
   <firmware_node>/exec_status   arm_interfaces/ExecStatus: flow control,
                                 progress and the end. Its silence ends the goal.
-                                stop and energised: the arm's emergency stop.
+                                stop and drives: the arm's emergency stop and
+                                its drivers; checks_failed: the arming checklist.
   /joint_states                 where the arm is: the start of a trajectory
                                 whose first point is not at t = 0, and the
                                 feedback's actual.
@@ -47,23 +48,58 @@ SERVES
       CANCELED    after a cancel, once the firmware holds
   ~/estop   std_srvs/SetBool: true engages the host's stop, false releases it.
             system_watchdog calls it; it answers at once.
-  ~/set_drives   std_srvs/SetBool: the drives on (true) or off (false), the
-            power-on protocol. system_watchdog calls it from drives_enabled;
-            it answers at once. The firmware's side is not written yet.
+  ~/set_drives   barc_interfaces/SetDrives: which drivers are on, a mask
+            (63 armed, 0 disarmed, another after one changed by hand).
+            system_watchdog calls it from SystemState.drives; it answers at
+            once, and the arm's answer is ExecStatus.drives.
+  ~/zero_joint   barc_interfaces/ZeroJoint: set one encoder's zero; answers
+            with the firmware's result (EncoderState), or after 3 s.
+  ~/set_control_mode   barc_interfaces/SetControlMode: each joint open or
+            closed loop, a mask (contract version 3). Refused here while the
+            arm is armed or moving, or before the firmware said who it is and
+            reported its encoders; otherwise ControlMode goes out and it
+            answers with the firmware's result (EncoderState), or after 3 s.
+
+CONTRACT VERSIONS 2 AND 3 (arm_interfaces)
+  <firmware_node>/firmware_info   FirmwareInfo, latched: who the firmware
+                                is; a new one is a new session, which gets
+                                the tool's configuration again.
+  /arm_readiness                ArmReadiness, latched, published here: the
+                                firmware, its contract version against this
+                                BARC's, the arming checklist's failing checks
+                                and the drivers on. mode_manager refuses the
+                                arming while it is not ready; the GUI shows it.
+  Relays, because only this node talks to the firmware:
+    /arm_encoders      <- <firmware_node>/encoders      EncoderState, whole:
+                       the control modes (closed_loop, closed_active,
+                       contract 3) reach the GUI with the angles
+    /arm_tool_config   -> <firmware_node>/tool_config   ToolConfig (latched here)
+    /arm_tool_outputs  -> <firmware_node>/tool_outputs  ToolOutputs
+    /arm_tool_status   <- <firmware_node>/tool_status   ToolStatus
+    /arm_console_in    -> <firmware_node>/console_in    std_msgs/String -> ConsoleLine
+    /arm_console_out   <- <firmware_node>/console_out   ConsoleLine -> std_msgs/String
+                       A line with seq 0 nobody asked for: the firmware's
+                       own (the node's events, the CAN link, the stops it
+                       made), also to /ui/event_log as it is written.
+  /arm_fault (ArmFault) the firmware publishes itself, as /joint_states.
 
 PUBLISHES
   <firmware_node>/trajectory_chunk   arm_interfaces/TrajectoryChunk
   <firmware_node>/exec_command       arm_interfaces/ExecCommand: STOP only
   <firmware_node>/estop              arm_interfaces/Estop, while the host's
                                      stop holds and on its release
-  <firmware_node>/drives             arm_interfaces/Drives, on every order and
-                                     again with the stop's period while on
+  <firmware_node>/drives             arm_interfaces/Drives (a mask), on every
+                                     order and again with the stop's period
+                                     while any driver is on
+  <firmware_node>/zero_joint         arm_interfaces/ZeroJoint
+  <firmware_node>/control_mode       arm_interfaces/ControlMode, one per
+                                     ~/set_control_mode that is not refused
   /ui/event_log                      startup, every result that is not
                                      SUCCESSFUL, and every change of the
                                      arm's stop or of its drives
   /node_heartbeat                    busy while a trajectory executes,
                                      degraded while the arm is stopped or
-                                     de-energised
+                                     any driver is off, naming them
 
 WHAT IT DOES NOT DO
   Decide. It knows nothing of modes, jog, routines or IK, and never moves the
@@ -88,16 +124,28 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.task import Future
 
-from arm_interfaces.msg import Drives, Estop, ExecCommand, ExecStatus, TrajectoryChunk
+from arm_interfaces.msg import (ConsoleLine, ControlMode, Drives, EncoderState, Estop,
+                                ExecCommand, ExecStatus, FirmwareInfo, ToolConfig,
+                                ToolOutputs, ToolStatus, TrajectoryChunk, ZeroJoint)
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
+from rclpy.qos import DurabilityPolicy
 from sensor_msgs.msg import JointState
+from std_msgs.msg import String
 from std_srvs.srv import SetBool
 
 from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
-from barc_interfaces.msg import EventLog
+from barc_interfaces.msg import ArmReadiness, EventLog
 
+# The firmware's own lines (ConsoleLine seq 0) that are warnings: the rest
+# go to the event log as information.
+FIRMWARE_WARN_WORDS = ("refused", "lost", "silent", "does not follow", "fault",
+                       "critical", "high", "out of range", "pressed", "not accepted",
+                       "incomplete", "not a valid", "cut")
+from barc_interfaces.srv import SetControlMode, SetDrives, ZeroJoint as ZeroJointSrv
+
+from barc_arm_control import readiness
 from barc_arm_control.resample import BadTrajectory, Trajectory
 
 SPC = TrajectoryChunk.SAMPLES_PER_CHUNK
@@ -105,13 +153,42 @@ BUSY = (ExecStatus.STATE_FILLING, ExecStatus.STATE_PLAYING, ExecStatus.STATE_STO
 # Results, as _finish() takes them.
 SUCCEEDED, CANCELED, ABORTED = "succeeded", "canceled", "aborted"
 ID_MAX = 0xFFFFFFFF
-# Who holds the arm's stop, as ExecStatus.stop says it, in the words of the
-# goal's result, the heartbeat and the log.
-STOP_WHY = {
-    ExecStatus.STOP_BUTTON: "physical button",
-    ExecStatus.STOP_HOST: "host stop",
-    ExecStatus.STOP_BOTH: "physical button and host stop",
+# How long a ZeroJoint may take to come back in EncoderState [s].
+ZERO_TIMEOUT = 3.0
+ZERO_RESULT = {
+    EncoderState.ZERO_DONE: "set and saved",
+    # The board obeys and reports (master-slave, the owner, 2026-12-01): it no
+    # longer refuses for being armed, which is BARC's to decide; this code
+    # now means it is not at rest.
+    EncoderState.ZERO_REFUSED_ARMED: "refused: the arm is moving",
+    EncoderState.ZERO_REFUSED_ENCODER: "refused: that encoder is not reading",
+    EncoderState.ZERO_REFUSED_CAN: "refused: the CAN bus to the encoders' node is down",
+    EncoderState.ZERO_REFUSED_JOINT: "refused: no such joint",
 }
+# How long a ControlMode may take to come back in EncoderState [s]: the
+# firmware writes its flash before it answers, and EncoderState comes at 5 Hz
+# and at once on a change.
+MODE_TIMEOUT = 3.0
+MODE_REFUSED = {
+    EncoderState.MODE_REFUSED_ARMED: "the arm is moving",
+    EncoderState.MODE_REFUSED_FLASH: "the board could not write its flash",
+}
+
+
+def mode_words(mask):
+    """A closed-loop mask in words, for the operator.
+
+    'every joint open loop', 'every joint closed loop', or the two lists:
+    'closed loop J1, J2, J3, J5; open loop J4, J6'.
+    """
+    mask &= Drives.DRIVES_ALL
+    if mask == 0:
+        return "every joint open loop"
+    if mask == Drives.DRIVES_ALL:
+        return "every joint closed loop"
+    closed = readiness.driver_words(mask)
+    opened = readiness.driver_words(~mask & Drives.DRIVES_ALL)
+    return f"closed loop {closed}; open loop {opened}"
 
 
 class Run:
@@ -239,12 +316,38 @@ class ArmControl(Node):
         # It starts released, and only _srv_estop changes it.
         self._estop = False
         self._estop_seq = 0
-        # The drives as the host last ordered them (~/set_drives), and the seq
-        # of that order. It starts off: what the firmware boots with.
-        self._drives = False
+        # The drives as the host last ordered them (~/set_drives): a mask,
+        # one bit per driver, and the seq of that order. It starts off: what
+        # the firmware boots with.
+        self._drives = Drives.DRIVES_NONE
         self._drives_seq = 0
-        # (stop, energised) of the last status, for the line on a change.
+        # Whether that order is BARC's arming (SetDrives.armed: mode_manager's
+        # drives_enabled, forwarded by system_watchdog). Energised is not
+        # armed (the owner, 2026-12-01): all six on by hand is not armed. The
+        # zero and the control mode are refused here while armed: BARC's
+        # rule, the board obeys.
+        self._armed = False
+        # (stop, drives) of the last status, for the line on a change.
         self._arm_stop = None
+        # Who the firmware is, this session (FirmwareInfo, latched), and the
+        # readiness last published, to publish only on a change.
+        self._info = None
+        self._readiness = None
+        # The host's seqs for the zero and the console, and the zero orders
+        # waiting for their answer: seq -> (future, joint).
+        self._zero_seq = int(time.time()) & ID_MAX
+        self._zero_waiting = {}
+        # The control mode's, the same way (contract 3): seq -> (future,
+        # mask). Its seq starts at the wall clock too: the firmware ignores a
+        # seq not above the last one it handled since its boot.
+        self._mode_seq = int(time.time()) & ID_MAX
+        self._mode_waiting = {}
+        # The last EncoderState: whether the firmware reports its encoders.
+        self._encoders = None
+        self._console_seq = 0
+        # The fitted tool's port configuration, as tool_manager last sent it:
+        # sent again to every new session, which knows nothing.
+        self._tool_config = None
 
         reliable = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
         # Room for every chunk the ring can take at once, and the resend.
@@ -263,6 +366,39 @@ class ArmControl(Node):
         self.create_subscription(JointState, "/joint_states", self._on_joints,
                                  qos_profile_sensor_data)
 
+        # Contract version 2 and later. Who the firmware is (latched, once a session),
+        # and whether the arm may be armed, for mode_manager and the GUI.
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(FirmwareInfo, f"{firmware}/firmware_info",
+                                 self._on_info, latched)
+        self._readiness_pub = self.create_publisher(ArmReadiness, "/arm_readiness", latched)
+        # The relays: arm_control is the only node that talks to the
+        # firmware, so what other nodes say to it, or read from it, passes
+        # through here on fixed host topics (/arm_*), whatever the
+        # firmware's node is called.
+        self._zero_pub = self.create_publisher(ZeroJoint, f"{firmware}/zero_joint", reliable)
+        self._mode_pub = self.create_publisher(
+            ControlMode, f"{firmware}/control_mode", reliable)
+        self._encoders_pub = self.create_publisher(EncoderState, "/arm_encoders", reliable)
+        self.create_subscription(EncoderState, f"{firmware}/encoders",
+                                 self._on_encoders, reliable)
+        self._tool_config_pub = self.create_publisher(
+            ToolConfig, f"{firmware}/tool_config", reliable)
+        self._tool_outputs_pub = self.create_publisher(
+            ToolOutputs, f"{firmware}/tool_outputs", reliable)
+        self.create_subscription(ToolConfig, "/arm_tool_config", self._on_tool_config, latched)
+        self.create_subscription(ToolOutputs, "/arm_tool_outputs",
+                                 self._tool_outputs_pub.publish, reliable)
+        self._tool_status_pub = self.create_publisher(ToolStatus, "/arm_tool_status", reliable)
+        self.create_subscription(ToolStatus, f"{firmware}/tool_status",
+                                 self._tool_status_pub.publish, reliable)
+        self._console_pub = self.create_publisher(ConsoleLine, f"{firmware}/console_in", reliable)
+        self._console_out_pub = self.create_publisher(String, "/arm_console_out", reliable)
+        self.create_subscription(String, "/arm_console_in", self._on_console_in, reliable)
+        self.create_subscription(ConsoleLine, f"{firmware}/console_out",
+                                 self._on_console_out, reliable)
+
         self._log = EventLogger(self).log
         self._hb = Heartbeat(self)
 
@@ -272,7 +408,13 @@ class ArmControl(Node):
             goal_callback=self._on_goal,
             cancel_callback=self._on_cancel)
         self.create_service(SetBool, "~/estop", self._srv_estop)
-        self.create_service(SetBool, "~/set_drives", self._srv_set_drives)
+        self.create_service(SetDrives, "~/set_drives", self._srv_set_drives)
+        self.create_service(ZeroJointSrv, "~/zero_joint", self._srv_zero_joint)
+        self.create_service(SetControlMode, "~/set_control_mode",
+                            self._srv_set_control_mode)
+        # The readiness follows the status; this covers the status going
+        # quiet, which no callback announces.
+        self.create_timer(0.5, self._publish_readiness)
         # The flow of chunks follows the status; this timer covers what has
         # to happen between two of them: the first chunk, a lost chunk, a
         # STOP to repeat, a silence to notice.
@@ -290,6 +432,7 @@ class ArmControl(Node):
         self._status = msg
         self._status_at = time.monotonic()
         self._note_arm_stop(msg)
+        self._publish_readiness()
         self._pump()
 
     def _on_joints(self, msg):
@@ -355,7 +498,7 @@ class ArmControl(Node):
         if why is not None:
             # Stopped: the firmware has emptied the ring, or is about to, and
             # drops every chunk until the stop is released. Both goals end
-            # here, saying so; the arm is still, or stopping without a ramp.
+            # here, saying so; the arm is still, or braking on its own.
             for run in (self._run, self._waiting):
                 if run is not None:
                     self._finish(run, ABORTED, f"the arm is stopped ({why})")
@@ -384,8 +527,10 @@ class ArmControl(Node):
             self._start(self._waiting, now, silent)
         if why is not None:
             self._hb.degraded(f"the arm is stopped ({why})")
-        elif not silent and not self._status.energised:
-            self._hb.degraded("the arm's drives are de-energised")
+        elif not silent and self._status.drives != Drives.DRIVES_ALL:
+            off = readiness.driver_words(~self._status.drives & Drives.DRIVES_ALL)
+            self._hb.degraded("the arm's drives are de-energised" if off == "all"
+                              else f"the arm's drivers {off} are de-energised")
         elif self._run is not None:
             self._hb.busy(f"executing trajectory {self._run.id}")
         else:
@@ -420,34 +565,35 @@ class ArmControl(Node):
         return res
 
     def _srv_set_drives(self, req, res):
-        """Turn the arm's drives on (true) or off (false): the power-on protocol.
+        """Which drivers are on (a mask): the power-on protocol, and one by hand.
 
         Forwarded, never decided here, like the stop: system_watchdog calls it
-        from mode_manager's drives_enabled. A new order gets a new seq; the
+        from mode_manager's SystemState.drives (63 armed, 0 disarmed, another
+        mask after a driver changed by hand). A new order gets a new seq; the
         same order again is sent with the same one. It answers at once; what
-        the arm did about it comes back in ExecStatus.energised, logged on a
-        change. NOT IN THE FIRMWARE YET (arm_interfaces/Drives.msg): a
-        firmware without it ignores the topic, and the drives stay as they
-        are -- off after a boot.
+        the arm did about it comes back in ExecStatus.drives (logged on a
+        change) and, when it refused, ExecStatus.checks_failed says why
+        (/arm_readiness).
         """
-        on = bool(req.data)
-        if on != self._drives:
+        mask = int(req.mask) & Drives.DRIVES_ALL
+        self._armed = bool(req.armed)
+        if mask != self._drives:
             self._drives_seq = max(self._drives_seq + 1, int(time.time())) & ID_MAX
-        self._drives = on
+        self._drives = mask
         self._send_drives()
-        what = "drives on" if on else "drives off"
+        what = f"drives {readiness.driver_words(mask)} on" if mask else "drives off"
         self.get_logger().info(f"{what} sent to {self._firmware} (seq {self._drives_seq})")
         res.success = True
         res.message = f"{what} sent to {self._firmware}"
         return res
 
     def _send_drives(self):
-        self._drives_pub.publish(Drives(on=self._drives, seq=self._drives_seq))
+        self._drives_pub.publish(Drives(mask=self._drives, seq=self._drives_seq))
 
     def _repeat_estop(self):
         if self._estop:
             self._send_estop()
-        if self._drives:
+        if self._drives != Drives.DRIVES_NONE:
             self._send_drives()
 
     def _send_estop(self):
@@ -465,23 +611,213 @@ class ArmControl(Node):
             stop |= self._status.stop
         if stop == ExecStatus.STOP_NONE:
             return None
-        return STOP_WHY.get(stop, f"stop code {stop}")
+        return readiness.stop_words(stop)
 
     def _note_arm_stop(self, st):
         """A line when the arm's stop or its drives change, as it reports them."""
-        before = self._arm_stop or (ExecStatus.STOP_NONE, True)
-        self._arm_stop = (st.stop, st.energised)
+        before = self._arm_stop or (ExecStatus.STOP_NONE, Drives.DRIVES_ALL)
+        self._arm_stop = (st.stop, st.drives)
         if st.stop != before[0]:
             if st.stop == ExecStatus.STOP_NONE:
                 self._log(EventLog.LEVEL_INFO, "the arm's stop is released")
             else:
-                why = STOP_WHY.get(st.stop, f"stop code {st.stop}")
-                self._log(EventLog.LEVEL_WARN, f"the arm is stopped ({why})")
-        if st.energised != before[1]:
-            if st.energised:
+                self._log(EventLog.LEVEL_WARN,
+                          f"the arm is stopped ({readiness.stop_words(st.stop)})")
+        if st.drives != before[1]:
+            on = readiness.driver_words(st.drives)
+            if st.drives == Drives.DRIVES_ALL:
                 self._log(EventLog.LEVEL_INFO, "the arm's drives are energised")
-            else:
+            elif st.drives == Drives.DRIVES_NONE:
                 self._log(EventLog.LEVEL_WARN, "the arm's drives are de-energised")
+            else:
+                self._log(EventLog.LEVEL_WARN, f"the arm's drivers energised: {on} only")
+
+    # ------------------------------------------------------------------
+    # Contract versions 2 and 3: who the firmware is, the readiness, the
+    # relays, the zero and the control mode
+    # ------------------------------------------------------------------
+    def _on_info(self, msg):
+        """A session opened: who the firmware is. What a new session needs."""
+        self._info = msg
+        words = readiness.firmware_words(msg)
+        if msg.contract_version != readiness.CONTRACT_VERSION:
+            self._log(EventLog.LEVEL_ERROR,
+                      f"the arm's firmware is {words}; this BARC speaks contract "
+                      f"{readiness.CONTRACT_VERSION}: it will not be armed")
+        else:
+            self._log(EventLog.LEVEL_INFO, f"the arm's firmware is {words}")
+        # A firmware that rebooted knows nothing of the tool.
+        if self._tool_config is not None:
+            self._tool_config_pub.publish(self._tool_config)
+        self._publish_readiness()
+
+    def _publish_readiness(self):
+        """/arm_readiness, latched, on every change of what it says."""
+        fresh = (self._status is not None
+                 and time.monotonic() - self._status_at <= self._status_timeout)
+        ready, reason, checks = readiness.judge(self._info, self._status, fresh)
+        msg = ArmReadiness()
+        msg.firmware_known = self._info is not None
+        msg.contract_expected = readiness.CONTRACT_VERSION
+        if self._info is not None:
+            msg.firmware = readiness.firmware_words(self._info)
+            msg.contract_version = self._info.contract_version
+            msg.contract_ok = self._info.contract_version == readiness.CONTRACT_VERSION
+        msg.checks_failed = checks
+        msg.drives = self._status.drives if (fresh and self._status is not None) else 0
+        msg.stop = self._status.stop if (fresh and self._status is not None) else 0
+        msg.ready = ready
+        msg.reason = reason
+        key = (msg.firmware_known, msg.contract_ok, msg.firmware, tuple(checks),
+               msg.drives, msg.stop, ready, reason)
+        if key == self._readiness:
+            return
+        self._readiness = key
+        msg.header.stamp = self.get_clock().now().to_msg()
+        self._readiness_pub.publish(msg)
+
+    def _on_encoders(self, msg):
+        self._encoders = msg
+        self._encoders_pub.publish(msg)
+        waiting = self._zero_waiting.pop(msg.zero_seq, None)
+        if waiting is not None and not waiting[0].done():
+            waiting[0].set_result(msg.zero_result)
+        waiting = self._mode_waiting.pop(msg.mode_seq, None)
+        if waiting is not None and not waiting[0].done():
+            waiting[0].set_result(msg.mode_result)
+
+    async def _srv_zero_joint(self, req, res):
+        """Set one encoder's zero (the GUI asked "are you sure?" first).
+
+        Sent as ZeroJoint with a new seq; answered when the firmware reports
+        that seq in EncoderState, or after ZERO_TIMEOUT.
+        """
+        joint = int(req.joint)
+        if not 1 <= joint <= readiness.JOINTS:
+            res.success, res.message = False, f"no joint {joint}: 1 to {readiness.JOINTS}"
+            return res
+        # BARC's rule: not while armed (the board obeys, and only says when
+        # it physically cannot). Drivers by hand, all six included, are not.
+        if self._armed:
+            res.success = False
+            res.message = f"J{joint} zero refused: the arm is armed, disarm it first"
+            self._log(EventLog.LEVEL_WARN, res.message)
+            return res
+        self._zero_seq = (self._zero_seq + 1) & ID_MAX
+        seq = self._zero_seq
+        future = Future()
+        self._zero_waiting[seq] = (future, joint)
+        self._zero_pub.publish(ZeroJoint(joint=joint, seq=seq))
+
+        def expire():
+            timer.cancel()
+            if not future.done():
+                self._zero_waiting.pop(seq, None)
+                future.set_result(None)
+        timer = self.create_timer(ZERO_TIMEOUT, expire)
+        result = await future
+        timer.cancel()
+        self.destroy_timer(timer)
+        if result is None:
+            res.success = False
+            res.message = f"J{joint} zero: the arm did not answer in {ZERO_TIMEOUT:.0f} s"
+        else:
+            res.success = result == EncoderState.ZERO_DONE
+            res.message = f"J{joint} zero " + ZERO_RESULT.get(result, f"result {result}")
+        self._log(EventLog.LEVEL_INFO if res.success else EventLog.LEVEL_WARN, res.message)
+        return res
+
+    def _mode_refused(self):
+        """Why a ControlMode cannot go out now, in words, or None if it can.
+
+        BARC's rule (master-slave, the owner, 2026-12-01): not while the arm
+        is armed -- BARC's arming, SetDrives.armed, not the drivers' mask: all
+        six on by hand is not armed -- nor while it moves, and never to a
+        firmware that has not said who it is, speaks another contract or has
+        not reported its encoders. The board obeys, and refuses only what it
+        physically cannot do (moving, the flash).
+        """
+        if self._info is None:
+            return "the arm's firmware has not said who it is (no FirmwareInfo)"
+        if self._info.contract_version != readiness.CONTRACT_VERSION:
+            return (f"the arm's firmware speaks contract {self._info.contract_version}, "
+                    f"this BARC speaks {readiness.CONTRACT_VERSION}: flash a matching "
+                    "firmware")
+        if self._encoders is None:
+            return "the arm has not reported its encoders yet"
+        fresh = (self._status is not None
+                 and time.monotonic() - self._status_at <= self._status_timeout)
+        if self._armed:
+            return "the arm is armed, disarm it first"
+        if self._run is not None or self._waiting is not None or (
+                fresh and self._status.state in BUSY):
+            return "the arm is moving: wait until it is still"
+        return None
+
+    async def _srv_set_control_mode(self, req, res):
+        """Each joint open or closed loop (contract 3), saved in the board.
+
+        Sent as ControlMode with a new seq, unless refused here first;
+        answered when the firmware reports that seq in EncoderState, or
+        after MODE_TIMEOUT.
+        """
+        mask = int(req.closed_mask) & Drives.DRIVES_ALL
+        why = self._mode_refused()
+        if why is not None:
+            res.success, res.message = False, f"control mode refused: {why}"
+            self._log(EventLog.LEVEL_WARN, res.message)
+            return res
+        self._mode_seq = (self._mode_seq + 1) & ID_MAX
+        seq = self._mode_seq
+        future = Future()
+        self._mode_waiting[seq] = (future, mask)
+        self._mode_pub.publish(ControlMode(closed_mask=mask, seq=seq))
+
+        def expire():
+            timer.cancel()
+            if not future.done():
+                self._mode_waiting.pop(seq, None)
+                future.set_result(None)
+        timer = self.create_timer(MODE_TIMEOUT, expire)
+        result = await future
+        timer.cancel()
+        self.destroy_timer(timer)
+        if result is None:
+            res.success = False
+            res.message = f"control mode: the arm did not answer in {MODE_TIMEOUT:.0f} s"
+        elif result == EncoderState.MODE_DONE:
+            res.success = True
+            res.message = f"control mode saved: {mode_words(mask)}"
+        else:
+            res.success = False
+            res.message = "control mode refused: " + MODE_REFUSED.get(
+                result, f"result {result}")
+        self._log(EventLog.LEVEL_INFO if res.success else EventLog.LEVEL_WARN, res.message)
+        return res
+
+    def _on_tool_config(self, msg):
+        """tool_manager's configuration of the ports: to the firmware, and kept."""
+        self._tool_config = msg
+        self._tool_config_pub.publish(msg)
+
+    def _on_console_in(self, msg):
+        """A console command (/arm_console_in) as one ConsoleLine, cut to its size."""
+        data = msg.data.encode("ascii", "replace")[:ConsoleLine.MAX_LENGTH]
+        self._console_seq = (self._console_seq + 1) & ID_MAX
+        line = ConsoleLine(seq=self._console_seq, length=len(data))
+        line.text = list(data) + [0] * (ConsoleLine.MAX_LENGTH - len(data))
+        self._console_pub.publish(line)
+
+    def _on_console_out(self, msg):
+        n = min(int(msg.length), ConsoleLine.MAX_LENGTH)
+        text = bytes(msg.text[:n]).decode("ascii", "replace")
+        self._console_out_pub.publish(String(data=text))
+        if msg.seq == 0:
+            # The firmware speaking on its own (the hw variant, Stage 5):
+            # what the node did or saw, the CAN link, the stops it made.
+            level = (EventLog.LEVEL_WARN if any(w in text for w in FIRMWARE_WARN_WORDS)
+                     else EventLog.LEVEL_INFO)
+            self._log(level, text)
 
     def _start(self, run, now, silent):
         """Put the waiting goal on the arm, once the arm is still."""

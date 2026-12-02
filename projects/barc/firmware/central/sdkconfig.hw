@@ -1,0 +1,2 @@
+# hw variant: the firmware that drives the arm (drivers, CAN, STOP button).
+CONFIG_BARC_VARIANT_HW=y

@@ -198,6 +198,21 @@ Window::Window(Bridge * bridge)
   connect(bridge_, &Bridge::nodesChanged, this, &Window::onNodes);
   connect(bridge_, &Bridge::translationsReady, this, &Window::onTranslationsReady);
   connect(bridge_, &Bridge::portChanged, this, &Window::onPort);
+  // The real arm's own: whether it may be armed, its encoders, and the
+  // answer to a zero.
+  connect(bridge_, &Bridge::readinessChanged, link_, &LinkPanel::refreshReadiness);
+  connect(bridge_, &Bridge::readinessChanged, drivers_, &DriversPanel::refreshReadiness);
+  connect(bridge_, &Bridge::encodersChanged, joints_, &JointsPanel::refreshEncoders);
+  connect(bridge_, &Bridge::readinessChanged, control_mode_,
+    &ControlModePanel::refreshReadiness);
+  connect(bridge_, &Bridge::encodersChanged, control_mode_,
+    &ControlModePanel::refreshEncoders);
+  connect(bridge_, &Bridge::controlModeAnswered, control_mode_,
+    [this](bool answered, bool success, QString) {
+      control_mode_->applyAnswered(answered, success);
+    });
+  connect(bridge_, &Bridge::zeroAnswered, joints_,
+    [this](int joint, bool, bool, QString) {joints_->zeroAnswered(joint);});
   // With no port connected there is no /robot_description to draw, and a
   // black viewer with no explanation looks broken: the view says so itself.
   connect(bridge_, &Bridge::portChanged, view_, &View::onPort);
@@ -549,12 +564,96 @@ QWidget * Window::buildStatusTab()
   col->addWidget(position_);
 
   joints_ = new JointsPanel();
+  // A new zero for one encoder: asked first, sent only on an explicit yes.
+  // No is the default button, and closing the question is a no.
+  connect(joints_, &JointsPanel::zeroRequested, this, [this](int joint) {
+      QMessageBox ask(this);
+      ask.setWindowTitle(T("zero_confirm_title").arg(joint));
+      ask.setText(T("zero_confirm").arg(joint));
+      ask.setIcon(QMessageBox::Warning);
+      auto * yes = ask.addButton(T("button_yes"), QMessageBox::YesRole);
+      auto * no = ask.addButton(T("button_no"), QMessageBox::NoRole);
+      ask.setDefaultButton(no);
+      ask.setEscapeButton(no);
+      ask.exec();
+      if (ask.clickedButton() == yes) {
+        joints_->startZero(joint);
+        bridge_->zeroJoint(joint);
+      }
+    });
   col->addWidget(joints_);
 
   // The nodes are diagnostics: useful when something goes wrong, noise the
-  // rest of the time. Behind a switch rather than out of the program.
+  // rest of the time. Behind a switch rather than out of the program. The
+  // drivers one by one go behind the same switch: a tool for the bench, not
+  // for working.
   advanced_ = new QCheckBox();
   col->addWidget(advanced_);
+  drivers_ = new DriversPanel();
+  drivers_->setVisible(false);
+  connect(advanced_, &QCheckBox::toggled, drivers_, &QWidget::setVisible);
+  // One driver by hand: warned first, sent only on an explicit yes, and not
+  // through the door (input_router has no action for it).
+  connect(drivers_, &DriversPanel::driverRequested, this, [this](int joint, bool on) {
+      QMessageBox ask(this);
+      ask.setWindowTitle(T("drv_confirm_title").arg(joint));
+      ask.setText(T(on ? "drv_confirm_on" : "drv_confirm_off").arg(joint));
+      ask.setIcon(QMessageBox::Warning);
+      auto * yes = ask.addButton(T("button_yes"), QMessageBox::YesRole);
+      auto * no = ask.addButton(T("button_no"), QMessageBox::NoRole);
+      ask.setDefaultButton(no);
+      ask.setEscapeButton(no);
+      ask.exec();
+      if (ask.clickedButton() == yes) {
+        bridge_->setDriver(joint, on);
+      }
+    });
+  // Every driver on or off by hand: warned first (on: the arm stays
+  // DISARMED, and the board refuses zeros and control modes while all six
+  // are on; off: J2 and J3 go too, the arm may drop), sent only on yes.
+  connect(drivers_, &DriversPanel::allDriversRequested, this, [this](bool on) {
+      QMessageBox ask(this);
+      ask.setWindowTitle(T("drv_all_confirm_title"));
+      ask.setText(T(on ? "drv_all_confirm_on" : "drv_all_confirm_off"));
+      ask.setIcon(QMessageBox::Warning);
+      auto * yes = ask.addButton(T("button_yes"), QMessageBox::YesRole);
+      auto * no = ask.addButton(T("button_no"), QMessageBox::NoRole);
+      ask.setDefaultButton(no);
+      ask.setEscapeButton(no);
+      ask.exec();
+      if (ask.clickedButton() == yes) {
+        bridge_->setAllDrivers(on);
+      }
+    });
+  col->addWidget(drivers_);
+  // Each joint's control mode: its own box behind the same switch, a tool for
+  // the bench too. Asked first, sent through the door only on an explicit yes.
+  control_mode_ = new ControlModePanel();
+  control_mode_->setVisible(false);
+  connect(advanced_, &QCheckBox::toggled, control_mode_, &QWidget::setVisible);
+  connect(control_mode_, &ControlModePanel::modeRequested, this, [this](unsigned mask) {
+      QStringList closed, open;
+      for (int j = 0; j < 6; ++j) {
+        ((mask & (1u << j)) ? closed : open) << QStringLiteral("J%1").arg(j + 1);
+      }
+      const QString none = T("ctl_none");
+      QMessageBox ask(this);
+      ask.setWindowTitle(T("ctl_confirm_title"));
+      ask.setText(T("ctl_confirm")
+        .arg(closed.isEmpty() ? none : closed.join(QStringLiteral(", ")),
+        open.isEmpty() ? none : open.join(QStringLiteral(", "))));
+      ask.setIcon(QMessageBox::Warning);
+      auto * yes = ask.addButton(T("button_yes"), QMessageBox::YesRole);
+      auto * no = ask.addButton(T("button_no"), QMessageBox::NoRole);
+      ask.setDefaultButton(no);
+      ask.setEscapeButton(no);
+      ask.exec();
+      if (ask.clickedButton() == yes) {
+        control_mode_->startApply(mask);
+        bridge_->setControlMode(mask);
+      }
+    });
+  col->addWidget(control_mode_);
   nodes_ = new NodesPanel([this](const QString & s) {return bridge_->text(s);});
   nodes_->setVisible(false);
   connect(advanced_, &QCheckBox::toggled, nodes_, &QWidget::setVisible);
@@ -710,6 +809,9 @@ void Window::onState(barc_interfaces::msg::SystemState::ConstSharedPtr state)
   }
   mode_->refresh(last_state_);
   link_->refresh(last_state_);
+  joints_->refreshState(last_state_);
+  drivers_->refreshState(last_state_);
+  control_mode_->refreshState(last_state_);
   // The work zero is set by the system, not by this window. Here it is only
   // kept so it can be subtracted when the motion menu asks for relative.
   motion_->refresh(last_state_);
@@ -746,6 +848,9 @@ void Window::onConnectionChanged(bool connected)
     has_state_ = false;
     mode_->markDisconnected();
     link_->markDisconnected();
+    joints_->markDisconnected();
+    drivers_->markDisconnected();
+    control_mode_->markDisconnected();
     updateSimActions();
     updateStatusBar();
     return;
@@ -780,6 +885,9 @@ void Window::onPort(barc_gui::PortState port)
   has_port_ = true;
   updateSimActions();
   link_->refreshPort(port);
+  joints_->refreshPort(port);
+  drivers_->refreshPort(port);
+  control_mode_->refreshPort(port);
   // The title follows the port: BARC Sim with the simulator, BARC with the rest.
   if (port.port != current_port_) {
     current_port_ = port.port;
@@ -1055,6 +1163,8 @@ void Window::retranslate()
   dialog_->retranslate();
   link_->retranslate();
   joints_->retranslate();
+  drivers_->retranslate();
+  control_mode_->retranslate();
   nodes_->retranslate();
   log_->retranslate();
   refreshPosition();

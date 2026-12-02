@@ -121,3 +121,61 @@ def test_pad_detection():
                         "tabla glap", True)
     assert tr("the pad went quiet: jog stopped and pad disarmed", "es") == (
         "el mando dejo de responder: jog detenido y mando desarmado", True)
+
+
+def test_arm_readiness():
+    tr = Translator()
+    # mode_manager refusing the arming with arm_control's reason, and the same
+    # refusal framed by input_router ("enable" is a word of the catalog too):
+    # the checklist still comes out whole.
+    # mode_manager negando el armado con el motivo de arm_control, y el mismo
+    # rechazo enmarcado por input_router ("enable" tambien es una palabra del
+    # catalogo): la lista sale entera igualmente.
+    assert tr("the arm cannot be armed: arming checklist: an encoder is not reading",
+              "es") == ("el brazo no se puede armar: lista de armado: un encoder no "
+                        "esta leyendo", True)
+    assert tr("enable refused: the arm cannot be armed: arming checklist: a stop is "
+              "latched; the arm is tilted past its limit", "es") == (
+        "armar rechazado: el brazo no se puede armar: lista de armado: hay un paro "
+        "enclavado; el brazo esta inclinado mas alla de su limite", True)
+    assert tr("the arm cannot be armed: the arm's firmware speaks contract 2, this BARC "
+              "speaks 3: flash a matching firmware", "es") == (
+        "el brazo no se puede armar: el firmware del brazo habla el contrato 2, este "
+        "BARC habla el 3: graba un firmware que coincida", True)
+    # One driver by hand, and one encoder's zero.
+    # Un driver a mano, y el cero de un encoder.
+    assert tr("J3 de-energised", "es") == ("J3 desenergizado", True)
+    assert tr("J3 energised", "es") == ("J3 energizado", True)
+    assert tr("every driver de-energised by hand, DISABLED: arm to work", "es") == (
+        "todos los drivers desenergizados a mano, DESARMADO: arma para trabajar", True)
+    assert tr("every driver energised by hand, DISABLED: arm to work", "es") == (
+        "todos los drivers energizados a mano, DESARMADO: arma para trabajar", True)
+    assert tr("J2 zero refused: the arm is moving", "es") == (
+        "cero de J2 rechazado: el brazo se esta moviendo", True)
+    assert tr("J3 de-energised by hand, DISABLED: arm to work", "es") == (
+        "J3 desenergizado a mano, DESARMADO: arma para trabajar", True)
+    assert tr("stop released, DISABLED: rearm to work", "es") == (
+        "paro liberado, DESARMADO: rearma para trabajar", True)
+    assert tr("J2 zero set and saved", "es") == ("cero de J2: fijado y guardado", True)
+    assert tr("J2 zero refused: the arm is armed, disarm it first", "es") == (
+        "cero de J2 rechazado: el brazo esta armado, desarmalo primero", True)
+    assert tr("J5 zero refused: the CAN bus to the encoders' node is down", "es") == (
+        "cero de J5 rechazado: el bus CAN al nodo de los encoders esta caido", True)
+    assert tr("J2 zero: the arm did not answer in 3 s", "es") == (
+        "cero de J2: el brazo no contesto en 3 s", True)
+    # Each joint's control mode (contract 3).
+    # El modo de control de cada junta (contrato 3).
+    assert tr("control mode saved: closed loop J1, J2, J3, J5; open loop J4, J6", "es") == (
+        "modo de control guardado: lazo cerrado J1, J2, J3, J5; lazo abierto J4, J6", True)
+    assert tr("control mode saved: every joint open loop", "es") == (
+        "modo de control guardado: todas las juntas en lazo abierto", True)
+    assert tr("control mode refused: the arm is armed, disarm it first", "es") == (
+        "modo de control rechazado: el brazo esta armado, desarmalo primero", True)
+    assert tr("control mode refused: the arm is moving", "es") == (
+        "modo de control rechazado: el brazo se esta moviendo", True)
+    assert tr("control mode refused: the arm's firmware speaks contract 2, this BARC "
+              "speaks 3: flash a matching firmware", "es") == (
+        "modo de control rechazado: el firmware del brazo habla el contrato 2, este "
+        "BARC habla el 3: graba un firmware que coincida", True)
+    assert tr("control mode: the arm did not answer in 3 s", "es") == (
+        "modo de control: el brazo no contesto en 3 s", True)
