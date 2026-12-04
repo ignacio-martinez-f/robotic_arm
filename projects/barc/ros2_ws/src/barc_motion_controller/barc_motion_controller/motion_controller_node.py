@@ -124,15 +124,18 @@ from barc_utils.eventlog import EventLogger
 from barc_utils.fitted import MODEL_PARAM, read_fitted
 from barc_utils.heartbeat import Heartbeat
 from barc_utils.qos import LATCHED
-from barc_utils.rotations import (matrix_to_quat, matrix_to_rpy, quat_to_matrix,
+from barc_utils.rotations import (matrix_to_quat, matrix_to_rpy, quat_to_matrix, quat_to_rpy,
                             rpy_to_matrix)
 from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import ExecutionState
 from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RoutineStep,
                                 SystemState, Waypoint)
-from barc_interfaces.srv import LoadRoutine, SetPlayback, SetZero, ToolCommand
+from barc_interfaces.srv import LoadRoutine, RaiseAlarm, SetPlayback, SetZero, ToolCommand
+from barc_routine_logic.expr import EvalError
 
 from barc_motion_controller import resume
+from barc_motion_controller.logic import Logic, LogicError
+from barc_motion_controller.signals import SignalManager
 
 # How long a server may be missing from the graph, or silent after a stop,
 # before the request waiting on it is given up [s]. Wall time: it measures the
@@ -514,6 +517,12 @@ class MotionController(Node):
         # For the zeros a routine declares (work_zeros:).
         self._zero_client = self.create_client(SetZero, "mode_manager/set_zero",
                                                callback_group=cb)
+        # A routine that fails is a stop in the form of an alarm (the owner,
+        # 2026-12-03): raised through mode_manager like every other alarm.
+        self._alarm_client = self.create_client(RaiseAlarm, "mode_manager/raise_alarm",
+                                                callback_group=cb)
+        # The group a routine's signals subscribe in (signals.py).
+        self._cb = cb
 
         # Latched, and published once at startup. It is a STATE, and a state
         # that only speaks when it changes leaves whoever arrives later with
@@ -550,6 +559,15 @@ class MotionController(Node):
         # The routine as actions (PlaybackState.msg): (kind, first step, last
         # step) of each, and which one is in progress.
         self._pb_actions = []
+        # THE ROUTINE'S LOGIC (logic.py, signals.py), while one with signals
+        # or logic steps runs; None otherwise. What a wait holds still for,
+        # for /playback_state. Whether an `end` step finished it, and the
+        # step and reason of a logic failure, which raises the alarm.
+        self._logic = None
+        self._signals = None
+        self._pb_waiting = ""
+        self._pb_ended = False
+        self._logic_failure = None
         self._blend_cut = set()
         self._run_radii = []
         # TCP positions already asked of the kinematics, by joint values.
@@ -1199,6 +1217,8 @@ class MotionController(Node):
         result = ExecuteRoutine.Result()
         self._pb_stop = False
         self._pb_paused.set()
+        self._pb_ended = False
+        self._logic_failure = None
         t0 = self.get_clock().now()
 
         try:
@@ -1210,7 +1230,7 @@ class MotionController(Node):
                 self._log(EventLog.LEVEL_WARN, result.message)
                 handle.abort()
                 return result
-            steps, summary, zeros = fetched
+            steps, summary, zeros, loaded = fetched
 
             # THE ROUTINE'S OWN ZEROS FIRST, like a G10 at the top of a CNC
             # program: its points may be written against them.
@@ -1255,6 +1275,17 @@ class MotionController(Node):
                 handle.abort()
                 return result
 
+            # ITS SIGNALS AND ITS LOGIC, last before moving: every problem
+            # found so far refused the routine without a subscription made.
+            why = self._start_logic(req.routine_name, steps, loaded)
+            if why:
+                result.success = False
+                result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
+                result.message = why
+                self._log(EventLog.LEVEL_ERROR, why)
+                handle.abort()
+                return result
+
             self._pb_routine = req.routine_name
             self._pb_total = sum(1 for s in steps if s.kind == RoutineStep.KIND_MOVE)
             self._pb_laps = 0
@@ -1270,7 +1301,8 @@ class MotionController(Node):
             self._set_playback(PlaybackState.STATE_PLAYING)
             if start:
                 s = steps[start]
-                label = s.point.name if s.kind == RoutineStep.KIND_MOVE else s.action
+                label = (s.point.name if s.kind == RoutineStep.KIND_MOVE
+                         else s.action if s.kind == RoutineStep.KIND_TOOL else s.label)
                 # Counted from 1, as an operator counts the rows of a routine:
                 # start_index 3 is the fourth step.
                 self._log(EventLog.LEVEL_INFO,
@@ -1284,6 +1316,16 @@ class MotionController(Node):
                     result.success = False
                     result.message = msg
                     result.failed_at_index = idx
+                    if self._logic_failure is not None:
+                        # THE ROUTINE'S OWN LOGIC FAILED: a stop in the form
+                        # of an alarm, with the reason (the owner, 2026-12-03).
+                        step, why = self._logic_failure
+                        result.error_code = ExecuteRoutine.Result.ERROR_EXECUTION_FAILED
+                        result.message = (f"routine '{req.routine_name}', step '{step}': "
+                                          f"{why}")
+                        self._raise_routine_alarm(result.message)
+                        handle.abort()
+                        return result
                     st = self._state
                     result.error_code = (
                         ExecuteRoutine.Result.ERROR_ESTOP
@@ -1301,7 +1343,7 @@ class MotionController(Node):
                     return result
                 laps += 1
                 self._pb_laps = laps
-                if not req.loop or self._pb_stop:
+                if not req.loop or self._pb_stop or self._pb_ended:
                     break
 
             result.success = True
@@ -1314,6 +1356,12 @@ class MotionController(Node):
             self._log(EventLog.LEVEL_INFO, result.message)
             return result
         finally:
+            # Its subscriptions and publishers go with it, whatever ended it.
+            if self._signals is not None:
+                self._signals.close()
+            self._signals = None
+            self._logic = None
+            self._pb_waiting = ""
             self._set_playback(PlaybackState.STATE_IDLE)
             self._pb_routine = ""
             self._pb_paused.set()
@@ -1379,6 +1427,12 @@ class MotionController(Node):
             result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
             result.message = f"routine '{name}' cannot run: {res.summary.tool_problem}"
             return None
+        # The header first: a signal refused there is the cause, and the steps
+        # that use it only its consequence.
+        if res.header_problems:
+            result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
+            result.message = ("routine cannot run: " + "; ".join(res.header_problems))
+            return None
         if res.invalid_indices:
             result.error_code = ExecuteRoutine.Result.ERROR_NO_PLAN
             result.message = ("routine holds unusable steps: "
@@ -1388,7 +1442,60 @@ class MotionController(Node):
             result.error_code = ExecuteRoutine.Result.ERROR_EMPTY_ROUTINE
             result.message = f"routine '{name}' has no steps"
             return None
-        return list(res.steps), res.summary, list(res.work_zeros)
+        return list(res.steps), res.summary, list(res.work_zeros), res
+
+    def _start_logic(self, name, steps, loaded):
+        """Subscribe and publish the routine's signals and parse its logic;
+        '' when it can start, or why not. A routine with neither has nothing
+        to start."""
+        if not (loaded.signal_decls or loaded.variable_decls
+                or any(s.kind == RoutineStep.KIND_LOGIC for s in steps)):
+            return ""
+        manager = SignalManager(self, loaded.signal_decls, self._joint_names, self._cb)
+        problems, notes = manager.check()
+        logic = Logic(steps, loaded.signal_decls, loaded.variable_decls, manager, self._tcp_now)
+        problems += logic.problems
+        if problems:
+            return "routine cannot run: " + "; ".join(problems)
+        manager.start()
+        for note in notes:
+            self._log(EventLog.LEVEL_WARN, note)
+        n_sub = sum(1 for d in loaded.signal_decls if d.direction == d.DIR_SUB)
+        if loaded.signal_decls:
+            self._log(EventLog.LEVEL_INFO,
+                      f"routine '{name}' reads {n_sub} signal(s) and writes "
+                      f"{len(loaded.signal_decls) - n_sub}")
+        logic.start_clock()
+        self._signals, self._logic = manager, logic
+        return ""
+
+    def _tcp_now(self):
+        """Where the arm is now, as a routine's pose: the TCP in the base
+        frame (TF), roll/pitch/yaw in degrees, the joints in radians."""
+        pose = self._tcp_pose()
+        joints = self._current_positions()
+        if pose is None or joints is None:
+            return None
+        roll, pitch, yaw = (math.degrees(a) for a in quat_to_rpy(pose.orientation))
+        out = {"x": pose.position.x, "y": pose.position.y, "z": pose.position.z,
+               "roll": roll, "pitch": pitch, "yaw": yaw,
+               "stamp": self.get_clock().now().nanoseconds / 1e9, "hit": None}
+        for n, q in enumerate(joints[:6]):
+            out[f"j{n + 1}"] = float(q)
+        return out
+
+    def _raise_routine_alarm(self, detail):
+        """The routine failed: halt, power kept, with the reason."""
+        self._log(EventLog.LEVEL_ERROR, detail)
+        if not self._alarm_client.service_is_ready():
+            self._log(EventLog.LEVEL_ERROR,
+                      "mode_manager is not answering: the routine's failure raised no alarm")
+            return
+        req = RaiseAlarm.Request()
+        req.cause = SystemState.ALARM_ROUTINE_FAILED
+        req.severity = SystemState.SEVERITY_HALT
+        req.detail = detail
+        self._alarm_client.call_async(req)
 
     async def _resolve_steps(self, steps):
         """Turn every move into joint values, carrying the inheritance forward.
@@ -1496,11 +1603,11 @@ class MotionController(Node):
         out, run = [], []
         for i in range(start, len(steps)):
             s = steps[i]
-            if s.kind == RoutineStep.KIND_TOOL:
+            if s.kind != RoutineStep.KIND_MOVE:
                 if run:
                     out.append(("move", run))
                     run = []
-                out.append(("tool", [i]))
+                out.append(("tool" if s.kind == RoutineStep.KIND_TOOL else "logic", [i]))
             else:
                 run.append(i)
                 if s.point.dwell_time > 0.0:
@@ -1520,17 +1627,30 @@ class MotionController(Node):
         routine says. Flown as written, a straight line would run from wherever
         the arm stood, and an arc would bend through its auxiliary point on a
         circle the routine never asked for.
+
+        A PROGRAM COUNTER WALKS THE STEPS, because a routine with logic jumps
+        (a wait_until out of time goes into its on_timeout block, the end of
+        the block jumps over it). Each step starts an action: a run of moves
+        from there (_segment_at), a tool action or a logic step (_do_logic).
+        The routine's variables start afresh with every lap.
         """
+        def moves_before(i):
+            return sum(1 for s in steps[:i] if s.kind == RoutineStep.KIND_MOVE)
+
         # The moves before `start` count as behind, so the index keeps
         # numbering the routine's points and not the lap's.
-        done = sum(1 for s in steps[:start] if s.kind == RoutineStep.KIND_MOVE)
+        done = moves_before(start)
         approach = start > 0
         # Every lap heads for its first point again, and so does a routine
         # started after another one: the index is the point being travelled
         # to, not the last one reached.
         self._pb_index = done
         self._publish_playback()
-        for kind, idx in self._segments(steps, start):
+        if self._logic is not None:
+            self._logic.reset()
+        pc = start
+        while pc < len(steps):
+            kind, idx = self._segment_at(steps, pc)
             if self._pb_stop or handle.is_cancel_requested:
                 return False, "stopped", done
 
@@ -1544,12 +1664,28 @@ class MotionController(Node):
 
             self._start_action(idx[0])
             if kind == "tool":
-                s = steps[idx[0]]
-                ok, msg = await self._do_tool(s)
+                ok, msg = await self._do_tool(steps[idx[0]])
                 if not ok:
                     return False, msg, done
+                pc = idx[0] + 1
                 continue
 
+            if kind == "logic":
+                ok, msg, nxt = await self._do_logic(handle, steps, idx[0])
+                if not ok:
+                    return False, msg, done
+                if nxt is None:
+                    # `end`: the routine, not only the lap.
+                    self._pb_ended = True
+                    return True, "", done
+                if nxt != idx[0] + 1:
+                    done = moves_before(nxt)
+                    self._pb_index = done
+                    self._publish_playback()
+                pc = nxt
+                continue
+
+            done = moves_before(idx[0])
             ok, msg = await self._do_segment(steps, resolved, idx, speed, done, approach)
             if not ok:
                 return False, msg, done
@@ -1567,8 +1703,114 @@ class MotionController(Node):
                           f"waiting {last.dwell_time:g} s on '{last.name}'")
                 if not self._dwell(handle, last.dwell_time):
                     return False, "stopped", done
+            pc = idx[-1] + 1
 
         return True, "", done
+
+    @staticmethod
+    def _segment_at(steps, i):
+        """The action that starts at step `i`, as _segments cuts them: a tool
+        or a logic step alone, or the run of moves from `i` to the next step
+        that is not a move or to the first point that waits."""
+        s = steps[i]
+        if s.kind == RoutineStep.KIND_TOOL:
+            return "tool", [i]
+        if s.kind != RoutineStep.KIND_MOVE:
+            return "logic", [i]
+        run = []
+        for j in range(i, len(steps)):
+            if steps[j].kind != RoutineStep.KIND_MOVE:
+                break
+            run.append(j)
+            if steps[j].point.dwell_time > 0.0:
+                break
+        return "move", run
+
+    async def _do_logic(self, handle, steps, i):
+        """Run the logic step `i`: (ok, why, the next step, or None for
+        `end`). With the arm still, between motions, like a tool step.
+        A failure of the routine's own logic is kept in _logic_failure, and
+        _execute_routine raises the alarm for it."""
+        s = steps[i]
+        R = RoutineStep
+        nxt = i + 1
+        try:
+            if s.op == R.OP_WAIT:
+                self._set_waiting(f"{s.seconds:g} s")
+                if not self._dwell(handle, s.seconds):
+                    return False, "stopped", None
+            elif s.op == R.OP_WAIT_UNTIL:
+                return self._wait_until(handle, s, i)
+            elif s.op == R.OP_SET:
+                self._logic.do_set(i)
+            elif s.op == R.OP_PUBLISH:
+                self._logic.do_publish(i)
+            elif s.op == R.OP_READ_POSE:
+                self._logic.do_read_pose(i)
+            elif s.op == R.OP_END:
+                self._log(EventLog.LEVEL_INFO,
+                          f"routine '{self._pb_routine}' ends at '{s.label or i + 1}'")
+                return True, "", None
+            elif s.op == R.OP_FAIL:
+                raise LogicError(s.text or "fail")
+            elif s.op == R.OP_JUMP:
+                nxt = s.jump_to
+            else:
+                raise LogicError("this step cannot run")
+        except (LogicError, EvalError) as exc:
+            self._logic_failure = (s.label or f"step {i + 1}", str(exc))
+            return False, str(exc), None
+        finally:
+            self._set_waiting("")
+        return True, "", nxt
+
+    def _wait_until(self, handle, s, i):
+        """Hold still until the step's condition is true; (ok, why, next).
+
+        Checked every 20 ms. Time on hold does not count toward the timeout,
+        as in a dwell: a paused routine is not waiting. Out of time, it goes
+        into the on_timeout block, or fails with no block (the owner,
+        2026-12-03). The signals that were unknown while it waited are said
+        once each: a wait that never ends because a topic is silent should
+        say so, not look like a wait for a value."""
+        self._set_waiting(s.condition)
+        left = s.seconds if s.has_timeout else None
+        last = time.monotonic()
+        said = set()
+        while True:
+            if self._pb_stop or handle.is_cancel_requested:
+                return False, "stopped", None
+            if self._permitted("routine"):
+                return False, "authority withdrawn mid-routine", None
+            if self._pb_paused.is_set():
+                try:
+                    ok, unknown = self._logic.condition(i)
+                except EvalError as exc:
+                    raise LogicError(str(exc)) from None
+                if ok:
+                    return True, "", i + 1
+                new = unknown - said
+                if new:
+                    self._log(EventLog.LEVEL_INFO,
+                              f"waiting for '{s.condition}': {', '.join(sorted(new))} "
+                              "unknown (no message yet, or stale)")
+                    said |= new
+            time.sleep(0.02)
+            now = time.monotonic()
+            if left is not None and self._pb_paused.is_set():
+                left -= now - last
+                if left <= 0.0:
+                    if s.jump_to >= 0:
+                        self._log(EventLog.LEVEL_INFO,
+                                  f"'{s.condition}' did not come in {s.seconds:g} s: on_timeout")
+                        return True, "", s.jump_to
+                    raise LogicError(f"waited {s.seconds:g} s for '{s.condition}'")
+            last = now
+
+    def _set_waiting(self, text):
+        if text != self._pb_waiting:
+            self._pb_waiting = text
+            self._publish_playback()
 
     async def _do_segment(self, steps, resolved, idx, speed, done, approach=False):
         """Fly one run of consecutive moves as a single Pilz sequence.
@@ -2378,7 +2620,7 @@ class MotionController(Node):
         it the arm is, and it needs nothing from the arm to know it."""
         if not self._pb_actions:
             return 0.0
-        if self._pb_actions[self._pb_action][0] == "tool":
+        if self._pb_actions[self._pb_action][0] != "move":
             return -1.0
         if not self._executing or self._act_dur <= 0.0:
             return self._act_base
@@ -2403,7 +2645,9 @@ class MotionController(Node):
             m.action_index = self._pb_action
             m.action_count = len(self._pb_actions)
             m.action_kind = (PlaybackState.ACTION_TOOL if kind == "tool"
+                             else PlaybackState.ACTION_LOGIC if kind == "logic"
                              else PlaybackState.ACTION_MOVE)
+            m.waiting_for = self._pb_waiting
             m.action_first_step = first
             m.action_last_step = last
             m.action_progress = float(self._act_progress())

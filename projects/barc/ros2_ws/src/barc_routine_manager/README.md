@@ -41,6 +41,7 @@ discard. See "Teaching: a session works on a draft".
 | `joint_state_timeout` | 2.0 | Seconds. Older than this and teaching is refused. |
 | `joint_limits_lower` | from the URDF | What `load_routine` validates against. |
 | `joint_limits_upper` | from the URDF | |
+| `home_position` | `[0, 0, -0.1396, 0, 0.1396, 0]` | [rad] Where a routine's `home` step goes. The same values as `input_router`'s `home_position`, which the HOME button sends: change both together. |
 
 ## Where the library lives
 
@@ -196,12 +197,26 @@ read it. A file that carries no date, or one written in a shape nobody agreed
 on, comes back as zero rather than as today: nobody wrote it down, and zero is
 the only honest way to say so.
 
-### Signals and logic (to come: branch `routine-logic`)
+### Signals and logic
 
-**Written ahead of the code** (stage 0 of `projects/barc/ROUTINE_LOGIC_PLAN.md`):
-this is the format the stages build. Until stage 1 lands none of it is read:
-the header keys are ignored and a logic step is rejected as a point with no
-pose. Each item says from which stage it works.
+The format of `projects/barc/ROUTINE_LOGIC_PLAN.md`, built stage by stage on
+branch `routine-logic`; each item says from which stage it works. **Stage 1
+is built**: the `signals:` and `variables:` header, the expressions with all
+their functions, `tcp`, and the steps `wait`, `wait_until` (with `timeout`
+and `on_timeout`), `set`, `publish`, `end`, `fail`, `home` and `read_pose`.
+What a later stage brings is recognised and refused at load with the stage
+that brings it (`'if' comes in stage 2 of routine logic (not built yet)`), so
+a routine written ahead of the code says so before it moves.
+
+**Until the screen edits logic (stage 5)**, a routine with signals or logic
+steps is **edited in its file**: teaching into it, editing its steps by index
+and declaring its tool are refused (`'<name>' has logic steps: edit it in its
+file`), since once a block is flattened into jumps a step's index is not its
+place in the file. Renaming and deleting it work, and keep its header.
+`load_routine` serves it compiled (`barc_routine_logic`): the flat list that
+runs, each logic step with its own words in `label` and its block depth in
+`depth`, the signals and variables in `signal_decls` / `variable_decls`, and what is
+wrong in the header in `header_problems`.
 
 A routine can read and write **ROS 2 topics declared in its own header** and
 decide with **reserved words**. There is no global library of signals: each
@@ -382,7 +397,7 @@ may carry `description`. The bare words (`home`, `end`, `pause`, `break`,
 | `publish: {sig: <expr>, …}` | | one message on each `pub` signal named | 1 |
 | `end` | | ends the routine, as a success | 1 |
 | `fail: "<why>"` | | ends it as a failure; the reason goes to the log and to the result | 1 |
-| `home` | | moves to BARC's HOME pose (a move like a point; no mode change) | 1 |
+| `home` | | moves to BARC's fixed HOME posture (`home_position`, in joints), whatever work space is selected: a move like a taught point; no mode change | 1 |
 | `if: <expr>` | `then: [steps]` (required), `else: [steps]` | a branch. `elif` is an `if` inside `else` | 2 |
 | `while: <expr>` | `do: [steps]` (required), `max_passes: <n>` | a loop; the condition is checked before each pass. Past `max_passes` the routine fails | 2 |
 | `break` / `continue` | | leave the innermost `while` / go to its next check. Refused outside a `while` | 2 |

@@ -485,7 +485,8 @@ int RoutinesTab::actionCount(const std::vector<Step> & steps)
   int n = 0;
   bool in_run = false;
   for (const auto & s : steps) {
-    if (s.kind == Step::KIND_TOOL) {
+    // A tool or a logic step is an action of its own (_segments).
+    if (s.kind != Step::KIND_MOVE) {
       ++n;
       in_run = false;
     } else {
@@ -707,6 +708,9 @@ QString RoutinesTab::stepType(const Step & s) const
   if (s.kind == Step::KIND_TOOL) {
     return T("step_type_tool");
   }
+  if (s.kind == Step::KIND_LOGIC) {
+    return T("step_type_logic");
+  }
   switch (s.motion_type) {
     case Step::MOTION_LIN: return QStringLiteral("LIN");
     case Step::MOTION_CIRC: return QStringLiteral("CIRC");
@@ -718,6 +722,10 @@ QString RoutinesTab::stepTarget(const Step & s) const
 {
   if (s.kind == Step::KIND_TOOL) {
     return s.wait_for_completion ? T("step_tool_wait") : T("step_tool_nowait");
+  }
+  if (s.kind == Step::KIND_LOGIC) {
+    // Its own words, as routine_manager wrote them ("wait_until deadman").
+    return QString::fromStdString(s.label);
   }
   const auto & w = s.point;
   if (w.target_kind == barc_interfaces::msg::Waypoint::TARGET_JOINTS) {
@@ -732,6 +740,9 @@ QString RoutinesTab::stepTarget(const Step & s) const
 QString RoutinesTab::stepTip(const Step & s) const
 {
   QStringList lines;
+  if (s.kind == Step::KIND_LOGIC) {
+    return QString::fromStdString(s.label);
+  }
   if (s.kind == Step::KIND_TOOL) {
     lines << T("step_tip_tool").arg(QString::fromStdString(s.action));
     if (s.value != 0.0) {
@@ -831,8 +842,13 @@ void RoutinesTab::fillSteps()
         const int r = steps_->rowCount();
         steps_->insertRow(r);
         const bool tool = st.kind == Step::KIND_TOOL;
+        const bool logic = st.kind == Step::KIND_LOGIC;
         steps_->setItem(r, 0, cell(QString::number(r + 1), Qt::AlignRight));
-        steps_->setItem(r, 1, cell(QString::fromStdString(tool ? st.action : st.point.name)));
+        // A logic step by its own words, indented by how deep in blocks it is.
+        const QString label = logic ?
+          QString(2 * st.depth, QLatin1Char(' ')) + QString::fromStdString(st.label) :
+          QString::fromStdString(tool ? st.action : st.point.name);
+        steps_->setItem(r, 1, cell(label));
         steps_->setItem(r, 2, cell(stepType(st)));
         const QString tip = wrapped(stepTip(st));
         for (int c = 0; c < steps_->columnCount(); ++c) {
@@ -1088,6 +1104,10 @@ void RoutinesTab::stepBy(int by)
   const int target = row < 0 ? (by > 0 ? 0 : count - 1) : (row + by + count) % count;
   steps_->selectRow(target);
   const auto & st = steps[target];
+  if (st.kind == Step::KIND_LOGIC) {
+    // Walked past: a logic step decides while a routine runs, not by hand.
+    return;
+  }
   if (st.kind == Step::KIND_TOOL) {
     // Forwards the tool does what the step says. Backwards it is only
     // walked past: what undoes "close" is not for this to guess.
@@ -1156,6 +1176,7 @@ void RoutinesTab::updatePanel()
   // What the action is, by the steps it spans: a run from its first point to
   // its last, or the tool action by name.
   const bool tool = playback_->action_kind == Playback::ACTION_TOOL;
+  const bool logic = playback_->action_kind == Playback::ACTION_LOGIC;
   QString what;
   auto it = loaded_.find(name);
   if (it != loaded_.end() && it->second &&
@@ -1164,13 +1185,18 @@ void RoutinesTab::updatePanel()
     const auto & st = it->second->steps;
     const auto & first = st[playback_->action_first_step];
     const auto & last = st[playback_->action_last_step];
-    const QString a = QString::fromStdString(tool ? first.action : first.point.name);
+    const QString a = QString::fromStdString(
+      logic ? first.label : tool ? first.action : first.point.name);
     const QString b = QString::fromStdString(last.point.name);
     what = (tool || playback_->action_first_step == playback_->action_last_step) ?
       a : a + QStringLiteral(" → ") + b;
   }
+  // What it holds still for, while a logic step waits.
+  if (!playback_->waiting_for.empty()) {
+    what = T("panel_waiting").arg(QString::fromStdString(playback_->waiting_for));
+  }
   panel_name_->setText(what);
-  panel_type_->setText(T(tool ? "panel_tool" : "panel_move"));
+  panel_type_->setText(T(logic ? "panel_logic" : tool ? "panel_tool" : "panel_move"));
 
   // How far along: a percentage where it can be known, the time always. A
   // tool action reports only when it ends, so its bar runs without a value.

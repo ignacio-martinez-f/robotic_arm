@@ -257,6 +257,13 @@ topic then costs hundredths of a millimetre.
    `read_pose` and `tcp`, the math functions; validation
    messages; `/playback_state` says what it waits for. Unit tests (parser,
    checker, manager with fake topics) and a sim test.
+   *Built* (2026-12-04): package `barc_routine_logic` (expressions,
+   fields, compiler), `routine_manager` serves the compiled list,
+   `motion_controller` runs it (`logic.py`, `signals.py`), a failure is
+   `ALARM_ROUTINE_FAILED`. A routine with logic is edited in its file until
+   stage 5 (teaching and edits by index refused). Sim: signal in, wait,
+   publish (text, number, pose), `home`, `end`; a timeout raised the alarm;
+   a `pub` on `/estop_button` refused before moving.
 2. **Control flow and computed motion**: `if`/`then`/`else`, `while`/`do`,
    `break`, `continue`, subroutines (`call`/`return`), compiled to jumps;
    computed points, `at:` and `move_by`; the interpreter; cyclic routines and

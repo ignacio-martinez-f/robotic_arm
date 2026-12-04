@@ -104,6 +104,7 @@ const std::map<uint8_t, const char *> & causes()
     {E::ALARM_ENCODER_LOST, "cause_enc_lost"},
     {E::ALARM_ENCODER_BUS, "cause_enc_bus"},
     {E::ALARM_DRIVER_FAULT, "cause_driver"},
+    {E::ALARM_ROUTINE_FAILED, "cause_routine_failed"},
   };
   return C;
 }

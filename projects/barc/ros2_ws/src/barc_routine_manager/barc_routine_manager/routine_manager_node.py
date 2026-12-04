@@ -124,13 +124,27 @@ from barc_utils.paths import resolve
 from barc_utils.qos import LATCHED
 from barc_utils.rotations import rpy_to_quat
 from barc_interfaces.msg import (EventLog, RoutineCatalogue, RoutineStep, RoutineSummary,
-                                 SystemState, TeachState, ToolLibrary, ToolState, Waypoint,
-                                 WorkZero)
+                                 SignalDecl, SystemState, TeachState, ToolLibrary, ToolState,
+                                 VariableDecl, Waypoint, WorkZero)
 from barc_interfaces.srv import TeachCommand
 from barc_interfaces.srv import (EditRoutine, ListRoutines, LoadRoutine, SaveWaypoint,
                                 SetLibraryPath)
 
 from barc_routine_manager.tool_ref import NO_TOOL, declare_points, read_tool, write_tool
+from barc_routine_logic import expr as logic_expr
+from barc_routine_logic.program import HEADER_KEYS, compile_routine, uses_logic
+
+# barc_routine_logic's names for a signal's value type and its QoS, to the
+# numbers SignalDecl carries.
+VALUE_TYPES = {logic_expr.BOOL: SignalDecl.VALUE_BOOLEAN, logic_expr.NUM: SignalDecl.VALUE_NUMBER,
+               logic_expr.STR: SignalDecl.VALUE_STRING, logic_expr.POSE: SignalDecl.VALUE_POSE}
+QOS_CODES = {"reliable": SignalDecl.QOS_RELIABLE, "best_effort": SignalDecl.QOS_BEST_EFFORT,
+             "latched": SignalDecl.QOS_LATCHED}
+LOGIC_OPS = {"NONE": RoutineStep.OP_NONE, "WAIT": RoutineStep.OP_WAIT,
+             "WAIT_UNTIL": RoutineStep.OP_WAIT_UNTIL, "SET": RoutineStep.OP_SET,
+             "PUBLISH": RoutineStep.OP_PUBLISH, "END": RoutineStep.OP_END,
+             "FAIL": RoutineStep.OP_FAIL, "READ_POSE": RoutineStep.OP_READ_POSE,
+             "JUMP": RoutineStep.OP_JUMP}
 
 # A routine name becomes a file name, so it has to survive being one. Anything
 # outside this set is refused rather than quietly mangled, which would leave the
@@ -241,8 +255,12 @@ class Routine:
 
     def __init__(self, name, description="", velocity_scaling=0.0,
                  acceleration_scaling=0.0, recorded_at=None, points=None, tool=None,
-                 work_zeros=None):
+                 work_zeros=None, logic=None):
         self.name = name
+        # The logic header (signals:, variables:, and what later stages
+        # read), KEPT AS WRITTEN: a routine renamed or given its tool here is
+        # written back with it, not stripped of what this node does not edit.
+        self.logic = dict(logic or {})
         # The work zeros the routine declares: space -> {x, y, z [m], roll,
         # pitch, yaw [deg]}, in base_link. Applied when it runs (WorkZero.msg).
         self.work_zeros = work_zeros or {}
@@ -273,8 +291,15 @@ class Routine:
         })
         if self.work_zeros:
             data["work_zeros"] = self.work_zeros
+        for key in HEADER_KEYS:
+            if key in self.logic:
+                data[key] = self.logic[key]
         data["points"] = self.points
         return data
+
+    def has_logic(self):
+        """Whether it declares signals or holds logic steps (barc_routine_logic)."""
+        return uses_logic({**self.logic, "points": self.points})
 
     @staticmethod
     def from_yaml(d):
@@ -287,13 +312,14 @@ class Routine:
             points=list(d.get("points", []) or []),
             tool=read_tool(d),
             work_zeros=_read_work_zeros(d.get("work_zeros")),
+            logic={k: d[k] for k in HEADER_KEYS if k in d},
         )
 
     def index_of(self, point_name):
         """Index of a named move step. Action steps carry no name, so they are
         addressed by position and skipped here."""
         for i, p in enumerate(self.points):
-            if not p.get("action") and p.get("name") == point_name:
+            if isinstance(p, dict) and not p.get("action") and p.get("name") == point_name:
                 return i
         return -1
 
@@ -329,6 +355,12 @@ class RoutineManager(Node):
         self._js_timeout = g("joint_state_timeout").value
         self._lower = list(g("joint_limits_lower").value)
         self._upper = list(g("joint_limits_upper").value)
+        # [rad] Where a routine's `home` step goes: BARC's fixed HOME
+        # posture. THE SAME VALUES AS input_router's `home_position`, which
+        # is what the HOME button sends; change both together.
+        self.declare_parameter("home_position",
+                               [0.0, 0.0, -0.13962634, 0.0, 0.13962634, 0.0])
+        self._home = list(g("home_position").value)
 
         self._default_path = self._resolve_default_path(g("library_path").value)
         self._migrate_routes_folder()
@@ -765,9 +797,12 @@ class RoutineManager(Node):
             return res
 
         res.summary = self._summary(routine)
-        res.steps = [self._to_msg(p) for p in routine.points]
         res.work_zeros = [self._zero_to_msg(space, z)
                           for space, z in sorted(routine.work_zeros.items())]
+        if routine.has_logic():
+            return self._load_logic(routine, req, res)
+        res.one_to_one = True
+        res.steps = [self._to_msg(p) for p in routine.points]
 
         if not req.skip_limit_check:
             bad_idx, bad_why = [], []
@@ -792,6 +827,63 @@ class RoutineManager(Node):
 
         res.success = True
         res.message = f"'{routine.name}': {len(routine.points)} step(s)"
+        return res
+
+    def _load_logic(self, routine, req, res):
+        """load_routine for a routine with signals or logic steps: compiled
+        by barc_routine_logic into the flat list that runs, with what is
+        wrong said per step (invalid_indices) and in the header."""
+        c = compile_routine({**routine.logic, "points": routine.points},
+                            self._joint_names, self._home)
+        res.one_to_one = c.one_to_one
+        res.header_problems = list(c.header_problems)
+        for sig in c.signals:
+            d = SignalDecl()
+            d.name, d.topic, d.type, d.field = sig["name"], sig["topic"], sig["type"], sig["field"]
+            d.direction = SignalDecl.DIR_SUB if sig["dir"] == "sub" else SignalDecl.DIR_PUB
+            d.value_type = VALUE_TYPES[sig["value_type"]]
+            d.stale = float(sig["stale"])
+            d.qos = QOS_CODES[sig["qos"]]
+            res.signal_decls.append(d)
+        for var in c.variables:
+            v = VariableDecl()
+            v.name, v.type, v.initial = var["name"], VALUE_TYPES[var["type"]], var["initial"]
+            res.variable_decls.append(v)
+
+        bad = dict(c.step_problems)
+        steps = []
+        for i, st in enumerate(c.steps):
+            if st["kind"] == "logic":
+                m = RoutineStep()
+                m.kind = RoutineStep.KIND_LOGIC
+                m.op = LOGIC_OPS[st["op"]]
+                m.condition = st["condition"]
+                m.seconds = float(st["seconds"])
+                m.has_timeout = bool(st["has_timeout"])
+                m.names = list(st["names"])
+                m.exprs = [str(e) for e in st["exprs"]]
+                m.jump_to = int(st["jump_to"])
+                m.text = st["text"]
+            else:
+                m = self._to_msg(st["src"])
+                m.jump_to = -1
+                if not req.skip_limit_check and i not in bad:
+                    why = self._check_step(st["src"], routine)
+                    if why:
+                        bad[i] = f"'{st['label']}': {why}"
+            m.label = st["label"]
+            m.depth = int(st["depth"])
+            steps.append(m)
+        res.steps = steps
+        res.invalid_indices = sorted(bad)
+        res.invalid_reasons = [bad[i] for i in res.invalid_indices]
+        res.success = True
+        problems = len(res.invalid_indices) + len(res.header_problems)
+        if problems:
+            res.message = (f"'{routine.name}' loaded with {problems} problem(s) "
+                           "that keep it from running")
+        else:
+            res.message = f"'{routine.name}': {len(steps)} step(s)"
         return res
 
     def _srv_list(self, req, res):
@@ -819,6 +911,14 @@ class RoutineManager(Node):
             return res
 
         op = req.operation
+        # Declaring the tool rewrites programmed poses, which a later stage
+        # may compute: refused too, with the edits by index.
+        if routine.has_logic() and op not in (EditRoutine.Request.OP_DELETE_ROUTINE,
+                                              EditRoutine.Request.OP_RENAME_ROUTINE):
+            res.success = False
+            res.message = (f"'{routine.name}' has logic steps: edit it in its file "
+                           "(the screen edits logic in a later stage)")
+            return res
         try:
             if op == EditRoutine.Request.OP_DELETE_ROUTINE:
                 path = self._file_for(routine.name)
@@ -1550,7 +1650,14 @@ class RoutineManager(Node):
         """Why points cannot be taught into this routine now; '' if they can.
 
         A taught point is a posture of the arm with the tool on it: taught into
-        a routine for another tool, the routine would mix the two."""
+        a routine for another tool, the routine would mix the two.
+
+        Nor into a routine with logic, until the screen edits it (stage 5 of
+        routine logic): the points of a routine with blocks are not where
+        their index says, and a step taught by index would land elsewhere."""
+        if routine.has_logic():
+            return (f"'{routine.name}' has logic steps: edit it in its file "
+                    "(the screen edits logic in a later stage)")
         if routine.tool is None:
             return (f"'{routine.name}' does not say its tool: declare it in the "
                     "Routines tab first")

@@ -65,6 +65,11 @@ used by jogging and by the inheritance chain in routines.
 | `controller_action` | `control_msgs/FollowJointTrajectory` | Every planned trajectory, the jog steps and the stop order. |
 | `routine_manager/load_routine` | `barc_interfaces/LoadRoutine` | Fetch a routine or a waypoint. Relative name. |
 | `tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. Relative name. |
+| `mode_manager/raise_alarm` | `barc_interfaces/RaiseAlarm` | A routine whose own logic failed: `ALARM_ROUTINE_FAILED`, `SEVERITY_HALT` (see *Routines with signals and logic*). Relative name. |
+
+And, **while a routine with a `signals:` header runs**, the topics it
+declares: a subscription for each `sub`, a publisher for each `pub`, created
+when it starts and removed when it ends, however it ends.
 
 **MoveIt plans, this node executes.** Goals and routine segments go to
 `move_group` with `plan_only`, and the planned trajectory goes from here to
@@ -171,6 +176,62 @@ do go through MoveIt, where it earns its keep.
 **Every target becomes joint values before planning**, poses included. That
 keeps one execution path, and it makes an unreachable pose report `IK_FAILED`
 instead of the generic no-plan a pose constraint would return.
+
+## Routines with signals and logic
+
+A routine may declare ROS 2 topics it reads and writes and hold logic steps
+(the format is `barc_routine_manager`'s README, "Signals and logic").
+`routine_manager` compiles it into the flat list `load_routine` serves, blocks
+already turned into jumps; this node runs that list.
+
+**A program counter walks the steps** (`_run_once`). From each step, the
+action that starts there (`_segment_at`): a run of moves to the next step that
+is not a move, a tool action, or a **logic step** (`_do_logic`). A logic step
+cuts the Pilz sequence exactly as a tool action does, so every decision is
+taken **with the arm still**, between motions. A jump (a `wait_until` out of
+time into its `on_timeout`, the end of the block over it) moves the counter;
+the next run is planned from where the arm is, as always.
+
+| Step | Here |
+|---|---|
+| `wait` | `_dwell`: time on hold does not count |
+| `wait_until` | `_wait_until`: the condition every 20 ms; time on hold does not count toward the timeout; out of time, into `on_timeout`, or the routine fails |
+| `set`, `publish`, `read_pose` | `logic.py` |
+| `end` | finishes the routine as a success, **all of it**: a cyclic routine does not start another lap |
+| `fail` | the routine fails with that reason |
+| `home` | a move to `routine_manager`'s `home_position`, like any taught point |
+
+**Its signals live as long as it runs** (`signals.py`). `_start_logic`, last
+thing before the first move, checks them against the graph and refuses the
+routine, before anything moves, when a `pub` topic is already published with
+another type or is read by one of BARC's own nodes (`BARC_NODES`): no signal
+arms, releases a stop or changes a mode. It says in the log, without
+refusing, a `pub` that injects into a topic others publish and a `sub` whose
+publishers are `best_effort` against a `reliable` subscription. Then it
+subscribes and publishes; the `finally` of `_execute_routine` removes them
+whatever ended the routine. Every value is kept with the moment it arrived,
+**on the wall clock**, so a `stale` signal reads as unknown; while a
+`wait_until` waits, the signals that were unknown are said once each.
+
+**The variables start afresh every lap** (`Logic.reset`, the owner,
+2026-12-03). `time()` counts from the start of the routine.
+
+**A failure of the routine's own logic is an alarm** (the owner, 2026-12-03):
+a `fail:`, a `wait_until` out of time with no `on_timeout`, an expression that
+cannot give a value (a division by zero, an unknown signal where a value is
+needed), a pose that cannot be read. `_raise_routine_alarm` asks
+`mode_manager` for `ALARM_ROUTINE_FAILED` with `SEVERITY_HALT` (the arm halts,
+power kept) and the detail `routine '<name>', step '<step>': <why>`. A routine
+that stops for any other reason (Stop, an estop, a plan that failed) ends as
+it always has.
+
+**`/playback_state` says what it waits for**: `waiting_for` holds the
+condition of a `wait_until` or the seconds of a `wait`, and the action is
+`ACTION_LOGIC`.
+
+**It is not a safety function.** A signal is a topic: late, lost or wrong.
+Logic runs inside AUTO, below the stop; Stop, Pause and the E-stop act on a
+routine with logic exactly as on one without.
 
 ## Routines are cut by their tool actions
 

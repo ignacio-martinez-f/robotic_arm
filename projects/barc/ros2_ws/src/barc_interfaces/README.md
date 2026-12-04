@@ -333,7 +333,10 @@ msg/   SystemState    what is allowed and what is happening
        JogStep        one incremental move
        EventLog       one line for the operator's log pane
        Waypoint       one stored point: taught joints, or a programmed pose
-       RoutineStep      one step of a routine: a move, or a tool action
+       RoutineStep      one step of a routine: a move, a tool action, or a
+                        logic step (wait, wait_until, set, publish, jump...)
+       SignalDecl       a topic a routine reads or writes (its signals: header)
+       VariableDecl     a variable of a routine, and its starting value
        RoutineSummary   routine metadata, without its points; why a file does not read
        RoutineCatalogue what routines exist. Published, latched, not asked for
        ToolState      what tool is fitted and what it can do

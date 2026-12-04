@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>barc_routine_logic</name>
+  <version>0.5.1</version>
+  <description>
+    The logic of routines, shared by the node that loads them and the one
+    that runs them: the expression language (parse, check, evaluate), where a
+    signal's value is inside its message, and the compiler that turns a
+    routine file into the flat list of steps that runs. No node here, and no
+    ROS 2 graph: what both sides must agree on, in one place.
+  </description>
+  <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
+  <license>Apache-2.0</license>
+
+  <!-- fields.py resolves any installed message type by name. -->
+  <exec_depend>rosidl_runtime_py</exec_depend>
+
+  <test_depend>python3-flake8</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <!-- The tests read real message types. -->
+  <test_depend>std_msgs</test_depend>
+  <test_depend>sensor_msgs</test_depend>
+  <test_depend>geometry_msgs</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -33,3 +33,17 @@ WorkZero[] work_zeros    # the zeros the routine declares (work_zeros:), if any
 # file and can be searched for, a line number goes stale on the first comment.
 uint32[] invalid_indices
 string[] invalid_reasons  # one per index, for the operator, in English
+
+# THE ROUTINE'S OWN SIGNALS AND VARIABLES (barc_routine_manager's README,
+# "Signals and logic"), empty for a routine that declares none.
+# (Not `signals`: that word is a macro in Qt, and the GUI includes this.)
+SignalDecl[] signal_decls
+VariableDecl[] variable_decls
+# What is wrong in the header (a signal whose type is not installed, a name
+# used twice...), for the operator, in English. Like invalid_indices, a
+# routine with any does not run.
+string[] header_problems
+# Whether steps[i] is the file's points[i]. False when blocks (on_timeout)
+# were flattened into jumps: then edits by index would land on the wrong
+# step, and routine_manager refuses them.
+bool one_to_one
