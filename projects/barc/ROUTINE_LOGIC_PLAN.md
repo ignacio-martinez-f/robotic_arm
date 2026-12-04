@@ -276,10 +276,12 @@ topic then costs hundredths of a millimetre.
 
 ## Open for the owner (decide at the review of stage 0)
 
-- `on_timeout` and an unhandled failure: fail the routine (proposed) or
-  pause it?
+- ~~`on_timeout` and an unhandled failure~~ **decided** (the owner,
+  2026-12-03): a failure is a stop in the form of an alarm (HALT, power
+  kept) with the reason; README, "When a routine fails".
 - `watch` with steps (`do: [steps]`) after an interrupted motion: go on with
   the next step (proposed), or replan the interrupted one (`then: resume`)?
 - Loops: a minimum period per pass (proposed 10 ms) so a `while` with no
   motion and no wait cannot spin the node.
-- Variables kept between laps of a cyclic routine, or reset each lap?
+- ~~Variables between laps~~ **decided** (the owner, 2026-12-03): reset
+  at the start of every lap, more robust.

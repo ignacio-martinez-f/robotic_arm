@@ -338,12 +338,29 @@ counts in a condition is under *Unknown values* below.
 
 `{name: initial value, ...}`. The initial value fixes the type (number,
 boolean or string) and `set` cannot change it. Variables start with those
-values when the routine starts; whether a cyclic routine keeps them from one
-lap to the next is open (see the plan's questions; the proposal is *reset each
-lap*).
+values when the routine starts, and **a cyclic routine resets them at the
+start of every lap** (the owner, 2026-12-03: more robust; a lap does not
+depend on what the one before left behind). What must outlive a lap goes out
+through a `pub` signal.
 
 Signals, variables, captures and subroutines share **one namespace**: a name used twice is
 refused.
+
+#### When a routine fails
+
+A routine **fails** on `fail: "<why>"`, a `wait_until` timeout with no
+`on_timeout`, `max_passes` exceeded, a division by zero or a function outside
+its domain, an unknown signal in a computed number, or a computed point that
+cannot be planned. A failure is **a stop in the form of an alarm** (the owner,
+2026-12-03): the motion stops now along its path, power kept (`SEVERITY_HALT`,
+the controlled stop BARC already raises for other faults), and an alarm goes
+up with **the reason**: the routine, the step and why
+(`routine 'probe_tower', step 'touch': fail: no contact`). It is cleared like
+any alarm. A failure is not a quiet end: whoever is at the cell has to see it
+and acknowledge it before anything moves again. (A new cause,
+`ALARM_ROUTINE_FAILED`, in `SystemState`, stage 1.)
+
+`end` is not a failure: the routine finishes as a success, with no alarm.
 
 #### The steps
 
@@ -360,7 +377,7 @@ may carry `description`. The bare words (`home`, `end`, `pause`, `break`,
 | `read_pose: <name>` | | stores where the arm is now (TCP and joints) in the pose variable `<name>` | 1 |
 | `action:` | as above | a tool step | today |
 | `wait: <s>` | | holds still that long | 1 |
-| `wait_until: <expr>` | `timeout` [s], `on_timeout: [steps]` | holds still until true. With `timeout` and no `on_timeout`, the routine **fails** at the timeout (proposed; open) | 1 |
+| `wait_until: <expr>` | `timeout` [s], `on_timeout: [steps]` | holds still until true. With `timeout` and no `on_timeout`, the routine **fails** at the timeout (*When a routine fails*) | 1 |
 | `set: {var: <expr>, …}` | | assigns variables, in the order written | 1 |
 | `publish: {sig: <expr>, …}` | | one message on each `pub` signal named | 1 |
 | `end` | | ends the routine, as a success | 1 |
