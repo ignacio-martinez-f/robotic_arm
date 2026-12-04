@@ -37,6 +37,7 @@ It cannot move the arm, and it calls no node except `input_router`.
 | `/gamepad_driver/jog` | `barc_interfaces/JogStep` | Its own channel. See below. |
 | `/controller_bindings` | `barc_interfaces/ControllerBindings` | **Latched.** What each button does now, and which pad and layout (`pad`, `layout`). |
 | `/gamepad_driver/joy` | `sensor_msgs/Joy` | The pad in the canonical order, whatever the pad: what the GUI's pad map lights up. |
+| each `signal_buttons` topic | `std_msgs/Bool` | True while the button is held, with every `/joy` message. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | Including the refusal `input_router` sent back. |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc_utils.heartbeat`. |
 
@@ -78,6 +79,7 @@ why each peripheral gets its own name in `jog_sources`.
 | `button_debounce` | 0.25 | |
 | `jog_topic` | `/gamepad_driver/jog` | Must match an entry in `input_router`'s `jog_sources`. |
 | `action_service` | `input_router/ui_action` | The door. Relative, so it resolves in this node's namespace. |
+| `signal_buttons` | `[""]` → none | Buttons published as signals for routines: `["L1=/pad/deadman"]`. See "Buttons as signals". |
 
 ## How it is started
 
@@ -523,3 +525,23 @@ That is the whole contract.
 
 **Reading the GUI's open menu to pre-select a profile.** Deliberately deferred:
 the pad would follow the *screen* rather than the *machine*.
+
+## Buttons as signals
+
+`signal_buttons` turns buttons into `std_msgs/Bool` topics that a routine can
+read under `signals:` (a dead-man held on L1, a "go on" on R1):
+
+```yaml
+signal_buttons: ["L1=/pad/deadman", "R1=/pad/go"]
+```
+
+| Rule | Why |
+|---|---|
+| `CONTROL=/topic`, a control of the canonical order (`L1`, `R1`, `A`, ...) | The same names as the profiles. A bad entry is logged and skipped; the rest work. |
+| Published with every `/joy` message (true while held) | `joy_node` repeats `/joy`, so the topic has a heartbeat: give the signal `stale: 0.3` and a pad that drops reads unknown, and unknown reads false. |
+| Never on BARC's own topics (`/arm_*`, `/ui/*`, `/barc/*`, `/gamepad_driver/*`, `/estop_button`, `/jog_step`, `/joint_states`, `/joy`) | A signal is the routine's input, not a way into BARC. |
+| A signal button also bound in the active profile is warned about, and does both | Better unbind it there. |
+
+A button read this way is a condition of the routine, **not a safety
+function**: it arms nothing, releases no stop and changes no mode. See
+`barc_signal_examples/routines/deadman_example.yaml`.

@@ -105,6 +105,7 @@ import time
 import rclpy
 from barc_utils.qos import LATCHED
 from barc_interfaces.msg import EventLog, LinkState, PlaybackState, SystemState
+from barc_interfaces.msg import RoutineValue, RoutineValues
 from barc_interfaces.srv import TriggerAction
 
 
@@ -147,13 +148,22 @@ def status(node):
     got = {}
     for topic, kind in (("/system_state", SystemState),
                         ("/link_state", LinkState),
-                        ("/playback_state", PlaybackState)):
+                        ("/playback_state", PlaybackState),
+                        ("/routine_values", RoutineValues)):
         node.create_subscription(kind, topic,
                                  lambda m, t=topic: got.__setitem__(t, m),
                                  LATCHED)
     end = time.monotonic() + 4.0
-    while len(got) < 3 and time.monotonic() < end:
+    needed = ("/system_state", "/link_state", "/playback_state")
+    while not all(t in got for t in needed) and time.monotonic() < end:
         rclpy.spin_once(node, timeout_sec=0.1)
+    # /routine_values is only there once a routine with logic has run: a
+    # moment more for it, and only with a routine in progress.
+    pb = got.get("/playback_state")
+    if pb is not None and pb.state != PlaybackState.STATE_IDLE:
+        end = time.monotonic() + 1.0
+        while "/routine_values" not in got and time.monotonic() < end:
+            rclpy.spin_once(node, timeout_sec=0.1)
 
     st = got.get("/system_state")
     if st is None:
@@ -205,6 +215,16 @@ def status(node):
               f"{pb.action_index + 1} of {pb.action_count} ({kind}, steps "
               f"{pb.action_first_step + 1}-{pb.action_last_step + 1}), "
               f"{done}{pb.action_elapsed:.1f} s, lap {pb.laps_completed + 1}")
+        if pb.waiting_for:
+            print(f"waiting:   {pb.waiting_for}")
+        # Its signals and variables as it sees them; ? is unknown (reads false).
+        rv = got.get("/routine_values")
+        if rv is not None and rv.routine == pb.routine_name and rv.values:
+            tag = {RoutineValue.KIND_IN: "", RoutineValue.KIND_OUT: " (out)",
+                   RoutineValue.KIND_VARIABLE: " (var)"}
+            print("values:    " + ", ".join(
+                f"{v.name}{tag.get(v.kind, '')}={v.text if v.known else '?'}"
+                for v in rv.values))
     return 0
 
 

@@ -50,6 +50,7 @@ QString alarmKey(uint8_t cause)
     case StateMsg::ALARM_ENCODER_LOST: return QStringLiteral("al_enc_lost");
     case StateMsg::ALARM_ENCODER_BUS: return QStringLiteral("al_enc_bus");
     case StateMsg::ALARM_DRIVER_FAULT: return QStringLiteral("al_driver");
+    case StateMsg::ALARM_ROUTINE_FAILED: return QStringLiteral("al_routine_failed");
     default: return QStringLiteral("al_other");
   }
 }

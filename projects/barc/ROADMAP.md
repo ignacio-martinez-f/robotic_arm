@@ -182,7 +182,10 @@ why not.
   topic. Its sheet says `driver: external` and which node; the Tool tab is
   built the same way, and tool_manager forwards the actions instead of
   running set/until. Results can be read by a routine.
-- **Decisions in the routines.** The logic that coordinates arm and tool
+- ~~**Decisions in the routines.**~~ Done on branch `routine-logic`
+  (2026-12-04), wider than written here: signals, variables, `if`,
+  `while`, subroutines, `watch:`, guarded moves (see CHANGELOG, Unreleased,
+  and `ROUTINE_LOGIC_PLAN.md`). Was: the logic that coordinates arm and tool
   lives in the routine, not in the tool's sheet: a step that reads the
   result of a tool action (simple or external) and branches (`if`), repeats
   with a bound (`while` with a mandatory timeout or count), and combines
@@ -210,6 +213,23 @@ why not.
   (a PID per joint, keeping the open-loop mode with braking by
   acceleration), and calibration as a mode of the same firmware.
 - **Teaching**: CIRC points, and a button to try the draft before saving it.
+- **Routines with logic, on the screen.** Today they are written in their
+  file and the screen only shows them (the owner, 2026-12-04): teaching
+  into one, editing its points by index and declaring its tool are
+  refused. To come: re-teaching or retiming a point that is already there
+  (points have names, so they can be found inside any block), then
+  inserting `if`/`while`/`wait_until`/`publish` around the cursor.
+- **The probe, with its routine.** `barc_signal_examples`'
+  `probe_example.yaml` reads `/probe/z` and says `tool: none` until the
+  probe has a tool sheet; the probe itself is `barc_probe` (branch
+  `probe`). Left: the probe's sheet (its TCP is the tip), the example
+  saying that tool, and the routine tried with `barc_probe` and then on
+  the arm.
+- **The serial bridge on a board.** `serial_bridge.ino` (Arduino Uno,
+  ESP32-S3) was only syntax-checked: compile it, load it and try the
+  dead-man example with a real button.
+- **Routine logic, still "(to come)" in the format**: lists, and running
+  another whole routine with `call: {routine: name}`.
 - **The distrobox installation** tested end to end on a distribution that is
   not Ubuntu 24.04 (Debian, Fedora).
 - **The arm's hardware in `docs/`**: bill of materials, PCB (under

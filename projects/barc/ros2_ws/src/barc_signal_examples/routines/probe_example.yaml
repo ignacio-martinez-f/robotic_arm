@@ -1,0 +1,49 @@
+# Finding a surface with a touch probe (barc_probe, branch `probe`: its node
+# publishes std_msgs/Bool on /probe/x, /probe/y, /probe/z and /probe/contact
+# at 20 Hz). A double touch, as a CNC does it: down fast until the probe
+# fires, back off, down again slowly; the second touch is the one measured.
+# No touch within the travel is a failure: the routine stops with an alarm
+# that says so, and the arm never pushes past where the surface should be.
+# A routine says its tool, and BARC runs it only with that tool fitted. It
+# says `none` until the probe has a sheet in the tool library; then put the
+# sheet's name here, so the positions and z are the probe tip's.
+name: probe_example
+description: double touch on Z, publishes the surface height
+tool: none
+velocity_scaling: 0.3
+signals:
+  probe_z: {sub: /probe/z, type: std_msgs/msg/Bool, stale: 0.2}
+  surface: {pub: /cell/surface_z, type: std_msgs/msg/Float32}
+  status:  {pub: /cell/status, type: std_msgs/msg/String}
+points:
+  - name: above
+    position: {x: 0.30, y: 0.0, z: 0.20}
+  # The probe must be answering, and not touching: a probe that is silent
+  # reads unknown, and a guarded move on it would never stop. `known` is
+  # needed: `not probe_z` alone is TRUE when the probe is unknown.
+  - wait_until: known(probe_z) and not probe_z
+    timeout: 2
+    on_timeout:
+      - fail: "the probe is silent, or touching above the part"
+  # fast: 5 cm down at most
+  - move_by: {z: -0.05}
+    velocity_scaling: 0.05
+    stop_when: probe_z
+    capture: first
+  - if: not first.hit
+    then:
+      - fail: "no surface within 5 cm"
+  - move_by: {z: 0.003}
+  # slow: 5 mm down at most, the one that counts
+  - move_by: {z: -0.005}
+    velocity_scaling: 0.005
+    stop_when: probe_z
+    capture: second
+  - if: not second.hit
+    then:
+      - fail: "the second touch missed: the part moved?"
+  - publish:
+      surface: second.z
+      status: {expr: "\"surface at z \" + str(second.z * 1000, 2) + \" mm\""}
+  - move_by: {z: 0.02}
+  - home

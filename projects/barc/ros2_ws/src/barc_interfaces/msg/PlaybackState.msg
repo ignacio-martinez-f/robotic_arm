@@ -30,6 +30,7 @@ float64 routine_progress  # [0, 1]
 # and how far along it is.
 uint8 ACTION_MOVE=0
 uint8 ACTION_TOOL=1
+uint8 ACTION_LOGIC=2     # a logic step (wait, wait_until, set, publish...)
 uint32 action_index       # the action in progress, 0 for the first
 uint32 action_count       # actions in the whole routine
 uint8 action_kind
@@ -40,3 +41,8 @@ float64 action_progress   # [0, 1] along a run of moves, by the time of its
                           # action reports only when it ends)
 float64 action_elapsed    # [s] the action has been at work: since it started,
                           # its time on hold left out
+
+# WHAT IT IS WAITING FOR, while a logic step holds it still: the condition of
+# a wait_until ("deadman and count < 5") or the seconds of a wait ("2 s").
+# Empty while it moves or acts.
+string waiting_for

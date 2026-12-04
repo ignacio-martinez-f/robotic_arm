@@ -186,6 +186,7 @@ ALARM_NAMES = {
     SystemState.ALARM_ENCODER_LOST:     "encoder not reading",
     SystemState.ALARM_ENCODER_BUS:      "encoder bus down",
     SystemState.ALARM_DRIVER_FAULT:     "driver de-energised for no reason",
+    SystemState.ALARM_ROUTINE_FAILED:   "routine failed",
 }
 
 # What clears each alarm, when the detector does not say something more
@@ -211,6 +212,8 @@ ALARM_ACTIONS = {
         "check that driver's power supply and enable line",
     SystemState.ALARM_OTHER:
         "check the detail and clear the alarm",
+    SystemState.ALARM_ROUTINE_FAILED:
+        "read why in the detail, fix the routine or what it waits for, and clear the alarm",
 }
 
 # The ARM's causes: a requested Close drops them at any severity, DEENERGISE
