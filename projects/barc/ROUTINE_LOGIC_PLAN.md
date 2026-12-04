@@ -242,13 +242,24 @@ topic then costs hundredths of a millimetre.
    `set`/`publish` on a string target take a YAML string as literal text
    (`{expr: ...}` to compute one); a `pub` on BARC's own topics or types is
    refused.
+   *Owner's review, 2026-12-03* (added to the format): subroutines in the
+   header (`subroutines:` with params, locals, a return value; `call`,
+   `return`; no recursion); incremental moves (`move_by`, base or tool
+   frame); the pose now (`tcp`, `read_pose`) and a *pose* type published
+   whole to Pose/PoseStamped/JointState; any number of a point may be an
+   expression (computed points, `at: <pose>`), checked when planned; math
+   (`%`, `sqrt`, `pow`, trig in degrees, `round`, `clamp`, `str`, string
+   `+`, `time()`, `pi`); an explicit example of interrupting a motion on a
+   signal. Lists stay "(to come)".
 1. **Signals**: the header block, types and fields, the expression parser
    and checker, the signal manager (subscribe, publish, staleness), and the
-   steps `wait_until`, `wait`, `set`, `publish`, `end`, `fail`; validation
+   steps `wait_until`, `wait`, `set`, `publish`, `end`, `fail`, `home`,
+   `read_pose` and `tcp`, the math functions; validation
    messages; `/playback_state` says what it waits for. Unit tests (parser,
    checker, manager with fake topics) and a sim test.
-2. **Control flow**: `if`/`then`/`else`, `while`/`do`, `break`,
-   `continue`, compiled to jumps; the interpreter; cyclic routines and
+2. **Control flow and computed motion**: `if`/`then`/`else`, `while`/`do`,
+   `break`, `continue`, subroutines (`call`/`return`), compiled to jumps;
+   computed points, `at:` and `move_by`; the interpreter; cyclic routines and
    `start_index` still work. Tests. **Stop for the owner's review.**
 3. **During a motion**: `watch` (pause/stop/steps, `resume_when`) and
    guarded moves with `capture`. Tests in sim with a fake probe topic.

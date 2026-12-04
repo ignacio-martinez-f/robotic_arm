@@ -277,6 +277,12 @@ points:                        # the steps: moves, tool steps, logic steps
   topic a BARC node is subscribed to when the routine loads.
 - **`home` is a move, not a mode change**: planned to BARC's HOME pose like a
   point, stoppable, and it leaves the mode as it was.
+- **A computed point is checked when it is planned, not at load.** A point
+  whose position comes from an expression, or a `move_by`, is only known when
+  the routine gets there: the joint limits, reachability and the collision
+  model are checked when its segment is planned, and a point that fails them
+  fails the routine **before** that segment moves, naming the step and the
+  values it got. It reaches nowhere a typed point could not.
 - **What a routine published stays published.** When it ends, fails or is
   stopped, its subscriptions and publishers are removed, but a lamp it turned
   on stays on: the last message is the last message. A routine that must leave
@@ -336,7 +342,7 @@ values when the routine starts; whether a cyclic routine keeps them from one
 lap to the next is open (see the plan's questions; the proposal is *reset each
 lap*).
 
-Signals, variables and captures share **one namespace**: a name used twice is
+Signals, variables, captures and subroutines share **one namespace**: a name used twice is
 refused.
 
 #### The steps
@@ -349,7 +355,9 @@ may carry `description`. The bare words (`home`, `end`, `pause`, `break`,
 
 | Step | Keys | Does | Stage |
 |---|---|---|---|
-| a point | as above, plus `stop_when: <expr>`, `capture: <name>` | a move; a guarded move with `stop_when` | 1 (move), 3 (guard) |
+| a point | as above, plus `stop_when: <expr>`, `capture: <name>` | a move; a guarded move with `stop_when`. Any number in it may be an expression (*Computed points*) | 1 (move), 2 (computed), 3 (guard) |
+| `move_by: {x, y, z, roll, pitch, yaw}` | `frame: base` (default) / `tool`, `motion` (`LIN` default), `velocity_scaling`, `acceleration_scaling`, `stop_when`, `capture` | an **incremental** move from where the TCP is now: the keys given, the rest 0 (*Incremental moves*) | 2 |
+| `read_pose: <name>` | | stores where the arm is now (TCP and joints) in the pose variable `<name>` | 1 |
 | `action:` | as above | a tool step | today |
 | `wait: <s>` | | holds still that long | 1 |
 | `wait_until: <expr>` | `timeout` [s], `on_timeout: [steps]` | holds still until true. With `timeout` and no `on_timeout`, the routine **fails** at the timeout (proposed; open) | 1 |
@@ -362,7 +370,8 @@ may carry `description`. The bare words (`home`, `end`, `pause`, `break`,
 | `while: <expr>` | `do: [steps]` (required), `max_passes: <n>` | a loop; the condition is checked before each pass. Past `max_passes` the routine fails | 2 |
 | `break` / `continue` | | leave the innermost `while` / go to its next check. Refused outside a `while` | 2 |
 | `pause` | | pauses as the Pause button does; Play resumes | 3 |
-| `call: <routine>` | | (optional, later) runs another routine's steps here, with its own signals | — |
+| `call: <subroutine>` | `args: {param: <expr>, …}`, `result: <var>` | runs a subroutine of the routine (*Subroutines*) | 2 |
+| `return` / `return: <expr>` | | leaves the subroutine, with a value if it declares one. Refused outside a subroutine | 2 |
 
 **`wait` is not the tool step's `wait`.** A tool step keeps `wait: true/false`
 (wait for the action to finish); a step with `wait:` and **no** `action` is the
@@ -387,7 +396,146 @@ least a minimum period (proposed 10 ms; open), so a loop on a variable cannot
 spin the node.
 
 **Teaching keeps working.** A taught point goes in where the cursor is, inside
-a block too; the numbering `pN` counts points only.
+a block or a subroutine too; the numbering `pN` counts points only. A computed
+point or a `move_by` is not re-taught (that would throw its expressions away):
+re-teaching one is refused, naming it.
+
+#### Computed points (stage 2)
+
+**Any number of a point may be an expression** instead of a literal: `position`
+`x y z`, `orientation_rpy` `roll pitch yaw`, `aux_position`, `velocity_scaling`,
+`acceleration_scaling`, `blend_radius`, `dwell_time`; and so may `wait`,
+`timeout` and `max_passes`. So the arm goes where the routine works out,
+from its variables, its signals and what it captured:
+
+```yaml
+variables: {row: 0, pitch_mm: 40, x0: 0.25}
+points:
+  - while: row < 3
+    do:
+      - name: above_slot
+        position: {x: "x0 + row * pitch_mm / 1000", y: 0.10, z: 0.20}
+      - set: {row: row + 1}
+  - name: back_to_contact
+    at: hit                    # a whole pose variable (read_pose / capture)
+    motion: LIN
+```
+
+- A YAML number is a literal, a YAML string is an expression (both kinds
+  may be mixed in one point). Every expression here must be a number.
+- **`at: <pose>`** sends the point to a pose variable whole (position and
+  orientation), instead of `position`/`orientation_rpy`; `at: hit` goes back
+  to where a guarded move touched.
+- **Evaluated when the segment is planned**, with the values of that moment.
+  A segment is the run of points between two logic or tool steps, so its
+  variables cannot change while it is planned and flown.
+- **Units as everywhere in the file**: metres and degrees. `x: "5 + 7"` is
+  twelve **metres**; millimetres are written `/ 1000` or with a variable.
+- Checked when planned (above): limits, reachability, collisions.
+- **An unknown signal in a computed number fails the routine** before that
+  segment moves, naming the signal: there is no false to fall back on for a
+  coordinate. Guard it with `wait_until: known(tx)` first.
+
+#### Incremental moves (stage 2)
+
+`move_by` moves **from where the TCP is now** by the amounts given:
+
+```yaml
+watch:
+  - when: probe
+    do:
+      - move_by: {z: 0.005}    # touched: go up 5 mm
+      - read_pose: here
+      - publish: {status: {expr: "'touched at z=' + str(here.z * 1000, 1) + ' mm'"},
+                  last_touch: here}
+```
+
+| Key | Meaning |
+|---|---|
+| `x` `y` `z` | [m], expressions allowed; the ones left out are 0 |
+| `roll` `pitch` `yaw` | [°], a rotation of the TCP about its own point |
+| `frame` | `base` (default): along `base_link`'s axes; `tool`: along the TCP's own (`z: 0.01` in `tool` advances along the tool) |
+| `motion` | `LIN` (default: an increment is meant straight) or `PTP` |
+| speed, `stop_when`, `capture` | as on a point |
+
+"Now" is where the arm **is** when the step starts (it is still: a `move_by`
+is a segment of its own, nothing blends into it).
+
+#### Reading the pose: `tcp` and `read_pose` (stage 1)
+
+- **`tcp`** is always there, read-only: where the arm is at the instant the
+  expression is evaluated (`tcp.z`, `tcp.j3`), from `/joint_states` and the
+  model's kinematics. In a `watch` or a `stop_when` that instant is during the
+  motion.
+- **`read_pose: <name>`** freezes that into a variable, for deciding later
+  or publishing.
+
+A pose (from `tcp`, `read_pose` or `capture`) has these fields:
+
+| Field | Value |
+|---|---|
+| `.x` `.y` `.z` | the TCP position [m], in `base_link` |
+| `.roll` `.pitch` `.yaw` | the TCP orientation [°] |
+| `.j1` … `.j6` | the joint positions [rad] |
+| `.stamp` | when it was read [s] |
+| `.hit` | captures only: whether the condition fired |
+
+A pose variable can be **published whole** to a `pub` signal of type
+`geometry_msgs/msg/Pose` or `geometry_msgs/msg/PoseStamped` (no `field`; frame
+`base_link`) or `sensor_msgs/msg/JointState` (the six joints), or field by
+field to number signals (`publish: {height: here.z}`).
+
+#### Subroutines (stage 2)
+
+**Functions of the routine**: a block of steps with a name, parameters and,
+if it wants, a value it returns. Declared in the header, used with `call`:
+
+```yaml
+subroutines:
+  touch_at:                    # touch the plate above (x, y), give back z
+    params: {x: 0.0, y: 0.0}   # the defaults fix the type
+    returns: number            # optional: number | boolean | string | pose
+    steps:
+      - name: above
+        position: {x: x, y: y, z: 0.20}
+      - move_by: {z: -0.15}
+        velocity_scaling: 0.02
+        stop_when: probe
+        capture: hit
+      - if: not hit.hit
+        then: [{fail: "no contact"}]
+      - move_by: {z: 0.005}
+      - return: hit.z
+
+points:
+  - call: touch_at
+    args: {x: 0.30, y: 0.00}
+    result: z1
+  - call: touch_at
+    args: {x: 0.30, y: 0.05}
+    result: z2
+  - publish: {tilt_mm: "(z2 - z1) * 1000"}
+```
+
+- **Names.** Inside a subroutine a name is first a parameter or a local
+  (`locals: {name: initial}`), then a variable or signal of the routine.
+  Parameters and locals start afresh on every call; `set` on a routine
+  variable writes the routine's.
+- **`args`** left out take the parameter's default; an argument that is not
+  a parameter, or of another type, is refused at load. `result:` needs
+  `returns`, and its variable must be of that type.
+- A subroutine may call others; **recursion is refused** at load (direct or
+  through another), so a call can never nest without end.
+- It may hold any step: moves, tool steps, logic, `wait_until`.
+  `end` and `fail` end the whole routine, not just the subroutine.
+- **Subroutines from another file** (a library of them shared by routines),
+  and running another whole routine with `call: {routine: name}`: (to come)
+  if a case appears.
+
+#### Lists (to come)
+
+Not in the language: no case needs them yet. If one appears (a table of
+captures, the points of a grid), they come as their own stage.
 
 #### `watch:` — reacting during a motion (stage 3)
 
@@ -415,26 +563,53 @@ into it or out of it.
 
 `capture: <name>` (only beside `stop_when`) records, at the instant the
 condition fired (the stamp of the message that fired it, with the joint states
-interpolated to that stamp), into the variable `<name>`:
-
-| Field | Value |
-|---|---|
-| `<name>.hit` | `true` if the condition fired, `false` if the point was reached without it |
-| `<name>.x` `.y` `.z` | the TCP position [m], in `base_link` |
-| `<name>.roll` `.pitch` `.yaw` | the TCP orientation [°] |
-| `<name>.j1` … `.j6` | the joint positions [rad] |
-| `<name>.stamp` | the stamp [s] |
-
-and publishes it on `/routine_capture` (`barc_interfaces/RoutineCapture`) for
+interpolated to that stamp), into the pose variable `<name>`, with the fields
+of any pose (*Reading the pose*) plus `<name>.hit`: `true` if the condition
+fired, `false` if the point was reached without it (and then the pose is
+where it arrived). `stop_when` and `capture` work on `move_by` too. It also
+publishes it on `/routine_capture` (`barc_interfaces/RoutineCapture`) for
 tools that log. For an accurate touch, approach slowly, back off and touch
 again slower (the double touch): the topic's latency then costs hundredths of
 a millimetre.
+
+#### Interrupting a motion on a signal (stage 3)
+
+A motion **in progress** can be cut by a signal, in three ways, all stopping
+along the path at the joints' braking:
+
+```yaml
+points:
+  # 1. stop this move when the signal comes, then decide
+  - name: to_conveyor
+    position: {x: 0.40, y: -0.20, z: 0.15}
+    stop_when: part_ahead
+    capture: where
+  - if: where.hit              # stopped early: go somewhere else instead
+    then:
+      - name: to_reject
+        position: {x: 0.20, y: 0.30, z: 0.15}
+
+watch:
+  # 2. for the whole routine: on this signal leave the current move
+  #    and run these steps, then go on after the interrupted step
+  - when: new_target
+    do:
+      - name: to_new_target
+        position: {x: tx, y: ty, z: 0.20}   # tx, ty: number signals
+  # 3. stop or pause the routine
+  - when: door_open
+    do: [stop]
+```
+
+The routine never sends a new target to a motion while it flies: the motion
+is stopped, and the next one is planned from where the arm stopped. That is
+what keeps a change of target inside what the planner checks.
 
 #### Expressions
 
 A small expression language, parsed and type-checked **at load**. It is **not
 Python** and nothing in it is passed to `eval`: an expression can read signals,
-variables and captures and compute a value, and nothing else.
+variables, poses and the time and compute a value, and nothing else.
 
 ```
 expr        := or_expr
@@ -443,24 +618,30 @@ and_expr    := not_expr ( "and" not_expr )*
 not_expr    := "not" not_expr | comparison
 comparison  := sum ( ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) sum )?
 sum         := product ( ( "+" | "-" ) product )*
-product     := unary ( ( "*" | "/" ) unary )*
+product     := unary ( ( "*" | "/" | "%" ) unary )*
 unary       := "-" unary | primary
 primary     := NUMBER | STRING | "true" | "false"
-             | NAME ( "." NAME )?            # a signal, a variable, a capture's field
+             | NAME ( "." NAME )?            # a signal, a variable, a pose's field
              | FUNC "(" ( expr ( "," expr )* )? ")"
              | "(" expr ")"
 NUMBER      := digits [ "." digits ] [ ( "e" | "E" ) [ "+" | "-" ] digits ]
 STRING      := '"' chars '"' | "'" chars "'"   # \" \' \\ escape
 NAME        := [a-z_][a-z0-9_]*               # not a reserved word
-FUNC        := known | abs | min | max | contains | startswith
+FUNC        := known | abs | min | max | clamp | round | floor | ceil
+             | sqrt | pow | sin | cos | tan | asin | acos | atan2
+             | hypot | deg | rad | str | contains | startswith | time
 ```
 
-Precedence, loosest first: `or`, `and`, `not`, comparisons, `+ -`, `* /`,
+`pi` is a constant name (3.14159…).
+
+Precedence, loosest first: `or`, `and`, `not`, comparisons, `+ -`, `* / %`,
 unary `-`. Comparisons do **not** chain: `0 < x < 1` is refused, write
 `0 < x and x < 1`. `and` and `or` short-circuit.
 
-**Types.** Three: *boolean*, *number*, *string*. Every expression has one, known
-at load, and a mismatch is refused with the step and the expression:
+**Types.** Four: *boolean*, *number*, *string* and *pose* (from `tcp`,
+`read_pose` or `capture`; read through its fields, compared with nothing).
+Every expression has one, known at load, and a mismatch is refused with the
+step and the expression:
 
 | Operator / function | Takes | Gives |
 |---|---|---|
@@ -468,15 +649,30 @@ at load, and a mismatch is refused with the step and the expression:
 | `==` `!=` | two of the same type | boolean |
 | `<` `<=` `>` `>=` | two numbers | boolean |
 | `+` `-` `*` `/`, unary `-` | numbers | number |
+| `%` | numbers | number: the remainder, with the sign of the divisor (`count % 3 == 0`: every third pass) |
+| `+` | two strings | string: joined |
 | `known(sig)` | a `sub` signal's name | boolean |
-| `abs(n)` | number | number |
+| `abs(n)` `floor(n)` `ceil(n)` `sqrt(n)` | number | number |
+| `round(n)` `round(n, d)` | number, decimals | number |
 | `min(a, b, …)` `max(a, b, …)` | two or more numbers | number |
+| `clamp(n, lo, hi)` | numbers | number, held between `lo` and `hi` |
+| `pow(a, b)` `hypot(a, b)` | numbers | number: `a` to the `b`; `√(a² + b²)` |
+| `sin(a)` `cos(a)` `tan(a)` | an angle **in degrees** | number |
+| `asin(n)` `acos(n)` `atan2(y, x)` | numbers | an angle **in degrees** |
+| `deg(r)` `rad(d)` | number | radians to degrees / degrees to radians (joint values are radians) |
+| `str(n)` `str(n, d)` `str(b)` | number (with `d` decimals) or boolean | string, for messages |
 | `contains(s, "text")` `startswith(s, "text")` | two strings | boolean |
+| `time()` | | number: seconds since the routine started (a timer: `set: {t0: time()}`, later `time() - t0 > 5`) |
+
+**Angles are degrees**, as everywhere a person types them in this file
+(`orientation_rpy`, `move_by`'s `roll`/`pitch`/`yaw`); only joint values
+(`.j1`…`.j6`) are radians, and `deg`/`rad` cross between them.
 
 There is no truthiness: a number is not a condition (`fan > 0`, not `fan`), and
-`+` does not join strings. Conditions (`if`, `while`, `wait_until`, `when`,
+`+` does not mix types (`"z=" + str(z)`, not `"z=" + z`). Conditions (`if`, `while`, `wait_until`, `when`,
 `resume_when`, `stop_when`) must be boolean. Dividing by zero fails the
-routine, naming the step. `==` on numbers is exact: compare a measured value
+routine, naming the step, and so does a function outside its domain
+(`sqrt(-1)`, `asin(2)`). `==` on numbers is exact: compare a measured value
 with a margin (`abs(z - 0.1) < 0.001`).
 
 **Unknown values.** A signal that is unknown (no message yet, or stale) makes
@@ -505,15 +701,18 @@ so is the unquoted form, which YAML reads the same). A YAML `true`, `false` or
 number where an expression is expected is taken as that literal.
 
 **Reserved words**, which no signal, variable or capture may be called:
-`if then else while do break continue wait wait_until timeout on_timeout set
-publish home end fail pause call watch when resume_when stop_when capture
-and or not true false known abs min max contains startswith expr`.
+`if then else while do max_passes break continue wait wait_until timeout
+on_timeout set publish home end fail pause call args result return
+subroutines params locals returns move_by frame read_pose at tcp watch when
+resume_when stop_when capture and or not true false pi expr`, and the
+function names.
 
 #### How it travels (stage 1–2)
 
 `routine_manager` reads and checks all of the above and **compiles** the
 blocks into a flat list of steps with jumps (`if` becomes a conditional jump,
-`while` a jump back), which is what `LoadRoutine` returns and what
+`while` a jump back, `call` a jump with a return address and the
+subroutine's names on a stack), which is what `LoadRoutine` returns and what
 `/playback_state` indexes; `motion_controller` runs it with a program counter
 and holds the signals. The details go in both READMEs as the stages land.
 
