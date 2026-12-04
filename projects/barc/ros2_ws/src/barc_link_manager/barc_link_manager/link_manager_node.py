@@ -1269,9 +1269,9 @@ class LinkManager(Node):
         """
         self._reload_tries += 1
         # In the simulator the arm carries its tool in Gazebo's physics: if
-        # that one is not the fitted tool, the arm is spawned again too, at
-        # its zero posture (barc_gazebo/sim_respawn.launch.py). The world is
-        # kept. Nothing holds a part: a tool is changed by hand.
+        # that one is not the fitted tool, the arm is spawned again too, where
+        # it was, as the real arm stays (barc_gazebo/sim_respawn.launch.py).
+        # The world is kept. Nothing holds a part: a tool is changed by hand.
         differs = getattr(self._stack, "body_differs", None)
         self._reload_body = bool(differs and differs())
         self._log(EventLog.LEVEL_INFO,

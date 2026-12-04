@@ -19,6 +19,11 @@
   <xacro:arg name="tool_urdf" default="$(find barc_gazebo)/urdf/no_tool.urdf"/>
   <xacro:arg name="tool_control" default="$(find barc_gazebo)/urdf/no_tool.urdf"/>
   <xacro:arg name="tool_controllers" default=""/>
+  <!-- Where each arm joint starts [rad], joint_1 .. joint_6: zeros at the  -->
+  <!-- first spawn; the joints the old arm had when it is spawned again for -->
+  <!-- a tool change (sim_respawn.launch.py), since the real arm does not   -->
+  <!-- move when its tool is changed.                                       -->
+  <xacro:arg name="initial_joints" default="0 0 0 0 0 0"/>
 
   <!-- Shared model: links, joints, meshes, inertials, real joint limits. -->
   <xacro:include filename="$(find barc_description)/urdf/arm.urdf.xacro"/>

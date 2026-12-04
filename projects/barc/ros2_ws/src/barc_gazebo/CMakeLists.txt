@@ -10,4 +10,12 @@ install(
   DESTINATION share/${PROJECT_NAME}
 )
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  # The arm spawned again for a tool change comes back where it was: the
+  # sources are read, not the installed copy, like barc_description's test.
+  ament_add_pytest_test(test_respawn_posture test/test_respawn_posture.py
+    ENV BARC_GAZEBO_DIR=${CMAKE_CURRENT_SOURCE_DIR})
+endif()
+
 ament_package()

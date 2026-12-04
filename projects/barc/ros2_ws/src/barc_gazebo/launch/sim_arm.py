@@ -17,6 +17,7 @@ link_manager can tell, when the tool changes, whether the arm has to be
 spawned again or only move_group relaunched.
 """
 import os
+import time
 
 from ament_index_python.packages import get_package_share_directory
 from launch.actions import RegisterEventHandler
@@ -42,14 +43,67 @@ from barc_utils.fitted import set_gazebo_model, sim_model, sim_model_id
 # relaunches it.
 SPAWNER_ARGS = ["--controller-manager-timeout", "120", "--service-call-timeout", "60"]
 
+# The arm's joints, in arm.ros2_control.xacro's order (initial_joints).
+ARM_JOINTS = [f"joint_{i}" for i in range(1, 7)]
 
-def arm_actions():
-    """sim_description, the spawn, and the controllers after it, in order."""
+
+def initial_joints(names, positions, wanted=ARM_JOINTS):
+    """The xacro argument initial_joints from a JointState: "q1 .. q6", or
+    None if the message lacks one of the arm's joints (then the arm starts at
+    its zeros). A tool's joints in the message are left out."""
+    got = dict(zip(names, positions))
+    if not all(n in got for n in wanted):
+        return None
+    return " ".join(f"{float(got[n]):.6f}" for n in wanted)
+
+
+def read_joints(timeout=3.0):
+    """Where the simulated arm is: initial_joints from one /joint_states, or
+    None if none came in `timeout` s.
+
+    In a context of its own, so that it neither needs nor disturbs the one
+    launch_ros keeps for the launch's nodes.
+    """
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.executors import SingleThreadedExecutor
+    from sensor_msgs.msg import JointState
+
+    ctx = Context()
+    rclpy.init(context=ctx)
+    try:
+        node = rclpy.create_node("sim_respawn_posture", context=ctx)
+        got = []
+        node.create_subscription(JointState, "/joint_states", got.append, 10)
+        ex = SingleThreadedExecutor(context=ctx)
+        ex.add_node(node)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            ex.spin_once(timeout_sec=0.1)
+            for msg in got:
+                joints = initial_joints(msg.name, msg.position)
+                if joints is not None:
+                    return joints
+            got.clear()
+        return None
+    finally:
+        rclpy.shutdown(context=ctx)
+
+
+def arm_actions(joints=None):
+    """sim_description, the spawn, and the controllers after it, in order.
+
+    `joints`: initial_joints for the new arm (where the old one was), None
+    for its zeros.
+    """
     tool_map, tool_joints = sim_model()
     set_gazebo_model(sim_model_id())
+    mappings = dict(tool_map)
+    if joints:
+        mappings["initial_joints"] = joints
     sim_xml = xacro.process_file(
         os.path.join(get_package_share_directory("barc_gazebo"), "urdf", "arm.gazebo.xacro"),
-        mappings=tool_map).toxml()
+        mappings=mappings).toxml()
     sim_description = Node(
         package="robot_state_publisher", executable="robot_state_publisher",
         name="sim_description", output="screen",
