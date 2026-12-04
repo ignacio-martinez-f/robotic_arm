@@ -216,6 +216,18 @@ computed number with an unknown signal, out of its range, a computed point
 with no IK or a run that cannot be planned **fail the routine** (the alarm
 below). A computed `dwell_time` ends its run, as a literal one does.
 
+**During a motion** (stage 3). `_logic_tick` checks the guarded move in flight
+and the watches on every message of the routine's signals (`SignalManager`'s
+`on_message`) and every `LOGIC_TICK` (20 ms). It only marks and interrupts,
+from the callback; the routine's coroutine does the rest:
+
+| What fired | Here |
+|---|---|
+| a guard (`stop_when`) | `_cut = ("guard", i)`, the joints at that instant (`_joints_at`, from a short history of `/joint_states`), `_interrupt()` (the hold the Stop button sends). `_do_segment` returns `"cut"`; `_capture` works out the pose (`/compute_fk`), puts it in the variable and on `/routine_capture`; the routine goes on with the next step. A guarded move is a segment of its own (`_segment_at`) |
+| a watch, `pause` | the Pause button (`_srv_playback`); its `resume_when`, on its rising edge, is the Play button |
+| a watch, `stop` | the Stop button |
+| a watch, steps | `_watch_pending`, `_cut = ("watch", k)`, `_interrupt()` if moving. The motion stops, `_do_segment` says which move it was cut on (`_cut_at`, as a pause works it out), and at the top of the next step `_enter_watch` runs the watch's steps as a call (`Logic.enter_watch`) that goes back to the step after the cut one, or to the cut one with `then: resume`. A `wait`/`wait_until` is cut the same way; a tool step is not |
+
 **A lap may not start inside a subroutine**: `start_index` on a step of one is
 refused, since there is no call to go back to.
 

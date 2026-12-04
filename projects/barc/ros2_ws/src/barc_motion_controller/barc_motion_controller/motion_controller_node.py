@@ -90,6 +90,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from xml.etree import ElementTree
 
 import numpy as np
@@ -129,8 +130,8 @@ from barc_utils.rotations import (matrix_to_quat, matrix_to_rpy, quat_to_matrix,
                             rpy_to_matrix)
 from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import ExecutionState
-from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RoutineStep,
-                                SystemState, Waypoint)
+from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RoutineCapture,
+                                RoutineStep, SystemState, WatchDecl, Waypoint)
 from barc_interfaces.srv import LoadRoutine, RaiseAlarm, SetPlayback, SetZero, ToolCommand
 from barc_routine_logic.expr import EvalError
 
@@ -190,6 +191,10 @@ TCP_NEAR = 0.005
 # tool; a tool that differs by less than half a millimetre plans the same.
 MODEL_POS_TOL = 5e-4          # [m]
 MODEL_ANGLE_TOL = 0.002       # [rad]
+# How often a routine's watches and guarded move are checked besides on every
+# message of its signals (conditions on tcp, time() or variables have none).
+LOGIC_TICK = 0.02
+
 # A /compute_fk unanswered this long is a move_group going down or still
 # loading: UNKNOWN, and asked again.
 MODEL_ANSWER_TIMEOUT = 3.0    # [s]
@@ -480,6 +485,12 @@ class MotionController(Node):
         self._tf_listener = TransformListener(self._tf_buffer, self)
 
         self._exec_pub = self.create_publisher(ExecutionState, "/execution_state", 10)
+        # Where a guarded move of a routine ended (stage 3 of routine logic).
+        self._capture_pub = self.create_publisher(RoutineCapture, "/routine_capture", 10)
+        # The joints of the last seconds, for the instant a guard fired.
+        self._joint_hist = deque(maxlen=400)
+        self._logic_timer = None
+        self._tick_lock = threading.Lock()
         self._log = EventLogger(self).log
 
         self._move_client = ActionClient(self, MoveGroup, "/move_action",
@@ -577,6 +588,20 @@ class MotionController(Node):
         self._loop_again = None
         self._dynamic = False
         self._speed = (0.0, 0.0)
+        # Stage 3: what cuts the motion or the wait in progress (("guard", i)
+        # or ("watch", k)) and the step it cut; a watch whose steps run at
+        # the next step; each watch's last value (rising edges); how deep in
+        # a watch's steps; the pause a watch made, for its resume_when; the
+        # guarded move in flight.
+        self._cut = None
+        self._cut_at = None
+        self._watch_pending = None
+        self._watch_edges = {}
+        self._in_watch = 0
+        self._paused_by = None
+        self._resume_was = False
+        self._guard = None
+        self._watch_decls = []
         self._blend_cut = set()
         self._run_radii = []
         # TCP positions already asked of the kinematics, by joint values.
@@ -663,6 +688,24 @@ class MotionController(Node):
         with self._lock:
             for name, pos in zip(msg.name, msg.position):
                 self._joints[name] = pos
+            if all(n in self._joints for n in self._joint_names):
+                self._joint_hist.append(
+                    (time.monotonic(), [self._joints[n] for n in self._joint_names]))
+
+    def _joints_at(self, t):
+        """The joints at the monotonic instant `t`, between the two states
+        around it; the latest if it is newer than all."""
+        with self._lock:
+            hist = list(self._joint_hist)
+        if not hist:
+            return self._current_positions()
+        if t >= hist[-1][0]:
+            return list(hist[-1][1])
+        for (t0, q0), (t1, q1) in zip(hist, hist[1:]):
+            if t0 <= t <= t1:
+                a = 0.0 if t1 == t0 else (t - t0) / (t1 - t0)
+                return [x + a * (y - x) for x, y in zip(q0, q1)]
+        return list(hist[0][1])
 
     def _current_positions(self):
         with self._lock:
@@ -1236,6 +1279,20 @@ class MotionController(Node):
         self._loop_again = None
         self._dynamic = False
         self._speed = (0.0, 0.0)
+        # Stage 3: what cuts the motion or the wait in progress (("guard", i)
+        # or ("watch", k)) and the step it cut; a watch whose steps run at
+        # the next step; each watch's last value (rising edges); how deep in
+        # a watch's steps; the pause a watch made, for its resume_when; the
+        # guarded move in flight.
+        self._cut = None
+        self._cut_at = None
+        self._watch_pending = None
+        self._watch_edges = {}
+        self._in_watch = 0
+        self._paused_by = None
+        self._resume_was = False
+        self._guard = None
+        self._watch_decls = []
         t0 = self.get_clock().now()
 
         try:
@@ -1394,6 +1451,12 @@ class MotionController(Node):
             self._log(EventLog.LEVEL_INFO, result.message)
             return result
         finally:
+            if self._logic_timer is not None:
+                self.destroy_timer(self._logic_timer)
+                self._logic_timer = None
+            self._guard = None
+            self._cut = None
+            self._watch_pending = None
             # Its subscriptions and publishers go with it, whatever ended it.
             if self._signals is not None:
                 self._signals.close()
@@ -1486,12 +1549,15 @@ class MotionController(Node):
         """Subscribe and publish the routine's signals and parse its logic;
         '' when it can start, or why not. A routine with neither has nothing
         to start."""
-        if not (loaded.signal_decls or loaded.variable_decls
-                or any(s.kind == RoutineStep.KIND_LOGIC or s.names for s in steps)):
+        if not (loaded.signal_decls or loaded.variable_decls or loaded.watch_decls
+                or any(s.kind == RoutineStep.KIND_LOGIC or s.names or s.stop_when
+                       for s in steps)):
             return ""
-        manager = SignalManager(self, loaded.signal_decls, self._joint_names, self._cb)
+        manager = SignalManager(self, loaded.signal_decls, self._joint_names, self._cb,
+                                on_message=self._logic_tick)
         problems, notes = manager.check()
-        logic = Logic(steps, loaded.signal_decls, loaded.variable_decls, manager, self._tcp_now)
+        logic = Logic(steps, loaded.signal_decls, loaded.variable_decls, manager, self._tcp_now,
+                      watches=loaded.watch_decls)
         problems += logic.problems
         if problems:
             return "routine cannot run: " + "; ".join(problems)
@@ -1504,7 +1570,13 @@ class MotionController(Node):
                       f"routine '{name}' reads {n_sub} signal(s) and writes "
                       f"{len(loaded.signal_decls) - n_sub}")
         logic.start_clock()
+        self._watch_decls = list(loaded.watch_decls)
         self._signals, self._logic = manager, logic
+        if self._watch_decls or any(s.stop_when for s in steps):
+            # Besides every message: conditions on tcp, time() or the
+            # variables change without one.
+            self._logic_timer = self.create_timer(LOGIC_TICK, self._logic_tick,
+                                                  callback_group=self._cb)
         return ""
 
     def _tcp_now(self):
@@ -1650,8 +1722,11 @@ class MotionController(Node):
                     run = []
                 out.append(("tool" if s.kind == RoutineStep.KIND_TOOL else "logic", [i]))
             else:
+                if s.stop_when and run:
+                    out.append(("move", run))
+                    run = []
                 run.append(i)
-                if s.point.dwell_time > 0.0 or "dwell_time" in s.names:
+                if s.point.dwell_time > 0.0 or "dwell_time" in s.names or s.stop_when:
                     out.append(("move", run))
                     run = []
         if run:
@@ -1690,11 +1765,18 @@ class MotionController(Node):
         if self._logic is not None:
             self._logic.reset()
         self._loop_again = None
+        self._watch_edges = {}
+        self._in_watch = 0
         pc = start
-        while pc < len(steps):
-            kind, idx = self._segment_at(steps, pc)
+        while pc < len(steps) or self._watch_pending is not None:
             if self._pb_stop or handle.is_cancel_requested:
                 return False, "stopped", done
+            if self._watch_pending is not None:
+                # A watch fired: its steps now, where the routine was cut.
+                pc = self._enter_watch(pc)
+                done = moves_before(pc)
+                continue
+            kind, idx = self._segment_at(steps, pc)
 
             # A pause asked for during a tool action, or at the very end of a
             # run, holds here, before the next one starts. One during a run
@@ -1738,8 +1820,13 @@ class MotionController(Node):
                     first = steps[(computed or idx)[0]]
                     self._logic_failure = (first.point.name or first.label, str(exc))
                     return False, str(exc), done
+            guarded = steps[idx[0]].stop_when
+            if guarded:
+                self._guard = {"i": idx[0], "fired": None}
             ok, msg = await self._do_segment(run_steps, run_resolved, idx, speed, done,
                                              approach)
+            guard, self._guard = self._guard, None
+            cut, self._cut = self._cut, None
             self._moves_and_waits += 1
             if not ok:
                 if computed and msg != "stopped" and not self._pb_stop:
@@ -1750,6 +1837,24 @@ class MotionController(Node):
                                            f"cannot be planned: {msg}")
                 return False, msg, done
             approach = False
+            if guarded:
+                try:
+                    await self._capture(steps[idx[0]], idx[0], guard)
+                except (LogicError, EvalError) as exc:
+                    self._logic_failure = (steps[idx[0]].point.name or steps[idx[0]].label,
+                                           str(exc))
+                    return False, str(exc), done
+            if msg == "cut":
+                # The move being travelled to is dropped (the owner,
+                # 2026-12-03): on with the step after it. A guard ends its
+                # own move; a watch runs its steps first (_enter_watch).
+                pc = self._cut_at + 1
+                if not (cut and cut[0] == "watch"):
+                    self._cut_at = None
+                done = moves_before(pc)
+                self._pb_index = done
+                self._publish_playback()
+                continue
             done += len(idx)
             self._pb_index = done
             self._publish_playback()
@@ -1781,8 +1886,11 @@ class MotionController(Node):
         for j in range(i, len(steps)):
             if steps[j].kind != RoutineStep.KIND_MOVE:
                 break
+            if j > i and steps[j].stop_when:
+                break                # a guarded move: nothing blends into it
             run.append(j)
-            if steps[j].point.dwell_time > 0.0 or "dwell_time" in steps[j].names:
+            if (steps[j].point.dwell_time > 0.0 or "dwell_time" in steps[j].names
+                    or steps[j].stop_when):
                 break
         return "move", run
 
@@ -1801,6 +1909,8 @@ class MotionController(Node):
                 self._moves_and_waits += 1
                 if not self._dwell(handle, seconds):
                     return False, "stopped", None
+                if self._watch_pending is not None:
+                    self._cut_at = i
             elif s.op == R.OP_WAIT_UNTIL:
                 return self._wait_until(handle, s, i)
             elif s.op == R.OP_SET:
@@ -1844,6 +1954,13 @@ class MotionController(Node):
                 nxt = self._logic.do_call(i)
             elif s.op == R.OP_RETURN:
                 nxt = self._logic.do_return(i)
+                if self._logic.left_watch:
+                    self._in_watch = max(0, self._in_watch - 1)
+            elif s.op == R.OP_PAUSE:
+                # As the Pause button: held at the top of the next step.
+                self._log(EventLog.LEVEL_INFO, "the routine pauses itself: Play resumes")
+                self._srv_playback(SetPlayback.Request(command=SetPlayback.Request.CMD_PAUSE),
+                                   SetPlayback.Response())
             elif s.op == R.OP_MOVE_BY:
                 return await self._move_by(handle, s, i)
             else:
@@ -1874,6 +1991,9 @@ class MotionController(Node):
                 return False, "stopped", None
             if self._permitted("routine"):
                 return False, "authority withdrawn mid-routine", None
+            if self._watch_pending is not None:
+                self._cut_at = i     # cut by a watch: its steps come next
+                return True, "", i + 1
             if self._pb_paused.is_set():
                 try:
                     ok, unknown = self._logic.condition(i)
@@ -1934,12 +2054,147 @@ class MotionController(Node):
         if bad:
             raise LogicError(bad[0].split(": ", 1)[-1])
         self._moves_and_waits += 1
+        if s.stop_when:
+            self._guard = {"i": i, "fired": None}
         ok, msg = await self._do_segment([m], resolved, [0], self._speed, self._pb_index)
+        guard, self._guard = self._guard, None
+        cut, self._cut = self._cut, None
         if not ok:
             if msg == "stopped" or self._pb_stop:
                 return False, msg, None
             raise LogicError(f"cannot be planned: {msg}")
+        if s.stop_when:
+            await self._capture(s, i, guard)
+        self._cut_at = i if (msg == "cut" and cut and cut[0] == "watch") else None
         return True, "", i + 1
+
+    def _logic_tick(self, arrived=None):
+        """Check the guarded move in flight and the watches: on every message
+        of a signal (`arrived`, its monotonic arrival) and every LOGIC_TICK.
+        From callbacks: it only marks and interrupts; the routine's coroutine
+        does the rest."""
+        lg = self._logic
+        if lg is None or self._pb_stop:
+            return
+        t = time.monotonic() if arrived is None else arrived
+        with self._tick_lock:
+            g = self._guard
+            if g is not None and g["fired"] is None and lg.guard(g["i"]):
+                g["fired"] = (t, self._joints_at(t))
+                self._cut = ("guard", g["i"])
+                if self._executing:
+                    self._interrupt()
+            for k in range(lg.watch_count):
+                now = lg.watch_when(k)
+                was = self._watch_edges.get(k, False)
+                self._watch_edges[k] = now
+                if now and not was:
+                    self._fire_watch(k)
+            if self._pb_paused.is_set():
+                self._paused_by = None
+            elif self._paused_by is not None:
+                now = lg.watch_resume(self._paused_by)
+                if now and not self._resume_was:
+                    self._log(EventLog.LEVEL_INFO,
+                              f"watch: '{self._watch_decls[self._paused_by].resume_when}', "
+                              "the routine resumes")
+                    self._paused_by = None
+                    self._srv_playback(
+                        SetPlayback.Request(command=SetPlayback.Request.CMD_PLAY),
+                        SetPlayback.Response())
+                self._resume_was = now
+
+    def _fire_watch(self, k):
+        """A watch's condition turned true: pause, stop, or cut for its steps."""
+        w = self._watch_decls[k]
+        if w.action == WatchDecl.ACTION_STOP:
+            self._log(EventLog.LEVEL_WARN, f"watch '{w.when}': the routine stops")
+            self._pb_stop = True
+            self._pb_paused.set()
+            self._interrupt()
+        elif w.action == WatchDecl.ACTION_PAUSE:
+            if not self._pb_paused.is_set():
+                return
+            self._log(EventLog.LEVEL_INFO, f"watch '{w.when}': the routine pauses"
+                      + (f" until '{w.resume_when}'" if w.resume_when else ""))
+            self._srv_playback(SetPlayback.Request(command=SetPlayback.Request.CMD_PAUSE),
+                               SetPlayback.Response())
+            self._paused_by = k
+            self._resume_was = self._logic.watch_resume(k) if self._logic else False
+        else:
+            # A watch's steps are not cut by another watch's: one at a time.
+            if self._in_watch or self._watch_pending is not None:
+                return
+            self._log(EventLog.LEVEL_INFO, f"watch '{w.when}': its steps")
+            self._watch_pending = k
+            self._cut = ("watch", k)
+            if self._executing:
+                self._interrupt()
+
+    def _enter_watch(self, pc):
+        """Run the steps of the watch that fired; where they go back to: the
+        step after the one cut (its target dropped, the owner, 2026-12-03),
+        or the one cut itself with `then: resume`. The step to go on at."""
+        k, self._watch_pending = self._watch_pending, None
+        self._cut = None
+        w = self._watch_decls[k]
+        back = self._cut_at if (w.resume and self._cut_at is not None) else pc
+        self._cut_at = None
+        self._logic.enter_watch(back)
+        self._in_watch += 1
+        return w.entry
+
+    async def _capture(self, s, i, guard):
+        """The end of a guarded move: said in the log, and with `capture`,
+        where the arm was when it fired (or arrived) into the variable and on
+        /routine_capture."""
+        name = s.point.name or s.label or f"step {i + 1}"
+        fired = guard is not None and guard["fired"] is not None
+        self._log(EventLog.LEVEL_INFO,
+                  f"'{name}': stop_when '{s.stop_when}' "
+                  + ("fired" if fired else "did not fire, the point was reached"))
+        if not s.capture:
+            return
+        if fired:
+            t, joints = guard["fired"]
+        else:
+            t, joints = time.monotonic(), self._current_positions()
+        if joints is None:
+            raise LogicError("where the arm was cannot be read (no joint states)")
+        pose = await self._fk_pose(joints)
+        if pose is None:
+            raise LogicError("no answer from /compute_fk for the capture")
+        stamp = self.get_clock().now() - RclDuration(seconds=max(0.0, time.monotonic() - t))
+        roll, pitch, yaw = (math.degrees(a) for a in quat_to_rpy(pose.orientation))
+        value = {"x": pose.position.x, "y": pose.position.y, "z": pose.position.z,
+                 "roll": roll, "pitch": pitch, "yaw": yaw,
+                 "stamp": stamp.nanoseconds / 1e9, "hit": fired}
+        for n, q in enumerate(joints[:6]):
+            value[f"j{n + 1}"] = float(q)
+        self._logic.set_pose(s.capture, value)
+        msg = RoutineCapture()
+        msg.routine, msg.name, msg.hit = self._pb_routine, s.capture, fired
+        msg.pose.header.frame_id = self._base
+        msg.pose.header.stamp = stamp.to_msg()
+        msg.pose.pose = pose
+        msg.joint_names = list(self._joint_names)
+        msg.joints = [float(q) for q in joints]
+        self._capture_pub.publish(msg)
+
+    async def _fk_pose(self, joints):
+        """The TCP pose for these joint values, base frame; None without an answer."""
+        if not self._fk_client.wait_for_service(timeout_sec=2.0):
+            return None
+        req = GetPositionFK.Request()
+        req.header.frame_id = self._base
+        req.fk_link_names = [self._tip]
+        req.robot_state.joint_state.name = list(self._joint_names)
+        req.robot_state.joint_state.position = [float(v) for v in joints]
+        res = await self._fk_client.call_async(req)
+        if (res is None or res.error_code.val != MoveItErrorCodes.SUCCESS
+                or not res.pose_stamped):
+            return None
+        return res.pose_stamped[0].pose
 
     async def _live_segment(self, steps, resolved, idx):
         """The run `idx` worked out now: its computed points with their
@@ -2030,6 +2285,10 @@ class MotionController(Node):
                 return False, msg
             if self._pb_stop:
                 return False, "stopped"
+            if self._cut is not None:
+                # Cut while planning (a guard, a watch): nothing moved.
+                self._cut_at = idx[first]
+                return True, "cut"
             if not self._pb_paused.is_set():
                 # Paused while planning: nothing moved, so the same plan is
                 # made again on play, from the same place.
@@ -2053,6 +2312,11 @@ class MotionController(Node):
             if passed is None:
                 return False, "could not tell where the run paused"
             first += passed
+            if self._cut is not None:
+                # CUT, not paused: the move being travelled to is where it was
+                # cut, and _run_once decides what comes next.
+                self._cut_at = idx[min(first, len(idx) - 1)]
+                return True, "cut"
             self._pb_index = done + first
             self._publish_playback()
             self._log(EventLog.LEVEL_INFO, "paused; play replans from here")
@@ -2441,7 +2705,7 @@ class MotionController(Node):
         self._executing = True
         # A pause or a stop that came while the goal was on its way found
         # nothing executing to hold: it is acted on now.
-        if self._pb_stop or not self._pb_paused.is_set():
+        if self._pb_stop or not self._pb_paused.is_set() or self._cut is not None:
             self._interrupt()
         try:
             res = await self._await_server(gh.get_result_async(), ready, "arm_controller")
@@ -2457,7 +2721,7 @@ class MotionController(Node):
         if (res.status == GoalStatus.STATUS_SUCCEEDED
                 and res.result.error_code == FollowJointTrajectory.Result.SUCCESSFUL):
             return "done", ""
-        if self._pb_stop or not self._pb_paused.is_set():
+        if self._pb_stop or not self._pb_paused.is_set() or self._cut is not None:
             return "preempted", ""
         return "failed", self._controller_failure(res.result)
 
@@ -2482,6 +2746,8 @@ class MotionController(Node):
         while left > 0.0:
             if self._pb_stop or handle.is_cancel_requested:
                 return False
+            if self._watch_pending is not None:
+                return True          # cut by a watch: its steps come next
             time.sleep(0.02)
             now = time.monotonic()
             if self._pb_paused.is_set():

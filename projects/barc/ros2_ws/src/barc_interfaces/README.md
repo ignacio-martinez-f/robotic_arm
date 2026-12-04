@@ -337,6 +337,8 @@ msg/   SystemState    what is allowed and what is happening
                         logic step (wait, wait_until, set, publish, jump...)
        SignalDecl       a topic a routine reads or writes (its signals: header)
        VariableDecl     a variable of a routine, and its starting value
+       WatchDecl        a reaction of a routine (its watch: header)
+       RoutineCapture   where a guarded move ended (/routine_capture)
        RoutineSummary   routine metadata, without its points; why a file does not read
        RoutineCatalogue what routines exist. Published, latched, not asked for
        ToolState      what tool is fitted and what it can do

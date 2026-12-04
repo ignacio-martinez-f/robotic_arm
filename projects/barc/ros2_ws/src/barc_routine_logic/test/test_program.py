@@ -106,7 +106,7 @@ points: []
     for why in ["'If': a name is lowercase", "one of the two", "'a' is not a topic",
                 "not installed", "needs 'field'", "is a list", "qos 'fast'",
                 "BARC's own messages", "one of BARC's own topics", "for signals it reads",
-                "'if' is a reserved word", "variable 'k'", "'watch:' comes in stage 3"]:
+                "'if' is a reserved word", "variable 'k'"]:
         assert why in text, why
 
 
@@ -145,12 +145,11 @@ points:
                 "'wait' is -1: it goes from 0", "'deadman' is a signal it reads",
                 "'yes' is not a signal",
                 "'nobody' is not a variable", "not one it writes", "it is a boolean, given a number",
-                "takes the reason",
-                "'stop_when' comes in stage 3", "comes in stage 3", "needs a 'timeout'",
+                "takes the reason", "needs a 'timeout'",
                 "one step does one thing", "unknown key(s) here: colour"]:
         assert why in text, why
-    # What stage 2 brought is no longer refused.
-    assert "stage 2" not in text
+    # What stages 2 and 3 brought is no longer refused.
+    assert "stage" not in text
     assert c.steps[3]["exprs"] == ["count"]
 
 
@@ -385,6 +384,90 @@ points:
                 "'at': 'n' is a number", "takes x, y, z, roll, pitch, yaw, not w",
                 "'frame' is base or tool", "'motion' is LIN or PTP",
                 "'velocity_scaling' is 2: it goes above 0 up to 1",
-                "'stop_when' comes in stage 3", "'max_passes' is a whole number",
+                "'max_passes' is a whole number",
                 "computed joints are not in the language"]:
+        assert why in text, why
+
+
+def test_watches_and_guarded_moves():
+    c = build("""
+signals:
+  probe: {sub: /p, type: std_msgs/msg/Bool}
+  deadman: {sub: /d, type: std_msgs/msg/Bool}
+  door: {sub: /door, type: std_msgs/msg/Bool}
+  status: {pub: /s, type: std_msgs/msg/String}
+watch:
+  - when: not deadman
+    do: [pause]
+    resume_when: deadman
+  - when: door
+    do: [stop]
+  - when: probe and not hit.hit
+    do:
+      - publish: {status: "touched"}
+      - move_by: {z: 0.01}
+    then: resume
+points:
+  - name: down
+    position: {x: 0.3, y: 0.0, z: 0.1}
+    stop_when: probe
+    capture: hit
+  - move_by: {z: -0.02}
+    stop_when: probe
+    capture: hit2
+  - pause
+  - if: hit.hit and hit2.hit
+    then: [end]
+""")
+    assert reasons(c) == []
+    assert [w["action"] for w in c.watches] == ["pause", "stop", "steps"]
+    pause, stop, steps = c.watches
+    assert pause["resume_when"] == "deadman" and not pause["resume"]
+    assert steps["resume"] and steps["when"] == "probe and not hit.hit"
+    st = c.steps
+    assert st[0]["stop_when"] == "probe" and st[0]["capture"] == "hit"
+    assert "stop_when" not in st[0]["src"] and "capture" not in st[0]["src"]
+    assert st[1]["op"] == "MOVE_BY" and st[1]["capture"] == "hit2"
+    assert st[2]["op"] == "PAUSE"
+    # The watch's steps after the points, reached only when it fires.
+    assert st[steps["entry"]]["op"] == "PUBLISH"
+    assert st[-1]["op"] == "RETURN" and st[-1]["label"] == "(end of watch 2)"
+    end = [s for s in st if s["label"] == "(end of the points)"][0]
+    assert end["jump_to"] == len(st)
+    names = {v["name"]: v["type"] for v in c.variables}
+    assert names["hit"] == E.POSE and names["hit2"] == E.POSE
+
+
+def test_watch_problems():
+    c = build("""
+signals:
+  probe: {sub: /p, type: std_msgs/msg/Bool}
+variables: {n: 0}
+watch:
+  - when: n + 1
+    do: [pause]
+  - when: probe
+    do: [stop]
+    resume_when: probe
+  - when: probe
+    do: [pause]
+    then: resume
+  - when: probe
+  - when: probe
+    do: [{return: 1}, break]
+  - {when: probe, do: [stop], colour: red}
+points:
+  - name: a
+    position: {x: 0.3}
+    capture: here
+  - name: b
+    position: {x: 0.3}
+    stop_when: n
+""")
+    text = "\n".join(reasons(c))
+    for why in ["watch 0: 'when': 'n + 1' is a number", "watch 1: 'resume_when' goes with",
+                "watch 2: 'then' is 'resume'", "watch 3: 'do' is a list",
+                "a watch's steps end by themselves", "'break' is only inside a 'while'",
+                "watch 5: unknown key(s) colour", "'capture' goes with 'stop_when'",
+                "'n' is a number, a boolean is needed"]:
         assert why in text, why

@@ -39,17 +39,19 @@ class _Frame:
     """One call: the subroutine's own names, where to go back, and the
     counters of its loops."""
 
-    def __init__(self, scope="", back=-1, result=""):
+    def __init__(self, scope="", back=-1, result="", watch=False):
         self.scope, self.back, self.result = scope, back, result
+        self.watch = watch       # the steps of a watch, not a call
         self.locals = {}
         self.loops = {}          # head -> [passes, activity mark, time of the pass]
 
 
 class Logic:
     def __init__(self, steps, signals, variables, manager, tcp_reader,
-                 clock=time.monotonic):
+                 clock=time.monotonic, watches=()):
         """`manager` reads and writes the signals (signals.SignalManager);
-        `tcp_reader()` gives where the arm is now as a pose dict, or None."""
+        `tcp_reader()` gives where the arm is now as a pose dict, or None;
+        `watches` the routine's WatchDecl."""
         self._steps = steps
         self._manager = manager
         self._tcp = tcp_reader
@@ -82,6 +84,16 @@ class Logic:
                 self._initial[v.name] = tree
         self._cond = {}
         self._exprs = {}
+        self._guards = {}                  # step -> its stop_when
+        self._watches = []                 # (when, resume_when or None)
+        for k, w in enumerate(watches):
+            try:
+                self._watches.append((
+                    E.compile_expr(w.when, self.env, E.BOOL),
+                    E.compile_expr(w.resume_when, self.env, E.BOOL) if w.resume_when else None))
+            except E.ExprError as exc:
+                self.problems.append(f"watch {k}: {exc}")
+        self.left_watch = False            # the last RETURN ended a watch's steps
         for i, s in enumerate(steps):
             label = s.label or f"step {i + 1}"
             try:
@@ -101,6 +113,10 @@ class Logic:
                                                    R.OP_MOVE_BY)
         if paired and len(s.names) != len(s.exprs):
             raise E.ExprError("names and values do not pair up")
+        if s.stop_when:
+            self._guards[i] = E.compile_expr(s.stop_when, env, E.BOOL, "'stop_when': ")
+        if s.capture and (s.capture not in env or env[s.capture].type != E.POSE):
+            raise E.ExprError(f"'{s.capture}' is not a pose variable")
         if s.kind == R.KIND_MOVE:
             if s.exprs:
                 self._exprs[i] = [E.compile_expr(t, env, E.POSE if n == "at" else E.NUM,
@@ -274,12 +290,45 @@ class Logic:
             raise LogicError("'return' outside a subroutine")
         value = self._value(self._exprs[i][0], "return") if s.exprs else None
         frame = self._frames.pop()
+        self.left_watch = frame.watch
         if frame.result:
             if value is None:
                 raise LogicError(f"'{frame.scope}' ended without 'return <value>', and its "
                                  f"result goes into '{frame.result}'")
             self._assign(frame.result, value)
         return frame.back
+
+    def enter_watch(self, back):
+        """Run a watch's steps, in the routine's names, as a call that goes
+        back to `back` when they end."""
+        self._frames.append(_Frame("", back, "", watch=True))
+
+    def _quiet(self, tree):
+        """A condition checked from a callback: false on unknown, and false
+        too (not an exception) on a value that cannot be worked out."""
+        try:
+            return bool(E.condition(tree, self.lookup))
+        except E.EvalError:
+            return False
+
+    def watch_when(self, k):
+        return self._quiet(self._watches[k][0])
+
+    def watch_resume(self, k):
+        tree = self._watches[k][1]
+        return tree is not None and self._quiet(tree)
+
+    @property
+    def watch_count(self):
+        return len(self._watches)
+
+    def guard(self, i):
+        """Whether the guarded move `i` must stop now."""
+        tree = self._guards.get(i)
+        return tree is not None and self._quiet(tree)
+
+    def set_pose(self, name, pose):
+        self._assign(name, pose)
 
     def move_by(self, i):
         """The amounts of a move_by, worked out now: {name: number}."""

@@ -207,7 +207,9 @@ and `on_timeout`), `set`, `publish`, `end`, `fail`, `home` and `read_pose`.
 **Stage 2 is built**: `if`/`else`, `while` (with `max_passes`), `break`,
 `continue`, `subroutines:` with `call` and `return`, computed points
 (expressions in any number, `at:`), `move_by`, and expressions in `wait`,
-`timeout` and `max_passes`.
+`timeout` and `max_passes`. **Stage 3 is built**: `watch:` (pause with
+`resume_when`, stop, steps with `then: resume`), guarded moves (`stop_when`)
+with `capture`, and the `pause` step.
 What a later stage brings is recognised and refused at load with the stage
 that brings it (`'if' comes in stage 2 of routine logic (not built yet)`), so
 a routine written ahead of the code says so before it moves.
@@ -579,8 +581,14 @@ captures, the points of a grid), they come as their own stage.
 
 #### `watch:` — reacting during a motion (stage 3)
 
-A list of reactions armed for the whole run, each checked on every message of
-the signals it names (and when the routine starts).
+A list of reactions armed for the whole run, checked on every message of the
+routine's signals and every 20 ms (so a condition on `tcp`, `time()` or a
+variable fires too), from the start of the routine. A watch's steps are not
+cut by another watch's steps: one runs at a time, and a watch whose steps
+would start while another's run is let pass (its edge is spent). A watch with
+steps that fires during a tool step runs them when the tool step ends; during
+a `wait` or a `wait_until` it cuts the wait (with `then: resume` the wait is
+done again, whole).
 
 | Key | Meaning |
 |---|---|
@@ -602,9 +610,13 @@ button issues: along the path, at the joints' braking) and the routine goes on
 with the next step. A point with `stop_when` ends its segment: nothing blends
 into it or out of it.
 
+A condition already true when the move starts stops it before it moves.
+
 `capture: <name>` (only beside `stop_when`) records, at the instant the
-condition fired (the stamp of the message that fired it, with the joint states
-interpolated to that stamp), into the pose variable `<name>`, with the fields
+condition fired (the instant the message that fired it **arrived**, with the
+joint states interpolated to that instant, both on `motion_controller`'s
+clock: a message's own stamp may come from another clock), into the pose
+variable `<name>`, with the fields
 of any pose (*Reading the pose*) plus `<name>.hit`: `true` if the condition
 fired, `false` if the point was reached without it (and then the pose is
 where it arrived). `stop_when` and `capture` work on `move_by` too. It also

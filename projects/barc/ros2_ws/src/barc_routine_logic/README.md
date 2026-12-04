@@ -76,6 +76,12 @@ s    ...the steps of s (depth 1, scope s)...
      RETURN                    (falling off its end)
 ```
 
+The steps of a `watch` with steps come after the subroutines, each ending in a
+`RETURN` ("(end of watch k)"); `Compiled.watches` says, for each watch, its
+`when`, its action (`pause`, `stop`, `steps`), `resume_when`, `resume` and the
+`entry` of its steps. A point or a `move_by` with `stop_when` carries it, and
+its `capture`, in the step; `pause` is a `PAUSE` step.
+
 `CALL` carries its arguments in `names`/`exprs` (worked out in the caller's
 names), the variable that takes the result in `text`, and the subroutine's
 first step in `jump_to`. Recursion, direct or through another subroutine, is
@@ -94,8 +100,10 @@ string target a YAML string is literal text; otherwise it is an expression;
 
 ## What later stages bring
 
-The plan's later stages (`watch`, `stop_when`, `capture`, `pause`) are
-**recognised and refused** with the stage that brings them (`LATER_STEPS`, `LATER_POINT_KEYS`,
+Stages 0 to 3 are built: nothing of the language is refused as "to come"
+today. The tables (`LATER_STEPS`, `LATER_POINT_KEYS`, `LATER_HEADER`) stay, empty,
+for what a later stage may bring: it is recognised and refused with the stage
+that brings it (`LATER_STEPS`, `LATER_POINT_KEYS`,
 `LATER_HEADER`), so a routine written ahead of the code says so at load.
 
 ## Tests

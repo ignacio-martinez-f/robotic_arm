@@ -87,6 +87,7 @@ uint8 OP_MOVE_BY=13       # an incremental move from where the TCP is: names
                           # velocity_scaling, acceleration_scaling, valued by
                           # exprs; `text` the frame (base or tool);
                           # motion_type LIN or PTP
+uint8 OP_PAUSE=14         # pauses as the Pause button does; Play resumes
 uint8 op
 
 string condition          # OP_WAIT_UNTIL: a boolean expression
@@ -108,6 +109,11 @@ int32 jump_to             # OP_JUMP, OP_BRANCH, OP_LOOP, OP_CALL and a timed-out
                           # end with an OP_JUMP to len(steps): the end of a lap
 string text               # OP_FAIL: the reason, for the operator
 string scope              # the subroutine the step belongs to; '' the points
+string stop_when          # KIND_MOVE and OP_MOVE_BY: a GUARDED move, stopped
+                          # along its path when this turns true; it is a
+                          # segment of its own
+string capture            # with stop_when: the pose variable that takes
+                          # where the arm was when it fired (or arrived)
 
 # ===================== ANY KIND =====================
 string label              # what the step is, in a few words, for a list of

@@ -2,7 +2,7 @@
 
 import pytest
 
-from barc_interfaces.msg import RoutineStep, SignalDecl, VariableDecl
+from barc_interfaces.msg import RoutineStep, SignalDecl, VariableDecl, WatchDecl
 from barc_routine_logic.expr import UNKNOWN
 
 from barc_motion_controller.logic import Logic, LogicError
@@ -206,3 +206,40 @@ def test_a_scoped_step_needs_its_subroutine():
     steps = [logic_step(R.OP_SET, names=["k"], exprs=["1"], scope="ghost")]
     lg = Logic(steps, [], [], FakeSignals(), lambda: None)
     assert "its subroutine 'ghost' is not declared" in lg.problems[0]
+
+
+# -- stage 3: watches, guarded moves, captures --------------------------------
+def test_watches_guards_and_captures():
+    steps = [
+        RoutineStep(kind=R.KIND_MOVE, stop_when="probe", capture="hit"),
+        logic_step(R.OP_PUBLISH, names=["fan"], exprs=["1.0"]),
+        logic_step(R.OP_RETURN),
+    ]
+    sigs = [signal("probe", SignalDecl.DIR_SUB, BOOL), signal("deadman", SignalDecl.DIR_SUB, BOOL),
+            signal("fan", SignalDecl.DIR_PUB, NUM)]
+    watches = [WatchDecl(when="not deadman", action=WatchDecl.ACTION_PAUSE,
+                         resume_when="deadman"),
+               WatchDecl(when="probe and hit.hit", action=WatchDecl.ACTION_STEPS, entry=1)]
+    fake = FakeSignals()
+    lg = Logic(steps, sigs, [var("hit", POSE, "")], fake, lambda: None, watches=watches)
+    assert lg.problems == []
+    lg.reset()
+    assert lg.watch_count == 2
+    # Unknown: the dead-man is lost, so `not deadman` holds; nothing to resume.
+    assert lg.watch_when(0) and not lg.watch_resume(0)
+    assert not lg.guard(0) and not lg.watch_when(1)
+    fake.values = {"probe": True, "deadman": True}
+    assert lg.guard(0) and lg.watch_resume(0) and not lg.watch_when(0)
+    assert not lg.watch_when(1)                    # hit unknown: false where it is
+    lg.set_pose("hit", {"x": 0.1, "hit": True})
+    assert lg.watch_when(1)
+    # A watch's steps run as a call back to where the routine was cut.
+    lg.enter_watch(7)
+    assert lg.depth == 1
+    assert lg.do_return(2) == 7 and lg.left_watch and lg.depth == 0
+
+
+def test_a_bad_watch_refuses_the_routine():
+    watches = [WatchDecl(when="nobody", action=WatchDecl.ACTION_STOP)]
+    lg = Logic([], [], [], FakeSignals(), lambda: None, watches=watches)
+    assert "watch 0" in lg.problems[0]

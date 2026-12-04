@@ -280,6 +280,12 @@ topic then costs hundredths of a millimetre.
 3. **During a motion**: `watch` (pause/stop/steps, `resume_when`) and
    guarded moves with `capture`. Tests in sim with a fake probe topic.
    **Stop for the owner's review.**
+   *Built* (2026-12-04): `watch:` and guarded moves are checked on every
+   message and every 20 ms (`_logic_tick`); a cut stops the motion with the
+   Stop button's hold; a watch's steps run as a call back to the step after
+   the cut one (or to it, `then: resume`); `capture` takes the joints at the
+   instant the firing message ARRIVED (its own stamp may be on another
+   clock), the pose by `/compute_fk`, and publishes `/routine_capture`.
 4. **Producers**: the serial bridge and its sketch (Arduino Uno and
    ESP32-S3), the gamepad's buttons as signals, examples: a dead-man
    routine and a probe routine. Tests with the bridge simulated.

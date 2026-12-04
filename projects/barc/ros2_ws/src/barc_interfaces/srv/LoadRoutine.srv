@@ -39,6 +39,7 @@ string[] invalid_reasons  # one per index, for the operator, in English
 # (Not `signals`: that word is a macro in Qt, and the GUI includes this.)
 SignalDecl[] signal_decls
 VariableDecl[] variable_decls
+WatchDecl[] watch_decls      # its watch: header
 # What is wrong in the header (a signal whose type is not installed, a name
 # used twice...), for the operator, in English. Like invalid_indices, a
 # routine with any does not run.

@@ -56,12 +56,15 @@ class SignalManager:
     """Subscribe and publish a routine's signals; read their values."""
 
     def __init__(self, node, decls, joint_names, callback_group=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, on_message=None):
         self._node = node
         self._decls = {d.name: d for d in decls}
         self._joints = list(joint_names)
         self._cb = callback_group
         self._clock = clock
+        # Called with the arrival time of every message read, after its value
+        # is kept: the node checks the watches and a guarded move on it.
+        self._on_message = on_message
         self._lock = threading.Lock()
         self._values = {}           # name -> (value, arrived at)
         self._subs = []
@@ -131,8 +134,11 @@ class SignalManager:
             v = F.pose_of(msg, d.type, self._joints, self._clock())
         else:
             v = F.extract(msg, d.field)
+        arrived = self._clock()
         with self._lock:
-            self._values[d.name] = (v, self._clock())
+            self._values[d.name] = (v, arrived)
+        if self._on_message is not None:
+            self._on_message(arrived)
 
     def value(self, name):
         """The signal's value, or UNKNOWN (never heard, or stale)."""

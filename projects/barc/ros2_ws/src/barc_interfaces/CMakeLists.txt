@@ -38,6 +38,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ArmReadiness.msg"
   "msg/SignalDecl.msg"
   "msg/VariableDecl.msg"
+  "msg/WatchDecl.msg"
+  "msg/RoutineCapture.msg"
 
   "srv/SetMode.srv"
   "srv/SetReferenceFrame.srv"

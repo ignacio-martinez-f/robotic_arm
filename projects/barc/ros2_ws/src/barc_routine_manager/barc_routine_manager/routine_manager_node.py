@@ -125,7 +125,7 @@ from barc_utils.qos import LATCHED
 from barc_utils.rotations import rpy_to_quat
 from barc_interfaces.msg import (EventLog, RoutineCatalogue, RoutineStep, RoutineSummary,
                                  SignalDecl, SystemState, TeachState, ToolLibrary, ToolState,
-                                 VariableDecl, Waypoint, WorkZero)
+                                 VariableDecl, WatchDecl, Waypoint, WorkZero)
 from barc_interfaces.srv import TeachCommand
 from barc_interfaces.srv import (EditRoutine, ListRoutines, LoadRoutine, SaveWaypoint,
                                 SetLibraryPath)
@@ -142,7 +142,9 @@ QOS_CODES = {"reliable": SignalDecl.QOS_RELIABLE, "best_effort": SignalDecl.QOS_
              "latched": SignalDecl.QOS_LATCHED}
 LOGIC_OPS = {name: getattr(RoutineStep, f"OP_{name}") for name in (
     "NONE", "WAIT", "WAIT_UNTIL", "SET", "PUBLISH", "END", "FAIL", "READ_POSE", "JUMP",
-    "BRANCH", "LOOP", "CALL", "RETURN", "MOVE_BY")}
+    "BRANCH", "LOOP", "CALL", "RETURN", "MOVE_BY", "PAUSE")}
+WATCH_ACTIONS = {"pause": WatchDecl.ACTION_PAUSE, "stop": WatchDecl.ACTION_STOP,
+                 "steps": WatchDecl.ACTION_STEPS}
 
 # A routine name becomes a file name, so it has to survive being one. Anything
 # outside this set is refused rather than quietly mangled, which would leave the
@@ -848,6 +850,11 @@ class RoutineManager(Node):
             v.name, v.type, v.initial = var["name"], VALUE_TYPES[var["type"]], var["initial"]
             v.scope, v.param = var["scope"], bool(var["param"])
             res.variable_decls.append(v)
+        for w in c.watches:
+            d = WatchDecl()
+            d.when, d.action = w["when"], WATCH_ACTIONS[w["action"]]
+            d.resume_when, d.resume, d.entry = w["resume_when"], bool(w["resume"]), int(w["entry"])
+            res.watch_decls.append(d)
 
         bad = dict(c.step_problems)
         steps = []
@@ -879,6 +886,7 @@ class RoutineManager(Node):
             m.label = st["label"]
             m.depth = int(st["depth"])
             m.scope = st["scope"]
+            m.stop_when, m.capture = st["stop_when"], st["capture"]
             steps.append(m)
         res.steps = steps
         res.invalid_indices = sorted(bad)

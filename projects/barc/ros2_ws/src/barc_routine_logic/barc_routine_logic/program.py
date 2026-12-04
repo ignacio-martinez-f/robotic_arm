@@ -45,16 +45,21 @@ LOGIC_KEYS = {
     "while": {"do", "max_passes"},
     "call": {"args", "result"},
     "return": set(),
-    "move_by": {"frame", "motion", "velocity_scaling", "acceleration_scaling"},
+    "move_by": {"frame", "motion", "velocity_scaling", "acceleration_scaling",
+                "stop_when", "capture"},
 }
-BARE_WORDS = ("end", "home", "break", "continue", "return")
+BARE_WORDS = ("end", "home", "break", "continue", "return", "pause")
+# A guarded move: watched during that motion only (points and move_by).
+GUARD_KEYS = ("stop_when", "capture")
+# A reaction of the `watch:` header.
+WATCH_KEYS = {"when", "do", "then", "resume_when", "description"}
 # The keys whose value is a list of steps.
 BLOCK_KEYS = ("then", "else", "do", "on_timeout")
 
 # What the plan's later stages bring: recognised, refused with their stage.
-LATER_STEPS = {"pause": 3}
-LATER_POINT_KEYS = {"stop_when": 3, "capture": 3}
-LATER_HEADER = {"watch": 3}
+LATER_STEPS = {}
+LATER_POINT_KEYS = {}
+LATER_HEADER = {}
 
 # The numbers of a point that may be expressions (Computed points).
 POINT_NUMBERS = ("velocity_scaling", "acceleration_scaling", "blend_radius",
@@ -94,6 +99,7 @@ class Compiled:
         self.header_problems = []
         self.step_problems = []  # (index into steps, reason)
         self.one_to_one = True   # steps[i] is the file's points[i], for editing
+        self.watches = []        # dicts: when action resume_when resume entry
 
 
 def _is_computed(p):
@@ -117,7 +123,7 @@ def uses_logic(doc):
         if isinstance(p, str):
             return True
         if isinstance(p, dict) and not p.get("action") and (
-                set(p) & (set(LOGIC_KEYS) | set(LATER_STEPS) | set(LATER_POINT_KEYS))
+                set(p) & (set(LOGIC_KEYS) | set(LATER_STEPS) | set(GUARD_KEYS))
                 or _is_computed(p)):
             return True
     return False
@@ -127,7 +133,7 @@ def _step(kind, **kw):
     s = {"kind": kind, "op": "", "condition": "", "seconds": 0.0,
          "has_timeout": False, "names": [], "exprs": [], "jump_to": -1,
          "text": "", "label": "", "depth": 0, "src": None, "scope": "",
-         "motion": ""}
+         "motion": "", "stop_when": "", "capture": ""}
     s.update(kw)
     return s
 
@@ -153,12 +159,21 @@ def compile_routine(doc, joint_names, home, resolve_type=F.value_type):
     _declare_poses(points, out, env)
     for sub in subs.values():
         _declare_poses(sub["steps"], out, env)
+    raw_watch = doc.get("watch")
+    if raw_watch is not None and not isinstance(raw_watch, list):
+        out.header_problems.append("'watch:' is a list of {when, do}")
+        raw_watch = None
+    for w in raw_watch or []:
+        if isinstance(w, dict) and isinstance(w.get("do"), list):
+            _declare_poses(w["do"], out, env)
     _check_recursion(subs, out)
 
     ctx = _Ctx(out, env, pub, joint_names, home, subs)
     ctx.emit(points, 0, "step ")
-    if subs:
-        # The points end with a jump past the subroutines: the end of the lap.
+    watches = ctx.read_watches(raw_watch or [])
+    if subs or any(w["action"] == "steps" for w in watches):
+        # The points end with a jump past the subroutines and the steps of
+        # the watches: the end of the lap.
         out.one_to_one = False
         last = ctx.add(_step("logic", op="JUMP", label="(end of the points)"))
         for name, sub in subs.items():
@@ -167,7 +182,20 @@ def compile_routine(doc, joint_names, home, resolve_type=F.value_type):
             ctx.emit(sub["steps"], 1, f"{name} > step ")
             ctx.add(_step("logic", op="RETURN", label=f"(end of {name})", depth=1))
         ctx.enter("", None)
+        for k, w in enumerate(watches):
+            if w["action"] != "steps":
+                continue
+            # Reached only when the watch fires, like a call: its RETURN goes
+            # back to where the routine was cut (motion_controller).
+            ctx.in_watch = True
+            w["entry"] = len(out.steps)
+            ctx.emit(w["do"], 1, f"watch {k} > do ")
+            ctx.add(_step("logic", op="RETURN", label=f"(end of watch {k})", depth=1))
+            ctx.in_watch = False
         out.steps[last]["jump_to"] = len(out.steps)
+    for w in watches:
+        w.pop("do", None)
+    out.watches = watches
     for i, name in ctx.calls:
         if name in subs:
             out.steps[i]["jump_to"] = subs[name]["entry"]
@@ -384,9 +412,11 @@ def _declare_poses(points, out, env):
     """The names `read_pose` writes are pose variables, declared by being
     written: known to every expression of the routine, unknown until read."""
     for p in _walk(points):
-        if isinstance(p, dict) and "read_pose" in p and not p.get("action"):
-            name = p["read_pose"]
-            if _name_problem(name, "pose"):
+        if not isinstance(p, dict) or p.get("action"):
+            continue
+        for key in ("read_pose", "capture"):
+            name = p.get(key)
+            if name is None or _name_problem(name, "pose"):
                 continue            # said on the step
             if env.get(name) is None:
                 env[name] = E.Symbol(E.POSE)
@@ -436,6 +466,89 @@ class _Ctx:
         self.sub = None
         self.loops = []          # [{"head": i, "breaks": [j, ...]}], innermost last
         self.calls = []          # (index of a CALL, subroutine)
+        self.in_watch = False    # compiling the steps of a watch
+
+    def read_watches(self, raw):
+        """The `watch:` header: [{when, action, resume_when, resume, do}],
+        action pause / stop / steps. Its conditions read the routine's names."""
+        out = []
+        for k, w in enumerate(raw):
+            where = f"watch {k}"
+            if not isinstance(w, dict):
+                self.out.header_problems.append(f"{where}: write it as {{when: ..., do: [...]}}")
+                continue
+            extra = set(w) - WATCH_KEYS
+            if extra:
+                self.out.header_problems.append(
+                    f"{where}: unknown key(s) {', '.join(sorted(map(str, extra)))}")
+                continue
+            if "when" not in w:
+                self.out.header_problems.append(f"{where}: 'when' is missing")
+                continue
+            when = self._header_condition(where, "when", w["when"])
+            do = w.get("do")
+            if not isinstance(do, list) or not do:
+                self.out.header_problems.append(f"{where}: 'do' is a list: [pause], [stop] "
+                                                "or steps")
+                continue
+            action = ("pause" if do == ["pause"] else "stop" if do == ["stop"]
+                      else "steps")
+            resume_when = ""
+            if "resume_when" in w:
+                if action != "pause":
+                    self.out.header_problems.append(f"{where}: 'resume_when' goes with "
+                                                    "do: [pause]")
+                    continue
+                resume_when = self._header_condition(where, "resume_when", w["resume_when"])
+            resume = False
+            if "then" in w:
+                if w["then"] != "resume" or action != "steps":
+                    self.out.header_problems.append(
+                        f"{where}: 'then' is 'resume', after steps of its own")
+                    continue
+                resume = True
+            if when is None or resume_when is None:
+                continue
+            out.append({"when": when, "action": action, "resume_when": resume_when,
+                        "resume": resume, "entry": -1, "do": do})
+        return out
+
+    def _header_condition(self, where, key, cond):
+        if isinstance(cond, bool):
+            return E.literal(cond)
+        try:
+            E.compile_expr(cond, self.routine_env, E.BOOL)
+        except (E.ExprError, TypeError) as exc:
+            self.out.header_problems.append(f"{where}: '{key}': {self._why(exc, cond)}")
+            return None
+        return cond
+
+    def _guard(self, i, step, label, p):
+        """`stop_when` and `capture` on a move: a guarded move. False after
+        saying why not."""
+        if "capture" in p and "stop_when" not in p:
+            self.problem(i, label, "'capture' goes with 'stop_when'")
+            return False
+        if "stop_when" not in p:
+            return True
+        cond = self._condition(i, label, p["stop_when"])
+        if not cond:
+            return False
+        step["stop_when"] = cond
+        if "capture" in p:
+            name = p["capture"]
+            why = _name_problem(name, "capture")
+            sym = self.env.get(name)
+            if why:
+                self.problem(i, label, why)
+                return False
+            if sym is None or sym.type != E.POSE or sym.sub:
+                self.problem(i, label, f"'{name}' is already a {sym.type if sym else '?'} "
+                             "signal or variable")
+                return False
+            step["capture"] = name
+        step["label"] += f" (stop_when {cond})"
+        return True
 
     def enter(self, name, sub):
         """Compile the steps that follow as subroutine `name`'s ('' the
@@ -477,6 +590,8 @@ class _Ctx:
                 self.emit_loop_jump(word, depth, label)
             elif word == "return":
                 self.emit_return({"return": None}, depth, label, [])
+            elif word == "pause":
+                self.add(_step("logic", op="PAUSE", label="pause", depth=depth))
             else:
                 i = self.add(_step("logic", op="NONE", label=word, depth=depth))
                 stage = LATER_STEPS.get(word)
@@ -554,11 +669,10 @@ class _Ctx:
         name = p.get("name") or label
         step = _step("move", src=p, label=str(name), depth=depth)
         i = self.add(step)
-        for key, stage in LATER_POINT_KEYS.items():
-            if key in p:
-                self.problem(i, name, f"'{key}' comes in stage {stage} of routine logic "
-                             "(not built yet)")
-                return
+        if not self._guard(i, step, name, p):
+            return
+        if "stop_when" in p:
+            step["src"] = {k: v for k, v in p.items() if k not in GUARD_KEYS}
         joints = p.get("joint_positions")
         if isinstance(joints, list) and any(isinstance(v, str) for v in joints):
             self.problem(i, name, "a joint value is a number: computed joints are not in "
@@ -568,7 +682,7 @@ class _Ctx:
             return
         # A COMPUTED POINT: what is an expression travels in names/exprs, and
         # the point itself with 0 in its place, filled in when it is planned.
-        src = {k: v for k, v in p.items() if k != "at"}
+        src = {k: v for k, v in p.items() if k not in ("at",) + GUARD_KEYS}
         names, exprs = [], []
         if "at" in p:
             clash = [k for k in ("position", "orientation_rpy", "joint_positions",
@@ -802,7 +916,8 @@ class _Ctx:
             return
         if self.sub is None:
             self.problem(i, label, "'return' is only inside a subroutine ('end' ends the "
-                         "routine)")
+                         "routine)" + (": a watch's steps end by themselves"
+                                       if self.in_watch else ""))
             return
         want = self.sub["returns"]
         if v is None:
@@ -858,6 +973,7 @@ class _Ctx:
             return
         step["text"], step["motion"] = frame, motion
         step["label"] = f"move_by {', '.join(shown)}" + (" (tool)" if frame == "tool" else "")
+        self._guard(i, step, label, p)
 
     def emit_set(self, p, depth, label, extra):
         body = p["set"]
