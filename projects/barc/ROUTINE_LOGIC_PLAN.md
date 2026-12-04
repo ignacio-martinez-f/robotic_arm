@@ -279,9 +279,10 @@ topic then costs hundredths of a millimetre.
 - ~~`on_timeout` and an unhandled failure~~ **decided** (the owner,
   2026-12-03): a failure is a stop in the form of an alarm (HALT, power
   kept) with the reason; README, "When a routine fails".
-- `watch` with steps (`do: [steps]`) after an interrupted motion: go on with
-  the next step (proposed), or replan the interrupted one (`then: resume`)?
-- Loops: a minimum period per pass (proposed 10 ms) so a `while` with no
-  motion and no wait cannot spin the node.
+- ~~`watch` with steps after an interrupted motion~~ **decided** (the owner,
+  2026-12-03): the interrupted target is dropped and the routine goes on;
+  `then: resume`, or a step going there, takes it up again.
+- ~~Loops: a minimum period per pass~~ **decided** (the owner, 2026-12-03):
+  10 ms, only felt by a pass that neither moves nor waits.
 - ~~Variables between laps~~ **decided** (the owner, 2026-12-03): reset
   at the start of every lap, more robust.

@@ -409,8 +409,12 @@ exactly as a tool step does (`motion_controller`'s README, "Routines are cut by
 their tool actions"), so a run of points blended together cannot have a logic
 step in the middle. Reacting **during** a motion is what `stop_when` and
 `watch` are for. A pass of a `while` that neither moves nor waits takes at
-least a minimum period (proposed 10 ms; open), so a loop on a variable cannot
-spin the node.
+least **10 ms** (the owner, 2026-12-03), so a loop that only computes cannot
+spin the node. It is a safety net, not a timing: a pass that moves lasts what
+its motion lasts and a pass that waits what its wait lasts, and neither is
+touched by it. To wait for something with the arm still, `wait_until` is the
+step meant for it (it costs nothing while it waits); to wait for something
+while moving, `stop_when` or `watch`.
 
 **Teaching keeps working.** A taught point goes in where the cursor is, inside
 a block or a subroutine too; the numbering `pN` counts points only. A computed
@@ -564,7 +568,8 @@ the signals it names (and when the routine starts).
 | `when: <expr>` | the condition. It fires on its **rising edge**; at the start the previous value is taken as false, so a condition already true when the routine starts fires at once |
 | `do: [pause]` | pauses the routine (the motion stops along its path); Play resumes, or `resume_when` |
 | `do: [stop]` | stops the routine, as the Stop button does |
-| `do: [steps…]` | stops the motion and runs those steps, then goes on with the step **after** the one interrupted (proposed; open), or replans the interrupted motion with `then: resume` |
+| `do: [steps…]` | stops the motion and runs those steps. **The interrupted target is dropped** (the owner, 2026-12-03): the routine goes on with the step after the one interrupted |
+| `then: resume` | with `do: [steps…]`: after the steps, go back to the interrupted target (planned from where the arm is) before going on. The steps themselves may also go to any point, which is the other way to get there |
 | `resume_when: <expr>` | with `pause` only: resumes by itself when it becomes true |
 
 The dead-man is the operator's own program: `when: not deadman`, `do: [pause]`,
