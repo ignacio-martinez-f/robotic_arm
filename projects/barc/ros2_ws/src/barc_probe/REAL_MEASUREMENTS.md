@@ -240,6 +240,21 @@ master: the agent does not move the arm from outside it.
   `ros2 run barc_probe probe_touch_report` sums them up. Keep the files of
   the first real session: they are the data the corrections are made from.
   Put the file's name and the report under "Measured".
+- Reading `error_mm`: it has a sign. Negative, the disc tripped before
+  where the arm thought (the arm says the tip was higher); positive, after
+  (the arm says it went deeper). In Gazebo it is always positive because
+  arm and tower share one perfect model and only the signal's latency is
+  left. On the real arm it adds up: the arm's and the tower's own errors
+  (either sign), the latency (always +, larger when faster), the switch's
+  spring bending arm, tool and tower (the tip stops short of where the arm
+  thinks: -), and the trip point's own spread (step 5). The slow touch keeps
+  the latency small; fast against slow gives an estimate of it.
+- The routine's window is not symmetric: a trip up to 2 mm early is
+  accepted, but the descent stops 1.5 mm below the free disc (overtravel is
+  1.8), which leaves only about +1.0 mm past the trip point. A touch later
+  than that is recorded as a miss and the routine stops; it never presses
+  the disc against its stop. If misses show up, move the tower or the
+  approach height, do not lengthen the descent.
 
 ## Measured
 
