@@ -14,7 +14,7 @@ Producers of **signals** for routines (see `barc_routine_logic` and the
 
 Other producers live elsewhere: a gamepad button as a signal is the
 `signal_buttons` parameter of `barc_gamepad_driver`; the touch probe is
-`barc_probe` (branch `probe`: `/probe/x`, `/probe/y`, `/probe/z`,
+the probe tower, a project outside BARC (`projects/probe_tower`: `/probe/x`, `/probe/y`, `/probe/z`,
 `/probe/contact`, `std_msgs/Bool` at 20 Hz).
 
 **Nothing here is a safety function.** No signal arms the arm, releases a stop

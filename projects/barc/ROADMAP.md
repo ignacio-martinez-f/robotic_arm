@@ -38,19 +38,20 @@ Independent of the Tool menu and of each other, so they can go in parallel
   Controller over Bluetooth has its layout (`xbox_bt`), picked from the
   device. Left: the same pad over USB (`xpad`), not measured.
 
-## The probe tower (branch `probe`, 2026-12-04)
+## The probe tower (`projects/probe_tower`, 2026-12-04)
 
 The arm's physical calibration with a probe: a tower of three limit switches
 (X, Y, Z) on an A3 template, touched by a tip held in the gripper. Built in
 parallel with `routine-logic`, which gives routines the signals they need
-(`stop_when`, `capture`, `watch`). Done: `barc_probe` (the board's sketch,
+(`stop_when`, `capture`, `watch`). A project of its own, outside BARC: it
+meets BARC only through topics and the data folder. Done: `probe_tower` (the board's sketch,
 the node in serial and simulated modes, tests; the tower in Gazebo,
 world `probe_calibration.sdf`; the tool `ar4_gripper_tip`, the gripper
 with its TCP at the tip's end, from `make_tip_tool`). The tower's CAD, its
 generator and the template are in the owner's folder, outside the repo.
 To do, in order:
 
-- **Measured on the real parts** (`barc_probe/REAL_MEASUREMENTS.md`, for
+- **Measured on the real parts** (`projects/probe_tower/REAL_MEASUREMENTS.md`, for
   the agent on arthos-IX with the owner, who flashes the board): the
   discs' faces at rest (the lever's preload), trip, release and
   overtravel, `active_level`, the tip's length (then `make_tip_tool
@@ -58,7 +59,7 @@ To do, in order:
 - **The touch routines.** Done (2026-12-04, with `routine-logic` and
   `fix-cartesian-reach` merged into `probe`): the node records every
   capture against its disc's trip plane (`/routine_capture`, a CSV per
-  run, `probe_touch_report`), and `routines/probe_tower_z.yaml` (Z's disc
+  run, `probe_touch_report`), and the routine `probe_tower_z` (Z's disc
   at C, double touch, `watch` on `/probe/ok`) ran in Gazebo. Left: X's and
   Y's discs (the tip horizontal at z 100 mm: reach to be tried), and I and D.
 - **The corrections**: the fit that turns many touches (several postures
@@ -227,9 +228,9 @@ why not.
   inserting `if`/`while`/`wait_until`/`publish` around the cursor.
 - **The probe, with its routine.** `barc_signal_examples`'
   `probe_example.yaml` reads `/probe/z` and says `tool: none` until the
-  probe has a tool sheet; the probe itself is `barc_probe` (branch
-  `probe`), which now has its tool (`ar4_gripper_tip`) and a touch routine
-  tried in Gazebo (`barc_probe/routines/probe_tower_z.yaml`). Left: on the
+  probe has a tool sheet; the probe itself is `projects/probe_tower`,
+  outside BARC, which now has its tool (`ar4_gripper_tip`) and a touch routine
+  tried in Gazebo (`barc_data/routines/probe_tower_z.yaml`). Left: on the
   real arm.
 - **The serial bridge on a board.** `serial_bridge.ino` (Arduino Uno,
   ESP32-S3) was only syntax-checked: compile it, load it and try the

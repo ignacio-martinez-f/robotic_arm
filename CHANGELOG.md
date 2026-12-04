@@ -20,7 +20,10 @@ and `setup.py` carry the same number.
 ## [Unreleased]
 
 ### Added
-- **The probe tower** (`barc_probe`, branch `probe`, 2026-12-04): three
+- **The probe tower** (`projects/probe_tower`, 2026-12-04): a project of
+  its own beside BARC, which does not build, start or know it; it meets
+  BARC through its topics and the data folder (`install_into_barc.sh`
+  copies its world, model and routine there; its own CI). Three
   limit switches for the arm's physical calibration, read by an Arduino Uno
   or an ESP32-S3 (one sketch for both, compiled for both) and published as
   `std_msgs/Bool` (`/probe/x|y|z`, `/probe/contact`, `/probe/ok`), or
@@ -41,7 +44,8 @@ and `setup.py` carry the same number.
   `probe_tower_z.yaml` (Z's disc at C, five places, a double touch, three
   passes) ran in Gazebo: 30 captures, the slow touch +0.09 to +0.16 mm
   (the simulated pipeline's latency). `routine-logic` and
-  `fix-cartesian-reach` merged into `probe`.
+  `fix-cartesian-reach` merged into `probe`, then `main`; the package
+  first lived in BARC's workspace as `barc_probe` and was moved out.
 
 ### Planned
 - **The arm's firmware, both boards**: `projects/barc/firmware/PLAN.md`

@@ -1,4 +1,4 @@
-# Finding a surface with a touch probe (barc_probe, branch `probe`: its node
+# Finding a surface with a touch probe (projects/probe_tower: its node
 # publishes std_msgs/Bool on /probe/x, /probe/y, /probe/z and /probe/contact
 # at 20 Hz). A double touch, as a CNC does it: down fast until the probe
 # fires, back off, down again slowly; the second touch is the one measured.
