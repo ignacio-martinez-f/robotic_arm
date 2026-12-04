@@ -728,6 +728,15 @@ QString RoutinesTab::stepTarget(const Step & s) const
     return QString::fromStdString(s.label);
   }
   const auto & w = s.point;
+  if (!s.names.empty()) {
+    // A computed point: its numbers are expressions, worked out when its
+    // segment is planned, so what it holds here is not where it goes.
+    QStringList names;
+    for (const auto & n : s.names) {
+      names << QString::fromStdString(n);
+    }
+    return T("step_target_computed").arg(names.join(QStringLiteral(", ")));
+  }
   if (w.target_kind == barc_interfaces::msg::Waypoint::TARGET_JOINTS) {
     return T("step_target_joints");
   }
@@ -844,10 +853,11 @@ void RoutinesTab::fillSteps()
         const bool tool = st.kind == Step::KIND_TOOL;
         const bool logic = st.kind == Step::KIND_LOGIC;
         steps_->setItem(r, 0, cell(QString::number(r + 1), Qt::AlignRight));
-        // A logic step by its own words, indented by how deep in blocks it is.
-        const QString label = logic ?
-          QString(2 * st.depth, QLatin1Char(' ')) + QString::fromStdString(st.label) :
-          QString::fromStdString(tool ? st.action : st.point.name);
+        // A logic step by its own words; every step indented by how deep in
+        // blocks (or in a subroutine) it is.
+        const QString label = QString(2 * st.depth, QLatin1Char(' ')) + (logic ?
+          QString::fromStdString(st.label) :
+          QString::fromStdString(tool ? st.action : st.point.name));
         steps_->setItem(r, 1, cell(label));
         steps_->setItem(r, 2, cell(stepType(st)));
         const QString tip = wrapped(stepTip(st));

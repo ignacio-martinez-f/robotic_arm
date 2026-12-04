@@ -70,7 +70,7 @@ TEST(Texts, key_count_is_exact)
   // The same day, energised is not armed (+1): "Energizar todos" and its
   // question (its "none on" reason gone: the button rotates).
   // main, 2026-12-01: the Tool tab's "Saved" heading (+1).
-  EXPECT_EQ(barc_gui::table().size(), 645u);
+  EXPECT_EQ(barc_gui::table().size(), 646u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

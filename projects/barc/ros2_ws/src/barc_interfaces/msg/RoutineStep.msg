@@ -71,16 +71,43 @@ uint8 OP_END=5            # ends the routine, a success
 uint8 OP_FAIL=6           # ends it as a failure, `text` the reason
 uint8 OP_READ_POSE=7      # where the arm is now, into the pose names[0]
 uint8 OP_JUMP=8           # goes on at jump_to
+uint8 OP_BRANCH=9         # `if`: goes on at jump_to when `condition` is false
+                          # (or unknown), at the next step when true
+uint8 OP_LOOP=10          # the head of a `while`: into the next step while
+                          # `condition` holds, out to jump_to when it does
+                          # not or when exprs[0] (max_passes, if any) passes
+                          # are done
+uint8 OP_CALL=11          # runs the subroutine at jump_to: names[i] = exprs[i]
+                          # are its arguments (evaluated here); its result,
+                          # if any, goes into the variable `text`
+uint8 OP_RETURN=12        # back to the step after the CALL, with the value
+                          # exprs[0] if there is one
+uint8 OP_MOVE_BY=13       # an incremental move from where the TCP is: names
+                          # among x y z [m], roll pitch yaw [deg],
+                          # velocity_scaling, acceleration_scaling, valued by
+                          # exprs; `text` the frame (base or tool);
+                          # motion_type LIN or PTP
 uint8 op
 
 string condition          # OP_WAIT_UNTIL: a boolean expression
 float64 seconds           # OP_WAIT: how long; OP_WAIT_UNTIL: the timeout
 bool has_timeout          # OP_WAIT_UNTIL: whether `seconds` is one
 string[] names            # OP_SET: variables; OP_PUBLISH: signals; OP_READ_POSE: the pose
-string[] exprs            # one expression per name
-int32 jump_to             # OP_JUMP and a timed-out OP_WAIT_UNTIL: the index
-                          # into the steps where the routine goes on; -1 none
+string[] exprs            # one expression per name. OP_WAIT, OP_WAIT_UNTIL:
+                          # exprs[0], if any, gives `seconds` when the step
+                          # starts. KIND_MOVE too, for a COMPUTED point: the
+                          # numbers that are expressions, named by where they
+                          # go ("position.x", "orientation_rpy.yaw" [deg],
+                          # "aux_position.z", "velocity_scaling",
+                          # "dwell_time"...; "at": a pose, position and
+                          # orientation whole), worked out when its segment is
+                          # planned; the point carries 0 in their place
+int32 jump_to             # OP_JUMP, OP_BRANCH, OP_LOOP, OP_CALL and a timed-out
+                          # OP_WAIT_UNTIL: the index into the steps where the
+                          # routine goes on; -1 none. The steps of the points
+                          # end with an OP_JUMP to len(steps): the end of a lap
 string text               # OP_FAIL: the reason, for the operator
+string scope              # the subroutine the step belongs to; '' the points
 
 # ===================== ANY KIND =====================
 string label              # what the step is, in a few words, for a list of

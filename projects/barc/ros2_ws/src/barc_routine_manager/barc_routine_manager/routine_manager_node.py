@@ -140,11 +140,9 @@ VALUE_TYPES = {logic_expr.BOOL: SignalDecl.VALUE_BOOLEAN, logic_expr.NUM: Signal
                logic_expr.STR: SignalDecl.VALUE_STRING, logic_expr.POSE: SignalDecl.VALUE_POSE}
 QOS_CODES = {"reliable": SignalDecl.QOS_RELIABLE, "best_effort": SignalDecl.QOS_BEST_EFFORT,
              "latched": SignalDecl.QOS_LATCHED}
-LOGIC_OPS = {"NONE": RoutineStep.OP_NONE, "WAIT": RoutineStep.OP_WAIT,
-             "WAIT_UNTIL": RoutineStep.OP_WAIT_UNTIL, "SET": RoutineStep.OP_SET,
-             "PUBLISH": RoutineStep.OP_PUBLISH, "END": RoutineStep.OP_END,
-             "FAIL": RoutineStep.OP_FAIL, "READ_POSE": RoutineStep.OP_READ_POSE,
-             "JUMP": RoutineStep.OP_JUMP}
+LOGIC_OPS = {name: getattr(RoutineStep, f"OP_{name}") for name in (
+    "NONE", "WAIT", "WAIT_UNTIL", "SET", "PUBLISH", "END", "FAIL", "READ_POSE", "JUMP",
+    "BRANCH", "LOOP", "CALL", "RETURN", "MOVE_BY")}
 
 # A routine name becomes a file name, so it has to survive being one. Anything
 # outside this set is refused rather than quietly mangled, which would leave the
@@ -848,6 +846,7 @@ class RoutineManager(Node):
         for var in c.variables:
             v = VariableDecl()
             v.name, v.type, v.initial = var["name"], VALUE_TYPES[var["type"]], var["initial"]
+            v.scope, v.param = var["scope"], bool(var["param"])
             res.variable_decls.append(v)
 
         bad = dict(c.step_problems)
@@ -864,15 +863,22 @@ class RoutineManager(Node):
                 m.exprs = [str(e) for e in st["exprs"]]
                 m.jump_to = int(st["jump_to"])
                 m.text = st["text"]
+                if st["motion"]:
+                    m.motion_type = self.MOTION_NAMES[st["motion"]]
             else:
+                # A computed point comes with 0 where its expressions go,
+                # and the expressions in names/exprs.
                 m = self._to_msg(st["src"])
                 m.jump_to = -1
+                m.names = list(st["names"])
+                m.exprs = [str(e) for e in st["exprs"]]
                 if not req.skip_limit_check and i not in bad:
                     why = self._check_step(st["src"], routine)
                     if why:
                         bad[i] = f"'{st['label']}': {why}"
             m.label = st["label"]
             m.depth = int(st["depth"])
+            m.scope = st["scope"]
             steps.append(m)
         res.steps = steps
         res.invalid_indices = sorted(bad)

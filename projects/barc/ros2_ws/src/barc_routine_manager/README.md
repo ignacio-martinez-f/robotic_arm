@@ -204,6 +204,10 @@ branch `routine-logic`; each item says from which stage it works. **Stage 1
 is built**: the `signals:` and `variables:` header, the expressions with all
 their functions, `tcp`, and the steps `wait`, `wait_until` (with `timeout`
 and `on_timeout`), `set`, `publish`, `end`, `fail`, `home` and `read_pose`.
+**Stage 2 is built**: `if`/`else`, `while` (with `max_passes`), `break`,
+`continue`, `subroutines:` with `call` and `return`, computed points
+(expressions in any number, `at:`), `move_by`, and expressions in `wait`,
+`timeout` and `max_passes`.
 What a later stage brings is recognised and refused at load with the stage
 that brings it (`'if' comes in stage 2 of routine logic (not built yet)`), so
 a routine written ahead of the code says so before it moves.
@@ -364,7 +368,7 @@ refused.
 #### When a routine fails
 
 A routine **fails** on `fail: "<why>"`, a `wait_until` timeout with no
-`on_timeout`, `max_passes` exceeded, a division by zero or a function outside
+`on_timeout`, a division by zero or a function outside
 its domain, an unknown signal in a computed number, or a computed point that
 cannot be planned. A failure is **a stop in the form of an alarm** (the owner,
 2026-12-03): the motion stops now along its path, power kept (`SEVERITY_HALT`,
@@ -399,7 +403,7 @@ may carry `description`. The bare words (`home`, `end`, `pause`, `break`,
 | `fail: "<why>"` | | ends it as a failure; the reason goes to the log and to the result | 1 |
 | `home` | | moves to BARC's fixed HOME posture (`home_position`, in joints), whatever work space is selected: a move like a taught point; no mode change | 1 |
 | `if: <expr>` | `then: [steps]` (required), `else: [steps]` | a branch. `elif` is an `if` inside `else` | 2 |
-| `while: <expr>` | `do: [steps]` (required), `max_passes: <n>` | a loop; the condition is checked before each pass. Past `max_passes` the routine fails | 2 |
+| `while: <expr>` | `do: [steps]` (required), `max_passes: <n>` | a loop; the condition is checked before each pass. At `max_passes` passes the loop ends as a `break` would and the routine goes on with the step after it, saying so in the log (the owner, 2026-12-04: what keeps a condition true may be the cell, not the routine) | 2 |
 | `break` / `continue` | | leave the innermost `while` / go to its next check. Refused outside a `while` | 2 |
 | `pause` | | pauses as the Pause button does; Play resumes | 3 |
 | `call: <subroutine>` | `args: {param: <expr>, …}`, `result: <var>` | runs a subroutine of the routine (*Subroutines*) | 2 |

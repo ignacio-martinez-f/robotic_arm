@@ -16,7 +16,7 @@ What a routine can write, for the operator, is in
 |---|---|---|
 | `expr.py` | the expression language: `parse` (text to a tree), `check` (types, at load), `evaluate` / `condition` / `value` (while running), `literal` (a YAML value back to an expression), `RESERVED` | both |
 | `fields.py` | a signal's message type and field: `load_type`, `field_type`, `extract` (read a received message), `build` (a message to publish), whole poses (`pose_of`, `pose_msg`) for `Pose`, `PoseStamped` and `JointState` | both |
-| `program.py` | `compile_routine`: the header (`signals:`, `variables:`) and the steps, checked and flattened into jumps; `uses_logic`; `forbidden_pub` | `routine_manager` (and `motion_controller` for `forbidden_pub`) |
+| `program.py` | `compile_routine`: the header (`signals:`, `variables:`, `subroutines:`) and the steps, checked and flattened into jumps; `uses_logic`; `forbidden_pub` | `routine_manager` (and `motion_controller` for `forbidden_pub`) |
 
 ## Not Python, on purpose
 
@@ -41,8 +41,8 @@ on `UNKNOWN` stays `UNKNOWN`; where a value is needed (to publish, to set),
 | Field | What |
 |---|---|
 | `signals` | one dict per signal: name, `dir` (sub/pub), topic, type, field (resolved: `data` for `std_msgs`, empty for a whole pose), `stale`, `qos`, `value_type` |
-| `variables` | the header's, plus each pose a `read_pose` writes (declared by being written) |
-| `steps` | the flat list that runs: `kind` move / tool / logic, and for logic `op` (`WAIT`, `WAIT_UNTIL`, `SET`, `PUBLISH`, `END`, `FAIL`, `READ_POSE`, `JUMP`, `NONE`), `condition`, `seconds`, `has_timeout`, `names`, `exprs`, `jump_to`, `text`, `label`, `depth` |
+| `variables` | the header's, plus each pose a `read_pose` writes (declared by being written), plus each subroutine's parameters and locals (`scope`: the subroutine, `param`) |
+| `steps` | the flat list that runs: `kind` move / tool / logic, and for logic `op` (`WAIT`, `WAIT_UNTIL`, `SET`, `PUBLISH`, `END`, `FAIL`, `READ_POSE`, `JUMP`, `BRANCH`, `LOOP`, `CALL`, `RETURN`, `MOVE_BY`, `NONE`), `condition`, `seconds`, `has_timeout`, `names`, `exprs`, `jump_to`, `text`, `label`, `depth`, `scope` (the subroutine; '' the points), `motion` (`MOVE_BY`); a computed point is a move with `names`/`exprs` and 0 in their place in `src` |
 | `header_problems` | what is wrong outside the steps |
 | `step_problems` | `(index into steps, reason)` |
 | `one_to_one` | whether `steps[i]` is the file's `points[i]` (false once a block was flattened) |
@@ -56,6 +56,36 @@ i+2  ...the on_timeout steps (depth + 1)...
 after
 ```
 
+`if`, `while`, `break`, `continue` and subroutines (stage 2):
+
+```
+i    BRANCH cond -> B          (jumps when cond is false or unknown)
+     ...then (depth + 1)...
+     JUMP -> after             (only with an else)
+B    ...else (depth + 1)...
+after
+
+head LOOP cond, [max_passes] -> after   (out when false, or at max_passes:
+     ...do (depth + 1)...                as a break, and the routine goes on)
+     JUMP -> head              (break: JUMP -> after; continue: JUMP -> head)
+after
+
+     ...the points...
+     JUMP -> len(steps)        (the end of the lap; only with subroutines)
+s    ...the steps of s (depth 1, scope s)...
+     RETURN                    (falling off its end)
+```
+
+`CALL` carries its arguments in `names`/`exprs` (worked out in the caller's
+names), the variable that takes the result in `text`, and the subroutine's
+first step in `jump_to`. Recursion, direct or through another subroutine, is
+refused at load (`_check_recursion`), so the call stack is never deeper than
+the number of subroutines. `break`/`continue` belong to the innermost `while`
+of the same subroutine. Every number of a point may be an expression
+(`_is_computed`); `at:` a pose variable; `move_by` a `MOVE_BY` step with
+its amounts in `names`/`exprs`, the frame in `text`; `wait`, `timeout` and
+`max_passes` an expression in `exprs[0]`.
+
 `home` compiles to a move to the joints given as `home` (`routine_manager`'s
 `home_position`). Values in `set`/`publish` follow the README's rule: for a
 string target a YAML string is literal text; otherwise it is an expression;
@@ -64,9 +94,8 @@ string target a YAML string is literal text; otherwise it is an expression;
 
 ## What later stages bring
 
-The plan's later stages (`if`, `while`, subroutines, computed points,
-`move_by`, `watch`, `stop_when`, `capture`, `pause`) are **recognised and
-refused** with the stage that brings them (`LATER_STEPS`, `LATER_POINT_KEYS`,
+The plan's later stages (`watch`, `stop_when`, `capture`, `pause`) are
+**recognised and refused** with the stage that brings them (`LATER_STEPS`, `LATER_POINT_KEYS`,
 `LATER_HEADER`), so a routine written ahead of the code says so at load.
 
 ## Tests

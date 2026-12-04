@@ -200,6 +200,24 @@ the next run is planned from where the arm is, as always.
 | `end` | finishes the routine as a success, **all of it**: a cyclic routine does not start another lap |
 | `fail` | the routine fails with that reason |
 | `home` | a move to `routine_manager`'s `home_position`, like any taught point |
+| `if` (`BRANCH`) | to `jump_to` when the condition is false or unknown |
+| `while` (`LOOP`) | counts its passes in the call it runs in; out to `jump_to` when the condition is false, or at `max_passes` (said in the log, **not** a failure: the owner, 2026-12-04). A jump back to its head (`_loop_again`) is the next pass; reaching it otherwise starts the count afresh. A pass that neither moved nor waited (`_moves_and_waits` did not change) takes at least 10 ms (`MIN_PASS`) |
+| `call`, `return` | `logic.py`: a frame per call with the subroutine's parameters (the arguments, worked out in the caller's names, or their defaults) and locals, where to go back, the variable for the result. A name is looked up in the frame first, then in the routine |
+| `move_by` | `_move_by`: from the TCP's pose now (TF), along `base_link`'s axes or the tool's, one move resolved and flown as a segment of its own (pause and play work as on any run) |
+
+**Computed points are worked out when their segment starts** (stage 2).
+A routine with a computed point or a `move_by` is *dynamic* (`_dynamic`):
+before each run of moves `_live_segment` fills in the computed numbers with
+the values of that moment (`_computed_step`) and resolves every point of the
+run **from where the arm is**, as the up-front pass does for the whole
+routine. The points that are only numbers are still resolved before the first
+move, so one that cannot be reached refuses the routine before it moves. A
+computed number with an unknown signal, out of its range, a computed point
+with no IK or a run that cannot be planned **fail the routine** (the alarm
+below). A computed `dwell_time` ends its run, as a literal one does.
+
+**A lap may not start inside a subroutine**: `start_index` on a step of one is
+refused, since there is no call to go back to.
 
 **Its signals live as long as it runs** (`signals.py`). `_start_logic`, last
 thing before the first move, checks them against the graph and refuses the
@@ -219,7 +237,9 @@ whatever ended the routine. Every value is kept with the moment it arrived,
 **A failure of the routine's own logic is an alarm** (the owner, 2026-12-03):
 a `fail:`, a `wait_until` out of time with no `on_timeout`, an expression that
 cannot give a value (a division by zero, an unknown signal where a value is
-needed), a pose that cannot be read. `_raise_routine_alarm` asks
+needed), a pose that cannot be read, a computed point or a `move_by` that
+cannot be reached or planned, a subroutine that ends with no value when its
+caller keeps one. `_raise_routine_alarm` asks
 `mode_manager` for `ALARM_ROUTINE_FAILED` with `SEVERITY_HALT` (the arm halts,
 power kept) and the detail `routine '<name>', step '<step>': <why>`. A routine
 that stops for any other reason (Stop, an estop, a plan that failed) ends as

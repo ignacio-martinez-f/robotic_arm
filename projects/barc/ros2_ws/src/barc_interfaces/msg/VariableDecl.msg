@@ -6,3 +6,7 @@ string name
 uint8 type                # SignalDecl.VALUE_*
 string initial            # an expression giving the starting value; empty
                           # for a pose, which is unknown until it is read
+string scope              # '' a variable of the routine; else the subroutine
+                          # whose parameter or local it is, started afresh on
+                          # every call (initial: its default)
+bool param                # with scope: a parameter (an argument may set it)

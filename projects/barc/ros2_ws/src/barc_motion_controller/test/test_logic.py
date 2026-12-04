@@ -111,3 +111,98 @@ def test_time_counts_from_the_start():
     lg.start_clock()
     now[0] = 7.5
     assert lg.lookup("time()") == 2.5
+
+
+# -- stage 2: loops, subroutines, computed numbers ----------------------------
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def var(name, vt, initial, scope="", param=False):
+    return VariableDecl(name=name, type=vt, initial=initial, scope=scope, param=param)
+
+
+def test_a_loop_counts_its_passes_and_ends_at_max_passes():
+    steps = [logic_step(R.OP_LOOP, condition="n < 5", exprs=["3.0"], jump_to=3),
+             logic_step(R.OP_SET, names=["n"], exprs=["n + 1"]),
+             logic_step(R.OP_JUMP, jump_to=0)]
+    clock = Clock()
+    lg = Logic(steps, [], [var("n", NUM, "0.0")], FakeSignals(), lambda: None, clock=clock)
+    assert lg.problems == []
+    lg.reset()
+    assert lg.loop(0, False, 0) == ("in", 0.0)
+    lg.do_set(1)
+    # A pass that neither moved nor waited: the 10 ms floor.
+    what, sleep = lg.loop(0, True, 0)
+    assert what == "in" and abs(sleep - 0.010) < 1e-9
+    clock.t = 1.0
+    lg.do_set(1)
+    assert lg.loop(0, True, 1) == ("in", 0.0)          # it moved: no floor
+    lg.do_set(1)
+    assert lg.loop(0, True, 2) == ("max", 3)           # ends as a break would
+    assert lg.vars["n"] == 3.0
+    # Falling into it again starts the count afresh.
+    assert lg.loop(0, False, 2)[0] == "in"
+    lg.vars["n"] = 9.0
+    assert lg.loop(0, True, 3) == ("out", 0)
+
+
+def test_call_and_return_with_scopes():
+    steps = [
+        logic_step(R.OP_CALL, names=["x"], exprs=["base + 1"], text="z", jump_to=2),
+        logic_step(R.OP_JUMP, jump_to=5),
+        logic_step(R.OP_SET, names=["k", "total"], exprs=["x * 2", "total + 1"],
+                   scope="twice"),
+        logic_step(R.OP_RETURN, exprs=["k + y"], scope="twice"),
+        logic_step(R.OP_RETURN, scope="twice"),
+    ]
+    variables = [var("base", NUM, "1.0"), var("z", NUM, "0.0"), var("total", NUM, "0.0"),
+                 var("x", NUM, "0.0", "twice", True), var("y", NUM, "10.0", "twice", True),
+                 var("k", NUM, "0.0", "twice")]
+    lg = Logic(steps, [], variables, FakeSignals(), lambda: None)
+    assert lg.problems == []
+    lg.reset()
+    assert lg.do_call(0) == 2 and lg.depth == 1
+    lg.do_set(2)                       # k is the call's own; total the routine's
+    assert lg.lookup("k") == 4.0 and lg.lookup("x") == 2.0 and lg.lookup("y") == 10.0
+    assert lg.do_return(3) == 1 and lg.depth == 0
+    assert lg.vars["z"] == 14.0 and lg.vars["total"] == 1.0
+    assert "k" not in lg.vars and lg.lookup("k") is UNKNOWN
+    # Falling off the end with a result to fill is a failure.
+    lg.do_call(0)
+    with pytest.raises(LogicError, match="ended without 'return <value>'"):
+        lg.do_return(4)
+
+
+def test_computed_numbers():
+    steps = [
+        RoutineStep(kind=R.KIND_MOVE, names=["position.x", "at"], exprs=["x0 + 0.1", "hit"]),
+        logic_step(R.OP_WAIT, exprs=["x0 * 10"]),
+        logic_step(R.OP_WAIT_UNTIL, condition="true", has_timeout=True, exprs=["x0 - 1"]),
+        logic_step(R.OP_MOVE_BY, names=["z", "velocity_scaling"], exprs=["x0", "2.0"],
+                   text="base"),
+    ]
+    lg = Logic(steps, [], [var("x0", NUM, "0.25"), var("hit", POSE, "")], FakeSignals(),
+               lambda: None)
+    assert lg.problems == []
+    lg.reset()
+    with pytest.raises(LogicError, match="hit unknown"):
+        lg.point(0)
+    lg.vars["hit"] = {"x": 0.3, "y": 0.0, "z": 0.2, "roll": 0.0, "pitch": 0.0, "yaw": 0.0}
+    vals = lg.point(0)
+    assert abs(vals["position.x"] - 0.35) < 1e-12 and vals["at"]["x"] == 0.3
+    assert lg.seconds(1, "wait") == 2.5
+    with pytest.raises(LogicError, match="'timeout' came out -0.75 s"):
+        lg.seconds(2, "timeout")
+    with pytest.raises(LogicError, match="'velocity_scaling' came out 2"):
+        lg.move_by(3)
+
+
+def test_a_scoped_step_needs_its_subroutine():
+    steps = [logic_step(R.OP_SET, names=["k"], exprs=["1"], scope="ghost")]
+    lg = Logic(steps, [], [], FakeSignals(), lambda: None)
+    assert "its subroutine 'ghost' is not declared" in lg.problems[0]

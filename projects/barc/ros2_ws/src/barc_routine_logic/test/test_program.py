@@ -142,13 +142,16 @@ points:
 """)
     text = "\n".join(reasons(c))
     for why in ["a boolean is needed", "'lamp' is a signal the routine writes",
-                "a number from 0 up", "comes in stage 2", "'deadman' is a signal it reads",
-                "'count': 'yes' is not a signal" if False else "'yes' is not a signal",
+                "'wait' is -1: it goes from 0", "'deadman' is a signal it reads",
+                "'yes' is not a signal",
                 "'nobody' is not a variable", "not one it writes", "it is a boolean, given a number",
-                "takes the reason", "'if' comes in stage 2", "expressions in a point come in stage 2",
+                "takes the reason",
                 "'stop_when' comes in stage 3", "comes in stage 3", "needs a 'timeout'",
                 "one step does one thing", "unknown key(s) here: colour"]:
         assert why in text, why
+    # What stage 2 brought is no longer refused.
+    assert "stage 2" not in text
+    assert c.steps[3]["exprs"] == ["count"]
 
 
 def test_uses_logic():
@@ -191,3 +194,197 @@ def test_poses_round_trip():
     js = JointState(name=["joint_2", "joint_1"], position=[0.2, 0.1])
     p = F.pose_of(js, "sensor_msgs/msg/JointState", JOINTS, 0.0)
     assert p["j1"] == 0.1 and p["j2"] == 0.2 and p["j3"] is None
+
+
+def ops(c):
+    return [s["op"] or s["kind"] for s in c.steps]
+
+
+def test_if_and_while_become_jumps():
+    c = build("""
+signals:
+  ready: {sub: /r, type: std_msgs/msg/Bool}
+variables: {n: 0}
+points:
+  - if: ready
+    then:
+      - set: {n: 1}
+    else:
+      - if: n > 3
+        then: [end]
+  - while: n < 5
+    max_passes: 20
+    do:
+      - set: {n: n + 1}
+      - if: n == 2
+        then: [continue]
+      - if: n == 4
+        then: [break]
+  - wait: 1
+""")
+    assert reasons(c) == []
+    assert ops(c) == ["BRANCH", "SET", "JUMP", "BRANCH", "END",
+                      "LOOP", "SET", "BRANCH", "JUMP", "BRANCH", "JUMP", "JUMP", "WAIT"]
+    st = c.steps
+    assert st[0]["jump_to"] == 3 and st[2]["jump_to"] == 5      # else / over it
+    assert st[3]["jump_to"] == 5                                # inner if, no else
+    assert st[5]["jump_to"] == 12 and st[5]["exprs"] == ["20.0"]
+    assert st[8]["jump_to"] == 5                                # continue: the head
+    assert st[10]["jump_to"] == 12                              # break: after
+    assert st[11]["jump_to"] == 5                               # again
+    assert st[1]["depth"] == 1 and st[4]["depth"] == 2
+    assert not c.one_to_one
+
+
+def test_subroutines():
+    c = build("""
+signals:
+  probe: {sub: /p, type: std_msgs/msg/Bool}
+variables: {z1: 0.0, label: ""}
+subroutines:
+  touch_at:
+    params: {x: 0.0, y: 0.0}
+    locals: {k: 0}
+    returns: number
+    steps:
+      - name: above
+        position: {x: x, y: y, z: 0.2}
+      - call: say
+        args: {text: "touching"}
+      - return: tcp.z + k
+  say:
+    params: {text: ""}
+    steps:
+      - set: {label: text}
+points:
+  - call: touch_at
+    args: {x: 0.3}
+    result: z1
+  - call: say
+""")
+    assert reasons(c) == []
+    assert ops(c) == ["CALL", "CALL", "JUMP", "move", "CALL", "RETURN", "RETURN",
+                      "SET", "RETURN"]
+    st = c.steps
+    assert st[0]["jump_to"] == 3 and st[0]["text"] == "z1"
+    assert st[0]["names"] == ["x"] and st[0]["exprs"] == ["0.3"]
+    assert st[1]["jump_to"] == 7 and st[4]["jump_to"] == 7
+    assert st[2]["jump_to"] == len(st)                          # the end of the lap
+    assert st[4]["exprs"] == ['"touching"']                     # a string param: literal
+    assert st[3]["scope"] == "touch_at" and st[7]["scope"] == "say"
+    assert st[0]["scope"] == ""
+    assert st[3]["names"] == ["position.x", "position.y"]
+    scoped = {(v["scope"], v["name"]): v["param"] for v in c.variables if v["scope"]}
+    assert scoped == {("touch_at", "x"): True, ("touch_at", "y"): True,
+                      ("touch_at", "k"): False, ("say", "text"): True}
+
+
+def test_subroutine_problems():
+    c = build("""
+variables: {s: "", n: 0}
+subroutines:
+  a:
+    steps: [{call: b}]
+  b:
+    steps: [{call: a}]
+  f:
+    params: {v: 0}
+    returns: number
+    steps:
+      - return
+      - break
+  g:
+    steps:
+      - return: 3
+  h:
+    returns: thing
+    steps: []
+points:
+  - call: f
+    args: {w: 1}
+  - call: f
+    result: s
+  - call: g
+    result: n
+  - call: nobody
+  - return
+  - continue
+""")
+    text = "\n".join(reasons(c))
+    for why in ["calls itself (a > b > a)", "'returns' is one of",
+                "'f' returns a number: say which", "only inside a 'while' of the same",
+                "'g' returns nothing", "'f' has no parameter 'w' (it has v)",
+                "'s' is a string, 'f' returns a number", "'g' returns nothing: no 'result'",
+                "there is no subroutine 'nobody'", "'return' is only inside a subroutine",
+                "'continue' is only inside a 'while'"]:
+        assert why in text, why
+
+
+def test_computed_points_and_move_by():
+    c = build("""
+variables: {row: 0, x0: 0.25}
+points:
+  - read_pose: hit
+  - name: slot
+    position: {x: "x0 + row * 40 / 1000", y: 0.1, z: 0.2}
+    velocity_scaling: "0.1 * 2"
+  - name: back
+    at: hit
+    motion: LIN
+  - move_by: {z: 0.005, yaw: "row * 10"}
+    frame: tool
+    velocity_scaling: 0.05
+  - wait_until: true
+    timeout: "row + 2"
+""")
+    assert reasons(c) == []
+    slot, back, mb, wu = c.steps[1], c.steps[2], c.steps[3], c.steps[4]
+    assert slot["names"] == ["velocity_scaling", "position.x"]
+    assert slot["src"]["position"] == {"x": 0.0, "y": 0.1, "z": 0.2}
+    assert slot["src"]["velocity_scaling"] == 0.0
+    assert back["names"] == ["at"] and back["exprs"] == ["hit"]
+    assert back["src"]["position"] == {"x": 0.0, "y": 0.0, "z": 0.0} and "at" not in back["src"]
+    assert mb["op"] == "MOVE_BY" and mb["text"] == "tool" and mb["motion"] == "LIN"
+    assert mb["names"] == ["z", "yaw", "velocity_scaling"]
+    assert mb["exprs"] == ["0.005", "row * 10", "0.05"]
+    assert wu["has_timeout"] and wu["exprs"] == ["row + 2"]
+    assert c.one_to_one
+    assert uses_logic({"points": [{"name": "a", "position": {"x": "0.1 + 0.2"}}]})
+    assert uses_logic({"points": [{"name": "a", "at": "p"}]})
+
+
+def test_computed_problems():
+    c = build("""
+variables: {s: "x", n: 0}
+points:
+  - read_pose: hit
+  - name: a
+    at: hit
+    position: {x: 0.1}
+  - name: b
+    position: {x: "s"}
+  - name: c
+    at: n
+  - move_by: {w: 1}
+  - move_by: {z: 0.01}
+    frame: world
+  - move_by: {z: 0.01}
+    motion: CIRC
+  - move_by: {z: 0.01}
+    velocity_scaling: 2
+  - move_by: {z: 0.01}
+    stop_when: true
+  - while: true
+    max_passes: 2.5
+    do: []
+  - name: d
+    joint_positions: [0, "n", 0, 0, 0, 0]
+""")
+    text = "\n".join(reasons(c))
+    for why in ["'at' gives the whole pose: not with position", "'position.x': 's' is a string",
+                "'at': 'n' is a number", "takes x, y, z, roll, pitch, yaw, not w",
+                "'frame' is base or tool", "'motion' is LIN or PTP",
+                "'velocity_scaling' is 2: it goes above 0 up to 1",
+                "'stop_when' comes in stage 3", "'max_passes' is a whole number",
+                "computed joints are not in the language"]:
+        assert why in text, why

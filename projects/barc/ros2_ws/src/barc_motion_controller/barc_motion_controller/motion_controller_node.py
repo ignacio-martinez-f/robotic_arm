@@ -84,6 +84,7 @@ WHAT IT DOES NOT DO
   a verdict on the server, only the end of one request.
 """
 
+import copy
 import math
 import os
 import re
@@ -568,6 +569,14 @@ class MotionController(Node):
         self._pb_waiting = ""
         self._pb_ended = False
         self._logic_failure = None
+        # Stage 2 of routine logic: how many moves and waits the routine has
+        # done (_moves_and_waits; not _activity, which is who has the arm) (a `while` pass that did none takes at least 10 ms), the head
+        # of the loop a jump goes back to, and whether its moves are planned
+        # segment by segment (computed points, move_by).
+        self._moves_and_waits = 0
+        self._loop_again = None
+        self._dynamic = False
+        self._speed = (0.0, 0.0)
         self._blend_cut = set()
         self._run_radii = []
         # TCP positions already asked of the kinematics, by joint values.
@@ -1219,6 +1228,14 @@ class MotionController(Node):
         self._pb_paused.set()
         self._pb_ended = False
         self._logic_failure = None
+        # Stage 2 of routine logic: how many moves and waits the routine has
+        # done (_moves_and_waits; not _activity, which is who has the arm) (a `while` pass that did none takes at least 10 ms), the head
+        # of the loop a jump goes back to, and whether its moves are planned
+        # segment by segment (computed points, move_by).
+        self._moves_and_waits = 0
+        self._loop_again = None
+        self._dynamic = False
+        self._speed = (0.0, 0.0)
         t0 = self.get_clock().now()
 
         try:
@@ -1254,6 +1271,16 @@ class MotionController(Node):
                 handle.abort()
                 return result
 
+            if steps[start].scope:
+                # Inside a subroutine there is no call to go back to.
+                result.error_code = ExecuteRoutine.Result.ERROR_EMPTY_ROUTINE
+                result.message = (f"routine '{req.routine_name}': step {start + 1} is inside "
+                                  f"subroutine '{steps[start].scope}'; start it at a step of "
+                                  "the points")
+                self._log(EventLog.LEVEL_WARN, result.message)
+                handle.abort()
+                return result
+
             # THE SPEED OF A POINT THAT NAMES NONE: the goal's, then the routine's
             # own, then this node's default. A point's own scaling beats all
             # three (_plan_run). The routine's comes from its summary, so a file
@@ -1261,6 +1288,17 @@ class MotionController(Node):
             speed = (
                 req.velocity_scaling or summary.velocity_scaling or self._def_vel,
                 req.acceleration_scaling or summary.acceleration_scaling or self._def_acc)
+
+            self._speed = speed
+            # A routine with computed points or move_by plans each segment
+            # when it starts, from where the arm is (_live_segment): what it
+            # goes to may depend on what came before. The points that are
+            # numbers are still resolved here first, so one that cannot be
+            # reached refuses the routine before it moves.
+            self._dynamic = any(
+                (s.kind == RoutineStep.KIND_MOVE and s.names)
+                or (s.kind == RoutineStep.KIND_LOGIC and s.op == RoutineStep.OP_MOVE_BY)
+                for s in steps)
 
             # Resolve every move to joint values BEFORE starting. A routine that
             # cannot be flown should say so up front, with all its bad points at
@@ -1449,7 +1487,7 @@ class MotionController(Node):
         '' when it can start, or why not. A routine with neither has nothing
         to start."""
         if not (loaded.signal_decls or loaded.variable_decls
-                or any(s.kind == RoutineStep.KIND_LOGIC for s in steps)):
+                or any(s.kind == RoutineStep.KIND_LOGIC or s.names for s in steps)):
             return ""
         manager = SignalManager(self, loaded.signal_decls, self._joint_names, self._cb)
         problems, notes = manager.check()
@@ -1526,6 +1564,9 @@ class MotionController(Node):
 
         for i, s in enumerate(steps):
             if s.kind != RoutineStep.KIND_MOVE:
+                continue
+            if s.names:
+                # A computed point: worked out when its segment starts.
                 continue
             w = s.point
             label = w.name or f"step {i}"
@@ -1610,7 +1651,7 @@ class MotionController(Node):
                 out.append(("tool" if s.kind == RoutineStep.KIND_TOOL else "logic", [i]))
             else:
                 run.append(i)
-                if s.point.dwell_time > 0.0:
+                if s.point.dwell_time > 0.0 or "dwell_time" in s.names:
                     out.append(("move", run))
                     run = []
         if run:
@@ -1648,6 +1689,7 @@ class MotionController(Node):
         self._publish_playback()
         if self._logic is not None:
             self._logic.reset()
+        self._loop_again = None
         pc = start
         while pc < len(steps):
             kind, idx = self._segment_at(steps, pc)
@@ -1665,6 +1707,7 @@ class MotionController(Node):
             self._start_action(idx[0])
             if kind == "tool":
                 ok, msg = await self._do_tool(steps[idx[0]])
+                self._moves_and_waits += 1
                 if not ok:
                     return False, msg, done
                 pc = idx[0] + 1
@@ -1686,8 +1729,25 @@ class MotionController(Node):
                 continue
 
             done = moves_before(idx[0])
-            ok, msg = await self._do_segment(steps, resolved, idx, speed, done, approach)
+            run_steps, run_resolved = steps, resolved
+            computed = [i for i in idx if steps[i].names]
+            if self._dynamic:
+                try:
+                    run_steps, run_resolved = await self._live_segment(steps, resolved, idx)
+                except (LogicError, EvalError) as exc:
+                    first = steps[(computed or idx)[0]]
+                    self._logic_failure = (first.point.name or first.label, str(exc))
+                    return False, str(exc), done
+            ok, msg = await self._do_segment(run_steps, run_resolved, idx, speed, done,
+                                             approach)
+            self._moves_and_waits += 1
             if not ok:
+                if computed and msg != "stopped" and not self._pb_stop:
+                    # A computed point that cannot be planned fails the
+                    # routine, as its own logic would.
+                    first = steps[computed[0]]
+                    self._logic_failure = (first.point.name or first.label,
+                                           f"cannot be planned: {msg}")
                 return False, msg, done
             approach = False
             done += len(idx)
@@ -1697,7 +1757,7 @@ class MotionController(Node):
 
             # The run ended on a point that waits (_segments): the wait is
             # part of the same action, after the arm has arrived.
-            last = steps[idx[-1]].point
+            last = run_steps[idx[-1]].point
             if last.dwell_time > 0.0:
                 self._log(EventLog.LEVEL_INFO,
                           f"waiting {last.dwell_time:g} s on '{last.name}'")
@@ -1722,7 +1782,7 @@ class MotionController(Node):
             if steps[j].kind != RoutineStep.KIND_MOVE:
                 break
             run.append(j)
-            if steps[j].point.dwell_time > 0.0:
+            if steps[j].point.dwell_time > 0.0 or "dwell_time" in steps[j].names:
                 break
         return "move", run
 
@@ -1736,8 +1796,10 @@ class MotionController(Node):
         nxt = i + 1
         try:
             if s.op == R.OP_WAIT:
-                self._set_waiting(f"{s.seconds:g} s")
-                if not self._dwell(handle, s.seconds):
+                seconds = self._logic.seconds(i, "wait")
+                self._set_waiting(f"{seconds:g} s")
+                self._moves_and_waits += 1
+                if not self._dwell(handle, seconds):
                     return False, "stopped", None
             elif s.op == R.OP_WAIT_UNTIL:
                 return self._wait_until(handle, s, i)
@@ -1755,6 +1817,35 @@ class MotionController(Node):
                 raise LogicError(s.text or "fail")
             elif s.op == R.OP_JUMP:
                 nxt = s.jump_to
+                if (0 <= nxt < i and steps[nxt].kind == R.KIND_LOGIC
+                        and steps[nxt].op == R.OP_LOOP):
+                    # Back to the head of its loop: the next pass, counted.
+                    self._loop_again = nxt
+            elif s.op == R.OP_BRANCH:
+                ok, _ = self._logic.condition(i)
+                if not ok:
+                    nxt = s.jump_to
+            elif s.op == R.OP_LOOP:
+                again = self._loop_again == i
+                self._loop_again = None
+                what, n = self._logic.loop(i, again, self._moves_and_waits)
+                if what == "in":
+                    if n > 0.0:
+                        time.sleep(n)
+                else:
+                    if what == "max":
+                        # Not a failure (the owner, 2026-12-04): what keeps
+                        # the condition true may be the cell, not the routine.
+                        self._log(EventLog.LEVEL_INFO,
+                                  f"'{s.label}': {n} pass(es), its max_passes: the loop "
+                                  "ends and the routine goes on")
+                    nxt = s.jump_to
+            elif s.op == R.OP_CALL:
+                nxt = self._logic.do_call(i)
+            elif s.op == R.OP_RETURN:
+                nxt = self._logic.do_return(i)
+            elif s.op == R.OP_MOVE_BY:
+                return await self._move_by(handle, s, i)
             else:
                 raise LogicError("this step cannot run")
         except (LogicError, EvalError) as exc:
@@ -1774,7 +1865,8 @@ class MotionController(Node):
         once each: a wait that never ends because a topic is silent should
         say so, not look like a wait for a value."""
         self._set_waiting(s.condition)
-        left = s.seconds if s.has_timeout else None
+        seconds = self._logic.seconds(i, "timeout") if s.has_timeout else 0.0
+        left = seconds if s.has_timeout else None
         last = time.monotonic()
         said = set()
         while True:
@@ -1788,6 +1880,7 @@ class MotionController(Node):
                 except EvalError as exc:
                     raise LogicError(str(exc)) from None
                 if ok:
+                    self._moves_and_waits += 1
                     return True, "", i + 1
                 new = unknown - said
                 if new:
@@ -1802,10 +1895,106 @@ class MotionController(Node):
                 if left <= 0.0:
                     if s.jump_to >= 0:
                         self._log(EventLog.LEVEL_INFO,
-                                  f"'{s.condition}' did not come in {s.seconds:g} s: on_timeout")
+                                  f"'{s.condition}' did not come in {seconds:g} s: on_timeout")
+                        self._moves_and_waits += 1
                         return True, "", s.jump_to
-                    raise LogicError(f"waited {s.seconds:g} s for '{s.condition}'")
+                    raise LogicError(f"waited {seconds:g} s for '{s.condition}'")
             last = now
+
+    async def _move_by(self, handle, s, i):
+        """A move_by: from where the TCP is now, by the amounts of the step,
+        along the base's axes or the tool's; a segment of its own. (ok, why,
+        next). One that cannot be reached or planned fails the routine."""
+        d = self._logic.move_by(i)
+        pose = self._tcp_pose()
+        if pose is None:
+            raise LogicError("where the arm is cannot be read (no TF)")
+        here = np.array([pose.position.x, pose.position.y, pose.position.z])
+        rot = quat_to_matrix(pose.orientation)
+        step = np.array([d.get("x", 0.0), d.get("y", 0.0), d.get("z", 0.0)])
+        turn = rpy_to_matrix(*(math.radians(d.get(k, 0.0)) for k in ("roll", "pitch", "yaw")))
+        if s.text == "tool":
+            pos, new_rot = here + rot @ step, rot @ turn
+        else:
+            pos, new_rot = here + step, turn @ rot
+        m = RoutineStep()
+        m.kind = RoutineStep.KIND_MOVE
+        m.motion_type = s.motion_type
+        w = m.point
+        w.name = s.label or f"step {i + 1}"
+        w.target_kind = Waypoint.TARGET_POSE
+        w.coordinates = Waypoint.COORD_CARTESIAN
+        w.has_position = w.has_orientation = True
+        w.position.x, w.position.y, w.position.z = (float(v) for v in pos)
+        w.orientation_rpy.x, w.orientation_rpy.y, w.orientation_rpy.z = (
+            float(v) for v in matrix_to_rpy(new_rot))
+        w.velocity_scaling = d.get("velocity_scaling", 0.0)
+        w.acceleration_scaling = d.get("acceleration_scaling", 0.0)
+        resolved, bad = await self._resolve_steps([m])
+        if bad:
+            raise LogicError(bad[0].split(": ", 1)[-1])
+        self._moves_and_waits += 1
+        ok, msg = await self._do_segment([m], resolved, [0], self._speed, self._pb_index)
+        if not ok:
+            if msg == "stopped" or self._pb_stop:
+                return False, msg, None
+            raise LogicError(f"cannot be planned: {msg}")
+        return True, "", i + 1
+
+    async def _live_segment(self, steps, resolved, idx):
+        """The run `idx` worked out now: its computed points with their
+        expressions' values, and every point resolved from where the arm is.
+        (steps, resolved) for _do_segment; LogicError if one cannot be."""
+        live = list(steps)
+        for i in idx:
+            if steps[i].names:
+                live[i] = self._computed_step(steps[i], i)
+        res, bad = await self._resolve_steps([live[i] for i in idx])
+        if bad:
+            raise LogicError("; ".join(bad))
+        out = dict(resolved)
+        for n, i in enumerate(idx):
+            out[i] = res[n]
+        return live, out
+
+    def _computed_step(self, s, i):
+        """A copy of the computed point `i` with its numbers worked out."""
+        vals = self._logic.point(i)
+        m = copy.deepcopy(s)
+        # Worked out: a point of numbers now, which _resolve_steps resolves.
+        m.names, m.exprs = [], []
+        w = m.point
+        for name, v in vals.items():
+            if name == "at":
+                if any(v.get(k) is None for k in ("x", "y", "z", "roll", "pitch", "yaw")):
+                    raise LogicError("its pose has no position or orientation")
+                w.position.x, w.position.y, w.position.z = v["x"], v["y"], v["z"]
+                w.orientation_rpy.x, w.orientation_rpy.y, w.orientation_rpy.z = (
+                    math.radians(v[k]) for k in ("roll", "pitch", "yaw"))
+                w.has_position = w.has_orientation = True
+                w.work_frame = ""
+                continue
+            if not math.isfinite(v):
+                raise LogicError(f"'{name}' came out {v}")
+            group, _, key = name.partition(".")
+            if group == "position":
+                setattr(w.position, key, float(v))
+            elif group == "orientation_rpy":
+                setattr(w.orientation_rpy, {"roll": "x", "pitch": "y", "yaw": "z"}[key],
+                        math.radians(v))
+            elif group == "aux_position":
+                setattr(m.aux_position, key, float(v))
+            elif name in ("velocity_scaling", "acceleration_scaling"):
+                if not 0.0 < v <= 1.0:
+                    raise LogicError(f"'{name}' came out {v:g}: it goes above 0 up to 1")
+                setattr(w, name, float(v))
+            elif name in ("dwell_time", "blend_radius", "blend_percent"):
+                if v < 0.0:
+                    raise LogicError(f"'{name}' came out {v:g}: it goes from 0 up")
+                setattr(w if name == "dwell_time" else m, name, float(v))
+            else:
+                raise LogicError(f"'{name}' is not a number of a point")
+        return m
 
     def _set_waiting(self, text):
         if text != self._pb_waiting:

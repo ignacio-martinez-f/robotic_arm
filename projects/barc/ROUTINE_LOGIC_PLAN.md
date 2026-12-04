@@ -266,8 +266,17 @@ topic then costs hundredths of a millimetre.
    a `pub` on `/estop_button` refused before moving.
 2. **Control flow and computed motion**: `if`/`then`/`else`, `while`/`do`,
    `break`, `continue`, subroutines (`call`/`return`), compiled to jumps;
-   computed points, `at:` and `move_by`; the interpreter; cyclic routines and
+   computed points, `at:` and `move_by`; the interpreter; `max_passes`
+   ends the loop like a `break` and the routine goes on (the owner,
+   2026-12-04), it does not fail; cyclic routines and
    `start_index` still work. Tests. **Stop for the owner's review.**
+   *Built* (2026-12-04): the compiler flattens `if`/`while`/`call` into
+   `BRANCH`, `LOOP`, `JUMP`, `CALL` and `RETURN` (subroutines after the
+   points, reached only by `call`, recursion refused); `motion_controller`
+   keeps a frame per call and counts each loop's passes in it; a routine with
+   computed points or `move_by` resolves each run of moves when it starts,
+   from where the arm is; the screen shows the nesting and marks a computed
+   point. `start_index` inside a subroutine is refused.
 3. **During a motion**: `watch` (pause/stop/steps, `resume_when`) and
    guarded moves with `capture`. Tests in sim with a fake probe topic.
    **Stop for the owner's review.**

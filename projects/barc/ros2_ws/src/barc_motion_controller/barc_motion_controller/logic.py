@@ -1,15 +1,18 @@
 """The state of a routine's logic while it runs: its variables, its signals,
-its expressions, parsed once.
+its expressions parsed once, and its call stack.
 
 motion_controller's program counter walks the steps; for a logic step it asks
-this class to decide (a condition), to compute (set), to write (publish) or
-to remember a pose (read_pose). Nothing here moves the arm or waits: the node
-does that, with its stop, pause and authority checks around it.
+this class to decide (a condition, a loop), to compute (set, a computed
+number), to write (publish), to remember a pose (read_pose) or to enter and
+leave a subroutine (call, return). Nothing here moves the arm or waits: the
+node does that, with its stop, pause and authority checks around it.
 
 The expressions arrive as text in RoutineStep (routine_manager compiled them
 with barc_routine_logic) and are parsed AGAIN here with the same module, at
-the start of the routine: a text that no longer parses, or no longer fits its
-types, refuses the routine before it moves, like any other problem.
+the start of the routine, each with the names of its own scope (the routine's,
+plus a subroutine's parameters and locals): a text that no longer parses, or
+no longer fits its types, refuses the routine before it moves, like any other
+problem.
 """
 
 import time
@@ -20,9 +23,26 @@ from barc_routine_logic import expr as E
 TYPES = {SignalDecl.VALUE_BOOLEAN: E.BOOL, SignalDecl.VALUE_NUMBER: E.NUM,
          SignalDecl.VALUE_STRING: E.STR, SignalDecl.VALUE_POSE: E.POSE}
 
+# A pass of a `while` that neither moves nor waits takes at least this long
+# (the owner, 2026-12-03): a loop that only computes cannot spin the node.
+MIN_PASS = 0.010
+
+MOVE_BY_NAMES = ("x", "y", "z", "roll", "pitch", "yaw", "velocity_scaling",
+                 "acceleration_scaling")
+
 
 class LogicError(RuntimeError):
     """A logic step could not go on: the routine fails, with this reason."""
+
+
+class _Frame:
+    """One call: the subroutine's own names, where to go back, and the
+    counters of its loops."""
+
+    def __init__(self, scope="", back=-1, result=""):
+        self.scope, self.back, self.result = scope, back, result
+        self.locals = {}
+        self.loops = {}          # head -> [passes, activity mark, time of the pass]
 
 
 class Logic:
@@ -35,51 +55,100 @@ class Logic:
         self._tcp = tcp_reader
         self._clock = clock
         self._signal_types = {s.name: TYPES[s.value_type] for s in signals}
-        self._decls = list(variables)
+        self._decls = [v for v in variables if not v.scope]
         self.env = {"tcp": E.Symbol(E.POSE)}
         for s in signals:
             if s.direction == SignalDecl.DIR_SUB:
                 self.env[s.name] = E.Symbol(TYPES[s.value_type], sub=True)
-        for v in variables:
+        for v in self._decls:
             self.env[v.name] = E.Symbol(TYPES[v.type])
+        # Each subroutine's names: the routine's, then its own over them.
+        self._envs = {"": self.env}
+        self._scoped = {}                  # scope -> [(name, initial tree)]
         self.problems = []
-        self._cond = {}
-        self._exprs = {}
         self._initial = {}
         for v in variables:
+            env = self._envs.setdefault(v.scope, dict(self.env)) if v.scope else None
+            tree = None
             if v.initial:
                 try:
-                    self._initial[v.name] = E.compile_expr(v.initial, {}, TYPES[v.type])
+                    tree = E.compile_expr(v.initial, {}, TYPES[v.type])
                 except E.ExprError as exc:
                     self.problems.append(f"variable '{v.name}': {exc}")
+            if v.scope:
+                env[v.name] = E.Symbol(TYPES[v.type])
+                self._scoped.setdefault(v.scope, []).append((v.name, tree))
+            elif tree is not None:
+                self._initial[v.name] = tree
+        self._cond = {}
+        self._exprs = {}
         for i, s in enumerate(steps):
-            if s.kind != RoutineStep.KIND_LOGIC:
-                continue
             label = s.label or f"step {i + 1}"
             try:
-                if s.op == RoutineStep.OP_WAIT_UNTIL:
-                    self._cond[i] = E.compile_expr(s.condition, self.env, E.BOOL)
-                elif s.op in (RoutineStep.OP_SET, RoutineStep.OP_PUBLISH):
-                    if len(s.names) != len(s.exprs):
-                        raise E.ExprError("names and values do not pair up")
-                    trees = []
-                    for name, text in zip(s.names, s.exprs):
-                        want = (self.env[name].type if s.op == RoutineStep.OP_SET
-                                and name in self.env else self._signal_types.get(name))
-                        if want is None:
-                            raise E.ExprError(f"'{name}' is not declared")
-                        trees.append(E.compile_expr(text, self.env, want, f"'{name}': "))
-                    self._exprs[i] = trees
-                elif s.op == RoutineStep.OP_NONE:
-                    raise E.ExprError("this step cannot run")
+                self._parse(i, s)
             except E.ExprError as exc:
                 self.problems.append(f"'{label}': {exc}")
         self.vars = {}
+        self._frames = [_Frame()]
         self._t0 = clock()
+
+    def _parse(self, i, s):
+        R = RoutineStep
+        env = self._envs.get(s.scope)
+        if env is None:
+            raise E.ExprError(f"its subroutine '{s.scope}' is not declared")
+        paired = s.kind == R.KIND_MOVE or s.op in (R.OP_SET, R.OP_PUBLISH, R.OP_CALL,
+                                                   R.OP_MOVE_BY)
+        if paired and len(s.names) != len(s.exprs):
+            raise E.ExprError("names and values do not pair up")
+        if s.kind == R.KIND_MOVE:
+            if s.exprs:
+                self._exprs[i] = [E.compile_expr(t, env, E.POSE if n == "at" else E.NUM,
+                                                 f"'{n}': ")
+                                  for n, t in zip(s.names, s.exprs)]
+            return
+        if s.kind != R.KIND_LOGIC:
+            return
+        if s.op in (R.OP_WAIT_UNTIL, R.OP_BRANCH, R.OP_LOOP):
+            self._cond[i] = E.compile_expr(s.condition, env, E.BOOL)
+        if s.op in (R.OP_WAIT, R.OP_WAIT_UNTIL, R.OP_LOOP, R.OP_MOVE_BY):
+            self._exprs[i] = [E.compile_expr(t, env, E.NUM) for t in s.exprs]
+        elif s.op in (R.OP_SET, R.OP_PUBLISH):
+            trees = []
+            for name, text in zip(s.names, s.exprs):
+                want = (env[name].type if s.op == R.OP_SET and name in env
+                        else self._signal_types.get(name))
+                if want is None:
+                    raise E.ExprError(f"'{name}' is not declared")
+                trees.append(E.compile_expr(text, env, want, f"'{name}': "))
+            self._exprs[i] = trees
+        elif s.op == R.OP_CALL:
+            callee = self._callee(i)
+            cenv = self._envs.get(callee, {})
+            trees = []
+            for name, text in zip(s.names, s.exprs):
+                sym = cenv.get(name)
+                if sym is None or name not in dict(self._scoped.get(callee, [])):
+                    raise E.ExprError(f"'{callee}' has no parameter '{name}'")
+                trees.append(E.compile_expr(text, env, sym.type, f"'{name}': "))
+            self._exprs[i] = trees
+            if s.text and s.text not in env:
+                raise E.ExprError(f"'{s.text}' is not a variable here")
+        elif s.op == R.OP_RETURN:
+            self._exprs[i] = [E.compile_expr(t, env) for t in s.exprs]
+        elif s.op == R.OP_NONE:
+            raise E.ExprError("this step cannot run")
+
+    def _callee(self, i):
+        j = self._steps[i].jump_to
+        if not 0 <= j < len(self._steps):
+            raise E.ExprError("its subroutine is not in the routine")
+        return self._steps[j].scope
 
     def reset(self):
         """The variables to their starting values: at the start of every lap
         (the owner, 2026-12-03). A pose is unknown until it is read."""
+        self._frames = [_Frame()]
         self.vars = {}
         for v in self._decls:
             tree = self._initial.get(v.name)
@@ -88,28 +157,84 @@ class Logic:
     def start_clock(self):
         self._t0 = self._clock()
 
+    @property
+    def depth(self):
+        """How many calls deep the routine is (0: in its points)."""
+        return len(self._frames) - 1
+
     def lookup(self, name):
         if name == "time()":
             return self._clock() - self._t0
-        if name in self.vars:
-            v = self.vars[name]
-            return E.UNKNOWN if v is None else v
+        frame = self._frames[-1]
+        for table in (frame.locals, self.vars):
+            if name in table:
+                v = table[name]
+                return E.UNKNOWN if v is None else v
         if name == "tcp":
             pose = self._tcp()
             return E.UNKNOWN if pose is None else pose
         return self._manager.value(name)
 
+    def _assign(self, name, value):
+        frame = self._frames[-1]
+        (frame.locals if name in frame.locals else self.vars)[name] = value
+
     # -- the steps ----------------------------------------------------------
     def condition(self, i):
-        """(true or false, the signals that were unknown) of a wait_until."""
+        """(true or false, the signals that were unknown) of the step's
+        condition: unknown reads false where it appears."""
         unknown = set()
         ok = E.condition(self._cond[i], self.lookup, unknown)
         return ok, unknown
 
+    def number(self, i, k=0, what=""):
+        """The value of the step's k-th expression, a number."""
+        try:
+            return E.value(self._exprs[i][k], self.lookup)
+        except E.EvalError as exc:
+            raise LogicError(f"{what}{exc}") from None
+
+    def seconds(self, i, what):
+        """The seconds of a wait or a timeout: its literal, or its expression
+        worked out now."""
+        s = self._steps[i]
+        if not s.exprs:
+            return s.seconds
+        v = self.number(i, 0, f"'{what}': ")
+        if v < 0 or (what == "timeout" and v <= 0):
+            raise LogicError(f"'{what}' came out {v:g} s: it is "
+                             + ("above 0" if what == "timeout" else "from 0 up"))
+        return v
+
+    def loop(self, i, again, activity):
+        """The head of a `while`, reached by falling into it (`again` False)
+        or by its own jump back. ("in", 0), ("out", 0), or ("max", passes);
+        "in" may come with the seconds to sleep first, the floor of a pass
+        that neither moved nor waited (`activity` counts the node's moves
+        and waits)."""
+        frame = self._frames[-1]
+        now = self._clock()
+        mark = frame.loops.get(i)
+        if not again or mark is None:
+            mark = frame.loops[i] = [0, activity, now]
+        sleep = 0.0
+        if again and mark[1] == activity:
+            sleep = max(0.0, MIN_PASS - (now - mark[2]))
+        if self._steps[i].exprs:
+            top = self.number(i, 0, "'max_passes': ")
+            if mark[0] >= top:
+                return "max", mark[0]
+        ok, _ = self.condition(i)
+        if not ok:
+            return "out", 0
+        mark[0] += 1
+        mark[1], mark[2] = activity, now + sleep
+        return "in", sleep
+
     def do_set(self, i):
         s = self._steps[i]
         for name, tree in zip(s.names, self._exprs[i]):
-            self.vars[name] = self._value(tree, name)
+            self._assign(name, self._value(tree, name))
 
     def do_publish(self, i):
         s = self._steps[i]
@@ -121,7 +246,65 @@ class Logic:
         pose = self._tcp()
         if pose is None:
             raise LogicError("where the arm is cannot be read (no TF)")
-        self.vars[name] = pose
+        self._assign(name, pose)
+
+    def do_call(self, i):
+        """Enter the subroutine: its parameters from the arguments (worked out
+        here, in the caller's names) or their defaults, its locals afresh.
+        Gives the step to go on at."""
+        s = self._steps[i]
+        callee = self._callee(i)
+        if len(self._frames) > 64:
+            raise LogicError("calls nest too deep")
+        names = {}
+        for name, tree in self._scoped.get(callee, []):
+            names[name] = E.evaluate(tree, self.lookup) if tree is not None else None
+        for name, tree in zip(s.names, self._exprs[i]):
+            names[name] = self._value(tree, name)
+        frame = _Frame(callee, i + 1, s.text)
+        frame.locals = names
+        self._frames.append(frame)
+        return s.jump_to
+
+    def do_return(self, i):
+        """Leave the subroutine, its value (if it gives one) into the
+        caller's result. Gives the step to go on at."""
+        s = self._steps[i]
+        if len(self._frames) < 2:
+            raise LogicError("'return' outside a subroutine")
+        value = self._value(self._exprs[i][0], "return") if s.exprs else None
+        frame = self._frames.pop()
+        if frame.result:
+            if value is None:
+                raise LogicError(f"'{frame.scope}' ended without 'return <value>', and its "
+                                 f"result goes into '{frame.result}'")
+            self._assign(frame.result, value)
+        return frame.back
+
+    def move_by(self, i):
+        """The amounts of a move_by, worked out now: {name: number}."""
+        s = self._steps[i]
+        out = {}
+        for k, name in enumerate(s.names):
+            if name not in MOVE_BY_NAMES:
+                raise LogicError(f"'move_by' does not take '{name}'")
+            out[name] = self.number(i, k, f"'{name}': ")
+        for k in ("velocity_scaling", "acceleration_scaling"):
+            if k in out and not 0.0 < out[k] <= 1.0:
+                raise LogicError(f"'{k}' came out {out[k]:g}: it goes above 0 up to 1")
+        return out
+
+    def point(self, i):
+        """The numbers of a computed point, worked out now: {name: value}, a
+        pose dict for "at"."""
+        s = self._steps[i]
+        out = {}
+        for k, name in enumerate(s.names):
+            try:
+                out[name] = E.value(self._exprs[i][k], self.lookup)
+            except E.EvalError as exc:
+                raise LogicError(f"'{name}': {exc}") from None
+        return out
 
     def _value(self, tree, name):
         try:
