@@ -29,6 +29,10 @@ and `setup.py` carry the same number.
   numbers, leading-edge debounce, port only by `/dev/serial/by-id`, a
   stand-in board on a pty (`fake_probe`). A signal producer: BARC does not
   start it. Tests against the stand-in and a TF; no test opens a real port.
+  In Gazebo: the model `probe_tower` and the world `probe_calibration.sdf`
+  (the tower at C); `make_tip_tool` makes the tool `ar4_gripper_tip`, the
+  gripper with the tip in its jaws and its TCP at the tip's end.
+  `REAL_MEASUREMENTS.md`: flashing the board and measuring the real tower.
 
 ### Planned
 - **The arm's firmware, both boards**: `projects/barc/firmware/PLAN.md`

@@ -15,8 +15,11 @@ controller.
   (`JointTrajectoryController`), and the 200 Hz the whole graph pays for.
 - `worlds/arm_world.sdf` — the world: the same physics and plugins as the stock
   `empty.sdf`, with the lighting under our control and a 4 ms step;
-  `worlds/cube_stacking.sdf`, the pick-and-place example.
-- `models/` — objects worlds include as `model://NAME` (`red_cube`).
+  `worlds/cube_stacking.sdf`, the pick-and-place example;
+  `worlds/probe_calibration.sdf`, the probe tower at the template's position C
+  (`barc_probe`, its README, "In Gazebo").
+- `models/` — objects worlds include as `model://NAME` (`red_cube`,
+  `probe_tower`).
 - `config/gui.config` — camera and panels of the Gazebo window.
 - `launch/gazebo.launch.py` — Gazebo, the arm and the controllers, nothing else.
 - `launch/sim_moveit.launch.py` — the above **plus** MoveIt2 `move_group` and

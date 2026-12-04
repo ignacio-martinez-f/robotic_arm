@@ -1,0 +1,94 @@
+<?xml version="1.0" ?>
+<!-- =================================================================== -->
+<!-- probe_calibration.sdf: arm_world.sdf plus the probe tower.           -->
+<!--                                                                     -->
+<!-- The tower of barc_probe (three limit switches with contact discs)   -->
+<!-- at the A3 template's position C: its foot's centre at x 0.26, y 0   -->
+<!-- from J1's axis, on the table (base_link: the arm stands at the      -->
+<!-- world's origin). The template's other positions, for the same       -->
+<!-- routines from other angles: I at 0.22 0.12, D at 0.22 -0.12; edit   -->
+<!-- the include's pose (or copy this file into the data folder's        -->
+<!-- worlds/ with another pose), and start barc_probe with the same      -->
+<!-- position (`position:=I`), since it tests the tip against the faces  -->
+<!-- where it is told the tower is, not where Gazebo has it.             -->
+<!--                                                                     -->
+<!-- The tower is static and its discs do not collide (models/           -->
+<!-- probe_tower/model.sdf says why): the switches are barc_probe's,     -->
+<!-- simulated from the TF of `tcp`. Fit the tool ar4_gripper_tip        -->
+<!-- (barc_probe's make_tip_tool) so `tcp` is the end of the tip.        -->
+<!--                                                                     -->
+<!-- Everything else is arm_world.sdf as it is.                          -->
+<!-- =================================================================== -->
+<sdf version="1.6">
+  <world name="probe_calibration">
+    <!-- 4 ms, not the 1 ms this started at. The step size sets the rate of
+         /clock, and every node on simulated time subscribes to it: at 1 kHz
+         routine_manager, tool_manager and motion_controller each burned a full
+         core on nothing but timestamping, while mode_manager, the one node not
+         on simulated time, sat at zero. This arm tops out around 2 rad/s and
+         2.25 rad/s^2, which 250 Hz resolves with room to spare. Go back to 1 ms
+         if contact ever has to be simulated properly -- a gripper closing on a
+         part is the case that would need it. -->
+    <physics name="4ms" type="ignored">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system"           name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system"     name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-contact-system"           name="gz::sim::systems::Contact"/>
+
+    <!-- Low ambient so the directional light does the shaping and colours -->
+    <!-- keep their saturation. Cool background so the warm arm stands out. -->
+    <scene>
+      <ambient>0.22 0.22 0.24 1</ambient>
+      <background>0.38 0.42 0.47 1</background>
+      <shadows>true</shadows>
+      <grid>true</grid>
+    </scene>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.95 0.95 0.92 1</diffuse>
+      <specular>0.10 0.10 0.10 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- Mid grey and matte: the stock plane is white at 0.8 with a 0.8 -->
+    <!-- specular, which bounces bright light back onto the model.       -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane><normal>0 0 1</normal><size>100 100</size></plane>
+          </geometry>
+          <material>
+            <ambient>0.30 0.30 0.32 1</ambient>
+            <diffuse>0.42 0.42 0.44 1</diffuse>
+            <specular>0.02 0.02 0.02 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+    <!-- The probe tower at the template's position C (I: 0.22 0.12, D: 0.22 -0.12). -->
+    <include>
+      <uri>model://probe_tower</uri>
+      <name>probe_tower</name>
+      <pose>0.26 0 0 0 0 0</pose>
+    </include>
+
+  </world>
+</sdf>

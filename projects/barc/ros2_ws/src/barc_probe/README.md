@@ -113,7 +113,33 @@ base's bottom face).
 `tip_frame` is the mounted tool's TCP, which for this has to be the **end of
 the tip held by the gripper**: the gripper's TCP plus the tip's length
 (34.1 mm from the centre of the block the jaws hold to the end of its
-sphere). That tool sheet is still to be made (ROADMAP).
+sphere): the tool `ar4_gripper_tip`, below.
+
+## In Gazebo
+
+- **The tower**: `barc_gazebo`'s model `probe_tower` (the CAD's meshes,
+  exported by `exportar_gazebo.py` in the owner's folder) and its world
+  `probe_calibration.sdf`, the tower at position C. Static, and its discs do
+  not collide: the switches are this node's, from the TF. For I or D edit
+  the include's pose and start the node with the same `position`.
+- **The tip in the gripper**: a tool of its own, `ar4_gripper_tip`, made in
+  the tool library from the library's `ar4_gripper`:
+
+  ```bash
+  ros2 run barc_probe make_tip_tool              # the CAD's 34.1 mm
+  ros2 run barc_probe make_tip_tool --tip-mm 33.9  # measured
+  ```
+
+  It writes `ar4_gripper_tip.yaml` (the gripper's sheet, its comments kept,
+  with the TCP at the ball's end, the tip's mass added, `grip` defaulting to
+  the block's 10 mm and no `initial` action, which would open the jaws and
+  drop the tip) and `ar4_gripper_tip/` (the gripper's URDF with its meshes
+  read from `../ar4_gripper/`, plus the tip fixed at the jaws' centre). The
+  old files are kept as `.bak`. Fit it like any tool; in the simulator the
+  arm is spawned with it.
+
+Then: `mode:=simulated position:=C` and the routine's touches trip
+`/probe/x|y|z` where the real tower would.
 
 ## Parameters
 
@@ -153,9 +179,10 @@ and in simulated mode against a TF. No test opens a real serial port.
 
 ## Not here yet
 
-- The tool sheet for the gripper holding the tip (its TCP at the tip's end).
-- The tower in the Gazebo world (the simulated mode does not need it, the
-  view would).
+- The real tower's numbers: the discs' faces at rest, trip, release and
+  overtravel, the tip's length, `active_level`. Until then all are the
+  CAD's. How to measure each and where it goes, and how the board is
+  flashed: `REAL_MEASUREMENTS.md`.
 - The calibration routines themselves (double touch per face, `capture`),
   once `routine-logic` is in `main`; then the analysis of the captures.
 - The sketch compiled in CI (`arduino-cli`), like the arm's firmware.

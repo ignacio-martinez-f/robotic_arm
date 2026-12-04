@@ -12,6 +12,7 @@ setup(
         ("share/" + package_name + "/config", ["config/probe.yaml"]),
         ("share/" + package_name + "/launch", ["launch/probe.launch.py"]),
         ("share/" + package_name + "/firmware/barc_probe", ["firmware/barc_probe/barc_probe.ino"]),
+        ("share/" + package_name + "/meshes", ["meshes/probe_tip.stl"]),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -25,6 +26,7 @@ setup(
         "console_scripts": [
             "probe_node = barc_probe.probe_node:main",
             "fake_probe = barc_probe.fake_device:main",
+            "make_tip_tool = barc_probe.tip_tool:main",
         ],
     },
 )

@@ -65,3 +65,12 @@ def test_yaml_repeats_the_defaults():
         assert P[f"face_{k}"] == v
     for k, v in tower.POSITIONS.items():
         assert P[f"position_{k}"] == v
+
+
+def test_rcl_reads_the_yaml():
+    # rcl parses params files as YAML 1.1: a bare y in inputs was a bool and
+    # the node did not start (2026-12-04). PyYAML above does not notice.
+    import rclpy
+    ctx = rclpy.Context()
+    rclpy.init(args=["--ros-args", "--params-file", str(CONFIG)], context=ctx)
+    ctx.shutdown()

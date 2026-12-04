@@ -3,7 +3,7 @@ probe:
   ros__parameters:
     mode: serial                 # serial | simulated
     topic_prefix: /probe
-    inputs: [x, y, z]            # bit 0, 1, 2 of the board's mask
+    inputs: ["x", "y", "z"]      # bit 0, 1, 2 of the board's mask; quoted: rcl reads a bare y as a bool
     publish_rate: 20.0           # Hz, the heartbeat
     link_timeout: 0.5            # s without good data -> ok = false, switches stale
 
