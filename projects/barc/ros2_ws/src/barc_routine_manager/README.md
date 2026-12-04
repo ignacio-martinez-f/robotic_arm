@@ -196,6 +196,327 @@ read it. A file that carries no date, or one written in a shape nobody agreed
 on, comes back as zero rather than as today: nobody wrote it down, and zero is
 the only honest way to say so.
 
+### Signals and logic (to come: branch `routine-logic`)
+
+**Written ahead of the code** (stage 0 of `projects/barc/ROUTINE_LOGIC_PLAN.md`):
+this is the format the stages build. Until stage 1 lands none of it is read:
+the header keys are ignored and a logic step is rejected as a point with no
+pose. Each item says from which stage it works.
+
+A routine can read and write **ROS 2 topics declared in its own header** and
+decide with **reserved words**. There is no global library of signals: each
+routine names where it listens and where it writes, and BARC does not know or
+care which node is on the other end.
+
+```yaml
+name: probe_tower
+description: touch the tower's plate from several postures
+velocity_scaling: 0.1
+
+signals:                       # where this routine listens and writes
+  probe:   {sub: /probe/contact, type: std_msgs/msg/Bool}           # field: data
+  deadman: {sub: /pendant/deadman, type: std_msgs/msg/Bool, stale: 0.3}
+  front:   {sub: /lidar/front, type: sensor_msgs/msg/LaserScan, field: "ranges[0]"}
+  status:  {pub: /cell/status, type: std_msgs/msg/String}
+  lamp:    {pub: /cell/lamp, type: std_msgs/msg/Bool}
+  fan:     {pub: /cell/fan, type: std_msgs/msg/Float32}             # a duty, 0..1
+
+variables: {count: 0, touched: false}
+
+watch:                         # reactions DURING moves
+  - when: not deadman
+    do: [pause]
+    resume_when: deadman
+
+points:                        # the steps: moves, tool steps, logic steps
+  - wait_until: deadman
+    timeout: 10
+    on_timeout:
+      - publish: {status: "nobody holds the dead-man"}
+      - end
+  - while: deadman and count < 5
+    do:
+      - name: above_tower
+        position: {x: 0.30, y: 0.00, z: 0.20}
+      - name: touch
+        motion: LIN
+        position: {x: 0.30, y: 0.00, z: 0.10}
+        velocity_scaling: 0.02
+        stop_when: probe       # a guarded move
+        capture: hit           # the pose when it fired
+      - if: probe
+        then:
+          - set: {touched: true}
+          - publish: {status: "touched", lamp: true}
+        else:
+          - publish: {status: "no contact"}
+      - set: {count: count + 1}
+  - publish: {lamp: false}
+```
+
+> **A software dead-man is not a safety function.** It is a ROS topic: it can
+> arrive late or not at all, and the node that publishes it can hang. The
+> safety of the cell is the STOP button and the E-stop, which stop the arm
+> whatever the routine says. The dead-man in these examples is a convenience
+> the operator programs; written as above (`stale`, `when: not deadman`), a
+> lost signal reads as "not held" and pauses the routine, which is the best a
+> topic can do and still not a guarantee.
+
+#### What logic can and cannot do
+
+- **Logic runs inside AUTO, below the stop.** A routine with signals is played
+  like any other: it needs the arm armed and AUTO, and Stop, Pause and the
+  E-stop act on it exactly as on a routine without them.
+- **No signal arms the arm, releases a stop or changes a mode.** A routine
+  talks only through the topics of its header; it calls no service and no
+  action, so it cannot reach `input_router`'s door, `mode_manager` or
+  `arm_control`. A `pub` signal is refused at load (stage 1) when its topic is
+  one of BARC's own: a type from `barc_interfaces` or `arm_interfaces`, a
+  topic in the fixed list `/estop_button`, `/jog_step`, `/joint_states`,
+  `/robot_description`, `/arm_*`, any of `input_router`'s `jog_sources`, or a
+  topic a BARC node is subscribed to when the routine loads.
+- **`home` is a move, not a mode change**: planned to BARC's HOME pose like a
+  point, stoppable, and it leaves the mode as it was.
+- **What a routine published stays published.** When it ends, fails or is
+  stopped, its subscriptions and publishers are removed, but a lamp it turned
+  on stays on: the last message is the last message. A routine that must leave
+  an output off writes it before `end` (and, from stage 3, in a `watch` that
+  stops).
+
+#### `signals:` (stage 1)
+
+One entry per signal; its key is the name the expressions use.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `sub: <topic>` | one of the two | the routine **reads** that topic |
+| `pub: <topic>` | one of the two | the routine **writes** that topic |
+| `type` | yes | the full ROS 2 type, `pkg/msg/Name` (`std_msgs/msg/Bool`, `std_msgs/msg/Float32`, `sensor_msgs/msg/Range`…): any message type installed on the machine |
+| `field` | for non-`std_msgs` types | the path to the value inside the message: names joined by `.`, array items by `[n]` (`range`, `ranges[0]`, `pose.position.z`). Default `data`, which is right for every `std_msgs` scalar |
+| `stale` | no | seconds. With no message for this long the signal is **unknown**. Without it the last value holds for ever. `sub` only |
+| `qos` | no | `reliable` (default), `best_effort` (sensor streams), or `latched` (reliable and transient-local: a late subscriber still gets the last message). Depth 10 |
+
+**What the field must be.** It has to end on a scalar: a `bool` reads as a
+boolean; any integer or floating type as a number; `string` as a string. An
+array, a nested message or a `byte` blob is refused at load. Integers and
+floats are one type, *number*, in the expressions.
+
+**Refused at load, before the arm moves**, each with a reason naming the
+signal (stage 1): a type that is not installed; a field that does not exist,
+or that is not a scalar; a `pub` topic that already has a publisher of
+another type; a `pub` topic that is BARC's own (above); a name that is a
+reserved word or a function, or is also a variable.
+
+**Listening to other nodes.** A `sub` may be any topic in the system,
+including messages one node sends to another (a vision node telling a sorter
+what it saw): a topic takes any number of subscribers, so the routine listens
+alongside the node it was meant for and takes nothing from it. **QoS must
+match** the publisher's (a `best_effort` stream is not heard by a `reliable`
+subscription): at load the manager reads the publishers' QoS from the graph
+and warns when they will not match, naming the signal.
+
+**Writing into other nodes' topics.** A `pub` on a topic that other nodes
+already use **injects into it**: allowed, with the same type enforced, and said
+in the log when the routine starts, since those nodes will receive the
+routine's messages too.
+
+**What is published.** A `std_msgs` scalar carries the value in `data`. For
+any other type the message is built with its defaults and only `field` is set
+(a header, when there is one, gets the stamp).
+
+**When a signal is unknown.** Before its first message, and after `stale`
+seconds without one. `known(x)` asks for it explicitly. How an unknown value
+counts in a condition is under *Unknown values* below.
+
+#### `variables:` (stage 1)
+
+`{name: initial value, ...}`. The initial value fixes the type (number,
+boolean or string) and `set` cannot change it. Variables start with those
+values when the routine starts; whether a cyclic routine keeps them from one
+lap to the next is open (see the plan's questions; the proposal is *reset each
+lap*).
+
+Signals, variables and captures share **one namespace**: a name used twice is
+refused.
+
+#### The steps
+
+A step is a **move** (a point, as above), a **tool step** (`action:`, as
+above) or a **logic step**. A logic step is recognised by its reserved key,
+and must have exactly one, with no pose keys beside it; besides its own keys it
+may carry `description`. The bare words (`home`, `end`, `pause`, `break`,
+`continue`) are written as plain list items: `- end`.
+
+| Step | Keys | Does | Stage |
+|---|---|---|---|
+| a point | as above, plus `stop_when: <expr>`, `capture: <name>` | a move; a guarded move with `stop_when` | 1 (move), 3 (guard) |
+| `action:` | as above | a tool step | today |
+| `wait: <s>` | | holds still that long | 1 |
+| `wait_until: <expr>` | `timeout` [s], `on_timeout: [steps]` | holds still until true. With `timeout` and no `on_timeout`, the routine **fails** at the timeout (proposed; open) | 1 |
+| `set: {var: <expr>, …}` | | assigns variables, in the order written | 1 |
+| `publish: {sig: <expr>, …}` | | one message on each `pub` signal named | 1 |
+| `end` | | ends the routine, as a success | 1 |
+| `fail: "<why>"` | | ends it as a failure; the reason goes to the log and to the result | 1 |
+| `home` | | moves to BARC's HOME pose (a move like a point; no mode change) | 1 |
+| `if: <expr>` | `then: [steps]` (required), `else: [steps]` | a branch. `elif` is an `if` inside `else` | 2 |
+| `while: <expr>` | `do: [steps]` (required), `max_passes: <n>` | a loop; the condition is checked before each pass. Past `max_passes` the routine fails | 2 |
+| `break` / `continue` | | leave the innermost `while` / go to its next check. Refused outside a `while` | 2 |
+| `pause` | | pauses as the Pause button does; Play resumes | 3 |
+| `call: <routine>` | | (optional, later) runs another routine's steps here, with its own signals | — |
+
+**`wait` is not the tool step's `wait`.** A tool step keeps `wait: true/false`
+(wait for the action to finish); a step with `wait:` and **no** `action` is the
+logic step and its value is seconds. A number is the only thing the logic
+`wait` takes.
+
+**Values in `set` and `publish` follow the type of what they write.** For a
+boolean or number target, a YAML string is an **expression** (`count + 1`,
+`not touched`); a YAML number or `true`/`false` is that value. For a **string**
+target, a YAML string is **literal text** (`status: "touched"` writes the word
+*touched*), because YAML has already eaten the quotes an expression would need;
+to compute text write `{expr: <expression>}` (`status: {expr: seen}`).
+`fail:` takes literal text.
+
+**When conditions are evaluated.** `if`, `while` and `wait_until` are checked
+**between motions**, with the arm still: a logic step cuts the Pilz sequence
+exactly as a tool step does (`motion_controller`'s README, "Routines are cut by
+their tool actions"), so a run of points blended together cannot have a logic
+step in the middle. Reacting **during** a motion is what `stop_when` and
+`watch` are for. A pass of a `while` that neither moves nor waits takes at
+least a minimum period (proposed 10 ms; open), so a loop on a variable cannot
+spin the node.
+
+**Teaching keeps working.** A taught point goes in where the cursor is, inside
+a block too; the numbering `pN` counts points only.
+
+#### `watch:` — reacting during a motion (stage 3)
+
+A list of reactions armed for the whole run, each checked on every message of
+the signals it names (and when the routine starts).
+
+| Key | Meaning |
+|---|---|
+| `when: <expr>` | the condition. It fires on its **rising edge**; at the start the previous value is taken as false, so a condition already true when the routine starts fires at once |
+| `do: [pause]` | pauses the routine (the motion stops along its path); Play resumes, or `resume_when` |
+| `do: [stop]` | stops the routine, as the Stop button does |
+| `do: [steps…]` | stops the motion and runs those steps, then goes on with the step **after** the one interrupted (proposed; open), or replans the interrupted motion with `then: resume` |
+| `resume_when: <expr>` | with `pause` only: resumes by itself when it becomes true |
+
+The dead-man is the operator's own program: `when: not deadman`, `do: [pause]`,
+`resume_when: deadman`; or `do: [stop]`; or anything else.
+
+#### Guarded moves and `capture` (stage 3)
+
+`stop_when: <expr>` on a point watches the expression **during that motion
+only**. When it becomes true the motion stops now (the same stop the Stop
+button issues: along the path, at the joints' braking) and the routine goes on
+with the next step. A point with `stop_when` ends its segment: nothing blends
+into it or out of it.
+
+`capture: <name>` (only beside `stop_when`) records, at the instant the
+condition fired (the stamp of the message that fired it, with the joint states
+interpolated to that stamp), into the variable `<name>`:
+
+| Field | Value |
+|---|---|
+| `<name>.hit` | `true` if the condition fired, `false` if the point was reached without it |
+| `<name>.x` `.y` `.z` | the TCP position [m], in `base_link` |
+| `<name>.roll` `.pitch` `.yaw` | the TCP orientation [°] |
+| `<name>.j1` … `.j6` | the joint positions [rad] |
+| `<name>.stamp` | the stamp [s] |
+
+and publishes it on `/routine_capture` (`barc_interfaces/RoutineCapture`) for
+tools that log. For an accurate touch, approach slowly, back off and touch
+again slower (the double touch): the topic's latency then costs hundredths of
+a millimetre.
+
+#### Expressions
+
+A small expression language, parsed and type-checked **at load**. It is **not
+Python** and nothing in it is passed to `eval`: an expression can read signals,
+variables and captures and compute a value, and nothing else.
+
+```
+expr        := or_expr
+or_expr     := and_expr ( "or" and_expr )*
+and_expr    := not_expr ( "and" not_expr )*
+not_expr    := "not" not_expr | comparison
+comparison  := sum ( ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) sum )?
+sum         := product ( ( "+" | "-" ) product )*
+product     := unary ( ( "*" | "/" ) unary )*
+unary       := "-" unary | primary
+primary     := NUMBER | STRING | "true" | "false"
+             | NAME ( "." NAME )?            # a signal, a variable, a capture's field
+             | FUNC "(" ( expr ( "," expr )* )? ")"
+             | "(" expr ")"
+NUMBER      := digits [ "." digits ] [ ( "e" | "E" ) [ "+" | "-" ] digits ]
+STRING      := '"' chars '"' | "'" chars "'"   # \" \' \\ escape
+NAME        := [a-z_][a-z0-9_]*               # not a reserved word
+FUNC        := known | abs | min | max | contains | startswith
+```
+
+Precedence, loosest first: `or`, `and`, `not`, comparisons, `+ -`, `* /`,
+unary `-`. Comparisons do **not** chain: `0 < x < 1` is refused, write
+`0 < x and x < 1`. `and` and `or` short-circuit.
+
+**Types.** Three: *boolean*, *number*, *string*. Every expression has one, known
+at load, and a mismatch is refused with the step and the expression:
+
+| Operator / function | Takes | Gives |
+|---|---|---|
+| `and` `or` `not` | booleans | boolean |
+| `==` `!=` | two of the same type | boolean |
+| `<` `<=` `>` `>=` | two numbers | boolean |
+| `+` `-` `*` `/`, unary `-` | numbers | number |
+| `known(sig)` | a `sub` signal's name | boolean |
+| `abs(n)` | number | number |
+| `min(a, b, …)` `max(a, b, …)` | two or more numbers | number |
+| `contains(s, "text")` `startswith(s, "text")` | two strings | boolean |
+
+There is no truthiness: a number is not a condition (`fan > 0`, not `fan`), and
+`+` does not join strings. Conditions (`if`, `while`, `wait_until`, `when`,
+`resume_when`, `stop_when`) must be boolean. Dividing by zero fails the
+routine, naming the step. `==` on numbers is exact: compare a measured value
+with a margin (`abs(z - 0.1) < 0.001`).
+
+**Unknown values.** A signal that is unknown (no message yet, or stale) makes
+**the comparison or boolean reference it appears in false**, right where it
+appears, and the log says which signal it was:
+
+| Expression, with `deadman` and `front` unknown | Value |
+|---|---|
+| `deadman` | false |
+| `not deadman` | **true** |
+| `front < 0.5` | false |
+| `not (front < 0.5)` | true |
+| `known(deadman)` | false |
+
+So a lost dead-man reads as **released**, both in `if: deadman` and in
+`when: not deadman`. Note the second line: it is the reason the rule acts where
+the unknown value is and not on the whole expression, which would make
+`not deadman` false too and never fire the watch. Whoever needs to tell "off"
+from "lost" writes `known(x)`.
+
+**Writing expressions in YAML.** An expression is a YAML string. Plain is fine
+in most cases (`while: deadman and count < 5`); quote it when it starts with a
+quote, a `-` followed by a space, `[`, `{`, `!`, `*`, `&`, `?`, `|`, `>` or
+`%`, or contains `: ` or ` #` (`if: 'seen == "banana amarilla"'` is safe, and
+so is the unquoted form, which YAML reads the same). A YAML `true`, `false` or
+number where an expression is expected is taken as that literal.
+
+**Reserved words**, which no signal, variable or capture may be called:
+`if then else while do break continue wait wait_until timeout on_timeout set
+publish home end fail pause call watch when resume_when stop_when capture
+and or not true false known abs min max contains startswith expr`.
+
+#### How it travels (stage 1–2)
+
+`routine_manager` reads and checks all of the above and **compiles** the
+blocks into a flat list of steps with jumps (`if` becomes a conditional jump,
+`while` a jump back), which is what `LoadRoutine` returns and what
+`/playback_state` indexes; `motion_controller` runs it with a program counter
+and holds the signals. The details go in both READMEs as the stages land.
+
 ## What sets the speed
 
 Four places can name a scaling factor, tried in this order:

@@ -234,6 +234,14 @@ topic then costs hundredths of a millimetre.
 0. **This plan** and the format written into `routine_manager/README.md`
    ("The format"), with the expression grammar. **Stop for the owner's
    review.**
+   *Written* (2026-12-03): `barc_routine_manager/README.md`, "Signals and
+   logic", is the format from here on, where it differs from this plan:
+   an unknown signal makes false the comparison or reference it is in, not
+   the whole expression (so `not deadman` is true when it is lost); a
+   capture's joints are `<name>.j1`..`.j6` (expressions have no lists);
+   `set`/`publish` on a string target take a YAML string as literal text
+   (`{expr: ...}` to compute one); a `pub` on BARC's own topics or types is
+   refused.
 1. **Signals**: the header block, types and fields, the expression parser
    and checker, the signal manager (subscribe, publish, staleness), and the
    steps `wait_until`, `wait`, `set`, `publish`, `end`, `fail`; validation
