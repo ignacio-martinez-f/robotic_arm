@@ -611,9 +611,8 @@ ENTRIES = [
        "leer el motivo en el detalle, corregir la rutina o lo que espera, y borrar la alarma"),
     _e("mode_manager is not answering: the routine's failure raised no alarm",
        "mode_manager no responde: la falla de la rutina no levanto alarma"),
-    _e("'{}' has logic steps: edit it in its file (the screen edits logic in a later stage)",
-       "'{}' tiene pasos de logica: editala en su archivo (la pantalla edita logica en una "
-       "etapa posterior)"),
+    _e("'{}' has logic steps: edit it in its file (the screen does not edit logic)",
+       "'{}' tiene pasos de logica: editala en su archivo (la pantalla no edita logica)"),
     _e("'{}' loaded with {} problem(s) that keep it from running",
        "'{}' cargada con {} problema(s) que impiden ejecutarla"),
     _e("signal '{}' writes into {}, which {} also publish(es)",

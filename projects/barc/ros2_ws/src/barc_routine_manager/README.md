@@ -209,15 +209,19 @@ and `on_timeout`), `set`, `publish`, `end`, `fail`, `home` and `read_pose`.
 (expressions in any number, `at:`), `move_by`, and expressions in `wait`,
 `timeout` and `max_passes`. **Stage 3 is built**: `watch:` (pause with
 `resume_when`, stop, steps with `then: resume`), guarded moves (`stop_when`)
-with `capture`, and the `pause` step.
+with `capture`, and the `pause` step. **Stage 4**: the producers, examples
+outside BARC (`barc_signal_examples`, the gamepad's `signal_buttons`).
+**Stage 5**: the screen shows a running routine's signals and variables
+(`/routine_values`) and what it waits for. All of it is built.
 What a later stage brings is recognised and refused at load with the stage
 that brings it (`'if' comes in stage 2 of routine logic (not built yet)`), so
 a routine written ahead of the code says so before it moves.
 
-**Until the screen edits logic (stage 5)**, a routine with signals or logic
-steps is **edited in its file**: teaching into it, editing its steps by index
+**A routine with signals or logic steps is edited in its file** (the owner,
+2026-12-04: logic is a matter of writing the routine; editing it on screen is
+future work, ROADMAP): teaching into it, editing its steps by index
 and declaring its tool are refused (`'<name>' has logic steps: edit it in its
-file`), since once a block is flattened into jumps a step's index is not its
+file (the screen does not edit logic)`), since once a block is flattened into jumps a step's index is not its
 place in the file. Renaming and deleting it work, and keep its header.
 `load_routine` serves it compiled (`barc_routine_logic`): the flat list that
 runs, each logic step with its own words in `label` and its block depth in

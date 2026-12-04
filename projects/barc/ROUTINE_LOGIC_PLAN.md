@@ -313,9 +313,17 @@ topic then costs hundredths of a millimetre.
    runs, empty when it ends; `barc_routine_logic.show` writes each value);
    the Routines tab shows them under the transport bar (unknown: `?`);
    `barc_cmd.sh status` prints `waiting:` and `values:`.
+   *5b dropped* (the owner, 2026-12-04): logic is written in the routine's
+   file; editing it on screen (and teaching into, or editing by index, a
+   routine with logic) is future work, in the ROADMAP. Stage 5 closes
+   with 5a.
 6. **Docs and close**: READMEs (routine_manager, motion_controller,
    barc_interfaces, gui, the examples), ARCHITECTURE.md, CHANGELOG, CI
    green; report in COMMON.md.
+   *Done* (2026-12-04): ARCHITECTURE.md ("Routines with logic", the
+   topics, the packages), CHANGELOG (Unreleased), ROADMAP (what is left),
+   the READMEs; merged to main only when the owner says, together with
+   `fix-cartesian-reach`.
 
 ## Open for the owner (decide at the review of stage 0)
 

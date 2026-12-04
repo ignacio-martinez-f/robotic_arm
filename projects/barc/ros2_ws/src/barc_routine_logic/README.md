@@ -101,8 +101,9 @@ string target a YAML string is literal text; otherwise it is an expression;
 
 ## What later stages bring
 
-Stages 0 to 3 are built: nothing of the language is refused as "to come"
-today. The tables (`LATER_STEPS`, `LATER_POINT_KEYS`, `LATER_HEADER`) stay, empty,
+Stages 0 to 5 are built: nothing of the language is refused as "to come"
+today (lists and `call: {routine: name}` stay "(to come)" in the
+format). The tables (`LATER_STEPS`, `LATER_POINT_KEYS`, `LATER_HEADER`) stay, empty,
 for what a later stage may bring: it is recognised and refused with the stage
 that brings it (`LATER_STEPS`, `LATER_POINT_KEYS`,
 `LATER_HEADER`), so a routine written ahead of the code says so at load.

@@ -931,7 +931,7 @@ class RoutineManager(Node):
                                               EditRoutine.Request.OP_RENAME_ROUTINE):
             res.success = False
             res.message = (f"'{routine.name}' has logic steps: edit it in its file "
-                           "(the screen edits logic in a later stage)")
+                           "(the screen does not edit logic)")
             return res
         try:
             if op == EditRoutine.Request.OP_DELETE_ROUTINE:
@@ -1671,7 +1671,7 @@ class RoutineManager(Node):
         their index says, and a step taught by index would land elsewhere."""
         if routine.has_logic():
             return (f"'{routine.name}' has logic steps: edit it in its file "
-                    "(the screen edits logic in a later stage)")
+                    "(the screen does not edit logic)")
         if routine.tool is None:
             return (f"'{routine.name}' does not say its tool: declare it in the "
                     "Routines tab first")

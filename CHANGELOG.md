@@ -29,6 +29,32 @@ and `setup.py` carry the same number.
   (`arm_interfaces`' comments, ARCHITECTURE.md, ROADMAP.md).
 
 ### Added
+- **Routines with logic** (branch `routine-logic`, `ROUTINE_LOGIC_PLAN.md`;
+  the format is `barc_routine_manager/README.md`, "Signals and logic").
+  A routine file may declare `signals:` (topics it reads or writes, any
+  message type and field, with `stale`), `variables:` and `subroutines:`,
+  and hold logic steps: `wait`, `wait_until` (timeout), `set`, `publish`,
+  `if`/`else`, `while` (`max_passes` ends it like a `break`), `break`,
+  `continue`, `call`/`return`, `home`, `read_pose`, `pause`, `end`,
+  `fail`; expressions with math, text and poses; computed points (`at:`,
+  any number an expression) and `move_by`; `watch:` (pause until, stop,
+  or run steps, `then: resume`) and guarded moves (`stop_when`, `capture`).
+  New package `barc_routine_logic` (the language, and the compiler that
+  flattens blocks into jumps); `routine_manager` loads and checks,
+  `motion_controller` runs it. A logic failure is `ALARM_ROUTINE_FAILED`,
+  a halt with the reason. It runs inside AUTO under the stop, and is not a
+  safety function: no signal arms, releases a stop or bypasses a mode.
+  The Routines tab shows the blocks indented, what the routine waits for
+  and its signals and variables live (`/routine_values`, latched);
+  `barc_cmd.sh status` prints them too. A routine with logic is edited in
+  its file (the screen does not edit it).
+- **`barc_signal_examples`**: producers of signals, not BARC. A generic
+  serial bridge (a pin file per board, Arduino Uno or ESP32-S3; inputs,
+  outputs, PWM, analog; checksummed lines; opened only by
+  `/dev/serial/by-id`; a simulated board), its sketch (untried on
+  hardware), and two example routines: a dead-man and a double-touch
+  probe. `gamepad_driver` gains `signal_buttons`: chosen pad buttons as
+  `std_msgs/Bool` topics.
 - **Actions in two steps, and a squeeze.** A tool sheet's action may say
   `then:` -- a second `set` once the first has arrived -- and `squeeze_us:`
   -- each servo named pushed on, last, by so many µs of pulse, never past its
