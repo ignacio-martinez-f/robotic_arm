@@ -1,0 +1,50 @@
+# Probe tower: builds its package on ROS 2 Jazzy, beside the one BARC package
+# it needs (barc_interfaces, for RoutineCapture), and runs its tests. The
+# tower is a project of its own, outside BARC: BARC's workflow does not
+# build it, and this one builds nothing else of BARC.
+name: Probe tower
+
+on:
+  push:
+    paths:
+      - "projects/probe_tower/**"
+      - "projects/barc/ros2_ws/src/barc_interfaces/**"
+      - ".github/workflows/probe_tower.yml"
+  pull_request:
+    paths:
+      - "projects/probe_tower/**"
+      - "projects/barc/ros2_ws/src/barc_interfaces/**"
+      - ".github/workflows/probe_tower.yml"
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Dependencies
+        run: |
+          apt-get update
+          rosdep update --rosdistro jazzy
+          rosdep install -y -i --rosdistro jazzy --from-paths \
+              projects/barc/ros2_ws/src/barc_interfaces projects/probe_tower/ros2_ws/src
+
+      - name: Build
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths projects/barc/ros2_ws/src/barc_interfaces \
+              projects/probe_tower/ros2_ws/src
+
+      - name: Test
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          colcon test --base-paths projects/barc/ros2_ws/src/barc_interfaces \
+              projects/probe_tower/ros2_ws/src --packages-select probe_tower
+          colcon test-result --verbose

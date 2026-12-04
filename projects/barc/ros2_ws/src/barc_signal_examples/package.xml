@@ -8,7 +8,7 @@
     that turns a board's pins (Arduino Uno, ESP32-S3) into std_msgs topics and
     back, with a simulated board for trying routines with no wire; its
     reference sketch; and example routines (a dead-man pause, a double touch
-    with the probe of barc_probe). Nothing here is a safety function.
+    with the probe tower of projects/probe_tower). Nothing here is a safety function.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
   <license>Apache-2.0</license>

@@ -13,11 +13,16 @@ workspace, its scripts and its configuration — and can be checked out alone.
 ```
 projects/
   barc/            BARC, the program that drives the arm
-    ros2_ws/src/     its 17 ROS 2 packages (barc_*, plus arm_interfaces)
+    ros2_ws/src/     its 21 ROS 2 packages (barc_*, plus arm_interfaces)
     scripts/         install, launch, stop, the terminal CLI
     config/          machine and link settings, the example routine
     README.md        what BARC is and how its parts fit
     dependencies.md  installing it by hand, step by step
+  probe_tower/     the probe tower for the arm's calibration (outside BARC:
+                   it meets BARC through topics and the data folder)
+    firmware/        its board's sketch (Arduino Uno or ESP32-S3)
+    ros2_ws/src/     the probe_tower package, built on top of BARC's
+    barc_data/       its world, model and routine for BARC's data folder
   test_bench/      the single-motor test bench (NEMA digital twin)
     firmware/        ESP32-P4 motor controller, RP2040 sensor node
     ros2_ws/src/     nema_bench packages

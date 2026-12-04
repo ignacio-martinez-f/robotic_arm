@@ -85,7 +85,6 @@ These seven are the ones that travel to the real arm.
 | `barc_tool_examples` | External tools written with it, to copy from, held to the contract by their tests. Nothing in them runs unless a tool's sheet starts it. |
 | `barc_routine_logic` | The language of a routine with logic: expressions, a signal's message field, and the compiler that flattens `if`/`while`/`call` into jumps. `routine_manager` checks with it, `motion_controller` runs with it. To write routines: [`ROUTINES_GUIDE.md`](ROUTINES_GUIDE.md). |
 | `barc_signal_examples` | Not BARC: producers of a routine's signals, to copy from. A serial bridge (a board's pins as topics, Arduino Uno or ESP32-S3, or a simulated board), its sketch, and example routines (a dead-man, a probe). Nothing in it runs unless started by hand. |
-| `barc_probe` | The probe tower for the physical calibration: its board's sketch (Arduino Uno or ESP32-S3) and a node that publishes the three switches as topics, or simulates them from the tip's position. A signal producer that routines read, and it writes down each touch a routine captures; BARC does not start it. |
 
 ### The operator side
 

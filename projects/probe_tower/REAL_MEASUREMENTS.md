@@ -1,0 +1,265 @@
+# The probe tower on the bench: firmware and real measurements
+
+A guide for the agent (on arthos-IX) who brings the real probe tower into
+service once it is printed and assembled. Each step gives the method, the
+design value, and the file the measured value goes into. Until these are
+done the package runs on the **CAD's numbers** (`config/probe.yaml`,
+`probe_tower/tower.py`, `make_tip_tool`'s `TIP_LEN_MM`), in the simulator
+as well.
+
+Read first: this project's `README.md` (topics, protocol, parameters, how it
+is built and put into BARC) and the async channel's `COMMON.md` (who uses
+which branch, one BARC at a time). Paths here are from `projects/probe_tower/`;
+`config/probe.yaml` and `probe_tower/tower.py` are in the package,
+`ros2_ws/src/probe_tower/`.
+
+## Who does what
+
+| | The owner (Ignacio) | The agent |
+|---|---|---|
+| Flashing a board | **yes** | **never**, not even when it looks harmless |
+| Opening a serial port (`/dev/ttyACM*`, `/dev/ttyUSB*`, `/dev/serial/by-id/*`): a monitor, `cat`, `stty`, `screen`, or `probe_node` in `serial` mode | **yes** | **never** |
+| Compiling the sketch (it touches no port) | yes | yes |
+| `ros2 topic echo`/`hz`, reading `/probe/status`, `ls /dev/serial/by-id/` | yes | yes |
+| Pressing the discs, holding the gauge, reading the caliper | yes | asks, and writes down what the owner reads |
+| Editing `probe.yaml`, `tower.py`, running `make_tip_tool`, tests, commits on a branch | | yes |
+
+So the agent says what to do, the owner does the physical part and starts
+the node, and the agent reads the topics and records. The arm stays off
+for everything here except the last section, and the last section moves the
+arm only through BARC, with the owner at the controls.
+
+## 1. The firmware
+
+One sketch for both boards: `firmware/probe_tower/probe_tower.ino`. The board
+is chosen when compiling; nothing in it is edited to change board.
+
+| | Arduino Uno | ESP32-S3 |
+|---|---|---|
+| FQBN | `arduino:avr:uno` | `esp32:esp32:esp32s3:CDCOnBoot=cdc` |
+| X / Y / Z | D2 / D3 / D4 | GPIO4 / GPIO5 / GPIO6 |
+| modules' VCC | 5 V | **3V3**: the S3's pins are not 5 V tolerant |
+| USB | its USB-serial chip, 115200 baud | native USB; in the IDE **Tools > USB CDC On Boot: Enabled** |
+
+Each switch module's connector carries VCC, GND and SIG; SIG goes to the
+pin, which has the internal pull-up (an unplugged switch reads high). Which
+switch is which: X is the disc that faces the arm (pressed towards +x), Y
+the one on the left side (pressed towards -y), Z the top one (pressed
+down). Label the cables before closing the tower.
+
+**Compiling** (the agent may, to check the sketch). arduino-cli is not
+installed on arthos-IX (2026-12-04): it is on the owner's Windows PC, inside
+the Arduino IDE. With arduino-cli, from the package's folder:
+
+```bash
+arduino-cli compile --fqbn arduino:avr:uno firmware/probe_tower
+arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc firmware/probe_tower
+```
+
+Both compiled with no warnings on 2026-12-04 (the Arduino IDE's arduino-cli on Windows).
+Installing arduino-cli on arthos-IX is the owner's call: ask, do not install.
+
+**Flashing: the owner.** Arduino IDE: open `probe_tower.ino`, pick the board
+(and for the S3 set USB CDC On Boot: Enabled), pick its port, Upload. Or
+`arduino-cli upload -p <port> --fqbn <fqbn> firmware/probe_tower`. Then, in
+the IDE's Serial Monitor at 115200, the board answers `?` with
+`BARC-PROBE 1 uno 3*HH` (or `esp32s3`) and sends `S ...` lines every
+50 ms. **Close the monitor** before starting the node: only one program
+can hold the port.
+
+If the board is flashed with a new version of the sketch, the protocol's
+version must still be the node's (`VERSION = 1` in both; a test reads the
+sketch). The node refuses a different one and says so in `/probe/status`.
+
+## 2. The node on the real board (the owner starts it)
+
+```bash
+ls /dev/serial/by-id/                       # the agent may list it
+ros2 launch probe_tower probe.launch.py port:=/dev/serial/by-id/usb-...   # the owner
+```
+
+The agent then reads:
+
+```bash
+ros2 topic echo --once /probe/status        # the board and protocol it is connected to
+ros2 topic hz /probe/ok                     # ~20 Hz
+ros2 topic echo /probe/x                    # and y, z
+```
+
+**`active_level`** (design: `high`). With nothing pressed, `/probe/x`, `y`
+and `z` must read false. If they read true, the modules are wired the other
+way: the launch gets `active_level:=low`, and that goes into
+`config/probe.yaml`. Then the owner presses each disc by hand, one at a
+time: only its own topic turns true, and `/probe/contact` with it. A
+swapped cable shows here: fix the cable, not the names.
+
+**The link.** The owner pulls the USB cable: `/probe/ok` false within
+0.5 s, the switches stop publishing, `/probe/status` says why. Plugged back
+in, it reconnects on its own.
+
+## 3. The printed tower against the CAD
+
+With a caliper. Design values from `generar_palpador.py` (in the owner's
+`Impresiones 3d/Palpador` folder; a copy on arthos-IX in
+`~/Documents/Impresiones_3d/Palpador/`). Tolerance: ±0.3 mm is printing as
+usual; more than that on a value marked * changes the faces (step 4).
+
+| What | Design |
+|---|---|
+| Head, x and y | 70.0 × 70.0 |
+| * Table to the head's top face (the tower standing, foot on the table) | 120.0 |
+| Foot | 90 × 90 × 6 (ears apart) |
+| Column | 40 × 40 |
+| Disc diameter, thickness | 18.0, 3.0 |
+| Tip: total length (block's bottom to the ball's end) | 44.1 |
+| Tip: block (along the tip) × across × deep | 20 × 10 × 12 |
+| Tip: ball diameter | 3.0 |
+
+## 4. The discs' faces at rest (the preload)
+
+What the simulated probe and the calibration analysis use: where each
+released disc's contact face is. The lever presses each plunger out with a
+designed preload of 0.4 mm, and the switch's lever position at rest is the
+part the CAD could only take from the module's STEP: measure it.
+
+For each disc, at rest (nothing pressing):
+
+- **Protrusion**: from the head's face to the disc's face, the caliper's
+  depth rod. Design **4.8 mm** for X (from the -x face), Y (from the +y
+  face) and Z (from the top face).
+- **Centre**: the disc's centre from two edges of the head. Design, in the
+  tower's frame (origin at the foot's centre on the table, x away from the
+  arm, z up; the head spans ±35 in x and y and z 60 to 120):
+  X at y = -21.0, z = 100.0; Y at x = -5.0, z = 100.0; Z at x = -21.0,
+  y = -5.0.
+
+Into `config/probe.yaml` (`face_x`, `face_y`, `face_z`: x, y, z of the face's
+centre, then the press direction, which does not change) **and** the same
+numbers in `probe_tower/tower.py` (`FACES`): `test_tower.py` keeps both
+equal. Example, X protruding 5.1 instead of 4.8: `face_x: [-40.1, -21.0,
+100.0, 1.0, 0.0, 0.0]`.
+
+## 5. Trip, release and overtravel
+
+How far a disc goes in before its switch trips, where it releases, and where
+it stops on the head's flange. Design: trip 0.5, release 0.3, overtravel
+1.8 mm. The method, per disc, with the node running (step 2):
+
+1. The tower clamped to the bench. A dial gauge on a stand (or the caliper's
+   depth rod) on the disc's face, zeroed at rest.
+2. The owner pushes the disc in slowly, by the gauge's stem or a screw,
+   reading the gauge aloud or in the chat; the agent watches
+   `ros2 topic echo /probe/x` and says the moment it turns true: that
+   reading is **trip**.
+3. Pushed on to the stop: **overtravel** (the gauge where it no longer
+   moves).
+4. Back out slowly: where the topic turns false is **release**.
+5. Ten times per disc. Write down every reading: the mean goes into the
+   yaml, the spread (max - min) is the switch's repeatability, which bounds
+   what the calibration can resolve. A spread over 0.05 mm is worth
+   reporting to the owner before going on.
+
+Into `config/probe.yaml`: `trip_mm`, `release_mm`, `overtravel_mm` (one set
+for the three: take the worst, the largest trip and the smallest
+overtravel). If one disc is very different from the others, tell the owner:
+it is a mounting problem, not a number to average.
+
+## 6. The tip in the gripper
+
+The tool `ar4_gripper_tip` is the gripper with its TCP at the end of the
+tip's ball: the gripper's TCP (the pads' centre, x = 56.2 mm on the
+flange) plus `tip_mm`, from the centre of the tip's block to the ball's
+end. Design **34.1 mm** (made with it on 2026-12-04).
+
+- Measure the printed tip: total length L (block's bottom to the ball's
+  end) and the block's length B along the tip. `tip_mm = L - B/2`.
+- The jaws must hold the block **centred on the pads**, the tip along +x
+  (straight out of the flange). Mark the block's middle with a line so the
+  owner can put it there; a block held 2 mm off moves the TCP 2 mm, and
+  nothing else in this method sees it.
+- Make the tool again with the measured value (a `.bak` of the old one is
+  kept):
+
+```bash
+ros2 run probe_tower make_tip_tool --tip-mm 33.9
+```
+
+It is made from the library's `ar4_gripper` as it is then: if the gripper
+is recalibrated, run it again. Then put the measured value in
+`TIP_LEN_MM` (`probe_tower/tip_tool.py`), so a library made from scratch
+gets it too.
+
+The touch calibration itself will refine where the tip really is (that is
+part of its analysis): this measurement only has to be good to a few tenths
+so the first touches are where they are expected.
+
+## 7. The template and the tower on it
+
+- The template printed at 100 %: its 100 mm bar measures 100.0 (±0.5).
+  Otherwise reprint it; do not correct numbers for a wrong print.
+- The sheet butts against the arm base's front face, centred on it (the
+  "esquina de la base" marks at the base's corners). J1's axis is 81.4 mm
+  behind that face.
+- Between the printed centres: C to I and C to D 126.5 mm, I to D 240.0 mm.
+- The tower's foot in its outline at the position used, clamped by its ears.
+- The table is the plane the arm's base stands on: `table_z_mm: 0`. If the
+  template is on something else (a board), its thickness is `table_z_mm`.
+
+Positions go into `position_C`, `position_I`, `position_D` (yaml) and
+`POSITIONS` (`tower.py`) only if the template turned out to be somewhere
+else than drawn; normally they stay.
+
+## 8. Writing it down
+
+- The numbers in `config/probe.yaml` and `probe_tower/tower.py`, with a
+  comment: `# measured 20YY-MM-DD (REAL_MEASUREMENTS.md)`.
+- The readings themselves (all ten per disc, the caliper values) in a table
+  at the end of this file, under "Measured", dated.
+- `colcon test` in `ros2_ws` (with `ROS_DOMAIN_ID` of your
+  own if another session has the simulator up), then a commit on the branch
+  the async channel gives you, and an entry in your channel file.
+- The simulator then uses the real numbers too (`mode:=simulated` reads the
+  same yaml), so a routine tried in Gazebo touches where the real tower is.
+
+## 9. First touch with the arm (the owner at the controls)
+
+Only after 1 to 8, with `barc_data/` installed into BARC
+(`scripts/install_into_barc.sh`), the tool `ar4_gripper_tip` fitted, and the
+tip in the jaws. BARC is the master: the agent does not move the arm from
+outside it.
+
+- First in the simulator: world `probe_calibration.sdf` (the tower at C),
+  the node with `mode:=simulated position:=C`, the routine's guarded
+  approach watching `/probe/ok` (README, "A guarded approach must also
+  watch `ok`").
+- The routine is `probe_tower_z` (`barc_data/routines/`, README,
+  "Touches"), in BARC's library once installed. It already fails on its own when Z trips
+  more than 2 mm from where it should. In Gazebo the slow touch came out
+  +0.09 to +0.16 mm (the simulated pipeline's latency).
+- Then on the real arm, the same routine at a slow speed, the owner with the
+  stop at hand. If the switch does not trip where expected (more than 2 mm
+  off), stop and go back over steps 4 and 6 before anything else.
+- The node writes every touch to `~/.local/share/barc/probe/touches_*.csv`
+  (the arm's TCP and joints against the disc's trip plane);
+  `ros2 run probe_tower probe_touch_report` sums them up. Keep the files of
+  the first real session: they are the data the corrections are made from.
+  Put the file's name and the report under "Measured".
+- Reading `error_mm`: it has a sign. Negative, the disc tripped before
+  where the arm thought (the arm says the tip was higher); positive, after
+  (the arm says it went deeper). In Gazebo it is always positive because
+  arm and tower share one perfect model and only the signal's latency is
+  left. On the real arm it adds up: the arm's and the tower's own errors
+  (either sign), the latency (always +, larger when faster), the switch's
+  spring bending arm, tool and tower (the tip stops short of where the arm
+  thinks: -), and the trip point's own spread (step 5). The slow touch keeps
+  the latency small; fast against slow gives an estimate of it.
+- The routine's window is not symmetric: a trip up to 2 mm early is
+  accepted, but the descent stops 1.5 mm below the free disc (overtravel is
+  1.8), which leaves only about +1.0 mm past the trip point. A touch later
+  than that is recorded as a miss and the routine stops; it never presses
+  the disc against its stop. If misses show up, move the tower or the
+  approach height, do not lengthen the descent.
+
+## Measured
+
+(empty: fill in with the date, who measured, and the readings)
