@@ -33,14 +33,25 @@ def test_pressed_face():
     assert touch_log.pressed_face(None, []) is None
 
 
+def test_place():
+    assert touch_log.place("C z +x4 pass 12") == "C z +x4"
+    assert touch_log.place("C z centre") == "C z centre"
+    assert touch_log.place("") == ""
+
+
 def test_file_and_summary(tmp_path):
     log = touch_log.TouchLog(tmp_path, ["a header"])
-    for e in (0.30, 0.34, 0.32):
-        log.add({"hit": True, "face": "z", "position": "C", "label": "z", "error_mm": e})
-    log.add({"hit": False, "position": "C", "label": "z"})
+    for i, e in enumerate((0.30, 0.34, 0.32)):
+        log.add({"hit": True, "face": "z", "position": "C", "label": f"C z +x4 pass {i + 1}",
+                 "capture": "touch", "error_mm": e})
+        log.add({"hit": True, "face": "z", "position": "C", "label": f"C z +x4 pass {i + 1}",
+                 "capture": "first", "error_mm": 0.5})
+    log.add({"hit": False, "position": "C", "label": "z", "capture": "touch"})
     rows = touch_log.read(log.path)
-    assert len(rows) == 4 and rows[0]["error_mm"] == pytest.approx(0.30)
-    s = touch_log.summary(rows)[("C", "z", "z")]
+    assert len(rows) == 7 and rows[0]["error_mm"] == pytest.approx(0.30)
+    groups = touch_log.summary(rows)
+    assert set(groups) == {("C", "z", "C z +x4", "touch"), ("C", "z", "C z +x4", "first")}
+    s = groups[("C", "z", "C z +x4", "touch")]
     assert s["n"] == 3
     assert s["mean"] == pytest.approx(0.32)
     assert s["spread"] == pytest.approx(0.04)

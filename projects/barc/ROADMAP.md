@@ -55,10 +55,15 @@ To do, in order:
   discs' faces at rest (the lever's preload), trip, release and
   overtravel, `active_level`, the tip's length (then `make_tip_tool
   --tip-mm`), the template's print.
-- **When `routine-logic` is in `main`**: the calibration routines (per face
-  a fast approach, back off, a slow second touch with `stop_when` +
-  `capture`, all inside a `watch` on `/probe/ok`), at the three positions,
-  and the analysis of the captures against the tower's known faces.
+- **The touch routines.** Done (2026-12-04, with `routine-logic` and
+  `fix-cartesian-reach` merged into `probe`): the node records every
+  capture against its disc's trip plane (`/routine_capture`, a CSV per
+  run, `probe_touch_report`), and `routines/probe_tower_z.yaml` (Z's disc
+  at C, double touch, `watch` on `/probe/ok`) ran in Gazebo. Left: X's and
+  Y's discs (the tip horizontal at z 100 mm: reach to be tried), and I and D.
+- **The corrections**: the fit that turns many touches (several postures
+  and positions) into the arm's corrections (joint offsets, link lengths),
+  after the slow touch's bias is known on the real probe.
 - The sketch compiled in CI (`arduino-cli`, both boards), as the arm's
   firmware is.
 
@@ -223,9 +228,9 @@ why not.
 - **The probe, with its routine.** `barc_signal_examples`'
   `probe_example.yaml` reads `/probe/z` and says `tool: none` until the
   probe has a tool sheet; the probe itself is `barc_probe` (branch
-  `probe`). Left: the probe's sheet (its TCP is the tip), the example
-  saying that tool, and the routine tried with `barc_probe` and then on
-  the arm.
+  `probe`), which now has its tool (`ar4_gripper_tip`) and a touch routine
+  tried in Gazebo (`barc_probe/routines/probe_tower_z.yaml`). Left: on the
+  real arm.
 - **The serial bridge on a board.** `serial_bridge.ino` (Arduino Uno,
   ESP32-S3) was only syntax-checked: compile it, load it and try the
   dead-man example with a real button.

@@ -228,9 +228,18 @@ master: the agent does not move the arm from outside it.
   the node with `mode:=simulated position:=C`, the routine's guarded
   approach watching `/probe/ok` (README, "A guarded approach must also
   watch `ok`").
+- The routine is `routines/probe_tower_z.yaml` (README, "Touches"): copy it
+  into BARC's routine library. It already fails on its own when Z trips
+  more than 2 mm from where it should. In Gazebo the slow touch came out
+  +0.09 to +0.16 mm (the simulated pipeline's latency).
 - Then on the real arm, the same routine at a slow speed, the owner with the
   stop at hand. If the switch does not trip where expected (more than 2 mm
   off), stop and go back over steps 4 and 6 before anything else.
+- The node writes every touch to `~/.local/share/barc/probe/touches_*.csv`
+  (the arm's TCP and joints against the disc's trip plane);
+  `ros2 run barc_probe probe_touch_report` sums them up. Keep the files of
+  the first real session: they are the data the corrections are made from.
+  Put the file's name and the report under "Measured".
 
 ## Measured
 

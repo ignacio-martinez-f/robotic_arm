@@ -173,11 +173,20 @@ default) the node takes each capture:
 4. `/probe/touch` (in words) and `/probe/touch_error` (mm), which a routine
    can read.
 
-In the simulator the error is the pipeline's own (TF, the capture's
-interpolation, the 200 Hz simulated probe): it should stay within a few
-hundredths. On the real arm it is the arm's error along that direction
-plus where the tower really is; the corrections come from many touches at
-several postures and positions. Summed up per position, disc and label:
+In the simulator the error is the pipeline's own: the simulated probe
+samples the TF at 200 Hz, its message travels to the routine, the routine
+looks at it every 20 ms, and the capture takes the joints when the message
+arrived, so the arm is a little past the trip. Measured in Gazebo
+(2026-12-04, `probe_tower_z`, 3 passes over 5 places, 30 captures): the slow
+touch (0.5 % speed) **+0.09 to +0.16 mm** on average per place, spread
+under 0.15; the fast one (2 %) +0.2 to +0.46. That is why the second,
+slow touch is the one measured, at the same speed every time: its bias is
+then a constant, to be taken off (or measured on the real probe) rather
+than read as the arm's error. On the real arm the error is that bias plus
+the arm's error along the direction plus where the tower really is; the
+corrections come from many touches at several postures and positions.
+Summed up per position, disc, place (the label without `pass N`) and
+capture (fast and slow apart):
 
 ```bash
 ros2 run barc_probe probe_touch_report            # the newest file

@@ -18,6 +18,7 @@ import csv
 import datetime
 import math
 import os
+import re
 
 COLUMNS = [
     "time", "routine", "capture", "label", "hit", "face", "position",
@@ -105,13 +106,21 @@ def read(path):
     return rows
 
 
+def place(label):
+    """The label without its pass: `C z +x4 pass 2` -> `C z +x4`, so the
+    passes over one place are summed up together."""
+    return re.sub(r"\s*pass\s*\d+\s*$", "", label or "")
+
+
 def summary(rows):
-    """{(position, face, label): {n, mean, spread, std}} of error_mm over the
-    hits on one disc."""
+    """{(position, face, place, capture): {n, mean, spread, std}} of error_mm
+    over the hits on one disc: per place on it (the label without its pass)
+    and per capture (a double touch's fast and slow ones apart)."""
     groups = {}
     for r in rows:
         if r["hit"] and r["error_mm"] is not None:
-            groups.setdefault((r["position"], r["face"], r["label"]), []).append(r["error_mm"])
+            key = (r["position"], r["face"], place(r["label"]), r["capture"])
+            groups.setdefault(key, []).append(r["error_mm"])
     out = {}
     for key, errs in sorted(groups.items()):
         n = len(errs)
@@ -122,8 +131,9 @@ def summary(rows):
 
 
 def report_main(argv=None):
-    """probe_touch_report [files...]: the error per tower position, disc and
-    label (default: the newest file in the folder the node writes to)."""
+    """probe_touch_report [files...]: the error per tower position, disc,
+    place and capture (default: the newest file in the folder the node
+    writes to)."""
     import argparse
     import glob
     p = argparse.ArgumentParser(description=report_main.__doc__.split("\n")[0])
@@ -141,8 +151,10 @@ def report_main(argv=None):
         print(path)
     misses = sum(1 for r in rows if not r["hit"])
     print(f"{len(rows)} captures, {misses} without contact")
-    print(f"{'pos':4} {'disc':5} {'label':16} {'n':>3} {'mean mm':>9} {'spread':>8} {'std':>7}")
-    for (pos, face, label), s in summary(rows).items():
-        print(f"{pos:4} {face:5} {label[:16]:16} {s['n']:3d} {s['mean']:9.3f} "
+    print("error_mm along each disc's press direction (+ = the arm says deeper)")
+    print(f"{'pos':4} {'disc':5} {'place':20} {'capture':10} {'n':>3} {'mean':>8} "
+          f"{'spread':>8} {'std':>7}")
+    for (pos, face, where, cap), s in summary(rows).items():
+        print(f"{pos:4} {face:5} {where[:20]:20} {cap[:10]:10} {s['n']:3d} {s['mean']:8.3f} "
               f"{s['spread']:8.3f} {s['std']:7.3f}")
     return 0

@@ -33,6 +33,15 @@ and `setup.py` carry the same number.
   (the tower at C); `make_tip_tool` makes the tool `ar4_gripper_tip`, the
   gripper with the tip in its jaws and its TCP at the tip's end.
   `REAL_MEASUREMENTS.md`: flashing the board and measuring the real tower.
+  **Touches**: the node writes each routine capture (`/routine_capture`)
+  against the trip plane of the disc pressed (the error along its press
+  direction, the TCP and the joints) to a CSV file per run, says the result
+  on `/probe/touch` and `/probe/touch_error`, and reads a label from
+  `/probe/label`; `probe_touch_report` sums them up. The routine
+  `probe_tower_z.yaml` (Z's disc at C, five places, a double touch, three
+  passes) ran in Gazebo: 30 captures, the slow touch +0.09 to +0.16 mm
+  (the simulated pipeline's latency). `routine-logic` and
+  `fix-cartesian-reach` merged into `probe`.
 
 ### Planned
 - **The arm's firmware, both boards**: `projects/barc/firmware/PLAN.md`
