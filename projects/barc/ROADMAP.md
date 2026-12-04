@@ -79,7 +79,8 @@ To do, in order:
        driven by effort through a PID (the servo), tool_manager sending the
        positions at the sheet's speed and drawing where Gazebo has them;
      - ~~changing tools there~~ done: the arm is removed and spawned again
-       with the new tool, at its zero posture, and the world is kept;
+       with the new tool, where the old one was (2026-12-04; it used to come
+       back at its zeros, with the wrist singular), and the world is kept;
      - ~~a world for the example~~ done: `cube_stacking.sdf`, three 20 mm
        cubes held by friction, `stack_cubes` / `unstack_cubes`, and
        Extras → Put the world back (`reset_world`);

@@ -49,24 +49,29 @@
       <plugin>gz_ros2_control/GazeboSimSystem</plugin>
     </hardware>
 
-    <xacro:macro name="joint_ctrl" params="name lower upper">
+    <!-- Where each joint starts (arm.gazebo.xacro's initial_joints). -->
+    <xacro:property name="initial_joints" value="${'$(arg initial_joints)'.split()}"/>
+
+    <xacro:macro name="joint_ctrl" params="name lower upper init">
       <joint name="${name}">
         <command_interface name="position">
           <param name="min">${lower}</param>
           <param name="max">${upper}</param>
         </command_interface>
-        <state_interface name="position"/>
+        <state_interface name="position">
+          <param name="initial_value">${init}</param>
+        </state_interface>
         <state_interface name="velocity"/>
         <state_interface name="effort"/>
       </joint>
     </xacro:macro>
 
-    <xacro:joint_ctrl name="joint_1" lower="${j1_lo}" upper="${j1_hi}"/>
-    <xacro:joint_ctrl name="joint_2" lower="${j2_lo}" upper="${j2_hi}"/>
-    <xacro:joint_ctrl name="joint_3" lower="${j3_lo}" upper="${j3_hi}"/>
-    <xacro:joint_ctrl name="joint_4" lower="${j4_lo}" upper="${j4_hi}"/>
-    <xacro:joint_ctrl name="joint_5" lower="${j5_lo}" upper="${j5_hi}"/>
-    <xacro:joint_ctrl name="joint_6" lower="${j6_lo}" upper="${j6_hi}"/>
+    <xacro:joint_ctrl name="joint_1" lower="${j1_lo}" upper="${j1_hi}" init="${float(initial_joints[0])}"/>
+    <xacro:joint_ctrl name="joint_2" lower="${j2_lo}" upper="${j2_hi}" init="${float(initial_joints[1])}"/>
+    <xacro:joint_ctrl name="joint_3" lower="${j3_lo}" upper="${j3_hi}" init="${float(initial_joints[2])}"/>
+    <xacro:joint_ctrl name="joint_4" lower="${j4_lo}" upper="${j4_hi}" init="${float(initial_joints[3])}"/>
+    <xacro:joint_ctrl name="joint_5" lower="${j5_lo}" upper="${j5_hi}" init="${float(initial_joints[4])}"/>
+    <xacro:joint_ctrl name="joint_6" lower="${j6_lo}" upper="${j6_hi}" init="${float(initial_joints[5])}"/>
     <!-- The fitted tool's joints, a position command each (none by default). -->
     <xacro:include filename="$(arg tool_control)"/>
   </ros2_control>

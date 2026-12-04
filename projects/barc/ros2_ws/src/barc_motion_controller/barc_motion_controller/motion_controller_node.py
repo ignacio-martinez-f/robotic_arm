@@ -3533,6 +3533,12 @@ class MotionController(Node):
             self._jog_why = "/compute_ik did not answer in time"
             return None
         if res.error_code.val != MoveItErrorCodes.SUCCESS:
+            if culprit in self._joint_names:
+                # From a straight wrist the IK may find no way out at all,
+                # turn or step: the code says nothing the operator can use.
+                self._jog_refused = True
+                self._jog_why = self._straight_wrist_no_ik(culprit)
+                return None
             t = target.pose
             self._jog_why = (
                 f"the IK found no solution ({res.error_code.val}) for "
@@ -3769,6 +3775,13 @@ class MotionController(Node):
             "the turn lies on the axis of " + ", ".join(at_limit)
             + ", at the end of its travel that way")
         return "no_room"
+
+    @staticmethod
+    def _straight_wrist_no_ik(culprit):
+        """The refusal of a jog the IK has no answer for, with the wrist straight."""
+        return (f"jog refused: the wrist is straight ({culprit} at zero) and the IK "
+                f"finds no way to this step from there; bend the wrist with a jog of "
+                f"{culprit}, or go HOME, and try again")
 
     def _jog_straight_wrist(self, culprit, cur, new_pos, R, new_rot):
         """The target orientation of a cartesian step with the wrist straight.

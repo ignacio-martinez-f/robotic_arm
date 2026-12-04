@@ -680,6 +680,11 @@ ENTRIES = [
        "jog rechazado: la muneca esta casi recta ({} a {} grados) y un paso de {} "
        "giraria {} {} grados, cuando este paso admite {}; prueba un paso mas corto, o "
        "saca mas {} de cero con un jog articular antes"),
+    _e("jog refused: the wrist is straight ({} at zero) and the IK finds no way to this "
+       "step from there; bend the wrist with a jog of {}, or go HOME, and try again",
+       "jog rechazado: la muneca esta recta ({} en cero) y la IK no encuentra como dar "
+       "este paso desde ahi; saca la muneca de recta con un jog de {}, o ve a HOME, y "
+       "repite"),
     _e("jog refused: the arm is already busy", "jog rechazado: el brazo ya esta ocupado"),
     _e("jog refused: {}", "jog rechazado: {}"),
     _e("could not send the jog: the trajectory controller is not answering",
