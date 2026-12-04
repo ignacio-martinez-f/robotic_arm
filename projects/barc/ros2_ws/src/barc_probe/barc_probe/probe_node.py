@@ -17,7 +17,16 @@ mode = simulated: the switches from the tip's position (TF base_frame ->
                   at a template position. No board.
 It is a producer like any other: BARC does not start it, and nothing it
 publishes can arm the arm or release a stop.
+
+Touches (record = true, both modes): each capture a routine's guarded move
+publishes on /routine_capture is compared with the trip plane of the disc
+that was pressed (touch_log.py) and written to a CSV file in record_dir;
+<prefix>/touch_error (std_msgs/Float32, mm) and <prefix>/touch (String)
+say the result, so the routine can read it. A routine names what it is
+touching on <prefix>/label (std_msgs/String), written in each row.
 """
+import datetime
+import math
 import threading
 import time
 
@@ -25,9 +34,9 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Float32, String
 
-from barc_probe import protocol, tower
+from barc_probe import protocol, touch_log, tower
 
 BY_ID = "/dev/serial/by-id/"
 
@@ -61,11 +70,28 @@ class ProbeNode(Node):
         positions = {k: list(p(f"position_{k}", v).value) for k, v in tower.POSITIONS.items()}
         face_defs = {k: list(p(f"face_{k}", tower.FACES.get(k, [0.0] * 6)).value)
                      for k in self.names}
+        record = bool(p("record", True).value)
+        record_dir = p("record_dir", "~/.local/share/barc/probe").value
+        capture_topic = p("capture_topic", "/routine_capture").value
 
         if self.mode not in ("serial", "simulated"):
             raise SystemExit(f"probe: mode must be serial or simulated, not {self.mode!r}")
         if not self.names or len(self.names) > 8:
             raise SystemExit("probe: inputs needs 1 to 8 names")
+        # Where the tower stands: the simulated discs, and the trip planes a
+        # touch is compared with (the real tower is where the operator put it).
+        if len(xy) == 2:
+            centre = (float(xy[0]), float(xy[1]))
+            self.where = f"x={xy[0]:.0f} y={xy[1]:.0f} mm"
+            self.position = "xy"
+        elif position in positions:
+            centre = tuple(float(v) for v in positions[position])
+            self.where = f"position {position}"
+            self.position = position
+        else:
+            raise SystemExit(f"probe: position must be C, I or D (got {position!r})")
+        self.faces = tower.faces(face_defs, centre, table_z, radius)
+        self.trip_m = trip / 1000.0
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = {k: self.create_publisher(Bool, f"{self.prefix}/{k}", 10) for k in self.names}
@@ -90,21 +116,19 @@ class ProbeNode(Node):
             self.thread.start()
         else:
             from tf2_ros import Buffer, TransformListener
-            if len(xy) == 2:
-                centre = (float(xy[0]), float(xy[1]))
-                where = f"x={xy[0]:.0f} y={xy[1]:.0f} mm"
-            elif position in positions:
-                centre = tuple(float(v) for v in positions[position])
-                where = f"position {position}"
-            else:
-                raise SystemExit(f"probe: position must be C, I or D (got {position!r})")
-            self.sim = tower.SimProbe(tower.faces(face_defs, centre, table_z, radius),
-                                      trip, release, over)
+            self.sim = tower.SimProbe(self.faces, trip, release, over)
             self.tf = Buffer()
             self.tf_listener = TransformListener(self.tf, self)
             self.create_timer(1.0 / self.sim_rate, self._sim_tick)
-            self._set_status(f"simulated, tower at {where}")
+            self._set_status(f"simulated, tower at {self.where}")
             self._warned_over = set()
+
+        self.label = ""
+        self.rises = []              # (monotonic time, name) of each switch's rising edge
+        self.log = None
+        if record:
+            self._start_recording(record_dir, capture_topic, centre, table_z, face_defs,
+                                  trip, release, over)
 
     # ── shared ──────────────────────────────────────────────────────────────
     def _set_status(self, text):
@@ -123,8 +147,13 @@ class ProbeNode(Node):
         """New data (from the board or the sim): publish now if it changed."""
         with self.lock:
             changed = state != self.state
+            now = time.monotonic()
+            for k, v in state.items():
+                if v and not (self.state or {}).get(k, False):
+                    self.rises.append((now, k))
+            del self.rises[:-20]
             self.state = state
-            self.fresh_at = time.monotonic()
+            self.fresh_at = now
         if changed:
             self._publish(state)
 
@@ -135,6 +164,71 @@ class ProbeNode(Node):
             self._publish(state)
         else:
             self.pub_ok.publish(Bool(data=False))
+
+    # ── touches ─────────────────────────────────────────────────────────────
+    def _start_recording(self, folder, capture_topic, centre, table_z, face_defs,
+                         trip, release, over):
+        try:
+            from barc_interfaces.msg import RoutineCapture
+        except ImportError:
+            self.get_logger().warning("barc_interfaces has no RoutineCapture: not recording")
+            return
+        header = [
+            f"barc_probe touches, {self.mode}, tower at {self.where} "
+            f"(centre {centre[0]:.1f}, {centre[1]:.1f} mm, table z {table_z:.1f} mm)",
+            f"trip {trip} mm, release {release} mm, overtravel {over} mm",
+        ] + [f"face_{k}: {v}" for k, v in face_defs.items()] + [
+            "error_mm = measured - expected along the disc's press direction "
+            "(+ = the arm says it went deeper than where the disc fires)",
+        ]
+        try:
+            self.log = touch_log.TouchLog(folder, header)
+        except OSError as e:
+            self.get_logger().error(f"cannot write touches to {folder}: {e}")
+            return
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.pub_touch = self.create_publisher(String, f"{self.prefix}/touch", latched)
+        self.pub_touch_error = self.create_publisher(Float32, f"{self.prefix}/touch_error", 10)
+        self.create_subscription(String, f"{self.prefix}/label", self._on_label, 10)
+        self.create_subscription(RoutineCapture, capture_topic, self._on_capture, 10)
+        self.get_logger().info(f"recording touches to {self.log.path}")
+
+    def _on_label(self, msg):
+        self.label = msg.data
+
+    def _on_capture(self, msg):
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
+        with self.lock:
+            state = dict(self.state) if self.state else {}
+            now = time.monotonic()
+            recent = [k for t, k in self.rises if now - t <= 1.0]
+        row = {
+            "time": datetime.datetime.now().isoformat(timespec="milliseconds"),
+            "routine": msg.routine, "capture": msg.name, "label": self.label,
+            "hit": bool(msg.hit), "position": self.position,
+            "x_mm": p.x * 1000.0, "y_mm": p.y * 1000.0, "z_mm": p.z * 1000.0,
+            "qx": q.x, "qy": q.y, "qz": q.z, "qw": q.w,
+            "joint_names": " ".join(msg.joint_names),
+            "joints_deg": " ".join(f"{math.degrees(j):.4f}" for j in msg.joints),
+        }
+        face = touch_log.pressed_face(state, recent) if msg.hit else None
+        if face in self.faces:
+            exp, meas, err, across = touch_log.compare(self.faces[face], self.trip_m,
+                                                       (p.x, p.y, p.z))
+            row.update(face=face, expected_mm=exp * 1000.0, measured_mm=meas * 1000.0,
+                       error_mm=err * 1000.0, across_mm=across * 1000.0)
+            text = (f"{self.label or msg.name}: disc {face}, error {err * 1000.0:+.3f} mm "
+                    f"({across * 1000.0:.1f} mm off its centre)")
+            self.pub_touch_error.publish(Float32(data=float(err * 1000.0)))
+        elif msg.hit:
+            row["face"] = "?"
+            text = (f"{self.label or msg.name}: a touch, but not on one disc "
+                    f"(pressed: {[k for k, v in state.items() if v] or recent or 'none'})")
+        else:
+            text = f"{self.label or msg.name}: no contact"
+        self.log.add(row)
+        self.pub_touch.publish(String(data=text))
+        self.get_logger().info(text)
 
     # ── serial ──────────────────────────────────────────────────────────────
     def _from_mask(self, mask):

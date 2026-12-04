@@ -9,8 +9,8 @@ generator and the template are outside the repository (the owner's
 
 This package is a **signal producer**: it publishes the switches as
 `std_msgs/Bool` topics, and BARC's routines read them through their
-`signals:` header (`stop_when`, `capture`, `watch`, in branch
-`routine-logic`). BARC does not start it and does not know who publishes;
+`signals:` header (`stop_when`, `capture`, `watch`), and it writes down
+each touch a routine captures (see "Touches"). BARC does not start it and does not know who publishes;
 nothing here can arm the arm, release a stop or bypass a mode.
 
 | Part | What |
@@ -18,6 +18,9 @@ nothing here can arm the arm, release a stop or bypass a mode.
 | `firmware/barc_probe/barc_probe.ino` | the board's sketch: Arduino Uno **or** ESP32-S3 |
 | `probe_node` | the board's lines → topics (`mode: serial`), or the switches computed from the tip's TF against the tower (`mode: simulated`) |
 | `fake_probe` | a stand-in board on a pseudo-terminal, for trying the node with no hardware |
+| `probe_touch_report` | the touches the node wrote down, summed up per position, disc and label |
+| `make_tip_tool` | the tool `ar4_gripper_tip`: the gripper holding the tower's tip |
+| `routines/probe_tower_z.yaml` | a touch routine: Z's disc at C, five places, three passes |
 | `config/probe.yaml` | every parameter, the tower's geometry included |
 
 ## Topics
@@ -28,6 +31,10 @@ nothing here can arm the arm, release a stop or bypass a mode.
 | `/probe/contact` | `std_msgs/Bool` | any of them pressed |
 | `/probe/ok` | `std_msgs/Bool` | the link is alive and its data fresh |
 | `/probe/status` | `std_msgs/String`, latched | what it is connected to, or why not |
+| `/probe/label` | `std_msgs/String`, **subscribed** | a routine names what it is touching; written in each touch's row |
+| `/routine_capture` | `barc_interfaces/RoutineCapture`, **subscribed** | a guarded move's capture: a touch to record (`record`) |
+| `/probe/touch` | `std_msgs/String`, latched | the last touch, in words |
+| `/probe/touch_error` | `std_msgs/Float32` | the last touch's error along its disc's press direction, mm |
 
 Published on every change at once (that is the latency a capture pays) and
 all of them at `publish_rate` (20 Hz), so a routine's `stale` notices a dead
@@ -141,6 +148,50 @@ sphere): the tool `ar4_gripper_tip`, below.
 Then: `mode:=simulated position:=C` and the routine's touches trip
 `/probe/x|y|z` where the real tower would.
 
+## Touches: what the arm said against where the disc trips
+
+The calibration's raw data. A routine's guarded move (`stop_when` on
+`/probe/x|y|z` with `capture`) publishes the TCP pose and joints at the
+instant the switch fired on `/routine_capture`. With `record: true` (the
+default) the node takes each capture:
+
+1. **Which disc**: the one pressed now, or the one that rose in the last
+   second (the switch may have released by the time the capture arrives).
+   None or several at once: the row is written with `face` `?` and no error.
+2. **The comparison** (`touch_log.py`): the disc's trip point is its
+   released face's centre moved `trip_mm` along the press direction (from
+   `face_*`, `position` and `trip_mm`, the same numbers the simulated probe
+   uses). `error_mm` = the TCP's coordinate along the press direction minus
+   the trip point's: positive, the arm says it went **deeper** than where
+   the disc fires. `across_mm`: how far from the disc's axis it landed.
+3. **A row** in `record_dir/touches_<date>_<time>.csv` (one file per run of
+   the node; its header comments say the tower it was compared with):
+   time, routine, capture name, the label last received on `/probe/label`,
+   hit, face, position, the TCP (x, y, z mm and quaternion), expected,
+   measured, error, across, the joint names and the joints in degrees. A
+   capture without contact (`hit` false) is written too, without a face.
+4. `/probe/touch` (in words) and `/probe/touch_error` (mm), which a routine
+   can read.
+
+In the simulator the error is the pipeline's own (TF, the capture's
+interpolation, the 200 Hz simulated probe): it should stay within a few
+hundredths. On the real arm it is the arm's error along that direction
+plus where the tower really is; the corrections come from many touches at
+several postures and positions. Summed up per position, disc and label:
+
+```bash
+ros2 run barc_probe probe_touch_report            # the newest file
+ros2 run barc_probe probe_touch_report ~/.local/share/barc/probe/touches_*.csv
+```
+
+The routine `routines/probe_tower_z.yaml` (installed in
+`share/barc_probe/routines`; copy it into BARC's routine library) does it on
+Z's disc at C: five places on the disc, a double touch on each (the second,
+slow, is the one measured), three passes, each labelled (`C z +x4 pass 2`).
+It needs the tool `ar4_gripper_tip`, stops on a silent probe (`watch` on
+`ok`), never goes deeper than 1.5 mm past the released disc, and fails if the
+disc trips more than 2 mm from where the CAD puts it.
+
 ## Parameters
 
 All in `config/probe.yaml`:
@@ -165,6 +216,9 @@ All in `config/probe.yaml`:
 | `trip_mm`, `release_mm`, `overtravel_mm` | 0.5, 0.3, 1.8 | |
 | `position_C`, `position_I`, `position_D` | (260, 0), (220, 120), (220, −120) | the tower's centre at each, mm in the arm's frame |
 | `face_x`, `face_y`, `face_z` | from the generator | each released disc's face (x, y, z from the tower's centre on the table) and its press direction |
+| `record` | true | write each `/routine_capture` as a touch (both modes) |
+| `record_dir` | `~/.local/share/barc/probe` | where the touches files go |
+| `capture_topic` | `/routine_capture` | |
 
 A different tower is a different set of `face_*` (and positions), from its
 generator's `contact_faces()`; nothing in the code changes.
@@ -175,7 +229,8 @@ generator's `contact_faces()`; nothing in the code changes.
 sketch writes the same lines), the tower's geometry and hysteresis, and the
 node end to end against the fake board on a pty (connect, edges, both active
 levels, garbage dropped, a hung board → `ok` false and the switches stale)
-and in simulated mode against a TF. No test opens a real serial port.
+and in simulated mode against a TF; a capture recorded against Z's trip
+plane, and the touches file and its summary. No test opens a real serial port.
 
 ## Not here yet
 
@@ -183,6 +238,8 @@ and in simulated mode against a TF. No test opens a real serial port.
   overtravel, the tip's length, `active_level`. Until then all are the
   CAD's. How to measure each and where it goes, and how the board is
   flashed: `REAL_MEASUREMENTS.md`.
-- The calibration routines themselves (double touch per face, `capture`),
-  once `routine-logic` is in `main`; then the analysis of the captures.
+- Touch routines for X's and Y's discs, and at I and D (only Z at C now).
+- The analysis that turns the touches into the arm's corrections (joint
+  offsets, link lengths): the touches are recorded and summed up; the fit
+  is still to come.
 - The sketch compiled in CI (`arduino-cli`), like the arm's firmware.

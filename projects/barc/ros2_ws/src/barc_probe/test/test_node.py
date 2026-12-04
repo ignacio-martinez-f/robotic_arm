@@ -53,6 +53,7 @@ def spin_until(ex, cond, timeout=5.0):
 
 
 def make(params):
+    params = {"record": False, **params}     # the recording test turns it on, in tmp_path
     return ProbeNode(parameter_overrides=[Parameter(k, value=v) for k, v in params.items()])
 
 
@@ -148,6 +149,70 @@ def test_simulated_from_tf(ros):
         assert spin_until(ex, lambda: lis.last.get("x") is False)
     finally:
         for n in (node, lis, talker):
+            n.destroy_node()
+
+
+def test_a_capture_is_recorded(ros, tmp_path):
+    """A routine's capture on Z's disc: a row with the error along the press
+    direction, and the result on /probe/touch_error."""
+    from geometry_msgs.msg import TransformStamped
+    from std_msgs.msg import Float32
+    from tf2_ros import TransformBroadcaster
+    RoutineCapture = pytest.importorskip("barc_interfaces.msg").RoutineCapture
+
+    node = make({"mode": "simulated", "position": "C", "record": True,
+                 "record_dir": str(tmp_path)})
+    talker = Node("probe_test_routine")
+    br = TransformBroadcaster(talker)
+    cap = talker.create_publisher(RoutineCapture, "/routine_capture", 10)
+    label = talker.create_publisher(String, "/probe/label", 10)
+    got = []
+    talker.create_subscription(Float32, "/probe/touch_error", lambda m: got.append(m.data), 10)
+    # Z's face at C: (239.0, -5.0, 124.8) mm, pressed down; it trips 0.5 mm in.
+    tip = [0.239, -0.005, 0.1248 - 0.0007]
+
+    def send():
+        t = TransformStamped()
+        t.header.stamp = talker.get_clock().now().to_msg()
+        t.header.frame_id = "base_link"
+        t.child_frame_id = "tcp"
+        t.transform.translation.x, t.transform.translation.y, t.transform.translation.z = tip
+        t.transform.rotation.w = 1.0
+        br.sendTransform(t)
+
+    talker.create_timer(0.01, send)
+    ex = SingleThreadedExecutor()
+    for n in (node, talker):
+        ex.add_node(n)
+    try:
+        assert spin_until(ex, lambda: (node.state or {}).get("z") is True)
+        label.publish(String(data="C z pass 1"))
+        spin_until(ex, lambda: node.label == "C z pass 1", 2.0)
+        m = RoutineCapture(routine="probe_tower", name="touch", hit=True)
+        m.pose.header.frame_id = "base_link"
+        m.pose.pose.position.x, m.pose.pose.position.y = 0.2392, -0.0049
+        m.pose.pose.position.z = 0.1248 - 0.0008          # 0.3 mm deeper than the trip
+        m.pose.pose.orientation.w = 1.0
+        m.joint_names = ["joint_1", "joint_2"]
+        m.joints = [0.1, -0.2]
+        assert spin_until(ex, lambda: cap.get_subscription_count() > 0, 2.0)
+        cap.publish(m)
+        assert spin_until(ex, lambda: got, 3.0)
+        assert got[0] == pytest.approx(0.3, abs=1e-3)
+        from barc_probe import touch_log
+        rows = touch_log.read(node.log.path)
+        assert len(rows) == 1
+        r = rows[0]
+        assert r["face"] == "z" and r["hit"] and r["label"] == "C z pass 1"
+        assert r["error_mm"] == pytest.approx(0.3, abs=1e-3)
+        assert r["across_mm"] == pytest.approx(0.224, abs=1e-2)
+        assert r["joints_deg"].split()[0].startswith("5.7")
+        m.hit = False
+        cap.publish(m)
+        assert spin_until(ex, lambda: len(touch_log.read(node.log.path)) == 2, 3.0)
+        assert touch_log.read(node.log.path)[1]["face"] == ""
+    finally:
+        for n in (node, talker):
             n.destroy_node()
 
 

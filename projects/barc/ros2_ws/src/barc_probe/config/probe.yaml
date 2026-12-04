@@ -36,3 +36,9 @@ probe:
     face_x: [-39.8, -21.0, 100.0, 1.0, 0.0, 0.0]
     face_y: [-5.0, 39.8, 100.0, 0.0, -1.0, 0.0]
     face_z: [-21.0, -5.0, 124.8, 0.0, 0.0, -1.0]
+
+    # touches: each routine capture (/routine_capture) against the trip plane
+    # of the disc pressed, one CSV file per run (README.md, "Touches")
+    record: true
+    record_dir: ~/.local/share/barc/probe
+    capture_topic: /routine_capture
