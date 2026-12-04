@@ -36,6 +36,7 @@ confirms.
 |-------|------|-------|
 | `/execution_state` | `barc_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup, so a transport panel opened while the arm is idle is not blank until somebody runs a routine. While a routine is loaded it is republished at 5 Hz, since the progress of the action in progress moves between events. |
+| `/routine_values` | `barc_interfaces/RoutineValues` | **Latched.** The signals and variables of the running routine with logic, at 5 Hz while it runs, and an empty message when it ends. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc_utils.heartbeat`. |
 
@@ -65,6 +66,11 @@ used by jogging and by the inheritance chain in routines.
 | `controller_action` | `control_msgs/FollowJointTrajectory` | Every planned trajectory, the jog steps and the stop order. |
 | `routine_manager/load_routine` | `barc_interfaces/LoadRoutine` | Fetch a routine or a waypoint. Relative name. |
 | `tool_manager/command` | `barc_interfaces/ToolCommand` | Tool actions between segments. Relative name. |
+| `mode_manager/raise_alarm` | `barc_interfaces/RaiseAlarm` | A routine whose own logic failed: `ALARM_ROUTINE_FAILED`, `SEVERITY_HALT` (see *Routines with signals and logic*). Relative name. |
+
+And, **while a routine with a `signals:` header runs**, the topics it
+declares: a subscription for each `sub`, a publisher for each `pub`, created
+when it starts and removed when it ends, however it ends.
 
 **MoveIt plans, this node executes.** Goals and routine segments go to
 `move_group` with `plan_only`, and the planned trajectory goes from here to
@@ -171,6 +177,105 @@ do go through MoveIt, where it earns its keep.
 **Every target becomes joint values before planning**, poses included. That
 keeps one execution path, and it makes an unreachable pose report `IK_FAILED`
 instead of the generic no-plan a pose constraint would return.
+
+## Routines with signals and logic
+
+A routine may declare ROS 2 topics it reads and writes and hold logic steps
+(the format is `barc_routine_manager`'s README, "Signals and logic").
+`routine_manager` compiles it into the flat list `load_routine` serves, blocks
+already turned into jumps; this node runs that list.
+
+**A program counter walks the steps** (`_run_once`). From each step, the
+action that starts there (`_segment_at`): a run of moves to the next step that
+is not a move, a tool action, or a **logic step** (`_do_logic`). A logic step
+cuts the Pilz sequence exactly as a tool action does, so every decision is
+taken **with the arm still**, between motions. A jump (a `wait_until` out of
+time into its `on_timeout`, the end of the block over it) moves the counter;
+the next run is planned from where the arm is, as always.
+
+| Step | Here |
+|---|---|
+| `wait` | `_dwell`: time on hold does not count |
+| `wait_until` | `_wait_until`: the condition every 20 ms; time on hold does not count toward the timeout; out of time, into `on_timeout`, or the routine fails |
+| `set`, `publish`, `read_pose` | `logic.py` |
+| `end` | finishes the routine as a success, **all of it**: a cyclic routine does not start another lap |
+| `fail` | the routine fails with that reason |
+| `home` | a move to `routine_manager`'s `home_position`, like any taught point |
+| `if` (`BRANCH`) | to `jump_to` when the condition is false or unknown |
+| `while` (`LOOP`) | counts its passes in the call it runs in; out to `jump_to` when the condition is false, or at `max_passes` (said in the log, **not** a failure: the owner, 2026-12-04). A jump back to its head (`_loop_again`) is the next pass; reaching it otherwise starts the count afresh. A pass that neither moved nor waited (`_moves_and_waits` did not change) takes at least 10 ms (`MIN_PASS`) |
+| `call`, `return` | `logic.py`: a frame per call with the subroutine's parameters (the arguments, worked out in the caller's names, or their defaults) and locals, where to go back, the variable for the result. A name is looked up in the frame first, then in the routine |
+| `move_by` | `_move_by`: from the TCP's pose now (TF), along `base_link`'s axes or the tool's, one move resolved and flown as a segment of its own (pause and play work as on any run) |
+
+**Computed points are worked out when their segment starts** (stage 2).
+A routine with a computed point or a `move_by` is *dynamic* (`_dynamic`):
+before each run of moves `_live_segment` fills in the computed numbers with
+the values of that moment (`_computed_step`) and resolves every point of the
+run **from where the arm is**, as the up-front pass does for the whole
+routine. The points that are only numbers are still resolved before the first
+move, so one that cannot be reached refuses the routine before it moves. A
+computed number with an unknown signal, out of its range, a computed point
+with no IK or a run that cannot be planned **fail the routine** (the alarm
+below). A computed `dwell_time` ends its run, as a literal one does.
+
+**During a motion** (stage 3). `_logic_tick` checks the guarded move in flight
+and the watches on every message of the routine's signals (`SignalManager`'s
+`on_message`) and every `LOGIC_TICK` (20 ms). It only marks and interrupts,
+from the callback; the routine's coroutine does the rest:
+
+| What fired | Here |
+|---|---|
+| a guard (`stop_when`) | `_cut = ("guard", i)`, the joints at that instant (`_joints_at`, from a short history of `/joint_states`), `_interrupt()` (the hold the Stop button sends). `_do_segment` returns `"cut"`; `_capture` works out the pose (`/compute_fk`), puts it in the variable and on `/routine_capture`; the routine goes on with the next step. A guarded move is a segment of its own (`_segment_at`) |
+| a watch, `pause` | the Pause button (`_srv_playback`); its `resume_when`, on its rising edge, is the Play button |
+| a watch, `stop` | the Stop button |
+| a watch, steps | `_watch_pending`, `_cut = ("watch", k)`, `_interrupt()` if moving. The motion stops, `_do_segment` says which move it was cut on (`_cut_at`, as a pause works it out), and at the top of the next step `_enter_watch` runs the watch's steps as a call (`Logic.enter_watch`) that goes back to the step after the cut one, or to the cut one with `then: resume`. A `wait`/`wait_until` is cut the same way; a tool step is not |
+
+**A lap may not start inside a subroutine**: `start_index` on a step of one is
+refused, since there is no call to go back to.
+
+**Its signals live as long as it runs** (`signals.py`). `_start_logic`, last
+thing before the first move, checks them against the graph and refuses the
+routine, before anything moves, when a `pub` topic is already published with
+another type or is read by one of BARC's own nodes (`BARC_NODES`): no signal
+arms, releases a stop or changes a mode. It says in the log, without
+refusing, a `pub` that injects into a topic others publish and a `sub` whose
+publishers are `best_effort` against a `reliable` subscription. Then it
+subscribes and publishes; the `finally` of `_execute_routine` removes them
+whatever ended the routine. Every value is kept with the moment it arrived,
+**on the wall clock**, so a `stale` signal reads as unknown; while a
+`wait_until` waits, the signals that were unknown are said once each.
+
+**The variables start afresh every lap** (`Logic.reset`, the owner,
+2026-12-03). `time()` counts from the start of the routine.
+
+**A failure of the routine's own logic is an alarm** (the owner, 2026-12-03):
+a `fail:`, a `wait_until` out of time with no `on_timeout`, an expression that
+cannot give a value (a division by zero, an unknown signal where a value is
+needed), a pose that cannot be read, a computed point or a `move_by` that
+cannot be reached or planned, a subroutine that ends with no value when its
+caller keeps one. `_raise_routine_alarm` asks
+`mode_manager` for `ALARM_ROUTINE_FAILED` with `SEVERITY_HALT` (the arm halts,
+power kept) and the detail `routine '<name>', step '<step>': <why>`. A routine
+that stops for any other reason (Stop, an estop, a plan that failed) ends as
+it always has.
+
+**`/playback_state` says what it waits for**: `waiting_for` holds the
+condition of a `wait_until` or the seconds of a `wait`, and the action is
+`ACTION_LOGIC`. A watch that paused the routine puts its `resume_when` there
+while the pause lasts.
+
+**`/routine_values` says what it sees**: every signal of the header in
+declared order (an input with its last value, an output with the last value
+the routine published), then every variable, each as text
+(`barc_routine_logic.show`: `true`, `3`, `0.25`, `"text"`, a pose as
+`x .. y .. z .. roll .. pitch .. yaw`). An input never received or gone stale,
+or an output not yet published, is `known: false` and empty: the screen shows
+`?`. It is latched and published every 0.2 s while the routine runs, so a
+panel opened in the middle sees it at once; when the routine ends, an empty
+message clears it. It is for watching, nothing reads it to decide.
+
+**It is not a safety function.** A signal is a topic: late, lost or wrong.
+Logic runs inside AUTO, below the stop; Stop, Pause and the E-stop act on a
+routine with logic exactly as on one without.
 
 ## Routines are cut by their tool actions
 
@@ -460,6 +565,18 @@ accelerating, until it ran out of points. The hold stops the arm whatever put
 it in motion. The cancel of the trajectory goal this node sent comes after,
 and is what lets the action report that it was stopped: on the real arm,
 `arm_control` ends it CANCELED once the firmware holds.
+
+**An abort that a hold of ours caused is a pause, not a fault**
+(`hold_preempted`). The JTC ends the running trajectory ABORTED, "preempted
+by new incoming action", when the hold arrives. A pause lifted again within
+tens of milliseconds -- a dead-man that chatters, a watch's `resume_when`
+right after its `when` -- leaves nothing saying "paused" when that result
+comes back, and a hold sent async can even reach the JTC after the
+trajectory of the resume and preempt that one. So `_execute` reads an abort
+as "preempted" when one of this node's holds went out since `HOLD_LOOKBACK`
+(1 s) before the trajectory did; `_do_segment` then replans the rest from
+where the arm is, as after any pause. Found in the simulator with two
+publishers fighting over a dead-man: the routine failed before this.
 
 With both right, stop takes 0.05 s to return the system to IDLE and the
 simulated arm is still 0.027 s after the press. With the test firmware on the

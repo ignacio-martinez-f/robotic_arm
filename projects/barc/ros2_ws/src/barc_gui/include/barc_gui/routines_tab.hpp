@@ -102,11 +102,14 @@ signals:
 private:
   using Catalogue = barc_interfaces::msg::RoutineCatalogue;
   using Playback = barc_interfaces::msg::PlaybackState;
+  using Values = barc_interfaces::msg::RoutineValues;
   using Loaded = barc_interfaces::srv::LoadRoutine::Response::SharedPtr;
   using Step = barc_interfaces::msg::RoutineStep;
 
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
   void onPlayback(Playback::ConstSharedPtr playback);
+  /// The running routine's signals and variables, in the panel.
+  void onValues(Values::ConstSharedPtr values);
   void onLoaded(QString name, Loaded response);
   /// Asks which tool a routine from before was made for, and declares it.
   void declareTool();
@@ -178,6 +181,8 @@ private:
   QLabel * panel_type_ {nullptr};
   QLabel * panel_done_ {nullptr};
   QProgressBar * panel_bar_ {nullptr};
+  /// Its signals and variables, live; hidden for a routine without them.
+  QTableWidget * values_ {nullptr};
 
   QGroupBox * g_run_ {nullptr};
   QToolButton * play_ {nullptr};

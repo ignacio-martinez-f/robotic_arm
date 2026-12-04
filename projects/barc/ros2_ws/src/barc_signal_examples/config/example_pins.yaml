@@ -1,0 +1,13 @@
+# A cell's pins on an Arduino Uno running sketch/serial_bridge.
+# mode: in, in_pullup, out, pwm, analog
+#   in, in_pullup -> std_msgs/Bool (invert: true for a switch to ground)
+#   analog        -> std_msgs/Float32, 0..1 of the board's full scale
+#   out           <- std_msgs/Bool
+#   pwm           <- std_msgs/Float32, 0..1
+board: uno
+pins:
+  - {name: deadman, pin: 7,  mode: in_pullup, topic: /cell/deadman, invert: true}
+  - {name: door,    pin: 8,  mode: in_pullup, topic: /cell/door_open}
+  - {name: lamp,    pin: 13, mode: out,       topic: /cell/lamp}
+  - {name: fan,     pin: 9,  mode: pwm,       topic: /cell/fan}
+  - {name: level,   pin: 14, mode: analog,    topic: /cell/level}

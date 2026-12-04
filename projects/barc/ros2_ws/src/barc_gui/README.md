@@ -147,6 +147,7 @@ code in them (identifiers, keys) is English like the rest.
 | TF | where the tip is, from `base_frame` to `tcp_frame` |
 | `/routine_catalogue` (latched) | the routine library, broken files included (Routines tab) |
 | `/playback_state` (latched) | the routine in progress, whoever started it (Routines tab) |
+| `/routine_values` (latched) | the signals and variables of a routine with logic while it runs (Routines tab, under the transport bar) |
 
 | Service | What for |
 |---|---|
@@ -914,6 +915,16 @@ for: inside a run the planner reports nothing per point. So the rows of the
 action in progress are lit, green while it plays and amber when paused, and
 the panel counts actions, which also takes in tool actions and whatever kind
 of action a routine may hold later.
+
+**A routine with logic shows what it sees.** Under the transport bar, a
+table of three columns (kind, name, value) lists `/routine_values`: the inputs
+(*entrada*), the outputs (*salida*) and the variables, as `motion_controller`
+writes them. A value it does not know (never received, stale, not yet
+published) is a grey `?` with a tooltip saying why. The table is hidden when
+the message is empty, that is, with no routine or one without logic. What the
+routine waits for (`waiting_for`) is on the bar's line, as before. The
+table only shows: nothing in it can be written (a signal is written by its
+own node).
 
 ## Teaching
 

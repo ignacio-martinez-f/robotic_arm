@@ -15,8 +15,11 @@ controller.
   (`JointTrajectoryController`), and the 200 Hz the whole graph pays for.
 - `worlds/arm_world.sdf` — the world: the same physics and plugins as the stock
   `empty.sdf`, with the lighting under our control and a 4 ms step;
-  `worlds/cube_stacking.sdf`, the pick-and-place example.
-- `models/` — objects worlds include as `model://NAME` (`red_cube`).
+  `worlds/cube_stacking.sdf`, the pick-and-place example;
+  `worlds/probe_calibration.sdf`, the probe tower at the template's position C
+  (`barc_probe`, its README, "In Gazebo").
+- `models/` — objects worlds include as `model://NAME` (`red_cube`,
+  `probe_tower`).
 - `config/gui.config` — camera and panels of the Gazebo window.
 - `launch/gazebo.launch.py` — Gazebo, the arm and the controllers, nothing else.
 - `launch/sim_moveit.launch.py` — the above **plus** MoveIt2 `move_group` and
@@ -193,9 +196,15 @@ when the port opens (`sim_model()`).
   `sim_respawn.launch.py`: the old arm leaves the world (its controller
   manager and every controller with it, the old tool's included) and a new
   one is spawned with the fitted tool and its controllers (`sim_arm.py`,
-  shared with `gazebo.launch.py`). **The world is kept**, and the arm comes
-  back at its zero posture, the fixed tool-change posture: a tool is changed
-  by hand, never with a part in the jaws. TOOL_CHANGE holds until the new
+  shared with `gazebo.launch.py`). **The world is kept**, and **the arm comes
+  back where it was** (the owner, 2026-12-04), as the real arm does not move
+  when its tool is changed: `sim_arm.read_joints` takes the old arm's joints
+  from `/joint_states` before it is removed, and the new one starts with them
+  (`initial_value` of each joint, the xacro argument `initial_joints`). If
+  none can be read it starts at its zeros and says so in
+  `/tmp/arm_link_manager.log`. It used to come back at its zeros always: the
+  wrist straight, singular, with BARC still armed and homed, so the next
+  cartesian jog found no IK (-31). TOOL_CHANGE holds until the new
   arm's joints are heard again (`LinkState.reloading`). About 10-15 s.
   A Gazebo opened with files older than the fitted tool (the first start
   after a change) is put right the same way.

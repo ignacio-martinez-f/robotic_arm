@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>barc_signal_examples</name>
+  <version>0.5.1</version>
+  <description>
+    Producers of signals for routines, as examples: a generic serial bridge
+    that turns a board's pins (Arduino Uno, ESP32-S3) into std_msgs topics and
+    back, with a simulated board for trying routines with no wire; its
+    reference sketch; and example routines (a dead-man pause, a double touch
+    with the probe of barc_probe). Nothing here is a safety function.
+  </description>
+  <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <!-- Only the serial mode imports it. -->
+  <exec_depend>python3-serial</exec_depend>
+
+  <test_depend>python3-flake8</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <!-- The example routines are compiled by the real compiler. -->
+  <test_depend>barc_routine_logic</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

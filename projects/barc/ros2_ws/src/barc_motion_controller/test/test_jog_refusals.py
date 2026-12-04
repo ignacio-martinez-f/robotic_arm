@@ -78,6 +78,16 @@ def test_a_stick_held_against_the_same_wall_is_one_line(node):
     assert len(node.lines) == 2
 
 
+def test_no_ik_with_the_wrist_straight_says_what_to_do(node):
+    """A simulated arm spawned at its zeros after a tool change had its wrist
+    straight, and a pitch jog came back as a bare 'no solution (-31)'."""
+    text = node._straight_wrist_no_ik("joint_5")
+    assert text == (
+        "jog refused: the wrist is straight (joint_5 at zero) and the IK finds no "
+        "way to this step from there; bend the wrist with a jog of joint_5, or go "
+        "HOME, and try again")
+
+
 def _straight_ish(node, bend_deg, j5_deg=None):
     node._wrist_bend = lambda: ("joint_5", math.radians(bend_deg))
     j5 = math.radians(bend_deg if j5_deg is None else j5_deg)

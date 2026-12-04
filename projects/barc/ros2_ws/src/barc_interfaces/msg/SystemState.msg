@@ -145,6 +145,7 @@ uint8 base_mode
 #   ALARM:7  a joint's encoder reads nothing
 #   ALARM:8  the encoder bus is down
 #   ALARM:9  a driver is off when it should not be
+#   ALARM:10 a routine failed (its logic said so, or could not go on)
 uint8 ALARM_NONE=0
 uint8 ALARM_TILT=1              # the base tipped past its threshold (MPU6050)
 uint8 ALARM_JOINT_LIMIT=2       # a joint is outside its designated travel.
@@ -169,6 +170,12 @@ uint8 ALARM_DRIVER_FAULT=9      # a driver that SHOULD be enabled is not.
                                 # Deliberately not "disabled": disabled is the
                                 # normal state under an estop, and alarming on
                                 # it would put an alarm on top of every stop.
+uint8 ALARM_ROUTINE_FAILED=10   # a routine failed: a `fail:` step, a wait_until
+                                # out of time with no on_timeout, an expression
+                                # that could not give a value. The detail names
+                                # the routine, the step and why. A stop in the
+                                # form of an alarm (the owner, 2026-12-03): the
+                                # arm halts, power kept, until it is cleared.
 uint8 alarm_cause
 
 # ---------------- What the alarm DOES ----------------

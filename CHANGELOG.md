@@ -19,6 +19,30 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Added
+- **The probe tower** (`barc_probe`, branch `probe`, 2026-12-04): three
+  limit switches for the arm's physical calibration, read by an Arduino Uno
+  or an ESP32-S3 (one sketch for both, compiled for both) and published as
+  `std_msgs/Bool` (`/probe/x|y|z`, `/probe/contact`, `/probe/ok`), or
+  simulated from the tip's TF against the tower's discs at the template's
+  positions C, I, D. Its own line protocol with checksums and sequence
+  numbers, leading-edge debounce, port only by `/dev/serial/by-id`, a
+  stand-in board on a pty (`fake_probe`). A signal producer: BARC does not
+  start it. Tests against the stand-in and a TF; no test opens a real port.
+  In Gazebo: the model `probe_tower` and the world `probe_calibration.sdf`
+  (the tower at C); `make_tip_tool` makes the tool `ar4_gripper_tip`, the
+  gripper with the tip in its jaws and its TCP at the tip's end.
+  `REAL_MEASUREMENTS.md`: flashing the board and measuring the real tower.
+  **Touches**: the node writes each routine capture (`/routine_capture`)
+  against the trip plane of the disc pressed (the error along its press
+  direction, the TCP and the joints) to a CSV file per run, says the result
+  on `/probe/touch` and `/probe/touch_error`, and reads a label from
+  `/probe/label`; `probe_touch_report` sums them up. The routine
+  `probe_tower_z.yaml` (Z's disc at C, five places, a double touch, three
+  passes) ran in Gazebo: 30 captures, the slow touch +0.09 to +0.16 mm
+  (the simulated pipeline's latency). `routine-logic` and
+  `fix-cartesian-reach` merged into `probe`.
+
 ### Planned
 - **The arm's firmware, both boards**: `projects/barc/firmware/PLAN.md`
   (2026-11-29), outside the road to 1.0, each board with its own version.
@@ -29,6 +53,32 @@ and `setup.py` carry the same number.
   (`arm_interfaces`' comments, ARCHITECTURE.md, ROADMAP.md).
 
 ### Added
+- **Routines with logic** (branch `routine-logic`, `ROUTINE_LOGIC_PLAN.md`;
+  the format is `barc_routine_manager/README.md`, "Signals and logic").
+  A routine file may declare `signals:` (topics it reads or writes, any
+  message type and field, with `stale`), `variables:` and `subroutines:`,
+  and hold logic steps: `wait`, `wait_until` (timeout), `set`, `publish`,
+  `if`/`else`, `while` (`max_passes` ends it like a `break`), `break`,
+  `continue`, `call`/`return`, `home`, `read_pose`, `pause`, `end`,
+  `fail`; expressions with math, text and poses; computed points (`at:`,
+  any number an expression) and `move_by`; `watch:` (pause until, stop,
+  or run steps, `then: resume`) and guarded moves (`stop_when`, `capture`).
+  New package `barc_routine_logic` (the language, and the compiler that
+  flattens blocks into jumps); `routine_manager` loads and checks,
+  `motion_controller` runs it. A logic failure is `ALARM_ROUTINE_FAILED`,
+  a halt with the reason. It runs inside AUTO under the stop, and is not a
+  safety function: no signal arms, releases a stop or bypasses a mode.
+  The Routines tab shows the blocks indented, what the routine waits for
+  and its signals and variables live (`/routine_values`, latched);
+  `barc_cmd.sh status` prints them too. A routine with logic is edited in
+  its file (the screen does not edit it).
+- **`barc_signal_examples`**: producers of signals, not BARC. A generic
+  serial bridge (a pin file per board, Arduino Uno or ESP32-S3; inputs,
+  outputs, PWM, analog; checksummed lines; opened only by
+  `/dev/serial/by-id`; a simulated board), its sketch (untried on
+  hardware), and two example routines: a dead-man and a double-touch
+  probe. `gamepad_driver` gains `signal_buttons`: chosen pad buttons as
+  `std_msgs/Bool` topics.
 - **Actions in two steps, and a squeeze.** A tool sheet's action may say
   `then:` -- a second `set` once the first has arrived -- and `squeeze_us:`
   -- each servo named pushed on, last, by so many µs of pulse, never past its

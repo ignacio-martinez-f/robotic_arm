@@ -196,23 +196,29 @@ there, is in the BARC README under *Commanding it with no screen*;
 | `barc_translator` | `barc_translator` | Translates other nodes' strings for whoever displays them. | with a GUI |
 | `barc_gui` | `barc_gui` | Qt/C++ interface with RViz embedded. Second node `barc_gui_view` for the 3D view. | on request |
 
-Ten rows above; nineteen packages in `ros2_ws/src`. Six of the other nine
+Ten rows above; twenty-one packages in `ros2_ws/src`. Seven of the other eleven
 build nothing that runs on its own, which is why they are not in the table —
 and why counting packages and expecting processes is the first way to get
-lost here. Three of them are shared code and vocabulary — `barc`, which holds
+lost here. Four of them are shared code and vocabulary — `barc`, which holds
 what every node has to do identically (the heartbeat, the event log line, the
 latched QoS, where the repo and the out-of-git data folder are, the
 rotation convention), `barc_interfaces`, the message vocabulary the rest is
 written in, and `arm_interfaces`, the thirteen messages the arm's firmware
 speaks (contract version 2), kept apart so that the firmware does not have
-to be rebuilt with every change of the application. Three are resources with no Python or C++
+to be rebuilt with every change of the application, and `barc_routine_logic`,
+the language of a routine with logic (expressions, a signal's message field,
+the compiler that flattens blocks into jumps), which `routine_manager` loads
+with and `motion_controller` runs with. Three are resources with no Python or C++
 at all: `barc_description` (the model), `barc_gazebo` (`urdf/`, `worlds/`,
 `config/`, `launch/`) and `barc_moveit_config` (the planning model). The last
 two are what the SIM port's stack is made of. The seventh, `arm_control`, is
 a node, but of the real arm's stack rather than of the layer. The last two
 are for tools with a node of their own: `barc_tool_sdk`, BARC's side of such
 a node written once (Python and C++), and `barc_tool_examples`, tools written
-with it; their nodes run only when a fitted tool's sheet starts them.
+with it; their nodes run only when a fitted tool's sheet starts them. And
+`barc_signal_examples` is not BARC at all: examples of the nodes that feed a
+routine's signals (a serial bridge for an Arduino Uno or an ESP32-S3, a
+simulated board), started by hand; BARC knows them only as topics.
 
 The ports' stacks are not in the table either, because the launcher starts
 none of them: Gazebo, `robot_state_publisher`, the `/clock` bridge and
@@ -260,6 +266,9 @@ LATCHED, which throughout this system means exactly
 | `/tool_state` | `barc_interfaces/ToolState` | `tool_manager` | `link_manager` (the tool the clock restart puts back), `mode_manager` (its TCP, to enter TOOL_CHANGE when the planner's differs) | **LATCHED** | What tool is fitted and whether it is busy. |
 | `/routine_catalogue` | `barc_interfaces/RoutineCatalogue` | `routine_manager` | `barc_gui` | **LATCHED** | The routine list, and the library folder it was read from. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | `motion_controller` | `barc_gui` | **LATCHED** | Where the running routine is, for observers that did not start it. |
+| `/routine_values` | `barc_interfaces/RoutineValues` | `motion_controller` | `barc_gui` (Routines tab), `barc_cmd.sh status` | **LATCHED** | The signals and variables of the running routine with logic, as text, 5 Hz while it runs; empty when it ends. For watching only. |
+| `/routine_capture` | `barc_interfaces/RoutineCapture` | `motion_controller` | nobody in BARC | 10 | Where a guarded move ended (`capture:`), for whoever wants it outside the routine. |
+| a routine's signals | what its `signals:` header says | other nodes (`sub`); `motion_controller` (`pub`) | `motion_controller` (`sub`) | as declared: reliable, best effort or latched | Subscribed and published only while that routine runs. BARC's own topics and types are refused as signals. See *Routines with logic*. |
 | `/controller_bindings` | `barc_interfaces/ControllerBindings` | `gamepad_driver` | `barc_gui` (pad map) | **LATCHED** | What each control on the pad does in the current profile, and which pad and layout. |
 | `/joy` | `sensor_msgs/Joy` | `joy_node` | `gamepad_driver` | 10 | The raw pad, in its own indices. `joy`, never `joy_linux`: `joy_linux` does not reconnect over Bluetooth. |
 | `/gamepad_driver/joy` | `sensor_msgs/Joy` | `gamepad_driver` | `barc_gui` (pad map, best effort) | 10 | The pad in the canonical order, read through its layout (`barc_gamepad_driver/layouts.py`). |
@@ -363,10 +372,43 @@ has to be resumed from the plan, and a controller's reason for giving up
 has to reach the operator (`motion_controller`'s README, *MoveIt plans, this
 node executes*).
 
+## Routines with logic
+
+A routine may read and write topics (its `signals:`), keep variables, wait,
+branch, loop, call subroutines, compute its points, react during a motion
+(`watch:`) and stop a move on a signal (guarded moves). The format is
+`barc_routine_manager/README.md`, "Signals and logic", and a guide to
+learn it is `ROUTINES_GUIDE.md`; the plan it was
+built by, with the owner's decisions, is `ROUTINE_LOGIC_PLAN.md`.
+
+```
+routine file --routine_manager--> compiled list (barc_routine_logic: blocks -> jumps)
+             --load_routine-----> motion_controller: an interpreter over the list,
+                                  moves still flown as Pilz sequences between
+                                  logic steps; a signal manager subscribes and
+                                  publishes the header's topics while it runs
+```
+
+- **It runs inside AUTO, below the stop.** Stop, Pause and the E-stop act on
+  a routine with logic exactly as on one without. No signal can arm the arm,
+  release a stop or bypass a mode, and a `pub` on BARC's own topics or
+  types is refused at load.
+- **It is not a safety function.** A signal is a topic: late, lost or
+  wrong. A dead-man read through a signal pauses a routine; it does not
+  guard a person. A value older than its `stale` is unknown, and an unknown
+  value makes false the comparison it is in.
+- **A logic failure is a halt, with the reason**: `ALARM_ROUTINE_FAILED`,
+  `SEVERITY_HALT` (the arm stops, power kept), `routine '<name>', step
+  '<step>': <why>`.
+- **Written in the file.** The screen shows a routine with logic (its
+  blocks indented, what it waits for, its signals and variables live) but
+  does not edit it: teaching and edits by index are refused for it (the
+  owner, 2026-12-04; ROADMAP, "After 1.0: planned").
+
 ## The latched-QoS trap
 
-Nine topics are latched: `/system_state`, `/link_state`, `/active_alarms`,
-`/estop_button`, `/routine_catalogue`, `/playback_state`, `/tool_state`,
+Ten topics are latched: `/system_state`, `/link_state`, `/active_alarms`,
+`/estop_button`, `/routine_catalogue`, `/playback_state`, `/routine_values`, `/tool_state`,
 `/controller_bindings` and `/robot_description`. They are latched because each
 is a STATE, and a state that only speaks when it changes leaves whoever arrives
 later with nothing. `barc_utils.qos.LATCHED` is the one profile, on both ends.
@@ -395,7 +437,7 @@ TRANSIENT_LOCAL there would silently disconnect the one topic that gates all
 motion.
 
 The rule that comes out of it: **match the publisher.** The Routines tab
-subscribes to `/routine_catalogue` and `/playback_state` latched (`bridge.cpp`),
+subscribes to `/routine_catalogue`, `/playback_state` and `/routine_values` latched (`bridge.cpp`),
 which is why it opens with the library and a run already in progress on
 screen. A Tool panel reading `/tool_state` has to do the same, or it will open
 blank and stay blank until somebody happens to change a tool — and it will

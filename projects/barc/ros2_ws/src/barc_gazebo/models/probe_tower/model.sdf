@@ -1,0 +1,60 @@
+<?xml version="1.0" ?>
+<!-- The probe tower (barc_probe), as built: the meshes are the CAD's
+     (generar_palpador.py, exported by exportar_gazebo.py in the owner's
+     folder), in mm, scaled to m here. Origin: the foot's centre on the
+     table, x away from the arm, z up.
+
+     The discs the tip presses are visual only. Their faces (released) are
+     what barc_probe's simulated mode tests the tip against
+     (config/probe.yaml): Gazebo does not need to feel them, and a disc with
+     a collision would push back on the tip the 0.5 mm it goes past the face
+     to trip the switch, which a position-controlled arm would fight. The
+     structure collides, as boxes: the foot, the column and the head. -->
+<sdf version="1.6">
+  <model name="probe_tower">
+    <static>true</static>
+    <link name="link">
+      <collision name="foot">
+        <pose>0 0 0.003 0 0 0</pose>
+        <geometry><box><size>0.090 0.090 0.006</size></box></geometry>
+      </collision>
+      <collision name="column">
+        <pose>0 0 0.033 0 0 0</pose>
+        <geometry><box><size>0.040 0.040 0.054</size></box></geometry>
+      </collision>
+      <collision name="head">
+        <pose>0 0 0.090 0 0 0</pose>
+        <geometry><box><size>0.070 0.070 0.060</size></box></geometry>
+      </collision>
+      <visual name="structure">
+        <geometry><mesh><uri>meshes/tower_structure.stl</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material>
+          <ambient>0.55 0.56 0.60 1</ambient>
+          <diffuse>0.62 0.63 0.68 1</diffuse>
+          <specular>0.05 0.05 0.05 1</specular>
+        </material>
+      </visual>
+      <visual name="switches">
+        <geometry><mesh><uri>meshes/tower_switches.stl</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material>
+          <ambient>0.08 0.40 0.15 1</ambient>
+          <diffuse>0.10 0.50 0.20 1</diffuse>
+        </material>
+      </visual>
+      <visual name="plungers">
+        <geometry><mesh><uri>meshes/tower_plungers.stl</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material>
+          <ambient>0.15 0.30 0.65 1</ambient>
+          <diffuse>0.20 0.40 0.80 1</diffuse>
+        </material>
+      </visual>
+      <visual name="discs">
+        <geometry><mesh><uri>meshes/tower_discs.stl</uri><scale>0.001 0.001 0.001</scale></mesh></geometry>
+        <material>
+          <ambient>0.80 0.45 0.15 1</ambient>
+          <diffuse>0.95 0.55 0.20 1</diffuse>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

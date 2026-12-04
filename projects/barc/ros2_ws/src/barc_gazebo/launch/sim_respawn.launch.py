@@ -8,11 +8,15 @@ of the old one; this file removes the old entity from the world -- its
 controller manager and every controller go with it, the old tool's
 included -- and spawns the new one with its controllers (sim_arm.py).
 
-THE ARM COMES BACK AT ITS ZERO POSTURE, home. A tool is changed by hand (or
-in a station, later), never with a part in the jaws, so where the arm was is
-not kept: the new arm appears in the fixed tool-change posture, and nothing
-in the world is touched. Cubes, a table, whatever the world holds stay where
-they are.
+THE ARM COMES BACK WHERE IT WAS (the owner, 2026-12-04). The real arm does
+not move when its tool is changed, and the simulated one must not either:
+an arm that came back at its zeros had its wrist straight -- singular -- and
+BARC still took it as armed and homed, so the next cartesian jog found no IK
+(-31). The old arm's joints are read from /joint_states before it is removed
+(sim_arm.read_joints) and the new one is spawned with them (initial_value of
+each joint, arm.ros2_control.xacro). If none can be read the new arm starts at
+its zeros, and says so. Nothing in the world is touched: cubes, a table,
+whatever the world holds stay where they are.
 """
 import os
 import re
@@ -49,6 +53,11 @@ def _arm_present(world):
 
 def _respawn(context, *args, **kwargs):
     world = _world()
+    joints = sim_arm.read_joints()
+    print("[sim_respawn] " + (f"the new arm starts where the old one was: {joints}"
+                              if joints else
+                              "no /joint_states from the old arm: the new one starts at its zeros"),
+          flush=True)
     subprocess.run(["gz", "service", "-s", f"/world/{world}/remove",
                     "--reqtype", "gz.msgs.Entity", "--reptype", "gz.msgs.Boolean",
                     "--timeout", "5000", "--req", 'name: "arm" type: MODEL'],
@@ -59,7 +68,7 @@ def _respawn(context, *args, **kwargs):
         waited += 0.5
     if _arm_present(world):
         raise RuntimeError(f"the old arm is still in world {world} after {REMOVE_WAIT:g} s")
-    return sim_arm.arm_actions()
+    return sim_arm.arm_actions(joints)
 
 
 def generate_launch_description():
