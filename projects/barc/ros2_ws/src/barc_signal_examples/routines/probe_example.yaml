@@ -19,8 +19,9 @@ points:
   - name: above
     position: {x: 0.30, y: 0.0, z: 0.20}
   # The probe must be answering, and not touching: a probe that is silent
-  # reads unknown, and a guarded move on it would never stop.
-  - wait_until: not probe_z
+  # reads unknown, and a guarded move on it would never stop. `known` is
+  # needed: `not probe_z` alone is TRUE when the probe is unknown.
+  - wait_until: known(probe_z) and not probe_z
     timeout: 2
     on_timeout:
       - fail: "the probe is silent, or touching above the part"

@@ -117,6 +117,10 @@ system never read.
 
 ## The format
 
+To **learn** to write routines, from a first file to logic, read
+[`ROUTINES_GUIDE.md`](../../../ROUTINES_GUIDE.md): a guide in order, with every
+step and function. This section is the exact rules.
+
 ```yaml
 name: pick                     # the file is <name>.yaml
 description: picking the part
@@ -441,10 +445,9 @@ touched by it. To wait for something with the arm still, `wait_until` is the
 step meant for it (it costs nothing while it waits); to wait for something
 while moving, `stop_when` or `watch`.
 
-**Teaching keeps working.** A taught point goes in where the cursor is, inside
-a block or a subroutine too; the numbering `pN` counts points only. A computed
-point or a `move_by` is not re-taught (that would throw its expressions away):
-re-teaching one is refused, naming it.
+**Teaching is refused** in a routine with logic (above): it is written in
+its file. Teaching into blocks, and re-teaching or retiming a point that is
+already there, are future work (ROADMAP).
 
 #### Computed points (stage 2)
 
