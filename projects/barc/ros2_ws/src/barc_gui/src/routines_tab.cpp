@@ -328,6 +328,22 @@ RoutinesTab::RoutinesTab(Bridge * bridge)
   bar->setContentsMargins(8, 0, 8, 0);
   bar->addWidget(panel_bar_);
   pv->addLayout(bar);
+
+  // ITS SIGNALS AND VARIABLES, as the routine sees them now: a pedal held,
+  // the lamp it last lit, the laps it counted. Hidden while there are none,
+  // so a routine of moves alone keeps the panel as it was.
+  values_ = table(3);
+  auto * vh = values_->horizontalHeader();
+  vh->setSectionResizeMode(QHeaderView::ResizeToContents);
+  vh->setSectionResizeMode(2, QHeaderView::Stretch);
+  values_->setSelectionMode(QAbstractItemView::NoSelection);
+  values_->setFocusPolicy(Qt::NoFocus);
+  values_->setMaximumHeight(140);
+  values_->setVisible(false);
+  auto * vals = new QHBoxLayout();
+  vals->setContentsMargins(8, 2, 8, 0);
+  vals->addWidget(values_);
+  pv->addLayout(vals);
   lib->addWidget(panel_);
 
   // ------------------------------------------------------------- controls
@@ -446,6 +462,7 @@ RoutinesTab::RoutinesTab(Bridge * bridge)
 
   connect(bridge_, &Bridge::catalogueChanged, this, &RoutinesTab::onCatalogue);
   connect(bridge_, &Bridge::playbackChanged, this, &RoutinesTab::onPlayback);
+  connect(bridge_, &Bridge::routineValuesChanged, this, &RoutinesTab::onValues);
   connect(bridge_, &Bridge::routineLoaded, this, &RoutinesTab::onLoaded);
 
   retranslate();
@@ -541,6 +558,33 @@ void RoutinesTab::onCatalogue(Catalogue::ConstSharedPtr catalogue)
     }
   }
   fillRoutines();
+}
+
+void RoutinesTab::onValues(Values::ConstSharedPtr values)
+{
+  const int n = values ? static_cast<int>(values->values.size()) : 0;
+  values_->setVisible(n > 0);
+  values_->setRowCount(n);
+  const QString unknown_help = wrapped(T("values_unknown_help"));
+  for (int r = 0; r < n; ++r) {
+    const auto & v = values->values[r];
+    const char * kind = v.kind == barc_interfaces::msg::RoutineValue::KIND_IN ? "values_kind_in" :
+      v.kind == barc_interfaces::msg::RoutineValue::KIND_OUT ? "values_kind_out" :
+      "values_kind_var";
+    auto * k = new QTableWidgetItem(T(kind));
+    k->setForeground(QColor(QStringLiteral("#666")));
+    auto * name = new QTableWidgetItem(QString::fromStdString(v.name));
+    // Unknown reads false in a condition: shown as a grey "?", and why on hover.
+    auto * value = new QTableWidgetItem(
+      v.known ? QString::fromStdString(v.text) : QStringLiteral("?"));
+    if (!v.known) {
+      value->setForeground(QColor(QStringLiteral("#999")));
+      value->setToolTip(unknown_help);
+    }
+    values_->setItem(r, 0, k);
+    values_->setItem(r, 1, name);
+    values_->setItem(r, 2, value);
+  }
 }
 
 void RoutinesTab::onPlayback(Playback::ConstSharedPtr playback)
@@ -1270,6 +1314,8 @@ void RoutinesTab::retranslate()
   folder_->setText(T("routines_folder"));
   steps_->setHorizontalHeaderLabels(
     {QStringLiteral("#"), T("step_col_name"), T("step_col_type")});
+  values_->setHorizontalHeaderLabels(
+    {T("values_col_kind"), T("values_col_name"), T("values_col_value")});
   g_run_->setTitle(T("run_title"));
   loop_->setText(QString::fromUtf8("⟳ ") + T("run_loop"));
   loop_->setToolTip(wrapped(T("run_loop_help")));

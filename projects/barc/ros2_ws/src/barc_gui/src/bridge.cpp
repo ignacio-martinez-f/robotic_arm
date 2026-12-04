@@ -42,6 +42,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr");
   qRegisterMetaType<barc_interfaces::msg::PlaybackState::ConstSharedPtr>(
     "barc_interfaces::msg::PlaybackState::ConstSharedPtr");
+  qRegisterMetaType<barc_interfaces::msg::RoutineValues::ConstSharedPtr>(
+    "barc_interfaces::msg::RoutineValues::ConstSharedPtr");
   qRegisterMetaType<barc_interfaces::srv::LoadRoutine::Response::SharedPtr>(
     "barc_interfaces::srv::LoadRoutine::Response::SharedPtr");
   qRegisterMetaType<barc_interfaces::msg::TeachState::ConstSharedPtr>(
@@ -274,6 +276,11 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   sub_playback_ = node_->create_subscription<PlaybackMsg>(
     "/playback_state", latched(),
     [this](PlaybackMsg::ConstSharedPtr msg) {emit playbackChanged(msg);});
+  // Its signals and variables, five times a second while it runs; latched,
+  // so the last one (empty, once it ended) is there for a late window.
+  sub_values_ = node_->create_subscription<ValuesMsg>(
+    "/routine_values", latched(),
+    [this](ValuesMsg::ConstSharedPtr msg) {emit routineValuesChanged(msg);});
   cli_load_ = node_->create_client<LoadRoutineSrv>(
     node_->get_parameter("load_routine_service").as_string());
 

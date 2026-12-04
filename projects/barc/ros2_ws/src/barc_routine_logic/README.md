@@ -16,6 +16,7 @@ What a routine can write, for the operator, is in
 |---|---|---|
 | `expr.py` | the expression language: `parse` (text to a tree), `check` (types, at load), `evaluate` / `condition` / `value` (while running), `literal` (a YAML value back to an expression), `RESERVED` | both |
 | `fields.py` | a signal's message type and field: `load_type`, `field_type`, `extract` (read a received message), `build` (a message to publish), whole poses (`pose_of`, `pose_msg`) for `Pose`, `PoseStamped` and `JointState` | both |
+| `show.py` | `show(value)`: a value as the operator reads it, and whether it is known (`/routine_values`) | `motion_controller` |
 | `program.py` | `compile_routine`: the header (`signals:`, `variables:`, `subroutines:`) and the steps, checked and flattened into jumps; `uses_logic`; `forbidden_pub` | `routine_manager` (and `motion_controller` for `forbidden_pub`) |
 
 ## Not Python, on purpose

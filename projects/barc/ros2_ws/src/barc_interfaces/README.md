@@ -339,6 +339,10 @@ msg/   SystemState    what is allowed and what is happening
        VariableDecl     a variable of a routine, and its starting value
        WatchDecl        a reaction of a routine (its watch: header)
        RoutineCapture   where a guarded move ended (/routine_capture)
+       RoutineValue     one signal or variable of the running routine,
+                        as text, and whether it is known
+       RoutineValues    all of them, latched (/routine_values); empty
+                        when no routine with logic runs
        RoutineSummary   routine metadata, without its points; why a file does not read
        RoutineCatalogue what routines exist. Published, latched, not asked for
        ToolState      what tool is fitted and what it can do

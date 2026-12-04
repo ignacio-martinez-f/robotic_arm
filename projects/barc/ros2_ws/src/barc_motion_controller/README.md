@@ -36,6 +36,7 @@ confirms.
 |-------|------|-------|
 | `/execution_state` | `barc_interfaces/ExecutionState` | What the arm is doing, so `mode_manager` can report it. |
 | `/playback_state` | `barc_interfaces/PlaybackState` | **Latched**, and published once at startup, so a transport panel opened while the arm is idle is not blank until somebody runs a routine. While a routine is loaded it is republished at 5 Hz, since the progress of the action in progress moves between events. |
+| `/routine_values` | `barc_interfaces/RoutineValues` | **Latched.** The signals and variables of the running routine with logic, at 5 Hz while it runs, and an empty message when it ends. |
 | `/ui/event_log` | `barc_interfaces/EventLog` | |
 | `/node_heartbeat` | `barc_interfaces/Heartbeat` | From `barc_utils.heartbeat`. |
 
@@ -259,7 +260,18 @@ it always has.
 
 **`/playback_state` says what it waits for**: `waiting_for` holds the
 condition of a `wait_until` or the seconds of a `wait`, and the action is
-`ACTION_LOGIC`.
+`ACTION_LOGIC`. A watch that paused the routine puts its `resume_when` there
+while the pause lasts.
+
+**`/routine_values` says what it sees**: every signal of the header in
+declared order (an input with its last value, an output with the last value
+the routine published), then every variable, each as text
+(`barc_routine_logic.show`: `true`, `3`, `0.25`, `"text"`, a pose as
+`x .. y .. z .. roll .. pitch .. yaw`). An input never received or gone stale,
+or an output not yet published, is `known: false` and empty: the screen shows
+`?`. It is latched and published every 0.2 s while the routine runs, so a
+panel opened in the middle sees it at once; when the routine ends, an empty
+message clears it. It is for watching, nothing reads it to decide.
 
 **It is not a safety function.** A signal is a topic: late, lost or wrong.
 Logic runs inside AUTO, below the stop; Stop, Pause and the E-stop act on a

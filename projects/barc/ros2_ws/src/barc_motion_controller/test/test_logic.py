@@ -254,3 +254,18 @@ def test_an_abort_after_our_own_hold_is_a_preemption():
     assert hold_preempted(10.5, 10.0)                           # held while it ran
     assert hold_preempted(10.0 - HOLD_LOOKBACK / 2, 10.0)       # a late hold from before
     assert not hold_preempted(10.0 - HOLD_LOOKBACK - 0.1, 10.0)  # an old hold: a real abort
+
+
+def test_the_values_message():
+    """/routine_values: signals as declared, then the variables."""
+    from barc_interfaces.msg import RoutineValue
+    from barc_motion_controller.motion_controller_node import routine_values
+    from barc_routine_logic.expr import UNKNOWN
+    msg = routine_values("cell", [("deadman", False, True), ("lamp", True, UNKNOWN)],
+                         {"laps": 2, "note": "ok"})
+    assert msg.routine == "cell"
+    got = [(v.kind, v.name, v.text, v.known) for v in msg.values]
+    assert got == [(RoutineValue.KIND_IN, "deadman", "true", True),
+                   (RoutineValue.KIND_OUT, "lamp", "", False),
+                   (RoutineValue.KIND_VARIABLE, "laps", "2", True),
+                   (RoutineValue.KIND_VARIABLE, "note", '"ok"', True)]

@@ -95,6 +95,7 @@
 #include <barc_interfaces/msg/link_state.hpp>
 #include <barc_interfaces/msg/playback_state.hpp>
 #include <barc_interfaces/msg/routine_catalogue.hpp>
+#include <barc_interfaces/msg/routine_values.hpp>
 #include <barc_interfaces/msg/system_state.hpp>
 #include <barc_interfaces/msg/teach_state.hpp>
 #include <barc_interfaces/msg/tool_library.hpp>
@@ -121,6 +122,7 @@ public:
   using AlarmsMsg = barc_interfaces::msg::ActiveAlarms;
   using CatalogueMsg = barc_interfaces::msg::RoutineCatalogue;
   using PlaybackMsg = barc_interfaces::msg::PlaybackState;
+  using ValuesMsg = barc_interfaces::msg::RoutineValues;
   using LoadRoutineSrv = barc_interfaces::srv::LoadRoutine;
 
   explicit Bridge(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
@@ -264,6 +266,8 @@ signals:
   void catalogueChanged(barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr catalogue);
   /// /playback_state: the routine in progress, whoever started it.
   void playbackChanged(barc_interfaces::msg::PlaybackState::ConstSharedPtr playback);
+  /// /routine_values: the running routine's signals and variables, live.
+  void routineValuesChanged(barc_interfaces::msg::RoutineValues::ConstSharedPtr values);
   /// The answer to `loadRoutine(name)`. Null when routine_manager is not there or
   /// did not answer within `load_timeout`: the tab says so instead of waiting
   /// on a table that will never fill.
@@ -417,6 +421,7 @@ private:
 
   rclcpp::Subscription<CatalogueMsg>::SharedPtr sub_catalogue_;
   rclcpp::Subscription<PlaybackMsg>::SharedPtr sub_playback_;
+  rclcpp::Subscription<ValuesMsg>::SharedPtr sub_values_;
   rclcpp::Client<LoadRoutineSrv>::SharedPtr cli_load_;
   // Filled from the Qt thread, drained on the ROS one.
   std::mutex load_mutex_;
@@ -459,6 +464,7 @@ Q_DECLARE_METATYPE(barc_interfaces::msg::SystemState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::EventLog::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::PlaybackState::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::RoutineValues::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::TeachState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::ToolState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::ToolLibrary::ConstSharedPtr)

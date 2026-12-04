@@ -130,6 +130,7 @@ from barc_utils.rotations import (matrix_to_quat, matrix_to_rpy, quat_to_matrix,
                             rpy_to_matrix)
 from barc_interfaces.action import ExecuteRoutine, MoveToPosition
 from barc_interfaces.msg import ExecutionState
+from barc_interfaces.msg import RoutineValue, RoutineValues
 from barc_interfaces.msg import (EventLog, JogStep, PlaybackState, RoutineCapture,
                                 RoutineStep, SystemState, WatchDecl, Waypoint)
 from barc_interfaces.srv import LoadRoutine, RaiseAlarm, SetPlayback, SetZero, ToolCommand
@@ -137,6 +138,7 @@ from barc_routine_logic.expr import EvalError
 
 from barc_motion_controller import resume
 from barc_motion_controller.logic import Logic, LogicError
+from barc_routine_logic.show import show
 from barc_motion_controller.signals import SignalManager
 
 # How long a server may be missing from the graph, or silent after a stop,
@@ -203,6 +205,26 @@ MODEL_ANSWER_TIMEOUT = 3.0    # [s]
 # node's holds went out was ended by that hold, not by a fault (see
 # hold_preempted).
 HOLD_LOOKBACK = 1.0           # [s]
+
+# How often /routine_values goes out while a routine with logic runs [s]:
+# enough to watch a pedal, not a scope.
+VALUES_PERIOD = 0.2
+
+
+def routine_values(routine, signals, variables):
+    """The RoutineValues message: `signals` from SignalManager.snapshot(),
+    `variables` the routine's (Logic.vars), in their declared order."""
+    msg = RoutineValues(routine=routine)
+    for name, is_pub, value in signals:
+        text, known = show(value)
+        msg.values.append(RoutineValue(
+            kind=RoutineValue.KIND_OUT if is_pub else RoutineValue.KIND_IN,
+            name=name, text=text, known=known))
+    for name, value in variables.items():
+        text, known = show(value)
+        msg.values.append(RoutineValue(kind=RoutineValue.KIND_VARIABLE, name=name,
+                                       text=text, known=known))
+    return msg
 
 
 def hold_preempted(last_hold, sent_at, lookback=HOLD_LOOKBACK):
@@ -566,6 +588,9 @@ class MotionController(Node):
         # blank until somebody happened to run a routine.
         self._playback_pub = self.create_publisher(PlaybackState, "/playback_state",
                                                    LATCHED)
+        # The running routine's signals and variables, for whoever watches it.
+        self._values_pub = self.create_publisher(RoutineValues, "/routine_values", LATCHED)
+        self._values_timer = None
 
         self._server = ActionServer(
             self, MoveToPosition, "move_to_position",
@@ -602,6 +627,7 @@ class MotionController(Node):
         self._logic = None
         self._signals = None
         self._pb_waiting = ""
+        self._waiting_before = ""
         self._pb_ended = False
         self._logic_failure = None
         # Stage 2 of routine logic: how many moves and waits the routine has
@@ -1478,6 +1504,10 @@ class MotionController(Node):
             if self._logic_timer is not None:
                 self.destroy_timer(self._logic_timer)
                 self._logic_timer = None
+            if self._values_timer is not None:
+                self.destroy_timer(self._values_timer)
+                self._values_timer = None
+                self._values_pub.publish(RoutineValues())
             self._guard = None
             self._cut = None
             self._watch_pending = None
@@ -1487,6 +1517,7 @@ class MotionController(Node):
             self._signals = None
             self._logic = None
             self._pb_waiting = ""
+            self._waiting_before = ""
             self._set_playback(PlaybackState.STATE_IDLE)
             self._pb_routine = ""
             self._pb_paused.set()
@@ -1596,6 +1627,10 @@ class MotionController(Node):
         logic.start_clock()
         self._watch_decls = list(loaded.watch_decls)
         self._signals, self._logic = manager, logic
+        self._values_name = name
+        self._values_timer = self.create_timer(VALUES_PERIOD, self._publish_values,
+                                               callback_group=self._cb)
+        self._publish_values()
         if self._watch_decls or any(s.stop_when for s in steps):
             # Besides every message: conditions on tcp, time() or the
             # variables change without one.
@@ -2115,18 +2150,27 @@ class MotionController(Node):
                 if now and not was:
                     self._fire_watch(k)
             if self._pb_paused.is_set():
-                self._paused_by = None
+                if self._paused_by is not None:
+                    self._watch_unpaused()
             elif self._paused_by is not None:
                 now = lg.watch_resume(self._paused_by)
                 if now and not self._resume_was:
                     self._log(EventLog.LEVEL_INFO,
                               f"watch: '{self._watch_decls[self._paused_by].resume_when}', "
                               "the routine resumes")
-                    self._paused_by = None
+                    self._watch_unpaused()
                     self._srv_playback(
                         SetPlayback.Request(command=SetPlayback.Request.CMD_PLAY),
                         SetPlayback.Response())
                 self._resume_was = now
+
+    def _publish_values(self):
+        """/routine_values: the signals and the variables, as they are now."""
+        manager, logic = self._signals, self._logic
+        if manager is None or logic is None:
+            return
+        self._values_pub.publish(routine_values(self._values_name, manager.snapshot(),
+                                                logic.vars))
 
     def _fire_watch(self, k):
         """A watch's condition turned true: pause, stop, or cut for its steps."""
@@ -2145,6 +2189,10 @@ class MotionController(Node):
                                SetPlayback.Response())
             self._paused_by = k
             self._resume_was = self._logic.watch_resume(k) if self._logic else False
+            # What it waits for, on /playback_state, as a wait_until's is.
+            self._waiting_before = self._pb_waiting
+            if w.resume_when:
+                self._set_waiting(w.resume_when)
         else:
             # A watch's steps are not cut by another watch's: one at a time.
             if self._in_watch or self._watch_pending is not None:
@@ -2154,6 +2202,12 @@ class MotionController(Node):
             self._cut = ("watch", k)
             if self._executing:
                 self._interrupt()
+
+    def _watch_unpaused(self):
+        """A watch's pause is over (its resume_when, or Play by hand)."""
+        self._paused_by = None
+        self._set_waiting(self._waiting_before)
+        self._waiting_before = ""
 
     def _enter_watch(self, pc):
         """Run the steps of the watch that fired; where they go back to: the

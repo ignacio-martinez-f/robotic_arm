@@ -67,6 +67,7 @@ class SignalManager:
         self._on_message = on_message
         self._lock = threading.Lock()
         self._values = {}           # name -> (value, arrived at)
+        self._sent = {}             # name -> the last value published (pub)
         self._subs = []
         self._pubs = {}             # name -> (publisher, class)
         self._classes = {}
@@ -169,6 +170,21 @@ class SignalManager:
                 except AttributeError:
                     pass
         pub.publish(msg)
+        with self._lock:
+            self._sent[name] = value
+
+    def snapshot(self):
+        """[(name, is_pub, value)] in the order the file declares them: what
+        a sub reads now (UNKNOWN if never heard or stale) and what a pub
+        last sent (UNKNOWN before the first)."""
+        out = []
+        for name, d in self._decls.items():
+            if d.direction == SignalDecl.DIR_SUB:
+                out.append((name, False, self.value(name)))
+            else:
+                with self._lock:
+                    out.append((name, True, self._sent.get(name, UNKNOWN)))
+        return out
 
     def close(self):
         """Every subscription and publisher of the routine, gone."""
@@ -179,3 +195,4 @@ class SignalManager:
         self._subs, self._pubs = [], {}
         with self._lock:
             self._values.clear()
+            self._sent.clear()

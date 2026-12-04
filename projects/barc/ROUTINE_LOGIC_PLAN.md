@@ -308,6 +308,11 @@ topic then costs hundredths of a millimetre.
 5. **GUI**: the signals and variables live in Playback; the logic blocks
    shown and, then, edited (insert `if`/`while`/`wait_until`/`publish`
    around the cursor). Translator entries.
+   *Built, 5a* (2026-12-04): `RoutineValue`/`RoutineValues` and the latched
+   `/routine_values` (motion_controller, 5 Hz while a routine with logic
+   runs, empty when it ends; `barc_routine_logic.show` writes each value);
+   the Routines tab shows them under the transport bar (unknown: `?`);
+   `barc_cmd.sh status` prints `waiting:` and `values:`.
 6. **Docs and close**: READMEs (routine_manager, motion_controller,
    barc_interfaces, gui, the examples), ARCHITECTURE.md, CHANGELOG, CI
    green; report in COMMON.md.

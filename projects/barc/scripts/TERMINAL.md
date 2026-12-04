@@ -128,7 +128,7 @@ up.
 | `help <command>` | one command in full: how it is written, its topic, what it does and an example | `./barc_cmd.sh help run_routine` |
 | `help <word>...` | a search: every command whose name, keywords or summary hold every word given, in English or Spanish and without accents, names that start with it first | `./barc_cmd.sh help pinza` |
 | `help ... --es` | any of the above in Spanish; `--en` (the default) in English. Goes after `help`, before or after the rest. Exit code 2 when nothing is found | `./barc_cmd.sh help cero --es` |
-| `status` | the mode (and the base mode under it), the stop and the alarm if there is one, the port and its phase, the routine in progress (action N of M, its kind and steps, progress and time, lap), and whether the interface and the pad are on | `./barc_cmd.sh status` |
+| `status` | the mode (and the base mode under it), the stop and the alarm if there is one, the port and its phase, the routine in progress (action N of M, its kind and steps, progress and time, lap; with logic, what it waits for and its signals and variables), and whether the interface and the pad are on | `./barc_cmd.sh status` |
 | `gui` (or `gui on`) | opens the interface on the running system, on this machine's screen, with the same parameters the launcher gives it; says so if it is already open | `./barc_cmd.sh gui` |
 | `gui off` | closes the interface and leaves the rest of the system up. Closing the interface's window instead stops the whole system | `./barc_cmd.sh gui off` |
 | `pad on` | switches the pad on (`gamepad.sh start`); if no pad is plugged in it says so, starts the driver anyway (it takes the pad when it appears) and writes the line to `/tmp/arm_launch.log` | `./barc_cmd.sh pad on` |
@@ -153,6 +153,16 @@ mode:    AUTO (base IDLE) -- AUTO: demo
 port:    SIM, phase CONNECTED
 routine:   demo, PLAYING, action 1 of 1 (move, steps 1-2), 42 %, 1.8 s, lap 2
 peripherals: interface off, pad off
+```
+
+With a routine with logic, two more lines: what it waits for, and its
+signals and variables (`/routine_values`; `?` is a value it does not know,
+`(out)` an output, `(var)` a variable):
+
+```
+routine:   deadman_example, PAUSED, action 3 of 7 (move, steps 3-4), 0 %, 0.0 s, lap 1
+waiting:   deadman
+values:    deadman=false, lamp (out)=true, laps (var)=0
 ```
 
 The routine counts **actions**, as the interface does: a run of consecutive
