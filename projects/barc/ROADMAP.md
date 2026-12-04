@@ -38,6 +38,30 @@ Independent of the Tool menu and of each other, so they can go in parallel
   Controller over Bluetooth has its layout (`xbox_bt`), picked from the
   device. Left: the same pad over USB (`xpad`), not measured.
 
+## The probe tower (branch `probe`, 2026-12-04)
+
+The arm's physical calibration with a probe: a tower of three limit switches
+(X, Y, Z) on an A3 template, touched by a tip held in the gripper. Built in
+parallel with `routine-logic`, which gives routines the signals they need
+(`stop_when`, `capture`, `watch`). Done: `barc_probe` (the board's sketch,
+the node in serial and simulated modes, tests). The tower's CAD, its
+generator and the template are in the owner's folder, outside the repo.
+To do, in order:
+
+- **The tool sheet for the gripper holding the tip**: its TCP at the end of
+  the tip (the gripper's TCP + 34.1 mm), so that `tcp` is what touches.
+- **Measured on the real parts**: the lever's rest position in the module
+  (the preload and the tower's faces depend on it), the switch's trip
+  travel (`trip_mm`), and `active_level` at the first test.
+- **When `routine-logic` is in `main`**: the calibration routines (per face
+  a fast approach, back off, a slow second touch with `stop_when` +
+  `capture`, all inside a `watch` on `/probe/ok`), at the three positions,
+  and the analysis of the captures against the tower's known faces.
+- The tower in the Gazebo world (the view; the simulated probe does not
+  need it).
+- The sketch compiled in CI (`arduino-cli`, both boards), as the arm's
+  firmware is.
+
 ## To 1.0
 
 - **The Tool menu** (the `Herramienta` tab). Done: the library of sheets, mounting

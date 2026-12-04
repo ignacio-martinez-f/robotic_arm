@@ -83,6 +83,7 @@ These seven are the ones that travel to the real arm.
 | `barc_utils` | The little every node must do *identically*: the heartbeat, the event log line, the latched QoS, the paths of the repo and of the out-of-git tree described below, the rotation convention. |
 | `barc_tool_sdk` | BARC's side of an external tool's node, in Python and C++: a tool's programmer subclasses `BarcTool` and writes only the tool. Its guide, [`NEW_TOOL_NODE.md`](ros2_ws/src/barc_tool_sdk/NEW_TOOL_NODE.md). |
 | `barc_tool_examples` | External tools written with it, to copy from, held to the contract by their tests. Nothing in them runs unless a tool's sheet starts it. |
+| `barc_probe` | The probe tower for the physical calibration: its board's sketch (Arduino Uno or ESP32-S3) and a node that publishes the three switches as topics, or simulates them from the tip's position. A signal producer that routines read; BARC does not start it. |
 
 ### The operator side
 

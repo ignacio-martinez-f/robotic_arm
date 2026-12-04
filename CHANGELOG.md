@@ -19,6 +19,17 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Added
+- **The probe tower** (`barc_probe`, branch `probe`, 2026-12-04): three
+  limit switches for the arm's physical calibration, read by an Arduino Uno
+  or an ESP32-S3 (one sketch for both, compiled for both) and published as
+  `std_msgs/Bool` (`/probe/x|y|z`, `/probe/contact`, `/probe/ok`), or
+  simulated from the tip's TF against the tower's discs at the template's
+  positions C, I, D. Its own line protocol with checksums and sequence
+  numbers, leading-edge debounce, port only by `/dev/serial/by-id`, a
+  stand-in board on a pty (`fake_probe`). A signal producer: BARC does not
+  start it. Tests against the stand-in and a TF; no test opens a real port.
+
 ### Planned
 - **The arm's firmware, both boards**: `projects/barc/firmware/PLAN.md`
   (2026-11-29), outside the road to 1.0, each board with its own version.

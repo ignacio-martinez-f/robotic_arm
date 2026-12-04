@@ -1,0 +1,161 @@
+# barc_probe — the probe tower
+
+The probe tower for the arm's physical calibration: three limit switches in a
+head on a column, each behind a plunger whose disc the arm's printed tip
+presses (Z from above, X from the arm's side, Y from the left). The tower
+stands on an A3 template at one of three positions (C, I, D). Its CAD, its
+generator and the template are outside the repository (the owner's
+`Impresiones 3d/Palpador` folder, `generar_palpador.py`).
+
+This package is a **signal producer**: it publishes the switches as
+`std_msgs/Bool` topics, and BARC's routines read them through their
+`signals:` header (`stop_when`, `capture`, `watch`, in branch
+`routine-logic`). BARC does not start it and does not know who publishes;
+nothing here can arm the arm, release a stop or bypass a mode.
+
+| Part | What |
+|---|---|
+| `firmware/barc_probe/barc_probe.ino` | the board's sketch: Arduino Uno **or** ESP32-S3 |
+| `probe_node` | the board's lines → topics (`mode: serial`), or the switches computed from the tip's TF against the tower (`mode: simulated`) |
+| `fake_probe` | a stand-in board on a pseudo-terminal, for trying the node with no hardware |
+| `config/probe.yaml` | every parameter, the tower's geometry included |
+
+## Topics
+
+| Topic | Type | |
+|---|---|---|
+| `/probe/x`, `/probe/y`, `/probe/z` | `std_msgs/Bool` | true = pressed (the names are `inputs`) |
+| `/probe/contact` | `std_msgs/Bool` | any of them pressed |
+| `/probe/ok` | `std_msgs/Bool` | the link is alive and its data fresh |
+| `/probe/status` | `std_msgs/String`, latched | what it is connected to, or why not |
+
+Published on every change at once (that is the latency a capture pays) and
+all of them at `publish_rate` (20 Hz), so a routine's `stale` notices a dead
+node. When the link is lost (no good line for `link_timeout`) `ok` turns
+false and the switches **stop being published**: they go stale, and in a
+routine an unknown signal makes its comparison false.
+
+**A guarded approach must also watch `ok`.** `stop_when: probe_x` alone never
+fires if the board is unplugged halfway: the arm would drive into the tower.
+Declare `probe_ok: {sub: /probe/ok, type: std_msgs/msg/Bool, stale: 0.3}`
+and `watch: [{when: not probe_ok, do: [stop]}]` around the approach (the
+watch fires on a lost or stale `ok` as well, since `not` of an unknown is
+true). And approach slowly: a lost signal costs at most the distance moved
+in `stale`.
+
+## The board
+
+One sketch for both boards, chosen when compiling (Arduino IDE or
+`arduino-cli`, board `arduino:avr:uno` or `esp32:esp32:esp32s3`).
+
+| | Arduino Uno | ESP32-S3 |
+|---|---|---|
+| X / Y / Z | D2 / D3 / D4 | GPIO4 / GPIO5 / GPIO6 |
+| modules' VCC | 5 V | **3V3** (the S3's pins are not 5 V tolerant) |
+| USB | the Uno's USB-serial, 115200 baud | native USB: **Tools > USB CDC On Boot: Enabled** |
+
+Each switch module (its XH connector) brings VCC, GND and SIG; SIG goes to the
+pin. The pins have the internal pull-up, so an unplugged switch reads high.
+The sketch reports **levels**, not "pressed": which level means pressed
+depends on the module (its switch wired NO or NC) and is the node's
+`active_level`. **To check at the first test:** `ros2 topic echo /probe/x`,
+press X by hand, and set `active_level` to whatever makes it read true.
+
+Debounce: the first change of an input is reported at once (the instant the
+capture uses), then the input is ignored for 5 ms, so the contact's bounces
+are not counted.
+
+## Protocol
+
+Version 1; the sketch and `barc_probe/protocol.py` must agree (a test reads
+the sketch's format strings). ASCII lines ended by `\n`, each closed by the
+XOR of its body's bytes in two upper-case hex digits: `<body>*<HH>`.
+
+| Line (board → host) | When |
+|---|---|
+| `BARC-PROBE <version> <board> <inputs>` | at boot, and when asked |
+| `E <seq> <mask> <t_us>` | an input changed (debounced) |
+| `S <seq> <mask> <t_us>` | the state, every 50 ms |
+
+`mask`: bit *i* = the level of input *i* (X = 0, Y = 1, Z = 2; 1 = high).
+`seq` counts the `E` lines (0..65535, then round again): a jump means lines
+were lost, and the node says how many. `t_us` is the board's clock, for
+intervals only. Host → board: `?` asks for the hello line again. The node
+trusts nothing before a hello of its protocol version, and drops (and logs)
+any line with a bad checksum or shape.
+
+## Running it
+
+```bash
+ls /dev/serial/by-id/          # the board's stable name
+ros2 launch barc_probe probe.launch.py port:=/dev/serial/by-id/usb-...
+ros2 launch barc_probe probe.launch.py mode:=simulated position:=I
+```
+
+The port must be under `/dev/serial/by-id/`: a `ttyACMn` name depends on the
+order things were plugged in, and one of them is the arm's own board
+(`allow_any_port: true` exists only for a pseudo-terminal).
+
+Without hardware: `ros2 run barc_probe fake_probe` prints a pty's path and
+takes `x 1`, `z 0`, `garbage`, `quit` on its input; run the node on that path
+with `-p allow_any_port:=true`.
+
+## Simulated mode
+
+The switches from the position of the tip (TF `base_frame` → `tip_frame`,
+read at `sim_rate`) against each disc's released contact face: a switch trips
+when the tip has pushed its disc `trip_mm` in, inside the disc's radius, and
+releases below `release_mm` (hysteresis, as the lever has). Past
+`overtravel_mm` the real disc would hit the head's flange: the node logs an
+error (the arm must never get there). The table is z = 0 of `base_link` (the
+base's bottom face).
+
+`tip_frame` is the mounted tool's TCP, which for this has to be the **end of
+the tip held by the gripper**: the gripper's TCP plus the tip's length
+(34.1 mm from the centre of the block the jaws hold to the end of its
+sphere). That tool sheet is still to be made (ROADMAP).
+
+## Parameters
+
+All in `config/probe.yaml`:
+
+| Parameter | Default | |
+|---|---|---|
+| `mode` | `serial` | `serial` or `simulated` |
+| `topic_prefix` | `/probe` | |
+| `inputs` | `[x, y, z]` | the names of the mask's bits 0, 1, 2 (1 to 8) |
+| `publish_rate` | 20.0 | Hz, the heartbeat |
+| `link_timeout` | 0.5 | s without good data → `ok` false, switches stale |
+| `port` | — | `/dev/serial/by-id/...` |
+| `allow_any_port` | false | only for a pty |
+| `baud` | 115200 | the Uno's (the S3's native USB ignores it) |
+| `active_level` | `high` | the level that means pressed: `high` or `low` |
+| `base_frame`, `tip_frame` | `base_link`, `tcp` | simulated |
+| `sim_rate` | 200.0 | Hz |
+| `position` | `C` | the template's position: `C`, `I` or `D` |
+| `tower_xy_mm` | `[0.0]` (unset) | `[x, y]` of the tower's centre, instead of `position` |
+| `table_z_mm` | 0.0 | the table's height in `base_frame` |
+| `disc_radius_mm` | 9.0 | |
+| `trip_mm`, `release_mm`, `overtravel_mm` | 0.5, 0.3, 1.8 | |
+| `position_C`, `position_I`, `position_D` | (260, 0), (220, 120), (220, −120) | the tower's centre at each, mm in the arm's frame |
+| `face_x`, `face_y`, `face_z` | from the generator | each released disc's face (x, y, z from the tower's centre on the table) and its press direction |
+
+A different tower is a different set of `face_*` (and positions), from its
+generator's `contact_faces()`; nothing in the code changes.
+
+## Tests
+
+`colcon test --packages-select barc_probe`: the protocol (and that the
+sketch writes the same lines), the tower's geometry and hysteresis, and the
+node end to end against the fake board on a pty (connect, edges, both active
+levels, garbage dropped, a hung board → `ok` false and the switches stale)
+and in simulated mode against a TF. No test opens a real serial port.
+
+## Not here yet
+
+- The tool sheet for the gripper holding the tip (its TCP at the tip's end).
+- The tower in the Gazebo world (the simulated mode does not need it, the
+  view would).
+- The calibration routines themselves (double touch per face, `capture`),
+  once `routine-logic` is in `main`; then the analysis of the captures.
+- The sketch compiled in CI (`arduino-cli`), like the arm's firmware.
