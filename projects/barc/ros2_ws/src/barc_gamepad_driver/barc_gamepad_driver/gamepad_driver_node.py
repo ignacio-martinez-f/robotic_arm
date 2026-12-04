@@ -79,6 +79,7 @@ WHAT IT DOES NOT DO
 import json
 import math
 import os
+import re
 import time
 
 import yaml
@@ -91,7 +92,7 @@ from rclpy.node import Node
 from rclpy.callback_groups import ReentrantCallbackGroup
 
 from sensor_msgs.msg import Joy
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from barc_utils.eventlog import EventLogger
 from barc_utils.heartbeat import Heartbeat
@@ -104,6 +105,39 @@ from barc_interfaces.srv import TriggerAction
 from barc_gamepad_driver.layouts import (CANONICAL_AXES, CANONICAL_BUTTONS, LAYOUTS,
                                          key_name, parse_input_devices, pick_layout,
                                          to_canonical)
+
+
+# BUTTONS AS SIGNALS (`signal_buttons`): topics a routine may read, never
+# BARC's own (barc_routine_logic.program.FORBIDDEN_PUB_*, kept in step by
+# hand: the pad does not depend on the routine logic for a prefix list).
+SIGNAL_TOPIC = re.compile(r"^/[A-Za-z0-9_/]+$")
+SIGNAL_FORBIDDEN_PREFIXES = ("/arm_", "/ui/", "/barc/", "/gamepad_driver/")
+SIGNAL_FORBIDDEN_TOPICS = ("/estop_button", "/jog_step", "/joint_states", "/joy")
+
+
+def parse_signal_buttons(entries, buttons):
+    """`["L1=/pad/deadman", ...]` -> ({control: topic}, [problems]).
+
+    A control is a button of the canonical order (`buttons`); a topic an
+    absolute name outside BARC's own."""
+    out, problems = {}, []
+    for entry in entries or []:
+        control, sep, topic = str(entry).partition("=")
+        control, topic = control.strip(), topic.strip()
+        if not sep or not control or not topic:
+            problems.append(f"signal button '{entry}': write it as CONTROL=/topic")
+        elif control not in buttons:
+            problems.append(f"signal button '{entry}': '{control}' is not a button "
+                            f"({', '.join(sorted(buttons))})")
+        elif not SIGNAL_TOPIC.match(topic):
+            problems.append(f"signal button '{entry}': '{topic}' is not an absolute topic")
+        elif topic in SIGNAL_FORBIDDEN_TOPICS or topic.startswith(SIGNAL_FORBIDDEN_PREFIXES):
+            problems.append(f"signal button '{entry}': {topic} is one of BARC's own topics")
+        elif control in out:
+            problems.append(f"signal button '{entry}': {control} is given twice")
+        else:
+            out[control] = topic
+    return out, problems
 
 
 # The axes and buttons in the CANONICAL order (layouts.py): /joy is read
@@ -310,6 +344,12 @@ class GamepadDriver(Node):
         # again on every connection; a name forces that one.
         self.declare_parameter("pad_layout", "auto")
         self.declare_parameter("input_devices_file", "/proc/bus/input/devices")
+        # Buttons published as std_msgs/Bool topics a routine can read as
+        # signals ("L1=/pad/deadman"): a dead-man taken from the pad. Sent
+        # with every /joy, which joy_node repeats at 20 Hz while the pad is
+        # there, so a routine's `stale` sees a pad that went away. Read
+        # armed or not: reading a button moves nothing.
+        self.declare_parameter("signal_buttons", [""])
 
         g = self.get_parameter
         self._joy_topic = g("joy_topic").value
@@ -327,6 +367,10 @@ class GamepadDriver(Node):
         self._profiles_file = self._resolve_profiles(g("profiles_file").value)
         self._profiles = self._load_profiles()
         self._write_guide()
+        self._signal_topics, problems = parse_signal_buttons(
+            [e for e in g("signal_buttons").value if e], BUTTONS)
+        for why in problems:
+            self.get_logger().error(why)
 
         # What the pad itself is doing.
         self._armed = False
@@ -391,6 +435,17 @@ class GamepadDriver(Node):
         self._bind_pub = self.create_publisher(ControllerBindings,
                                                "/controller_bindings", LATCHED)
         self._log = EventLogger(self).log
+        self._signal_pubs = {c: self.create_publisher(Bool, t, 10)
+                             for c, t in self._signal_topics.items()}
+        for control in self._signal_topics:
+            bound = [name for name, prof in (self._profiles or {}).items()
+                     if isinstance(prof, dict) and control in prof]
+            if bound:
+                # Both, then: the button is read and it acts. Said, since a
+                # dead-man that also pauses the routine is a surprise.
+                self._log(EventLog.LEVEL_WARN,
+                          f"{control} is a signal ({self._signal_topics[control]}) and is "
+                          f"also bound in profile(s) {', '.join(bound)}")
         self._state_file = g("state_file").value
         self._restore_settings()
 
@@ -556,6 +611,8 @@ class GamepadDriver(Node):
         out.axes = self._axes
         out.buttons = self._buttons
         self._joy_pub.publish(out)
+        for control, pub in self._signal_pubs.items():
+            pub.publish(Bool(data=self._pressed(control)))
         for ax in self._live:
             if not self._live[ax] and ax < len(self._axes) \
                     and 1e-3 < abs(self._axes[ax]) < 0.99:

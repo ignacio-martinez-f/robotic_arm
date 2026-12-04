@@ -289,6 +289,22 @@ topic then costs hundredths of a millimetre.
 4. **Producers**: the serial bridge and its sketch (Arduino Uno and
    ESP32-S3), the gamepad's buttons as signals, examples: a dead-man
    routine and a probe routine. Tests with the bridge simulated.
+   *Scope* (2026-12-04, the owner's decision relayed by the firmware
+   session): the PROBE is built on branch `probe` (package `barc_probe`:
+   its own sketch for Uno and ESP32-S3, `probe_node` serial or simulated,
+   `std_msgs/Bool` on `/probe/x`, `/probe/y`, `/probe/z`, `/probe/contact`
+   with a 20 Hz heartbeat so `stale` works). This stage does not build it:
+   only the generic serial bridge and the gamepad's buttons; the probe
+   routine example reads those topics. What is left to plug in goes to the
+   ROADMAP when this branch closes.
+   *Built* (2026-12-04): package `barc_signal_examples` -- `serial_bridge`
+   (pin file per board, uno/esp32s3, in/in_pullup/out/pwm/analog; serial
+   only on /dev/serial/by-id, or simulated with an in-process FakeBoard;
+   NMEA-style checksummed lines; inputs at 20 Hz; outputs refreshed and
+   dropped by the board after 1 s of silence; BARC's topics refused), its
+   sketch, `deadman_example.yaml` and `probe_example.yaml` (on
+   `/probe/z`); `gamepad_driver` gains `signal_buttons`. No board was
+   connected: the sketch is untried on hardware.
 5. **GUI**: the signals and variables live in Playback; the logic blocks
    shown and, then, edited (insert `if`/`while`/`wait_until`/`publish`
    around the cursor). Translator entries.

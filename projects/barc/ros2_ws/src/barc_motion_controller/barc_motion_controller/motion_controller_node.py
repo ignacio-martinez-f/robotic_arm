@@ -199,6 +199,29 @@ LOGIC_TICK = 0.02
 # loading: UNKNOWN, and asked again.
 MODEL_ANSWER_TIMEOUT = 3.0    # [s]
 
+# A trajectory the controller aborted within this long after one of this
+# node's holds went out was ended by that hold, not by a fault (see
+# hold_preempted).
+HOLD_LOOKBACK = 1.0           # [s]
+
+
+def hold_preempted(last_hold, sent_at, lookback=HOLD_LOOKBACK):
+    """Whether an aborted trajectory was preempted by this node's own hold.
+
+    A pause sends a hold goal with send_goal_async, and the controller
+    aborts the running trajectory for it ("preempted by new incoming
+    action"). Two ways the abort can be read wrong if only the playback
+    state is looked at when the result comes back:
+      - the pause is already lifted (a dead-man let go and pressed again
+        within a few tens of ms): nothing says "paused" any more;
+      - the hold of a pause reaches the controller AFTER the trajectory sent
+        on the resume, and preempts that one instead.
+    Both are a hold of ours sent since shortly before this trajectory went
+    out. Read as "preempted", the caller replans the rest from where the arm
+    is, as after any pause.
+    """
+    return last_hold is not None and last_hold >= sent_at - lookback
+
 
 class ServerLost(Exception):
     """The server being waited on disappeared with the answer pending.
@@ -516,6 +539,7 @@ class MotionController(Node):
         self._exec_t0 = None
         self._pause_t = None
         self._holds = 0
+        self._last_hold = None
 
         self._seq_client = ActionClient(self, MoveGroupSequence,
                                         "/sequence_move_group", callback_group=cb)
@@ -2691,6 +2715,7 @@ class MotionController(Node):
         goal = FollowJointTrajectory.Goal()
         goal.trajectory = traj
         ready = self._same_server(self._controller_action, self._traj_client)
+        sent_at = time.monotonic()
         try:
             gh = await self._await_server(
                 self._traj_client.send_goal_async(goal), ready, "arm_controller")
@@ -2722,6 +2747,8 @@ class MotionController(Node):
                 and res.result.error_code == FollowJointTrajectory.Result.SUCCESSFUL):
             return "done", ""
         if self._pb_stop or not self._pb_paused.is_set() or self._cut is not None:
+            return "preempted", ""
+        if hold_preempted(self._last_hold, sent_at):
             return "preempted", ""
         return "failed", self._controller_failure(res.result)
 
@@ -2932,6 +2959,7 @@ class MotionController(Node):
             goal = FollowJointTrajectory.Goal()
             goal.trajectory = hold
             self._holds += 1
+            self._last_hold = time.monotonic()
             self._traj_client.send_goal_async(goal)
 
     # ------------------------------------------------------------------

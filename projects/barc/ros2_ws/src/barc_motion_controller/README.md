@@ -554,6 +554,18 @@ it in motion. The cancel of the trajectory goal this node sent comes after,
 and is what lets the action report that it was stopped: on the real arm,
 `arm_control` ends it CANCELED once the firmware holds.
 
+**An abort that a hold of ours caused is a pause, not a fault**
+(`hold_preempted`). The JTC ends the running trajectory ABORTED, "preempted
+by new incoming action", when the hold arrives. A pause lifted again within
+tens of milliseconds -- a dead-man that chatters, a watch's `resume_when`
+right after its `when` -- leaves nothing saying "paused" when that result
+comes back, and a hold sent async can even reach the JTC after the
+trajectory of the resume and preempt that one. So `_execute` reads an abort
+as "preempted" when one of this node's holds went out since `HOLD_LOOKBACK`
+(1 s) before the trajectory did; `_do_segment` then replans the rest from
+where the arm is, as after any pause. Found in the simulator with two
+publishers fighting over a dead-man: the routine failed before this.
+
 With both right, stop takes 0.05 s to return the system to IDLE and the
 simulated arm is still 0.027 s after the press. With the test firmware on the
 controller board the ramp and the link bring the arm to rest within 1.4 s,

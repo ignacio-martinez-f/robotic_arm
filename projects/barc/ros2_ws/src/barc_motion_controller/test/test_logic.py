@@ -243,3 +243,14 @@ def test_a_bad_watch_refuses_the_routine():
     watches = [WatchDecl(when="nobody", action=WatchDecl.ACTION_STOP)]
     lg = Logic([], [], [], FakeSignals(), lambda: None, watches=watches)
     assert "watch 0" in lg.problems[0]
+
+
+def test_an_abort_after_our_own_hold_is_a_preemption():
+    """A dead-man let go and pressed again within milliseconds: the hold of
+    the pause may end the trajectory after the resume, or the one sent on
+    the resume. Either is ours, not a controller fault."""
+    from barc_motion_controller.motion_controller_node import HOLD_LOOKBACK, hold_preempted
+    assert not hold_preempted(None, 10.0)                       # never held
+    assert hold_preempted(10.5, 10.0)                           # held while it ran
+    assert hold_preempted(10.0 - HOLD_LOOKBACK / 2, 10.0)       # a late hold from before
+    assert not hold_preempted(10.0 - HOLD_LOOKBACK - 0.1, 10.0)  # an old hold: a real abort

@@ -1,0 +1,36 @@
+# A routine that only moves while somebody holds a dead-man: a pedal on the
+# serial bridge (/cell/deadman, config/example_pins.yaml) or a gamepad button
+# (gamepad_driver's `signal_buttons: ["L1=/pad/deadman"]`, then change `sub:`).
+#
+# This is a CONDITION of the routine, not a safety function: the e-stop and
+# BARC's own stops are what make the cell safe. The watch holds from the
+# first step: the routine begins paused until the dead-man is held. Letting
+# go pauses it (the arm holds where it is); pressing again resumes the
+# interrupted move.
+# A dead-man that stops publishing (cable out, bridge down) reads unknown
+# after `stale`, and unknown reads false: it pauses too.
+name: deadman_example
+description: moves between two points, three times, only while the dead-man is held
+# A routine says its tool; BARC runs it only with that tool fitted.
+tool: ar4_gripper
+velocity_scaling: 0.2
+signals:
+  deadman: {sub: /cell/deadman, type: std_msgs/msg/Bool, stale: 0.3}
+  lamp:    {pub: /cell/lamp, type: std_msgs/msg/Bool}
+watch:
+  - when: not deadman
+    do: [pause]
+    resume_when: deadman
+variables: {laps: 0}
+points:
+  - publish: {lamp: true}
+  # Joint positions: they need no IK, so the example runs on any arm model.
+  - while: laps < 3
+    do:
+      - name: left
+        joint_positions: [0.5, 0.3, 0.1, 0.0, 0.3, 0.0]
+      - name: right
+        joint_positions: [-0.5, 0.3, 0.1, 0.0, 0.3, 0.0]
+      - set: {laps: laps + 1}
+  - publish: {lamp: false}
+  - home

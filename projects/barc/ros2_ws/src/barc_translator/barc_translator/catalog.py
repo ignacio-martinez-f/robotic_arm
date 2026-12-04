@@ -589,6 +589,13 @@ ENTRIES = [
     _e("where the arm was cannot be read (no joint states)",
        "no se puede leer donde estaba el brazo (sin joint states)"),
     _e("no answer from /compute_fk for the capture", "/compute_fk no contesta para la captura"),
+    _e("the board has been quiet for {} s: its topics stop",
+       "la placa lleva {} s callada: sus topicos se detienen"),
+    _e("board '{}' ready, {} pin(s)", "placa '{}' lista, {} pin(es)"),
+    _e("the board says: {}", "la placa dice: {}"),
+    _e("port {} open", "puerto {} abierto"),
+    _e("port {} cannot be opened: {}", "el puerto {} no se puede abrir: {}"),
+    _e("the board's port failed: {}", "fallo el puerto de la placa: {}"),
     _e("routine '{}': step {} is inside subroutine '{}'; start it at a step of the points",
        "rutina '{}': el paso {} esta dentro de la subrutina '{}'; iniciala en un paso de "
        "los puntos"),
