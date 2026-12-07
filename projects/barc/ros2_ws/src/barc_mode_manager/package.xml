@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>barc_mode_manager</name>
-  <version>0.5.1</version>
+  <version>0.6.0</version>
   <description>
     Operating mode and authority for the arm: decides what the system accepts
     and publishes it on /system_state. Authorises motion, never commands it.

@@ -19,6 +19,8 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-07 — routines with logic, and the real arm's firmware
+
 ### Added
 - **The probe tower** (`projects/probe_tower`, 2026-12-04): a project of
   its own beside BARC, which does not build, start or know it; it meets
@@ -46,17 +48,6 @@ and `setup.py` carry the same number.
   (the simulated pipeline's latency). `routine-logic` and
   `fix-cartesian-reach` merged into `probe`, then `main`; the package
   first lived in BARC's workspace as `barc_probe` and was moved out.
-
-### Planned
-- **The arm's firmware, both boards**: `projects/barc/firmware/PLAN.md`
-  (2026-11-29), outside the road to 1.0, each board with its own version.
-  The documents now agree with it: the drivers start disabled, a released
-  stop leaves them off until the rearm, the emergency stop brakes every
-  joint at its maximum deceleration and then cuts all but J2 and J3, and 3 s
-  of silence from the host or the CAN bus is an emergency stop
-  (`arm_interfaces`' comments, ARCHITECTURE.md, ROADMAP.md).
-
-### Added
 - **Routines with logic** (branch `routine-logic`, `ROUTINE_LOGIC_PLAN.md`;
   the format is `barc_routine_manager/README.md`, "Signals and logic").
   A routine file may declare `signals:` (topics it reads or writes, any
@@ -89,6 +80,14 @@ and `setup.py` carry the same number.
   `pulse_us`. For a gear train with backlash (come to a place always from the
   same side) and for gripping (sent to the part's width, then past it). The
   toggle goes by where an action ends. External tools' sheets refuse both.
+- **The arm's firmware, both boards** (`projects/barc/firmware/`, branch
+  `firmware`, stages 1–7 of its `PLAN.md`): PCB-Central (ESP32-P4, `hw`
+  and `mock` variants, USB and WiFi in one build) and PCB-Nodo (RP2040),
+  each with its own version (`central-v0.1.0`, `node-v0.1.0`, in
+  `firmware/CHANGELOG.md`), the CAN protocol 1, the configuration in flash
+  with its console, closed loop and calibration tests, and
+  `firmware/FIRST_FLASH.md`. Built by the CI (`firmware.yml`). Flashed on
+  both boards by the owner on 2026-12-07; calibration comes next.
 
 ### Changed
 - **The Tool tab's action buttons, the sheet's own first.** Two blocks of
@@ -181,6 +180,9 @@ and `setup.py` carry the same number.
     `~/pruebas/barc_link_mock` as the test firmware (dependencies.md,
     section 7). The measurements in `arm_control`'s README are still
     version 1's.
+
+### To come, for 1.0
+- A full audit of the program, in several aspects, before 1.0 is declared.
 
 ## [0.5.1] — 2026-11-27 — the gripper in the simulator, /help, and arming the arm
 
