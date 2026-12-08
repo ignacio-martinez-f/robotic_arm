@@ -230,16 +230,18 @@ class InputRouter(Node):
         # THE REST POSTURE [rad], where DISABLE takes the arm before its
         # drives go off (the user's, 2026-11-27): joint_1 at 0, joint_2 at its
         # upper limit so the arm leans back onto its own shoulder, joint_3 at
-        # its lower limit (the elbow down), the wrist at 0 and joint_5 at -95
-        # degrees, the tool looking down: the drives off, the wrist falls
-        # little and the links rest on each other. 0.1 degree inside the
-        # limits (+21.9 and -44.9): on them the joint goal is refused. They
-        # were -34.9 and -28.9 until the limits of the final geometry
-        # (2026-12-08), when J2's positive way was also flipped to match
-        # J3 and J5 (positive = up/back). The power-on cycle is then disable -> rest here ->
+        # its lower limit (the elbow down), the wrist at 0 and the tool
+        # hanging plumb, looking down: the drives off, the wrist falls little
+        # and the links rest on each other. J2, J3 and J5 turn the same way,
+        # so the tool's pitch is their sum: plumb is J5 = -90 - (J2 + J3) =
+        # -67 degrees (it hangs at about -63 with the friction). 0.1 degree
+        # inside the limits (+21.9 and -44.9): on them the joint goal is
+        # refused. Until the final geometry (2026-12-08, when J2's positive
+        # way was also flipped to match J3 and J5) they were -34.9, -28.9
+        # and J5 -95. The power-on cycle is then disable -> rest here ->
         # enable -> HOME.
         self.declare_parameter("rest_position",
-                               [0.0, 0.38223, -0.78365, 0.0, -1.65806, 0.0])
+                               [0.0, 0.38223, -0.78365, 0.0, -1.16937, 0.0])
         # How far ONE discrete press moves, linear in mm and angular in
         # degrees. The stick is a speed control and measures nothing; a button
         # is a distance, and an operator who asks for a millimetre means a

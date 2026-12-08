@@ -258,7 +258,7 @@ business, one module per port there.
 | `owner_hold` | 0.5 | How long the last source to jog keeps the arm. |
 | `teach_routine` | `taught` | Routine a keyboardless peripheral teaches into. |
 | `home_position` | the joint zeros, `joint_3` at -8° and `joint_5` at +8° | Where `home` goes with a fixed space active, and where the first HOME after enabling always goes. A parameter, not a taught point. |
-| `rest_position` | J1 0, J2 +21.9°, J3 -44.9°, J4 0, J5 -95°, J6 0 (in radians) | Where `disable` takes the arm before its drives go off: leaning back on its shoulder, the elbow down, the tool looking down, so it falls little. 0.1° inside the limits. |
+| `rest_position` | J1 0, J2 +21.9°, J3 -44.9°, J4 0, J5 -67°, J6 0 (in radians) | Where `disable` takes the arm before its drives go off: leaning back on its shoulder, the elbow down, the tool hanging plumb (J5 = -90 - (J2 + J3)), so it falls little. 0.1° inside the limits. |
 | `jog_step_mm` | 1.0 | What one `jog` press is worth. |
 | `jog_step_deg` | 1.0 | The same, for rotations and joints. |
 | `jog_step_warn_mm` | 20.0 | Past this a discrete jog is warned about, not refused. |
