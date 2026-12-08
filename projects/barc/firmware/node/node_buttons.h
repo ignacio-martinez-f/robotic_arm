@@ -45,9 +45,11 @@ typedef struct {
 void node_buttons_reset(void);
 
 /* One pass: the buttons pressed now (b0 = E1), the time, whether the arm is
- * armed (the central's heartbeat) and whether the link is up. At most one
- * action a pass. */
-node_btn_action_t node_buttons_step(uint8_t pressed, uint32_t now_ms, bool armed, bool link_up);
+ * armed and whether it moves (the central's heartbeat) and whether the link
+ * is up. A zero goes with the arm still, armed or not (the owner,
+ * 2026-12-08); the safe mode only disarmed. At most one action a pass. */
+node_btn_action_t node_buttons_step(uint8_t pressed, uint32_t now_ms, bool armed, bool moving,
+                                    bool link_up);
 
 /* For the node's status: the joint being held towards a zero (0 none) and
  * how far, 0..100 %. */

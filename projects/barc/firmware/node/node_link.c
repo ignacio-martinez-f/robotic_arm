@@ -70,6 +70,11 @@ bool node_link_stop(void)
     return L.up && (L.flags & CAN_HB_STOP);
 }
 
+bool node_link_moving(void)
+{
+    return L.up && (L.flags & CAN_HB_MOVING);
+}
+
 uint32_t node_link_silence_ms(uint32_t now_ms)
 {
     return now_ms - L.heard_ms;

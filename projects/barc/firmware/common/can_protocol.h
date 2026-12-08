@@ -57,9 +57,10 @@
 
 /* ── Central heartbeat (0x010) ─────────────────────────────────────────────
  *   [0..1] protocol version   [2] flags   [3] seq   [4..7] 0 */
-#define CAN_HB_ARMED        0x01u  /* every driver ordered on: the node refuses zeros */
+#define CAN_HB_ARMED        0x01u  /* every driver ordered on: the node refuses the safe mode */
 #define CAN_HB_STOP         0x02u  /* a stop holds: the tool's on_estop applies */
 #define CAN_HB_ACCEPT_NODE  0x04u  /* the central accepts the node (its version, heard) */
+#define CAN_HB_MOVING       0x08u  /* the arm moves: the node's buttons refuse zeros (2026-12-08) */
 
 typedef struct {
     uint16_t version;
@@ -199,6 +200,7 @@ typedef struct {
 #define CAN_ZREF_ENCODER    2u      /* that encoder does not read */
 #define CAN_ZREF_JOINT      3u      /* no such joint */
 #define CAN_ZREF_NO_LINK    4u      /* the link is down: nobody would know */
+#define CAN_ZREF_MOVING     5u      /* the arm moves (the node's buttons only, 2026-12-08) */
 
 typedef struct {
     uint8_t code, joint, arg, seq;

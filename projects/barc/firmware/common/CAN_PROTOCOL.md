@@ -49,7 +49,7 @@ whole arm (`ExecStatus`' `CHECK_CAN`, `CHECK_NODE`, `STOP_CAN_SILENT`).
 
 | Id | From | Rate | Payload |
 |---|---|---|---|
-| `0x010` heartbeat | central | 10 Hz | `[0..1]` protocol version · `[2]` flags: b0 armed (every driver ordered on), b1 a stop holds, b2 accepts the node · `[3]` seq |
+| `0x010` heartbeat | central | 10 Hz | `[0..1]` protocol version · `[2]` flags: b0 armed (every driver ordered on), b1 a stop holds, b2 accepts the node, b3 the arm moves (2026-12-08) · `[3]` seq |
 | `0x100` angles A | node | every pass (50 Hz) | `[0]` seq · `[1]` valid b0..b2 = J1..J3 · `[2..7]` three `uint16` |
 | `0x101` angles B | node | every pass | the same for J4..J6, same seq as A |
 | `0x110` node status | node | 10 Hz | `[0..1]` protocol version · `[2]` flags: b0 accepts the central, b1 link up, b2 MPU ok, b3 every zero saved, b4 a tool configuration applied · `[3..5]` firmware version X.Y.Z · `[6]` encoders reading b0..b5 · `[7]` the tool's situation |
@@ -104,7 +104,7 @@ NORMAL nothing moves until the central orders.
 | Code | Name | Joint | Arg | BARC's log (through the central) |
 |---|---|---|---|---|
 | 1 | `ZERO_DONE` | joint | 1 button, 2 command | "J*n* zero set" |
-| 2 | `ZERO_REFUSED` | joint | 1 armed (the node's buttons only; a zero ordered by the central is obeyed: master-slave), 2 encoder not reading, 3 no such joint, 4 link down | "J*n* zero refused: …" |
+| 2 | `ZERO_REFUSED` | joint | 1 armed (no longer sent since 2026-12-08), 2 encoder not reading, 3 no such joint, 4 link down, 5 the arm moves (the node's buttons only; a zero ordered by the central is obeyed: master-slave) | "J*n* zero refused: …" |
 | 3 | `INVALID_COMBO` | — | the buttons held (b0 E1 … b5 E6) | "the buttons E2+E4 are not a valid combination" |
 | 4 | `SAFE_MODE` | — | 1 done, 0 the tool has none, 2 refused (armed) | "the tool's safe mode ran" |
 | 14 | `TOOL_REFUSED` | the first port missing (1-based) | 1 a configuration with a frame lost (nothing applied: the central sends it again), 2 outputs with a value frame lost, 3 outputs with the link down or no configuration applied | "the node refused the tool's …" |
@@ -123,7 +123,7 @@ E1..E6 are the joints' order (PLAN.md, decision 8; the owner, 2026-11-30):
 
 | Held | What |
 |---|---|
-| one button, 2 s | that joint's zero — only disarmed and with the link up; otherwise `ZERO_REFUSED` with the reason |
+| one button, 2 s | that joint's zero — with the arm still (armed or not, the owner, 2026-12-08) and the link up; otherwise `ZERO_REFUSED` with the reason |
 | E1+E6, 1 s | the tool's safe mode — disarmed, or with the link down (the arm is then in a silent stop) |
 | any other combination | nothing; `INVALID_COMBO` |
 

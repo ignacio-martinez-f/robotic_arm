@@ -39,7 +39,8 @@ void node_buttons_reset(void)
     B.fired = false;
 }
 
-node_btn_action_t node_buttons_step(uint8_t pressed, uint32_t now_ms, bool armed, bool link_up)
+node_btn_action_t node_buttons_step(uint8_t pressed, uint32_t now_ms, bool armed, bool moving,
+                                    bool link_up)
 {
     node_btn_action_t a = {NODE_BTN_NONE, 0, 0, 0};
     pressed &= 0x3Fu;
@@ -71,9 +72,11 @@ node_btn_action_t node_buttons_step(uint8_t pressed, uint32_t now_ms, bool armed
         if (!link_up) {
             a.kind = NODE_BTN_ZERO_REFUSED;
             a.reason = CAN_ZREF_NO_LINK;
-        } else if (armed) {
+        } else if (moving) {
+            /* Armed and still is fine (the owner, 2026-12-08): the arm
+             * holds the posture it was jogged to. */
             a.kind = NODE_BTN_ZERO_REFUSED;
-            a.reason = CAN_ZREF_ARMED;
+            a.reason = CAN_ZREF_MOVING;
         } else {
             a.kind = NODE_BTN_ZERO;
         }

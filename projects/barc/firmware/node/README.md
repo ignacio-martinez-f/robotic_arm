@@ -62,7 +62,7 @@ One pass every 20 ms (**50 Hz**, as `nodo_brazo`):
    `LINK_UP`; then `node_tool_stop(node_link_stop())` (the central's
    heartbeat says a stop holds);
 4. the buttons (`node_buttons_step` with `node_link_armed()`,
-   `node_link_up()`);
+   `node_link_moving()`, `node_link_up()`);
 5. the tool's pins, when `node_tool_changes()` moved; the inputs read into
    `node_tool_set_input`;
 6. the frames out; every second, the MCP2515's health;

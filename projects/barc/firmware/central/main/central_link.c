@@ -69,9 +69,12 @@ const can_node_status_t *central_link_node(void)
     return &C.node;
 }
 
-uint8_t central_link_hb_flags(bool armed, bool stop)
+uint8_t central_link_hb_flags(bool armed, bool stop, bool moving)
 {
     uint8_t f = 0;
+    if (moving) {
+        f |= CAN_HB_MOVING;
+    }
     if (armed) {
         f |= CAN_HB_ARMED;
     }

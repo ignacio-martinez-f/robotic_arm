@@ -182,11 +182,11 @@ bool arm_hw_next_line(char *out, size_t size)
 
 /* ── CAN out ─────────────────────────────────────────────────────────────── */
 
-static void send_heartbeat(bool armed, bool stop)
+static void send_heartbeat(bool armed, bool stop, bool moving)
 {
     can_heartbeat_t hb = {
         .version = CAN_PROTOCOL_VERSION,
-        .flags = central_link_hb_flags(armed, stop),
+        .flags = central_link_hb_flags(armed, stop, moving),
         .seq = A.hb_seq++,
     };
     uint8_t d[8];
@@ -256,6 +256,7 @@ static uint8_t zero_result_of(uint8_t zref)
 {
     switch (zref) {
     case CAN_ZREF_ARMED:   return CONTRACT_ZERO_REFUSED_ARMED;
+    case CAN_ZREF_MOVING:  return CONTRACT_ZERO_REFUSED_ARMED;   /* "moving" */
     case CAN_ZREF_ENCODER: return CONTRACT_ZERO_REFUSED_ENCODER;
     case CAN_ZREF_JOINT:   return CONTRACT_ZERO_REFUSED_JOINT;
     default:               return CONTRACT_ZERO_REFUSED_CAN;
@@ -851,7 +852,8 @@ static void control_tick(void)
     }
     if ((int32_t)(t - A.next_hb_ms) >= 0) {
         A.next_hb_ms = t + HEARTBEAT_MS;
-        send_heartbeat(ordered == CONTRACT_DRIVES_ALL, stop != CONTRACT_STOP_NONE);
+        send_heartbeat(ordered == CONTRACT_DRIVES_ALL, stop != CONTRACT_STOP_NONE,
+                       arm_hw_moving());
     }
     LOCK();
     if (A.zero_pending && t - A.zero_sent_ms > ZERO_TIMEOUT_MS) {

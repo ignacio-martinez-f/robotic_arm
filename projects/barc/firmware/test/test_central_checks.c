@@ -126,18 +126,19 @@ static void test_link_up_when_both_accept(void)
 {
     central_link_reset(0);
     CHECK(!central_link_up());
-    CHECK((central_link_hb_flags(false, false) & CAN_HB_ACCEPT_NODE) == 0);
+    CHECK((central_link_hb_flags(false, false, false) & CAN_HB_ACCEPT_NODE) == 0);
     can_node_status_t s = status(CAN_PROTOCOL_VERSION, 0);
     central_link_status(&s, 100);
     CHECK(central_link_accepts_node());
-    CHECK(central_link_hb_flags(false, false) == CAN_HB_ACCEPT_NODE);
+    CHECK(central_link_hb_flags(false, false, false) == CAN_HB_ACCEPT_NODE);
     CHECK(central_link_step(100) == CENTRAL_LINK_NO_CHANGE);   /* the node does not accept us yet */
     s = status(CAN_PROTOCOL_VERSION, CAN_NS_ACCEPT_CENTRAL);
     central_link_status(&s, 200);
     CHECK(central_link_step(200) == CENTRAL_LINK_WENT_UP);
     CHECK(central_link_up());
     CHECK(central_link_step(300) == CENTRAL_LINK_NO_CHANGE);
-    CHECK(central_link_hb_flags(true, true) == (CAN_HB_ARMED | CAN_HB_STOP | CAN_HB_ACCEPT_NODE));
+    CHECK(central_link_hb_flags(true, true, false) == (CAN_HB_ARMED | CAN_HB_STOP | CAN_HB_ACCEPT_NODE));
+    CHECK(central_link_hb_flags(true, false, true) == (CAN_HB_ARMED | CAN_HB_MOVING | CAN_HB_ACCEPT_NODE));
 }
 
 static void test_link_lost_after_the_silence(void)

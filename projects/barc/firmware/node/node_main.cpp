@@ -103,6 +103,7 @@ static const char *zref_text(uint8_t reason)
     case CAN_ZREF_ENCODER: return "el encoder no responde";
     case CAN_ZREF_JOINT:   return "no existe esa junta";
     case CAN_ZREF_NO_LINK: return "sin enlace con la central";
+    case CAN_ZREF_MOVING:  return "el brazo se esta moviendo";
     default:               return "?";
     }
 }
@@ -364,7 +365,8 @@ static void receive(uint32_t now)
 
 static void buttons(uint32_t now)
 {
-    const node_btn_action_t a = node_buttons_step(node_hw_buttons(), now, node_link_armed(), node_link_up());
+    const node_btn_action_t a = node_buttons_step(node_hw_buttons(), now, node_link_armed(),
+                                                    node_link_moving(), node_link_up());
     switch (a.kind) {
     case NODE_BTN_ZERO:
         zero_set(a.joint, CAN_ZERO_BY_BUTTON, 0);

@@ -12,6 +12,9 @@ version is tagged only when the owner asks. The version lives in
 ### [Unreleased] — 0.1.0
 
 #### Changed (calibration, 2026-12-08)
+- The heartbeat says when the arm moves (`CAN_HB_MOVING`, b3, new): the
+  node's zero buttons refuse only then. `CAN_HB_ARMED` now only gates the
+  tool's safe mode.
 - A zero set at rest with the arm armed (BARC allows it now) takes the step
   counts to the encoders once the zeroed joints read again (`arm_hw.c`), as
   the arming does: nothing moves, the following monitor sees no jump, and
@@ -145,6 +148,11 @@ version is tagged only when the owner asks. The version lives in
 ## PCB-Nodo
 
 ### [Unreleased] — 0.1.0
+
+#### Changed (calibration, 2026-12-08)
+- A zero button held 2 s works with the arm still, armed or not (the owner):
+  refused only while the arm moves (`CAN_ZREF_MOVING`, new) or with the link
+  down. The safe mode (E1+E6) keeps its disarmed-only rule.
 
 #### Added
 - The Pico SDK project (SDK 2.2.0, arm-none-eabi-gcc 13.2.1, board `pico`):

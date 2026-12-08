@@ -12,6 +12,7 @@ static const char *zero_refused(unsigned arg)
     case CAN_ZREF_ENCODER: return "its encoder does not read";
     case CAN_ZREF_JOINT:   return "no such joint";
     case CAN_ZREF_NO_LINK: return "the CAN link is down";
+    case CAN_ZREF_MOVING:  return "the arm is moving";
     default:               return "unknown reason";
     }
 }

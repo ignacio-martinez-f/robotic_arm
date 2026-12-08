@@ -45,6 +45,6 @@ uint16_t central_link_other_version(void);
 const can_node_status_t *central_link_node(void);
 
 /* The heartbeat's flags for this pass. */
-uint8_t central_link_hb_flags(bool armed, bool stop);
+uint8_t central_link_hb_flags(bool armed, bool stop, bool moving);
 
 #endif /* BARC_CENTRAL_LINK_H */

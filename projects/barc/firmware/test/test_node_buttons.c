@@ -9,11 +9,12 @@
 #define E(n) (1u << ((n) - 1))
 
 /* Hold `mask` from `t0` for `ms`, in 20 ms passes; the first action. */
-static node_btn_action_t hold(uint8_t mask, uint32_t t0, uint32_t ms, bool armed, bool up)
+static node_btn_action_t hold_m(uint8_t mask, uint32_t t0, uint32_t ms, bool armed, bool moving,
+                                bool up)
 {
     node_btn_action_t first = {NODE_BTN_NONE, 0, 0, 0};
     for (uint32_t t = t0; t <= t0 + ms; t += 20) {
-        node_btn_action_t a = node_buttons_step(mask, t, armed, up);
+        node_btn_action_t a = node_buttons_step(mask, t, armed, moving, up);
         if (a.kind != NODE_BTN_NONE && first.kind == NODE_BTN_NONE) {
             first = a;
         }
@@ -21,9 +22,14 @@ static node_btn_action_t hold(uint8_t mask, uint32_t t0, uint32_t ms, bool armed
     return first;
 }
 
+static node_btn_action_t hold(uint8_t mask, uint32_t t0, uint32_t ms, bool armed, bool up)
+{
+    return hold_m(mask, t0, ms, armed, false, up);
+}
+
 static void release(uint32_t t)
 {
-    node_buttons_step(0, t, false, true);
+    node_buttons_step(0, t, false, false, true);
 }
 
 static void test_one_button_sets_its_zero(void)
@@ -38,15 +44,20 @@ static void test_one_button_sets_its_zero(void)
     release(6000);
 }
 
-static void test_zero_refused_armed_or_without_link(void)
+/* The owner, 2026-12-08: a zero with the arm still, armed or not; refused
+ * while it moves or without the link. */
+static void test_zero_at_rest_armed_refused_moving_or_without_link(void)
 {
     node_buttons_reset();
     node_btn_action_t a = hold(E(2), 0, 2100, true, true);
-    CHECK(a.kind == NODE_BTN_ZERO_REFUSED && a.joint == 2 && a.reason == CAN_ZREF_ARMED);
+    CHECK(a.kind == NODE_BTN_ZERO && a.joint == 2);              /* armed, still */
     release(3000);
-    a = hold(E(2), 4000, 2100, false, false);
+    a = hold_m(E(2), 3100, 2100, true, true, true);
+    CHECK(a.kind == NODE_BTN_ZERO_REFUSED && a.joint == 2 && a.reason == CAN_ZREF_MOVING);
+    release(3000 + 3000);
+    a = hold(E(2), 6100, 2100, false, false);
     CHECK(a.kind == NODE_BTN_ZERO_REFUSED && a.reason == CAN_ZREF_NO_LINK);
-    release(7000);
+    release(9000);
 }
 
 static void test_e1_e6_is_the_safe_mode(void)
@@ -84,10 +95,10 @@ static void test_holding_reports_the_progress(void)
 {
     node_buttons_reset();
     uint8_t pct;
-    node_buttons_step(E(5), 0, false, true);
-    node_buttons_step(E(5), 1000, false, true);
+    node_buttons_step(E(5), 0, false, false, true);
+    node_buttons_step(E(5), 1000, false, false, true);
     CHECK(node_buttons_holding(&pct, 1000) == 5 && pct == 50);
-    node_buttons_step(E(5) | E(1), 1100, false, true);
+    node_buttons_step(E(5) | E(1), 1100, false, false, true);
     CHECK(node_buttons_holding(&pct, 1100) == 0);
     release(2000);
 }
@@ -95,7 +106,7 @@ static void test_holding_reports_the_progress(void)
 int main(void)
 {
     test_one_button_sets_its_zero();
-    test_zero_refused_armed_or_without_link();
+    test_zero_at_rest_armed_refused_moving_or_without_link();
     test_e1_e6_is_the_safe_mode();
     test_other_combinations_do_nothing_but_say_so();
     test_holding_reports_the_progress();

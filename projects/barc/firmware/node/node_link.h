@@ -38,6 +38,7 @@ bool node_link_up(void);
 /* The arm's state as the central last said it (false while the link is down). */
 bool node_link_armed(void);
 bool node_link_stop(void);
+bool node_link_moving(void);    /* the central says the arm moves */
 /* Milliseconds since the central was last heard. */
 uint32_t node_link_silence_ms(uint32_t now_ms);
 

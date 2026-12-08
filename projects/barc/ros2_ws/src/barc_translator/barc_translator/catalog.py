@@ -287,6 +287,8 @@ ENTRIES = [
     _e("node: J{} zero set (command)", "nodo: cero de J{} fijado (comando)"),
     _e("node: J{} zero refused: the arm is armed",
        "nodo: cero de J{} rechazado: el brazo esta armado"),
+    _e("node: J{} zero refused: the arm is moving",
+       "nodo: cero de J{} rechazado: el brazo se esta moviendo"),
     _e("node: J{} zero refused: its encoder does not read",
        "nodo: cero de J{} rechazado: su encoder no lee"),
     _e("node: J{} zero refused: no such joint", "nodo: cero de J{} rechazado: no existe esa junta"),
