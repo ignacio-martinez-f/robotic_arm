@@ -37,7 +37,7 @@
   <!-- Position limits are the mechanical travel (radians).                -->
   <!--           J1     J2        J3        J4      J5         J6           -->
   <!-- reduction  3     20        20        26.85   2          1            -->
-  <xacro:property name="j1_lo" value="-0.785398"/> <xacro:property name="j1_hi" value="0.785398"/>
+  <xacro:property name="j1_lo" value="-3.141593"/> <xacro:property name="j1_hi" value="3.141593"/>
   <xacro:property name="j2_lo" value="-0.942478"/> <xacro:property name="j2_hi" value="0.383972"/>
   <xacro:property name="j3_lo" value="-0.785398"/> <xacro:property name="j3_hi" value="0.785398"/>
   <xacro:property name="j4_lo" value="-3.141593"/> <xacro:property name="j4_hi" value="3.141593"/>
