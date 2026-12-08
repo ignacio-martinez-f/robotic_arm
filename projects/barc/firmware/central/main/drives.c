@@ -6,7 +6,8 @@
 
 static struct {
     uint8_t  actual;        /* the drivers energised now */
-    uint8_t  ordered;       /* the last mask ordered and taken */
+    uint8_t  ordered;       /* the last mask ordered and taken; lowered by a
+                             * disarm refused under a stop */
     uint32_t seq;           /* the seq of the last order taken */
     bool     seen;          /* any order taken since boot */
     int64_t  heard_us;      /* the host last heard */
@@ -40,8 +41,18 @@ drives_result_t drives_order(uint8_t mask, uint32_t seq, int64_t now_us,
      * released only a new order changes them. Its seq IS kept, so the host
      * repeating it after the release only confirms it (DRIVES_REPEATED):
      * the host's "drives off" sent with the stop, repeated, once cut J2 and
-     * J3 the moment the stop was released and dropped the arm (2026-12-07). */
+     * J3 the moment the stop was released and dropped the arm (2026-12-07).
+     *
+     * What the order wants is kept, though, as far as it LOWERS the mask
+     * ordered (never raises it): the host disarmed with the stop, so once
+     * released the arm is disarmed for the board too, and the rearm's "all
+     * on" is a real arming -- the edge arm_hw needs to follow a trajectory
+     * again. Without it `ordered` stayed ALL through the stop, the rearm was
+     * no edge, and the board held still while the host played its first
+     * HOME to the end (2026-12-07). The drivers themselves (`actual`) are
+     * still the stop's. */
     if (stop_latched) {
+        D.ordered &= mask;
         D.seq  = seq;
         D.seen = true;
         return DRIVES_REFUSED_STOP;

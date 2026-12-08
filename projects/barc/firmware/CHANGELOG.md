@@ -16,6 +16,11 @@ version is tagged only when the owner asks. The version lives in
   by the host after the release, it only confirms. Before, the host's
   "drives off" sent with the stop, repeated, cut J2 and J3 the moment the
   stop was released, and the arm fell.
+- The rearm after a stop moves the arm again (`drives.c`). A disarm refused
+  under a stop now lowers the mask ordered (never the drivers, which stay as
+  the stop left them), so the rearm's "all on" is an arming edge and the
+  board follows the first HOME. Before, `ordered` stayed ALL through the
+  stop: the board held still while BARC played the HOME to its end.
 - Releasing the host stop forgets the joint that tripped the following
   monitor (`ArmFault` FOLLOWING clears), and takes every count to its
   encoder, as the arming does, once the arm is at rest. Before, the fault

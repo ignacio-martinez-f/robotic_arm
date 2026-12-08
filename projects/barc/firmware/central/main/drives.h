@@ -67,6 +67,6 @@ void drives_on_stop(void);
 bool drives_host_silent(int64_t now_us);
 
 uint8_t drives_actual(void);    /* ExecStatus.drives */
-uint8_t drives_ordered(void);   /* the last mask obeyed */
+uint8_t drives_ordered(void);   /* the last mask obeyed, lowered by a disarm under a stop */
 
 #endif /* BARC_DRIVES_H */
