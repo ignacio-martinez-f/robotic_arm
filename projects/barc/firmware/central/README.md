@@ -229,7 +229,7 @@ it moves relative to where it stands.
 
 | Command | Motion | Measures | Joints |
 |---|---|---|---|
-| `cal reduction J DEG` | DEG out and back at 25 % of the limits, dwelling 1 s | the real reduction (motor turns vs joint turns) | J1–J3, J5 (encoder on the joint) |
+| `cal reduction J DEG` | DEG out and back at 25 % of the limits, dwelling 1 s | the real reduction (motor turns vs joint turns); with the encoder on the motor, only the steps against the motor | any; the reduction itself only J1–J3, J5 (encoder on the joint) |
 | `cal backlash J DEG [REPS]` | REPS times below and up to the start, above and down to it, dwelling 1.5 s | `backlash_up`, `backlash_down` | J1–J3, J5 |
 | `cal backlash J DEG [REPS]` on J4, J6 | the same, but each dwell **waits** (`cal wait up\|down N`) until the operator measures the link and answers `cal next` (5 min at most) | `backlash_up`, `backlash_down`, from the measurements | J4, J6 |
 | `cal next` | the operator measured: the waiting test goes on | | |
@@ -278,8 +278,10 @@ angle (atan(offset / lever)). `arm_console.py --record` asks for each
 measurement and writes it into the recording (`cal ext ...`);
 `cal_analyze.py` takes the difference between the two ways as the backlash,
 split evenly around their middle, or against `--expected DEG` (the level
-the link should read there) when it is known. `cal reduction` refuses J4
-and J6 (their encoder cannot see the reduction).
+the link should read there) when it is known. `cal reduction` runs on J4
+and J6 too (the owner, 2026-12-08), but their encoder cannot see the
+reduction: there it checks the steps against the motor (`enc=motor` in the
+header).
 
 ## The mock variant
 

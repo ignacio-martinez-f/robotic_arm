@@ -113,8 +113,10 @@ With the owner, STOP at hand.
 
 `arm_console.py --record redN.txt "cal reduction N 30"` (30° out and back),
 then `tools/cal_analyze.py redN.txt` prints `set reduction.N …`; apply,
-`save`. J4 and J6 cannot (their encoder is on the motor): their reductions
-stay as configured (J4's PG27 is exactly 26 + 103/121).
+`save`. J4 and J6 have their encoder on the motor: the test runs there but
+cannot see the gearbox, only whether the motor turns what the steps say
+(lost steps); their reductions stay as configured (J4's PG27 is exactly
+26 + 103/121).
 
 ## 7. Backlash (row 3)
 

@@ -7,6 +7,7 @@ console lines of one test. Only the lines that start with "cal" count
 (a prefix such as "[arm] " is tolerated, other lines are ignored):
 
   cal start <kind> j=<J> amp=<deg> reps=<n> f0=<Hz> f1=<Hz> s=<seconds>
+            [outside=1] [enc=motor]
   cal config red=<reduction> closed=<0|1> kp=<> ki=<> kd=<> bu=<deg> bd=<deg>
   cal <t_ms> <set_deg> <meas_deg> <motor_deg>
   ...
@@ -247,10 +248,16 @@ def analyze_reduction(rec):
     res = _common(rec)
     s = rec["samples"]
     j, red, amp = res["joint"], res["red"], res["amp"]
-    if j not in ENCODER_ON_JOINT:
+    # enc=motor in the header (firmware since 2026-12-08); older
+    # recordings fall back to this arm's joints.
+    enc = rec["header"].get("enc")
+    on_motor = enc == "motor" if enc is not None else j not in ENCODER_ON_JOINT
+    res["on_motor"] = on_motor
+    if on_motor:
         res["warnings"].append(
-            "J%d reads its encoder on the motor: the reduction cannot be "
-            "measured this way (J1, J2, J3, J5 only)" % j)
+            "J%d reads its encoder on the motor: this compares the steps sent "
+            "with the motor's turn, not the gearbox; a difference means lost "
+            "steps or a wrong steps_per_rev, not the reduction" % j)
     if res["bu"] or res["bd"]:
         res["warnings"].append(
             "backlash compensation was on (bu=%g bd=%g): motor_deg includes "
@@ -290,7 +297,8 @@ def analyze_reduction(rec):
            if min(lo, hi) <= x[3] <= max(lo, hi)]
     slope = _linfit([x[3] for x in mid], [x[2] for x in mid])
     res["real_reduction_slope"] = red / slope if slope else None
-    res["commands"].append("set reduction.%d %s" % (j, _cmd_value(real)))
+    if not on_motor:
+        res["commands"].append("set reduction.%d %s" % (j, _cmd_value(real)))
     return res
 
 
@@ -298,6 +306,10 @@ def _print_reduction(res):
     print("commanded travel  %s deg (motor, at the configured reduction %g)"
           % (_fmt(res["commanded_travel"]), res["red"]))
     print("measured travel   %s deg (joint encoder)" % _fmt(res["measured_travel"]))
+    if res.get("on_motor"):
+        print("motor vs steps    %+.3f %%  (encoder on the motor: not the "
+              "reduction)" % -res["diff_pct"])
+        return
     print("real reduction    %s  (%+.3f %% vs configured)"
           % (_fmt(res["real_reduction"]), res["diff_pct"]))
     if res.get("real_reduction_slope"):

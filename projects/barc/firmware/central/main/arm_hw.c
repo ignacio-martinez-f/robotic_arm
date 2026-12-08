@@ -578,9 +578,9 @@ static void cal_begin(uint32_t t)
     A.cal_end = NULL;
     A.mode = MODE_CAL;
     const cal_params_t *q = &A.cal_params;
-    cal_say(A.cal_seq, "cal start %s j=%d amp=%g reps=%d f0=%g f1=%g s=%g%s",
+    cal_say(A.cal_seq, "cal start %s j=%d amp=%g reps=%d f0=%g f1=%g s=%g%s%s",
             cal_kind_name(q->kind), j + 1, q->amp_deg, q->reps, q->f0, q->f1, q->seconds,
-            q->wait ? " outside=1" : "");
+            q->wait ? " outside=1" : "", ON_MOTOR[j] ? " enc=motor" : "");
     /* What is in effect for this test (plain: open loop, no compensation). */
     const bool plain = A.cal_plain;
     cal_say(A.cal_seq, "cal config red=%.6g closed=%d kp=%.4g ki=%.4g kd=%.4g bu=%.4g bd=%.4g",
@@ -589,6 +589,10 @@ static void cal_begin(uint32_t t)
             plain ? 0.0 : s_cfg.backlash_down_deg[j]);
     tell("calibration: %s test on J%d (%.0f s)", cal_kind_name(q->kind), j + 1,
          cal_profile_duration(&A.cal));
+    if (q->kind == CAL_REDUCTION && ON_MOTOR[j]) {
+        tell("calibration: J%d's encoder is on the motor: the test checks the steps "
+             "against the motor, not the gearbox", j + 1);
+    }
 }
 
 static void control_tick(void)
@@ -1220,10 +1224,11 @@ bool arm_hw_cal(uint32_t seq, const char *args, char *why, size_t size)
         return true;
     }
     const int j = joint - 1;
-    if (q.kind == CAL_REDUCTION && ON_MOTOR[j]) {
-        snprintf(why, size, "J%d's encoder is on the motor: it cannot see its reduction", joint);
-        return false;
-    }
+    /* A reduction test on a joint whose encoder is on the motor is allowed
+     * (the owner, 2026-12-08: other arms, a joint at 1:1 like this J6): the
+     * encoder cannot see the gearbox, so the test compares the steps sent
+     * with the motor's own turn (lost steps, steps_per_rev). Its header says
+     * so (enc=motor) and cal_analyze.py reads it that way. */
     /* J4, J6: the encoder on the motor does not see the backlash; the link
      * is measured from outside at each dwell (the owner, 2026-12-01). */
     q.wait = q.kind == CAL_BACKLASH && ON_MOTOR[j];

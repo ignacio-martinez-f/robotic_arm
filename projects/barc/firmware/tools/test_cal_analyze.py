@@ -238,10 +238,31 @@ class TestReduction(unittest.TestCase):
         self.assertAlmostEqual(res["real_reduction_slope"], 19.7, delta=0.01)
 
     def test_wrong_joint_warns(self):
+        # An older recording (no enc= in the header): J4 is on the motor here.
         sets, meas, motor = sim_reduction(20.0, 20.0, 30.0)
         res = ca.analyze(ca.parse_lines(record("reduction", 4, 30, sets, meas,
                                                motor)))
         self.assertTrue(any("J4" in w for w in res["warnings"]))
+        self.assertEqual(res["commands"], [])
+
+    def test_encoder_on_motor_checks_steps_not_reduction(self):
+        # enc=motor in the header (any joint, any arm): no set reduction.
+        sets, meas, motor = sim_reduction(1.0, 1.0, 30.0)
+        lines = record("reduction", 6, 30, sets, meas, motor, red=1.0)
+        lines = [x + " enc=motor" if x.startswith("cal start") else x
+                 for x in lines]
+        res = ca.analyze(ca.parse_lines(lines))
+        self.assertTrue(res["on_motor"])
+        self.assertEqual(res["commands"], [])
+        self.assertTrue(any("not the reduction" in w for w in res["warnings"]))
+        self.assertAlmostEqual(res["diff_pct"], 0.0, delta=0.5)
+
+    def test_encoder_on_joint_proposes_the_reduction(self):
+        sets, meas, motor = sim_reduction(20.0, 19.3, 30.0)
+        res = ca.analyze(ca.parse_lines(record("reduction", 3, 30, sets, meas,
+                                               motor)))
+        self.assertFalse(res["on_motor"])
+        self.assertTrue(res["commands"][0].startswith("set reduction.3 19.3"))
 
 
 class TestBacklash(unittest.TestCase):

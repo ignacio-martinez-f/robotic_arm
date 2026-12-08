@@ -12,6 +12,10 @@ version is tagged only when the owner asks. The version lives in
 ### [Unreleased] — 0.1.0
 
 #### Changed (calibration, 2026-12-08)
+- `cal reduction` is no longer refused on a joint whose encoder is on the
+  motor (J4, J6 here; other arms): it checks the steps against the motor
+  there, says so (`enc=motor` in `cal start`, a line to the host), and
+  `cal_analyze.py` proposes no `set reduction` for it.
 - The heartbeat says when the arm moves (`CAN_HB_MOVING`, b3, new): the
   node's zero buttons refuse only then. `CAN_HB_ARMED` now only gates the
   tool's safe mode.
