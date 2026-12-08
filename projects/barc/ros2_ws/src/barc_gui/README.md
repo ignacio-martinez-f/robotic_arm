@@ -759,7 +759,7 @@ a drawing, a manufacturer's zero) and counting it in increments would be doing
 the subtraction by hand. It goes on Enter, with no button: one per joint would be
 six buttons saying nothing the key does not already say.
 
-**Limits are checked before sending, and stated**: `joint_3 reaches from -29.0
+**Limits are checked before sending, and stated**: `joint_3 reaches from -45.0
 to 67.0 degrees; 200.0 is out`. `input_router` takes them from the
 `/robot_description` the system publishes, the same source the planner uses;
 limits copied by hand into a parameter go stale the day someone touches the

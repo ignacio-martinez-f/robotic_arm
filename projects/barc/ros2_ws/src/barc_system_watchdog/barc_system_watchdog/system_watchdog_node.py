@@ -193,7 +193,7 @@ class SystemWatchdog(Node):
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
         # From the URDF.
         self.declare_parameter("joint_limits_lower",
-                               [-3.141593, -0.610865, -0.506145,
+                               [-3.141593, -0.610865, -0.785398,
                                 -3.141593, -2.007129, -3.141593])
         self.declare_parameter("joint_limits_upper",
                                [3.141593, 1.570796, 1.169371,

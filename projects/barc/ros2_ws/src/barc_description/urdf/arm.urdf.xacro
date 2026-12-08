@@ -39,7 +39,7 @@
   <!-- reduction  3     20        20        26.85   2          1            -->
   <xacro:property name="j1_lo" value="-3.141593"/> <xacro:property name="j1_hi" value="3.141593"/>
   <xacro:property name="j2_lo" value="-0.610865"/> <xacro:property name="j2_hi" value="1.570796"/>
-  <xacro:property name="j3_lo" value="-0.506145"/> <xacro:property name="j3_hi" value="1.169371"/>
+  <xacro:property name="j3_lo" value="-0.785398"/> <xacro:property name="j3_hi" value="1.169371"/>
   <xacro:property name="j4_lo" value="-3.141593"/> <xacro:property name="j4_hi" value="3.141593"/>
   <xacro:property name="j5_lo" value="-2.007129"/> <xacro:property name="j5_hi" value="2.007129"/>
   <xacro:property name="j6_lo" value="-3.141593"/> <xacro:property name="j6_hi" value="3.141593"/>
