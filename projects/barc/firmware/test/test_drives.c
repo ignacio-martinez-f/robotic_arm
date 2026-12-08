@@ -51,8 +51,10 @@ static void test_stop_holds_j2_j3(void)
     CHECK(drives_order(0, 2, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
     CHECK(drives_actual() == HOLD);                               /* J2, J3 kept */
     CHECK(drives_order(ALL, 3, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
-    /* Released: still J2 and J3 only until a new order. */
-    CHECK(drives_order(ALL, 1, 0, true, false, 0) == DRIVES_REPEATED);
+    /* Released: still J2 and J3 only until a new order. The orders refused
+     * under the stop, repeated, only confirm; an older one is ignored. */
+    CHECK(drives_order(ALL, 3, 0, true, false, 0) == DRIVES_REPEATED);
+    CHECK(drives_order(ALL, 1, 0, true, false, 0) == DRIVES_IGNORED_SEQ);
     CHECK(drives_actual() == HOLD);
     CHECK(drives_order(ALL, 4, 0, true, false, 0) == DRIVES_OBEYED);   /* the rearm */
     CHECK(drives_actual() == ALL);
@@ -76,6 +78,24 @@ static void test_silent_stop_cuts_nothing(void)
     CHECK(drives_actual() == 0);
 }
 
+/* 2026-12-07, on the arm: the host's "drives off" sent with the stop,
+ * repeated (the same seq) to keep the host heard, must not cut J2 and J3
+ * once the stop is released. */
+static void test_the_disarm_sent_with_the_stop_never_applies_later(void)
+{
+    drives_reset(0);
+    drives_order(ALL, 1, 0, true, false, 0);
+    drives_on_stop();
+    CHECK(drives_order(0, 2, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
+    CHECK(drives_actual() == HOLD);
+    /* Released, the same order again: */
+    CHECK(drives_order(0, 2, 0, true, false, 0) == DRIVES_REPEATED);
+    CHECK(drives_actual() == HOLD);                               /* J2, J3 still hold */
+    /* A new disarm does cut them. */
+    CHECK(drives_order(0, 3, 0, true, false, 0) == DRIVES_OBEYED);
+    CHECK(drives_actual() == 0);
+}
+
 /* The host silent 3 s with a driver on is a stop; disarmed it is not. */
 static void test_host_silence(void)
 {
@@ -94,6 +114,7 @@ int main(void)
     test_one_by_hand();
     test_stop_holds_j2_j3();
     test_silent_stop_cuts_nothing();
+    test_the_disarm_sent_with_the_stop_never_applies_later();
     test_host_silence();
     return TEST_RESULT();
 }

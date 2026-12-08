@@ -12,6 +12,10 @@ version is tagged only when the owner asks. The version lives in
 ### [Unreleased] — 0.1.0
 
 #### Fixed (calibration, 2026-12-07)
+- A drives order refused under a stop keeps its seq (`drives.c`): repeated
+  by the host after the release, it only confirms. Before, the host's
+  "drives off" sent with the stop, repeated, cut J2 and J3 the moment the
+  stop was released, and the arm fell.
 - Releasing the host stop forgets the joint that tripped the following
   monitor (`ArmFault` FOLLOWING clears), and takes every count to its
   encoder, as the arming does, once the arm is at rest. Before, the fault

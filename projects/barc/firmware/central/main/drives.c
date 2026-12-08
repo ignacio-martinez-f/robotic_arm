@@ -37,8 +37,13 @@ drives_result_t drives_order(uint8_t mask, uint32_t seq, int64_t now_us,
     /* While a stop holds nothing changes: the drivers stay as the stop left
      * them (J2 and J3 holding after the button or the host's Estop, every
      * one after a silent stop). The order is not taken: once the stop is
-     * released only a new order changes them. */
+     * released only a new order changes them. Its seq IS kept, so the host
+     * repeating it after the release only confirms it (DRIVES_REPEATED):
+     * the host's "drives off" sent with the stop, repeated, once cut J2 and
+     * J3 the moment the stop was released and dropped the arm (2026-12-07). */
     if (stop_latched) {
+        D.seq  = seq;
+        D.seen = true;
         return DRIVES_REFUSED_STOP;
     }
     if (!at_rest) {
