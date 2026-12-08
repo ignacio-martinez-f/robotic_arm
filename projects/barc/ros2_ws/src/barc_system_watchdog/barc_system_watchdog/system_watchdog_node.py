@@ -193,10 +193,10 @@ class SystemWatchdog(Node):
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
         # From the URDF.
         self.declare_parameter("joint_limits_lower",
-                               [-0.785398, -0.383972, -0.785398,
+                               [-0.785398, -0.942478, -0.785398,
                                 -3.141593, -1.745329, -3.141593])
         self.declare_parameter("joint_limits_upper",
-                               [0.785398, 0.942478, 0.785398,
+                               [0.785398, 0.383972, 0.785398,
                                 3.141593, 1.745329, 3.141593])
         # A joint sitting exactly on its limit is not a fault, hence the
         # margin: without it, parking the arm against a stop alarms.
