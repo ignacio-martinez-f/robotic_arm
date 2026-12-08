@@ -346,9 +346,9 @@ class RoutineManager(Node):
         # model of its own; a routine taught against an older model is caught
         # here instead of halfway through a run.
         self.declare_parameter("joint_limits_lower", [
-            -3.141593, -0.610865, -0.785398, -3.141593, -2.007129, -3.141593])
+            -0.785398, -0.383972, -0.785398, -3.141593, -1.745329, -3.141593])
         self.declare_parameter("joint_limits_upper", [
-            3.141593, 1.570796, 1.169371, 3.141593, 2.007129, 3.141593])
+            0.785398, 0.942478, 0.785398, 3.141593, 1.745329, 3.141593])
 
         g = self.get_parameter
         self._joint_names = list(g("joint_names").value)

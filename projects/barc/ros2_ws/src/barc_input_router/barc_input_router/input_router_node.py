@@ -233,11 +233,12 @@ class InputRouter(Node):
         # its lower limit (the elbow down), the wrist at 0 and joint_5 at -95
         # degrees, the tool looking down: the drives off, the wrist falls
         # little and the links rest on each other. 0.1 degree inside the
-        # limits (-34.9 and -44.9): on them the joint goal is refused. J3
-        # was -28.9 until its limit went to -45 (2026-12-08). The power-on
-        # cycle is then disable -> rest here -> enable -> HOME.
+        # limits (-21.9 and -44.9): on them the joint goal is refused. They
+        # were -34.9 and -28.9 until the limits of the final geometry
+        # (2026-12-08). The power-on cycle is then disable -> rest here ->
+        # enable -> HOME.
         self.declare_parameter("rest_position",
-                               [0.0, -0.60912, -0.78365, 0.0, -1.65806, 0.0])
+                               [0.0, -0.38223, -0.78365, 0.0, -1.65806, 0.0])
         # How far ONE discrete press moves, linear in mm and angular in
         # degrees. The stick is a speed control and measures nothing; a button
         # is a distance, and an operator who asks for a millimetre means a
