@@ -39,9 +39,11 @@
 /* The drivers: pulses per motor turn (DM542 on J1..J5, the TB6600 of J6 set
  * to 1600 as well) and the reduction between motor and joint. J4's PG27 is
  * 26 + 103/121 exactly, never 26.85 (TRABAJO_FUTURO_PCB_CENTRAL.md). */
-/* J5: pulleys of 22 and 34 teeth, 34/22 (counted 2026-12-08; it was 1.5). */
+/* Measured 2026-12-08: J1 pulleys 30T -> 44T, 44/30 (it was 1.5); J2 and J3
+ * by cal reduction on the arm (each its own: the EG23-G20 and the belt give
+ * 17.85 and 19.32, not 20); J5 pulleys 22T -> 34T, 34/22 (it was 1.5). */
 #define ARM_STEPS_PER_REV { 1600, 1600, 1600, 1600, 1600, 1600 }
-#define ARM_REDUCTION { 1.5, 20.0, 20.0, 26.0 + 103.0 / 121.0, 34.0 / 22.0, 1.0 }
+#define ARM_REDUCTION { 44.0 / 30.0, 17.85, 19.32, 26.0 + 103.0 / 121.0, 34.0 / 22.0, 1.0 }
 
 /* +1 or -1: the motor's step direction that turns the joint the URDF's
  * positive way. NOT MEASURED: +1 until the first flash, which checks each

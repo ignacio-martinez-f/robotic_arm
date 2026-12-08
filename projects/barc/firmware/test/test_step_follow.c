@@ -46,9 +46,11 @@ static void test_steps_per_rad(void)
     reset();
     /* J4's PG27 exactly: 1600 x (26 + 103/121) / 2 pi. */
     CHECK(fabs(step_follow_steps_per_rad(3) - 1600.0 * (26.0 + 103.0 / 121.0) / TWO_PI) < 1e-9);
-    CHECK(fabs(step_follow_steps_per_rad(1) - 1600.0 * 20.0 / TWO_PI) < 1e-9);
-    CHECK(step_follow_count_of(1, TWO_PI / 20.0) == 1600);   /* one motor turn */
-    CHECK(fabs(step_follow_rad_of(1, 1600) - TWO_PI / 20.0) < 1e-12);
+    /* J2 at its default reduction (measured on the arm, not a round 20). */
+    const double red[6] = ARM_REDUCTION;
+    CHECK(fabs(step_follow_steps_per_rad(1) - 1600.0 * red[1] / TWO_PI) < 1e-9);
+    CHECK(step_follow_count_of(1, TWO_PI / red[1]) == 1600);  /* one motor turn */
+    CHECK(fabs(step_follow_rad_of(1, 1600) - TWO_PI / red[1]) < 1e-12);
 }
 
 /* A slow ramp (within the limits): the count follows it within a step or two. */

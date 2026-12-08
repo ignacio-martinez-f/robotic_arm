@@ -171,7 +171,7 @@ a running control task is not done.
 | Key | Per joint | Unit, range | Default |
 |---|---|---|---|
 | `steps_per_rev` | yes | pulses per motor turn, 200–51200 | 1600 |
-| `reduction` | yes | motor turns per joint turn, 0.1–1000 | 1.5 20 20 26.8512 1.54546 1 |
+| `reduction` | yes | motor turns per joint turn, 0.1–1000 | 1.46667 17.85 19.32 26.8512 1.54546 1 |
 | `direction` | yes | ±1 | +1 (not measured) |
 | `drv_conn` | yes, boot | connector 0..5 = M1..M6, each once | 5 4 3 2 1 0 |
 | `max_vel`, `max_accel` | yes | rad/s, rad/s² | `joint_limits.yaml` |
