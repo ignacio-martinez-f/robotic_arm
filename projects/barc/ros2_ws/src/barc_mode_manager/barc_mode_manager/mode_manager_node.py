@@ -1296,7 +1296,14 @@ class ModeManager(Node):
         # notice about a window shut on purpose. A severity that restricts
         # nothing must not restrict this either. `_permissions()` reads it the
         # same way; this is the same question asked in the same words.
-        if self._blocking():
+        # Except one (the owner, 2026-12-07): a joint that did not follow its
+        # order. That alarm comes from the stop itself (the firmware's silent
+        # stop, STOP_FOLLOWING), the firmware forgets the joint when the stop
+        # is released, and so the release is what clears it. Refusing the
+        # release until the alarm is cleared was a loop: the firmware raised
+        # it again every few seconds while the stop stayed latched.
+        mismatch = self._alarm_cause == SystemState.ALARM_ENCODER_MISMATCH
+        if self._blocking() and not mismatch:
             res.success = False
             res.message = (f"alarm active ({ALARM_NAMES.get(self._alarm_cause, 'fault')}); "
                            "use clear_alarm")
@@ -1331,6 +1338,9 @@ class ModeManager(Node):
             res.success, res.message = False, f"cannot rearm: {blocked}"
             return res
 
+        if mismatch:
+            self._clear_alarm_fields()
+            self._log(EventLog.LEVEL_WARN, "alarm cleared with the stop's release (encoder mismatch)")
         self._release_stop("stop released")
         res.success, res.message = True, "stop released; DISABLED"
         return res

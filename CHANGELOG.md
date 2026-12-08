@@ -19,6 +19,29 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-07 — the stop released after a joint that did not follow
+
+### Fixed
+- **A stop caused by a joint that did not follow its order could not be
+  released** (found calibrating the real arm, 2026-12-07). The firmware's
+  silent stop raises "encoder mismatch", mode_manager refused the release
+  while that alarm stood, and the firmware raised it again every few seconds
+  while the stop stayed latched: a loop that only arming broke, and arming
+  sends the first HOME. Now the release (`rearm`) clears that alarm with it;
+  any other blocking alarm still has to be cleared first.
+- **The big stop button said "REARMAR" while latched, and only released the
+  stop.** It now says **LIBERAR PARO** (RELEASE STOP), and it asks the same
+  question as the drives strip (`stopReleasable`): with the "encoder
+  mismatch" alarm it can be pressed. Arming again stays on the drives strip
+  (Rearmar, which goes HOME first).
+- The translator knows the two new log lines.
+- **3 s after the stop's release, the arm stopped again ("host silent").**
+  After a stop the host's drives order is NONE, but the arm keeps J2 and J3
+  on; arm_control repeated its last order only while it had ordered a
+  driver on, so the firmware heard nothing and found the host silent.
+  arm_control now repeats its last order (the same seq: the firmware only
+  confirms it) also while the arm reports a driver on.
+
 ## [0.6.0] — 2026-12-07 — routines with logic, and the real arm's firmware
 
 ### Added

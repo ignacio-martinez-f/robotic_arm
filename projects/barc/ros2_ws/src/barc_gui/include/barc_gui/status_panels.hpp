@@ -80,6 +80,13 @@ struct DrivesLook
  */
 DrivesLook drivesLook(bool has_state, const barc_interfaces::msg::SystemState & state);
 
+/// Whether a latched stop can be released from the screen: the button on the
+/// arm is up and no alarm blocks it. A joint that did not follow its order
+/// (ALARM_ENCODER_MISMATCH) does not block it: that alarm comes from the stop
+/// itself, and releasing the stop is what clears it (the owner, 2026-12-07).
+/// The big stop button and the drives strip ask the same question here.
+bool stopReleasable(const barc_interfaces::msg::SystemState & state);
+
 /// Whether the port is the real arm's: USB or WiFi. The firmware's readiness,
 /// the encoders and the drivers exist only there.
 bool realArm(const PortState & port);

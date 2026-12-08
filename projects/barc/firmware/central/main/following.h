@@ -9,7 +9,8 @@
  * saved (without a zero the measured angle means nothing). A watched joint
  * apart from its order by more than its following_limit (degrees) for
  * ARM_FOLLOWING_TIME_MS in a row trips the monitor; it stays tripped (the
- * first joint that tripped) until following_reset, which the arming calls.
+ * first joint that tripped) until following_reset, which the arming and the
+ * release of the host stop call (arm_hw.c).
  */
 #ifndef BARC_FOLLOWING_H
 #define BARC_FOLLOWING_H

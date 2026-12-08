@@ -47,7 +47,8 @@ void arm_hw_boot(void);
 /* ── Orders from the session ─────────────────────────────────────────────── */
 drives_result_t arm_hw_order_drives(uint8_t mask, uint32_t seq);
 void arm_hw_host_heard(void);
-/* The host released its Estop: STOP_FOLLOWING goes with it (ExecStatus). */
+/* The host released its Estop: STOP_FOLLOWING goes with it (ExecStatus), and
+ * the joint that tripped is forgotten (ArmFault FOLLOWING clears). */
 void arm_hw_host_released(void);
 
 /* ZeroJoint: answered later in arm_hw_zero_state (EncoderState). */

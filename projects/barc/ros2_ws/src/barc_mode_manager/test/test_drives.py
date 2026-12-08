@@ -134,3 +134,30 @@ def test_a_released_stop_leaves_the_arm_disarmed_and_names_the_rearm(node):
     assert res.success and "DISABLED" in res.message
     assert node._mode() == SystemState.MODE_DISABLED
     assert not node._rearm_due
+
+
+def _alarm(node, cause):
+    req = RaiseAlarm.Request()
+    req.cause, req.severity, req.detail = cause, SystemState.SEVERITY_HALT, "x"
+    node._srv_raise_alarm(req, RaiseAlarm.Response())
+
+
+def test_a_joint_that_did_not_follow_does_not_block_the_release(node):
+    """The owner, 2026-12-07: the firmware's silent stop for a joint that did
+    not follow raises ALARM_ENCODER_MISMATCH, and only the stop's release
+    makes the firmware forget the joint. The release clears that alarm with
+    it; any other blocking alarm still has to be cleared first."""
+    _phase(node, LinkState.PHASE_CONNECTED, port=LinkState.USB)
+    _call(node._srv_enable, node)
+    node._enter_estop("silent stop: a joint does not follow its order")
+    _alarm(node, SystemState.ALARM_ENCODER_MISMATCH)
+    res = _call(node._srv_rearm, node)
+    assert res.success and "DISABLED" in res.message
+    assert node._alarm_cause == SystemState.ALARM_NONE
+    assert node._mode() == SystemState.MODE_DISABLED
+    # Another cause still blocks the release, and stays.
+    node._enter_estop("test")
+    _alarm(node, SystemState.ALARM_TILT)
+    res = _call(node._srv_rearm, node)
+    assert not res.success and "clear_alarm" in res.message
+    assert node._alarm_cause == SystemState.ALARM_TILT and node._estop_latched()

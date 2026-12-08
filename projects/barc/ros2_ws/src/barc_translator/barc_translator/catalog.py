@@ -277,6 +277,8 @@ ENTRIES = [
        "bus CAN en silencio con un driver encendido: paro silencioso"),
     _e("J{} does not follow its order ({} deg apart): silent stop",
        "J{} no sigue su orden ({} grados de diferencia): paro silencioso"),
+    _e("J{}'s following fault forgotten: the stop was released",
+       "falla de seguimiento de J{} olvidada: se libero el paro"),
     _e("braked: drivers cut but J2 and J3", "frenado: drivers cortados salvo J2 y J3"),
     _e("braked: the drivers stay as they are", "frenado: los drivers quedan como estaban"),
     # The node's events, in the central's words (node_words.c).
@@ -367,6 +369,8 @@ ENTRIES = [
     _e("alarm raised: {}", "alarma levantada: {}"),
     _e("alarm cleared, IDLE", "alarma borrada, IDLE"),
     _e("alarm cleared ({}); IDLE", "alarma borrada ({}); IDLE"),
+    _e("alarm cleared with the stop's release ({})",
+       "alarma borrada al liberar el paro ({})"),
     _e("alarm active ({}); clear it first", "hay una alarma activa ({}); borrala primero"),
     _e("alarm active ({}); use clear_alarm", "hay una alarma activa ({}); usa clear_alarm"),
     _e("no alarm to clear", "no hay alarma que borrar"),

@@ -132,6 +132,7 @@ static struct {
 
     /* faults */
     int      following_joint;
+    bool     following_forget;   /* the stop was released: forget following_joint (next tick) */
     int32_t  saved[JOINTS];      /* the counts in flash */
     bool     have_saved[JOINTS];
 
@@ -627,6 +628,29 @@ static void control_tick(void)
     }
 
     /* 3. The silences and the following. */
+    /* The owner, 2026-12-07: releasing the stop forgets the joint, so the
+     * alarm clears and the arm says just where it is. Forgetting it also
+     * takes every count to its encoder, as the arming does: the joints still
+     * holding (J2, J3) keep where they are, and their order becomes where
+     * they are, so the stale gap of the stopped move does not trip again.
+     * Only at rest: while braking it waits for the next tick. */
+    LOCK();
+    bool forget = A.following_forget;
+    UNLOCK();
+    if (forget && (A.mode == MODE_BRAKING || A.mode == MODE_FOLLOW || A.mode == MODE_CAL)) {
+        forget = false;                         /* not yet: still moving */
+    } else if (forget) {
+        LOCK();
+        A.following_forget = false;
+        UNLOCK();
+    }
+    if (forget) {
+        if (A.following_joint) {
+            tell("J%d's following fault forgotten: the stop was released", A.following_joint);
+        }
+        sync_counts_to_encoders();
+        A.following_joint = 0;
+    }
     LOCK();
     const bool host_silent = drives_host_silent(t_us);
     const uint8_t actual = drives_actual();
@@ -938,6 +962,9 @@ void arm_hw_host_released(void)
     if (player_stop() & CONTRACT_STOP_FOLLOWING) {
         player_set_stop_source(CONTRACT_STOP_FOLLOWING, false);
     }
+    LOCK();
+    A.following_forget = true;              /* and the fault with it (ArmFault), next tick */
+    UNLOCK();
 }
 
 void arm_hw_zero(uint8_t joint, uint32_t seq)

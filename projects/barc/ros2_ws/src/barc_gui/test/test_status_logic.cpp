@@ -256,3 +256,24 @@ int main(int argc, char ** argv)
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST(DrivesStrip, a_joint_that_did_not_follow_does_not_block_the_release)
+{
+  // The owner, 2026-12-07: that alarm comes from the stop itself and the
+  // release clears it, so both the strip and the big button offer the release.
+  State s = armedIdle();
+  s.estop_latched = true;
+  s.mode = State::MODE_ALARM;
+  s.alarm_cause = State::ALARM_ENCODER_MISMATCH;
+  EXPECT_TRUE(barc_gui::stopReleasable(s));
+  DrivesLook look = barc_gui::drivesLook(true, s);
+  EXPECT_STREQ(look.key, "drives_release");
+  EXPECT_TRUE(look.can);
+  // Any other alarm still blocks it, and so does the button on the arm.
+  s.alarm_cause = State::ALARM_TILT;
+  EXPECT_FALSE(barc_gui::stopReleasable(s));
+  EXPECT_STREQ(barc_gui::drivesLook(true, s).key, "drives_stopped");
+  s.alarm_cause = State::ALARM_ENCODER_MISMATCH;
+  s.estop_hw = true;
+  EXPECT_FALSE(barc_gui::stopReleasable(s));
+}

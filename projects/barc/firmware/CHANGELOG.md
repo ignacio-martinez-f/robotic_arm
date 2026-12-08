@@ -11,6 +11,14 @@ version is tagged only when the owner asks. The version lives in
 
 ### [Unreleased] — 0.1.0
 
+#### Fixed (calibration, 2026-12-07)
+- Releasing the host stop forgets the joint that tripped the following
+  monitor (`ArmFault` FOLLOWING clears), and takes every count to its
+  encoder, as the arming does, once the arm is at rest. Before, the fault
+  stayed until the next arming, so BARC raised its alarm again and again,
+  and the joints still holding (J2, J3) tripped again on the stale gap of
+  the stopped move the moment the stop was released (`arm_hw.c`).
+
 #### Added
 - The ESP-IDF project (ESP-IDF v5.3.5, ESP32-P4), in two variants from one
   code base: `hw` and `mock` (`sdkconfig.hw`, `sdkconfig.mock`; `build.sh

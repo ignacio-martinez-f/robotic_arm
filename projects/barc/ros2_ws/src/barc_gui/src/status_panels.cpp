@@ -120,6 +120,13 @@ QString escapeHtml(const QString & text)
 }  // namespace
 
 // ------------------------------------------------------------ the decisions
+bool stopReleasable(const StateMsg & s)
+{
+  return s.estop_latched && !s.estop_hw &&
+         (s.mode != StateMsg::MODE_ALARM ||
+          s.alarm_cause == StateMsg::ALARM_ENCODER_MISMATCH);
+}
+
 DrivesLook drivesLook(bool has_state, const StateMsg & s)
 {
   DrivesLook look {"drives_disarmed", "#6c757d", false, DrivesLook::NONE, "drives_tip"};
@@ -134,8 +141,9 @@ DrivesLook drivesLook(bool has_state, const StateMsg & s)
   }
   if (s.estop_latched) {
     // Stopped. The stop can be released once the button is up and no alarm
-    // blocks; releasing it leaves the arm disarmed (the owner, 2026-11-30).
-    const bool releasable = !s.estop_hw && s.mode != StateMsg::MODE_ALARM;
+    // blocks (stopReleasable); releasing it leaves the arm disarmed (the
+    // owner, 2026-11-30).
+    const bool releasable = stopReleasable(s);
     look.key = releasable ? "drives_release" : "drives_stopped";
     look.colour = releasable ? "#c2570c" : "#6a040f";
     look.can = releasable;

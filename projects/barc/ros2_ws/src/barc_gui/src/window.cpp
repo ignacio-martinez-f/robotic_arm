@@ -1190,15 +1190,17 @@ void Window::paintEstop(bool force)
     " font-weight: bold; border: none; border-radius: 4px; }");
   int look = 0;
   if (estop_latched_) {
-    const bool rearmable = has_state_ && !last_state_.estop_hw &&
-      last_state_.mode != barc_interfaces::msg::SystemState::MODE_ALARM;
+    // The same question as the drives strip (stopReleasable). Pressed now,
+    // it RELEASES the stop and nothing more: the arm stays disarmed, and
+    // arming it again is the strip's Rearmar (the owner, 2026-12-07).
+    const bool rearmable = has_state_ && barc_gui::stopReleasable(last_state_);
     look = rearmable ? 1 : 2;
   }
   if (look == estop_look_ && !force) {
     return;
   }
   estop_look_ = look;
-  estop_->setText(estop_latched_ ? T("rearm") : T("estop_button"));
+  estop_->setText(estop_latched_ ? T("release_stop") : T("estop_button"));
   estop_->setStyleSheet(look == 0 ? kRed : (look == 1 ? kOrange : kDark));
 }
 
