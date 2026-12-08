@@ -178,25 +178,36 @@ def test_answered_refused(node):
     assert node.logs[-1][0] == EventLog.LEVEL_WARN
 
 
-def test_zero_refused_only_when_armed(node):
+def test_zero_at_rest_armed_or_not_refused_while_moving(node):
+    """The owner, 2026-12-08: the zeros are set with the arm holding the posture."""
     from barc_interfaces.srv import ZeroJoint
     node._zero_pub = Sink()
+    # Armed and still: sent, the board obeys.
     node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_ALL, armed=True),
                          SetDrives.Response())
+    coro = node._srv_zero_joint(ZeroJoint.Request(joint=2), ZeroJoint.Response())
+    coro.send(None)
+    assert node._zero_pub.sent[-1].joint == 2
+    coro.close()
+    node._zero_pub.sent.clear()
+    # Moving: refused here, nothing sent.
+    node._on_status(_status(state=ExecStatus.STATE_PLAYING))
     coro = node._srv_zero_joint(ZeroJoint.Request(joint=2), ZeroJoint.Response())
     try:
         coro.send(None)
         raise AssertionError("it should have answered at once")
     except StopIteration as done:
         res = done.value
-    assert not res.success and res.message == "J2 zero refused: the arm is armed, disarm it first"
+    assert not res.success and \
+        res.message == "J2 zero refused: the arm is moving, wait until it is still"
     assert node._zero_pub.sent == []
-    # All six on by hand: sent, the board obeys.
+    # Disarmed (all six on by hand) and still: sent.
     node._srv_set_drives(SetDrives.Request(mask=Drives.DRIVES_ALL, armed=False),
                          SetDrives.Response())
-    coro = node._srv_zero_joint(ZeroJoint.Request(joint=2), ZeroJoint.Response())
+    node._on_status(_status(drives=Drives.DRIVES_ALL))
+    coro = node._srv_zero_joint(ZeroJoint.Request(joint=3), ZeroJoint.Response())
     coro.send(None)
-    assert node._zero_pub.sent[-1].joint == 2
+    assert node._zero_pub.sent[-1].joint == 3
     coro.close()
 
 

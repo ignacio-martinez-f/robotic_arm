@@ -11,6 +11,12 @@ version is tagged only when the owner asks. The version lives in
 
 ### [Unreleased] — 0.1.0
 
+#### Changed (calibration, 2026-12-08)
+- A zero set at rest with the arm armed (BARC allows it now) takes the step
+  counts to the encoders once the zeroed joints read again (`arm_hw.c`), as
+  the arming does: nothing moves, the following monitor sees no jump, and
+  the next trajectory starts where the joint is.
+
 #### Fixed (calibration, 2026-12-07)
 - A drives order refused under a stop keeps its seq (`drives.c`): repeated
   by the host after the release, it only confirms. Before, the host's

@@ -19,6 +19,13 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Changed
+
+- The zeros are set at rest, armed or not (the owner, 2026-12-08): the arm is
+  jogged to the URDF's zero posture and holds it while each "Fijar cero" goes.
+  Refused only while the arm moves (`arm_control`, the GUI's Status tab). The
+  node's buttons still set a zero only disarmed.
+
 ## [0.6.1] — 2026-12-07 — the stop released after a joint that did not follow
 
 ### Fixed

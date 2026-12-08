@@ -321,7 +321,7 @@ What the mock does with version 2, where it has nothing behind:
 | CAN silence | never: the mock has no CAN |
 | Arming checklist | fails only on a latched stop (`CHECK_STOP`) |
 | Encoders | the played position as each encoder's angle, minus the zeros set since boot (no flash yet) |
-| Zero (`ZeroJoint`) | refused while the arm moves (`ZERO_REFUSED_ARMED`), else `ZERO_DONE` |
+| Zero (`ZeroJoint`) | refused while the arm moves (`ZERO_REFUSED_ARMED`), else `ZERO_DONE`; at rest armed (BARC allows it, 2026-12-08) the step counts go to the encoders once the joint reads again, so nothing moves |
 | Tool | the configuration kept, outputs applied and clamped where the mode is an output, `on_estop` applied on a stop; inputs read 0 |
 | Console | the same as the hw variant's ("The configuration and the console"); `save` only applies STOP's braking (the mock has nothing else) |
 

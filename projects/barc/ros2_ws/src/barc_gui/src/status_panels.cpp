@@ -210,8 +210,10 @@ QString zeroBlocked(
   if (pending) {
     return QStringLiteral("zero_block_pending");
   }
-  if (s.drives_enabled) {
-    return QStringLiteral("zero_block_armed");
+  // At rest, armed or not (the owner, 2026-12-08): the arm holds the posture
+  // it was jogged to while each zero is set.
+  if (s.motion_active) {
+    return QStringLiteral("drv_block_moving");
   }
   if (!encoder_valid) {
     return QStringLiteral("zero_block_invalid");

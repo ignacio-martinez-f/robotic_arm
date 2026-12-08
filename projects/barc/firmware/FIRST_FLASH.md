@@ -86,8 +86,10 @@ random: the firmware loads "all disabled" first; this is what is checked.
 ## 4. Zeros (calibration row 1)
 
 The arm in the known posture of the URDF's zero. From BARC's Status tab,
-"Fijar cero" per joint (asks "are you sure?"), or the node's button of that
-joint held 2 s. J4's zero also resets its motor-turn count. Write the
+"Fijar cero" per joint (asks "are you sure?"), at rest armed or not (the
+owner, 2026-12-08): armed, jog each joint to the posture and set its zero
+while the arm holds it. Or the node's button of that joint held 2 s (only
+disarmed). J4's zero also resets its motor-turn count. Write the
 posture used into the record.
 
 ## 5. Motor power on, directions and encoder signs

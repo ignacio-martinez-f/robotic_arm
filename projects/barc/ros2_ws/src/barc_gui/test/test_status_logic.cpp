@@ -119,7 +119,7 @@ TEST(Drivers, only_on_the_real_arm_still_and_unstopped_armed_or_not)
   EXPECT_EQ(barc_gui::driversBlocked(true, moving, port(PortState::USB)), "drv_block_moving");
 }
 
-TEST(Zero, only_disarmed_with_the_encoder_reading_and_one_at_a_time)
+TEST(Zero, at_rest_armed_or_not_with_the_encoder_reading_and_one_at_a_time)
 {
   State disarmed;
   disarmed.mode = State::MODE_DISABLED;
@@ -127,7 +127,10 @@ TEST(Zero, only_disarmed_with_the_encoder_reading_and_one_at_a_time)
   EXPECT_TRUE(barc_gui::zeroBlocked(true, disarmed, usb, true, false).isEmpty());
   EXPECT_EQ(barc_gui::zeroBlocked(true, disarmed, usb, false, false), "zero_block_invalid");
   EXPECT_EQ(barc_gui::zeroBlocked(true, disarmed, usb, true, true), "zero_block_pending");
-  EXPECT_EQ(barc_gui::zeroBlocked(true, armedIdle(), usb, true, false), "zero_block_armed");
+  EXPECT_TRUE(barc_gui::zeroBlocked(true, armedIdle(), usb, true, false).isEmpty());
+  State moving = armedIdle();
+  moving.motion_active = true;
+  EXPECT_EQ(barc_gui::zeroBlocked(true, moving, usb, true, false), "drv_block_moving");
   EXPECT_EQ(barc_gui::zeroBlocked(true, disarmed, port(PortState::SIM), true, false),
     "real_arm_only");
 }
@@ -209,8 +212,8 @@ TEST(Zero, every_driver_on_by_hand_is_disarmed_and_allowed)
   r.firmware_known = true;
   r.contract_ok = true;
   EXPECT_TRUE(barc_gui::controlModeBlocked(true, by_hand, usb, r, true, false).isEmpty());
-  // Armed: refused, whatever the mask.
-  EXPECT_EQ(barc_gui::zeroBlocked(true, armedIdle(), usb, true, false), "zero_block_armed");
+  // Armed: the zero at rest goes (2026-12-08); the control mode is refused.
+  EXPECT_TRUE(barc_gui::zeroBlocked(true, armedIdle(), usb, true, false).isEmpty());
   EXPECT_EQ(barc_gui::controlModeBlocked(true, armedIdle(), usb, r, true, false),
     "zero_block_armed");
 }

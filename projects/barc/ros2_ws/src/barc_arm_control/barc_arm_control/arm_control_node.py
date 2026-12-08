@@ -705,11 +705,13 @@ class ArmControl(Node):
         if not 1 <= joint <= readiness.JOINTS:
             res.success, res.message = False, f"no joint {joint}: 1 to {readiness.JOINTS}"
             return res
-        # BARC's rule: not while armed (the board obeys, and only says when
-        # it physically cannot). Drivers by hand, all six included, are not.
-        if self._armed:
+        # BARC's rule (the owner, 2026-12-08): at rest, armed or not -- the
+        # zeros are set with the arm holding the posture, jogged there. Only
+        # refused while it moves (the board refuses then too, and takes its
+        # step counts to the new reading once the joint reads again).
+        if self._moving():
             res.success = False
-            res.message = f"J{joint} zero refused: the arm is armed, disarm it first"
+            res.message = f"J{joint} zero refused: the arm is moving, wait until it is still"
             self._log(EventLog.LEVEL_WARN, res.message)
             return res
         self._zero_seq = (self._zero_seq + 1) & ID_MAX
@@ -758,10 +760,17 @@ class ArmControl(Node):
                  and time.monotonic() - self._status_at <= self._status_timeout)
         if self._armed:
             return "the arm is armed, disarm it first"
-        if self._run is not None or self._waiting is not None or (
-                fresh and self._status.state in BUSY):
+        if self._moving(fresh):
             return "the arm is moving: wait until it is still"
         return None
+
+    def _moving(self, fresh=None):
+        """A trajectory of ours running or waiting, or the board busy with one."""
+        if fresh is None:
+            fresh = (self._status is not None
+                     and time.monotonic() - self._status_at <= self._status_timeout)
+        return self._run is not None or self._waiting is not None or (
+            fresh and self._status.state in BUSY)
 
     async def _srv_set_control_mode(self, req, res):
         """Each joint open or closed loop (contract 3), saved in the board.

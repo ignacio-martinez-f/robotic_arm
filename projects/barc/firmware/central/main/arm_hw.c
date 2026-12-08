@@ -114,6 +114,7 @@ static struct {
     uint32_t zero_sent_ms;
     uint32_t zero_changes;
     uint8_t  zero_can_seq;
+    uint8_t  zero_resync;        /* joints zeroed: counts to the encoders when they read again */
 
     /* tool */
     bool     config_known;
@@ -269,6 +270,9 @@ static void on_event(const can_event_t *e)
     if (e->code == CAN_EV_ZERO_DONE && e->joint >= 1 && e->joint <= JOINTS) {
         /* Counting starts again from the new zero, J4's turns too. */
         unwrap_zeroed(e->joint - 1);
+        LOCK();
+        A.zero_resync |= (uint8_t)(1u << (e->joint - 1));
+        UNLOCK();
     }
     LOCK();
     if (A.zero_pending && (e->code == CAN_EV_ZERO_DONE || e->code == CAN_EV_ZERO_REFUSED) &&
@@ -650,6 +654,21 @@ static void control_tick(void)
         }
         sync_counts_to_encoders();
         A.following_joint = 0;
+    }
+    /* A zero set at rest (BARC allows it armed, the owner, 2026-12-08): the
+     * joint's reading jumps to the new zero, so the counts go to the
+     * encoders again -- as the arming does, nothing moves -- once every
+     * zeroed joint reads again. Without it the jump would trip the following
+     * monitor, and the next trajectory, starting from the new reading, would
+     * move the joint by the whole jump. */
+    LOCK();
+    const uint8_t resync = A.zero_resync;
+    UNLOCK();
+    if (resync && !arm_hw_moving() && (unwrap_valid_mask() & resync) == resync) {
+        LOCK();
+        A.zero_resync &= (uint8_t)~resync;
+        UNLOCK();
+        sync_counts_to_encoders();
     }
     LOCK();
     const bool host_silent = drives_host_silent(t_us);
