@@ -198,7 +198,7 @@
     <parent link="shoulder"/>
     <child link="upper_arm"/>
     <axis xyz="0 -1 0"/>
-    <limit effort="28.58" lower="-0.942478" upper="0.383972" velocity="2.0944"/>
+    <limit effort="28.58" lower="-1.658063" upper="0.383972" velocity="2.0944"/>
   </joint>
   <joint name="joint_3" type="revolute">
     <origin rpy="0 0 0" xyz="0 0 0.19"/>
