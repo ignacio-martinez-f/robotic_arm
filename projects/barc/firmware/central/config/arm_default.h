@@ -36,13 +36,16 @@
 /* max_velocity of joint_limits.yaml, rad/s (20 rpm; J4 a touch more). */
 #define ARM_JOINT_MAX_VEL { 2.0944, 2.0944, 2.0944, 2.1061, 2.0944, 2.0944 }
 
-/* The drivers: pulses per motor turn (DM542 on J1..J5, the DM556 of J6 set
- * to 1600 as well) and the reduction between motor and joint. J4's PG27 is
- * 26 + 103/121 exactly, never 26.85 (TRABAJO_FUTURO_PCB_CENTRAL.md). */
+/* The drivers: pulses per motor turn (DM542 on J1..J5, DM556 on J6): 1600
+ * on J1..J4; 6400 on J5 and J6 since 2026-12-09 (at 1600 one step of these
+ * near-direct joints, 0.146 and 0.225 deg, was wider than the PID's
+ * deadband and they trembled). Then the reduction between motor and joint.
+ * J4's PG27 is 26 + 103/121 exactly, never 26.85
+ * (TRABAJO_FUTURO_PCB_CENTRAL.md). */
 /* Measured 2026-12-08: J1 pulleys 30T -> 44T, 44/30 (it was 1.5); J2 and J3
  * by cal reduction on the arm (each its own: the EG23-G20 and the belt give
  * 17.85 and 19.32, not 20); J5 pulleys 22T -> 34T, 34/22 (it was 1.5). */
-#define ARM_STEPS_PER_REV { 1600, 1600, 1600, 1600, 1600, 1600 }
+#define ARM_STEPS_PER_REV { 1600, 1600, 1600, 1600, 6400, 6400 }
 #define ARM_REDUCTION { 44.0 / 30.0, 17.85, 19.32, 26.0 + 103.0 / 121.0, 34.0 / 22.0, 1.0 }
 
 /* +1 or -1: the motor's step direction that turns the joint the URDF's
