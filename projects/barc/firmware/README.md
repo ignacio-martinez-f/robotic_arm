@@ -66,7 +66,7 @@ bash test/run.sh                 # host unit tests
 bash node/build.sh               # node/build/barc_node.uf2
 bash central/build.sh all        # central/build_hw and central/build_mock
 bash central/flash.sh hw         # writes build_hw to /dev/ttyACM0 (FIRST_FLASH.md)
-bash node/flash.sh               # the node in BOOTSEL: picotool or the RPI-RP2 drive
+bash node/flash.sh               # reboots the node into BOOTSEL (1200 baud) and copies the UF2
 ```
 
 - **The central's first build** fetches micro-ROS at its pinned commits and

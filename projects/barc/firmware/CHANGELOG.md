@@ -171,6 +171,9 @@ version is tagged only when the owner asks. The version lives in
 ### [Unreleased] — 0.1.0
 
 #### Changed (calibration, 2026-12-08)
+- `node/flash.sh` reboots a running node into BOOTSEL itself (its USB
+  port opened at 1200 baud) when none is found, then copies the UF2; the
+  picotool built in node/build has no USB support.
 - The LED is off while all is well (the link up, the six encoders and the
   MPU answering, no button held), not a 1 Hz pulse: the board has its own
   power LED. It lights, blinking, only for something to see: 5 Hz the link down, 2 Hz an encoder or the

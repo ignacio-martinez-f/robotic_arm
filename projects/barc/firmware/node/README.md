@@ -6,7 +6,7 @@ over CAN with the protocol of `../common/can_protocol.h` (version 1;
 `../common/CAN_PROTOCOL.md` explains the layouts). It never talks to BARC:
 the link between the boards is their own contract.
 
-Stage 4 of `../PLAN.md`: written and compiled, **not flashed yet**. It is
+Stage 4 of `../PLAN.md`: flashed and running on the arm since 2026-12-07. It is
 `nodo_brazo` (`~/pruebas/pcb_nodo_test/nodo_brazo`, proven on the board
 2026-11-22) brought over to the new protocol, with the buttons, the link and
 the tool's situations of decisions 7, 8 and 9.

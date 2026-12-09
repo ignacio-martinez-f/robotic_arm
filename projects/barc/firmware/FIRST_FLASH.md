@@ -38,14 +38,17 @@ small (2–5°) and on one joint.
 . ~/esp/esp-idf/export.sh          # ESP-IDF v5.3.5 (toolchains.env)
 projects/barc/firmware/central/build.sh hw
 projects/barc/firmware/node/build.sh
-bash projects/barc/firmware/test/run.sh      # 15 host tests
+bash projects/barc/firmware/test/run.sh      # 16 host tests
 ```
 
 ## 1. The node (RP2040)
 
-1. Hold the node's BOOTSEL, plug its USB, release.
-2. `projects/barc/firmware/node/flash.sh` (picotool from its build, or the
-   RPI-RP2 drive).
+1. The arm disarmed. A node already running this firmware needs nothing:
+   `flash.sh` reboots it into BOOTSEL (its port at 1200 baud). The first
+   time, or a node that does not answer: hold its BOOTSEL, plug its USB,
+   release.
+2. `projects/barc/firmware/node/flash.sh` (copies the UF2 onto the RPI-RP2
+   drive; picotool only if built with USB support).
 3. Its USB console (`/dev/ttyACM*` of the Pico, 115200) prints the boot:
    the six AS5600 through the TCA9548A, the MPU6050, the zeros read from
    flash (nodo_brazo's layout: calibrated zeros carry over), the MCP2515.
