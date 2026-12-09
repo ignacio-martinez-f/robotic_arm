@@ -1,7 +1,9 @@
 # unstack_cubes -- example for the simulator's cube_stacking.sdf world (barc_gazebo):
 # takes the stack apart, from the top, and puts each cube back in its place.
-# The places are the world's: cubes in a row at y -0.15 (x 0.25, 0.30, 0.35),
-# the stack at (0.30, 0.12), base_link, metres; the gripper points down
+# The places are the world's: cubes in a row at y -0.10 (x 0.17, 0.22, 0.27),
+# the stack at (0.22, 0.10), base_link, metres (moved in on 2026-12-09: with
+# J2 -54..22 and J3 +-45 the gripper pointing down reaches the table only
+# out to ~0.31 m; the old row and stack were 0.32-0.38 m out); the gripper points down
 # (pitch 90). For the real arm, the cubes on a plate at the same places from
 # the arm's base. Needs ar4_gripper with grip (the cube's width, its sheet's `arg`).
 # It starts and ends at `ready`, a posture given in joints with the wrist bent:
@@ -16,19 +18,19 @@ acceleration_scaling: 0.3
 points:
 - name: ready
   motion: PTP
-  joint_positions: [0.0, 0.3, 0.3, 0.0, -1.3, 0.0]
+  joint_positions: [0.0, -0.3, 0.3, 0.0, -1.3, 0.0]
   description: wrist bent, clear of the cubes
 - {action: open, wait: true}
 - name: above_blue
   motion: PTP
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.120}
+  position: {x: 0.220, y: 0.100, z: 0.120}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   description: over the blue cube
 - name: grasp_blue
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.052}
+  position: {x: 0.220, y: 0.100, z: 0.052}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
@@ -37,20 +39,20 @@ points:
 - name: lift_blue
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.120}
+  position: {x: 0.220, y: 0.100, z: 0.120}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
 - name: over_blue
   motion: PTP
   coordinates: CARTESIAN
-  position: {x: 0.350, y: -0.150, z: 0.080}
+  position: {x: 0.270, y: -0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   description: over where it goes
 - name: place_blue
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.350, y: -0.150, z: 0.014}
+  position: {x: 0.270, y: -0.100, z: 0.014}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
@@ -59,20 +61,20 @@ points:
 - name: leave_blue
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.350, y: -0.150, z: 0.080}
+  position: {x: 0.270, y: -0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
 - name: above_green
   motion: PTP
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.100}
+  position: {x: 0.220, y: 0.100, z: 0.100}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   description: over the green cube
 - name: grasp_green
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.032}
+  position: {x: 0.220, y: 0.100, z: 0.032}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
@@ -81,20 +83,20 @@ points:
 - name: lift_green
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.100}
+  position: {x: 0.220, y: 0.100, z: 0.100}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
 - name: over_green
   motion: PTP
   coordinates: CARTESIAN
-  position: {x: 0.300, y: -0.150, z: 0.080}
+  position: {x: 0.220, y: -0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   description: over where it goes
 - name: place_green
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: -0.150, z: 0.014}
+  position: {x: 0.220, y: -0.100, z: 0.014}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
@@ -103,20 +105,20 @@ points:
 - name: leave_green
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: -0.150, z: 0.080}
+  position: {x: 0.220, y: -0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
 - name: above_red
   motion: PTP
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.080}
+  position: {x: 0.220, y: 0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   description: over the red cube
 - name: grasp_red
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.012}
+  position: {x: 0.220, y: 0.100, z: 0.012}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
@@ -125,20 +127,20 @@ points:
 - name: lift_red
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.300, y: 0.120, z: 0.080}
+  position: {x: 0.220, y: 0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
 - name: over_red
   motion: PTP
   coordinates: CARTESIAN
-  position: {x: 0.250, y: -0.150, z: 0.080}
+  position: {x: 0.170, y: -0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   description: over where it goes
 - name: place_red
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.250, y: -0.150, z: 0.014}
+  position: {x: 0.170, y: -0.100, z: 0.014}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
@@ -147,11 +149,11 @@ points:
 - name: leave_red
   motion: LIN
   coordinates: CARTESIAN
-  position: {x: 0.250, y: -0.150, z: 0.080}
+  position: {x: 0.170, y: -0.100, z: 0.080}
   orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
 - name: ready_end
   motion: PTP
-  joint_positions: [0.0, 0.3, 0.3, 0.0, -1.3, 0.0]
+  joint_positions: [0.0, -0.3, 0.3, 0.0, -1.3, 0.0]
   description: wrist bent, clear of the cubes

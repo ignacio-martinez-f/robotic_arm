@@ -28,9 +28,9 @@ points:
   - while: laps < 3
     do:
       - name: left
-        joint_positions: [0.5, 0.3, 0.1, 0.0, 0.3, 0.0]
+        joint_positions: [0.5, -0.3, 0.1, 0.0, 0.3, 0.0]
       - name: right
-        joint_positions: [-0.5, 0.3, 0.1, 0.0, 0.3, 0.0]
+        joint_positions: [-0.5, -0.3, 0.1, 0.0, 0.3, 0.0]
       - set: {laps: laps + 1}
   - publish: {lamp: false}
   - home
