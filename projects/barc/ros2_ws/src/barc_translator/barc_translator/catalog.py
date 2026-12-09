@@ -279,7 +279,7 @@ ENTRIES = [
        "J{} no sigue su orden ({} grados de diferencia): paro silencioso"),
     _e("J{}'s following fault forgotten: the stop was released",
        "falla de seguimiento de J{} olvidada: se libero el paro"),
-    _e("braked: drivers cut but J2 and J3", "frenado: drivers cortados salvo J2 y J3"),
+    _e("braked: drivers cut but J2, J3 and J5", "frenado: drivers cortados salvo J2, J3 y J5"),
     _e("braked: the drivers stay as they are", "frenado: los drivers quedan como estaban"),
     # The node's events, in the central's words (node_words.c).
     # Los eventos del nodo, en palabras de la central (node_words.c).

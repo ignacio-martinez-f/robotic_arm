@@ -183,7 +183,7 @@ on purpose (the user's):
 | *Armado*, amber | armed, the first HOME not done yet | in IDLE, as green |
 | *Armado*, green | armed and HOMEd | in IDLE only: a confirmation, then `disable` (to the rest posture, drives off) |
 | *En paro*, dark red | the stop latched with the physical button down, or a blocking alarm | cannot be pressed |
-| *Liberar paro*, orange | the stop latched and releasable | the door's `estop`, which releases the stop: the arm stays disarmed (J2 and J3 still holding it) |
+| *Liberar paro*, orange | the stop latched and releasable | the door's `estop`, which releases the stop: the arm stays disarmed (J2, J3 and J5 still holding it) |
 | *Rearmar*, orange | disarmed after the release of a stop of an armed arm (`rearm_due`), or with drivers set by hand (`drivers_by_hand`) | the door's `enable`: the arming itself -- the check, every driver on, the first HOME without the soft limits |
 
 What it shows comes from `/system_state` (`drives_enabled`, `homed`,
@@ -307,12 +307,12 @@ time; given up after 6 s if none comes). The decision is `zeroBlocked()`.
 **Drivers**, behind the same **Advanced** switch as the nodes (hidden by
 default): one box per driver J1..J6, ticked when that driver is ENERGISED as
 the firmware reports it (`ArmReadiness.drives`), armed or not: after a stop
-J2 and J3 keep holding the disarmed arm, and their boxes say so.
+J2, J3 and J5 keep holding the disarmed arm, and their boxes say so.
 
 | Box | Enabled when | Clicked |
 |---|---|---|
 | J1..J6 | the real arm connected, no stop latched, nothing moving, armed or disarmed (`driversBlocked()`: what set_driver asks too) | the box stays as it was; a warning says the arm stays still and, disarmed, accepts no motion until it is armed again with every driver on (*Rearmar*); only on Yes, the door's `set_driver jN:on` or `jN:off` (input_router calls `mode_manager/set_driver`) |
-| *Energizar todos* / *Desenergizar todos* | the same as the boxes (`driversBlocked()`) | one button that rotates (2026-12-01; `allDriversToggle()`): *Desenergizar todos* when the firmware reports all six on, *Energizar todos* otherwise (some off, none on, or nothing known). On: a warning that this does NOT arm the arm -- it stays DISARMED, holds its pose and accepts no motion until *Rearmar*, and zeros and the control mode may be changed; off: that every driver goes off, J2 and J3 too, so the arm may drop under its own weight. Only on Yes, the door's `set_driver all:on` or `all:off` (`mode_manager/set_driver` with joint 0): DISABLED by hand with the mask 63 or 0 |
+| *Energizar todos* / *Desenergizar todos* | the same as the boxes (`driversBlocked()`) | one button that rotates (2026-12-01; `allDriversToggle()`): *Desenergizar todos* when the firmware reports all six on, *Energizar todos* otherwise (some off, none on, or nothing known). On: a warning that this does NOT arm the arm -- it stays DISARMED, holds its pose and accepts no motion until *Rearmar*, and zeros and the control mode may be changed; off: that every driver goes off, J2, J3 and J5 too, so the arm may drop under its own weight. Only on Yes, the door's `set_driver all:on` or `all:off` (`mode_manager/set_driver` with joint 0): DISABLED by hand with the mask 63 or 0 |
 
 **Energised is not armed** (the owner, 2026-12-01). Armed is mode_manager's
 state (`SystemState.drives_enabled`: the arming or the rearm done); drivers

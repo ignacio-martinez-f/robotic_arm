@@ -109,7 +109,7 @@ rebooted or reconnected does not stay powered by an order it no longer has.
 
 The firmware obeys it only by its own rules (`arm_interfaces/msg/Drives.msg`):
 at rest; on only with the arming checklist passing and no stop latched; while
-a stop holds it never cuts J2 and J3. An order it does not obey is not an
+a stop holds it never cuts J2, J3 and J5. An order it does not obey is not an
 error of the topic: `ExecStatus.drives` keeps saying what the drivers are and
 `checks_failed` says why, and both reach the operator through
 `/arm_readiness`. Like the stop, this node decides nothing about the drives.
@@ -171,7 +171,7 @@ says which run closed now.
 | no `FirmwareInfo` this session | "control mode refused: the arm's firmware has not said who it is (no FirmwareInfo)", nothing sent |
 | a firmware of another contract version | "control mode refused: the arm's firmware speaks contract N, this BARC speaks 3: flash a matching firmware", nothing sent (a version 2 firmware has no control mode) |
 | no `EncoderState` yet | "control mode refused: the arm has not reported its encoders yet", nothing sent |
-| the arm armed: the last `~/set_drives` was BARC's arming (`armed` true; all six on by hand is not armed, the owner, 2026-12-01) | "control mode refused: the arm is armed, disarm it first", nothing sent. J2 and J3 holding after a stop, or drivers by hand, are not armed: the firmware accepts it then |
+| the arm armed: the last `~/set_drives` was BARC's arming (`armed` true; all six on by hand is not armed, the owner, 2026-12-01) | "control mode refused: the arm is armed, disarm it first", nothing sent. J2, J3 and J5 holding after a stop, or drivers by hand, are not armed: the firmware accepts it then |
 | a goal executing or waiting here, or the arm FILLING, PLAYING or STOPPING | "control mode refused: the arm is moving: wait until it is still", nothing sent |
 | otherwise | `ControlMode` goes out with a new `seq` (above the last, never below the wall clock in seconds at the node's start: the firmware ignores a seq not above the last it handled), and the answer waits for the `EncoderState` whose `mode_seq` is that seq |
 | `MODE_DONE` | success, "control mode saved: closed loop J1, J2, J3, J5; open loop J4, J6" ("every joint open loop", "every joint closed loop") |

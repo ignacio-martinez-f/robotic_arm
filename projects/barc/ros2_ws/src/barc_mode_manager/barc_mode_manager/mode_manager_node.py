@@ -931,7 +931,7 @@ class ModeManager(Node):
                       "physical ESTOP: the button is pressed")
         elif self._latched and not self._estop_sw:
             # Released, the button releases the stop it holds (the virtual one
-            # follows it): the arm stays DISABLED, J2 and J3 holding it, and
+            # follows it): the arm stays DISABLED, J2, J3 and J5 holding it, and
             # nothing restarts -- arming it again, the rearm, is the operator's
             # own act, with the arming's check and its first HOME.
             self._release_stop("button released")
@@ -1357,7 +1357,7 @@ class ModeManager(Node):
         self._latched = False
         self._base = SystemState.MODE_IDLE
         # Released, the arm stays DISABLED (the owner, 2026-11-30): the stop
-        # cut every driver but J2 and J3, which keep holding it, and where it
+        # cut every driver but J2, J3 and J5, which keep holding it, and where it
         # is now is anybody's guess. Arming it again is a step of its own,
         # the rearm, which is the first arming's protocol: the check, every
         # driver on, the first HOME (~/enable). rearm_due only tells the
@@ -1913,7 +1913,7 @@ class ModeManager(Node):
             res.success, res.message = False, why
             return res
         # From the drivers as they are: all when armed, the mask set by hand,
-        # or what the firmware reports (J2 and J3 holding after a stop).
+        # or what the firmware reports (J2, J3 and J5 holding after a stop).
         if self._enabled:
             mask = DRIVES_ALL
         elif self._by_hand:

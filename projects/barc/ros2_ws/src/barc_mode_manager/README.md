@@ -227,13 +227,13 @@ limits: ARCHITECTURE.md, "Enabling the arm". Tests: `test/test_drives.py`,
 
 **`SystemState.drives`** is the mask of the drivers ordered on, one bit per
 joint (bit j = `joint_(j+1)`): 63 when armed, 0 when disarmed (DISABLED, a
-stop included: J2 and J3 still holding after one is the firmware's, reported
+stop included: J2, J3 and J5 still holding after one is the firmware's, reported
 in `/arm_readiness`), and the by-hand mask after `~/set_driver`. `drives_enabled`
 stays the bool "the arm is armed". What the firmware made of the order is not
 here: it is in `/arm_readiness` (`ArmReadiness.drives`).
 
 **Releasing a stop leaves the arm DISABLED** (the owner, 2026-11-30): `~/rearm`
-lowers the latch and energises nothing; the real arm keeps J2 and J3 holding
+lowers the latch and energises nothing; the real arm keeps J2, J3 and J5 holding
 it. If it was armed when the stop came, **`rearm_due`** is set, and the
 interface calls its next arming *Rearmar*. That arming is `~/enable`, exactly
 the first one: the check below, every driver on, the first HOME; it clears
@@ -255,7 +255,7 @@ door's `set_driver all:on|off`, the Advanced panel's *Energizar todos* /
 *Desenergizar todos*, 2026-12-01) follows exactly the rules of one driver
 below and leaves the arm DISABLED by hand with the mask 63 or 0 ("every
 driver energised by hand, DISABLED: arm to work", "... de-energised ...").
-Off, J2 and J3 go too, so the arm may drop under its own weight (the GUI says
+Off, J2, J3 and J5 go too, so the arm may drop under its own weight (the GUI says
 so before asking).
 
 **Energised is not armed** (the owner, 2026-12-01). Armed is this node's
@@ -353,7 +353,7 @@ authorised again 2.5 s after it comes back.
 | `~/set_mode` | `barc_interfaces/SetMode` | Request IDLE or TEACH. `force` skips the "is it safe to switch now" check; for commissioning, not for a GUI. |
 | `~/set_reference_frame` | `barc_interfaces/SetReferenceFrame` | Frame for jog and cartesian goals. |
 | `~/estop` | `std_srvs/Trigger` | Engage the stop. Never refused. |
-| `~/rearm` | `std_srvs/Trigger` | Release the stop: clear the estop latch. The arm stays DISABLED (the owner, 2026-11-30): nothing is energised here, J2 and J3 keep holding the real arm. Sets `rearm_due` if it was armed when the stop came; arming it again is `~/enable`. |
+| `~/rearm` | `std_srvs/Trigger` | Release the stop: clear the estop latch. The arm stays DISABLED (the owner, 2026-11-30): nothing is energised here, J2, J3 and J5 keep holding the real arm. Sets `rearm_due` if it was armed when the stop came; arming it again is `~/enable`. |
 | `~/enable` | `std_srvs/Trigger` | Drives on: DISABLED -> IDLE, `homed` false. Refused with no arm, the stop, a blocking alarm or a tool change, and on USB and WiFi while `/arm_readiness` is not ready ("the arm cannot be armed: <reason>"); already on is a success. The rearm too (after a stop, or after a driver changed by hand): every driver on, `homed` false, `rearm_due` and `drivers_by_hand` cleared. |
 | `~/set_driver` | `barc_interfaces/SetDriver` | One driver on or off by hand (`joint` 1..6, `on`), or every driver on or off (`joint` 0). Only on the real arm, armed or disarmed, no stop, still; then DISABLED with that mask (`drivers_by_hand`; all six on included: energised is not armed) and no motion until the next `~/enable`. |
 | `~/disable` | `std_srvs/Trigger` | Drives off: -> DISABLED. Refused while the arm moves. |
@@ -609,7 +609,7 @@ estop_sw        asked for by a peripheral: a screen, a pad, anything.
 
 **The latch is separate from its sources, and releasing the actuator does
 not restart the machine** (ISO 13850, 4.1.4). The owner's rule (2026-11-30):
-each stop is released by its own means: the button by releasing it, the virtual stop by its release (`rearm`, the strip's *Liberar paro*); the virtual stop follows the button -- pressed while a virtual stop holds, the button takes command, and a virtual stop asked for while the button is down is ignored. Released, the arm stays DISABLED (J2 and J3 holding it): nothing restarts, and arming it again (the rearm: the check, every driver on, the first HOME) is the operator's deliberate act, which is what ISO 13850 asks of the reset.
+each stop is released by its own means: the button by releasing it, the virtual stop by its release (`rearm`, the strip's *Liberar paro*); the virtual stop follows the button -- pressed while a virtual stop holds, the button takes command, and a virtual stop asked for while the button is down is ignored. Released, the arm stays DISABLED (J2, J3 and J5 holding it): nothing restarts, and arming it again (the rearm: the check, every driver on, the first HOME) is the operator's deliberate act, which is what ISO 13850 asks of the reset.
 
 **`rearm` lowers a virtual stop's latch**, and there is exactly one latch, not
 one per source. With the button still down it refuses — clearing
@@ -668,7 +668,7 @@ by a service call, so the hardware and the reported state cannot disagree.
 arrived; if the confirmation does not come back, that is an alarm.
 
 **Which joints de-energise is firmware policy and must never travel as a ROS
-message.** J2 and J3 hold the arm against gravity, and a stale config that
+message.** J2, J3 and J5 hold the arm against gravity, and a stale config that
 dropped them would turn a safety stop into a fall. The wire carries *stop*, not
 a list of joints.
 

@@ -92,7 +92,7 @@ corrected on this branch (Stage 0).
    the virtual stop by BARC's release ("Liberar paro"). The virtual stop
    follows the button: pressed while a virtual stop holds, the button takes
    command, and a virtual stop asked for while the button is down is
-   ignored. Released, the arm stays DISABLED with J2 and J3 still holding
+   ignored. Released, the arm stays DISABLED with J2, J3 and J5 still holding
    it: nothing re-arms by itself. The **rearm is exactly the first
    arming**: the arming checklist, a new `Drives` order with every driver
    on, and the first HOME (unplanned, no soft limits). BARC only calls it
@@ -100,13 +100,13 @@ corrected on this branch (Stage 0).
 3. **Each driver on its own** (the owner, 2026-11-30), from BARC's Status
    tab → Advanced: energise or de-energise one driver, after a warning,
    accepted only with the arm still and no stop latched, armed or disarmed.
-   It leaves the arm DISABLED with that mask (J2 and J3 holding after a
+   It leaves the arm DISABLED with that mask (J2, J3 and J5 holding after a
    stop count as the mask they start from) until it is armed again, which
    turns every driver on.
 4. **The emergency stop** (the button, BARC's `Estop`; a lost link is point 5's
    silent stop): **every
    joint brakes at its maximum deceleration first**, each on its own, not
-   along the path; **then** every driver is cut **except J2 and J3**, which
+   along the path; **then** every driver is cut **except J2, J3 and J5**, which
    stay energised holding their position (they carry the arm's weight: cut,
    the arm falls and can hurt itself and the operator). The maximum
    deceleration is per joint, in the configuration; default 100 % of
@@ -125,7 +125,7 @@ corrected on this branch (Stage 0).
    (`/arm_readiness` carries the stop bits), it is released, and the
    rearm's check is what makes sure every subsystem is back, the CAN bus
    included (`CHECK_CAN`, `CHECK_NODE`). Which drivers each case leaves:
-   a disarm at rest, none; the button or `Estop`, J2 and J3; a silent stop,
+   a disarm at rest, none; the button or `Estop`, J2, J3 and J5; a silent stop,
    all of them as they were. While any stop holds no `Drives` order
    changes them; arming only energises (every driver on), never cuts.
    **The link between the boards is their own contract**, not BARC's: the
@@ -152,7 +152,7 @@ corrected on this branch (Stage 0).
    turn count is kept in flash too, so its joint angle survives a power
    cycle; the zero button is the practical fix whenever BARC and the real
    arm disagree. A zero is accepted **whenever the arm is disarmed** (not
-   every driver ordered on), also with J2 and J3 holding after a stop or
+   every driver ordered on), also with J2, J3 and J5 holding after a stop or
    drivers on by hand, from BARC (the Status tab, the door's
    `zero_joint jN`) or from the node's buttons (decision 8) (the owner,
    2026-11-30). With the CAN bus down a zero is refused: the central and

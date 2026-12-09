@@ -35,7 +35,7 @@
  *                      show, get, set, defaults, discard, save
  *
  * THE STOPS
- *   The button or the host's Estop cuts every driver but J2 and J3
+ *   The button or the host's Estop cuts every driver but J2, J3 and J5
  *   (drives_on_stop). The host silent for 3 s with a driver on is a SILENT
  *   stop of its own (STOP_HOST_SILENT): it stops, cuts nothing, and clears
  *   when the host is heard again. While any stop holds no Drives order
@@ -527,14 +527,14 @@ void uros_v2_tick(int64_t now_us)
 #else
 void uros_v2_tick(int64_t now_us)
 {
-    /* The button or the host's Estop cuts every driver but J2 and J3; a
+    /* The button or the host's Estop cuts every driver but J2, J3 and J5; a
      * silent stop (the host or the CAN bus silent) cuts nothing: it is a
      * loss of information, not a physical risk (the owner, 2026-11-30). */
     const uint8_t stop = player_stop();
     const uint8_t cutting = CONTRACT_STOP_BUTTON | CONTRACT_STOP_HOST;
     if ((stop & cutting) && !(s_last_stop & cutting)) {
         drives_on_stop();
-        ESP_LOGW(TAG, "stop %u: drivers cut but J2 and J3 (0x%02X)", (unsigned)stop,
+        ESP_LOGW(TAG, "stop %u: drivers cut but J2, J3 and J5 (0x%02X)", (unsigned)stop,
                  drives_actual());
     }
     if (s_last_stop == CONTRACT_STOP_NONE && stop != CONTRACT_STOP_NONE) {

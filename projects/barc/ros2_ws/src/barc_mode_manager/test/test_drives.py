@@ -3,7 +3,7 @@
   connect     DISABLED, nothing authorised
   enable      IDLE, only a goal (the first HOME) until ~/homed
   homed       everything, as before this existed
-  stop        drives off (J2 and J3 hold, the firmware's); releasing it leaves
+  stop        drives off (J2, J3 and J5 hold, the firmware's); releasing it leaves
               the arm DISABLED, and arming it again is the rearm (rearm_due);
               a new session or a lost port turn them off too
   disable     DISABLED; refused while the arm moves

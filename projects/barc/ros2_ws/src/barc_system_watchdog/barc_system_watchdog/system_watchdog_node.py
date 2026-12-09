@@ -193,10 +193,10 @@ class SystemWatchdog(Node):
             "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"])
         # From the URDF.
         self.declare_parameter("joint_limits_lower",
-                               [-2.967060, -1.658063, -0.785398,
+                               [-3.054326, -1.658063, -0.785398,
                                 -3.141593, -1.745329, -3.141593])
         self.declare_parameter("joint_limits_upper",
-                               [2.967060, 0.383972, 0.785398,
+                               [3.054326, 0.383972, 0.785398,
                                 3.141593, 1.745329, 3.141593])
         # A joint sitting exactly on its limit is not a fault, hence the
         # margin: without it, parking the arm against a stop alarms.
@@ -568,7 +568,7 @@ class SystemWatchdog(Node):
         THE SEAM. On the real arm the order has to reach the firmware, which
         does what the physical button does in hardware: brake every joint at
         its maximum deceleration (not along the path), empty its ring, cut
-        the drivers but J2 and J3, and stay stopped until released.
+        the drivers but J2, J3 and J5, and stay stopped until released.
         Over USB and WiFi it goes through arm_control's ~/estop, because
         arm_control is the only node that talks to the firmware; it sends the
         order as arm_interfaces/Estop and repeats it while it holds. In
@@ -586,7 +586,7 @@ class SystemWatchdog(Node):
         saying so until the next stop and rearm.
 
         The order says STOP. It does not say which joints to de-energise -- that
-        is firmware policy and must never travel as a ROS message. J2 and J3
+        is firmware policy and must never travel as a ROS message. J2, J3 and J5
         hold the arm against gravity, and a stale config that dropped them would
         turn a safety stop into a fall.
         """

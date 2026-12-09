@@ -625,7 +625,7 @@ class InputRouter(Node):
     def _rearm(self):
         """Release the stop: mode_manager's rearm, which leaves the arm DISABLED.
 
-        Released, the arm stays disarmed with J2 and J3 holding it (the
+        Released, the arm stays disarmed with J2, J3 and J5 holding it (the
         owner, 2026-11-30); arming it again -- the rearm, `enable` -- is a
         step of its own, with the arming's check and its first HOME. A
         mode_manager that still answered "HOME" (an older one) gets it here.
@@ -2011,7 +2011,7 @@ class InputRouter(Node):
         Without BARC or the CAN bus only the node's safe mode (E1+E6) is left.
         `changing` -- fitting, removing or swapping a tool -- with the arm
         IDLE or DISABLED (the owner, 2026-12-01: in manual work it is done
-        disarmed), whatever drivers are on by hand: none, some (J2 and J3
+        disarmed), whatever drivers are on by hand: none, some (J2, J3 and J5
         holding after a stop released) or all six. Never while it moves, and
         never with the stop still latched: release it first. And nothing during
         TOOL_CHANGE: like a movement, it takes no order but the stop until it

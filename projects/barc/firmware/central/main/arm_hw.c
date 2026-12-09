@@ -810,7 +810,7 @@ static void control_tick(void)
                 drives_on_stop();
                 UNLOCK();
                 A.cut_pending = false;
-                tell("braked: drivers cut but J2 and J3");
+                tell("braked: drivers cut but J2, J3 and J5");
             } else {
                 tell("braked: the drivers stay as they are");
             }

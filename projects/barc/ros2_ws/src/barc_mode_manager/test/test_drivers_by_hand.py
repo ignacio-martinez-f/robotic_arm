@@ -1,7 +1,7 @@
 """The stop's sequence, the arming's gate on the real arm, and the drivers one
 by one (the owner, 2026-11-30).
 
-  stop          every driver but J2 and J3 cut by the firmware; motion refused
+  stop          every driver but J2, J3 and J5 cut by the firmware; motion refused
   release       the stop released, the arm DISABLED (rearm_due if it was armed)
   rearm         the arming again: the check, every driver on, HOME first
   real arm      the arming waits for /arm_readiness (arm_control's): the
@@ -24,7 +24,7 @@ from std_srvs.srv import Trigger
 
 ISOLATED_DOMAIN = 102
 ALL = 63
-HOLD = 0b000110          # J2 and J3
+HOLD = 0b010110          # J2, J3 and J5
 
 
 @pytest.fixture
@@ -123,7 +123,7 @@ def test_one_driver_by_hand_from_armed_leaves_it_disarmed(node):
 
 
 def test_after_a_stop_the_drivers_start_from_what_the_firmware_holds(node):
-    # Released, J2 and J3 keep holding the arm; by hand starts from them.
+    # Released, J2, J3 and J5 keep holding the arm; by hand starts from them.
     _connect(node)
     _ready(node)
     _call(node._srv_enable)
@@ -133,9 +133,9 @@ def test_after_a_stop_the_drivers_start_from_what_the_firmware_holds(node):
     _call(node._srv_rearm)
     _ready(node, drives=HOLD)
     assert _driver(node, 2, False).success
-    assert node._drives_mask() == 0b000100                    # J3 still holding
-    assert _driver(node, 5, True).success
-    assert node._drives_mask() == 0b010100
+    assert node._drives_mask() == 0b010100                    # J3 and J5 still holding
+    assert _driver(node, 1, True).success
+    assert node._drives_mask() == 0b010101
 
 
 def test_by_hand_needs_a_still_real_arm(node):
@@ -165,7 +165,7 @@ def test_every_driver_off_by_hand_armed_or_disarmed(node):
     assert _perms(node) == (False, False, False)
     assert _driver(node, 0, False).success                    # again: still none
     assert node._drives_mask() == 0
-    # Disarmed after a stop, J2 and J3 holding: they go off too.
+    # Disarmed after a stop, J2, J3 and J5 holding: they go off too.
     node._enter_estop("test")
     assert not _driver(node, 0, False).success                # the stop latched
     _call(node._srv_rearm)

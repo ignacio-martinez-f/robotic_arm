@@ -198,8 +198,8 @@ def test_the_shipped_cube_world():
     loose = [o for o in w.objects if not o.static]
     assert w.name == "cube_stacking"
     assert [o.name for o in loose] == ["cube_red", "cube_green", "cube_blue"]
-    assert [o.pose[0] for o in loose] == [(0.25, -0.15, 0.01), (0.30, -0.15, 0.01),
-                                          (0.35, -0.15, 0.01)]
+    assert [o.pose[0] for o in loose] == [(0.17, -0.10, 0.01), (0.22, -0.10, 0.01),
+                                          (0.27, -0.10, 0.01)]
     assert not w.missing and not w.problems
 
 

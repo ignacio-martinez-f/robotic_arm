@@ -91,7 +91,7 @@ PUBLISHES
   <firmware_node>/drives             arm_interfaces/Drives (a mask), on every
                                      order and again with the stop's period
                                      while any driver is on, ordered here or
-                                     reported on by the arm (J2 and J3
+                                     reported on by the arm (J2, J3 and J5
                                      holding after a stop)
   <firmware_node>/zero_joint         arm_interfaces/ZeroJoint
   <firmware_node>/control_mode       arm_interfaces/ControlMode, one per
@@ -597,10 +597,10 @@ class ArmControl(Node):
             self._send_estop()
         # The last order again, the same seq: the firmware only confirms it
         # (DRIVES_REPEATED, nothing changes) and hears the host. Also while
-        # the ARM reports a driver on that the host did not order -- J2 and J3
+        # the ARM reports a driver on that the host did not order -- J2, J3 and J5
         # holding after a stop, the host's order NONE (the owner, 2026-12-07):
         # without it, 3 s after the stop's release the firmware found the host
-        # silent with J2 and J3 on, and stopped again (STOP_HOST_SILENT).
+        # silent with J2, J3 and J5 on, and stopped again (STOP_HOST_SILENT).
         arm_on = self._status is not None and self._status.drives != Drives.DRIVES_NONE
         if self._drives != Drives.DRIVES_NONE or arm_on:
             self._send_drives()

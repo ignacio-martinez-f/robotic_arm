@@ -6,7 +6,7 @@
 #include "test_util.h"
 
 #define ALL   CONTRACT_DRIVES_ALL
-#define HOLD  DRIVES_HOLD_MASK          /* J2 and J3 */
+#define HOLD  DRIVES_HOLD_MASK          /* J2, J3 and J5 */
 #define SEC   1000000LL
 
 static void test_boot_and_arming(void)
@@ -37,7 +37,7 @@ static void test_one_by_hand(void)
     CHECK(drives_order(ALL, 3, 0, true, false, 0) == DRIVES_OBEYED);
 }
 
-/* The button or the host's Estop cuts all but J2 and J3; while the stop
+/* The button or the host's Estop cuts all but J2, J3 and J5; while the stop
  * holds no order changes anything (the host's disarm on the stop included);
  * the old order repeated after the release turns nothing on; only a new
  * order does -- the arming, which only energises. */
@@ -51,7 +51,7 @@ static void test_stop_holds_j2_j3(void)
     CHECK(drives_order(0, 2, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
     CHECK(drives_actual() == HOLD);                               /* J2, J3 kept */
     CHECK(drives_order(ALL, 3, 0, true, true, CONTRACT_CHECK_STOP) == DRIVES_REFUSED_STOP);
-    /* Released: still J2 and J3 only until a new order. The orders refused
+    /* Released: still J2, J3 and J5 only until a new order. The orders refused
      * under the stop, repeated, only confirm; an older one is ignored. */
     CHECK(drives_order(ALL, 3, 0, true, false, 0) == DRIVES_REPEATED);
     CHECK(drives_order(ALL, 1, 0, true, false, 0) == DRIVES_IGNORED_SEQ);
@@ -79,7 +79,7 @@ static void test_silent_stop_cuts_nothing(void)
 }
 
 /* 2026-12-07, on the arm: the host's "drives off" sent with the stop,
- * repeated (the same seq) to keep the host heard, must not cut J2 and J3
+ * repeated (the same seq) to keep the host heard, must not cut J2, J3 and J5
  * once the stop is released. */
 static void test_the_disarm_sent_with_the_stop_never_applies_later(void)
 {

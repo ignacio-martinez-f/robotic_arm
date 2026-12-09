@@ -12,6 +12,13 @@ version is tagged only when the owner asks. The version lives in
 ### [Unreleased] — 0.1.0
 
 #### Changed (calibration, 2026-12-08)
+
+- An emergency stop (the button or the host's Estop) keeps J5 energised as
+  well as J2 and J3 (`DRIVES_HOLD_MASK` 0x16): cut, the wrist fell from 8
+  to -76 deg under its own weight in a stop on 2026-12-09, a swing that can
+  hit whoever is near (the owner). The texts that state the rule, the host
+  tests' fixtures and the docs follow; the .msg comments and their
+  generated copies still say J2 and J3.
 - The PID compares the encoder with where the steps put the joint (the
   steps less its own shift and the backlash lead), not with the setpoint.
   Against the setpoint a jump's lag behind the rate-limited steps was

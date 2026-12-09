@@ -65,7 +65,7 @@ WHY IT SAYS WHERE THE FAILURE IS WRITTEN
 
 WHAT IT DOES NOT DO
   Reset the firmware. reset_p4.sh restarts it, and a firmware that restarts
-  lets go of the drivers: on the arm, J2 and J3 hold it against gravity, and
+  lets go of the drivers: on the arm, J2, J3 and J5 hold it against gravity, and
   a reset on a lost link would turn a bad cable into a fall. The ladder waits
   and relaunches this side; the reset stays a manual act. Nor does it talk to
   the firmware: it watches processes and the graph.

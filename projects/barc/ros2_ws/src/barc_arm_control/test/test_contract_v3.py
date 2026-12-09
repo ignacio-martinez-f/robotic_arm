@@ -131,8 +131,8 @@ def test_refused_armed_or_moving(node):
     _, res = _start(node, 0b000001)
     assert not res.success and "moving" in res.message
     assert node._mode_pub.sent == []
-    # J2 and J3 holding after a stop is not armed: the firmware accepts it.
-    node._on_status(_status(drives=0b000110))
+    # J2, J3 and J5 holding after a stop is not armed: the firmware accepts it.
+    node._on_status(_status(drives=0b010110))
     coro, res = _start(node, 0b000001)
     assert res is None and coro is not None
     coro.close()

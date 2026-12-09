@@ -195,7 +195,7 @@ de-energise the arm without `mode_manager` knowing, the two would drift apart in
 the one situation where they must not.
 
 **The order says STOP.** It does not say which joints to de-energise — that is
-firmware policy and must never travel as a ROS message. J2 and J3 hold the arm
+firmware policy and must never travel as a ROS message. J2, J3 and J5 hold the arm
 against gravity, and a stale config that dropped them would turn a safety stop
 into a fall.
 
@@ -205,9 +205,9 @@ that talks to the firmware: `_command_arm_estop` calls its `~/estop`
 `false` on the rearm, and `arm_control` publishes it as
 `arm_interfaces/Estop`, repeated twice a second while it holds. The firmware
 acts within one period: it brakes every joint at its maximum deceleration
-(not along the path), cuts the drives but J2 and J3, and drops
+(not along the path), cuts the drives but J2, J3 and J5, and drops
 every trajectory until the release; it reports that in `ExecStatus.stop`
-and `drives` (J2 and J3 only), which `arm_control` puts in its heartbeat
+and `drives` (J2, J3 and J5 only), which `arm_control` puts in its heartbeat
 and the event log. The call never blocks this node: it goes out with `call_async`, and
 one line says how it went:
 
@@ -243,7 +243,7 @@ is BARC's arming. Energised is not armed (the owner, 2026-12-01): all six on
 by hand go as 63 with `armed` false, and a change of `armed` alone is sent
 too. The firmware gets the mask only; `arm_control` keeps `armed` for BARC's
 own rule (no zero nor control-mode change while armed). Contract version 1 forwarded `drives_enabled`, a
-bool, through a `std_srvs/SetBool`; one bool cannot say "J2 and J3 only" nor
+bool, through a `std_srvs/SetBool`; one bool cannot say "J2, J3 and J5 only" nor
 "every driver but one".
 
 | What happened | The line in `/ui/event_log` |

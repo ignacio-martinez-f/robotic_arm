@@ -36,7 +36,7 @@ drives_result_t drives_order(uint8_t mask, uint32_t seq, int64_t now_us,
         return DRIVES_REPEATED;
     }
     /* While a stop holds nothing changes: the drivers stay as the stop left
-     * them (J2 and J3 holding after the button or the host's Estop, every
+     * them (J2, J3 and J5 holding after the button or the host's Estop, every
      * one after a silent stop). The order is not taken: once the stop is
      * released only a new order changes them. Its seq IS kept, so the host
      * repeating it after the release only confirms it (DRIVES_REPEATED):

@@ -45,7 +45,7 @@ keeps, in both variants, until BARC changes it on purpose).
 
 | Change | Why |
 |---|---|
-| `Drives.on` (bool) → `Drives.mask`; `ExecStatus.energised` → `ExecStatus.drives` (masks, bit j = joint_(j+1)) | each driver on its own from the Status tab's Advanced section (decision 3), and an emergency stop leaves J2 and J3 on: one bool could not say that |
+| `Drives.on` (bool) → `Drives.mask`; `ExecStatus.energised` → `ExecStatus.drives` (masks, bit j = joint_(j+1)) | each driver on its own from the Status tab's Advanced section (decision 3), and an emergency stop leaves J2, J3 and J5 on: one bool could not say that |
 | `ExecStatus.stop` gains `STOP_HOST_SILENT` and `STOP_CAN_SILENT` | the host or the CAN bus silent for 3 s is an emergency stop of its own (decision 5), and its reason has to reach BARC's log |
 | `ExecStatus.checks_failed` and the `CHECK_*` bits | the arming checklist (decision 1): named checks, so a new one is a new constant, never a new layout |
 | `FirmwareInfo` and `CONTRACT_VERSION` | a firmware of another contract connects and reads the layout wrong; now BARC knows and refuses to arm it |
@@ -121,7 +121,7 @@ ways, and each is why `Estop` is a message of its own and not a third command:
   trajectory's commands it would wait its turn.
 - **Not along the path.** Every joint brakes on its own at its maximum
   deceleration, and then the drives are cut. Which drives is the firmware's
-  policy and never travels in the message: all but J2 and J3, which stay
+  policy and never travels in the message: all but J2, J3 and J5, which stay
   energised holding, because they hold the arm against gravity.
 - **Latched.** It holds until it is released, and while it holds every chunk
   is dropped. `ExecStatus.stop` says who holds it: `STOP_BUTTON` (the
@@ -130,7 +130,7 @@ ways, and each is why `Estop` is a message of its own and not a third command:
   releases only its own: an `Estop` with `engage` false never clears the
   button; a silence clears when its link speaks again. With `stop` back at
   `STOP_NONE` the arm waits in `IDLE` with its
-  drives as the stop left them (J2 and J3 holding), and BARC leaves it
+  drives as the stop left them (J2, J3 and J5 holding), and BARC leaves it
   disarmed (the owner, 2026-11-30): nothing re-arms on its own. The rearm is
   the first arming again: after the arming checklist passes, a new `Drives`
   order with `DRIVES_ALL` powers the rest, and the host sends the first
@@ -146,9 +146,9 @@ Side by side, as the firmware has to honour them:
 | Acts | when the firmware reads it | on the next tick, before the next sample: within one period |
 | The arm | brakes along its path, each joint at most at 90 % of its studied acceleration limit: a slow motion stops in tenths of a second, a fast one in up to about 2.3 s | each joint brakes on its own at its maximum deceleration (100 % by default, the firmware's configuration), not along the path |
 | The ring | emptied | emptied, and every chunk dropped while it holds |
-| The drives | powered | cut once braked, all but J2 and J3, as the firmware's policy says (`drives` shows J2 and J3 only) |
+| The drives | powered | cut once braked, all but J2, J3 and J5, as the firmware's policy says (`drives` shows J2, J3 and J5 only) |
 | The status | `HOLDING`, `ERROR_STOPPED` | `HOLDING`, `ERROR_ESTOP`, `stop` `STOP_HOST`, or `STOP_BOTH` with the button |
-| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, `IDLE` with the drives as the stop left them (J2 and J3 holding), disarmed, until a new `Drives` order: the rearm (`DRIVES_ALL`, after the arming check) or a mask set by hand |
+| Afterwards | the next trajectory plays | nothing, until `Estop` with `engage` false and a `seq` not lower than the stop's; with `stop` at `STOP_NONE`, `IDLE` with the drives as the stop left them (J2, J3 and J5 holding), disarmed, until a new `Drives` order: the rearm (`DRIVES_ALL`, after the arming check) or a mask set by hand |
 | Sent again | while the trajectory still plays | twice a second while it holds |
 | On the host | `arm_control`, for `motion_controller`'s stop, pause and hold, and for a goal over a running one | `arm_control`, when `system_watchdog` calls its `~/estop` |
 

@@ -215,9 +215,9 @@ def test_with_the_stop_latched_the_tool_is_worked_by_hand_not_changed(node):
 
 def test_the_tool_is_changed_disarmed_whatever_drivers_are_on(node):
     # The owner, 2026-12-01: disarmed (none, some or all six drivers by hand,
-    # J2 and J3 holding after a stop released) or IDLE.
+    # J2, J3 and J5 holding after a stop released) or IDLE.
     _link(node)
-    for drives, by_hand in ((0, False), (0b000110, False), (0b000110, True), (63, True)):
+    for drives, by_hand in ((0, False), (0b010110, False), (0b010110, True), (63, True)):
         msg = SystemState()
         msg.mode = SystemState.MODE_DISABLED
         msg.drives, msg.drivers_by_hand = drives, by_hand

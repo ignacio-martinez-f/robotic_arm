@@ -19,7 +19,7 @@
  *      a trajectory that began after the arming (step_follow.c); on any
  *      stop the emergency brake, each joint on its own at its full
  *      deceleration, and once every joint is still the drivers the stop
- *      cuts (drives_on_stop: all but J2 and J3; none for a silent stop);
+ *      cuts (drives_on_stop: all but J2, J3 and J5; none for a silent stop);
  *   5. the enables (74HC595) as drives.c says; the central's heartbeat
  *      (10 Hz); J4's turns to flash when the arm is still.
  *

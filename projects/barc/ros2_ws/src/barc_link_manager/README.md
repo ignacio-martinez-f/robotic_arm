@@ -491,12 +491,12 @@ now, 3 press or release the physical stop, 4 publish no status for 3 s.
 
 The host's emergency stop reaches it as `Estop`, from `arm_control`: it stops
 the playback within one period, without the ramp, reports `stop` and
-`drives` J2 and J3 only, and drops every chunk until the release, and
+`drives` J2, J3 and J5 only, and drops every chunk until the release, and
 scenario 3 does the same as the physical button. It has no drives to cut:
 the drivers' masks follow the firmware's own rules (`main/drives.c`, the
 same the `hw` variant will use) and are only reported. Its arming checklist
 fails only on a latched stop. (A firmware with motors brakes every joint at
-its maximum deceleration first and then cuts all but J2 and J3:
+its maximum deceleration first and then cuts all but J2, J3 and J5:
 `projects/barc/firmware/PLAN.md`.) Its session loop is the real firmware's:
 it pings the agent until it answers, creates its entities, and destroys and
 creates them again when the agent stops answering, so a relaunched agent or

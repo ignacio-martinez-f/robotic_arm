@@ -20,7 +20,7 @@
  * THE EMERGENCY BRAKE (PLAN.md, decision 4). Each joint on its own, not
  * along the path: its rate falls to 0 at its maximum deceleration
  * (ARM_ESTOP_ACCEL), whatever the target says. When every rate is 0 the
- * caller cuts the drivers it cuts (all but J2 and J3; none for a silent
+ * caller cuts the drivers it cuts (all but J2, J3 and J5; none for a silent
  * stop).
  */
 #ifndef BARC_STEP_FOLLOW_H

@@ -164,7 +164,7 @@ anywhere else.
 | `estop_hw` | the physical button, mirrored from the arm | releasing the button, which releases the stop too. ROS never writes it |
 | `estop_sw` | asked for from a screen or the pendant; ignored while the button is down | `rearm`, including a `rearm` that then refuses; the button pressed (it takes command) |
 
-The owner's rule (2026-11-30): each stop is released by its own means: the button by releasing it, the virtual stop by its release (`rearm`, the strip's *Liberar paro*); the virtual stop follows the button -- pressed while a virtual stop holds, the button takes command, and a virtual stop asked for while the button is down is ignored. Released, the arm stays DISABLED (J2 and J3 holding it): nothing restarts, and arming it again (the rearm: the check, every driver on, the first HOME) is the operator's deliberate act, which is what ISO 13850 asks of the reset.
+The owner's rule (2026-11-30): each stop is released by its own means: the button by releasing it, the virtual stop by its release (`rearm`, the strip's *Liberar paro*); the virtual stop follows the button -- pressed while a virtual stop holds, the button takes command, and a virtual stop asked for while the button is down is ignored. Released, the arm stays DISABLED (J2, J3 and J5 holding it): nothing restarts, and arming it again (the rearm: the check, every driver on, the first HOME) is the operator's deliberate act, which is what ISO 13850 asks of the reset.
 
 **`rearm` while the button is still down refuses, and clears `estop_sw` on the
 way out** — the software half is not left standing when it is not what is

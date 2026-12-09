@@ -38,7 +38,7 @@ Each tick:
    acceleration, never faster than it can still stop at the target from).
    On **any** stop, the **emergency brake**: each joint on its own to 0 at
    100 % of its acceleration limit (`ARM_ESTOP_ACCEL`); once all are still,
-   the button or the host's Estop cut every driver but J2 and J3, a silent
+   the button or the host's Estop cut every driver but J2, J3 and J5, a silent
    stop cuts none;
 5. the enables as `drives.c` says, the central's heartbeat (10 Hz), and
    J4's turn count to flash (only still).
@@ -318,7 +318,7 @@ What the mock does with version 2, where it has nothing behind:
 
 | | In the mock |
 |---|---|
-| Drivers (`Drives`, `ExecStatus.drives`) | the rules of `main/drives.c`, the same the hw variant will use: boot all off; obeyed only at rest; on only with the checklist passing and no stop; the same `seq` again only confirms; a stop cuts all but J2 and J3, and while it holds no order cuts those two; released, they stay until a new order (the rearm). Nothing is switched: the masks are only reported |
+| Drivers (`Drives`, `ExecStatus.drives`) | the rules of `main/drives.c`, the same the hw variant will use: boot all off; obeyed only at rest; on only with the checklist passing and no stop; the same `seq` again only confirms; a stop cuts all but J2, J3 and J5, and while it holds no order cuts those two; released, they stay until a new order (the rearm). Nothing is switched: the masks are only reported |
 | The host's silence | 3 s without `Drives` or `Estop` with a driver on: `STOP_HOST_SILENT`, released when the host is heard again |
 | CAN silence | never: the mock has no CAN |
 | Arming checklist | fails only on a latched stop (`CHECK_STOP`) |

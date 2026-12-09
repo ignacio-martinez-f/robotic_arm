@@ -17,7 +17,7 @@
  *     the drivers stay as the stop left them, also after its release,
  *     until a NEW order: the arming (every driver on, it only energises)
  *     or a disarm at rest (every driver off);
- *   - the button and the host's Estop cut every driver but J2 and J3,
+ *   - the button and the host's Estop cut every driver but J2, J3 and J5,
  *     which hold the arm (drives_on_stop); a SILENT stop -- the host or
  *     the CAN bus silent -- cuts nothing: it is a loss of information, not
  *     a physical risk;
@@ -33,8 +33,10 @@
 
 #include "contract.h"
 
-/* J2 and J3 carry the arm's weight: an emergency stop never cuts them. */
-#define DRIVES_HOLD_MASK (0x02u | 0x04u)
+/* J2 and J3 carry the arm's weight, J5 the wrist's (it would swing down
+ * and hit whatever is near: the owner, 2026-12-09): an emergency stop
+ * never cuts them. */
+#define DRIVES_HOLD_MASK (0x02u | 0x04u | 0x10u)
 
 /* The host silent this long while a driver is on: emergency stop (3 s). */
 #define DRIVES_HOST_SILENCE_US 3000000LL
@@ -59,7 +61,7 @@ drives_result_t drives_order(uint8_t mask, uint32_t seq, int64_t now_us, bool at
 /* The host was heard (any order or a session open): the silence restarts. */
 void drives_host_heard(int64_t now_us);
 
-/* The button or the host's Estop engaged: cut every driver but J2 and J3.
+/* The button or the host's Estop engaged: cut every driver but J2, J3 and J5.
  * Not for a silent stop, which cuts nothing. */
 void drives_on_stop(void);
 
