@@ -35,6 +35,11 @@ void closed_loop_configure(const arm_config_t *c)
     }
 }
 
+double pid_reference(double steps_rad, double shift_rad, double backlash_rad)
+{
+    return steps_rad - shift_rad - backlash_rad;
+}
+
 double pid_deadband(int j)
 {
     return C[j].band;

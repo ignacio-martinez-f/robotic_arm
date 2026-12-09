@@ -13,7 +13,15 @@
  *   contract with the host (the ring, STOP, ExecStatus) is the same in both.
  *
  * THE PID (one per joint, at the encoders' rate, 50 Hz)
- *   e = setpoint - measured (rad);  correction (rad/s) = kp e + ki S + kd de/dt,
+ *   e = reference - measured (rad), the reference being where the steps sent
+ *   so far put the joint (pid_reference): the steps, less the PID's own shift
+ *   and the backlash lead. Still, that is the setpoint; moving, it leaves
+ *   out what the steps have yet to travel, which they travel by themselves.
+ *   Against the setpoint, a jump's lag (degrees, for the steps' speed limit)
+ *   was read as error and integrated into the shift, and every joint went
+ *   30-68 % past a 5 deg step (the owner, 2026-12-08). Now the PID corrects
+ *   only what the steps fail to deliver: lost steps, sag, backlash.
+ *     correction (rad/s) = kp e + ki S + kd de/dt,
  *   clamped to pid_max_correction x max_vel; S, the integral of e, grows
  *   only while the output is not clamped or the error pulls it back off
  *   the clamp (anti-windup), and everything
@@ -60,6 +68,9 @@ void closed_loop_configure(const arm_config_t *c);
 /* Whether joint j is configured closed. */
 bool pid_enabled(int j);
 void pid_reset(int j);
+/* What the PID compares the encoder with, rad: the steps sent (steps_rad),
+ * less the PID's own shift and the backlash lead added to the setpoint. */
+double pid_reference(double steps_rad, double shift_rad, double backlash_rad);
 /* One update with a new reading: the correction, rad/s. */
 double pid_update(int j, double setpoint, double measured, double dt);
 /* The last correction (held between readings), rad/s. */

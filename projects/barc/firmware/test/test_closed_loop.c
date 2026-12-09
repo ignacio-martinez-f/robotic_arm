@@ -111,6 +111,8 @@ static void test_backlash(void)
 
 /* End to end: a joint that loses 10 % of its steps. Open loop it falls
  * behind; closed loop the PID brings the encoder onto the setpoint. */
+static double run_jump(bool closed, bool against_steps, double *peak);
+
 static double run(bool closed)
 {
     arm_config_t c = cfg();
@@ -131,7 +133,9 @@ static double run(bool closed)
             target[1] = 0.25;
         }
         if (k % 10 == 0 && closed) {                /* a reading every 20 ms */
-            corr[1] = pid_update(1, target[1], motor_rad, 10 * tick);
+            const double ref = pid_reference(step_follow_rad_of(1, count[1]),
+                                             step_follow_shift_rad(1), 0.0);
+            corr[1] = pid_update(1, ref, motor_rad, 10 * tick);
         }
         step_follow_tick_corrected(count, target, corr, tick, rate);
         acc += rate[1] * tick;
@@ -141,6 +145,56 @@ static double run(bool closed)
         motor_rad += 0.9 * whole / step_follow_steps_per_rad(1);   /* 10 % lost */
     }
     return fabs(target[1] - motor_rad);
+}
+
+/* A 5 deg jump on a joint that loses no steps but lags the steps a little
+ * (it follows them through a 50 ms first order, as a belt and an inertia do).
+ * Against the setpoint, the lag is integrated and the joint goes past;
+ * against the steps, it arrives. Returns the end error; *peak the most past. */
+static double run_jump(bool closed, bool against_steps, double *peak)
+{
+    arm_config_t c = cfg();
+    c.closed_loop[1] = closed;
+    c.pid_kp[1] = 2.0;
+    c.pid_ki[1] = 0.0;
+    closed_loop_configure(&c);
+    step_follow_init(&c);
+    int32_t count[6] = {0};
+    double joint = 0.0, acc = 0.0, rate[6], target[6] = {0}, corr[6] = {0};
+    const double tick = 0.002, jump = 5.0 * DEG, lag = 0.05;
+    *peak = 0.0;
+    for (int k = 0; k < 2000; k++) {                /* 4 s */
+        target[1] = k * tick < 0.5 ? 0.0 : jump;
+        if (k % 10 == 0 && closed) {
+            const double ref = against_steps
+                ? pid_reference(step_follow_rad_of(1, count[1]), step_follow_shift_rad(1), 0.0)
+                : target[1];
+            corr[1] = pid_update(1, ref, joint, 10 * tick);
+        }
+        step_follow_tick_corrected(count, target, corr, tick, rate);
+        acc += rate[1] * tick;
+        const double whole = trunc(acc);
+        count[1] += (int32_t)whole;
+        acc -= whole;
+        joint += (step_follow_rad_of(1, count[1]) - joint) * tick / lag;
+        if (joint - jump > *peak) {
+            *peak = joint - jump;
+        }
+    }
+    return fabs(jump - joint);
+}
+
+static void test_jump_does_not_wind_up(void)
+{
+    double peak_setpoint, peak_steps;
+    run_jump(true, false, &peak_setpoint);
+    const double end = run_jump(true, true, &peak_steps);
+    CHECK(peak_setpoint > 2.0 * DEG);               /* the old error: 3.3 deg past, as on the arm */
+    /* The new: what is left is the joint's own lag behind the steps (here
+     * 50 ms; kp x lag x jump = 0.5 deg at most): a tenth of the old. */
+    CHECK(peak_steps < 0.5 * DEG);
+    CHECK(peak_steps < peak_setpoint / 5.0);
+    CHECK(end < 0.15 * DEG);
 }
 
 static void test_closed_loop_catches_lost_steps(void)
@@ -155,5 +209,6 @@ int main(void)
     test_pid_terms_and_clamp();
     test_backlash();
     test_closed_loop_catches_lost_steps();
+    test_jump_does_not_wind_up();
     return TEST_RESULT();
 }

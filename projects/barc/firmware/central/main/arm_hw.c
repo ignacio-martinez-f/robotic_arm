@@ -535,15 +535,21 @@ static void follow_targets(uint32_t t, double rate[JOINTS])
          * move it: no PID, no offset on the joint under test. */
         const bool plain = A.mode == MODE_CAL && A.cal_plain && j == A.cal_joint;
         const bool closed = !plain && pid_enabled(j) && ((valid >> j) & 1u) && zeroed;
+        const double lead = plain ? 0.0 : backlash_offset(j, A.target[j]);
         if (!closed) {
             if (A.corr[j] != 0.0) {
                 pid_reset(j);
             }
             A.corr[j] = 0.0;
         } else if (reading) {
-            A.corr[j] = pid_update(j, A.target[j], measured(j), dt);
+            /* Against where the steps put the joint, not the setpoint: the
+             * steps' own lag behind a moving setpoint is not an error
+             * (closed_loop.h). */
+            const double ref = pid_reference(step_follow_rad_of(j, A.count[j]),
+                                             step_follow_shift_rad(j), lead);
+            A.corr[j] = pid_update(j, ref, measured(j), dt);
         }
-        aim[j] = A.target[j] + (plain ? 0.0 : backlash_offset(j, A.target[j]));
+        aim[j] = A.target[j] + lead;
     }
     step_follow_tick_corrected(A.count, aim, A.corr, TICK_S, rate);
     if (A.mode == MODE_CAL && reading) {

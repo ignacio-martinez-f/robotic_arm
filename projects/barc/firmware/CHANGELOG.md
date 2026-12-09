@@ -12,6 +12,11 @@ version is tagged only when the owner asks. The version lives in
 ### [Unreleased] — 0.1.0
 
 #### Changed (calibration, 2026-12-08)
+- The PID compares the encoder with where the steps put the joint (the
+  steps less its own shift and the backlash lead), not with the setpoint.
+  Against the setpoint a jump's lag behind the rate-limited steps was
+  integrated into the shift and every joint went 30-68 % past a 5 deg
+  `cal step`; still, the two are the same.
 - The PID has a deadband of 1.5 encoder counts around the setpoint (0.13 deg
   at the joint; over the reduction where the encoder is on the motor): no
   correction and no integral within it. Without it a joint in closed loop
