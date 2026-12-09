@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>barc_arm_control</name>
-  <version>0.6.1</version>
+  <version>0.6.2</version>
   <description>
     The trajectory server of the real arm: serves
     /arm_controller/follow_joint_trajectory on the USB and WiFi ports,

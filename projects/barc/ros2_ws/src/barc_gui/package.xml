@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>barc_gui</name>
-  <version>0.6.1</version>
+  <version>0.6.2</version>
   <description>
     BARC -- Bench Arm Remote Control. The operator interface: a peripheral like
     any other, commanding through input_router and reading the system's state

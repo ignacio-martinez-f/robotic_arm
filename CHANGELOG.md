@@ -19,8 +19,27 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+## [0.6.2] — 2026-12-09 — the real arm calibrated
+
 ### Changed
 
+- **Joint limits for the real arm** (URDF, MoveIt, system_watchdog,
+  routine_manager): J1 ±175° (±180 trips the encoder's seam), J2 −95..22°,
+  J3 ±45°, J5 ±100°. MoveIt accelerations 0.5, 0.35, 1, 2, 2, 2 rad/s²
+  (J2 0.35: no rebound, ~1 % overshoot).
+- **The emergency stop keeps J2, J3 and J5 powered** (firmware
+  `DRIVES_HOLD_MASK`): the wrist no longer swings down. BARC's texts and the
+  translator say so.
+- The example routines follow the cartesian rules: `ejemplo_rutinas` is a
+  new equivalent demo (PTP up, LIN down, gripper close, CIRC, open, back);
+  `stack_cubes`/`unstack_cubes` at their original places with J2's sign
+  fixed; `deadman_example` J2 flipped.
+- The terminal banner credits Ignacio Martínez & Sebastián Weith.
+- Firmware: J5 and J6 at 6400 microsteps (no more trembling at rest), J6's
+  driver documented as a DM556; the node's LED is off while all is well and
+  blinks only for its buttons or a fault; `node/flash.sh` puts a running
+  node in BOOTSEL by itself. Detail in `projects/barc/firmware/CHANGELOG.md`
+  and `firmware/calibration/2026-12-08.md`.
 - The zeros are set at rest, armed or not (the owner, 2026-12-08): the arm is
   jogged to the URDF's zero posture and holds it while each "Fijar cero" goes.
   Refused only while the arm moves (`arm_control`, the GUI's Status tab). The
