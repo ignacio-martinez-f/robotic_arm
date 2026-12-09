@@ -37,5 +37,5 @@ bool node_led_on(uint32_t now_ms, bool link_up, bool sensors_ok, bool button_hel
     if (button_held) {
         return blink(now_ms, NODE_LED_HELD_HALF_MS);
     }
-    return true;
+    return false;
 }

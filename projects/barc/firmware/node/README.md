@@ -23,7 +23,7 @@ bash test/run.sh        # the host tests of the pure modules
 | `node_main.cpp` | the loop: wires the pure modules to the hardware, sends and receives every frame |
 | `node_config.h` | every pin, rate and threshold below, with its default |
 | `node_hw.{h,cpp}` | LED, the six buttons, the tool's ports (GPIO and PWM) |
-| `node_led.{h,c}` | what the LED shows: steady when healthy, blinking for a button or a fault |
+| `node_led.{h,c}` | what the LED shows: off when healthy, blinking for a button or a fault |
 | `node_i2c.{h,cpp}` | software I²C with bus recovery, TCA9548A, AS5600, MPU6050 (tilt filter, temperature levels) |
 | `node_flash.{h,cpp}` | the encoders' zeros in the last flash sector |
 | `node_can.{h,cpp}` | the MCP2515: init, RX ring, TX with the busy wait, health and re-init |
@@ -198,7 +198,7 @@ without a heartbeat is a loss. Down:
   bit timing read back, normal mode), is bus-off, or received nothing at
   all in that second (`NODE_CAN_REINIT_WHEN_SILENT`; a reset also drops
   the stale frames waiting in its TX buffers; it pauses the loop ~10 ms);
-- the LED blinks fast (5 Hz) instead of staying on.
+- the LED blinks fast (5 Hz); healthy, it is off.
 
 Up, the node also re-initialises the MCP2515 after 20 failed sends in a row
 or a TX error count above 100 (`nodo_brazo`'s recovery), and on bus-off.
@@ -262,7 +262,7 @@ In `node_config.h` unless said otherwise.
 | `NODE_SERVO_DEFAULT_HZ` / `MIN_HZ` / `MAX_HZ` | 50 / 16 / 400 | servo frequency (0 = default) |
 | `NODE_PWM_DEFAULT_HZ` / `MIN_HZ` / `MAX_HZ` | 1000 / 8 / 65535 | PWM frequency (0 = default) |
 | `NODE_TOOL_INPUT_PULL` | 1 (up) | a digital input's pull: 1 up, 0 down, -1 none |
-| `NODE_LED_*` (`node_led.h`) | | LED: steady on when healthy; 5 Hz link down, 2 Hz an encoder or the MPU not answering, 10 Hz for 1 s after a button action, 1 Hz while a button is held (the owner, 2026-12-09) |
+| `NODE_LED_*` (`node_led.h`) | | LED: off when healthy (the board has its own power LED); 5 Hz link down, 2 Hz an encoder or the MPU not answering, 10 Hz for 1 s after a button action, 1 Hz while a button is held (the owner, 2026-12-09) |
 | `PICO_STDIO_USB_STDOUT_TIMEOUT_US` (CMakeLists.txt) | 20000 | the console never holds the loop more than one pass when the host stops reading (SDK default 500 ms) |
 | `PICO_BOARD` (CMakeLists.txt) | `pico` | as nodo_brazo: 2 MB flash, the zeros' sector at its end; `waveshare_rp2040_plus_4mb/_16mb` size the flash exactly but move that sector |
 | hold times (node_buttons.h) | 2 s zero, 1 s E1+E6 | the buttons |

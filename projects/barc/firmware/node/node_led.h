@@ -3,9 +3,9 @@
  * logic, no board header: test/test_node_led.c compiles it.
  *
  * Healthy -- the link to the central up, the six encoders and the MPU
- * answering, no button held -- the LED is simply ON: a steady light, no
- * pulse. It blinks only when there is something to see, the first that
- * applies:
+ * answering, no button held -- the LED is OFF: the board has its own power
+ * LED, two would say the same (the owner, 2026-12-09). It lights, blinking,
+ * only when there is something to see, the first that applies:
  *   - the link to the central down:              5 Hz (NODE_LED_LINK_HALF_MS)
  *   - an encoder or the MPU not answering:       2 Hz (NODE_LED_SENSOR_HALF_MS)
  *   - a button action just done (a zero, the safe mode, refused or not):

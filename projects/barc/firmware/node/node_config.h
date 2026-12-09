@@ -122,6 +122,6 @@
 #define NODE_TOOL_INPUT_PULL   1
 
 /* ── LED ───────────────────────────────────────────────────────────────── */
-/* Steady when healthy, blinking only for a button or a fault: node_led.h. */
+/* Off when healthy, blinking only for a button or a fault: node_led.h. */
 
 #endif /* BARC_NODE_CONFIG_H */

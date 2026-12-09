@@ -1,5 +1,5 @@
 /*
- * test_node_led.c - the node's LED (node/node_led.c): steady when healthy,
+ * test_node_led.c - the node's LED (node/node_led.c): off when healthy,
  * blinking only for a button or a fault (the owner, 2026-12-09).
  */
 #include "node_led.h"
@@ -18,11 +18,11 @@ static unsigned changes(uint32_t t0, uint32_t ms, bool up, bool sensors, bool he
     return n;
 }
 
-static void test_healthy_is_steady_on(void)
+static void test_healthy_is_off(void)
 {
     node_led_reset();
     CHECK(changes(0, 5000, true, true, false) == 0);
-    CHECK(node_led_on(1234, true, true, false));
+    CHECK(!node_led_on(1234, true, true, false));
 }
 
 static void test_link_down_blinks_5_hz(void)
@@ -43,16 +43,16 @@ static void test_button_held_blinks_1_hz(void)
 {
     node_led_reset();
     CHECK(changes(0, 2000, true, true, true) == 4);
-    CHECK(changes(0, 2000, true, true, false) == 0);      /* released: steady */
+    CHECK(changes(0, 2000, true, true, false) == 0);      /* released: off */
 }
 
-static void test_action_flashes_then_steady(void)
+static void test_action_flashes_then_off(void)
 {
     node_led_reset();
     node_led_action(10000);
     CHECK(changes(10000, 990, true, true, false) >= 18);  /* 10 Hz for a second */
-    CHECK(changes(11000, 3000, true, true, false) == 0);  /* then steady again */
-    CHECK(node_led_on(11000, true, true, false));
+    CHECK(changes(11000, 3000, true, true, false) == 0);  /* then off again */
+    CHECK(!node_led_on(11000, true, true, false));
 }
 
 static void test_action_near_the_clock_wrap(void)
@@ -65,11 +65,11 @@ static void test_action_near_the_clock_wrap(void)
 
 int main(void)
 {
-    test_healthy_is_steady_on();
+    test_healthy_is_off();
     test_link_down_blinks_5_hz();
     test_sensor_lost_blinks_2_hz();
     test_button_held_blinks_1_hz();
-    test_action_flashes_then_steady();
+    test_action_flashes_then_off();
     test_action_near_the_clock_wrap();
     return TEST_RESULT();
 }
