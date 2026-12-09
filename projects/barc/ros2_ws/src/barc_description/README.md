@@ -114,7 +114,7 @@ conclusion).
 
 | Joint | reduction | effort [N·m] | velocity [rad/s] | position [rad] | position [°] |
 |-------|-----------|--------------|------------------|----------------|--------------|
-| joint_1 | 1.467 | 2.57 | 2.094 | ±3.141593 | ±180 (provisional, probing the real limit) |
+| joint_1 | 1.467 | 2.57 | 2.094 | ±2.967060 | ±170 (2026-12-09: ±180 checked, but its encoder's seam at ±180 trips the following check) |
 | joint_2 | 20    | 28.58 | 2.094 | [-1.658063, 0.383972] | [-95, +22] (from -54 on 2026-12-09, SW4 on; being probed) |
 | joint_3 | 20    | 13.40 | 2.094 | ±0.785398 | ±45 |
 | joint_4 | 26.85 | 6.44  | 2.106 | ±3.141593 | ±180 |
