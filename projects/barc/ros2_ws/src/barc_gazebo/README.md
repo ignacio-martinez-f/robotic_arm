@@ -211,10 +211,8 @@ when the port opens (`sim_model()`).
 ## The cube world: a pick-and-place example
 
 `worlds/cube_stacking.sdf` is `arm_world.sdf` plus three 20 mm cubes (red,
-green, blue) in a row at y -0.10 (x 0.17, 0.22, 0.27) and a grey square at
-(0.22, 0.10) where the stack goes; base_link, metres (moved in on 2026-12-09:
-with the joint limits of that date the gripper pointing down reaches the
-table only out to ~0.31 m). The routines
+green, blue) in a row at y -0.15 (x 0.25, 0.30, 0.35) and a grey square at
+(0.30, 0.12) where the stack goes; base_link, metres. The routines
 `config/examples/routines/stack_cubes.yaml` and `unstack_cubes.yaml` stack
 them with `ar4_gripper` (gripper pointing down, `grip` 20 mm on a 20 mm
 cube: 166 µs past it) and put them back. Open the simulator with it from the port's world

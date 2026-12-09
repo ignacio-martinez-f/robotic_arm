@@ -10,13 +10,10 @@
 <!-- the cubes have to be at these places from the arm's base: a plate   -->
 <!-- with the squares marked, measured once against the arm.             -->
 <!--                                                                     -->
-<!--   cube_red    x 0.17  y -0.10                                       -->
-<!--   cube_green  x 0.22  y -0.10                                       -->
-<!--   cube_blue   x 0.27  y -0.10                                       -->
-<!--   stack       x 0.22  y  0.10  (the grey square)                    -->
-<!--   (moved in on 2026-12-09, from a row at y -0.15, x 0.25-0.35, and -->
-<!--   the stack at 0.30, 0.12: with J2 -54..22 and J3 +-45 the gripper -->
-<!--   pointing down reaches the table only out to ~0.31 m)              -->
+<!--   cube_red    x 0.25  y -0.15                                       -->
+<!--   cube_green  x 0.30  y -0.15                                       -->
+<!--   cube_blue   x 0.35  y -0.15                                       -->
+<!--   stack       x 0.30  y  0.12  (the grey square)                    -->
 <!--                                                                     -->
 <!-- The cubes are what a 3D printer gives: 20 mm, 10 g (PLA, full), and  -->
 <!-- a high friction, as a printed face against the gripper's printed    -->
@@ -97,7 +94,7 @@
     </model>
 
     <model name="cube_red">
-      <pose>0.17 -0.10 0.010 0 0 0</pose>
+      <pose>0.25 -0.15 0.010 0 0 0</pose>
       <link name="link">
         <inertial>
           <mass>0.010</mass>
@@ -124,7 +121,7 @@
     </model>
 
     <model name="cube_green">
-      <pose>0.22 -0.10 0.010 0 0 0</pose>
+      <pose>0.3 -0.15 0.010 0 0 0</pose>
       <link name="link">
         <inertial>
           <mass>0.010</mass>
@@ -151,7 +148,7 @@
     </model>
 
     <model name="cube_blue">
-      <pose>0.27 -0.10 0.010 0 0 0</pose>
+      <pose>0.35 -0.15 0.010 0 0 0</pose>
       <link name="link">
         <inertial>
           <mass>0.010</mass>
@@ -180,7 +177,7 @@
     <!-- Where the stack goes: a square drawn on the floor, nothing to collide. -->
     <model name="stack_mark">
       <static>true</static>
-      <pose>0.22 0.10 0.0005 0 0 0</pose>
+      <pose>0.30 0.12 0.0005 0 0 0</pose>
       <link name="link">
         <visual name="visual">
           <geometry><box><size>0.030 0.030 0.001</size></box></geometry>
