@@ -13,12 +13,18 @@ flat 2.0 rad/s² the Setup Assistant writes for every joint:
 
 | joint | max_acceleration | |
 |-------|------------------|---|
-| `joint_1` | 2.0 | |
-| `joint_2` | 1.0 | shoulder, braked on purpose |
+| `joint_1` | 0.5 | was 2.0; lowered 2026-12-08: the waist swings on its belt after a move (under review) |
+| `joint_2` | 0.25 | was 1.0; lowered 2026-12-08: at 1.0 it went 14-17 % past a 5 deg step, at 0.25 0-2 % |
 | `joint_3` | 1.0 | elbow, braked on purpose |
 | `joint_4` | 2.0 | |
-| `joint_5` | 2.25 | the joint with the least margin |
+| `joint_5` | 2.0 | was 2.25 (the owner, 2026-12-09) |
 | `joint_6` | 2.0 | |
+
+The board's `max_accel` carries the same values (saved with the console,
+2026-12-09). Its compiled defaults (`firmware/central/config/arm_default.h`)
+and its STOP and emergency braking (`stop_accel`, `estop_accel`) still follow
+the earlier table: they were not lowered with these, so a stop still brakes
+as hard as before.
 
 These are limits of the machine, so **MoveIt is being told what the arm can do,
 not being tuned.** Raising them does not make the arm faster; it
