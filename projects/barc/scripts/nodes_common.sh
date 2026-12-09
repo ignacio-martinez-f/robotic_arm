@@ -463,11 +463,12 @@ barc_banner() {
     echo "${c}   ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝ ╚═════╝ ${r}"
     echo ""
     if [ -n "$info" ]; then
-        echo "   ${b}version${r}  ${describe}"
-        echo "   ${b}rama${r}     ${branch}"
+        echo "   ${b}version${r}     ${describe}"
+        echo "   ${b}rama${r}        ${branch}"
     else
-        echo "   ${b}version${r}  desconocida (no es un arbol git)"
+        echo "   ${b}version${r}     desconocida (no es un arbol git)"
     fi
+    echo "   ${b}creado por${r}  Ignacio Martínez & Sebastián Weith"
     echo "   ${d}${root}${r}"
     echo ""
 }
