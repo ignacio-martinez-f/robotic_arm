@@ -68,6 +68,21 @@ static void test_pid_terms_and_clamp(void)
     CHECK(pid_update(2, 0.0, 0.0, DT) == 0.0);      /* the first has no derivative */
     CHECK(fabs(pid_update(2, 0.01, 0.0, DT) - 0.1 * 0.01 / DT) < 1e-12);
 
+    /* The deadband: 1.5 counts at the joint, or at the motor when the
+     * encoder is there; nothing within it, the full P term outside. */
+    const double count = 2.0 * M_PI / PID_ENCODER_COUNTS;
+    c.pid_kp[4] = 2.0;
+    c.encoder_on_motor[4] = 0;
+    c.encoder_on_motor[5] = 1;
+    c.reduction[5] = 10.0;
+    closed_loop_configure(&c);
+    CHECK(fabs(pid_deadband(4) - 1.5 * count) < 1e-12);
+    CHECK(fabs(pid_deadband(5) - 0.15 * count) < 1e-12);
+    CHECK(pid_update(4, 1.0 * count, 0.0, DT) == 0.0);   /* one count: the flicker */
+    CHECK(pid_update(4, -1.4 * count, 0.0, DT) == 0.0);
+    CHECK(pid_correction(4) == 0.0);
+    CHECK(fabs(pid_update(4, 2.0 * count, 0.0, DT) - 4.0 * count) < 1e-12);
+
     /* Open loop configured: the joint is not enabled. */
     c.closed_loop[3] = 0;
     closed_loop_configure(&c);
@@ -132,7 +147,7 @@ static void test_closed_loop_catches_lost_steps(void)
 {
     const double open = run(false), closed = run(true);
     CHECK(open > 0.02);                             /* 10 % of 0.25 rad */
-    CHECK(closed < 0.1 * DEG);
+    CHECK(closed < 0.15 * DEG);                     /* within the deadband, 0.13 deg */
 }
 
 int main(void)

@@ -18,6 +18,14 @@
  *   only while the output is not clamped or the error pulls it back off
  *   the clamp (anti-windup), and everything
  *   starts again from zero whenever the joint goes back to open loop.
+ *   Within PID_DEADBAND_COUNTS of the encoder around the setpoint the
+ *   correction is 0 and the integral does not grow: the encoder reads in
+ *   whole counts (0.088 deg), and without the band the P term chases a
+ *   reading that flickers one count either side of the setpoint, the steps
+ *   never stop and the arm never reads as at rest (the owner, 2026-12-08:
+ *   J5 and J6 dithered and every calibration test was refused). On a joint
+ *   whose encoder is on the motor the band is that many motor counts, so
+ *   that much over the reduction at the joint.
  *
  * THE BACKLASH (one offset per joint)
  *   The output's error after approaching a position going up is
@@ -38,6 +46,13 @@
 
 /* A setpoint has to move this much (rad) the other way to flip the backlash. */
 #define BACKLASH_HYSTERESIS_RAD 0.0005
+
+/* The PID's deadband, in encoder counts (4096 a turn) around the setpoint. */
+#define PID_DEADBAND_COUNTS 1.5
+#define PID_ENCODER_COUNTS  4096.0
+
+/* Joint j's deadband, rad at the joint (after closed_loop_configure). */
+double pid_deadband(int j);
 
 void closed_loop_configure(const arm_config_t *c);
 

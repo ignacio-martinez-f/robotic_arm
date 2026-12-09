@@ -12,6 +12,11 @@ version is tagged only when the owner asks. The version lives in
 ### [Unreleased] — 0.1.0
 
 #### Changed (calibration, 2026-12-08)
+- The PID has a deadband of 1.5 encoder counts around the setpoint (0.13 deg
+  at the joint; over the reduction where the encoder is on the motor): no
+  correction and no integral within it. Without it a joint in closed loop
+  chased the encoder's one-count flicker, its steps never stopped, the arm
+  never read as at rest and every `cal` test was refused.
 - `cal reduction` is no longer refused on a joint whose encoder is on the
   motor (J4, J6 here; other arms): it checks the steps against the motor
   there, says so (`enc=motor` in `cal start`, a line to the host), and

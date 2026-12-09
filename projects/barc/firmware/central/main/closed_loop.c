@@ -10,6 +10,7 @@
 static struct {
     bool   enabled;
     double kp, ki, kd, max;      /* max: rad/s */
+    double band;                 /* rad at the joint: no correction within it */
     double integral, last_e, out;
     bool   has_last;
     double up, down;             /* rad: the output's error going up / down */
@@ -25,10 +26,18 @@ void closed_loop_configure(const arm_config_t *c)
         C[j].ki = c->pid_ki[j];
         C[j].kd = c->pid_kd[j];
         C[j].max = c->pid_max_correction * c->max_vel[j];
+        const double count = 2.0 * M_PI / PID_ENCODER_COUNTS;
+        const double red = c->reduction[j] > 0.0 ? c->reduction[j] : 1.0;
+        C[j].band = PID_DEADBAND_COUNTS * count / (c->encoder_on_motor[j] ? red : 1.0);
         C[j].up = c->backlash_up_deg[j] * DEG;
         C[j].down = c->backlash_down_deg[j] * DEG;
         pid_reset(j);
     }
+}
+
+double pid_deadband(int j)
+{
+    return C[j].band;
 }
 
 bool pid_enabled(int j)
@@ -47,6 +56,14 @@ void pid_reset(int j)
 double pid_update(int j, double setpoint, double measured, double dt)
 {
     const double e = setpoint - measured;
+    if (fabs(e) < C[j].band) {
+        /* Within the encoder's flicker: still. The error is kept for the
+         * derivative of the next reading outside the band. */
+        C[j].last_e = e;
+        C[j].has_last = true;
+        C[j].out = 0.0;
+        return 0.0;
+    }
     const double d = (C[j].has_last && dt > 0.0) ? (e - C[j].last_e) / dt : 0.0;
     const double raw = C[j].kp * e + C[j].ki * C[j].integral + C[j].kd * d;
     /* Anti-windup: the integral grows only while the output is not clamped,
