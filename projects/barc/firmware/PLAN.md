@@ -17,14 +17,14 @@ version does not wait for this.
 | MCU | ESP32-P4, WiFi through an ESP32-C6 (esp_hosted); USB-serial CH343 on UART0 | RP2040-Plus |
 | Toolchain | ESP-IDF (pinned version, see Stage 1) | Pico SDK (pinned version) |
 | Talks to | BARC over micro-ROS (USB **or** WiFi); the node over CAN | the central over CAN (MCP2515 on SPI0, GP1–GP5) |
-| Drives | 6 stepper drivers: PUL/DIR straight from GPIO, EN through a 74HC595 (SER 26, SRCLK 22, RCLK 23); DM542 on J1–J5, TB6600 on J6 | — |
+| Drives | 6 stepper drivers: PUL/DIR straight from GPIO, EN through a 74HC595 (SER 26, SRCLK 22, RCLK 23); DM542 on J1–J5, DM556 on J6 (a TB6600 before; the owner, 2026-12-09) | — |
 | Reads | the STOP button (GPIO27); CAN (TWAI, GPIO20/21, SN65HVD230) | 6 AS5600 through a TCA9548A on software I²C (SDA GP26, SCL GP22), an MPU6050; buttons J1–J6 (GP18 21 17 20 16 19) |
 | Tool | — | outputs T1–T10 = GP6–GP15 (digital, servo pulse) |
 | Proven on the board | `~/pruebas/pcb_central_test/t1_enable_drivers`, `t2_lazo_abierto` (6 joints at once, no lost steps, 2026-11-17), `t3_can`, `t4_pasarela` | `~/pruebas/pcb_nodo_test/nodo_brazo` (2026-11-22): 6 encoders, zeros in flash, tilt, CAN |
 
 The hardware fixes of this prototype are **final** (the owner, 2026-11-29):
 J1–J4 wired straight from the ESP32 at 3.3 V without the TXS0108E P1,
-common cathode; J5/J6 through P2; J6 on a TB6600 (1600 pulses/turn). The
+common cathode; J5/J6 through P2; J6 on a DM556 (1600 pulses/turn; it was a TB6600). The
 drivers' cables are reversed (`DRV_CONN = {M6, M5, M4, M3, M2, M1}`). The
 74HC595 powers up with random outputs until the first byte is loaded, so the
 first thing the firmware does is load "all disabled". Pinout and history:

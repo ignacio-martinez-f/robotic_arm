@@ -42,8 +42,9 @@ static const uint8_t EN_BIT[ARM_JOINT_COUNT] = { 3, 2, 1, 4, 5, 6 };
  * disabled (red LED), EN LOW = enabled (t1_enable_drivers/main/main.c,
  * "Polaridad DM542"; README.md "DM542: EN HIGH = deshabilitado"). With
  * every EN high the byte is 0x7E, the one t3_can and t4_pasarela latch to
- * keep the drivers off. The TB6600 on J6 is wired the same way
- * (TRABAJO_FUTURO_PCB_CENTRAL.md, 2026-11-17). */
+ * keep the drivers off. The DM556 on J6 is wired the same way
+ * (it was a TB6600 when TRABAJO_FUTURO_PCB_CENTRAL.md, 2026-11-17, was
+ * written; the owner, 2026-12-09: J6 is on a DM556). */
 #define EN_LEVEL_DISABLED 1
 
 /* Joint j drives connector drv_conn[j] (0-based M1..M6): the active
