@@ -26,6 +26,7 @@
 #include "can_protocol.h"
 extern "C" {
 #include "node_buttons.h"
+#include "node_led.h"
 #include "node_link.h"
 #include "node_tool.h"
 }
@@ -367,6 +368,9 @@ static void buttons(uint32_t now)
 {
     const node_btn_action_t a = node_buttons_step(node_hw_buttons(), now, node_link_armed(),
                                                     node_link_moving(), node_link_up());
+    if (a.kind != NODE_BTN_NONE) {
+        node_led_action(now);
+    }
     switch (a.kind) {
     case NODE_BTN_ZERO:
         zero_set(a.joint, CAN_ZERO_BY_BUTTON, 0);
@@ -659,7 +663,11 @@ int main(void)
             last_can_check = now;
             check_can();
         }
-        node_hw_led((now / (node_link_up() ? NODE_LED_UP_HALF_MS : NODE_LED_DOWN_HALF_MS)) & 1u);
+        bool sensors_ok = node_mpu_ok();
+        for (unsigned j = 0; j < 6; j++) {
+            sensors_ok = sensors_ok && enc[j].ok;
+        }
+        node_hw_led(node_led_on(now, node_link_up(), sensors_ok, node_hw_buttons() != 0u));
 
         /* 7. Wait, receiving. Late (a flash write), start again from now. */
         next += NODE_LOOP_US;

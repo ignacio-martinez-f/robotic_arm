@@ -64,6 +64,7 @@ add_executable(barc_node
     node_flash.cpp
     node_can.cpp
     node_buttons.c
+    node_led.c
     node_link.c
     node_tool.c
     mcp2515/mcp2515.cpp
@@ -86,7 +87,7 @@ target_compile_definitions(barc_node PRIVATE
 # driver's, which is kept as ported).
 set_source_files_properties(
     node_main.cpp node_hw.cpp node_i2c.cpp node_flash.cpp node_can.cpp
-    node_buttons.c node_link.c node_tool.c
+    node_buttons.c node_led.c node_link.c node_tool.c
     PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra"
 )
 target_link_libraries(barc_node

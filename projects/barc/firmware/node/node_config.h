@@ -122,7 +122,6 @@
 #define NODE_TOOL_INPUT_PULL   1
 
 /* ── LED ───────────────────────────────────────────────────────────────── */
-#define NODE_LED_UP_HALF_MS    500u   /* link up: 1 Hz */
-#define NODE_LED_DOWN_HALF_MS  100u   /* link down: 5 Hz */
+/* Steady when healthy, blinking only for a button or a fault: node_led.h. */
 
 #endif /* BARC_NODE_CONFIG_H */
