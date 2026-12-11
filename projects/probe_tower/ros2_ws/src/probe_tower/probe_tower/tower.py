@@ -64,15 +64,19 @@ class SimProbe:
     """The switches from the tip's position: one trips when the tip has
     pushed its disc trip_mm in, within the disc; it releases below
     release_mm (hysteresis, like the real lever). Past overtravel_mm the disc
-    would hit the head's flange: reported, the arm must not go there."""
+    would hit the head's flange: reported, the arm must not go there.
+    `per`: {name: (trip_mm, release_mm, overtravel_mm)} for the switches
+    that differ from the common numbers (each one measured on its own)."""
 
-    def __init__(self, faces_, trip_mm=0.5, release_mm=0.3, overtravel_mm=1.8):
-        if not 0 <= release_mm < trip_mm < overtravel_mm:
-            raise ValueError("needs 0 <= release_mm < trip_mm < overtravel_mm")
+    def __init__(self, faces_, trip_mm=0.5, release_mm=0.3, overtravel_mm=1.8, per=None):
+        per = per or {}
+        self.trip, self.release, self.over = {}, {}, {}
+        for k in faces_:
+            t, r, o = per.get(k, (trip_mm, release_mm, overtravel_mm))
+            if not 0 <= r < t < o:
+                raise ValueError(f"{k}: needs 0 <= release_mm < trip_mm < overtravel_mm")
+            self.trip[k], self.release[k], self.over[k] = t / 1000.0, r / 1000.0, o / 1000.0
         self.faces = faces_
-        self.trip = trip_mm / 1000.0
-        self.release = release_mm / 1000.0
-        self.over = overtravel_mm / 1000.0
         self.state = {k: False for k in faces_}
 
     def update(self, tip):
@@ -82,9 +86,9 @@ class SimProbe:
             depth, off = press(f, tip)
             inside = off <= f.radius
             if self.state[k]:
-                self.state[k] = inside and depth > self.release
+                self.state[k] = inside and depth > self.release[k]
             else:
-                self.state[k] = inside and depth >= self.trip
-            if inside and depth > self.over:
+                self.state[k] = inside and depth >= self.trip[k]
+            if inside and depth > self.over[k]:
                 over.append(k)
         return dict(self.state), over

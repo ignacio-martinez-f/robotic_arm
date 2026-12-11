@@ -75,3 +75,23 @@ def test_rcl_reads_the_yaml():
     ctx = rclpy.Context()
     rclpy.init(args=["--ros-args", "--params-file", str(CONFIG)], context=ctx)
     ctx.shutdown()
+
+
+def test_each_switch_its_own_numbers():
+    # Z trips at 0.69 and stops at 1.41; X keeps the common 0.5 / 0.3 / 1.8.
+    sim = tower.SimProbe(faces(), 0.5, 0.3, 1.8, per={"z": (0.69, 0.68, 1.41)})
+    fz, fx = faces()["z"].point, faces()["x"].point
+    assert sim.update((fz[0], fz[1], fz[2] - 0.00065))[0]["z"] is False
+    assert sim.update((fz[0], fz[1], fz[2] - 0.00070))[0]["z"] is True
+    state, over = sim.update((fz[0], fz[1], fz[2] - 0.00145))
+    assert over == ["z"]
+    assert sim.update((fx[0] + 0.0005, fx[1], fx[2]))[0]["x"] is True
+    with pytest.raises(ValueError):
+        tower.SimProbe(faces(), per={"z": (0.69, 0.70, 1.41)})
+
+
+def test_the_configured_switches_leave_room():
+    # The routine's floor (1.1 mm past the released disc) must be past the
+    # trip and short of the stop, as configured for Z.
+    t, r, o = P["switch_z"]
+    assert r < t < 1.1 < o

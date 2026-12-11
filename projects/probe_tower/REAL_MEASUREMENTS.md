@@ -308,8 +308,8 @@ Board and `active_level`: section 1 (classic ESP32, low).
 | 6 | Tip: block length B | 20.0 | 20.18 | `tip_mm` = 44.28 − 20.18 / 2 = 34.19 |
 
 Not measured yet: the discs' centres (CAD's kept), whether the extra height
-is in the foot (then X and Y sit higher too; z = 100 kept), step 5 (trip,
-release, overtravel; the CAD's kept), step 7 (the template).
+is in the foot (then X and Y sit higher too; z = 100 kept), step 7 (the
+template). Step 5: below.
 
 Z's first reading (4.10) recovered to 4.73 once the disc was pressed and
 released: it did not always come fully back. The owner checked the three
@@ -327,3 +327,44 @@ overtravel, had the switch not fired). The tests now take the faces from the
 configuration instead of the CAD's numbers. Still to do before a touch: put
 the routine into BARC again (`scripts/install_into_barc.sh`) and remake the
 tool (`make_tip_tool`, which now defaults to 34.19).
+
+Done the same day: the routine reinstalled into BARC and the tool remade
+(TCP 90.39 mm), the old ones kept as `.20261211.bak`.
+
+### 2026-12-11 — step 5: trip, release and overtravel (dial gauge 0.01 mm, caliper)
+
+The owner pushed each disc with the dial gauge's stem (it is stronger than
+the switch's spring, so the stem drives the disc) and read it when the node
+said so: a voice on the PC, "dispara" when the switch closed and "suelta"
+when it opened, from `/probe/<disc>`, not the click. Overtravel: the
+protrusion at rest minus at the stop, by caliper (X and Y also by gauge).
+All in mm from the released disc.
+
+| | Z | X | Y |
+|---|---|---|---|
+| Trip (pushing in) | 0.71 0.70 0.68 0.69 0.69 → **0.69** | 0.95 0.95 0.94 0.95 → **0.95** | 1.05 0.97 1.02 1.02 1.02 1.03 1.02 → **1.02** |
+| Release (coming back) | 0.70 0.70 0.71 0.71 0.70 → **0.70** | 0.55 0.56 0.54 0.55 0.55 → **0.55** | 0.51 0.52 0.53 0.54 0.52 0.52 → **0.52** |
+| Stop (caliper) | 4.73 − 3.32 = **1.41** | 4.66 − 3.47 / 3.50 = **1.18** | 4.46 − 3.33 = 1.13; gauge **1.15** |
+| Trip to stop | **0.72** | 0.23 | 0.13 |
+| Hysteresis | none within 0.01 | 0.40 | 0.50 |
+
+Y was zeroed at its stop and read as the height above it (rest 1.15, trip
+0.10–0.18, release 0.61–0.64): the row above is 1.15 minus those. X's
+gauge rested at 1.00 (read from there); its stop is the caliper's, twice
+(3.47, 3.50). X also chattered: several close/open pairs 50 ms apart near
+the switching point, which Z never did.
+
+**Z is good**: it trips halfway, without hysteresis, within 0.03. **X and Y
+trip almost at their stop**, with a large hysteresis: their switches are to
+be moved closer to the discs (X ~0.4 mm, Y ~0.5 mm, to trip near 0.5 as
+designed) and the levers' alignment checked before any routine uses them.
+
+Applied: `switch_x|y|z: [trip, release, overtravel]` in `config/probe.yaml`
+(new: each switch its own numbers, in the simulated probe and in the touch
+comparison; Z's release written 0.68, as release has to be below trip). The
+routine `probe_tower_z`: trip 124.51; never below `floor_z` 124.1 (1.1 mm
+in, 0.31 short of the stop) in either touch (`move_by: {z: floor_z -
+tcp.z}`; before, the slow touch went 3 mm down from 2 mm above wherever the
+fast one stopped); the fast touch at 1 % instead of 2 %, since at 2 % it
+stopped up to 0.46 mm past the trip in Gazebo, which from 0.69 would have
+been 1.15, past the floor.

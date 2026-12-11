@@ -14,9 +14,10 @@
 # `mode:=simulated position:=C` in Gazebo, the world probe_calibration.sdf)
 # and the tool ar4_gripper_tip fitted (`make_tip_tool`), with the tip in
 # the jaws. The arm stops if the probe goes silent (`watch`), never goes
-# deeper than 1.5 mm past the released disc (overtravel: 1.8 mm, then the
-# disc hits the head) and fails if the disc trips more than 2 mm from where
-# it was measured (the tower is not where the routine thinks).
+# lower than `floor_z`, 1.1 mm past the released disc (Z's travel, measured:
+# 1.41 mm, then the disc hits the head; it trips at 0.69), in either touch,
+# and fails if the disc trips more than 2 mm from where it was measured (the
+# tower is not where the routine thinks).
 # With the tower at I or D, or measured somewhere else, change cx, cy.
 name: probe_tower_z
 tool: ar4_gripper_tip
@@ -36,7 +37,8 @@ variables:
   cx: 0.239            # Z's disc centre, m (base frame)
   cy: -0.005
   approach: 0.1372     # the tip 12 mm above the released disc
-  trip_z: 0.1247       # where Z trips: the disc (125.2) pushed 0.5 mm in
+  trip_z: 0.12451      # where Z trips: the disc (125.2) pushed 0.69 mm in (dial gauge)
+  floor_z: 0.1241      # never below: the disc pushed 1.1 mm in, 0.31 short of its stop
 
 watch:
   - when: not ok       # the probe stopped answering: nothing guards the touch
@@ -57,9 +59,10 @@ subroutines:
         on_timeout:
           - fail: "the probe is silent, or a disc is pressed before touching"
       - publish: {label: {expr: "tag"}}
-      # fast: at most to 1.5 mm past the released disc (123.7 mm)
-      - move_by: {z: -0.0135}
-        velocity_scaling: 0.02
+      # fast: at most down to floor_z (Gazebo: it stops up to ~0.46 mm past
+      # the trip at 2 %, so 1 % here: 0.69 + that stays above the floor)
+      - move_by: {z: floor_z - tcp.z}
+        velocity_scaling: 0.01
         stop_when: disc_z
         capture: first
       - if: not first.hit
@@ -69,8 +72,8 @@ subroutines:
         then:
           - fail: "Z tripped more than 2 mm from where it should: check the tower's place and the tip"
       - move_by: {z: 0.002}
-      # slow: at most 3 mm down (again to 1.5 mm past the disc), the one that counts
-      - move_by: {z: -0.003}
+      # slow: again at most down to floor_z, the one that counts
+      - move_by: {z: floor_z - tcp.z}
         velocity_scaling: 0.005
         stop_when: disc_z
         capture: touch
