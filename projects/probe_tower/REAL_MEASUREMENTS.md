@@ -362,9 +362,19 @@ designed) and the levers' alignment checked before any routine uses them.
 Applied: `switch_x|y|z: [trip, release, overtravel]` in `config/probe.yaml`
 (new: each switch its own numbers, in the simulated probe and in the touch
 comparison; Z's release written 0.68, as release has to be below trip). The
-routine `probe_tower_z`: trip 124.51; never below `floor_z` 124.1 (1.1 mm
-in, 0.31 short of the stop) in either touch (`move_by: {z: floor_z -
+routine `probe_tower_z`: trip 124.51; never below `floor_z` 124.0 (1.2 mm
+in, 0.21 short of the stop) in either touch (`move_by: {z: floor_z -
 tcp.z}`; before, the slow touch went 3 mm down from 2 mm above wherever the
 fast one stopped); the fast touch at 1 % instead of 2 %, since at 2 % it
 stopped up to 0.46 mm past the trip in Gazebo, which from 0.69 would have
 been 1.15, past the floor.
+
+In Gazebo (same day, `probe_tower_z`, 3 passes over 5 places): with the
+floor at 1.1, 21 touches, then a slow one arrived at the floor without the
+trip (the arm ends a move a little short of its target and the simulated
+trip arrives a little late: 0.41 mm between trip and floor was not enough),
+so the floor went to 1.2. With 1.2: 30 touches, all on Z, the deepest 1.02
+mm in; error fast +0.04 to +0.33 (mean +0.19), slow +0.01 to +0.27 (mean
++0.17), the simulator's own lag as on 2026-12-04. The watch on `/probe/ok`
+also stopped the routine at its start (ok unknown before its first
+message): it now guards from the first ok on.

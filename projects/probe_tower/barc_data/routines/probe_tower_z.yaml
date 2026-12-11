@@ -14,7 +14,7 @@
 # `mode:=simulated position:=C` in Gazebo, the world probe_calibration.sdf)
 # and the tool ar4_gripper_tip fitted (`make_tip_tool`), with the tip in
 # the jaws. The arm stops if the probe goes silent (`watch`), never goes
-# lower than `floor_z`, 1.1 mm past the released disc (Z's travel, measured:
+# lower than `floor_z`, 1.2 mm past the released disc (Z's travel, measured:
 # 1.41 mm, then the disc hits the head; it trips at 0.69), in either touch,
 # and fails if the disc trips more than 2 mm from where it was measured (the
 # tower is not where the routine thinks).
@@ -38,7 +38,9 @@ variables:
   cy: -0.005
   approach: 0.1372     # the tip 12 mm above the released disc
   trip_z: 0.12451      # where Z trips: the disc (125.2) pushed 0.69 mm in (dial gauge)
-  floor_z: 0.1241      # never below: the disc pushed 1.1 mm in, 0.31 short of its stop
+  floor_z: 0.1240      # never below: the disc pushed 1.2 mm in, 0.21 short of its stop
+                       # (at 1.1 a slow touch in Gazebo arrived without the trip: the arm
+                       # ends a move a little short and the trip arrives a little late)
   heard: false         # true once /probe/ok has arrived: the watch below guards from then
 
 watch:

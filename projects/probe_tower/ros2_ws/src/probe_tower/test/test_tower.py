@@ -91,7 +91,7 @@ def test_each_switch_its_own_numbers():
 
 
 def test_the_configured_switches_leave_room():
-    # The routine's floor (1.1 mm past the released disc) must be past the
+    # The routine's floor (1.2 mm past the released disc) must be past the
     # trip and short of the stop, as configured for Z.
     t, r, o = P["switch_z"]
-    assert r < t < 1.1 < o
+    assert r < t < 1.2 < o
