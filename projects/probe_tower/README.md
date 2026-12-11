@@ -23,7 +23,7 @@ bypass a mode.
 
 ```
 projects/probe_tower/
-  firmware/probe_tower/        the board's sketch: Arduino Uno or ESP32-S3
+  firmware/probe_tower/        the board's sketch: Arduino Uno, ESP32-S3 or ESP32
   ros2_ws/src/probe_tower/     the ROS 2 package (below)
   barc_data/                   what goes into BARC's data folder, as laid out there
     worlds/probe_calibration.sdf   the tower at C on the table
@@ -87,14 +87,20 @@ in `stale`.
 
 ## The board
 
-One sketch for both boards, chosen when compiling (Arduino IDE or
-`arduino-cli`, board `arduino:avr:uno` or `esp32:esp32:esp32s3`).
+One sketch for every board, chosen when compiling (Arduino IDE,
+`arduino-cli` or PlatformIO; board `arduino:avr:uno`, `esp32:esp32:esp32s3`
+or `esp32:esp32:esp32`).
 
-| | Arduino Uno | ESP32-S3 |
-|---|---|---|
-| X / Y / Z | D2 / D3 / D4 | GPIO4 / GPIO5 / GPIO6 |
-| modules' VCC | 5 V | **3V3** (the S3's pins are not 5 V tolerant) |
-| USB | the Uno's USB-serial, 115200 baud | native USB: **Tools > USB CDC On Boot: Enabled** |
+| | Arduino Uno | ESP32-S3 | ESP32 (classic) |
+|---|---|---|---|
+| X / Y / Z | D2 / D3 / D4 | GPIO4 / GPIO5 / GPIO6 | GPIO18 / GPIO19 / GPIO21 |
+| modules' VCC | 5 V | **3V3** (the S3's pins are not 5 V tolerant) | 3V3, or 5 V on a carrier board whose SIG measures ≤ 3.3 V released (not 5 V tolerant either) |
+| USB | the Uno's USB-serial, 115200 baud | native USB: **Tools > USB CDC On Boot: Enabled** | its USB-serial chip (CP2102 on the tower's board), 115200 baud |
+
+**The tower's board (2026-12-11):** a classic ESP32 (ESP32-D0WD-V3, CP2102)
+on a carrier board that feeds the modules 5 V with 3.3 V signals (SIG
+measured ≤ 3.3 V released). Pressed reads **low** on all three switches:
+`active_level: low` is the default in `config/probe.yaml` and the launch.
 
 Each switch module (its XH connector) brings VCC, GND and SIG; SIG goes to the
 pin. The pins have the internal pull-up, so an unplugged switch reads high.
@@ -252,7 +258,7 @@ All in the package's `config/probe.yaml`:
 | `port` | — | `/dev/serial/by-id/...` |
 | `allow_any_port` | false | only for a pty |
 | `baud` | 115200 | the Uno's (the S3's native USB ignores it) |
-| `active_level` | `high` | the level that means pressed: `high` or `low` |
+| `active_level` | `low` | the level that means pressed: `high` or `low` (low measured on the tower) |
 | `base_frame`, `tip_frame` | `base_link`, `tcp` | simulated |
 | `sim_rate` | 200.0 | Hz |
 | `position` | `C` | the template's position: `C`, `I` or `D` |
@@ -282,8 +288,8 @@ plane, and the touches file and its summary. No test opens a real serial port.
 ## Not here yet
 
 - The real tower's numbers: the discs' faces at rest, trip, release and
-  overtravel, the tip's length, `active_level`. Until then all are the
-  CAD's. How to measure each and where it goes, and how the board is
+  overtravel, the tip's length. Until then all are the CAD's
+  (`active_level` is measured: low). How to measure each and where it goes, and how the board is
   flashed: `REAL_MEASUREMENTS.md`.
 - Touch routines for X's and Y's discs, and at I and D (only Z at C now).
 - The analysis that turns the touches into the arm's corrections (joint

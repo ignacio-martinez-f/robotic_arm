@@ -31,15 +31,47 @@ arm only through BARC, with the owner at the controls.
 
 ## 1. The firmware
 
-One sketch for both boards: `firmware/probe_tower/probe_tower.ino`. The board
+One sketch for every board: `firmware/probe_tower/probe_tower.ino`. The board
 is chosen when compiling; nothing in it is edited to change board.
 
-| | Arduino Uno | ESP32-S3 |
-|---|---|---|
-| FQBN | `arduino:avr:uno` | `esp32:esp32:esp32s3:CDCOnBoot=cdc` |
-| X / Y / Z | D2 / D3 / D4 | GPIO4 / GPIO5 / GPIO6 |
-| modules' VCC | 5 V | **3V3**: the S3's pins are not 5 V tolerant |
-| USB | its USB-serial chip, 115200 baud | native USB; in the IDE **Tools > USB CDC On Boot: Enabled** |
+| | Arduino Uno | ESP32-S3 | ESP32 (classic) |
+|---|---|---|---|
+| FQBN | `arduino:avr:uno` | `esp32:esp32:esp32s3:CDCOnBoot=cdc` | `esp32:esp32:esp32` (PlatformIO: `board = esp32dev`) |
+| X / Y / Z | D2 / D3 / D4 | GPIO4 / GPIO5 / GPIO6 | GPIO18 / GPIO19 / GPIO21 |
+| modules' VCC | 5 V | **3V3**: the S3's pins are not 5 V tolerant | 3V3, or 5 V only if SIG measures ≤ 3.3 V released |
+| USB | its USB-serial chip, 115200 baud | native USB; in the IDE **Tools > USB CDC On Boot: Enabled** | its USB-serial chip, 115200 baud |
+
+**The tower's board, 2026-12-11** (flashed and tested by the agent at the
+owner's request): a classic ESP32 (ESP32-D0WD-V3) with a CP2102, on a
+carrier board giving the modules 5 V and 3.3 V signals. arduino-cli is not
+on arthos-IX; PlatformIO is (`/usr/local/bin/pio`, platform `espressif32`
+installed), with a throw-away project outside the repo:
+
+```ini
+[platformio]
+src_dir = <repo>/projects/probe_tower/firmware/probe_tower
+[env:esp32dev]
+platform = espressif32
+board = esp32dev
+framework = arduino
+upload_port = /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0
+upload_speed = 115200
+```
+
+`upload_speed = 115200`: at PlatformIO's default 460800 the upload failed
+("Unable to verify flash chip connection"); one 115200 upload also stopped
+halfway and went through on the second try. Measured on this board:
+
+- `active_level` **low** on X, Y and Z (each switch only moves its own bit,
+  one clean edge per press and per release, no bounce counted).
+- Every few minutes an 84-byte burst of `0xFF` arrives on the link: line
+  noise, not a reset (the board's clock and edge counter carry on). The
+  checksum drops it. Keep the USB cable short and away from the motor
+  cables.
+- After the board is plugged in, the first open of the port can bring up to
+  ~35 kB of duplicated lines in the first 0.5 s (the tty starts with echo
+  on); then the link is steady at 20 states/s. The node discards the bad
+  lines and trusts nothing before a good hello.
 
 Each switch module's connector carries VCC, GND and SIG; SIG goes to the
 pin, which has the internal pull-up (an unplugged switch reads high). Which
@@ -63,7 +95,7 @@ Installing arduino-cli on arthos-IX is the owner's call: ask, do not install.
 (and for the S3 set USB CDC On Boot: Enabled), pick its port, Upload. Or
 `arduino-cli upload -p <port> --fqbn <fqbn> firmware/probe_tower`. Then, in
 the IDE's Serial Monitor at 115200, the board answers `?` with
-`BARC-PROBE 1 uno 3*HH` (or `esp32s3`) and sends `S ...` lines every
+`BARC-PROBE 1 uno 3*HH` (or `esp32s3`, `esp32`) and sends `S ...` lines every
 50 ms. **Close the monitor** before starting the node: only one program
 can hold the port.
 
@@ -86,7 +118,7 @@ ros2 topic hz /probe/ok                     # ~20 Hz
 ros2 topic echo /probe/x                    # and y, z
 ```
 
-**`active_level`** (design: `high`). With nothing pressed, `/probe/x`, `y`
+**`active_level`** (design: `high`; measured on the tower 2026-12-11: `low`, now the default). With nothing pressed, `/probe/x`, `y`
 and `z` must read false. If they read true, the modules are wired the other
 way: the launch gets `active_level:=low`, and that goes into
 `config/probe.yaml`. Then the owner presses each disc by hand, one at a

@@ -11,9 +11,9 @@ probe:
     port: ""                     # /dev/serial/by-id/usb-... (ls /dev/serial/by-id/)
     allow_any_port: false        # true only for a pty (fake_probe, tests)
     baud: 115200
-    active_level: high           # the level that means pressed: high | low
-                                 # (CHECK at the first test: press each switch
-                                 # and watch ros2 topic echo /probe/x)
+    active_level: low            # the level that means pressed: high | low
+                                 # low: measured on the real tower (2026-12-11,
+                                 # ESP32 carrier board, all three switches)
 
     # simulated: the tip against the tower's discs
     base_frame: base_link        # the table is z = 0 in it

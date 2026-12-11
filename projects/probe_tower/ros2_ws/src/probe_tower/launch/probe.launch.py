@@ -19,7 +19,7 @@ def generate_launch_description():
         "mode": "serial",
         "port": "",
         "position": "C",
-        "active_level": "high",
+        "active_level": "low",
     }
     return LaunchDescription(
         [DeclareLaunchArgument(k, default_value=v) for k, v in args.items()] + [
