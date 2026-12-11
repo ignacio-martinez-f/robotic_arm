@@ -16,10 +16,12 @@ import math
 # The tower as built (generar_palpador.py, 2026-12-04); config/probe.yaml
 # repeats them (a test keeps both equal).
 POSITIONS = {"C": [260.0, 0.0], "I": [220.0, 120.0], "D": [220.0, -120.0]}
+# measured 2026-12-11 (REAL_MEASUREMENTS.md, "Measured"): protrusion and
+# height; the discs' centres are still the CAD's
 FACES = {
-    "x": [-39.8, -21.0, 100.0, 1.0, 0.0, 0.0],
-    "y": [-5.0, 39.8, 100.0, 0.0, -1.0, 0.0],
-    "z": [-21.0, -5.0, 124.8, 0.0, 0.0, -1.0],
+    "x": [-39.66, -21.0, 100.0, 1.0, 0.0, 0.0],
+    "y": [-5.0, 39.46, 100.0, 0.0, -1.0, 0.0],
+    "z": [-21.0, -5.0, 125.2, 0.0, 0.0, -1.0],
 }
 
 

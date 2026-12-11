@@ -294,4 +294,36 @@ outside it.
 
 ## Measured
 
-(empty: fill in with the date, who measured, and the readings)
+### 2026-12-11 — the owner, caliper; recorded by the agent (arthos-IX)
+
+Board and `active_level`: section 1 (classic ESP32, low).
+
+| Step | What | Design | Reading(s) | Used |
+|---|---|---|---|---|
+| 3 | Table to the head's top face | 120.0 | 120.73, then 120.47 | 120.47 (±0.26 between readings) |
+| 4 | X protrusion (from the −x face) | 4.8 | 4.66 | 4.66 → `face_x` x = −39.66 |
+| 4 | Y protrusion (from the +y face) | 4.8 | 4.46 | 4.46 → `face_y` y = 39.46 |
+| 4 | Z protrusion (from the top face) | 4.8 | 4.10, then 4.73 after pressing and releasing it | 4.73 → `face_z` z = 120.47 + 4.73 = 125.20 |
+| 6 | Tip: total length L | 44.1 | 44.28 | |
+| 6 | Tip: block length B | 20.0 | 20.18 | `tip_mm` = 44.28 − 20.18 / 2 = 34.19 |
+
+Not measured yet: the discs' centres (CAD's kept), whether the extra height
+is in the foot (then X and Y sit higher too; z = 100 kept), step 5 (trip,
+release, overtravel; the CAD's kept), step 7 (the template).
+
+Z's first reading (4.10) recovered to 4.73 once the disc was pressed and
+released: it did not always come fully back. The owner checked the three
+discs move freely; step 5's ten pushes per disc will show whether Z still
+sticks. Until step 5 is done, **overtravel is not known**: with the routine
+going 1.5 mm past the released disc against a design overtravel of 1.8, a
+disc resting deeper than measured eats that margin.
+
+Applied: `config/probe.yaml` and `tower.py` (`face_*`), `tip_tool.py`
+(`TIP_LEN_MM` 34.19), and the routine `barc_data/routines/probe_tower_z.yaml`
+(its Z was the CAD's 124.8: approach 137.2 mm, trip 124.7, the fast touch now
+`move_by -0.0135`, so it still stops at most 1.5 mm past the measured disc;
+with the old numbers it would have gone 1.9 mm past it, beyond the 1.8 mm
+overtravel, had the switch not fired). The tests now take the faces from the
+configuration instead of the CAD's numbers. Still to do before a touch: put
+the routine into BARC again (`scripts/install_into_barc.sh`) and remake the
+tool (`make_tip_tool`, which now defaults to 34.19).

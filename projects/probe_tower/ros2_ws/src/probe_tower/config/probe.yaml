@@ -33,9 +33,11 @@ probe:
     # Each released disc's contact face, relative to the tower's centre on
     # the table, and the way it is pressed (from generar_palpador.py,
     # contact_faces(); a new tower is a new set of these).
-    face_x: [-39.8, -21.0, 100.0, 1.0, 0.0, 0.0]
-    face_y: [-5.0, 39.8, 100.0, 0.0, -1.0, 0.0]
-    face_z: [-21.0, -5.0, 124.8, 0.0, 0.0, -1.0]
+    # measured 2026-12-11 (REAL_MEASUREMENTS.md, "Measured"): the discs'
+    # protrusion and the tower's height; the centres are still the CAD's
+    face_x: [-39.66, -21.0, 100.0, 1.0, 0.0, 0.0]
+    face_y: [-5.0, 39.46, 100.0, 0.0, -1.0, 0.0]
+    face_z: [-21.0, -5.0, 125.2, 0.0, 0.0, -1.0]
 
     # touches: each routine capture (/routine_capture) against the trip plane
     # of the disc pressed, one CSV file per run (README.md, "Touches")

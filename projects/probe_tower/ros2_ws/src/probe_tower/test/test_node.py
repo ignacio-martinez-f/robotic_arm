@@ -142,7 +142,9 @@ def test_simulated_from_tf(ros):
         ex.add_node(n)
     try:
         assert spin_until(ex, lambda: lis.last.get("ok") is True and lis.last.get("x") is False)
-        tip[0] = 0.2202 + 0.0006           # 0.6 mm into X's disc
+        from probe_tower import tower
+        face_x = (tower.POSITIONS["C"][0] + tower.FACES["x"][0]) / 1000.0
+        tip[0] = face_x + 0.0006           # 0.6 mm into X's disc
         assert spin_until(ex, lambda: lis.last.get("x") is True)
         assert lis.last.get("y") is False and lis.last.get("z") is False
         tip[0] = 0.21
@@ -168,8 +170,10 @@ def test_a_capture_is_recorded(ros, tmp_path):
     label = talker.create_publisher(String, "/probe/label", 10)
     got = []
     talker.create_subscription(Float32, "/probe/touch_error", lambda m: got.append(m.data), 10)
-    # Z's face at C: (239.0, -5.0, 124.8) mm, pressed down; it trips 0.5 mm in.
-    tip = [0.239, -0.005, 0.1248 - 0.0007]
+    # Z's face at C: (239.0, -5.0, top) mm, pressed down; it trips 0.5 mm in.
+    from probe_tower import tower
+    top = tower.FACES["z"][2] / 1000.0
+    tip = [0.239, -0.005, top - 0.0007]
 
     def send():
         t = TransformStamped()
@@ -191,7 +195,7 @@ def test_a_capture_is_recorded(ros, tmp_path):
         m = RoutineCapture(routine="probe_tower", name="touch", hit=True)
         m.pose.header.frame_id = "base_link"
         m.pose.pose.position.x, m.pose.pose.position.y = 0.2392, -0.0049
-        m.pose.pose.position.z = 0.1248 - 0.0008          # 0.3 mm deeper than the trip
+        m.pose.pose.position.z = top - 0.0008             # 0.3 mm deeper than the trip
         m.pose.pose.orientation.w = 1.0
         m.joint_names = ["joint_1", "joint_2"]
         m.joints = [0.1, -0.2]

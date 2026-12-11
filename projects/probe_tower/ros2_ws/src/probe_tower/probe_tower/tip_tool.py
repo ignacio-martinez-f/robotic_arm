@@ -28,7 +28,7 @@ import xml.etree.ElementTree as ET
 
 import yaml
 
-TIP_LEN_MM = 34.1        # the CAD's: the block's centre to the ball's end
+TIP_LEN_MM = 34.19       # measured 2026-12-11: L 44.28 - B 20.18 / 2 (CAD 34.1)
 TIP_MASS_KG = 0.004      # PETG, about 3.2 cm3 at 40 % infill and 4 walls
 DEFAULT_LIBRARY = os.path.join(os.path.expanduser("~"), ".local", "share", "barc", "tools")
 
