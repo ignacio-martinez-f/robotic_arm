@@ -444,3 +444,30 @@ between 17:29 and 17:31?).
   next, steps of ±0.5° on J1 alone, commanded against the encoder (backlash,
   if it loses on reversing; else the control).
 
+
+**Fourth and fifth runs (17:48, 17:51–17:54).** With the encoder recorder
+on J1 (BARC's `firmware/calibration/2026-12-14.md`): the PTP over the disc
+is called done 0.6 s after it starts, J1 having made 0.09° of 1.45°, and
+the `move_by` after it is planned from where J1 is, so the lag is kept.
+17:48: one miss, then a first touch at **+0.30** (the steady −1.4 of 17:33
+did not hold) and the slow touch arriving as the descent ended (counted a
+miss, the disc left pressed). With a 2 s `dwell_time` over the disc
+(17:51): 25 touches, ±y now partly made (y −1.1 to −7.3 for −1 to −9),
+errors −0.17 to −1.17; then a descent called done 0.9 mm above its floor,
+Z tripping just after: a miss. The dwell does not fix it: the next move
+still starts from the joints' actual place.
+
+`cal backlash 1 1|2 3` (same file): at ±2 the output moves 1.4° of the
+motor's 4°, two to five times the gap of 2026-12-08, and it ratchets +0.9°
+per test: a pulley or the belt slipping is suspected.
+
+**Pending, in order:**
+1. J1's drive by hand (pulley set screws with a pen mark, belt, play), then
+   its backlash again (BARC's calibration file, "Pending").
+2. BARC: a move to wait until the joints arrive (or say they did not)
+   before the next one is planned; then remove the `dwell_time` here if it
+   is no longer needed.
+3. Only then the touches again: Z first (does the offset hold run to run?),
+   then X and Y (their switches to be moved closer first, section 5).
+4. Unexplained: the 17:29 miss (nothing was touched between it and the good
+   run, the owner says).
