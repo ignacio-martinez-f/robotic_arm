@@ -60,6 +60,11 @@ subroutines:
         coordinates: CARTESIAN
         position: {x: cx + dx, y: cy + dy, z: approach}
         orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
+        # on the real arm J1 lags its trajectory and the move is called done
+        # before it arrives (0.67 deg short, 2.8 mm sideways, 2026-12-14); the
+        # move_by after it starts from there. Held on the point, the closed
+        # loop brings the joints in first (REAL_MEASUREMENTS, 2026-12-14)
+        dwell_time: 2.0
       - wait_until: ok and known(contact) and not contact   # known: not of a silent probe is true
         timeout: 2
         on_timeout:
