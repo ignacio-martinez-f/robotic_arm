@@ -77,7 +77,12 @@ subroutines:
       - if: abs(first.z - trip_z) > 0.002
         then:
           - fail: "Z tripped more than 2 mm from where it should: check the tower's place and the tip"
+      # the retreats slow too: a LIN of a few mm at the routine's 20 % fails
+      # to plan on the real arm (Pilz: a joint's deceleration a few % over its
+      # limit, ROUTINES_GUIDE section 12); 2026-12-14
       - move_by: {z: 0.002}
+        velocity_scaling: 0.05
+        acceleration_scaling: 0.05
       # slow: again at most down to floor_z, the one that counts
       - move_by: {z: floor_z - tcp.z}
         velocity_scaling: 0.005
@@ -87,6 +92,8 @@ subroutines:
         then:
           - fail: "the second touch missed: did the tower move?"
       - move_by: {z: 0.010}
+        velocity_scaling: 0.05
+        acceleration_scaling: 0.05
       - return: touch.z
 
 points:
