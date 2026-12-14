@@ -84,10 +84,11 @@
 
 /* The tilt's limits, degrees from the reference: past WARN the arm halts
  * (FAULT_TILT_WARN), past CRITICAL it is tipping (FAULT_TILT_CRITICAL); the
- * arming checklist fails past WARN. NOT MEASURED: to be set on the built
- * arm. */
-#define ARM_TILT_WARN_DEG 5.0
-#define ARM_TILT_CRITICAL_DEG 15.0
+ * arming checklist fails past WARN. Raised from 5 / 15 by the owner on
+ * 2026-12-14: the table shaking and the arm's own swings tripped them on the
+ * built arm (calibration/2026-12-07.md, 2026-12-08.md). */
+#define ARM_TILT_WARN_DEG 10.0
+#define ARM_TILT_CRITICAL_DEG 25.0
 
 /* ── Stage 7: the closed loop and the backlash ──────────────────────────── */
 

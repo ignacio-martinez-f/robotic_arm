@@ -81,7 +81,7 @@ static void test_get(void)
     CHECK(arm_config_get(&c, "reduction.4", out, sizeof out));
     CHECK(strcmp(out, "reduction.4 = 26.8512") == 0);
     CHECK(arm_config_get(&c, "tilt_warn", out, sizeof out));
-    CHECK(strcmp(out, "tilt_warn = 5") == 0);
+    CHECK(strcmp(out, "tilt_warn = 10") == 0);
     CHECK(!arm_config_get(&c, "nothing", out, sizeof out));
     CHECK(!arm_config_get(&c, "reduction.7", out, sizeof out));
     CHECK(!arm_config_get(&c, "tilt_warn.1", out, sizeof out));

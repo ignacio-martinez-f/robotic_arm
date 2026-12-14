@@ -11,6 +11,14 @@ version is tagged only when the owner asks. The version lives in
 
 ### [Unreleased] — 0.1.0
 
+#### Changed (2026-12-14)
+
+- The tilt's default limits are 10° warn / 25° critical (`ARM_TILT_WARN_DEG`,
+  `ARM_TILT_CRITICAL_DEG`; were 5° / 15°, never measured), by the owner: the
+  table shaking and the arm's own swings tripped them. Only a board without
+  a saved configuration takes them; one with it keeps its values until
+  `set tilt_warn 10`, `set tilt_critical 25`, `save`.
+
 #### Changed (calibration, 2026-12-08)
 
 - An emergency stop (the button or the host's Estop) keeps J5 energised as

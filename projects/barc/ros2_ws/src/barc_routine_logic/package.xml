@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>barc_routine_logic</name>
-  <version>0.6.2</version>
+  <version>0.6.3</version>
   <description>
     The logic of routines, shared by the node that loads them and the one
     that runs them: the expression language (parse, check, evaluate), where a

@@ -182,7 +182,7 @@ a running control task is not done.
 | `encoder_sign` | yes | ±1 | +1 (not measured) |
 | `following_limit` | yes | degrees, 0.5–90 | 5 |
 | `following_time_ms` | no | 20–5000 | 200 |
-| `tilt_warn`, `tilt_critical` | no | degrees, critical above warn | 5, 15 (not measured) |
+| `tilt_warn`, `tilt_critical` | no | degrees, critical above warn | 10, 25 (the owner, 2026-12-14; 5, 15 tripped on shakes) |
 | `closed_loop` | yes | 0 open loop, 1 closed (the PID) | 0 |
 | `pid_kp`, `pid_ki`, `pid_kd` | yes | 1/s, 1/s², s | 2, 0, 0 (not calibrated) |
 | `pid_max_correction` | no | fraction of max_vel, 0–1 | 0.2 |
@@ -453,7 +453,7 @@ lock, and change `main/idf_component.yml` only on purpose.
 | Step follower (hw) | 110 % of max velocity, twice max acceleration | `ARM_FOLLOW_VEL_MARGIN`, `ARM_FOLLOW_ACCEL_FACTOR` | |
 | A joint that does not follow (hw) | 5° for 200 ms, per joint, only with its zero saved | `ARM_FOLLOWING_LIMIT_DEG`, `ARM_FOLLOWING_TIME_MS` | the console: `following_limit`, `following_time_ms` |
 | Silences (hw) | 3 s, host and CAN | `ARM_SILENCE_MS`, `CAN_LINK_TIMEOUT_MS` | |
-| Tilt (hw) | warn 5°, critical 15° (not measured) | `ARM_TILT_WARN_DEG`, `ARM_TILT_CRITICAL_DEG` | |
+| Tilt (hw) | warn 10°, critical 25° (the owner, 2026-12-14) | `ARM_TILT_WARN_DEG`, `ARM_TILT_CRITICAL_DEG` | |
 | Drivers (hw) | reductions, `DRV_CONN` (D1->M6 ... D6->M1), 1600 pulses/turn, directions +1 (not measured) | `config/arm_default.h` | the console: `reduction`, `steps_per_rev`, `direction`, `drv_conn` (boot) |
 | STOP button (hw) | normally closed contact to GND (pressed or a broken wire = high: fail-safe) | `hw_stop_button.c`, `STOP_PRESSED_LEVEL` 1 | the normally open contact, `STOP_PRESSED_LEVEL` 0: not advised, a broken wire would not stop the arm |
 | Control (hw) | open loop per joint by default; closed loop with a PID per joint | `closed_loop`, `pid_*` | |

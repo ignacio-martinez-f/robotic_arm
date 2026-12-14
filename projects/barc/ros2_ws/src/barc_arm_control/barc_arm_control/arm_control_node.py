@@ -121,6 +121,7 @@ import numpy as np
 
 import rclpy
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -411,9 +412,18 @@ class ArmControl(Node):
             cancel_callback=self._on_cancel)
         self.create_service(SetBool, "~/estop", self._srv_estop)
         self.create_service(SetDrives, "~/set_drives", self._srv_set_drives)
-        self.create_service(ZeroJointSrv, "~/zero_joint", self._srv_zero_joint)
+        # The zero and the control mode wait (await) for the firmware's answer,
+        # which only _on_encoders or their timeout timer can give. rclpy holds
+        # a coroutine's callback group for as long as it waits: in the node's
+        # default, mutually exclusive group nothing else would run again --
+        # neither the answer nor the timeout, nor trajectories, the stop or
+        # the relays. arm_control hung so on 2026-12-14 on a zero the board
+        # had set and saved. Their own reentrant group lets the rest run.
+        waits = ReentrantCallbackGroup()
+        self.create_service(ZeroJointSrv, "~/zero_joint", self._srv_zero_joint,
+                            callback_group=waits)
         self.create_service(SetControlMode, "~/set_control_mode",
-                            self._srv_set_control_mode)
+                            self._srv_set_control_mode, callback_group=waits)
         # The readiness follows the status; this covers the status going
         # quiet, which no callback announces.
         self.create_timer(0.5, self._publish_readiness)

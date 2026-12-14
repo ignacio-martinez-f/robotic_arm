@@ -19,6 +19,28 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+## [0.6.3] — 2026-12-14 — arm_control no longer hangs on a zero
+
+### Fixed
+
+- **arm_control hung for good on "Set zero"** (and on a control-mode change):
+  `~/zero_joint` and `~/set_control_mode` await the firmware's answer, and
+  rclpy holds a coroutine's callback group while it waits. In the node's
+  default, mutually exclusive group neither the answer (`_on_encoders`) nor
+  the timeout could run, nor anything else: trajectories, the emergency
+  stop, arming and the `/arm_*` relays stopped reaching the arm, while BARC
+  kept going as if they did (a J6 move that never started; "STOP not sent to
+  the arm over USB: arm_control did not answer"). The two services now have
+  their own reentrant callback group. New `test_service_waits.py` calls them
+  through a real executor; on the old code its three tests hang.
+
+### Changed
+
+- Firmware (central): the tilt's default limits raised to **10° warn /
+  25° critical** (were 5° / 15°, never measured): the table shaking and the
+  arm's own swings tripped them. A board with a saved configuration keeps
+  its own values until `set tilt_warn 10`, `set tilt_critical 25`, `save`.
+
 ## [0.6.2] — 2026-12-09 — the real arm calibrated
 
 ### Changed
