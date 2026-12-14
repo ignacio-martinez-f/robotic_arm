@@ -205,10 +205,15 @@ end. Design **34.1 mm** (made with it on 2026-12-04).
 
 - Measure the printed tip: total length L (block's bottom to the ball's
   end) and the block's length B along the tip. `tip_mm = L - B/2`.
-- The jaws must hold the block **centred on the pads**, the tip along +x
-  (straight out of the flange). Mark the block's middle with a line so the
-  owner can put it there; a block held 2 mm off moves the TCP 2 mm, and
-  nothing else in this method sees it.
+- The jaws hold the block **pushed against the bar at the bottom of the
+  jaws**, the tip along +x (straight out of the flange): a stop, so it is the
+  same every time (until 2026-12-14 it was "centred on the pads", by eye; it
+  ended up against the bar anyway, 2.4 mm from where the tool said). A block
+  held 2 mm off moves the TCP 2 mm, and nothing else in this method sees it.
+- With the tip in the jaws, measure from the flange's face to the ball's
+  end, along the tip: that length minus the gripper's TCP (56.2) is
+  `tip_mm`. It holds the gripper's own TCP and how the block sits, which the
+  tip's length alone does not.
 - Make the tool again with the measured value (a `.bak` of the old one is
   kept):
 
@@ -378,3 +383,64 @@ mm in; error fast +0.04 to +0.33 (mean +0.19), slow +0.01 to +0.27 (mean
 +0.17), the simulator's own lag as on 2026-12-04. The watch on `/probe/ok`
 also stopped the routine at its start (ok unknown before its first
 message): it now guards from the first ok on.
+
+### 2026-12-14 — the tip in the jaws, and the first touches on the real arm
+
+**The tip.** First run: the routine went down to its floor (the arm said
+123.84) and the ball had not reached the released disc (125.2). Measured on
+the arm with the tip in the jaws (the owner, caliper): flange face to the
+ball's end **88.0** (the tool said 90.39); flange to the jaws' tips 64.0
+(CAD 63.7); the jaws' grip, from their tips to the bar at their bottom,
+20.74; the tip 44.29 long. So the block sat against the bar (0.45 mm off
+it) and flush with the jaws' tips, not centred. Applied: the tool made
+again with `--tip-mm 31.8` (88.0 − 56.2), `TIP_LEN_MM` 31.8, and section 6
+says to put the block against the bar and measure flange to ball.
+
+**A retreat that could not be planned.** Second run: the first touch was
+good (Z tripped, −1.05 mm), then the 2 mm `move_by` back up failed: `segment
+failed (99999)`, in move_group's log Pilz's `Joint deceleration limit of
+joint_2 violated` (−0.361 against −0.35) at the routine's 20 %. Both
+retreats of `probe_tower_z` now run at 5 % (velocity and acceleration); the
+limit is written down in BARC's ROUTINES_GUIDE, section 12.
+
+**The touches.** Third run (17:31–17:33, BARC 0.6.3 with the zeros set
+that day, tool `ar4_gripper_tip` at 88.0, tower at C on the template, all
+on the table): `probe_tower_z` complete, 3 passes × 5 places, 30 touches,
+all on Z, no misses. File `~/.local/share/barc/probe/touches_20261214_165726.csv`
+(its first 3 rows are earlier runs: a miss with the tool at 90.39; the
+good touch of the second run; and a miss at 17:29:05, the run before this
+one, at the centre: the descent ended with the arm at 124.61, 0.10 above
+where Z trips by the arm, and Z did not trip; with the ball 1.4 mm lower
+than the arm says it should have. Not explained yet: did anything change
+between 17:29 and 17:31?).
+
+| Place | first (mean) | slow (mean) |
+|---|---|---|
+| centre | −1.43 (4, one of an earlier run) | −1.33 |
+| +x4 | −1.31 | −1.19 |
+| −x4 | −1.02 | −1.46 |
+| +y4 | −1.29 | −1.53 |
+| −y4 | −1.58 | −1.59 |
+| all 15 | −1.35, σ 0.29 | −1.42, σ 0.23 |
+
+- **Z: the disc trips 1.39 mm (σ 0.26) before where the arm thinks**: the
+  ball is that much lower than the arm says. A steady offset, what this
+  calibration is for: the zeros of J2, J3, J5, or what is left of the tool's
+  length (the 88.0 is good to a few tenths).
+- **The spread is the encoders' resolution**, not the probe's: the heights
+  repeat to the micrometre (126.3152, 125.5279, 126.0413 several times) and
+  the joints move in steps of 0.0879° (4096 counts a turn), 0.3–0.5 mm at
+  the tip here. Nothing below that can be seen this way.
+- Fast and slow agree (−1.35 against −1.42): the signal's latency does not
+  show at 1 % and 0.5 %.
+- **J1 does not make the small moves.** ±x were made (the arm reported 243
+  and 235); ±y were not: the arm reported y ≈ −4 for +y4 and −y4 alike
+  (asked −1 and −9), J1 at −0.9668° at the centre, +y4 and −y4 of a pass,
+  where each should have turned ~1°. Over the run J1 crept −0.26°, −0.97°,
+  −1.14°, −1.23° towards the ~−1.2° the point asks: the 2.8 mm sideways the
+  owner saw on the first run. Not the closed loop's deadband (0.13° on J1).
+  So the "y4" rows are not 4 mm off the centre (`across_mm` says where they
+  really were) and **X and Y must not be calibrated until J1 is understood**:
+  next, steps of ±0.5° on J1 alone, commanded against the encoder (backlash,
+  if it loses on reversing; else the control).
+
