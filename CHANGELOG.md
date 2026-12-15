@@ -19,6 +19,14 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Changed
+
+- DISABLE always takes the arm to the rest posture before the drives go off,
+  homed or not (the owner, 2026-12-15): before the first HOME the way there
+  goes unplanned, in joints, as the first HOME does; after it, planned with
+  the soft limits as before. It used to turn the drives off where an unhomed
+  arm stood (input_router `_act_disable`, `test_disable.py`).
+
 ## [0.6.2] — 2026-12-09 — the real arm calibrated
 
 ### Changed

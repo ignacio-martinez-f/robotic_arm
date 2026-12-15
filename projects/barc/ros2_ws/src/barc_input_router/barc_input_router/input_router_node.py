@@ -1383,26 +1383,28 @@ class InputRouter(Node):
     def _act_disable(self, source, argument=""):
         """DISABLE: to the rest posture (`rest_position`), then the drives off.
 
-        Only from IDLE: the arm at rest, nothing running, no session. The rest
-        posture is planned like any goal, with the soft limits; its end calls
-        mode_manager's ~/disable. Before the first HOME, with the arm wherever
-        it fell, there is no planned way there, and the drives go off where it
-        is. The interface asks for a confirmation first: the real arm drops on
-        its links when they go off.
+        Only from IDLE: the arm at rest, nothing running, no session. Always
+        through the rest posture, with or without a HOME (the owner,
+        2026-12-15: a first HOME cut by an alarm left the arm unhomed, and the
+        drives went off where it stood). After the first HOME the way there is
+        planned like any goal, with the soft limits; before it they do not
+        hold yet and the arm may be wherever it came to rest, so it goes
+        unplanned, in joints, as the first HOME does. Its end calls
+        mode_manager's ~/disable; if it does not end, the drives stay on. The
+        interface asks for a confirmation first: the real arm drops on its
+        links when they go off.
         """
         st = self._state
         if st is None or not st.drives_enabled:
             return True, "already disabled"
         if st.mode != SystemState.MODE_IDLE:
             return False, "disable only from IDLE, with the arm at rest"
-        if not st.homed:
-            return self._call("disable", Trigger.Request())
         why = self._motion_refused("goal")
         if why:
             return False, why
         if not self._goal_cli.server_is_ready():
             return False, "move_to_position is not answering"
-        self._send_joints(self._rest, "the rest posture",
+        self._send_joints(self._rest, "the rest posture", unplanned=not st.homed,
                           then=lambda: self._call("disable", Trigger.Request()))
         return True, "to the rest posture, then the drives off"
 
