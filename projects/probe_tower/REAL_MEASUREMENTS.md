@@ -476,17 +476,18 @@ its work space: not high precision nor repeatability, enough to stack cubes
 one on another.
 
 **Pending to finish the probe's calibration, in order:**
-1. **The link losses / micro resets** (5 on 2026-12-15): the fan the owner
-   suspects; check whether the board reboots (its firmware info at each
-   reconnect), its supply and grounding. A touch run cannot survive them.
-2. **Z touches again** (`probe_tower_z`, 3 passes x 5 places, with its 2 s
+1. **Z touches again** (`probe_tower_z`, 3 passes x 5 places, with its 2 s
    `dwell_time`): does the -1.39 mm offset of 2026-12-14 hold run to run?
    Then decide what it is (the zeros of J2, J3, J5, or the tool's length).
-3. **X and Y**: move their switches closer (section 5), write the touch
+2. **X and Y**: move their switches closer (section 5), write the touch
    routines for X's and Y's discs, and at I and D (the work space's spread).
-4. **The fit**: turn the touches into the arm's corrections (joint offsets,
+3. **The fit**: turn the touches into the arm's corrections (joint offsets,
    link lengths, or the work space's frame) and apply them.
-5. **The check**: stack the cubes (the USACH demo routine) on the real arm.
+4. **The check**: stack the cubes (the USACH demo routine) on the real arm.
+
+The link losses / micro resets (5 on 2026-12-15, `firmware/calibration/2026-12-15.md`)
+stay on record only: no action for now (the owner). Since mode_manager
+8f77650 a loss no longer drops the arm.
 
 If J1's lag spoils the touches (a point not reached, as on 2026-12-14), and
 only then: BARC waiting until the joints arrive before planning the next
