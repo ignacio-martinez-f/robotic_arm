@@ -28,7 +28,9 @@ import xml.etree.ElementTree as ET
 
 import yaml
 
-TIP_LEN_MM = 34.1        # the CAD's: the block's centre to the ball's end
+TIP_LEN_MM = 31.8        # 2026-12-14: flange face to the ball's end, measured on the arm,
+                         # 88.0, minus the gripper's TCP 56.2; the block pushed against
+                         # the bar at the bottom of the jaws (REAL_MEASUREMENTS, section 6)
 TIP_MASS_KG = 0.004      # PETG, about 3.2 cm3 at 40 % infill and 4 walls
 DEFAULT_LIBRARY = os.path.join(os.path.expanduser("~"), ".local", "share", "barc", "tools")
 

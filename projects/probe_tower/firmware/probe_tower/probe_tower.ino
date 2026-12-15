@@ -1,7 +1,8 @@
 // probe_tower.ino - the probe tower's three limit switches, to BARC over USB.
 //
-// Boards: Arduino Uno and ESP32-S3 (the same sketch; the board is chosen at
-// compile time). Protocol v1, in probe_tower/README.md, "Protocol":
+// Boards: Arduino Uno, ESP32-S3 and the classic ESP32 (the same sketch; the
+// board is chosen at compile time). Protocol v1, in probe_tower/README.md,
+// "Protocol":
 //   BARC-PROBE <version> <board> <inputs>*HH   at boot and on "?"
 //   E <seq> <mask> <t_us>*HH                   an input changed
 //   S <seq> <mask> <t_us>*HH                   the state, every HEARTBEAT_MS
@@ -14,6 +15,10 @@
 //   Uno      X -> D2, Y -> D3, Z -> D4; modules at 5 V.
 //   ESP32-S3 X -> GPIO4, Y -> GPIO5, Z -> GPIO6; modules at 3V3 (NEVER
 //            5 V: the S3's pins are not 5 V tolerant).
+//   ESP32    X -> GPIO18, Y -> GPIO19, Z -> GPIO21 (the classic ESP32, e.g.
+//            a DevKit with a CP2102). Its pins are not 5 V tolerant either:
+//            modules at 3V3, or at 5 V only on a carrier board whose SIG
+//            line measures 3.3 V or less with the switch released.
 // Inputs with the internal pull-up: an unplugged switch reads high.
 //
 // ESP32-S3: Tools > "USB CDC On Boot: Enabled" so that Serial is the
@@ -28,11 +33,14 @@
 #if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32S3)
 static const char BOARD[] = "esp32s3";
 static const uint8_t PINS[] = {4, 5, 6};
+#elif defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32)
+static const char BOARD[] = "esp32";
+static const uint8_t PINS[] = {18, 19, 21};
 #elif defined(ARDUINO_AVR_UNO)
 static const char BOARD[] = "uno";
 static const uint8_t PINS[] = {2, 3, 4};
 #else
-#error "probe_tower: Arduino Uno or ESP32-S3 only"
+#error "probe_tower: Arduino Uno, ESP32-S3 or ESP32 only"
 #endif
 
 static const uint8_t VERSION = 1;

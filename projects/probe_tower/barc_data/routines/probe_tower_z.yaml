@@ -3,7 +3,8 @@
 # trips (README.md, "Touches"): the data for the arm's corrections.
 #
 # The tower at the template's position C (centre 260, 0 mm from J1's axis):
-# Z's disc released at (239.0, -5.0, 124.8) mm, pressed down, radius 9 mm.
+# Z's disc released at (239.0, -5.0, 125.2) mm (measured 2026-12-11; the CAD
+# said 124.8), pressed down, radius 9 mm.
 # Five places on the disc (the centre and 4 mm towards each side), a double
 # touch on each (down until it trips, back 2 mm, down again slowly: the
 # second is the one measured), `passes` times over. Each touch is labelled
@@ -13,9 +14,10 @@
 # `mode:=simulated position:=C` in Gazebo, the world probe_calibration.sdf)
 # and the tool ar4_gripper_tip fitted (`make_tip_tool`), with the tip in
 # the jaws. The arm stops if the probe goes silent (`watch`), never goes
-# deeper than 1.5 mm past the released disc (overtravel: 1.8 mm, then the
-# disc hits the head) and fails if the disc trips more than 2 mm from where
-# the CAD says (the tower is not where the routine thinks).
+# lower than `floor_z`, 1.2 mm past the released disc (Z's travel, measured:
+# 1.41 mm, then the disc hits the head; it trips at 0.69), in either touch,
+# and fails if the disc trips more than 2 mm from where it was measured (the
+# tower is not where the routine thinks).
 # With the tower at I or D, or measured somewhere else, change cx, cy.
 name: probe_tower_z
 tool: ar4_gripper_tip
@@ -34,11 +36,18 @@ variables:
   n: 0
   cx: 0.239            # Z's disc centre, m (base frame)
   cy: -0.005
-  approach: 0.137      # the tip 12 mm above the released disc
-  trip_z: 0.1243       # where Z trips: the disc (124.8) pushed 0.5 mm in
+  approach: 0.1372     # the tip 12 mm above the released disc
+  trip_z: 0.12451      # where Z trips: the disc (125.2) pushed 0.69 mm in (dial gauge)
+  floor_z: 0.1240      # never below: the disc pushed 1.2 mm in, 0.21 short of its stop
+                       # (at 1.1 a slow touch in Gazebo arrived without the trip: the arm
+                       # ends a move a little short and the trip arrives a little late)
+  heard: false         # true once /probe/ok has arrived: the watch below guards from then
 
 watch:
-  - when: not ok       # the probe stopped answering: nothing guards the touch
+  # the probe stopped answering (or says not ok): nothing guards the touch.
+  # Not before its first message: at the start every signal is unknown, and
+  # `not ok` of an unknown is true, which stopped the routine at once.
+  - when: heard and not ok
     do: [stop]
 
 subroutines:
@@ -51,14 +60,20 @@ subroutines:
         coordinates: CARTESIAN
         position: {x: cx + dx, y: cy + dy, z: approach}
         orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
+        # on the real arm J1 lags its trajectory and the move is called done
+        # before it arrives (0.67 deg short, 2.8 mm sideways, 2026-12-14); the
+        # move_by after it starts from there. Held on the point, the closed
+        # loop brings the joints in first (REAL_MEASUREMENTS, 2026-12-14)
+        dwell_time: 2.0
       - wait_until: ok and known(contact) and not contact   # known: not of a silent probe is true
         timeout: 2
         on_timeout:
           - fail: "the probe is silent, or a disc is pressed before touching"
       - publish: {label: {expr: "tag"}}
-      # fast: at most to 1.5 mm past the released disc (123.3 mm)
-      - move_by: {z: -0.0137}
-        velocity_scaling: 0.02
+      # fast: at most down to floor_z (Gazebo: it stops up to ~0.46 mm past
+      # the trip at 2 %, so 1 % here: 0.69 + that stays above the floor)
+      - move_by: {z: floor_z - tcp.z}
+        velocity_scaling: 0.01
         stop_when: disc_z
         capture: first
       - if: not first.hit
@@ -67,9 +82,14 @@ subroutines:
       - if: abs(first.z - trip_z) > 0.002
         then:
           - fail: "Z tripped more than 2 mm from where it should: check the tower's place and the tip"
+      # the retreats slow too: a LIN of a few mm at the routine's 20 % fails
+      # to plan on the real arm (Pilz: a joint's deceleration a few % over its
+      # limit, ROUTINES_GUIDE section 12); 2026-12-14
       - move_by: {z: 0.002}
-      # slow: at most 3 mm down (again to 1.5 mm past the disc), the one that counts
-      - move_by: {z: -0.003}
+        velocity_scaling: 0.05
+        acceleration_scaling: 0.05
+      # slow: again at most down to floor_z, the one that counts
+      - move_by: {z: floor_z - tcp.z}
         velocity_scaling: 0.005
         stop_when: disc_z
         capture: touch
@@ -77,9 +97,16 @@ subroutines:
         then:
           - fail: "the second touch missed: did the tower move?"
       - move_by: {z: 0.010}
+        velocity_scaling: 0.05
+        acceleration_scaling: 0.05
       - return: touch.z
 
 points:
+  - wait_until: known(ok) and ok
+    timeout: 3
+    on_timeout:
+      - fail: "no /probe/ok: start the probe node (probe.launch.py)"
+  - set: {heard: true}
   - name: ready
     motion: PTP
     joint_positions: [0.0, 0.3, 0.3, 0.0, -1.3, 0.0]

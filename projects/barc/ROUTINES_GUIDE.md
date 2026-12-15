@@ -645,6 +645,16 @@ Blocks hold any steps, blocks included, at any depth:
 "Now" is where the arm is when the step starts: a `move_by` is a run of its
 own, nothing blends into it.
 
+**Very short moves need a low speed.** A `LIN` of a few millimetres at an
+ordinary speed can fail to plan: `cannot be planned: segment failed (99999)`,
+and in move_group's log `Joint deceleration limit of joint_N violated` (Pilz
+turns the straight line into joint positions sample by sample, and over a
+short path the arm's real start, read from the encoders, puts one sample's
+deceleration a few % over the joint's limit). Seen on the real arm with a
+2 mm retreat at 20 %; Gazebo did not show it. Give such a move its own
+`velocity_scaling` and `acceleration_scaling` (0.05 worked) rather than
+lowering the whole routine.
+
 ---
 
 ## 13. Where the arm is: `tcp` and `read_pose`

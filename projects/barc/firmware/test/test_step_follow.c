@@ -194,8 +194,42 @@ static void test_still_target_settles(void)
     }
 }
 
+/* Following starts again with the steps off from the setpoint (the closed
+ * loop's pull against gravity, 2026-12-15): shifted to where the steps
+ * stand, nothing moves, and the shift reads their difference. Without the
+ * shift the steps would make up the whole difference. */
+static void test_shift_keeps_the_steps(void)
+{
+    reset();
+    double target[6], none[6] = {0}, rate[6];
+    for (int j = 0; j < 6; j++) {
+        count[j] = 300 + 50 * j;                     /* where the steps stand */
+        target[j] = step_follow_rad_of(j, count[j]) - 0.05;   /* the encoder */
+        step_follow_shift_to(j, count[j], target[j]);
+        CHECK(fabs(step_follow_shift_rad(j) - 0.05) < 1e-9);
+    }
+    for (int k = 0; k < 500; k++) {
+        step_follow_tick_corrected(count, target, none, DT, rate);
+        emit(rate);
+        for (int j = 0; j < 6; j++) {
+            CHECK(rate[j] == 0.0);
+            CHECK(count[j] == 300 + 50 * j);
+        }
+    }
+    /* The same start without the shift: the steps leave. */
+    step_follow_still();
+    for (int k = 0; k < 500; k++) {
+        step_follow_tick_corrected(count, target, none, DT, rate);
+        emit(rate);
+    }
+    for (int j = 0; j < 6; j++) {
+        CHECK(count[j] != 300 + 50 * j);
+    }
+}
+
 int main(void)
 {
+    test_shift_keeps_the_steps();
     test_still_target_settles();
     test_steps_per_rad();
     test_follows_a_ramp();

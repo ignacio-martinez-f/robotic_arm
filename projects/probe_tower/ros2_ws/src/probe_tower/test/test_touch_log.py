@@ -8,20 +8,22 @@ def faces():
 
 
 def test_compare_along_the_press_direction():
-    z = faces()["z"]                      # (239, -5, 124.8) mm, pressed down
-    exp, meas, err, across = touch_log.compare(z, 0.0005, (0.239, -0.005, 0.1243))
-    assert exp == pytest.approx(-0.1243)  # along -z
+    z = faces()["z"]                      # (239, -5, top) mm, pressed down
+    trip = z.point[2] - 0.0005            # it fires 0.5 mm in
+    exp, meas, err, across = touch_log.compare(z, 0.0005, (0.239, -0.005, trip))
+    assert exp == pytest.approx(-trip)    # along -z
     assert err == pytest.approx(0.0, abs=1e-9)
     assert across == pytest.approx(0.0, abs=1e-9)
     # 0.2 mm higher than where it fires: the arm says it went less deep
-    _, _, err, across = touch_log.compare(z, 0.0005, (0.242, -0.001, 0.1245))
+    _, _, err, across = touch_log.compare(z, 0.0005, (0.242, -0.001, trip + 0.0002))
     assert err == pytest.approx(-0.0002)
     assert across == pytest.approx(0.005)
 
 
 def test_compare_on_x():
-    x = faces()["x"]                      # (220.2, -21, 100) mm, pressed towards +x
-    _, _, err, _ = touch_log.compare(x, 0.0005, (0.2210, -0.021, 0.100))
+    x = faces()["x"]                      # (x, -21, 100) mm, pressed towards +x
+    # 0.3 mm past where it fires (0.5 mm in)
+    _, _, err, _ = touch_log.compare(x, 0.0005, (x.point[0] + 0.0008, -0.021, 0.100))
     assert err == pytest.approx(0.0003)
 
 

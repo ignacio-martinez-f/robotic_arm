@@ -16,22 +16,23 @@ def faces(pos="C"):
 
 
 def test_faces_match_the_template():
-    # The A3 template prints these for position C (generar_palpador.py).
+    # Position C as the A3 template prints it (generar_palpador.py), with the
+    # faces measured on the printed tower on 2026-12-11 (REAL_MEASUREMENTS.md).
     f = faces("C")
-    assert f["x"].point == pytest.approx((0.2202, -0.021, 0.100))
-    assert f["y"].point == pytest.approx((0.255, 0.0398, 0.100))
-    assert f["z"].point == pytest.approx((0.239, -0.005, 0.1248))
+    assert f["x"].point == pytest.approx((0.22034, -0.021, 0.100))
+    assert f["y"].point == pytest.approx((0.255, 0.03946, 0.100))
+    assert f["z"].point == pytest.approx((0.239, -0.005, 0.1252))
     assert f["x"].direction == (1.0, 0.0, 0.0)
     assert f["z"].direction == (0.0, 0.0, -1.0)
     i = faces("I")
-    assert i["z"].point == pytest.approx((0.199, 0.115, 0.1248))
+    assert i["z"].point == pytest.approx((0.199, 0.115, 0.1252))
 
 
 def test_press_depth_and_offset():
     f = faces()["z"]
-    depth, off = tower.press(f, (0.239, -0.005, 0.1248 - 0.001))
+    depth, off = tower.press(f, (0.239, -0.005, f.point[2] - 0.001))
     assert depth == pytest.approx(0.001) and off == pytest.approx(0.0)
-    depth, off = tower.press(f, (0.239 + 0.003, -0.005, 0.130))
+    depth, off = tower.press(f, (0.239 + 0.003, -0.005, f.point[2] + 0.0052))
     assert depth == pytest.approx(-0.0052) and off == pytest.approx(0.003)
 
 
@@ -74,3 +75,23 @@ def test_rcl_reads_the_yaml():
     ctx = rclpy.Context()
     rclpy.init(args=["--ros-args", "--params-file", str(CONFIG)], context=ctx)
     ctx.shutdown()
+
+
+def test_each_switch_its_own_numbers():
+    # Z trips at 0.69 and stops at 1.41; X keeps the common 0.5 / 0.3 / 1.8.
+    sim = tower.SimProbe(faces(), 0.5, 0.3, 1.8, per={"z": (0.69, 0.68, 1.41)})
+    fz, fx = faces()["z"].point, faces()["x"].point
+    assert sim.update((fz[0], fz[1], fz[2] - 0.00065))[0]["z"] is False
+    assert sim.update((fz[0], fz[1], fz[2] - 0.00070))[0]["z"] is True
+    state, over = sim.update((fz[0], fz[1], fz[2] - 0.00145))
+    assert over == ["z"]
+    assert sim.update((fx[0] + 0.0005, fx[1], fx[2]))[0]["x"] is True
+    with pytest.raises(ValueError):
+        tower.SimProbe(faces(), per={"z": (0.69, 0.70, 1.41)})
+
+
+def test_the_configured_switches_leave_room():
+    # The routine's floor (1.2 mm past the released disc) must be past the
+    # trip and short of the stop, as configured for Z.
+    t, r, o = P["switch_z"]
+    assert r < t < 1.2 < o

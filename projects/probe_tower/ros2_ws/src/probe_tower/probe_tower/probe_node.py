@@ -67,6 +67,13 @@ class ProbeNode(Node):
         trip = float(p("trip_mm", 0.5).value)
         release = float(p("release_mm", 0.3).value)
         over = float(p("overtravel_mm", 1.8).value)
+        # switch_<name>: [trip, release, overtravel] mm for one switch, measured
+        # on its own; anything but three numbers: the common ones above
+        per = {}
+        for k in self.names:
+            v = [float(x) for x in p(f"switch_{k}", [0.0]).value]
+            if len(v) == 3:
+                per[k] = tuple(v)
         positions = {k: list(p(f"position_{k}", v).value) for k, v in tower.POSITIONS.items()}
         face_defs = {k: list(p(f"face_{k}", tower.FACES.get(k, [0.0] * 6)).value)
                      for k in self.names}
@@ -91,7 +98,8 @@ class ProbeNode(Node):
         else:
             raise SystemExit(f"probe: position must be C, I or D (got {position!r})")
         self.faces = tower.faces(face_defs, centre, table_z, radius)
-        self.trip_m = trip / 1000.0
+        self.per = {k: per.get(k, (trip, release, over)) for k in self.names}
+        self.trip_m = {k: v[0] / 1000.0 for k, v in self.per.items()}
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = {k: self.create_publisher(Bool, f"{self.prefix}/{k}", 10) for k in self.names}
@@ -116,7 +124,7 @@ class ProbeNode(Node):
             self.thread.start()
         else:
             from tf2_ros import Buffer, TransformListener
-            self.sim = tower.SimProbe(self.faces, trip, release, over)
+            self.sim = tower.SimProbe(self.faces, trip, release, over, per)
             self.tf = Buffer()
             self.tf_listener = TransformListener(self.tf, self)
             self.create_timer(1.0 / self.sim_rate, self._sim_tick)
@@ -176,8 +184,9 @@ class ProbeNode(Node):
         header = [
             f"probe_tower touches, {self.mode}, tower at {self.where} "
             f"(centre {centre[0]:.1f}, {centre[1]:.1f} mm, table z {table_z:.1f} mm)",
-            f"trip {trip} mm, release {release} mm, overtravel {over} mm",
-        ] + [f"face_{k}: {v}" for k, v in face_defs.items()] + [
+        ] + [f"{k}: trip {t} mm, release {r} mm, overtravel {o} mm"
+             for k, (t, r, o) in self.per.items()] + [
+            f"face_{k}: {v}" for k, v in face_defs.items()] + [
             "error_mm = measured - expected along the disc's press direction "
             "(+ = the arm says it went deeper than where the disc fires)",
         ]
@@ -213,7 +222,7 @@ class ProbeNode(Node):
         }
         face = touch_log.pressed_face(state, recent) if msg.hit else None
         if face in self.faces:
-            exp, meas, err, across = touch_log.compare(self.faces[face], self.trip_m,
+            exp, meas, err, across = touch_log.compare(self.faces[face], self.trip_m[face],
                                                        (p.x, p.y, p.z))
             row.update(face=face, expected_mm=exp * 1000.0, measured_mm=meas * 1000.0,
                        error_mm=err * 1000.0, across_mm=across * 1000.0)
