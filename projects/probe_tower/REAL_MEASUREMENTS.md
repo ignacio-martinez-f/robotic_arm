@@ -461,7 +461,37 @@ still starts from the joints' actual place.
 motor's 4°, two to five times the gap of 2026-12-08, and it ratchets +0.9°
 per test: a pulley or the belt slipping is suspected.
 
-**Pending, in order:**
+### 2026-12-15 — J1 tuned; what is left to finish the calibration
+
+J1's belt tightened by the owner; backlash and PID retuned in closed loop
+(BARC's `firmware/calibration/2026-12-15.md`): bu -0.5, bd +0.4, ki 2 left
+on the board, but the last round did not reproduce the good one. The cal
+test no longer moves the other joints (central 556c0fb), and a lost link no
+longer drops the arm (mode_manager 8f77650).
+
+**Pending to finish the probe's calibration, in order:**
+1. **J1's drive by hand** after the ki 3/4 oscillations: pulley set screws
+   (30T, 44T) with a pen mark, the belt, the play. Then `cal backlash 1
+   1|2|5|15 3` and the closed-loop rounds (bu/bd, ki 0/1/2) again, two rounds
+   each, until two sessions agree. If ki 2 does not hold, back to ki 0-1.
+2. **The link losses / micro resets** (5 on 2026-12-15): the fan the owner
+   suspects; check whether the board reboots (its firmware info at each
+   reconnect), its supply and grounding. No more touches until it holds.
+3. **BARC: a move waits until the joints arrive** (or says they did not)
+   before the next is planned; then remove the 2 s `dwell_time` of
+   `probe_tower_z`.
+4. **The console**: `arm_console.py` discovery 0.5 -> 2 s (the first command
+   was lost without it), and `set`/`save` read back (they get lost).
+5. **Z touches again** (`probe_tower_z`, 3 passes x 5 places): does the
+   -1.39 mm offset of 2026-12-14 hold run to run? Then decide what it is (the
+   zeros of J2, J3, J5, or the tool's length).
+6. **X and Y**: move their switches closer (section 5), write the touch
+   routines for X's and Y's discs, and at I and D.
+7. **The fit**: turn the touches into the arm's corrections (joint offsets,
+   link lengths) and apply them; then a check run.
+8. Unexplained: the 17:29 miss of 2026-12-14.
+
+**Pending of 2026-12-14, in order (kept for the record):**
 1. J1's drive by hand (pulley set screws with a pen mark, belt, play), then
    its backlash again (BARC's calibration file, "Pending").
 2. BARC: a move to wait until the joints arrive (or say they did not)
