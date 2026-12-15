@@ -123,6 +123,9 @@ from barc_interfaces.srv import (SetMode, SetReferenceFrame, RaiseAlarm,
 
 # Every driver on: armed (arm_interfaces/Drives.DRIVES_ALL, one bit per joint).
 DRIVES_ALL = 63
+# J2 and J3 carry the arm's weight, J5 the wrist's: the firmware's
+# DRIVES_HOLD_MASK, the drivers a stop never cuts.
+DRIVES_HOLD = 0b010110
 JOINTS = 6
 # arm_interfaces/ExecStatus' silent stop sources, as /arm_readiness carries them.
 STOP_HOST_SILENT = 4
@@ -993,8 +996,10 @@ class ModeManager(Node):
             # restarted link_manager counts from 0 again.
             self._tf.clear()
             # Every connection starts DISABLED: the firmware boots with its
-            # drives off, and a simulator just opened is told the same.
-            self._drives_off()
+            # drives off, and a simulator just opened is told the same. A
+            # session re-established with the firmware still running keeps
+            # J2, J3 and J5 holding (_drives_off_holding).
+            self._drives_off_holding()
             self._armed_at_stop = False
         if (msg.phase == LinkState.PHASE_NO_PORT
                 and old_phase in (LinkState.PHASE_DISCONNECTING,
@@ -1008,9 +1013,10 @@ class ModeManager(Node):
             # not survive a stop: on the way back the base is IDLE, and
             # entering TEACH is a decision again.
             self._base = SystemState.MODE_IDLE
-            # Nor do the drives: a firmware that lost its host turns them off,
-            # and what comes back is DISABLED.
-            self._drives_off()
+            # Nor does the arming: what comes back is DISABLED. But J2, J3
+            # and J5 keep holding (_drives_off_holding): a firmware that lost
+            # its host makes a silent stop and cuts nothing.
+            self._drives_off_holding()
             self._armed_at_stop = False
         self._publish_state()
 
@@ -1849,6 +1855,27 @@ class ModeManager(Node):
         self._homed = False
         self._drivers = DRIVES_ALL
         self._by_hand = False
+
+    def _drives_off_holding(self):
+        """DISABLED after the link to a real arm was lost or a new session
+        began, with J2, J3 and J5 left as they were (the owner, 2026-12-15).
+
+        The firmware's silent stop cuts nothing and ends when it hears the
+        host again; a "drives off" ordered then is obeyed, and on 2026-12-15
+        it dropped the arm (J2 to -53, J5 to +103 degrees) for a link that
+        came back within a second. A lost link is a loss of information, not
+        a physical risk: the arming is lost, so the arm is DISABLED and the
+        next HOME is the first, but the drivers that hold its weight and were
+        on stay on, as after a stop. They go off by arming and then DISABLE
+        (to the rest posture first), or by hand. A firmware that rebooted has them
+        off; the order turns them on again where the arm stands, which does
+        not move it.
+        """
+        held = (self._drives_mask() & DRIVES_HOLD) if self._real_arm() else 0
+        self._drives_off()
+        if held:
+            self._drivers = held
+            self._by_hand = True
 
     def _drives_mask(self):
         """SystemState.drives: the drivers ordered on, one bit per joint:

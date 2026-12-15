@@ -5,7 +5,8 @@
   homed       everything, as before this existed
   stop        drives off (J2, J3 and J5 hold, the firmware's); releasing it leaves
               the arm DISABLED, and arming it again is the rearm (rearm_due);
-              a new session or a lost port turn them off too
+              a new session or a lost port disarm it too (on the real arm J2, J3
+              and J5 keep holding: test_drivers_by_hand.py)
   disable     DISABLED; refused while the arm moves
 
 The real ModeManager, without spin, in the isolated domain of the other tests.

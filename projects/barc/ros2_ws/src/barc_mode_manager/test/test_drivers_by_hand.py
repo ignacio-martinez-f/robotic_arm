@@ -295,3 +295,52 @@ def test_a_joint_that_does_not_follow_is_a_silent_stop(node):
     _call(node._srv_enable)
     node._on_readiness(ArmReadiness(ready=False, stop=16, drives=ALL, reason="x"))
     assert node._estop_latched() and "does not follow" in node._status
+
+
+def _lose_link(node, session=1):
+    msg = LinkState()
+    msg.phase, msg.port, msg.session = LinkState.PHASE_LINK_LOST, LinkState.USB, session
+    node._on_link_state(msg)
+    node._on_link_ok(Bool(data=False))
+
+
+def test_a_lost_link_keeps_j2_j3_and_j5_holding(node):
+    # 2026-12-15: a "drives off" after a one-second link loss dropped the arm.
+    _connect(node)
+    _ready(node, drives=ALL)
+    _call(node._srv_enable)
+    _call(node._srv_homed)
+    _lose_link(node)
+    assert not node._enabled and not node._homed
+    assert node._drives_mask() == HOLD                       # disarmed, still holding
+    _connect(node)                                            # back, the same session
+    assert node._drives_mask() == HOLD
+    msg = LinkState()
+    msg.phase, msg.port, msg.session = LinkState.PHASE_CONNECTED, LinkState.USB, 2
+    node._on_link_state(msg)                                  # a new session
+    assert node._drives_mask() == HOLD
+    _ready(node, drives=HOLD)
+    assert _call(node._srv_enable).success                    # the arming, all six
+    assert node._drives_mask() == ALL
+
+
+def test_a_lost_link_holds_only_what_was_on(node):
+    _connect(node)
+    _ready(node)
+    _lose_link(node)                                          # disarmed: nothing on
+    assert node._drives_mask() == 0
+    _connect(node)
+    _ready(node)
+    assert _driver(node, 3, True).success                     # J3 alone, by hand
+    _lose_link(node)
+    assert node._drives_mask() == 0b000100
+
+
+def test_a_lost_link_on_the_simulator_turns_them_off(node):
+    _connect(node, LinkState.SIM)
+    _call(node._srv_enable)
+    msg = LinkState()
+    msg.phase, msg.port, msg.session = LinkState.PHASE_LINK_LOST, LinkState.SIM, 1
+    node._on_link_state(msg)
+    node._on_link_ok(Bool(data=False))
+    assert node._drives_mask() == 0

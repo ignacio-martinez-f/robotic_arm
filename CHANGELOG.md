@@ -19,6 +19,16 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A lost link no longer drops the arm** (the owner, 2026-12-15): losing the
+  link to the real arm, or a new session, disarmed it with a "drives off"
+  that the firmware, its silent stop already over, obeyed: J2, J3 and J5 let
+  go and the arm fell (J2 to -53, J5 to +103 degrees) for a link back within
+  a second. Now the arm is DISABLED as before (the next HOME is the first),
+  but J2, J3 and J5 stay on if they were (mode_manager `_drives_off_holding`),
+  as after a stop. The simulator is unchanged.
+
 ### Changed
 
 - DISABLE always takes the arm to the rest posture before the drives go off,
