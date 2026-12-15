@@ -559,16 +559,36 @@ static void follow_targets(uint32_t t, double rate[JOINTS])
     }
 }
 
+/* Following starts again (a calibration test, or the host's trajectory
+ * after HOLD) with every joint where it is: the setpoint of a joint in
+ * closed loop is what its encoder reads, of the rest where its steps stand
+ * (the joint `open`, under a plain test, counts as open), and each shift is
+ * what the steps are off from that setpoint, so neither the steps nor the
+ * PID move anything. Taking the steps' count as the setpoint with the shift
+ * zeroed moved every joint in closed loop by what its steps were off from
+ * its encoder, again at each test: J2, J3 and J5 rose by their pull against
+ * gravity till a limit stopped the arm (2026-12-15). */
+static void keep_joints_in_place(int open)
+{
+    step_follow_still();
+    backlash_reset();
+    const uint8_t valid = encoders_valid(now_ms());
+    const bool zeroed = (central_link_node()->flags & CAN_NS_ZEROS_SAVED) != 0;
+    for (int k = 0; k < JOINTS; k++) {
+        const bool closed = k != open && pid_enabled(k) && ((valid >> k) & 1u) && zeroed;
+        A.target[k] = closed ? measured(k) : step_follow_rad_of(k, A.count[k]);
+        step_follow_shift_to(k, A.count[k], A.target[k]);
+        A.corr[k] = 0.0;
+        pid_reset(k);
+    }
+}
+
 /* A test asked for and still possible: it starts from where the joints are. */
 static void cal_begin(uint32_t t)
 {
     const int j = A.cal_req_joint;
-    step_follow_still();                /* the closed loop's shift starts again */
-    for (int k = 0; k < JOINTS; k++) {
-        A.target[k] = step_follow_rad_of(k, A.count[k]);
-        A.corr[k] = 0.0;
-        pid_reset(k);
-    }
+    const bool plain = A.cal_params.kind == CAL_REDUCTION || A.cal_params.kind == CAL_BACKLASH;
+    keep_joints_in_place(plain ? j : -1);
     char why[LINE_LEN];
     if (!cal_profile_start(&A.cal, &A.cal_params, A.target[j], s_cfg.max_vel[j],
                            s_cfg.max_accel[j], why, sizeof why)) {
@@ -579,7 +599,7 @@ static void cal_begin(uint32_t t)
     A.cal_seq = A.cal_req_seq;
     A.cal_dropped = 0;
     A.cal_announced = 0;
-    A.cal_plain = A.cal_params.kind == CAL_REDUCTION || A.cal_params.kind == CAL_BACKLASH;
+    A.cal_plain = plain;
     A.cal_t0_ms = t;
     A.cal_end = NULL;
     A.mode = MODE_CAL;
@@ -588,7 +608,6 @@ static void cal_begin(uint32_t t)
             cal_kind_name(q->kind), j + 1, q->amp_deg, q->reps, q->f0, q->f1, q->seconds,
             q->wait ? " outside=1" : "", ON_MOTOR[j] ? " enc=motor" : "");
     /* What is in effect for this test (plain: open loop, no compensation). */
-    const bool plain = A.cal_plain;
     cal_say(A.cal_seq, "cal config red=%.6g closed=%d kp=%.4g ki=%.4g kd=%.4g bu=%.4g bd=%.4g",
             s_cfg.reduction[j], plain ? 0 : (int)s_cfg.closed_loop[j], s_cfg.pid_kp[j],
             s_cfg.pid_ki[j], s_cfg.pid_kd[j], plain ? 0.0 : s_cfg.backlash_up_deg[j],
@@ -794,6 +813,7 @@ static void control_tick(void)
         player_status_t st;
         player_status(&st);
         if (st.trajectory_id != A.follow_from_id && st.state == CONTRACT_STATE_PLAYING) {
+            keep_joints_in_place(-1);           /* HOLD zeroed the shifts */
             A.mode = MODE_FOLLOW;               /* the host's first trajectory: HOME */
         }
     }

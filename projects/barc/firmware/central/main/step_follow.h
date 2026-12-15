@@ -64,6 +64,11 @@ void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
 /* How far the closed loop has moved joint j's steps from its target, rad. */
 double step_follow_shift_rad(int j);
 
+/* Joint j's steps stand at count and its target is target_rad: the shift
+ * becomes their difference, so the steps aim where they already are (after
+ * step_follow_still, which zeroes every shift). */
+void step_follow_shift_to(int j, int32_t count, double target_rad);
+
 /* One tick of the emergency brake. Writes the rates; true once every joint
  * is still. */
 bool step_follow_brake(double dt, double rate_out[STEP_JOINTS]);

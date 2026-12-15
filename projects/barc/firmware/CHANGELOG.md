@@ -11,6 +11,17 @@ version is tagged only when the owner asks. The version lives in
 
 ### [Unreleased] — 0.1.0
 
+#### Fixed (calibration, 2026-12-15)
+
+- A calibration test, and the host's first trajectory after HOLD, start
+  with every joint where it is: a joint in closed loop takes its encoder as
+  the setpoint and keeps what its steps are off from it as the closed
+  loop's shift (`step_follow_shift_to`). Before, the shift was zeroed and
+  the steps' count taken as the setpoint, so each test moved every joint in
+  closed loop by its steps' offset: J2, J3 and J5 rose by their pull
+  against gravity at every test until a static limit stopped the arm, and
+  J1 ended a test at its step count, 3 deg from BARC's target.
+
 #### Changed (calibration, 2026-12-08)
 
 - An emergency stop (the button or the host's Estop) keeps J5 energised as

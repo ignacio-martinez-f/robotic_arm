@@ -74,6 +74,11 @@ double step_follow_shift_rad(int j)
     return S.shift[j] / S.spr[j];
 }
 
+void step_follow_shift_to(int j, int32_t count, double target_rad)
+{
+    S.shift[j] = (double)count - target_rad * S.spr[j];
+}
+
 void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
                                 const double target_rad[STEP_JOINTS],
                                 const double correction[STEP_JOINTS], double dt,
