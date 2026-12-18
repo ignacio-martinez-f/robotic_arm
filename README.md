@@ -38,16 +38,15 @@ lives in `~/.local/share/barc/` on each machine.
 
 ## Getting the tree onto another machine
 
-**The remote is a private GitHub repository:**
-`git@github.com:ignacio-martinez-f/robotic_arm.git`. Private means the page
-answers 404 to anyone not signed in, and that cloning needs a credential the
-repository knows — over ssh, a key registered on the account or a deploy key on
-the repository; over https, a personal access token in place of the password.
-With that in place, every `git clone <repo-url>` in this documentation is this
-one:
+**The remote is a public GitHub repository:**
+<https://github.com/ignacio-martinez-f/robotic_arm>. Anyone can clone it over
+https, with no account; pushing needs write access — over ssh, a key registered
+on the account or a deploy key on the repository; over https, a personal access
+token in place of the password. Every `git clone <repo-url>` in this
+documentation is this one:
 
 ```bash
-git clone git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
+git clone https://github.com/ignacio-martinez-f/robotic_arm.git robotic_arm
 ```
 
 GitHub only holds what has been pushed. The machine where the work is done is
