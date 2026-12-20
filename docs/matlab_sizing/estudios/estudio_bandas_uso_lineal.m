@@ -80,3 +80,6 @@ title("Bandas de uso (corte radial) - manipulabilidad lineal (traslacional)");
 
 save(fullfile(studyDir, "datos_bandas_uso_lineal.mat"), "Rc","Zc","field","cat","thr","nombres","-v7.3");
 fprintf("Guardado: datos_bandas_uso_lineal.mat\n");
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

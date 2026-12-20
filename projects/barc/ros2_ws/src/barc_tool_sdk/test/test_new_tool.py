@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """new_tool's packages, read: what goes where, from a sheet or from --actions.
 
 That they build and run, in both languages and both kinds, is tested in

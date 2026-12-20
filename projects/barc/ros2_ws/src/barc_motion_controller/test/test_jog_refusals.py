@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Every jog refusal reaches the log, and near a straight wrist it says what to do.
 
   Always   a refused step leaves its line every time it is asked for. Two

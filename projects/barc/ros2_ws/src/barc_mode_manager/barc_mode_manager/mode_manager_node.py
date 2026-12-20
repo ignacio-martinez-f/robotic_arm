@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Execution state and authority for the arm.
 
 This node decides WHAT THE SYSTEM WILL ACCEPT and reports WHAT IT IS DOING, on

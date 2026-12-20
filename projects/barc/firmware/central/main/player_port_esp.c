@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * player_port_esp.c - the player on the ESP32-P4: esp_timer for the clock,
  * a spinlock for the state, and a periodic esp_timer that runs the tick.

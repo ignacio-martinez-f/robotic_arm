@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # install.sh — Install the test-bench desktop launcher(s) into ~/Desktop,
 # substituting @REPO_ROOT@ from projects/test_bench/config/paths.env so the Exec path is centralized.
 set -euo pipefail

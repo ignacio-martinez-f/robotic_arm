@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // probe_tower.ino - the probe tower's three limit switches, to BARC over USB.
 //
 // Boards: Arduino Uno and ESP32-S3 (the same sketch; the board is chosen at

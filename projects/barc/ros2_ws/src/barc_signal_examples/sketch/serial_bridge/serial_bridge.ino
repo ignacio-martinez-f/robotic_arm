@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // BARC serial bridge, the board's side (protocol 1). Arduino Uno or ESP32-S3.
 //
 // Lines in the NMEA manner: $FIELDS*HH\n, HH = XOR of the bytes between $ and *.

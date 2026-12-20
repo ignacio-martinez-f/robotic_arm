@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A simulated arm spawned again for a tool change comes back where it was.
 
 The real arm does not move when its tool is changed. An arm spawned again at

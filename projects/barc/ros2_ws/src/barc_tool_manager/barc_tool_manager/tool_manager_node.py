@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The tool: the library of sheets, what is fitted, and what it is doing.
 
 A tool is not an accessory. It decides where the working point is, and its

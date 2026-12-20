@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A run paused partway goes on from the right move, and an arc on its circle.
 
   Next move    the first destination the trajectory had not passed where it

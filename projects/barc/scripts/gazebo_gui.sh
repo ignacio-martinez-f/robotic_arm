@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # gazebo_gui.sh -- Gazebo's window, apart from the server already running.
 #
 # The simulator starts without a window: the interface runs maximised and

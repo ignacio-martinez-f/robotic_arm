@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The firmware driver's pure side: a sheet as the node's ports, in raw values.
 
 ToolConfig built from a sheet (modes, frequencies, raw limits, on_estop,

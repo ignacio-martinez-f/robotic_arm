@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * following.h - a joint that does not follow its order (the owner,
  * 2026-11-30): a silent stop, STOP_FOLLOWING, with the joint named in the

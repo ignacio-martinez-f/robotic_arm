@@ -688,4 +688,5 @@ Outside, for now:
 - The format, checked: `barc_tool_manager/barc_tool_manager/tool_schema.py`.
 - The node that owns the library and runs the actions: `barc_tool_manager`.
 - The licences of a tool derived from someone else's design go in the repo's
-  `NOTICE` (the AR4 gripper is CC BY).
+  `NOTICE` (the AR4 gripper is CC BY, and its adaptation stays
+  CC BY).

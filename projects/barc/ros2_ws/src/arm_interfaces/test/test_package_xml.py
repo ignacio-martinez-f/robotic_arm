@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """package.xml parses the way colcon parses it, and stays self-contained.
 
 A malformed manifest shows up as colcon skipping or misordering the package,

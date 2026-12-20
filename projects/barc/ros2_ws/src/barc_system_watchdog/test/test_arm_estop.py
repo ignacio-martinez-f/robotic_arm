@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The emergency stop's way to the arm, and what the log says about it.
 
 Over USB and WiFi the order goes to arm_control's ~/estop, the only node that

@@ -1,4 +1,7 @@
 #!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Unit tests of cal_analyze.py: recordings synthesised from simulated
 joints with known properties, analysed, checked within tolerances.
 

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The state of a routine's logic while it runs: its variables, its signals,
 its expressions parsed once, and its call stack.
 

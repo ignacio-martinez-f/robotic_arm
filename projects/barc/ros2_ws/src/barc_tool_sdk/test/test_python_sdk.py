@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The Python SDK on its own: what it asks of a tool, and what it turns results into.
 
 The contract as BARC sees it -- the action, the state, the stop, cancelling --

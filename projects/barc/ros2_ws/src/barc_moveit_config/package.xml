@@ -8,13 +8,14 @@
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
 
-  <license>Apache-2.0</license>
+  <license>PolyForm-Noncommercial-1.0.0</license>
 
   <url type="website">http://moveit.ros.org/</url>
   <url type="bugtracker">https://github.com/moveit/moveit2/issues</url>
   <url type="repository">https://github.com/moveit/moveit2</url>
 
   <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

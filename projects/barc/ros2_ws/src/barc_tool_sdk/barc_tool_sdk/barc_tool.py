@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """BARC's side of an external tool's node, written once.
 
 A tool whose logic is its own runs in its own ROS 2 node (config/tools/README.md,

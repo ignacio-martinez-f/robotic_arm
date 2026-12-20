@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # bootstrap.sh -- Creates BARC's data folder, with the examples.
 #
 # `git clone` only restores versioned files. The operator's data (routines,

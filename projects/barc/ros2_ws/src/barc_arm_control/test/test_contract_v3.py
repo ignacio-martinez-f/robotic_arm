@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """arm_control's side of the contract's version 3 (arm_interfaces): the control mode.
 
 ~/set_control_mode refuses what the firmware would refuse anyway (the arm

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 from setuptools import find_packages, setup
 
 package_name = "probe_tower"
@@ -20,7 +23,7 @@ setup(
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
     description="The probe tower's switches as topics (serial board or simulated).",
-    license="Apache-2.0",
+    license="PolyForm-Noncommercial-1.0.0",
     entry_points={
         "console_scripts": [
             "probe_node = probe_tower.probe_node:main",

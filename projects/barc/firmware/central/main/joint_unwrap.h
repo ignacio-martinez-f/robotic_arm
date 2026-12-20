@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * joint_unwrap.h - from the node's encoder words to joint angles (PLAN.md,
  * Stage 5). Pure logic: the host tests compile it (test/test_joint_unwrap.c).

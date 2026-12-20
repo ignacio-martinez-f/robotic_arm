@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """An on-demand node stopped on request raises nothing; one that dies, a NOTICE.
 
 The pad is switched on and off from the interface's Extras menu, through

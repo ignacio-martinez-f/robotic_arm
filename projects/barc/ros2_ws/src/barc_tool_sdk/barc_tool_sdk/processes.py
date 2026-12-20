@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Bringing a tool's `start` entries up in order, and down in reverse.
 
 Shared: `check` uses it to start a tool as BARC does, and BARC itself when a

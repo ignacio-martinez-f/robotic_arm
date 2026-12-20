@@ -9,7 +9,9 @@
     Gazebo and ros2_control layer lives in barc_gazebo.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
-  <license>Apache-2.0</license>
+  <license>PolyForm-Noncommercial-1.0.0</license>
+  <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 

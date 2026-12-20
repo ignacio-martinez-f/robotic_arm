@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The signals of the routine that is running: its topics, while it runs.
 
 A routine declares in its header the topics it reads and writes

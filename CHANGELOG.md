@@ -19,6 +19,17 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Licenses
+- **Noncommercial from now on**, by agreement of both authors: the software
+  under the PolyForm Noncommercial License 1.0.0 (`LICENSE`), documentation
+  and 3D models under CC BY-NC-SA 4.0. Versions up to 980c5e0 stay under
+  Apache-2.0 and CC BY 4.0 for whoever obtained them.
+- Every source file of the authors carries an SPDX notice with both names;
+  every package lists both as authors; `NOTICE` credits Sebastián Weith for
+  the arm's mechanical design and 3D models.
+- The third-party parts keep their licenses: the MCP2515 driver (MIT), the
+  AR4 gripper (CC BY 4.0) and the ament test templates (Apache-2.0).
+
 ## [0.6.3] — 2026-12-14 — arm_control no longer hangs on a zero
 
 ### Fixed

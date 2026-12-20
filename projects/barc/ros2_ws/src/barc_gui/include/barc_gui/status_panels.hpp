@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // The status tab: how the arm is, and where.
 //
 // Five boxes and a switch, in this order: what it is doing (the mode, which

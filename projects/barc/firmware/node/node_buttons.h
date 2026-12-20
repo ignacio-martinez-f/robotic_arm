@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_buttons.h - the node's six buttons E1..E6 (the joints' order), as the
  * owner set them (PLAN.md, decision 8; 2026-11-30). Pure logic, no board

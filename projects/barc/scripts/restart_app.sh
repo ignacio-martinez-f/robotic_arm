@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # restart_app.sh -- Restarts ONLY the application layer.
 #
 # It is the cure the node alarms name ("restart the layer") and what the GUI's

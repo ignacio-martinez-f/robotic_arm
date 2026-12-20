@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 from setuptools import find_packages, setup
 
 package_name = "barc_link_manager"
@@ -18,7 +21,7 @@ setup(
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
     description="Which port the arm is reached through, and in what phase.",
-    license="Apache-2.0",
+    license="PolyForm-Noncommercial-1.0.0",
     # Without this colcon does not use pytest: it falls back to the setup.py
     # test runner, which never looks in test/ and answers "Ran 0 tests",
     # which reads as a pass.

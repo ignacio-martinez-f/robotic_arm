@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Every pad is read in one order, picked from the device that is plugged in.
 
 The device lists below are /proc/bus/input/devices as arthos-IX wrote it, cut

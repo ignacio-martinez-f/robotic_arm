@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * cal_profile.h - the calibration tests' motions (PLAN.md, "Calibration",
  * rows 2-4; Stage 7). One joint moves, relative to where it stands; the

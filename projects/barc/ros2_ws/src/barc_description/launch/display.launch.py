@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Display the arm in RViz2 with a joint_state_publisher_gui (no physics).
 
 Quick kinematic and visual check of the model: sliders move the joints,

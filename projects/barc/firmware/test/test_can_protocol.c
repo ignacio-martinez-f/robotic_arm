@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * test_can_protocol.c - can_protocol.h, version 1: every frame packed and
  * unpacked again, the byte order, and the ids' ranks.

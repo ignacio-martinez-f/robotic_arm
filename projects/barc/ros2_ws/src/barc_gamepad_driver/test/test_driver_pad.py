@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The driver reads the plugged-in pad through its layout, and drops a pad that goes quiet.
 
 The real GamepadDriver in a domain of its own, with /joy messages handed to

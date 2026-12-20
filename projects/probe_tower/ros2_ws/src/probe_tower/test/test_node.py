@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The node end to end: against the fake board on a pty (serial mode) and
 against a TF of the tip (simulated mode). No real serial port is opened."""
 import threading

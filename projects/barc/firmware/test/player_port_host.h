@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /* player_port_host.h - the host tests' clock for the player. */
 #ifndef BARC_PLAYER_PORT_HOST_H
 #define BARC_PLAYER_PORT_HOST_H

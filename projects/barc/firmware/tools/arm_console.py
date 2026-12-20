@@ -1,4 +1,7 @@
 #!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The central's console from the host (PLAN.md, "Configuration", Stage 6).
 
 Two ways in, the same commands (central/main/console.h):

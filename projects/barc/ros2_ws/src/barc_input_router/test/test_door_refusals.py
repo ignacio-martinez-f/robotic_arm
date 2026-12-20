@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The door answers no, with the reason, when what it holds says a motion cannot go.
 
 A motion request -- jog, joint, home, goto, move, run_routine -- is refused at

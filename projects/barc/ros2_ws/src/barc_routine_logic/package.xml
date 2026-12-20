@@ -11,7 +11,9 @@
     ROS 2 graph: what both sides must agree on, in one place.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
-  <license>Apache-2.0</license>
+  <license>PolyForm-Noncommercial-1.0.0</license>
+  <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <!-- fields.py resolves any installed message type by name. -->
   <exec_depend>rosidl_runtime_py</exec_depend>

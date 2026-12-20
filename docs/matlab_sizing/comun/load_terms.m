@@ -34,3 +34,6 @@ function [Gp, P] = load_terms(d, D)
     Gp = squeeze(Jp(3,:,:)).';                          % M x nJ
     P  = pagemtimes(Jp, 'transpose', Jp, 'none');       % nJ x nJ x M
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

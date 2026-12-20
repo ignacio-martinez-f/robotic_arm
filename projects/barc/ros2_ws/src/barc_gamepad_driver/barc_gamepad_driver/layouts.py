@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Which pad is plugged in, and where each of its controls is in /joy.
 
 ONE ORDER INSIDE, ONE TABLE PER PAD OUTSIDE

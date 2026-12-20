@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # arm_stack.sh -- The real arm's stack, for the USB and WiFi ports: raise it,
 # lower it, look at it.
 #

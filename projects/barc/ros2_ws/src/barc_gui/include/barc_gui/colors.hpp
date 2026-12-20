@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // The colours of the three axes, in one place.
 //
 // They are the ones RViz uses for the frame triad: the operator looks at the

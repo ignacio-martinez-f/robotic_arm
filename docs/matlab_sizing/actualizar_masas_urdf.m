@@ -44,3 +44,6 @@ fprintf("\nVerificación (arm_no_tool.urdf):\n");
 for b = 1:numel(robot.Bodies)
     fprintf("  %-12s masa = %.4f kg\n", robot.Bodies{b}.Name, robot.Bodies{b}.Mass);
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

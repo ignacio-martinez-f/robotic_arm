@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_hw.h - the node's own pins: the LED, the six buttons, and the tool's
  * ten ports T1..T10 = GP6..GP15, driven from node_tool's values.

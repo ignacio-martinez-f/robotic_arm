@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // test_can_protocol_cxx.cpp - can_protocol.h compiled as C++, as the node's
 // hardware layer is written (the MCP2515 driver is C++): it builds, and a
 // frame packed here reads back.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """barc_utils.eventlog and barc_utils.qos: what goes on the wire.
 
 EventLogger is checked on a real publisher: a line logged by a node arrives on

@@ -46,3 +46,6 @@ end
 
 save(fullfile(studyDir, "datos_estudio_j2_90.mat"), "res", "-v7.3");
 fprintf("Guardado: datos_estudio_j2_90.mat\n");
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

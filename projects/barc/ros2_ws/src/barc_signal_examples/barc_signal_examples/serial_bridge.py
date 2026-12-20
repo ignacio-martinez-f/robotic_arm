@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A board's pins as ROS 2 topics, for routines to read and write.
 
 An input pin becomes a topic that a routine names under `signals:` (a pedal on

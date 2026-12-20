@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A routine file, read and compiled into the flat list of steps that runs.
 
 routine_manager calls compile_routine() on a routine that uses signals or

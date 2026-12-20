@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # start_agent_bg.sh — Brings up micro_ros_agent in the background, surviving SSH.
 # Usage: ./start_agent_bg.sh [verbose_level]
 # Default verbose=4. Log in /tmp/agent.log. PID in /tmp/agent.pid.

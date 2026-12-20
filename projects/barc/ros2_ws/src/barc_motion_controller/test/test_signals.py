@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A routine's signals on real topics (signals.py): subscribe, stale, publish,
 and the checks against the graph that refuse a routine before it moves."""
 

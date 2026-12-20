@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """What each board's pins can do, to refuse a pin file that asks for what the
 board has not got, before anything is sent to it."""
 

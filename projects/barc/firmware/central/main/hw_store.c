@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * hw_store.c - the flash store of the central (hw_io.h): NVS, namespace
  * "barc", one int32 per joint under "cnt0".."cnt5" (joint_1..joint_6's

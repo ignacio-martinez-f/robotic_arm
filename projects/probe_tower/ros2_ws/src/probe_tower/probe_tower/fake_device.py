@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A stand-in for the probe's board on a pseudo-terminal: it speaks the
 sketch's protocol (hello, edges, heartbeat), so the node can be tried and
 tested with no board and without touching a real serial port.

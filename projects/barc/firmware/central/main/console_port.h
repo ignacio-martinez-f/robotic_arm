@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * console_port.h - the console (console.h) on the board: one lock, the
  * variant's hooks, and its two ways in. micro-ROS calls console_port_line

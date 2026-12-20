@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """tool_manager with an external tool: fitted, asked, stopped, removed, and reaped.
 
 The real tool_manager, as a process of its own, with a library holding the

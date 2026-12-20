@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # barc_cmd.sh -- Orders to a running BARC from a terminal.
 #
 #   barc_cmd.sh <action> [argument...]   one of input_router's actions

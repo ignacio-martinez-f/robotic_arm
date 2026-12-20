@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_flash.h - the encoders' zeros, kept in the last sector of the flash
  * (nodo_brazo's layout and magic, so its zeros carry over):

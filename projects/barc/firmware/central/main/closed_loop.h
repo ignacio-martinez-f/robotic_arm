@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * closed_loop.h - the closed loop and the backlash (PLAN.md, Stage 7;
  * the owner, notas/ideas_futuras.md "Firmware final: PID y frenado").

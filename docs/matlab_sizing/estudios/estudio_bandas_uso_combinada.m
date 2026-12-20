@@ -77,3 +77,6 @@ title("Bandas de uso (corte radial) - manipulabilidad combinada 6x6");
 
 save(fullfile(studyDir, "datos_bandas_uso_combinada.mat"), "Rc","Zc","field","cat","thr","nombres","-v7.3");
 fprintf("Guardado: datos_bandas_uso_combinada.mat\n");
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

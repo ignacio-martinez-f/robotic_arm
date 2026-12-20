@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * Sensor node (RP2040): reads the AS5600 absolute magnetic encoder, converts
  * the angle to joint steps, and publishes them as CAN frames to the

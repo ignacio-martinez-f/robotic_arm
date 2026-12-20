@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * test_drives.c - the drivers' masks and their rules (central/main/drives.c):
  * PLAN.md decisions 1-5 and arm_interfaces/msg/Drives.msg, contract 2.

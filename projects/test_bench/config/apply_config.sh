@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # apply_config.sh — Push projects/test_bench/config/network.env values into the firmware build config.
 #
 # The ESP32-P4 firmware reads its SoftAP/agent settings from sdkconfig (compile

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The command catalogue cannot drift from the door, nor the guide from it.
 
 config/commands.yaml is the one source of every console's help. What it says

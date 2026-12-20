@@ -53,3 +53,6 @@ function ref = test_trajectory(robot)
     ref.vtcpPkRef = max(vt);
     ref.Lpath     = sum(vecnorm(diff(p,1,2), 2, 1));
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

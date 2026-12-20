@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The gripper holding the probe tower's tip, as a tool of its own.
 
 The tip (probe_tip.stl, from the tower's generator) is a block the jaws

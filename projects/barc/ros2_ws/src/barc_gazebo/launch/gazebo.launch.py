@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Spawn the arm in Gazebo Harmonic with gz_ros2_control.
 
 Brings up Gazebo (the world named by the `world` argument, arm_world.sdf by

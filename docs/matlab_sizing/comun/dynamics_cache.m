@@ -99,3 +99,6 @@ function D = dynamics_cache(forceRebuild, srcFile)
     save(cacheFile, "Garm","Marm","Jv","Jw","Ree","qall","stamp","-v7.3");
     D = load(cacheFile);
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

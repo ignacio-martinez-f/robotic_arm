@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # Flash the central's firmware (ESP32-P4) through its USB-UART bridge.
 #
 #   flash.sh hw|mock [port]

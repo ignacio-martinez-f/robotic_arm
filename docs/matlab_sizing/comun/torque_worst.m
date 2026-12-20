@@ -41,3 +41,6 @@ function [req, field] = torque_worst(ml, a, S)
     field = abs(S.Garm + S.g*(S.mTool*S.Gt + ml*S.Gl)) + ine;
     req   = max(field, [], 1);
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

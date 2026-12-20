@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * step_follow.h - from the joints' target angles to each driver's step rate,
  * in open loop (PLAN.md, Stage 5). Pure logic, no board header: the host

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * hw_stepper.c - the step generator of PCB-Central in rate mode (hw_io.h).
  * Ported from ~/pruebas/pcb_central_test/t2_lazo_abierto (v4 final): one

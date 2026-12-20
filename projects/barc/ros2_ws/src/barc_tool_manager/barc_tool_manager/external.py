@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A fitted external tool, as tool_manager drives it: its start entries, its node, its actions.
 
 A tool whose sheet says `driver: external` has no pins for tool_manager to

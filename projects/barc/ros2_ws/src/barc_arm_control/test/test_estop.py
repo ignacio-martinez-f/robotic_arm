@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The host's emergency stop: what goes to the firmware, and what the goals get.
 
 The stop is the one order of this node that is about the arm and not about a

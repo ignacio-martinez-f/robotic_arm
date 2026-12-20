@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // Teaching, on screen: the Teach page of the Routines tab, and the small box
 // that stands in for it over the 3D view.
 //

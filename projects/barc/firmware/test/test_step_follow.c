@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * test_step_follow.c - the step follower and the emergency brake
  * (central/main/step_follow.c), with a simulated driver that emits exactly

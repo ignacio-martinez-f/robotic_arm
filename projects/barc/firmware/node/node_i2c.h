@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_i2c.h - the node's I2C side: the software I2C on SDA GP26 / SCL GP22
  * (with bus recovery), the TCA9548A, the six AS5600 and the MPU6050 (tilt

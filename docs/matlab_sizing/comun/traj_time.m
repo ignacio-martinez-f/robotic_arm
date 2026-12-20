@@ -33,3 +33,6 @@ function [T, limitedBy, vpk, vtcpPk, vtcpMean] = traj_time(ref, cfg, a, velMargi
     vtcpPk   = ref.vtcpPkRef   / T;      % [m/s]   pico de velocidad del TCP
     vtcpMean = ref.Lpath       / T;      % [m/s]   velocidad media del TCP
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

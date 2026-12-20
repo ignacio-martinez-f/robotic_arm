@@ -1,4 +1,7 @@
 #!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A gripper on a ROS 2 driver that already exists: a BARC adapter.
 
 The template of an adapter (barc_tool_sdk/NEW_TOOL_NODE.md). The gripper's

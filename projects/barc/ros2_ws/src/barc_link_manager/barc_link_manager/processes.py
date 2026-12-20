@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The processes of a port's stack, seen from outside ROS.
 
 link_manager raises and lowers stacks it did not write -- Gazebo, move_group,

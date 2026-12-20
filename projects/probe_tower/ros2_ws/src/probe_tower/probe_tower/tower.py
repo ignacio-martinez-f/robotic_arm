@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The probe tower's geometry, for the simulated probe.
 
 Each switch has a disc the arm's tip presses. A face is the released disc's

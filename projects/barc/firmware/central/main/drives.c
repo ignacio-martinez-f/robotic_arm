@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * drives.c - the drivers' masks and the rules of who may change them
  * (drives.h). Called from the session task only, so it needs no lock.

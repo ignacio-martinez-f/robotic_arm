@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """new_tool: the package of an external tool's node, written from a template.
 
     ros2 run barc_tool_sdk new_tool NAME [--lang python|cpp] [--adapter]

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The arm's fault belongs to the session: it is forgotten on leaving CONNECTED.
 
 After a Close nobody says FAULT_NONE -- the port is gone -- so a fault kept

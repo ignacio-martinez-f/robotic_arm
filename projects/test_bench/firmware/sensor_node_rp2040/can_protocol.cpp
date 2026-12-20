@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * CAN protocol over MCP2515 (SPI) + SN65HVD230 transceiver, 250 kbps.
  *

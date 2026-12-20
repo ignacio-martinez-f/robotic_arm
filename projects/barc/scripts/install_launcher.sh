@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # install_launcher.sh -- Puts BARC on the desktop.
 #
 # The .desktop file is GENERATED instead of shipped, and not for convenience:

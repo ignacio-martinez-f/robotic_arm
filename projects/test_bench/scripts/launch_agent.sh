@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # launch_agent.sh — Starts the micro-ROS agent.
 # Asks for the transport mode: Serial S3 (CP210x), Serial P4 (CH343P), or WiFi (UDP).
 

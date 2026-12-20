@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // motor.c — NEMA23 control at a fixed period Ts = 20 ms (50 Hz)
 // ═══════════════════════════════════════════════════════════════════════════════

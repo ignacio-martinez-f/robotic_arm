@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A value as the Routines tab and barc_cmd show it."""
 
 from barc_routine_logic.expr import UNKNOWN

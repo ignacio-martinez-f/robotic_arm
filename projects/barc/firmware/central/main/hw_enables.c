@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * hw_enables.c - the six drivers' ENABLE lines through the 74HC595 (U1) of
  * PCB-Central (hw_io.h). Ported from ~/pruebas/pcb_central_test/

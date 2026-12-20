@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The command catalogue: what every console shows as its help.
 
 The catalogue is `config/commands.yaml` of this package (its header says what

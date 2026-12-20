@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # install_into_barc.sh -- copies the probe tower's barc_data/ (Gazebo world
 # and model, touch routine) into BARC's data folder, where BARC finds an
 # operator's own worlds, models and routines. BARC itself is not touched.
