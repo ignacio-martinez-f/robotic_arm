@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The part of a tool's sheet that is an external tool's: `driver` and its actions.
 
 One reading, shared: barc_tool_manager's tool_schema checks an external sheet

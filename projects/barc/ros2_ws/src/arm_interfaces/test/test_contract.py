@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Pin the messages to the layout the arm's firmware was built with.
 
 The host and the firmware each compile their own copy of these definitions:

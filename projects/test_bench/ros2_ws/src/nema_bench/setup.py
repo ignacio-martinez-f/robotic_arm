@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 from setuptools import find_packages, setup
 from glob import glob
 
@@ -20,7 +23,7 @@ setup(
     maintainer='ignacio-martinez',
     maintainer_email='you@example.com',
     description='NEMA23 single-motor test bench: ROS2 control nodes for the digital twin',
-    license='Apache-2.0',
+    license='PolyForm-Noncommercial-1.0.0',
     extras_require={
         'test': ['pytest'],
     },

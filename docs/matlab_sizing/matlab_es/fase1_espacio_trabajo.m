@@ -264,3 +264,9 @@ resumen = resumen + sprintf(['\n== Volumen operacional ==\n' ...
           v_task, sigThr, 100*mean(opOK), Vany, 100*Vany/Vgrid, V90, 100*V90/Vgrid);
 save(fullfile(outDir,"datos_fase1.mat"), "pts","qall","metodos","Rc","Zc","Vol","r","limActive","meta","oper","minsvL","-v7.3");
 fprintf("\nExportado en %s:\n  datos_fase1.mat (por metodo) y resumen_fase1.txt\n", outDir);
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

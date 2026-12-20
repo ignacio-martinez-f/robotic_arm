@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * uros_v2.h - the micro-ROS entities of the contract's version 2, hooked
  * into the session of uros.c (uros_v2.c).

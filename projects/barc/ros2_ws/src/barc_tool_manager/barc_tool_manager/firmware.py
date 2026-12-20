@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The firmware driver's pure side: a sheet in the RAW values the node handles.
 
 The tool's ten ports are the RP2040 node's GP6..GP15, T1..T10 of the contract

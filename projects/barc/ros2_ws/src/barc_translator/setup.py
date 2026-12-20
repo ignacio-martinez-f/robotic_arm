@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 from setuptools import find_packages, setup
 
 package_name = "barc_translator"
@@ -24,7 +27,7 @@ setup(
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
     description="Translates the system's own messages for whoever is showing them.",
-    license="Apache-2.0",
+    license="PolyForm-Noncommercial-1.0.0",
     entry_points={
         "console_scripts": [
             "barc_translator = barc_translator.translator_node:main",

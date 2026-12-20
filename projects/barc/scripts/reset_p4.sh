@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # reset_p4.sh -- Firmware reset of last resort for the ESP32-P4.
 #
 #   reset_p4.sh usb | wifi | both

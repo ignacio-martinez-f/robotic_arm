@@ -10,7 +10,9 @@
     tower's discs. A signal producer: BARC's routines read it.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
-  <license>Apache-2.0</license>
+  <license>PolyForm-Noncommercial-1.0.0</license>
+  <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>

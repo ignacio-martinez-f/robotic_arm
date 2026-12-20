@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The WiFi port: the arm over UDP, on the network the arm itself opens.
 
 The stack itself is the real arm's, shared with USB (stack_arm.py): the

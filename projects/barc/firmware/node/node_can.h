@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_can.h - the MCP2515 on SPI0 (SCK GP2, MOSI GP3, MISO GP4, CS GP5,
  * INT GP1), 8 MHz crystal, CAN_BITRATE_KBPS of can_protocol.h. Driver:

@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # install.sh -- BARC on this machine, from a fresh clone to the desktop icon.
 #
 #   ./projects/barc/scripts/install.sh            check, show what is missing, ask once, do it

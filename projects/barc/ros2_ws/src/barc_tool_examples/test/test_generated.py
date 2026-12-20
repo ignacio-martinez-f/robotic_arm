@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """What new_tool writes builds and runs, in both languages and both kinds.
 
 Four packages are generated in a workspace of their own (Python and C++, from

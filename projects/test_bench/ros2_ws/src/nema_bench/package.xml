@@ -4,8 +4,10 @@
   <name>nema_bench</name>
   <version>0.0.0</version>
   <description>NEMA23 single-motor test bench: ROS2 control nodes for the digital twin</description>
-  <maintainer email="you@example.com">ignacio-martinez</maintainer>
-  <license>Apache-2.0</license>
+  <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
+  <license>PolyForm-Noncommercial-1.0.0</license>
+  <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <depend>rclpy</depend>
   <depend>sensor_msgs</depend>

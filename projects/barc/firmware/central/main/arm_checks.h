@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * arm_checks.h - the arming checklist (PLAN.md, decision 1): what
  * ExecStatus.checks_failed reports and what refuses turning drivers on

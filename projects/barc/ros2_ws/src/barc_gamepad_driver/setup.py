@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 from setuptools import find_packages, setup
 
 package_name = "barc_gamepad_driver"
@@ -20,7 +23,7 @@ setup(
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
     description="The gamepad as a peripheral, asking through input_router.",
-    license="Apache-2.0",
+    license="PolyForm-Noncommercial-1.0.0",
     entry_points={
         "console_scripts": [
             "gamepad_driver = barc_gamepad_driver.gamepad_driver_node:main",

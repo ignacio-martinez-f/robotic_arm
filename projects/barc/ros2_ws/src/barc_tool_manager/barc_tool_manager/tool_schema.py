@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A tool's sheet: what it may say, what it means, and whether it is right.
 
 A tool is one YAML file in the tool library, made of blocks that always come

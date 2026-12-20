@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_led.h - what the node's LED shows (the owner, 2026-12-09). Pure
  * logic, no board header: test/test_node_led.c compiles it.

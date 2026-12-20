@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * test_closed_loop.c - the PID and the backlash (central/main/closed_loop.c),
  * and the closed loop end to end: the step follower plus the PID on a

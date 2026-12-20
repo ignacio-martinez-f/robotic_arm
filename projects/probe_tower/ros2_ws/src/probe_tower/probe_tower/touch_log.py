@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Touches: where the arm says its tip was when a disc tripped, against where
 the tower's geometry says that disc trips.
 

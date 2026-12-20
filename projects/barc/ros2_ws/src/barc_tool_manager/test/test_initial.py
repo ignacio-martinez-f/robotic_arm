@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The sheet's `initial` action: done when the two could have parted.
 
 On ENABLING the arm (SystemState.drives_enabled rising: the power-on

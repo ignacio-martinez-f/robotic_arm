@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The tool's own action (toggle): a tool on pins goes by where its outputs are.
 
 A gripper starts with its jaw never set, which stands at the low end of its

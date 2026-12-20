@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // The window: what the operator sees, and only what the system reported.
 //
 // With bCNC's layout, the interface this project thinks in: one column with

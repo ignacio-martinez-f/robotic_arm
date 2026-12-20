@@ -19,3 +19,6 @@ rutas = split(string(genpath(raiz)), pathsep);
 rutas = rutas(strlength(rutas) > 0);
 addpath(strjoin(rutas, pathsep));
 fprintf("Rutas del proyecto añadidas.\n  helper: %s\n", which("build_robot"));
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

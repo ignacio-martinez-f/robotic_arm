@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * test_node_led.c - the node's LED (node/node_led.c): off when healthy,
  * blinking only for a button or a fault (the owner, 2026-12-09).

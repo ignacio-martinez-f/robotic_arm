@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The services that wait for the firmware do not hang arm_control.
 
 ~/zero_joint and ~/set_control_mode await the firmware's answer, which only

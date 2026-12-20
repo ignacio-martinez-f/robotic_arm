@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Translates what the system has already said, for whoever is going to show it.
 
 It is a peripheral of the interfaces, not a part of the control: if it is not

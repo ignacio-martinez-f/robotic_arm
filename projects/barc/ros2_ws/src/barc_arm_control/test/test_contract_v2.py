@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """arm_control's side of the contract's version 2 (arm_interfaces).
 
 The readiness (readiness.py, pure), and the node: the drives as a mask and

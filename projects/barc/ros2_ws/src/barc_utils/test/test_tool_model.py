@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """tool_model: a tool URDF checked, frozen for the planner, moved for the view."""
 
 import xml.etree.ElementTree as ET

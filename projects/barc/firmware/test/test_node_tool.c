@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * test_node_tool.c - the tool's ports on the node (node/node_tool.c): the
  * configuration applied on commit, the outputs, and the situations: stop,

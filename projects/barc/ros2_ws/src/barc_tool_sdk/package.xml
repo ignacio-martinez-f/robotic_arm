@@ -9,7 +9,9 @@
     sets. A tool's programmer subclasses BarcTool and writes only the tool.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
-  <license>Apache-2.0</license>
+  <license>PolyForm-Noncommercial-1.0.0</license>
+  <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>

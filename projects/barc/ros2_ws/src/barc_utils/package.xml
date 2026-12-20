@@ -11,7 +11,9 @@
     is copied: nothing raises, and the symptom shows up somewhere else.
   </description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
-  <license>Apache-2.0</license>
+  <license>PolyForm-Noncommercial-1.0.0</license>
+  <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <exec_depend>rclpy</exec_depend>
   <!-- paths.py imports it. rclpy happens to drag it in, which is no reason to

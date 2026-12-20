@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """TOOL_CHANGE: entered when the planner has another tool, left when it has this one.
 
   enter   a /tool_state whose TCP is not the planner's (at once), or an

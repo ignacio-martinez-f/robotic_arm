@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 from setuptools import find_packages, setup
 
 package_name = "barc_arm_control"
@@ -19,7 +22,7 @@ setup(
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
     description="The real arm's trajectory server, towards the firmware's playback ring.",
-    license="Apache-2.0",
+    license="PolyForm-Noncommercial-1.0.0",
     entry_points={
         "console_scripts": [
             "arm_control = barc_arm_control.arm_control_node:main",

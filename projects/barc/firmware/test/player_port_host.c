@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * player_port_host.c - the player's port in the host tests: a clock the test
  * moves by hand, and no lock (one thread).

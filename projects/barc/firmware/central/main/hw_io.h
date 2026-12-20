@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * hw_io.h - the central's board drivers in the hw variant (PLAN.md,
  * Stage 5): the step generator, the drivers' enables (74HC595), the STOP

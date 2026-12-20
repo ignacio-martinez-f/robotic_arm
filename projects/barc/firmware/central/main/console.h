@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * console.h - the central's console: one set of commands, two ways in
  * (PLAN.md, "Configuration", Stage 6): micro-ROS (~/console_in and

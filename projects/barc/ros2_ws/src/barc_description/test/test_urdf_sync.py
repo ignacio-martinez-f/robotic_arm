@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Check that urdf/arm_no_tool.urdf is still the flattening of arm.urdf.xacro.
 
 The flat URDF is kept by hand (the xacro header says how: "xacro

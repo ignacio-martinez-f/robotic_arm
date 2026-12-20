@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The expression language of routines: parse, check, evaluate.
 
 A small language, NOT Python: nothing here reaches `eval`. An expression reads

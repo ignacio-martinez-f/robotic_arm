@@ -1,4 +1,7 @@
 #!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A screwdriver that stops at a torque: a BARC external tool written from scratch.
 
 The template of a driver from scratch (config/tools/README.md, "External

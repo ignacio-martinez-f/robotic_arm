@@ -160,3 +160,9 @@ cfg.jointMaxVel      = cfg.jointMaxVel_rpm * (2*pi/60);                % [rad/s]
 cfg.reflInertia      = cfg.rotorInertia .* cfg.reduction.^2;           % [kg*m^2] rotor inertia seen at the joint
 cfg.beltEff          = cfg.transEff ./ cfg.gbEff;                      % [-]   belt-only efficiency
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

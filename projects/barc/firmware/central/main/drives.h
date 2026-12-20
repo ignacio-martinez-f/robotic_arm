@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * drives.h - the six drivers as the host orders them and as the firmware
  * drives them (arm_interfaces/Drives and ExecStatus.drives, contract 2).

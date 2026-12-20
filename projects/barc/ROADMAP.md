@@ -240,6 +240,6 @@ why not.
 - **The distrobox installation** tested end to end on a distribution that is
   not Ubuntu 24.04 (Debian, Fedora).
 - **The arm's hardware in `docs/`**: bill of materials, PCB (under
-  CERN-OHL, not CC BY) and wiring diagrams.
+  the same noncommercial terms) and wiring diagrams.
 - **A container image** (Docker or devcontainer) and, if the documentation
   grows, a docs site.

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The USB port: the arm over a serial line, and the devices this machine has.
 
 The stack itself is the real arm's, shared with WiFi (stack_arm.py): the

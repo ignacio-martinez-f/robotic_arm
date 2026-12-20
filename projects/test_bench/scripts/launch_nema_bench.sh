@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # launch_nema_bench.sh — Starts the full NEMA bench: micro-ROS agent + control nodes.
 # Asks for the transport mode before starting.
 #

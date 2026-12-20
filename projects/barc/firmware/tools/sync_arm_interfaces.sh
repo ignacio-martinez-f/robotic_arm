@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # Copy arm_interfaces into the central's micro-ROS build, and have
 # libmicroros rebuilt when the copy changed.
 #

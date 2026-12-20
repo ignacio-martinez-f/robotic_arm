@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * link.h - how the micro-ROS session reaches the agent: USB or WiFi, chosen
  * once at boot and kept until the board resets (PLAN.md, decision 6;

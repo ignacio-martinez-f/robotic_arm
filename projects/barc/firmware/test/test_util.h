@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /* test_util.h - the one assertion the host tests use. */
 #ifndef BARC_TEST_UTIL_H
 #define BARC_TEST_UTIL_H

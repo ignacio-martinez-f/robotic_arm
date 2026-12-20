@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 from setuptools import find_packages, setup
 
 package_name = "barc_routine_logic"
@@ -17,5 +20,5 @@ setup(
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",
     description="Routine logic: expressions, signal fields and the compiler.",
-    license="Apache-2.0",
+    license="PolyForm-Noncommercial-1.0.0",
 )

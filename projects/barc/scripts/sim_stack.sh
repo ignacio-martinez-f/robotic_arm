@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # sim_stack.sh -- The simulator port's stack: raise it, lower it, look at it.
 #
 #   sim_stack.sh up [--window] [world]

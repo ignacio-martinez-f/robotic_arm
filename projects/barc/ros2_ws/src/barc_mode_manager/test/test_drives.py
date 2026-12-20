@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The drives: DISABLED at every connection, ENABLE, the first HOME, DISABLE.
 
   connect     DISABLED, nothing authorised

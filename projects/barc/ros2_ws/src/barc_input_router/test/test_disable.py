@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """DISABLE always goes through the rest posture, homed or not.
 
 The owner, 2026-12-15: a first HOME cut by an alarm left the arm unhomed, and

@@ -5,7 +5,9 @@
   <version>0.6.3</version>
   <description>Translates the system's own messages for whoever is showing them.</description>
   <maintainer email="nachomartinez.f@gmail.com">Ignacio Martinez</maintainer>
-  <license>Apache-2.0</license>
+  <license>PolyForm-Noncommercial-1.0.0</license>
+  <author email="nachomartinez.f@gmail.com">Ignacio Martinez</author>
+  <author>Sebastián Weith</author>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>barc_interfaces</exec_depend>

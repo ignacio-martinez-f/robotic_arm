@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """barc_utils.rotations: angles, quaternions and matrices agree with each other.
 
 Two properties, and both are what the nodes rely on:

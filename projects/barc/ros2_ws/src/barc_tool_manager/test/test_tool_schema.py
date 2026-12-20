@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """tool_schema: the sheets the repo ships are right, and wrong ones say why.
 
 Read against the repo's own tool_ports.yaml and example sheets, not copies:

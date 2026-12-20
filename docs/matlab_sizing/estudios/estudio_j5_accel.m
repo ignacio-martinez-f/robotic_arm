@@ -72,3 +72,9 @@ disp("  El termino inercial de J5 lo dominan J2 y J3, no J5 misma, asi que");
 disp("  cambiar SOLO a_5 mueve poco el requerimiento. Subir las seis a 2.0");
 disp("  (lo que hoy permite joint_limits.yaml de MoveIt) es el cambio que si");
 disp("  se nota: el perfil B2 frena hombro y codo a proposito.");
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * test_node_buttons.c - the node's buttons (node/node_buttons.c), as the
  * owner set them (PLAN.md, decision 8; 2026-11-30).

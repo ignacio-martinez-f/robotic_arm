@@ -36,3 +36,6 @@ function r = attach_payload(robot, mass, offset, name)
 
     addBody(r, b, "end_efector");
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

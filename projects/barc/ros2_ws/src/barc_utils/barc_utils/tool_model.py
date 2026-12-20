@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A tool's 3D model: its URDF, read once and joined to the arm two ways.
 
 A tool sheet may name a URDF (tool_schema, block `model`): the tool's own

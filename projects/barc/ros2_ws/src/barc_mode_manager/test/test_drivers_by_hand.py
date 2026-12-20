@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The stop's sequence, the arming's gate on the real arm, and the drivers one
 by one (the owner, 2026-11-30).
 

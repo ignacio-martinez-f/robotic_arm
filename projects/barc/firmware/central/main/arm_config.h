@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * arm_config.h - the arm's configuration: the compiled defaults
  * (config/arm_default.h), the block kept in flash, and the keys the console

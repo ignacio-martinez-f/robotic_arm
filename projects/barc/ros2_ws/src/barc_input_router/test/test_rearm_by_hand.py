@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """ENABLE with a driver changed by hand is the rearm, not "already enabled".
 
 mode_manager's ~/set_driver leaves the arm armed (drives_enabled) but not

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Where the repo and BARC's data folder are, worked out in one place.
 
 Taught routines, the tool library, the pad's profiles and the extra worlds are

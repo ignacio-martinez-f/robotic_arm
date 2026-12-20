@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """What a world file says about its objects: the part reset_world reads.
 
 A world is put back by removing what is in the simulator and creating again

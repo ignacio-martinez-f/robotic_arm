@@ -25,3 +25,6 @@ function S = torque_terms(cfg, D, sel)
                "Gl",   Gl(sel,:),     "Pl",   Pl(:,:,sel), ...
                "mTool", cfg.toolMass, "g", 9.81, "sel", sel);
 end
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

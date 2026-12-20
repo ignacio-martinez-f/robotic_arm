@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_tool.h - the tool's ten ports on the node (T1..T10 = GP6..GP15): what
  * each is, and the raw value each should have, in every situation. Pure

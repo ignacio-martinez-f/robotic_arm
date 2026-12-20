@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * central_link.h - the central's side of the link with the node, the
  * mirror of node/node_link.h: the boards' own contract (can_protocol.h).

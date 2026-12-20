@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Bring up mode_manager on its own.
 
 The states it reports: IDLE and TEACH, the two a caller may ask for through

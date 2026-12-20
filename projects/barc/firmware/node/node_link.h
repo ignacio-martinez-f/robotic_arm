@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 /*
  * node_link.h - the node's side of the link with the central: the boards'
  * own contract (can_protocol.h; the owner, 2026-11-30). Pure logic: the

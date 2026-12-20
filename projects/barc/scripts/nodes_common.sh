@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # nodes_common.sh -- How a node of this system is recognised, started and killed.
 #
 # Sourced with `source`; never run on its own.

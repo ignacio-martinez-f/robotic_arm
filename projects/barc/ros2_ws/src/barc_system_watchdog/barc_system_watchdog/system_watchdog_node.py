@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The node that watches the others, and the bridge to the arm's own safety.
 
 It is the only node that talks to the arm about SAFETY -- the emergency stop in

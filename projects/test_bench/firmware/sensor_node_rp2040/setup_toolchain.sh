@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # =============================================================================
 # setup_toolchain.sh — Installs the development environment for the Raspberry Pi Pico
 # Arthos-IX / Ubuntu 24.04

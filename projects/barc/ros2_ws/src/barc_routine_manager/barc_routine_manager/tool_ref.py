@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Which tool a routine is for, and moving its poses from the flange to that TCP.
 
 EVERY ROUTINE SAYS ITS TOOL

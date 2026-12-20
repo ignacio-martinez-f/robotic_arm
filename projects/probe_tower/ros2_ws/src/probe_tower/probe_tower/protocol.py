@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The probe's serial protocol, version 1 (README.md, "Protocol").
 
 ASCII lines ended by '\\n', each closed by an XOR checksum of its body:

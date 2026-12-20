@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The examples, held to the contract as BARC sees it, in both languages.
 
 Each test starts the example's executable as BARC would start a tool (a

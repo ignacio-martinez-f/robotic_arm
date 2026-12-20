@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // The Routines tab: see the library, see a routine's steps, run one and follow it.
 //
 // Top to bottom, in the order the questions come: can I run (the mode, anchored

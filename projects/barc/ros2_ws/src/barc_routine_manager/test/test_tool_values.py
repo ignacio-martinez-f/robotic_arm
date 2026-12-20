@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """routine_manager: a tool step's value against its action's argument."""
 
 from barc_interfaces.msg import ToolArg

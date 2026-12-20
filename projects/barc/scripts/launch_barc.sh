@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # launch_barc.sh -- Brings up the arm's application layer and the peripherals
 # asked for. With --port, it also asks link_manager to open that port.
 #

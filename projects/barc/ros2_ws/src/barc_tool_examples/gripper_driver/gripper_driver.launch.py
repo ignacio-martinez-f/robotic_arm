@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The stand-in for a maker's gripper driver: ros2_control on mock hardware.
 
 What a real gripper's ROS 2 driver would be (Robotiq, Franka's hand, a gripper

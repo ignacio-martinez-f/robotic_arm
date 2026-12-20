@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 # gamepad.sh -- The pad, switched on and off while the rest of BARC runs.
 #
 #   gamepad.sh start | stop | status

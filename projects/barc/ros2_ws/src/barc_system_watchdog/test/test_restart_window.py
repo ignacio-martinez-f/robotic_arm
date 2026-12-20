@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The expect_restart window expires, and a degraded link_manager does not stop.
 
 Two properties of the watchdog that hide each other, and so go together, and

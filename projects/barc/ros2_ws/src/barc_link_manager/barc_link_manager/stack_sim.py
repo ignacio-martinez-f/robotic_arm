@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The SIM port: everything link_manager knows about the simulator, and nothing else.
 
 The application is three modes of operation in one program, one per port:

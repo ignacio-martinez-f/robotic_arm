@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 // Help > Pad map: the pad drawn, with what each control does right now.
 //
 // A BOX IN THE TOP RIGHT CORNER OF THE 3D VIEW

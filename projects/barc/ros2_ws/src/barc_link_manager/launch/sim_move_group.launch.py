@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """move_group alone, as the simulator's stack runs it.
 
 The move_group piece of barc_gazebo/sim_moveit.launch.py and nothing else: no

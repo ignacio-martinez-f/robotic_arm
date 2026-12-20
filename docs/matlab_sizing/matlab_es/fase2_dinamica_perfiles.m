@@ -289,3 +289,9 @@ disp("=== Torque POR MOTOR [N*cm] (envolvente, referido al eje antes de la reduc
 disp(table((1:nJ).', (motorReq*100).', (cfg.opTorque*100).', (cfg.opTorque./motorReq).', cfg.opRPM.', ...
     'VariableNames', {'Motor','Req_Ncm','Op_Ncm','Margen','rpm_op'}));
 fprintf("La capacidad de carga y los factores de seguridad se calculan en la FASE 3.\n");
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+% SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+% SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0

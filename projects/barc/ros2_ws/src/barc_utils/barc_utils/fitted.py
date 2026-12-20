@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The tool on the arm, as files: what move_group is started with.
 
 tool_manager knows which tool is fitted and publishes it on /tool_state and

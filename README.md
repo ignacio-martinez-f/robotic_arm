@@ -38,16 +38,15 @@ lives in `~/.local/share/barc/` on each machine.
 
 ## Getting the tree onto another machine
 
-**The remote is a private GitHub repository:**
-`git@github.com:ignacio-martinez-f/robotic_arm.git`. Private means the page
-answers 404 to anyone not signed in, and that cloning needs a credential the
-repository knows — over ssh, a key registered on the account or a deploy key on
-the repository; over https, a personal access token in place of the password.
-With that in place, every `git clone <repo-url>` in this documentation is this
-one:
+**The remote is a public GitHub repository:**
+<https://github.com/ignacio-martinez-f/robotic_arm>. Anyone can clone it over
+https, with no account; pushing needs write access — over ssh, a key registered
+on the account or a deploy key on the repository; over https, a personal access
+token in place of the password. Every `git clone <repo-url>` in this
+documentation is this one:
 
 ```bash
-git clone git@github.com:ignacio-martinez-f/robotic_arm.git robotic_arm
+git clone https://github.com/ignacio-martinez-f/robotic_arm.git robotic_arm
 ```
 
 GitHub only holds what has been pushed. The machine where the work is done is
@@ -138,16 +137,23 @@ reason cloning is the supported routine.
 
 ## License and versions
 
-Copyright 2026 Ignacio Martínez & Sebastián Weith.
+Copyright 2026 Ignacio Martínez & Sebastián Weith. The arm's mechanical
+design and 3D models are by Sebastián Weith; the software, firmware and
+electronics by Ignacio Martínez.
+
+Free to use, study and modify for any **noncommercial** purpose, always
+crediting the authors. Commercial use needs a separate license from both.
 
 - **Software** — source code, scripts, configuration, robot descriptions,
   firmware and the MATLAB code — under the
-  [Apache License 2.0](LICENSE).
+  [PolyForm Noncommercial License 1.0.0](LICENSE).
 - **Documentation and 3D models** — the documents of `docs/` and the `*.stl`
-  meshes — under [CC BY 4.0](LICENSES/CC-BY-4.0.txt).
+  meshes — under [CC BY-NC-SA 4.0](LICENSES/CC-BY-NC-SA-4.0.txt).
 
-[`NOTICE`](NOTICE) says exactly what falls under each, the exception for the
-commercial motors' geometry inside the meshes, and the third-party code.
+Up to 2026-12-18 the repository was under Apache-2.0 and CC BY 4.0.
+[`NOTICE`](NOTICE) says exactly what falls under each license, what they do
+not cover, the exception for the commercial motors' geometry inside the
+meshes, and the third-party code.
 
 BARC's versions are git tags, `vX.Y.Z`; what each one adds, and how the
 number is chosen, is in [`CHANGELOG.md`](CHANGELOG.md).

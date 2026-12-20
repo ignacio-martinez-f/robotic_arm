@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """A routine's value as text, for whoever watches it run: the Routines tab
 and `barc_cmd.sh status`, through /routine_values.
 

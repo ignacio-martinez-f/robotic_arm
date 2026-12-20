@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """check on the examples' sheets, in both languages, and on tools that break the contract.
 
 check starts each tool from its sheet as BARC will (the gripper: its driver

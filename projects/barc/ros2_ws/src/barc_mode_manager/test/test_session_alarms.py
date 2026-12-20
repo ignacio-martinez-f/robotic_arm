@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """What a requested Close takes with it, what it leaves, and that a notice does not latch.
 
 Both decide when an alarm stops standing without anybody calling clear_alarm:

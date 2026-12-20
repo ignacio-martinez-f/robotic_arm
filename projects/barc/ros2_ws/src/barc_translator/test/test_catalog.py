@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """The catalog is consistent, and a text comes out whole in the other language.
 
 check() is what keeps a hole missing in one language from failing in front of

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Where a signal's value is inside its ROS 2 message.
 
 A signal names a message type (`sensor_msgs/msg/LaserScan`) and a field path

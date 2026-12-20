@@ -1,4 +1,7 @@
 #!/usr/bin/python3
+# SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
 """Analyse a calibration recording of the central (PLAN.md, Stage 7,
 "Calibration: a mode of the final firmware", rows 2-4).
 
