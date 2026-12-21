@@ -65,7 +65,7 @@
 /* ToolConfig */
 #define CONTRACT_TOOL_PORTS       10
 
-/* ArmFault.fault (the hw variant's faults, Stage 5) */
+/* ArmFault.fault (only the hw variant raises any) */
 #define CONTRACT_FAULT_NONE           0
 #define CONTRACT_FAULT_TILT_WARN      1
 #define CONTRACT_FAULT_TILT_CRITICAL  2

@@ -13,23 +13,30 @@
 # down first (scripts/stop.sh). The board resets into the new firmware.
 #
 # The hw variant drives the arm: flash it the first time with the MOTOR
-# POWER OFF (FIRST_FLASH.md), the drivers' supply disconnected.
+# POWER OFF (docs/en/firmware/first_flash.md), the drivers' supply disconnected.
 set -u
 
+# ---- Paths and settings ----
 CENTRAL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 IDF_DIR=${IDF_PATH:-$HOME/esp/esp-idf}
 FLASH_BAUD=${FLASH_BAUD:-460800}     # the CH343 takes this reliably
 
+# ---- Helpers ----
+
+# Prints the usage line and exits with status 2.
 usage() {
     echo "usage: $(basename "$0") hw|mock [port]" >&2
     exit 2
 }
 
+# ---- Arguments ----
 [ $# -ge 1 ] && [ $# -le 2 ] || usage
 variant=$1
 port=${2:-/dev/ttyACM0}
 case "$variant" in hw|mock) ;; *) usage ;; esac
 
+# ---- Checks before writing: a build exists, the port exists and is free,
+# esptool is available ----
 build="$CENTRAL_DIR/build_$variant"
 if [ ! -f "$build/flash_args" ]; then
     echo "no build in $build: run central/build.sh $variant first" >&2
@@ -51,6 +58,7 @@ if ! command -v esptool.py >/dev/null 2>&1; then
     }
 fi
 
+# ---- Flash ----
 echo "flashing $variant ($(cat "$CENTRAL_DIR/version.txt" 2>/dev/null)) on $port"
 cd "$build" || exit 1
 python -m esptool --chip esp32p4 -p "$port" -b "$FLASH_BAUD" \

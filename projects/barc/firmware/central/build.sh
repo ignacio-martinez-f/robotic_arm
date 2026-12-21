@@ -14,19 +14,26 @@
 # builds are incremental. After the build, tools/check_arm_interfaces.sh
 # confirms the library carries arm_interfaces as it is in the repo.
 #
-# This script only builds. Flashing is a later step (PLAN.md).
+# This script only builds; flash.sh flashes.
 set -u
+
+# ---- Paths and settings ----
 
 CENTRAL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 FW_DIR=$(cd "$CENTRAL_DIR/.." && pwd)
 IDF_DIR=${IDF_PATH:-$HOME/esp/esp-idf}
 TARGET=esp32p4
 
+# ---- Helpers ----
+
+# Prints the usage line and exits with status 2.
 usage() {
     echo "usage: $(basename "$0") hw|mock|all" >&2
     exit 2
 }
 
+# Puts idf.py on the PATH by sourcing ESP-IDF's export.sh, unless it is
+# already there. Exits 1 when ESP-IDF cannot be loaded.
 load_idf() {
     if ! command -v idf.py >/dev/null 2>&1; then
         # shellcheck disable=SC1091
@@ -37,6 +44,8 @@ load_idf() {
     fi
 }
 
+# Builds one variant (hw or mock) in build_<variant>. The first time it also
+# sets the target, which creates the build directory and its sdkconfig.
 build_variant() {
     local variant=$1
     local build="$CENTRAL_DIR/build_$variant"
@@ -50,6 +59,7 @@ build_variant() {
     fi
 }
 
+# ---- Arguments ----
 [ $# -eq 1 ] || usage
 case "$1" in
     hw|mock) variants=("$1") ;;
@@ -57,6 +67,7 @@ case "$1" in
     *)       usage ;;
 esac
 
+# ---- Build ----
 load_idf
 # The versions are pinned (main/idf_component.yml, dependencies.lock.esp32p4):
 # the component manager must not ask the registry for newer ones. Asking also
@@ -66,6 +77,7 @@ status=0
 for v in "${variants[@]}"; do
     build_variant "$v" || { echo "build of $v failed" >&2; status=1; }
 done
+# ---- Check of the micro-ROS library ----
 if [ "$status" -eq 0 ]; then
     bash "$FW_DIR/tools/check_arm_interfaces.sh" \
         "$CENTRAL_DIR/components/micro_ros_espidf_component" || status=1

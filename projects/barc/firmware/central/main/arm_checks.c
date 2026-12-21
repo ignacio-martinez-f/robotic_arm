@@ -12,6 +12,7 @@
 
 #define ALL_JOINTS ((uint8_t)((1u << ARM_JOINT_COUNT) - 1u))
 
+/* Tests each check in turn and sets its bit when it fails. */
 uint32_t arm_checks(const arm_checks_in_t *in)
 {
     uint32_t failed = 0;

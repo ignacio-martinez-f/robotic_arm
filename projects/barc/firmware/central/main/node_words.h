@@ -15,8 +15,8 @@
 
 #include "can_protocol.h"
 
-/* Writes the line (NUL-terminated, cut to `size`); returns its length. An
- * unknown code gives "node: event <code>". */
+/* Writes the line for event `e` into `out` (NUL-terminated, cut to `size`
+ * bytes); returns its length. An unknown code gives "node: event <code>". */
 size_t node_words(const can_event_t *e, char *out, size_t size);
 
 #endif /* BARC_NODE_WORDS_H */

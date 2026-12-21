@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * link_softap.c - WiFi mode: the board is the access point.
- *
- * From ~/pruebas/barc_link_mock/variants/wifi/link_transport/softap.c, with
- * the network read from config/network.* (barc_network.h) instead of the
- * mock's Kconfig.
+ * link_softap.c - WiFi mode: the board is the access point. The network
+ * (name, password, channel, agent address) comes from config/network.*
+ * through barc_network.h.
  *
  * WHY
  *   The host joins the arm's own network instead of both sitting on a third
@@ -48,6 +46,8 @@
 
 static EventGroupHandle_t s_events;
 
+/* WiFi event handler: logs the access point's start and the stations that
+ * join and leave, and signals the start to link_softap_start. */
 static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -73,6 +73,9 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
     }
 }
 
+/* Brings the access point up: NVS, netif, event loop, the WiFi driver and the
+ * AP configuration (WPA2, or open if the password is empty), then waits for
+ * AP_START. Returns false, after logging why, at the first step that fails. */
 bool link_softap_start(void)
 {
     esp_err_t r = nvs_flash_init();

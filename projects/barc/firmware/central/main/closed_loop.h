@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * closed_loop.h - the closed loop and the backlash (PLAN.md, Stage 7;
- * the owner, notas/ideas_futuras.md "Firmware final: PID y frenado").
- * Pure logic: the host tests compile it (test/test_closed_loop.c).
+ * closed_loop.h - the closed loop and the backlash. Pure logic: the host tests compile it (test/test_closed_loop.c).
  *
  * HOW THEY FIT
  *   The braking decides the SETPOINT (the player slows its clock along the
@@ -21,9 +19,9 @@
  *   and the backlash lead. Still, that is the setpoint; moving, it leaves
  *   out what the steps have yet to travel, which they travel by themselves.
  *   Against the setpoint, a jump's lag (degrees, for the steps' speed limit)
- *   was read as error and integrated into the shift, and every joint went
- *   30-68 % past a 5 deg step (the owner, 2026-12-08). Now the PID corrects
- *   only what the steps fail to deliver: lost steps, sag, backlash.
+ *   would be read as error and integrated into the shift, and the joint
+ *   would overshoot. So the PID corrects only what the steps fail to
+ *   deliver: lost steps, sag, backlash.
  *     correction (rad/s) = kp e + ki S + kd de/dt,
  *   clamped to pid_max_correction x max_vel; S, the integral of e, grows
  *   only while the output is not clamped or the error pulls it back off
@@ -33,8 +31,8 @@
  *   correction is 0 and the integral does not grow: the encoder reads in
  *   whole counts (0.088 deg), and without the band the P term chases a
  *   reading that flickers one count either side of the setpoint, the steps
- *   never stop and the arm never reads as at rest (the owner, 2026-12-08:
- *   J5 and J6 dithered and every calibration test was refused). On a joint
+ *   never stop and the arm never reads as at rest (so a calibration test, which
+ *   needs the arm at rest, would be refused). On a joint
  *   whose encoder is on the motor the band is that many motor counts, so
  *   that much over the reduction at the joint.
  *
@@ -58,32 +56,41 @@
 /* A setpoint has to move this much (rad) the other way to flip the backlash. */
 #define BACKLASH_HYSTERESIS_RAD 0.0005
 
-/* The PID's deadband, in encoder counts (4096 a turn) around the setpoint. */
+/* The PID's deadband, in encoder counts (4096 a turn) around the setpoint, and
+ * the encoder's counts per turn. */
 #define PID_DEADBAND_COUNTS 1.5
 #define PID_ENCODER_COUNTS  4096.0
 
-/* Joint j's deadband, rad at the joint (after closed_loop_configure). */
+/* Joint `j`'s deadband [rad at the joint] (after closed_loop_configure). Used
+ * by the host tests only. */
 double pid_deadband(int j);
 
+/* Takes the gains, the clamp, the deadband and the backlash from the
+ * configuration `c` and resets every PID. */
 void closed_loop_configure(const arm_config_t *c);
 
 /* ── The PID ─────────────────────────────────────────────────────────────── */
-/* Whether joint j is configured closed. */
+/* Whether joint `j` (0-based) is configured closed. */
 bool pid_enabled(int j);
+
+/* Clears joint `j`'s integral, derivative memory and output. */
 void pid_reset(int j);
-/* What the PID compares the encoder with, rad: the steps sent (steps_rad),
+
+/* What the PID compares the encoder with [rad]: the steps sent (steps_rad),
  * less the PID's own shift and the backlash lead added to the setpoint. */
 double pid_reference(double steps_rad, double shift_rad, double backlash_rad);
-/* One update with a new reading: the correction, rad/s. */
+/* One update with a new reading: the setpoint and the measured angle [rad],
+ * the time since the last reading `dt` [s]. Returns the correction [rad/s]. */
 double pid_update(int j, double setpoint, double measured, double dt);
-/* The last correction (held between readings), rad/s. */
+/* The last correction (held between readings) [rad/s]. Used by the host tests
+ * only. */
 double pid_correction(int j);
 
 /* ── The backlash ────────────────────────────────────────────────────────── */
 /* Forget the direction (at the arming): the next motion sets it. */
 void backlash_reset(void);
-/* The offset to add to joint j's setpoint for its steps, rad, after seeing
- * where the setpoint is now. */
+/* The offset to add to joint `j`'s setpoint for its steps [rad], after seeing
+ * where the setpoint [rad] is now. */
 double backlash_offset(int j, double setpoint);
 
 #endif /* BARC_CLOSED_LOOP_H */

@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * following.h - a joint that does not follow its order (the owner,
- * 2026-11-30): a silent stop, STOP_FOLLOWING, with the joint named in the
- * log. Pure logic: the host tests compile it (test/test_following.c).
+ * following.h - a joint that does not follow its order: a silent stop,
+ * STOP_FOLLOWING, with the joint named in the log. Pure logic: the host tests compile it (test/test_following.c).
  *
  * Each tick the caller gives, per joint, the angle ordered (the steps sent,
  * step_follow_rad_of) and the angle measured (joint_unwrap). A joint is
@@ -23,19 +22,24 @@
 
 #include "arm_config.h"
 
-/* The limits (following_limit, following_time_ms). */
+/* Takes the limits from the configuration `c` (following_limit_deg,
+ * following_time_ms). */
 void following_configure(const arm_config_t *c);
+
+/* Clears every joint's timer and the tripped joint. */
 void following_reset(void);
 
-/* One tick. `watch`: bit j = joint j watched. Returns the joint that
- * tripped, 1-based, the tick it trips; 0 otherwise (also once tripped). */
+/* One tick. `ordered_rad` and `measured_rad` are the angles per joint [rad];
+ * `watch`: bit j = joint j watched; `now_ms` is the tick's time [ms]. Returns
+ * the joint that tripped, 1-based, the tick it trips; 0 otherwise (also once
+ * tripped). */
 int following_tick(const double ordered_rad[ARM_JOINT_COUNT],
                    const double measured_rad[ARM_JOINT_COUNT], uint8_t watch, uint32_t now_ms);
 
-/* The joint that tripped, 1-based, or 0. */
+/* The joint that tripped, 1-based, or 0. Used by the host tests only. */
 int following_tripped(void);
 
-/* How far joint j is from its order, rad, at the last tick. */
+/* How far joint `j` (0-based) is from its order [rad], at the last tick. */
 double following_error(int j);
 
 #endif /* BARC_FOLLOWING_H */

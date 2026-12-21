@@ -18,6 +18,8 @@
 #define NS  "barc"
 #define KEY "config"
 
+/* s_lock guards the three copies and the result. Active is what runs, saved
+ * is what the flash holds, staged is what the console edits. */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_booted;
 static arm_config_t s_active, s_saved, s_staged;
@@ -25,6 +27,7 @@ static arm_config_load_t s_result = ARM_CONFIG_NONE;
 static bool s_faulty;
 static volatile uint32_t s_generation;
 
+/* Before config_store_boot has run, every copy is the compiled defaults. */
 static void ensure_defaults(void)
 {
     if (!s_booted) {
@@ -33,6 +36,8 @@ static void ensure_defaults(void)
     }
 }
 
+/* Initialises NVS, erasing it first when it is full or of a newer version
+ * (every saved value is lost). Safe to call more than once. */
 static esp_err_t nvs_ready(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -45,6 +50,9 @@ static esp_err_t nvs_ready(void)
     return err;
 }
 
+/* Reads the blob "config" from NVS and fills the three copies: the stored
+ * configuration when the block is good, else the defaults. A missing block is
+ * not a fault; an unreadable, damaged or other-layout block is. */
 void config_store_boot(void)
 {
     static uint8_t block[ARM_CONFIG_BLOCK_SIZE];
@@ -94,6 +102,7 @@ void config_store_boot(void)
     }
 }
 
+/* Copies the active configuration into *out, under the lock. */
 void config_store_active(arm_config_t *out)
 {
     taskENTER_CRITICAL(&s_lock);
@@ -102,6 +111,8 @@ void config_store_active(arm_config_t *out)
     taskEXIT_CRITICAL(&s_lock);
 }
 
+/* The connector (0..5 = M1..M6) joint's driver is on, from the active copy.
+ * joint is 0..5 and is not checked here. */
 int config_store_drv_conn(int joint)
 {
     taskENTER_CRITICAL(&s_lock);
@@ -111,39 +122,49 @@ int config_store_drv_conn(int joint)
     return c;
 }
 
+/* What reading the block found at boot. */
 arm_config_load_t config_store_load_result(void)
 {
     return s_result;
 }
 
+/* True while the boot found a bad block and nothing was saved since. */
 bool config_store_faulty(void)
 {
     return s_faulty;
 }
 
+/* Number of saves since boot; the control task polls it. */
 uint32_t config_store_generation(void)
 {
     return s_generation;
 }
 
+/* The staged copy, which the console edits. */
 arm_config_t *config_store_staged(void)
 {
     ensure_defaults();
     return &s_staged;
 }
 
+/* The saved copy: what the flash holds. */
 const arm_config_t *config_store_saved(void)
 {
     ensure_defaults();
     return &s_saved;
 }
 
+/* The active copy by reference, for the console under its lock. */
 const arm_config_t *config_store_active_ref(void)
 {
     ensure_defaults();
     return &s_active;
 }
 
+/* Validates *c, packs it and writes it to NVS. On success it becomes the
+ * saved and active copy (except the boot keys, which keep their booted
+ * values), clears the fault and bumps the generation. On failure `why`
+ * holds the reason and nothing changes. */
 bool config_store_save(const arm_config_t *c, char *why, size_t size)
 {
     static uint8_t block[ARM_CONFIG_BLOCK_SIZE];

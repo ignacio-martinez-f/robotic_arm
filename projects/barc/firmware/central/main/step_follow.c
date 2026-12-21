@@ -11,6 +11,8 @@
 
 #define TWO_PI 6.283185307179586
 
+/* Per joint: the configuration in steps, the last rates and the closed
+ * loop's shift. */
 static struct {
     double spr[STEP_JOINTS];        /* steps per rad, signed */
     double vmax[STEP_JOINTS];       /* steps/s */
@@ -22,6 +24,7 @@ static struct {
     bool   have_last;               /* last_target stands for something */
 } S;
 
+/* Converts the configuration to steps and starts still. */
 void step_follow_init(const arm_config_t *c)
 {
     for (int j = 0; j < STEP_JOINTS; j++) {
@@ -60,11 +63,13 @@ void step_follow_still(void)
     S.have_last = false;
 }
 
+/* `v` clamped to [lo, hi]. */
 static double limit(double v, double lo, double hi)
 {
     return v < lo ? lo : v > hi ? hi : v;
 }
 
+/* Following without a correction: the closed-loop tick with zeros. */
 void step_follow_tick(const int32_t count[STEP_JOINTS], const double target_rad[STEP_JOINTS],
                       double dt, double rate_out[STEP_JOINTS])
 {
@@ -82,6 +87,9 @@ void step_follow_shift_to(int j, int32_t count, double target_rad)
     S.shift[j] = (double)count - target_rad * S.spr[j];
 }
 
+/* One tick of following for every joint: feeds the target's speed forward,
+ * adds what is left to make up within the stopping limit, and bounds the
+ * rate by the velocity limit and its change per tick. */
 void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
                                 const double target_rad[STEP_JOINTS],
                                 const double correction[STEP_JOINTS], double dt,
@@ -121,6 +129,8 @@ void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
     S.have_last = true;
 }
 
+/* One tick of the emergency brake: each rate falls toward 0 at the joint's
+ * own deceleration. True when all are 0. */
 bool step_follow_brake(double dt, double rate_out[STEP_JOINTS])
 {
     bool still = true;

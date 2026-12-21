@@ -8,6 +8,7 @@
 
 #include "node_words.h"
 
+/* The reason a zero was refused (CAN_ZREF_*) in words. */
 static const char *zero_refused(unsigned arg)
 {
     switch (arg) {
@@ -20,6 +21,7 @@ static const char *zero_refused(unsigned arg)
     }
 }
 
+/* The reason a tool order was refused (CAN_TREF_*) in words. */
 static const char *tool_refused(unsigned arg)
 {
     switch (arg) {
@@ -46,6 +48,7 @@ static void combo(unsigned held, char *out, size_t size)
     }
 }
 
+/* One line per event code; see node_words.h. */
 size_t node_words(const can_event_t *e, char *out, size_t size)
 {
     char buttons[24];

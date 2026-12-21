@@ -13,6 +13,7 @@
 
 #define DEG (M_PI / 180.0)
 
+/* The test's name as the console and the log say it. */
 const char *cal_kind_name(cal_kind_t k)
 {
     switch (k) {
@@ -24,6 +25,7 @@ const char *cal_kind_name(cal_kind_t k)
     return "?";
 }
 
+/* Appends a segment, if there is room. */
 static void add(cal_profile_t *p, cal_seg_kind_t kind, double to, double duration)
 {
     if (p->count < CAL_MAX_SEGMENTS) {
@@ -67,6 +69,8 @@ static double move_at(double d, double v, double a, double t)
     return sign * s;
 }
 
+/* Checks the parameters against the joint's limits and lays out the test's
+ * segments, with each move's duration. */
 bool cal_profile_start(cal_profile_t *p, const cal_params_t *q, double start, double vmax,
                        double amax, char *why, size_t size)
 {
@@ -161,6 +165,7 @@ bool cal_profile_start(cal_profile_t *p, const cal_params_t *q, double start, do
     return true;
 }
 
+/* The sum of the segments' durations; a wait counts as 0. */
 double cal_profile_duration(const cal_profile_t *p)
 {
     double d = 0;
@@ -170,6 +175,9 @@ double cal_profile_duration(const cal_profile_t *p)
     return d;
 }
 
+/* Moves the clock by `dt` and computes the setpoint, passing to the next
+ * segment (carrying the time left) when one ends; a wait holds until
+ * released. */
 bool cal_profile_next(cal_profile_t *p, double dt, double *setpoint)
 {
     p->t += dt;
@@ -213,6 +221,7 @@ bool cal_profile_next(cal_profile_t *p, double dt, double *setpoint)
     return !p->done;
 }
 
+/* Parses the console's `cal` arguments (see cal_profile.h). */
 bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, bool *next,
                char *why, size_t size)
 {
@@ -270,6 +279,7 @@ bool cal_parse(const char *args, cal_params_t *out, int *joint, bool *stop, bool
     return true;
 }
 
+/* Ends the wait the test is in, if it is in one. */
 void cal_profile_release(cal_profile_t *p)
 {
     if (!p->done && p->seg[p->cur].kind == SEG_WAIT) {
@@ -277,6 +287,7 @@ void cal_profile_release(cal_profile_t *p)
     }
 }
 
+/* Whether the test is in a wait; if so, its direction and number. */
 bool cal_profile_waiting(const cal_profile_t *p, int *dir, int *number)
 {
     if (p->done || p->seg[p->cur].kind != SEG_WAIT) {

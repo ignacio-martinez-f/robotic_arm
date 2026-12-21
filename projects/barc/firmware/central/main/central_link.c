@@ -6,6 +6,7 @@
  */
 #include "central_link.h"
 
+/* The link's state: the node's last status and when it came. */
 static struct {
     bool              heard;
     uint32_t          heard_ms;
@@ -14,12 +15,15 @@ static struct {
     bool              up;
 } C;
 
+/* Clears the state and starts the silence timer. */
 void central_link_reset(uint32_t now_ms)
 {
     memset(&C, 0, sizeof C);
     C.heard_ms = now_ms;
 }
 
+/* Takes a status of our protocol version; one of another version is only
+ * noted. */
 void central_link_status(const can_node_status_t *s, uint32_t now_ms)
 {
     if (s->version != CAN_PROTOCOL_VERSION) {
@@ -33,11 +37,13 @@ void central_link_status(const can_node_status_t *s, uint32_t now_ms)
     C.node = *s;
 }
 
+/* Whether the node was heard within CAN_LINK_TIMEOUT_MS. */
 static bool fresh(uint32_t now_ms)
 {
     return C.heard && now_ms - C.heard_ms < CAN_LINK_TIMEOUT_MS;
 }
 
+/* Recomputes whether the link is up and returns the change, if any. */
 central_link_change_t central_link_step(uint32_t now_ms)
 {
     if (C.heard && !fresh(now_ms)) {
@@ -52,26 +58,31 @@ central_link_change_t central_link_step(uint32_t now_ms)
     return up ? CENTRAL_LINK_WENT_UP : CENTRAL_LINK_WENT_DOWN;
 }
 
+/* Whether the node is heard on our protocol (CAN_HB_ACCEPT_NODE). */
 bool central_link_accepts_node(void)
 {
     return C.heard;
 }
 
+/* Whether the link is up. */
 bool central_link_up(void)
 {
     return C.up;
 }
 
+/* The version of a node heard on another protocol, else 0. */
 uint16_t central_link_other_version(void)
 {
     return C.other;
 }
 
+/* The node's last good status. */
 const can_node_status_t *central_link_node(void)
 {
     return &C.node;
 }
 
+/* Builds the heartbeat's flags byte. */
 uint8_t central_link_hb_flags(bool armed, bool stop, bool moving)
 {
     uint8_t f = 0;

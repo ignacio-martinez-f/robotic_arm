@@ -54,7 +54,10 @@ SAME(CONTRACT_STOP_BOTH,   arm_interfaces__msg__ExecStatus__STOP_BOTH);
 SAME(CONTRACT_COMMAND_STOP,  arm_interfaces__msg__ExecCommand__COMMAND_STOP);
 SAME(CONTRACT_COMMAND_CLEAR, arm_interfaces__msg__ExecCommand__COMMAND_CLEAR);
 
-/* Contract version 2 */
+/* The firmware, fault, encoder, tool, console and control-mode messages, and
+ * the constants of contract.h that belong to them: the stop sources beyond
+ * button and host, the checklist bits, the drives mask, the faults, and the
+ * zero and mode results. */
 #include <arm_interfaces/msg/arm_fault.h>
 #include <arm_interfaces/msg/console_line.h>
 #include <arm_interfaces/msg/control_mode.h>

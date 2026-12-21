@@ -12,10 +12,12 @@
 #define COUNTS ((int32_t)CAN_ANGLE_COUNTS)
 #define HALF   (COUNTS / 2)
 
+/* Per joint: the mounting, the sign and the reduction, from the configuration. */
 static int    ON_MOTOR[ARM_JOINT_COUNT];
 static int    SIGN[ARM_JOINT_COUNT];
 static double RED[ARM_JOINT_COUNT];
 
+/* Per joint: the reading state. */
 static struct {
     bool    valid;      /* the last word read */
     bool    seeded;     /* `count` stands for something */
@@ -25,6 +27,7 @@ static struct {
     bool    dirty;
 } U[ARM_JOINT_COUNT];
 
+/* Takes the signs and the reductions. */
 void unwrap_configure(const arm_config_t *c)
 {
     for (int j = 0; j < ARM_JOINT_COUNT; j++) {
@@ -33,6 +36,7 @@ void unwrap_configure(const arm_config_t *c)
     }
 }
 
+/* Takes the mounting and the configuration; every joint starts unread. */
 void unwrap_init(const arm_config_t *c)
 {
     for (int j = 0; j < ARM_JOINT_COUNT; j++) {
@@ -49,6 +53,7 @@ void unwrap_init(const arm_config_t *c)
     }
 }
 
+/* Seeds the count with the one saved in flash and marks it as a hint. */
 void unwrap_restore(int j, int32_t saved_count)
 {
     U[j].count = saved_count;
@@ -75,6 +80,9 @@ static int32_t nearest(int32_t near, int32_t word)
     return near + wrap_delta(((near % COUNTS) + COUNTS) % COUNTS, word);
 }
 
+/* Takes one word: an output-side joint is the word centred on zero; a
+ * motor-side one adds the wrapped difference to its last word, or snaps to
+ * the restored count the first time. */
 void unwrap_update(int j, uint16_t raw, bool valid)
 {
     if (!valid || (raw & CAN_ANGLE_MAGNET_BAD)) {
@@ -103,6 +111,7 @@ void unwrap_update(int j, uint16_t raw, bool valid)
     U[j].valid = true;
 }
 
+/* Forgets the count: the next word starts it again. */
 void unwrap_zeroed(int j)
 {
     U[j].seeded = false;
@@ -112,11 +121,13 @@ void unwrap_zeroed(int j)
     U[j].dirty = true;
 }
 
+/* Whether joint `j` reads. */
 bool unwrap_valid(int j)
 {
     return U[j].valid;
 }
 
+/* One bit per joint that reads. */
 uint8_t unwrap_valid_mask(void)
 {
     uint8_t m = 0;
@@ -128,6 +139,8 @@ uint8_t unwrap_valid_mask(void)
     return m;
 }
 
+/* The count as a joint angle: turns of the encoder, over the reduction when
+ * it is on the motor, with the sign. */
 double unwrap_joint_rad(int j)
 {
     double rad = (double)U[j].count * TWO_PI / (double)COUNTS;
@@ -137,16 +150,19 @@ double unwrap_joint_rad(int j)
     return SIGN[j] < 0 ? -rad : rad;
 }
 
+/* The continuous count of joint `j`. */
 int32_t unwrap_count(int j)
 {
     return U[j].count;
 }
 
+/* Whether the count changed since it was marked saved. */
 bool unwrap_dirty(int j)
 {
     return U[j].dirty;
 }
 
+/* Clears the changed flag. */
 void unwrap_mark_saved(int j)
 {
     U[j].dirty = false;

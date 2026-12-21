@@ -7,7 +7,7 @@
 #   idf.py -B build_mock -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.mock" build
 #
 # hw drives the arm; mock has no drivers and no CAN and plays the ring as its
-# joint states (PLAN.md, decision 10). Each variant keeps its resolved
+# joint states. Each variant keeps its resolved
 # sdkconfig inside its own build directory.
 cmake_minimum_required(VERSION 3.16)
 
@@ -28,6 +28,7 @@ set(BARC_FIRMWARE_DIR "${CMAKE_CURRENT_LIST_DIR}/..")
 set(BARC_TOOLS_DIR "${BARC_FIRMWARE_DIR}/tools")
 set(BARC_UROS_COMPONENT "${CMAKE_CURRENT_LIST_DIR}/components/micro_ros_espidf_component")
 
+# ---- micro-ROS and arm_interfaces ----
 # micro-ROS, pinned (tools/fetch_micro_ros.sh), and arm_interfaces copied into
 # its build (tools/sync_arm_interfaces.sh). Both run here, before the
 # component's own configure builds libmicroros.
@@ -45,6 +46,7 @@ if(NOT barc_sync_ret EQUAL 0)
     message(FATAL_ERROR "sync_arm_interfaces.sh failed (${barc_sync_ret})")
 endif()
 
+# ---- Reconfigure triggers ----
 # Configure again (and so sync again) whenever arm_interfaces or the pins
 # change: a new message file is seen too, the glob being checked on every
 # build.
@@ -60,8 +62,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${BARC_TOOLS_DIR}/uros_pinned_clone.sh"
     "${BARC_TOOLS_DIR}/sync_arm_interfaces.sh")
 
-# The arm's WiFi network: config/network.local if the user made one, else the
-# generic config/network.defaults (central/README.md, "The arm's network").
+# ---- The arm's WiFi network ----
+# config/network.local if the user made one, else the generic
+# config/network.defaults (docs/en/firmware/central.md).
 # Read here on every configure, and the configure runs again when either
 # file changes, so an edit takes effect on the next build without touching
 # the sdkconfig. barc_network.h is what the code includes.
@@ -75,6 +78,8 @@ endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${barc_net_defaults}" "${CMAKE_CURRENT_LIST_DIR}/config")
 
+# Reads the KEY=VALUE lines of file into variables named <prefix>_<KEY> in the
+# caller's scope (comment and blank lines are skipped).
 function(barc_read_env file prefix)
     file(STRINGS "${file}" lines ENCODING UTF-8)
     foreach(line IN LISTS lines)
@@ -87,6 +92,9 @@ endfunction()
 barc_read_env("${barc_net_file}" BARC_NET)
 barc_read_env("${barc_net_defaults}" BARC_NET_DEFAULT)
 
+# Checks of the network values: every key present, SSID up to 32 characters,
+# a WPA2 password of 8 to 63 characters (or empty, an open network), channel
+# 1 to 13, an IPv4 agent address and a numeric port.
 foreach(key ARM_NETWORK ARM_NETWORK_CHANNEL AGENT_ADDRESS AGENT_UDP_PORT)
     if(NOT DEFINED BARC_NET_${key} OR BARC_NET_${key} STREQUAL "")
         message(FATAL_ERROR "${barc_net_file}: ${key} is missing")
@@ -125,6 +133,8 @@ endif()
 message(STATUS "The arm's network: '${BARC_NET_ARM_NETWORK}', agent "
         "${BARC_NET_AGENT_ADDRESS}:${BARC_NET_AGENT_UDP_PORT} (from ${barc_net_file})")
 
+# ---- barc_network.h ----
+# Escapes value as the contents of a C string literal and returns it in out.
 function(barc_c_string out value)
     string(REPLACE "\\" "\\\\" value "${value}")
     string(REPLACE "\"" "\\\"" value "${value}")
@@ -149,6 +159,7 @@ file(WRITE "${CMAKE_BINARY_DIR}/barc_generated/barc_network.h.tmp"
 configure_file("${CMAKE_BINARY_DIR}/barc_generated/barc_network.h.tmp"
                "${CMAKE_BINARY_DIR}/barc_generated/barc_network.h" COPYONLY)
 
+# ---- ESP-IDF project ----
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 # Both variants resolve the same managed components (main/idf_component.yml:
@@ -156,7 +167,8 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # kept in git (the repo's .gitignore leaves out files named dependencies.lock).
 idf_build_set_property(DEPENDENCIES_LOCK "${CMAKE_CURRENT_LIST_DIR}/dependencies.lock.esp32p4")
 
-# The ESP-IDF the proven tests were built with (toolchains.env).
+# The ESP-IDF version the firmware is pinned to (toolchains.env); another one
+# is refused unless BARC_ALLOW_OTHER_TOOLCHAIN is set.
 file(STRINGS "${BARC_FIRMWARE_DIR}/toolchains.env" barc_idf_line REGEX "^IDF_VERSION=")
 string(REGEX REPLACE "^IDF_VERSION=v?" "" barc_idf_want "${barc_idf_line}")
 set(barc_idf_have "${IDF_VERSION_MAJOR}.${IDF_VERSION_MINOR}.${IDF_VERSION_PATCH}")

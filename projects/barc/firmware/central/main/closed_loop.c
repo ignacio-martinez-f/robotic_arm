@@ -10,6 +10,7 @@
 
 #define DEG (M_PI / 180.0)
 
+/* Per joint: the PID's configuration and state, and the backlash's. */
 static struct {
     bool   enabled;
     double kp, ki, kd, max;      /* max: rad/s */
@@ -21,6 +22,8 @@ static struct {
     double turn;                 /* the setpoint where the direction was last set */
 } C[CL_JOINTS];
 
+/* Converts the configuration into the module's units (rad, rad/s) and resets
+ * every PID. */
 void closed_loop_configure(const arm_config_t *c)
 {
     for (int j = 0; j < CL_JOINTS; j++) {
@@ -61,6 +64,8 @@ void pid_reset(int j)
     C[j].has_last = false;
 }
 
+/* The PID step: zero inside the deadband, otherwise kp e + ki S + kd de/dt
+ * clamped to the maximum correction. */
 double pid_update(int j, double setpoint, double measured, double dt)
 {
     const double e = setpoint - measured;
@@ -99,6 +104,8 @@ void backlash_reset(void)
     }
 }
 
+/* Follows the direction the setpoint moves (with a hysteresis) and returns
+ * minus the output's error of that direction; 0 until a direction is seen. */
 double backlash_offset(int j, double setpoint)
 {
     if (C[j].dir == 0) {

@@ -1,28 +1,24 @@
 # =============================================================================
-#  AVISO: RED Y CONTRASEÑA GENÉRICAS. CONVIENE CAMBIARLAS.
+#  WARNING: GENERIC NETWORK AND PASSWORD. CHANGE THEM.
 #
-#  Estos valores vienen por defecto con el firmware y están en el
-#  repositorio: cualquiera que tenga el código conoce esta contraseña.
-#  Para usar los tuyos, copia este archivo a network.local, en esta misma
-#  carpeta, y cámbialos ahí:
+#  These values ship with the firmware and are in the repository: anyone who
+#  has the code knows this password. To use your own, copy this file to
+#  network.local, in this same folder, and change them there:
 #
 #      cp network.defaults network.local
 #
-#  network.local no va a git, y si existe el build lo usa en lugar de
-#  este. Después de cambiarlo: vuelve a compilar y a cargar el firmware, y
-#  conecta el PC a la red nueva desde la configuración de red del sistema.
-#  Si cambias el nombre de la red o la dirección del agente, cambia lo
-#  mismo en BARC: ARM_NETWORK, AGENT_ADDRESS y AGENT_UDP_PORT en
+#  network.local is not tracked by git, and when it exists the build uses it
+#  instead of this file. After changing it, rebuild and flash the firmware,
+#  and connect the PC to the new network from the system's network settings.
+#  If you change the network name or the agent address, change the same in
+#  BARC: ARM_NETWORK, AGENT_ADDRESS and AGENT_UDP_PORT in
 #  projects/barc/config/link.env.
-#
-#  WARNING (English): generic network and password, public in the
-#  repository. Copy this file to network.local and change them there.
 # =============================================================================
 #
 # The WiFi network the central raises when the boot chooses WiFi (no agent
-# on USB within the USB window: central/README.md, "The connection
-# protocol"). KEY=VALUE, one per line; '#' starts a comment; no quotes. The
-# names are the ones BARC's config/link.env uses for the same things.
+# on USB within the USB window; see docs/en/firmware/central.md). KEY=VALUE,
+# one per line; '#' starts a comment; no quotes. The names are the ones
+# BARC's config/link.env uses for the same things.
 
 # Name of the access point (1 to 32 characters). BARC: ARM_NETWORK.
 ARM_NETWORK=ArmNet

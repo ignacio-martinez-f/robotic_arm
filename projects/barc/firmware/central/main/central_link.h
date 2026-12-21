@@ -23,21 +23,28 @@
 
 #include "can_protocol.h"
 
+/* What changed in the link between two calls of central_link_step. */
 typedef enum {
     CENTRAL_LINK_NO_CHANGE,
     CENTRAL_LINK_WENT_UP,
     CENTRAL_LINK_WENT_DOWN,
 } central_link_change_t;
 
+/* Forgets the node: not heard, link down. `now_ms` starts the silence timer. */
 void central_link_reset(uint32_t now_ms);
 
-/* A node status arrived. */
+/* A node status arrived at `now_ms` [ms]. */
 void central_link_status(const can_node_status_t *s, uint32_t now_ms);
 
-/* Once a pass: the link's state now, and what changed since the last one. */
+/* Once a pass: the link's state at `now_ms` [ms], and what changed since the
+ * last one. */
 central_link_change_t central_link_step(uint32_t now_ms);
 
+/* Whether the node is heard on our protocol within the timeout. */
 bool central_link_accepts_node(void);
+
+/* Whether the link is up: the central accepts the node and the node accepts
+ * the central. */
 bool central_link_up(void);
 
 /* The node was heard on another protocol (its version, else 0): CHECK_NODE
@@ -47,7 +54,8 @@ uint16_t central_link_other_version(void);
 /* The node's last good status (zeroed until one arrives). */
 const can_node_status_t *central_link_node(void);
 
-/* The heartbeat's flags for this pass. */
+/* The heartbeat's flags for this pass (CAN_HB_*): the arm `armed`, a `stop`
+ * latched, the arm `moving`, plus whether the node is accepted. */
 uint8_t central_link_hb_flags(bool armed, bool stop, bool moving);
 
 #endif /* BARC_CENTRAL_LINK_H */

@@ -9,9 +9,9 @@ if(CONFIG_BARC_VARIANT_MOCK)
     # The player's clock as an esp_timer of its own.
     list(APPEND srcs "player_port_esp.c")
 else()
-    # The arm (Stage 5): the control task and its pure logic (host-tested),
-    # and the board's drivers (hw_io.h). The player's port is the same file:
-    # its clock and lock; the control task runs the tick.
+    # The arm: the control task and its pure logic (host-tested), and the
+    # board's drivers (hw_io.h). The player's port is the same file: its
+    # clock and lock; the control task runs the tick.
     list(APPEND srcs "player_port_esp.c" "arm_hw.c"
         "step_follow.c" "joint_unwrap.c" "following.c" "arm_checks.c"
         "closed_loop.c" "cal_profile.c"

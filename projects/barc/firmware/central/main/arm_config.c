@@ -17,6 +17,8 @@
 
 /* ── Defaults ────────────────────────────────────────────────────────────── */
 
+/* Fills *c with the compiled defaults of config/arm_default.h; the emergency
+ * brake is the stop braking scaled by ARM_ESTOP_ACCEL_FRACTION. */
 void arm_config_defaults(arm_config_t *c)
 {
     static const int32_t spr[J] = ARM_STEPS_PER_REV;
@@ -67,6 +69,9 @@ void arm_config_defaults(arm_config_t *c)
 
 /* ── The keys ────────────────────────────────────────────────────────────── */
 
+/* One configurable key: its name, kind, whether it is per joint or takes
+ * effect only at boot, where it lives in arm_config_t (offset), its range
+ * (min..max, in the key's unit) and its help text. */
 typedef enum { K_INT, K_REAL, K_SIGN } cfg_kind_t;   /* K_SIGN: an int, +1 or -1 */
 
 typedef struct {
@@ -81,6 +86,7 @@ typedef struct {
 
 #define OFF(f) offsetof(arm_config_t, f)
 
+/* The table of keys, in the order the console lists them. */
 static const cfg_key_t KEYS[] = {
     {"steps_per_rev", K_INT, true, false, OFF(steps_per_rev), 200, 51200,
      "driver pulses per motor turn"},
@@ -127,26 +133,31 @@ static const cfg_key_t KEYS[] = {
 
 #define KEY_COUNT (sizeof KEYS / sizeof KEYS[0])
 
+/* Number of keys in the table. */
 size_t arm_config_key_count(void)
 {
     return KEY_COUNT;
 }
 
+/* Name of key i, or NULL. */
 const char *arm_config_key_name(size_t i)
 {
     return i < KEY_COUNT ? KEYS[i].name : NULL;
 }
 
+/* Help text of key i, or NULL. */
 const char *arm_config_key_help(size_t i)
 {
     return i < KEY_COUNT ? KEYS[i].help : NULL;
 }
 
+/* True when key i only takes effect at the next boot. */
 bool arm_config_key_boot(size_t i)
 {
     return i < KEY_COUNT && KEYS[i].boot;
 }
 
+/* Reads one value of key k (joint j, or 0 for a single key) as a double. */
 static double read_value(const arm_config_t *c, const cfg_key_t *k, int j)
 {
     const uint8_t *base = (const uint8_t *)c + k->offset;
@@ -156,6 +167,8 @@ static double read_value(const arm_config_t *c, const cfg_key_t *k, int j)
     return (double)((const int32_t *)base)[k->per_joint ? j : 0];
 }
 
+/* Writes one value of key k (joint j, or 0 for a single key); integers are
+ * rounded. */
 static void write_value(arm_config_t *c, const cfg_key_t *k, int j, double v)
 {
     uint8_t *base = (uint8_t *)c + k->offset;
@@ -166,6 +179,8 @@ static void write_value(arm_config_t *c, const cfg_key_t *k, int j, double v)
     }
 }
 
+/* True when v is finite, whole for an integer key, +1 or -1 for a sign key,
+ * and inside the key's range. */
 static bool in_range(const cfg_key_t *k, double v)
 {
     if (!isfinite(v)) {
@@ -210,11 +225,15 @@ static const cfg_key_t *find(const char *text, int *joint, bool *bad_joint)
     return k;
 }
 
+/* Formats a value as the console shows it: reals with 6 significant digits,
+ * integers plain. */
 static int fmt(char *out, size_t size, const cfg_key_t *k, double v)
 {
     return k->kind == K_REAL ? snprintf(out, size, "%.6g", v) : snprintf(out, size, "%d", (int)v);
 }
 
+/* `get`: writes "key = v1 v2 ..." into out (size bytes); false when the key
+ * or the joint is not valid. */
 bool arm_config_get(const arm_config_t *c, const char *key, char *out, size_t size)
 {
     int joint;
@@ -240,6 +259,8 @@ bool arm_config_get(const arm_config_t *c, const char *key, char *out, size_t si
     return true;
 }
 
+/* `set`: parses the values (separated by spaces or commas), checks the count
+ * and each range, and only then writes them; nothing changes on an error. */
 arm_config_set_t arm_config_set(arm_config_t *c, const char *key, const char *values)
 {
     int joint;
@@ -288,6 +309,7 @@ arm_config_set_t arm_config_set(arm_config_t *c, const char *key, const char *va
     return ARM_CONFIG_SET_OK;
 }
 
+/* A short text for a `set` result. */
 const char *arm_config_set_words(arm_config_set_t r)
 {
     switch (r) {
@@ -300,6 +322,9 @@ const char *arm_config_set_words(arm_config_set_t r)
     return "?";
 }
 
+/* True when every value is in range, each connector is used once and
+ * tilt_critical is above tilt_warn; otherwise writes the first problem into
+ * why. */
 bool arm_config_valid(const arm_config_t *c, char *why, size_t size)
 {
     for (size_t i = 0; i < KEY_COUNT; i++) {
@@ -334,6 +359,7 @@ bool arm_config_valid(const arm_config_t *c, char *why, size_t size)
     return true;
 }
 
+/* True when a and b differ in a key that waits for a boot. */
 bool arm_config_boot_keys_differ(const arm_config_t *a, const arm_config_t *b)
 {
     for (size_t i = 0; i < KEY_COUNT; i++) {
@@ -351,6 +377,7 @@ bool arm_config_boot_keys_differ(const arm_config_t *a, const arm_config_t *b)
 
 /* ── The block ───────────────────────────────────────────────────────────── */
 
+/* CRC-32 (IEEE 802.3, reflected, polynomial 0xEDB88320) of len bytes. */
 uint32_t arm_config_crc32(const uint8_t *data, size_t len)
 {
     uint32_t crc = 0xFFFFFFFFu;
@@ -363,6 +390,8 @@ uint32_t arm_config_crc32(const uint8_t *data, size_t len)
     return ~crc;
 }
 
+/* Builds the flash block (header and payload) into block; returns its size,
+ * or 0 when size is too small. */
 size_t arm_config_pack(const arm_config_t *c, uint8_t *block, size_t size)
 {
     if (size < ARM_CONFIG_BLOCK_SIZE) {
@@ -379,6 +408,9 @@ size_t arm_config_pack(const arm_config_t *c, uint8_t *block, size_t size)
     return ARM_CONFIG_BLOCK_SIZE;
 }
 
+/* Checks a block read from flash, in order: length, magic, layout, size,
+ * CRC, value ranges. On OK *out is the stored configuration; on anything
+ * else it is the defaults. */
 arm_config_load_t arm_config_unpack(const uint8_t *block, size_t len, arm_config_t *out)
 {
     arm_config_defaults(out);
@@ -412,6 +444,7 @@ arm_config_load_t arm_config_unpack(const uint8_t *block, size_t len, arm_config
     return ARM_CONFIG_OK;
 }
 
+/* A short text for a load result. */
 const char *arm_config_load_words(arm_config_load_t r)
 {
     switch (r) {

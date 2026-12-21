@@ -3,24 +3,23 @@
 
 /*
  * hw_stepper.c - the step generator of PCB-Central in rate mode (hw_io.h).
- * Ported from ~/pruebas/pcb_central_test/t2_lazo_abierto (v4 final): one
- * MCPWM timer per connector (2 groups x 3 timers), each counting at 1 MHz;
+ * One MCPWM timer per connector (2 groups x 3 timers), each counting at 1 MHz;
  * the generator raises PUL at the timer's empty event (TEZ) and lowers it
  * at a comparator PULSE_TICKS later, so every timer cycle can carry one
  * step; the comparator's ISR, at the end of each cycle's pulse, decides the
  * NEXT cycle (its period, and whether it carries a pulse) and loads it with
  * update_period_on_empty: the hardware applies it at the next TEZ, never
- * mid-cycle, whatever the ISR's latency (glitch-free). t2 ran 6 joints at
- * once this way with the real time equal to the programmed one.
+ * mid-cycle, whatever the ISR's latency (glitch-free). All six joints can run at
+ * once this way, with the real time equal to the programmed one.
  *
- * RATE MODE. t2 ran ramped moves; here the caller (step_follow.c) gives a
- * signed rate every tick and this file only turns it into pulses:
+ * RATE MODE. The caller (step_follow.c) gives a signed rate every tick and
+ * this file only turns it into pulses (it plans no ramps):
  *  - Each joint keeps the time since its last pulse (ns). At each cycle's
  *    decision the next pulse is due when that time reaches 1e9/|rate|: the
  *    next cycle either carries the pulse (with a period that lands on the
- *    pulse after it) or waits without one (the generator forced low, as t2
- *    did when idle). The rounding to the 1 us tick is carried from pulse to
- *    pulse (t2's "frac"), so the mean rate is exact.
+ *    pulse after it) or waits without one (the generator forced low, as when
+ *    idle). The rounding to the 1 us tick is carried from pulse to
+ *    pulse, so the mean rate is exact.
  *  - A new rate takes effect at the next cycle's decision: cycles last at
  *    most CHUNK_TICKS (1 ms), so a change is seen within ~1 ms even at the
  *    lowest rates. A faster rate never makes up "late" pulses.
@@ -28,19 +27,19 @@
  *    at CHUNK_TICKS. A cycle already decided when the rate goes to 0 still
  *    runs: at most one pulse follows the call, and it is counted.
  *  - A sign change sets DIR at the end of a pulse, then inserts a cycle
- *    without a pulse of DIR_SETUP_TICKS (t2's DIR_SETUP_US, 50 us) before
+ *    without a pulse of DIR_SETUP_TICKS (50 us) before
  *    the next one can carry a pulse.
  *
  * COUNTING. Every emitted pulse is counted in the same comparator ISR that
- * schedules the cycles (t2 counted its position "pos" there too): the ISR
- * of a cycle that carried a pulse adds the pulse's sign. No PCNT: the ISR
- * knows exactly which cycles were released, and t2 proved the scheme. The
+ * schedules the cycles: the ISR of a cycle that carried a pulse adds the
+ * pulse's sign. No PCNT: the ISR knows exactly which cycles were released.
+ * The
  * count, the rate and the ISR state of each joint are behind a spinlock,
  * so hw_stepper_count / hw_stepper_set_count / hw_stepper_set_rate are safe
  * from a task while the pulses run.
  *
  * LIMITS. The ISR must run within the 20 us between a pulse's end and the
- * next TEZ at the fastest rate (t2 measured 13.5 us at most); a longer
+ * next TEZ at the fastest rate (13.5 us at most was measured); a longer
  * interrupt latency could miscount one pulse. The ISR is not IRAM-safe
  * (the MCPWM driver's force-level call lives in flash): while the flash
  * cache is off (an NVS write) it waits, and the last decided cycle repeats
@@ -64,46 +63,41 @@
 
 static const char *TAG = "hw_stepper";
 
-/* PUL and DIR of each connector M1..M6 (t1_enable_drivers/README.md,
- * "Pinout PCB central (EasyEDA Control_central)", and t1/t2 main.c PUL[] /
- * DIR[]; the same lines in TRABAJO_FUTURO_PCB_CENTRAL.md, "Trenes de
- * conexion"). Indexed by connector, not by joint. */
+/* PUL and DIR GPIO of each connector M1..M6 (with the PCB-Central header
+ * pin each goes to). Indexed by connector, not by joint. */
 #define STEP_CONNECTORS 6
 static const gpio_num_t PUL_PIN[STEP_CONNECTORS] = {
-    GPIO_NUM_31, /* M1 PUL, header 4 (t1/t2) */
-    GPIO_NUM_29, /* M2 PUL, header 6 (t1/t2) */
-    GPIO_NUM_50, /* M3 PUL, header 9 (t1/t2) */
-    GPIO_NUM_5,  /* M4 PUL, header 11 (t1/t2) */
-    GPIO_NUM_7,  /* M5 PUL, header 17 (t1/t2) */
-    GPIO_NUM_2,  /* M6 PUL, header 15 (t1/t2) */
+    GPIO_NUM_31, /* M1 PUL, header 4 */
+    GPIO_NUM_29, /* M2 PUL, header 6 */
+    GPIO_NUM_50, /* M3 PUL, header 9 */
+    GPIO_NUM_5,  /* M4 PUL, header 11 */
+    GPIO_NUM_7,  /* M5 PUL, header 17 */
+    GPIO_NUM_2,  /* M6 PUL, header 15 */
 };
 static const gpio_num_t DIR_PIN[STEP_CONNECTORS] = {
-    GPIO_NUM_30, /* M1 DIR, header 5 (t1/t2) */
-    GPIO_NUM_28, /* M2 DIR, header 7 (t1/t2) */
-    GPIO_NUM_49, /* M3 DIR, header 10 (t1/t2) */
-    GPIO_NUM_4,  /* M4 DIR, header 12 (t1/t2) */
-    GPIO_NUM_8,  /* M5 DIR, header 16 (t1/t2) */
-    GPIO_NUM_3,  /* M6 DIR, header 14 (t1/t2) */
+    GPIO_NUM_30, /* M1 DIR, header 5 */
+    GPIO_NUM_28, /* M2 DIR, header 7 */
+    GPIO_NUM_49, /* M3 DIR, header 10 */
+    GPIO_NUM_4,  /* M4 DIR, header 12 */
+    GPIO_NUM_8,  /* M5 DIR, header 16 */
+    GPIO_NUM_3,  /* M6 DIR, header 14 */
 };
 
-/* Common cathode (PUL-/DIR-/ENA- to GND), t2's default "ac 0" and the
- * wiring validated on 2026-11-17 (TRABAJO_FUTURO_PCB_CENTRAL.md, solution
- * 0): PUL rests low and the pulse is high; a positive step sets DIR high
- * (t2 prep_move with ac_mode 0 and dir_inv 0). */
+/* Common cathode (PUL-/DIR-/ENA- to GND): PUL rests low and the pulse is
+ * high; a positive step sets DIR high. */
 #define PUL_IDLE_LEVEL     0
 #define DIR_POSITIVE_LEVEL 1
 
-/* The timing (t2_lazo_abierto/main/main.c). */
-#define STEP_RES_HZ      1000000u /* PWM_RES_HZ: 1 tick = 1 us */
+/* The timing. */
+#define STEP_RES_HZ      1000000u /* timer resolution [Hz]: 1 tick = 1 us */
 #define STEP_TICK_NS     1000
-#define PULSE_TICKS      10u      /* PULSE_TICKS: PUL high 10 us */
-#define MIN_CYCLE_TICKS  (PULSE_TICKS + 20u) /* t2 take_period's floor */
-#define DIR_SETUP_TICKS  50u      /* DIR_SETUP_US: DIR before the next pulse */
-#define CHUNK_TICKS      1000u    /* longest cycle (t2 idled at 500) */
-#define TIMERS_PER_GROUP 3        /* t2 init_pwm: group = connector / 3 */
+#define PULSE_TICKS      10u      /* PUL high 10 us */
+#define MIN_CYCLE_TICKS  (PULSE_TICKS + 20u) /* shortest cycle [ticks] */
+#define DIR_SETUP_TICKS  50u      /* DIR set this long before the next pulse */
+#define CHUNK_TICKS      1000u    /* longest cycle [ticks] */
+#define TIMERS_PER_GROUP 3        /* group = connector / 3 */
 
-/* The highest rate: t2's C_MIN_LIMIT, "50 us = 20 kHz" (and its "v" limit
- * of 20000 p/s). J4 at 20 rpm of the joint needs 14 320 steps/s. */
+/* The highest rate [steps/s]: a 50 us period, 20 kHz. J4 at 20 rpm of the joint needs 14 320 steps/s. */
 #define STEP_MAX_RATE 20000.0
 /* Below this the rate is 0 (one step every 1000 s). */
 #define STEP_MIN_RATE 1e-3
@@ -197,13 +191,17 @@ static bool IRAM_ATTR on_cycle(mcpwm_cmpr_handle_t cmpr, const mcpwm_compare_eve
     c->pulse_sign = c->sign;
     /* Both take effect for the next cycle: the period at the next TEZ
      * (update_period_on_empty); the force now, with the output already low
-     * after this cycle's pulse (t2 released and forced it at this point). */
+     * after this cycle's pulse (the generator is released and forced at this point). */
     mcpwm_timer_set_period(s_timer[j], period);
     mcpwm_generator_set_force_level(s_gen[j], pulse ? -1 : PUL_IDLE_LEVEL, true);
     portEXIT_CRITICAL_ISR(&c->lock);
     return false;
 }
 
+/* Sets up joint j's pins and its MCPWM timer, operator, comparator and
+ * generator (PUL high at the timer's empty event, low at the comparator),
+ * registers the ISR and starts the timer. Pulses only flow once a rate is
+ * set. */
 static esp_err_t init_channel(int j)
 {
     /* The active configuration's drv_conn, read after config_store_boot. */
@@ -221,7 +219,7 @@ static esp_err_t init_channel(int j)
     c->dir_sign = 0;
     c->conn = (int8_t)conn;
 
-    /* PUL and DIR low before anything drives them (t2 init_gpio). */
+    /* PUL and DIR low before anything drives them. */
     gpio_set_level(PUL_PIN[conn], PUL_IDLE_LEVEL);
     gpio_set_level(DIR_PIN[conn], 0);
     gpio_config_t o = {
@@ -233,7 +231,7 @@ static esp_err_t init_channel(int j)
     };
     ESP_RETURN_ON_ERROR(gpio_config(&o), TAG, "gpio");
 
-    /* t2 init_pwm, per connector. */
+    /* The MCPWM chain of this connector. */
     int group = conn / TIMERS_PER_GROUP;
     mcpwm_timer_config_t tc = {
         .group_id = group,
@@ -269,6 +267,8 @@ static esp_err_t init_channel(int j)
     return ESP_OK;
 }
 
+/* Brings up the six channels. Returns ESP_ERR_INVALID_STATE when already
+ * up, or the first channel's error. */
 esp_err_t hw_stepper_init(void)
 {
     if (s_ready) {
@@ -281,6 +281,9 @@ esp_err_t hw_stepper_init(void)
     return ESP_OK;
 }
 
+/* Sets joint's step rate [steps/s]. The sign is the direction; a rate
+ * above STEP_MAX_RATE is clamped, one below STEP_MIN_RATE or not finite
+ * is 0. Takes effect at the next cycle's decision (within ~1 ms). */
 void hw_stepper_set_rate(int joint, double steps_per_s)
 {
     if (!s_ready || joint < 0 || joint >= ARM_JOINT_COUNT) {
@@ -305,6 +308,7 @@ void hw_stepper_set_rate(int joint, double steps_per_s)
     portEXIT_CRITICAL(&c->lock);
 }
 
+/* Signed count of the pulses emitted for joint [steps]; 0 for a bad joint. */
 int32_t hw_stepper_count(int joint)
 {
     if (!s_ready || joint < 0 || joint >= ARM_JOINT_COUNT) {
@@ -317,6 +321,7 @@ int32_t hw_stepper_count(int joint)
     return n;
 }
 
+/* Overwrites joint's pulse count [steps]. */
 void hw_stepper_set_count(int joint, int32_t count)
 {
     if (!s_ready || joint < 0 || joint >= ARM_JOINT_COUNT) {
@@ -328,6 +333,9 @@ void hw_stepper_set_count(int joint, int32_t count)
     portEXIT_CRITICAL(&c->lock);
 }
 
+/* NOT WIRED IN. Nothing calls this. It is meant to give callers the highest
+ * step rate the generator can produce, steps/s (hw_stepper_set_rate clamps
+ * to it). Missing: a caller that clamps its rates with it. */
 double hw_stepper_max_rate(void)
 {
     return STEP_MAX_RATE;

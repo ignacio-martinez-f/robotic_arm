@@ -4,10 +4,9 @@
 /*
  * player.c - the trajectory ring and its playback.
  *
- * Brought from ~/pruebas/barc_link_mock/main/player.c (proven with BARC over
- * USB and WiFi), with the same behaviour. What changed is only where it
- * gets its clock and lock (player_port.h) and how a chunk reaches it
- * (player_chunk_t), so that the same file runs in the host tests.
+ * It gets its clock and lock from player_port.h and a chunk as a
+ * player_chunk_t, so that the same file runs on the board and in the host
+ * tests.
  *
  * WHY
  *   Neither the USB cable nor WiFi can carry a control loop at motor rate,
@@ -16,8 +15,8 @@
  *   into a ring that this file plays back with the board's own clock. In the
  *   mock variant "playing" a sample means making it the position the session
  *   reports on /joint_states, so the host's model follows the planned path
- *   exactly as the real arm would; in the hw variant (Stage 5) the same
- *   playhead feeds the step generator.
+ *   exactly as the real arm would; in the hw variant the same playhead feeds
+ *   the step generator.
  *
  * WHAT IT OWNS
  *   The ring (PLAYER_RING_CAPACITY samples, static), the playback state
@@ -49,8 +48,9 @@
  *     a tick, with no ramp, however many chunks are waiting. The ring is
  *     emptied, the state is HOLDING with ESTOP, the drives are reported cut,
  *     and every chunk is dropped until both sources have released it; then
- *     the state is IDLE with no trajectory. (With motors, Stage 5 brakes
- *     each joint at its maximum deceleration first: PLAN.md, decision 4.)
+ *     the state is IDLE with no trajectory. (In the hw variant arm_hw.c
+ *     takes the hold from here, brakes the steps and cuts the drivers once
+ *     the brake is done.)
  *
  * WHAT IT DOES NOT DO
  *   It computes nothing about the trajectory and never talks to ROS: the
@@ -91,6 +91,7 @@ _Static_assert(ARM_JOINT_COUNT == PLAYER_JOINTS, "a chunk carries every joint of
  * there is no fixed ramp. */
 static double BRAKE_ACCEL[PLAYER_JOINTS] = ARM_STOP_ACCEL;
 
+/* Sets the braking acceleration per joint [rad/s^2]. */
 void player_set_brake_accel(const double accel[PLAYER_JOINTS])
 {
     player_port_lock();
@@ -155,6 +156,7 @@ static struct {
 
 /* ── Helpers, called with the lock held ─────────────────────────────────── */
 
+/* The trajectory's sample period [us]. */
 static double period_us(void)
 {
     return (double)P.period_ms * 1000.0;
@@ -245,11 +247,16 @@ static double brake_samples(void)
     return BRAKE_MARGIN * path_s * 1000.0 / (double)P.period_ms + 1.0;
 }
 
+/* How many more samples the ring can take: the capacity minus what is loaded
+ * and not yet reached by the playhead. It is what ExecStatus.free_slots tells
+ * the host to pace its chunks. */
 static uint16_t free_slots(void)
 {
     return (uint16_t)(PLAYER_RING_CAPACITY - (P.loaded - P.executed));
 }
 
+/* Changes the playback state and error, and counts a change (for the
+ * session's immediate publish) only when either differs. */
 static void set_state(uint8_t state, uint8_t error)
 {
     if (P.state != state || P.error != error) {
@@ -259,6 +266,8 @@ static void set_state(uint8_t state, uint8_t error)
     }
 }
 
+/* Updates the count of samples the playhead has reached (ExecStatus.
+ * executed_index): the sample it is in, never more than what is loaded. */
 static void track_executed(void)
 {
     uint32_t reached = (uint32_t)P.head + 1;
@@ -349,6 +358,7 @@ static void stop_apply(void)
     }
 }
 
+/* Starts the playback from the first sample at full rate. */
 static void start_playing(void)
 {
     P.head        = 0.0;
@@ -360,11 +370,15 @@ static void start_playing(void)
     set_state(ST_PLAYING, ERR_NONE);
 }
 
+/* Whether a chunk's sample count is within the contract's 1..32. */
 static bool count_ok(uint8_t count)
 {
     return count >= 1 && count <= CHUNK_SAMPLES;
 }
 
+/* Copies a chunk's samples into the ring after the loaded ones, notes the
+ * `last` mark, and starts playing once PLAYER_START_FILL samples are in or the
+ * trajectory is complete. */
 static void append(const player_chunk_t *c)
 {
     for (uint32_t s = 0; s < c->count; s++) {
@@ -381,6 +395,9 @@ static void append(const player_chunk_t *c)
     }
 }
 
+/* The first chunk of a new trajectory id: resets the ring and takes the
+ * chunk, or rejects it when it does not start at sample 0 or its period or
+ * count is invalid. */
 static player_chunk_result_t start_new(const player_chunk_t *c)
 {
     P.id        = c->trajectory_id;
@@ -403,6 +420,10 @@ static player_chunk_result_t start_new(const player_chunk_t *c)
 
 /* ── Playback clock ─────────────────────────────────────────────────────── */
 
+/* One step of the playback clock: applies the emergency stop first, then
+ * advances the playhead (PLAYING) or brakes it along the path (STOPPING),
+ * reports the position, and stops by itself when the ring runs dry or the
+ * trajectory ends. Called every PLAYER_TICK_US by the port. */
 void player_tick(void)
 {
     const int64_t now = player_port_now_us();
@@ -470,6 +491,7 @@ void player_tick(void)
 
 /* ── Interface ──────────────────────────────────────────────────────────── */
 
+/* Empties the ring and goes to IDLE; the stop flags are cleared. */
 void player_reset(void)
 {
     player_port_lock();
@@ -482,6 +504,10 @@ void player_reset(void)
     player_port_unlock();
 }
 
+/* Takes a chunk from the session, with the rules of WHAT IT DOES: refused
+ * while a stop holds; a new id only when idle or holding; the next expected
+ * index only, with the same period; and a chunk that breaks the contract
+ * stops the trajectory. */
 player_chunk_result_t player_offer_chunk(const player_chunk_t *c)
 {
     player_chunk_result_t result = PLAYER_CHUNK_DROPPED;
@@ -514,6 +540,9 @@ player_chunk_result_t player_offer_chunk(const player_chunk_t *c)
     return result;
 }
 
+/* ExecCommand for the trajectory held: CLEAR frees a trajectory that is not
+ * moving; anything else stops. Ignored for another id and while a stop
+ * holds. */
 void player_command(uint8_t command, uint32_t trajectory_id)
 {
     player_port_lock();
@@ -533,6 +562,8 @@ void player_command(uint8_t command, uint32_t trajectory_id)
     player_port_unlock();
 }
 
+/* Test scenario 2 of the session: drops the ring ahead of the playhead down
+ * to what a stop needs, so the playback finds it dry. */
 void player_drain(void)
 {
     player_port_lock();
@@ -551,6 +582,7 @@ void player_drain(void)
     player_port_unlock();
 }
 
+/* Sets or clears one source's bit in the wanted stop flags. */
 static void stop_source(unsigned bit, bool on)
 {
     if (on) {
@@ -560,6 +592,7 @@ static void stop_source(unsigned bit, bool on)
     }
 }
 
+/* The physical button as a source of the stop. */
 void player_set_estop(bool pressed)
 {
     stop_source(STOP_BUTTON, pressed);
@@ -580,6 +613,7 @@ void player_set_host_stop(bool engaged)
     stop_source(STOP_HOST, engaged);
 }
 
+/* The STOP_* bits holding now, after applying any flag waiting. */
 uint8_t player_stop(void)
 {
     player_port_lock();
@@ -606,6 +640,7 @@ void player_last_stop(int64_t *at_us, double *head)
     player_port_unlock();
 }
 
+/* Fills `out` with the status in one piece, under the lock. */
 void player_status(player_status_t *out)
 {
     player_port_lock();

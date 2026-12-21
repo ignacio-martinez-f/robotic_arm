@@ -6,12 +6,12 @@
  *
  * WHY
  *   The board has one USB (the CH343 on UART0) and a radio (the ESP32-C6),
- *   and the host may reach it through either. One firmware carries both
- *   (PLAN.md, decision 6): micro-ROS is built with a custom transport
- *   (central/micro_ros/colcon.meta), so the firmware supplies the bytes'
- *   way itself and can pick it at run time.
+ *   and the host may reach it through either. One firmware carries both:
+ *   micro-ROS is built with a custom transport (central/micro_ros/
+ *   colcon.meta), so the firmware supplies the bytes' way itself and can
+ *   pick it at run time.
  *
- * THE PROTOCOL (central/README.md, "The connection protocol")
+ * THE PROTOCOL (docs/en/firmware/central.md, "The connection protocol")
  *   1. At boot the agent is looked for on USB for CONFIG_BARC_USB_WINDOW_MS
  *      (10 s): a ping every AGENT_PING_TIMEOUT_MS on UART0.
  *   2. An answer marries the session to USB: no access point is raised.
@@ -45,6 +45,8 @@
 static link_transport_t s_transport = LINK_NONE;
 static char s_describe[64];
 
+/* Pings the agent on UART0 until it answers or `window_us` runs out. Returns
+ * whether it answered. */
 static bool usb_agent_answers(int64_t window_us)
 {
     const int64_t until = esp_timer_get_time() + window_us;
@@ -62,6 +64,7 @@ static bool usb_agent_answers(int64_t window_us)
     return false;
 }
 
+/* Fixes the transport as USB and records its description for the logs. */
 static void marry_usb(const char *why)
 {
     s_transport = LINK_USB;
@@ -69,6 +72,9 @@ static void marry_usb(const char *why)
     ESP_LOGI(TAG, "married to USB (%s) until the board resets", why);
 }
 
+/* The boot-time choice (see THE PROTOCOL): USB if the agent answers within
+ * the window, else WiFi, else USB again if WiFi cannot start. Starts the
+ * reset listener when WiFi is chosen. */
 link_transport_t link_marry(void)
 {
     if (s_transport != LINK_NONE) {
@@ -109,11 +115,13 @@ link_transport_t link_marry(void)
     return s_transport;
 }
 
+/* The transport chosen so far. */
 link_transport_t link_transport(void)
 {
     return s_transport;
 }
 
+/* A text for the logs: the transport and where the agent is expected. */
 const char *link_describe(void)
 {
     return s_transport == LINK_NONE ? "no transport yet" : s_describe;

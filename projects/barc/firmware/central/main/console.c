@@ -12,6 +12,8 @@
 
 #define LINE (CONSOLE_LINE_MAX + 1)
 
+/* Sends one line out through the hook, copied into a buffer of one console
+ * line. */
 static void say(const console_t *c, uint32_t seq, const char *text)
 {
     char line[LINE];
@@ -60,6 +62,7 @@ static bool key_differs(const arm_config_t *a, const arm_config_t *b, const char
     return strcmp(x, y) != 0;
 }
 
+/* How many keys differ between what is staged and what is saved. */
 static size_t staged_changes(const console_t *c)
 {
     size_t n = 0;
@@ -69,6 +72,8 @@ static size_t staged_changes(const console_t *c)
     return n;
 }
 
+/* `help`: the commands; `help keys`: every key with its help text and a
+ * "(boot)" mark on those that take effect at the next boot. */
 static void cmd_help(const console_t *c, uint32_t seq, const char *arg)
 {
     if (strcmp(arg, "keys") == 0) {
@@ -85,6 +90,9 @@ static void cmd_help(const console_t *c, uint32_t seq, const char *arg)
     say(c, seq, "  cal reduction|backlash|step|sweep J ..., cal stop");
 }
 
+/* `show`: the arm's state and where the configuration came from; `show
+ * config`: every key as it runs; `show staged`: the keys that differ from
+ * what is saved. */
 static void cmd_show(const console_t *c, uint32_t seq, const char *arg)
 {
     char line[LINE];
@@ -114,6 +122,8 @@ static void cmd_show(const console_t *c, uint32_t seq, const char *arg)
     say(c, seq, line);
 }
 
+/* `get KEY`: the key as it runs, and as saved and as staged when those
+ * differ. */
 static void cmd_get(const console_t *c, uint32_t seq, const char *key)
 {
     char line[LINE];
@@ -136,6 +146,8 @@ static void cmd_get(const console_t *c, uint32_t seq, const char *key)
     }
 }
 
+/* `set KEY[.N] VALUES`: stages a change and shows the staged value, or says
+ * why it was refused. Nothing runs until `save`. */
 static void cmd_set(const console_t *c, uint32_t seq, const char *key, const char *values)
 {
     char line[LINE];
@@ -151,6 +163,8 @@ static void cmd_set(const console_t *c, uint32_t seq, const char *key, const cha
     say(c, seq, line);
 }
 
+/* `save`: writes what is staged to flash and runs with it, after the board
+ * says it may write and the staged configuration validates. */
 static void cmd_save(const console_t *c, uint32_t seq)
 {
     char why[LINE - 20], line[LINE];
@@ -174,6 +188,8 @@ static void cmd_save(const console_t *c, uint32_t seq)
                     : "saved; running with it");
 }
 
+/* Runs one command line and says its answers (see console.h). An empty line
+ * is ignored; an unknown command is answered with a hint. */
 void console_line(const console_t *c, uint32_t seq, const char *text)
 {
     const char *p = text;

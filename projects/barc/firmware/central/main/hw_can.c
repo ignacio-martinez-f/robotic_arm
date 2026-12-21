@@ -3,16 +3,15 @@
 
 /*
  * hw_can.c - the CAN bus of PCB-Central: the ESP32-P4's TWAI controller
- * through an SN65HVD230 module (hw_io.h). Ported from
- * ~/pruebas/pcb_central_test/t3_can and t4_pasarela, which talked to the
- * RP2040 node (MCP2515) at 250 kbit/s with this setup.
+ * through an SN65HVD230 module (hw_io.h). The bus runs at 250 kbit/s and
+ * the peers are the RP2040 nodes (MCP2515).
  *
  * Standard 11-bit ids, every frame accepted (the caller sorts them).
  * hw_can_send never blocks: a full TX queue (or a bus that is not running)
  * drops the frame and counts it. hw_can_service, once a pass, reads the
- * error counters and recovers from bus-off as t3/t4 did: initiate the
- * recovery when BUS_OFF, start the controller again once the recovery has
- * left it STOPPED.
+ * error counters and recovers from bus-off: initiate the recovery
+ * when the state is BUS_OFF, start the controller again once the recovery
+ * has left it STOPPED.
  */
 #include "hw_io.h"
 
@@ -22,14 +21,12 @@
 #include "driver/twai.h"
 #include "freertos/FreeRTOS.h"
 
-/* t3_can/main/main.c: "TWAI TX = GPIO20, RX = GPIO21" (the same in
- * t4_pasarela and t1_enable_drivers/README.md "CAN: TX=GPIO20, RX=GPIO21").
- * TX goes to the SN65HVD230's D pin, RX comes from its R pin. */
+/* TWAI TX = GPIO20, RX = GPIO21. TX goes to the SN65HVD230's D pin, RX comes from its R pin. */
 #define CAN_TX_PIN GPIO_NUM_20
 #define CAN_RX_PIN GPIO_NUM_21
 
-/* Queue lengths: t4_pasarela used 5 (TX) and 64 (RX). TX is longer here:
- * the arm sends several frames per control tick and must never block. */
+/* Queue lengths [frames]. The TX queue is deep because the arm sends several
+ * frames per control tick and must never block. */
 #define CAN_TX_QUEUE 16
 #define CAN_RX_QUEUE 64
 
@@ -45,10 +42,15 @@
 #error "CAN_BITRATE_KBPS: no TWAI timing for this bit rate"
 #endif
 
+/* Guards s_stats, which the control task and the readers of hw_can_stats
+ * share. */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static hw_can_stats_t s_stats;
 static bool s_ready;
 
+/* Installs the TWAI driver (accept-all filter, normal mode) and starts it.
+ * Returns ESP_ERR_INVALID_STATE when already up; on a start failure the
+ * driver is uninstalled again. */
 esp_err_t hw_can_init(void)
 {
     if (s_ready) {
@@ -72,6 +74,9 @@ esp_err_t hw_can_init(void)
     return ESP_OK;
 }
 
+/* Queues one standard frame without waiting. Returns false, and counts the
+ * frame in tx_dropped, when the bus is not up, the arguments are invalid or
+ * the TX queue is full. */
 bool hw_can_send(uint16_t id, const uint8_t *data, uint8_t len)
 {
     bool ok = false;
@@ -93,13 +98,16 @@ bool hw_can_send(uint16_t id, const uint8_t *data, uint8_t len)
     return ok;
 }
 
+/* Takes one standard data frame from the RX queue, waiting at most
+ * timeout_ms [ms]. Returns false when none arrived or the frame was
+ * extended or remote. */
 bool hw_can_receive(uint16_t *id, uint8_t data[8], uint8_t *len, uint32_t timeout_ms)
 {
     if (!s_ready) {
         return false;
     }
     /* Round a non-zero timeout up to a whole tick: at 100 Hz pdMS_TO_TICKS
-     * of a few ms is 0 (t4_pasarela's note). */
+     * of a few ms is 0. */
     TickType_t ticks = 0;
     if (timeout_ms) {
         ticks = pdMS_TO_TICKS(timeout_ms);
@@ -122,6 +130,9 @@ bool hw_can_receive(uint16_t *id, uint8_t data[8], uint8_t *len, uint32_t timeou
     return true;
 }
 
+/* One service pass: recovers a bus-off controller (or restarts a stopped
+ * one) and refreshes the error counters in the stats. Called once per
+ * control pass. */
 void hw_can_service(void)
 {
     if (!s_ready) {
@@ -148,6 +159,7 @@ void hw_can_service(void)
     portEXIT_CRITICAL(&s_lock);
 }
 
+/* Copies the counters (a consistent snapshot) into *out. */
 void hw_can_stats(hw_can_stats_t *out)
 {
     if (!out) {

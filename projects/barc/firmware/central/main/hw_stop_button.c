@@ -4,12 +4,9 @@
 /*
  * hw_stop_button.c - the STOP button on GPIO27 (hw_io.h).
  *
- * WIRING. The tests read it as an input with the internal pull-up, the
- * contact taking it to GND through the STOP connector
- * (t1_enable_drivers/main/main.c: "STOP: GPIO27 (entrada, a GND por el
- * conector STOP)", HIGH = "abierto", LOW = "a GND"; t2_lazo_abierto the
- * same). The button is wired by its NORMALLY CLOSED contact (the owner,
- * 2026-12-01: the LA38-11ZS's NC pair): at rest the contact holds the pin
+ * WIRING. The pin is an input with the internal pull-up, the contact
+ * taking it to GND through the STOP connector. The button is wired by its
+ * NORMALLY CLOSED contact (the LA38-11ZS's NC pair): at rest the contact holds the pin
  * at GND (LOW); pressing it opens the contact and the pull-up takes the pin
  * HIGH. So pressed = HIGH, and a broken wire, a loose connector or a failed
  * button also opens the pin: the arm stops (fail-safe).
@@ -31,26 +28,27 @@
 #include "driver/gpio.h"
 #include "esp_timer.h"
 
-/* GPIO27 (t1_enable_drivers/README.md "STOP=GPIO27", t1/t2 main.c
- * PIN_STOP; PLAN.md "the STOP button (GPIO27)"). */
+/* The STOP button's input pin. */
 #define STOP_PIN GPIO_NUM_27
-/* Normally closed contact to GND: pressed (or a broken wire) = HIGH (the
- * owner, 2026-12-01). */
+/* Normally closed contact to GND: pressed (or a broken wire) = HIGH. */
 #define STOP_PRESSED_LEVEL 1
 
 #define STOP_PRESS_MS   4
 #define STOP_RELEASE_MS 50
 
+/* Debounce state, touched only by the control task. */
 static bool    s_pressed = true;  /* the debounced state */
 static bool    s_raw_last = true; /* the raw state at the last poll */
 static int64_t s_raw_since_us;    /* when the raw state last changed */
 
+/* Configures GPIO27 as an input with pull-up and starts the debounce in the
+ * pressed state, so the arm stays stopped until the button is read released. */
 esp_err_t hw_stop_button_init(void)
 {
     gpio_config_t in = {
         .pin_bit_mask = 1ULL << STOP_PIN,
         .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,  /* t1/t2 init_gpio */
+        .pull_up_en = GPIO_PULLUP_ENABLE,  /* the STOP contact pulls it to GND */
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
@@ -61,6 +59,9 @@ esp_err_t hw_stop_button_init(void)
     return err;
 }
 
+/* Debounced state of the STOP button: true while the stop is engaged.
+ * Call it every control tick; a press is confirmed after STOP_PRESS_MS, a
+ * release after STOP_RELEASE_MS [ms]. */
 bool hw_stop_button_pressed(void)
 {
     int64_t now = esp_timer_get_time();

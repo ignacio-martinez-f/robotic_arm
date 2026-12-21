@@ -3,7 +3,7 @@
 
 /*
  * step_follow.h - from the joints' target angles to each driver's step rate,
- * in open loop (PLAN.md, Stage 5). Pure logic, no board header: the host
+ * with an optional closed-loop correction. Pure logic, no board header: the host
  * tests compile it (test/test_step_follow.c); hw_stepper.c turns the rates
  * into MCPWM periods and counts the pulses.
  *
@@ -20,7 +20,7 @@
  * reaches without overshooting. A still target within half a step is
  * reached: the rate is 0 there (the counts are whole steps).
  *
- * THE EMERGENCY BRAKE (PLAN.md, decision 4). Each joint on its own, not
+ * THE EMERGENCY BRAKE. Each joint on its own, not
  * along the path: its rate falls to 0 at its maximum deceleration
  * (ARM_ESTOP_ACCEL), whatever the target says. When every rate is 0 the
  * caller cuts the drivers it cuts (all but J2, J3 and J5; none for a silent
@@ -40,10 +40,11 @@
  * Called again with the arm disarmed when a new one is saved. */
 void step_follow_init(const arm_config_t *c);
 
-/* Steps per radian of joint j, with its direction's sign. */
+/* Steps per radian of joint `j` (0-based), with its direction's sign. */
 double step_follow_steps_per_rad(int j);
 
-/* The count that stands for a joint angle, and the angle a count stands for. */
+/* The count that stands for joint `j`'s angle `rad`, and the angle [rad] a
+ * count stands for. */
 int32_t step_follow_count_of(int j, double rad);
 double step_follow_rad_of(int j, int32_t count);
 
@@ -51,12 +52,12 @@ double step_follow_rad_of(int j, int32_t count);
  * counts have been set to where the encoders say the joints are. */
 void step_follow_still(void);
 
-/* One tick of following: the counts emitted so far, the targets (rad), the
- * tick (s). Writes each joint's rate (steps/s, signed). */
+/* One tick of following: the counts emitted so far, the targets [rad], the
+ * tick `dt` [s]. Writes each joint's rate (steps/s, signed). */
 void step_follow_tick(const int32_t count[STEP_JOINTS], const double target_rad[STEP_JOINTS],
                       double dt, double rate_out[STEP_JOINTS]);
 
-/* The same, closed loop: correction[j] (rad/s, the PID's) moves the target
+/* The same, closed loop: `correction`[j] (rad/s, the PID's) moves the target
  * the steps aim at; it accumulates (step_follow_shift_rad) until
  * step_follow_still or step_follow_init. A joint in open loop passes 0. */
 void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
@@ -64,19 +65,20 @@ void step_follow_tick_corrected(const int32_t count[STEP_JOINTS],
                                 const double correction[STEP_JOINTS], double dt,
                                 double rate_out[STEP_JOINTS]);
 
-/* How far the closed loop has moved joint j's steps from its target, rad. */
+/* How far the closed loop has moved joint `j`'s steps from its target [rad]. */
 double step_follow_shift_rad(int j);
 
-/* Joint j's steps stand at count and its target is target_rad: the shift
+/* Joint `j`'s steps stand at `count` and its target is `target_rad`: the shift
  * becomes their difference, so the steps aim where they already are (after
  * step_follow_still, which zeroes every shift). */
 void step_follow_shift_to(int j, int32_t count, double target_rad);
 
-/* One tick of the emergency brake. Writes the rates; true once every joint
- * is still. */
+/* One tick of the emergency brake, `dt` [s]. Writes the rates (steps/s);
+ * true once every joint is still. */
 bool step_follow_brake(double dt, double rate_out[STEP_JOINTS]);
 
-/* The rates of the last tick. */
+/* The rate of joint `j` at the last tick (steps/s). Used by the host tests
+ * only. */
 double step_follow_rate(int j);
 
 #endif /* BARC_STEP_FOLLOW_H */

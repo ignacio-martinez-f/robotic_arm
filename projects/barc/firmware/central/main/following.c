@@ -11,6 +11,7 @@
 static double   LIMIT[ARM_JOINT_COUNT];             /* rad */
 static uint32_t TIME_MS = ARM_FOLLOWING_TIME_MS;
 
+/* Converts the limits to radians and takes the time. */
 void following_configure(const arm_config_t *c)
 {
     for (int j = 0; j < ARM_JOINT_COUNT; j++) {
@@ -19,6 +20,8 @@ void following_configure(const arm_config_t *c)
     TIME_MS = (uint32_t)c->following_time_ms;
 }
 
+/* Per joint: whether it is apart from its order, since when, the last error;
+ * and the joint that tripped. */
 static struct {
     bool     apart[ARM_JOINT_COUNT];
     uint32_t since[ARM_JOINT_COUNT];
@@ -36,6 +39,8 @@ void following_reset(void)
     F.tripped = 0;
 }
 
+/* Updates the errors and the timers; the first watched joint that stays
+ * apart for TIME_MS trips the monitor, once. */
 int following_tick(const double ordered_rad[ARM_JOINT_COUNT],
                    const double measured_rad[ARM_JOINT_COUNT], uint8_t watch, uint32_t now_ms)
 {

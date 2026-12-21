@@ -18,27 +18,33 @@
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
+/* The player's clock: esp_timer. */
 int64_t player_port_now_us(void)
 {
     return esp_timer_get_time();
 }
 
+/* The player's lock: a spinlock critical section. */
 void player_port_lock(void)
 {
     taskENTER_CRITICAL(&s_lock);
 }
 
+/* Leaves the critical section. */
 void player_port_unlock(void)
 {
     taskEXIT_CRITICAL(&s_lock);
 }
 
+/* The periodic timer's callback: one step of the playback. */
 static void tick(void *arg)
 {
     (void)arg;
     player_tick();
 }
 
+/* Resets the player and starts the periodic tick, then logs the ring and the
+ * braking figures it runs with. */
 void player_start(void)
 {
     static const double accel[ARM_JOINT_COUNT] = ARM_STOP_ACCEL;

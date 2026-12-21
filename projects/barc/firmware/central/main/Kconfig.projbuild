@@ -4,7 +4,7 @@ choice BARC_VARIANT
     prompt "Firmware variant"
     default BARC_VARIANT_HW
     help
-        The same code builds two firmwares (PLAN.md, decision 10). Set by
+        The same code builds two firmwares. Set by
         sdkconfig.hw or sdkconfig.mock; build.sh passes one of them.
 
     config BARC_VARIANT_HW
@@ -40,15 +40,15 @@ config BARC_USB_WINDOW_MS
     help
         At boot the agent is looked for on USB for this long; if nobody
         answers, the board raises its access point and the session goes
-        over WiFi until the board resets (PLAN.md, decision 6).
+        over WiFi until the board resets.
 
 config BARC_CONSOLE_BAUD
     int "Serial console on the USB in WiFi mode: UART0 baud rate"
     default 115200
     help
         In WiFi mode micro-ROS does not use the USB (the CH343 on UART0),
-        so the console answers there too as plain text, one command a line
-        (PLAN.md, "Configuration"). In USB mode the console is only
+        so the console answers there too as plain text, one command a line.
+        In USB mode the console is only
         through micro-ROS.
 
 endmenu

@@ -2,49 +2,59 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * uros.c - the micro-ROS session of the central (the mock variant today).
+ * uros.c - the micro-ROS session task of the central, both variants.
  *
- * From ~/pruebas/barc_link_mock/main/uros.c (proven with BARC over USB and
- * WiFi), with the same behaviour, topics, QoS and node name. What changed:
- * the transport is chosen at boot by link.c (one firmware for both ports)
- * instead of being one per build, so the session takes it as it finds it;
- * the chunk reaches the player as a player_chunk_t; the player is started
- * by main.c.
+ * WHAT IT IS
+ *   The task that keeps the board talking to BARC through a micro-ROS agent:
+ *   it waits for the agent, creates the node with its publishers,
+ *   subscriptions and executor, runs the session loop, and starts over when
+ *   the agent goes away. It runs the same in the hw variant (the arm behind
+ *   arm_hw.c) and the mock variant (no motors: the player's playhead is the
+ *   reported position). The transport it runs on is chosen once at boot by
+ *   link.c.
  *
- * WHY
+ * WHY IT EXISTS
  *   The host decides the arm is there when /joint_states keeps arriving, it
  *   takes the stop button from /estop_button, and it executes a trajectory
  *   by shipping chunks of samples into the arm's ring and watching the
- *   playback status (arm_interfaces). This session speaks all of that with
- *   the real controller's names, types and QoS, so the host's side can be
- *   brought up and tested against a board with no motors.
+ *   playback status (arm_interfaces). This file speaks that trajectory part
+ *   of the contract with the real controller's names, types and QoS. The
+ *   rest of the contract (firmware info, faults, encoders, tool, console,
+ *   drives, zero, control mode) is in uros_v2.c, which this file creates and
+ *   calls inside the same node and the same loop.
  *
- * PUBLISHES
+ * WHAT IT PUBLISHES
  *   /joint_states               sensor_msgs/JointState, joint_1..joint_6,
  *                               25 Hz, RELIABLE. The position and velocity
- *                               the player reports: the sample being played,
- *                               or the position held when still. Until a
- *                               trajectory has been played, a slow sine of
- *                               +-0.3 rad per joint, each with its own phase,
- *                               so the model visibly moves; an emergency stop
- *                               freezes it too. Stamped on the
+ *                               of the arm. Hw: the encoders and the speed
+ *                               the steps run at (arm_hw_joint_states).
+ *                               Mock: what the player reports, the sample
+ *                               being played or the position held when still;
+ *                               until a trajectory has been played, a slow
+ *                               sine of +-0.3 rad per joint, each with its
+ *                               own phase, so the model visibly moves (an
+ *                               emergency stop freezes it too). Stamped on the
  *                               host's clock: MoveIt takes a joint state as
  *                               the current one only if its stamp is recent
  *                               by the host's time, and refuses to execute
  *                               otherwise. See CLOCK.
- *   /estop_button               std_msgs/Bool, the simulated physical stop,
- *                               2 Hz and at once when it changes, RELIABLE
- *                               and TRANSIENT_LOCAL depth 1, so a late
- *                               subscriber that asks for a latched value gets
- *                               the last one.
+ *   /estop_button               std_msgs/Bool, the state of the physical stop
+ *                               button (hw: the real button, read by
+ *                               arm_hw.c; mock: toggled by test knob 3), 2 Hz
+ *                               and at once when it changes, RELIABLE and
+ *                               TRANSIENT_LOCAL depth 1, so a late subscriber
+ *                               that asks for a latched value gets the last
+ *                               one.
  *   ~/exec_status               arm_interfaces/ExecStatus, 20 Hz and at once
  *                               on every change of state, error, trajectory or
  *                               stop, RELIABLE. The host's only flow control
  *                               and the heartbeat it times out on. `stop` and
  *                               `drives` say who holds the emergency stop
  *                               and whether the drives are powered.
+ *   The contract's other entities (~/firmware_info, /arm_fault, ~/encoders,
+ *   ~/tool_status, ~/console_out) are published by uros_v2.c.
  *
- * SUBSCRIBES (all RELIABLE)
+ * WHAT IT SUBSCRIBES (all RELIABLE)
  *   ~/estop                     arm_interfaces/Estop, the host's emergency
  *                               stop. Taken first on every pass of the
  *                               executor; an order whose seq is lower than
@@ -57,23 +67,27 @@
  *   ~/trajectory_chunk          arm_interfaces/TrajectoryChunk, into the ring
  *                               (player.c); dropped while a stop holds.
  *   ~/exec_command              arm_interfaces/ExecCommand, STOP or CLEAR.
- *   ~/test_knob                 std_msgs/UInt8, the test scenarios of this
- *                               mock, one per value:
+ *   ~/test_knob                 std_msgs/UInt8, test scenarios, one per value:
  *                                 1  drop the next chunk that arrives
  *                                 2  the ring runs dry now (UNDERRUN)
  *                                 3  press the physical stop, or release it
+ *                                    (mock only: the hw variant has the
+ *                                    real button)
  *                                 4  publish no ~/exec_status for 3 s
- *   `~` is the node, so these are /barc_link_mock/<name>.
+ *   The subscriptions of uros_v2.c (~/drives, ~/zero_joint, ~/tool_config,
+ *   ~/tool_outputs, ~/control_mode, ~/console_in) are added to the same
+ *   executor. `~` is the node, so these are /barc_link_mock/<name>.
  *
- * SESSION LOOP
+ * THE SESSION LOOP
  *   1. Ping the agent until it answers.
  *   2. Create support, node, publishers, subscriptions and the executor; on
  *      any failure, tear down what was created and go back to 1.
- *   3. Every LOOP_MS: take what arrived, publish what is due, never waiting
- *      on the agent. The session ends when the agent has acknowledged
- *      nothing for LINK_LOSS_MS by the clock (the reliable output stream
- *      stays full). An agent restarted in the meantime answers pings but
- *      does not know this session, so only the acknowledgements tell.
+ *   3. Every LOOP_MS: take what arrived, run uros_v2_tick, publish what is
+ *      due, never waiting on the agent. The session ends when the agent has
+ *      acknowledged nothing for LINK_LOSS_MS by the clock (the reliable
+ *      output stream stays full). An agent restarted in the meantime answers
+ *      pings but does not know this session, so only the acknowledgements
+ *      tell.
  *   4. Destroy the entities (without waiting on an agent that is gone) and
  *      go back to 1.
  *   Killing and restarting the agent, or resetting the board, brings the
@@ -97,8 +111,17 @@
  *   from its MAC, so the agent replaces the old client instead.
  *
  * WHAT IT DOES NOT DO
- *   No services and no /arm_fault. It plays trajectories and nothing else:
- *   no jog, no goals, no idea of modes.
+ *   It has no services. It does not choose the transport (link.c), does not
+ *   plan or move anything (the player and arm_hw.c do), and holds none of the
+ *   contract's entities beyond the trajectory ones (uros_v2.c).
+ *
+ * WHY ONE FILE
+ *   The entities, the callbacks, the test knobs and the loop share the
+ *   session's file-static state: the handles and their ok flags, the message
+ *   storage, the link verdict (s_joints_taken_us), the clock offset, the
+ *   stop sequence of the host (s_host_stop_*) and the knobs
+ *   (s_drop_next_chunk, s_status_mute_until_us). Splitting them would make
+ *   all of it global, so the file stays whole.
  */
 #include <math.h>
 #include <stdint.h>
@@ -136,11 +159,11 @@
 
 #define TAG "uros"
 
-/* Node name as it shows in the host's graph. The node's private topics are
- * spelled out under it: the same names `~/<name>` resolves to, without
- * leaning on name expansion inside the firmware. It stays barc_link_mock,
- * the default of arm_control's firmware_node, until BARC changes it on
- * purpose (PLAN.md, Stage 2). */
+/* Node name as it shows in the host's graph. It is the name BARC's
+ * firmware_node parameter expects by default, so it crosses a boundary and
+ * keeps its name in both variants. The node's private topics are spelled out
+ * under it: the same names `~/<name>` resolves to, without leaning on name
+ * expansion inside the firmware. */
 #define NODE_NAME "barc_link_mock"
 #define PRIVATE_TOPIC(name) "/" NODE_NAME "/" name
 
@@ -160,12 +183,13 @@
 /* Session passes per loop. Each pass takes at most one frame off the link,
  * and a trajectory chunk is four of them; the agent sends up to a whole
  * window of its reliable stream (16 frames) before it waits for our
- * acknowledgement. Taking one frame a loop fell so far behind a burst of
- * chunks that the agent started resending what it had already sent. With
- * nothing waiting a pass costs a few microseconds. */
+ * acknowledgement. Taking one frame per loop falls so far behind a burst of
+ * chunks that the agent resends what it had already sent. With nothing
+ * waiting a pass costs a few microseconds. */
 #define DRAIN_PASSES        16
 
-/* Slow and small: the model visibly moves without looking like a fault. */
+/* The mock's sine on /joint_states: slow and small, so the model visibly moves
+ * without looking like a fault. */
 #define WAVE_AMPLITUDE_RAD  0.3
 #define WAVE_PERIOD_S       20.0
 
@@ -192,11 +216,11 @@
 /* No publish waits for the agent to confirm delivery. Every publisher is
  * reliable, and the stream resends what is not acknowledged while the
  * session runs, but a wait per sample stalls the whole loop for as long as
- * the acknowledgement takes to come back. On a USB line at 115200 baud
- * line the acknowledgements queue behind the chunks going down: while a
- * trajectory is being uploaded that is hundreds of milliseconds, and
- * waiting there silenced the status and the joint states until the host,
- * blind to free_slots, let the ring run dry. */
+ * the acknowledgement takes to come back. On a slow USB line (the rate is
+ * CONFIG_BARC_USB_BAUD) the acknowledgements queue behind the chunks going
+ * down: while a trajectory is being uploaded that can take hundreds of
+ * milliseconds, and waiting there would silence the status and the joint
+ * states until the host, blind to free_slots, let the ring run dry. */
 #define PUBLISH_CONFIRM_MS     0
 
 /* The verdict on the link, judged by the clock (esp_timer). The output
@@ -303,6 +327,9 @@ static bool    s_host_stop_report;
 static int64_t s_host_stop_order_us;
 static double  s_host_stop_order_head;
 
+/* Points the /joint_states message at its static storage: the six names, the
+ * position, velocity and effort arrays and an empty frame_id. Once, at task
+ * start. */
 static void joints_bind(void)
 {
     memset(&s_joints, 0, sizeof(s_joints));
@@ -346,6 +373,11 @@ static void clock_sync(void)
     s_clock_synced    = true;
 }
 
+/* Fills /joint_states for a publish at `now_us` (esp_timer): the stamp on the
+ * host's clock, then the positions and velocities of the variant (encoders
+ * in hw; in the mock the player's output, or the sine before the first
+ * trajectory, held still while a stop holds). Called by the session loop,
+ * 25 times a second. */
 static void joints_fill(int64_t now_us)
 {
     const int64_t stamp_ns = now_us * 1000 + (s_clock_synced ? s_clock_offset_ns : 0);
@@ -379,6 +411,9 @@ static void joints_fill(int64_t now_us)
     }
 }
 
+/* Copies the player's status and the drives and checklist of the variant into
+ * the ExecStatus message. Called when the status is published and when a
+ * change is logged. */
 static void status_fill(void)
 {
     player_status_t st;
@@ -412,6 +447,9 @@ static void joints_taken(ucdrBuffer *ucdr)
 
 /* ── Subscription callbacks (run inside the session loop) ───────────────── */
 
+/* ~/trajectory_chunk: hands the chunk to the player as a view of the received
+ * message and logs it when it is rejected or dropped by a stop. The first
+ * chunk after test knob 1 is dropped here. */
 static void on_chunk(const void *msg)
 {
     const arm_interfaces__msg__TrajectoryChunk *c = msg;
@@ -441,6 +479,10 @@ static void on_chunk(const void *msg)
     }
 }
 
+/* ~/estop: the host's emergency stop. Ignores an order older than the last
+ * obeyed, sets or clears the host source of the player's stop, tells
+ * uros_v2.c the host was heard, and notes the playhead so the console can say
+ * how far the arm ran before the hold. */
 static void on_host_stop(const void *msg)
 {
     const arm_interfaces__msg__Estop *e = msg;
@@ -472,6 +514,7 @@ static void on_host_stop(const void *msg)
     }
 }
 
+/* ~/exec_command: STOP or CLEAR for a trajectory, obeyed by the player. */
 static void on_command(const void *msg)
 {
     const arm_interfaces__msg__ExecCommand *c = msg;
@@ -480,6 +523,8 @@ static void on_command(const void *msg)
     player_command(c->command, c->trajectory_id);
 }
 
+/* ~/test_knob: runs the test scenario named by the value (see the header). An
+ * unknown value only logs. */
 static void on_knob(const void *msg)
 {
     const std_msgs__msg__UInt8 *k = msg;
@@ -514,6 +559,8 @@ static void on_knob(const void *msg)
 
 /* ── Session steps ──────────────────────────────────────────────────────── */
 
+/* Derives the XRCE client key from the board's MAC (see CLIENT KEY), or the
+ * fallback when the MAC cannot be read. Once, at task start. */
 static void client_key_init(void)
 {
     uint8_t mac[6] = {0};
@@ -536,6 +583,10 @@ static void options_configure(rcl_init_options_t *opts)
     IGNORE_RC(rmw_uros_options_set_client_key(s_client_key, rmw_opts));
 }
 
+/* Blocks until the agent answers a ping on the chosen transport. Tries every
+ * AGENT_RETRY_MS with a fresh set of init options each time, and logs once
+ * every AGENT_WAIT_LOG_EVERY tries. It never gives up: the board has nothing
+ * else to do without an agent. */
 static void agent_wait(void)
 {
     uint32_t tries = 0;
@@ -560,8 +611,9 @@ static void agent_wait(void)
     }
 }
 
-/* agent_alive=false skips the per-entity round trips to an agent that is
- * no longer there; with a live agent the entities are deleted on its side
+/* Destroys whatever entities were created, in the reverse order, using the ok
+ * flags. agent_alive=false skips the per-entity round trips to an agent that
+ * is no longer there; with a live agent the entities are deleted on its side
  * too, so no stale publisher is left in the host's graph. */
 static void entities_destroy(bool agent_alive)
 {
@@ -584,6 +636,10 @@ static void entities_destroy(bool agent_alive)
     s_status_ok = s_estop_ok = s_joints_ok = s_node_ok = s_support_ok = false;
 }
 
+/* Creates a subscription with RELIABLE, KEEP_LAST of `depth`. Everything the
+ * host sends the board (orders, chunks) must arrive, so none is best effort;
+ * the depth is how many may wait in the agent for the link. Sets *ok when it
+ * succeeded. */
 static bool reliable_subscription(rcl_subscription_t *sub, bool *ok,
                                   const rosidl_message_type_support_t *type,
                                   const char *topic, size_t depth)
@@ -601,6 +657,11 @@ static bool reliable_subscription(rcl_subscription_t *sub, bool *ok,
     return true;
 }
 
+/* Creates the support, the node, the three publishers, the four
+ * subscriptions, the entities of uros_v2.c and the executor, in that order.
+ * The executor runs the subscriptions in the order they are added. Returns
+ * false at the first failure, leaving the ok flags to say what
+ * entities_destroy must undo. */
 static bool entities_create(void)
 {
     rcl_init_options_t opts = rcl_get_zero_initialized_init_options();
@@ -678,7 +739,8 @@ static bool entities_create(void)
         return false;
     }
 
-    /* Contract version 2: its publishers and subscriptions (uros_v2.c). */
+    /* The contract's other entities: firmware info, fault, encoders, tool,
+     * console, drives, zero, control mode (uros_v2.c). */
     if (!uros_v2_create(&s_node)) {
         return false;
     }
@@ -707,19 +769,26 @@ static bool entities_create(void)
     return true;
 }
 
+/* The name of an ExecStatus.state value, for the console log line. */
 static const char *state_name(uint8_t state)
 {
     static const char *names[] = {"IDLE", "FILLING", "PLAYING", "STOPPING", "HOLDING"};
     return state < sizeof(names) / sizeof(names[0]) ? names[state] : "?";
 }
 
+/* The name of an ExecStatus.error value, for the console log line. */
 static const char *error_name(uint8_t error)
 {
     static const char *names[] = {"NONE", "UNDERRUN", "STOPPED", "ESTOP", "REJECTED"};
     return error < sizeof(names) / sizeof(names[0]) ? names[error] : "?";
 }
 
-/* Returns whether the agent still answers when the session ends. */
+/* The session loop (see THE SESSION LOOP): every LOOP_MS it spins the
+ * executor DRAIN_PASSES times, runs uros_v2_tick, and publishes what is due:
+ * the clock sync, /joint_states, ~/exec_status (on a fixed schedule and on
+ * every change of the player) and /estop_button (every ESTOP_PERIOD_MS and
+ * when it changes). It returns when the agent has acknowledged nothing for
+ * LINK_LOSS_MS, and says whether the agent still answers a ping then. */
 static bool session_run(void)
 {
     const TickType_t period = pdMS_TO_TICKS(LOOP_MS);
@@ -833,6 +902,9 @@ static bool session_run(void)
     }
 }
 
+/* The task's body, started by main.c after the player. Chooses the transport,
+ * then loops for ever: wait for the agent, create the entities, run the
+ * session, destroy the entities. Ends only if no transport can be chosen. */
 void uros_task(void *arg)
 {
     (void)arg;

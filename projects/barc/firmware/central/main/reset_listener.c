@@ -2,21 +2,34 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * reset_listener.c - restart the chip on a UDP magic packet (WiFi mode).
+ * reset_listener.c - restarts the chip when a UDP packet with a magic word
+ * arrives (WiFi mode).
  *
- * From ~/pruebas/barc_link_mock/variants/wifi/link_transport/reset_listener.c,
- * unchanged in behaviour: BARC's scripts/reset_p4.sh wifi sends this packet.
+ * WHAT IT IS
+ *   One task with one UDP socket, bound to RESET_PORT on every interface,
+ *   that restarts the chip when a packet starting with RESET_MAGIC arrives.
+ *   BARC's scripts/reset_p4.sh wifi sends this packet:
  *
- * WHY
+ *     echo -n RESET_NEMA_P4 | nc -u -w1 192.168.4.1 9999
+ *
+ * WHY IT EXISTS
  *   Over WiFi there is no DTR/RTS line to pulse, and a stuck session cannot
- *   carry a reset request. A plain UDP socket on its own task can. It is
- *   also how a board married to WiFi is reset so that the next boot looks
- *   for the agent on USB again (central/README.md).
+ *   carry a reset request. A plain UDP socket on its own task can, and it
+ *   does not depend on micro-ROS. It is also how a board married to WiFi is
+ *   reset so that the next boot looks for the agent on USB again
+ *   (docs/en/firmware/central.md).
  *
- * WHAT IT OWNS
- *   One UDP socket bound to RESET_PORT on every interface, and its task.
+ * WHAT IT RECEIVES
+ *   UDP datagrams on port RESET_PORT. Anything else than the magic word is
+ *   ignored.
  *
- *   echo -n RESET_NEMA_P4 | nc -u -w1 192.168.4.1 9999
+ * WHAT IT SENDS
+ *   Nothing; it logs the sender and restarts RESET_DELAY_MS later.
+ *
+ * WHAT IT DOES NOT DO
+ *   It does not authenticate the sender: whoever is on the access point can
+ *   reset the board. It runs only in WiFi mode (started by link.c once the
+ *   access point is up).
  */
 #include <errno.h>
 #include <string.h>
@@ -39,6 +52,8 @@
 #define TASK_STACK        4096
 #define TASK_PRIO         5
 
+/* The task: opens and binds the socket (and ends if it cannot), then waits
+ * for datagrams for ever. */
 static void reset_listener_task(void *arg)
 {
     (void)arg;
@@ -81,6 +96,7 @@ static void reset_listener_task(void *arg)
     }
 }
 
+/* Starts the listener task. Once, when the access point is up. */
 void reset_listener_start(void)
 {
     xTaskCreate(reset_listener_task, "reset_listener", TASK_STACK, NULL, TASK_PRIO, NULL);

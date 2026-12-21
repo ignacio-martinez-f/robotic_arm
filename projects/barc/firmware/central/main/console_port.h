@@ -22,19 +22,23 @@ void console_port_init(void);
 /* One command line. Safe from any task: one command runs at a time. */
 void console_port_line(uint32_t seq, const char *line, console_say_t say, void *ctx);
 
-/* The calibration test's lines (Stage 7), to the way in that asked for it,
- * if `say` is that way's: each way in calls it from its own task. */
+/* The calibration test's lines, to the way in that asked for it, if `say` is
+ * that way's: each way in calls it from its own task. */
 void console_port_poll(console_say_t say);
 
 /* ControlMode (contract 3): each joint open or closed loop, saved to flash
  * like `set closed_loop` + `save`, and only when `save` would be allowed
- * (disarmed, at rest). Repeated or older seqs are ignored. */
+ * (the arm not moving). Repeated or older seqs are ignored. */
 void console_port_control_mode(uint8_t closed_mask, uint32_t seq);
-/* The last order's seq and result (EncoderState), and a counter that grows
- * when one is handled (publish at once). */
+/* The last ControlMode order's seq and result (EncoderState.mode_seq and
+ * mode_result, a CONTRACT_MODE_* value). */
 void console_port_mode_state(uint32_t *seq, uint8_t *result);
+
+/* A counter that grows each time an order is handled, so the session
+ * publishes EncoderState at once. */
 uint32_t console_port_mode_changes(void);
-/* The configured closed-loop mask. */
+
+/* The configured closed-loop mask: bit j set when joint j+1 is closed loop. */
 uint8_t console_port_closed_configured(void);
 
 /* WiFi mode: the serial console on UART0 at CONFIG_BARC_CONSOLE_BAUD. */

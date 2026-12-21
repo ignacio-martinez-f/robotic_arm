@@ -6,10 +6,10 @@
  * transport.
  *
  * WHY
- *   The link mock's wifi variant used micro-ROS's own UDP transport, which
- *   is chosen when libmicroros is built. One firmware for both ports needs
- *   the custom transport (link.c), so the UDP socket is written here: the
- *   same datagrams to the same address, unframed, one XRCE message each.
+ *   micro-ROS's own UDP transport is chosen when libmicroros is built. One
+ *   firmware for both ports needs the custom transport (link.c), so the UDP
+ *   socket is written here: datagrams to the agent's address, unframed, one
+ *   XRCE message each.
  *
  * WHAT IT OWNS
  *   One UDP socket, connected to BARC_AGENT_ADDRESS:BARC_AGENT_UDP_PORT
@@ -33,6 +33,8 @@
 
 static int s_sock = -1;
 
+/* Transport open callback: opens one UDP socket connected to the agent's
+ * address and port, unless it is already open. */
 static bool udp_open(struct uxrCustomTransport *transport)
 {
     (void)transport;
@@ -64,6 +66,7 @@ static bool udp_open(struct uxrCustomTransport *transport)
     return true;
 }
 
+/* Transport close callback: closes the socket. */
 static bool udp_close(struct uxrCustomTransport *transport)
 {
     (void)transport;
@@ -74,6 +77,8 @@ static bool udp_close(struct uxrCustomTransport *transport)
     return true;
 }
 
+/* Transport write callback: sends one datagram; a failed send counts as a
+ * lost datagram, not an error. */
 static size_t udp_write(struct uxrCustomTransport *transport,
                         const uint8_t *buf, size_t len, uint8_t *err)
 {
@@ -89,6 +94,8 @@ static size_t udp_write(struct uxrCustomTransport *transport,
     return (size_t)n;
 }
 
+/* Transport read callback: waits up to `timeout_ms` for one datagram from the
+ * agent; sets *err only when the wait itself fails. */
 static size_t udp_read(struct uxrCustomTransport *transport,
                        uint8_t *buf, size_t len, int timeout_ms, uint8_t *err)
 {
@@ -117,6 +124,7 @@ static size_t udp_read(struct uxrCustomTransport *transport,
     return (size_t)n;
 }
 
+/* Registers the UDP callbacks as micro-ROS's custom transport (unframed). */
 bool link_udp_install(void)
 {
     const rmw_ret_t rc = rmw_uros_set_custom_transport(

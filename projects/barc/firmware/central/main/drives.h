@@ -3,14 +3,13 @@
 
 /*
  * drives.h - the six drivers as the host orders them and as the firmware
- * drives them (arm_interfaces/Drives and ExecStatus.drives, contract 2).
+ * drives them (arm_interfaces/Drives and ExecStatus.drives, contract 3).
  *
  * Pure logic, no board header: the host tests compile it (test/test_drives.c).
  * In the mock variant nothing is switched: the masks are only reported. In
- * the hw variant (Stage 5) `actual` drives the 74HC595's enables.
+ * the hw variant `actual` drives the 74HC595's enables.
  *
- * The rules (PLAN.md, decisions 1-5; arm_interfaces/msg/Drives.msg; the
- * owner, 2026-11-30):
+ * The rules (arm_interfaces/msg/Drives.msg):
  *   - boot: every driver off;
  *   - an order with a seq lower than the last obeyed is ignored, and the
  *     same seq again only confirms: it never turns on what a stop cut;
@@ -37,13 +36,14 @@
 #include "contract.h"
 
 /* J2 and J3 carry the arm's weight, J5 the wrist's (it would swing down
- * and hit whatever is near: the owner, 2026-12-09): an emergency stop
- * never cuts them. */
+ * and hit whatever is near): an emergency stop never cuts them. Bit j is
+ * joint j+1. */
 #define DRIVES_HOLD_MASK (0x02u | 0x04u | 0x10u)
 
 /* The host silent this long while a driver is on: emergency stop (3 s). */
 #define DRIVES_HOST_SILENCE_US 3000000LL
 
+/* The answer to an order. */
 typedef enum {
     DRIVES_OBEYED,          /* the order applies now */
     DRIVES_REPEATED,        /* the same order again: nothing to do */
@@ -53,6 +53,7 @@ typedef enum {
     DRIVES_REFUSED_STOP,    /* a stop holds: nothing changes */
 } drives_result_t;
 
+/* Boot state: every driver off, no order seen, the host heard at `now_us`. */
 void drives_reset(int64_t now_us);
 
 /* A Drives order: mask (bit j = joint_(j+1)), its seq, when it arrived,
@@ -71,7 +72,10 @@ void drives_on_stop(void);
 /* Whether the host has been silent too long with a driver on, now. */
 bool drives_host_silent(int64_t now_us);
 
-uint8_t drives_actual(void);    /* ExecStatus.drives */
-uint8_t drives_ordered(void);   /* the last mask obeyed, lowered by a disarm under a stop */
+/* ExecStatus.drives: the mask of drivers energised now. */
+uint8_t drives_actual(void);
+
+/* The last mask obeyed, lowered by a disarm under a stop. */
+uint8_t drives_ordered(void);
 
 #endif /* BARC_DRIVES_H */

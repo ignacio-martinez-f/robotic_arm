@@ -2,7 +2,44 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * console_port.c - the console on the board (console_port.h).
+ * console_port.c - the console (console.h) on the board: the hooks that bind
+ * it to the variant, the lock, the ControlMode order, and the plain serial
+ * way in.
+ *
+ * WHAT IT IS
+ *   The glue between the pure console (console.c) and the board. It gives the
+ *   console its hooks (version, status, may_write, save, source, cal), runs
+ *   one command at a time under one lock, and offers the same commands two
+ *   ways in.
+ *
+ * WHY IT EXISTS
+ *   The console must answer the same way over micro-ROS and, in WiFi mode,
+ *   over plain serial on the USB, in both variants, while the pure logic
+ *   stays testable on the host. What depends on the board lives here.
+ *
+ * WHO RUNS WHAT
+ *   In the micro-ROS session task (uros.c's loop, through uros_v2.c):
+ *   console_port_line from on_console, console_port_control_mode from
+ *   on_control_mode, console_port_poll(console_say) from uros_v2_tick, and the
+ *   readers console_port_mode_state, console_port_mode_changes and
+ *   console_port_closed_configured.
+ *   In the serial console task ("console", WiFi mode only, started by
+ *   console_serial_start): serial_task, serial_say, console_port_line with
+ *   serial_say, and console_port_poll(serial_say).
+ *   The lock makes the two ways in take turns; a calibration test's lines go
+ *   only to the way that asked for it, from that way's own task, because
+ *   micro-ROS may publish only from the session's.
+ *
+ * WHY CONTROL MODE IS HERE
+ *   A ControlMode order is `set closed_loop` plus `save` by another way in:
+ *   it goes through the same hooks (may_write, save), under the same lock,
+ *   and it must update the console's staged copy so that a later `save` does
+ *   not put the old modes back. That copy belongs to the console, so the
+ *   order is handled here rather than in uros_v2.c.
+ *
+ * WHAT IT DOES NOT DO
+ *   It does not parse commands (console.c), keep the configuration
+ *   (config_store.c) or publish (uros_v2.c).
  */
 #include <stdio.h>
 #include <string.h>
@@ -39,21 +76,26 @@
 #define SERIAL_STACK  4096
 #define SERIAL_PRIO   3
 
+/* One command runs at a time, whichever way in it came by. Created by
+ * console_port_init. */
 static SemaphoreHandle_t s_lock;
 
 /* ── The hooks ───────────────────────────────────────────────────────────── */
 
+/* Where the answers of one command line go: the way in's say and its ctx. */
 typedef struct {
     console_say_t say;
     void *ctx;
 } sink_t;
 
+/* The console's say hook: forwards the line to the sink of the command. */
 static void hook_say(void *ctx, uint32_t seq, const char *line)
 {
     const sink_t *s = ctx;
     s->say(s->ctx, seq, line);
 }
 
+/* The version hook: "PCB-Central <version> <hw|mock>, contract N, CAN N". */
 static const char *hook_version(void *ctx)
 {
     (void)ctx;
@@ -63,6 +105,8 @@ static const char *hook_version(void *ctx)
     return text;
 }
 
+/* The status hook (`show`): hw, arm_hw.c's description of the arm; mock, the
+ * player's state, stop and drives and the checklist. */
 static void hook_status(void *ctx, char *out, size_t size)
 {
     (void)ctx;
@@ -77,6 +121,8 @@ static void hook_status(void *ctx, char *out, size_t size)
 #endif
 }
 
+/* The may_write hook: whether the flash may be written now. Hw: arm_hw.c
+ * decides; mock: not while the arm moves. */
 static bool hook_may_write(void *ctx, char *why, size_t size)
 {
     (void)ctx;
@@ -93,6 +139,9 @@ static bool hook_may_write(void *ctx, char *why, size_t size)
 #endif
 }
 
+/* The save hook: writes the configuration to flash and runs with it. The mock
+ * also gives the player the new braking, since it has no control task to do
+ * it. */
 static bool hook_save(void *ctx, const arm_config_t *staged, char *why, size_t size)
 {
     (void)ctx;
@@ -113,6 +162,9 @@ static console_say_t s_cal_say;
 static void *s_cal_ctx;
 #endif
 
+/* The cal hook: hw starts or stops a calibration test in arm_hw.c and
+ * remembers which way in asked, to send the lines there; the mock has no arm
+ * to calibrate and refuses. */
 static bool hook_cal(void *ctx, uint32_t seq, const char *args, char *why, size_t size)
 {
 #if CONFIG_BARC_VARIANT_HW
@@ -134,6 +186,8 @@ static bool hook_cal(void *ctx, uint32_t seq, const char *args, char *why, size_
 #endif
 }
 
+/* Sends up to eight pending calibration lines per call, if `say` is the way in
+ * that asked for the test. Each way in calls it from its own task. */
 void console_port_poll(console_say_t say)
 {
 #if CONFIG_BARC_VARIANT_HW
@@ -150,10 +204,16 @@ void console_port_poll(console_say_t say)
 #endif
 }
 
+/* The last ControlMode order handled: its seq, its result, and a counter of
+ * orders handled. */
 static uint32_t s_mode_seq;
 static uint8_t  s_mode_result = CONTRACT_MODE_NONE;
 static volatile uint32_t s_mode_changes;
 
+/* Saves the closed-loop mask to flash through the same hooks as `save`,
+ * refused when the flash may not be written now or when the write fails, and
+ * keeps the console's staged copy in step. Runs in the micro-ROS session
+ * task. */
 void console_port_control_mode(uint8_t closed_mask, uint32_t seq)
 {
     if (s_lock == NULL || (s_mode_seq != 0 && seq <= s_mode_seq)) {
@@ -191,17 +251,20 @@ void console_port_control_mode(uint8_t closed_mask, uint32_t seq)
     }
 }
 
+/* The last order's seq and result, for EncoderState. */
 void console_port_mode_state(uint32_t *seq, uint8_t *result)
 {
     *seq = s_mode_seq;
     *result = s_mode_result;
 }
 
+/* Orders handled so far; the session publishes at once when it grows. */
 uint32_t console_port_mode_changes(void)
 {
     return s_mode_changes;
 }
 
+/* The closed-loop mask of the running configuration, bit j for joint j+1. */
 uint8_t console_port_closed_configured(void)
 {
     arm_config_t c;
@@ -213,18 +276,22 @@ uint8_t console_port_closed_configured(void)
     return m;
 }
 
+/* The source hook: where the running configuration was loaded from. */
 static const char *hook_source(void *ctx)
 {
     (void)ctx;
     return arm_config_load_words(config_store_load_result());
 }
 
+/* Creates the lock. Once at boot, before any line. */
 void console_port_init(void)
 {
     static StaticSemaphore_t buf;
     s_lock = xSemaphoreCreateMutexStatic(&buf);
 }
 
+/* Runs one command line through the console with the board's hooks, under the
+ * lock, sending the answers to `say`. Safe from any task. */
 void console_port_line(uint32_t seq, const char *line, console_say_t say, void *ctx)
 {
     if (s_lock == NULL) {
@@ -244,6 +311,7 @@ void console_port_line(uint32_t seq, const char *line, console_say_t say, void *
 
 /* ── Plain serial, WiFi mode ─────────────────────────────────────────────── */
 
+/* The serial way out: the line and "\r\n" on UART0. */
 static void serial_say(void *ctx, uint32_t seq, const char *line)
 {
     (void)ctx;
@@ -252,6 +320,9 @@ static void serial_say(void *ctx, uint32_t seq, const char *line)
     uart_write_bytes(SERIAL_UART, "\r\n", 2);
 }
 
+/* The serial console task: assembles lines from UART0 (backspace edits, a
+ * line ends at CR or LF), runs each one and sends the calibration lines every
+ * 20 ms. */
 static void serial_task(void *arg)
 {
     (void)arg;
@@ -278,6 +349,9 @@ static void serial_task(void *arg)
     }
 }
 
+/* WiFi mode: gets UART0 ready (installed by the USB window or here) at
+ * CONFIG_BARC_CONSOLE_BAUD and starts the serial console task. Logs and gives
+ * up if it cannot. */
 void console_serial_start(void)
 {
     /* The USB window left UART0 installed (link_uart.c); otherwise install it. */

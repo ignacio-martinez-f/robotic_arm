@@ -27,6 +27,7 @@ static const char *TAG = "hw_store";
 static nvs_handle_t s_nvs;
 static bool s_ready;
 
+/* Writes joint's NVS key ("cnt0".."cnt5") into key. */
 static void key_of(int joint, char key[8])
 {
     /* joint is 0..5, checked by the callers: "cnt0".."cnt5". */
@@ -37,6 +38,8 @@ static void key_of(int joint, char key[8])
     key[4] = '\0';
 }
 
+/* Initialises NVS (erasing it if it is full or of a newer version) and
+ * opens the namespace. Safe to call twice. */
 esp_err_t hw_store_init(void)
 {
     if (s_ready) {
@@ -61,6 +64,8 @@ esp_err_t hw_store_init(void)
     return ESP_OK;
 }
 
+/* Reads joint's saved encoder count [counts] into *count. Returns false
+ * when nothing is stored or the arguments are invalid. */
 bool hw_store_load_count(int joint, int32_t *count)
 {
     if (!s_ready || !count || joint < 0 || joint >= ARM_JOINT_COUNT) {
@@ -71,6 +76,8 @@ bool hw_store_load_count(int joint, int32_t *count)
     return nvs_get_i32(s_nvs, key, count) == ESP_OK;
 }
 
+/* Saves joint's encoder count [counts]; writes nothing if the stored value
+ * is the same. Logs an error when the flash write fails. */
 void hw_store_save_count(int joint, int32_t count)
 {
     if (!s_ready || joint < 0 || joint >= ARM_JOINT_COUNT) {

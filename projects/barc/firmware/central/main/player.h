@@ -17,6 +17,7 @@
 
 #include "contract.h"
 
+/* Joints in a sample: the arm's six. */
 #define PLAYER_JOINTS CONTRACT_JOINT_COUNT
 
 /* 4 s ahead at 10 ms per sample: twice what the host needs to ride out a
@@ -78,6 +79,8 @@ void player_set_brake_accel(const double accel[PLAYER_JOINTS]);
 /* One step of the playback clock, at player_port_now_us(). */
 void player_tick(void);
 
+/* A chunk the session received: appended, dropped, rejected or refused by a
+ * stop (the result says which). Called from the session's callback. */
 player_chunk_result_t player_offer_chunk(const player_chunk_t *chunk);
 
 /* ExecCommand: STOP or CLEAR, obeyed only for the trajectory held. */
@@ -93,8 +96,9 @@ void player_drain(void);
  * holds the arm where it is, without the ramp, empties the ring and cuts the
  * drives, and chunks are dropped while either holds. Each source releases
  * only itself; with every source gone the state is back to IDLE. The
- * drives are not the player's: drives.c (contract 2). */
+ * drives are not the player's: drives.c. */
 void player_set_estop(bool pressed);        /* the physical button */
+/* Whether the physical button's source is set now. */
 bool player_estop_pressed(void);
 void player_set_host_stop(bool engaged);    /* the host's Estop */
 /* Any source by its STOP_* bit (STOP_HOST_SILENT, STOP_CAN_SILENT): the
@@ -110,6 +114,7 @@ uint8_t player_stop(void);
 double player_playhead(void);
 void player_last_stop(int64_t *at_us, double *head);
 
+/* The status as ExecStatus carries it, taken in one piece. */
 void player_status(player_status_t *out);
 
 /* Grows on every change of state, error or stop: the session publishes the

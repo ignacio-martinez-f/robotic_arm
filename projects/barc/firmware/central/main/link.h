@@ -3,12 +3,13 @@
 
 /*
  * link.h - how the micro-ROS session reaches the agent: USB or WiFi, chosen
- * once at boot and kept until the board resets (PLAN.md, decision 6;
- * central/README.md, "The connection protocol").
+ * once at boot and kept until the board resets (docs/en/firmware/central.md,
+ * "The connection protocol").
  */
 #ifndef BARC_LINK_H
 #define BARC_LINK_H
 
+/* The transport the session runs on. */
 typedef enum {
     LINK_NONE = 0,  /* not chosen yet */
     LINK_USB,       /* XRCE framed on UART0, the CH343 to the host */

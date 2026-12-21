@@ -4,8 +4,6 @@
 /*
  * link_uart.c - micro-ROS over UART0 (USB mode).
  *
- * From ~/pruebas/barc_link_mock/variants/usb/link_transport/serial_transport.c.
- *
  * WHY
  *   UART0 is wired to the board's USB-UART bridge (CH343), the serial device
  *   the host opens for the agent (serial, at CONFIG_BARC_USB_BAUD). XRCE runs
@@ -47,6 +45,8 @@
 
 static size_t s_uart_port = LINK_UART;
 
+/* Transport open callback: installs the UART0 driver and its pins unless it
+ * is already installed. */
 static bool uart_open(struct uxrCustomTransport *transport)
 {
     const uart_port_t port = (uart_port_t)(*(size_t *)transport->args);
@@ -75,12 +75,15 @@ static bool uart_open(struct uxrCustomTransport *transport)
     return true;
 }
 
+/* Transport close callback: removes the UART0 driver. */
 static bool uart_close(struct uxrCustomTransport *transport)
 {
     const uart_port_t port = (uart_port_t)(*(size_t *)transport->args);
     return uart_driver_delete(port) == ESP_OK;
 }
 
+/* Transport write callback: queues `len` bytes for UART0; sets *err on a
+ * driver error. */
 static size_t uart_write(struct uxrCustomTransport *transport,
                          const uint8_t *buf, size_t len, uint8_t *err)
 {
@@ -93,6 +96,9 @@ static size_t uart_write(struct uxrCustomTransport *transport,
     return (size_t)n;
 }
 
+/* Transport read callback: waits up to `timeout_ms` for bytes on UART0 (at
+ * least one tick when the timeout is not zero); sets *err on a driver
+ * error. */
 static size_t uart_read(struct uxrCustomTransport *transport,
                         uint8_t *buf, size_t len, int timeout_ms, uint8_t *err)
 {
@@ -109,6 +115,7 @@ static size_t uart_read(struct uxrCustomTransport *transport,
     return (size_t)n;
 }
 
+/* Registers the UART0 callbacks as micro-ROS's custom transport (framed). */
 bool link_uart_install(void)
 {
     const rmw_ret_t rc = rmw_uros_set_custom_transport(
