@@ -342,6 +342,8 @@ TEACH) with "REC n" appears when a teaching session is active.
 
 ## The Status tab
 
+![The Status tab with the simulator connected and the arm at HOME](../../media/barc_status_en.png)
+
 In order: Mode, Alarms, Link, Position, Joints, and the Advanced checkbox,
 which reveals Drivers, Control mode and Nodes.
 
@@ -430,6 +432,8 @@ ok, degraded or busy.
 
 ## The Motion tab
 
+![The Motion tab: position, jog pad, step and goals](../../media/barc_motion_en.png)
+
 - **Jog pad**: a 3 by 3 grid, with the corners sending both axes in one request
   (`+x+y`) and HOME in the middle; RX, RY and RZ with plus and minus. Held
   buttons repeat after 400 ms every 250 ms.
@@ -448,6 +452,8 @@ ok, degraded or busy.
   for the state to confirm it. The pad can press these buttons.
 
 ## The Routines tab
+
+![The Routines tab with the example routine loaded](../../media/barc_routines_en.png)
 
 Two sub-tabs, Library and Teach.
 
@@ -476,6 +482,8 @@ while a session is open and the Teach page is not. A pending draft makes the
 window ask once whether to resume or discard it.
 
 ## The Tool tab
+
+![The Tool tab with the AR4 gripper fitted](../../media/barc_tool_en.png)
 
 Built from the fitted tool's sheet (`/tool_state`, `/tool_library`). The tool's
 buttons are allowed unless there is no tool, it is busy, or the mode is AUTO.
