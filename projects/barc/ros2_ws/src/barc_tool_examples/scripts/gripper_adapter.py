@@ -23,11 +23,9 @@ WHY IT EXISTS
   directly: this node sits between them, so the driver needs no change and
   BARC sees the same interface as with any other tool. The C++ twin is
   src/gripper_adapter.cpp: the same contract and behaviour, held to it by the
-  same tests (test/test_contract.py, test/test_check.py). One known
-  difference: when the driver's result carries no position and no joint state
-  was heard yet, this node raises (round(None)) where the C++ one answers
-  0.0 mm. It cannot happen in practice: the adapter is ready only once a
-  joint state was heard.
+  same tests (test/test_contract.py, test/test_check.py). When the driver's
+  result carries no position and no joint state was heard yet, both answer
+  0.0 mm.
 
 WHAT IT SERVES (through BarcTool, the SDK does the ROS side)
   ~/execute  the actions "open" (to max_opening_mm), "close" (to 0) and
@@ -154,7 +152,7 @@ class GripperAdapter(BarcTool):
         if not (result.reached_goal or result.stalled):
             raise ToolError("the gripper's driver did not finish the move")
         opening = (2000.0 * result.state.position[0]
-                   if result.state.position else self._opening)
+                   if result.state.position else (self._opening or 0.0))
         self.set_status("idle")
         return {"opening": (round(opening, 1), "mm"),
                 "gripped": result.stalled,              # stopped by a part, before the goal

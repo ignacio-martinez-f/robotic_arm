@@ -13,11 +13,14 @@ with and without its driver (the stand-in: ros2_control on mock hardware).
 In a domain of its own, so that it never meets a live BARC.
 """
 
+import importlib.machinery
+import importlib.util
 import os
 import signal
 import subprocess
 import threading
 import time
+import types
 
 import pytest
 import rclpy
@@ -342,3 +345,35 @@ def test_the_adapter_notices_its_driver_gone(ros, adapter):
         _end(proc)
         if driver.poll() is None:
             _end_driver(driver)
+
+
+def test_the_python_adapter_answers_zero_with_no_position_and_no_joint_state():
+    """No position in the result and no joint state heard: 0.0 mm, as in the C++ twin.
+
+    Loads the installed script as a module and calls _move on an adapter built
+    without its node (no ROS graph), with the driver's futures stubbed.
+    """
+    path = os.path.join(EXAMPLES_LIB, "gripper_adapter_py")
+    loader = importlib.machinery.SourceFileLoader("gripper_adapter_under_test", path)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    handle = types.SimpleNamespace(accepted=True,
+                                   get_result_async=lambda: None)
+    answer = types.SimpleNamespace(result=types.SimpleNamespace(
+        reached_goal=True, stalled=False,
+        state=types.SimpleNamespace(position=[])))
+    waited = iter([handle, answer])
+    adapter = object.__new__(module.GripperAdapter)
+    adapter.joint = "finger"
+    adapter.max_effort = 20.0
+    adapter._opening = None
+    adapter._running = None
+    adapter.driver = types.SimpleNamespace(send_goal_async=lambda command: None)
+    adapter.set_status = lambda status: None
+    adapter._wait = lambda future, goal, cancel=None: next(waited)
+
+    results = adapter._move(None, 40.0)
+
+    assert results == {"opening": (0.0, "mm"), "gripped": False, "reached": True}

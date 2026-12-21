@@ -11,10 +11,8 @@
 // many others), and the driver's answer becomes the action's results. The
 // lines marked BARC are the link with BARC. See docs/en/packages/barc_tool_sdk.md.
 //
-// One known difference: when the driver's result carries no position and no
-// joint state was heard yet, the Python adapter raises (round(None)) where
-// this one answers 0.0 mm (in move()). It cannot happen in practice: the
-// adapter is ready only once a joint state was heard.
+// When the driver's result carries no position and no joint state was heard
+// yet, this adapter and the Python one both answer 0.0 mm (in move()).
 //
 // WHY IT EXISTS
 //   A maker's gripper already has a ROS 2 driver. BARC does not talk to it

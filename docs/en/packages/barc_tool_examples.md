@@ -15,11 +15,9 @@ Nothing here runs unless a tool's sheet starts it, or it is started by hand.
 | Gripper on ros2_control's `parallel_gripper_controller` (mock hardware) | Adapter | `scripts/gripper_adapter.py`, installed as `gripper_adapter_py` | `src/gripper_adapter.cpp`, built as `gripper_adapter_cpp` |
 
 The Python and C++ versions of each example keep the same contract and
-behaviour, and the same tests hold both to it. There is one known difference:
-the gripper adapter, when the driver's result carries no position and no joint
-state has been heard yet, raises in Python and answers `0.0` mm in C++. It
-cannot happen in practice, because the adapter is ready only after a joint
-state was heard.
+behaviour, and the same tests hold both to it. The gripper adapter, when the
+driver's result carries no position and no joint state has been heard yet,
+answers `0.0` mm in both.
 
 ## Files of the package
 
