@@ -902,11 +902,10 @@ file that is YAML but holds no keys, or whose `work_zeros:` is wrong. Fix the fi
 and the next sweep reads it again.
 
 **What never writes over a broken file.** `save_waypoint`, every `~/edit_routine`
-operation (deleting included), a `~/teach` session started from it, and a rename
-of another routine onto its name are refused, because the file on disk is the
-only copy of whatever it held. One path is not guarded: finishing a teaching
-session with `overwrite` set replaces any file of that name, a broken one
-included.
+operation (deleting included), a `~/teach` session started from it, finishing a
+teaching session under its name (`overwrite` or not), and a rename of another
+routine onto its name are refused, because the file on disk is the only copy of
+whatever it held.
 
 **Two things it deliberately does not check.** Whether a *programmed* pose is
 reachable needs the kinematics, which this node does not have;

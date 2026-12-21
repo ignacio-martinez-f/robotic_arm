@@ -40,8 +40,8 @@ WHY A BROKEN FILE IS LISTED
   a routine that vanishes reads as a routine lost. So it stays in the catalogue
   with `problem` saying why and at which line, load_routine refuses it with the
   same words, and teaching into it or editing it is refused, since the file on
-  disk is the only copy of whatever it held. Finishing a teaching session
-  under its name with `overwrite` set is the one thing that replaces it.
+  disk is the only copy of whatever it held. Nothing writes over it: finishing
+  a teaching session under its name is refused too, `overwrite` or not.
 
 WHY TEACHING WORKS ON A DRAFT
   A teaching session does not write into a routine: it writes into a draft, a

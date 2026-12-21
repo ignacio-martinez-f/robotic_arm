@@ -459,6 +459,12 @@ class TeachingMixin:
             folder = (os.path.abspath(os.path.expanduser(req.folder))
                       if req.folder else self._path)
             target = os.path.join(folder, f"{req.name}.yaml")
+            if folder == os.path.abspath(self._path):
+                # The file of a broken routine is the only copy of whatever it
+                # held: nothing finishes over it, whatever `overwrite` says.
+                self._refresh(req.name)
+                if self._refuse_broken(req.name, res):
+                    return
             same_as_origin = (req.name == self._origin_name
                               and os.path.abspath(self._origin_folder or "") == folder)
             if os.path.exists(target) and not (req.overwrite or same_as_origin):
