@@ -4,13 +4,16 @@
 
 # launch_agent.sh — Starts the micro-ROS agent.
 # Asks for the transport mode: Serial S3 (CP210x), Serial P4 (CH343P), or WiFi (UDP).
+# Runs only the agent, in the foreground; launch_nema_bench.sh also starts the nodes.
 
+# ---- Environment ----
 # External micro-ROS agent workspace path comes from the central config.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/../config" && pwd)/paths.env"
 
 source /opt/ros/jazzy/setup.bash
 source "$MICROROS_WS/install/local_setup.bash"
 
+# ---- Transport selection ----
 echo ""
 echo "Select the micro-ROS transport:"
 echo "  1) Serial USB S3   (/dev/ttyUSB0 @ 921600 — CP210x)"
@@ -19,6 +22,7 @@ echo "  3) Serial USB P4   (/dev/ttyACM1 @ 115200 — CH343P, with stty -hupcl)"
 echo ""
 read -rp "Option [1/2/3]: " option
 
+# ---- Agent start (the agent runs in the foreground) ----
 case "$option" in
     1)
         echo "[micro-ROS Agent] Starting on Serial USB S3 (/dev/ttyUSB0 @ 921600)..."

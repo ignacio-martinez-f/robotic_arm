@@ -6,5 +6,5 @@ float32 target_rad           # destination in rad (clamped to +-pi by the firmwa
 bool    force                # true: bypass vel/pos mutex (use for HOME and emergencies)
 ---
 bool    accepted             # true if the firmware accepted the target
-string  reason               # ok | rejected_velocity_mode | clamped | etc
+string  reason               # ok | ok_clamped | rejected_velocity_mode
 float32 effective_target_rad # target after clamp and apply (what was actually loaded)

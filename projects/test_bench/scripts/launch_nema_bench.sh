@@ -5,11 +5,12 @@
 # launch_nema_bench.sh — Starts the full NEMA bench: micro-ROS agent + control nodes.
 # Asks for the transport mode before starting.
 #
-# No firmware reset at startup: the firmware reconnects on its own (it rebuilds
-# its micro-ROS session when the agent appears, and re-creates it at boot), so
-# the bench just starts the agent and the nodes. The system_watchdog still
-# receives the transport and reset-script path as parameters and uses the reset
-# only as a last resort, if the P4 ever hangs.
+# This launcher does not reset the firmware at startup: it only starts the agent
+# and the nodes. The firmware reconnects on its own (it rebuilds its micro-ROS
+# session when the agent appears, and re-creates it at boot). reset_p4.sh runs
+# only when the system_watchdog calls it as a last resort, after the link stays
+# down; the launcher gives the watchdog the transport and the reset-script path
+# (and exports the reset network values) for that purpose.
 
 # Resolve this script's own directory so the launcher is self-contained: it uses
 # the repo's built ros2_ws regardless of the cwd.
@@ -25,11 +26,11 @@ source "$REPO_ROOT/projects/test_bench/config/network.env"
 # (a child process) as a last resort — targets this bench's P4.
 export P4_IPS="$P4_RESET_IPS" P4_UDP_PORT="$P4_RESET_PORT" MAGIC="$RESET_MAGIC"
 
-# 1. Base ROS2 environment (system ROS + external micro-ROS agent workspace)
+# ---- 1. Base ROS2 environment (system ROS + external micro-ROS agent workspace) ----
 source /opt/ros/jazzy/setup.bash
 source "$MICROROS_WS/install/local_setup.bash"
 
-# 2. Transport selection
+# ---- 2. Transport selection ----
 echo ""
 echo "Select the micro-ROS transport:"
 echo "  1) Serial USB S3   (/dev/ttyUSB0 @ 921600 — CP210x)"
@@ -65,7 +66,8 @@ case "$option" in
         ;;
 esac
 
-# 3. micro-ROS agent — first clear any previous instance to avoid EADDRINUSE
+# ---- 3. micro-ROS agent ----
+# First clear any previous instance to avoid EADDRINUSE
 # (errno 98) when binding :8888/udp or the serial port. Covers: background
 # agents (start_agent_bg.sh), previous runs not closed, or processes left
 # hanging from an earlier session.
@@ -78,7 +80,7 @@ $AGENT_CMD &
 AGENT_PID=$!
 sleep 0.5
 
-# 4. Project workspace (the repo's own built ros2_ws)
+# ---- 4. Project workspace (the repo's own built ros2_ws) ----
 if [ ! -f "$REPO_WS/install/setup.bash" ]; then
     echo "ERROR: workspace not built. Run: (cd \"$REPO_WS\" && colcon build)"
     kill $AGENT_PID 2>/dev/null
@@ -86,15 +88,16 @@ if [ ! -f "$REPO_WS/install/setup.bash" ]; then
 fi
 source "$REPO_WS/install/setup.bash"
 
-# 5. Project launch (transport + reset-script path propagated to the watchdog
-# for last-resort recovery if the P4 hangs)
+# ---- 5. Project launch ----
+# Transport and reset-script path go to the watchdog for last-resort recovery
+# if the P4 hangs.
 echo "[2/3] Launching NEMA bench (transport=$TRANSPORT)..."
 ros2 launch nema_bench nema_twin.launch.py \
     transport:=$TRANSPORT \
     reset_script:="$RESET_SCRIPT" \
     config_dir:="$NEMA_RUNTIME_DIR"
 
-# 6. Cleanup on exit
+# ---- 6. Cleanup on exit ----
 echo "[3/3] Stopping micro-ROS agent..."
 kill $AGENT_PID 2>/dev/null
 echo "System shut down."

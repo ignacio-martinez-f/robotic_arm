@@ -35,6 +35,8 @@ static const char *TAG = "wifi_ap";
 static EventGroupHandle_t s_wifi_event_group;
 #define WIFI_AP_STARTED_BIT BIT0
 
+/* WiFi event callback: logs station join/leave and sets WIFI_AP_STARTED_BIT
+ * when the SoftAP is up. Registered by wifi_init_ap for every WIFI_EVENT. */
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data) {
     if (event_base != WIFI_EVENT) return;

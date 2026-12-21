@@ -49,15 +49,25 @@
 #define SCURVE_HANDOVER  20.0f   // [RPM]
 
 // ─── State shared between cores ──────────────────────────────────────────────
-extern _Atomic int32_t g_target_steps;
-extern _Atomic int32_t g_current_steps;
-extern _Atomic int32_t g_vel_target_rpm;
-extern _Atomic int     g_motor_dir_invert;
+extern _Atomic int32_t g_target_steps;      // position target [steps]; written by uros.c, pico_encoder.c and motor.c
+extern _Atomic int32_t g_current_steps;     // open-loop position counted by motor_task [steps]
+extern _Atomic int32_t g_vel_target_rpm;    // velocity target [RPM], signed; != 0 selects velocity mode
+extern _Atomic int     g_motor_dir_invert;  // 1 = swap the DIR pin polarity (from NODE_CONFIG)
 extern _Atomic int     g_motor_moving;     // 1 = velocity mode active or braking
 extern _Atomic int     g_home_requested;   // 1 = go to 0 after braking (CMD_HOME)
 extern _Atomic int     g_estop;            // 1 = safety brake active (full lock)
 
 // ─── API ──────────────────────────────────────────────────────────────────────
+
+// Configures the DIR pin, the RMT transmit channel for STEP and the PID (with
+// zero gains). Called once by app_main before motor_task starts.
 void motor_init(void);
-void motor_task(void *pvParameters);   // pin to Core 1
+
+// Control task, one tick every CTRL_TS_MS. Reads the targets above and writes
+// g_current_steps; see the header of motor.c for the modes. Pin to Core 1.
+void motor_task(void *pvParameters);
+
+// Sets the position PID gains: kp [RPM/step], ki [RPM/(step*s)], kd [RPM*s/step].
+// Called once by app_main from NODE_CONFIG. With kp = 0 the PID state is never
+// entered and position moves end in the deadband (open loop).
 void motor_set_pid_gains(float kp, float ki, float kd);

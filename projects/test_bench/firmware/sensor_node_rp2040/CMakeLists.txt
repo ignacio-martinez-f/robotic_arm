@@ -1,3 +1,4 @@
+# Sensor node firmware (RP2040, Pico SDK). Needs PICO_SDK_PATH; see setup_toolchain.sh.
 cmake_minimum_required(VERSION 3.13)
 include(pico_sdk_import.cmake)
 
@@ -7,6 +8,7 @@ set(CMAKE_CXX_STANDARD 11)
 
 pico_sdk_init()
 
+# Sources: the vendored MCP2515 driver (mcp2515_lib, MIT) plus the node's own files.
 add_executable(sensor_node
     main.cpp
     as5600.cpp

@@ -16,9 +16,12 @@
  * Call wifi_reset_listener_start() in app_main AFTER wifi_init_ap()
  * (once the SoftAP is active).
  *
- * External trigger (CLI or the system_watchdog via reset_p4.sh):
- *   echo -n "RESET_NEMA_P4" | nc -u -w1 192.168.4.1 9999
+ * External trigger: `scripts/reset_p4.sh wifi`, run by hand or by the
+ * system_watchdog. It sends the magic datagram from Python, because
+ * openbsd-netcat with -u -w1 does not send the payload reliably.
  *
- * In SoftAP mode the P4 IP is fixed at 192.168.4.1 (esp_netif AP default).
+ * The P4 is the SoftAP, so its IP is fixed at 192.168.4.1 (esp_netif AP
+ * default). The port and the magic string are the same in reset_p4.sh and in
+ * config/network.env.
  */
 void wifi_reset_listener_start(void);

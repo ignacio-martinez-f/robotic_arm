@@ -1,9 +1,9 @@
-/* Port a Pico SDK del repo autowp/arduino-mcp2515. La logica del protocolo
- * y el bit timing son identicos al original. Solo se reemplazan:
+/* Pico SDK port of the autowp/arduino-mcp2515 repository. The protocol logic
+ * and the bit timing are identical to the original. Only these are replaced:
  *   - SPI.transfer(b)            -> spi_xfer(b)  via spi_write_read_blocking
  *   - digitalWrite(CS, LOW/HIGH) -> gpio_put(SPICS, 0/1)
- *   - sleep_ms(ms) / millis()       -> sleep_ms / to_ms_since_boot
- *   - SPI.beginTransaction       -> no-op (sin mutex en SDK; SPI ya configurado por main)
+ *   - delay(ms) / millis()       -> sleep_ms / to_ms_since_boot
+ *   - SPI.beginTransaction       -> no-op (the SDK has no mutex; SPI is already configured by main)
  */
 #include <string.h>
 #include "pico/stdlib.h"
@@ -36,8 +36,8 @@ const struct MCP2515::RXBn_REGS MCP2515::RXB[N_RXBUFFERS] = {
 
 MCP2515::MCP2515(spi_inst_t * _SPI, const uint8_t _CS, const uint32_t _SPI_CLOCK)
 {
-    /* SPI debe haber sido inicializado por el caller (spi_init + pinmuxes).
-     * Aqui solo guardamos el handle y configuramos el CS como output high. */
+    /* The caller must have initialised SPI (spi_init + pin muxing). Here we
+     * only store the handle and set CS as an output, high. */
     SPIn = _SPI;
     SPICS = _CS;
     SPI_CLOCK = _SPI_CLOCK;

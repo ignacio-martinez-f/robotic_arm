@@ -1,7 +1,7 @@
 # Request the motor to move to an absolute position (rad). The motion_controller
-# implements this action server: it accepts the goal, publishes /cmd_pos_target
-# to the firmware, emits periodic feedback, and returns a result on
-# completion/cancellation.
+# implements this action server (ui/intent/move_to_position): it accepts the
+# goal, sends the target to the firmware through /esp32/set_position_target,
+# emits periodic feedback, and returns a result on completion/cancellation.
 #
 # Supports preemption: a new goal cancels the active one automatically.
 # An active ESTOP rejects new goals and aborts the active one if any.

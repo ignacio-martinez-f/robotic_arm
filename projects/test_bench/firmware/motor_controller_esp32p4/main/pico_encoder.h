@@ -8,9 +8,14 @@
  * ESP32 digital-twin firmware.
  *
  * The Pico is the position authority:
- *   - On connect    → g_encoder_steps is adopted as the current position
- *   - On disconnect → uros.c falls back to g_current_steps (open loop / dead-reckoning)
+ *   - On connect    → the first position frame is adopted as g_current_steps
+ *                     and g_target_steps
+ *   - On disconnect → uros.c and motor.c fall back to g_current_steps (open
+ *                     loop / dead-reckoning)
  *   - EVT_ZERO_BTN  → g_current_steps = g_target_steps = 0 are synced
+ *
+ * The frame layouts are defined on the Pico side, in
+ * sensor_node_rp2040/can_protocol.cpp and config.h.
  */
 
 #pragma once
@@ -64,7 +69,7 @@ extern _Atomic int g_encoder_calib_source;
 extern _Atomic int g_encoder_calib_valid;
 
 /*
- * Initialize the bus for the active nodes in NODE_CONFIG.
+ * Install and start the CAN (TWAI) driver for the nodes in NODE_CONFIG.
  * Call once in app_main() before launching pico_encoder_task.
  */
 void pico_encoder_init(void);
@@ -82,13 +87,13 @@ void pico_encoder_task(void *pvParameters);
  * Pending-zeroing flag. Active (=1) from when a serial CMD_ZERO is issued until
  * the Pico replies with EVT_ZERO_SER. While active, pico_encoder_task ignores
  * POS frames so that g_encoder_steps settles at 0.
- * Written by uros.c (cb_request CMD_SYNC). Read/cleared by pico_encoder_task.
+ * Set by uros.c (cb_srv_zero). Read and cleared by pico_encoder_task.
  */
 extern _Atomic int g_zeroing_pending;
 
 /*
- * Send CMD_ZERO to all active nodes.
- * Call from cb_sync() when a new system origin is declared.
+ * Send CMD_ZERO to all active nodes (a broadcast on the CAN bus).
+ * Called by uros.c (cb_srv_zero) when the operator declares a new origin.
  * The Pico replies with EVT_ZERO_SER confirming the virtual zero.
  */
 void pico_encoder_send_zero(void);

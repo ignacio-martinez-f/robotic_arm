@@ -13,6 +13,7 @@ PICO_DIR="$HOME/pico"
 SDK_PATH="$PICO_DIR/pico-sdk"
 PROFILE_FILE="$HOME/.bashrc"
 
+# ---- 1. System dependencies (ARM toolchain, build tools, serial terminal) ----
 echo "=== [1/4] Installing system dependencies ==="
 sudo apt update
 sudo apt install -y \
@@ -27,6 +28,7 @@ sudo apt install -y \
     minicom
 
 echo ""
+# ---- 2. Pico SDK checkout under ~/pico ----
 echo "=== [2/4] Cloning pico-sdk ==="
 mkdir -p "$PICO_DIR"
 if [ -d "$SDK_PATH" ]; then
@@ -39,6 +41,7 @@ else
 fi
 
 echo ""
+# ---- 3. PICO_SDK_PATH in ~/.bashrc, added once ----
 echo "=== [3/4] Configuring the PICO_SDK_PATH environment variable ==="
 if ! grep -q "PICO_SDK_PATH" "$PROFILE_FILE"; then
     echo "" >> "$PROFILE_FILE"
@@ -51,6 +54,7 @@ fi
 export PICO_SDK_PATH="$SDK_PATH"
 
 echo ""
+# ---- 4. Verification: print tool versions and paths ----
 echo "=== [4/4] Verification ==="
 arm-none-eabi-gcc --version
 cmake --version

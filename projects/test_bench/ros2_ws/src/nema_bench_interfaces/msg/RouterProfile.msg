@@ -1,6 +1,6 @@
-# Active input_router profile. Published with QoS TRANSIENT_LOCAL + RELIABLE so
-# any node (e.g. the GUI) can consume it even if it starts later. Republished
-# whenever the profile changes (via a future reload service).
+# Active input_router profile. Published once at input_router startup with QoS
+# TRANSIENT_LOCAL + RELIABLE, so any node (e.g. the GUI) gets it even if it
+# starts later. The profile is fixed while the node runs.
 
 string  name             # identifier of the active profile (e.g. xbox_arthos)
 string  description      # human-readable text

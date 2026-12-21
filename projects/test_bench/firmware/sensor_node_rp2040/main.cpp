@@ -2,11 +2,47 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * Sensor node (RP2040): reads the AS5600 absolute magnetic encoder, converts
- * the angle to joint steps, and publishes them as CAN frames to the
- * controller. Also handles a manual zero button and magnet monitoring.
+ * main.cpp — Sensor node of the NEMA test bench (RP2040)
  *
- * Wiring and the CAN message set are defined in config.h.
+ * WHY IT EXISTS
+ *   The joint angle is measured by an AS5600 magnetic encoder on the motor
+ *   shaft. This small board sits next to it, converts the angle to joint steps
+ *   and sends them to the controller (ESP32-P4), which has no encoder input of
+ *   its own. It also owns the zero reference: it stores it in flash, so it
+ *   survives a controller reset.
+ *
+ * WHAT IT RECEIVES (CAN, MCP2515 on SPI1, 250 kbps)
+ *   Configuration (CFG_MOTOR, CFG_GEAR), a zero command (CMD_ZERO) and requests
+ *   for status and calibration (REQ_STATUS, REQ_CALIB) from the controller.
+ *   The frame layouts are in can_protocol.cpp; the ids and codes in config.h.
+ *
+ * WHAT IT SENDS (CAN)
+ *   MSG_POS (joint steps) every PERIOD_US while the magnet is valid; MSG_EVENT
+ *   (zero by button, zero by command, magnet lost, magnet recovered);
+ *   MSG_STATUS (magnet flags, AGC, magnitude); MSG_CALIB (stored zero and its
+ *   source). Same files as above.
+ *
+ * WHAT IT READS (I2C, AS5600 on I2C0, 400 kHz)
+ *   The 12-bit angle every loop, and the magnet status every MAG_CHECK_FRAMES
+ *   frames (as5600.cpp).
+ *
+ * WHAT IT DOES NOT HAVE
+ *   No micro-ROS, no WiFi and no UDP reset: the controller handles those. The
+ *   only console is USB CDC, kept for flashing; nothing is printed.
+ *
+ * STEPS OF THE LOOP, EVERY PERIOD_US
+ *   1. Poll CAN; apply a zero command if one arrived.
+ *   2. Read the angle and add its wrapped change to the accumulator, only while
+ *      the magnet is valid.
+ *   3. Convert the accumulator to joint steps (steps per rev, direction).
+ *   4. Valid magnet: send MSG_POS. Invalid: send a periodic MSG_STATUS instead.
+ *   5. Update the LED (two short blinks per second while the magnet is invalid).
+ *   6. Every MAG_CHECK_FRAMES frames: read the magnet status and debounce it
+ *      (3 bad checks to raise the alert, 2 good ones to clear it).
+ *   7. Recover the MCP2515 from bus errors.
+ *   8. Once, about 2 s after boot, re-send the status.
+ *   9. Zero button: hold it BTN_HOLD_MS to store a new zero.
+ *  10. Sleep until the next period.
  */
 
 #include "pico/stdlib.h"
@@ -16,7 +52,8 @@
 #include "storage.h"
 #include "can_protocol.h"
 
-/* Blink the LED a few times to confirm a zero was stored. */
+/* Blinks the LED LED_FLASHES times to confirm a zero was stored. Blocks for
+ * 2 * LED_FLASHES * LED_FLASH_MS ms; called after a button zero. */
 static void led_confirm(void) {
     for (int i = 0; i < LED_FLASHES; i++) {
         gpio_put(LED_PIN, 1); sleep_ms(LED_FLASH_MS);
@@ -24,8 +61,9 @@ static void led_confirm(void) {
     }
 }
 
-/* Take the current angle as the zero reference: reset the accumulator and
- * persist the new zero to flash. */
+/* Takes `raw_now` (0..4095 AS5600 counts) as the zero reference: resets the
+ * accumulator and the previous raw reading, and persists the zero and its
+ * `source` (ZERO_SRC_*) to flash. Called for a button or a command zero. */
 static void apply_zero(uint16_t raw_now, uint16_t *zero, int32_t *acum,
                        uint16_t *raw_prev, uint8_t source) {
     *zero     = raw_now & 0x0FFF;
@@ -34,6 +72,8 @@ static void apply_zero(uint16_t raw_now, uint16_t *zero, int32_t *acum,
     storage_save(*zero, source);
 }
 
+/* Entry point: initialises the encoder, GPIO and CAN, reports the boot status,
+ * then runs the loop described above. Never returns. */
 int main(void) {
     stdio_init_all();   /* USB CDC; enables the 1200-baud reflash trick */
 

@@ -22,14 +22,20 @@
 //   /esp32/soft_reset          (Trigger)  → deferred esp_restart()
 //
 // Transport: micro-ROS over UDP (agent IP/port from CONFIG_UROS_AGENT_IP/PORT).
-// The micro-ROS agent runs on the host.
+// The micro-ROS agent runs on the host (the PC).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #pragma once
 
-// Set up the micro-ROS transport. Call from app_main before creating the task.
+// NOT WIRED IN. Nothing calls this: main.c never does, because the UDP socket
+// is opened inside uros_task (rclc_support_init_with_options). It was meant as
+// the one place that sets up the transport before the task starts, as a serial
+// transport would need. Today it only logs the agent address. Missing: a
+// transport that needs a setup step before uros_task, and the call in app_main.
 void uros_init_transport(void);
 
-// micro-ROS task (Core 0): waits for the agent, creates the node and topics,
-// publishes /joint_states periodically and processes incoming callbacks.
+// micro-ROS task (Core 0). Waits for the agent, creates the node, topics and
+// services, then publishes /joint_states every 40 ms and runs the executor.
+// If the agent or the session is lost it destroys the entities and starts
+// again. Started once by app_main; never returns.
 void uros_task(void *pvParameters);

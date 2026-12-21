@@ -24,11 +24,12 @@ void pid_reset(pid_state_t *s) {
     s->prev_error = 0.0f;
 }
 
+/* One PID step: see pid.h for the units and the anti-windup rule. */
 float pid_update(pid_state_t *s, float error, float dt) {
     /* Proportional term */
     float u_p = s->kp * error;
 
-    /* Integral term (Backward Euler) */
+    /* Integral term: uses the integral accumulated up to the previous sample */
     float u_i = s->ki * s->integral;
 
     /* Derivative term — zero if dt=0 or Kd=0 (avoids division by zero) */

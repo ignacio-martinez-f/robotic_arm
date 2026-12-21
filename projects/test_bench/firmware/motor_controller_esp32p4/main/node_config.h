@@ -11,7 +11,7 @@
  *   NODE_ID is always the sender:
  *     0x00 = controller (this ESP32)
  *     0x01..0x06 = J1..J6
- *     0x07 = TOOL (future)
+ *     0x07 = TOOL (reserved; no tool node exists on this bench)
  */
 
 #pragma once
@@ -47,14 +47,14 @@ typedef struct {
                                        interprets MSG_POS. */
 
     /* Closed-loop position PID — used by motor_set_pid_gains() in main.c */
-    float       pid_kp;
-    float       pid_ki;
-    float       pid_kd;
+    float       pid_kp;   /* [RPM/step] */
+    float       pid_ki;   /* [RPM/(step*s)] */
+    float       pid_kd;   /* [RPM*s/step] */
 } node_config_t;
 
 /*
  * J1: NEMA23 + TB6600 1/8 microstepping -> 1600 steps/rev
- * J2-J6: inactive until additional hardware exists
+ * J2-J6: inactive (only J1 is built on this bench)
  */
 static const node_config_t NODE_CONFIG[6] = {
     /* J1 */ {

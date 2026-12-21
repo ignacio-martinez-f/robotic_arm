@@ -167,6 +167,11 @@ void motor_set_pid_gains(float kp, float ki, float kd) {
 }
 
 // ─── Control task — Core 1 ────────────────────────────────────────────────────
+// Every CTRL_TS_MS: (1) if g_estop is set, hold still and anchor the target;
+// (2) if a velocity is commanded or the motor is still braking, run the
+// trapezoidal ramp and emit this period's steps; (3) otherwise run the
+// position state machine (DEADBAND, SCURVE, PID) toward g_target_steps.
+// send_steps() blocks until the pulses of the period are out.
 void motor_task(void *pvParameters) {
 
     /* ── Velocity-mode state ───────────────────────────────────────────────── */

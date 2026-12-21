@@ -1,8 +1,9 @@
 # Arm health/calibration + low-level safety + base sensors + tool presence.
-# Published by the ESP32 (CAN master) on-change @25Hz, QoS TransientLocal depth 1.
+# Published by the ESP32 (CAN master) when a field changes (checked at 25 Hz),
+# QoS TransientLocal depth 1.
 #
-# Schema FROZEN for multi-axis (6 joints). The single-axis firmware fills only
-# index 0; the rest of the system (consumers) needs no further interface changes.
+# The schema holds 6 joints (fixed arrays). The single-axis firmware fills only
+# index 0; consumers read index 0 and ignore the rest.
 #   Kinematics (pos/vel)       -> /joint_states (native arrays)
 #   ESTOP / mode (global)      -> ControllerState (motion_controller)
 #   Tool-specific state        -> /tool/state (tool_driver)
@@ -22,7 +23,8 @@ uint8[6]  fault_flags         # per-axis fault: bit0 encoder_lost, bit1 stall,
 
 # --- Global: low-level safety + base sensors ---
 bool      alarm               # stop demanded by the low-level control.
-                              #   OR of sources: tilt | physical estop (HW) | future.
+                              #   OR of sources: tilt | physical estop (HW). Constant false on the bench: no
+#   tilt sensor or E-stop button is fitted.
                               #   Drives the network ESTOP (motion_controller engages the latch).
 uint8     alarm_source        # cause: 0=none, 1=tilt, 2=estop_physical, ...
 bool      estop_physical      # state of the physical E-stop button (HW)

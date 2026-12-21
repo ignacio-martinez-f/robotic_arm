@@ -1,10 +1,10 @@
 #ifndef _MCP2515_H_
 #define _MCP2515_H_
 
-/* Port a Raspberry Pi Pico SDK del repo autowp/arduino-mcp2515.
- * Reemplaza Arduino SPI/digitalWrite/delay por Pico SDK equivalents.
- * El resto del codigo (constantes, bit timing, prepareId, etc) es identico
- * al original. */
+/* Port to the Raspberry Pi Pico SDK of the autowp/arduino-mcp2515 repository.
+ * It replaces the Arduino SPI/digitalWrite/delay calls with their Pico SDK
+ * equivalents. The rest of the code (constants, bit timing, prepareId, etc.)
+ * is identical to the original. */
 #include <string.h>
 #include "pico/stdlib.h"
 #include "hardware/spi.h"

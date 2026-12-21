@@ -3,39 +3,63 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 """
-xephyr_resize.py — Layout manager for the Xephyr display.
+Tiles the panel and RViz2 inside the Xephyr window and keeps them there.
 
-Keeps nema_gui and rviz2 tiled inside the Xephyr window:
+This is a small program, not a ROS node, and it is the only part of the bench
+that talks to X11. It uses libX11 through ctypes.
 
-  1. RESIZE: when the Xephyr window is resized, re-tile nema_gui and rviz2
-     keeping the left/right ratio.
+WHY IT EXISTS
+  The panel and RViz2 run inside one Xephyr display. Without a layout manager
+  each window opens at its own size and the operator has to arrange them by
+  hand, and again every time the Xephyr window is resized.
 
-  2. SNAP-BACK: return the windows to their place if they get moved.
+WHAT IT DOES
+  1. Tiles: nema_gui on the left at the ratio NEMA_GUI_RATIO of the width,
+     rviz2 on the right, both at full height.
+  2. Re-tiles when the Xephyr window is resized.
+  3. Snaps a window back to its place whenever it is moved or resized.
 
-Uses libX11 via ctypes. Finds windows by _NET_WM_NAME (UTF-8, modern Qt5/6)
-with a fallback to WM_NAME (legacy), scanning both direct children of root and
-grandchildren (Qt may insert an internal window between root and the app).
+HOW IT FINDS THE WINDOWS
+  It scans the window tree of the display, down to depth 3, because Qt may put
+  an internal window between the root and the application window. A title is
+  read from _NET_WM_NAME (UTF-8, modern Qt) with WM_NAME as the fallback. The
+  panel is the window whose title contains 'Control Panel', which is the
+  win_title text of the English table in i18n.py (the Spanish title, 'Panel de
+  Control', does not match), and RViz2 the one whose title contains 'RViz' or
+  'rviz'. It tries every 0.5 s for up to 30 s (60 attempts).
+
+ENVIRONMENT
+  DISPLAY (default ':10'): the Xephyr display to manage.
+  NEMA_GUI_RATIO (default 0.2): the panel's share of the width.
+
+WHAT IT DOES NOT DO
+  It does not start the panel, RViz2 or Xephyr, and it does not use ROS.
 """
 
 import ctypes
 import ctypes.util
-import time
 import os
+import time
 
+# Share of the Xephyr width given to the panel [fraction].
 GUI_RATIO = float(os.environ.get('NEMA_GUI_RATIO', '0.2'))
-MIN_GUI_W  = 200
+# Smallest sizes the layout allows [px], so a very small Xephyr window does not
+# squeeze a window to nothing.
+MIN_GUI_W = 200
 MIN_RVIZ_W = 200
-MIN_H      = 100
+MIN_H = 100
 
+# ---- Xlib bindings ----
 _x11 = ctypes.CDLL(ctypes.util.find_library('X11'))
 
 Display_p = ctypes.c_void_p
-Window    = ctypes.c_ulong
-Bool      = ctypes.c_int
-Status    = ctypes.c_int
-Atom      = ctypes.c_ulong
+Window = ctypes.c_ulong
+Bool = ctypes.c_int
+Status = ctypes.c_int
+Atom = ctypes.c_ulong
 
 
+# X11 structures; XEvent is a raw buffer big enough for any event.
 class XEvent(ctypes.Structure):
     _fields_ = [('pad', ctypes.c_long * 24)]
 
@@ -69,32 +93,35 @@ class XWindowAttributes(ctypes.Structure):
     ]
 
 
-_x11.XOpenDisplay.restype          = Display_p
-_x11.XOpenDisplay.argtypes         = [ctypes.c_char_p]
-_x11.XDefaultRootWindow.restype    = Window
-_x11.XDefaultRootWindow.argtypes   = [Display_p]
-_x11.XSelectInput.argtypes         = [Display_p, Window, ctypes.c_long]
-_x11.XNextEvent.argtypes           = [Display_p, ctypes.POINTER(XEvent)]
-_x11.XFlush.argtypes               = [Display_p]
-_x11.XGetWindowAttributes.restype  = Status
-_x11.XGetWindowAttributes.argtypes = [Display_p, Window,
-                                       ctypes.POINTER(XWindowAttributes)]
-_x11.XMoveResizeWindow.argtypes    = [Display_p, Window,
-                                       ctypes.c_int, ctypes.c_int,
-                                       ctypes.c_uint, ctypes.c_uint]
-_x11.XRaiseWindow.argtypes         = [Display_p, Window]
-_x11.XQueryTree.restype            = Status
-_x11.XQueryTree.argtypes           = [Display_p, Window,
-                                       ctypes.POINTER(Window), ctypes.POINTER(Window),
-                                       ctypes.POINTER(ctypes.POINTER(Window)),
-                                       ctypes.POINTER(ctypes.c_uint)]
-_x11.XFetchName.restype            = Status
-_x11.XFetchName.argtypes           = [Display_p, Window, ctypes.POINTER(ctypes.c_char_p)]
-_x11.XFree.argtypes                = [ctypes.c_void_p]
-_x11.XInternAtom.restype           = Atom
-_x11.XInternAtom.argtypes          = [Display_p, ctypes.c_char_p, Bool]
-_x11.XGetWindowProperty.restype    = ctypes.c_int
-_x11.XGetWindowProperty.argtypes   = [
+_x11.XOpenDisplay.restype = Display_p
+_x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+_x11.XDefaultRootWindow.restype = Window
+_x11.XDefaultRootWindow.argtypes = [Display_p]
+_x11.XSelectInput.argtypes = [Display_p, Window, ctypes.c_long]
+_x11.XNextEvent.argtypes = [Display_p, ctypes.POINTER(XEvent)]
+_x11.XFlush.argtypes = [Display_p]
+_x11.XGetWindowAttributes.restype = Status
+_x11.XGetWindowAttributes.argtypes = [
+    Display_p, Window, ctypes.POINTER(XWindowAttributes),
+]
+_x11.XMoveResizeWindow.argtypes = [
+    Display_p, Window, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint,
+]
+_x11.XRaiseWindow.argtypes = [Display_p, Window]
+_x11.XQueryTree.restype = Status
+_x11.XQueryTree.argtypes = [
+    Display_p, Window,
+    ctypes.POINTER(Window), ctypes.POINTER(Window),
+    ctypes.POINTER(ctypes.POINTER(Window)),
+    ctypes.POINTER(ctypes.c_uint),
+]
+_x11.XFetchName.restype = Status
+_x11.XFetchName.argtypes = [Display_p, Window, ctypes.POINTER(ctypes.c_char_p)]
+_x11.XFree.argtypes = [ctypes.c_void_p]
+_x11.XInternAtom.restype = Atom
+_x11.XInternAtom.argtypes = [Display_p, ctypes.c_char_p, Bool]
+_x11.XGetWindowProperty.restype = ctypes.c_int
+_x11.XGetWindowProperty.argtypes = [
     Display_p, Window, Atom, ctypes.c_long, ctypes.c_long,
     Bool, Atom,
     ctypes.POINTER(Atom), ctypes.POINTER(ctypes.c_int),
@@ -102,18 +129,19 @@ _x11.XGetWindowProperty.argtypes   = [
     ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)),
 ]
 
+# Xlib event masks and the event type this program reacts to.
 SubstructureNotifyMask = 1 << 19
-StructureNotifyMask    = 1 << 17
-ConfigureNotify        = 22
+StructureNotifyMask = 1 << 17
+ConfigureNotify = 22
 
 
 def _get_title(dpy, wid, atom_net_wm_name, atom_utf8):
     """Read a window title: _NET_WM_NAME (UTF-8) with a WM_NAME fallback."""
-    actual_type   = Atom()
+    actual_type = Atom()
     actual_format = ctypes.c_int()
-    n_items       = ctypes.c_ulong()
-    bytes_after   = ctypes.c_ulong()
-    prop          = ctypes.POINTER(ctypes.c_ubyte)()
+    n_items = ctypes.c_ulong()
+    bytes_after = ctypes.c_ulong()
+    prop = ctypes.POINTER(ctypes.c_ubyte)()
 
     ret = _x11.XGetWindowProperty(
         dpy, wid, atom_net_wm_name, 0, 1024, False, atom_utf8,
@@ -142,18 +170,18 @@ def _search_tree(dpy, window, atom_net_wm_name, atom_utf8, found, depth=0):
     if depth > 3:
         return
 
-    root_ret   = Window()
-    parent     = Window()
-    children   = ctypes.POINTER(Window)()
+    root_ret = Window()
+    parent = Window()
+    children = ctypes.POINTER(Window)()
     n_children = ctypes.c_uint()
 
     if not _x11.XQueryTree(dpy, window,
-                            ctypes.byref(root_ret), ctypes.byref(parent),
-                            ctypes.byref(children), ctypes.byref(n_children)):
+                           ctypes.byref(root_ret), ctypes.byref(parent),
+                           ctypes.byref(children), ctypes.byref(n_children)):
         return
 
     for i in range(n_children.value):
-        wid   = children[i]
+        wid = children[i]
         title = _get_title(dpy, wid, atom_net_wm_name, atom_utf8)
         if title:
             if 'Control Panel' in title and 'gui' not in found:
@@ -169,30 +197,40 @@ def _search_tree(dpy, window, atom_net_wm_name, atom_utf8, found, depth=0):
     _x11.XFree(children)
 
 
+# ---- Finding the windows ----
+
 def find_windows(dpy, root, atom_net_wm_name, atom_utf8):
+    """Return {'gui': window id, 'rviz': window id} for the windows found so far."""
     found = {}
     _search_tree(dpy, root, atom_net_wm_name, atom_utf8, found)
     return found
 
 
+# ---- Layout ----
+
 def compute_layout(ratio, total_w, total_h):
-    h      = max(MIN_H, total_h)
-    gui_w  = max(MIN_GUI_W, int(ratio * total_w))
+    """Return the tile of each window as (x, y, w, h) of the panel then of RViz2 [px]."""
+    h = max(MIN_H, total_h)
+    gui_w = max(MIN_GUI_W, int(ratio * total_w))
     rviz_w = max(MIN_RVIZ_W, total_w - gui_w)
     return (0, 0, gui_w, h, gui_w, 0, rviz_w, h)
 
 
 def apply_layout(dpy, windows, ratio, total_w, total_h):
+    """Move and resize the windows found to their tiles and raise RViz2."""
     gx, gy, gw, gh, rx, ry, rw, rh = compute_layout(ratio, total_w, total_h)
     if 'gui' in windows:
-        _x11.XMoveResizeWindow(dpy, windows['gui'],  gx, gy, gw, gh)
+        _x11.XMoveResizeWindow(dpy, windows['gui'], gx, gy, gw, gh)
     if 'rviz' in windows:
         _x11.XMoveResizeWindow(dpy, windows['rviz'], rx, ry, rw, rh)
         _x11.XRaiseWindow(dpy, windows['rviz'])
     _x11.XFlush(dpy)
 
 
+# ---- Main loop ----
+
 def main():
+    """Find the windows, tile them and then react to configure events until killed."""
     display_name = os.environ.get('DISPLAY', ':10').encode()
     dpy = _x11.XOpenDisplay(display_name)
     if not dpy:
@@ -202,7 +240,7 @@ def main():
     root = _x11.XDefaultRootWindow(dpy)
 
     atom_net_wm_name = _x11.XInternAtom(dpy, b'_NET_WM_NAME', False)
-    atom_utf8        = _x11.XInternAtom(dpy, b'UTF8_STRING',  False)
+    atom_utf8 = _x11.XInternAtom(dpy, b'UTF8_STRING', False)
 
     _x11.XSelectInput(dpy, root, SubstructureNotifyMask | StructureNotifyMask)
     _x11.XFlush(dpy)

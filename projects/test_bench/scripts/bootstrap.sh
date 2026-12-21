@@ -28,13 +28,13 @@ echo "repo:     $REPO_ROOT"
 echo "external: $EXTERNAL_ROOT"
 echo
 
-# 1. Per-project external tree (out-of-git runtime/state)
+# ---- 1. Per-project external tree (out-of-git runtime/state) ----
 for d in test_bench/runtime test_bench/esp_components; do
     mkdir -p "$EXTERNAL_ROOT/$d"
 done
 echo "[ok] external tree ready"
 
-# 2. Firmware micro-ROS component symlink (gitignored, machine-specific glue).
+# ---- 2. Firmware micro-ROS component symlink (gitignored, machine-specific) ----
 # Prefer the UDP variant if present; fall back to the base component.
 ESPC="$EXTERNAL_ROOT/test_bench/esp_components"
 if   [ -d "$ESPC/micro_ros_espidf_component_udp" ]; then TARGET="$ESPC/micro_ros_espidf_component_udp"
@@ -51,7 +51,7 @@ else
     echo "     $ESPC/  then re-run this script (see projects/test_bench/dependencies.md)."
 fi
 
-# 3. Report shared third-party infra (NOT installed here)
+# ---- 3. Report shared third-party infra (NOT installed here) ----
 echo
 echo "---- external infra (referenced via projects/test_bench/config/paths.env; see projects/test_bench/dependencies.md) ----"
 source "$REPO_ROOT/projects/test_bench/config/paths.env"

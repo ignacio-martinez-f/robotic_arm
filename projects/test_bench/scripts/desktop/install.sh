@@ -6,6 +6,7 @@
 # substituting @REPO_ROOT@ from projects/test_bench/config/paths.env so the Exec path is centralized.
 set -euo pipefail
 
+# ---- Install each launcher template ----
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/../../config/paths.env"
 DEST="$HOME/Desktop"

@@ -1,7 +1,7 @@
 # Point read of a single config value.
 # value_json is JSON-encoded (may be a dict, list, or scalar) — the client
 # deserializes it according to context.
-string category    # e.g. "node_configs", "feature_flags", "calibration"
+string category    # e.g. "joints", "feature_flags", "calibration"
 string key         # e.g. "J1", "debug_usb"
 ---
 bool success

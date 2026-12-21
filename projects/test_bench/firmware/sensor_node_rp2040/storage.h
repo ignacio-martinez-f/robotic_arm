@@ -24,11 +24,24 @@ void storage_save_config(void);
  * Returns false (and *source = ZERO_SRC_NONE) if uncalibrated. */
 bool storage_peek_zero(uint16_t *raw_zero, uint8_t *source);
 
-/* Mechanical config accessors. */
+/* Mechanical config accessors. The values come from the controller's CFG_MOTOR
+ * and CFG_GEAR frames and from flash at boot. */
+
+/* Joint steps per output revolution [steps], used to convert the angle. */
 uint32_t config_steps_per_rev(void);
+
+/* True if the joint steps must be sign-inverted before they are sent. */
 bool     config_dir_invert(void);
+
+/* Sets steps per joint revolution [steps] (motor steps x microsteps). In RAM
+ * only; persisted by the next storage_save or config_apply_gear. */
 void     config_set_steps_per_rev(uint32_t steps);
+
+/* Sets the direction inversion flag. In RAM only, like the setter above. */
 void     config_set_dir_invert(bool invert);
-void     config_apply_gear(float gear_ratio);   /* scales steps/rev and persists */
+
+/* Multiplies steps/rev by the gear ratio (dimensionless) and persists the
+ * config to flash. Called when a CFG_GEAR frame arrives. */
+void     config_apply_gear(float gear_ratio);
 
 #endif /* STORAGE_H */

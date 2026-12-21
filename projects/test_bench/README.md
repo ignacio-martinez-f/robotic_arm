@@ -1,39 +1,46 @@
 # Test bench (NEMA digital twin)
 
-Single NEMA motor bench: a simplification of the arm used to validate the
-ROS2 <-> microcontroller control loop with AS5600 encoder feedback.
+A single-axis bench that tests the control loop between ROS 2 and a
+microcontroller. A NEMA23 stepper is driven by an ESP32-P4 that talks to ROS 2
+through micro-ROS; an AS5600 magnetic encoder, read by an RP2040, closes the
+loop over CAN. On the PC, a Qt panel, a gamepad router, a motion controller, a
+watchdog and a configuration service run on ROS 2 Jazzy, with an RViz2 twin of
+the motor. The bench stands on its own and does not need the rest of the
+repository.
 
-## Components
-- `firmware/motor_controller_esp32p4/` — motor controller + micro-ROS bridge (MCU: ESP32-P4, ESP-IDF).
-- `firmware/sensor_node_rp2040/`       — sensor node: AS5600 encoder + MPU6050 (MCU: RP2040 / Pico SDK).
-- `ros2_ws/src/`                       — ROS2 control nodes.
+## What you need
 
-Launchers live in `projects/test_bench/scripts/`: the bench launcher, its desktop entry,
-the micro-ROS agent tools and the firmware reset. The bench carries its own copy
-of everything it needs, so it can be checked out without BARC.
+- The hardware: an ESP32-P4 board, a NEMA23 with a TB6600 driver, an RP2040
+  board with an AS5600 and an MCP2515 CAN module, and a gamepad (see the
+  [overview](../../docs/en/test_bench/index.md)).
+- A PC with ROS 2 Jazzy, ESP-IDF, the Pico SDK and the micro-ROS agent. The
+  full list is in [`dependencies.md`](dependencies.md).
 
-## How to run
+## How to start it
 
-The bench is meant to be started from its launcher,
-`projects/test_bench/scripts/launch_nema_bench.sh` (or the "NEMA Bench" desktop icon) —
-that is the supported entry point. The launcher picks the transport, starts the
-micro-ROS agent, resets the firmware, and runs `ros2 launch`. Calling
-`ros2 launch nema_bench nema_twin.launch.py` directly is possible for debugging
-but does NOT start the agent and leaves watchdog auto-recovery disabled.
+1. Run `scripts/bootstrap.sh` once to create the out-of-git folders.
+2. Set your paths and network in `config/` (see [`config/README.md`](config/README.md)),
+   then run `bash config/apply_config.sh` to push the network values into the
+   firmware.
+3. Build the firmware ([firmware page](../../docs/en/test_bench/firmware.md)) and
+   the workspace: `cd ros2_ws && colcon build`.
+4. Run `scripts/launch_nema_bench.sh`. `scripts/desktop/install.sh` adds a
+   desktop icon for it.
 
-1. Configure your setup once in `config/` (see `config/README.md`):
-   `projects/test_bench/config/paths.env` (paths) and `projects/test_bench/config/network.env` (SoftAP),
-   then `bash projects/test_bench/config/apply_config.sh` to push the network values into
-   the firmware.
-2. Build the workspace: `cd ros2_ws && colcon build`.
-3. Run `projects/test_bench/scripts/launch_nema_bench.sh` (install the desktop icon with
-   `projects/test_bench/scripts/desktop/install.sh`).
+## What is where
 
-### micro-ROS agent
+| Folder | What |
+|--------|------|
+| `config/` | Paths, network values, `apply_config.sh` and a reference of the runtime `config.yaml` |
+| `firmware/motor_controller_esp32p4/` | The motor controller and micro-ROS bridge (ESP-IDF) |
+| `firmware/sensor_node_rp2040/` | The encoder node (Pico SDK), with its vendored MCP2515 driver |
+| `ros2_ws/src/nema_bench/` | The ROS 2 nodes, the launch file, the URDF and the RViz layout |
+| `ros2_ws/src/nema_bench_interfaces/` | The messages, services and action |
+| `scripts/` | The launcher, the agent tools, the firmware reset and the desktop entry |
 
-The agent is the ROS2 <-> microcontroller bridge. It is third-party and NOT
-vendored here — install it once into an external workspace (see
-`dependencies.md`). The repo only needs to know where it lives: the path
-is set in `projects/test_bench/config/paths.env` as `MICROROS_WS`, and the launcher sources
-`$MICROROS_WS/install/local_setup.bash` before `ros2 run micro_ros_agent`.
-Moving the agent elsewhere is a one-line edit there.
+## Documentation
+
+The manual is in [`docs/en/test_bench/index.md`](../../docs/en/test_bench/index.md),
+with a page for the [ROS 2 workspace](../../docs/en/test_bench/ros.md) and one for the
+[firmware](../../docs/en/test_bench/firmware.md). The Spanish version, which does not
+exist yet, will be in [`docs/es/test_bench/`](../../docs/es/test_bench/index.md).

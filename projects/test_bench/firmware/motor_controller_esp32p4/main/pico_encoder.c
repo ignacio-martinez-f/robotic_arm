@@ -5,7 +5,10 @@
  * pico_encoder.c — Communication with the Pico nodes over the CAN bus.
  *
  * Transport: native TWAI + SN65HVD230 transceiver. Functional logic (SYNC,
- * EVT, STATUS, zeroing, connection by timeout) lives here.
+ * EVT, STATUS, zeroing, connection by timeout) lives here. The Pico side of
+ * the protocol, which defines the frame layouts, is
+ * sensor_node_rp2040/can_protocol.cpp and config.h; the constants below mirror
+ * config.h.
  *
  * can_id (11-bit): (SENDER_NODE_ID << 7) | MSG_TYPE
  *   - Pico → ESP32 frames: NODE_ID = 0x01..0x0F (the sending Pico's id)
@@ -47,15 +50,15 @@
 #define EVT_MAG_LOST    0x03
 #define EVT_MAG_OK      0x04
 
-/* Calibration source codes (mirror of the Pico) */
+/* Calibration source codes (same values as ZERO_SRC_* in the Pico's config.h) */
 #define ZERO_SRC_BTN    0x00
 #define ZERO_SRC_SER    0x01
 #define ZERO_SRC_NONE   0xFF
 
-/* Disconnection timeout */
+/* Silence on the bus after which the node is declared disconnected [ms] */
 #define CONN_TIMEOUT_MS 500
 
-/* can_id encode/decode helpers (same as the Pico) */
+/* can_id encode/decode helpers (same as the Pico's config.h) */
 #define CAN_ID_FROM(node, msg)  (((uint32_t)(node) << 7) | (uint32_t)((msg) & 0x7F))
 #define CAN_ID_NODE(id)         (((id) >> 7) & 0x0F)
 #define CAN_ID_MSG(id)          ((id) & 0x7F)
@@ -73,6 +76,8 @@ _Atomic int     g_encoder_calib_source = ZERO_SRC_NONE;
 _Atomic int     g_encoder_calib_valid  = 0;
 
 /* ── Sending frames to the Pico over CAN ──────────────────────────────────── */
+/* Transmits one 4-byte frame from NODE_CTR with the given message type. Waits
+ * up to 50 ms for TX space. Returns the TWAI driver's status. */
 static esp_err_t send_frame(uint8_t msg_type, const uint8_t payload[4]) {
     twai_message_t msg = {0};
     msg.identifier        = CAN_ID_FROM(NODE_CTR, msg_type);
@@ -81,6 +86,8 @@ static esp_err_t send_frame(uint8_t msg_type, const uint8_t payload[4]) {
     return twai_transmit(&msg, pdMS_TO_TICKS(50));
 }
 
+/* Sends CFG_MOTOR (steps/rev base, microsteps, direction 0) to the Pico, then
+ * waits 20 ms so the Pico can process it. Called when the node connects. */
 static void send_motor_config(const node_config_t *cfg) {
     /* The Pico always receives dir=0 — all direction correction is applied on
      * the ESP32 (motor.c and process_frame MSG_POS). */
@@ -94,6 +101,8 @@ static void send_motor_config(const node_config_t *cfg) {
     vTaskDelay(pdMS_TO_TICKS(20));
 }
 
+/* Sends CFG_GEAR (gear ratio, float32) to the Pico, then waits 20 ms. Called
+ * when the node connects, after send_motor_config. */
 static void send_gear_config(const node_config_t *cfg) {
     uint8_t p[4];
     memcpy(p, &cfg->gear_ratio, 4);
@@ -116,6 +125,10 @@ static void send_req_calib(void) {
 }
 
 /* ── Received-frame processing ────────────────────────────────────────────── */
+/* Handles one frame from the Pico: updates the g_encoder_* atomics and, for
+ * zero events, resynchronises g_current_steps and g_target_steps. Called by
+ * pico_encoder_task for every frame of the active node. `first_frame` is set
+ * after a (re)connection and cleared when the first POS adopts the position. */
 static void process_frame(uint8_t sender_node_id, uint8_t msg, const uint8_t *pay,
                           bool *first_frame, bool enc_dir_invert) {
     switch (msg) {
@@ -230,10 +243,8 @@ bool pico_encoder_usable(void) {
 }
 
 void pico_encoder_send_zero(void) {
-    /* Broadcast: all active nodes receive CMD_ZERO. In the current scheme the
-     * can_id does not encode a target — every Pico on the bus accepts this
-     * frame and zeroes. To zero only a specific node later, encode the target
-     * in the can_id. */
+    /* Broadcast: the can_id does not encode a target, so every Pico on the bus
+     * accepts this frame and zeroes. */
     uint8_t p[4] = {0, 0, 0, 0};
     if (send_frame(MSG_CMD_ZERO, p) == ESP_OK) {
         ESP_LOGI(TAG, "CMD_ZERO broadcast");
@@ -242,6 +253,8 @@ void pico_encoder_send_zero(void) {
     }
 }
 
+/* Installs and starts the TWAI driver (250 kbps, accept-all filter). On
+ * failure it logs and returns, leaving the encoder link down. */
 void pico_encoder_init(void) {
     ESP_LOGI(TAG, "pico_encoder_init: entering");
 
@@ -269,9 +282,14 @@ void pico_encoder_init(void) {
              CAN_TX_GPIO, CAN_RX_GPIO);
 }
 
+/* Task body: recovers the bus after BUS_OFF, declares the node disconnected
+ * after CONN_TIMEOUT_MS of silence, releases a stuck zeroing after 1 s, then
+ * receives one frame (20 ms timeout) and passes it to process_frame. On the
+ * first frame after a connection it sends the motor and gear configuration and
+ * requests status and calibration. */
 void pico_encoder_task(void *pvParameters) {
-    /* For now it handles the first active node (J1) — the can_id allows
-     * extending to multi-axis without changing the bus structure. */
+    /* Serves the first active node of NODE_CONFIG (J1). The can_id carries the
+     * sender node id, so more nodes could share the bus without changing it. */
     const node_config_t *node = NULL;
     for (int i = 0; i < 6; i++) {
         if (NODE_CONFIG[i].active) { node = &NODE_CONFIG[i]; break; }
@@ -343,8 +361,7 @@ void pico_encoder_task(void *pvParameters) {
         /* Self-echo: drop frames the ESP32 put on the bus. */
         if (sender == NODE_CTR) continue;
 
-        /* On the bench only J1; validate by node_id. With multi-axis, each
-         * active node will have its own task or a dispatcher. */
+        /* Only the node served by this task is accepted; others are dropped. */
         if (sender != node->node_id) {
             ESP_LOGD(TAG, "frame from NODE=0x%02X dropped (inactive)", sender);
             continue;

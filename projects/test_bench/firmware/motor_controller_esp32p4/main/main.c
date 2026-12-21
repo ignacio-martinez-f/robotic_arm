@@ -2,26 +2,58 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // =============================================================================
-// main.c — NEMA digital twin, ESP32-P4 firmware with WiFi SoftAP
+// main.c — Controller firmware of the NEMA test bench (ESP32-P4)
 // =============================================================================
 //
-// The P4 runs its own SoftAP; the host (arthos-ix) connects as a STA client,
-// so there is a single radio hop to the controller.
+// WHY IT EXISTS
+//   The bench drives one NEMA23 stepper (TB6600 driver) and reads its joint
+//   angle from the RP2040 sensor node (AS5600 encoder). This board is the
+//   controller: it runs the motion control loop and is the micro-ROS client the
+//   PC talks to. The PC never drives the motor pins; it only sends targets.
 //
-// Topology:
-//   arthos-ix (wlo1 STA) ─air─► C6 radio (SoftAP) ─SDIO─► P4
-//   Subnet 192.168.4.0/24, P4 = 192.168.4.1, arthos-ix = 192.168.4.2 (P4 DHCP).
+// WHAT IT RECEIVES
+//   CAN (TWAI, 250 kbps, GPIO20 TX / GPIO21 RX): position, event, status and
+//     calibration frames from the RP2040 sensor node. The frame layout is
+//     defined in sensor_node_rp2040/can_protocol.cpp and config.h; this side is
+//     pico_encoder.c.
+//   micro-ROS (XRCE-DDS over UDP, agent at CONFIG_UROS_AGENT_IP/PORT):
+//     velocity targets, link-ping requests and the /esp32/* service calls. The
+//     list of names is in uros.h; the implementation is uros.c.
+//   UDP :9999 (reset listener): a datagram starting with the reset magic string
+//     restarts the chip. It does not depend on micro-ROS (wifi_reset_listener.h).
 //
-// Boot:
-//   1. pico_encoder_init    (TWAI 250 kbps on GPIO20/21)
-//   2. motor_init           (RMT/PID on GPIO22/23)
-//   3. dir_invert + PID gains from NODE_CONFIG
-//   4. wifi_init_ap         (esp-hosted SDIO → C6 → SoftAP, waits for AP_START)
-//   5. wifi_reset_listener  (UDP :9999 remote reset, at .4.1)
-//   6. tasks (motor on Core 1, uros + pico_encoder on Core 0)
+// WHAT IT SENDS
+//   CAN: configuration frames and requests (CFG_MOTOR, CFG_GEAR, CMD_ZERO,
+//     REQ_STATUS, REQ_CALIB) to the sensor node, from pico_encoder.c.
+//   micro-ROS: /joint_states at 25 Hz, /control_status on change, link-ping
+//     echo (uros.c).
+//   STEP/DIR pulses to the stepper driver: STEP on GPIO22 through RMT with DMA,
+//     DIR on GPIO23 (motor.c).
+//   I2C: none. The AS5600 is read by the RP2040, not by this board.
 //
-// Transport: micro-ROS UDP, agent IP from CONFIG_UROS_AGENT_IP/PORT.
-// The agent runs on arthos-ix; the P4 sends UDP to .4.2.
+// STEPS OF app_main, IN ORDER
+//   1. pico_encoder_init    (TWAI driver start)
+//   2. motor_init           (RMT channel and DIR pin, PID with zero gains)
+//   3. direction inversion and PID gains of the first active joint in NODE_CONFIG
+//   4. wifi_init_ap         (esp-hosted over SDIO to the C6 radio; the P4 is the
+//                            SoftAP, 192.168.4.1; waits for AP_START)
+//   5. wifi_reset_listener_start
+//   6. three tasks: motor_task (Core 1), uros_task and pico_encoder_task (Core 0)
+//   If the SoftAP does not start, app_main returns before step 5 and no task
+//   runs: the motor stays still.
+//
+// WHAT IT DOES NOT DO
+//   It does not read the encoder itself, does not decide targets (the PC's
+//   motion_controller does) and does not call uros_init_transport (the UDP
+//   socket is opened inside uros_task).
+//
+// WHERE THINGS ARE
+//   motor.c / pid.c        step generation, velocity ramp, S-curve and PID
+//   pico_encoder.c         CAN link to the sensor node
+//   uros.c                 micro-ROS node, topics and services
+//   wifi.c                 SoftAP bring-up
+//   wifi_reset_listener.c  UDP remote reset
+//   node_config.h          per-joint configuration and CAN pins
 // =============================================================================
 
 #include "freertos/FreeRTOS.h"
@@ -36,6 +68,8 @@
 #include "wifi.h"
 #include "wifi_reset_listener.h"
 
+/* Entry point: brings up the CAN link, the motor and the SoftAP, then starts
+ * the three tasks. Runs once at boot and returns after creating the tasks. */
 void app_main(void) {
     esp_rom_printf("APP step 1: pico_encoder_init\n");
     pico_encoder_init();
@@ -58,8 +92,8 @@ void app_main(void) {
         return;
     }
 
-    /* Remote-reset UDP listener. Independent of micro-ROS — works even if the
-     * XRCE session is stuck. Triggered from the host via reset_p4.sh wifi
+    /* Remote-reset UDP listener. Independent of micro-ROS, so it works even if
+     * the XRCE session is stuck. The host triggers it with `reset_p4.sh wifi`
      * (magic packet to 192.168.4.1:9999). */
     esp_rom_printf("APP step 5: wifi_reset_listener\n");
     wifi_reset_listener_start();

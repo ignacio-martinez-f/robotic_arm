@@ -1,3 +1,8 @@
+# Build-time network settings of the controller. The defaults of ESP_WIFI_SSID
+# and ESP_WIFI_PASSWORD are rewritten from projects/test_bench/config/network.env
+# by config/apply_config.sh, which looks for the `default` line inside each
+# `config` block: keep one `default` line per symbol.
+
 menu "WiFi SoftAP"
 
 config ESP_WIFI_SSID

@@ -12,17 +12,20 @@
 joints:                         # per-joint configs (all per-joint tunables here)
   J1:
     node_id: 1                  # CAN node id of this joint
-    active: true
+    active: true                # false = joint absent
     steps_base: 200             # full steps/rev of the stepper
-    microsteps: 8               # driver microstepping
-    gear_ratio: 1.0
-    dir_invert: false
+    microsteps: 8               # driver microstepping factor (8 = 1/8)
+    gear_ratio: 1.0             # output revolutions per motor revolution (1.0 = direct)
+    dir_invert: false           # true = swap CW and CCW
+    # node_id .. dir_invert describe the hardware; the firmware takes its own
+    # copy from node_config.h and no bench node reads these here.
     limit_neg_deg: -180.0       # negative side from zero (<= 0; 0 = no neg side)
     limit_pos_deg: 180.0        # positive side from zero (>= 0; 0 = no pos side)
     goal_tolerance_deg: 1.15    # position reached when |error| < this
-    goal_timeout_s: 15.0        # abort a move that does not converge in time
-    encoder_alive_timeout_s: 2.0
-    pid: {kp: 0.0, ki: 0.0, kd: 0.0}   # closed-loop PID (future)
+    goal_timeout_s: 15.0        # abort a move that does not converge in time [s]
+    encoder_alive_timeout_s: 2.0   # link considered down after this long without a link-ping reading from the watchdog [s]
+    pid: {kp: 0.0, ki: 0.0, kd: 0.0}   # position PID gains; stored but not read by any
+                                       # bench node (the firmware takes its gains from node_config.h)
 
 tools:                          # the mounted tool (may not be a rotary motor)
   active: null                  # a profiles key, or null if no tool is mounted
@@ -41,9 +44,9 @@ calibration:
   TOOL: {raw_zero: 0, source: none, timestamp: ''}
 
 system_tuning:                  # system-wide (not per-joint) control-loop rates
-  feedback_period_s: 0.1        # 10 Hz feedback action
-  state_pub_period_s: 0.05      # 20 Hz /controller_state publish
+  feedback_period_s: 0.1        # 10 Hz feedback action [s]
+  state_pub_period_s: 0.05      # 20 Hz /controller_state publish [s]
 
-feature_flags:
+feature_flags:                  # stored and served by system_config; no bench node reads them
   debug_usb: false
   motion_log_verbose: false

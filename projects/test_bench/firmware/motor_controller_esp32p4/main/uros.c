@@ -1,6 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+// =============================================================================
+// uros.c — micro-ROS node of the controller: topics and services over UDP
+// =============================================================================
+//
+// Implements the interface listed in uros.h. The node is created by uros_task
+// once the agent answers; if the agent or the session is lost, every entity is
+// destroyed and created again. Motor and encoder state is read from, and
+// commands are written to, the atomics declared in motor.h and pico_encoder.h.
+// Message and service definitions are in the nema_bench_interfaces package.
+// =============================================================================
+
 #include <math.h>
 #include <string.h>
 #include <stdatomic.h>
@@ -28,9 +39,9 @@
 #include "pico_encoder.h"
 
 #define TAG         "UROS"
-#define PUBLISH_HZ  25      /* 25 Hz keeps the 2.4 GHz WiFi from saturating at a
-                               high packet rate; 40 ms refresh is enough for
-                               smooth visualization. */
+#define PUBLISH_HZ  25      /* /joint_states rate [Hz]. A low rate keeps the 2.4 GHz
+                               WiFi from saturating with packets; a 40 ms refresh
+                               is enough for smooth visualization. */
 #define PUBLISH_MS  (1000 / PUBLISH_HZ)
 
 // ─── micro-ROS objects ────────────────────────────────────────────────────────
@@ -81,8 +92,8 @@ static std_srvs__srv__Trigger_Request  s_req_soft_reset;
 static std_srvs__srv__Trigger_Response s_resp_soft_reset;
 static char                            s_soft_reset_msg_buf[64];
 
-/* Static buffers — no malloc, safe across reconnects */
-static bool                        s_ctrl_force     = true;  /* force republish of control_status (refresh) */
+/* Static buffers: no malloc, and they stay valid across reconnects. */
+static bool                        s_ctrl_force     = true;  /* true: publish /control_status next cycle even if unchanged */
 static char                        s_frame_id[]     = "base_link";
 static char                        s_joint_name[]   = "nema_joint";
 static rosidl_runtime_c__String    s_joint_name_str;
@@ -90,6 +101,8 @@ static double                      s_joint_pos;
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+/* Points a ROS string at a caller-owned buffer and copies `src` into it,
+ * truncated to cap-1 bytes. Used for service response texts (no malloc). */
 static void set_string(rosidl_runtime_c__String *s, char *buf, size_t cap, const char *src) {
     size_t n = strnlen(src, cap - 1);
     memcpy(buf, src, n);
@@ -101,7 +114,8 @@ static void set_string(rosidl_runtime_c__String *s, char *buf, size_t cap, const
 
 // ─── Subscription callbacks ──────────────────────────────────────────────────
 
-// /cmd_vel_target: signed velocity in RPM (+ = CW, - = CCW, 0 = stop)
+// /cmd_vel_target: signed velocity in RPM (+ = CW, - = CCW, 0 = stop), clamped
+// to +-VEL_MAX_RPM. Called by the executor on each new message.
 static void cb_vel_target(const void *msgin) {
     const std_msgs__msg__Float32 *msg = (const std_msgs__msg__Float32 *)msgin;
     int32_t rpm = (int32_t)msg->data;
@@ -110,7 +124,8 @@ static void cb_vel_target(const void *msgin) {
     atomic_store(&g_vel_target_rpm, rpm);
 }
 
-// /esp32/link_ping_req: echo the counter. The watchdog measures round-trip.
+// /esp32/link_ping_req: echoes the counter on /esp32/link_ping_resp. The PC's
+// watchdog measures the round trip from it.
 static void cb_ping_req(const void *msgin) {
     const std_msgs__msg__UInt32 *msg = (const std_msgs__msg__UInt32 *)msgin;
     s_msg_ping.data = msg->data;
@@ -129,9 +144,9 @@ static void cb_ping_req(const void *msgin) {
 //   → the next uros_task tick publishes a fresh /control_status
 //     (s_ctrl_force=true forces it even if the fields did not change)
 //
-// Without the pico_encoder_send_req_status call, the republish would use CACHED
-// values (possibly seconds/minutes old if there was no EVT_MAG_LOST/OK). The
-// operator would see a stale STATUS when asking for it.
+// The request to the Pico is needed because the republish otherwise uses the
+// cached values, which can be seconds or minutes old when no EVT_MAG_LOST/OK
+// arrived; the operator would see a stale STATUS.
 static void cb_srv_refresh(const void *req_in, void *resp_out) {
     (void)req_in;
     (void)resp_out;
@@ -140,7 +155,9 @@ static void cb_srv_refresh(const void *req_in, void *resp_out) {
     ESP_LOGI(TAG, "SRV refresh_status — REQ_STATUS to the Pico + republish /control_status");
 }
 
-// /esp32/zero_encoder — CMD_ZERO to the Pico (Trigger: empty req → bool ok + msg)
+// /esp32/zero_encoder — sends CMD_ZERO to the Pico and sets g_zeroing_pending so
+// position frames are ignored until the Pico confirms (Trigger: empty request,
+// bool success + message in the response).
 static void cb_srv_zero(const void *req_in, void *resp_out) {
     (void)req_in;
     std_srvs__srv__Trigger_Response *resp = (std_srvs__srv__Trigger_Response *)resp_out;
@@ -151,7 +168,9 @@ static void cb_srv_zero(const void *req_in, void *resp_out) {
     set_string(&resp->message, s_zero_msg_buf, sizeof(s_zero_msg_buf), "zero requested");
 }
 
-// /esp32/set_estop — engage/release the brake (SetBool: bool data → bool success + msg)
+// /esp32/set_estop — engages (data=true) or releases the safety brake. Engaging
+// also cancels any velocity target and pending home (SetBool: bool data in,
+// bool success + message out).
 static void cb_srv_estop(const void *req_in, void *resp_out) {
     const std_srvs__srv__SetBool_Request *req = (const std_srvs__srv__SetBool_Request *)req_in;
     std_srvs__srv__SetBool_Response *resp = (std_srvs__srv__SetBool_Response *)resp_out;
@@ -170,10 +189,12 @@ static void cb_srv_estop(const void *req_in, void *resp_out) {
     }
 }
 
-// /esp32/set_position_target — set the position target with acceptance feedback.
-// If the motor is in velocity mode and force=false, it is rejected.
-// If force=true, it also resets g_vel_target_rpm and requests home priority
-// (the HOME behavior for target=0).
+// /esp32/set_position_target — sets the position target (target_rad, clamped to
+// +-MAX_STEPS) and answers whether it was accepted. If the motor is in velocity
+// mode and force=false it is rejected ("rejected_velocity_mode"). If force=true
+// it also zeroes g_vel_target_rpm and sets g_home_requested; if the motor was
+// still braking from velocity mode, motor.c then ends the brake with target 0
+// (the HOME behaviour), whatever target_rad was.
 static void cb_srv_set_pos(const void *req_in, void *resp_out) {
     const nema_bench_interfaces__srv__Esp32SetPositionTarget_Request *req =
         (const nema_bench_interfaces__srv__Esp32SetPositionTarget_Request *)req_in;
@@ -209,15 +230,16 @@ static void cb_srv_set_pos(const void *req_in, void *resp_out) {
              (long)steps, req->force);
 }
 
-// /esp32/soft_reset — deferred esp_restart() so the service response reaches the
-// client before the chip resets. Transport-agnostic: covers WiFi (where the
-// DTR/RTS toggle does not exist) and also works over USB.
+// One-shot task: waits 500 ms, then restarts the chip, so the service response
+// reaches the client before the reset. Created by cb_srv_soft_reset.
 static void soft_reset_task(void *arg) {
     ESP_LOGW(TAG, "soft_reset: esp_restart in 500 ms...");
     vTaskDelay(pdMS_TO_TICKS(500));
     esp_restart();  /* does not return */
 }
 
+// /esp32/soft_reset — schedules esp_restart() 500 ms later. It works over any
+// transport, including WiFi where no DTR/RTS line exists to reset the chip.
 static void cb_srv_soft_reset(const void *req_in, void *resp_out) {
     (void)req_in;
     std_srvs__srv__Trigger_Response *resp =
@@ -233,8 +255,8 @@ static void cb_srv_soft_reset(const void *req_in, void *resp_out) {
 
 // ─── UDP transport ─────────────────────────────────────────────────────────────
 // The UDP socket is opened inside rclc_support_init_with_options() in
-// uros_create_entities(). uros_init_transport() is a no-op, kept to share the
-// signature with the USB variant of the firmware.
+// uros_create_entities(). uros_init_transport() only logs the agent address.
+// NOT WIRED IN: nothing calls it (see uros.h).
 
 void uros_init_transport(void) {
     ESP_LOGI(TAG, "transport: UDP %s:%s (socket opened in create_entities)",
@@ -243,6 +265,10 @@ void uros_init_transport(void) {
 
 // ─── Entity management ─────────────────────────────────────────────────────────
 
+/* Creates the rcl support, the node, every subscription, publisher and service,
+ * and the executor that dispatches them. Called by uros_task each time a
+ * session is (re)built. The ControlStatus and JointState messages use static
+ * buffers, so nothing is allocated. */
 static void uros_create_entities(void) {
     s_alloc = rcl_get_default_allocator();
 
@@ -289,9 +315,9 @@ static void uros_create_entities(void) {
         ROSIDL_GET_SRV_TYPE_SUPPORT(std_srvs, srv, Trigger), "esp32/soft_reset");
 
     // ── ControlStatus / JointState (no malloc — POD: scalars + fixed arrays) ──
-    // Frozen multi-axis schema; the single-axis bench fills only index 0.
-    // memset zeroes the arrays/globals (indices 1..5 = absent) and sets
-    // deterministic padding for the change-detect memcmp.
+    // ControlStatus carries fixed arrays for 6 joints; this single-axis bench
+    // fills only index 0. memset zeroes the arrays and globals (indices 1..5 =
+    // absent) and gives the padding a fixed value for the change-detect memcmp.
     memset(&s_msg_ctrl,      0, sizeof(s_msg_ctrl));
     memset(&s_msg_ctrl_prev, 0, sizeof(s_msg_ctrl_prev));
 
@@ -327,6 +353,8 @@ static void uros_create_entities(void) {
     ESP_LOGI(TAG, "Entities created — /joint_states @ %d Hz, 5 services active", PUBLISH_HZ);
 }
 
+/* Releases everything uros_create_entities built, in reverse order. Called
+ * when the agent is lost or the session is stale, before building a new one. */
 static void uros_destroy_entities(void) {
     rclc_executor_fini(&s_executor);
     rcl_service_fini(&s_srv_soft_reset, &s_node);
@@ -347,17 +375,17 @@ static void uros_destroy_entities(void) {
 // ─── micro-ROS task — Core 0 ──────────────────────────────────────────────────
 
 void uros_task(void *pvParameters) {
-    /* In UDP mode the socket is opened by support_init; we cannot ping_agent
-     * before that. Go straight to create_entities and, if it fails, destroy +
-     * retry. */
+    /* The UDP socket is opened by support_init, so the agent cannot be pinged
+     * before that. Go straight to create_entities and, if the agent does not
+     * answer afterwards, destroy and retry. */
     for (;;) {
         ESP_LOGI(TAG, "uros: creating entities + opening the UDP socket to the agent...");
         uros_create_entities();
 
         /* Settling: after create_entities the agent is still processing the
-           CREATE_PUBLISHER/SUBSCRIBER/SERVICE acks. Publishing in the same ms
-           makes rcl_publish return rc=300 and triggers an unnecessary teardown
-           loop. Wait for the handshake to settle. */
+           CREATE_PUBLISHER/SUBSCRIBER/SERVICE requests. Publishing in the same
+           ms makes rcl_publish return rc=300 and would trigger a needless
+           teardown loop, so wait for the handshake to settle. */
         vTaskDelay(pdMS_TO_TICKS(500));
 
         /* Verify the handshake before publishing. */
@@ -386,7 +414,7 @@ void uros_task(void *pvParameters) {
             s_msg_joint.position.data[0] = (double)steps * 2.0 * M_PI / STEPS_PER_REV;
             rcl_ret_t pub_rc = rcl_publish(&s_pub_joint, &s_msg_joint, NULL);
 
-            /* ── ControlStatus (frozen multi-axis schema) — bench fills index 0 ── */
+            /* ── ControlStatus: the bench fills index 0 of each array ── */
             s_msg_ctrl.encoder_connected[0] = atomic_load(&g_encoder_connected) != 0;
             s_msg_ctrl.agc[0]               = (uint8_t) atomic_load(&g_encoder_agc);
             s_msg_ctrl.mag[0]               = (uint16_t)atomic_load(&g_encoder_mag);
@@ -399,14 +427,15 @@ void uros_task(void *pvParameters) {
             s_msg_ctrl.fault_flags[0]       =
                 (atomic_load(&g_encoder_connected) && !atomic_load(&g_encoder_magnet_ok))
                 ? 0x01 : 0;
-            /* Globals — placeholder until the MPU6050 + hardware E-stop button.
-             * NOTE: once tilt is added, tilt_deg changes every cycle → quantize
-             * it or exclude it from the change-detect so publish-on-change works. */
+            /* Globals: this bench has no tilt sensor and no hardware E-stop
+             * button, so they stay constant. A tilt reading that changes every
+             * cycle would defeat the change detection below unless it were
+             * quantized or left out of the comparison. */
             s_msg_ctrl.alarm          = false;
             s_msg_ctrl.alarm_source   = 0;
             s_msg_ctrl.estop_physical = false;
             s_msg_ctrl.tilt_deg       = 0.0f;
-            /* Tool — generic presence/identity (placeholder until the tool driver) */
+            /* Tool presence and identity: no tool driver on this board, constant. */
             s_msg_ctrl.tool_present   = false;
             s_msg_ctrl.tool_type      = 0;
 

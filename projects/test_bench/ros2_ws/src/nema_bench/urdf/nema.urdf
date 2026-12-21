@@ -1,8 +1,11 @@
 <?xml version="1.0"?>
+<!-- Visual model of the bench: a NEMA23 motor (static body) and its shaft with
+     a position pointer (moving part), joined by one continuous joint. RViz shows
+     it from /joint_states; units are metres, kilograms and radians. -->
 <robot name="nema_digital_twin">
 
   <!-- ============================================================= -->
-  <!-- Materiales                                                     -->
+  <!-- Materials                                                      -->
   <!-- ============================================================= -->
   <material name="grey">
     <color rgba="0.4 0.4 0.4 1.0"/>
@@ -15,8 +18,8 @@
   </material>
 
   <!-- ============================================================= -->
-  <!-- Cuerpo del NEMA23 (base estatica)                             -->
-  <!-- Dimensiones reales NEMA23: 57 x 57 mm, largo ~50 mm          -->
+  <!-- NEMA23 body (static base)                                     -->
+  <!-- Real NEMA23 dimensions: 57 x 57 mm, length ~50 mm           -->
   <!-- ============================================================= -->
   <link name="base_link">
     <visual>
@@ -39,10 +42,10 @@
   </link>
 
   <!-- ============================================================= -->
-  <!-- Eje + indicador de posicion (parte movil)                    -->
+  <!-- Shaft + position pointer (moving part)                    -->
   <!-- ============================================================= -->
   <link name="shaft_link">
-    <!-- Eje cilindrico -->
+    <!-- Cylindrical shaft -->
     <visual>
       <origin xyz="0 0 0.02" rpy="0 0 0"/>
       <geometry>
@@ -50,7 +53,7 @@
       </geometry>
       <material name="dark_grey"/>
     </visual>
-    <!-- Indicador de posicion angular (flecha) -->
+    <!-- Angular position pointer (arrow) -->
     <visual>
       <origin xyz="0 0.02 0.042" rpy="0 0 0"/>
       <geometry>
@@ -65,7 +68,7 @@
   </link>
 
   <!-- ============================================================= -->
-  <!-- Articulacion — debe llamarse "nema_joint" (coincide con ESP32)-->
+  <!-- Joint — must be named "nema_joint" (the name the ESP32 publishes in /joint_states) -->
   <!-- ============================================================= -->
   <joint name="nema_joint" type="continuous">
     <parent link="base_link"/>

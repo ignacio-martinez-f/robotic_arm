@@ -19,27 +19,27 @@
 #   wifi    UDP magic packet to the P4 candidate IP(s) (port 9999)
 #   both    try both (extreme diagnostics/recovery)
 #
-# WiFi: the firmware has two possible variants
-#   - firmware_espidf_p4_softap: the P4 IS the AP, fixed IP 192.168.4.1
-#   - firmware_espidf_p4_wifi  : the P4 is a STA of the XIAO ArmNet, DHCP -> 192.168.4.3
+# WiFi: the P4 can be reachable at two addresses, depending on the firmware
+#   - SoftAP firmware (this bench): the P4 IS the AP, fixed IP 192.168.4.1
+#   - STA firmware: the P4 is a STA of the XIAO ArmNet, DHCP -> 192.168.4.3
 # We fire the magic packet to ALL candidates — only the active firmware receives
 # it and resets, the rest is silently dropped (UDP fire-and-forget). This way the
-# same script serves both firmwares without auto-detection.
+# same script serves both without auto-detection.
 
 set -u
 
-# Generic, reusable firmware-reset utility (each project keeps its own copy). Network
-# values are read from the environment if the caller exported them — the
-# test-bench launcher does, from projects/test_bench/config/network.env — otherwise the
-# hard-coded defaults below apply.
+# Generic, reusable firmware-reset utility (each project keeps its own copy).
+# Network values are read from the environment if the caller exported them (the
+# test-bench launcher does, from projects/test_bench/config/network.env);
+# otherwise the defaults below apply.
 
 # CSV list of P4 candidate IPs. Override with: P4_IPS="1.2.3.4" reset_p4.sh wifi
 P4_IPS=${P4_IPS:-192.168.4.1,192.168.4.3}
 
-P4_UDP_PORT=${P4_UDP_PORT:-9999}
-MAGIC=${MAGIC:-RESET_NEMA_P4}
-BOOT_WAIT=${BOOT_WAIT:-5}
-WIFI_RETRIES=${WIFI_RETRIES:-5}
+P4_UDP_PORT=${P4_UDP_PORT:-9999}          # UDP port of the firmware's reset listener
+MAGIC=${MAGIC:-RESET_NEMA_P4}             # payload the listener compares against
+BOOT_WAIT=${BOOT_WAIT:-5}                 # seconds to wait for boot + WiFi + uros
+WIFI_RETRIES=${WIFI_RETRIES:-5}           # redundant packets per candidate IP
 
 usage() {
     echo "usage: $0 [usb|wifi|both]" >&2
@@ -47,8 +47,9 @@ usage() {
 }
 
 reset_usb() {
-    # Auto-pick the port. ACM0 is the common one; ACM1 was used before
-    # (depends on the CH343P enumeration order). ttyUSB0 = S3 fallback.
+    # Auto-pick the port. ACM0 is the usual one; the P4's CH343P can also
+    # enumerate as ACM1, depending on the order devices are plugged in.
+    # ttyUSB0 = S3 fallback.
     local port=""
     if   [ -e /dev/ttyACM0 ]; then port=/dev/ttyACM0
     elif [ -e /dev/ttyACM1 ]; then port=/dev/ttyACM1

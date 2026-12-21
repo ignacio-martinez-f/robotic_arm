@@ -18,11 +18,14 @@
 #include "wifi_reset_listener.h"
 
 #define TAG                  "reset_lis"
-#define RESET_LISTENER_PORT  9999
-#define MAGIC                "RESET_NEMA_P4"
-#define RECV_BUF_SIZE        64
-#define RESET_DELAY_MS       200
+#define RESET_LISTENER_PORT  9999   /* UDP port; same value in reset_p4.sh and network.env */
+#define MAGIC                "RESET_NEMA_P4"   /* payload prefix that triggers the restart */
+#define RECV_BUF_SIZE        64     /* receive buffer [bytes] */
+#define RESET_DELAY_MS       200    /* wait before esp_restart [ms] */
 
+/* Listener task: binds a UDP socket on RESET_LISTENER_PORT and waits forever.
+ * A datagram that starts with MAGIC restarts the chip after RESET_DELAY_MS;
+ * any other datagram is ignored. Ends only if socket() or bind() fails. */
 static void reset_listener_task(void *arg) {
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) {
@@ -67,6 +70,7 @@ static void reset_listener_task(void *arg) {
     }
 }
 
+/* Creates the listener task. Called once by app_main after wifi_init_ap(). */
 void wifi_reset_listener_start(void) {
     xTaskCreate(reset_listener_task, "ResetLis", 4096, NULL, 5, NULL);
 }
