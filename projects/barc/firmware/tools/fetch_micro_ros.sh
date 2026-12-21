@@ -10,14 +10,14 @@
 # The component is third-party and not kept in the repo (the same rule as
 # projects/test_bench/dependencies.md); this script is how it is obtained.
 # It clones the component at the commit in central/micro_ros/sources.lock and
-# applies BARC's changes to it, the same ones the link mock was proven with:
+# applies BARC's changes to it:
 #
 #   - colcon.meta replaced by central/micro_ros/colcon.meta (the custom
 #     transport, the entity limits and the 16-frame stream histories the
 #     trajectory chunks need: dependencies.md, section 7);
 #   - idf_component.yml removed: it pulls esp_wifi_remote and esp_hosted,
-#     which only the WiFi transport needs (Stage 2 decides how the WiFi
-#     link brings them in);
+#     which only the WiFi transport needs (central/main/idf_component.yml
+#     declares them for the WiFi link);
 #   - libmicroros.mk: the rcutils atomic workaround applied from IDF 5.3 on,
 #     not only on 5.5 (without it the P4 fails to link on 5.3.5);
 #   - libmicroros.mk: every "git clone -b <branch> <url> <dir>" rewritten to

@@ -192,9 +192,10 @@ static void test_jump_does_not_wind_up(void)
     double peak_setpoint, peak_steps;
     run_jump(true, false, &peak_setpoint);
     const double end = run_jump(true, true, &peak_steps);
-    CHECK(peak_setpoint > 2.0 * DEG);               /* the old error: 3.3 deg past, as on the arm */
-    /* The new: what is left is the joint's own lag behind the steps (here
-     * 50 ms; kp x lag x jump = 0.5 deg at most): a tenth of the old. */
+    CHECK(peak_setpoint > 2.0 * DEG);               /* against the setpoint the lag is integrated: 3.3 deg past */
+    /* Against the steps: what is left is the joint's own lag behind the
+     * steps (here 50 ms; kp x lag x jump = 0.5 deg at most), a fraction of
+     * the overshoot above. */
     CHECK(peak_steps < 0.5 * DEG);
     CHECK(peak_steps < peak_setpoint / 5.0);
     CHECK(end < 0.15 * DEG);

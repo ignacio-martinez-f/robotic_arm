@@ -73,7 +73,7 @@ static void test_outputs_clamped_and_inputs_read(void)
 }
 
 /* The stop holds the gripper, and BARC may still open it: the tool is not
- * stopped (the owner, 2026-12-01). */
+ * stopped. */
 static void test_the_stop_holds_and_barc_still_commands(void)
 {
     node_tool_reset();

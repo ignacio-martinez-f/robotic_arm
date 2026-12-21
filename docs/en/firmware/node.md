@@ -11,7 +11,7 @@ drives the tool's ten ports, and talks to the PCB-Central over CAN with the
 protocol of
 [`can_protocol.h`](../../../projects/barc/firmware/common/can_protocol.h)
 (`CAN_PROTOCOL_VERSION` 1). The frame layouts are in
-[`CAN_PROTOCOL.md`](../../../projects/barc/firmware/common/CAN_PROTOCOL.md);
+[`can_protocol.md`](can_protocol.md);
 this page does not repeat them.
 
 What it does not do:
@@ -107,7 +107,7 @@ The slow frames are spread over the `NODE_SLOT_*` passes so that no pass queues
 more than four frames (the MCP2515 has three TX buffers). The table gives
 2 x 50 + 2 x 10 + 6 x 10 + 1 = 181 frames a second, plus the events.
 
-What each frame carries (layouts in `CAN_PROTOCOL.md`):
+What each frame carries (layouts in [`can_protocol.md`](can_protocol.md)):
 
 - **Angles.** Each joint's 12-bit raw angle minus its zero, wrapped to
   0..4095; bit 15 (`CAN_ANGLE_MAGNET_BAD`) when the last status read of that

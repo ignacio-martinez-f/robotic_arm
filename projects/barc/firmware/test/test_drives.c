@@ -3,7 +3,7 @@
 
 /*
  * test_drives.c - the drivers' masks and their rules (central/main/drives.c):
- * PLAN.md decisions 1-5 and arm_interfaces/msg/Drives.msg, contract 2.
+ * the rules of arm_interfaces/msg/Drives.msg, contract 2.
  */
 #include "drives.h"
 #include "test_util.h"
@@ -42,7 +42,7 @@ static void test_one_by_hand(void)
 
 /* The button or the host's Estop cuts all but J2, J3 and J5; while the stop
  * holds no order changes anything (the host's disarm on the stop included);
- * the old order repeated after the release turns nothing on; only a new
+ * an order repeated after the release turns nothing on; only a new
  * order does -- the arming, which only energises. */
 static void test_stop_holds_j2_j3(void)
 {
@@ -81,9 +81,8 @@ static void test_silent_stop_cuts_nothing(void)
     CHECK(drives_actual() == 0);
 }
 
-/* 2026-12-07, on the arm: the host's "drives off" sent with the stop,
- * repeated (the same seq) to keep the host heard, must not cut J2, J3 and J5
- * once the stop is released. */
+/* The host's "drives off" sent with the stop, repeated (the same seq) to
+ * keep the host heard, must not cut J2, J3 and J5 once the stop is released. */
 static void test_the_disarm_sent_with_the_stop_never_applies_later(void)
 {
     drives_reset(0);
@@ -99,7 +98,7 @@ static void test_the_disarm_sent_with_the_stop_never_applies_later(void)
     CHECK(drives_actual() == 0);
 }
 
-/* 2026-12-07, on the arm: the rearm after a stop did not move the arm. The
+/* The rearm after a stop must move the arm. The
  * disarm sent with the stop lowers the mask ordered (never the drivers), so
  * the rearm's "all on" is an arming again: ordered goes from NONE to ALL. An
  * "all on" under the stop never raises it. Both kinds of stop. */

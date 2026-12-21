@@ -355,7 +355,7 @@ behaviours of each output, each an action (`ACTION_HOLD`, `ACTION_OFF`,
 | ToolConfig | When the board applies it | From the sheet | Unsaid |
 |------------|---------------------------|----------------|--------|
 | `on_estop`, `estop_value` | the arm's emergency stop engages | the output's `on_estop` | `hold` |
-| `on_can_loss`, `can_loss_value` | the node no longer hears the central (CAN silent) | the output's `on_can_loss` | `hold`: a gripper's servo holds its place, it does not drop the part (decision 9 of [`projects/barc/firmware/PLAN.md`](../../../projects/barc/firmware/PLAN.md)) |
+| `on_can_loss`, `can_loss_value` | the node no longer hears the central (CAN silent) | the output's `on_can_loss` | `hold`: a gripper's servo holds its place, it does not drop the part (see [`can_protocol.md`](../firmware/can_protocol.md), "The tool") |
 | `safe_mode`, `safe_value` | the node's E1+E6 held 1 s with the bus down | the tool's `safe_mode` block, the output's entry | `hold` on every port = the tool has no safe mode |
 
 Inputs and unused ports: `ACTION_HOLD`, value 0, in all three.

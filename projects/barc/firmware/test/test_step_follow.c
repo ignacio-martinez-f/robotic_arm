@@ -198,7 +198,7 @@ static void test_still_target_settles(void)
 }
 
 /* Following starts again with the steps off from the setpoint (the closed
- * loop's pull against gravity, 2026-12-15): shifted to where the steps
+ * loop's pull against gravity): shifted to where the steps
  * stand, nothing moves, and the shift reads their difference. Without the
  * shift the steps would make up the whole difference. */
 static void test_shift_keeps_the_steps(void)

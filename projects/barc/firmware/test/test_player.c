@@ -8,7 +8,7 @@
  * A small host plays BARC's side of the contract: it ships a trajectory in
  * chunks of 32 only while the ring has room for a whole one, marks the last,
  * and the test ticks the player at its real period (PLAYER_TICK_US). Each
- * case checks what arm_interfaces/README.md says the firmware must do.
+ * case checks what docs/en/packages/arm_interfaces.md says the firmware must do.
  */
 #include <math.h>
 #include <string.h>

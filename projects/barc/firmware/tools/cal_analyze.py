@@ -2,8 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""Analyse a calibration recording of the central (PLAN.md, Stage 7,
-"Calibration: a mode of the final firmware", rows 2-4).
+"""Analyse a calibration recording of the central board; run by the operator.
+
+It reads one recording file and prints the figures of the test and the `set`
+commands to apply; with --csv it also writes the samples to a CSV file. It
+writes nothing else and talks to no board.
+
+It is one file of about 750 lines on purpose: it is one tool for one
+recording format, and the four analysers (reduction, backlash, step, sweep)
+share the parsing and the numeric helpers, so splitting it would only spread
+that shared code over several files.
 
 The recording is what `arm_console.py --record FILE "cal ..."` wrote: the
 console lines of one test. Only the lines that start with "cal" count
@@ -15,6 +23,10 @@ console lines of one test. Only the lines that start with "cal" count
   cal <t_ms> <set_deg> <meas_deg> <motor_deg>
   ...
   cal done                  (or: cal aborted: <why>)
+
+The `enc=motor` field of the header says the joint's encoder is on the motor.
+ENCODER_ON_JOINT is the fallback for a recording whose header has no `enc=`
+field (analyze_reduction); analyze_backlash always uses it.
 
 The kind comes from the header:
 
@@ -42,7 +54,9 @@ import math
 import sys
 
 KINDS = ("reduction", "backlash", "step", "sweep")
-ENCODER_ON_JOINT = (1, 2, 3, 5)   # J4 and J6 read the motor, not the joint
+# Joints (the header's j=) whose encoder reads the joint; the others, J4 and
+# J6, read the motor. Fallback for a recording whose header has no enc= field.
+ENCODER_ON_JOINT = (1, 2, 3, 5)
 SET_EPS = 1e-4                    # deg: two setpoints closer are the same
 BACKLASH_DWELL_MIN_S = 0.9        # the firmware dwells 1.5 s; 50 Hz sampling
 STEADY_WINDOW_S = 0.5             # the end of a step dwell used as steady
@@ -234,6 +248,8 @@ def _cmd_value(x):
 
 
 def _common(rec):
+    """The result dict every analyser starts from: the header and config
+    values it needs, plus empty warnings, commands and errors lists."""
     h, c = rec["header"], rec["config"]
     return {
         "kind": rec["kind"], "joint": int(h.get("j", 0)),
@@ -248,11 +264,13 @@ def _common(rec):
 # ---------------------------------------------------------------- reduction
 
 def analyze_reduction(rec):
+    """Real reduction from the motor and joint travel between the first dwell
+    and the dwell at s0+amp; adds the `set reduction.J` command."""
     res = _common(rec)
     s = rec["samples"]
     j, red, amp = res["joint"], res["red"], res["amp"]
-    # enc=motor in the header (firmware since 2026-12-08); older
-    # recordings fall back to this arm's joints.
+    # enc=motor in the header says where the encoder is; without the field,
+    # ENCODER_ON_JOINT decides.
     enc = rec["header"].get("enc")
     on_motor = enc == "motor" if enc is not None else j not in ENCODER_ON_JOINT
     res["on_motor"] = on_motor
@@ -323,8 +341,8 @@ def _print_reduction(res):
 # ---------------------------------------------------------------- backlash
 
 def analyze_backlash_outside(rec):
-    """J4, J6: the link measured from outside at each wait (the owner,
-    2026-12-01). The readings going up and going down differ by the
+    """J4, J6: the link measured from outside at each wait by the operator.
+    The readings going up and going down differ by the
     backlash; with no absolute reference (--expected) the commanded angle is
     taken in the middle of the two."""
     res = _common(rec)
@@ -373,6 +391,9 @@ def _print_backlash_outside(res):
 
 
 def analyze_backlash(rec):
+    """Backlash per direction: the mean of meas - set at the dwells after each
+    approach, added to the configured bu / bd; the outside variant when the
+    header says outside=1 or the recording has `cal ext` lines."""
     if int(rec["header"].get("outside", 0) or 0) or rec["ext"]:
         return analyze_backlash_outside(rec)
     res = _common(rec)
@@ -489,6 +510,8 @@ def _step_metrics(s, i, i_end, i_prev):
 
 
 def analyze_step(rec):
+    """Metrics of the first two setpoint jumps (up and down) and tuning hints
+    for the PID gains."""
     res = _common(rec)
     s = rec["samples"]
     if not res["closed"]:
@@ -591,6 +614,8 @@ def _window_for_cycles(tau, f0, f1, T, cycles):
 
 
 def analyze_sweep(rec, window=1.0):
+    """Gain and phase lag of meas against set, window by window along the
+    chirp, and the frequency where the gain falls under 0.707."""
     res = _common(rec)
     s = rec["samples"]
     h = rec["header"]
@@ -682,6 +707,8 @@ PRINTERS = {"reduction": _print_reduction, "backlash": _print_backlash,
 
 
 def analyze(rec, window=1.0):
+    """Runs the analyser of the recording's kind and adds the gains and the
+    warnings common to all kinds; None for an unknown kind."""
     kind = rec["kind"]
     if kind not in ANALYZERS:
         return None
@@ -701,6 +728,9 @@ def analyze(rec, window=1.0):
 
 
 def main(argv=None):
+    """Reads the recording, prints the analysis and the commands to apply;
+    returns 2 for a file with no usable header, 1 when nothing could be
+    analysed, else 0."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("file", help="the recording (arm_console.py --record)")

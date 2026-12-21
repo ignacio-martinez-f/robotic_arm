@@ -241,7 +241,7 @@ class TestReduction(unittest.TestCase):
         self.assertAlmostEqual(res["real_reduction_slope"], 19.7, delta=0.01)
 
     def test_wrong_joint_warns(self):
-        # An older recording (no enc= in the header): J4 is on the motor here.
+        # A recording without enc= in the header: J4 is taken to read the motor.
         sets, meas, motor = sim_reduction(20.0, 20.0, 30.0)
         res = ca.analyze(ca.parse_lines(record("reduction", 4, 30, sets, meas,
                                                motor)))

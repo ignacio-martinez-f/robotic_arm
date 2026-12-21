@@ -2,12 +2,16 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""The central's console from the host (PLAN.md, "Configuration", Stage 6).
+"""Console client of the central board, run by the operator on the host.
 
-Two ways in, the same commands (central/main/console.h):
+Reads the commands from the command line or from the keyboard, sends them to
+the central and prints its answers. Two ways in, the same commands
+(central/main/console.h):
 
   micro-ROS (USB or WiFi mode), with the micro-ROS agent running and
-  arm_interfaces sourced (BARC's workspace):
+  arm_interfaces sourced (BARC's workspace). The commands go out as
+  arm_interfaces/msg/ConsoleLine on <node>/console_in and the answers come
+  back as the same type on <node>/console_out (<node> is --node):
       arm_console.py                    interactive
       arm_console.py show               one command, its answers, and out
       arm_console.py --node /barc_link_mock get reduction
@@ -15,23 +19,23 @@ Two ways in, the same commands (central/main/console.h):
   plain serial, WiFi mode only (micro-ROS leaves the USB free then):
       arm_console.py --serial /dev/ttyACM0 [--baud 115200] [command]
 
-  recording a calibration test (PLAN.md, Stage 7), either way in:
+  recording a calibration test, either way in:
       arm_console.py --record rec.txt "cal ..."
       arm_console.py --serial /dev/ttyACM0 --record rec.txt "cal ..."
   sends the one command, prints every answer line and writes it raw to
   the file, and keeps listening until "cal done" or "cal aborted..."
-  (a backlash test on J4 or J6 waits at each dwell: the recorder asks the
-  operator for the link's measurement, writes it as a "cal ext" line and
-  sends "cal next")
-  arrives (or --timeout, default 120 s) instead of the 2 s answer wait.
-  It stops early when no "cal start" comes back within a few seconds (the
-  board refused the test). Exit status 0 only after "cal done". Then:
+  arrives (or --timeout, default 120 s), instead of the usual 2 s wait for
+  an answer. A backlash test on J4 or J6 waits at each dwell: the recorder
+  asks the operator for the link's measurement, writes it as a "cal ext"
+  line and sends "cal next". It stops early when no "cal start" comes back
+  within a few seconds (the board refused the test). Exit status 0 only
+  after "cal done". The recording is then analysed with:
       cal_analyze.py rec.txt
 
 Answers carry the command's seq; lines with seq 0 are the firmware's own
 (the node's events, the stops it made) and are shown as "[arm] ...".
-Writing the flash ("save") is refused by the board while the arm is armed
-or moving.
+Writing the flash ("save") is refused by the board while the arm is moving,
+or when the staged configuration is not valid.
 """
 import argparse
 import math
@@ -157,6 +161,8 @@ class Recorder:
 
 
 def run_serial(args):
+    """Console over the USB serial port: sends each command, prints the
+    answer lines until the board goes quiet (or hands over to the recorder)."""
     import serial  # pyserial
     port = serial.Serial(args.serial, args.baud, timeout=0.1)
 
@@ -180,6 +186,8 @@ def run_serial(args):
 
 
 def record_serial(port, recorder):
+    """Feeds the recorder with the lines read from the serial port until the
+    test ends; the recorder answers "cal next" / "cal stop" through the port."""
     pending = [b""]
 
     def poll():
@@ -197,6 +205,9 @@ def record_serial(port, recorder):
 
 
 def run_ros(args):
+    """Console over micro-ROS: publishes each command as a ConsoleLine on
+    <node>/console_in and prints the answers (the lines with the command's
+    seq, or seq 0 for the firmware's own) from <node>/console_out."""
     import rclpy
     from rclpy.node import Node
     from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
@@ -260,6 +271,8 @@ def run_ros(args):
 
 
 def loop(send, command):
+    """Sends the one command given, or reads commands from the keyboard
+    until Ctrl-D; `send` is run_serial's or run_ros's sender."""
     if command:
         send(" ".join(command))
         return
@@ -275,6 +288,8 @@ def loop(send, command):
 
 
 def main():
+    """Parses the options, runs the serial or the micro-ROS console, and
+    returns the exit status (the recorder's, else 0)."""
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--node", default="/barc_link_mock",

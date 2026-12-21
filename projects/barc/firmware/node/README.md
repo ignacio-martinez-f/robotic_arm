@@ -3,7 +3,7 @@
 The arm's sensor-and-tool board. It reads the six joint encoders, the tilt and
 the buttons, drives the tool's ten ports, and talks to the PCB-Central over CAN
 with the protocol of `../common/can_protocol.h` (layouts in
-`../common/CAN_PROTOCOL.md`). It never talks to BARC.
+`docs/en/firmware/can_protocol.md`). It never talks to BARC.
 
 ```bash
 bash node/build.sh      # node/build/barc_node.uf2 (Pico SDK and compiler pinned in ../toolchains.env)

@@ -3,7 +3,7 @@
 
 /*
  * test_node_buttons.c - the node's buttons (node/node_buttons.c), as the
- * owner set them (PLAN.md, decision 8; 2026-11-30).
+ * contract sets them: a button held 2 s sets a zero, E1+E6 the safe mode.
  */
 #include "can_protocol.h"
 #include "node_buttons.h"
@@ -47,8 +47,8 @@ static void test_one_button_sets_its_zero(void)
     release(6000);
 }
 
-/* The owner, 2026-12-08: a zero with the arm still, armed or not; refused
- * while it moves or without the link. */
+/* A zero is accepted with the arm still, armed or not; refused while it
+ * moves or without the link. */
 static void test_zero_at_rest_armed_refused_moving_or_without_link(void)
 {
     node_buttons_reset();

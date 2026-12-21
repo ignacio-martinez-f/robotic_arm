@@ -36,7 +36,7 @@ add_executable(test_drives test_drives.c "${FW_DIR}/central/main/drives.c")
 add_test(NAME drives COMMAND test_drives)
 
 # The node's pure logic (node/): its buttons, its side of the boards' link,
-# and the tool's ports in every situation (Stage 4).
+# and the tool's ports in every situation.
 include_directories("${FW_DIR}/node")
 add_executable(test_node_buttons test_node_buttons.c "${FW_DIR}/node/node_buttons.c")
 add_test(NAME node_buttons COMMAND test_node_buttons)
@@ -48,7 +48,7 @@ add_test(NAME node_link COMMAND test_node_link)
 add_executable(test_node_tool test_node_tool.c "${FW_DIR}/node/node_tool.c")
 add_test(NAME node_tool COMMAND test_node_tool)
 
-# The central's hw variant (Stage 5): the step follower and the emergency
+# The central's hw variant: the step follower and the emergency
 # brake, the encoders' unwrapping (J4's turns), and the watchers: the
 # following monitor, the arming checklist, the central's side of the link,
 # the node's events in words.
@@ -67,7 +67,7 @@ add_executable(test_central_checks test_central_checks.c "${CENTRAL_MAIN}/follow
 target_link_libraries(test_central_checks m)
 add_test(NAME central_checks COMMAND test_central_checks)
 
-# The configuration (Stage 6): defaults, the flash block, the keys, and the
+# The configuration: defaults, the flash block, the keys, and the
 # console that reads and writes them.
 add_executable(test_arm_config test_arm_config.c "${CENTRAL_MAIN}/arm_config.c")
 target_link_libraries(test_arm_config m)
@@ -76,7 +76,7 @@ add_executable(test_console test_console.c "${CENTRAL_MAIN}/console.c" "${CENTRA
 target_link_libraries(test_console m)
 add_test(NAME console COMMAND test_console)
 
-# The closed loop and the calibration (Stage 7): the PID, the backlash, the
+# The closed loop and the calibration: the PID, the backlash, the
 # follower with the PID on a joint that loses steps, the tests' motions.
 add_executable(test_closed_loop test_closed_loop.c "${CENTRAL_MAIN}/closed_loop.c"
                "${CENTRAL_MAIN}/step_follow.c" "${CENTRAL_MAIN}/arm_config.c")
@@ -86,6 +86,6 @@ add_executable(test_cal_profile test_cal_profile.c "${CENTRAL_MAIN}/cal_profile.
 target_link_libraries(test_cal_profile m)
 add_test(NAME cal_profile COMMAND test_cal_profile)
 
-# The host's calibration analysis (tools/cal_analyze.py, Stage 7): synthetic
+# The host's calibration analysis (tools/cal_analyze.py): synthetic
 # recordings of every test, analysed back. Standard library only.
 add_test(NAME cal_analyze COMMAND python3 "${FW_DIR}/tools/test_cal_analyze.py")

@@ -9,10 +9,10 @@
 #
 # Runs on every configure of the central (central/CMakeLists.txt), and the
 # configure runs again whenever a file of arm_interfaces changes, so every
-# build carries the package as it is in the repo. The link mock's copy fell
-# behind once (it has no Drives.msg): a firmware built from an older copy
-# still connects, because the agent matches topics by type name only, and
-# reads the new layout wrong.
+# build carries the package as it is in the repo. A stale copy would go
+# unnoticed: a firmware built from an out-of-date copy still connects,
+# because the agent matches topics by type name only, and then reads a
+# message with the wrong layout.
 #
 # Two places hold the copy:
 #   <project>/extra_ros_packages/arm_interfaces

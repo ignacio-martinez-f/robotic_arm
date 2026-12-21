@@ -6,17 +6,16 @@
  *
  * One file, compiled by both boards (ESP-IDF on the central, the Pico SDK on
  * the node) and by the host tests, so the two ends cannot disagree on an id
- * or a layout. CAN_PROTOCOL.md explains it. Plain C99, no board headers.
+ * or a layout. docs/en/firmware/can_protocol.md explains it. Plain C99, no
+ * board headers.
  *
- * Version 1 (PLAN.md, Stage 4). It replaces the two schemes used so far
- * (nodo_brazo's single node with (NODE<<7)|MSG ids and test_bench's node
- * per joint, where 0x10 meant different things). Standard 11-bit ids, 8-byte
- * payloads at most, little endian. A lower id wins arbitration: the central's
- * heartbeat and the angles come first.
+ * This is version 1 of the protocol (CAN_PROTOCOL_VERSION). Standard 11-bit
+ * ids, 8-byte payloads at most, little endian. A lower id wins arbitration:
+ * the central's heartbeat and the angles come first.
  *
- * THE LINK IS THE BOARDS' OWN CONTRACT (the owner, 2026-11-30): BARC never
- * sees it, only the central's answer about it (ExecStatus' CHECK_CAN,
- * CHECK_NODE, STOP_CAN_SILENT). Each board says, in every heartbeat or
+ * THE LINK IS THE BOARDS' OWN CONTRACT: BARC never sees it, only the
+ * central's answer about it (ExecStatus' CHECK_CAN, CHECK_NODE,
+ * STOP_CAN_SILENT). Each board says, in every heartbeat or
  * status, whether it accepts the other: same CAN_PROTOCOL_VERSION, heard in
  * the last CAN_LINK_TIMEOUT_MS. The link is UP when both accept each other;
  * 3 s without hearing the other is a loss on both sides.
@@ -28,17 +27,18 @@
 #include <stdint.h>
 #include <string.h>
 
+/* Version of this protocol; each board accepts only the same one. */
 #define CAN_PROTOCOL_VERSION 1u
 
-/* Bus speed: 250 kbps until measured (PLAN.md, open question 1); the
- * SN65HVD230 and the MCP2515 take 1 Mbps. */
+/* Bus speed [kbps]: 250. The SN65HVD230 transceivers and the MCP2515 allow up
+ * to 1 Mbps; each board maps this value to its controller's timing. */
 #define CAN_BITRATE_KBPS 250u
 
 /* Silence that loses the link, on both sides. */
 #define CAN_LINK_TIMEOUT_MS 3000u
 
-#define CAN_JOINTS 6u
-#define CAN_TOOL_PORTS 10u
+#define CAN_JOINTS 6u        /* joints J1..J6 of the arm */
+#define CAN_TOOL_PORTS 10u   /* tool ports T1..T10 */
 
 /* ── Ids ───────────────────────────────────────────────────────────────────
  * central -> node: 0x0xx and 0x2xx ; node -> central: 0x1xx and 0x3xx. */
@@ -55,7 +55,7 @@
 #define CAN_ID_TOOL_OUTPUTS_COMMIT 0x221u /* apply them, all at once */
 #define CAN_ID_TILT              0x300u  /* 10 Hz */
 #define CAN_ID_EVENT             0x310u  /* on change: what the node did or saw */
-#define CAN_ID_TOOL_STATUS       0x320u  /* 10 Hz, four frames: the ports */
+#define CAN_ID_TOOL_STATUS       0x320u  /* 10 Hz, six frames: the ports */
 #define CAN_ID_DIAG              0x330u  /* 1 Hz: timings and counters */
 
 /* ── Central heartbeat (0x010) ─────────────────────────────────────────────
@@ -63,8 +63,9 @@
 #define CAN_HB_ARMED        0x01u  /* every driver ordered on: the node refuses the safe mode */
 #define CAN_HB_STOP         0x02u  /* a stop holds: the tool's on_estop applies */
 #define CAN_HB_ACCEPT_NODE  0x04u  /* the central accepts the node (its version, heard) */
-#define CAN_HB_MOVING       0x08u  /* the arm moves: the node's buttons refuse zeros (2026-12-08) */
+#define CAN_HB_MOVING       0x08u  /* the arm moves: the node's buttons refuse zeros */
 
+/* The central heartbeat frame. */
 typedef struct {
     uint16_t version;
     uint8_t  flags;
@@ -78,10 +79,11 @@ typedef struct {
  *          of range (too weak, too strong or not detected).
  * A and B with the same seq were read in the same pass. The central unwraps
  * J4 and J6 (encoders on the motor) and keeps J4's turn count. */
-#define CAN_ANGLE_COUNTS    4096u
-#define CAN_ANGLE_MASK      0x0FFFu
-#define CAN_ANGLE_MAGNET_BAD 0x8000u
+#define CAN_ANGLE_COUNTS    4096u    /* encoder counts in one turn */
+#define CAN_ANGLE_MASK      0x0FFFu  /* the angle's bits of a word */
+#define CAN_ANGLE_MAGNET_BAD 0x8000u /* the magnet-out-of-range bit of a word */
 
+/* One angles frame: three joints. */
 typedef struct {
     uint8_t  seq;
     uint8_t  valid;              /* bit j: joint (first + j) reads */
@@ -93,16 +95,17 @@ typedef struct {
  *   [4] minor   [5] patch   [6] encoders reading (b0..b5)   [7] tool situation */
 #define CAN_NS_ACCEPT_CENTRAL 0x01u  /* the node accepts the central */
 #define CAN_NS_LINK_UP        0x02u  /* both accept each other, as the node sees it */
-#define CAN_NS_MPU_OK         0x04u
+#define CAN_NS_MPU_OK         0x04u  /* the tilt sensor answers */
 #define CAN_NS_ZEROS_SAVED    0x08u  /* every joint has a zero in flash */
 #define CAN_NS_TOOL_CONFIG    0x10u  /* a tool configuration is applied */
 
 /* Tool situation: ToolStatus.SITUATION_* of arm_interfaces, the same values. */
-#define CAN_TOOL_NORMAL    0u
-#define CAN_TOOL_ESTOP     1u
-#define CAN_TOOL_CAN_LOSS  2u
-#define CAN_TOOL_SAFE_MODE 3u
+#define CAN_TOOL_NORMAL    0u  /* the configured behaviour */
+#define CAN_TOOL_ESTOP     1u  /* a stop holds: on_estop applies */
+#define CAN_TOOL_CAN_LOSS  2u  /* the link is down: on_can_loss applies */
+#define CAN_TOOL_SAFE_MODE 3u  /* the safe mode ran: safe_mode applies */
 
+/* The node status frame. */
 typedef struct {
     uint16_t version;
     uint8_t  flags;
@@ -114,6 +117,7 @@ typedef struct {
 /* ── Commands ──────────────────────────────────────────────────────────────
  * Zero (0x200): [0] joint 1..6   [1] seq. Answered by EVENT ZERO_DONE or
  * ZERO_REFUSED with that seq. Tilt zero (0x201): no payload. */
+/* The zero command: which joint, and the sequence its answer repeats. */
 typedef struct {
     uint8_t joint;
     uint8_t seq;
@@ -128,18 +132,19 @@ typedef struct {
  * Commit: [0..3] config seq  [4..5] ports present (b0..b9). The node keeps
  * what it received since the last commit and applies it on the commit, as
  * one configuration; a port not present is MODE_OFF. */
-#define CAN_MODE_OFF          0u   /* ToolConfig.MODE_*, the same values */
-#define CAN_MODE_DIGITAL_OUT  1u
-#define CAN_MODE_SERVO        2u
-#define CAN_MODE_PWM          3u
-#define CAN_MODE_DIGITAL_IN   4u
-#define CAN_MODE_PWM_IN       5u
-#define CAN_MODE_FREQUENCY_IN 6u
+#define CAN_MODE_OFF          0u   /* ToolConfig.MODE_*, the same values; port unused */
+#define CAN_MODE_DIGITAL_OUT  1u   /* on/off output */
+#define CAN_MODE_SERVO        2u   /* pulse width output */
+#define CAN_MODE_PWM          3u   /* duty cycle output */
+#define CAN_MODE_DIGITAL_IN   4u   /* on/off input */
+#define CAN_MODE_PWM_IN       5u   /* duty cycle input */
+#define CAN_MODE_FREQUENCY_IN 6u   /* frequency input */
 
-#define CAN_ACTION_HOLD  0u        /* ToolConfig.ACTION_*, the same values */
-#define CAN_ACTION_VALUE 1u
-#define CAN_ACTION_OFF   2u
+#define CAN_ACTION_HOLD  0u        /* ToolConfig.ACTION_*, the same values; keep the output */
+#define CAN_ACTION_VALUE 1u        /* go to the configured value */
+#define CAN_ACTION_OFF   2u        /* switch the output off */
 
+/* One tool port's configuration, as the two port frames carry it. */
 typedef struct {
     uint8_t  mode;
     uint16_t frequency_hz;
@@ -160,6 +165,7 @@ typedef struct {
  *   [0..1] roll  [2..3] pitch  (int16, hundredths of a degree, from the
  *   reference taken at boot or by CMD_TILT_ZERO)   [4] temperature, deg C
  *   (int8)   [5] flags: b0 MPU ok, b1 temperature high, b2 critical */
+/* The tilt frame. */
 typedef struct {
     int16_t roll_cdeg, pitch_cdeg;
     int8_t  temp_c;
@@ -168,8 +174,8 @@ typedef struct {
 
 /* ── Event (0x310) ─────────────────────────────────────────────────────────
  *   [0] code   [1] joint or port (1-based, 0 none)   [2] arg   [3] seq
- * The central turns each into a line of BARC's log (CAN_PROTOCOL.md has the
- * words). */
+ * The central turns each into a line of BARC's log (the words are in
+ * docs/en/firmware/can_protocol.md). */
 #define CAN_EV_ZERO_DONE        1u  /* joint; arg: CAN_ZERO_BY_*; seq: the command's */
 #define CAN_EV_ZERO_REFUSED     2u  /* joint; arg: CAN_ZREF_*; seq: the command's */
 #define CAN_EV_INVALID_COMBO    3u  /* arg: the buttons held (b0 E1 .. b5 E6) */
@@ -196,15 +202,18 @@ typedef struct {
 #define CAN_TREF_OUTPUTS_REFUSED    3u  /* outputs with the link down or no
                                            configuration applied */
 
-#define CAN_ZERO_BY_BUTTON  1u
-#define CAN_ZERO_BY_COMMAND 2u
+#define CAN_ZERO_BY_BUTTON  1u  /* the zero was set by the node's button */
+#define CAN_ZERO_BY_COMMAND 2u  /* the zero was set by CAN_ID_CMD_ZERO */
 
-#define CAN_ZREF_ARMED      1u      /* the arm is armed (the node's buttons only) */
+/* Defined and decoded by the central (words in node_words.c); neither board
+ * produces it. It stays for its wire value. */
+#define CAN_ZREF_ARMED      1u      /* the arm is armed */
 #define CAN_ZREF_ENCODER    2u      /* that encoder does not read */
 #define CAN_ZREF_JOINT      3u      /* no such joint */
 #define CAN_ZREF_NO_LINK    4u      /* the link is down: nobody would know */
-#define CAN_ZREF_MOVING     5u      /* the arm moves (the node's buttons only, 2026-12-08) */
+#define CAN_ZREF_MOVING     5u      /* the arm moves (the node's buttons only) */
 
+/* One event frame. */
 typedef struct {
     uint8_t code, joint, arg, seq;
 } can_event_t;
@@ -215,8 +224,9 @@ typedef struct {
  *   part 3: [2..3] T10's raw value  [4] situation (CAN_TOOL_*)
  *   part 4: [2..5] the outputs seq applied (uint32)
  *   part 5: [2..5] the configuration seq applied (uint32) */
-#define CAN_TOOL_STATUS_PARTS 6u
+#define CAN_TOOL_STATUS_PARTS 6u  /* frames of one status set */
 
+/* The tool's status, assembled from its six parts. */
 typedef struct {
     uint16_t value[CAN_TOOL_PORTS];
     uint8_t  situation;
@@ -225,9 +235,10 @@ typedef struct {
 } can_tool_status_t;
 
 /* ── Diagnostics (0x330) ───────────────────────────────────────────────────
- *   [0..1] I2C time of the six encoders' reads, microseconds (decision 12)
+ *   [0..1] longest I2C time of the six encoders' reads, microseconds
  *   [2..3] I2C errors (saturating)   [4] CAN TX errors   [5] CAN RX errors
  *   [6..7] uptime, seconds (saturating) */
+/* The diagnostics frame. */
 typedef struct {
     uint16_t i2c_read_us;
     uint16_t i2c_errors;
@@ -237,23 +248,27 @@ typedef struct {
 
 /* ── Packing (little endian) ─────────────────────────────────────────────── */
 
+/* Write v at b, little endian. */
 static inline void can_put16(uint8_t *b, uint16_t v)
 {
     b[0] = (uint8_t)(v & 0xFFu);
     b[1] = (uint8_t)(v >> 8);
 }
 
+/* Read a little endian uint16 from b. */
 static inline uint16_t can_get16(const uint8_t *b)
 {
     return (uint16_t)(b[0] | (b[1] << 8));
 }
 
+/* Write v at b, little endian. */
 static inline void can_put32(uint8_t *b, uint32_t v)
 {
     can_put16(b, (uint16_t)(v & 0xFFFFu));
     can_put16(b + 2, (uint16_t)(v >> 16));
 }
 
+/* Read a little endian uint32 from b. */
 static inline uint32_t can_get32(const uint8_t *b)
 {
     return (uint32_t)can_get16(b) | ((uint32_t)can_get16(b + 2) << 16);
@@ -261,6 +276,7 @@ static inline uint32_t can_get32(const uint8_t *b)
 
 /* Each pack returns the payload length; each unpack false on a short frame. */
 
+/* Pack the central heartbeat into d. */
 static inline uint8_t can_pack_heartbeat(const can_heartbeat_t *h, uint8_t d[8])
 {
     memset(d, 0, 8);
@@ -270,6 +286,7 @@ static inline uint8_t can_pack_heartbeat(const can_heartbeat_t *h, uint8_t d[8])
     return 8;
 }
 
+/* Unpack the central heartbeat from a frame of len bytes. */
 static inline bool can_unpack_heartbeat(const uint8_t *d, uint8_t len, can_heartbeat_t *h)
 {
     if (len < 4) {
@@ -281,6 +298,7 @@ static inline bool can_unpack_heartbeat(const uint8_t *d, uint8_t len, can_heart
     return true;
 }
 
+/* Pack an angles frame (A or B) into d. */
 static inline uint8_t can_pack_angles(const can_angles_t *a, uint8_t d[8])
 {
     d[0] = a->seq;
@@ -291,6 +309,7 @@ static inline uint8_t can_pack_angles(const can_angles_t *a, uint8_t d[8])
     return 8;
 }
 
+/* Unpack an angles frame of len bytes. */
 static inline bool can_unpack_angles(const uint8_t *d, uint8_t len, can_angles_t *a)
 {
     if (len < 8) {
@@ -304,6 +323,7 @@ static inline bool can_unpack_angles(const uint8_t *d, uint8_t len, can_angles_t
     return true;
 }
 
+/* Pack the node status into d. */
 static inline uint8_t can_pack_node_status(const can_node_status_t *s, uint8_t d[8])
 {
     can_put16(d, s->version);
@@ -316,6 +336,7 @@ static inline uint8_t can_pack_node_status(const can_node_status_t *s, uint8_t d
     return 8;
 }
 
+/* Unpack the node status from a frame of len bytes. */
 static inline bool can_unpack_node_status(const uint8_t *d, uint8_t len, can_node_status_t *s)
 {
     if (len < 8) {
@@ -331,6 +352,7 @@ static inline bool can_unpack_node_status(const uint8_t *d, uint8_t len, can_nod
     return true;
 }
 
+/* Pack a zero command into d. */
 static inline uint8_t can_pack_cmd_zero(const can_cmd_zero_t *z, uint8_t d[8])
 {
     d[0] = z->joint;
@@ -338,6 +360,7 @@ static inline uint8_t can_pack_cmd_zero(const can_cmd_zero_t *z, uint8_t d[8])
     return 2;
 }
 
+/* Unpack a zero command from a frame of len bytes. */
 static inline bool can_unpack_cmd_zero(const uint8_t *d, uint8_t len, can_cmd_zero_t *z)
 {
     if (len < 2) {
@@ -348,6 +371,7 @@ static inline bool can_unpack_cmd_zero(const uint8_t *d, uint8_t len, can_cmd_ze
     return true;
 }
 
+/* Pack port A (mode and limits) of one tool port into d. */
 static inline uint8_t can_pack_tool_port_a(uint8_t port, const can_tool_port_t *p, uint8_t d[8])
 {
     d[0] = port;
@@ -358,6 +382,7 @@ static inline uint8_t can_pack_tool_port_a(uint8_t port, const can_tool_port_t *
     return 8;
 }
 
+/* Pack port B (behaviours and their values) of one tool port into d. */
 static inline uint8_t can_pack_tool_port_b(uint8_t port, const can_tool_port_t *p, uint8_t d[8])
 {
     d[0] = port;
@@ -399,6 +424,7 @@ static inline int can_unpack_tool_port_b(const uint8_t *d, uint8_t len, can_tool
     return d[0];
 }
 
+/* Pack a commit frame: a sequence and a port mask. */
 static inline uint8_t can_pack_seq_mask(uint32_t seq, uint16_t mask, uint8_t d[8])
 {
     memset(d, 0, 8);
@@ -407,6 +433,7 @@ static inline uint8_t can_pack_seq_mask(uint32_t seq, uint16_t mask, uint8_t d[8
     return 6;
 }
 
+/* Unpack a commit frame of len bytes. */
 static inline bool can_unpack_seq_mask(const uint8_t *d, uint8_t len, uint32_t *seq, uint16_t *mask)
 {
     if (len < 6) {
@@ -417,6 +444,7 @@ static inline bool can_unpack_seq_mask(const uint8_t *d, uint8_t len, uint32_t *
     return true;
 }
 
+/* Pack the three output values starting at port `first` into d. */
 static inline uint8_t can_pack_tool_outputs(uint8_t seq, uint8_t first,
                                             const uint16_t *values, uint8_t d[8])
 {
@@ -444,6 +472,7 @@ static inline bool can_unpack_tool_outputs(const uint8_t *d, uint8_t len, uint8_
     return true;
 }
 
+/* Pack one part (0..5) of the tool status into d. */
 static inline uint8_t can_pack_tool_status(unsigned part, uint8_t seq,
                                            const can_tool_status_t *s, uint8_t d[8])
 {
@@ -489,6 +518,7 @@ static inline int can_unpack_tool_status(const uint8_t *d, uint8_t len, uint8_t 
     return (int)part;
 }
 
+/* Pack the tilt frame into d. */
 static inline uint8_t can_pack_tilt(const can_tilt_t *t, uint8_t d[8])
 {
     memset(d, 0, 8);
@@ -499,6 +529,7 @@ static inline uint8_t can_pack_tilt(const can_tilt_t *t, uint8_t d[8])
     return 6;
 }
 
+/* Unpack the tilt frame of len bytes. */
 static inline bool can_unpack_tilt(const uint8_t *d, uint8_t len, can_tilt_t *t)
 {
     if (len < 6) {
@@ -511,6 +542,7 @@ static inline bool can_unpack_tilt(const uint8_t *d, uint8_t len, can_tilt_t *t)
     return true;
 }
 
+/* Pack an event into d. */
 static inline uint8_t can_pack_event(const can_event_t *e, uint8_t d[8])
 {
     d[0] = e->code;
@@ -520,6 +552,7 @@ static inline uint8_t can_pack_event(const can_event_t *e, uint8_t d[8])
     return 4;
 }
 
+/* Unpack an event of len bytes. */
 static inline bool can_unpack_event(const uint8_t *d, uint8_t len, can_event_t *e)
 {
     if (len < 4) {
@@ -532,6 +565,7 @@ static inline bool can_unpack_event(const uint8_t *d, uint8_t len, can_event_t *
     return true;
 }
 
+/* Pack the diagnostics frame into d. */
 static inline uint8_t can_pack_diag(const can_diag_t *g, uint8_t d[8])
 {
     can_put16(d, g->i2c_read_us);
@@ -542,6 +576,7 @@ static inline uint8_t can_pack_diag(const can_diag_t *g, uint8_t d[8])
     return 8;
 }
 
+/* Unpack the diagnostics frame of len bytes. */
 static inline bool can_unpack_diag(const uint8_t *d, uint8_t len, can_diag_t *g)
 {
     if (len < 8) {

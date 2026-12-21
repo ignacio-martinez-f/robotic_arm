@@ -26,7 +26,7 @@
  * WHAT IT SENDS
  *   ANGLES_A/B, NODE_STATUS, TILT, TOOL_STATUS, DIAG and EVENT frames. Their
  *   rates come from node_config.h. Ids and layouts are in common/can_protocol.h
- *   and common/CAN_PROTOCOL.md and are not restated here.
+ *   and docs/en/firmware/can_protocol.md and are not restated here.
  *
  * THE PASS (NODE_LOOP_HZ times a second; main() marks each step)
  *   1. Sensors: read_encoders (timed, it feeds DIAG's i2c_read_us), one

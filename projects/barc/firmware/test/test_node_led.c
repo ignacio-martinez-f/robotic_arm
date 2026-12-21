@@ -3,7 +3,7 @@
 
 /*
  * test_node_led.c - the node's LED (node/node_led.c): off when healthy,
- * blinking only for a button or a fault (the owner, 2026-12-09).
+ * blinking only for a button or a fault.
  */
 #include "node_led.h"
 #include "test_util.h"
