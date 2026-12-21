@@ -282,6 +282,9 @@ class InputRouter(ReadingsMixin, DoorMixin, JogMixin, EstopMixin, WorkSpacesMixi
         # subscription with another QoS would silently receive nothing.
         self.create_subscription(LinkState, "/link_state", self._on_link, LATCHED,
                                  callback_group=cb)
+        # `~/ui_jog`, the first default of jog_sources, is NOT WIRED IN: nothing
+        # publishes it. It was meant for a screen that jogs by topic; the GUI jogs
+        # through the ~/ui_action service instead. Missing: a publisher on it.
         for topic in self._sources:
             self.create_subscription(
                 JogStep, topic,

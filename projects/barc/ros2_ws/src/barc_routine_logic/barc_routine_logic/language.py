@@ -30,9 +30,13 @@ BARE_WORDS = ("end", "home", "break", "continue", "return", "pause")
 # A guarded move: watched during that motion only (points and move_by).
 GUARD_KEYS = ("stop_when", "capture")
 
+# NOT WIRED IN. These three tables are empty, so the "comes in stage N of
+# routine logic (not built yet)" messages of steps.py and program.py never
+# fire (those messages say "stage N" and "not built yet", which is history
+# wording). They were meant to refuse, with the number of the part that brings
+# it, a word recognised but not built. Missing: a word to list in them.
 # Words recognised but not built: tables of {word: number of the part that
-# brings it}. Each entry is refused at load with that number. All three are
-# empty, so nothing is refused through them.
+# brings it}. Each entry is refused at load with that number.
 LATER_STEPS = {}
 LATER_POINT_KEYS = {}
 LATER_HEADER = {}

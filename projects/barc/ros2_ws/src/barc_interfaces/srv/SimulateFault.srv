@@ -1,3 +1,8 @@
+# NOT WIRED IN. Served by system_watchdog as ~/simulate_arm_fault; nothing in
+# this workspace calls it. It is meant to be called by hand (ros2 service call),
+# or by a test bench, to exercise the fault path. Missing: a caller, such as a
+# button on the screen or a test that raises each fault.
+#
 # Make the arm report a fault, standing in for the firmware.
 #
 # The same seam as ~/simulate_estop_button: the whole path -- fault,

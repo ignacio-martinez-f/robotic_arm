@@ -46,8 +46,9 @@ public:
   QString present(const TcpReading & tcp);
   /// Under which frame and in which system the numbers are being read.
   /**
-   * NOT WIRED IN. Nothing calls this. Missing: the window passing it the
-   * motion menu's frame and system.
+   * NOT WIRED IN. Nothing calls this. It was meant to be called by the window
+   * with the motion menu's frame and system, so the label follows them.
+   * Missing: the window passing it the motion menu's frame and system.
    *
    * It is NOT chosen here: it is shown. Choosing belongs to the motion menu,
    * which is the one that uses them. A drop-down in this tab invites changing

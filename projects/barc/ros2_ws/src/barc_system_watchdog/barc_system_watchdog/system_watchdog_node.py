@@ -353,6 +353,9 @@ class SystemWatchdog(SeamsMixin, ReadingsMixin, ArmBridgeMixin, JudgingMixin,
                                 self._srv_simulate_button, callback_group=cb)
         if self._simulated_faults:
             self._fault_pub = self.create_publisher(ArmFault, "/arm_fault", 10)
+            # NOT WIRED IN. Nothing in this workspace calls this service. It is
+            # meant to be called by hand to exercise the fault path. Missing: a
+            # caller (a button on the screen or a test that raises each fault).
             self.create_service(SimulateFault, "~/simulate_arm_fault",
                                 self._srv_simulate_fault, callback_group=cb)
 

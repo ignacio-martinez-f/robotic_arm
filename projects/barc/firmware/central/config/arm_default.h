@@ -84,7 +84,11 @@
 #define ARM_FOLLOWING_LIMIT_DEG { 5.0, 5.0, 5.0, 5.0, 5.0, 5.0 }
 #define ARM_FOLLOWING_TIME_MS 200
 
-/* Silences: the host or the CAN bus silent this long
+/* NOT WIRED IN. Nothing reads this. It was meant to be the time the host or
+ * the CAN bus may be silent before a silent stop. Missing: the silence checks
+ * use DRIVES_HOST_SILENCE_US (drives.h) and CAN_LINK_TIMEOUT_MS instead, and
+ * would have to read this one.
+ * Silences: the host or the CAN bus silent this long
  * is a silent stop. */
 #define ARM_SILENCE_MS 3000
 

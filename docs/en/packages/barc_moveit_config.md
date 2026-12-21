@@ -134,7 +134,7 @@ for the tool's working point: a straight line is straight at the tool tip, not a
 the flange.
 
 The launch files that start `move_group` fill the args from
-`barc_utils.fitted.moveit_mappings()`, which reads the tool `tool_manager` last
+`barc_utils.fitted.planner_model()`, which reads the tool `tool_manager` last
 fitted. The model is built once, when `move_group` starts, so a change of tool
 needs `move_group` relaunched; `link_manager` does that when `motion_controller`
 reports the planner's TCP as different from the tool's.

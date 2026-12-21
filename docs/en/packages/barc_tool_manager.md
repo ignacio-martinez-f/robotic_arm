@@ -121,7 +121,7 @@ not exist, on a machine that never ran BARC, and leaves the node down with
 than what you get. `restart_app.sh` and the clock restarts read the tool on
 `/tool_state` first and put back exactly that; if they cannot read it, they
 leave `fitted_tool` empty and the file decides. The launch files that start
-`move_group` read the same file (`barc_utils.fitted.moveit_mappings()`), so
+`move_group` read the same file (`barc_utils.fitted.planner_model()`), so
 the planner's model starts with this tool's TCP.
 
 ## The library is a folder of sheets

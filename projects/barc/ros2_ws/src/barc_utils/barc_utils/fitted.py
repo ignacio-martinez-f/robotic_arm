@@ -254,6 +254,11 @@ def gazebo_model():
     return None if text is None else text.strip()
 
 
+# NOT WIRED IN. Nothing calls this outside the tests. It gives the tcp_xyz
+# and tcp_rpy arguments of barc_moveit_config's arm.urdf.xacro on their own;
+# the launch files that start move_group call planner_model, which returns
+# them together with the SRDF arguments and the tool's model. Missing: a
+# caller that needs the TCP arguments alone.
 def moveit_mappings(path=None):
     """The xacro arguments of barc_moveit_config's arm.urdf.xacro for this tool."""
     return planner_model(path)[0]
