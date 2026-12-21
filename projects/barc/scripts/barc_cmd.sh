@@ -91,7 +91,11 @@ usage() {   # usage [command] [--es|--en]   -> every command, or one; exit 0, 2 
 case "${1:-help}" in
     help|-h|--help)
         [ $# -gt 0 ] && shift
-        [ $# -le 2 ] || { usage; exit 2; }
+        # One topic, command or word at most (commands.py refuses two): the
+        # flags --es and --en do not count. Several words go in quotes.
+        words=0
+        for a in "$@"; do [[ "$a" == --* ]] || words=$((words + 1)); done
+        [ "$words" -le 1 ] || { usage; exit 2; }
         usage "$@"; exit $? ;;
 esac
 

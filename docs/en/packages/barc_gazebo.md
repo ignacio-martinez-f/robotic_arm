@@ -212,7 +212,7 @@ put them back. Open the simulator with it from the port's world list
 `barc_headless.sh sim cube_stacking.sdf`.
 
 - **Two ways back to the start.** The routine that unstacks them, or
-  **Extras → Put the world back** (the door's `reset_world`), which works with
+  **Utilities → Put the world back** (the door's `reset_world`), which works with
   any world (see below). It is refused while the arm moves.
 - **The physics step is 2 ms here**, not `arm_world.sdf`'s 4 ms: a gripper
   closing on a part needs it, and a coarser step lets a gripped cube slip. The

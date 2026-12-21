@@ -31,7 +31,7 @@ class PortMixin:
 
     # ---- The port ----
     def _act_connect(self, source, argument=""):
-        """Open a port: `sim`, or `sim arm_world_cubo.sdf`.
+        """Open a port: `sim`, or `sim cube_stacking.sdf`.
 
         The first word is the port and the rest, if any, the option on its
         second row (a world, a serial device, the arm's network). Empty is

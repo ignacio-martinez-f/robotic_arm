@@ -148,3 +148,9 @@ def test_the_script_exits_2_for_an_unknown_command(capsys):
     assert commands.main(["terminal", "no_such", "--file", str(CATALOGUE)]) == 2
     assert commands.main(["terminal", "home", "--es", "--file", str(CATALOGUE)]) == 0
     assert "va a la postura de reposo" in capsys.readouterr().out
+
+
+def test_the_script_takes_one_word_after_help():
+    # Several words go together in quotes: two are refused, a flag is not a word.
+    assert commands.main(["terminal", "home", "arm", "--file", str(CATALOGUE)]) == 2
+    assert commands.main(["terminal", "--es", "home", "--en", "--file", str(CATALOGUE)]) == 0

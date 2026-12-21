@@ -611,7 +611,7 @@ door:
     keywords:
       en: [port, connect, simulator, usb, wifi, arm]
       es: [puerto, conectar, simulador, usb, wifi, brazo]
-    example: "connect sim arm_world_cubo.sdf"
+    example: "connect sim cube_stacking.sdf"
   - name: disconnect
     group: port
     usage: "disconnect"

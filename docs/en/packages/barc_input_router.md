@@ -354,7 +354,7 @@ them before saving the point.
 ### The port
 | Action | Argument | Asks for |
 |--------|----------|----------|
-| `connect` | `sim`, `usb` or `wifi`, then optionally the option: `sim arm_world_cubo.sdf` | `link_manager/set_port`. Empty option = the port's default, which `link_manager` announces in `LinkPort.help`. |
+| `connect` | `sim`, `usb` or `wifi`, then optionally the option: `sim cube_stacking.sdf` | `link_manager/set_port`. Empty option = the port's default, which `link_manager` announces in `LinkPort.help`. |
 | `disconnect` | none | `link_manager/disconnect`: close whichever port is open. |
 | `rescan` | `sim` (the default), `usb` or `wifi` | `link_manager/rescan`: look again at what that port offers. |
 | `reset_world` | none | `link_manager/reset_world`: put the simulator's loose objects back where its world file has them. |

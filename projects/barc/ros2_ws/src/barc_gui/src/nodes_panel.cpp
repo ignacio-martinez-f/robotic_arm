@@ -71,7 +71,7 @@ void NodesPanel::draw()
   // in the ROS graph with no heartbeat yet, in yellow; the core nodes that
   // were running and went quiet, DOWN in red, since the system cannot work
   // without them; and the rest, inactive, in grey. A node that comes up --
-  // the pad, switched on from Extras -- goes from grey to yellow to the
+  // the pad, switched on from Utilities -- goes from grey to yellow to the
   // first group, and back down when it stops: the list says at a glance
   // what is running now and what is on its way.
   auto rank = [](const NodeReading & n) {

@@ -274,7 +274,7 @@ void Window::buildMenus()
   //      release, whatever one does with the style.
   //   2. A QToolButton inside a QWidgetAction added to QMenuBar. It takes its
   //      room and IS NOT PAINTED: the bar is left with a blank gap between
-  //      File and Extras.
+  //      File and Utilities.
   //
   // A QToolBar is made to carry QToolButton, honours `:checked` and gives
   // exactly the strip wanted. The drop-down menus are still QMenu; the only
