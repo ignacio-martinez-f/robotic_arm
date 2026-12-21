@@ -4,10 +4,10 @@
 """What a lint CAN see, and only that.
 
 The suite the ROS 2 package template brings does not fit here. On this code it
-raises some two hundred warnings per package, nearly all of them disagreements
+raises hundreds of warnings per package, nearly all of them disagreements
 of style -- double against single quotes, import order, D213 against D212 --
-with conventions this repository follows consistently. A test that fails two
-hundred times over taste gets switched off within a week, and takes the part
+with conventions this repository follows consistently. A test that fails
+hundreds of times over taste gets switched off within a week, and takes the part
 that was useful with it.
 
 So it asks only for what points at a DEFECT, not at a preference:

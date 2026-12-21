@@ -72,8 +72,9 @@ def test_yaml_repeats_the_defaults():
 
 
 def test_rcl_reads_the_yaml():
-    # rcl parses params files as YAML 1.1: a bare y in inputs was a bool and
-    # the node did not start (2026-12-04). PyYAML above does not notice.
+    # rcl parses params files as YAML 1.1, where a bare y in inputs is a bool
+    # and the node does not start. PyYAML above (YAML 1.2) does not notice, so
+    # this goes through rcl.
     import rclpy
     ctx = rclpy.Context()
     rclpy.init(args=["--ros-args", "--params-file", str(CONFIG)], context=ctx)

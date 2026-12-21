@@ -83,11 +83,13 @@ class TouchLog:
             csv.writer(f).writerow(COLUMNS)
 
     def add(self, row):
+        """Append one row {column: value} to the file; missing columns stay empty."""
         with open(self.path, "a", encoding="utf-8", newline="") as f:
             csv.writer(f).writerow([_fmt(row.get(c, "")) for c in COLUMNS])
 
 
 def _fmt(v):
+    """A cell as text: booleans as true/false, floats with 4 decimals."""
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, float):

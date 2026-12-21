@@ -25,6 +25,8 @@ def ros():
 
 
 class Listener(Node):
+    """Subscribes to the node's Bool topics and status; keeps the last value and count of each."""
+
     def __init__(self):
         super().__init__("probe_test_listener")
         self.last = {}
@@ -47,6 +49,7 @@ class Listener(Node):
 
 
 def spin_until(ex, cond, timeout=5.0):
+    """Spin the executor until cond() is true; False after `timeout` seconds."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         ex.spin_once(timeout_sec=0.02)
@@ -95,6 +98,7 @@ def test_serial_with_the_fake_board(ros):
         dev.silent = True
         assert spin_until(ex, lambda: lis.last.get("ok") is False, timeout=3.0)
         n = lis.count.get("z", 0)
+        # spin 0.5 s (cond never true) to show that no switch message arrives
         spin_until(ex, lambda: False, timeout=0.5)
         assert lis.count.get("z", 0) == n
     finally:

@@ -1,36 +1,36 @@
-# probe_tower: the probe tower's node (README.md, "Parameters").
+# probe_tower: the probe tower's node (docs/en/probe_tower.md, "Parameters").
 probe:
   ros__parameters:
     mode: serial                 # serial | simulated
-    topic_prefix: /probe
+    topic_prefix: /probe         # prefix of every topic the node publishes
     inputs: ["x", "y", "z"]      # bit 0, 1, 2 of the board's mask; quoted: rcl reads a bare y as a bool
-    publish_rate: 20.0           # Hz, the heartbeat
+    publish_rate: 20.0           # Hz, the heartbeat: a routine's `stale` sees a dead node
     link_timeout: 0.5            # s without good data -> ok = false, switches stale
 
     # serial
     port: ""                     # /dev/serial/by-id/usb-... (ls /dev/serial/by-id/)
     allow_any_port: false        # true only for a pty (fake_probe, tests)
-    baud: 115200
+    baud: 115200                 # bit/s, the sketch's
     active_level: low            # the level that means pressed: high | low
-                                 # low: measured on the real tower (2026-12-11,
+                                 # low as measured on the real tower (2026-12-11,
                                  # ESP32 carrier board, all three switches)
 
     # simulated: the tip against the tower's discs
     base_frame: base_link        # the table is z = 0 in it
     tip_frame: tcp               # the TCP of the mounted tool (the tip's end)
-    sim_rate: 200.0
+    sim_rate: 200.0              # Hz, how often the tip's TF is read and the switches updated
     position: C                  # the template's position: C | I | D
     tower_xy_mm: [0.0]           # or [x, y] of the tower's centre (overrides position)
-    table_z_mm: 0.0
-    disc_radius_mm: 9.0
-    trip_mm: 0.5                 # pushed this far in, the switch trips
-    release_mm: 0.3              # and releases below this
-    overtravel_mm: 1.8           # here the disc hits the head's flange
+    table_z_mm: 0.0              # mm, the table's height in base_frame
+    disc_radius_mm: 9.0          # mm, a press counts only within this distance of the disc's axis
+    trip_mm: 0.5                 # mm pushed in at which the switch trips
+    release_mm: 0.3              # mm pushed in below which it releases (hysteresis)
+    overtravel_mm: 1.8           # mm pushed in at which the disc hits the head's flange
     # Each switch as measured (2026-12-11, dial gauge and caliper, from the
     # released disc; REAL_MEASUREMENTS.md): [trip, release, overtravel] mm.
     # Z's release read 0.70 against a 0.69 trip, the same within the gauge's
-    # 0.01: written 0.68 (release has to be below trip). X and Y trip almost
-    # at their stop: their switches are to be moved closer to the discs.
+    # 0.01: written 0.68 (release has to be below trip). X and Y trip close
+    # to their stop (overtravel).
     switch_x: [0.95, 0.55, 1.18]
     switch_y: [1.02, 0.52, 1.15]
     switch_z: [0.69, 0.68, 1.41]
@@ -41,14 +41,15 @@ probe:
     # Each released disc's contact face, relative to the tower's centre on
     # the table, and the way it is pressed (from generar_palpador.py,
     # contact_faces(); a new tower is a new set of these).
-    # measured 2026-12-11 (REAL_MEASUREMENTS.md, "Measured"): the discs'
-    # protrusion and the tower's height; the centres are still the CAD's
+    # Measured 2026-12-11 (REAL_MEASUREMENTS.md, "Measured"): the discs'
+    # protrusion and the tower's height; the centres are the CAD's. Each is
+    # [x, y, z, dx, dy, dz]: point in mm, then the press direction.
     face_x: [-39.66, -21.0, 100.0, 1.0, 0.0, 0.0]
     face_y: [-5.0, 39.46, 100.0, 0.0, -1.0, 0.0]
     face_z: [-21.0, -5.0, 125.2, 0.0, 0.0, -1.0]
 
     # touches: each routine capture (/routine_capture) against the trip plane
-    # of the disc pressed, one CSV file per run (README.md, "Touches")
-    record: true
-    record_dir: ~/.local/share/barc/probe
-    capture_topic: /routine_capture
+    # of the disc pressed, one CSV file per run (docs/en/probe_tower.md, "Touches")
+    record: true                 # false: no touch topics, no CSV
+    record_dir: ~/.local/share/barc/probe   # folder of the CSV files
+    capture_topic: /routine_capture         # RoutineCapture messages to compare

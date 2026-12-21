@@ -9,10 +9,10 @@ where the jaws hold it, to the end of the ball. The tool made here is the
 gripper's sheet with its TCP moved to that end, so `tcp` is the point that
 touches the tower's discs, and its model the gripper's URDF plus the tip.
 
-Made from the library's own gripper (its calibration and model as they are
-there), and made again when tip_mm is measured on the real tip:
+Made from the library's own gripper (its calibration and model are taken
+from there), and made again when tip_mm is measured on the real tip:
 
-    ros2 run probe_tower make_tip_tool --tip-mm 34.1
+    ros2 run probe_tower make_tip_tool --tip-mm 31.8
 
 writes, in the tool library (~/.local/share/barc/tools, or --library):
   ar4_gripper_tip.yaml                   the sheet
@@ -31,9 +31,10 @@ import xml.etree.ElementTree as ET
 
 import yaml
 
-TIP_LEN_MM = 31.8        # 2026-12-14: flange face to the ball's end, measured on the arm,
-                         # 88.0, minus the gripper's TCP 56.2; the block pushed against
-                         # the bar at the bottom of the jaws (REAL_MEASUREMENTS, section 6)
+# [mm] Block centre to the ball's end. Measured on the arm 2026-12-14: flange
+# face to the ball's end 88.0, minus the gripper's TCP 56.2 (the block pushed
+# against the bar at the bottom of the jaws; REAL_MEASUREMENTS.md, section 6).
+TIP_LEN_MM = 31.8
 TIP_MASS_KG = 0.004      # PETG, about 3.2 cm3 at 40 % infill and 4 walls
 DEFAULT_LIBRARY = os.path.join(os.path.expanduser("~"), ".local", "share", "barc", "tools")
 
@@ -52,6 +53,7 @@ def tip_mesh():
 
 
 def _backup(path):
+    """Copy `path`, if it exists, to <path>.<date>.bak (numbered when taken)."""
     if os.path.exists(path):
         stamp = datetime.date.today().strftime("%Y%m%d")
         bak, n = f"{path}.{stamp}.bak", 1
@@ -97,7 +99,11 @@ def tip_urdf(gripper_urdf_text, gripper_dir, root, tcp_m, tip_mesh_name, name):
 
 
 def tip_sheet(text, gripper, name, tip_mm, urdf_rel):
-    """The gripper's sheet with the TCP at the tip's end. Comments are kept."""
+    """The gripper's sheet with the TCP at the tip's end. Comments are kept.
+
+    The sheet is edited line by line with regular expressions, not loaded and
+    dumped as YAML: a dump would drop the gripper sheet's comments.
+    """
     sheet = yaml.safe_load(text)
     mount = sheet["mount"]
     if any(abs(a) > 1e-9 for a in mount.get("rpy_deg", [0, 0, 0])):
@@ -155,7 +161,7 @@ def make(library, gripper="ar4_gripper", name="ar4_gripper_tip", tip_mm=TIP_LEN_
     if not os.path.isfile(mesh):
         raise FileNotFoundError(f"the tip's mesh is not there: {mesh}")
     if not 10.0 <= tip_mm <= 80.0:
-        raise ValueError(f"tip_mm {tip_mm}: the tip is about 34 mm")
+        raise ValueError(f"tip_mm {tip_mm}: the tip is about 32 mm")
     sheet_path = os.path.join(library, f"{gripper}.yaml")
     with open(sheet_path, encoding="utf-8") as f:
         text = f.read()
@@ -190,6 +196,7 @@ def make(library, gripper="ar4_gripper", name="ar4_gripper_tip", tip_mm=TIP_LEN_
 
 
 def _root_link(urdf_text):
+    """The one link of the URDF that is no joint's child; ValueError if not exactly one."""
     robot = ET.fromstring(urdf_text)
     links = {link.get("name") for link in robot.findall("link")}
     children = {j.find("child").get("link") for j in robot.findall("joint")}
@@ -200,9 +207,10 @@ def _root_link(urdf_text):
 
 
 def main(argv=None):
+    """Entry point of `make_tip_tool`: write the tool; returns 0, or 1 on an error."""
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--tip-mm", type=float, default=TIP_LEN_MM,
-                   help="from the block's centre to the ball's end, measured (default: the CAD's)")
+                   help="from the block's centre to the ball's end, measured (default: TIP_LEN_MM, measured)")
     p.add_argument("--library", default=os.environ.get("BARC_TOOL_LIBRARY") or DEFAULT_LIBRARY)
     p.add_argument("--gripper", default="ar4_gripper")
     p.add_argument("--name", default="ar4_gripper_tip")

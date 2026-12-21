@@ -21,13 +21,13 @@
 <!-- =================================================================== -->
 <sdf version="1.6">
   <world name="probe_calibration">
-    <!-- 4 ms, not the 1 ms this started at. The step size sets the rate of
+    <!-- Step of 4 ms (250 Hz), not 1 ms. The step size sets the rate of
          /clock, and every node on simulated time subscribes to it: at 1 kHz
-         routine_manager, tool_manager and motion_controller each burned a full
+         routine_manager, tool_manager and motion_controller each burn a full
          core on nothing but timestamping, while mode_manager, the one node not
-         on simulated time, sat at zero. This arm tops out around 2 rad/s and
-         2.25 rad/s^2, which 250 Hz resolves with room to spare. Go back to 1 ms
-         if contact ever has to be simulated properly -- a gripper closing on a
+         on simulated time, sits at zero. This arm tops out around 2 rad/s and
+         2.25 rad/s^2, which 250 Hz resolves with room to spare. Use 1 ms
+         if contact has to be simulated properly: a gripper closing on a
          part is the case that would need it. -->
     <physics name="4ms" type="ignored">
       <max_step_size>0.004</max_step_size>

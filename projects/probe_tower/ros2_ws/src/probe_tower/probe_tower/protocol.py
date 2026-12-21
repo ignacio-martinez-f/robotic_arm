@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""The probe's serial protocol, version 1 (README.md, "Protocol").
+"""The probe's serial protocol, version 1 (docs/en/probe_tower.md, "Serial protocol").
 
 ASCII lines ended by '\\n', each closed by an XOR checksum of its body:
 "<body>*<HH>" (two upper-case hex digits).
@@ -24,6 +24,8 @@ HELLO_WORD = "BARC-PROBE"
 
 @dataclass
 class Hello:
+    """The board's hello line: protocol version, board name, number of inputs."""
+
     version: int
     board: str
     inputs: int
@@ -31,6 +33,8 @@ class Hello:
 
 @dataclass
 class State:
+    """An E or S line: kind, sequence number, input mask, board clock [us]."""
+
     kind: str          # "E" (an edge) or "S" (the heartbeat)
     seq: int
     mask: int
@@ -38,6 +42,7 @@ class State:
 
 
 def checksum(body):
+    """XOR of the ASCII bytes of `body`, as two upper-case hex digits."""
     c = 0
     for ch in body.encode("ascii"):
         c ^= ch

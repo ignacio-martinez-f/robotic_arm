@@ -1,10 +1,10 @@
 # probe_tower_z -- touches the probe tower's Z disc (probe_tower) and leaves
 # each touch to the probe node, which writes it down against where the disc
-# trips (README.md, "Touches"): the data for the arm's corrections.
+# trips (docs/en/probe_tower.md, "Touches"): the data for the arm's corrections.
 #
 # The tower at the template's position C (centre 260, 0 mm from J1's axis):
-# Z's disc released at (239.0, -5.0, 125.2) mm (measured 2026-12-11; the CAD
-# said 124.8), pressed down, radius 9 mm.
+# Z's disc released at (239.0, -5.0, 125.2) mm (measured 2026-12-11),
+# pressed down, radius 9 mm.
 # Five places on the disc (the centre and 4 mm towards each side), a double
 # touch on each (down until it trips, back 2 mm, down again slowly: the
 # second is the one measured), `passes` times over. Each touch is labelled
@@ -38,15 +38,15 @@ variables:
   cy: -0.005
   approach: 0.1372     # the tip 12 mm above the released disc
   trip_z: 0.12451      # where Z trips: the disc (125.2) pushed 0.69 mm in (dial gauge)
-  floor_z: 0.1240      # never below: the disc pushed 1.2 mm in, 0.21 short of its stop
-                       # (at 1.1 a slow touch in Gazebo arrived without the trip: the arm
-                       # ends a move a little short and the trip arrives a little late)
+  floor_z: 0.1240      # never below: the disc pushed 1.2 mm in, 0.21 short of its stop.
+                       # The arm ends a move a little short and the simulated trip
+                       # arrives a little late, so a floor of 1.1 mm leaves too little margin
   heard: false         # true once /probe/ok has arrived: the watch below guards from then
 
 watch:
   # the probe stopped answering (or says not ok): nothing guards the touch.
-  # Not before its first message: at the start every signal is unknown, and
-  # `not ok` of an unknown is true, which stopped the routine at once.
+  # Not before its first message: until then every signal is unknown, and
+  # `not ok` of an unknown is true, so the watch would stop the routine at start.
   - when: heard and not ok
     do: [stop]
 
@@ -60,10 +60,10 @@ subroutines:
         coordinates: CARTESIAN
         position: {x: cx + dx, y: cy + dy, z: approach}
         orientation_rpy: {roll: 0.0, pitch: 90.0, yaw: 0.0}
-        # on the real arm J1 lags its trajectory and the move is called done
-        # before it arrives (0.67 deg short, 2.8 mm sideways, 2026-12-14); the
-        # move_by after it starts from there. Held on the point, the closed
-        # loop brings the joints in first (REAL_MEASUREMENTS, 2026-12-14)
+        # On the real arm J1 lags its trajectory and the move is called done
+        # before it arrives (measured 2026-12-14: 0.67 deg short, 2.8 mm
+        # sideways); the move_by after it starts from there. Held on the point,
+        # the closed loop brings the joints in first (REAL_MEASUREMENTS.md)
         dwell_time: 2.0
       - wait_until: ok and known(contact) and not contact   # known: not of a silent probe is true
         timeout: 2
@@ -84,7 +84,7 @@ subroutines:
           - fail: "Z tripped more than 2 mm from where it should: check the tower's place and the tip"
       # the retreats slow too: a LIN of a few mm at the routine's 20 % fails
       # to plan on the real arm (Pilz: a joint's deceleration a few % over its
-      # limit, ROUTINES_GUIDE section 12); 2026-12-14
+      # limit, ROUTINES_GUIDE section 12)
       - move_by: {z: 0.002}
         velocity_scaling: 0.05
         acceleration_scaling: 0.05

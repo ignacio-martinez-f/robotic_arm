@@ -16,11 +16,14 @@ the arm's frame, J1's axis at 0, 0), or at an explicit x, y.
 from dataclasses import dataclass
 import math
 
-# The tower as built (generar_palpador.py, 2026-12-04); config/probe.yaml
-# repeats them (a test keeps both equal).
+# The template positions of the tower's centre (C, I, D), [x, y] in mm in the
+# arm's frame. They come from the tower's generator (generar_palpador.py);
+# config/probe.yaml repeats them (a test keeps both equal).
 POSITIONS = {"C": [260.0, 0.0], "I": [220.0, 120.0], "D": [220.0, -120.0]}
-# measured 2026-12-11 (REAL_MEASUREMENTS.md, "Measured"): protrusion and
-# height; the discs' centres are still the CAD's
+# Each disc's contact face [x, y, z, dx, dy, dz]: point in mm relative to the
+# tower's centre (z from the table), then the press direction. Protrusion and
+# height measured 2026-12-11 (REAL_MEASUREMENTS.md, "Measured"); the discs'
+# centres are the CAD's.
 FACES = {
     "x": [-39.66, -21.0, 100.0, 1.0, 0.0, 0.0],
     "y": [-5.0, 39.46, 100.0, 0.0, -1.0, 0.0],
@@ -30,6 +33,8 @@ FACES = {
 
 @dataclass
 class Face:
+    """The contact face of one released disc, in the base frame."""
+
     name: str
     point: tuple       # m, base frame
     direction: tuple   # unit, the way the disc is pressed

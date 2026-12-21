@@ -18,7 +18,8 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    # Without this colcon does not use pytest (see barc_gamepad_driver).
+    # colcon runs pytest only when the package declares it here (the same as
+    # barc_gamepad_driver).
     extras_require={"test": ["pytest"]},
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",

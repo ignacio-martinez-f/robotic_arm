@@ -56,6 +56,7 @@ class FakeDevice:
             pass
 
     def set(self, index, high):
+        """Set input `index` high or low; sends an E line when its level changes."""
         with self.lock:
             m = self.mask | (1 << index) if high else self.mask & ~(1 << index)
             if m == self.mask:
@@ -70,15 +71,18 @@ class FakeDevice:
             self.seq = (self.seq + n) & 0xFFFF
 
     def garbage(self):
+        """Send one line with a bad checksum, which the node must drop."""
         self._send("", raw="E 1 7 12*00\n")
 
     def _beat(self):
+        """Thread body: send the S line every `heartbeat` seconds."""
         while self.running:
             time.sleep(self.heartbeat)
             with self.lock:
                 self._send(f"S {self.seq} {self.mask} {self._t_us()}")
 
     def _listen(self):
+        """Thread body: answer a "?" from the host with the hello line."""
         while self.running:
             try:
                 data = os.read(self.master, 64)
@@ -88,6 +92,7 @@ class FakeDevice:
                 self._send(f"{protocol.HELLO_WORD} {protocol.VERSION} {self.board} {self.inputs}")
 
     def close(self):
+        """Stop the threads and close both ends of the pty."""
         self.running = False
         for fd in (self.master, self.slave):
             try:
@@ -97,6 +102,7 @@ class FakeDevice:
 
 
 def main():
+    """Entry point of `fake_probe`: print the pty's path and read commands from stdin."""
     dev = FakeDevice()
     print(dev.path, flush=True)
     print("x|y|z 0|1, garbage, quit", file=sys.stderr, flush=True)
