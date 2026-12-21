@@ -183,7 +183,7 @@ in `barc_mode_manager` pins both sides of that asymmetry.
 
 The task at the arm is identical whichever way it starts (de-energise and stop),
 and only the propagation differs. The full protocol is in the
-[`barc_mode_manager` README](../../../projects/barc/ros2_ws/src/barc_mode_manager/README.md#the-estop-follows-iso-13850).
+[`barc_mode_manager` README](barc_mode_manager.md#the-estop-follows-iso-13850).
 This node is the half that touches the arm.
 
 ```
@@ -557,7 +557,7 @@ other node is degraded in the same check it stays `BLOCK`: that symptom is not
 one `DISCONNECTED` covers. `mode_manager` withdraws the `NOTICE` on its own once
 this node stops listing its cause in `/active_alarms` (see *Alarms say what they
 DO* in the
-[`barc_mode_manager` README](../../../projects/barc/ros2_ws/src/barc_mode_manager/README.md#alarms-say-what-they-do)).
+[`barc_mode_manager` README](barc_mode_manager.md#alarms-say-what-they-do)).
 
 ## What the arm said belongs to its session
 
@@ -700,7 +700,7 @@ the drivers' through its `~/set_drives`. A firmware that honours
 side; `_command_arm_estop` and `_command_arm_drives` (in `arm_bridge.py`) are the
 two points here that know how the orders travel. How `arm_control` forwards them
 is in its
-[README](../../../projects/barc/ros2_ws/src/barc_arm_control/README.md).
+[page](barc_arm_control.md).
 
 **Do not** call `mode_manager/raise_alarm` from anywhere else. Nodes report
 symptoms through their heartbeat; the debouncing that keeps a single bad reading

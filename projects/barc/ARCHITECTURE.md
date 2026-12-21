@@ -108,7 +108,7 @@ The first three rows are one grep each, run from `projects/barc/ros2_ws/src`:
 
 ```sh
 # row 1: no output. mode_manager holds no client of any kind.
-grep -n 'create_client\|ActionClient' mode_manager/mode_manager/mode_manager_node.py
+grep -n 'create_client\|ActionClient' barc_mode_manager/barc_mode_manager/*.py
 
 # row 2: three hits, all in motion_controller. Nothing else in the workspace
 # can reach the planner or the trajectory controller.

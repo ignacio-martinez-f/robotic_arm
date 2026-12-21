@@ -13,6 +13,7 @@ and no system_watchdog publishing, the node keeps its configured defaults and
 still serves every request. With no link_manager it stays in NO_PORT, and a
 /link_state published by hand moves it on.
 """
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -20,6 +21,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    """Declare `require_link` and start the mode_manager node with it."""
     return LaunchDescription([
         DeclareLaunchArgument(
             "require_link", default_value="false",
@@ -33,6 +35,8 @@ def generate_launch_description():
             output="screen",
             parameters=[{
                 "require_link_for_motion": LaunchConfiguration("require_link"),
+                # The frame jog and cartesian goals start in, and the frames an
+                # operator may pick: the node's own defaults, stated here.
                 "default_frame": "base_link",
                 "available_frames": ["base_link", "tcp"],
             }],

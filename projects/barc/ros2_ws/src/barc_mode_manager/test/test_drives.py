@@ -5,7 +5,7 @@
 
   connect     DISABLED, nothing authorised
   enable      IDLE, only a goal (the first HOME) until ~/homed
-  homed       everything, as before this existed
+  homed       everything
   stop        drives off (J2, J3 and J5 hold, the firmware's); releasing it leaves
               the arm DISABLED, and arming it again is the rearm (rearm_due);
               a new session or a lost port disarm it too (on the real arm J2, J3
@@ -116,7 +116,7 @@ def test_teach_wants_the_drives_on_and_the_first_home(node):
 
 
 def test_a_released_stop_leaves_the_arm_disarmed_and_names_the_rearm(node):
-    """Released, the arm is DISABLED (the owner, 2026-11-30): arming it again
+    """Released, the arm is DISABLED: arming it again
     is the rearm, the first arming's protocol, its HOME the first again
     (unplanned, no soft limits). A new session in between forgets the name."""
     _phase(node, LinkState.PHASE_CONNECTED)
@@ -147,10 +147,10 @@ def _alarm(node, cause):
 
 
 def test_a_joint_that_did_not_follow_does_not_block_the_release(node):
-    """The owner, 2026-12-07: the firmware's silent stop for a joint that did
-    not follow raises ALARM_ENCODER_MISMATCH, and only the stop's release
-    makes the firmware forget the joint. The release clears that alarm with
-    it; any other blocking alarm still has to be cleared first."""
+    """The firmware's silent stop for a joint that did not follow raises
+    ALARM_ENCODER_MISMATCH, and only the stop's release makes the firmware
+    forget the joint. The release clears that alarm with it; any other
+    blocking alarm still has to be cleared first."""
     _phase(node, LinkState.PHASE_CONNECTED, port=LinkState.USB)
     _call(node._srv_enable, node)
     node._enter_estop("silent stop: a joint does not follow its order")

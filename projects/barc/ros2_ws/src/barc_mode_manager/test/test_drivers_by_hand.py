@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 """The stop's sequence, the arming's gate on the real arm, and the drivers one
-by one (the owner, 2026-11-30).
+by one.
 
   stop          every driver but J2, J3 and J5 cut by the firmware; motion refused
   release       the stop released, the arm DISABLED (rearm_due if it was armed)
@@ -184,7 +184,7 @@ def test_every_driver_off_by_hand_armed_or_disarmed(node):
 
 
 def test_every_driver_on_by_hand_is_not_armed(node):
-    # Energised is not armed (the owner, 2026-12-01): all six on by hand
+    # Energised is not armed: all six on by hand
     # leave the arm DISABLED, no motion, and the arming stays enable's.
     _connect(node)
     _ready(node)
@@ -308,7 +308,8 @@ def _lose_link(node, session=1):
 
 
 def test_a_lost_link_keeps_j2_j3_and_j5_holding(node):
-    # 2026-12-15: a "drives off" after a one-second link loss dropped the arm.
+    # A "drives off" after a one-second link loss would drop the arm, so J2, J3
+    # and J5 must keep holding.
     _connect(node)
     _ready(node, drives=ALL)
     _call(node._srv_enable)
