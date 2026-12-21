@@ -198,6 +198,10 @@ A number, a name or a count that appears in a document is checked against the
 code when the batch of work that touches it is closed. What cannot be checked is
 not stated.
 
+A document points at code by file and by name (`profiles.py`, `_resolve`), never
+by line number: a line number is wrong after the next edit, and nothing reports
+it.
+
 ### R10. Reordering does not change behaviour
 
 A commit that only reorders does not alter what the program does. The same tests

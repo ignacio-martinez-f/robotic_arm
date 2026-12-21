@@ -207,6 +207,10 @@ Un número, un nombre o un conteo que aparece en un documento se comprueba contr
 el código al cerrar el lote de trabajo que lo toca. Lo que no se pueda comprobar
 no se afirma.
 
+Un documento señala el código por archivo y por nombre (`profiles.py`,
+`_resolve`), nunca por número de línea: un número de línea queda mal con la
+siguiente edición, y nada lo avisa.
+
 ### R10. Reordenar no cambia el comportamiento
 
 Un commit que solo reordena no altera lo que el programa hace. Pasan los mismos

@@ -33,8 +33,8 @@ vocabulary: [channels](#the-channels), [state](#the-state-is-reported-not-grante
 ## Topics
 
 QoS: "latched" is `KEEP_LAST 1`, `RELIABLE`, `TRANSIENT_LOCAL` on both ends
-(`barc_utils/barc_utils/qos.py:39`; `barc_arm_control` builds the same profile
-by hand at `arm_control_node.py:342`; `barc_gui` at `barc_gui/src/bridge.cpp:22`).
+(`barc_utils/barc_utils/qos.py`; `barc_arm_control` builds the same profile
+by hand at `arm_control_node.py`; `barc_gui` at `barc_gui/src/bridge.cpp`).
 "depth N" is the default volatile profile of that depth. A late reader gets the
 last sample of a latched topic and nothing of a volatile one. Files named only by
 their last component are in the package of the node they describe, for example
@@ -42,37 +42,37 @@ their last component are in the package of the node they describe, for example
 
 | Topic | Message | QoS | Publisher | Subscribers |
 |---|---|---|---|---|
-| `/system_state` | `SystemState` | latched | `mode_manager_node.py:398`; `barc_tool_sdk/barc_tool_sdk/check.py:121` (the SDK's check tool, to feed a tool) | `gamepad_driver_node.py:275`, `input_router_node.py:273`, `link_manager_node.py:296`, `motion_controller_node.py:427`, `system_watchdog_node.py:310`, `tool_manager_node.py:309`, `barc_tool_sdk/barc_tool_sdk/barc_tool.py:200`, `barc_tool_sdk/src/barc_tool.cpp:144`, `barc_gui/src/bridge.cpp:187` |
-| `/execution_state` | `ExecutionState` | depth 10 | `motion_controller_node.py:447` | `mode_manager_node.py:401`, `link_manager_node.py:305` |
-| `/jog_step` | `JogStep` | depth 10 | `input_router_node.py:256` | `motion_controller_node.py:431` |
-| `/gamepad_driver/jog` (parameter `jog_topic`) | `JogStep` | depth 10 | `gamepad_driver_node.py:248` | `input_router_node.py:286` (one subscription per entry of its `jog_sources`) |
-| `~/ui_jog` of `input_router` (the other default entry of `jog_sources`) | `JogStep` | depth 10 | none in this workspace | `input_router_node.py:286` |
-| `/link_state` | `LinkState` | latched | `link_manager_node.py:289` | `input_router_node.py:283`, `mode_manager_node.py:420`, `system_watchdog_node.py:318`, `tool_manager_node.py:313`, `barc_gui/src/bridge.cpp:268` |
-| `/active_alarms` | `ActiveAlarms` | latched | `system_watchdog_node.py:294` | `mode_manager_node.py:423`, `barc_gui/src/bridge.cpp:206` |
-| `/arm_readiness` | `ArmReadiness` | latched | `arm_control_node.py:346` | `mode_manager_node.py:437`, `barc_gui/src/bridge.cpp:232` |
-| `/arm_position` | `ArmPosition` | depth 10 | `mode_manager_node.py:450` | `barc_gui/src/bridge.cpp:193` |
-| `/node_heartbeat` | `Heartbeat` | depth 10 | `barc_utils/barc_utils/heartbeat.py:74`, through the `Heartbeat` helper that ten nodes create: `arm_control_node.py:376`, `gamepad_driver_node.py:246`, `input_router_node.py:254`, `link_manager_node.py:291`, `mode_manager_node.py:455`, `motion_controller_node.py:588`, `routine_manager_node.py:398`, `system_watchdog_node.py:363`, `tool_manager_node.py:267`, `translator_node.py:121` | `system_watchdog_node.py:304` (depth 20), `link_manager_node.py:298` (depth 50), `barc_gui/src/bridge.cpp:251` (depth 20) |
-| `/ui/event_log` | `EventLog` | depth 20 | `barc_utils/barc_utils/eventlog.py:56`, through the `EventLogger` helper that ten nodes create: `arm_control_node.py:375`, `gamepad_driver_node.py:256`, `input_router_node.py:257`, `link_manager_node.py:290`, `mode_manager_node.py:399`, `motion_controller_node.py:454`, `routine_manager_node.py:418`, `system_watchdog_node.py:290`, `tool_manager_node.py:271`, `translator_node.py:110` | `barc_gui/src/bridge.cpp:201` (depth 50) |
-| `/playback_state` | `PlaybackState` | latched | `motion_controller_node.py:504` | `barc_gui/src/bridge.cpp:279` |
-| `/routine_values` | `RoutineValues` | latched | `motion_controller_node.py:507` | `barc_gui/src/bridge.cpp:284` |
-| `/routine_capture` | `RoutineCapture` | depth 10 | `motion_controller_node.py:449` | none in this workspace |
-| `/routine_catalogue` | `RoutineCatalogue` | latched | `routine_manager_node.py:402` | `barc_gui/src/bridge.cpp:276` |
-| `/teach_state` | `TeachState` | latched | `routine_manager_node.py:427` | `input_router_node.py:278`, `barc_gui/src/bridge.cpp:323` |
-| `/tool_state` | `ToolState` | latched | `tool_manager_node.py:269` | `mode_manager_node.py:427`, `link_manager_node.py:302`, `routine_manager_node.py:416`, `barc_gui/src/bridge.cpp:315` |
-| `/tool_library` | `ToolLibrary` | latched | `tool_manager_node.py:270` | `routine_manager_node.py:414`, `barc_gui/src/bridge.cpp:318` |
-| `/controller_bindings` | `ControllerBindings` | latched | `gamepad_driver_node.py:254` | `barc_gui/src/bridge.cpp:292` |
-| `<tool node>/state` (`~/state` in the tool) | `ExternalToolState` | latched | `barc_tool_sdk/barc_tool_sdk/barc_tool.py:193`, `barc_tool_sdk/src/barc_tool.cpp:131` | `barc_tool_manager/barc_tool_manager/external.py:90`, `barc_tool_sdk/barc_tool_sdk/check.py:119` |
+| `/system_state` | `SystemState` | latched | `mode_manager_node.py`; `barc_tool_sdk/barc_tool_sdk/check.py` (the SDK's check tool, to feed a tool) | `gamepad_driver_node.py`, `input_router_node.py`, `link_manager_node.py`, `motion_controller_node.py`, `system_watchdog_node.py`, `tool_manager_node.py`, `barc_tool_sdk/barc_tool_sdk/barc_tool.py`, `barc_tool_sdk/src/barc_tool.cpp`, `barc_gui/src/bridge.cpp` |
+| `/execution_state` | `ExecutionState` | depth 10 | `motion_controller_node.py` | `mode_manager_node.py`, `link_manager_node.py` |
+| `/jog_step` | `JogStep` | depth 10 | `input_router_node.py` | `motion_controller_node.py` |
+| `/gamepad_driver/jog` (parameter `jog_topic`) | `JogStep` | depth 10 | `gamepad_driver_node.py` | `input_router_node.py` (one subscription per entry of its `jog_sources`) |
+| `~/ui_jog` of `input_router` (the other default entry of `jog_sources`) | `JogStep` | depth 10 | none in this workspace | `input_router_node.py` |
+| `/link_state` | `LinkState` | latched | `link_manager_node.py` | `input_router_node.py`, `mode_manager_node.py`, `system_watchdog_node.py`, `tool_manager_node.py`, `barc_gui/src/bridge.cpp` |
+| `/active_alarms` | `ActiveAlarms` | latched | `system_watchdog_node.py` | `mode_manager_node.py`, `barc_gui/src/bridge.cpp` |
+| `/arm_readiness` | `ArmReadiness` | latched | `arm_control_node.py` | `mode_manager_node.py`, `barc_gui/src/bridge.cpp` |
+| `/arm_position` | `ArmPosition` | depth 10 | `mode_manager_node.py` | `barc_gui/src/bridge.cpp` |
+| `/node_heartbeat` | `Heartbeat` | depth 10 | `barc_utils/barc_utils/heartbeat.py`, through the `Heartbeat` helper that ten nodes create: `arm_control_node.py`, `gamepad_driver_node.py`, `input_router_node.py`, `link_manager_node.py`, `mode_manager_node.py`, `motion_controller_node.py`, `routine_manager_node.py`, `system_watchdog_node.py`, `tool_manager_node.py`, `translator_node.py` | `system_watchdog_node.py` (depth 20), `link_manager_node.py` (depth 50), `barc_gui/src/bridge.cpp` (depth 20) |
+| `/ui/event_log` | `EventLog` | depth 20 | `barc_utils/barc_utils/eventlog.py`, through the `EventLogger` helper that ten nodes create: `arm_control_node.py`, `gamepad_driver_node.py`, `input_router_node.py`, `link_manager_node.py`, `mode_manager_node.py`, `motion_controller_node.py`, `routine_manager_node.py`, `system_watchdog_node.py`, `tool_manager_node.py`, `translator_node.py` | `barc_gui/src/bridge.cpp` (depth 50) |
+| `/playback_state` | `PlaybackState` | latched | `motion_controller_node.py` | `barc_gui/src/bridge.cpp` |
+| `/routine_values` | `RoutineValues` | latched | `motion_controller_node.py` | `barc_gui/src/bridge.cpp` |
+| `/routine_capture` | `RoutineCapture` | depth 10 | `motion_controller_node.py` | none in this workspace |
+| `/routine_catalogue` | `RoutineCatalogue` | latched | `routine_manager_node.py` | `barc_gui/src/bridge.cpp` |
+| `/teach_state` | `TeachState` | latched | `routine_manager_node.py` | `input_router_node.py`, `barc_gui/src/bridge.cpp` |
+| `/tool_state` | `ToolState` | latched | `tool_manager_node.py` | `mode_manager_node.py`, `link_manager_node.py`, `routine_manager_node.py`, `barc_gui/src/bridge.cpp` |
+| `/tool_library` | `ToolLibrary` | latched | `tool_manager_node.py` | `routine_manager_node.py`, `barc_gui/src/bridge.cpp` |
+| `/controller_bindings` | `ControllerBindings` | latched | `gamepad_driver_node.py` | `barc_gui/src/bridge.cpp` |
+| `<tool node>/state` (`~/state` in the tool) | `ExternalToolState` | latched | `barc_tool_sdk/barc_tool_sdk/barc_tool.py`, `barc_tool_sdk/src/barc_tool.cpp` | `barc_tool_manager/barc_tool_manager/external.py`, `barc_tool_sdk/barc_tool_sdk/check.py` |
 
 19 rows. Notes on the table:
 
 - `/link_ok` (Bool) is deliberately not latched: the watchdog republishes it
   every cycle from a volatile publisher, and a latched reader would be
-  incompatible with it (`mode_manager_node.py:407`, `link_manager_node.py:295`).
-  `/estop_button` (Bool) is latched for the opposite reason (`mode_manager_node.py:415`).
+  incompatible with it (`mode_manager_node.py`, `link_manager_node.py`).
+  `/estop_button` (Bool) is latched for the opposite reason (`mode_manager_node.py`).
 - `/node_heartbeat` and `/ui/event_log` are shared topics, one per system and not
   one per node, so a node added later is seen without anyone listing it.
-- A routine's own signal topics (`SignalDecl`, `barc_motion_controller/barc_motion_controller/signals.py:132-136`)
-  and the pad's signal buttons (`gamepad_driver_node.py:257`) are created from
+- A routine's own signal topics (`SignalDecl`, `barc_motion_controller/barc_motion_controller/signals.py`)
+  and the pad's signal buttons (`gamepad_driver_node.py`) are created from
   names in the routine file or the pad's profile and carry standard types, so
   they are not part of this vocabulary.
 
@@ -83,29 +83,29 @@ Python except where a file is named otherwise.
 
 | Service | Type | Server | Callers |
 |---|---|---|---|
-| `mode_manager/set_mode` | `SetMode` | `mode_manager_node.py:429` | `input_router_node.py:323` |
-| `mode_manager/set_reference_frame` | `SetReferenceFrame` | `mode_manager_node.py:430` | `input_router_node.py:325` |
-| `mode_manager/set_work_space` | `SetWorkSpace` | `mode_manager_node.py:431` | `input_router_node.py:316` |
-| `mode_manager/set_zero` | `SetZero` | `mode_manager_node.py:442` | `input_router_node.py:319`, `motion_controller_node.py:491` |
-| `mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager_node.py:440` | `motion_controller_node.py:495`, `system_watchdog_node.py:324` |
-| `mode_manager/set_driver` | `SetDriver` | `mode_manager_node.py:436` | `input_router_node.py:306` |
-| `motion_controller/set_playback` | `SetPlayback` | `motion_controller_node.py:522` | `input_router_node.py:328` |
-| `routine_manager/save_waypoint` | `SaveWaypoint` | `routine_manager_node.py:420` | `input_router_node.py:330` |
-| `routine_manager/load_routine` | `LoadRoutine` | `routine_manager_node.py:421` | `motion_controller_node.py:486`, `barc_gui/src/bridge.cpp:287` |
-| `routine_manager/list_routines` | `ListRoutines` | `routine_manager_node.py:422` | `input_router_node.py:332` |
-| `routine_manager/edit_routine` | `EditRoutine` | `routine_manager_node.py:423` | `input_router_node.py:334` |
-| `routine_manager/set_library_path` | `SetLibraryPath` | `routine_manager_node.py:424` | `input_router_node.py:336` |
-| `routine_manager/teach` | `TeachCommand` | `routine_manager_node.py:426` | `input_router_node.py:341` |
-| `tool_manager/command` | `ToolCommand` | `tool_manager_node.py:301` | `input_router_node.py:339`, `motion_controller_node.py:488` |
-| `tool_manager/set_tool` | `SetTool` | `tool_manager_node.py:302` | `input_router_node.py:343` |
-| `tool_manager/edit_tool` | `EditTool` | `tool_manager_node.py:303` | `input_router_node.py:345` |
-| `input_router/ui_action` (parameter `action_service` in the GUI and the pad driver) | `TriggerAction` | `input_router_node.py:291` | `gamepad_driver_node.py:280`, `barc_gui/src/bridge.cpp:363` |
-| `system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog_node.py:356`, only while the arm's faults are simulated | none in this workspace |
-| `arm_control/set_drives` | `SetDrives` | `arm_control_node.py:384` | `system_watchdog_node.py:333` |
-| `arm_control/zero_joint` | `ZeroJoint` | `arm_control_node.py:393` | `input_router_node.py:308` |
-| `arm_control/set_control_mode` | `SetControlMode` | `arm_control_node.py:395` | `input_router_node.py:310` |
-| `barc_translator/translate` (parameter `translate_service` in the GUI) | `Translate` | `translator_node.py:119` | `barc_gui/src/bridge.cpp:365` |
-| `link_manager/set_port` and `link_manager/rescan` | `SetPort` | `link_manager_node.py:308` (`set_port`), `link_manager_node.py:310` (`rescan`) | `input_router_node.py:354` (`set_port`), `input_router_node.py:358` (`rescan`) |
+| `mode_manager/set_mode` | `SetMode` | `mode_manager_node.py` | `input_router_node.py` |
+| `mode_manager/set_reference_frame` | `SetReferenceFrame` | `mode_manager_node.py` | `input_router_node.py` |
+| `mode_manager/set_work_space` | `SetWorkSpace` | `mode_manager_node.py` | `input_router_node.py` |
+| `mode_manager/set_zero` | `SetZero` | `mode_manager_node.py` | `input_router_node.py`, `motion_controller_node.py` |
+| `mode_manager/raise_alarm` | `RaiseAlarm` | `mode_manager_node.py` | `motion_controller_node.py`, `system_watchdog_node.py` |
+| `mode_manager/set_driver` | `SetDriver` | `mode_manager_node.py` | `input_router_node.py` |
+| `motion_controller/set_playback` | `SetPlayback` | `motion_controller_node.py` | `input_router_node.py` |
+| `routine_manager/save_waypoint` | `SaveWaypoint` | `routine_manager_node.py` | `input_router_node.py` |
+| `routine_manager/load_routine` | `LoadRoutine` | `routine_manager_node.py` | `motion_controller_node.py`, `barc_gui/src/bridge.cpp` |
+| `routine_manager/list_routines` | `ListRoutines` | `routine_manager_node.py` | `input_router_node.py` |
+| `routine_manager/edit_routine` | `EditRoutine` | `routine_manager_node.py` | `input_router_node.py` |
+| `routine_manager/set_library_path` | `SetLibraryPath` | `routine_manager_node.py` | `input_router_node.py` |
+| `routine_manager/teach` | `TeachCommand` | `routine_manager_node.py` | `input_router_node.py` |
+| `tool_manager/command` | `ToolCommand` | `tool_manager_node.py` | `input_router_node.py`, `motion_controller_node.py` |
+| `tool_manager/set_tool` | `SetTool` | `tool_manager_node.py` | `input_router_node.py` |
+| `tool_manager/edit_tool` | `EditTool` | `tool_manager_node.py` | `input_router_node.py` |
+| `input_router/ui_action` (parameter `action_service` in the GUI and the pad driver) | `TriggerAction` | `input_router_node.py` | `gamepad_driver_node.py`, `barc_gui/src/bridge.cpp` |
+| `system_watchdog/simulate_arm_fault` | `SimulateFault` | `system_watchdog_node.py`, only while the arm's faults are simulated | none in this workspace |
+| `arm_control/set_drives` | `SetDrives` | `arm_control_node.py` | `system_watchdog_node.py` |
+| `arm_control/zero_joint` | `ZeroJoint` | `arm_control_node.py` | `input_router_node.py` |
+| `arm_control/set_control_mode` | `SetControlMode` | `arm_control_node.py` | `input_router_node.py` |
+| `barc_translator/translate` (parameter `translate_service` in the GUI) | `Translate` | `translator_node.py` | `barc_gui/src/bridge.cpp` |
+| `link_manager/set_port` and `link_manager/rescan` | `SetPort` | `link_manager_node.py` (`set_port`), `link_manager_node.py` (`rescan`) | `input_router_node.py` (`set_port`), `input_router_node.py` (`rescan`) |
 
 23 rows, one per `.srv` file. `mode_manager/estop`, `rearm`, `enable`, `disable`,
 `homed`, `clear_alarm`, `clear_zero`, `link_manager/disconnect` and `reset_world`
@@ -120,9 +120,9 @@ is what keeps "who commanded the arm" answerable with one node.
 
 | Action | Type | Server | Clients |
 |---|---|---|---|
-| `move_to_position` | `MoveToPosition` | `motion_controller_node.py:510` | `input_router_node.py:378` |
-| `execute_routine` | `ExecuteRoutine` | `motion_controller_node.py:516` | `input_router_node.py:376` |
-| `<tool node>/execute` (`~/execute` in the tool) | `ToolAction` | `barc_tool_sdk/barc_tool_sdk/barc_tool.py:194`, `barc_tool_sdk/src/barc_tool.cpp:135` | `barc_tool_manager/barc_tool_manager/external.py:88`, `barc_tool_sdk/barc_tool_sdk/check.py:122` |
+| `move_to_position` | `MoveToPosition` | `motion_controller_node.py` | `input_router_node.py` |
+| `execute_routine` | `ExecuteRoutine` | `motion_controller_node.py` | `input_router_node.py` |
+| `<tool node>/execute` (`~/execute` in the tool) | `ToolAction` | `barc_tool_sdk/barc_tool_sdk/barc_tool.py`, `barc_tool_sdk/src/barc_tool.cpp` | `barc_tool_manager/barc_tool_manager/external.py`, `barc_tool_sdk/barc_tool_sdk/check.py` |
 
 3 rows, one per `.action` file.
 
@@ -240,7 +240,7 @@ next message never arrives, the arm stops where it is. Sent fast enough, a run
 of small steps reads as continuous motion.
 
 `motion_controller` discards steps that arrive while one is still running
-(`barc_motion_controller/barc_motion_controller/jog.py:7`, `:84`). Queueing them
+(`barc_motion_controller/barc_motion_controller/jog.py`, `:84`). Queueing them
 would keep the arm moving after the stick is released.
 
 ## Absolute and relative are the same field
@@ -251,7 +251,7 @@ reference frame:
 - `base_link`: absolute, aligned with the world.
 - `tcp`: relative, along the axes of whatever tool is fitted (the flange's,
   `end_efector`, when there is none). The names come from the `tip_frame` and
-  `flange_frame` parameters of `motion_controller` (`motion_controller_node.py:181`, `:184`).
+  `flange_frame` parameters of `motion_controller` (`motion_controller_node.py`, `:184`).
 
 TF does the conversion, so fitting a different tool changes how the sticks
 behave without touching a node. `SetReferenceFrame` is how an operator picks it.
@@ -283,7 +283,7 @@ tool change, a disarmed arm, or one of the two holds.
 
 `TOOL_CHANGE` lasts from the moment the fitted tool's TCP differs from the one the
 planner plans for until `ExecutionState.model` comes back `MODEL_OK` with
-`model_tcp` equal to the new one (`barc_mode_manager/barc_mode_manager/tool_change.py:112`),
+`model_tcp` equal to the new one (`barc_mode_manager/barc_mode_manager/tool_change.py`),
 a few seconds while `move_group` is relaunched. It authorises nothing, because a
 goal planned meanwhile would put the old tool's working point where the new one
 was asked for.
@@ -293,7 +293,7 @@ while the gesture is held, so travel is bounded by the operator's hand; in move
 it is given a destination and goes there on its own.
 
 `ARRIVED` and `UNREACHABLE` are the end of a goal, held for `arrival_hold` and
-`unreachable_hold` (1.5 s each by default, `mode_manager_node.py:203`, `:209`) so
+`unreachable_hold` (1.5 s each by default, `mode_manager_node.py`, `:209`) so
 that it can be read. They authorise nothing while they last, which is what makes
 the sign true rather than decorative. `UNREACHABLE` is a warning and not a fault:
 `alarm_cause` stays `ALARM_NONE`, and `ExecutionState.last_end` is what tells the
@@ -305,8 +305,8 @@ without fixing the cause would paper over the fault, so whatever detected it
 raises it again on the next check. While a blocking alarm stands, `rearm` is
 refused and points to `clear_alarm`, with one exception: an encoder mismatch,
 which comes from the stop itself and is cleared by the stop's release
-(`barc_mode_manager/barc_mode_manager/estop.py:139-144`). A `NOTICE` does not
-count as blocking (`alarms.py:93`).
+(`barc_mode_manager/barc_mode_manager/estop.py`). A `NOTICE` does not
+count as blocking (`alarms.py`).
 
 `SetPlayback`'s STOP is not an estop. It is an operating decision: end this
 routine, decelerate normally, go back to idle. Routing the everyday stop through
@@ -334,22 +334,22 @@ reset.
 
 `rearm` while the button is still down refuses and clears `estop_sw` on the way
 out, then says "the physical stop is still engaged: release the emergency
-button on the arm" (`estop.py:162-167`). A screen that could clear a physical
+button on the arm" (`estop.py`). A screen that could clear a physical
 latch would report a ready machine with the mushroom pressed. Read
 `estop_latched`: it is the one that answers "may the arm move".
 
 ## authorised_source says less than its name suggests
 
 It carries the kind of source the current state implies, looked up in
-`SOURCE_FOR_MODE` (`barc_mode_manager/barc_mode_manager/system_state.py:26`). JOG,
+`SOURCE_FOR_MODE` (`barc_mode_manager/barc_mode_manager/system_state.py`). JOG,
 MOVE and TEACH map to `SOURCE_GUI`, AUTO to `SOURCE_ROUTINE`, and every other
 state to `SOURCE_NONE`. A jog done with the pendant therefore travels as
 `SOURCE_GUI`, and `SOURCE_JOY` is emitted by nobody in this workspace.
 
 The arbitration between the pendant and the screen is real and lives in
-`input_router._claim` (`barc_input_router/barc_input_router/jog.py:62`): last
+`input_router._claim` (`barc_input_router/barc_input_router/jog.py`): last
 active source wins, and holds the arm for `owner_hold` (0.5 s by default,
-`input_router_node.py:163`) after its last step. It is applied to jog only and
+`input_router_node.py`) after its last step. It is applied to jog only and
 never leaves that node. `TriggerAction` has no origin field, so every action
 arriving through `~/ui_action` is one claimant, pendant buttons included.
 
@@ -362,10 +362,10 @@ A frozen constant keeps its number, so nothing recycles the value.
 
 | Frozen | What happens to it |
 |---|---|
-| `JogStep.SPACE_CYLINDRICAL`, `SPACE_SPHERICAL` | `motion_controller` refuses the step (`jog_targets.py:81`); the pad's `space_next` cycles only cartesian and joint (`barc_gamepad_driver/barc_gamepad_driver/settings.py:24-28`) |
-| `Waypoint.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | a routine holding one is refused when it loads (`barc_motion_controller/barc_motion_controller/routine_loading.py:176`, `:199-207`) |
-| `MoveToPosition.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | `motion_controller` refuses the goal as an unknown coordinate system (`goals.py:179`) |
-| `MoveToPosition.PATH_CIRC` | disabled in `barc_gui` (`barc_gui/src/tabs.cpp:697`), refused by `input_router` (`goals.py:295-297`) and by `motion_controller` (`goals.py:192-196`) on single goals; the arcs of a routine are still flown (`runs.py:210`) |
+| `JogStep.SPACE_CYLINDRICAL`, `SPACE_SPHERICAL` | `motion_controller` refuses the step (`jog_targets.py`); the pad's `space_next` cycles only cartesian and joint (`barc_gamepad_driver/barc_gamepad_driver/settings.py`) |
+| `Waypoint.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | a routine holding one is refused when it loads (`barc_motion_controller/barc_motion_controller/routine_loading.py`, `:199-207`) |
+| `MoveToPosition.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | `motion_controller` refuses the goal as an unknown coordinate system (`goals.py`) |
+| `MoveToPosition.PATH_CIRC` | disabled in `barc_gui` (`barc_gui/src/tabs.cpp`), refused by `input_router` (`goals.py`) and by `motion_controller` (`goals.py`) on single goals; the arcs of a routine are still flown (`runs.py`) |
 
 The curvilinear systems are frozen because three coordinate systems in every
 layer triple the cost of each change; the single-goal arc because from the rest
@@ -421,7 +421,7 @@ typed: no path, no IP, no baud rate.
 | `PHASE_FAILED` | 5 | the active attempt gave up; the stack is left up, so a late session still counts |
 
 `max_attempts` is `link_manager`'s parameter of the same name
-(`link_manager_node.py:187`), so "attempt N of M" in `LINK_LOST`, and in a start
+(`link_manager_node.py`), so "attempt N of M" in `LINK_LOST`, and in a start
 raised again, carries the real M. `active_option` is the option already resolved:
 a port opened with the default says which one, not an empty string. It is empty
 only with no port, and for a stack adopted at birth, whose option nobody told
@@ -433,12 +433,12 @@ as disconnected.
 
 One connection is one session. `session` is 0 until the first connection and
 `link_manager` adds 1 every time the phase reaches `CONNECTED`
-(`barc_link_manager/barc_link_manager/reporting.py:67-70`). The nodes that are not
+(`barc_link_manager/barc_link_manager/reporting.py`). The nodes that are not
 restarted with the port keep state derived from time across connections (a tf
 buffer, the last joints seen), and a new port is a new clock under them. A node
 that sees `session` change empties what depends on time and keeps what is a
 decision: the stop latch, the base mode, the work zeros, the tool, the routine
-library (`mode_manager` does so at `barc_mode_manager/barc_mode_manager/link.py:108-113`).
+library (`mode_manager` does so at `barc_mode_manager/barc_mode_manager/link.py`).
 Compare for a change, not for growth: a `link_manager` that restarts counts from 0
 again.
 
@@ -453,7 +453,7 @@ DISCONNECTED  the chosen port does not answer -> wait, fix the cable, or
 There are two situations with no arm, and they are two modes rather than one with
 two texts for the same reason `ESTOP` and `ALARM` are two: what sets them apart is
 who caused it and what the way out is. `mode_manager` derives them from
-`/link_state` (`barc_mode_manager/barc_mode_manager/link.py:36-52`); nobody selects
+`/link_state` (`barc_mode_manager/barc_mode_manager/link.py`); nobody selects
 them. No `/link_state` received yet, or `port` none, is `NO_PORT`; a port set with
 any phase other than `CONNECTED` is `DISCONNECTED`. They outrank everything,
 `ALARM` and `ESTOP` included: with no link nothing is known about the arm. The
