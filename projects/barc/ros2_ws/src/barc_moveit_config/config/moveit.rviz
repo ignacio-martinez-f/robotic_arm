@@ -19,7 +19,8 @@ Visualization Manager:
       # the live one, the start and goal queries, and the planned path looping
       # forever. That reads as overlapping arms of different colours. Here the
       # live robot is solid, the start query is off (planning starts from the
-      # current state anyway) and the path plays once. The goal query stays on:
+      # current state anyway) and the planned path still loops (Loop Animation
+      # below). The goal query stays on:
       # it is the marker you drag to set a target.
       Planned Path:
         Loop Animation: true

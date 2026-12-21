@@ -7,8 +7,11 @@ find_package(ament_cmake REQUIRED)
 
 ament_package()
 
-# The pattern names setup_assistant.launch; the file in launch/ is
-# setup_assistant.launch.py, which this pattern does not match.
+# The pattern comes from the Setup Assistant's template and matches no file
+# (a PATTERN is matched against the end of the path, and the file is
+# setup_assistant.launch.py), so all of launch/ is installed. That is what
+# lets `ros2 launch barc_moveit_config setup_assistant.launch.py` reopen this
+# package in the Assistant, with .setup_assistant below.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/launch")
   install(
     DIRECTORY launch

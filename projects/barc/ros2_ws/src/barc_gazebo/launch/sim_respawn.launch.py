@@ -50,7 +50,10 @@ def _world():
 
 
 def _arm_present(world):
-    # `world` is not used: `gz model --list` takes no world argument.
+    """True while a model named `arm` is listed by Gazebo.
+
+    `world` is not used: `gz model --list` takes no world argument and lists
+    the models of the running world."""
     out = subprocess.run(["gz", "model", "--list"], capture_output=True, text=True,
                          timeout=10).stdout
     return any(line.strip() in ("- arm", "arm") for line in out.splitlines())
