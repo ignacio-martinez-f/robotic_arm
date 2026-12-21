@@ -24,21 +24,13 @@ from rosidl_adapter.parser import parse_message_file
 
 PACKAGE = Path(__file__).resolve().parent.parent
 
-# THE CONTRACT'S VERSION. Raise it, here and in FirmwareInfo.msg, with every
-# change of FIELDS or CONSTANTS below: the firmware reports the version it
-# was built with, and BARC refuses to arm one of another version.
-#   1  2026-11-27  TrajectoryChunk, ExecStatus, ExecCommand, Estop, Drives
-#   2  2026-11-29  firmware Stage 3: Drives per driver (a mask), ExecStatus
-#                  drives mask, the silences in `stop` and the arming
-#                  checklist; FirmwareInfo; ArmFault moved in with fixed
-#                  sizes; the console; the encoders and their zero; the
-#                  tool's configuration, outputs and status; and, before
-#                  any firmware with it was flashed (2026-11-30), the silent
-#                  stop of a joint that does not follow (STOP_FOLLOWING,
-#                  FAULT_FOLLOWING)
-#   3  2026-12-01  firmware Stage 7: the control mode per joint (ControlMode;
-#                  EncoderState closed_loop, closed_active, mode_seq,
-#                  mode_result), chosen in BARC's Status tab
+# THE CONTRACT'S VERSION, the same number as FirmwareInfo.CONTRACT_VERSION
+# (the FirmwareInfo entry of CONSTANTS holds the two equal). The firmware
+# reports the version it was built with, and BARC refuses to arm one of
+# another version.
+# Raise it, here and in FirmwareInfo.msg, with every change of FIELDS or
+# CONSTANTS below. What each version holds is in CHANGELOG.md (contracts 1
+# and 2) and firmware/CHANGELOG.md (contract 3).
 CONTRACT_VERSION = 3
 
 # (type, name) in wire order.
