@@ -597,6 +597,26 @@ files with plain gcc (`bash test/run.sh` from `projects/barc/firmware/`), with
 
 `tools/test_cal_analyze.py` tests `cal_analyze.py` in the same run.
 
+## Known limits
+
+- `on_knob` (`uros.c`), case 3: in the `hw` variant the case logs that the
+  variant has the real button and ends with `break`. The lines after it, which
+  would flip the simulated physical stop (`player_set_estop` with the opposite of
+  `player_estop_pressed`) and log "pressed" or "released", are compiled but never
+  run there. In the mock variant the `break` is not compiled and they run.
+- `config_store_drv_conn(joint)` (`config_store.c`) does not check `joint`. It
+  indexes the `drv_conn` array of the active configuration (6 entries), so a
+  value outside 0 to 5 reads the memory next to the array and returns whatever is
+  there, with no error. Its two callers, `byte_of_mask` (`hw_enables.c`) and
+  `init_channel` (`hw_stepper.c`), pass loop indices from 0 to
+  `ARM_JOINT_COUNT - 1`. `init_channel` checks the connector it gets back;
+  `byte_of_mask` uses it to index `EN_BIT` without a check.
+- `config_store_boot` reads any failure of `nvs_open` (not only a missing
+  namespace) as "nothing saved". The load result is then `ARM_CONFIG_NONE`, which
+  is not a fault: the board runs on the compiled defaults of `arm_default.h` and
+  arming is not refused. A failure of `nvs_flash_init` is different: the result is
+  a bad block, the board uses the defaults and refuses arming until one is saved.
+
 ## File map
 
 `main/`:

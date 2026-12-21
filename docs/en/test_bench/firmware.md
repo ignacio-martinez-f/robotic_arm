@@ -352,3 +352,15 @@ The build produces `sensor_node.uf2` (`pico_add_extra_outputs`). Copy it to the
 board while it is in its USB boot mode. USB stdio is enabled in `CMakeLists.txt`
 for the 1200-baud reflash trick, and the UART is not used; the firmware prints
 nothing.
+
+## Known limits
+
+- `cb_srv_set_pos` (`uros.c`) with `motor.c`: a request with `force` set stores
+  the target, zeroes `g_vel_target_rpm` and sets `g_home_requested`. If the motor
+  is still braking out of velocity mode, the stop branch of the control task in
+  `motor.c` sees `g_home_requested` and writes target 0 over the one just
+  stored. A non-zero target sent in that window is therefore never reached, and
+  the `MoveToPosition` goal ends with `timeout`.
+- The firmware has no command timeout. `g_vel_target_rpm` holds the last
+  `/cmd_vel_target` until another command, `set_estop`, a position limit or a
+  restart changes it, so after a lost session the motor keeps the last speed.

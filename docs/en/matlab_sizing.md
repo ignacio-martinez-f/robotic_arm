@@ -98,3 +98,19 @@ runs at SWL 0.30 kg and 0.25 kg (with and without tool reserve). They are never
 regenerated. A new run writes its outputs next to the scripts, in `cache/` and in
 `studies/`, all ignored by git. The drivetrain decision is in
 [transmisiones.md](../../projects/matlab_sizing/transmisiones.md).
+
+## Known limits
+
+- Phase 1 (`phase1_workspace.m`, `fase1_espacio_trabajo.m`) writes the summary
+  file (`phase1_summary.txt`, `resumen_fase1.txt`) before it adds the operational
+  volume block to the summary text. The block is printed in the console and its
+  numbers are saved in `oper` inside the `.mat`, but the text file does not
+  contain it.
+- Phase 3 prints "the N g are the servo alone" under the gripper-mass sensitivity
+  (N is `cfg.toolMass`). `cfg.toolMass` is 0, so the line reads 0 g. What is
+  computed is the arm with no tool mass (the URDF has none) plus the payload at
+  `cfg.loadOffset`; the sweep rows set the gripper mass to each value of
+  `cfg.study.massSweep`.
+- The Live Scripts in `mlx/` are a separate copy of the Spanish phases. They do
+  not read `cfg.study`: the Phase 2 one sets `posePercent = 0.33`, while
+  `cfg.study.posePercent` is 0.25. A change to `cfg.study` does not reach them.

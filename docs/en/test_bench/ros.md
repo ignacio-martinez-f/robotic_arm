@@ -440,3 +440,19 @@ joined by the continuous joint `nema_joint`, the name the firmware puts in
 The package has no tests of the nodes' behaviour, and `nema_bench_interfaces`
 has none. Run them with `colcon test --packages-select nema_bench` and read them
 with `colcon test-result --verbose`.
+
+## Known limits
+
+- `launch_nema_bench.sh` offers two serial agent options (1, `/dev/ttyUSB0`, and
+  3, `/dev/ttyACM1`). The firmware has only a UDP transport (the UART transport
+  is off in `sdkconfig.defaults`), so with those options the agent never meets a
+  client. Option 2 (UDP) is the one that works.
+- Before it starts its agent the launcher runs `pkill -f 'micro_ros_agent '`. That
+  ends every process of the user whose command line contains the text, including
+  agents started for other work, not only the agent of an earlier bench run.
+- `xephyr_resize.py` finds the panel by the title text 'Control Panel'. The
+  panel's title is the `win_title` of the language in `ui.language`: with `es` it
+  is 'Panel de Control', which does not match. The program then waits the 30 s,
+  prints that it found only RViz2 and leaves the panel at the size and position
+  the panel gave itself. The title depends on `ui.language`, not on the language
+  of the desktop.
