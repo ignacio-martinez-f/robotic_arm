@@ -558,7 +558,7 @@ that runs the launcher, or in `~/.profile`.
 |----------|---------|------------------------------------|
 | `BARC_LANG` | `launch_barc.sh`, as `${BARC_LANG:-es}` | yes |
 | `BARC_DATA_DIR` | `barc_utils.paths.data_root()`, i.e. everything that resolves the data folder | yes |
-| `BARC_CONTROLLER_PROFILES` | `gamepad_driver_node.py` | yes — `gamepad_driver.launch.py` defaults `profiles_file` to empty, so the node falls through to the environment |
+| `BARC_CONTROLLER_PROFILES` | `barc_gamepad_driver/profiles.py` | yes — `gamepad_driver.launch.py` defaults `profiles_file` to empty, so the node falls through to the environment |
 | `BARC_ROUTINES_DIR` | `routine_manager_node.py` | no |
 | `BARC_TOOL_LIBRARY` | `tool_manager_node.py` | no |
 

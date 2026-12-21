@@ -11,8 +11,6 @@ _on_joy by hand and the device list read from a file of the test's.
 
   A pad that stops sending while armed with a stick pushed: the stick reads
   at rest, the pad disarms, and no step goes out after that.
-
-El driver lee el mando conectado con su tabla, y suelta un mando que se calla.
 """
 
 import time
@@ -24,7 +22,7 @@ from sensor_msgs.msg import Joy
 from barc_interfaces.msg import SystemState
 from barc_gamepad_driver.gamepad_driver_node import GamepadDriver
 
-# Away from the other packages' 77, 78 and 100 to 103.
+# Chosen away from the other packages' test domains.
 ISOLATED_DOMAIN = 104
 
 XBOX_BT = """I: Bus=0005 Vendor=045e Product=0b13 Version=0523
@@ -35,6 +33,7 @@ H: Handlers=kbd event15 js0
 
 @pytest.fixture
 def driver(tmp_path, monkeypatch):
+    """A GamepadDriver with a fake device list; its log, jog and action calls are recorded."""
     monkeypatch.setenv("BARC_CONTROLLER_PROFILES", str(tmp_path / "profiles.yaml"))
     devices = tmp_path / "devices"
     devices.write_text(XBOX_BT)
@@ -69,6 +68,7 @@ def _jog_allowed(node):
 
 
 def test_xbox_is_read_with_its_layout(driver):
+    """An Xbox over Bluetooth is read with xbox_bt and republished in canonical order."""
     sent = []
     driver._joy_pub.publish = sent.append
     driver._on_joy(_joy())
@@ -94,6 +94,7 @@ def test_the_xbox_key_goes_home(driver):
 
 
 def test_a_quiet_pad_stops_and_disarms(driver):
+    """A pad that stops sending while jogging is braked and disarmed, and sends no step after."""
     _jog_allowed(driver)
     driver._on_joy(_joy())
     driver._toggle_arm()
@@ -131,6 +132,7 @@ def _press(node, raw_button):
 
 
 def test_disarmed_moves_nothing_but_does_the_rest(driver):
+    """Disarmed, motion waits for arming; settings and the emergency stop work."""
     driver._on_joy(_joy())
     assert not driver._armed
     # The Xbox key is home: motion, so it waits for arming, and says why.

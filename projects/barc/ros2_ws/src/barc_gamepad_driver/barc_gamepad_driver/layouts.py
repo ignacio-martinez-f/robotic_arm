@@ -12,7 +12,7 @@ ONE ORDER INSIDE, ONE TABLE PER PAD OUTSIDE
   LAYOUTS, and nothing else changes.
 
   The canonical order is the glap.play p/1's, the first pad of BARC, so with
-  that pad the translation is the identity and nothing it did changes.
+  that pad the translation is the identity.
 
 WHICH LAYOUT
   Picked from the device itself: /proc/bus/input/devices names every input
@@ -54,9 +54,8 @@ AXIS_REST = {"R2": 1.0, "L2": 1.0}
 
 # Measured with the pads in hand (`joy` 's joy_node, one control at a time).
 LAYOUTS = {
-    # BARC's first pad. Its ids were never recorded, so it matches nothing
-    # and is the default: before layouts existed it was the only table, and
-    # every pad was read with it.
+    # BARC's first pad. Its ids are not known, so it matches nothing and is
+    # the default: a pad no entry matches is read with this table.
     "glap": {
         "title": "glap.play p/1",
         "match": [],
@@ -66,7 +65,7 @@ LAYOUTS = {
                     if name != "CAPTURE"},
     },
     # Xbox Wireless Controller (Series X|S) over Bluetooth, kernel driver
-    # hid-microsoft; measured 2026-11-25. The same as the glap except that
+    # hid-microsoft, measured. The same as the glap except that
     # it has no digital trigger clicks, the Xbox key is 12 and Share is 15.
     "xbox_bt": {
         "title": "Xbox Wireless Controller",

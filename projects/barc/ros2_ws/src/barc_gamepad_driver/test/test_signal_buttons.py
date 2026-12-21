@@ -1,15 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""Buttons as signals: parsed, refused on BARC\x27s own topics, sent with /joy."""
+"""Buttons as signals: parsed, refused on BARC's own topics, sent with /joy."""
 
 import pytest
 import rclpy
 from sensor_msgs.msg import Joy
 
-from barc_gamepad_driver.gamepad_driver_node import BUTTONS, GamepadDriver, parse_signal_buttons
+from barc_gamepad_driver.controls import BUTTONS
+from barc_gamepad_driver.gamepad_driver_node import GamepadDriver
+from barc_gamepad_driver.signals import parse_signal_buttons
 
-# Away from the other tests\x27 domains (77 to 79, 97, 100 to 106).
+# Chosen away from the other packages' test domains.
 ISOLATED_DOMAIN = 109
 
 
@@ -26,6 +28,7 @@ def test_parse():
 
 @pytest.fixture
 def driver(tmp_path, monkeypatch):
+    """A GamepadDriver in a domain of its own, with profiles in a temporary folder."""
     monkeypatch.setenv("BARC_CONTROLLER_PROFILES", str(tmp_path / "profiles.yaml"))
     rclpy.init(domain_id=ISOLATED_DOMAIN)
     node = GamepadDriver()
@@ -35,6 +38,8 @@ def driver(tmp_path, monkeypatch):
 
 
 class Sent:
+    """Stands in for a Bool publisher and keeps the values published."""
+
     def __init__(self):
         self.values = []
 

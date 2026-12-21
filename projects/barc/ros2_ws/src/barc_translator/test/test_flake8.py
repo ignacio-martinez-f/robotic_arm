@@ -23,29 +23,6 @@ without running anything.
 
 If the selection ever has to grow, it grows by specific codes that have caught
 something real, never by whole families.
-
-Lo que un lint SI puede ver, y solo eso.
-
-La suite que trae la plantilla de paquete de ROS 2 no encaja aqui. Sobre este
-codigo saca unos doscientos avisos por paquete, y casi todos son desacuerdos de
-estilo -- comillas dobles frente a simples, orden de imports, D213 frente a
-D212 -- con convenciones que este repositorio sigue de forma consistente. Una
-prueba que falla doscientas veces por gusto se desactiva en una semana, y se
-lleva por delante la parte que servia.
-
-Asi que pide solo lo que senala un DEFECTO, no una preferencia:
-
-  F    nombre indefinido, import o variable sin usar, f-string rota,
-       argumento repetido, `assert` sobre una tupla
-  E9   error de sintaxis o de sangrado
-
-La distincion no es teorica. Un nombre indefinido dentro de una funcion que
-otra funcion del mismo nombre tapa no rompe nada hasta que alguien cambia el
-orden de las dos, y entonces el nodo no arranca. F821 lo dice en un segundo,
-sin ejecutar nada.
-
-Si algun dia la seleccion tiene que crecer, crece con codigos concretos que
-hayan cazado algo de verdad, nunca con familias enteras.
 """
 
 import subprocess
@@ -56,7 +33,6 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent.parent
 
 # Defects only. Widening this is a choice to be made on purpose.
-# Solo defectos. Ampliar esto es una eleccion que se hace a proposito.
 SELECTION = "F,E9"
 
 
@@ -69,7 +45,6 @@ def test_flake8():
         capture_output=True, text=True,
     )
     # flake8 writes one warning per line; with no warnings it writes nothing.
-    # flake8 escribe un aviso por linea; sin avisos no escribe nada.
     warnings = [ln for ln in result.stdout.splitlines() if ln.strip()]
     report = "\n".join(warnings)
     assert result.returncode == 0, (

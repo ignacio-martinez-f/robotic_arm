@@ -3,11 +3,9 @@
 
 """Every pad is read in one order, picked from the device that is plugged in.
 
-The device lists below are /proc/bus/input/devices as arthos-IX wrote it, cut
+The device lists below are /proc/bus/input/devices as a machine wrote it, cut
 to the blocks that matter: the Xbox Wireless Controller over Bluetooth, the
 touchpad (no js handler: not a pad) and a pad nobody has a layout for.
-
-Cada mando se lee en un mismo orden, elegido por el dispositivo conectado.
 """
 
 import pytest
@@ -75,13 +73,13 @@ def test_pick_fallbacks(devices, forced, expected):
 
 
 def test_glap_is_the_identity():
-    # The canonical order is the glap's: the first pad reads as it always did.
+    # The canonical order is the glap's: the first pad reads unchanged.
     axes = [0.1 * i for i in range(N_AXES)]
     buttons = [1 if i % 2 else 0 for i in range(N_BUTTONS)]
     out_axes, out_buttons = to_canonical("glap", axes, buttons)
     assert out_axes == pytest.approx(axes)
-    # Every button it has a name for, where it was; the rest (2, 5, 12: none
-    # of them ever had a function) read released.
+    # Every button it has a name for, where it was; the rest (2, 5, 12: no
+    # glap control) read released.
     known = set(LAYOUTS["glap"]["buttons"].values())
     assert out_buttons == [b if i in known else 0 for i, b in enumerate(buttons)]
 

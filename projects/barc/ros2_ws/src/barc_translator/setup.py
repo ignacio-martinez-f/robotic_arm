@@ -19,10 +19,6 @@ setup(
     # Without this colcon does not use pytest: it falls back to the setup.py
     # test runner, which never looks in test/ and answers "Ran 0 tests",
     # which reads as a pass.
-    #
-    # Sin esto colcon no usa pytest: cae al runner de setup.py test, que
-    # nunca mira en test/ y responde "Ran 0 tests", que se lee como un
-    # aprobado.
     extras_require={"test": ["pytest"]},
     maintainer="Ignacio Martinez",
     maintainer_email="nachomartinez.f@gmail.com",

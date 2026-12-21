@@ -36,6 +36,10 @@ def generate_launch_description():
         Node(
             package="joy", executable="joy_node", name="joy_node",
             condition=IfCondition(joy),
+            # autorepeat_rate [Hz]: joy repeats its last message at this rate while
+            # the pad is there, so the driver reads a silence of a second as a
+            # pad that went away. deadzone: joy_node's own, as a fraction of full
+            # travel and small; the driver applies its own on top.
             parameters=[{"autorepeat_rate": 20.0, "deadzone": 0.05}],
         ),
         Node(

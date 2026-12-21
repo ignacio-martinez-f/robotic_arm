@@ -7,17 +7,10 @@ check() is what keeps a hole missing in one language from failing in front of
 the operator; the translations below pin the matching rules the node relies
 on: anchored patterns, the most specific first, and a nested sentence
 translated inside its hole.
-
-El catalogo es coherente, y un texto sale entero en el otro idioma.
-
-check() es lo que evita que un hueco que falta en un idioma falle delante del
-operador; las traducciones de abajo fijan las reglas de casado de las que
-depende el nodo: patrones anclados, primero el mas especifico, y una frase
-anidada traducida dentro de su hueco.
 """
 
 from barc_translator.catalog import check
-from barc_translator.translator_node import Translator
+from barc_translator.matcher import Translator
 
 
 def test_catalog_is_consistent():
@@ -28,30 +21,22 @@ def test_catalog_is_consistent():
 def test_matching():
     tr = Translator()
     # Exact entry.
-    # Entrada exacta.
     assert tr("goal reached", "es") == ("meta alcanzada", True)
     # English asked, English back.
-    # Se pide ingles, sale ingles.
     assert tr("goal reached", "en") == ("goal reached", True)
     # The longer pattern wins.
-    # Gana el patron mas largo.
     assert tr("routine 'demo' started, cycling", "es") == ("rutina 'demo' lanzada en ciclo", True)
     assert tr("routine 'demo' started", "es") == ("rutina 'demo' lanzada", True)
     # A catalog sentence inside a hole is translated too; a name is not.
-    # Una frase del catalogo dentro de un hueco tambien se traduce; un nombre no.
     assert tr("connecting over SIM: waiting for /clock", "es") == (
         "conectando por SIM: esperando /clock", True)
     # Machine vocabulary is recognised and left alone.
-    # El vocabulario de la maquina se reconoce y se deja igual.
     assert tr("IDLE -> JOG", "es") == ("IDLE -> JOG", True)
     # The watchdog's degraded-node alarm: the node's name stays, its detail is
     # translated.
-    # La alarma de nodo degradado del watchdog: el nombre del nodo se queda, su
-    # detalle se traduce.
     assert tr("link_manager: move_group closed, relaunching", "es") == (
         "link_manager: move_group se cerro, relanzando", True)
     # Unknown text goes back as it came, marked unknown.
-    # Un texto desconocido sale como entro, marcado como desconocido.
     assert tr("something no node says", "es") == ("something no node says", False)
 
 
@@ -60,33 +45,26 @@ def test_refusal():
     # input_router and gamepad_driver log a refusal as "<action> refused:
     # <reason>"; the reason is a sentence of its own node and is translated in
     # its hole.
-    # input_router y gamepad_driver registran un rechazo como "<accion>
-    # refused: <motivo>"; el motivo es una frase de su propio nodo y se traduce
-    # en su hueco.
     assert tr("clear_alarm refused: no alarm to clear", "es") == (
         "clear_alarm rechazado: no hay alarma que borrar", True)
     assert tr("rearm refused: no link to the arm: cannot rearm", "es") == (
         "rearm rechazado: sin enlace con el brazo: no se puede rearmar", True)
     # Without a reason.
-    # Sin motivo.
     assert tr("clear_alarm: refused", "es") == ("clear_alarm: rechazado", True)
 
 
 def test_motion_refusals():
     tr = Translator()
     # A motion refused at the door, framed by the caller.
-    # Un movimiento rechazado en la puerta, enmarcado por quien lo pidio.
     assert tr("jog refused: no port is open: choose one and open it first", "es") == (
         "jog rechazado: no hay puerto abierto: elige uno y abrelo primero", True)
     assert tr("goto refused: the arm has just arrived: wait until it is IDLE again",
               "es") == ("goto rechazado: el brazo acaba de llegar: espera a que vuelva "
                         "a IDLE", True)
     # motion_controller: a step it could not make, with the mode's reason nested.
-    # motion_controller: un paso que no pudo dar, con el motivo del modo dentro.
     assert tr("jog refused: jog not allowed in the current mode", "es") == (
         "jog rechazado: jog no se permite en el modo actual", True)
     # The wrist nearly straight: why, and the two ways out.
-    # La muneca casi recta: por que, y las dos salidas.
     assert tr("jog refused: the wrist is nearly straight (joint_5 at 5 degrees) and a "
               "step of 15 mm would turn joint_6 38 degrees, where this step allows 29; "
               "try a shorter step, or move joint_5 further from zero with a joint jog "
@@ -100,8 +78,6 @@ def test_arm_stop():
     tr = Translator()
     # The goal's result framed by arm_control, the reason nested in its hole,
     # and the source nested in the reason's.
-    # El resultado de la meta enmarcado por arm_control, el motivo anidado en
-    # su hueco, y el origen anidado en el del motivo.
     assert tr("trajectory aborted: the arm is stopped (host stop)", "es") == (
         "trayectoria abortada: el brazo esta parado (paro del host)", True)
     assert tr("trajectory refused: the arm is stopped: rearm first", "es") == (
@@ -116,7 +92,6 @@ def test_arm_stop():
 def test_pad_detection():
     tr = Translator()
     # gamepad_driver says which pad it found, and when one goes quiet.
-    # gamepad_driver dice que mando encontro, y cuando uno se calla.
     assert tr("pad 'Xbox Wireless Controller', xbox_bt layout", "es") == (
         "mando 'Xbox Wireless Controller', tabla xbox_bt", True)
     assert tr("unknown pad 'Some Pad' (0003:1234:abcd); read with the glap layout",
@@ -131,9 +106,6 @@ def test_arm_readiness():
     # mode_manager refusing the arming with arm_control's reason, and the same
     # refusal framed by input_router ("enable" is a word of the catalog too):
     # the checklist still comes out whole.
-    # mode_manager negando el armado con el motivo de arm_control, y el mismo
-    # rechazo enmarcado por input_router ("enable" tambien es una palabra del
-    # catalogo): la lista sale entera igualmente.
     assert tr("the arm cannot be armed: arming checklist: an encoder is not reading",
               "es") == ("el brazo no se puede armar: lista de armado: un encoder no "
                         "esta leyendo", True)
@@ -146,7 +118,6 @@ def test_arm_readiness():
         "el brazo no se puede armar: el firmware del brazo habla el contrato 2, este "
         "BARC habla el 3: graba un firmware que coincida", True)
     # One driver by hand, and one encoder's zero.
-    # Un driver a mano, y el cero de un encoder.
     assert tr("J3 de-energised", "es") == ("J3 desenergizado", True)
     assert tr("J3 energised", "es") == ("J3 energizado", True)
     assert tr("every driver de-energised by hand, DISABLED: arm to work", "es") == (
@@ -167,7 +138,6 @@ def test_arm_readiness():
     assert tr("J2 zero: the arm did not answer in 3 s", "es") == (
         "cero de J2: el brazo no contesto en 3 s", True)
     # Each joint's control mode (contract 3).
-    # El modo de control de cada junta (contrato 3).
     assert tr("control mode saved: closed loop J1, J2, J3, J5; open loop J4, J6", "es") == (
         "modo de control guardado: lazo cerrado J1, J2, J3, J5; lazo abierto J4, J6", True)
     assert tr("control mode saved: every joint open loop", "es") == (
