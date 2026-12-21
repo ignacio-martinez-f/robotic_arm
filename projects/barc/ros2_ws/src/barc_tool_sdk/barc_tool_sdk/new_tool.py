@@ -23,7 +23,31 @@ no NAME.yaml, a draft sheet is written there (driver: external, `start`
 already listing the node, and the driver for an adapter), unless --no-sheet.
 Nothing that exists is overwritten.
 
-The guide: barc_tool_sdk/NEW_TOOL_NODE.md.
+WHAT IT WRITES
+  Python (ament_python), in DIR/NAME:
+    NAME/NAME_node.py   the node, a BarcTool subclass with one method per action
+    NAME/__init__.py    empty
+    resource/NAME       empty marker file for the ament index
+    package.xml, setup.py, setup.cfg, README.md
+  C++ (ament_cmake), in DIR/NAME:
+    src/NAME_node.cpp   the node, a barc_tool_sdk::BarcTool subclass
+    package.xml, CMakeLists.txt, README.md
+  Both: the draft sheet NAME.yaml in BARC's tool library, as described above.
+
+WHAT IT DOES NOT DO
+  It does not build the package and does not write the tool's logic: every
+  method is left as a TODO. It does not need ROS running; it imports
+  barc_tool_sdk only to read the names a method must not reuse.
+
+WHY ONE FILE
+  The file is over 600 lines (R6 of docs/en/conventions.md) because most of it
+  is the template text of the files above, which is program output. One
+  responsibility (writing a tool's package) and one command, so it is not
+  divided: splitting the templates by language would need a third module for
+  what both share (Action, camel, _kind, PACKAGE_XML) to avoid an import
+  cycle, with no gain for a reader.
+
+The guide: docs/en/packages/barc_tool_sdk.md.
 """
 
 import argparse
@@ -80,6 +104,7 @@ class Action:
         self.timeout = spec.get("timeout")
 
     def arg_text(self):
+        """The action's value in words (unit, range, default), for comments and the README."""
         if not self.arg:
             return "it takes no value"
         unit = self.arg.get("unit", "")
@@ -92,6 +117,7 @@ class Action:
         return "its value is " + ", ".join(parts)
 
     def method(self, taken):
+        """The method name for this action: a valid identifier not in `taken`."""
         base = re.sub(r"[^0-9a-zA-Z_]", "_", self.name)
         if not base or base[0].isdigit():
             base = "action_" + base
@@ -119,10 +145,12 @@ def _sentence(text):
 
 
 def camel(name):
+    """The class name for a package name: gripper_adapter -> GripperAdapter."""
     return "".join(p.capitalize() for p in name.split("_") if p) or "Tool"
 
 
 def py_taken():
+    """Names a Python method must not take: BarcTool's, Python's keywords, main, run."""
     try:
         from barc_tool_sdk.barc_tool import BarcTool
         return set(dir(BarcTool)) | set(keyword.kwlist) | {"main", "run"}
@@ -134,6 +162,7 @@ def py_taken():
 # Python
 # ----------------------------------------------------------------------
 def py_results(action):
+    """The action's results as a Python dict literal with placeholder values, or "None"."""
     if not action.results:
         return "None"
     items = ", ".join(
@@ -142,6 +171,7 @@ def py_results(action):
 
 
 def py_method(action, method, adapter):
+    """The text of one action method of the Python node (from scratch or adapter)."""
     doc = action.description or action.name
     lines = [
         f'    @BarcTool.action("{action.name}")                  # BARC: the sheet\'s action',
@@ -248,6 +278,7 @@ PY_HELPERS_ADAPTER = '''
 
 
 def python_files(name, actions, adapter, source):
+    """The Python package's files: {path inside the package: text}."""
     taken = py_taken()
     methods = "\n\n".join(py_method(a, a.method(taken), adapter) for a in actions)
     node = PY_NODE.format(
@@ -305,6 +336,7 @@ setup(
 # C++
 # ----------------------------------------------------------------------
 def cpp_results(action):
+    """The action's results as a C++ Result::ok(...) expression with placeholder values."""
     if not action.results:
         return "Result::ok()"
     items = ", ".join(
@@ -313,6 +345,7 @@ def cpp_results(action):
 
 
 def cpp_method(action, method, adapter):
+    """The text of one action method of the C++ node (from scratch or adapter)."""
     doc = action.description or action.name
     lines = [
         f"  // {doc}. {_sentence(action.arg_text())}.",
@@ -445,6 +478,7 @@ CPP_HELPERS_ADAPTER = '''
 
 
 def cpp_files(name, actions, adapter, source):
+    """The C++ package's files: {path inside the package: text}."""
     taken = CPP_KEYWORDS | CPP_TAKEN
     named = [(a, a.method(taken)) for a in actions]
     registers = "\n".join(
@@ -499,6 +533,7 @@ ament_package()
 # Shared
 # ----------------------------------------------------------------------
 def _kind(adapter):
+    """The kind of tool in words, for package.xml and the README."""
     return "an adapter to a ROS 2 driver" if adapter else "written from scratch"
 
 
@@ -520,6 +555,7 @@ PACKAGE_XML = '''<?xml version="1.0"?>
 
 
 def readme(name, lang, adapter, actions, sheet_note):
+    """The package's README.md: its actions, how to build and run it, and `sheet_note`."""
     run_line = f"ros2 run {name} {name}_node --ros-args -p simulated:=true"
     lines = [
         f"# {name}",
@@ -548,6 +584,7 @@ def readme(name, lang, adapter, actions, sheet_note):
 
 
 def sheet_yaml(name, actions, adapter):
+    """The text of the draft sheet written into the tool library."""
     out = [
         f"# {name}: an external tool. A draft written by new_tool on "
         f"{datetime.date.today().isoformat()}:",
@@ -602,6 +639,7 @@ def _flow(d):
 
 
 def library_dir():
+    """BARC's tool library folder (the data folder's `tools`)."""
     try:
         from barc_utils.paths import data_path
         return data_path("tools")
@@ -675,6 +713,7 @@ def generate(name, lang="python", adapter=False, actions=None, sheet=None,
 
 
 def main(argv=None):
+    """The command line of `ros2 run barc_tool_sdk new_tool`. Returns the exit code."""
     parser = argparse.ArgumentParser(
         prog="new_tool",
         description="Write the package of a BARC external tool's node from a template.")

@@ -11,6 +11,8 @@ import yaml
 from barc_tool_sdk import processes
 from barc_tool_sdk import sheet
 
+# A sheet that passes. The `description:` texts are free operator text, so any
+# language goes there (this one is Spanish); no code reads them.
 GOOD = yaml.safe_load("""
 info: {description: x, supply_v: 5.0}
 mount: {tcp_mm: [0, 0, 80], rpy_deg: [0, 0, 0], mass_kg: 0.2, com_mm: [0, 0, 35]}

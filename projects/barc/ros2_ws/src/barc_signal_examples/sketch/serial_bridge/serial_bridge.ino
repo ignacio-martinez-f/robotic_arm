@@ -18,17 +18,20 @@
   #define ANALOG_MAX 1023
 #endif
 
-const uint8_t MAX_PINS = 49;
+const uint8_t MAX_PINS = 49;   // pin numbers 0..48, the highest GPIO of the ESP32-S3
+// [ms]: between reports of every input; silence from the host before every output
+// drops to 0; minimum time between two changes of one input sent.
 const unsigned long REPORT_MS = 50, HOST_SILENCE_MS = 1000, DEBOUNCE_MS = 5;
 
 enum Mode : uint8_t { NONE, IN, IN_PULLUP, OUT, PWM, ANALOG };
-Mode modes[MAX_PINS];
-int lastValue[MAX_PINS];
-unsigned long changedAt[MAX_PINS];
-char line[64];
-uint8_t len = 0;
-unsigned long lastHost = 0, lastReport = 0;
-bool hostSeen = false;
+// State, indexed by pin number:
+Mode modes[MAX_PINS];             // what the host configured; NONE until a CFG
+int lastValue[MAX_PINS];          // last value sent for an input (raw: 0/1, or ADC counts)
+unsigned long changedAt[MAX_PINS];   // [ms] when the last change was sent, for the debounce
+char line[64];                    // the line being received from the host
+uint8_t len = 0;                  // bytes of `line` so far
+unsigned long lastHost = 0, lastReport = 0;   // [ms] of the last valid host line / report
+bool hostSeen = false;            // a host line came and the outputs have not dropped since
 
 uint8_t checksum(const char *s) {
   uint8_t c = 0;
@@ -42,6 +45,7 @@ void send(const char *body) {
   Serial.print(out);
 }
 
+// Send the input line for `pin` with `value`.
 void sendIn(uint8_t pin, int value) {
   char body[24];
   snprintf(body, sizeof(body), "IN,%u,%d", pin, value);
@@ -62,6 +66,7 @@ void allOutputsOff() {
     if (modes[p] == OUT || modes[p] == PWM) writePin(p, 0);
 }
 
+// Act on one valid line without its `$` and checksum: HELLO, CFG or SET.
 void handle(char *body) {
   char *cmd = strtok(body, ",");
   char *a = strtok(NULL, ",");
@@ -95,6 +100,7 @@ void handle(char *body) {
   }
 }
 
+// Read what the host sent; every whole line with a good checksum goes to handle().
 void readHost() {
   while (Serial.available()) {
     char c = Serial.read();
@@ -120,6 +126,7 @@ void setup() {
   for (uint8_t p = 0; p < MAX_PINS; p++) modes[p] = NONE;
 }
 
+// One pass: host lines, the host-silence check, then every configured input.
 void loop() {
   readHost();
   unsigned long now = millis();
@@ -130,6 +137,8 @@ void loop() {
     Mode m = modes[p];
     if (m != IN && m != IN_PULLUP && m != ANALOG) continue;
     int v = readPin(p);
+    // An analog input counts as changed only when it moved more than 1 % of its full
+    // scale: the ADC's noise would otherwise flood the cable. A digital one, on any change.
     bool changed = m == ANALOG ? abs(v - lastValue[p]) > ANALOG_MAX / 100 : v != lastValue[p];
     if (changed && now - changedAt[p] >= DEBOUNCE_MS) {
       changedAt[p] = now;

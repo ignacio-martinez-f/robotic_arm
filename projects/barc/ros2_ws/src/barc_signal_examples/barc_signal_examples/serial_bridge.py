@@ -22,6 +22,41 @@ through here is a routine's condition, not a safety function.
 If the board goes quiet for `silence` s the bridge stops publishing (the
 topics go stale, so a routine's `stale:` sees it) and says hello again until
 it answers.
+
+WHY IT EXISTS
+  A routine reads and writes ROS 2 topics, not pins. This node is the one
+  place that knows a board, so a routine never does, and a different board or
+  a different wiring changes only the pin file.
+
+WHAT IT READS
+  The board's lines over the serial port (or the FakeBoard's, simulated).
+  Each output pin's topic from the pin file: std_msgs/Bool for OUT,
+  std_msgs/Float32 (0..1) for PWM; the value is sent to the board at once and
+  again every `refresh` s.
+  ~/simulate  (simulated mode only) std_msgs/String "name=value": sets the
+              raw level of the input pin called `name`.
+
+WHAT IT PUBLISHES
+  Each input pin's topic from the pin file: std_msgs/Bool for IN and
+  IN_PULLUP (inverted if the pin says `invert`), std_msgs/Float32 (0..1 of
+  the board's full scale) for ANALOG. Nothing while the board is not ready:
+  its absence means the board is silent or not yet there.
+
+PARAMETERS
+  pins_file  (string) path of the pin file (config/example_pins.yaml).
+  mode       (string) "simulated" (default) or "serial".
+  port       (string) the board's /dev/serial/by-id/... name, serial mode only.
+  baud       (int, [baud], default 115200) serial speed; the sketch uses 115200.
+  refresh    (float, [s], default 0.2) how often the outputs are sent again, so
+             the board does not drop them (it does after 1 s of silence).
+  silence    (float, [s], default 0.5) quiet time after which the board is
+             taken as gone.
+
+WHAT IT DOES NOT DO
+  It does not decide what a pin means for a routine, and it is not a safety
+  function: see the paragraph above.
+
+    ros2 run barc_signal_examples serial_bridge --ros-args -p pins_file:=<path>
 """
 
 import time
@@ -38,8 +73,8 @@ from barc_signal_examples.config import INPUTS, port_problem, read_pins
 from barc_signal_examples.fake_board import FakeBoard
 from barc_signal_examples.protocol import PROTOCOL, decode, encode
 
-POLL = 0.01
-HELLO_EVERY = 1.0
+POLL = 0.01          # [s] how often the bridge looks at the cable
+HELLO_EVERY = 1.0    # [s] between hellos while the board has not answered
 
 
 class SerialLink:
@@ -63,6 +98,8 @@ class SerialLink:
 
 
 class SimLink:
+    """The simulated mode's cable: the same calls as SerialLink, a FakeBoard at the end."""
+
     def __init__(self, board):
         self.fake = FakeBoard(board)
 
@@ -77,6 +114,8 @@ class SimLink:
 
 
 class SerialBridge(Node):
+    """The bridge's node: board lines to topics and topics to board lines."""
+
     def __init__(self, **kwargs):
         super().__init__("serial_bridge", **kwargs)
         self.declare_parameter("pins_file", "")
@@ -125,6 +164,7 @@ class SerialBridge(Node):
             self.create_timer(POLL, self._poll)
 
     def _read_file(self, path):
+        """Read and check the pin file: (pins, board), or ([], "") with the problems logged."""
         try:
             doc = yaml.safe_load(Path(path).read_text())
         except (OSError, yaml.YAMLError) as e:
@@ -144,6 +184,8 @@ class SerialBridge(Node):
             self.link.write(encode(*fields), time.monotonic())
 
     def _poll(self, now=None):
+        """Every POLL s: read the board, watch its silence, say hello, refresh the outputs.
+        `now` [s, monotonic] is a parameter so tests can drive the clock."""
         now = time.monotonic() if now is None else now
         if self.link is None:
             self._open(now)
@@ -173,6 +215,7 @@ class SerialBridge(Node):
             self._refresh_outputs(now)
 
     def _open(self, now):
+        """Serial mode, no link yet: try to open the port, at most once every 2 s."""
         if self._mode != "serial" or port_problem(self._port):
             return
         if self._last_open is not None and now - self._last_open < 2.0:
@@ -185,12 +228,14 @@ class SerialBridge(Node):
             self.get_logger().warning(f"port {self._port} cannot be opened: {e}")
 
     def _lost(self):
+        """The port failed: not ready, and in serial mode close it so _open tries again."""
         self.ready = False
         if self._mode == "serial" and self.link is not None:
             self.link.close()
             self.link = None
 
     def _on_line(self, f):
+        """One valid line from the board, as fields: READY configures it, IN publishes, ERR is logged."""
         cmd = f[0]
         if cmd == "READY" and len(f) == 4:
             if f[1] != self.board or f[2] != str(PROTOCOL):
@@ -229,11 +274,13 @@ class SerialBridge(Node):
             self._send("SET", q["pin"], value)
 
     def _refresh_outputs(self, now):
+        """Send every wanted output to the board again; `now` is [s, monotonic]."""
         self._last_refresh = now
         for pin, value in self._wanted.items():
             self._send("SET", pin, value)
 
     def _on_simulate(self, msg):
+        """~/simulate "name=value": set the raw level of a simulated input pin."""
         name, _, value = msg.data.partition("=")
         q = self._by_name.get(name.strip())
         if q is None or q["mode"] not in INPUTS:
@@ -256,6 +303,7 @@ class SerialBridge(Node):
 
 
 def main(args=None):
+    """Entry point: spin the bridge until shutdown, outputs to 0 on the way out."""
     rclpy.init(args=args)
     node = SerialBridge()
     try:

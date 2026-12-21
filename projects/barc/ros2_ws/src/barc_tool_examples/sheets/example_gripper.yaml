@@ -3,7 +3,7 @@
 # parallel_gripper_controller, here on mock hardware. `start` brings up the
 # driver first, then the adapter. See config/tools/README.md, "External tools".
 info:
-  description: Pinza de ejemplo sobre parallel_gripper_controller (simulada)
+  description: Example gripper on parallel_gripper_controller (simulated)
   supply_v: 5.0
 
 mount:
@@ -32,15 +32,15 @@ actions:
   open:
     timeout: 5
     results: {opening: mm, gripped: "", reached: ""}
-    description: abrir del todo
+    description: open fully
   close:
     timeout: 5
     results: {opening: mm, gripped: "", reached: ""}
-    description: cerrar hasta agarrar o cerrar del todo
+    description: close until it grips a part or is fully closed
   close_to:
     arg: {unit: mm, range: [0, 80], default: 40}
     timeout: 5
     results: {opening: mm, gripped: "", reached: ""}
-    description: cerrar hasta una apertura
+    description: close to a given opening
   toggle: [close, open]
   initial: open                     # on connecting and on fitting: BARC and the jaws start alike

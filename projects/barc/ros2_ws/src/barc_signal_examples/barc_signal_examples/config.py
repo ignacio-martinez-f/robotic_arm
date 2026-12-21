@@ -8,11 +8,13 @@ import re
 from barc_signal_examples.boards import pin_problem
 from barc_signal_examples.protocol import MODES
 
+# What a topic and a pin name may look like.
 TOPIC = re.compile(r"^/[A-Za-z0-9_/]+$")
 NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 # Never BARC's own: a bridge is a producer of signals, not a way into BARC.
 FORBIDDEN_PREFIXES = ("/arm_", "/ui/", "/barc/")
 FORBIDDEN_TOPICS = ("/estop_button", "/jog_step", "/joint_states")
+# The keys a pin entry may have, and the modes that read from the board.
 KEYS = {"name", "pin", "mode", "topic", "invert"}
 INPUTS = ("IN", "IN_PULLUP", "ANALOG")
 

@@ -81,7 +81,7 @@ These seven are the ones that travel to the real arm.
 |---------|-----------|
 | `barc_interfaces` | Every message, service and action the application nodes speak. Definitions only: no nodes, no logic. |
 | `barc_utils` | The little every node must do *identically*: the heartbeat, the event log line, the latched QoS, the paths of the repo and of the out-of-git tree described below, the rotation convention. |
-| `barc_tool_sdk` | BARC's side of an external tool's node, in Python and C++: a tool's programmer subclasses `BarcTool` and writes only the tool. Its guide, [`NEW_TOOL_NODE.md`](ros2_ws/src/barc_tool_sdk/NEW_TOOL_NODE.md). |
+| `barc_tool_sdk` | BARC's side of an external tool's node, in Python and C++: a tool's programmer subclasses `BarcTool` and writes only the tool. Its guide, [the `barc_tool_sdk` page](../../docs/en/packages/barc_tool_sdk.md). |
 | `barc_tool_examples` | External tools written with it, to copy from, held to the contract by their tests. Nothing in them runs unless a tool's sheet starts it. |
 | `barc_routine_logic` | The language of a routine with logic: expressions, a signal's message field, and the compiler that flattens `if`/`while`/`call` into jumps. `routine_manager` checks with it, `motion_controller` runs with it. To write routines: [`ROUTINES_GUIDE.md`](ROUTINES_GUIDE.md). |
 | `barc_signal_examples` | Not BARC: producers of a routine's signals, to copy from. A serial bridge (a board's pins as topics, Arduino Uno or ESP32-S3, or a simulated board), its sketch, and example routines (a dead-man, a probe). Nothing in it runs unless started by hand. |

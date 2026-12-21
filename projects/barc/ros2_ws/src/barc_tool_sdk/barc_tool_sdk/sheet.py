@@ -5,7 +5,8 @@
 
 One reading, shared: barc_tool_manager's tool_schema checks an external sheet
 with it, and `check` starts and tests a tool from it. The format is in
-config/tools/README.md, "External tools":
+config/tools/README.md, "External tools". This module only reads and checks
+the sheet; starting processes is processes.py, and it does not touch ROS.
 
     driver:
       type: external
@@ -28,7 +29,7 @@ config/tools/README.md, "External tools":
         arg: {unit: mm, range: [0, 85], default: 20}
         timeout: 5                    # mandatory
         results: {opening: mm, gripped: ""}
-        description: cerrar hasta una apertura
+        description: close until an opening is reached
       toggle: [close_to, open]        # what one press of "the tool" alternates
       initial: open                   # optional: done on connecting and on fitting
 
@@ -37,20 +38,25 @@ Errors come back as "where: what", in English, the way tool_schema says them.
 
 import re
 
-ENTRY_KINDS = ("run", "launch", "command")
+# The fields a sheet may have; anything else is reported as unknown.
+ENTRY_KINDS = ("run", "launch", "command")      # exactly one per start entry
 READY_KINDS = ("node", "action", "topic", "service", "alive")
 ENTRY_FIELDS = set(ENTRY_KINDS) | {"name", "params", "args", "env", "ready"}
 DRIVER_FIELDS = {"type", "node", "start", "ready_timeout"}
 ACTION_FIELDS = {"arg", "timeout", "results", "description"}
 ARG_FIELDS = {"unit", "range", "default"}
+# Fields of a tool whose own pins BARC drives: not allowed here, the node
+# drives the hardware.
 PIN_BLOCKS = ("outputs", "inputs", "streams")
 PIN_ACTION_FIELDS = ("set", "then", "squeeze_us", "until", "wait")
-DEFAULT_READY_TIMEOUT = 15.0
+DEFAULT_READY_TIMEOUT = 15.0          # [s] when the driver has no ready_timeout
 DEFAULT_ALIVE = 1.0                   # [s] an entry without `ready`: still running after this
+# A full ROS name: /a/b, with no trailing slash.
 ROS_NAME = re.compile(r"^(/[A-Za-z_][A-Za-z0-9_]*)+$")
 
 
 def is_external(sheet):
+    """Whether the sheet's driver is `type: external` (the sheet may be any YAML)."""
     driver = sheet.get("driver") if isinstance(sheet, dict) else None
     return isinstance(driver, dict) and driver.get("type") == "external"
 
@@ -69,6 +75,7 @@ class Entry:
         self.name = str(spec.get("name") or self._default_name(index))
 
     def _default_name(self, index):
+        """Label of an entry that has no `name`: its executable or file, else command<N>."""
         if self.kind == "run":
             return str(self.what.get("executable"))
         if self.kind == "launch":
@@ -91,10 +98,12 @@ def start_entries(sheet):
 
 
 def node_name(sheet):
+    """The tool node's full name, e.g. /gripper_adapter."""
     return sheet["driver"]["node"]
 
 
 def ready_timeout(sheet):
+    """[s] the whole `start` list and the node have to be ready within."""
     return float(sheet["driver"].get("ready_timeout", DEFAULT_READY_TIMEOUT))
 
 
@@ -118,10 +127,15 @@ def actions(sheet):
 # Checking
 # ----------------------------------------------------------------------
 def _number(v):
+    """Whether v is a number (a bool is not)."""
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def _str_map(errs, where, value):
+    """Add an error unless `value` is a mapping.
+
+    Returns a bool (True when it is a mapping) that no caller reads.
+    """
     if not isinstance(value, dict):
         errs.append(f"{where}: must be a set of name: value")
         return False
@@ -141,6 +155,7 @@ def errors(sheet):
 
 
 def _check_driver(errs, driver):
+    """Add the errors of the `driver` block: its fields, node, ready_timeout and start list."""
     if not isinstance(driver, dict):
         errs.append("driver: must be a block: type, node, start, ready_timeout")
         return
@@ -177,6 +192,7 @@ def _check_driver(errs, driver):
 
 
 def _check_entry(errs, where, spec):
+    """Add the errors of one `start` entry: its kind, what it runs, env and ready."""
     for key in spec:
         if key not in ENTRY_FIELDS:
             errs.append(f"{where}.{key}: unknown field; the fields are "
@@ -232,6 +248,7 @@ def _check_entry(errs, where, spec):
 
 
 def _check_actions(errs, acts):
+    """Add the errors of the `actions` block, including `toggle` and `initial`."""
     if not isinstance(acts, dict) or not acts:
         errs.append("actions: an external tool needs at least one action")
         return
@@ -282,6 +299,7 @@ def _check_actions(errs, acts):
 
 
 def _check_arg(errs, where, arg):
+    """Add the errors of an action's `arg`: unit, range [low, high] and default."""
     if not isinstance(arg, dict):
         errs.append(f"{where}: must be {{unit, range, default}}")
         return

@@ -29,7 +29,17 @@ SHEET is a file, or a name in BARC's tool library. In order, it:
 It runs in a ROS domain of its own (unless --no-start, which uses the
 current one), so its stop never reaches a BARC that is running. Each line
 says ✓ (as it must), ! (works, but look at it) or ✗ (BARC would not work
-with it); it exits 1 when there is any ✗.
+with it); it exits 1 when there is any ✗ and 2 when the sheet is not found.
+
+WHAT IT USES
+  <node>/state     subscribed (latched), to read the tool's state.
+  <node>/execute   the ToolAction server, to send the sheet's actions.
+  /system_state    published (latched), to latch and release the stop, in its
+                   own domain only.
+
+WHAT IT DOES NOT DO
+  It does not move the arm and does not need BARC running. It plays only the
+  contract's side of BARC (class Tool); the tool's own code is not inspected.
 """
 
 import argparse
@@ -46,11 +56,16 @@ from barc_tool_sdk import sheet as sheet_mod
 
 ACTION_GRACE = 2.0     # [s] beyond an action's timeout before it counts as hung
 STOP_LIMIT = 1.0       # [s] for a running action to end once the stop latches
+# [s] longest silence of <node>/state that is accepted: BARC takes more than
+# 1 s without a state as the node being gone.
 STATE_PERIOD_MAX = 1.0
+# Name of an action no sheet has, sent to see that the tool refuses it.
 UNKNOWN_ACTION = "__barc_check_no_such_action__"
 
 
 class Report:
+    """The lines check prints and the count of ✗ (failures) and ! (warnings)."""
+
     def __init__(self, out):
         self.out = out
         self.failures = 0
@@ -78,6 +93,10 @@ class Report:
 
 
 def resolve_sheet(arg):
+    """The sheet's path: `arg` if it is a file, else its name in the tool library.
+
+    Raises FileNotFoundError when it is neither.
+    """
     if os.path.isfile(arg):
         return arg
     from barc_tool_sdk.new_tool import library_dir
@@ -88,6 +107,10 @@ def resolve_sheet(arg):
 
 
 def default_value(spec):
+    """The value to send for an action: its default, else the middle of its range.
+
+    None when the action takes no argument; 0.0 when it has neither.
+    """
     arg = spec.get("arg")
     if not arg:
         return None
@@ -100,7 +123,11 @@ def default_value(spec):
 
 
 class Tool:
-    """BARC's side, reduced to the contract: what check plays."""
+    """BARC's side, reduced to the contract: what check plays.
+
+    Own ROS context in the given domain, spun in a thread. It collects
+    <node>/state, sends goals to <node>/execute and publishes /system_state.
+    """
 
     def __init__(self, node_name, domain):
         import rclpy
@@ -165,6 +192,8 @@ class Tool:
 
 
 class Sent:
+    """One goal sent to the tool: wait for it to be accepted, cancel it, get its result."""
+
     def __init__(self, future):
         self.future = future
         self._handle = None
@@ -203,6 +232,13 @@ class Sent:
 
 def run_check(path, *, real=False, actions_asked=None, start=True, domain=None,
               logs=None, out=sys.stdout):
+    """Run the eight steps of the header on the sheet at `path`; return the Report.
+
+    real: simulated:=false, and only the actions in `actions_asked`
+    ("NAME[=VALUE]") are run. start: False when the tool is already running.
+    domain: ROS domain to start in (default: one derived from the pid).
+    logs: directory for the started entries' output. out: where lines are written.
+    """
     report = Report(out)
     from action_msgs.msg import GoalStatus
 
@@ -427,6 +463,7 @@ def run_check(path, *, real=False, actions_asked=None, start=True, domain=None,
 
 
 def main(argv=None):
+    """The command line of `ros2 run barc_tool_sdk check`. Returns the exit code."""
     parser = argparse.ArgumentParser(
         prog="check",
         description="Start an external tool as BARC does and hold it to the contract "

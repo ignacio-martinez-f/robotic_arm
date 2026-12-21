@@ -4,7 +4,7 @@
 """A board that is not there: the reference sketch's behaviour, in Python.
 
 The bridge's `simulated` mode talks to one of these instead of a serial port,
-line for line in the same protocol, so a routine that reads a pedal or a
+in the same protocol, so a routine that reads a pedal or a
 sensor can be tried in the simulator before any wire exists. The tests use it
 too, to pin the protocol down from both ends.
 
@@ -16,11 +16,13 @@ output to 0 after 1 s without a line from the host.
 from barc_signal_examples.boards import BOARDS
 from barc_signal_examples.protocol import PROTOCOL, decode, encode
 
-REPORT_EVERY = 0.05
-HOST_SILENCE = 1.0
+REPORT_EVERY = 0.05   # [s] between reports of every input
+HOST_SILENCE = 1.0    # [s] without a line from the host before the outputs drop to 0
 
 
 class FakeBoard:
+    """The sketch's behaviour in Python. Time is passed in (`now`, [s]), never read."""
+
     def __init__(self, board="uno"):
         self.board = board
         self.modes = {}       # pin -> mode, as configured by the host
@@ -52,6 +54,7 @@ class FakeBoard:
 
     # The "wire" side: what a pedal or a sensor would do.
     def set_input(self, pin, value):
+        """Set the level the wire has on `pin`; a configured input reports a change at once."""
         changed = self.inputs.get(pin) != value
         self.inputs[pin] = value
         if changed and pin in self.modes and self.alive:

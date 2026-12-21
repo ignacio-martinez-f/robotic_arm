@@ -2,7 +2,7 @@
 # ros2_control would bring. Under the namespace the launch file gives them.
 /**/controller_manager:
   ros__parameters:
-    update_rate: 100
+    update_rate: 100                # [Hz] the controller manager's cycle
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
     gripper_controller:
@@ -10,6 +10,6 @@
 
 /**/gripper_controller:
   ros__parameters:
-    joint: gripper_finger_joint
-    goal_tolerance: 0.001
-    allow_stalling: true
+    joint: gripper_finger_joint     # the one joint it drives (see gripper.urdf)
+    goal_tolerance: 0.001           # [m] of a finger's travel: within it the goal is reached
+    allow_stalling: true            # a finger held by a part ends the goal as stalled, not as failed

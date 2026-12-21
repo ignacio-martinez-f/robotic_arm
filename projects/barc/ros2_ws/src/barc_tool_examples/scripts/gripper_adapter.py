@@ -4,7 +4,7 @@
 
 """A gripper on a ROS 2 driver that already exists: a BARC adapter.
 
-The template of an adapter (barc_tool_sdk/NEW_TOOL_NODE.md). The gripper's
+The template of an adapter (docs/en/packages/barc_tool_sdk.md). The gripper's
 driver -- here ros2_control's parallel_gripper_controller, the interface of
 Robotiq's, Franka's hand and many others -- stays as it is and knows nothing
 of BARC. This node only translates: each BARC action becomes a goal of the
@@ -17,6 +17,52 @@ for each installation without touching the code. Whether the gripper is real
 or simulated is the driver's business: the sheet's `start` launches it one
 way or the other (the stand-in driver of this package is always mock
 hardware: gripper_driver/gripper_driver.launch.py).
+
+WHY IT EXISTS
+  A maker's gripper already has a ROS 2 driver. BARC does not talk to it
+  directly: this node sits between them, so the driver needs no change and
+  BARC sees the same interface as with any other tool. The C++ twin is
+  src/gripper_adapter.cpp: the same contract and behaviour, held to it by the
+  same tests (test/test_contract.py, test/test_check.py). One known
+  difference: when the driver's result carries no position and no joint state
+  was heard yet, this node raises (round(None)) where the C++ one answers
+  0.0 mm. It cannot happen in practice: the adapter is ready only once a
+  joint state was heard.
+
+WHAT IT SERVES (through BarcTool, the SDK does the ROS side)
+  ~/execute  the actions "open" (to max_opening_mm), "close" (to 0) and
+             "close_to" (to goal.value [mm]) of sheets/example_gripper.yaml.
+             Each ends with the opening [mm], "gripped" (stopped by a part
+             before the goal) and "reached".
+
+WHAT IT PUBLISHES (through BarcTool)
+  ~/state  latched: ready only while the driver's action server is up and its
+           joint states keep coming; the status text; the live value
+           "opening" [mm].
+
+WHAT IT READS
+  joint_states  (parameter) sensor_msgs/JointState of the driver; the finger
+                joint gives the live opening.
+  /system_state (through BarcTool) the stop: the running driver goal is
+                cancelled, the gripper holds what it has.
+
+WHAT IT CALLS
+  gripper_action  (parameter) the driver's
+                  control_msgs/action/ParallelGripperCommand action server.
+
+PARAMETERS
+  gripper_action  (string) the driver's action server name.
+  joint           (string) the finger joint, in the driver and in joint_states.
+  joint_states    (string) the driver's joint states topic.
+  max_opening_mm  (float, [mm]) the full opening: the target of "open". Each
+                  finger travels half of an opening.
+  max_effort      (float, in the driver's effort unit) the effort the driver
+                  may use; sent with every goal.
+  simulated, tool (from the SDK) as in every tool.
+
+WHAT IT DOES NOT DO
+  It does not start the driver (the sheet's `start` does), and it does not
+  move the arm.
 
     ros2 launch barc_tool_examples gripper_driver.launch.py
     ros2 run barc_tool_examples gripper_adapter_py
@@ -32,12 +78,13 @@ from sensor_msgs.msg import JointState
 from barc_tool_sdk import BarcTool, ToolError, run      # BARC: the link
 
 POLL = 0.02            # [s] while waiting on the driver
-LIVE_STEP_MM = 0.1     # the live opening is shown again when it moved this much
+LIVE_STEP_MM = 0.1     # [mm] the live opening is shown again when it moved this much
 DRIVER_SILENCE = 1.0   # [s] without joint_states the driver is taken as gone: the
                        # ROS graph can take far longer to notice a dead process
 
 
 class GripperAdapter(BarcTool):
+    """The adapter's node: BARC's open, close and close_to as the driver's goals."""
 
     def __init__(self):
         super().__init__("gripper_adapter")             # BARC: the sheet's driver.node
@@ -66,17 +113,21 @@ class GripperAdapter(BarcTool):
     # --- BARC's actions, as the driver's goals ------------------------------
     @BarcTool.action("open")                            # BARC: one method per sheet action
     def open(self, goal):
+        """Open to max_opening_mm."""
         return self._move(goal, self.max_opening)
 
     @BarcTool.action("close")
     def close(self, goal):
+        """Close until a part stops the fingers or they are shut."""
         return self._move(goal, 0.0)
 
     @BarcTool.action("close_to")
     def close_to(self, goal):
+        """Move to goal.value [mm]."""
         return self._move(goal, goal.value)             # mm, checked against the sheet's range
 
     def on_estop(self):                                 # BARC: mandatory
+        """Called by the SDK when the stop latches: cancel the driver's running goal."""
         # The driver stops where it is. A gripper holds what it has: the stop
         # does not open it.
         running = self._running
@@ -85,6 +136,7 @@ class GripperAdapter(BarcTool):
 
     # --- the translation ------------------------------------------------------
     def _move(self, goal, opening_mm):
+        """Send the driver a goal for the opening [mm], wait for it, and return the results."""
         command = ParallelGripperCommand.Goal()
         command.command.name = [self.joint]
         command.command.position = [opening_mm / 2000.0]   # each finger: half, in m
@@ -109,6 +161,7 @@ class GripperAdapter(BarcTool):
                 "reached": result.reached_goal}
 
     def _wait(self, future, goal, cancel=None):
+        """Wait for a driver future, giving feedback; on a stop, cancel `cancel` and raise."""
         while not future.done():
             if goal.stopped:                            # BARC: stop, E-stop, timeout, cancel
                 if cancel is not None:
@@ -121,6 +174,7 @@ class GripperAdapter(BarcTool):
 
     # --- the driver's state, as BARC's --------------------------------------
     def _on_joints(self, msg):
+        """The driver's joint states: note when it was heard and show the opening [mm]."""
         if self.joint not in msg.name:
             return
         self._heard = time.monotonic()
@@ -130,6 +184,7 @@ class GripperAdapter(BarcTool):
             self.set_value("opening", round(mm, 1), "mm")   # BARC: live, in the Tool tab
 
     def _watch_driver(self):
+        """Every 0.5 s: ready only while the driver's server is up and its joint states come."""
         heard = self._heard is not None and time.monotonic() - self._heard < DRIVER_SILENCE
         up = self.driver.server_is_ready() and heard
         if up != self._up:
@@ -139,6 +194,7 @@ class GripperAdapter(BarcTool):
 
 
 def main():
+    """Entry point: build the node and spin it until shutdown."""
     run(GripperAdapter)                                 # BARC: spins it properly
 
 

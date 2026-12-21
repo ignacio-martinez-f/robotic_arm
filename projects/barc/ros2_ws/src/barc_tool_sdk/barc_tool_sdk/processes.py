@@ -22,6 +22,10 @@ tools"):
   * whoever starts entries for good (tool_manager) writes their process
     groups down (record), so that what outlives it -- a SIGKILL, stop.sh's
     last pass -- is brought down by stop.sh or by the next start (reap).
+
+It does not read sheets (sheet.py does) and does not talk to the tool: it
+only starts processes, asks the ROS graph whether they are up, and signals
+them.
 """
 
 import os
@@ -33,12 +37,12 @@ import time
 
 from barc_tool_sdk.sheet import Entry  # noqa: F401 -- what `entries` are
 
-POLL = 0.1            # [s]
+POLL = 0.1            # [s] between looks at the graph or at a process while waiting
 # Where the process groups of a fitted tool are written down: one per line.
-# stop.sh reads the same path (TOOL_GROUPS_FILE in nodes_common.sh).
+# stop.sh reads the same path (TOOL_GROUPS_FILE in projects/barc/scripts/stop.sh).
 GROUPS_FILE = os.path.join(tempfile.gettempdir(), f"barc_tool_groups_{os.getuid()}")
-STOP_GRACE = 10.0     # [s] after SIGINT, before SIGTERM
-TERM_GRACE = 3.0      # [s] after SIGTERM, before SIGKILL
+STOP_GRACE = 10.0     # [s] after SIGINT, before SIGTERM: time for a clean close
+TERM_GRACE = 3.0      # [s] after SIGTERM, before SIGKILL (and the wait in reap)
 
 
 def command_line(entry, simulated, tool):
@@ -62,6 +66,7 @@ def command_line(entry, simulated, tool):
 
 
 def _param(v):
+    """A node parameter's value as `ros2 run -p name:=value` takes it."""
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (list, dict)):
@@ -77,6 +82,7 @@ class Graph:
         self.node = node
 
     def holds(self, kind, name):
+        """Whether a node, topic, service or action called `name` exists now."""
         if kind == "node":
             return name in {(ns.rstrip("/") + "/" + n) for n, ns in
                             self.node.get_node_names_and_namespaces()}
@@ -100,6 +106,7 @@ class Running:
 
     @property
     def started_here(self):
+        """Whether this process was started by `start` (and so is stopped by `stop`)."""
         return self.proc is not None
 
 
@@ -148,6 +155,11 @@ def start(entries, graph, *, simulated, tool, deadline, env=None, log_dir=None,
 
 
 def _wait_ready(running, graph, deadline):
+    """Wait until the entry's `ready` holds; raise StartError if it ends or time runs out.
+
+    For `alive`, ready means the process is still running after that many
+    seconds (or at the deadline, if that is sooner).
+    """
     entry = running.entry
     if entry.ready_kind == "alive":
         until = min(time.monotonic() + float(entry.ready_what), deadline)
@@ -168,11 +180,13 @@ def _wait_ready(running, graph, deadline):
 
 
 def _ended(running):
+    """Message for an entry whose process ended before it was ready."""
     return (f"{running.entry.name}: ended by itself (exit {running.proc.returncode})"
             + _see(running))
 
 
 def _see(running):
+    """The tail of a message that points at the entry's log file, if it has one."""
     return f"; its output is in {running.log}" if running.log else ""
 
 
@@ -241,6 +255,7 @@ def record(up, path=GROUPS_FILE):
 
 
 def forget(path=GROUPS_FILE):
+    """Delete the file of process groups; nothing happens if it is not there."""
     try:
         os.remove(path)
     except FileNotFoundError:

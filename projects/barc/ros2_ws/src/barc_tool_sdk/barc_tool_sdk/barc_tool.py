@@ -225,6 +225,7 @@ class BarcTool(Node):
         self._publish_state()
 
     def clear_value(self, name):
+        """Stop showing the live reading `name`; nothing happens if it is not set."""
         self._values.pop(name, None)
         self._publish_state()
 
@@ -251,6 +252,7 @@ class BarcTool(Node):
     # BARC's side
     # ------------------------------------------------------------------
     def _publish_state(self):
+        """Publish ~/state from what the tool set. Called at every change and by the timer."""
         msg = ExternalToolState()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.tool = self.tool_name
@@ -264,6 +266,10 @@ class BarcTool(Node):
         self._state_pub.publish(msg)
 
     def _refusal(self, action):
+        """Why `action` cannot start now (text for the operator), or None if it can.
+
+        The caller holds self._lock, so the check and setting busy are one step.
+        """
         if action not in self._handlers:
             return (f"'{action}' is not an action of this tool: "
                     + ", ".join(sorted(self._handlers)))
@@ -278,6 +284,13 @@ class BarcTool(Node):
         return None
 
     def _execute(self, handle):
+        """Action server callback: run the goal's method and report its result.
+
+        Refuses what _refusal refuses; otherwise marks the tool busy, calls the
+        registered method in this thread, and ends the goal as cancelled,
+        succeeded or aborted. ToolError text and any other exception go to BARC
+        as the result's message; the node stays up.
+        """
         goal = Goal(self, handle)
         result = ToolAction.Result()
         with self._lock:
@@ -313,6 +326,7 @@ class BarcTool(Node):
         return result
 
     def _on_system_state(self, msg):
+        """/system_state callback: follow the stop and call on_estop() when it latches."""
         latched = bool(msg.estop_latched)
         rising = latched and not self._estop
         self._estop = latched

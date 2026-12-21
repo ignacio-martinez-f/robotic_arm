@@ -1,3 +1,6 @@
+# Examples of BARC external tools, in Python and C++, for a third party to copy:
+# a screwdriver written from scratch and an adapter to a gripper's ROS 2 driver.
+# C++ ones are built here; Python ones are installed under the names *_py.
 cmake_minimum_required(VERSION 3.16)
 project(barc_tool_examples)
 

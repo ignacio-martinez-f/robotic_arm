@@ -10,7 +10,8 @@ from std_msgs.msg import Bool, String
 
 from barc_signal_examples.serial_bridge import SerialBridge
 
-# Away from the other tests' domains (77 to 79, 97, 100 to 106, 109).
+# ROS domain of this file. Each test file of the repository uses its own, so
+# that tests running side by side never hear one another.
 ISOLATED_DOMAIN = 110
 
 PINS = {"board": "uno", "pins": [

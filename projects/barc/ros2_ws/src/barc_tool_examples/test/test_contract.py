@@ -29,7 +29,7 @@ from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPo
 from barc_interfaces.action import ToolAction
 from barc_interfaces.msg import ExternalToolState, SystemState
 
-DOMAIN = 104
+DOMAIN = 104    # ROS domain of this file; each test file uses its own
 LATCHED = QoSProfile(depth=1, history=HistoryPolicy.KEEP_LAST,
                      reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -68,6 +68,7 @@ class Barc:
         return False
 
     def stop(self, latched):
+        """Publish the system state with the stop latched or released, as BARC would."""
         msg = SystemState()
         msg.mode = SystemState.MODE_ESTOP if latched else SystemState.MODE_IDLE
         msg.estop_latched = latched
@@ -144,6 +145,7 @@ def _start(executable, simulated=True, tool="example_screwdriver"):
 
 
 def _end(proc):
+    """Bring a tool down with SIGINT, as BARC does; fail the test if it does not end in 10 s."""
     proc.send_signal(signal.SIGINT)     # as BARC brings a tool down
     try:
         proc.wait(timeout=10)

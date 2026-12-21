@@ -15,6 +15,8 @@ import yaml
 
 from barc_tool_sdk import new_tool
 
+# A sheet to generate from. The `description:` texts are free operator text, so
+# any language goes there (these are Spanish); they only end up in comments.
 SHEET = """
 info: {description: Atornillador, supply_v: 24.0}
 mount: {tcp_mm: [0, 0, 92], rpy_deg: [0, 0, 0], mass_kg: 0.42, com_mm: [0, 0, 40]}

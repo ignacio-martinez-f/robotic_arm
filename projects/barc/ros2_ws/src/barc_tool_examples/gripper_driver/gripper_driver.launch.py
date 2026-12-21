@@ -24,6 +24,8 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    """Start the stand-in driver: robot_state_publisher, the controller manager
+    and the spawners of the joint state broadcaster and the gripper controller."""
     # Its files are beside it: found from here, it also runs by path
     # (ros2 launch <share>/gripper_driver/gripper_driver.launch.py).
     share = os.path.dirname(os.path.abspath(__file__))
@@ -34,6 +36,7 @@ def generate_launch_description():
     tf_inside = [("/tf", "tf"), ("/tf_static", "tf_static")]
     cm = ["--controller-manager", "controller_manager"]
     return LaunchDescription([
+        # The namespace of every node here, and so of the topics the adapter reads.
         DeclareLaunchArgument("namespace", default_value="example_gripper"),
         Node(package="robot_state_publisher", executable="robot_state_publisher",
              namespace=ns, parameters=[{"robot_description": urdf}],

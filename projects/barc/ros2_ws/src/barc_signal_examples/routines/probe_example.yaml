@@ -4,9 +4,13 @@
 # fires, back off, down again slowly; the second touch is the one measured.
 # No touch within the travel is a failure: the routine stops with an alarm
 # that says so, and the arm never pushes past where the surface should be.
-# A routine says its tool, and BARC runs it only with that tool fitted. It
-# says `none` until the probe has a sheet in the tool library; then put the
-# sheet's name here, so the positions and z are the probe tip's.
+# A routine says its tool, and BARC runs it only with that tool fitted.
+# `none` means no tool on the arm. The probe's tip is a tool of its own
+# (projects/probe_tower: make_tip_tool writes the sheet `ar4_gripper_tip` into
+# an installation's tool library); no sheet for it ships in the library
+# (`example_probe` there is a distance sensor, a light and a camera, not a
+# touch probe). With the tip fitted, put its sheet's name here, so the
+# positions and z are the probe tip's.
 name: probe_example
 description: double touch on Z, publishes the surface height
 tool: none

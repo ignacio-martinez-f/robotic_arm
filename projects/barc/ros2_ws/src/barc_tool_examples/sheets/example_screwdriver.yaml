@@ -3,7 +3,7 @@
 # simulated: it only works in the simulator. See config/tools/README.md,
 # "External tools".
 info:
-  description: Atornillador de ejemplo (simulado)
+  description: Example screwdriver (simulated)
   supply_v: 5.0
 
 mount:
@@ -26,9 +26,9 @@ actions:
     arg: {unit: "N·m", range: [0.2, 2.0], default: 1.0}
     timeout: 15
     results: {torque: "N·m", turns: ""}
-    description: atornillar hasta el torque
+    description: screw in until the torque is reached
   unscrew:
     timeout: 15
     results: {turns: ""}
-    description: soltar el tornillo
+    description: back the screw out
   toggle: [screw, unscrew]

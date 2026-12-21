@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-// BARC's side of an external tool's node (C++). See barc_tool.hpp.
+// BARC's side of an external tool's node (C++): the implementation of what
+// barc_tool.hpp declares. See that header for what it reads, publishes and
+// serves; it does not move the arm.
 
 #include "barc_tool_sdk/barc_tool.hpp"
 
@@ -27,6 +29,7 @@ constexpr auto kStatePeriod = std::chrono::milliseconds(500);
 // [s] how often Goal::wait() looks at whether the goal was stopped.
 constexpr double kWaitStep = 0.02;
 
+// A Value as the NamedValue message of the state and of an action's result.
 barc_interfaces::msg::NamedValue to_msg(const Value & v)
 {
   barc_interfaces::msg::NamedValue msg;
@@ -101,6 +104,7 @@ void Goal::feedback(double progress, const std::string & status) const
   handle_->publish_feedback(msg);
 }
 
+// Polls stopped() every kWaitStep until `seconds` have passed.
 bool Goal::wait(double seconds) const
 {
   using clock = std::chrono::steady_clock;
@@ -120,6 +124,8 @@ bool Goal::wait(double seconds) const
 // ----------------------------------------------------------------------
 // BarcTool
 // ----------------------------------------------------------------------
+// One reentrant callback group holds the action server, the /system_state
+// subscription and the state timer, so that they can run in parallel.
 BarcTool::BarcTool(const std::string & node_name, const rclcpp::NodeOptions & options)
 : rclcpp::Node(node_name, options)
 {
@@ -182,6 +188,7 @@ void BarcTool::set_status(const std::string & status)
   publish_state();
 }
 
+// The numeric and the string set_value keep the order in which names were first set.
 void BarcTool::set_value(const std::string & name, double value, const std::string & unit)
 {
   {
@@ -241,6 +248,7 @@ void BarcTool::set_fault(const std::string & fault)
   publish_state();
 }
 
+// Copies the tool's state under the lock and publishes it after releasing it.
 void BarcTool::publish_state()
 {
   barc_interfaces::msg::ExternalToolState msg;
@@ -263,6 +271,8 @@ void BarcTool::publish_state()
   state_pub_->publish(msg);
 }
 
+// The checks in the order the Python SDK makes them: unknown action, stop,
+// fault, not ready, busy.
 std::string BarcTool::refusal(const std::string & action) const
 {
   if (handlers_.find(action) == handlers_.end()) {
@@ -300,6 +310,7 @@ rclcpp_action::CancelResponse BarcTool::handle_cancel(std::shared_ptr<GoalHandle
   return rclcpp_action::CancelResponse::ACCEPT;
 }
 
+// Refusal and busy_ are decided under one lock, so two goals cannot both start.
 void BarcTool::handle_accepted(std::shared_ptr<GoalHandle> handle)
 {
   std::string why;
@@ -325,6 +336,8 @@ void BarcTool::handle_accepted(std::shared_ptr<GoalHandle> handle)
   worker_ = std::thread([this, handle]() {execute(handle);});
 }
 
+// Runs in worker_. An exception from the handler becomes a failed Result; the
+// goal ends cancelled, succeeded or aborted.
 void BarcTool::execute(std::shared_ptr<GoalHandle> handle)
 {
   publish_state();
@@ -366,6 +379,7 @@ void BarcTool::execute(std::shared_ptr<GoalHandle> handle)
   }
 }
 
+// on_estop() is called only on the rising edge of the latch, not at each message.
 void BarcTool::on_system_state(const barc_interfaces::msg::SystemState & msg)
 {
   const bool latched_now = msg.estop_latched;

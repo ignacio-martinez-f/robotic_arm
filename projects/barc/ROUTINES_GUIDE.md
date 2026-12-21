@@ -319,7 +319,7 @@ the gamepad (its `signal_buttons` option publishes chosen buttons as
 `std_msgs/Bool`), or a small board through `barc_signal_examples`' serial
 bridge (an Arduino Uno or ESP32-S3's pins as topics, with a simulated board
 to try routines with no wire). Its README is
-[`barc_signal_examples/README.md`](ros2_ws/src/barc_signal_examples/README.md).
+[`barc_signal_examples`](../../docs/en/packages/barc_signal_examples.md).
 
 **To watch them**: `./barc_cmd.sh status` prints the routine's signals and
 variables while it runs, and the Routines tab shows them under the play bar

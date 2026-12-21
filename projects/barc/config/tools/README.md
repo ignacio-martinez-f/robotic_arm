@@ -514,7 +514,7 @@ the model, the Tool tab, `tool:` and tool steps in the routines,
   hardware itself: a serial port, USB, a library of the maker.
 
 Both are written from the same template (`barc_tool_sdk`, Python or C++;
-its guide, `ros2_ws/src/barc_tool_sdk/NEW_TOOL_NODE.md`, and working examples
+its guide, `docs/en/packages/barc_tool_sdk.md`, and working examples
 in `barc_tool_examples`: a screwdriver from scratch, and an adapter to a gripper
 on ros2_control's `parallel_gripper_controller`): its base class does BARC's side -- the action server, the state,
 the stop, cancelling, the `simulated` parameter -- and the programmer writes
@@ -597,7 +597,7 @@ actions:
   it too. Fit sheets you trust.
 - **Before fitting it, check it**: `ros2 run barc_tool_sdk check SHEET` starts
   the tool exactly so, in a ROS domain of its own, and holds it to the
-  contract and to its sheet (see `NEW_TOOL_NODE.md`, "Probarlo"). The example
+  contract and to its sheet (see `docs/en/packages/barc_tool_sdk.md`, "Testing it"). The example
   sheets are in `barc_tool_examples/sheets/`.
 
 ### The contract
