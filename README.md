@@ -9,7 +9,7 @@ the arm's two boards; the **MATLAB study** that sized motors, reducers and
 belts; the **test bench** where the control loop was first tried on one motor;
 and the **probe tower** that measures the built arm against its model.
 
-![BARC running a routine in the simulator](projects/barc/media/barc_gui.png)
+![BARC running the example routine in the simulator](docs/media/barc_routine_en.gif)
 
 ## Try it
 

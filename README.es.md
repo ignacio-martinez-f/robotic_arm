@@ -10,7 +10,7 @@ MATLAB** que dimensionó motores, reductores y correas; el **banco de pruebas**
 donde se probó por primera vez el lazo de control con un solo motor; y la
 **torre palpadora**, que mide el brazo construido contra su modelo.
 
-![BARC ejecutando una rutina en el simulador](projects/barc/media/barc_gui.png)
+![BARC ejecutando la rutina de ejemplo en el simulador](docs/media/barc_routine_es.gif)
 
 ## Probarlo
 

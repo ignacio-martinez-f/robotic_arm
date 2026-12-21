@@ -34,7 +34,7 @@ ShareAlike 4.0 International, CC BY-NC-SA 4.0 (LICENSES/CC-BY-NC-SA-4.0.txt)
     projects/matlab_sizing/;
   * the 3D models (*.stl) anywhere in the repository, except the AR4 gripper
     (third-party components, below);
-  * the images under projects/*/media/ (screenshots).
+  * the images under docs/media/ (screenshots).
   Attribution: "Ignacio Martínez & Sebastián Weith, robotic_arm / BARC"; for
   the arm's 3D models: "3D models by Sebastián Weith, robotic_arm / BARC".
 

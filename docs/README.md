@@ -2,7 +2,7 @@
 
 - [`en/`](en/): the manual in English. Start at [`en/index.md`](en/index.md).
 - [`es/`](es/): the same manual in Spanish, file for file.
-- `media/`: the images used by both, when present.
+- `media/`: the images and GIFs used by both.
 - `archive/`: closed plans and logs.
 
 The MATLAB sizing study is in [`../projects/matlab_sizing/`](../projects/matlab_sizing/)

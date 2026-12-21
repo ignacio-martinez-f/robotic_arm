@@ -47,6 +47,8 @@ hand when the script stops are in [dependencies.md](dependencies.md).
 ./projects/barc/scripts/launch_barc.sh --port sim
 ```
 
+![BARC's window with the simulator connected and the arm at HOME](../../media/barc_status_en.png)
+
 Or double-click the BARC icon, which starts the interface alone, and choose the
 simulator in the port selector. The launcher brings up the application layer
 with no port, then asks `link_manager` to open the simulator: Gazebo, MoveIt and

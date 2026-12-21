@@ -6,7 +6,7 @@ input, supervision) serves three ports to the arm: the simulator (Gazebo
 Harmonic and MoveIt 2), USB and WiFi. It is built on ROS 2 Jazzy, with the
 firmware of the arm's two boards in this folder too.
 
-<!-- image: BARC in the simulator, filled by the image lot -->
+![BARC's window with the arm in the simulator](../../docs/media/barc_status_en.png)
 
 ## How to start
 
@@ -33,4 +33,3 @@ On Ubuntu 24.04 or a distribution built on it:
 | `firmware/` | The firmware of the arm's two boards (central and node), its tools and the calibration records. |
 | `scripts/` | Install, launch, stop and command scripts. |
 | `config/` | Machine and hardware settings (`paths.env`, `link.env`), tool sheets, example routines. |
-| `media/` | Images. |
