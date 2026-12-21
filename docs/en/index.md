@@ -60,6 +60,7 @@ The Spanish manual is in [`../es/`](../es/), file for file.
 
 - [matlab_sizing.md](matlab_sizing.md): how were the motors, reducers and belts sized?
 
-## Conventions
+## Conventions and repository
 
 - [conventions.md](conventions.md): which rules do code, comments and folders follow?
+- [repository.md](repository.md): how do I clone the repository, or take one project alone?
