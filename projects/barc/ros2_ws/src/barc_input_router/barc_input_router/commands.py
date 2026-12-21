@@ -63,10 +63,9 @@ def check(data):
 
     Checked: every section is a list; every entry has the required fields,
     a known group, and a summary in every language; no name twice in a
-    section; every group has
-    a title in every language, and no group id is also a command's name (a
-    group is a help topic, `help <id>`, and the two would answer the same
-    word).
+    section; every group has a title in every language, and no group id is
+    also a command's name (a group is a help topic, `help <id>`, and the two
+    would answer the same word).
     """
     problems = []
     languages = data.get("languages") or []
@@ -216,6 +215,7 @@ WORDS = {
 
 
 def _title(data, gid, lang):
+    """The title of group `gid` in `lang`, or the id itself if it has none."""
     for g in data.get("groups") or []:
         if g.get("id") == gid:
             return g["title"][lang]
@@ -253,6 +253,7 @@ def terminal_list(data, prog, lang="en"):
 
 
 def _entry_lines(e, lang):
+    """The two help lines of one entry: its usage, then its summary in `lang`."""
     return [f"  {e['usage']}", f"      {e['summary'][lang]}"]
 
 

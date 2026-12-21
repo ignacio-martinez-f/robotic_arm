@@ -57,6 +57,7 @@ def _link(node, phase=LinkState.PHASE_CONNECTED, port=LinkState.SIM):
 
 def _state(node, mode=SystemState.MODE_IDLE, jog=True, goal=True, routine=True,
            detail=""):
+    """Hand the node a /system_state with the given mode and allow_* flags."""
     msg = SystemState()
     msg.mode = mode
     msg.base_mode = SystemState.MODE_IDLE
@@ -113,6 +114,7 @@ def test_link_state_ahead_of_system_state_refuses(node):
 
 
 def test_the_reason_follows_the_mode(node):
+    """Each blocked mode gives its own sentence."""
     _link(node)
     _state(node, SystemState.MODE_ESTOP, jog=False, goal=False, routine=False)
     assert node._run("jog", "gui", "+x") == (False, "the stop is latched: rearm first")
@@ -153,6 +155,7 @@ def test_what_is_not_motion_is_not_gated(node):
 
 
 def test_the_tool_is_changed_only_in_idle_or_disabled(node):
+    """Fitting a tool is refused in every mode but IDLE and DISABLED."""
     _link(node)
     for mode in (SystemState.MODE_ARRIVED, SystemState.MODE_UNREACHABLE,
                  SystemState.MODE_ALARM, SystemState.MODE_TEACH,
@@ -169,6 +172,7 @@ def test_the_tool_is_changed_only_in_idle_or_disabled(node):
 
 
 def test_the_tool_is_not_changed_with_the_stop_latched(node):
+    """With the stop latched the tool is not changed, but is worked by hand."""
     _link(node)
     msg = SystemState()
     msg.mode = SystemState.MODE_ESTOP
@@ -176,8 +180,8 @@ def test_the_tool_is_not_changed_with_the_stop_latched(node):
     node._on_state(msg)
     assert node._tool_refused(changing=True) == \
         "the stop is latched: release it first, then change the tool"
-    # Worked by hand, yes (the owner, 2026-12-01): the stop stops the tool,
-    # it does not lock it -- the gripper may be opened from BARC.
+    # Worked by hand, yes: the stop stops the tool, it does not lock it --
+    # the gripper may be opened from BARC.
     assert node._tool_refused() is None
 
 
@@ -200,6 +204,7 @@ class _Recorder:
 
 
 def test_with_the_stop_latched_the_tool_is_worked_by_hand_not_changed(node):
+    """The tool actions reach tool_manager; set_tool is refused before it."""
     _link(node)
     msg = SystemState()
     msg.mode = SystemState.MODE_ESTOP
@@ -217,8 +222,9 @@ def test_with_the_stop_latched_the_tool_is_worked_by_hand_not_changed(node):
 
 
 def test_the_tool_is_changed_disarmed_whatever_drivers_are_on(node):
-    # The owner, 2026-12-01: disarmed (none, some or all six drivers by hand,
-    # J2, J3 and J5 holding after a stop released) or IDLE.
+    """DISABLED with any set of drivers on, or IDLE, allows changing the tool."""
+    # Changing the tool is allowed disarmed (none, some or all six drivers by
+    # hand, J2, J3 and J5 holding after a stop released) or IDLE.
     _link(node)
     for drives, by_hand in ((0, False), (0b010110, False), (0b010110, True), (63, True)):
         msg = SystemState()

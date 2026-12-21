@@ -3,11 +3,11 @@
 
 """DISABLE always goes through the rest posture, homed or not.
 
-The owner, 2026-12-15: a first HOME cut by an alarm left the arm unhomed, and
-DISABLE turned the drives off where it stood. Now it goes to the rest posture
-first in both cases: planned once homed, unplanned (in joints, as the first
-HOME) before. The real InputRouter, without spin, in a domain of its own; the
-goal is caught instead of sent.
+A first HOME cut by an alarm leaves the arm unhomed, and the drives would go
+off where it stood. So DISABLE goes to the rest posture first in both cases:
+planned once homed, unplanned (in joints, as the first HOME) before it. The
+real InputRouter, without spin, in a domain of its own; the goal is caught
+instead of sent.
 """
 
 import pytest
@@ -21,12 +21,15 @@ ISOLATED_DOMAIN = 103
 
 
 class _Ready:
+    """Stands in for the move_to_position client: always ready."""
+
     def server_is_ready(self):
         return True
 
 
 @pytest.fixture
 def node():
+    """An InputRouter that records its joint goals and service calls, linked to SIM."""
     rclpy.init(domain_id=ISOLATED_DOMAIN)
     node = InputRouter()
     node._goal_cli = _Ready()
@@ -58,6 +61,7 @@ def _state(node, homed, mode=SystemState.MODE_IDLE):
 
 @pytest.mark.parametrize("homed", [True, False])
 def test_disable_goes_to_the_rest_posture(node, homed):
+    """The goal is the rest posture (unplanned if not homed); the drives go off after it."""
     _state(node, homed)
     ok, why = node._run("disable", "gui", "")
     assert ok, why

@@ -244,13 +244,14 @@ watchdog judges the arm by.
 Everything the interface and the pad can ask for is one service call, because
 neither of them has any other way in: `/input_router/ui_action`, of type
 `barc_interfaces/srv/TriggerAction`, one string action and one string argument.
-The vocabulary is the set of `_act_<action>` methods in `input_router_node.py`
+The vocabulary is the set of `_act_<action>` methods in the modules of
+`barc_input_router/`
 — dispatch is by method name, so this grep is the complete and always current
 list of what can be asked for:
 
 ```sh
-grep -n 'def _act_' \
-  projects/barc/ros2_ws/src/barc_input_router/barc_input_router/input_router_node.py
+grep -rn 'def _act_' \
+  projects/barc/ros2_ws/src/barc_input_router/barc_input_router/
 ```
 
 `projects/barc/scripts/barc_cmd.sh <action> [argument]` makes that call and prints the
@@ -346,7 +347,7 @@ ros2 topic echo /link_state        # the port, its phase and its detail
 
 One thing to know before wiring anything to this door: a call from a terminal is
 recorded as source `gui` (`_srv_action`, which runs `_run(..., "gui", ...)`
-in `input_router_node.py`). That costs nothing, because arbitration is between
+in `door.py`). That costs nothing, because arbitration is between
 PERIPHERALS and is applied to jog alone (`_claim`) — actions are never
 arbitrated, so a stop sent over ssh works while somebody is jogging from the
 screen.

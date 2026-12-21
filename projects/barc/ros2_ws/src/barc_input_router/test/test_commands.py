@@ -96,6 +96,7 @@ def test_an_example_with_a_semicolon_is_quoted_for_the_shell():
 
 
 def test_a_word_finds_commands_by_keyword_and_without_accents():
+    """Search matches keywords, ignores accents and ranks name prefixes first."""
     data = _data()
     found = [e["name"] for _, e in commands.search(data, ("door",), "pinza")]
     assert "tool" in found and "set_tool" in found

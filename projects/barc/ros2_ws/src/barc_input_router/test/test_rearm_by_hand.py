@@ -91,6 +91,7 @@ class _Recorder(_Client):
 
 
 def test_set_driver_goes_through_the_door(node):
+    """set_driver parses jN:on|off and all:on|off, and refuses the rest."""
     rec = node._cli["set_driver"] = _Recorder()
     ok, _ = node._run("set_driver", "gui", "j3:off")
     assert ok and rec.requests[-1].joint == 3 and rec.requests[-1].on is False
@@ -116,6 +117,7 @@ def test_zero_joint_goes_through_the_door(node):
 
 
 def test_control_mode_goes_through_the_door(node):
+    """control_mode turns closed:... into the joint mask, and refuses the rest."""
     rec = node._cli["control_mode"] = _Recorder()
     ok, _ = node._run("control_mode", "gui", "closed:j1,j2,j3,j5")
     assert ok and rec.requests[-1].closed_mask == 0b010111

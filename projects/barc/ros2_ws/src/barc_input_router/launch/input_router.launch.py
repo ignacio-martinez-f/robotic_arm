@@ -23,6 +23,7 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
+    """The launch description: input_router alone, with its teach_routine argument."""
     teach_routine = LaunchConfiguration("teach_routine")
 
     return LaunchDescription([
