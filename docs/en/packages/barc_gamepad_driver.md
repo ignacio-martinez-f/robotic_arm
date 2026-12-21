@@ -482,7 +482,7 @@ signal_buttons: ["L1=/pad/deadman", "R1=/pad/go"]
 |------|-----|
 | `CONTROL=/topic`, a control of `BUTTONS` | The same names as the profiles. A bad entry is logged as an error and skipped; the rest work. |
 | Published with every `/joy` message, true while held, armed or not | `joy_node` repeats `/joy`, so the topic has a heartbeat a routine's `stale` can use; reading a button moves nothing. |
-| An absolute topic that is not one of BARC's own: never `/arm_*`, `/ui/*`, `/barc/*`, `/gamepad_driver/*`, `/estop_button`, `/jog_step`, `/joint_states`, `/joy` | A signal is the routine's input, not a way into BARC. The list is kept in step by hand with `barc_routine_logic.program.FORBIDDEN_PUB_*`. |
+| An absolute topic that is not one of BARC's own: never `/arm_*`, `/ui/*`, `/barc/*`, `/gamepad_driver/*`, `/estop_button`, `/jog_step`, `/joint_states`, `/robot_description`, `/clock`, `/tf`, `/tf_static`, `/joy` | A signal is the routine's input, not a way into BARC. The list is a copy, kept by hand, of `FORBIDDEN_PUB_TOPICS` and `FORBIDDEN_PUB_PREFIXES` in `barc_routine_logic/header.py` plus the pad's own namespace; `test_signal_forbidden.py` fails when the routine logic's lists are not contained in it. |
 | A control given twice is refused | One topic per button. |
 | A signal button that is also bound in a profile is warned about, and does both | `<control> is a signal (<topic>) and is also bound in profile(s) <names>`. |
 

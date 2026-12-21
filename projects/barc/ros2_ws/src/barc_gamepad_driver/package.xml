@@ -24,6 +24,9 @@
   <exec_depend>launch_ros</exec_depend>
 
   <test_depend>python3-flake8</test_depend>
+  <test_depend>python3-pytest</test_depend>
+  <!-- test_signal_forbidden.py compares the pad's forbidden topics with it. -->
+  <test_depend>barc_routine_logic</test_depend>
 
   <export>
     <build_type>ament_python</build_type>
