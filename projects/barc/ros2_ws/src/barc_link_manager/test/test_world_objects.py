@@ -180,6 +180,19 @@ def test_poses_that_cannot_be_placed(tmp_path):
     assert why["e"] == "a pose needs 6 numbers, not 3"
 
 
+def test_an_unnamed_model_with_a_bad_pose_is_reported(tmp_path):
+    """A model with no name and a pose that cannot be placed is a problem
+    listed as "unnamed model"; reading goes on.
+    """
+    w = read_world(world(tmp_path, """
+        <model><pose relative_to="nobody">0 0 0 0 0 0</pose></model>
+        <model name="ok"><pose>1 2 3 0 0 0</pose></model>
+    """))
+    assert [o.name for o in w.objects] == ["ok"]
+    assert w.problems == [("unnamed model",
+                           "pose relative to nobody, which is not in the world")]
+
+
 def test_degrees_and_quaternions(tmp_path):
     """Poses in degrees and as quaternions are read; quaternions are
     normalised.

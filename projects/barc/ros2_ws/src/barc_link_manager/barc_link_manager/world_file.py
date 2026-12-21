@@ -158,11 +158,14 @@ def read_world(path, resource_dirs=()):
                 world.problems.append((name, str(exc)))
                 continue
         else:
-            # An unnamed include from Fuel: nothing can name it as a frame.
+            # An unnamed include (from Fuel) or an unnamed model: nothing can
+            # name it as a frame. A problem is reported under its file, or
+            # under "unnamed model".
             try:
                 pose = _resolve_el(el.find("pose"), "", IDENTITY, frames, cache, ())
             except ValueError as exc:
-                world.problems.append((spawn["sdf_filename"], str(exc)))
+                world.problems.append((spawn.get("sdf_filename", "unnamed model"),
+                                       str(exc)))
                 continue
         world.objects.append(WorldObject(name, static, pose, **spawn))
     return world
