@@ -6,9 +6,16 @@
 A small language, NOT Python: nothing here reaches `eval`. An expression reads
 signals, variables, poses and the time, and computes a value; it cannot call
 anything, import anything or write anything. The grammar, the types and the
-rule for unknown values are written for the operator in barc_routine_manager's
-README ("Expressions"); this module is that text in code, and the tests hold
-the two together.
+rule for unknown values are written for the operator in
+docs/en/packages/barc_routine_manager.md ("Expressions"); this module is that
+text in code, and the tests hold the two together.
+
+WHY ONE FILE
+  The tokenizer, the parser, the checker and the evaluator share one tree type
+  (`Node`) and one set of tables (types, functions, keywords). Other packages
+  use the module as one namespace (`from barc_routine_logic import expr as E`:
+  `E.compile_expr`, `E.Symbol`, `E.RESERVED`, `E.UNKNOWN`...), so dividing it
+  would break that import or split a type across files.
 
 Three steps, kept apart because they happen at different times:
 
@@ -53,7 +60,8 @@ FUNCTIONS = {
 KEYWORDS = {"and", "or", "not", "true", "false", "pi"}
 
 # Every word a signal, a variable, a pose or a subroutine may not be called:
-# the README's list, the functions and the keywords.
+# the language's own words (see "Expressions" in
+# docs/en/packages/barc_routine_manager.md), the functions and the keywords.
 RESERVED = KEYWORDS | set(FUNCTIONS) | {
     "if", "then", "else", "elif", "while", "do", "max_passes", "break",
     "continue", "wait", "wait_until", "timeout", "on_timeout", "set",
@@ -190,6 +198,8 @@ class Node:
 
 
 class _Parser:
+    """Recursive-descent parser: one method per level of precedence, from
+    `or` down to a primary. parse() makes one per text."""
     def __init__(self, text):
         self.text = text
         self.toks = _tokens(text)
@@ -255,6 +265,7 @@ class _Parser:
         return self.comparison()
 
     def comparison(self):
+        """A sum, optionally compared with a second one; comparisons do not chain."""
         node = self.sum()
         t = self.peek()
         if t[0] == "op" and t[1] in ("==", "!=", "<", "<=", ">", ">="):
@@ -292,6 +303,8 @@ class _Parser:
         return self.primary()
 
     def primary(self):
+        """A literal, a parenthesised expression, a function call, a name or a
+        `name.field`."""
         t = self.take()
         kind, value, col = t
         if kind == "num":
@@ -444,6 +457,8 @@ def _want(node, env, type_, where):
 
 
 def _check_call(node, env):
+    """The type of a function call, after checking its arguments. Called by
+    check() for a `call` node."""
     fn, args = node.value, node.args
     if fn == "known":
         a = args[0]
@@ -526,6 +541,8 @@ def _truth(v):
 
 
 def _binary(node, lookup, unknowns):
+    """The value of a binary node. `and`/`or` turn UNKNOWN into false; a
+    comparison with UNKNOWN is false; arithmetic with UNKNOWN is UNKNOWN."""
     op = node.value
     a, b = node.args
     if op == "and":
@@ -555,6 +572,7 @@ def _binary(node, lookup, unknowns):
 
 
 def _call(node, lookup, unknowns):
+    """The value of a function call. Called by evaluate() for a `call` node."""
     fn, args = node.value, node.args
     if fn == "known":
         return lookup(args[0].value) is not UNKNOWN

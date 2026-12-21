@@ -16,6 +16,7 @@ POSE_KEYS = ("x", "y", "z", "roll", "pitch", "yaw")
 
 
 def _number(v):
+    """A number as short text: whole values without a decimal point."""
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, int):

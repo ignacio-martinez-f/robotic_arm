@@ -16,13 +16,12 @@ EVERY ROUTINE SAYS ITS TOOL
   tools apart by hardware is a project of its own, per tool design. BARC
   takes the operator's word, given when the tool is fitted.
 
-ROUTINES FROM BEFORE
-  A file with no `tool` key was made when the planner worked to the flange:
-  its programmed poses are the flange's. It does not run until its tool is
-  declared, once (declare_points): the taught points need nothing -- joint
-  values are the same posture whatever is bolted on -- and every programmed
-  pose is moved from the flange to that tool's TCP, so the arm makes exactly
-  the movement it made before.
+A FILE WITH NO TOOL
+  A file with no `tool:` key holds poses programmed to the flange. It does not
+  run until its tool is declared, once (declare_points): the taught points need
+  nothing -- joint values are the same posture whatever is bolted on -- and
+  every programmed pose is moved from the flange to that tool's TCP, so the arm
+  makes the movement the file was written for.
 
   pose_tcp = pose_flange * tcp:  p' = p + R t,  R' = R Rt
 
@@ -59,6 +58,7 @@ def write_tool(tool):
 
 
 def _label(step, index):
+    """How a step is named in a message: its name, else its place."""
     return f"'{step.get('name') or index + 1}'"
 
 
@@ -77,6 +77,7 @@ def _cartesian(step, label):
 
 
 def _write_position(step, p, system):
+    """Store the point p [m] in the step, in the coordinates it came in."""
     if system == "CARTESIAN":
         step["position"] = {"x": round(float(p[0]), 5), "y": round(float(p[1]), 5),
                             "z": round(float(p[2]), 5)}
@@ -87,11 +88,13 @@ def _write_position(step, p, system):
 
 
 def _rpy_deg(r):
+    """The roll, pitch, yaw [deg] of an orientation_rpy dict, 0 where absent."""
     return {"roll": float(r.get("roll", 0.0)), "pitch": float(r.get("pitch", 0.0)),
             "yaw": float(r.get("yaw", 0.0))}
 
 
 def _matrix(rpy_deg):
+    """Rotation matrix of an rpy dict in degrees."""
     return rpy_to_matrix(math.radians(rpy_deg["roll"]), math.radians(rpy_deg["pitch"]),
                          math.radians(rpy_deg["yaw"]))
 

@@ -377,7 +377,7 @@ node executes*).
 A routine may read and write topics (its `signals:`), keep variables, wait,
 branch, loop, call subroutines, compute its points, react during a motion
 (`watch:`) and stop a move on a signal (guarded moves). The format is
-`barc_routine_manager/README.md`, "Signals and logic", and a guide to
+`docs/en/packages/barc_routine_manager.md`, "Signals and logic", and a guide to
 learn it is `ROUTINES_GUIDE.md`; the plan it was
 built by, with the owner's decisions, is `ROUTINE_LOGIC_PLAN.md`.
 

@@ -59,7 +59,7 @@ bool wait_for_completion  # false fires it and moves on
 # are already FLAT here, turned into jumps, so this list is what runs and what
 # /playback_state indexes. Expressions travel as their text; the runner
 # parses them again with the same module, so both sides read one language.
-# The format is barc_routine_manager's README, "Signals and logic".
+# The format is docs/en/packages/barc_routine_manager.md, "Signals and logic".
 uint8 OP_NONE=0           # a step that cannot run (its reason is in
                           # LoadRoutine's invalid_reasons)
 uint8 OP_WAIT=1           # holds still `seconds`

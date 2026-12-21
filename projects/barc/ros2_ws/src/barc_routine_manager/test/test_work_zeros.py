@@ -5,7 +5,7 @@
 
 import pytest
 
-from barc_routine_manager.routine_manager_node import Routine, _read_work_zeros
+from barc_routine_manager.routine import Routine, _read_work_zeros
 
 
 def test_no_block_is_no_zeros():

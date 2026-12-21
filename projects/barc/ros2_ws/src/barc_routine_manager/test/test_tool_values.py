@@ -5,7 +5,7 @@
 
 from barc_interfaces.msg import ToolArg
 
-from barc_routine_manager.routine_manager_node import _value_problem
+from barc_routine_manager.validation import _value_problem
 
 
 def arg(**kw):
@@ -26,7 +26,7 @@ def test_values():
     assert "not a number" in _value_problem("close_to", mm, "much")
     assert "needs a value" in _value_problem("close_pct", need, None)
     assert _value_problem("open", none, None) == ""
-    # the 0.0 every step carried before actions had arguments
+    # the 0.0 a step carries on an action that takes no argument
     assert _value_problem("open", none, 0.0) == ""
     assert "takes no value" in _value_problem("open", none, 10)
     # the library does not say: nothing to check against

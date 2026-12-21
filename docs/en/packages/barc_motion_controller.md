@@ -237,9 +237,9 @@ the jog's limits give times `HOMING_SLOWER` (2.0), and only while
 
 A routine may declare ROS 2 topics it reads and writes and hold logic steps
 (the format is in `barc_routine_manager`'s
-[README](../../../projects/barc/ros2_ws/src/barc_routine_manager/README.md),
+[page](barc_routine_manager.md#signals-and-logic),
 "Signals and logic"; the expression language and the state machine are in
-[`barc_routine_logic`](../../../projects/barc/ros2_ws/src/barc_routine_logic/README.md)).
+[`barc_routine_logic`](barc_routine_logic.md)).
 `routine_manager` compiles it into the flat list `load_routine` serves, blocks
 already turned into jumps; this node runs that list.
 
@@ -397,7 +397,7 @@ otherwise one speed for the whole routine, chosen when it starts: the
 which arrive on `LoadRoutine`'s `summary`), then `default_velocity_scaling` and
 `default_acceleration_scaling`. The same order for acceleration. The table is
 in `barc_routine_manager`'s
-[README](../../../projects/barc/ros2_ws/src/barc_routine_manager/README.md),
+[page](barc_routine_manager.md#what-sets-the-speed),
 "What sets the speed".
 
 **A routine can start partway**, at `start_index`: an index into the steps as

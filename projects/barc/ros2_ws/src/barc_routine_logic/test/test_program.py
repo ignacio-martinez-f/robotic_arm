@@ -54,6 +54,7 @@ points:
 
 
 def test_the_example_compiles():
+    """The example routine compiles with no problem into the expected steps."""
     c = build(EXAMPLE)
     assert reasons(c) == []
     ops = [(s["kind"], s["op"]) for s in c.steps]
@@ -88,6 +89,7 @@ def test_flat_routines_stay_one_to_one():
 
 
 def test_header_problems():
+    """Each bad `signals:`/`variables:` entry is reported as a header problem."""
     c = build("""
 signals:
   If: {sub: /a, type: std_msgs/msg/Bool}
@@ -114,6 +116,7 @@ points: []
 
 
 def test_step_problems():
+    """Each bad step is reported with its reason."""
     c = build("""
 signals:
   deadman: {sub: /d, type: std_msgs/msg/Bool}
@@ -151,7 +154,7 @@ points:
                 "takes the reason", "needs a 'timeout'",
                 "one step does one thing", "unknown key(s) here: colour"]:
         assert why in text, why
-    # What stages 2 and 3 brought is no longer refused.
+    # Nothing is refused with a stage number.
     assert "stage" not in text
     assert c.steps[3]["exprs"] == ["count"]
 
@@ -172,6 +175,7 @@ def test_forbidden_pub():
 
 
 def test_fields_read_and_build():
+    """A field path reads out of a message and builds into a new one."""
     from sensor_msgs.msg import LaserScan
     from std_msgs.msg import Float32
     assert F.field_type(LaserScan, "ranges[0]") == E.NUM
@@ -186,6 +190,7 @@ def test_fields_read_and_build():
 
 
 def test_poses_round_trip():
+    """A pose written into a message and read back gives the same numbers."""
     from geometry_msgs.msg import PoseStamped
     pose = {"x": 0.3, "y": -0.1, "z": 0.2, "roll": 10.0, "pitch": 20.0, "yaw": 30.0}
     msg = F.pose_msg(PoseStamped, "geometry_msgs/msg/PoseStamped", pose, JOINTS)
@@ -203,6 +208,7 @@ def ops(c):
 
 
 def test_if_and_while_become_jumps():
+    """`if`, `while`, `break` and `continue` compile to the expected jumps."""
     c = build("""
 signals:
   ready: {sub: /r, type: std_msgs/msg/Bool}
@@ -239,6 +245,7 @@ points:
 
 
 def test_subroutines():
+    """Subroutines compile to an entry, a RETURN and CALLs that jump to it."""
     c = build("""
 signals:
   probe: {sub: /p, type: std_msgs/msg/Bool}
@@ -282,6 +289,7 @@ points:
 
 
 def test_subroutine_problems():
+    """Bad subroutines, calls and returns are reported."""
     c = build("""
 variables: {s: "", n: 0}
 subroutines:
@@ -323,6 +331,7 @@ points:
 
 
 def test_computed_points_and_move_by():
+    """Computed points and `move_by` keep their expressions in names/exprs."""
     c = build("""
 variables: {row: 0, x0: 0.25}
 points:
@@ -356,6 +365,7 @@ points:
 
 
 def test_computed_problems():
+    """Bad computed points and `move_by` are reported."""
     c = build("""
 variables: {s: "x", n: 0}
 points:
@@ -393,6 +403,7 @@ points:
 
 
 def test_watches_and_guarded_moves():
+    """The `watch:` header and the guards of a move compile as described."""
     c = build("""
 signals:
   probe: {sub: /p, type: std_msgs/msg/Bool}
@@ -442,6 +453,7 @@ points:
 
 
 def test_watch_problems():
+    """Bad `watch:` entries are reported."""
     c = build("""
 signals:
   probe: {sub: /p, type: std_msgs/msg/Bool}

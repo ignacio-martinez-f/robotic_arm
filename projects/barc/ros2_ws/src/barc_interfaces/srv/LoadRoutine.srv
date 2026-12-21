@@ -34,7 +34,7 @@ WorkZero[] work_zeros    # the zeros the routine declares (work_zeros:), if any
 uint32[] invalid_indices
 string[] invalid_reasons  # one per index, for the operator, in English
 
-# THE ROUTINE'S OWN SIGNALS AND VARIABLES (barc_routine_manager's README,
+# THE ROUTINE'S OWN SIGNALS AND VARIABLES (docs/en/packages/barc_routine_manager.md,
 # "Signals and logic"), empty for a routine that declares none.
 # (Not `signals`: that word is a macro in Qt, and the GUI includes this.)
 SignalDecl[] signal_decls

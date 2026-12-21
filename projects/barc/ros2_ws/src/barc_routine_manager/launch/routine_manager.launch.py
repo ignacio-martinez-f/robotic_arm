@@ -4,7 +4,7 @@
 """Bring up routine_manager.
 
 The library lives in the project's out-of-git data folder: taught routines are
-the operator's data, not code, so they sit in the data folder rather than in the repo. Where
+the operator's data, not code, so they sit there rather than in the repo. Where
 that tree is is barc_utils.paths' business -- it is the same answer tool_manager
 and the pad need, and one derivation kept in one place is the only version of it
 that cannot drift. library_path overrides it for a job kept somewhere else.
@@ -18,6 +18,7 @@ from barc_utils.paths import data_path
 
 
 def generate_launch_description():
+    """One node, with the library folder as a launch argument."""
     return LaunchDescription([
         DeclareLaunchArgument(
             "library_path", default_value=data_path("routines"),

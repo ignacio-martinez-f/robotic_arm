@@ -37,6 +37,7 @@ SELECTION = "F,E9"
 
 
 def test_flake8():
+    """flake8 reports no syntax error or undefined name in the package."""
     result = subprocess.run(
         [sys.executable, "-m", "flake8",
          "--select", SELECTION,

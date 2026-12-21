@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""The expression language, as the README's "Expressions" writes it."""
+"""The expression language, as "Expressions" in
+docs/en/packages/barc_routine_manager.md writes it."""
 
 import math
 
@@ -44,6 +45,7 @@ def test_comparisons_do_not_chain():
 
 
 def test_types_are_checked_at_load():
+    """Each ill-typed expression is refused at load, with its reason."""
     for bad, why in [("count + seen", "'\\+' adds"), ("deadman + 1", "'\\+' adds"),
                      ("count and true", "'and' takes a boolean"),
                      ("seen < 3", "'<' takes a number"),
@@ -70,7 +72,7 @@ def test_syntax_errors_say_where():
 
 
 def test_unknown_is_false_where_it_appears():
-    # The README's table, with deadman and front unknown.
+    # The table of unknown values in that page, with deadman and front unknown.
     assert run("deadman", cond=True) is False
     assert run("not deadman", cond=True) is True
     assert run("front < 0.5", cond=True) is False
@@ -98,6 +100,7 @@ def test_strings():
 
 
 def test_functions():
+    """The built-in functions give their documented values."""
     assert run("abs(-2)") == 2
     assert run("round(2.5)") == 3 and run("round(-2.5)") == -3
     assert run("round(1.2345, 2)") == pytest.approx(1.23)

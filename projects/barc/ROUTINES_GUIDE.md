@@ -7,7 +7,7 @@ before it explained. Every function, step and key the language has is listed
 in the reference tables, so this page can also be read as a manual.
 
 The exact rules, and why each one is the way it is, are in
-[`barc_routine_manager/README.md`](ros2_ws/src/barc_routine_manager/README.md)
+[barc_routine_manager](../../docs/en/packages/barc_routine_manager.md)
 ("The format" and "Signals and logic"). Where this guide and that README
 differ, the README is right and this page has a bug.
 
