@@ -24,7 +24,6 @@ firmware/
   README.md               this page
   CHANGELOG.md            one section per board
   toolchains.env          the pinned toolchain versions
-  PLAN.md, FIRST_FLASH.md only while they are still here
   common/                 can_protocol.h, the CAN contract both boards compile
   central/                ESP-IDF project, PCB-Central
   node/                   Pico SDK project, PCB-Nodo

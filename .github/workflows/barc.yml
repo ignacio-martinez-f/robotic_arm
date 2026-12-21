@@ -11,9 +11,9 @@ name: BARC
 
 on:
   push:
-    paths: ["projects/barc/**", "!projects/barc/firmware/**", ".github/workflows/barc.yml"]
+    paths: ["projects/barc/**", "!projects/barc/firmware/**", "docs/en/barc/terminal.md", ".github/workflows/barc.yml"]
   pull_request:
-    paths: ["projects/barc/**", "!projects/barc/firmware/**", ".github/workflows/barc.yml"]
+    paths: ["projects/barc/**", "!projects/barc/firmware/**", "docs/en/barc/terminal.md", ".github/workflows/barc.yml"]
   workflow_dispatch:
 
 jobs:

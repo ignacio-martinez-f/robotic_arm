@@ -13,7 +13,7 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # micro-ROS over Micro XRCE-DDS with a custom transport (colcon.meta): the
 # firmware supplies the transport itself, so one build can speak USB or
-# WiFi, chosen at boot (PLAN.md, decision 6; written in Stage 2). In the
+# WiFi, chosen at boot. In the
 # component's Kconfig the custom transport is the "UART" choice.
 CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE=y
 CONFIG_MICRO_ROS_ESP_UART_TRANSPORT=y

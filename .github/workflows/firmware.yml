@@ -1,7 +1,7 @@
 # The arm's firmware: builds both boards and both central variants, and runs
 # the host unit tests, on every push that touches the firmware or the
-# contract it compiles (arm_interfaces). PLAN.md, decision 11: the CI
-# approves the firmware. Nothing here flashes a board.
+# contract it compiles (arm_interfaces). The CI approves the firmware.
+# Nothing here flashes a board.
 #
 # The toolchain versions are the ones in projects/barc/firmware/toolchains.env;
 # each board's CMake refuses another, so this file and that one cannot drift
