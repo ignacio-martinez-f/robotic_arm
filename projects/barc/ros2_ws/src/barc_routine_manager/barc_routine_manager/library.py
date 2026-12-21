@@ -42,7 +42,7 @@ class LibraryMixin:
             return
         try:
             shutil.copytree(old, self._default_path)
-            self.get_logger().info(f"routes are routines now: {old} copied to "
+            self.get_logger().info(f"routes folder {old} copied to "
                                    f"{self._default_path}, and left as it was")
         except OSError as exc:
             self.get_logger().error(f"cannot copy {old} to {self._default_path}: {exc}")

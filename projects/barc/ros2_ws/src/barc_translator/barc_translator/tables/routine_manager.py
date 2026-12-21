@@ -13,9 +13,8 @@ from barc_translator.tables.entry import _e
 ENTRIES = [
     # The tool a routine is for (tool_ref.py)
     _e("no tool", "sin herramienta"),
-    _e("made before routines said their tool: declare it in the Routines tab",
-       "hecha antes de que las rutinas dijeran su herramienta: declarala en la "
-       "pestana Rutinas"),
+    _e("the file declares no tool: declare it in the Routines tab",
+       "el archivo no declara herramienta: declarala en la pestana Rutinas"),
     _e("made for '{}', which is not in the tool library",
        "hecha para '{}', que no esta en la biblioteca de herramientas"),
     _e("made with no tool and '{}' is fitted: remove it to run this routine",

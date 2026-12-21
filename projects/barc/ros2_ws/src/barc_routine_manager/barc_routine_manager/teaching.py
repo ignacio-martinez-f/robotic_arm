@@ -405,7 +405,8 @@ class TeachingMixin:
                 # An arc needs the point it passes through, and nothing here
                 # teaches one.
                 res.success = False
-                res.message = "CIRC is not offered while teaching: there is no way to teach its arc yet"
+                res.message = ("CIRC is not offered while teaching: an arc needs the point "
+                               "it passes through, and teaching does not record one")
                 return
             dwell = max(0.0, float(req.step.point.dwell_time))
             blend = max(0.0, float(req.step.blend_radius))

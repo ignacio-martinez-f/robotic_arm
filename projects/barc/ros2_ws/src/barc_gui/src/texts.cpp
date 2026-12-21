@@ -1424,9 +1424,9 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("Declarar herramienta..."),
        QStringLiteral("Declare tool...")}},
     {"declare_help",
-      {QStringLiteral("Esta rutina es de antes de que las rutinas dijeran su herramienta. "
+      {QStringLiteral("Esta rutina no declara su herramienta. "
          "Declararla una vez la deja correr, solo con esa herramienta montada."),
-       QStringLiteral("This routine is from before routines said their tool. Declaring "
+       QStringLiteral("This routine does not declare its tool. Declaring "
          "it once lets it run, only with that tool fitted.")}},
     {"declare_title",
       {QStringLiteral("Declarar herramienta"),

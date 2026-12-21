@@ -264,8 +264,10 @@ ENTRIES = [
     _e("the cursor is on a tool step: there is nothing to set",
        "el cursor esta sobre un paso de herramienta: no hay nada que ajustar"),
     _e("the cursor is not on a point", "el cursor no esta sobre un punto"),
-    _e("CIRC is not offered while teaching: there is no way to teach its arc yet",
-       "CIRC no se ofrece al ensenar: aun no hay como ensenar su arco"),
+    _e("CIRC is not offered while teaching: an arc needs the point it passes "
+       "through, and teaching does not record one",
+       "CIRC no se ofrece al ensenar: un arco necesita el punto por el que pasa "
+       "y al ensenar no se registra ninguno"),
     _e("that was the last step", "ese era el ultimo paso"),
     _e("that was the first step", "ese era el primer paso"),
     _e("'{}' is not key=value", "'{}' no es clave=valor"),

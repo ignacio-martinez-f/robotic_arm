@@ -87,7 +87,7 @@ echo "[ok] data folder ready"
 # routines/; routes/ is left as it was. Nothing inside the files changes.
 if [ ! -e "$DATA_DIR/routines" ] && [ -d "$DATA_DIR/routes" ]; then
     cp -a "$DATA_DIR/routes" "$DATA_DIR/routines"
-    echo "[ok] routes/ copied to routines/ (routes are routines now; routes/ left as it was)"
+    echo "[ok] routes/ copied to routines/ (routes/ left as it was)"
 fi
 
 # ---- Example routines ----

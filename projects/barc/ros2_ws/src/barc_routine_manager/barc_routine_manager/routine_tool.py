@@ -49,7 +49,7 @@ class RoutineToolMixin:
         """Why this routine cannot run with what is fitted now; '' if it can."""
         tool = routine.tool
         if tool is None:
-            return "made before routines said their tool: declare it in the Routines tab"
+            return "the file declares no tool: declare it in the Routines tab"
         if tool and self._library is not None and tool not in self._library:
             return f"made for '{tool}', which is not in the tool library"
         if self._fitted is None or self._fitted == tool:
