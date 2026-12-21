@@ -20,10 +20,11 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "barc_gui/mode_panel.hpp"
+#include "barc_gui/no_wheel_combo.hpp"
 #include "barc_gui/tabs.hpp"
 #include "barc_gui/teach.hpp"
 #include "barc_gui/units.hpp"
-#include "barc_gui/window.hpp"
 
 namespace barc_gui
 {

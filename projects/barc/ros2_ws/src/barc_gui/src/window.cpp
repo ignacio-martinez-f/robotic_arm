@@ -3,7 +3,11 @@
 
 #include "barc_gui/window.hpp"
 
+#include "barc_gui/command_line.hpp"
 #include "barc_gui/commands.hpp"
+#include "barc_gui/fonts.hpp"
+#include "barc_gui/log_panel.hpp"
+#include "barc_gui/mode_panel.hpp"
 
 #include <QActionGroup>
 #include <QApplication>
@@ -43,6 +47,11 @@ namespace barc_gui
 namespace
 {
 constexpr int kMenuIconHeight = 18;
+
+// NOT WIRED IN. Nothing reads this. It was a fixed width for the side column,
+// which takes its width from Column's sizeHint plus kColumnSlack. Missing: a
+// caller; Column does not use a fixed width.
+constexpr int kColumnWidth = 340;
 
 // Slack for the column, shared between both sides.
 //

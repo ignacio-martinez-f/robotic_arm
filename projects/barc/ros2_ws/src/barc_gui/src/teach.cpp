@@ -23,10 +23,12 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPaintEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyle>
@@ -35,7 +37,6 @@
 #include <QVBoxLayout>
 
 #include "barc_gui/texts.hpp"
-#include "barc_gui/window.hpp"
 
 namespace barc_gui
 {

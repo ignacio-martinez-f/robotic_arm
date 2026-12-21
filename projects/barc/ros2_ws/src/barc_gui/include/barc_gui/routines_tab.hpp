@@ -60,8 +60,8 @@
 namespace barc_gui
 {
 
-class ModePanel;     // in window.hpp
-class NoWheelCombo;  // in window.hpp
+class ModePanel;     // in mode_panel.hpp
+class NoWheelCombo;  // in no_wheel_combo.hpp
 class TeachTab;      // in teach.hpp
 
 class RoutinesTab : public QWidget

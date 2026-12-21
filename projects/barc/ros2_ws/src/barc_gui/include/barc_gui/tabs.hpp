@@ -38,8 +38,8 @@
 namespace barc_gui
 {
 
-class NoWheelCombo;   // in window.hpp
-class ModePanel;  // in window.hpp
+class NoWheelCombo;   // in no_wheel_combo.hpp
+class ModePanel;  // in mode_panel.hpp
 
 /// Where the tip is, drawn instead of written.
 /**

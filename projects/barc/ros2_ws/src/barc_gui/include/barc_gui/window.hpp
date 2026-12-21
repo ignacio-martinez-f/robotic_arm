@@ -49,195 +49,18 @@
 namespace barc_gui
 {
 
-/// The typeface of the numbers that are read at a glance.
-/**
- * Monospaced so the columns do not dance: with a proportional one, a -100.0
- * and a 99.9 do not end in the same column and the eye has to reread each
- * line instead of sweeping over them.
- */
-QFont mono(int point = 9);
+class ModePanel;
+class LogPanel;
+class CommandLine;
 
-/// The word for a mode, as the mode banner writes it, in the current language.
-QString modeWord(uint8_t mode);
-
-/// A label that tells when it is pressed.
-class Clickable : public QLabel
-{
-  Q_OBJECT
-
-public:
-  using QLabel::QLabel;
-
-signals:
-  void pressed();
-
-protected:
-  void mousePressEvent(QMouseEvent * event) override;
-};
-
-/// What the arm is doing and what it will accept.
-/**
- * The banner is deliberately smaller than the estop button. Both are bands of
- * colour in the same column, and if they compete for the eye the one that
- * matters in a hurry loses.
- */
-class ModePanel : public QGroupBox
-{
-  Q_OBJECT
-
-public:
-  /// `foreign` translates what other nodes write. It comes in as a function
-  /// and not as a pointer to the bridge so the panel cannot talk to ROS: here
-  /// it only paints.
-  /// `compact` leaves ONLY the band of colour: neither the detail nor the
-  /// permissions.
-  /**
-   * That is how it goes in the motion menu, where the question is not "what
-   * is going on" but "can I move now". Repeating there the whole panel of the
-   * status tab would say the same thing twice and take room from the jog.
-   */
-  explicit ModePanel(std::function<QString(const QString &)> foreign,
-    bool compact = false);
-  void refresh(const Bridge::StateMsg & state);
-  void markDisconnected();
-  void retranslate();
-  /// The recording mark at the right end of the band: a teaching session is
-  /// open, with this many steps in its draft. It is in every tab's band, so
-  /// leaving the Teach page for the jog does not hide that it goes on.
-  void setRecording(bool active, int steps);
-
-signals:
-  /// The banner can be pressed: it leads to the alarm that is blocking motion.
-  void pressed();
-  /// And so can the recording mark: it leads to the Teach page.
-  void recordingPressed();
-
-private:
-  std::function<QString(const QString &)> foreign_;
-  bool compact_ {false};
-  void draw(const QString & text, const QString & color);
-
-  Clickable * banner_ {nullptr};
-  Clickable * rec_ {nullptr};
-  bool recording_ {false};
-  int recorded_ {0};
-  void drawRecording();
-  QLabel * detail_ {nullptr};
-  QLabel * permissions_ {nullptr};
-  bool has_state_ {false};
-  Bridge::StateMsg last_state_;
-};
-
-/// A combo box whose value the mouse wheel does not change.
-/**
- * Inside a scrolling area, the wheel over a combo box changes ITS value
- * instead of moving the panel. That changes the reference frame by accident,
- * and with it the meaning of every number beside it. The event is IGNORED,
- * not consumed, so it goes up to the area and the panel moves, which is what
- * was being asked for.
- *
- * The same holds for the numeric boxes of the jog, which have the same
- * problem.
- */
-class NoWheelCombo : public QComboBox
-{
-  Q_OBJECT
-
-public:
-  using QComboBox::QComboBox;
-
-protected:
-  void wheelEvent(QWheelEvent * event) override;
-};
-
-/// The text box for commands, with history on the arrow keys and, as one
-/// types, a list under it of the commands the text finds.
-/**
- * The list is a search, not a prefix match (CommandCatalog::completions()):
- * `zero` offers `set_zero` and `clear_zero`, `pinza` the tool's commands, by
- * name, keyword or summary, in either language. One command per row, read
- * downwards, with its summary. `/help ` offers the topics.
- *
- * Up and down walk the list while it is open and the history when it is
- * not; Enter or a click takes the highlighted row (Enter with none
- * highlighted sends what is written, as always); Tab takes the highlighted
- * row or the first; a command that takes an argument comes with a space after
- * it. Esc closes the list. Once the first word is a command the list stays
- * closed: what follows is its argument.
- */
-class CommandLine : public QLineEdit
-{
-  Q_OBJECT
-
-public:
-  CommandLine();
-
-protected:
-  bool event(QEvent * event) override;
-  void keyPressEvent(QKeyEvent * event) override;
-
-private:
-  void refreshList(const QString & text);
-  void take(const QModelIndex & row);
-
-  QStringList history_;
-  int index_ {-1};
-  QCompleter * completer_ {nullptr};
-  QStandardItemModel * rows_ {nullptr};
-  friend class Window;
-};
-
-/// What the system has been saying.
-/**
- * EVERYTHING IS SHOWN, ALWAYS. No filter: eight lines fit easily in anyone's
- * memory, the rest scrolls, and a selector left on "errors only" hides
- * precisely the line that explained the error.
- *
- * Two kinds of line, kept apart on purpose: a line from another node arrives
- * already written and THE ORIGINAL is stored; an own line is stored as key
- * and arguments. Storing what was shown would leave half the panel in the
- * previous language after a switch.
- *
- * A line from another node is shown through `foreign`, the bridge's translation
- * cache: the nodes write in English and the operator may be reading Spanish.
- * The first paint shows the original; when the translation arrives the window
- * calls `retranslate()` and the panel is painted again.
- */
-class LogPanel : public QWidget
-{
-  Q_OBJECT
-
-public:
-  explicit LogPanel(std::function<QString(const QString &)> foreign);
-  void addEvent(const Bridge::EventMsg & event);
-  void addOwn(int level, const QString & key,
-    const QString & a1, const QString & a2);
-  void wipe();
-  void retranslate();
-
-private:
-  struct LogLine
-  {
-    int level;
-    QString source;
-    QString text;     // from another node: the original
-    QString key;     // own: the key
-    QString a1, a2;
-  };
-
-  void writeLine(const LogLine & line);
-  void redraw();
-
-  std::function<QString(const QString &)> foreign_;
-  QTextEdit * view_ {nullptr};
-  std::vector<LogLine> lines_;
-};
-
+/// The main window: it builds the panels, feeds them from the bridge's
+/// signals and sends the operator's requests back through the bridge.
 class Window : public QMainWindow
 {
   Q_OBJECT
 
 public:
+  /// Builds the window around `bridge` (not owned) and connects its signals.
   explicit Window(Bridge * bridge);
 
   /// Builds the 3D view. Called AFTER `show()`: the RViz render needs a
@@ -248,32 +71,61 @@ public:
   void releaseResources();
 
 public slots:
+  /// /system_state arrived: repaints the mode, the permissions and whatever
+  /// depends on them.
   void onState(barc_interfaces::msg::SystemState::ConstSharedPtr state);
+  /// /active_alarms arrived: stores the conditions seen now and repaints the
+  /// alarm box.
   void onAlarms(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr alarms);
+  /// Joint readings arrived: repaints the joints panel and the motion tab.
   void onJoints(barc_gui::JointReadings joints);
+  /// The tip's pose arrived: stores it and repaints the position.
   void onTcp(barc_gui::TcpReading tcp);
+  /// Node heartbeats arrived: repaints the node panel, the pad mark and the
+  /// restart companion.
   void onNodes(barc_gui::NodeReadings nodes);
   /// A new translation of foreign text arrived: whatever uses it is repainted.
   void onTranslationsReady();
+  /// The 3D view's frame rate, in frames per second, for the status strip.
   void onFpsChanged(double fps);
+  /// /event_log arrived: adds the line to the log.
   void onEvent(barc_interfaces::msg::EventLog::ConstSharedPtr event);
+  /// The link to the system came up or went down: on a drop, every panel is
+  /// marked as without data.
   void onConnectionChanged(bool connected);
   /// What link_manager publishes on /link_state.
   void onPort(barc_gui::PortState port);
+  /// A line the window writes itself: `key` is a text-table key, `a1` and `a2`
+  /// its arguments, `level` 0 info, 1 warning, 2 error.
   void onOwnLine(int level, QString key, QString a1, QString a2);
 
 protected:
+  /// Closing the window offers to stop the system too, unless the window was
+  /// told to close alone or the installation gave no stop command.
   void closeEvent(QCloseEvent * event) override;
 
 private:
+  /// Builds the one column: the ribbon of tabs and, under a rule, the
+  /// permanent block (estop, log, command line).
   QWidget * buildColumn();
+  /// Builds the status tab: the panels that say how the arm is.
   QWidget * buildStatusTab();
+  /// Wraps `content` in a scroll area that never grows the window.
   static QWidget * withScroll(QWidget * content);
+  /// Builds the top strip: icon, drop-down menus and the tab buttons.
   void buildMenus();
+  /// Rewrites every visible text in the current language.
   void retranslate();
+  /// Writes the waiting or no-state message in the status bar, or clears it
+  /// once a state has arrived.
   void updateStatusBar();
+  /// Switches to `language` and repaints everything.
   void changeLanguage(Language language);
+  /// The stop button: sends one `estop` request; input_router decides whether
+  /// it stops or rearms.
   void estopPressed();
+  /// Runs a command that starts with `/` in the window itself. Returns false
+  /// when `text` is not one, so the caller sends it to the system.
   bool localCommand(const QString & text);
   /// /status: the mode, the port, the routine in progress and the pad, as
   /// lines of the log.
@@ -282,9 +134,16 @@ private:
   /// the door's, from the command catalogue (commands.hpp), as lines of the
   /// log, one item per line.
   void printHelp(const QString & what);
+  /// Takes the text of the command line, records it in the history and runs
+  /// it: as a window command if it starts with `/`, otherwise as a request to
+  /// the system (first word the action, the rest its argument).
   void sendCommand();
+  /// Runs `command` in a login shell that outlives this process.
   void launchDetached(const QString & command);
+  /// Asks for confirmation, runs the installation's restart command and opens
+  /// the restart companion.
   void restartLayer();
+  /// Help > About: version, ROS distribution and project address.
   void showAbout();
   /// Help > Shortcuts: the keys and the window's own commands.
   void showShortcuts();
@@ -307,10 +166,18 @@ private:
   void openPath(const QString & path);
   /// And a web address, in the desktop's browser.
   void openUrl(const QString & url);
+  /// Repaints the alarm box from the union of the conditions seen now and the
+  /// alarm raised in the state.
   void refreshAlarms();
+  /// Opens the alarm dialog with every active alarm.
   void showAlarms();
+  /// Opens the alarm dialog with only the alarms blocking motion (the banner
+  /// was pressed).
   void showBlockingAlarm();
+  /// Paints the tip's pose in the position panel, the corner line and the
+  /// motion tab.
   void refreshPosition();
+  /// Launches the Gazebo window, detached.
   void openGazebo();
   /// The Gazebo window and Put the world back: enabled only with the
   /// simulator port connected, grey otherwise.
@@ -421,6 +288,8 @@ private:
   /// orange: an action), 2 latched and not rearmable (the button down, or an
   /// alarm). Painted again only when it changes (paintEstop).
   int estop_look_ {-1};
+  /// Restyles and retitles the stop button for the current state; does
+  /// nothing if the look is unchanged, unless `force` is set.
   void paintEstop(bool force = false);
   LogPanel * log_ {nullptr};
   CommandLine * command_ {nullptr};

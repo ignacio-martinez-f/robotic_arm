@@ -28,8 +28,9 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "barc_gui/mode_panel.hpp"
+#include "barc_gui/no_wheel_combo.hpp"
 #include "barc_gui/texts.hpp"
-#include "barc_gui/window.hpp"
 
 namespace barc_gui
 {

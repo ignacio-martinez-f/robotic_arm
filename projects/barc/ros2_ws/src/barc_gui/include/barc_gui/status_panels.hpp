@@ -4,7 +4,7 @@
 // The status tab: how the arm is, and where.
 //
 // Five boxes and a switch, in this order: what it is doing (the mode, which
-// lives in window.hpp because it is also the banner), what needs attention,
+// lives in mode_panel.hpp because it is also the banner), what needs attention,
 // whether it answers, where the tip is, where each joint is, and -- only when
 // asked for -- who is alive.
 //
@@ -42,7 +42,7 @@
 namespace barc_gui
 {
 
-class Clickable;   // in window.hpp
+class Clickable;   // in clickable.hpp
 
 /// The three systems are the ones JogStep and Waypoint define.
 /**
@@ -380,7 +380,7 @@ private:
   NodeReadings latest_;
 };
 
-class NoWheelCombo;   // in window.hpp
+class NoWheelCombo;   // in no_wheel_combo.hpp
 
 /// The word the gate uses for a port ("sim", "usb", "wifi"), for `connect` and
 /// `rescan`. Empty for NONE.

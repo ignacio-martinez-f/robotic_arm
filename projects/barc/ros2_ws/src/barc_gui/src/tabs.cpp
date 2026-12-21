@@ -13,7 +13,9 @@
 #include <QVBoxLayout>
 
 #include "barc_gui/colors.hpp"
-#include "barc_gui/window.hpp"
+#include "barc_gui/fonts.hpp"
+#include "barc_gui/mode_panel.hpp"
+#include "barc_gui/no_wheel_combo.hpp"
 
 namespace barc_gui
 {

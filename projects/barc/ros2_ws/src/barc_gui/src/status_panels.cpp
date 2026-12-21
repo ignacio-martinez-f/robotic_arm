@@ -18,8 +18,10 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "barc_gui/clickable.hpp"
+#include "barc_gui/fonts.hpp"
+#include "barc_gui/no_wheel_combo.hpp"
 #include "barc_gui/units.hpp"
-#include "barc_gui/window.hpp"
 
 namespace barc_gui
 {

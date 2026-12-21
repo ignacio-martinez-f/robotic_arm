@@ -40,7 +40,12 @@ add_library(barc_gui_lib
   src/translator.cpp
   src/units.cpp
   src/bridge.cpp
-  src/panels.cpp
+  src/fonts.cpp
+  src/clickable.cpp
+  src/no_wheel_combo.cpp
+  src/mode_panel.cpp
+  src/log_panel.cpp
+  src/command_line.cpp
   src/status_panels.cpp
   src/tabs.cpp
   src/routines_tab.cpp
@@ -52,6 +57,12 @@ add_library(barc_gui_lib
   src/commands.cpp
   include/barc_gui/bridge.hpp
   include/barc_gui/commands.hpp
+  include/barc_gui/fonts.hpp
+  include/barc_gui/clickable.hpp
+  include/barc_gui/no_wheel_combo.hpp
+  include/barc_gui/mode_panel.hpp
+  include/barc_gui/log_panel.hpp
+  include/barc_gui/command_line.hpp
   include/barc_gui/pad_map.hpp
   include/barc_gui/teach.hpp
   include/barc_gui/tool_tab.hpp
