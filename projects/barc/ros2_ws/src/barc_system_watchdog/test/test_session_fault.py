@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""The arm's fault belongs to the session: it is forgotten on leaving CONNECTED.
+"""The arm's fault belongs to the session: forgotten on leaving CONNECTED.
 
 After a Close nobody says FAULT_NONE -- the port is gone -- so a fault kept
 with no expiry would stay in /active_alarms in NO_PORT and be raised again
@@ -86,7 +86,7 @@ def test_fault_reported_while_connecting_survives_the_next_connecting(node):
 
 
 def test_fault_words_name_the_joint(node):
-    # Contract 2: the joint travels as a number, the words are this node's.
+    # The joint travels as a number, the words are this node's.
     f = ArmFault()
     f.fault = ArmFault.FAULT_DRIVER
     f.joint = 3

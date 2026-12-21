@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""An on-demand node stopped on request raises nothing; one that dies, a NOTICE.
+"""An on-demand node stopped on request raises nothing; one that dies, NOTICE.
 
-The pad is switched on and off from the interface's Extras menu, through
+The pad is switched on and off from the interface's Utilities menu, through
 gamepad.sh, while the rest of the system runs. Both ends of that are a
 heartbeat that stops, and only the notice on ~/expect_stop/<node> tells them
 apart:
@@ -30,7 +30,8 @@ from rclpy.parameter import Parameter
 from std_srvs.srv import Trigger
 
 from barc_interfaces.msg import Heartbeat as HeartbeatMsg, SystemState
-from barc_system_watchdog.system_watchdog_node import BACK_FRESH, SystemWatchdog
+from barc_system_watchdog.notices import BACK_FRESH
+from barc_system_watchdog.system_watchdog_node import SystemWatchdog
 
 
 # Away from test_restart_window.py's 77 and mode_manager's 101, in case colcon

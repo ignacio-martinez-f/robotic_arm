@@ -20,11 +20,17 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument("startup_grace", default_value="20.0",
-                              description="seconds before judging starts"),
+                              description="startup_grace [s]: time after "
+                                          "start during which no node is "
+                                          "judged, so the rest can come up "
+                                          "without alarming"),
         DeclareLaunchArgument("simulated_estop_button", default_value="true",
-                              description="whether the button can be "
-                                          "simulated at all; never over USB "
-                                          "or WiFi, whatever this says"),
+                              description="simulated_estop_button [bool]: "
+                                          "whether the button can be "
+                                          "simulated at all, to show the "
+                                          "stop sequence without hardware; "
+                                          "never over USB or WiFi, "
+                                          "whatever this says"),
         Node(
             package="barc_system_watchdog", executable="system_watchdog",
             name="system_watchdog",

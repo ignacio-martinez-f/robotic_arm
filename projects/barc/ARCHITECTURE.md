@@ -284,7 +284,7 @@ omission: `grep -rn create_publisher barc_gui/` returns nothing. It subscribes,
 and everything it does it does through a service call. The heartbeat goes with
 the rest: the watchdog never hears from the interface. That is quiet rather than
 noisy because an optional node with no beat on record is skipped
-(`_check_nodes` in `system_watchdog_node.py`), and `launch_barc.sh` does list
+(`nodes_alarm` in the watchdog's `alarm_rules.py`), and `launch_barc.sh` does list
 `barc_gui` in `optional_nodes` when it is asked for — it is one of the names in
 `OPTIONAL_NODES`. A GUI that was never opened and a GUI that was closed
 therefore look the same from the watchdog's seat, which is the right answer for

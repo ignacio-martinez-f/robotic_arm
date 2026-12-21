@@ -378,8 +378,8 @@ start_and_count mode_manager "mode_manager" 2 -- ros2 run barc_mode_manager mode
 # nothing is up yet: it comes from what was asked for, plus whatever was
 # already running. And an optional node that was asked for and does not start
 # raises no alarm: the watchdog only misses a CORE node that never beat, and
-# of an optional one it speaks only if it beat and went quiet (_check_nodes in
-# system_watchdog_node.py). The closing count still names what did not start.
+# of an optional one it speaks only if it beat and went quiet (nodes_alarm in
+# the watchdog's alarm_rules.py). The closing count still names what did not start.
 #
 # The pad is not in that list whether it was asked for or not: it is
 # ON-DEMAND, switched on and off while the rest runs (gamepad.sh), so the

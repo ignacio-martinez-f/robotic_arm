@@ -22,8 +22,8 @@ from rclpy.executors import SingleThreadedExecutor
 from barc_interfaces.msg import EventLog, LinkState, SystemState
 from barc_interfaces.srv import RaiseAlarm
 from std_srvs.srv import SetBool
-from barc_system_watchdog.system_watchdog_node import (ARM_ESTOP_TIMEOUT,
-                                                  SystemWatchdog)
+from barc_system_watchdog.arm_bridge import ARM_ESTOP_TIMEOUT
+from barc_system_watchdog.system_watchdog_node import SystemWatchdog
 
 
 # The same as the other tests of this package: they run in the same process,
@@ -259,8 +259,8 @@ def test_power_cut_under_a_stop_waits_for_the_rearm(node):
 
 
 def test_the_drives_go_with_whether_they_are_the_arming(node):
-    # Energised is not armed (the owner, 2026-12-01): all six on by hand go
-    # to arm_control as the same mask, not armed.
+    # Energised is not armed: all six on by hand go to arm_control as the
+    # same mask, not armed.
     sent = []
     node._command_arm_drives = lambda mask, armed=False: sent.append((mask, armed))
     armed = _state()
@@ -269,7 +269,7 @@ def test_the_drives_go_with_whether_they_are_the_arming(node):
     by_hand = _state()
     by_hand.drives, by_hand.drivers_by_hand = 63, True
     node._on_state(by_hand)
-    node._on_state(by_hand)                                  # no change: nothing
+    node._on_state(by_hand)                      # no change: nothing is sent
     off = _state()
     node._on_state(off)
     assert sent == [(63, True), (63, False), (0, False)]
