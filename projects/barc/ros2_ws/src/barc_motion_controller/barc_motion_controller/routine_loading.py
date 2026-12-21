@@ -151,9 +151,12 @@ class RoutineLoadingMixin:
                     continue
                 resolved[i] = list(w.joint_positions)
                 prev = resolved[i]
-                # A taught point moves the arm somewhere this loop cannot know
-                # without forward kinematics, so inheritance restarts from the
-                # next pose the routine states explicitly.
+                # A taught point does not feed the inheritance: where it leaves
+                # the arm is unknown here without forward kinematics, so cur_pos
+                # and cur_rot stay at the last pose the routine states (or where
+                # the arm started), and a later point that leaves out half of
+                # its pose takes it from there. The routines guide asks for the
+                # next pose to be written whole after a taught point.
                 continue
 
             # A point written against a work frame (work_1, machine_zero...)
