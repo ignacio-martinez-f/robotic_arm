@@ -187,7 +187,7 @@ How each one is written and a one-line summary, in English and Spanish, are in
 (`barc_cmd.sh help`, the interface's `/help`); `commands.py` loads, checks and
 formats it for a terminal. It describes the vocabulary and does not define it.
 `test_commands.py` fails if an `_act_*` method has no entry in the `door` section,
-if an entry has no method, and if `scripts/TERMINAL.md` has no row for one.
+if an entry has no method, and if `docs/en/barc/terminal.md` has no row for one.
 
 There are **56** actions (56 `_act_*` methods, 56 `door` entries). The argument
 is always one string, because that is what `TriggerAction` carries and what a
@@ -574,7 +574,7 @@ it belongs to. Dispatch is by method name, so the vocabulary and the code cannot
 drift apart and an unknown action fails by name instead of doing nothing. Then
 give it its entry in `config/commands.yaml` (`name`, `group`, `usage`, `summary`
 in `en` and `es`, optionally `keywords` and `example`) and its row in
-`scripts/TERMINAL.md`; `test_commands.py` fails until both exist. A screen then
+`docs/en/barc/terminal.md`; `test_commands.py` fails until both exist. A screen then
 calls it by name; a pad binds it in its profile YAML, which is `gamepad_driver`'s
 file and not this node's.
 

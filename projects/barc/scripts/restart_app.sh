@@ -4,31 +4,37 @@
 
 # restart_app.sh -- Restarts ONLY the application layer.
 #
-# It is the cure the node alarms name ("restart the layer") and what the GUI's
-# button runs. It leaves Gazebo, MoveIt, the interface and the watchdog up:
-# the one pressing the button is the GUI, and a cure that kills whoever asked
-# for it leaves the operator looking at a dead screen with no way to know
-# whether it worked.
+# USAGE
+#   restart_app.sh        (no arguments)
+#   It is the cure the node alarms name ("restart the layer") and what the
+#   GUI's button runs.
 #
-# The pad, if it was on, IS restarted with the layer: it asks through
-# input_router like the GUI, but unlike the GUI it is not the one asking for
-# the cure, and a wedged pad is cured by the same button as the rest. It
-# comes back on; one that was off stays off.
+# WHAT IT STOPS AND STARTS
+#   Stops, then starts again, in start-up order: mode_manager, tool_manager,
+#   routine_manager, input_router, motion_controller and, if it was on, the
+#   pad. It brings back only what was there: if routine_manager or tool_manager
+#   were not up, they do not appear now. A "restart" that also adds nodes
+#   changes the installation through the back door, and would make the watchdog
+#   raise an alarm for a node its list does not expect. They come back on the
+#   open port's clock and with the tool they had on (see "The port").
 #
-# THE ARM DOES NOT MOVE BECAUSE OF THIS. No node here commands the hardware on
-# its own; what is lost is whatever was running, which is exactly what should
-# be lost when the layer is stuck.
+#   The pad, if it was on, IS restarted with the layer: it asks through
+#   input_router like the GUI, but unlike the GUI it is not the one asking for
+#   the cure, and a wedged pad is cured by the same button as the rest. One
+#   that was off stays off.
 #
-# It only brings back what was there: if routine_manager or tool_manager were
-# not up, they do not appear now. A "restart" that also adds nodes changes the
-# installation through the back door, and would make the watchdog raise an
-# alarm for a node its list does not expect. And it brings them back on the
-# open port's clock and with the tool they had on (below, "The port").
-#
-# IT DOES NOT RUN ACROSS link_manager. While a port opens or closes,
-# link_manager restarts motion_controller and tool_manager on the new clock
-# (restart_clock_nodes.sh); this script refuses to do the same at the same
-# time and says so.
+# WHAT IT DOES NOT DO
+#   - It leaves Gazebo, MoveIt, link_manager, the interface and the watchdog
+#     up: the one pressing the button is the GUI, and a cure that kills whoever
+#     asked for it leaves the operator looking at a dead screen with no way to
+#     know whether it worked.
+#   - It does not move the arm. No node here commands the hardware on its own;
+#     what is lost is whatever was running, which is what should be lost when
+#     the layer is stuck.
+#   - It does not run across link_manager. While a port opens or closes,
+#     link_manager restarts motion_controller and tool_manager on the new
+#     clock (restart_clock_nodes.sh); this script refuses to do the same at the
+#     same time and says so.
 #
 # EXIT CODES
 #   0  layer restarted
@@ -37,6 +43,7 @@
 
 set -u
 
+# ---- Paths and environment ----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
@@ -54,6 +61,7 @@ source "$SCRIPT_DIR/nodes_common.sh"
 # takes the one it wrote down last (fitted_tool.yaml, barc_utils/fitted.py).
 FALLBACK_TOOL=""
 
+# ---- Refusal ----
 refuse() {   # refuse <reason>   -> exits 2, touching nothing
     # Said here and in the nodes' log. From the GUI's button this script runs
     # detached and nobody reads its output; the log keeps the reason the layer
@@ -129,8 +137,8 @@ fi
 # ----------------------------------------------------------------------
 # The watchdog is warned BEFORE killing. Otherwise the cure for an alarm would
 # raise another: while restarting, the nodes vanish for a few seconds, the
-# watchdog misses them and raises a STOP that locks the arm right after it was
-# fixed. It does not switch the watching off -- the conditions keep being
+# watchdog misses them and raises a STOP that locks the arm right after the
+# restart. It does not switch the watching off -- the conditions keep being
 # published -- it only says that a missing node is accounted for.
 #
 # If the watchdog is not there, this fails and nothing happens: there would be
@@ -166,8 +174,8 @@ for n in $LAYER; do
     is_up "$n" && echo "   $n survived the stop; not starting another on top"
 done
 
-# Same order as the start-up: whoever publishes the state first, whoever reads
-# it after.
+# Same order as the launcher's start-up: whoever publishes the state first,
+# whoever reads it after.
 start_node mode_manager 2 "$LOG_NODES" -- ros2 run barc_mode_manager mode_manager
 if [ -n "$HAD_TOOL" ]; then
     # With no tool, fitted_tool is not passed: the launch leaves it empty.
@@ -188,6 +196,7 @@ rm -f "$PAD_STATE"
 
 # The last one started has had nobody's margin run after it: two seconds of its
 # own before the roll call, as in launch_barc.sh.
+# ---- Roll call ----
 sleep 2
 MISSING=""
 for n in mode_manager input_router motion_controller; do

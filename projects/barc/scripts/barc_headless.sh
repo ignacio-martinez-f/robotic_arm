@@ -11,7 +11,7 @@
 #
 # For a machine with no screen, or a session over ssh: orders then go through
 # barc_cmd.sh, to input_router like the interface's, and the whole of it is
-# described in TERMINAL.md.
+# described in docs/en/barc/terminal.md.
 #
 # THE PORT IS REQUIRED
 # With no interface there is no link panel to choose one from later, and a
@@ -30,6 +30,15 @@
 # always. Its own output -- the roll call, and the watchdog's lines -- goes to
 # LOG_HEADLESS (nodes_common.sh).
 #
+# WHAT IT STARTS
+# Through launch_barc.sh --none: the system's nodes and the port's stack
+# (sim_stack.sh or arm_stack.sh, by way of link_manager), but not the
+# interface and not the pad.
+#
+# WHAT IT DOES NOT DO
+# It does not stop anything (stop.sh), it does not enable the arm (it says how:
+# barc_cmd.sh enable) and it does not start over a system that is already up.
+#
 # EXIT CODES
 #   0  connected
 #   1  bad arguments, or it did not connect (the reason is printed)
@@ -37,6 +46,7 @@
 
 set -u
 
+# ---- Paths and the connection timeout ----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
@@ -46,6 +56,7 @@ WS="$REPO_ROOT/projects/barc/ros2_ws"
 # and waiting longer tells nothing more.
 TIMEOUT=180
 
+# ---- Usage ----
 usage() {   # usage   -> prints how it is called
     echo "usage: $(basename "$0") sim [world] | usb [device] | wifi"
     echo ""
@@ -60,9 +71,10 @@ usage() {   # usage   -> prints how it is called
     echo "                 of a known chip by default)"
     echo "  wifi           the real arm over WiFi; this machine must be on the arm's network"
     echo ""
-    echo "The whole terminal guide: $SCRIPT_DIR/TERMINAL.md"
+    echo "The whole terminal guide: $SCRIPT_DIR/../../../docs/en/barc/terminal.md"
 }
 
+# ---- Arguments ----
 # launch_barc.sh takes the port and its option joined by the first ':'.
 case "${1:-}" in
     sim|usb)
@@ -77,6 +89,7 @@ case "${1:-}" in
         usage; exit 1 ;;
 esac
 
+# ---- ROS and the shared helpers ----
 # ROS's setup.bash files read unset variables, so `set -u` would kill them on
 # their first line. It is loosened for that alone and tightened again.
 set +u
@@ -86,6 +99,7 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
+# ---- A system already up is left alone ----
 # The launcher would leave whatever is up alone, and link_manager, already
 # born, would never see this port. Nothing is started over a running system;
 # what it is doing is said instead, and the two ways on.
@@ -99,12 +113,14 @@ if is_up link_manager || is_up input_router; then
     exit 2
 fi
 
+# ---- Start the launcher detached ----
 : > "$LOG_HEADLESS"
 echo "== starting BARC with no interface or pad, port ${PORT_ARG%%:*}"
 setsid "$SCRIPT_DIR/launch_barc.sh" --none --port "$PORT_ARG" \
     > "$LOG_HEADLESS" 2>&1 < /dev/null &
 LAUNCHER=$!
 
+# ---- Progress report ----
 # The launcher's lines worth repeating: each node it starts or leaves alone,
 # and its closing count. The rest (the watchdog's) stays in its log.
 WORTH='^== |already up|DID NOT START|STARTED AND DIED|FELL ON THE WAY|did NOT open|^All up|^Up is what'
@@ -118,6 +134,7 @@ report_launcher() {   # report_launcher   -> prints the launcher's new lines wor
     return 0
 }
 
+# ---- Wait for CONNECTED ----
 started=$SECONDS
 last_link=""
 while :; do

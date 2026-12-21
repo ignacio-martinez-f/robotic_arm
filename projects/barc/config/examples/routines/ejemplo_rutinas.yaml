@@ -1,21 +1,20 @@
-# Example for the Routines tab: the whole vocabulary, inside the arm's limits
-# as of 2026-12-09 (J2 -54..22, J3 +-45, J2's positive way flipped).
+# Example for the Routines tab: the whole vocabulary, inside the arm's joint
+# limits (J2 -95..22 deg, J3 +-45 deg).
 #   1 inicio   taught point, 1 s dwell
-#   2 arriba   programmed PTP, full pose (z 0.26: higher needs J3 past +45)
+#   2 arriba   programmed PTP, full pose (z 0.26)
 #   3 bajada   programmed LIN, orientation inherited from 'arriba', 20 mm blend
-#              (zero here: the run ends at the close)
+#              radius
 #   4 close    tool action: the gripper starts open and takes at the bottom
 #   5 arco     programmed CIRC through aux_position
 #   6 open     tool action: lets go (needs a tool that declares open/close,
 #              e.g. ar4_gripper)
 #   7 retorno  taught point, 0.5 s dwell
 # Three runs of moves (1-3, 5 and 7), cut by the tool actions: a full cycle,
-# the gripper ends open as it began. Checked with MoveIt's IK on 2026-12-09:
-# arriba, the LIN (9 samples) and the CIRC (13 samples) all solve, at least
-# 8.6 deg from any joint limit; the taught points are inside the limits.
+# the gripper ends open as it began. The programmed points (arriba, the LIN and
+# the CIRC) solve with MoveIt's IK and the taught points are inside the joint
+# limits.
 name: ejemplo_rutinas
-description: 'Ejemplo del menu de rutas: ensenados y programados, PTP/LIN/CIRC, blend,
-  dwell y herramienta (abre y cierra)'
+description: 'Example for the Routines tab: taught and programmed points, PTP/LIN/CIRC, blend, dwell, tool'
 tool: ar4_gripper
 velocity_scaling: 0.0
 acceleration_scaling: 0.0
@@ -29,7 +28,7 @@ points:
   - 0.0026026172558813753
   - -0.3996057455399158
   - -9.429361205551208e-05
-  description: punto ensenado de partida
+  description: taught starting point
   dwell_time: 1.0
 - name: arriba
   motion: PTP
@@ -42,7 +41,7 @@ points:
     roll: 0.0
     pitch: 57.2958
     yaw: 0.0
-  description: sobre la zona de trabajo
+  description: above the work area
 - name: bajada
   motion: LIN
   position:
@@ -52,7 +51,7 @@ points:
   blend_radius: 0.02
   velocity_scaling: 0.1
   acceleration_scaling: 0.1
-  description: recta hacia abajo, orientacion heredada
+  description: straight down, orientation inherited
 - action: close
   value: 0.0
   wait: true
@@ -72,7 +71,7 @@ points:
     z: 0.19459
   velocity_scaling: 0.05
   acceleration_scaling: 0.05
-  description: arco por el punto auxiliar
+  description: arc through the auxiliary point
 - action: open
   value: 0.0
   wait: true
@@ -84,5 +83,5 @@ points:
   - -0.3033267828964265
   - -0.5002617307677483
   - -0.19855402204673137
-  description: punto ensenado de vuelta
+  description: taught point to return to
   dwell_time: 0.5

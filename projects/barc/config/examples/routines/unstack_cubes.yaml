@@ -10,7 +10,7 @@
 # half a turn (joint_4 at the end of its travel).
 name: unstack_cubes
 tool: ar4_gripper
-description: 'Desarma la pila y devuelve cada cubo a su lugar'
+description: 'Take the stack apart and put each cube back in its place'
 velocity_scaling: 0.3
 acceleration_scaling: 0.3
 points:

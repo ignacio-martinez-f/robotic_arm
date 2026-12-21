@@ -16,7 +16,7 @@ Annin Robotics), Thingiverse thing 5461202,
 model is distributed under the same terms: credit the original design to
 chris-annin and the adaptation to its authors.
 
-## What was changed from the original
+## Differences from the original
 
 - **The base** bolts straight to BARC's M6 wrist flange: 4 × M3 on a 15 mm
   radius at 0/90/180/270°, inside the tray. The original has the AR4's 4 × M3
@@ -49,10 +49,11 @@ chris-annin and the adaptation to its authors.
   envelope for collisions.
 - **The jaws collide as boxes**, 16.9 × 13.3 × 20.9 mm each: the bounding box
   of the finger, the part of the jaw beyond the body's front face (x 46.75 to
-  63.7 mm), which is all of a jaw that can touch a part. Drawn with their
-  meshes. A box against a part costs the simulator far less than a mesh
-  (real-time factor 0.90-0.96 gripping with the meshes, 0.995-0.998 with the
-  boxes, in the cube example), and it holds the whole finger, so MoveIt
-  plans no closer than before. The body keeps its meshes: it touches nothing.
-- Generated from the authors' CAD (cadquery) by `export_urdf.py`; the
-  printable files are kept with that project, not here.
+  63.7 mm), which is all of a jaw that can touch a part. They are drawn with
+  their meshes. A box against a part costs the simulator less than a mesh
+  (see [`barc_gazebo`](../../../../../docs/en/packages/barc_gazebo.md),
+  "Performance"), and it holds the whole finger, so MoveIt plans no closer
+  than with the mesh. The body keeps its meshes: it touches nothing.
+- Generated from the authors' CAD (cadquery) by `export_urdf.py`, the authors'
+  own tool, which is not in this repository; the printable files are kept with
+  that project, not here.

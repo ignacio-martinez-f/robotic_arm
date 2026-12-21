@@ -330,7 +330,7 @@ class ModeManager(ModeMixin, SystemStateMixin, LinkMixin, ToolChangeMixin,
         self._estop_hw = False      # the physical button, mirrored from the arm
         self._estop_sw = False      # asked for from the GUI or the pendant
         # THE DRIVES, and the first HOME (SystemState.drives_enabled, homed;
-        # ARCHITECTURE.md, "Enabling the arm"). Off at every connection, after
+        # docs/en/barc/architecture.md, "Enabling the arm"). Off at every connection, after
         # every stop (released, it stays so: arming it again is the rearm) and on
         # DISABLE: the drives are off, and the real arm may have dropped under
         # its own weight. ~/enable turns them on (system_watchdog forwards it

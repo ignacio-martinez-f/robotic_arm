@@ -2,80 +2,80 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-# launch_barc.sh -- Brings up the arm's application layer and the peripherals
-# asked for. With --port, it also asks link_manager to open that port.
+# launch_barc.sh -- Starts BARC's application layer and the peripherals asked
+# for.
 #
-# IT CONNECTS TO NOTHING ON ITS OWN
-# The whole layer comes up on the wall clock with NO PORT, and connecting is
-# always a later act -- the interface's port selector, `connect` through the
-# door, or --port here, which is a shortcut for that same act right after
-# start-up. One way to connect, not two: link_manager opens and closes the
-# port, with sim_stack.sh, and this script only tells it which one through
-# initial_port. Without --port, nothing: neither Gazebo nor the agent.
+# USAGE
+#   launch_barc.sh [--gui | --pad | --both | --none]
+#                  [--port sim[:world] | usb | wifi]
+#                  [--no-routines] [--no-tool] [--status] [--help]
+#   usage() below has the full text. With no peripheral option, the interface
+#   alone starts, without asking.
 #
-# That is why motion_controller and tool_manager start without use_sim_time:
-# with nobody publishing /clock the simulated clock stays at zero, their
-# timers never fire and they are born mute. They are born on the wall clock,
-# and link_manager restarts them on the port's clock when it opens it
-# (restart_clock_nodes.sh).
+# WHAT IT STARTS
+#   In this order: mode_manager, system_watchdog, link_manager, tool_manager,
+#   routine_manager, input_router, motion_controller, then gamepad_driver
+#   (--pad), barc_translator and barc_gui (the last two with the interface).
+#   The nodes run in the background under setsid; the watchdog stays in the
+#   terminal's process group and the launcher waits on it at the end.
 #
-# The peripherals ARE optional: the whole system works with none of them.
-# Choosing them follows from input_router being a door -- an installation with
-# no screen that takes orders over HTTP, or a remote machine over ssh, wants
-# neither GUI nor pad.
+# WHAT IT DOES NOT DO
+#   - It connects to nothing on its own. The layer comes up on the wall clock
+#     with NO PORT. Connecting is a later act: the interface's port selector,
+#     `connect` through the door, or --port here, which is a shortcut for that
+#     same act right after start-up. link_manager opens and closes the port
+#     (with sim_stack.sh); this script only tells it which one through
+#     initial_port. Without --port there is neither Gazebo nor the agent.
+#   - It does not start anything that is already up. Two GUIs on one arm, or
+#     two motion_controller commanding at once, do not fail: they fight. Every
+#     node is checked first, and whatever is running is left as it is and
+#     named. Restarting something means bringing it DOWN first with stop.sh;
+#     this script kills nothing on its own.
+#   - It does not open Gazebo's window (gazebo_gui.sh) or switch the pad on
+#     later (gamepad.sh).
 #
-# WITH NO PERIPHERAL OPTION, THE INTERFACE ALONE, WITHOUT ASKING
-# That is what a double click on the desktop icon wants, and a question on a
-# terminal is one more step between the click and the arm. The pad is switched
-# on later from the interface's Extras menu (gamepad.sh), the day it is
-# wanted; with no screen at all, barc_headless.sh starts this with --none.
+# CLOCK
+#   motion_controller and tool_manager start without use_sim_time: with nobody
+#   publishing /clock a simulated clock stays at zero, their timers never fire
+#   and they are born mute. link_manager restarts them on the port's clock when
+#   it opens the port (restart_clock_nodes.sh).
 #
-# IT STARTS NOTHING THAT IS ALREADY UP
-# A launcher that starts blind leaves two GUIs talking to the same arm, or two
-# motion_controller commanding at once, and the second one does not fail: it
-# fights the first. Here every node is checked first, and whatever is already
-# running is left as it is and named.
+# PERIPHERALS
+#   They are optional: the system works with none of them. input_router is a
+#   door, so an installation with no screen that takes orders over HTTP, or a
+#   remote machine over ssh, wants neither GUI nor pad. The pad is switched on
+#   later from the interface's Utilities menu (gamepad.sh); with no screen at all,
+#   barc_headless.sh starts this script with --none.
 #
-# So restarting something means bringing it DOWN first. This script kills
-# nothing on its own: that is stop.sh, also when the launcher is closed
-# (below). There is no way to relaunch on top of something still alive
-# without noticing.
+# CLOSING
+#   This terminal is the program's console: Ctrl+C in it, or closing its
+#   window, brings EVERYTHING down (nodes, Gazebo, move_group), during
+#   start-up and after. A SIGINT handed to everyone would not do it: the nodes
+#   run under setsid, and Gazebo and move_group would not fall with it. So the
+#   launcher TURNS INTO stop.sh, which brings each thing down in its order and
+#   checks that nothing is left (close_all()).
 #
-# CTRL+C CLOSES THE WHOLE PROGRAM
-# This terminal is the program's console: Ctrl+C in it, or closing its window,
-# brings EVERYTHING down -- nodes, Gazebo, move_group --, during start-up and
-# after. Whoever closes a program's console expects the program to close. The
-# close is not a SIGINT handed to everyone (the nodes run under setsid, and
-# Gazebo and move_group would not fall with it anyway): the launcher TURNS
-# INTO stop.sh, which brings each thing down in its order and checks that
-# nothing is left (close_all(), right before start-up).
+# CHECKS
+#   Launching is not starting: whatever fails at start-up dies in the first
+#   second and the `&` is none the wiser. So every node is checked after
+#   launching, and the closing count names whatever did not make it (optional
+#   ones included) and the file that holds the reason. A node seen up once can
+#   still die while the nodes after it start, so the closing count rebuilds the
+#   list of started nodes from what is up at that moment.
 #
-# NOR DOES IT CALL UP WHAT IT HAS NOT SEEN UP
-# Launching is not starting: whatever fails at start-up dies in the first
-# second and the `&` is none the wiser. So every node is also checked AFTER,
-# and the closing count names whatever did not make it -- optional ones
-# included -- and says which file holds the reason.
-#
-# Seeing it up ONCE is not enough either. Each node is noted when its own
-# margin runs out, two or three seconds, and ahead of it lies the start-up of
-# everything after it, time enough to die with nobody watching. So the
-# closing count does not only look again at the slow ones: it rebuilds the
-# list of started nodes from what is up NOW.
-#
-# THREE LOGS, ONE PER WRITER (LOG_* in nodes_common.sh)
+# LOGS (LOG_* in nodes_common.sh), one per writer
 #   /tmp/arm_launch.log        the nodes: those this script starts and those
 #                              the scripts start (Gazebo, move_group, the two
 #                              clock nodes)
 #   /tmp/arm_link_manager.log  what the scripts link_manager runs say
 #                              (sim_stack.sh, restart_clock_nodes.sh), each
 #                              under a header with its time
-#   /tmp/barc_gui.log          the interface, the only one that writes
-#                              hundreds of lines of its toolkit, which would
-#                              bury everyone else's
-# The three are emptied at start: each holds this launch and nothing else,
-# and link_manager's errors name the one that applies. The watchdog writes on
-# this terminal.
+#   /tmp/barc_gui.log          the interface, which writes hundreds of lines
+#                              of its toolkit that would bury everyone else's
+#   The three are emptied at start: each holds this launch and nothing else.
+#   The watchdog writes on this terminal.
 
+# ---- Paths and arguments ----
 set -u
 
 # Paths relative to the script itself: the launcher moves with the repo and
@@ -286,14 +286,13 @@ start_and_count() {   # start_and_count <package> <text> <seconds> [log] -- <com
     start_node "$package" "$margin" "$log" -- "$@"
     # A launched node is NOT a node that is up. Whatever fails at start-up --
     # a missing dependency, a mistyped parameter, a display that does not
-    # exist -- dies in the first second, and the `&` learns nothing. Noting
-    # the package here without looking would announce "Started: ...
-    # barc_gui" for an interface that died a second earlier.
+    # exist -- dies in the first second, and the `&` learns nothing. So the
+    # package is noted as started only if it is up after the margin.
     #
-    # The margin is not a diagnosis deadline: it was chosen for what the NEXT
-    # node needs this one to have been running. What is not visible yet is not
-    # declared dead here; it is noted and looked at again at the end, once the
-    # margins of everything launched after it have gone by too.
+    # The margin is not a diagnosis deadline: it is the time the NEXT node
+    # needs this one to have been running. What is not visible yet is not
+    # declared dead here; it is noted as pending and looked at again at the
+    # roll call, once the margins of everything launched after it have gone by.
     if is_up "$package"; then
         STARTED="$STARTED $package"
     else
@@ -364,9 +363,8 @@ start_and_count mode_manager "mode_manager" 2 -- ros2 run barc_mode_manager mode
 # The watchdog goes SECOND: after mode_manager and before link_manager. It is
 # the only publisher of /link_ok and the one that answers expect_restart, and
 # with --port link_manager does not move on to the clock restart without
-# /link_ok. Started last, behind about 21 s of fixed margins, it kept a ready
-# stack with /joint_states flowing waiting 9-15 s on every start from the icon
-# (measured: 9.2 and 15.2 s).
+# /link_ok. Started later, a ready stack with /joint_states flowing would wait
+# for it on every start.
 #
 # Not judging a half-started system is the watchdog's own job: during its
 # start-up grace (startup_grace, 20 s) it publishes /link_ok and judges
@@ -496,13 +494,12 @@ if [ -n "$PENDING" ]; then
     # way, with its own margin before the roll call.
     sleep 2
 fi
-# The nodes already noted as started were noted when THEIR margin ran out,
-# and would stay noted for good. mode_manager is the first, with a margin of
-# 2: on a full start it has the twenty seconds of everybody else's margins to
-# die in with nobody looking again, and the screen would announce "Started:
-# mode_manager ..." and close with "All up" with it dead. So the list is
-# emptied and rebuilt from whoever is up now. It costs no time -- these are
-# process checks, not waits.
+# The nodes already noted as started were noted when THEIR margin ran out.
+# mode_manager is the first, with a margin of 2: on a full start it has the
+# margins of every other node to die in with nobody looking again, and the
+# screen would announce "Started: mode_manager ..." and close with "All up"
+# with it dead. So the list is emptied and rebuilt from whoever is up now.
+# It costs no time: these are process checks, not waits.
 SEEN="$STARTED"
 STARTED=""
 for n in $SEEN; do

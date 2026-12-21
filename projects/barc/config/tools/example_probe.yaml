@@ -3,7 +3,7 @@
 # its own ROS driver. Copy the blocks you need.
 
 info:
-  description: Sensor de distancia, luz y cámara (ejemplo)
+  description: Distance sensor, light and camera (example)
   supply_v: 3.3
 
 mount:

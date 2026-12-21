@@ -2,36 +2,48 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-# stop.sh -- Brings the whole of BARC down: peripherals, application layer,
+# stop.sh -- Brings the whole of BARC down: peripherals, application layer and
 # the port's stack.
 #
-# This lives in a script and not in an alias for one concrete reason: `pkill -f`
-# matches against the WHOLE command line of each process, and the line of the
-# shell that runs it contains the pattern itself. Typed by hand in an ssh
-# session, it kills itself. Inside a script, the pattern is not on the parent
-# shell's line.
+# USAGE
+#   stop.sh        (no arguments)
+#   Also what the interface's close dialog and the icon's Stop BARC action run,
+#   and what a launcher turns into on Ctrl+C (close_all() in launch_barc.sh).
+#   Exits 0 after "BARC stopped"; exits 1 listing whatever is still up.
 #
-# How the patterns are chosen, and why a bare name will not do: nodes_common.sh.
+# WHAT IT STOPS
+#   In order: the helper scripts and launchers that could relaunch nodes, then
+#   the peripherals, the application layer and the foreign processes (TERM and
+#   then KILL, two passes), the external tools' process groups, the real arm's
+#   stack (arm_stack.sh down) and the simulator's (sim_stack.sh down), and the
+#   ROS 2 daemon. It ends by checking that nothing is left.
 #
-# It is the counterpart of launch_barc.sh, which never kills anything.
-# Restarting something means coming through here, and that is the idea: so
-# nothing is relaunched on top of what was still alive.
+# WHAT IT DOES NOT DO
+#   It starts nothing. It is the counterpart of launch_barc.sh, which never
+#   kills anything: restarting something means coming through here, so nothing
+#   is relaunched on top of what is still alive.
+#
+# WHY A SCRIPT
+#   `pkill -f` matches against the WHOLE command line of each process, and the
+#   line of the shell that runs it contains the pattern itself. Typed by hand
+#   in an ssh session, it kills itself. Inside a script, the pattern is not on
+#   the parent shell's line. How the patterns are chosen, and why a bare name
+#   will not do: nodes_common.sh.
 #
 # REACH -- READ THIS IF YOU HAVE ANOTHER WORKSPACE UP
-# The nodes of this repo are caught by their install path, `/lib/<package>/`,
-# which only appears on the line of a node of THIS workspace. Foreign
-# processes have no such protection: robot_state_publisher, rviz2, joy_node
-# and parameter_bridge are killed by bare name, because the simulator's
-# robot_state_publisher carries no mark of its workspace on its command line
-# to tell it apart from another one's. So if you have the test bench, or any
-# other ROS workspace, running on the same machine, stopping BARC takes those
-# with it, and the first thing you will see over there is an RViz with no TF
-# without having touched anything.
+#   The nodes of this repo are caught by their install path, `/lib/<package>/`,
+#   which only appears on the line of a node of THIS workspace. Foreign
+#   processes have no such protection: joy_node is killed by bare name here
+#   (the simulator's robot_state_publisher, rviz2 and parameter_bridge go the
+#   same way inside sim_stack.sh), because they carry no mark of their
+#   workspace on the command line. So if the test bench, or any other ROS
+#   workspace, runs on the same machine, stopping BARC takes those with it, and
+#   the first thing seen over there is an RViz with no TF.
 #
-# There is no reliable way to narrow it, so instead of hiding it the script
-# prints every foreign process it finds, with its PID, right before bringing
-# it down.
+#   There is no reliable way to narrow it, so the script prints every foreign
+#   process it finds, with its PID, right before bringing it down.
 
+# ---- Paths and environment ----
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -47,6 +59,7 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
+# ---- Foreign processes and helper scripts ----
 # The foreign processes that are not a port's stack. The simulator's (Gazebo,
 # MoveIt, robot_state_publisher, the bridge, RViz) is brought down by
 # sim_stack.sh and the real arm's (the micro-ROS agent, robot_state_publisher,
@@ -60,13 +73,13 @@ FOREIGN="joy_node"
 # launched them:
 #   - the two link_manager runs in their own session (processes.py): a
 #     restart_clock_nodes.sh caught while the clock is being set would go on
-#     waiting for /clock and relaunch motion_controller and tool_manager some
-#     19 s later, with everything else already down; a `sim_stack.sh up` or
+#     waiting for /clock and relaunch motion_controller and tool_manager when
+#     the wait ends, with everything else already down; a `sim_stack.sh up` or
 #     `arm_stack.sh up` half-way would go on raising its stack;
 #   - the two launchers, launch_barc.sh and restart_app.sh, if half-way: a
 #     stop during start-up (with --port, the stack comes up while the launcher
 #     is still on its margins) would leave input_router and motion_controller
-#     up, launched after the pass that was meant to bring them down.
+#     launched after the pass that was meant to bring them down.
 # Before the nodes, because what they relaunch are nodes; and on both passes,
 # because link_manager stays alive until half-way through the first and could
 # launch another. Whatever they had already started falls with the nodes, and
@@ -83,7 +96,8 @@ stop_helpers() {   # stop_helpers <signal>
 }
 
 
-stop_pass() {   # stop_pass <signal>
+# ---- Stop passes ----
+stop_pass() {   # stop_pass <signal>   -> brings down helpers, nodes and foreign processes
     # Reverse start-up order: first those that ask, then those that obey. The
     # other way round, motion_controller takes orders from a pad that is dying.
     local signal=$1 pattern
@@ -120,6 +134,7 @@ stop_pass() {   # stop_pass <signal>
     return 0
 }
 
+# ---- Sequence ----
 stop_pass -TERM
 # Whatever is still up after a SIGTERM is not going to leave by itself.
 stop_pass -KILL

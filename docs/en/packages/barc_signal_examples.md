@@ -7,7 +7,7 @@
 The package folder is
 [`projects/barc/ros2_ws/src/barc_signal_examples/`](../../../projects/barc/ros2_ws/src/barc_signal_examples/).
 A routine reads and writes signals declared in its `signals:` section (see
-[`ROUTINES_GUIDE.md`](../../../projects/barc/ROUTINES_GUIDE.md)). This package
+[`routines_guide.md`](../barc/routines_guide.md)). This package
 holds examples of the nodes that feed them. It is not part of BARC: BARC knows
 these nodes only as topics, and nothing here runs unless it is started by hand.
 

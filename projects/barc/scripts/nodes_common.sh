@@ -2,59 +2,65 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-# nodes_common.sh -- How a node of this system is recognised, started and killed.
+# nodes_common.sh -- How a node of this system is recognised, started and
+# killed. The common library of the launchers and the restart scripts.
 #
-# Sourced with `source`; never run on its own.
+# USAGE
+#   Sourced with `source "$SCRIPT_DIR/nodes_common.sh"`; never run on its own.
+#   It needs ROS sourced for read_tool and read_link, which use the CLI.
 #
-# It also holds what the launchers and the restart scripts do alike:
-# start_node, wait_down, read_tool, read_link (which port and which phase
-# link_manager says the system is in), the peripherals' command lines
-# (PAD_COMMAND, gui_command, display_env), the LOG_* paths and every process
-# pattern the scripts match on. One copy of each, so two scripts cannot drift
-# apart on how they look at the same process.
+# WHAT IT HOLDS
+#   Functions: is_up, count_up, is_sim_up, kill_node, start_node, wait_down,
+#   stop_pad, pad_present, gui_command, display_env, read_tool, read_link
+#   (which port and which phase link_manager says the system is in),
+#   barc_version_of, barc_banner.
+#   Variables: the peripherals' command lines (PAD_COMMAND, GUI_COMMAND), the
+#   LOG_* paths, PAD_STATE and every process pattern the scripts match on. One
+#   copy of each, so two scripts cannot drift apart on how they look at the
+#   same process.
 #
-# THE PROBLEM IT SOLVES
-# `pgrep -f` and `pkill -f` match against the whole command line, and in ROS
-# the names of nodes turn up inside the command line of OTHER nodes. Measured:
+# WHAT IT DOES NOT DO
+#   It starts nothing by itself: it defines and returns. Which nodes start, in
+#   what order and with what margin is the callers' decision (launch_barc.sh,
+#   restart_app.sh, restart_clock_nodes.sh).
 #
-#   ros2 run barc_system_watchdog system_watchdog --ros-args
-#       -p optional_nodes:=[routine_manager,tool_manager,barc_gui]
+# HOW A NODE IS TOLD APART
+#   `pgrep -f` and `pkill -f` match against the whole command line, and in ROS
+#   the names of nodes turn up inside the command line of OTHER nodes:
 #
-# Looking for "routine_manager" finds the watchdog. Killing by that pattern
-# takes it down too -- restarting the application layer would kill the very
-# node that watches whether the layer comes back. And asking by that pattern
-# answers "yes, already up" when routine_manager does not exist, so the launcher
-# would skip it.
+#     ros2 run barc_system_watchdog system_watchdog --ros-args
+#         -p optional_nodes:=[routine_manager,tool_manager,barc_gui]
 #
-# WHAT DOES TELL THEM APART
-# Each node runs from its own install path:
+#   Looking for "routine_manager" finds the watchdog. Killing by that pattern
+#   takes it down too -- restarting the application layer would kill the very
+#   node that watches whether the layer comes back. And asking by that pattern
+#   answers "yes, already up" when routine_manager does not exist, so the
+#   launcher would skip it.
 #
-#   .../install/barc_routine_manager/lib/barc_routine_manager/routine_manager
+#   What does tell them apart is that each node runs from its own install path:
 #
-# `/lib/<package>/` only appears on that node's own line. The ros2 wrapper is
-# matched separately, with its verb in front ("run x", "launch x"), which does
-# not appear inside a parameter list either.
+#     .../install/barc_routine_manager/lib/barc_routine_manager/routine_manager
 #
-# The same holds for link_manager, the node that opens and closes the ports:
-# it runs from .../lib/barc_link_manager/ like the rest, so is_up and kill_node
-# cover it with nothing of its own.
+#   `/lib/<package>/` only appears on that node's own line. The ros2 wrapper is
+#   matched separately, with its verb in front ("run x", "launch x"), which
+#   does not appear inside a parameter list either. The same holds for
+#   link_manager, the node that opens and closes the ports: is_up and kill_node
+#   cover it with nothing of its own.
 #
-# None of this works for Gazebo or MoveIt: they come out of no package of this
-# repo. They carry patterns of their own, below. barc_link_manager/processes.py
-# holds a copy of PATTERN_GZ_SERVER and PATTERN_MOVEIT to watch the SIM stack,
-# and of PATTERN_AGENT, PATTERN_REAL_RSP, PATTERN_REAL_MOVEIT and
-# PATTERN_ARM_CONTROL to watch the real arm's: if they change here, they change
-# there.
+#   None of this works for Gazebo or MoveIt: they come out of no package of
+#   this repo, so they carry patterns of their own, below.
+#   barc_link_manager/processes.py holds a copy of PATTERN_GZ_SERVER and
+#   PATTERN_MOVEIT to watch the SIM stack, and of PATTERN_AGENT,
+#   PATTERN_REAL_RSP, PATTERN_REAL_MOVEIT and PATTERN_ARM_CONTROL to watch the
+#   real arm's: if they change here, they change there.
 #
 # THE BRACKETS
-# A pattern written as 'launch_bar[c]' matches the process "launch_barc.sh"
-# and not a command line that has the pattern itself written out (an
-# `ssh host 'pkill -f ...'`, a script that names it): the text "bar[c]" is
-# not "barc". Every pattern that could end up on such a line carries them.
+#   A pattern written as 'launch_bar[c]' matches the process "launch_barc.sh"
+#   and not a command line that has the pattern itself written out (an
+#   `ssh host 'pkill -f ...'`, a script that names it): the text "bar[c]" is
+#   not "barc". Every pattern that could end up on such a line carries them.
 
-# ----------------------------------------------------------------------
-# Process patterns
-# ----------------------------------------------------------------------
+# ---- Process patterns ----
 # Mind the space in "gz sim": plain "sim" matches gz sim and also barc_gazebo,
 # so a "sim" pattern would match the install path of more processes than
 # Gazebo's.
@@ -128,9 +134,7 @@ PATTERN_LAUNCHERS='^[^ ]*bash [^ ]*(launch_bar[c]|restart_ap[p])\.sh'
 # while one is running leaves the close to it (close_all() in launch_barc.sh).
 PATTERN_STOP='^[^ ]*bash [^ ]*stop\.s[h]( |$)'
 
-# ----------------------------------------------------------------------
-# Logs
-# ----------------------------------------------------------------------
+# ---- Logs ----
 # One per writer:
 #   LOG_NODES    the nodes: those the launchers start and those the scripts
 #                start (Gazebo, move_group, the two clock nodes)
@@ -154,9 +158,7 @@ LOG_GUI=/tmp/barc_gui.log
 LOG_AGENT=/tmp/arm_agent.log
 LOG_HEADLESS=/tmp/barc_headless.log
 
-# ----------------------------------------------------------------------
-# Is it up
-# ----------------------------------------------------------------------
+# ---- Is it up ----
 # A node is named here by its NODE name (mode_manager, barc_gui) and found by
 # its package's install path. BARC's packages are its nodes with the prefix
 # (barc_mode_manager) or already carry it (barc_gui); one pattern takes both,
@@ -173,8 +175,8 @@ is_up() {   # is_up <node>   -> 0 if the node is running
 
 count_up() {   # count_up <node>   -> how many INSTANCES are running
     # `/lib/<package>/` matches one process per instance, no more and no
-    # less: the `ros2 run` wrapper does not carry that path. Measured with two
-    # GUIs at once, which is the case that needs counting.
+    # less: the `ros2 run` wrapper does not carry that path. Two GUIs at once
+    # are the case that needs counting.
     #
     # Not for Gazebo: there the pattern matches the sh that launches it and
     # the real process, and they are one Gazebo.
@@ -197,9 +199,7 @@ is_sim_up() {   # is_sim_up   -> 0 if Gazebo's server and move_group are up
         pgrep -f -- "$PATTERN_MOVEIT" >/dev/null 2>&1
 }
 
-# ----------------------------------------------------------------------
-# Starting and stopping
-# ----------------------------------------------------------------------
+# ---- Starting and stopping ----
 kill_node() {   # kill_node <signal> <node> [run|launch]
     local signal=$1 node=$2 verb=${3:-run}
     pkill "$signal" -f -- "$(lib_of "$node")" 2>/dev/null
@@ -251,15 +251,15 @@ pad_present() {   # pad_present   -> 0 if the driver, or the launch that holds i
 
 
 stop_pad() {   # stop_pad   -> 0 once gamepad_driver and ITS joy_node are down, 1 if something survived
-    # The pad is two processes under one `ros2 launch`, and killing the
-    # launch does not reliably take joy_node with it: measured, a TERM to the
-    # launch and the driver left joy_node orphaned and still publishing /joy,
-    # and the next pad switched on would add a second one -- duplicated
-    # messages and a pad that looks like it sticks. joy_node belongs to no
-    # package of this repo and a bare-name kill would reach any workspace's,
-    # so it is found by the SESSION the pad runs in: start_node starts it with
-    # setsid, and only its own joy_node shares that session. The session is
-    # read from the driver, or from the launch if the driver already died.
+    # The pad is two processes under one `ros2 launch`, and a TERM to the
+    # launch does not reliably take joy_node with it: it can be left orphaned
+    # and still publishing /joy, and the next pad switched on would add a
+    # second one -- duplicated messages and a pad that looks like it sticks.
+    # joy_node belongs to no package of this repo and a bare-name kill would
+    # reach any workspace's, so it is found by the SESSION the pad runs in:
+    # start_node starts it with setsid, and only its own joy_node shares that
+    # session. The session is read from the driver, or from the launch if the
+    # driver already died.
     local pid sid=""
     pid=$(pgrep -f -- "/lib/barc_gamepad_driver/" 2>/dev/null | head -1)
     [ -z "$pid" ] && pid=$(pgrep -f -- "$PATTERN_PAD_LAUNCH" 2>/dev/null | head -1)
@@ -302,9 +302,7 @@ wait_down() {   # wait_down <tenths> <package...>  -> 0 once none is up, 1 if ti
     done
 }
 
-# ----------------------------------------------------------------------
-# The peripherals' command lines
-# ----------------------------------------------------------------------
+# ---- The peripherals' command lines ----
 # Each peripheral is started from more than one place -- the pad by the
 # launcher, gamepad.sh and restart_app.sh; the interface by the launcher and
 # `barc_cmd.sh gui` -- and two copies of a command line drift apart one
@@ -325,7 +323,7 @@ PAD_COMMAND=(ros2 launch barc_gamepad_driver gamepad_driver.launch.py joy:=true 
 gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     # The interface's buttons run the scripts of THIS installation, handed
     # over as parameters: "Restart the layer" in the alarms dialog, the close
-    # dialog, and the Extras menu's Gazebo window and pad. Without one, its
+    # dialog, and the Utilities menu's Gazebo window and pad. Without one, its
     # control is not offered: an installation that has not said how it stops
     # must not be guessed. The language comes from the environment (BARC_LANG),
     # not from a hidden settings file; it can be switched live from the menu,
@@ -333,9 +331,9 @@ gui_command() {   # gui_command <script dir>   -> GUI_COMMAND set
     local dir=$1
     # Where the logs go, and which version this is (branch and commit), for
     # the File menu and About. Where the documentation is published is the
-    # interface's own default (docs_url). The version is
-    # read now, from the tree the interface runs from; outside a git tree it
-    # is empty and About says so.
+    # interface's own default (docs_url). The version is read when the
+    # interface starts, from the tree it runs from; outside a git tree it is
+    # empty and About says so.
     local root version
     root=$(cd "$dir/../../.." && pwd)
     # The branch and `git describe` (barc_version_of, below), the same pair
@@ -375,9 +373,7 @@ display_env() {   # display_env   -> DISPLAY, XAUTHORITY and QT_QPA_PLATFORM set
     return 0
 }
 
-# ----------------------------------------------------------------------
-# Reading the system
-# ----------------------------------------------------------------------
+# ---- Reading the system ----
 read_tool() {   # read_tool <fallback>   -> TOOL set; 1 if <fallback> was used
     # The tool tool_manager has on, in TOOL, so a restart puts back the same
     # one. Needs ROS sourced (it uses the CLI), like its callers.
@@ -432,11 +428,11 @@ read_link() {   # read_link   -> LINK_PORT, LINK_PHASE, LINK_DETAIL set; 1 if no
     return 0
 }
 
-# ---------------------------------------------------------------- banner
+# ---- Banner ----
 # barc_version_of ROOT: "branch describe" of the tree, as About shows it:
-# the branch, then `git describe` -- the release tag ("v0.3.3"), how far past
-# it ("v0.3.3-25-gf8dc320"), "-dirty" with uncommitted changes. Empty outside
-# a git tree.
+# the branch, then `git describe` -- the release tag (e.g. "v1.2.3"), how far
+# past it (e.g. "v1.2.3-25-gf8dc320"), "-dirty" with uncommitted changes. Empty
+# outside a git tree.
 barc_version_of() {
     local root=$1 branch describe
     branch=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 0
@@ -444,11 +440,13 @@ barc_version_of() {
     echo "$branch $describe"
 }
 
-# barc_banner ROOT: the name in large letters, the version and the branch,
-# at the top of the launcher's console. The first thing on screen says WHICH
-# BARC is starting: with several checkouts (worktrees, branches) the icon
-# and a terminal can start different ones, and the console is where to see
-# it. In colour only on a terminal; into a log it goes plain.
+# barc_banner ROOT: the name in large letters, the version and the branch, at
+# the top of the launcher's console. The first thing on screen says WHICH BARC
+# is starting: with several checkouts (worktrees, branches) the icon and a
+# terminal can start different ones, and the console is where to see it. In
+# colour only on a terminal; into a log it goes plain. Prints the banner and,
+# in Spanish, the labels "version", "rama" (branch) and "creado por" (made by),
+# or "desconocida (no es un arbol git)" outside a git tree.
 barc_banner() {
     local root=$1 info branch describe c="" b="" d="" r=""
     info=$(barc_version_of "$root")

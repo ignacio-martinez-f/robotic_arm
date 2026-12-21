@@ -69,8 +69,15 @@
 # and that reaches those of OTHER workspaces on the machine. The reason is in
 # stop.sh's header; that is why `down` lists every foreign process with its
 # PID before killing it.
+#
+# WHAT IT DOES NOT DO
+# It does not start the GUI, link_manager or the application nodes
+# (launch_barc.sh does), and it does not touch the real arm's stack
+# (arm_stack.sh). It never changes the machine's wall clock.
 
 set -u
+
+# ---- Paths and limits ----
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
@@ -78,6 +85,7 @@ WS="$REPO_ROOT/projects/barc/ros2_ws"
 DEFAULT_WORLD=arm_world.sdf
 UP_MAX=120
 
+# Process patterns and the node log shared with the other stack scripts.
 source "$SCRIPT_DIR/nodes_common.sh"
 
 # The simulator's processes. Gazebo and MoveIt come out of no package of this
@@ -85,6 +93,7 @@ source "$SCRIPT_DIR/nodes_common.sh"
 # nodes_common.sh so the same string is not written in two places.
 SIM_STACK="$PATTERN_GAZEBO|$PATTERN_MOVEIT|sim_moveit.launch.py|sim_respawn.launch.py|robot_state_publisher|ros_gz_bridge|parameter_bridge|gz-sim-server|gz-sim-gui|rviz2"
 
+# ---- Usage ----
 usage() {   # usage   -> prints the verbs
     echo "usage: $(basename "$0") up [--window] [world] | down | status"
     echo ""
@@ -99,6 +108,7 @@ usage() {   # usage   -> prints the verbs
 }
 
 
+# ---- Loading ROS and the workspace ----
 load_ros() {   # load_ros   -> ROS and the workspace sourced, or exit 1
     # ROS's setup.bash files read unset variables, so `set -u` would kill them
     # on their first line. It is loosened for that alone and tightened again.
@@ -124,7 +134,7 @@ list_stack() {   # list_stack <prefix>
 }
 
 # ----------------------------------------------------------------------
-# The world
+# The world: where a name is looked up
 # ----------------------------------------------------------------------
 world_exists() {   # world_exists <world>   -> 0 if the world exists
     # With a slash in it, it is a path and is looked at as it is; otherwise,
@@ -144,7 +154,7 @@ world_exists() {   # world_exists <world>   -> 0 if the world exists
 }
 
 # ----------------------------------------------------------------------
-# The verbs
+# Raising the simulator (up)
 # ----------------------------------------------------------------------
 action_served() {   # action_served <action>   -> 0 if the action has a server
     # A client does not count: the reason is in stack_up(), beside the wait.
@@ -198,8 +208,7 @@ stack_up() {   # stack_up [--window] [world]   -> exits 1 or 2 on failure
     fi
 
     # It waits for the two actions movement lives on to have a SERVER. Three
-    # traps measured here, each with the stack not up and the wait returning
-    # 0 at first glance:
+    # traps would each make the wait return 0 with the stack not up:
     #
     # - move_action alone is not enough: move_group does not depend on Gazebo.
     #   With a broken world, Gazebo dies reading it, move_group comes up all
@@ -238,6 +247,9 @@ stack_up() {   # stack_up [--window] [world]   -> exits 1 or 2 on failure
 }
 
 
+# ----------------------------------------------------------------------
+# Bringing it down (down)
+# ----------------------------------------------------------------------
 stop_stack_pass() {   # stop_stack_pass <signal>
     local signal=$1 pattern
     # Listed before they are killed: these patterns match any workspace on the
@@ -266,6 +278,9 @@ stack_down() {   # stack_down   -> exits 1 if anything survives
 }
 
 
+# ----------------------------------------------------------------------
+# Looking at it (status)
+# ----------------------------------------------------------------------
 stack_status() {   # stack_status   -> prints whether it is up and its processes
     if is_sim_up; then
         echo "   [yes] simulator (Gazebo + MoveIt2)"
@@ -277,6 +292,7 @@ stack_status() {   # stack_status   -> prints whether it is up and its processes
     list_stack "stack"
 }
 
+# ---- Entry point ----
 case "${1:-}" in
     up)          shift; stack_up "$@" ;;
     down)        stack_down ;;

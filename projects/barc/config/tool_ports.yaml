@@ -10,11 +10,11 @@
 # (supply_v); a 5 V tool's sensors answer at 5 V, which the RP2040 does not
 # tolerate, so the node's inputs carry the level shifting.
 #
-# Read by tool_manager at startup. See projects/barc/config/tools/README.md.
+# Read by tool_manager at startup. See docs/en/barc/tools.md.
 
 supply_v: [3.3, 5.0]        # [V] what a tool may be powered with
 payload_kg: 0.30            # [kg] safe working load at the flange, tool included
-                            # (docs/transmisiones.md, "Carga de trabajo segura")
+                            # (projects/matlab_sizing/transmisiones.md, "Carga de trabajo segura")
 
 # PWM outputs. Outputs of the same pair share one PWM slice of the RP2040, and
 # with it one frequency: a servo on output1 leaves output2 at 50 Hz.

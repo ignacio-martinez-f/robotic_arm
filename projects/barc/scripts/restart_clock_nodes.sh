@@ -2,83 +2,87 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-# restart_clock_nodes.sh -- Relaunches the two clock nodes on the clock asked for.
+# restart_clock_nodes.sh -- Relaunches the two clock nodes (motion_controller
+# and tool_manager) on the clock asked for.
 #
+# USAGE
 #   restart_clock_nodes.sh sim     use_sim_time:=true, Gazebo's clock
 #   restart_clock_nodes.sh real    use_sim_time:=false, the wall clock
-#
 #   and after it, optional, what the caller already knows (link_manager
 #   passes them):
 #     --warned         the watchdog already has its expect_restart
 #     --clock-heard    a /clock message was already heard (only with `sim`)
 #     --tool=NAME      the tool tool_manager has on; empty, none
 #
-# It takes motion_controller and tool_manager down and up, and NOTHING ELSE.
+# WHAT IT DOES
+#   It takes motion_controller and tool_manager down and up, and NOTHING ELSE.
+#   link_manager runs it in a session of its own whenever a port opens or
+#   closes; it can also be run by hand.
 #
 # WHY IT IS NEEDED
-# Those two nodes live on the executor's clock: with the simulator, on the
-# simulated time Gazebo publishes on /clock; with no port or with the real
-# arm, on the wall clock. With use_sim_time and nobody publishing /clock the
-# ROS clock stays at zero and their timers never fire: the node is alive and
-# does nothing (measured). And switching use_sim_time live leaves TF buffers
-# with stamps from two clocks. So the clock is not changed: the node is
-# restarted with the new one. Every time a /clock is born or dies -- opening
-# the SIM port, closing it, relaunching Gazebo -- someone calls this with the
-# right clock. Relaunching move_group or the agent does not touch the clock
-# and does not come through here.
+#   Those two nodes live on the executor's clock: with the simulator, on the
+#   simulated time Gazebo publishes on /clock; with no port or with the real
+#   arm, on the wall clock. With use_sim_time and nobody publishing /clock the
+#   ROS clock stays at zero and their timers never fire: the node is alive and
+#   does nothing. And switching use_sim_time live leaves TF buffers with
+#   stamps from two clocks. So the clock is not changed: the node is restarted
+#   with the new one. Every time a /clock is born or dies -- opening the SIM
+#   port, closing it, relaunching Gazebo -- someone calls this with the right
+#   clock. Relaunching move_group or the agent does not touch the clock and
+#   does not come through here.
 #
 # WHY IT IS NOT A FLAG OF restart_app.sh
-# restart_app.sh's contract is "the five of the layer", and this is the
-# opposite: only the two of the clock. mode_manager is never touched by a
-# connection -- the virtual e-stop and the base mode live in its memory, and an
-# e-stop pressed with no port has to stay latched after connecting --, and
-# input_router and routine_manager run on the wall clock and keep state (the
-# peripheral holding the arm, the routine library) there is no reason to lose.
+#   restart_app.sh's contract is "the five of the layer", and this is the
+#   opposite: only the two of the clock. mode_manager is never touched by a
+#   connection -- the virtual e-stop and the base mode live in its memory, and
+#   an e-stop pressed with no port has to stay latched after connecting --, and
+#   input_router and routine_manager run on the wall clock and keep state (the
+#   peripheral holding the arm, the routine library) there is no reason to
+#   lose.
 #
 # WHAT IT PROMISES
-# - With `sim`, before touching anything, it demands to hear /clock: it waits
-#   for a message, with a deadline (CLOCK_TRIES x CLOCK_TIMEOUT s, 30 s at
-#   most). If none arrives it exits 3 without having taken anybody down:
-#   starting on simulated time with no clock is starting mute, and the
-#   watchdog would end up raising a STOP for a healthy node. The 3 can be
-#   retried: the caller may ask again (link_manager does, see its README).
-# - It warns the watchdog (expect_restart) before killing, like
-#   restart_app.sh, unless the caller already did (--warned): one warning per
-#   restart.
-# - It brings back what was there: tool_manager only if it was up, and with
-#   the tool it had on (the one in --tool=, or read from /tool_state before
-#   killing; if it cannot be read, ar4_gripper, the one the launcher fits).
-#   motion_controller always: it is a node of the base layer and nothing moves
-#   without it.
-# - If something survives TERM and KILL it does not start another on top: two
-#   motion_controller do not fail, they fight.
+#   - With `sim`, before touching anything, it demands to hear /clock: it
+#     waits for a message, with a deadline (CLOCK_TRIES x CLOCK_TIMEOUT s, 30 s
+#     at most). If none arrives it exits 3 without having taken anybody down:
+#     starting on simulated time with no clock is starting mute, and the
+#     watchdog would end up raising a STOP for a healthy node. The 3 can be
+#     retried: the caller may ask again (link_manager does, see its README).
+#   - It warns the watchdog (expect_restart) before killing, like
+#     restart_app.sh, unless the caller already did (--warned): one warning
+#     per restart.
+#   - It brings back what was there: tool_manager only if it was up, and with
+#     the tool it had on (the one in --tool=, or read from /tool_state before
+#     killing; if it cannot be read, tool_manager takes the one it wrote down
+#     last). motion_controller always: it is a node of the base layer and
+#     nothing moves without it.
+#   - If something survives TERM and KILL it does not start another on top:
+#     two motion_controller do not fail, they fight.
+#   - It does not move the arm, for the same reason as in restart_app.sh:
+#     neither of the two commands the hardware on its own.
 #
-# WHAT IT DOES NOT REPEAT IF THE CALLER ALREADY KNOWS
-# This step is on the path of every connection -- the start from the icon goes
-# through it exactly like Open in the selector -- and alone it costs about
-# 20 s, almost all of it waiting:
-#   - checking /clock through the CLI, cold: about 6 s. sim_stack.sh stops the
-#     ros2 daemon, so every `ros2 ...` here discovers the graph from scratch;
+# WHAT THE CALLER CAN SKIP
+#   This step is on the path of every connection and, run by hand, most of its
+#   time goes in waiting:
+#   - checking /clock through the CLI: sim_stack.sh stops the ros2 daemon, so
+#     every `ros2 ...` here discovers the graph from scratch;
 #   - expect_restart through the CLI, and reading /tool_state with
-#     `echo --once`: about 7.6 s between the two;
+#     `echo --once`;
 #   - the wait for both nodes to go after the TERM.
-# link_manager has had a participant alive since start-up, with the graph
-# already discovered: it hears /clock and /tool_state at once and has already
-# warned the watchdog. So it says so with the flags above and this script
-# skips its own part. Without flags -- by hand, or if link_manager did not
-# manage to hear something -- it does all of it, CLI included: the flags save
-# time, they do not change the outcome. And the close does not sleep blind: it
-# looks every 0.2 s for anyone left, with 3 s and 2 s as the upper bounds.
+#   link_manager has a participant alive since start-up, with the graph already
+#   discovered: it hears /clock and /tool_state at once and has already warned
+#   the watchdog. So it says so with the flags above and this script skips its
+#   own part. Without flags -- by hand, or if link_manager did not manage to
+#   hear something -- it does all of it, CLI included: the flags save time,
+#   they do not change the outcome. The close does not sleep blind: it looks
+#   every 0.2 s for anyone left, with 3 s and 2 s as the upper bounds.
 #
 # EXIT CODES, for a caller that is a program (link_manager)
 #   0  both (or motion_controller, if there was no tool_manager) up
 #   1  one did not start; the log is /tmp/arm_launch.log
 #   2  unknown argument
 #   3  `sim` and no /clock message within the deadline; nothing touched
-#
-# THE ARM DOES NOT MOVE BECAUSE OF THIS, for the same reason as in
-# restart_app.sh: neither of the two commands the hardware on its own.
 
+# ---- Paths and arguments ----
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -139,28 +143,25 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
-# ----------------------------------------------------------------------
-# /clock
-# ----------------------------------------------------------------------
+# ---- /clock ----
 # A /clock MESSAGE is waited for, with a deadline, and publishers are not
 # counted. Counting them (`ros2 topic info /clock --no-daemon --spin-time 3`)
-# gives false negatives: with /clock published for 24 s, 2 checks out of 12
-# said 0 publishers, because a new participant does not always discover the
-# whole graph in 3 s. And a false 0 here is a FAILED with no retry on a healthy
+# gives false negatives: a new participant does not always discover the whole
+# graph in 3 s, and a false 0 here is a FAILED with no retry on a healthy
 # stack. A received message cannot be false, and the wait lasts as long as
-# discovery takes: 10 out of 10 right.
+# discovery takes.
 #
 # Without the ros2 daemon and with the type given: the daemon remembers what
-# it saw even after it is gone (the /clock bridge of a dead Gazebo),
-# the trap sim_stack.sh avoids when waiting for its actions. With a message in
-# between it cannot fool anyone either, but this way it needs no thought.
+# it saw even after it is gone (the /clock bridge of a dead Gazebo), the trap
+# sim_stack.sh avoids when waiting for its actions. With a message in between
+# it cannot fool anyone either, but this way it needs no thought.
 #
 # Up to CLOCK_TRIES waits of CLOCK_TIMEOUT s each, each with a new process:
 # only when none of them heard anything does it exit 3. What counts as heard
 # is the line that is ONLY a number (the clock's seconds), not the first one:
 # Fast DDS writes its errors on standard output ("RTPS_TRANSPORT_SHM Error ...
-# open_and_lock_file failed", seen after killing nodes with KILL), and taking
-# the first line would count as heard a /clock that never came.
+# open_and_lock_file failed", which can follow nodes killed with KILL), and
+# taking the first line would count as heard a /clock that never came.
 CLOCK_TIMEOUT=10
 CLOCK_TRIES=3
 
@@ -190,9 +191,7 @@ elif [ "$SIM_CLOCK" = true ]; then
     echo "   /clock published (t=$SEC s)"
 fi
 
-# ----------------------------------------------------------------------
-# Warning the watchdog
-# ----------------------------------------------------------------------
+# ---- Warning the watchdog ----
 # The watchdog is warned BEFORE killing: the reason is in restart_app.sh. If it
 # is not there, this fails and nothing happens: there would be nobody to raise
 # an alarm. ONCE per restart: with --warned the caller already did it
@@ -204,9 +203,7 @@ else
     timeout 10 ros2 service call /system_watchdog/expect_restart std_srvs/srv/Trigger {} >/dev/null 2>&1 || true
 fi
 
-# ----------------------------------------------------------------------
-# Noting what is there
-# ----------------------------------------------------------------------
+# ---- Noting what is there ----
 # Everything that has to be brought back is noted BEFORE killing.
 HAD_TOOL=""; is_up tool_manager && HAD_TOOL=1
 TOOL=""
@@ -219,9 +216,7 @@ elif [ -n "$HAD_TOOL" ]; then
     read_tool "$FALLBACK_TOOL"
 fi
 
-# ----------------------------------------------------------------------
-# Down
-# ----------------------------------------------------------------------
+# ---- Down ----
 # Only these two. kill_node catches by install path, which does not appear on
 # any other node's line: the reason is in nodes_common.sh.
 stop_clock_nodes() {   # stop_clock_nodes <signal>
@@ -237,9 +232,7 @@ if ! wait_down 30 motion_controller tool_manager; then
     wait_down 20 motion_controller tool_manager
 fi
 
-# ----------------------------------------------------------------------
-# Up
-# ----------------------------------------------------------------------
+# ---- Up ----
 # start_node() (nodes_common.sh) starts nothing over a survivor; it is named
 # here.
 for n in motion_controller tool_manager; do
@@ -260,9 +253,7 @@ fi
 start_node motion_controller 0 "$LOG_NODES" --same-session -- ros2 run barc_motion_controller motion_controller \
     --ros-args -p use_sim_time:=$SIM_CLOCK
 
-# ----------------------------------------------------------------------
-# Check
-# ----------------------------------------------------------------------
+# ---- Check ----
 EXPECTED="motion_controller"
 [ -n "$HAD_TOOL" ] && EXPECTED="tool_manager $EXPECTED"
 since=$SECONDS

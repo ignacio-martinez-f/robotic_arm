@@ -14,7 +14,7 @@
 #
 #   - colcon.meta replaced by central/micro_ros/colcon.meta (the custom
 #     transport, the entity limits and the 16-frame stream histories the
-#     trajectory chunks need: dependencies.md, section 7);
+#     trajectory chunks need: docs/en/barc/dependencies.md, section 7);
 #   - idf_component.yml removed: it pulls esp_wifi_remote and esp_hosted,
 #     which only the WiFi transport needs (central/main/idf_component.yml
 #     declares them for the WiFi link);

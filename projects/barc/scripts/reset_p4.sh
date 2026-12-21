@@ -6,36 +6,55 @@
 #
 #   reset_p4.sh usb | wifi | both
 #
+# WHAT IT IS FOR
 # The firmware heals the normal cases on its own: it rebuilds its micro-ROS
 # session when the agent or the ROS 2 nodes restart, and creates the session
 # again at boot. So a reset is NOT part of the normal start-up path. It is
-# needed only when the P4 is genuinely hung and cannot reconnect by itself,
-# and it is run by hand: nothing in BARC calls it.
+# needed only when the P4 is genuinely hung and cannot reconnect by itself.
 #
-# MODES
+# HOW IT IS CALLED
+# By hand, and only by hand: nothing in BARC calls it. link_manager never
+# resets the firmware (a reset on a lost link would let go of the drivers
+# while the arm is under gravity), and the documents of the arm only name this
+# script as something a person runs.
+#
+# WHAT IT DOES
 # The mode is explicit (no auto-detection); pick the one that matches how the
 # P4 is reachable.
 #   usb     toggle DTR/RTS on /dev/ttyACM0|ACM1 (P4, CH343P) or /dev/ttyUSB0
-#           (S3, CP210x)
-#   wifi    UDP magic packet to the P4's candidate IPs (port 9999)
+#           (S3, CP210x); needs pyserial
+#   wifi    UDP magic packet to the P4's candidate IPs (port 9999), which the
+#           reset listener of the firmware restarts the chip on
+#           (firmware/central/main/reset_listener.c has the same port and magic)
 #   both    try both (extreme diagnostics or recovery)
+# Then it waits BOOT_WAIT s for the board to boot and rejoin.
+#
+# WHAT IT DOES NOT DO
+# It does not start, stop or check any part of the ROS system, and it does not
+# pick the mode by itself.
+#
+# WHAT BELONGS TO THE TEST BENCH
+# This is a copy of projects/test_bench/scripts/reset_p4.sh, whose launcher
+# exports P4_IPS, P4_UDP_PORT and MAGIC from
+# projects/test_bench/config/network.env and whose system_watchdog calls it.
+# The name of the magic word (RESET_NEMA_P4), the two candidate addresses and
+# the two firmware variants named below come from there. BARC has no
+# network.env: the defaults below apply unless the caller exports the
+# variables.
 #
 # WIFI
-# The firmware comes in two variants:
+# The firmware of the test bench comes in two variants:
 #   - firmware_espidf_p4_softap: the P4 IS the AP, fixed IP 192.168.4.1
 #   - firmware_espidf_p4_wifi  : the P4 is a STA of the XIAO ArmNet, DHCP
 #                                -> 192.168.4.3
 # The magic packet goes to ALL candidates: only the active firmware receives
 # it and resets, the rest is dropped silently (UDP fire-and-forget). So the
-# same script serves both firmwares without auto-detection.
-#
-# A generic firmware-reset utility; each project keeps its own copy. Network
-# values are read from the environment if the caller exported them (the test
-# bench's launcher does, from projects/test_bench/config/network.env); otherwise the
-# defaults below apply.
+# same script serves both firmwares without auto-detection. The arm's own
+# board is the access point at 192.168.4.1.
 
 set -u
 
+# ---- Settings (each can be overridden from the environment) ----
 # CSV list of the P4's candidate IPs. Override with: P4_IPS="1.2.3.4" reset_p4.sh wifi
 P4_IPS=${P4_IPS:-192.168.4.1,192.168.4.3}
 
@@ -44,12 +63,14 @@ MAGIC=${MAGIC:-RESET_NEMA_P4}
 BOOT_WAIT=${BOOT_WAIT:-5}
 WIFI_RETRIES=${WIFI_RETRIES:-5}
 
+# ---- Usage ----
 usage() {   # usage   -> exits 1
     echo "usage: $0 [usb|wifi|both]" >&2
     exit 1
 }
 
 
+# ---- Reset over the serial line ----
 reset_usb() {   # reset_usb   -> 1 if no serial port is enumerated
     # The port is picked by what is enumerated: ACM0 or ACM1 for the P4,
     # depending on the CH343P's enumeration order, and ttyUSB0 for the S3.
@@ -73,6 +94,7 @@ PY
 }
 
 
+# ---- Reset over WiFi ----
 reset_wifi() {   # reset_wifi
     # UDP magic packet: the firmware's wifi_reset_listener task receives it
     # and triggers esp_restart() with a delay. Independent of micro-ROS, so it
@@ -98,6 +120,7 @@ for _ in range($WIFI_RETRIES):
 PY
 }
 
+# ---- Entry point ----
 case "${1:-}" in
     usb)   reset_usb || exit $? ;;
     wifi)  reset_wifi          ;;

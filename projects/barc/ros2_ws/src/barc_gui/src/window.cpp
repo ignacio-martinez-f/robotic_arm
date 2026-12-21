@@ -446,12 +446,12 @@ void Window::buildMenus()
   a_guide_ = m_help_->addAction(QString());
   a_guide_->setVisible(docs);
   connect(a_guide_, &QAction::triggered, this, [this]() {
-      openUrl(bridge_->docsUrl() + QStringLiteral("/projects/barc/README.md"));
+      openUrl(bridge_->docsUrl() + QStringLiteral("/docs/en/index.md"));
     });
   a_terminal_ = m_help_->addAction(QString());
   a_terminal_->setVisible(docs);
   connect(a_terminal_, &QAction::triggered, this, [this]() {
-      openUrl(bridge_->docsUrl() + QStringLiteral("/projects/barc/scripts/TERMINAL.md"));
+      openUrl(bridge_->docsUrl() + QStringLiteral("/docs/en/barc/terminal.md"));
     });
   a_pad_map_ = m_help_->addAction(QString());
   a_pad_map_->setCheckable(true);

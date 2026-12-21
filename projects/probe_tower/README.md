@@ -28,7 +28,7 @@ ros2 launch probe_tower probe.launch.py mode:=simulated position:=C       # simu
 ```
 
 Then run the routine `probe_tower_z` from BARC (see
-[ROUTINES_GUIDE.md](../barc/ROUTINES_GUIDE.md)) with the tool `ar4_gripper_tip`
+[routines_guide.md](../../docs/en/barc/routines_guide.md)) with the tool `ar4_gripper_tip`
 fitted and the tip in the jaws, and read the result:
 
 ```bash

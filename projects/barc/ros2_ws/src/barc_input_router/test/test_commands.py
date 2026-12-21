@@ -6,7 +6,7 @@
 config/commands.yaml is the one source of every console's help. What it says
 about the door is checked here against the door itself: one `door` entry per
 `_act_<name>` method of InputRouter, and no entry for an action that is not
-there. TERMINAL.md, the longer guide, must name every door action and every
+there. docs/en/barc/terminal.md, the longer guide, must name every door action and every
 barc_cmd.sh command. The GUI's own section is checked by barc_gui's
 test_commands, against its Window::localCommand.
 
@@ -21,7 +21,7 @@ from barc_input_router.input_router_node import InputRouter
 
 HERE = pathlib.Path(__file__).resolve().parent
 CATALOGUE = HERE.parent / "config" / "commands.yaml"
-TERMINAL_MD = HERE.parents[3] / "scripts" / "TERMINAL.md"
+TERMINAL_MD = HERE.parents[5] / "docs" / "en" / "barc" / "terminal.md"
 
 
 def _data():
@@ -53,7 +53,7 @@ def test_terminal_md_names_every_door_action_and_terminal_command():
     data = _data()
     wanted = set(commands.names(data, "door")) | set(commands.names(data, "terminal"))
     missing = wanted - rows
-    assert not missing, f"TERMINAL.md has no row for: {sorted(missing)}"
+    assert not missing, f"terminal.md has no row for: {sorted(missing)}"
 
 
 def test_one_command_is_found_with_or_without_its_slash():

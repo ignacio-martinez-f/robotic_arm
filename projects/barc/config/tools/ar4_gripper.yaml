@@ -3,15 +3,16 @@
 # CC BY). One servo drives jaw 1 through a pinion and rack; an idler gear
 # mirrors jaw 2. Nothing tells whether a part is held: this example is blind,
 # so it declares an output and no inputs. Its 3D model is the folder
-# ar4_gripper/ beside this sheet: credits to the original design and what was
-# changed from it are in ar4_gripper/README.md.
+# ar4_gripper/ beside this sheet: credits to the original design and the
+# differences from it are in ar4_gripper/README.md.
 #
-# Calibrated on the built gripper (2026-11-27, caliper, steps of 10 deg always
-# OPENING: the gear train has ~5 deg of backlash, and the opening read closing
-# down to a pulse is up to ~3.5 mm wider). Past 60 deg (1166 us) the jaws reach
-# the mechanical stop at 65 deg (29.8 mm), so 1166 us is the hard limit.
+# Calibrated on the built gripper (measured 2026-11-27 with a caliper, in steps
+# of 10 deg always OPENING: the gear train has ~5 deg of backlash, and the
+# opening read closing down to a pulse is up to ~3.5 mm wider). Past 60 deg
+# (1166 us) the jaws reach the mechanical stop at 65 deg (29.8 mm), so 1166 us
+# is the hard limit.
 # Closed, the pads stay 2 mm apart; 0 mm stands for 500 us, the pulse the servo
-# squeezes at, not an opening. Made for pick and place:
+# squeezes at, not an opening. The actions are made for pick and place:
 # - open_*: the only openings, at the measured points;
 # - close: down to 500 us and back up to 2 mm, so the jaws rest closed with
 #   the backlash taken up on the opening side and the servo not pushing;
@@ -22,7 +23,7 @@
 # open in one jump.
 
 info:
-  description: Pinza AR4 adaptada, servo DS3218MG, piñón-cremallera
+  description: AR4 gripper adapted, DS3218MG servo, pinion and rack
   supply_v: 5.0
 
 mount:
@@ -44,7 +45,7 @@ outputs:
     range: [0, 27.7]
     speed: 30                       # [mm/s] a full stroke in ~1 s, with time to settle
     on_estop: hold
-    on_can_loss: hold               # the node lost the central: keep the part (decision 9)
+    on_can_loss: hold               # the node lost the central: keep the part (docs/en/firmware/can_protocol.md, "The tool")
     joint: {name: ar4_gripper_jaw_1_joint, per_unit: 0.0005}   # each jaw moves half the opening, in m
     if:
       0: apretada a fondo
@@ -53,22 +54,23 @@ outputs:
 
 # The tool's safe mode: what the node does when its E1+E6 buttons are held
 # 1 s with the CAN bus down -- open, to release the part before rearming
-# (firmware PLAN.md, decision 9). 27.7 mm is "abierta", the `open` action.
+# (docs/en/firmware/can_protocol.md, "The tool"). 27.7 mm is the `open` action's
+# value, the point labelled "abierta" above.
 safe_mode:
   jaw: 27.7
 
 actions:
-  open_9: {set: {jaw: 9.0}, saved: true, description: abrir ~9 mm (20°)}
-  open_13: {set: {jaw: 13.3}, saved: true, description: abrir ~13 mm (30°)}
-  open_18: {set: {jaw: 17.7}, saved: true, description: abrir ~18 mm (40°)}
-  open_22: {set: {jaw: 22.5}, saved: true, description: abrir ~22 mm (50°)}
-  open: {set: {jaw: 27.7}, description: "abrir del todo, ~28 mm (60°)"}
-  close: {set: {jaw: 0}, then: {jaw: 2.0}, description: cerrar sin pieza (contra-apriete)}
+  open_9: {set: {jaw: 9.0}, saved: true, description: open ~9 mm (20°)}
+  open_13: {set: {jaw: 13.3}, saved: true, description: open ~13 mm (30°)}
+  open_18: {set: {jaw: 17.7}, saved: true, description: open ~18 mm (40°)}
+  open_22: {set: {jaw: 22.5}, saved: true, description: open ~22 mm (50°)}
+  open: {set: {jaw: 27.7}, description: "open fully, ~28 mm (60°)"}
+  close: {set: {jaw: 0}, then: {jaw: 2.0}, description: close with no part (down and back up to 2 mm)}
   grip:
     arg: {unit: mm, range: [2, 27.7], default: 20}    # the part's width
     set: {jaw: arg}
     squeeze_us: {jaw: -166}         # ~15 deg past the part: the grip
     wait: 0.2
-    description: apretar una pieza de este ancho
+    description: grip a part of this width
   toggle: [close, open]
   initial: open                     # on connecting and on fitting: BARC and the jaws start alike

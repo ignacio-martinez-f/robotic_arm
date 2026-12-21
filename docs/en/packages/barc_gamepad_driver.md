@@ -11,7 +11,7 @@ every other node and asks: its buttons go to `input_router`'s `~/ui_action`
 service, its sticks go out as jog steps on a topic of their own. `mode_manager`
 authorises and `motion_controller` executes. The node calls no node other than
 `input_router`. For the whole system see
-[`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md).
+[`architecture.md`](../barc/architecture.md).
 
 ## Why it is its own node
 

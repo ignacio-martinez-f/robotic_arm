@@ -18,7 +18,7 @@ controller_manager:
     # it is what the use_sim_time rule rests on: A NODE THAT DOES NOT DEAL WITH
     # THE SIMULATOR DIRECTLY DOES NOT NEED ITS CLOCK. The measured cost per
     # node, which node carries which clock, and the one exception whose reason
-    # is not CPU at all are in projects/barc/ARCHITECTURE.md under "The two
+    # is not CPU at all are in docs/en/barc/architecture.md under "The two
     # clocks". They are not copied here, so this file does not go stale when a
     # node changes.
     update_rate: 200  # [Hz] controller_manager update loop

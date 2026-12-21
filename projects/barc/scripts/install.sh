@@ -12,9 +12,21 @@
 #   ./projects/barc/scripts/install.sh --test     also run `colcon test` after building
 #   ./projects/barc/scripts/install.sh --no-launcher   no desktop icon
 #
-# It is projects/barc/dependencies.md made into one command: the same steps,
-# in the same order, each one skipped when it is already done. Run it again
-# whenever: on a machine that has everything it checks, builds and leaves.
+# It is docs/en/barc/dependencies.md made into one command: the same steps,
+# in the same order, each one skipped when it is already done. It can be run
+# again at any time: on a machine that has everything it checks, builds and
+# leaves.
+#
+# WHAT IT STARTS
+# apt, rosdep, colcon, and (through bootstrap.sh and install_launcher.sh) the
+# data folder and the desktop icon. With --arm it also builds the micro-ROS
+# agent. It does not start the robot system: launch_barc.sh does that.
+#
+# WHAT IT DOES NOT DO
+# It does not install a graphical session, the GPU driver, the Bluetooth pad
+# pairing or the arm's WiFi: it only reports a missing desktop or a software
+# renderer. It does not run as root (it asks for sudo itself) and it never
+# overwrites a file in the data folder.
 #
 # WHAT DECIDES WHETHER IT CAN RUN HERE
 # Not the distribution's name, nor its desktop: whether ROS 2 Jazzy exists for
@@ -43,6 +55,7 @@
 
 set -eu
 
+# ---- Paths and fixed values ----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
@@ -52,7 +65,7 @@ BASE_CODENAME=noble          # the one base packages.ros.org has Jazzy for
 BOX_NAME=barc                # the distrobox, when there is one
 BOX_IMAGE=docker.io/library/ubuntu:24.04
 
-# The packages of dependencies.md section 2 and 3. rosdep covers what the
+# The packages of docs/en/barc/dependencies.md sections 2 and 3. rosdep covers what the
 # package.xml files declare; these are what it cannot see (the compiler,
 # colcon, rosdep itself) or what has to be asked for by name.
 APT_PACKAGES=(
@@ -65,8 +78,9 @@ APT_PACKAGES=(
 )
 # Needed before the ROS source can be added at all.
 BASE_PACKAGES=(curl git ca-certificates)
-ROSDEP_SKIP=warehouse_ros_mongo   # see dependencies.md section 4
+ROSDEP_SKIP=warehouse_ros_mongo   # see docs/en/barc/dependencies.md section 4
 
+# ---- Options ----
 CHECK_ONLY=0; ASSUME_YES=0; WITH_ARM=0; WITH_TEST=0; WITH_LAUNCHER=1; IN_BOX=0
 for arg in "$@"; do
     case "$arg" in
@@ -85,6 +99,7 @@ done
 # BARC_OS_RELEASE=/path/to/os-release ./install.sh --check
 OS_RELEASE="${BARC_OS_RELEASE:-/etc/os-release}"
 
+# ---- Output and prompt helpers ----
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '  [ok] %s\n' "$*"; }
 todo() { printf '  [--] %s\n' "$*"; }
@@ -108,6 +123,7 @@ apt_sources() {   # every apt source line or deb822 stanza, flattened
         /etc/apt/sources.list.d/*.sources 2>/dev/null || true
 }
 
+# ---- Refuse to run as root ----
 [ "$(id -u)" != 0 ] || die "run it as your user, not as root: it asks for sudo itself where it needs it, and the build, the data folder and the icon belong to you."
 
 say "BARC installation"
@@ -115,7 +131,7 @@ say "  repo: $REPO_ROOT"
 say
 
 # ======================================================================
-# 1. Can Jazzy be installed here?
+# Step 1. Can Jazzy be installed here?
 # ======================================================================
 say "1. This machine"
 [ -r "$OS_RELEASE" ] || die "$OS_RELEASE not found: this is not a Linux distribution this script knows."
@@ -141,7 +157,7 @@ else
 fi
 
 # ----------------------------------------------------------------------
-# 1b. Not noble: the distrobox routine
+# Step 1b. Not noble: the distrobox path
 # ----------------------------------------------------------------------
 if [ "$NATIVE" = 0 ]; then
     [ "$IN_BOX" = 0 ] || die "inside the box and still not $BASE_CODENAME: the box was not made from $BOX_IMAGE."
@@ -227,7 +243,7 @@ if [ "$NATIVE" = 0 ]; then
 fi
 
 # ======================================================================
-# 2. What is missing (nothing is changed yet)
+# Step 2. What is missing (nothing is changed yet)
 # ======================================================================
 say
 say "2. What BARC needs"
@@ -251,7 +267,7 @@ for p in "${BASE_PACKAGES[@]}"; do installed "$p" || MISSING+=("$p"); done
 if apt_sources | grep -q 'packages.ros.org/ros2'; then
     ok "ROS 2 apt source (packages.ros.org)"
     # A hand-written ros2.list next to the official ros2.sources: two keys for
-    # one repository, and every apt update fails (dependencies.md section 2).
+    # one repository, and every apt update fails (docs/en/barc/dependencies.md section 2).
     if [ -e /etc/apt/sources.list.d/ros2.sources ] && \
        grep -qs 'packages.ros.org/ros2' /etc/apt/sources.list.d/*.list; then
         warn "packages.ros.org is declared twice (ros2.sources and a .list): apt update will fail with 'Conflicting values set for option Signed-By'. Remove the .list by hand."
@@ -287,7 +303,7 @@ fi
 
 # A tree copied by hand carries the build of the machine it came from, with
 # its absolute paths; a merged install puts barc's share/ one level up, and
-# barc_utils.paths derives the repo one directory off (dependencies.md
+# barc_utils.paths derives the repo one directory off (docs/en/barc/dependencies.md
 # section 4). Both build without error and run wrong, so both are cleaned.
 if [ -d "$WS/build" ]; then
     foreign=$(grep -h '^CMAKE_CACHEFILE_DIR' "$WS"/build/*/CMakeCache.txt 2>/dev/null \
@@ -370,7 +386,7 @@ if [ "$NEED_UNIVERSE$NEED_ROS_SOURCE$NEED_ROSDEP_INIT$NEED_DIALOUT" != 0000 ] \
 fi
 
 # ======================================================================
-# 3. System packages
+# Step 3. System packages
 # ======================================================================
 say
 say "3. System packages"
@@ -384,7 +400,7 @@ if [ "$NEED_UNIVERSE" = 1 ]; then
 fi
 if [ "$NEED_ROS_SOURCE" = 1 ]; then
     sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${BASE_PACKAGES[@]}"
-    # dependencies.md section 2, unchanged: the official way.
+    # The official way (docs/en/barc/dependencies.md section 2).
     # ROS_APT_SOURCE_VERSION, when set, saves the question to GitHub (CI does).
     version=${ROS_APT_SOURCE_VERSION:-}
     [ -n "$version" ] || version=$(curl -fsSL https://api.github.com/repos/ros-infrastructure/ros-apt-source/releases/latest \
@@ -406,7 +422,7 @@ if [ "$NEED_ROSDEP_UPDATE" = 1 ]; then rosdep update; fi
 ok "done"
 
 # ======================================================================
-# 4. The workspace
+# Step 4. The workspace
 # ======================================================================
 say
 say "4. Building BARC"
@@ -430,7 +446,7 @@ fi
 ok "built"
 
 # ======================================================================
-# 5. Data folder, examples, icon
+# Step 5. Data folder, examples, icon
 # ======================================================================
 say
 say "5. Your files and the icon"
@@ -440,13 +456,13 @@ if [ "$WITH_LAUNCHER" = 1 ]; then
 fi
 
 # ======================================================================
-# 6. The real arm (--arm)
+# Step 6. The real arm (--arm)
 # ======================================================================
 if [ "$WITH_ARM" = 1 ]; then
     say
     say "6. The real arm"
     if [ "$NEED_AGENT" = 1 ]; then
-        # dependencies.md section 7, unchanged.
+        # The micro-ROS agent build (docs/en/barc/dependencies.md section 7).
         mkdir -p "$MICROROS_WS/src"
         cd "$MICROROS_WS"
         [ -d src/micro_ros_setup ] || \

@@ -667,7 +667,7 @@ after `heartbeat_timeout`. Their other timers still follow `/clock`; only the
 heartbeat runs on the steady clock.
 
 The general rule, what `/clock` costs per subscriber, and which nodes carry it
-are in [`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md#the-two-clocks)
+are in [`architecture.md`](../barc/architecture.md#the-two-clocks)
 under *The two clocks*.
 
 It spins on a `MultiThreadedExecutor` with every callback in one

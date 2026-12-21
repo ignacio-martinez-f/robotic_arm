@@ -186,7 +186,7 @@ The rule is that **a node that does not deal with the simulator directly does
 not need its clock**, and it is not a free setting: every subscriber to `/clock`
 pays for it whether or not it does anything with the time. The roster of which
 node carries which clock is in
-[`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md) under *The two
+[`architecture.md`](../barc/architecture.md) under *The two
 clocks*.
 
 Here it is earned. Everything this node hands to Gazebo or waits on from it runs

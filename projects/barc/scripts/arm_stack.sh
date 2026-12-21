@@ -75,8 +75,15 @@
 # first. robot_state_publisher and move_group are only taken when they carry
 # this stack's mark; arm_control by its install path, which only this stack
 # runs.
+#
+# WHAT IT DOES NOT DO
+# It does not start the simulator (sim_stack.sh), the GUI or the application
+# nodes (launch_barc.sh calls this script and starts those), and it does not
+# flash or reset the firmware. It does not wait for the arm to answer.
 
 set -u
+
+# ---- Paths, limits and shared configuration ----
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
@@ -86,6 +93,7 @@ UP_MAX=60
 AGENT_SETTLE=2
 AGENT_VERBOSITY=4
 
+# Process patterns and log files shared with the other stack scripts.
 source "$SCRIPT_DIR/nodes_common.sh"
 # MICROROS_WS, the agent's workspace.
 source "$CONFIG_DIR/paths.env"
@@ -93,6 +101,7 @@ source "$CONFIG_DIR/paths.env"
 # link_manager reads).
 source "$CONFIG_DIR/link.env"
 
+# ---- Usage ----
 # Every process of this stack, for listing and bringing down.
 ARM_STACK="$PATTERN_AGENT|$PATTERN_REAL_LAUNCH|$PATTERN_REAL_RSP|$PATTERN_REAL_MOVEIT|$PATTERN_ARM_CONTROL"
 
@@ -114,6 +123,7 @@ usage() {   # usage   -> prints the verbs
 }
 
 
+# ---- Loading ROS and the agent's workspace ----
 load_ros() {   # load_ros   -> ROS, the workspace and the agent's sourced, or exit 1 / 3
     # ROS's setup.bash files read unset variables, so `set -u` would kill them
     # on their first line. It is loosened for that alone and tightened again.
@@ -146,7 +156,7 @@ list_stack() {   # list_stack <prefix>
 }
 
 # ----------------------------------------------------------------------
-# What is in the way
+# Listing and what is in the way
 # ----------------------------------------------------------------------
 agent_line() {   # agent_line   -> the running agent's command line, or nothing
     pgrep -a -f -- "$PATTERN_AGENT" 2>/dev/null | head -1 | cut -d' ' -f2-
@@ -215,7 +225,7 @@ chip_of() {   # chip_of <device>   -> CHIP_ID, CHIP_NAME, CHIP_BAUD, CHIP_STTY s
 }
 
 # ----------------------------------------------------------------------
-# The verbs
+# Raising the stack (up)
 # ----------------------------------------------------------------------
 action_served() {   # action_served <action>   -> 0 if the action has a server
     # A client does not count: with the rest of the system up,
@@ -379,6 +389,9 @@ stack_up() {   # stack_up usb <device> | wifi   -> exits 1 to 5 on failure
 }
 
 
+# ----------------------------------------------------------------------
+# Bringing it down (down)
+# ----------------------------------------------------------------------
 stop_stack_pass() {   # stop_stack_pass <signal>
     local signal=$1 pattern
     # Listed before they are killed: the agent is matched by bare name, and
@@ -405,6 +418,9 @@ stack_down() {   # stack_down   -> exits 1 if anything survives
 }
 
 
+# ----------------------------------------------------------------------
+# Looking at it (status)
+# ----------------------------------------------------------------------
 piece() {   # piece <pattern> <text>   -> [yes] or [no] and the text
     if pgrep -f -- "$1" >/dev/null 2>&1; then
         echo "   [yes] $2"
@@ -443,6 +459,7 @@ stack_status() {   # stack_status   -> prints each piece, the arm and the proces
     list_stack "stack"
 }
 
+# ---- Entry point ----
 case "${1:-}" in
     up)          shift; stack_up "$@" ;;
     down)        stack_down ;;

@@ -2,7 +2,7 @@
 # A pump driven by PWM and a vacuum switch. Copy the blocks you need.
 
 info:
-  description: Ventosa con bomba de vacío (ejemplo)
+  description: Suction cup with a vacuum pump (example)
   supply_v: 5.0
 
 mount:
@@ -13,7 +13,7 @@ mount:
 
 outputs:
   pump:
-    port: output3               # pair B: output4 is left at 20 kHz too
+    port: output3               # pair B: output4 shares its 20 kHz
     signal: pwm
     freq_hz: 20000
     unit: "%"

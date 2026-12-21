@@ -39,7 +39,7 @@
 #   package's share/; barc_cmd.sh (`help`, `help <topic|command>`, `--es`) through
 #   barc_input_router/commands.py, straight from the source tree, so it works
 #   with BARC down. The longer guide, with every option, stays in
-#   scripts/TERMINAL.md; test_commands.py checks it names every door action.
+#   docs/en/barc/terminal.md; test_commands.py checks it names every door action.
 #
 # Code and keys in English; the `es` texts are for the operator.
 

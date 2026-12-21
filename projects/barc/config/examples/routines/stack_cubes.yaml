@@ -10,7 +10,7 @@
 # half a turn (joint_4 at the end of its travel).
 name: stack_cubes
 tool: ar4_gripper
-description: 'Apila los tres cubos: rojo abajo, verde, azul arriba'
+description: 'Stack the three cubes: red at the bottom, green, blue on top'
 velocity_scaling: 0.3
 acceleration_scaling: 0.3
 points:

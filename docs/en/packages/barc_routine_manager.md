@@ -10,7 +10,7 @@ progress, and "who moved the arm" keeps a single answer. The node has no
 service client and no action client.
 
 To learn to write routines, from a first file to logic, read the
-[routine guide](../../../projects/barc/ROUTINES_GUIDE.md). This page holds the
+[routine guide](../barc/routines_guide.md). This page holds the
 exact rules. The language of the logic (expressions, compilation) lives in
 [`barc_routine_logic`](barc_routine_logic.md) and the playback of a routine in
 [`barc_motion_controller`](barc_motion_controller.md#routines-with-signals-and-logic).
@@ -128,7 +128,7 @@ clock. What this node stamps with its clock is the header of an `EventLog`, of a
 `dwell_time` is a duration. A date that jumped back to zero every time the
 simulator restarted would date nothing. Following `/clock` also costs CPU for
 nothing this node needs; the reasoning and the measurement are in
-[`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md#the-two-clocks).
+[`architecture.md`](../barc/architecture.md#the-two-clocks).
 
 ## Storage
 

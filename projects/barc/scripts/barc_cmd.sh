@@ -32,7 +32,17 @@
 # `stop` IS input_router's: it stops the routine or goal in progress. BARC itself
 # comes down with stop.sh.
 #
-# The whole guide, with an example of every order: TERMINAL.md.
+# The whole guide, with an example of every order: docs/en/barc/terminal.md.
+#
+# WHAT IT STARTS
+# Nothing, except `gui on`, which opens the interface (and the translator) on
+# a running system, and `pad on`, which starts the pad driver through
+# gamepad.sh. `gui off` and `pad off` close only those.
+#
+# WHAT IT DOES NOT DO
+# It does not start or stop BARC itself (launch_barc.sh, barc_headless.sh and
+# stop.sh do), and it has no privilege over the interface: whatever
+# input_router refuses to a button it refuses here.
 #
 # EXIT CODES
 #   0  accepted, or done
@@ -42,6 +52,7 @@
 
 set -u
 
+# ---- Paths and the command catalogue ----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WS="$REPO_ROOT/projects/barc/ros2_ws"
@@ -58,6 +69,7 @@ ROUTER_PKG="$WS/src/barc_input_router"
 COMMANDS_PY="$ROUTER_PKG/barc_input_router/commands.py"
 CATALOGUE="$ROUTER_PKG/config/commands.yaml"
 
+# ---- Help ----
 usage() {   # usage [command] [--es|--en]   -> every command, or one; exit 0, 2 unknown
     /usr/bin/python3 "$COMMANDS_PY" terminal "$@"         --prog "$(basename "$0")" --file "$CATALOGUE" || return $?
     # Under the whole list (not under one command): where the rest is.
@@ -66,15 +78,16 @@ usage() {   # usage [command] [--es|--en]   -> every command, or one; exit 0, 2 
         if [ "${1:-}" = "--es" ]; then
             echo "Arrancar sin pantalla: $SCRIPT_DIR/barc_headless.sh sim"
             echo "Bajar BARC:            $SCRIPT_DIR/stop.sh"
-            echo "La guía completa:      $SCRIPT_DIR/TERMINAL.md"
+            echo "La guía completa:      $SCRIPT_DIR/../../../docs/en/barc/terminal.md"
         else
             echo "Start without a screen: $SCRIPT_DIR/barc_headless.sh sim"
             echo "Bring BARC down:        $SCRIPT_DIR/stop.sh"
-            echo "The whole guide:        $SCRIPT_DIR/TERMINAL.md"
+            echo "The whole guide:        $SCRIPT_DIR/../../../docs/en/barc/terminal.md"
         fi
     fi
 }
 
+# ---- `help` runs with BARC down; everything else needs ROS ----
 case "${1:-help}" in
     help|-h|--help)
         [ $# -gt 0 ] && shift
@@ -92,7 +105,7 @@ set -u
 source "$SCRIPT_DIR/nodes_common.sh"
 
 # ----------------------------------------------------------------------
-# Talking to the system
+# Talking to the system (the embedded rclpy helper)
 # ----------------------------------------------------------------------
 # One short-lived rclpy node, in Python rather than through `ros2 service
 # call`: the argument goes in as a string with no YAML quoting to get wrong
@@ -246,7 +259,7 @@ PY
 }
 
 # ----------------------------------------------------------------------
-# This script's own commands
+# This script's own commands: status, gui, pad
 # ----------------------------------------------------------------------
 case "$1" in
 status)
@@ -319,7 +332,7 @@ esac
 # One of input_router's actions
 # ----------------------------------------------------------------------
 # Everything after the action is its argument, joined by spaces, so
-# `connect sim arm_world_cubo.sdf` reaches the door as the interface sends it.
+# `connect sim cube_stacking.sdf` reaches the door as the interface sends it.
 action=$1
 shift
 ros_helper call "$action" "$*"

@@ -298,7 +298,7 @@ bool estop_sw             # asked for from the GUI or the pendant. Those two are
 # J3 hold the arm against gravity, and a stale config that dropped them would
 # turn a safety stop into a fall.
 # ---------------- The drives, and the first HOME ----------------
-# The power-on protocol (ARCHITECTURE.md, "Enabling the arm"): connect, ENABLE
+# The power-on protocol (docs/en/barc/architecture.md, "Enabling the arm"): connect, ENABLE
 # -- drives on, and HOME at once -- work, DISABLE -- to the rest posture, drives
 # off. The real arm with its drives off falls under its own weight, and comes
 # to rest wherever its links stop it, as often as not past the soft limits; so

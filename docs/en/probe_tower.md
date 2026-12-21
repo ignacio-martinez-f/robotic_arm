@@ -383,7 +383,7 @@ is updated, and `ok` goes false once `link_timeout` passes.
 library once installed). It touches Z's disc with the tower at C, at five places
 on the disc, a double touch on each, three passes. It needs the tool
 `ar4_gripper_tip` fitted with the tip in the jaws, and the probe node running.
-How a BARC routine is written: `projects/barc/ROUTINES_GUIDE.md`.
+How a BARC routine is written: [`barc/routines_guide.md`](barc/routines_guide.md).
 
 Signals (each subscription with `stale: 0.3` s): `ok` (`/probe/ok`), `contact`
 (`/probe/contact`), `disc_z` (`/probe/z`); `label` is published on

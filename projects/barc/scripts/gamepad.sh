@@ -4,30 +4,38 @@
 
 # gamepad.sh -- The pad, switched on and off while the rest of BARC runs.
 #
+# USAGE
 #   gamepad.sh start | stop | status
+#   The pad is a peripheral like the interface: the system works with none,
+#   and it is wanted on some days and not on others. So it is not chosen when
+#   BARC starts but switched from the interface's Utilities menu ("Pad"), or from
+#   a terminal with `barc_cmd.sh pad on|off`, both of which run this script.
 #
-# The pad is a peripheral like the interface: the system works with none, and
-# it is wanted on some days and not on others. So it is not chosen when BARC
-# starts but switched from the interface's Extras menu ("Pad"), or from a
-# terminal with `barc_cmd.sh pad on|off`, both of which run this script.
+# WHAT IT STARTS AND STOPS
+#   start launches gamepad_driver with its joy_node (PAD_COMMAND in
+#   nodes_common.sh); stop brings both down (stop_pad); status says on or off
+#   and whether a pad is plugged in. It touches nothing else of the system.
 #
 # SWITCHING IT OFF IS NOT AN ALARM
-# To system_watchdog the pad is an ON-DEMAND node (on_demand_nodes, passed by
-# launch_barc.sh): never having started is not missing, and a stop is
-# announced BEFORE killing, through /system_watchdog/expect_stop/gamepad_driver,
-# so its silence is forgotten instead of reported. A pad that dies on its own
-# gets no such notice and is reported as a NOTICE, which blocks nothing.
+#   To system_watchdog the pad is an ON-DEMAND node (on_demand_nodes, passed by
+#   launch_barc.sh): never having started is not missing, and a stop is
+#   announced BEFORE killing, through
+#   /system_watchdog/expect_stop/gamepad_driver, so its silence is forgotten
+#   instead of reported. A pad that dies on its own gets no such notice and is
+#   reported as a NOTICE, which blocks nothing.
 #
 # NO PAD PLUGGED IN IS NOT A REFUSAL
-# joy_node waits for a device and takes it when it appears, so the driver
-# starts all the same; this script says there is none, and writes the line in
-# the nodes' log, where whoever wonders why the pad does nothing will look.
+#   joy_node waits for a device and takes it when it appears, so the driver
+#   starts all the same; this script says there is none, and writes the line
+#   in the nodes' log, where whoever wonders why the pad does nothing will
+#   look.
 #
 # EXIT CODES
 #   0  done: started, stopped, or already so
 #   1  it did not start, or did not stop
 #   2  bad argument
 
+# ---- Paths and arguments ----
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,6 +53,7 @@ case "$1" in
     *) usage; exit 2 ;;
 esac
 
+# ---- Environment ----
 # ROS's setup.bash files read unset variables, so `set -u` would kill them on
 # their first line. It is loosened for that alone and tightened again.
 set +u
@@ -54,6 +63,7 @@ set -u
 
 source "$SCRIPT_DIR/nodes_common.sh"
 
+# ---- Commands ----
 # A pad by USB or Bluetooth shows up as a joystick device. None is not an
 # error (see the header), only something to say.
 has_device() {   # has_device   -> 0 if a joystick device exists

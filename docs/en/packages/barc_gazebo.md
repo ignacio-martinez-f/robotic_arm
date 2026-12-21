@@ -93,7 +93,7 @@ the stop (`grep -rni estop urdf/ launch/ config/ worlds/` returns nothing),
 since the safety lives in the layer above. Once the whole system is up, the way
 in is `input_router`; the service calls are in
 [`projects/barc/README.md`](../../../projects/barc/README.md) and the reasoning
-behind the door in [`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md).
+behind the door in [`architecture.md`](../barc/architecture.md).
 
 ## The RViz argument is `gz_rviz`, and it is not a typo
 
@@ -257,10 +257,10 @@ What these figures rest on, as design reasons:
 
 At rest, with nothing moving, `gz sim` takes about 80 % of a core and the two
 nodes on simulated time 95 and 87 %, because the 2 ms step puts `/clock` at
-500 Hz (`ARCHITECTURE.md`, "The two clocks"). The dips of the real-time factor
+500 Hz ([`architecture.md`](../barc/architecture.md), "The two clocks"). The dips of the real-time factor
 (0.5-0.7 for a moment) come with the whole machine busy and appear with nothing
 gripped as well. What this costs, and what remains to study, is in
-[`projects/barc/ROADMAP.md`](../../../projects/barc/ROADMAP.md).
+[`not_done.md`](../barc/not_done.md).
 
 ## Putting any world back (`reset_world`)
 

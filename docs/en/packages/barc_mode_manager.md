@@ -11,7 +11,7 @@ trajectory, a jog or a goal, and the node holds no client of any kind.
 `motion_controller` is the only node that turns an authorised request into
 movement, and keeping those two jobs apart is what makes "who moved the arm"
 answerable with a single name. For the whole system see
-[`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md).
+[`architecture.md`](../barc/architecture.md).
 
 ## Files of the package
 
@@ -350,7 +350,7 @@ in it. TEACH cannot be entered with the drives off or before the first HOME. Thi
 node only keeps the state: the order to the arm is `system_watchdog`'s, from
 `SystemState.drives`, the way the stop is. The whole protocol, and why the first
 HOME goes without the soft limits, is in
-[`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md), "Enabling the arm:
+[`architecture.md`](../barc/architecture.md), "Enabling the arm:
 the power-on protocol". Tests: `test/test_drives.py`,
 `test/test_drivers_by_hand.py`.
 
@@ -841,7 +841,7 @@ to `/joint_states`. Where the tip is comes off the TF chain (`~/set_zero`, with
 `lookup_transform`), on purpose: that is the same chain the planner uses, so the
 two cannot disagree, and its lookups ask for `Time()`, the latest available,
 which needs no shared clock to answer. Subscribing to neither topic is why it sits
-at the bottom of the cost table in [`ARCHITECTURE.md`](../../../projects/barc/ARCHITECTURE.md),
+at the bottom of the cost table in [`architecture.md`](../barc/architecture.md),
 "The two clocks".
 
 ## Tests

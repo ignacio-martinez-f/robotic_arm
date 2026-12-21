@@ -4,6 +4,14 @@
 
 # install_launcher.sh -- Puts BARC on the desktop.
 #
+#   ./projects/barc/scripts/install_launcher.sh              icon on this machine
+#   ./projects/barc/scripts/install_launcher.sh --box NAME   icon whose commands run in a distrobox
+#
+# It writes one file, barc.desktop, to the desktop folder and a copy to the
+# applications menu. install.sh calls it. It starts nothing and installs no
+# package; the icon runs launch_barc.sh (and stop.sh for its Stop action)
+# only when it is double-clicked.
+#
 # The .desktop file is GENERATED instead of shipped, and not for convenience:
 # the freedesktop specification requires `Exec` to be an absolute path or
 # something on the PATH. It takes no relative paths. Keeping a ready-made one
@@ -19,15 +27,19 @@
 # choice. `launch_barc.sh --port ...` is still there for a console.
 #
 # Nor does any entry choose peripherals: the launcher opens the interface
-# alone, and the pad is switched on from its Extras menu the day it is
+# alone, and the pad is switched on from its Utilities menu the day it is
 # wanted. So the right-click actions are two, BARC and Stop BARC; starting
-# without a screen is a terminal's business (barc_headless.sh, TERMINAL.md).
+# without a screen is a terminal's business (barc_headless.sh, docs/en/barc/terminal.md).
 #
 # IN A DISTROBOX: `--box NAME`
 # On a machine whose distribution has no ROS 2 Jazzy, install.sh puts BARC in
 # a distrobox. The icon is still this machine's, on this desktop, and each of
 # its commands goes into the box first (`distrobox enter NAME -- ...`). The
 # paths are the same inside and out: the box shares the home.
+#
+# WHAT IT DOES NOT DO
+# It does not pick a port, a world or a peripheral for the entry, and it does
+# not remove an icon it made earlier: running it again rewrites the same file.
 #
 # AN INSTALLATION SCRIPT: `set -e`
 # It runs once, by hand, and writes one file. Any failed step leaves a
@@ -36,6 +48,7 @@
 
 set -eu
 
+# ---- Paths and the --box option ----
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
@@ -45,13 +58,14 @@ if [ "${1:-}" = --box ]; then
     INTO="distrobox enter $2 -- "
 fi
 
+# ---- Icon ----
 # The icon of the SOURCE tree, not the installed one: `colcon build` rebuilds
 # install/ from scratch whenever it sees fit, and a desktop launcher left
 # without its icon after a build looks broken without being so.
 ICON="$REPO_ROOT/projects/barc/ros2_ws/src/barc_gui/icons/arm6dof_256.png"
 [ -f "$ICON" ] || ICON=applications-engineering
 
-# A session in Spanish names the desktop folder Escritorio.
+# ---- Desktop and menu folders ----
 # The desktop folder's name is the session's language's (Escritorio, Bureau,
 # Schreibtisch...): xdg-user-dir knows it on every freedesktop desktop.
 DESKTOP_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || true)
@@ -64,6 +78,7 @@ TARGET="$DESKTOP_DIR/barc.desktop"
 # The same entry in the applications menu, where every other program is.
 MENU_DIR="$HOME/.local/share/applications"
 
+# ---- The .desktop file ----
 cat > "$TARGET" <<DESKTOP
 [Desktop Entry]
 Version=1.0
@@ -86,6 +101,7 @@ Name=Stop BARC
 Exec=bash -c "$INTO$SCRIPT_DIR/stop.sh; read -p 'Press Enter to close...'"
 DESKTOP
 
+# ---- Mark it trusted and copy it to the menu ----
 chmod +x "$TARGET"
 # GNOME does not start a launcher that is not marked as trusted, and it fails
 # silently: the icon appears and a double click does nothing.
