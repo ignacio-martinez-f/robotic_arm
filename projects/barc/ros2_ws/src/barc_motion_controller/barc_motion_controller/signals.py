@@ -60,6 +60,8 @@ class SignalManager:
 
     def __init__(self, node, decls, joint_names, callback_group=None,
                  clock=time.monotonic, on_message=None):
+        """`decls` are the routine's SignalDecl; `clock` is injectable for tests;
+        `on_message(arrival_time)` is called after each message read."""
         self._node = node
         self._decls = {d.name: d for d in decls}
         self._joints = list(joint_names)
@@ -134,6 +136,8 @@ class SignalManager:
                 self._pubs[d.name] = (self._node.create_publisher(cls, d.topic, qos), cls)
 
     def _on_msg(self, d, msg):
+        """Subscription callback of a sub signal `d`: keep the value with its arrival
+        time and tell the node."""
         if d.value_type == SignalDecl.VALUE_POSE:
             v = F.pose_of(msg, d.type, self._joints, self._clock())
         else:
@@ -159,6 +163,7 @@ class SignalManager:
         return v
 
     def publish(self, name, value):
+        """Publish `value` on the pub signal `name` and remember it as the last sent."""
         pub, cls = self._pubs[name]
         d = self._decls[name]
         if d.value_type == SignalDecl.VALUE_POSE:

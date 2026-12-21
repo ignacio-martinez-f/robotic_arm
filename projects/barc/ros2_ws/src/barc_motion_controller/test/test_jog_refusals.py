@@ -82,8 +82,8 @@ def test_a_stick_held_against_the_same_wall_is_one_line(node):
 
 
 def test_no_ik_with_the_wrist_straight_says_what_to_do(node):
-    """A simulated arm spawned at its zeros after a tool change had its wrist
-    straight, and a pitch jog came back as a bare 'no solution (-31)'."""
+    """With the wrist straight and no IK solution, the refusal says the wrist
+    is straight and tells the operator to bend it or go HOME."""
     text = node._straight_wrist_no_ik("joint_5")
     assert text == (
         "jog refused: the wrist is straight (joint_5 at zero) and the IK finds no "

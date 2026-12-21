@@ -116,7 +116,7 @@ def test_time_counts_from_the_start():
     assert lg.lookup("time()") == 2.5
 
 
-# -- stage 2: loops, subroutines, computed numbers ----------------------------
+# -- loops, subroutines, computed numbers ----------------------------
 class Clock:
     def __init__(self):
         self.t = 0.0
@@ -211,7 +211,7 @@ def test_a_scoped_step_needs_its_subroutine():
     assert "its subroutine 'ghost' is not declared" in lg.problems[0]
 
 
-# -- stage 3: watches, guarded moves, captures --------------------------------
+# -- watches, guarded moves, captures --------------------------------
 def test_watches_guards_and_captures():
     steps = [
         RoutineStep(kind=R.KIND_MOVE, stop_when="probe", capture="hit"),
@@ -252,7 +252,7 @@ def test_an_abort_after_our_own_hold_is_a_preemption():
     """A dead-man let go and pressed again within milliseconds: the hold of
     the pause may end the trajectory after the resume, or the one sent on
     the resume. Either is ours, not a controller fault."""
-    from barc_motion_controller.motion_controller_node import HOLD_LOOKBACK, hold_preempted
+    from barc_motion_controller.execution import HOLD_LOOKBACK, hold_preempted
     assert not hold_preempted(None, 10.0)                       # never held
     assert hold_preempted(10.5, 10.0)                           # held while it ran
     assert hold_preempted(10.0 - HOLD_LOOKBACK / 2, 10.0)       # a late hold from before
@@ -262,7 +262,7 @@ def test_an_abort_after_our_own_hold_is_a_preemption():
 def test_the_values_message():
     """/routine_values: signals as declared, then the variables."""
     from barc_interfaces.msg import RoutineValue
-    from barc_motion_controller.motion_controller_node import routine_values
+    from barc_motion_controller.logic_steps import routine_values
     from barc_routine_logic.expr import UNKNOWN
     msg = routine_values("cell", [("deadman", False, True), ("lamp", True, UNKNOWN)],
                          {"laps": 2, "note": "ok"})

@@ -27,7 +27,7 @@ TYPES = {SignalDecl.VALUE_BOOLEAN: E.BOOL, SignalDecl.VALUE_NUMBER: E.NUM,
          SignalDecl.VALUE_STRING: E.STR, SignalDecl.VALUE_POSE: E.POSE}
 
 # A pass of a `while` that neither moves nor waits takes at least this long
-# (the owner, 2026-12-03): a loop that only computes cannot spin the node.
+# [s], so a loop that only computes cannot spin the node.
 MIN_PASS = 0.010
 
 MOVE_BY_NAMES = ("x", "y", "z", "roll", "pitch", "yaw", "velocity_scaling",
@@ -50,6 +50,11 @@ class _Frame:
 
 
 class Logic:
+    """The logic steps of one routine, run on the node side: conditions, loops,
+    variables, subroutine calls, watches and guards. Built at the start of the
+    routine and driven by the program counter in logic_steps.py and
+    routines.py."""
+
     def __init__(self, steps, signals, variables, manager, tcp_reader,
                  clock=time.monotonic, watches=()):
         """`manager` reads and writes the signals (signals.SignalManager);
@@ -108,6 +113,8 @@ class Logic:
         self._t0 = clock()
 
     def _parse(self, i, s):
+        """Compile the expressions of step `i` against the names of its scope and keep
+        them for run time; raises ExprError when one does not fit."""
         R = RoutineStep
         env = self._envs.get(s.scope)
         if env is None:
@@ -165,8 +172,8 @@ class Logic:
         return self._steps[j].scope
 
     def reset(self):
-        """The variables to their starting values: at the start of every lap
-        (the owner, 2026-12-03). A pose is unknown until it is read."""
+        """The variables to their starting values: at the start of every lap.
+        A pose is unknown until it is read."""
         self._frames = [_Frame()]
         self.vars = {}
         for v in self._decls:
@@ -182,6 +189,8 @@ class Logic:
         return len(self._frames) - 1
 
     def lookup(self, name):
+        """The current value of a name: time(), a variable, tcp or a signal;
+        UNKNOWN when it has none yet."""
         if name == "time()":
             return self._clock() - self._t0
         frame = self._frames[-1]
