@@ -308,7 +308,7 @@ why that field exists.
 | `teach_delete`, `teach_move` | none, `up`/`down` | The step under the cursor. |
 | `teach_cursor`, `teach_cursor_next`, `teach_cursor_prev` | step number from 1, none, none | Move the cursor. |
 | `teach_goto` | none | Send the arm to the point under the cursor. |
-| `teach_update` | `motion=PTP\|LIN\|CIRC;speed=0..1;dwell=s;blend=mm;name=x;desc=text` | What the point under the cursor is. Every part is optional and what is left out stays; `desc` goes last and takes the rest of the line. |
+| `teach_update` | `motion=PTP\|LIN;speed=0..1;dwell=s;blend=mm;name=x;desc=text` | What the point under the cursor is. `motion` is PTP or LIN: the routine manager refuses CIRC while teaching. Every part is optional and what is left out stays; `desc` goes last and takes the rest of the line. |
 | `teach_blend` | `first:last:percent` | Join the points from step `first` to step `last` (counted from 1) into one movement: the two ends reached exactly, the corners in between rounded with a radius of that percentage of the way to the nearer point. `0` splits them. This node passes the value on; `routine_manager` clamps it at `RoutineStep.BLEND_MAX_PERCENT` (45). A percentage and not millimetres, because whether a radius fits depends on how far apart the points are. |
 | `teach_step_next`, `teach_step_prev` | none | Rehearse: move the cursor one step, round the ends of the draft, and do it. Forwards goes to the point or works the tool as the step says; backwards goes to the point and only walks past a tool step. |
 

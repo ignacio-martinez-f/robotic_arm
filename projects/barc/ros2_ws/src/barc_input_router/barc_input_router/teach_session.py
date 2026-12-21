@@ -158,7 +158,8 @@ class TeachSessionMixin:
         `teach_update motion=LIN;speed=0.5;dwell=1;blend=5;name=base;desc=over the tray`.
 
         Every part is optional and what is left out stays as it is. `motion`
-        is the kind of movement to the point: PTP, LIN or CIRC. `speed` is
+        is the kind of movement to the point: PTP or LIN. CIRC is passed on
+        to the routine manager, which refuses it while teaching. `speed` is
         0..1 (0: the routine's own), `dwell` in seconds, `blend` in mm, and
         `desc` goes last: it takes the rest of the line, semicolons and all.
         """
