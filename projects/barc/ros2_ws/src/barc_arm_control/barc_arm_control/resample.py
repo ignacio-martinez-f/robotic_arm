@@ -3,7 +3,7 @@
 
 """A planned trajectory as the arm's firmware plays it: samples at a fixed period.
 
-WHY
+WHY IT EXISTS
   MoveIt hands over points at uneven times, and motion_controller a single
   point with no start. The firmware computes nothing about a trajectory: it
   advances an index at a fixed period and interpolates between two
@@ -35,6 +35,7 @@ class BadTrajectory(ValueError):
 
 
 def _seconds(duration):
+    """A builtin_interfaces Duration in seconds [s]."""
     return duration.sec + duration.nanosec * 1e-9
 
 

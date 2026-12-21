@@ -22,8 +22,9 @@ from arm_interfaces.msg import Drives, EncoderState, ExecStatus, FirmwareInfo
 from barc_interfaces.msg import EventLog
 from barc_interfaces.srv import SetControlMode, SetDrives
 
-from barc_arm_control import arm_control_node, readiness
-from barc_arm_control.arm_control_node import ArmControl, mode_words
+from barc_arm_control import readiness, zero_and_mode
+from barc_arm_control.arm_control_node import ArmControl
+from barc_arm_control.zero_and_mode import mode_words
 
 ISOLATED_DOMAIN = 77
 
@@ -182,7 +183,8 @@ def test_answered_refused(node):
 
 
 def test_zero_at_rest_armed_or_not_refused_while_moving(node):
-    """The owner, 2026-12-08: the zeros are set with the arm holding the posture."""
+    """A zero is set with the arm holding its posture: armed or not, it is
+    refused only while the arm moves."""
     from barc_interfaces.srv import ZeroJoint
     node._zero_pub = Sink()
     # Armed and still: sent, the board obeys.
@@ -215,7 +217,7 @@ def test_zero_at_rest_armed_or_not_refused_while_moving(node):
 
 
 def test_timeout(node, monkeypatch):
-    monkeypatch.setattr(arm_control_node, "MODE_TIMEOUT", 0.05)
+    monkeypatch.setattr(zero_and_mode, "MODE_TIMEOUT", 0.05)
     _ready(node)
     coro, _ = _start(node, 0b000011)
     deadline = time.monotonic() + 2.0

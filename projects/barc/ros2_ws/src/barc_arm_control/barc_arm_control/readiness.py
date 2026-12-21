@@ -3,9 +3,9 @@
 
 """Whether the real arm may be armed, from what its firmware reports.
 
-Pure functions over the contract's messages (arm_interfaces version 2 and
-later; the version itself is FirmwareInfo.CONTRACT_VERSION, 3 now), so
-that arm_control's node only wires them and the tests need no ROS graph:
+Pure functions over the contract's messages (arm_interfaces; the version
+this BARC speaks is FirmwareInfo.CONTRACT_VERSION), so that arm_control's node
+only wires them and the tests need no ROS graph:
 
   stop_words(stop)        ExecStatus.stop's bits, in words
   driver_words(mask)      a drives mask (bit j = joint_(j+1)), in words
@@ -53,7 +53,9 @@ CHECK_TEXT = {
     "stop": "a stop is latched",
 }
 
+# Joints of the arm [count]: the width of a drives mask.
 JOINTS = 6
+# FirmwareInfo's board, variant and transport codes, in words.
 BOARDS = {FirmwareInfo.BOARD_CENTRAL: "PCB-Central"}
 VARIANTS = {FirmwareInfo.VARIANT_HW: "hw", FirmwareInfo.VARIANT_MOCK: "mock"}
 TRANSPORTS = {FirmwareInfo.TRANSPORT_USB: "USB", FirmwareInfo.TRANSPORT_WIFI: "WiFi"}
@@ -81,7 +83,7 @@ def driver_words(mask):
 
 
 def check_names(mask):
-    """ExecStatus.checks_failed as names; an unknown bit as 'check N'."""
+    """ExecStatus.checks_failed as names; an unknown bit as 'check N' (N = its value)."""
     names = [name for bit, name in CHECKS if mask & bit]
     known = 0
     for bit, _ in CHECKS:

@@ -4,12 +4,12 @@
 """The services that wait for the firmware do not hang arm_control.
 
 ~/zero_joint and ~/set_control_mode await the firmware's answer, which only
-_on_encoders or their timeout timer can give. On 2026-12-14 they sat in the
-node's default, mutually exclusive callback group: rclpy holds a coroutine's
-group while it waits, so neither the answer nor the timeout ever ran, and
-with them nothing else (trajectories, the stop, the relays) -- arm_control
-hung for good on a zero. Here the real node is spun by a real executor and
-called through the real service, as BARC calls it.
+_on_encoders or their timeout timer can give. rclpy holds a coroutine's
+callback group while it waits, so in the node's default, mutually exclusive
+group neither the answer nor the timeout would run, and with them nothing
+else (trajectories, the stop, the relays): arm_control would hang for good on
+a zero. These tests spin the real node with a real executor and call it
+through the real service, as BARC calls it.
 """
 
 import time
@@ -23,7 +23,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy
 from arm_interfaces.msg import EncoderState
 from barc_interfaces.srv import SetControlMode, ZeroJoint
 
-from barc_arm_control import arm_control_node
+from barc_arm_control import zero_and_mode
 from barc_arm_control.arm_control_node import ArmControl
 
 from test_contract_v3 import _ready, Sink
@@ -69,7 +69,7 @@ def _spin_until(executor, done, seconds):
 
 def test_zero_without_an_answer_times_out(nodes, monkeypatch):
     arm, caller, executor = nodes
-    monkeypatch.setattr(arm_control_node, "ZERO_TIMEOUT", 0.3)
+    monkeypatch.setattr(zero_and_mode, "ZERO_TIMEOUT", 0.3)
     _ready(arm)
     future = _call(caller, executor, ZeroJoint, "/arm_control/zero_joint",
                    ZeroJoint.Request(joint=4))
@@ -104,7 +104,7 @@ def test_zero_answered_by_the_firmware(nodes):
 
 def test_control_mode_without_an_answer_times_out(nodes, monkeypatch):
     arm, caller, executor = nodes
-    monkeypatch.setattr(arm_control_node, "MODE_TIMEOUT", 0.3)
+    monkeypatch.setattr(zero_and_mode, "MODE_TIMEOUT", 0.3)
     _ready(arm)
     future = _call(caller, executor, SetControlMode, "/arm_control/set_control_mode",
                    SetControlMode.Request(closed_mask=0b000011))

@@ -113,10 +113,9 @@ def test_drives_are_a_mask_repeated_while_any_is_on(node):
 
 
 def test_the_last_order_is_repeated_while_the_arm_holds_a_driver(node):
-    """The owner, 2026-12-07: after a stop the host's order is NONE but the
-    arm keeps J2, J3 and J5 on. The last order goes again, the same seq (the
-    firmware only confirms it), so the host is not found silent 3 s after
-    the stop's release."""
+    """After a stop the host's order is NONE but the arm keeps J2, J3 and J5
+    on. The last order goes again, the same seq (the firmware only confirms
+    it), so the host is not found silent 3 s after the stop's release."""
     _set_drives(node, Drives.DRIVES_ALL)
     _set_drives(node, Drives.DRIVES_NONE)
     sent = node._drives_pub.sent

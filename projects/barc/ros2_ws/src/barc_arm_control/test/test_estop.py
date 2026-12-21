@@ -28,7 +28,8 @@ from control_msgs.action import FollowJointTrajectory
 from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from barc_arm_control.arm_control_node import ArmControl, Run
+from barc_arm_control.arm_control_node import ArmControl
+from barc_arm_control.trajectory import Run
 from barc_arm_control.resample import Trajectory
 
 ISOLATED_DOMAIN = 78
