@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/not_done.md](../../es/barc/not_done.md)
+> Both files have the same structure; change them together.
+
 # What BARC does not do
 
 This page lists what the program does not do today and matters to a reader.

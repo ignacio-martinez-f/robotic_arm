@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/routines_guide.md](../../es/barc/routines_guide.md)
+> Both files have the same structure; change them together.
+
 # Writing routines: a guide
 
 How to write a BARC routine by hand, from a first file with three points to

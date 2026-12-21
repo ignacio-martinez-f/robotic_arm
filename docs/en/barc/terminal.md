@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/terminal.md](../../es/barc/terminal.md)
+> Both files have the same structure; change them together.
+
 # BARC from a terminal
 
 Everything the interface does to the arm, it asks of `input_router` through one

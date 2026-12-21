@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/tools.md](../../es/barc/tools.md)
+> Both files have the same structure; change them together.
+
 # Tools
 
 How to describe a tool to BARC: a gripper, a suction cup, a sensor, or any

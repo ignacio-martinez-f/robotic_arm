@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/scripts.md](../../es/barc/scripts.md)
+> Both files have the same structure; change them together.
+
 # The scripts of BARC
 
 `projects/barc/scripts/` holds the fifteen files that install, start, stop and

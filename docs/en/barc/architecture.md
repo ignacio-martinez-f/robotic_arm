@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/architecture.md](../../es/barc/architecture.md)
+> Both files have the same structure; change them together.
+
 # BARC architecture
 
 Every package page explains its own node. This page explains how they add up:

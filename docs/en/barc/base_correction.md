@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/base_correction.md](../../es/barc/base_correction.md)
+> Both files have the same structure; change them together.
+
 # Base correction
 
 How to tell BARC where this arm's first joint really is, when the arm was built a

@@ -1,3 +1,6 @@
+> Spanish version: [../es/repository.md](../es/repository.md)
+> Both files have the same structure; change them together.
+
 # The repository
 
 How the tree gets onto a machine, why it is cloned and never copied, and how to

@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/getting_started.md](../../es/barc/getting_started.md)
+> Both files have the same structure; change them together.
+
 # Getting started
 
 ## What BARC is

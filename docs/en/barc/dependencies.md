@@ -1,3 +1,6 @@
+> Spanish version: [../../es/barc/dependencies.md](../../es/barc/dependencies.md)
+> Both files have the same structure; change them together.
+
 # BARC: external dependencies and installation by hand
 
 Everything BARC needs outside the repository, in the order it has to be done.
