@@ -188,6 +188,8 @@ def test_saving_an_action_keeps_the_sheet(ports):
 
 
 def test_if_texts(ports):
+    # The operator writes `if` texts in their own language: the accents check
+    # that non-ASCII text passes through YAML and if_text unchanged.
     text = BASE + "outputs:\n" + SERVO.replace(
         "speed: 80", "speed: 80,\n        if: {0: cerrada, 40: límite máximo}")
     assert errors_of(text, ports) == []
@@ -212,7 +214,7 @@ def test_the_model_block_and_the_joints(ports):
     assert any("model.urdf: is missing" in e for e in errors_of(BASE + "model: {}\n", ports))
     bad = joint.replace("per_unit: 0.0005", "per_unit: 0")
     assert any("cannot be 0" in e for e in errors_of(BASE + model + "outputs:" + bad, ports))
-    # the old field says where it went
+    # a field that belongs to the model block is refused with a pointer to it
     old = BASE.replace("com_mm: [10, 0, 0]}", "com_mm: [10, 0, 0], mesh: g.stl}")
     assert any("block model" in e for e in errors_of(old, ports))
     # dump keeps the block where it belongs
@@ -325,7 +327,7 @@ def test_saved_marks_an_action_added_later(ports):
 
 
 # A servo gripper calibrated by hand: 0 mm is the pulse it squeezes at, the
-# rest measured opening (the AR4 gripper, 2026-11-27).
+# rest measured opening (measured on the AR4 gripper, 2026-11-27).
 CALIBRATED = """
   jaw: {port: output1, signal: servo, pulse_us: [500, 1166], unit: mm,
         calibration: [[500, 0.0], [611, 2.0], [722, 9.0], [1166, 27.7]],

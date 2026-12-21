@@ -56,6 +56,13 @@ class ExternalTool:
     STARTING, UP, FAILED, CLOSED = "starting", "up", "failed", "closed"
 
     def __init__(self, node, name, sheet, simulated, log, on_change):
+        """Fit the tool: read its sheet, wire the node's action and state, and
+        start bringing it up in a thread.
+
+        `simulated` goes to the entries' launch arguments; `log` is the event
+        logger; `on_change` is called whenever the tool's state changes, so
+        tool_manager publishes /tool_state again.
+        """
         self._node = node
         self.name = name
         self.simulated = simulated
@@ -90,6 +97,12 @@ class ExternalTool:
     # Up
     # ------------------------------------------------------------------
     def _start(self):
+        """Thread body: bring up the start entries, then wait for the node.
+
+        Ends in UP (the node said ready and serves the sheet's actions) or in
+        FAILED, with the reason in `problem`; a tool removed meanwhile is
+        stopped again at once.
+        """
         deadline = time.monotonic() + self._timeout
         what = "starting " + ", ".join(e.name for e in self._entries) if self._entries \
             else "waiting for its node (nothing to start)"
@@ -135,6 +148,7 @@ class ExternalTool:
         self._on_change()
 
     def _fail(self, why):
+        """Leave the tool fitted and not ready, with `why`, unless it was removed."""
         with self._lock:
             if self.phase == self.CLOSED:
                 return
@@ -147,6 +161,7 @@ class ExternalTool:
     # Its state
     # ------------------------------------------------------------------
     def _on_state(self, msg):
+        """<node>/state callback: keep the latest state and when it came."""
         first = self._state is None
         self._state = msg
         self._heard = time.monotonic()
@@ -157,9 +172,11 @@ class ExternalTool:
             self._on_change()
 
     def _fresh(self):
+        """Whether the node's state came within the last SILENCE seconds."""
         return self._heard is not None and time.monotonic() - self._heard < SILENCE
 
     def _watch(self):
+        """Timer: say once in the log that the node went silent."""
         if self.phase == self.UP and not self._fresh() and not self._silent:
             self._silent = True
             self._log(EventLog.LEVEL_WARN,
@@ -168,6 +185,8 @@ class ExternalTool:
 
     @property
     def ready(self):
+        """Whether the tool can take an action: up, its state fresh, and the
+        node itself saying it is ready."""
         s = self._state
         return self.phase == self.UP and self._fresh() and s is not None and s.ready
 
@@ -189,10 +208,12 @@ class ExternalTool:
         return s.status or "ready"
 
     def values(self):
+        """The values the node reports, or [] when its state is not fresh."""
         s = self._state
         return list(s.values) if s is not None and self._fresh() else []
 
     def why_not_ready(self):
+        """The refusal text for an action asked while the tool is not ready."""
         return f"'{self.name}' is not ready ({self.status()})"
 
     # ------------------------------------------------------------------
@@ -234,6 +255,7 @@ class ExternalTool:
             list(r.values)
 
     def _on_feedback(self, msg):
+        """Goal feedback callback: keep the running action's progress and status."""
         self.progress = float(msg.feedback.progress)
         self.progress_status = msg.feedback.status
         self._on_change()
@@ -266,6 +288,7 @@ class ExternalTool:
 
 
 def _wait(future, timeout):
+    """Wait for a future; False if `timeout` seconds pass first (None: no limit)."""
     end = None if timeout is None else time.monotonic() + timeout
     while not future.done():
         if end is not None and time.monotonic() > end:

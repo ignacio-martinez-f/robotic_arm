@@ -10,7 +10,8 @@ range -- closed, where Gazebo spawns the jaws -- so the first press opens it.
 import threading
 
 from barc_tool_manager import tool_schema as schema
-from barc_tool_manager.tool_manager_node import ToolManager, _Motion
+from barc_tool_manager.motion import _Motion
+from barc_tool_manager.tool_manager_node import ToolManager
 
 GRIPPER = {
     "outputs": {"jaw": {"signal": "servo", "range": [0, 29], "unit": "mm", "speed": 70}},

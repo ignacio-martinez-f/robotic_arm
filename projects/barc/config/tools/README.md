@@ -285,7 +285,7 @@ safe_mode:
 
 BARC sends it to the node with the rest of the ports' configuration when
 the tool is fitted, when the arm is armed and when a session opens
-(barc_tool_manager's README, "The firmware driver").
+([`docs/en/packages/barc_tool_manager.md`](../../../../docs/en/packages/barc_tool_manager.md), "The firmware driver").
 
 ### `streams`
 

@@ -5,9 +5,9 @@
 
 The library is a folder of sheets, one YAML file per tool, in the data folder
 beside the routines: both are this machine's, not code. Where that folder is is
-barc_utils.paths' business, the same answer routine_manager gets. A new
-installation's library is made from the examples in
-projects/barc/config/tools/ the first time, or from an old tools.yaml.
+barc_utils.paths' business, the same answer routine_manager gets. A missing
+library is made from the examples in projects/barc/config/tools/ the first
+time, or from a tools.yaml found beside it (the single-file format).
 
 The clock is an argument, false by default. This node lives in the executor's
 clock: simulated time when the simulator port is open, wall time otherwise.

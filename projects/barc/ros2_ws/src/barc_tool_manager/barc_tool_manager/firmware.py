@@ -78,6 +78,7 @@ def port_indices(ports):
 # Raw and physical
 # ----------------------------------------------------------------------
 def _cal(ch):
+    """The channel's Calibration, or the identity of its signal when it has none."""
     return schema.Calibration(ch.get("calibration")
                               or schema.identity_calibration(ch.get("signal")))
 

@@ -199,7 +199,7 @@ from the same file, and `motion_controller`'s `tip_frame` and `mode_manager`'s
 `tcp_frame` are both `tcp`. Changing the tool while running puts the system in
 TOOL_CHANGE until the planner has been relaunched with the new TCP (about 7 s in
 simulation), and nothing moves meanwhile.
-[`ros2_ws/src/barc_tool_manager/README.md`](ros2_ws/src/barc_tool_manager/README.md) has
+[`docs/en/packages/barc_tool_manager.md`](../../docs/en/packages/barc_tool_manager.md) has
 the library and how the TCP reaches the planner.
 
 `projects/barc/scripts/install_launcher.sh` puts a desktop entry on the desktop

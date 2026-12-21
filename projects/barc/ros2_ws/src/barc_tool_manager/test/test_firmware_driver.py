@@ -5,7 +5,7 @@
 
 ToolConfig built from a sheet (modes, frequencies, raw limits, on_estop,
 on_can_loss, safe_mode and their defaults), the raw conversion both ways, the
-masks of ToolOutputs, and the new keys of the sheet checked like the others.
+masks of ToolOutputs, and the sheet keys for the firmware checked like the others.
 Read against the repo's own tool_ports.yaml and example sheets, as
 test_tool_schema does.
 """

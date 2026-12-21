@@ -9,6 +9,9 @@ in the same order and always mean the same thing:
     info      what it is, and the supply it takes        (required)
     mount     where it sits on the flange: TCP, mass...  (required)
     model     its 3D model, a URDF beside the sheet      (optional)
+    driver    a tool with a node of its own: type, node, (optional)
+              start, ready_timeout; then it has no
+              outputs, inputs, streams or safe_mode
     outputs   what it MOVES or SWITCHES, one per port    (optional)
     inputs    what it MEASURES or DETECTS, one per port  (optional)
     safe_mode what the outputs do when the node's E1+E6  (optional)
@@ -32,6 +35,14 @@ WHY SO STRICT
   copied from a wrong example would otherwise be ignored in silence and the
   tool would do something else than what its author reads. So a field that is
   not one of a block's fields is an error, with the name of the block.
+
+WHY ONE FILE
+  This module is the one definition of the sheet format: pure (no ROS, no
+  files), and every section of it serves that one interface. The node, firmware.py
+  and the tests all reach it as `schema.<name>` (validate, action_arg,
+  resolve_steps, dump, add_action, migrate_legacy, Calibration, if_text, ...),
+  so it stays one sectioned file: dividing it would mean a facade that
+  re-exports every name, or rewriting every caller.
 
 WHAT IT DOES NOT DO
   Read or write files, or talk to ROS. It takes text and dictionaries and
@@ -142,6 +153,7 @@ class Calibration:
 
     @staticmethod
     def _interp(xs, ys, x):
+        """`x` on the line through the points (xs, ys), held at the ends."""
         if xs[0] > xs[-1]:
             xs, ys = xs[::-1], ys[::-1]
         if x <= xs[0]:
@@ -162,6 +174,11 @@ class Calibration:
 
 
 def identity_calibration(signal):
+    """The calibration of a channel that declares none: raw equals physical.
+
+    Two points over the signal's raw range; a signal with no raw range
+    declared is taken as 0 to 1.
+    """
     lo, hi = RAW_RANGE.get(signal, (0.0, 1.0))
     return [[lo, lo], [hi, hi]]
 
@@ -212,6 +229,10 @@ class _Check:
         return True
 
     def number(self, where, value, lo=None, hi=None, required=True):
+        """Check a number, optionally within [lo, hi]; True when it is right.
+
+        A missing value is an error only when `required`.
+        """
         if value is None:
             if required:
                 self.err(where, "is missing")
@@ -283,6 +304,8 @@ def _check_info(c, info, ports):
 
 
 def _check_mount(c, mount, ports):
+    """Check the `mount` block: TCP, orientation and centre of mass as three
+    numbers each, and a mass within what the arm can carry."""
     if mount is None:
         c.err("mount", "the block is missing")
         return
@@ -568,6 +591,7 @@ def _check_pairs(c, outputs, ports):
 
 
 def _check_streams(c, streams):
+    """Check the `streams` block: each stream names a topic and a message type."""
     if streams is None:
         return
     if not isinstance(streams, dict):
@@ -589,6 +613,12 @@ def _condition_ok(signal, value):
 
 
 def _check_actions(c, actions, outputs, inputs):
+    """Check the `actions` block.
+
+    Each action's fields, argument, `set`/`then` steps, squeeze, `until`,
+    `wait` and `timeout`; then the reserved `toggle` pair and `initial`
+    entry, which must name actions that can run without a value.
+    """
     if actions is None:
         return
     if not isinstance(actions, dict):
@@ -922,22 +952,27 @@ def add_action(text, name, values):
 
 
 # ----------------------------------------------------------------------
-# From the format before 0.4
+# The single-file format (tools.yaml)
 # ----------------------------------------------------------------------
 LEGACY_KEYS = {"tcp_offset", "tcp_rotation_rpy", "com_offset"}
 
 
+# NOT WIRED IN. Only a test calls this. It was meant to tell a tool of the
+# single-file tools.yaml format from a sheet before migrating it. Missing: a
+# caller in the library's migration (_prepare_library) that skips entries that
+# are already sheets.
 def is_legacy(spec):
+    """Whether `spec` is a tool in the single-file format: it has its keys
+    (tcp_offset, ...) and no `mount` block."""
     return isinstance(spec, dict) and bool(LEGACY_KEYS & set(spec)) and "mount" not in spec
 
 
 def migrate_legacy(spec, supply=5.0):
-    """A tool of the old tools.yaml as a sheet of the new format.
+    """A tool of the single-file tools.yaml format as a sheet.
 
-    The old format declared no signals: an action was a name and a time. So
-    the sheet that comes out has no outputs, and each action waits its old
-    duration -- it does what it did before, and the outputs are for the
-    operator to add.
+    That format declares no signals: an action is a name and a time. So the
+    sheet that comes out has no outputs, and each action only waits its
+    duration; the outputs are for the operator to add.
     """
     off = spec.get("tcp_offset") or [0.0, 0.0, 0.0]
     rpy = spec.get("tcp_rotation_rpy") or [0.0, 0.0, 0.0]
@@ -968,9 +1003,11 @@ def migrate_legacy(spec, supply=5.0):
 # ----------------------------------------------------------------------
 # Templates for the editor
 # ----------------------------------------------------------------------
-# Each one is a block to paste: the whole sheet of a new tool, or one entry of
-# a block, indented as it goes under its block's line. The tests keep them
-# right, so they can be trusted as a starting point.
+# NOT WIRED IN. Only the tests use this. It was meant as blocks the sheet
+# editor could paste: the whole sheet of a tool, or one entry of a block,
+# indented as it goes under its block's line. The tests keep them right.
+# Missing: the editor (the GUI has its own templates) reading them, for
+# example through /tool_library, instead of carrying a copy.
 TEMPLATES = {
     "tool": """\
 # A tool of BARC. Blocks: info, mount, model, outputs, inputs, safe_mode, streams,

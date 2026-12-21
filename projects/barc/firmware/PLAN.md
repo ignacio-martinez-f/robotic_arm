@@ -271,7 +271,7 @@ and `test_contract.py` updated on purpose:
   each, fixed-size), for USB mode (Configuration).
 - Set zero per joint (with BARC's confirmation dialog), and the tool's
   outputs, servo pulses and safe mode (today "to come" in
-  `barc_tool_manager/README.md`).
+  `docs/en/packages/barc_tool_manager.md`).
 - The mock implements version 2 (it is the reference).
 Done when: BARC's tests and the contract test pass, and the mock builds.
 
