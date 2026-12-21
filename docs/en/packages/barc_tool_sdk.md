@@ -483,7 +483,7 @@ In order:
 | `--real` | `simulated:=false`, with the real hardware: no action is run except those you ask for with `--action`. |
 | `--action NAME[=VALUE]` | Runs that action (may be repeated). With none, in the simulator it runs all of them. |
 | `--no-start` | The tool is already running (you brought it up): launches nothing and uses the current domain. **Its test stop is published in that domain: do not use it with BARC running.** |
-| `--domain N` | The ROS domain to launch it in (default: one derived from the process id). |
+| `--domain N` | The ROS domain to launch it in (default: the first free one from 120 to 199; each check holds its domain with a lock file in the temp folder, so checks running at once never share one). |
 | `--logs DIR` | Where to leave the output of each entry (default: a temporary folder). |
 
 With the examples' sheets:

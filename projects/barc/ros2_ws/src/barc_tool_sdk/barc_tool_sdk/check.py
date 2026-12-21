@@ -43,6 +43,7 @@ WHAT IT DOES NOT DO
 """
 
 import argparse
+import fcntl
 import os
 import sys
 import tempfile
@@ -61,6 +62,54 @@ STOP_LIMIT = 1.0       # [s] for a running action to end once the stop latches
 STATE_PERIOD_MAX = 1.0
 # Name of an action no sheet has, sent to see that the tool refuses it.
 UNKNOWN_ACTION = "__barc_check_no_such_action__"
+# ROS domains a check may pick: 120 to 199. ROS 2 allows 0 to 232; these stay
+# clear of the low domains people use by hand and of the top ones. Domains from
+# 102 up may have DDS ports in the Linux ephemeral range, so a port can clash
+# with another program; a check that fails to start for that is run again.
+DOMAIN_FIRST = 120
+DOMAIN_COUNT = 80
+
+
+class DomainLock:
+    """A ROS domain held for one check: nobody else on this machine gets it until release.
+
+    The hold is an exclusive flock on a file named for the domain in `lock_dir`;
+    the system drops it when the process ends, even if it is killed.
+    """
+
+    def __init__(self, domain, handle):
+        self.domain = domain
+        self._handle = handle
+
+    def release(self):
+        if self._handle is not None:
+            self._handle.close()
+            self._handle = None
+
+
+def pick_domain(lock_dir=None):
+    """Hold the first free domain from DOMAIN_FIRST on; a DomainLock.
+
+    Two checks that run at once never share a domain, whatever their pids.
+    Raises RuntimeError when all DOMAIN_COUNT are held.
+    """
+    lock_dir = lock_dir or tempfile.gettempdir()
+    for domain in range(DOMAIN_FIRST, DOMAIN_FIRST + DOMAIN_COUNT):
+        path = os.path.join(lock_dir, f"barc_check_domain_{domain}.lock")
+        try:
+            # Read-only is enough for flock, so a lock file another user
+            # created is still usable.
+            handle = os.fdopen(os.open(path, os.O_RDONLY | os.O_CREAT, 0o666))
+        except OSError:
+            continue
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            continue
+        return DomainLock(domain, handle)
+    raise RuntimeError(f"no free ROS domain from {DOMAIN_FIRST} to "
+                       f"{DOMAIN_FIRST + DOMAIN_COUNT - 1}: too many checks running")
 
 
 class Report:
@@ -236,7 +285,7 @@ def run_check(path, *, real=False, actions_asked=None, start=True, domain=None,
 
     real: simulated:=false, and only the actions in `actions_asked`
     ("NAME[=VALUE]") are run. start: False when the tool is already running.
-    domain: ROS domain to start in (default: one derived from the pid).
+    domain: ROS domain to start in (default: the first free one, see pick_domain).
     logs: directory for the started entries' output. out: where lines are written.
     """
     report = Report(out)
@@ -266,12 +315,24 @@ def run_check(path, *, real=False, actions_asked=None, start=True, domain=None,
 
     # 2. Start ----------------------------------------------------------------
     simulated = not real
+    lock = None
     if start:
-        domain = domain if domain is not None else 120 + os.getpid() % 80
+        if domain is None:
+            try:
+                lock = pick_domain()
+            except RuntimeError as e:
+                report.fail(str(e))
+                return report
+            domain = lock.domain
         os.environ["ROS_DOMAIN_ID"] = str(domain)
     else:
         domain = int(os.environ.get("ROS_DOMAIN_ID", "0"))
-    tool_link = Tool(node_name, domain)
+    try:
+        tool_link = Tool(node_name, domain)
+    except BaseException:
+        if lock:
+            lock.release()
+        raise
     up = []
     try:
         report.section(f"2. Start (ROS domain {domain}, simulated: {str(simulated).lower()})")
@@ -459,6 +520,8 @@ def run_check(path, *, real=False, actions_asked=None, start=True, domain=None,
             if not killed:
                 report.ok("everything that was started is down")
         tool_link.close()
+        if lock:
+            lock.release()
     return report
 
 
@@ -476,7 +539,8 @@ def main(argv=None):
                              "simulator every action of the sheet is run")
     parser.add_argument("--no-start", action="store_true",
                         help="the tool is already running: start nothing, use this domain")
-    parser.add_argument("--domain", type=int, help="the ROS domain to start it in")
+    parser.add_argument("--domain", type=int,
+                        help="the ROS domain to start it in (default: the first free one)")
     parser.add_argument("--logs", help="where the entries' output goes (default: a temp dir)")
     args = parser.parse_args(argv)
     try:

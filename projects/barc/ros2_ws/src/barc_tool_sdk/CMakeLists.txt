@@ -45,6 +45,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_python_sdk test/test_python_sdk.py TIMEOUT 60)
   ament_add_pytest_test(test_new_tool test/test_new_tool.py TIMEOUT 60)
   ament_add_pytest_test(test_sheet test/test_sheet.py TIMEOUT 60)
+  ament_add_pytest_test(test_check_domain test/test_check_domain.py TIMEOUT 60)
   ament_add_pytest_test(test_flake8 test/test_flake8.py TIMEOUT 60)
 endif()
 
