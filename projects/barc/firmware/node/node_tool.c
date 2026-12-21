@@ -24,11 +24,14 @@ static struct {
     uint32_t changes;
 } T;
 
+/* Whether the port mode drives a pin (digital out, servo or PWM). */
 static bool output_mode(uint8_t mode)
 {
     return mode == CAN_MODE_DIGITAL_OUT || mode == CAN_MODE_SERVO || mode == CAN_MODE_PWM;
 }
 
+/* Limits the raw value `v` to what port p allows: 0 or 1 for a digital
+ * output, else raw_min..raw_max (a raw_max below raw_min means no upper limit). */
 static uint16_t clamp(unsigned p, uint16_t v)
 {
     const can_tool_port_t *c = &T.port[p];
@@ -44,6 +47,7 @@ static uint16_t clamp(unsigned p, uint16_t v)
     return v;
 }
 
+/* Sets port p's value, counting a change only when it differs. */
 static void set(unsigned p, uint16_t v)
 {
     if (T.value[p] != v) {
@@ -52,7 +56,9 @@ static void set(unsigned p, uint16_t v)
     }
 }
 
-/* Each output does `action` with `value`. */
+/* Every output port does what its configuration says for the situation
+ * `which` (CAN_TOOL_ESTOP, CAN_TOOL_CAN_LOSS or CAN_TOOL_SAFE_MODE): hold,
+ * go to its paired value (clamped), or go to 0. */
 static void act(uint8_t which)
 {
     for (unsigned p = 0; p < PORTS; p++) {
@@ -72,6 +78,7 @@ static void act(uint8_t which)
     }
 }
 
+/* Moves to `situation`, counting a change only when it differs. */
 static void enter(uint8_t situation)
 {
     if (T.situation != situation) {
@@ -86,6 +93,7 @@ void node_tool_reset(void)
     T.situation = CAN_TOOL_NORMAL;
 }
 
+/* Frame A of a port's configuration: kept as pending, its port marked as arrived. */
 void node_tool_port_frame_a(const uint8_t *d, uint8_t len)
 {
     const int p = can_unpack_tool_port_a(d, len, T.pending);
@@ -94,6 +102,7 @@ void node_tool_port_frame_a(const uint8_t *d, uint8_t len)
     }
 }
 
+/* Frame B of a port's configuration: kept as pending, its port marked as arrived. */
 void node_tool_port_frame_b(const uint8_t *d, uint8_t len)
 {
     const int p = can_unpack_tool_port_b(d, len, T.pending);
@@ -102,6 +111,7 @@ void node_tool_port_frame_b(const uint8_t *d, uint8_t len)
     }
 }
 
+/* The first port (1-based) in the set `wanted` that is not in `got`, 0 if none. */
 static uint8_t first_missing(uint16_t wanted, uint16_t got)
 {
     const uint16_t lost = (uint16_t)(wanted & ~got);

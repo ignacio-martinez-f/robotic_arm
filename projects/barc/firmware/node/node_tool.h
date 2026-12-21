@@ -13,7 +13,7 @@
  *              did its on_estop once: the stop STOPS the tool (a
  *              screwdriver turns off, the gripper holds) but does not LOCK
  *              it, so ToolOutputs are still obeyed afterwards (BARC may
- *              open the gripper; the owner, 2026-12-01)
+ *              open the gripper)
  *   CAN_LOSS   the link to the central is down: each output did its
  *              on_can_loss once (the gripper holds); nobody can command it
  *              but the node's E1+E6 (the safe mode)
@@ -36,22 +36,26 @@
 
 #include "can_protocol.h"
 
+/* Every port off, no configuration, situation NORMAL. */
 void node_tool_reset(void);
 
-/* Configuration, from the central. The commit applies only when both
- * frames of every port it names arrived since the last commit; otherwise
- * nothing changes and it returns CAN_TREF_CONFIG_INCOMPLETE with the first
- * missing port (1-based) in *missing -- the central sends it again. 0 when
- * applied. */
+/* Configuration, from the central: frame A and frame B of one port (d, len:
+ * the CAN frame's data), kept pending until the commit. */
 void node_tool_port_frame_a(const uint8_t *d, uint8_t len);
 void node_tool_port_frame_b(const uint8_t *d, uint8_t len);
+/* The commit applies only when both frames of every port it names (the bits
+ * of `ports`, b0 = T1) arrived since the last commit; otherwise nothing
+ * changes and it returns CAN_TREF_CONFIG_INCOMPLETE with the first missing
+ * port (1-based) in *missing -- the central sends it again. 0 when applied. */
 uint8_t node_tool_config_commit(uint32_t seq, uint16_t ports, uint8_t *missing);
 
-/* Outputs, from the central. The commit returns 0 when applied,
- * CAN_TREF_OUTPUTS_INCOMPLETE when a port it names had no value frame since
- * the last commit (*missing, 1-based), CAN_TREF_OUTPUTS_REFUSED while a
- * stop or a CAN loss holds or no configuration is applied. */
+/* Outputs, from the central: one value frame (three ports' values), kept
+ * pending until the commit. */
 void node_tool_outputs_frame(const uint8_t *d, uint8_t len);
+/* The commit returns 0 when applied, CAN_TREF_OUTPUTS_INCOMPLETE when a port
+ * it names (the bits of `mask`, b0 = T1) had no value frame since the last
+ * commit (*missing, 1-based), CAN_TREF_OUTPUTS_REFUSED while a CAN loss holds
+ * or no configuration is applied (a stop does not refuse them). */
 uint8_t node_tool_outputs_commit(uint32_t seq, uint16_t mask, uint8_t *missing);
 
 /* The situations. */
@@ -61,18 +65,18 @@ void node_tool_link(bool up);             /* the link's changes */
  * not HOLD); without one nothing changes. */
 bool node_tool_safe_mode(void);
 
-/* Inputs, read by the hardware layer. */
+/* An input port's reading, from the hardware layer (port 0-based). */
 void node_tool_set_input(unsigned port, uint16_t raw);
 
-/* What the hardware layer drives and what the status reports. */
-uint8_t  node_tool_mode(unsigned port);
-const can_tool_port_t *node_tool_port(unsigned port);
-uint16_t node_tool_value(unsigned port);
-bool     node_tool_is_output(unsigned port);
-uint8_t  node_tool_situation(void);
-uint32_t node_tool_config_seq(void);
-uint32_t node_tool_outputs_seq(void);
-bool     node_tool_configured(void);
+/* What the hardware layer drives and what the status reports (port 0-based). */
+uint8_t  node_tool_mode(unsigned port);                 /* CAN_MODE_*; OFF when out of range */
+const can_tool_port_t *node_tool_port(unsigned port);   /* applied configuration; NULL when out of range */
+uint16_t node_tool_value(unsigned port);                /* output as driven, input as read */
+bool     node_tool_is_output(unsigned port);            /* used by the host tests */
+uint8_t  node_tool_situation(void);                     /* CAN_TOOL_* */
+uint32_t node_tool_config_seq(void);                    /* sequence of the applied configuration */
+uint32_t node_tool_outputs_seq(void);                   /* sequence of the last applied outputs */
+bool     node_tool_configured(void);                    /* a configuration was applied */
 /* Grows whenever a value or a mode changes: the hardware layer re-applies. */
 uint32_t node_tool_changes(void);
 

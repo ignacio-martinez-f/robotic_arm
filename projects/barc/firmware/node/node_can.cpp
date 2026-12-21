@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * node_can.cpp - the MCP2515 (node_can.h), from nodo_brazo's CAN code.
+ * node_can.cpp - the MCP2515 (node_can.h). The CAN protocol itself (ids,
+ * layouts) is in common/can_protocol.h.
  */
 #include "node_can.h"
 
@@ -56,6 +57,7 @@ static struct {
 } ring[NODE_CAN_RX_RING];
 static unsigned ring_head = 0, ring_count = 0;
 
+/* Reads one MCP2515 register over SPI (the driver keeps its own reader private). */
 static uint8_t read_reg(uint8_t reg)
 {
     uint8_t tx[3] = {INSTR_READ, reg, 0}, rx[3];
@@ -198,6 +200,9 @@ uint32_t node_can_tx_fails_in_a_row(void)
     return fails_row;
 }
 
+/* NOT WIRED IN. Nothing calls this. It was meant to report the total count
+ * of failed sends for diagnostics. Missing: a field in DIAG or in the
+ * console's status line that carries it. */
 uint32_t node_can_tx_fails(void)
 {
     return fails;

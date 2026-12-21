@@ -7,7 +7,7 @@
 #   build.sh
 #
 # PICO_SDK_PATH from the environment, or ~/pico/pico-sdk. This script only
-# builds; flashing is a later step (PLAN.md).
+# builds; flash.sh flashes the result.
 set -eu
 
 NODE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

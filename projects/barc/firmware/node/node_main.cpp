@@ -2,24 +2,63 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 /*
- * node_main.cpp - PCB-Nodo firmware (RP2040-Plus): the loop.
+ * node_main.cpp - the joint board's firmware: the loop (RP2040-Plus).
  *
- * Stage 4 of projects/barc/firmware/PLAN.md, from nodo_brazo (proven on the
- * board 2026-11-22) over the CAN protocol of common/can_protocol.h. The
- * rules live in the pure modules (node_buttons, node_link, node_tool, host
- * tested); this file wires them to the hardware (node_hw, node_i2c,
- * node_flash, node_can). README.md describes the whole node.
+ * WHAT IT IS
+ *   The firmware of the PCB-Nodo, the board mounted on the arm that reads
+ *   the six joints. It owns six AS5600 encoders (behind a TCA9548A I2C
+ *   multiplexer), an MPU6050 tilt sensor, six buttons (E1..E6), ten tool
+ *   ports and an MCP2515 CAN controller. This file is its main program: it
+ *   runs one fixed-rate pass and wires the pure rule modules to the hardware.
  *
- * One pass, NODE_LOOP_HZ times a second:
- *   1. the six encoders (timed: DIAG's i2c_read_us, decision 12), one
- *      encoder's magnet status, the MPU6050
- *   2. the CAN frames received -> node_link, the zero, node_tool
- *   3. node_link_step (down: the tool's CAN-loss state; up: EVENT LINK_UP),
- *      node_tool_stop from the central's heartbeat
- *   4. the buttons (node_buttons) -> zero, safe mode, events
- *   5. the tool's pins (node_hw) when node_tool changed; its inputs read
- *   6. ANGLES_A/B; one slot of the slow frames; the MCP2515's health
- *   7. wait for the next pass, draining the CAN RX meanwhile
+ * WHY IT EXISTS
+ *   The central board needs the joint angles, the tilt and the tool state
+ *   over CAN, and needs a place to order zeros and tool outputs. This node
+ *   is that place: it measures, applies what the central orders, and keeps
+ *   its own safe behaviour when the central goes silent.
+ *
+ * WHAT IT READS
+ *   - Sensors: the six encoders (angle, magnet status), the MPU6050 (tilt,
+ *     temperature), the six buttons, the tool's input pins.
+ *   - CAN frames received: CENTRAL_HEARTBEAT, CMD_ZERO, CMD_TILT_ZERO,
+ *     TOOL_PORT_A/B, TOOL_CONFIG_COMMIT, TOOL_OUTPUTS, TOOL_OUTPUTS_COMMIT.
+ *
+ * WHAT IT SENDS
+ *   ANGLES_A/B, NODE_STATUS, TILT, TOOL_STATUS, DIAG and EVENT frames. Their
+ *   rates come from node_config.h. Ids and layouts are in common/can_protocol.h
+ *   and common/CAN_PROTOCOL.md and are not restated here.
+ *
+ * THE PASS (NODE_LOOP_HZ times a second; main() marks each step)
+ *   1. Sensors: read_encoders (timed, it feeds DIAG's i2c_read_us), one
+ *      encoder's read_magnet, update_mpu, and check_i2c now and then.
+ *   2. Frames from the central: receive_frames feeds node_link, the zeros
+ *      and node_tool.
+ *   3. The link: node_link_step (down puts the tool in its CAN-loss state,
+ *      up sends EVENT LINK_UP); node_tool_stop follows the central's heartbeat.
+ *   4. Buttons: handle_buttons turns node_buttons actions into zeros, safe
+ *      mode and events.
+ *   5. The tool: its pins are driven (node_hw) when node_tool changed, and
+ *      its inputs are read.
+ *   6. Frames to the central: send_angles every pass, one slot of the slow
+ *      frames, DIAG and the console line; then check_can_health.
+ *   7. Wait for the next pass, draining the CAN receive buffer meanwhile.
+ *
+ * WHAT IT DOES NOT DO
+ *   - It never talks to BARC directly; the central is its only peer.
+ *   - A zero ordered over CAN has no armed check: the central and BARC own
+ *     that rule. Only the node's own buttons apply local rules.
+ *   - The console is output only, in English, for debugging. Nothing parses
+ *     it and it reads no input.
+ *
+ * WHY ONE FILE
+ *   It has one responsibility, the pass. Its blocks share the file-static
+ *   state (encoders, zeros, supervision flags), so splitting it would turn
+ *   that state into globals shared through a header. The rules already live
+ *   in the host-tested pure modules (node_buttons, node_link, node_tool,
+ *   node_led) and the hardware in node_hw, node_i2c, node_flash and node_can.
+ *   The file is kept whole above 600 lines for that reason.
+ *
+ * Full description: docs/en/firmware/node.md.
  */
 #include <stdio.h>
 #include <string.h>
@@ -52,8 +91,8 @@ typedef struct {
     bool     magnet_bad;    /* the last status read: !MD, ML or MH */
     bool     alert;         /* MAGNET_BAD said, not yet MAGNET_OK */
     uint8_t  bad, good;     /* status reads in a row */
-    uint8_t  agc;
-    uint16_t magnitude;
+    uint8_t  agc;           /* AS5600 automatic gain control of the last status read */
+    uint16_t magnitude;     /* AS5600 magnet magnitude of the last status read */
 } enc_t;
 
 static enc_t    enc[6];
@@ -67,31 +106,26 @@ static bool     i2c_fault;
 static bool     mpu_lost;                  /* lost, or not found at boot: its return is said */
 static uint8_t  tool_seq;                  /* TOOL_STATUS's seq, one per set of six */
 static uint32_t tool_applied;              /* node_tool_changes() as last driven */
-static bool     can_was_ok;
+static bool     can_was_ok;                /* the CAN controller answered at the last check */
 
+/* ── Clock and CAN send wait ───────────────────────────────────────────── */
+
+/* Milliseconds since boot [ms]. Used for every timeout and period. */
 static uint32_t now_ms(void)
 {
     return to_ms_since_boot(get_absolute_time());
 }
 
+/* How long a CAN send may wait for a free transmit buffer [us]: short while
+ * the link is up, longer while it is down. */
 static uint32_t tx_wait(void)
 {
     return node_link_up() ? NODE_CAN_TX_WAIT_US : NODE_CAN_TX_WAIT_DOWN_US;
 }
 
-static uint8_t enc_mask(void)
-{
-    uint8_t m = 0;
-    for (unsigned j = 0; j < 6; j++) {
-        if (enc[j].ok) {
-            m |= (uint8_t)(1u << j);
-        }
-    }
-    return m;
-}
-
 /* ── Events ────────────────────────────────────────────────────────────── */
 
+/* Send one EVENT frame (code, joint 1..6 or 0, argument, sequence). */
 static void send_event(uint8_t code, uint8_t joint, uint8_t arg, uint8_t seq)
 {
     const can_event_t e = {code, joint, arg, seq};
@@ -100,23 +134,25 @@ static void send_event(uint8_t code, uint8_t joint, uint8_t arg, uint8_t seq)
     node_can_send(CAN_ID_EVENT, d, n, tx_wait());
 }
 
+/* The console words for a zero-refusal reason (CAN_ZREF_*). */
 static const char *zref_text(uint8_t reason)
 {
     switch (reason) {
-    case CAN_ZREF_ARMED:   return "el brazo esta armado";
-    case CAN_ZREF_ENCODER: return "el encoder no responde";
-    case CAN_ZREF_JOINT:   return "no existe esa junta";
-    case CAN_ZREF_NO_LINK: return "sin enlace con la central";
-    case CAN_ZREF_MOVING:  return "el brazo se esta moviendo";
+    case CAN_ZREF_ARMED:   return "the arm is armed";
+    case CAN_ZREF_ENCODER: return "the encoder does not answer";
+    case CAN_ZREF_JOINT:   return "no such joint";
+    case CAN_ZREF_NO_LINK: return "no link with the central";
+    case CAN_ZREF_MOVING:  return "the arm is moving";
     default:               return "?";
     }
 }
 
 /* ── Zeros ─────────────────────────────────────────────────────────────── */
 
+/* Say a zero was refused: one console line and one EVENT ZERO_REFUSED. */
 static void zero_refused(uint8_t joint, uint8_t reason, uint8_t seq)
 {
-    printf("cero J%u rechazado: %s\n", joint, zref_text(reason));
+    printf("zero J%u refused: %s\n", joint, zref_text(reason));
     send_event(CAN_EV_ZERO_REFUSED, joint, reason, seq);
 }
 
@@ -134,12 +170,14 @@ static void zero_set(uint8_t joint, uint8_t by, uint8_t seq)
     if (node_flash_save(zero_raw, zero_has)) {
         zero_saved = zero_has;
     } else {
-        printf("ERROR: la flash no guardo los ceros (quedan solo hasta reiniciar)\n");
+        printf("ERROR: the flash did not keep the zeros (they hold only until a reset)\n");
     }
-    printf("cero J%u = %u (%s)\n", joint, raw, by == CAN_ZERO_BY_BUTTON ? "boton" : "comando");
+    printf("zero J%u = %u (%s)\n", joint, raw, by == CAN_ZERO_BY_BUTTON ? "button" : "command");
     send_event(CAN_EV_ZERO_DONE, joint, by, seq);
 }
 
+/* Handle a CMD_ZERO frame: set the joint's zero when the joint exists and
+ * the link is up, otherwise refuse. Called from receive_frames. */
 static void cmd_zero(const uint8_t *d, uint8_t len)
 {
     can_cmd_zero_t z;
@@ -151,15 +189,30 @@ static void cmd_zero(const uint8_t *d, uint8_t len)
     } else if (!node_link_up()) {
         zero_refused(z.joint, CAN_ZREF_NO_LINK, z.seq);
     } else {
-        /* Ordered by BARC through the central: obeyed (master-slave, the
-         * owner, 2026-12-01). Only the node's own buttons keep the "not
-         * armed" rule, a local one. */
+        /* A zero ordered by the central is obeyed: the central and BARC own
+         * the armed rule. Only the node's own buttons apply local rules
+         * (link up, arm still). */
         zero_set(z.joint, CAN_ZERO_BY_COMMAND, z.seq);
     }
 }
 
 /* ── Sensors ───────────────────────────────────────────────────────────── */
 
+/* Bit j set when encoder j+1 was read in this pass. */
+static uint8_t enc_mask(void)
+{
+    uint8_t m = 0;
+    for (unsigned j = 0; j < 6; j++) {
+        if (enc[j].ok) {
+            m |= (uint8_t)(1u << j);
+        }
+    }
+    return m;
+}
+
+/* Read the six raw angles over I2C, time the six reads [us] for DIAG, and
+ * (when events is true) say each encoder that stops or resumes answering.
+ * Called once per pass, and once at boot without events. */
 static void read_encoders(bool events)
 {
     uint32_t total = 0;
@@ -178,10 +231,10 @@ static void read_encoders(bool events)
             continue;
         }
         if (was && !ok) {
-            printf("J%u: el encoder dejo de responder\n", j + 1);
+            printf("J%u: the encoder stopped answering\n", j + 1);
             send_event(CAN_EV_ENCODER_LOST, (uint8_t)(j + 1), 0, 0);
         } else if (!was && ok) {
-            printf("J%u: el encoder responde otra vez\n", j + 1);
+            printf("J%u: the encoder answers again\n", j + 1);
             send_event(CAN_EV_ENCODER_BACK, (uint8_t)(j + 1), 0, 0);
         }
     }
@@ -212,19 +265,21 @@ static void read_magnet(unsigned j, bool events)
         }
         if (!e->alert && e->bad >= NODE_MAGNET_BAD_READS) {
             e->alert = true;
-            printf("J%u: iman %s\n", j + 1, !md ? "no detectado" : ml ? "muy debil" : "muy fuerte");
+            printf("J%u: magnet %s\n", j + 1, !md ? "not detected" : ml ? "too weak" : "too strong");
             send_event(CAN_EV_MAGNET_BAD, (uint8_t)(j + 1), 0, 0);
         }
     } else {
         e->bad = 0;
         if (e->alert && ++e->good >= NODE_MAGNET_GOOD_READS) {
             e->alert = false;
-            printf("J%u: iman bien\n", j + 1);
+            printf("J%u: magnet good\n", j + 1);
             send_event(CAN_EV_MAGNET_OK, (uint8_t)(j + 1), 0, 0);
         }
     }
 }
 
+/* Advance the tilt estimate over dt_s [s] and report the temperature level
+ * when it changes; a failed read marks the MPU6050 lost. Called once per pass. */
 static void update_mpu(float dt_s)
 {
     if (!node_mpu_present()) {
@@ -232,26 +287,28 @@ static void update_mpu(float dt_s)
     }
     if (!node_mpu_update(dt_s)) {
         mpu_lost = true;
-        printf("MPU6050 dejo de responder\n");
+        printf("MPU6050 stopped answering\n");
         send_event(CAN_EV_MPU_LOST, 0, 0, 0);
         return;
     }
     node_can_poll();
     uint8_t level;
     if (node_mpu_temp_step(&level)) {
-        static const char *const words[3] = {"normal", "ALTA", "CRITICA"};
-        printf("temperatura del MPU6050 %s: %.1f C\n", words[level], (double)node_mpu_temp_c());
+        static const char *const words[3] = {"normal", "HIGH", "CRITICAL"};
+        printf("MPU6050 temperature %s: %.1f C\n", words[level], (double)node_mpu_temp_c());
         send_event(CAN_EV_TEMP, 0, level, 0);
     }
 }
 
+/* Look for the MPU6050 when it is absent and, once found, start its tilt
+ * reference. Called at boot and from check_i2c. */
 static void try_mpu(void)
 {
     if (node_tca_addr() < 0 || node_mpu_present()) {
         return;
     }
     if (node_mpu_init()) {
-        printf("MPU6050 en el canal %u (WHO_AM_I 0x%02X): tomando la referencia, quieto %u ms\n",
+        printf("MPU6050 on channel %u (WHO_AM_I 0x%02X): taking the reference, keep still %u ms\n",
                NODE_MPU_CHANNEL, node_mpu_who(), NODE_TILT_ZERO_PASSES * 1000u / NODE_LOOP_HZ);
         if (mpu_lost) {
             mpu_lost = false;
@@ -267,7 +324,7 @@ static void check_i2c(void)
     if (!node_i2c_lines_idle_high()) {
         if (!i2c_fault) {
             i2c_fault = true;
-            printf("FALLA DEL BUS I2C: SDA o SCL en 0 V\n");
+            printf("I2C BUS FAULT: SDA or SCL at 0 V\n");
             send_event(CAN_EV_I2C_BUS_FAULT, 0, 0, 0);
         }
         node_i2c_recover();
@@ -275,20 +332,22 @@ static void check_i2c(void)
     }
     if (i2c_fault) {
         i2c_fault = false;
-        printf("bus I2C normal otra vez\n");
+        printf("I2C bus normal again\n");
     }
     if (node_tca_addr() < 0 || (enc_mask() == 0 && !node_mpu_present())) {
         node_i2c_recover();
         if (node_tca_find()) {
-            printf("TCA9548A en 0x%02X\n", node_tca_addr());
+            printf("TCA9548A at 0x%02X\n", node_tca_addr());
         }
     }
     try_mpu();
 }
 
-/* ── CAN in ────────────────────────────────────────────────────────────── */
+/* ── Frames from the central ───────────────────────────────────────────── */
 
-static void receive(uint32_t now)
+/* Drain the CAN receive buffer and act on each frame of the central; frames
+ * of other boards are ignored. now is the time of the pass [ms]. */
+static void receive_frames(uint32_t now)
 {
     uint16_t id;
     uint8_t d[8], len;
@@ -301,7 +360,7 @@ static void receive(uint32_t now)
                 static uint32_t warned_ms = 0;
                 if (hb.version != CAN_PROTOCOL_VERSION && now - warned_ms > 5000u) {
                     warned_ms = now;
-                    printf("la central habla el protocolo CAN %u, este nodo el %u: no se acepta\n",
+                    printf("the central speaks CAN protocol %u, this node %u: not accepted\n",
                            hb.version, CAN_PROTOCOL_VERSION);
                 }
             }
@@ -313,9 +372,9 @@ static void receive(uint32_t now)
         case CAN_ID_CMD_TILT_ZERO:
             if (node_mpu_present()) {
                 node_mpu_tilt_zero();
-                printf("inclinacion: tomando la referencia otra vez\n");
+                printf("tilt: taking the reference again\n");
             } else {
-                printf("inclinacion: no hay MPU6050\n");
+                printf("tilt: no MPU6050\n");
             }
             break;
         case CAN_ID_TOOL_PORT_A:
@@ -332,11 +391,11 @@ static void receive(uint32_t now)
                 const uint8_t why = node_tool_config_commit(seq, mask, &missing);
                 if (why) {
                     /* A frame was lost: nothing applied; the central sends it again. */
-                    printf("herramienta: configuracion %lu incompleta (falta T%u)\n",
+                    printf("tool: configuration %lu incomplete (T%u missing)\n",
                            (unsigned long)seq, missing);
                     send_event(CAN_EV_TOOL_REFUSED, missing, why, (uint8_t)seq);
                 } else {
-                    printf("herramienta: configuracion %lu aplicada (puertos 0x%03X)\n",
+                    printf("tool: configuration %lu applied (ports 0x%03X)\n",
                            (unsigned long)seq, mask);
                 }
             }
@@ -352,9 +411,9 @@ static void receive(uint32_t now)
             const uint8_t why = can_unpack_seq_mask(d, len, &seq, &mask)
                                 ? node_tool_outputs_commit(seq, mask, &missing) : 0;
             if (why) {
-                printf("herramienta: salidas %lu rechazadas (%s)\n", (unsigned long)seq,
-                       why == CAN_TREF_OUTPUTS_INCOMPLETE ? "falta un valor"
-                       : "paro, sin enlace o sin configuracion");
+                printf("tool: outputs %lu refused (%s)\n", (unsigned long)seq,
+                       why == CAN_TREF_OUTPUTS_INCOMPLETE ? "a value is missing"
+                       : "stop, no link or no configuration");
                 send_event(CAN_EV_TOOL_REFUSED, missing, why, (uint8_t)seq);
             }
             break;
@@ -367,7 +426,10 @@ static void receive(uint32_t now)
 
 /* ── Buttons ───────────────────────────────────────────────────────────── */
 
-static void buttons(uint32_t now)
+/* Turn the buttons' action of this pass into its effect: a zero, the tool's
+ * safe mode, or a refusal, each with its console line and EVENT. now is the
+ * time of the pass [ms]. */
+static void handle_buttons(uint32_t now)
 {
     const node_btn_action_t a = node_buttons_step(node_hw_buttons(), now, node_link_armed(),
                                                     node_link_moving(), node_link_up());
@@ -383,13 +445,13 @@ static void buttons(uint32_t now)
         break;
     case NODE_BTN_SAFE_MODE: {
         const bool has = node_tool_safe_mode();
-        printf(has ? "E1+E6: modo seguro de la herramienta\n"
-                   : "E1+E6: la herramienta no tiene modo seguro\n");
+        printf(has ? "E1+E6: tool safe mode\n"
+                   : "E1+E6: the tool has no safe mode\n");
         send_event(CAN_EV_SAFE_MODE, 0, has ? CAN_SAFE_DONE : CAN_SAFE_NONE, 0);
         break;
     }
     case NODE_BTN_SAFE_REFUSED:
-        printf("E1+E6 rechazado: el brazo esta armado\n");
+        printf("E1+E6 refused: the arm is armed\n");
         send_event(CAN_EV_SAFE_MODE, 0, CAN_SAFE_REFUSED, 0);
         break;
     case NODE_BTN_INVALID_COMBO: {
@@ -400,7 +462,7 @@ static void buttons(uint32_t now)
                 n += (size_t)snprintf(text + n, sizeof text - n, "%sE%u", n ? "+" : "", j + 1);
             }
         }
-        printf("%s no es valido\n", text);
+        printf("%s is not valid\n", text);
         send_event(CAN_EV_INVALID_COMBO, 0, a.mask, 0);
         break;
     }
@@ -410,8 +472,10 @@ static void buttons(uint32_t now)
     }
 }
 
-/* ── CAN out ───────────────────────────────────────────────────────────── */
+/* ── Frames to the central ─────────────────────────────────────────────── */
 
+/* Send ANGLES_A and ANGLES_B: each joint's angle relative to its zero, with
+ * the magnet-bad flag, and a valid bit per joint read in this pass. */
 static void send_angles(void)
 {
     for (unsigned half = 0; half < 2; half++) {
@@ -436,10 +500,13 @@ static void send_angles(void)
     }
 }
 
+/* Send NODE_STATUS (versions, flags, encoder mask, tool situation) and TILT
+ * (roll, pitch, temperature). Called in the status slot of the slow cycle. */
 static void send_status(void)
 {
     can_node_status_t s;
     s.version = CAN_PROTOCOL_VERSION;
+    /* ZEROS_SAVED: zero_saved == 0x3F means bits 0..5 are set, all six joints saved. */
     s.flags = (uint8_t)((node_link_accepts_central() ? CAN_NS_ACCEPT_CENTRAL : 0u) |
                         (node_link_up() ? CAN_NS_LINK_UP : 0u) |
                         (node_mpu_ok() ? CAN_NS_MPU_OK : 0u) |
@@ -466,6 +533,8 @@ static void send_status(void)
     node_can_send(CAN_ID_TILT, d, n, tx_wait());
 }
 
+/* Send two parts of TOOL_STATUS starting at first_part (the tool's port
+ * values, situation and sequence numbers). Called in the three tool slots. */
 static void send_tool_status(unsigned first_part)
 {
     can_tool_status_t s;
@@ -482,6 +551,8 @@ static void send_tool_status(unsigned first_part)
     }
 }
 
+/* Send DIAG: the longest six-encoder read [us], I2C errors, CAN error
+ * counters and the uptime [s]. now is the time of the pass [ms]. */
 static void send_diag(uint32_t now)
 {
     can_diag_t g;
@@ -497,11 +568,15 @@ static void send_diag(uint32_t now)
     node_can_send(CAN_ID_DIAG, d, n, tx_wait());
 }
 
+/* ── Console status line ───────────────────────────────────────────────── */
+
+/* Print one line of the node's state to the console, for debugging. now is
+ * the time of the pass [ms]. */
 static void console_status(uint32_t now)
 {
-    printf("estado: enlace %s (central %s, %lu ms sin oirla), enc 0x%02X, i2c %lu us (max %lu), "
-           "mpu %s, herramienta %u, can %s tec %u rec %u reinicios %lu rx perdidos %lu, %lu s\n",
-           node_link_up() ? "ARRIBA" : "caido", node_link_accepts_central() ? "aceptada" : "no aceptada",
+    printf("status: link %s (central %s, %lu ms unheard), enc 0x%02X, i2c %lu us (max %lu), "
+           "mpu %s, tool %u, can %s tec %u rec %u reinits %lu rx lost %lu, %lu s\n",
+           node_link_up() ? "UP" : "down", node_link_accepts_central() ? "accepted" : "not accepted",
            (unsigned long)node_link_silence_ms(now), enc_mask(), (unsigned long)i2c_us_last,
            (unsigned long)i2c_us_max, node_mpu_ok() ? "ok" : "no", node_tool_situation(),
            node_can_ok() ? "ok" : "NO", node_can_tec(), node_can_rec(),
@@ -509,11 +584,13 @@ static void console_status(uint32_t now)
            (unsigned long)(now / 1000u));
 }
 
+/* ── CAN controller health ─────────────────────────────────────────────── */
+
 /* Every NODE_CAN_CHECK_MS. Re-initialise while the MCP2515 does not answer
  * or is bus-off; link down, also while nothing arrives
  * (NODE_CAN_REINIT_WHEN_SILENT); link up, also after many failed sends or a
- * high TX error count (nodo_brazo's recovery). */
-static void check_can(void)
+ * high TX error count. */
+static void check_can_health(void)
 {
     static uint32_t rx_seen = 0;
     const bool silent = node_can_rx_count() == rx_seen;
@@ -535,13 +612,15 @@ static void check_can(void)
     }
     if (node_can_ok() != can_was_ok) {
         can_was_ok = node_can_ok();
-        printf(can_was_ok ? "MCP2515 responde: CAN activo\n" : "MCP2515 no responde: reintento cada %u ms\n",
+        printf(can_was_ok ? "MCP2515 answers: CAN active\n" : "MCP2515 does not answer: retry every %u ms\n",
                NODE_CAN_CHECK_MS);
     }
 }
 
 /* ── Boot ──────────────────────────────────────────────────────────────── */
 
+/* One-time start: set the pins safe first, bring up CAN, I2C and the saved
+ * zeros, print what was found, and read every encoder once. Called by main. */
 static void boot(void)
 {
     stdio_init_all();
@@ -552,45 +631,46 @@ static void boot(void)
     tool_applied = node_tool_changes();
     sleep_ms(NODE_BOOT_USB_WAIT_MS);
 
-    printf("\n# barc_node %s, protocolo CAN %u, %u kbps, lazo %u Hz\n", BARC_NODE_VERSION,
+    printf("\n# barc_node %s, CAN protocol %u, %u kbps, loop %u Hz\n", BARC_NODE_VERSION,
            CAN_PROTOCOL_VERSION, CAN_BITRATE_KBPS, NODE_LOOP_HZ);
 
     can_was_ok = node_can_init();
-    printf("MCP2515 %s\n", can_was_ok ? "OK" : "NO responde (reintento cada segundo)");
+    printf("MCP2515 %s\n", can_was_ok ? "OK" : "does NOT answer (retry every second)");
 
     node_i2c_init();
     if (node_flash_load(zero_raw, &zero_has)) {
         zero_saved = zero_has;
-        printf("ceros en flash: J1..J6 0x%02X\n", zero_has);
+        printf("zeros in flash: J1..J6 0x%02X\n", zero_has);
     } else {
-        printf("sin ceros en flash: se envia el angulo crudo\n");
+        printf("no zeros in flash: the raw angle is sent\n");
     }
     if (!node_i2c_lines_idle_high()) {
         i2c_fault = true;
-        printf("FALLA DEL BUS I2C: SDA o SCL en 0 V\n");
+        printf("I2C BUS FAULT: SDA or SCL at 0 V\n");
     } else if (node_tca_find()) {
-        printf("TCA9548A en 0x%02X\n", node_tca_addr());
+        printf("TCA9548A at 0x%02X\n", node_tca_addr());
     } else {
-        printf("TCA9548A no encontrado\n");
+        printf("TCA9548A not found\n");
     }
     mpu_lost = false;                       /* found at boot: no MPU_BACK */
     try_mpu();
     if (!node_mpu_present()) {
         mpu_lost = true;                    /* found later: MPU_BACK */
-        printf("MPU6050 no encontrado (canal %u)\n", NODE_MPU_CHANNEL);
+        printf("MPU6050 not found (channel %u)\n", NODE_MPU_CHANNEL);
     }
     read_encoders(false);
     for (unsigned j = 0; j < 6; j++) {
         read_magnet(j, false);
-        printf("J%u: %s%s%s\n", j + 1, enc[j].ok ? "ok" : "no responde",
-               (zero_has >> j) & 1u ? ", cero guardado" : ", sin cero",
-               enc[j].ok && enc[j].magnet_bad ? ", IMAN FUERA DE RANGO" : "");
+        printf("J%u: %s%s%s\n", j + 1, enc[j].ok ? "ok" : "not answering",
+               (zero_has >> j) & 1u ? ", zero saved" : ", no zero",
+               enc[j].ok && enc[j].magnet_bad ? ", MAGNET OUT OF RANGE" : "");
     }
     i2c_us_max = i2c_us_last;
-    printf("lectura de los 6 encoders: %lu us\n", (unsigned long)i2c_us_last);
+    printf("reading the 6 encoders: %lu us\n", (unsigned long)i2c_us_last);
     node_link_reset(now_ms());
 }
 
+/* The loop: runs the pass described in the header at NODE_LOOP_HZ. */
 int main(void)
 {
     boot();
@@ -603,7 +683,7 @@ int main(void)
         const uint32_t now = now_ms();
         pass++;
 
-        /* 1. Sensors. */
+        /* 1. Sensors: read_encoders, read_magnet, update_mpu, check_i2c. */
         node_can_poll();
         read_encoders(true);
         read_magnet(pass % 6u, true);
@@ -615,16 +695,16 @@ int main(void)
             check_i2c();
         }
 
-        /* 2-3. The central. */
-        receive(now);
+        /* 2-3. The central: receive_frames, then the link and the tool's stop. */
+        receive_frames(now);
         switch (node_link_step(now)) {
         case NODE_LINK_WENT_DOWN:
             node_tool_link(false);
-            printf("enlace con la central CAIDO: la herramienta en su estado de perdida de CAN\n");
+            printf("link with the central DOWN: the tool in its CAN-loss state\n");
             break;
         case NODE_LINK_WENT_UP:
             node_tool_link(true);
-            printf("enlace con la central ARRIBA\n");
+            printf("link with the central UP\n");
             send_event(CAN_EV_LINK_UP, 0, 0, 0);
             break;
         case NODE_LINK_NO_CHANGE:
@@ -633,17 +713,18 @@ int main(void)
         }
         node_tool_stop(node_link_stop());
 
-        /* 4. Buttons. */
-        buttons(now);
+        /* 4. Buttons: handle_buttons. */
+        handle_buttons(now);
 
-        /* 5. The tool. */
+        /* 5. The tool: node_hw_tool_apply, node_hw_tool_read_inputs. */
         if (node_tool_changes() != tool_applied) {
             tool_applied = node_tool_changes();
             node_hw_tool_apply();
         }
         node_hw_tool_read_inputs();
 
-        /* 6. Out. */
+        /* 6. Out: send_angles, send_status, send_tool_status, send_diag,
+         * console_status, check_can_health. */
         send_angles();
         const unsigned slot = pass % NODE_SLOW_DIV;
         if (slot == NODE_SLOT_STATUS) {
@@ -664,7 +745,7 @@ int main(void)
         }
         if (now - last_can_check >= NODE_CAN_CHECK_MS) {
             last_can_check = now;
-            check_can();
+            check_can_health();
         }
         bool sensors_ok = node_mpu_ok();
         for (unsigned j = 0; j < 6; j++) {

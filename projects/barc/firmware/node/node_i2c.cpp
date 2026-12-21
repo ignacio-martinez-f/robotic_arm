@@ -4,9 +4,9 @@
 /*
  * node_i2c.cpp - software I2C, TCA9548A, AS5600, MPU6050 (node_i2c.h).
  *
- * The bit-banged bus is nodo_brazo's: open drain by switching the pin's
- * direction (output = low, input = released, pulled up), clock stretching
- * waited for up to NODE_I2C_STRETCH_US.
+ * The bit-banged bus is open drain by switching the pin's direction (output
+ * = low, input = released, pulled up), clock stretching waited for up to
+ * NODE_I2C_STRETCH_US.
  */
 #include "node_i2c.h"
 
@@ -22,10 +22,13 @@
 
 static uint32_t i2c_err = 0;
 
+/* Half a bit time, the bus's pace. */
 static inline void dly(void) { busy_wait_us_32(NODE_I2C_HALF_US); }
 
+/* Releases (hi) or pulls low SDA. */
 static inline void sda(bool hi) { gpio_set_dir(NODE_PIN_I2C_SDA, hi ? GPIO_IN : GPIO_OUT); }
 
+/* Releases (hi) or pulls low SCL; releasing waits while a slave stretches it. */
 static inline void scl(bool hi)
 {
     gpio_set_dir(NODE_PIN_I2C_SCL, hi ? GPIO_IN : GPIO_OUT);
@@ -36,16 +39,19 @@ static inline void scl(bool hi)
     }
 }
 
+/* START condition: SDA falls while SCL is high. */
 static void i2c_start(void)
 {
     sda(1); dly(); scl(1); dly(); sda(0); dly(); scl(0); dly();
 }
 
+/* STOP condition: SDA rises while SCL is high. */
 static void i2c_stop(void)
 {
     sda(0); dly(); scl(1); dly(); sda(1); dly();
 }
 
+/* Sends one byte, MSB first; true when the slave acknowledged it. */
 static bool i2c_wbyte(uint8_t b)
 {
     for (int i = 7; i >= 0; --i) {
@@ -57,6 +63,8 @@ static bool i2c_wbyte(uint8_t b)
     return ack;
 }
 
+/* Reads one byte, MSB first; answers with an ACK when `ack` (more bytes
+ * to come) or a NACK (the last byte). */
 static uint8_t i2c_rbyte(bool ack)
 {
     uint8_t b = 0;
@@ -102,6 +110,8 @@ uint32_t node_i2c_errors(void)
     return i2c_err;
 }
 
+/* Whether a slave at 7-bit address `a` acknowledges its address. Not counted
+ * as an error. */
 static bool i2c_probe(uint8_t a)
 {
     i2c_start();
@@ -110,6 +120,7 @@ static bool i2c_probe(uint8_t a)
     return k;
 }
 
+/* Writes n bytes to the slave at address `a`; counts a refusal as an error. */
 static bool i2c_write(uint8_t a, const uint8_t *d, int n)
 {
     i2c_start();
@@ -124,6 +135,8 @@ static bool i2c_write(uint8_t a, const uint8_t *d, int n)
     return ok;
 }
 
+/* Reads n bytes starting at register `reg` of the slave at address `a`
+ * (repeated start); counts a refusal as an error. */
 static bool i2c_read_reg(uint8_t a, uint8_t reg, uint8_t *d, int n)
 {
     i2c_start();
@@ -147,6 +160,9 @@ static bool i2c_read_reg(uint8_t a, uint8_t reg, uint8_t *d, int n)
 static int tca = -1;       /* address found, -1 none */
 static int tca_cur = -2;   /* channel selected, -1 none, -2 unknown */
 
+/* Selects TCA9548A channel `ch` (-1: none) so the slave behind it is reached;
+ * skips the write when it is already selected. False when no TCA was found,
+ * the channel is in NODE_TCA_SKIP_MASK or the write failed. */
 static bool tca_sel(int ch)
 {
     if (tca < 0) {
@@ -233,6 +249,8 @@ static struct {
     uint8_t  temp_level;
 } M;                       /* zeroed: nothing found yet */
 
+/* Reads the MPU6050's accelerometer [g], temperature [C] and gyroscope
+ * [deg/s] in one burst from register 0x3B into M. False if it did not answer. */
 static bool mpu_raw(void)
 {
     uint8_t b[14];
@@ -253,6 +271,7 @@ static bool mpu_raw(void)
     return true;
 }
 
+/* Roll and pitch [deg] from the accelerometer's gravity direction. */
 static void acc_angles(float *r, float *p)
 {
     *r = atan2f(M.ay, M.az) * 57.29578f;
@@ -333,7 +352,7 @@ bool node_mpu_update(float dt_s)
             M.roll = M.roll0 = M.zero_sum[3] / n;
             M.pitch = M.pitch0 = M.zero_sum[4] / n;
             M.referenced = true;
-            printf("inclinacion en cero (bias del giroscopio %.2f %.2f %.2f deg/s)\n",
+            printf("tilt zeroed (gyro bias %.2f %.2f %.2f deg/s)\n",
                    (double)M.bias[0], (double)M.bias[1], (double)M.bias[2]);
             return true;
         }
@@ -349,6 +368,7 @@ bool node_mpu_ok(void)
     return M.present && M.referenced;
 }
 
+/* Degrees to hundredths of a degree, saturated to the int16 range. */
 static int16_t cdeg(float deg)
 {
     const float c = deg * 100.0f;

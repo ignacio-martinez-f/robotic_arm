@@ -3,8 +3,9 @@
 
 /*
  * node_config.h - every pin, rate and threshold of the node's hardware layer,
- * in one place, each with its default. README.md lists them all; a change
- * here is a change of the firmware's behaviour, written down there too.
+ * in one place, each with its default. docs/en/firmware/node.md lists them
+ * all; a change here is a change of the firmware's behaviour, so that page
+ * is kept in step.
  *
  * The CAN contract's own values (ids, layouts, the 3 s link timeout, the
  * bus speed) are in common/can_protocol.h, not here; the buttons' hold
@@ -17,7 +18,7 @@
  * One pass reads the six encoders and sends ANGLES_A/B; the slower frames
  * are spread over different passes so no pass queues more than four frames
  * (the MCP2515 has three TX buffers). */
-#define NODE_LOOP_HZ        50u                      /* passes a second, as nodo_brazo */
+#define NODE_LOOP_HZ        50u                      /* passes a second */
 #define NODE_LOOP_US        (1000000u / NODE_LOOP_HZ)
 #define NODE_SLOW_DIV       5u   /* NODE_STATUS, TILT, TOOL_STATUS: every 5 passes (10 Hz) */
 #define NODE_DIAG_DIV       50u  /* DIAG and the console's status line: every 50 passes (1 Hz) */
@@ -29,11 +30,11 @@
 #define NODE_SLOT_DIAG      3u   /* DIAG (pass % NODE_DIAG_DIV == this) */
 #define NODE_SLOT_CONSOLE   2u   /* console status line (pass % NODE_DIAG_DIV == this), before DIAG resets the max */
 
-/* Wait for the USB console to enumerate before the first lines (as
- * nodo_brazo). The tool's pins are already high-Z during it. */
+/* Wait for the USB console to enumerate before the first lines. The tool's
+ * pins are already high-Z during it. */
 #define NODE_BOOT_USB_WAIT_MS 1500u
 
-/* ── Pins (PLAN.md, the board table) ───────────────────────────────────── */
+/* ── Pins (the board's wiring) ─────────────────────────────────────────── */
 #define NODE_PIN_LED        25u
 #define NODE_PIN_I2C_SDA    26u  /* software I2C (the PCB's bridge) */
 #define NODE_PIN_I2C_SCL    22u
@@ -55,12 +56,12 @@
 /* ── TCA9548A ──────────────────────────────────────────────────────────── */
 #define NODE_TCA_ADDR_FIRST 0x70u
 #define NODE_TCA_ADDR_LAST  0x77u
-/* TCA channel of each encoder E1..E6 = J1..J6 (the PCB's AS5600_n labels
- * are the old, reversed numbering: E1 = AS5600_6 on channel 5). */
+/* TCA channel of each encoder E1..E6 = J1..J6. The PCB's silkscreen AS5600_n
+ * labels are numbered in reverse to E1..E6: E1 = AS5600_6, on channel 5. */
 #define NODE_ENC_CHANNELS   {5u, 6u, 7u, 2u, 3u, 4u}
 #define NODE_MPU_CHANNEL    0u
 /* Channels never selected (bit n = channel n): a channel shorted on the PCB
- * would hang the TCA. 0 = none (the short on SC3 was repaired 2026-11-20). */
+ * would hang the TCA. 0 = none. */
 #define NODE_TCA_SKIP_MASK  0x00u
 
 /* ── AS5600 ────────────────────────────────────────────────────────────── */
@@ -90,13 +91,14 @@
 #define NODE_TEMP_HYST_C       5.0f
 
 /* ── Zeros in flash ────────────────────────────────────────────────────── */
-/* The last sector of the flash as the board is built (PICO_BOARD pico:
- * 2 MB), the same place and layout as nodo_brazo, so the zeros calibrated
- * with it carry over. */
-#define NODE_FLASH_MAGIC       0xA55606C2u  /* nodo_brazo's: zeros indexed by joint */
+/* The zeros live in the last sector of the flash as the board is built
+ * (PICO_BOARD pico: 2 MB). That place, the layout (node_flash.h) and the
+ * magic are those of the earlier test firmware nodo_brazo, so zeros it saved
+ * are still read. */
+#define NODE_FLASH_MAGIC       0xA55606C2u  /* marks a sector holding zeros indexed by joint */
 
 /* ── CAN (MCP2515) ─────────────────────────────────────────────────────── */
-#define NODE_CAN_SPI_HZ        1000000u  /* nodo_brazo's; the MCP2515 takes 10 MHz */
+#define NODE_CAN_SPI_HZ        1000000u  /* the MCP2515 accepts up to 10 MHz */
 #define NODE_CAN_CRYSTAL_MHZ   8u
 #define NODE_CAN_TX_WAIT_US    2000u     /* the TX-busy wait, while the link is up */
 /* While the link is down nothing waits for a TX buffer: with nobody to
@@ -109,7 +111,7 @@
  * when the MCP2515 does not answer or is bus-off. */
 #define NODE_CAN_REINIT_WHEN_SILENT 1
 /* While the link is up, re-initialise also after this many failed sends in
- * a row, or with the TX error counter above this (nodo_brazo's recovery). */
+ * a row, or with the TX error counter above this. */
 #define NODE_CAN_FAILS_REINIT  20u
 #define NODE_CAN_TEC_REINIT    100u
 

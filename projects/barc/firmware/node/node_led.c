@@ -21,6 +21,7 @@ void node_led_action(uint32_t now_ms)
     s_action_ms = now_ms;
 }
 
+/* A square wave: on during the even half-periods of half_ms [ms]. */
 static bool blink(uint32_t now_ms, uint32_t half_ms)
 {
     return ((now_ms / half_ms) & 1u) == 0u;

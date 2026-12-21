@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* SPI and pins, then the MCP2515 (node_can_reinit). */
+/* SPI and pins, then the MCP2515 (node_can_reinit). True when it came up. */
 bool node_can_init(void);
 /* Reset, bit rate, normal mode. True when the MCP2515 took it. */
 bool node_can_reinit(void);
@@ -27,10 +27,13 @@ bool node_can_ok(void);
 
 /* The MCP2515 answers on SPI with its bit timing and in normal mode. */
 bool node_can_responds(void);
+/* The MCP2515 went bus-off (its transmit error counter overflowed). */
 bool node_can_bus_off(void);
 /* Clear the RX overflow and error interrupt flags (after counting them). */
 void node_can_service(void);
 
+/* Move the frames waiting in the MCP2515 into the RX ring (nothing when its
+ * INT pin is high). Called often, as described above. */
 void node_can_poll(void);
 /* The next frame received (standard ids only), oldest first. */
 bool node_can_recv(uint16_t *id, uint8_t *data, uint8_t *len);
@@ -38,12 +41,15 @@ bool node_can_recv(uint16_t *id, uint8_t *data, uint8_t *len);
 /* Queue a frame, waiting up to wait_us for a TX buffer (polling RX). */
 bool node_can_send(uint16_t id, const uint8_t *data, uint8_t len, uint32_t wait_us);
 
-uint8_t  node_can_tec(void);
-uint8_t  node_can_rec(void);
-uint32_t node_can_tx_fails_in_a_row(void);
+uint8_t  node_can_tec(void);                /* the MCP2515's transmit error counter */
+uint8_t  node_can_rec(void);                /* the MCP2515's receive error counter */
+uint32_t node_can_tx_fails_in_a_row(void);  /* sends that failed since the last good one */
+/* NOT WIRED IN. Nothing calls this. It was meant to report the total count
+ * of failed sends for diagnostics. Missing: a field in DIAG or in the
+ * console's status line that carries it. */
 uint32_t node_can_tx_fails(void);
 uint32_t node_can_rx_lost(void);      /* ring full, or the MCP2515's own overflows */
-uint32_t node_can_reinits(void);
+uint32_t node_can_reinits(void);      /* initialisations since boot, the first included */
 uint32_t node_can_rx_count(void);     /* frames received since boot */
 
 #endif /* BARC_NODE_CAN_H */

@@ -38,6 +38,7 @@ bool node_link_accepts_central(void)
     return L.heard;
 }
 
+/* A good heartbeat arrived less than CAN_LINK_TIMEOUT_MS ago. */
 static bool fresh(uint32_t now_ms)
 {
     return L.heard && now_ms - L.heard_ms < CAN_LINK_TIMEOUT_MS;

@@ -6,14 +6,16 @@
 #
 #   flash.sh
 #
-# A node running this firmware is put in BOOTSEL by itself: its USB serial
-# port opened at 1200 baud reboots it there (the Pico SDK's reset, done
-# below when no BOOTSEL node is found). A node that does not answer: hold
-# its BOOTSEL button while plugging its USB in (or while pressing reset).
-# Then either picotool loads it (when built with USB support: the one in
-# node/build is not), or the UF2 is copied onto the RPI-RP2 drive the board
-# shows. It does not rebuild: node/build.sh first. Disarm the arm first:
-# while the node reboots the central hears no encoders.
+# The order: picotool loads the UF2 when it sees a node in BOOTSEL; else, when
+# the RPI-RP2 drive is mounted, the UF2 is copied onto it. With neither, a
+# running node is put in BOOTSEL by itself: its USB serial port opened at
+# 1200 baud (stty) makes the Pico SDK's USB console reboot the RP2040 into
+# BOOTSEL, and the script then waits up to 20 s for the drive to be mounted.
+# A node that does not answer: hold its BOOTSEL button while plugging its USB
+# in (or while pressing reset), then run this again. The picotool built in
+# node/build has no USB support, so only one installed on the PC loads.
+# It does not rebuild: node/build.sh first. Disarm the arm first: while the
+# node reboots the central hears no encoders.
 set -u
 
 NODE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

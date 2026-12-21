@@ -27,6 +27,7 @@
 /* LED on, buttons with their pull-ups, every tool port high impedance. */
 void node_hw_init(void);
 
+/* Drives the LED pin. */
 void node_hw_led(bool on);
 
 /* The buttons pressed now, b0 = E1 (J1) .. b5 = E6 (J6). */

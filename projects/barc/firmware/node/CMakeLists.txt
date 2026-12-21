@@ -21,9 +21,10 @@ if(NOT EXISTS "${PICO_SDK_PATH}/pico_sdk_init.cmake")
 endif()
 set(PICO_SDK_PATH "${PICO_SDK_PATH}" CACHE PATH "Pico SDK" FORCE)
 
-# The board the proven test (nodo_brazo) was built for. The RP2040-Plus also
-# has boards of its own in the SDK (waveshare_rp2040_plus_4mb / _16mb), which
-# size the flash exactly; README.md has the choice.
+# The generic 2 MB board: the zeros' flash sector (node_config.h) is the last
+# sector of that size. The RP2040-Plus also has boards of its own in the SDK
+# (waveshare_rp2040_plus_4mb / _16mb), which size the flash exactly;
+# docs/en/firmware/node.md has the choice.
 set(PICO_BOARD pico CACHE STRING "Pico SDK board")
 
 include("${PICO_SDK_PATH}/pico_sdk_init.cmake")
@@ -34,7 +35,8 @@ project(barc_node VERSION ${BARC_NODE_VERSION} LANGUAGES C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
-# The SDK and compiler the proven tests were built with (toolchains.env).
+# The SDK and compiler versions pinned in toolchains.env; another version
+# stops the configuration unless BARC_ALLOW_OTHER_TOOLCHAIN=ON.
 file(STRINGS "${BARC_FIRMWARE_DIR}/toolchains.env" sdk_line REGEX "^PICO_SDK_VERSION=")
 string(REGEX REPLACE "^PICO_SDK_VERSION=" "" sdk_want "${sdk_line}")
 file(STRINGS "${BARC_FIRMWARE_DIR}/toolchains.env" gcc_line REGEX "^ARM_GCC_VERSION=")
@@ -99,7 +101,7 @@ target_link_libraries(barc_node
     hardware_pwm
     hardware_clocks
 )
-# USB stdio, as in nodo_brazo: the node's console.
+# USB stdio carries the node's console; the UART is off.
 pico_enable_stdio_usb(barc_node 1)
 pico_enable_stdio_uart(barc_node 0)
 pico_add_extra_outputs(barc_node)

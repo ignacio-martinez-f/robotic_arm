@@ -23,6 +23,7 @@ static const uint8_t BTN_PIN[6] = NODE_BUTTON_PINS;
 
 static inline unsigned tool_pin(unsigned port) { return NODE_TOOL_PIN0 + port; }
 
+/* Makes `pin` a GPIO input with the given pull: >0 up, 0 down, <0 none. */
 static void pin_input(unsigned pin, int pull)
 {
     gpio_init(pin);                            /* SIO, input, low */
@@ -96,6 +97,9 @@ static uint32_t effective_hz(uint8_t mode, uint16_t freq)
     return clamp_u32(freq ? freq : NODE_PWM_DEFAULT_HZ, NODE_PWM_MIN_HZ, NODE_PWM_MAX_HZ);
 }
 
+/* The slice timebase for a port in `mode` (SERVO or PWM) at `freq` [Hz]
+ * (0 = the mode's default). A servo counts 1 us ticks; a PWM port takes the
+ * smallest integer divider whose 16-bit counter reaches the period. */
 static timebase_t timebase_for(uint8_t mode, uint16_t freq)
 {
     const uint64_t clk = clock_get_hz(clk_sys);
@@ -103,7 +107,7 @@ static timebase_t timebase_for(uint8_t mode, uint16_t freq)
     timebase_t tb;
     tb.on = true;
     if (mode == CAN_MODE_SERVO) {
-        /* 1 us ticks, as nodo_brazo: the pulse is written in microseconds. */
+        /* 1 us ticks: the pulse is written in microseconds. */
         tb.div16 = (uint32_t)clamp_u32((uint32_t)((clk * 16u + 500000u) / 1000000u), 16u, 4095u);
     } else {
         /* The smallest integer divider that fits the period in 16 bits. */
@@ -116,6 +120,9 @@ static timebase_t timebase_for(uint8_t mode, uint16_t freq)
     return tb;
 }
 
+/* The counter level that gives `value` on a slice running `tb`: microseconds
+ * of pulse for a servo, per mille of duty for a PWM port; at most the full
+ * period. */
 static uint16_t level_for(const timebase_t &tb, uint8_t mode, uint16_t value)
 {
     uint64_t ticks;
@@ -129,6 +136,10 @@ static uint16_t level_for(const timebase_t &tb, uint8_t mode, uint16_t value)
     return (uint16_t)(ticks > tb.wrap + 1u ? tb.wrap + 1u : ticks);
 }
 
+/* Sets up the PWM slice shared by ports `first` and `first` + 1. The first
+ * of the two in SERVO or PWM mode owns the slice's timebase; the slice is
+ * switched off when neither is, and reprogrammed only when its timebase
+ * changes. Warns on the console when the other port asks another frequency. */
 static void apply_pair(unsigned first)
 {
     const unsigned slice = pwm_gpio_to_slice_num(tool_pin(first));
@@ -158,7 +169,7 @@ static void apply_pair(unsigned first)
         if (other < CAN_TOOL_PORTS && pwm_mode(node_tool_mode(other))) {
             const can_tool_port_t *xc = node_tool_port(other);
             if (effective_hz(xc->mode, xc->frequency_hz) != effective_hz(oc->mode, oc->frequency_hz)) {
-                printf("aviso: T%u y T%u comparten el PWM; T%u va a %lu Hz, la frecuencia de T%u se ignora\n",
+                printf("warning: T%u and T%u share the PWM; T%u runs at %lu Hz, the frequency of T%u is ignored\n",
                        first + 1, first + 2, (unsigned)owner + 1,
                        (unsigned long)effective_hz(oc->mode, oc->frequency_hz), other + 1);
             }
@@ -215,7 +226,7 @@ void node_hw_tool_read_inputs(void)
         if (mode == CAN_MODE_DIGITAL_IN) {
             node_tool_set_input(p, gpio_get(tool_pin(p)) ? 1u : 0u);
         } else if (mode == CAN_MODE_PWM_IN || mode == CAN_MODE_FREQUENCY_IN) {
-            node_tool_set_input(p, 0);                   /* to come (README.md) */
+            node_tool_set_input(p, 0);                   /* to come (docs/en/firmware/node.md) */
         }
     }
 }

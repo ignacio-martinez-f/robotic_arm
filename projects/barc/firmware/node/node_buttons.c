@@ -15,6 +15,7 @@ static struct {
     bool     fired;            /* this set already did its action */
 } B;
 
+/* How many of the six buttons are in the set `m` (bit 0 = E1). */
 static int popcount6(uint8_t m)
 {
     int n = 0;
@@ -24,6 +25,7 @@ static int popcount6(uint8_t m)
     return n;
 }
 
+/* The joint (1..6) when `m` holds exactly one button, else 0. */
 static int single_joint(uint8_t m)
 {
     for (int j = 0; j < 6; j++) {
@@ -76,8 +78,8 @@ node_btn_action_t node_buttons_step(uint8_t pressed, uint32_t now_ms, bool armed
             a.kind = NODE_BTN_ZERO_REFUSED;
             a.reason = CAN_ZREF_NO_LINK;
         } else if (moving) {
-            /* Armed and still is fine (the owner, 2026-12-08): the arm
-             * holds the posture it was jogged to. */
+            /* Armed and still is fine: the arm holds the posture it was
+             * jogged to. Only a moving arm refuses the zero. */
             a.kind = NODE_BTN_ZERO_REFUSED;
             a.reason = CAN_ZREF_MOVING;
         } else {
