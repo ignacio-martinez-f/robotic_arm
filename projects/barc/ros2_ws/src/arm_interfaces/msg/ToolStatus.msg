@@ -1,5 +1,5 @@
 # The tool's ports as the node has them. Firmware -> host, topic
-# ~/tool_status, RELIABLE, 10 Hz and on every change. Contract version 2.
+# ~/tool_status, RELIABLE, 10 Hz and on every change.
 #
 # Outputs report the raw value the node drives (a servo is sent a position;
 # where it really is cannot be read), inputs the raw value they read.

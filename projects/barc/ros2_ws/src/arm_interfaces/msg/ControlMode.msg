@@ -1,6 +1,6 @@
 # Each joint's control mode: open loop (the steps alone) or closed loop (a
 # PID on its encoder corrects the steps). Host -> firmware, topic
-# ~/control_mode, RELIABLE. Contract version 3.
+# ~/control_mode, RELIABLE.
 #
 # BARC sends it from the Status tab's Advanced section (its own box), through
 # input_router's door like every command. The board owns its configuration:

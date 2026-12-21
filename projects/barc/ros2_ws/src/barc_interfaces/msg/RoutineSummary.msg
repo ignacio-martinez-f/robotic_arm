@@ -21,7 +21,7 @@ string problem
 # with another one they put that one somewhere nobody checked. Its tool steps
 # are that tool's actions.
 string tool                    # the sheet's name; empty for a routine made with no tool
-bool tool_declared             # false: made before routines said their tool, and it
+bool tool_declared             # false: a routine file without the tool key; it
                                # does not run until it is declared (OP_DECLARE_TOOL)
 string tool_problem            # why it cannot run with what is fitted now, in
                                # English; empty when it can

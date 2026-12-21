@@ -1,7 +1,7 @@
 # One step of a routine: a move, a tool action or a logic step.
 #
-# A routine stopped being a plain list of positions the moment tool actions had to
-# live in it. A gripper close has no pose, is not planned and is not travelled
+# A routine is not a plain list of positions: tool actions live in it too. A
+# gripper close has no pose, is not planned and is not travelled
 # to, so squeezing it into a Waypoint would leave a message where half the
 # fields are meaningless for half the entries.
 #

@@ -1,4 +1,4 @@
-# One line of the firmware's console. Contract version 2.
+# One line of the firmware's console.
 #   host -> firmware: topic ~/console_in, a command (get, set, save,
 #                     defaults, show, help, version, ...)
 #   firmware -> host: topic ~/console_out, its answer, one line per message

@@ -527,7 +527,7 @@ its step is 2 ms, because a gripper holding a part needs it (at 4 ms a cube
 slipped out on the way, measured on 2026-11-26), so `/clock` ticks at 500 Hz
 there, and at rest `motion_controller` and `tool_manager` take about 95 % and
 89 % of a core, `gz sim` 80 %. The measurements, and what was tried to bring
-it down: `barc_gazebo/README.md`, "Performance".
+it down: `docs/en/packages/barc_gazebo.md`, "Performance".
 
 **The rule: a node that does not interact with the simulator directly does not
 need its clock.** The launcher starts every node on the wall clock; the two
@@ -826,7 +826,7 @@ firmware says which version it was built with when its session opens, and
 `arm_control` publishes on `/arm_readiness` whether it matches, because the
 micro-ROS agent matches topics by type name only and a firmware of another
 version would connect and read the layout wrong. What each version changed
-is in [`arm_interfaces`' README](ros2_ws/src/arm_interfaces/README.md).
+is in [the arm_interfaces page](../../docs/en/packages/arm_interfaces.md).
 
 `~` is the firmware's node, which `arm_control` knows by its `firmware_node`
 parameter. Playback starts with 50 samples loaded (0.5 s), or at the `last`

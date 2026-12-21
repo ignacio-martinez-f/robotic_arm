@@ -19,7 +19,8 @@ def generate_launch_description():
     rviz_cfg = PathJoinSubstitution([pkg, "rviz", "arm.rviz"])
 
     # Build the model from xacro (pure model; the Gazebo layer lives in barc_gazebo).
-    # ParameterValue(..., value_type=str) keeps it a string (not parsed as YAML).
+    # ParameterValue(..., value_type=str) keeps the result a string: without it
+    # the launch system would parse the URDF text as YAML.
     robot_description = {
         "robot_description": ParameterValue(
             Command(["xacro ", model]),

@@ -156,7 +156,7 @@ uint8 ALARM_JOINT_LIMIT=2       # a joint is outside its designated travel.
 uint8 ALARM_ENCODER_MISMATCH=3  # commanded and measured have diverged: steps lost
 uint8 ALARM_HOMING_FAILED=4     # homing or SYNC did not converge
 uint8 ALARM_ROUTINE_INVALID=5     # a routine point falls outside the current limits,
-                                # typically a routine taught before the model changed
+                                # typically a routine taught for another model
 uint8 ALARM_OTHER=6             # see alarm_detail
 uint8 ALARM_ENCODER_LOST=7      # a joint reports no reading at all. Different
                                 # from a MISMATCH, which means the reading and
@@ -174,8 +174,8 @@ uint8 ALARM_ROUTINE_FAILED=10   # a routine failed: a `fail:` step, a wait_until
                                 # out of time with no on_timeout, an expression
                                 # that could not give a value. The detail names
                                 # the routine, the step and why. A stop in the
-                                # form of an alarm (the owner, 2026-12-03): the
-                                # arm halts, power kept, until it is cleared.
+                                # form of an alarm: the arm halts, power kept,
+                                # until it is cleared.
 uint8 alarm_cause
 
 # ---------------- What the alarm DOES ----------------
@@ -226,9 +226,9 @@ string alarm_action             # what the operator has to do before it clears.
 # origin field, so every action that arrives through ~/ui_action is one and the
 # same claimant, pendant buttons included.
 #
-# Making it true means giving the requests an origin and letting input_router
-# publish who holds the arm. That is pending work, not an oversight, and the
-# constants stay as they are so the numbers are still free when it is done.
+# Making it true would take giving the requests an origin and letting
+# input_router publish who holds the arm. The constants are kept so that the
+# numbers are free for that.
 uint8 SOURCE_NONE=0
 uint8 SOURCE_GUI=1
 uint8 SOURCE_JOY=2
@@ -264,8 +264,8 @@ bool motion_active        # a goal or routine is executing
 # button is resolved in hardware, and a virtual stop is pressed by a human whose
 # reaction time dwarfs a topic hop.
 #
-# THE LATCH IS ITS OWN STATE, not a function of the two flags below (the
-# owner, 2026-11-30): either source raises it; the button's release lowers a
+# THE LATCH IS ITS OWN STATE, not a function of the two flags below:
+# either source raises it; the button's release lowers a
 # stop the button holds, and `rearm` (the strip's "Liberar paro") lowers a
 # virtual one. The virtual stop follows the button: pressed while a virtual
 # stop holds, the button takes command (estop_sw falls), and a virtual stop
@@ -309,7 +309,7 @@ bool estop_sw             # asked for from the GUI or the pendant. Those two are
 # both false.
 bool drives_enabled       # the arm is armed: the arming (or the rearm) done,
                           # every driver on (MODE_DISABLED when false).
-                          # Energised is not armed (the owner, 2026-12-01):
+                          # Energised is not armed:
                           # drivers by hand, all six on included, leave it
                           # false, and `drives` may then be 63
 uint8 drives              # the drivers ordered on, one bit per joint (bit j =

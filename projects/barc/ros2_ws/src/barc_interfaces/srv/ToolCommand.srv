@@ -22,8 +22,8 @@ float64 value              # by hand: its physical value. For an action: its
                            # argument (ToolArg), in the action's unit
 bool has_value             # an action: whether `value` was given. Without it
                            # the action's default is used, and an action
-                           # that takes no value ignores a 0 (routines from
-                           # before arguments carry value: 0.0)
+                           # that takes no value ignores a 0 (a routine
+                           # step without an argument carries value: 0.0)
 bool wait_for_completion   # block until the tool reports it finished
 ---
 bool success

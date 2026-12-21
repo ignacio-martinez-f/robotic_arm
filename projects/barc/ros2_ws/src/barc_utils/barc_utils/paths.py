@@ -8,7 +8,7 @@ the operator's data rather than code, so they live outside the repo, in the
 data folder every Linux program of the desktop uses for its own:
 
     ~/.local/share/barc/            <- the data folder      (data_root)
-        routines/  tools.yaml  controller_profiles.yaml  worlds/  models/
+        routines/  tools/  controller_profiles.yaml  worlds/  models/  fitted_tool.*
 
 ($XDG_DATA_HOME/barc when the session sets XDG_DATA_HOME; $BARC_DATA_DIR
 overrides both.) It does not depend on where the repo was cloned, so a second
@@ -48,9 +48,10 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 
-# How far the repo sits above an INSTALLED share directory. Written out in
-# full because this count is the one thing here that is easy to get wrong in
-# the head, and wrong by one it still returns a plausible path:
+# How far the repo sits above an INSTALLED share directory [directory levels].
+# Written out in
+# full because this count is easy to get wrong in the head, and wrong by one
+# it still returns a plausible path:
 #
 #   0 share  <...>/robotic_arm/projects/barc/ros2_ws/install/barc_utils/share/barc_utils
 #   1 ..                                           ros2_ws/install/barc_utils/share
@@ -102,7 +103,7 @@ def data_path(*parts):
     """data_root() joined with the rest of the way::
 
         data_path("routines")
-        data_path("tools.yaml")
+        data_path("controller_profiles.yaml")
     """
     return os.path.join(data_root(), *parts)
 

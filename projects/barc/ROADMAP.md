@@ -123,7 +123,7 @@ To do, in order:
   simulator's performance and the gripper's routines when it starts~~ (done
   on branch `sim-gripper`: the simulated servo's gains, the jaws as boxes,
   the toggle from where the outputs are; measurements in
-  `ros2_ws/src/barc_gazebo/README.md`, "Performance"); and a full audit of
+  `ros2_ws/src/docs/en/packages/barc_gazebo.md`, "Performance"); and a full audit of
   the program in several aspects.
 
 ## After 1.0: to study
@@ -132,7 +132,7 @@ Each of these is a decision, not a task: study it, then do it or write down
 why not.
 
 - **What the cube world still costs at rest.** Measured on 2026-11-26
-  (`barc_gazebo/README.md`, "Performance"): with nothing moving, `gz sim`
+  (`docs/en/packages/barc_gazebo.md`, "Performance"): with nothing moving, `gz sim`
   takes 80 % of a core, and the two nodes on simulated time,
   `motion_controller` and `tool_manager`, 95 % and 89 %, because the 2 ms
   step puts `/clock` at 500 Hz (arm_world.sdf's 4 ms: about 55 and 45).

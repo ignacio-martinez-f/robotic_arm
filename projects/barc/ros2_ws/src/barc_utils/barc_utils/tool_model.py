@@ -1,14 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-"""A tool's 3D model: its URDF, read once and joined to the arm two ways.
+"""A tool's 3D model: its URDF, read once and joined to the arm three ways.
 
 A tool sheet may name a URDF (tool_schema, block `model`): the tool's own
 links and joints, rooted at the face of the flange, +x out of it, and nothing
 of the arm. It has no `tcp` link either: the TCP is the sheet's (mount), and
 BARC hangs it from the flange itself.
 
-That one file is used twice, and the two uses want different things:
+That one file is used three times, and each use wants something different:
 
   THE PLANNER (move_group) needs the tool in its collision model. It cannot
   follow a jaw that moves: its model is a parameter read when it starts, and
@@ -20,7 +20,7 @@ That one file is used twice, and the two uses want different things:
   other or with the flange they are bolted to. planner_fragment() and
   planner_srdf() write both; barc_utils.fitted hands them to xacro.
 
-  THE VIEW (RViz) needs the tool as it is NOW, jaws where the servo has them.
+  THE VIEW (RViz) needs the tool as it is at the moment, jaws where the servo has them.
   It gets the URDF with its joints intact (view_description), on a topic of
   its own, and tool_manager publishes the transforms of every joint from the
   outputs' values (transforms). The arm's own robot_state_publisher, the
@@ -37,7 +37,7 @@ That one file is used twice, and the two uses want different things:
 
   tool_controller drives an EFFORT through a PID (a JointTrajectoryController
   with gains), not a position: gz_ros2_control turns a position command into
-  a velocity one, which left these small prismatic joints where they were.
+  a velocity one, which does not move these small prismatic joints.
   And an effort is what a servo is: it pushes towards where it is sent, as
   hard as it can and no harder, so a jaw closing on a part stops on it and
   squeezes it with a bounded force instead of going through it. sim_gains()
@@ -48,6 +48,15 @@ That one file is used twice, and the two uses want different things:
 Meshes are written as absolute file:// paths: the model is read from the tool
 library, not from a ROS package, and both move_group and RViz run on this
 machine.
+
+WHY ONE FILE
+  It has one responsibility: one tool URDF, read and checked once (ToolModel
+  parses the links, the joints and the tree a single time) and joined to the
+  arm three ways, for the planner, the view and the simulator. The three
+  joinings share those parsed joints and the helpers that move them, so
+  splitting them would put the same state in several modules. Besides
+  ToolModel the file holds only what its fingerprint, link-name and empty-view
+  helpers need (model_id, arm_links, empty_view).
 
 WHAT IT DOES NOT DO
   Talk to ROS, or write files. It takes a path and returns strings and
@@ -68,9 +77,9 @@ from barc_utils.rotations import matrix_to_quat, matrix_to_rpy, rpy_to_matrix
 MOUNT_JOINT = "barc_tool_mount"
 # The PID of each joint's effort in Gazebo, the simulated servo, is worked out
 # from what the joint moves (sim_gains), not fixed: a fixed p of 2000 N/m and
-# d of 10 N s/m on a 12.7 g jaw put the loop's natural frequency at 400 rad/s,
-# two radians per control period, and the jaws shook +-0.15 mm at ~75 Hz with
-# nothing between them. The controller writes an effort once per period and
+# d of 10 N s/m on a 12.7 g jaw would put the loop's natural frequency at
+# 400 rad/s, two radians per control period, above what the controller's rate
+# allows, and the jaw would oscillate. The controller writes an effort once per period and
 # Gazebo holds it until the next, so the loop is only stable well below the
 # controller's rate. The gains place it there:
 #   omega = SIM_OMEGA_T / SIM_CONTROL_PERIOD   the loop's natural frequency
@@ -82,8 +91,8 @@ MOUNT_JOINT = "barc_tool_mount"
 # barc_gazebo/config/controllers.yaml -- change both together.
 #
 # A loop that slow is a soft spring: p alone squeezes a part with p times how
-# far the jaw is short of where it was sent, 0.16 N for 2 mm, and the cubes
-# slipped out of the gripper on the way. The integral is the squeeze: while a
+# far the jaw is short of where it was sent, 0.16 N for 2 mm, too little to
+# hold a part in the gripper. The integral is the squeeze: while a
 # part holds the jaw back it pushes harder and harder, as a servo does, up to
 # SIM_SQUEEZE (the integral's clamp, in the effort's units), never more than
 # the joint's effort limit. Five times slower than the loop, so a jaw moving
@@ -113,6 +122,7 @@ class ModelError(Exception):
 
 
 def _vec(text, default=(0.0, 0.0, 0.0)):
+    """Three finite numbers out of an attribute; `default` when it is missing."""
     if text is None:
         return list(default)
     try:
@@ -139,6 +149,7 @@ def _frame(xyz, rpy):
 
 
 def _axis_angle(axis, angle):
+    """Rotation matrix of `angle` [rad] about `axis` (normalised here)."""
     a = np.asarray(axis, dtype=float)
     a = a / np.linalg.norm(a)
     x, y, z = a
@@ -154,6 +165,8 @@ def _fmt(v):
 
 
 class Joint:
+    """One joint of the tool URDF, checked on construction; ModelError if unusable."""
+
     def __init__(self, el):
         self.name = el.get("name")
         self.type = el.get("type")
@@ -220,6 +233,11 @@ class ToolModel:
     """One tool URDF, checked, ready to be joined to the arm."""
 
     def __init__(self, path, arm_links=()):
+        """Read and check the URDF at `path`; `arm_links` are names it may not use.
+
+        Meshes are rewritten to absolute file:// paths. Raises ModelError with
+        the reason when the file cannot be used.
+        """
         self.path = os.path.abspath(path)
         self.folder = os.path.dirname(self.path)
         try:
@@ -255,6 +273,7 @@ class ToolModel:
 
     # -- checks ---------------------------------------------------------
     def _check(self, arm_links):
+        """Names free of the arm's, one tree with one root, mimics that resolve."""
         taken = set(arm_links) | {"tcp", "world"}
         for name in self.links:
             if name in taken:
@@ -297,6 +316,7 @@ class ToolModel:
                                  "move on its own")
 
     def _meshes(self, link_el):
+        """Point each mesh of the link at an existing file, as an absolute file:// path."""
         for mesh in link_el.iter("mesh"):
             fn = mesh.get("filename") or ""
             if fn.startswith("package://"):
@@ -483,7 +503,7 @@ class ToolModel:
         would let the stiffer jaw push it towards the other. The lightest sets
         them because the damping is the term that runs out of room first
         (d T / m under about 2): gains from a heavier jaw put a lighter one
-        near that limit, and it shook again. The heavier ones are only a
+        near that limit, and it would oscillate. The heavier ones are only a
         little less damped."""
         j = self.joints[name]
         master = j.mimic[0] if j.mimic is not None else name
@@ -529,6 +549,7 @@ class ToolModel:
                 "    use_local_topics: true\n")
 
     def _joint_xml(self, j, sim=False):
+        """The joint as URDF text: for the view, or for the simulator (sim=True)."""
         el = ET.Element("joint", name=j.name, type=j.type)
         ET.SubElement(el, "parent", link=j.parent)
         ET.SubElement(el, "child", link=j.child)

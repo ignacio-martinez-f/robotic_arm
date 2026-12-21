@@ -5,7 +5,7 @@
 
 uint8 mask           # bit j = driver of joint_(j+1); 63 all, 0 none
 bool armed           # this order is BARC's arming (SystemState.drives_enabled):
-                     # energised is not armed (the owner, 2026-12-01), so
+                     # energised is not armed, so
                      # all six on by hand come with false. Only BARC knows
                      # it: the firmware gets the mask alone (arm_interfaces
                      # Drives); arm_control keeps it to refuse the zero and

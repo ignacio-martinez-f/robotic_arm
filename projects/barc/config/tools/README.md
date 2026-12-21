@@ -134,13 +134,13 @@ What BARC does with it:
   their masses. A jaw held back by a part squeezes it harder and harder, up
   to 2 N (0.1 N m for a revolute joint) or the joint's `effort` limit if that
   is less; its `velocity` is the top speed. Details:
-  `ros2_ws/src/barc_gazebo/README.md`, "The fitted tool is in the simulator".
+  `ros2_ws/src/docs/en/packages/barc_gazebo.md`, "The fitted tool is in the simulator".
 - **Collisions: primitives where the tool touches the work.** MoveIt and
   Gazebo both use the URDF's `<collision>`. A mesh is allowed, but every
   contact with it costs the simulator far more than a box, a cylinder or a
   sphere: with the AR4 gripper's jaws as meshes the cube example ran at a
   real-time factor of 0.90-0.96 while gripping; with the jaws' fingers as
-  boxes, at 0.995-0.998 (ros2_ws/src/barc_gazebo/README.md, "Performance").
+  boxes, at 0.995-0.998 (ros2_ws/src/docs/en/packages/barc_gazebo.md, "Performance").
   Give the parts that grip, push or touch a part a primitive -- a box that
   holds the whole of it, so MoveIt plans no closer than with the mesh -- and
   keep meshes, if anywhere, for the body, which touches nothing.

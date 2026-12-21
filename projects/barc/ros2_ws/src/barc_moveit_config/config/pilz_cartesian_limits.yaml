@@ -5,15 +5,20 @@
 # the tip's acceleration out among the joints and then checks each joint's
 # limits, so one number too many here becomes a rejection there. An arc asked
 # for with those defaults answers: "Joint acceleration limit of joint_2
-# violated. Actual joint acceleration is 1.36888, while the limit is 1".
+# violated. Actual joint acceleration is 1.36888, while the limit is 1" (J2 at
+# 1.0 rad/s2).
 #
-# WHERE THESE COME FROM. The joint that binds is J2, the shoulder, at 1.0
-# rad/s2 -- a design figure from the MATLAB sizing, not a beginner's margin --
-# and the tip reaches 533 mm from its axis. A tangential acceleration of the
-# tip becomes an angular one by dividing by that lever arm, so the worst case
-# is:
+# WHERE THESE COME FROM. The bound is geometric. J2, the shoulder, is the joint
+# with the longest lever: the tip reaches 533 mm from its axis with the arm
+# stretched out (0.19 + 0.0587 + 0.16 + 0.1246 m along the links). A tangential
+# acceleration of the tip becomes an angular one by dividing by that lever arm,
+# so with J2 at 1.0 rad/s2 (the design figure of the MATLAB sizing) the worst
+# case is:
 #
 #     max_trans_acc = 1.0 rad/s2 x 0.533 m = 0.53 m/s2
+#
+# joint_limits.yaml holds J2 at 0.35 rad/s2, tighter than that figure, so Pilz's
+# joint-by-joint check is what rejects first, not this bound.
 #
 # And the velocity, by the same reasoning, with J2's 2.0944 rad/s:
 #
@@ -37,9 +42,12 @@
 # bound and not at a lower number picked so that an extreme case gets through.
 #
 # The deceleration matches the acceleration: for a joint, braking is
-# accelerating too, and the motor does not tell the sign apart. And note that a
-# request's scaling does NOT change it: measured, the same arc at scaling 0.2
-# and at 0.08 gives exactly the same deceleration.
+# accelerating too, and the motor does not tell the sign apart. A request's
+# scaling does NOT change it: measured, the same arc at scaling 0.2 and at 0.08
+# gives exactly the same deceleration.
+#
+# max_trans_vel [m/s], max_trans_acc [m/s2], max_trans_dec [m/s2, negative],
+# max_rot_vel [rad/s] (the tip's rotation; the Assistant's value).
 cartesian_limits:
   max_trans_vel: 1.0
   max_trans_acc: 0.53

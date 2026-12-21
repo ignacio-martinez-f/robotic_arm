@@ -6,28 +6,29 @@
 <!-- lighting under our control. The stock world defines no <scene>, so   -->
 <!-- Gazebo applies a bright default ambient, and its ground plane is     -->
 <!-- white at 0.8 with a matching specular. Both wash colour out of any   -->
-<!-- model: the arm's orange came back from the renderer with 40% of its  -->
-<!-- saturation gone (material S 0.71, measured S 0.43).                  -->
+<!-- model: the arm's orange has material saturation 0.71 and renders at  -->
+<!-- 0.43 under the stock lighting, 40% of its saturation lost.           -->
 <!--                                                                     -->
 <!-- Ambient light adds white uniformly, and white added to a colour is   -->
 <!-- exactly what desaturates it, so no material can compensate: even a   -->
-<!-- fully saturated one would still read as washed. The fix belongs in   -->
-<!-- the scene.                                                          -->
+<!-- fully saturated one would still read as washed. The remedy belongs   -->
+<!-- in the scene. config/gui.config sets the Gazebo window's own ambient -->
+<!-- light for the same reason.                                           -->
 <!--                                                                     -->
-<!-- A world of our own also makes the study reproducible: the look no    -->
-<!-- longer depends on which empty.sdf the installed Gazebo happens to    -->
-<!-- ship.                                                                -->
+<!-- A world of our own also makes the study reproducible: the look does  -->
+<!-- not depend on which empty.sdf the installed Gazebo happens to ship.  -->
 <!-- =================================================================== -->
 <sdf version="1.6">
   <world name="arm">
-    <!-- 4 ms, not the 1 ms this started at. The step size sets the rate of
-         /clock, and every node on simulated time subscribes to it: at 1 kHz
-         routine_manager, tool_manager and motion_controller each burned a full
+    <!-- 4 ms step [s]. The step size sets the rate of /clock (250 Hz), and
+         every node on simulated time subscribes to it: at 1 ms (1 kHz)
+         routine_manager, tool_manager and motion_controller each use a full
          core on nothing but timestamping, while mode_manager, the one node not
-         on simulated time, sat at zero. This arm tops out around 2 rad/s and
-         2.25 rad/s^2, which 250 Hz resolves with room to spare. Go back to 1 ms
-         if contact ever has to be simulated properly -- a gripper closing on a
-         part is the case that would need it. -->
+         on simulated time, stays at zero. The arm's joint limits are about
+         2.1 rad/s and 2 rad/s^2 at most (barc_moveit_config/config/
+         joint_limits.yaml), which 250 Hz resolves with room to spare. Contact
+         is the case that needs a finer step: a gripper closing on a part, see
+         cube_stacking.sdf, which uses 2 ms. -->
     <physics name="4ms" type="ignored">
       <max_step_size>0.004</max_step_size>
       <real_time_factor>1.0</real_time_factor>

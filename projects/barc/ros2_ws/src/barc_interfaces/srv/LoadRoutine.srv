@@ -4,7 +4,7 @@
 # ExecuteRoutine goal starts. Reading a routine never moves the arm.
 #
 # WHY IT CHECKS THE LIMITS
-#   A routine is taught against the model of the day. If the model later changes,
+#   A routine is taught against the model of the day. If the model changes afterwards,
 #   points that were reachable stop being so, and nothing on disk records that:
 #   a joint limit tightened by three degrees leaves a routine that looks perfectly
 #   fine and stalls halfway through, months later, with no obvious cause.

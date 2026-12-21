@@ -4,10 +4,12 @@
 """A simulated arm spawned again for a tool change comes back where it was.
 
 The real arm does not move when its tool is changed. An arm spawned again at
-its zeros had its wrist straight, and BARC, which still took it as armed and
-homed, could not jog it (no IK, -31). sim_respawn.launch.py reads the old
-arm's joints and the new one starts with them: initial_value on each joint's
-position state, from the xacro argument initial_joints.
+its zeros would have its wrist straight, and BARC, which still takes it as
+armed and homed, could not jog it (no IK, -31). sim_arm.read_joints, called by
+sim_respawn.launch.py, reads the old arm's joints and the new one starts with
+them: initial_value on each joint's position state, from the xacro argument
+initial_joints. The tests check the xacro and the pure function
+sim_arm.initial_joints; neither needs Gazebo.
 """
 
 import importlib.util
@@ -16,10 +18,14 @@ import xml.etree.ElementTree as ET
 
 import xacro
 
+# The package's source folder [path]; CMake sets it to the sources, not to the
+# installed copy, so the test reads the files under version control.
 SRC = os.environ.get("BARC_GAZEBO_DIR", os.path.join(os.path.dirname(__file__), ".."))
 
 
 def _sim_arm():
+    # Loads launch/sim_arm.py by path: it is a plain module in a folder that is
+    # not a Python package.
     spec = importlib.util.spec_from_file_location(
         "sim_arm", os.path.join(SRC, "launch", "sim_arm.py"))
     mod = importlib.util.module_from_spec(spec)
@@ -28,6 +34,8 @@ def _sim_arm():
 
 
 def _initial_values(mappings):
+    # The initial_value [rad] of each joint's position state in the processed
+    # xacro, by joint name.
     xml = xacro.process_file(os.path.join(SRC, "urdf", "arm.gazebo.xacro"),
                              mappings=mappings).toxml()
     out = {}

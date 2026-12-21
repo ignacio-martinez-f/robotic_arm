@@ -747,7 +747,7 @@ in this arm. Against Gazebo, 0.3 makes Pilz refuse a plain three-point routine
 Those limits live in `barc_moveit_config/config/joint_limits.yaml` and are the
 arm's, not MoveIt's: `max_acceleration` of `joint_5` is 2.0 rad/s^2 there, the
 design figure from the MATLAB sizing study (see that package's
-[README](../../../projects/barc/ros2_ws/src/barc_moveit_config/README.md)).
+[README](barc_moveit_config.md)).
 Raising the scaling here asks the arm to chain motions harder than it can
 perform, and the refusal arrives at execution rather than at planning.
 

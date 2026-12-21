@@ -18,7 +18,7 @@ uint8 board
 
 uint8 VARIANT_HW=1        # drives the arm
 uint8 VARIANT_MOCK=2      # no drivers, no CAN: plays the ring as its joint
-                          # states (projects/barc/firmware, decision 10)
+                          # states
 uint8 variant
 
 uint8 version_major       # the board's own version, X.Y.Z (central-vX.Y.Z),

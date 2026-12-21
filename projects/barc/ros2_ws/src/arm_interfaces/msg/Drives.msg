@@ -1,15 +1,13 @@
 # The host's order for the arm's drives: which of the six drivers are on.
 # Host -> firmware, topic ~/drives of the firmware's node, RELIABLE.
 #
-# Contract version 2 (FirmwareInfo.CONTRACT_VERSION): a mask, one bit per
-# driver, where version 1 had one bool for all. Two uses:
+# A mask, one bit per driver. Two uses:
 #
 #   ARMING, the power-on protocol: DRIVES_ALL to arm (and to rearm after a
 #   stop), DRIVES_NONE to disarm. The host sends HOME after arming.
 #   DRIVERS BY HAND, from BARC's Status tab -> Advanced: one driver or all
 #   six on or off, after a warning, with the arm still. ENERGISED IS NOT
-#   ARMED (the owner, 2026-12-01): armed is BARC's state (HOME done, motion
-#   accepted); the drivers by hand, all six included, leave BARC DISABLED
+#   ARMED: armed is BARC's state (HOME done, motion accepted); the drivers by hand, all six included, leave BARC DISABLED
 #   and it refuses every motion until the next arming. The board does not
 #   tell them apart: it obeys the mask (master-slave).
 #
@@ -25,7 +23,7 @@
 # checks_failed says why. The same seq again only confirms the order: it
 # never turns on what a stop cut since (that takes a new seq).
 #
-# Some go off without an order (the owner, 2026-11-30): the button and the
+# Some go off without an order: the button and the
 # host's Estop brake every joint at its maximum deceleration and then cut
 # every driver but J2 and J3, which hold the arm. A SILENT stop -- the host
 # silent for 3 s, the CAN bus silent for 3 s -- brakes the same way and

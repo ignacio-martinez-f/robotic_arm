@@ -3,7 +3,7 @@
 
 """The heartbeat every node in this system publishes.
 
-Usage is two lines::
+Usage::
 
     from barc_utils.heartbeat import Heartbeat
 
@@ -27,7 +27,7 @@ WHY THE STEADY CLOCK
   answers is whether the node's executor is still turning, which has nothing
   to do with whether /clock is moving. On the node's clock, a node launched
   with use_sim_time would look hung whenever Gazebo is paused or absent: a
-  10 s pause is enough to raise a HALT for two perfectly healthy nodes. On the
+  pause of 10 s is enough to raise a HALT for healthy nodes. On the
   steady clock a paused simulator is not a fault.
 
   Only the heartbeat runs on it. Every other timer in a use_sim_time node
@@ -60,7 +60,11 @@ from barc_interfaces.msg import Heartbeat as HeartbeatMsg
 
 
 class Heartbeat:
-    """Publishes /node_heartbeat on a timer for the node that owns it."""
+    """Publishes /node_heartbeat on a timer for the node that owns it.
+
+    `period` is the publishing period [s]; `callback_group` is the group of the
+    timer, for a node on a MultiThreadedExecutor.
+    """
 
     def __init__(self, node: Node, period: float = 1.0, callback_group=None):
         self._node = node
@@ -81,6 +85,7 @@ class Heartbeat:
         self._tick()
 
     def ok(self):
+        """Nothing to report."""
         self._set(HeartbeatMsg.STATUS_OK, "")
 
     def busy(self, detail: str = ""):

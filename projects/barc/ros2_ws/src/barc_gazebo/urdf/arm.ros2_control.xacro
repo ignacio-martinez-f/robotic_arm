@@ -20,18 +20,19 @@
 <!-- (kinematics, planning, application layer) learns which arm it is  -->
 <!-- driving, or over which wire.                                      -->
 <!--                                                                   -->
-<!-- Command interface = position (the JointTrajectoryController drives  -->
-<!-- joint positions); state interfaces = position + velocity + effort.  -->
+<!-- Command interface = position [rad] (the JointTrajectoryController  -->
+<!-- drives joint positions); state interfaces = position + velocity    -->
+<!-- [rad/s] + effort [N m].                                            -->
 <!--                                                                   -->
 <!-- No controller claims effort: arm_controller asks for position and   -->
 <!-- velocity only (config/controllers.yaml). It is declared so that     -->
 <!-- joint_state_broadcaster picks it up (with neither `joints` nor      -->
 <!-- `interfaces` set it publishes every state interface it finds), and  -->
 <!-- the simulated torque reaches /joint_states, where a dynamic study   -->
-<!-- can read it. No node does yet, and the interfaces show position     -->
-<!-- only on purpose: the real arm has no way to report torque, so a     -->
-<!-- panel fed from here would fill up in simulation and stay empty on   -->
-<!-- the bench (the reasoning lived in the retired Python interface).  -->
+<!-- can read it. No node does, and the interfaces show position only   -->
+<!-- on purpose: the real arm has no way to report torque, so a panel    -->
+<!-- fed from here would fill up in simulation and stay empty on the     -->
+<!-- bench.                                                              -->
 <!-- ================================================================= -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 

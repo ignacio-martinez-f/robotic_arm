@@ -41,7 +41,7 @@ from barc_utils.fitted import set_gazebo_model, sim_model, sim_model_id
 # bounds the wait for the manager's services to appear (0, the default, waits
 # for ever): long, because they appear with the arm's entity, and bounded, so
 # that a Gazebo that never loads its plugin ends the spawner instead of
-# leaving it hanging. What still goes wrong -- a spawner that dies anyway --
+# leaving it hanging. Both timeouts are in seconds. What still goes wrong -- a spawner that dies anyway --
 # link_manager sees as a stack with move_action and no /joint_states, and
 # relaunches it.
 SPAWNER_ARGS = ["--controller-manager-timeout", "120", "--service-call-timeout", "60"]

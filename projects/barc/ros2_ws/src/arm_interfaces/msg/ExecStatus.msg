@@ -90,27 +90,26 @@ uint8 STOP_NONE=0         # no stop: the arm may move
 uint8 STOP_BUTTON=1       # the physical button is pressed
 uint8 STOP_HOST=2         # the host's Estop holds
 uint8 STOP_BOTH=3         # button and host; the values are bits
-uint8 STOP_HOST_SILENT=4  # contract 2: the host was silent for 3 s (no
+uint8 STOP_HOST_SILENT=4  # the host was silent for 3 s (no
                           # Drives repeat, no session); the firmware stopped
                           # on its own, a SILENT stop: braked, no driver cut.
                           # Cleared when the host is heard again.
-uint8 STOP_CAN_SILENT=8   # contract 2: the CAN bus to the encoders' node was
+uint8 STOP_CAN_SILENT=8   # the CAN bus to the encoders' node was
                           # silent for 3 s: a silent stop too. Cleared when
                           # the two boards agree the link is back.
-uint8 STOP_FOLLOWING=16   # contract 2: a joint does not follow its order --
+uint8 STOP_FOLLOWING=16   # a joint does not follow its order --
                           # commanded to move, its encoder does not see it
                           # (the closed loop's following error). A silent
                           # stop; ArmFault FAULT_FOLLOWING names the joint.
                           # Cleared by the host's release of the stop.
 uint8 stop
 
-uint8 drives              # contract 2 (version 1: bool energised): bit j
-                          # (0..5) = the driver of joint_(j+1) is energised,
-                          # as the firmware drives it now. Drives.DRIVES_ALL
+uint8 drives              # bit j (0..5) = the driver of joint_(j+1) is
+                          # energised, as the firmware drives it now. Drives.DRIVES_ALL
                           # when armed; after an emergency stop, J2 and J3
                           # only (bits 1 and 2); 0 at boot.
 
-# Contract 2: the arming checklist, the checks that FAIL now (0 = every
+# The arming checklist, the checks that FAIL now (0 = every
 # check passes, the arm may be armed). The firmware refuses Drives that
 # turn drivers on while any bit is set. A bitmask of named checks, so that
 # a new check is a new constant, never a change of layout; a host that

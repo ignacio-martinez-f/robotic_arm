@@ -13,7 +13,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/ExecCommand.msg"
   "msg/Estop.msg"
   "msg/Drives.msg"
-  # Contract version 2 (FirmwareInfo.CONTRACT_VERSION): projects/barc/firmware, Stage 3.
   "msg/FirmwareInfo.msg"
   "msg/ArmFault.msg"
   "msg/ConsoleLine.msg"

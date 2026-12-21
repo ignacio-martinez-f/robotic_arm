@@ -86,6 +86,7 @@ def read_env(path):
 
 
 def _chips(table, path):
+    """The SERIAL_CHIPS table as {vid_pid: SerialChip}; a bad row raises."""
     chips = {}
     for row in table.splitlines():
         if not row.strip():

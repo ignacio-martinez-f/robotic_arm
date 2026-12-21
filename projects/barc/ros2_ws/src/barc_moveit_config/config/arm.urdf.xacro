@@ -11,7 +11,7 @@
          is no model: the tool is its TCP alone. -->
     <xacro:arg name="tool_urdf" default="$(find barc_moveit_config)/config/no_tool.urdf" />
 
-    <!-- Import arm urdf file -->
+    <!-- The arm: the flat URDF generated from barc_description's xacro. -->
     <xacro:include filename="$(find barc_description)/urdf/arm_no_tool.urdf" />
 
     <!-- THE TCP, the tip the planning group ends at (arm.srdf). A link with
@@ -31,7 +31,7 @@
          against. Changing it relaunches move_group like a TCP does. -->
     <xacro:include filename="$(arg tool_urdf)" />
 
-    <!-- Import control_xacro -->
+    <!-- The ros2_control system MoveIt's demo and fake controllers use. -->
     <xacro:include filename="arm.ros2_control.xacro" />
 
 

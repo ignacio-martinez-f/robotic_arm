@@ -1,8 +1,8 @@
 # Point routine_manager at a different routine library.
 #
 # The default lives in the project's out-of-git data folder, since taught
-# routines are runtime data rather than code. This service exists so the GUI can
-# offer a folder chooser later: different jobs, a library on a USB stick, or a
+# routines are runtime data rather than code. This service lets the GUI
+# offer a folder chooser: different jobs, a library on a USB stick, or a
 # copy kept aside for a particular experiment.
 #
 # Switching rescans the new folder and replaces what is loaded. Nothing is moved

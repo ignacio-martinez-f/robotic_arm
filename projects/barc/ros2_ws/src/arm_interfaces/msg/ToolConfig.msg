@@ -1,5 +1,5 @@
 # How the tool's ten ports are used, and what each does when things go
-# wrong. Host -> firmware, topic ~/tool_config, RELIABLE. Contract version 2.
+# wrong. Host -> firmware, topic ~/tool_config, RELIABLE.
 #
 # The ports are T1..T10 = GP6..GP15 of the node (RP2040): T1..T5 are BARC's
 # output1..output5 (pairs T1/T2 and T3/T4 share a PWM frequency), T6..T10 its
@@ -13,8 +13,8 @@
 # clamps every output to [raw_min, raw_max] and applies, on its own:
 #   on_estop      when the arm's emergency stop engages (the sheet's on_estop)
 #   on_can_loss   when the CAN bus goes silent: the node no longer hears the
-#                 central (decision 9: a gripper's servo HOLDS, it does not
-#                 drop the part)
+#                 central (a gripper's servo HOLDS, it does not drop
+#                 the part)
 #   safe_mode     when the node's E1+E6 buttons are held 1 s with the bus
 #                 down: the tool's safe mode (a gripper opens, to release the
 #                 part before rearming); ACTION_HOLD on every port = the tool

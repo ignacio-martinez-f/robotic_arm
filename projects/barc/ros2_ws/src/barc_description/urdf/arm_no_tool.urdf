@@ -29,8 +29,11 @@
 <!-- Center of mass and inertia come from the CAD (structure only), the  -->
 <!-- tensor scaled by the mass ratio.                                    -->
 <!--                                                                   -->
-<!-- Flatten to plain URDF (e.g. for MATLAB importrobot):              -->
-<!--   xacro arm.urdf.xacro > arm_no_tool.urdf                        -->
+<!-- Flatten to plain URDF (MoveIt's planning model, MATLAB importrobot);  -->
+<!-- from projects/barc/ros2_ws/src/barc_description:                      -->
+<!--   xacro urdf/arm.urdf.xacro > urdf/arm_no_tool.urdf                   -->
+<!-- The flat file is generated and never edited by hand;                  -->
+<!-- test/test_urdf_sync.py checks it against this one.                    -->
 <!-- ================================================================= -->
 <robot name="arm">
   <!-- ===================== MATERIALS ===================== -->

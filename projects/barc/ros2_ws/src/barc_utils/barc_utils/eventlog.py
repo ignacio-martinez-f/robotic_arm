@@ -42,8 +42,8 @@ from rclpy.node import Node
 
 from barc_interfaces.msg import EventLog
 
-# Room for a burst of lines from one node while a reader is busy, without
-# holding on to lines nobody will read.
+# Queue depth of the publisher [messages]: room for a burst of lines from one
+# node while a reader is busy, without holding on to lines nobody will read.
 _DEPTH = 20
 
 

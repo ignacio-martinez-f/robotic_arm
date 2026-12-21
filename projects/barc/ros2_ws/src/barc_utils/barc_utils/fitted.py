@@ -47,6 +47,7 @@ import yaml
 from barc_utils.paths import data_path
 from barc_utils.tool_model import model_id
 
+# File names inside the data folder; the fitted tool's files sit side by side.
 FILE_NAME = "fitted_tool.yaml"
 URDF_NAME = "fitted_tool.urdf"
 SRDF_NAME = "fitted_tool.srdf"
@@ -57,12 +58,14 @@ SIM_NAMES = (SIM_URDF_NAME, SIM_CONTROL_NAME, SIM_CONTROLLERS_NAME)
 # The parameter of move_group that says which tool model it has.
 MODEL_PARAM = "barc_tool_model"
 
+# First lines of the YAML, so a person who opens it knows who writes it.
 HEADER = ("# The tool on the arm, written by tool_manager on every change. "
           "move_group is\n# started with this TCP (barc_utils/fitted.py); "
           "change tools from BARC, not here.\n")
 
 
 def fitted_path():
+    """Where the fitted tool's YAML is: fitted_tool.yaml in the data folder."""
     return data_path(FILE_NAME)
 
 
@@ -71,6 +74,7 @@ def _beside(path, name):
 
 
 def _write_atomic(path, text):
+    """Write `text` to `path` through a temporary file, so a reader never sees half."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix="." + os.path.basename(path) + ".")
@@ -130,9 +134,8 @@ def read_fitted(path=None):
     """The fitted tool as written, or None when there is no file to read.
 
     A file that does not parse, or carries numbers that are not three, counts
-    as none: the TCP falls back to the flange, which is what the planner had
-    before tools existed, and tool_manager writes the file again on its next
-    fit.
+    as none: the TCP falls back to the flange, and tool_manager writes the file
+    again on its next fit.
     """
     path = path or fitted_path()
     try:

@@ -3,29 +3,40 @@
 # For beginners, we downscale velocity and acceleration limits.
 # You can always specify higher scaling factors (<= 1.0) in your motion requests.  # Increase the values below to 1.0 to always move at maximum speed.
 # ACCELERATION IS NOT UNIFORM, and it is not a beginner's safety margin either.
-# These are the design figures from the MATLAB sizing study (profile B2 in
-# arm_config.m). The shoulder and elbow are deliberately held to 1.0: braking
-# them buys payload almost for free, since the torque they need is dominated by
-# gravity rather than by their own acceleration, while a cycle only costs a few
-# hundredths of a second.
+# These follow the design profile of the MATLAB sizing study (profile B2 in
+# arm_config.m, in docs/matlab_sizing/modelo/): shoulder and elbow held below
+# 2.0, since braking them buys payload almost for free (the torque they need is
+# dominated by gravity rather than by their own acceleration, while a cycle only
+# costs a few hundredths of a second). J1 is held to 0.5 because the waist
+# swings on its belt after a move. J2 is held to 0.35 because at 1.0 it
+# overshoots a 5 deg step by 14-17 % (0-2 % at 0.25) and a blend into a CIRC
+# still exceeds 0.3.
 #
-# Leaving all six at 2.0, as this file did, lets the planner produce motions
-# that violate the criterion the arm was sized for: measured over 100000 poses,
+# Leaving all six at 2.0, the Assistant's flat value, lets the planner produce
+# motions that violate the criterion the arm was sized for: measured over 100000 poses,
 # the minimum safety factor drops from 1.147 to 1.062 and payload capacity from
 # 0.570 to 0.500 kg. The simulator would not be simulating the arm that was
 # designed.
 #
-# J5 carries 2.25 rather than 2.00 so blending has room. Cutting a corner adds
-# deceleration on top of the move, and J5 has the least margin of any joint; at
-# 2.00 Pilz refuses to blend a plain three-point routine. It costs 0.31% of J5's
-# torque, with no change in the safety factor to three decimals and none in
-# capacity, because 89% of what J5 needs is gravity and acceleration does not
-# touch that.
+# J5 is held to 2.0, as J4 and J6. The sizing study admits 2.25 for it: that
+# costs 0.31% of J5's torque, with no change in the safety factor to three
+# decimals and none in capacity, because 89% of what J5 needs is gravity and
+# acceleration does not touch that. That margin is the room left for blending,
+# which adds deceleration on top of the move where it cuts a corner, and J5 has
+# the least margin of any joint.
+#
+# Scaling factors [-]: the fraction of the limits below that a request uses when
+# it names no scaling. Low, so that a bare request moves gently. motion_controller
+# names its own (0.2), so these two apply to other clients of move_group only.
 default_velocity_scaling_factor: 0.1
 default_acceleration_scaling_factor: 0.1
 
 # Specific joint properties can be changed with the keys [max_position, min_position, max_velocity, max_acceleration]
 # Joint limits can be turned off with [has_velocity_limits, has_acceleration_limits]
+# max_velocity [rad/s]: motor operating speed over the total reduction, 20 rpm
+# at the joint (J4 a touch more, from its 26.85 ratio); the same figures as the
+# model's joint limits in barc_description.
+# max_acceleration [rad/s^2]: the profile described at the top.
 joint_limits:
   joint_1:
     has_velocity_limits: true

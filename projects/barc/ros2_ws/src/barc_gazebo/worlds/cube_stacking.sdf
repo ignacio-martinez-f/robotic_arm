@@ -17,27 +17,23 @@
 <!--                                                                     -->
 <!-- The cubes are what a 3D printer gives: 20 mm, 10 g (PLA, full), and  -->
 <!-- a high friction, as a printed face against the gripper's printed    -->
-<!-- pads. Within reach of the gripper: it opens 29 mm, 4.5 mm a side.   -->
+<!-- pads. The gripper opens 27.7 mm (ar4_gripper.yaml): 3.85 mm a side  -->
+<!-- around a cube.                                                      -->
 <!-- `reset_world` puts them back where this file says, without          -->
 <!-- restarting the simulator (link_manager reads the poses from here).  -->
 <!--                                                                     -->
-<!-- Everything else is arm_world.sdf as it is, but the physics step:    -->
-<!-- 2 ms instead of 4, because a gripper closing on a part is the case  -->
-<!-- arm_world.sdf's own note says needs a finer step. Measured on       -->
-<!-- 2026-11-26: at 4 ms a cube slipped out of the gripper on the way,   -->
-<!-- and DART's bullet detector was worse (barc_gazebo/README.md,        -->
-<!-- "Performance").                                                     -->
+<!-- Everything else is arm_world.sdf, but the physics step is 2 ms, not -->
+<!-- 4: a gripper closing on a part is the case that needs a finer step. -->
+<!-- Measured on 2026-11-26: at 4 ms a cube slipped out of the gripper   -->
+<!-- on the way, and DART's bullet collision detector was worse          -->
+<!-- (docs/en/packages/barc_gazebo.md, "Performance").                   -->
 <!-- =================================================================== -->
 <sdf version="1.6">
   <world name="cube_stacking">
-    <!-- 4 ms, not the 1 ms this started at. The step size sets the rate of
-         /clock, and every node on simulated time subscribes to it: at 1 kHz
-         routine_manager, tool_manager and motion_controller each burned a full
-         core on nothing but timestamping, while mode_manager, the one node not
-         on simulated time, sat at zero. This arm tops out around 2 rad/s and
-         2.25 rad/s^2, which 250 Hz resolves with room to spare. Go back to 1 ms
-         if contact ever has to be simulated properly -- a gripper closing on a
-         part is the case that would need it. -->
+    <!-- 2 ms step [s]. The step size sets the rate of /clock (500 Hz), and every
+         node on simulated time subscribes to it. A gripper closing on a part
+         needs this step: a coarser one (4 ms, arm_world.sdf's) lets a gripped
+         cube slip out. -->
     <physics name="2ms" type="ignored">
       <max_step_size>0.002</max_step_size>
       <real_time_factor>1.0</real_time_factor>

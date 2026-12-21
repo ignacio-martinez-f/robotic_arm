@@ -2,8 +2,8 @@
 # RELIABLE, on change. With the simulator, system_watchdog publishes it when
 # a fault is injected (~/simulate_arm_fault).
 #
-# Contract version 2: moved here from barc_interfaces, so that this package
-# is the whole contract between the arm and BARC, and with fixed sizes (no
+# This package is the whole contract between the arm and BARC, so the message
+# lives here and not in barc_interfaces. It has fixed sizes (no
 # std_msgs/Header, no strings): micro-ROS allocates statically. The joint
 # is a number; the words are the host's.
 #

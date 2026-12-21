@@ -48,14 +48,14 @@
   <!-- So pick the colour you want ON SCREEN and raise each channel to     -->
   <!-- 2.2 before writing it here:                                         -->
   <!--   on screen #ff7c39 = sRGB(255, 124, 57) = HSV(20, 78, 100)         -->
-  <!--   in this file    = 1.000000 0.204710 0.037029                    -->
+  <!--   in this file    = 1.000000 0.204710 0.037029                      -->
   <!-- Keep the ambient a dark tint of the same linear colour and the      -->
   <!-- specular near zero, so neither adds white on top.                   -->
-  <!-- the simulator only, and it stays that way ON PURPOSE. RViz2 has    -->
-  <!-- its own orange in barc_description: the two views are two tools and -->
-  <!-- do not have to agree on a shade. Do NOT copy one number into the   -->
-  <!-- other file anyway. Gazebo wants LINEAR and a URDF material is      -->
-  <!-- sRGB, so the same value means two different colours.               -->
+  <!-- The colour is for the simulator only, ON PURPOSE. RViz2 has its own -->
+  <!-- orange in barc_description: the two views are two tools and do not  -->
+  <!-- have to agree on a shade. Do NOT copy one number into the other     -->
+  <!-- file: Gazebo wants LINEAR and a URDF material is sRGB, so the same  -->
+  <!-- value means two different colours.                                  -->
   <xacro:property name="sim_rgba" value="1.000000 0.204710 0.037029 1"/>
 
   <xacro:macro name="sim_colour" params="link">
