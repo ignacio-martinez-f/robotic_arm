@@ -212,7 +212,7 @@ launch arguments (`mode`, `port`, `position`, `active_level`), whose defaults ar
 | `port` | `""` | `""` | the board's path; empty in serial mode exits |
 | `allow_any_port` | false | false | accept a port outside `/dev/serial/by-id/` (pty only) |
 | `baud` | 115200 | same | serial speed |
-| `active_level` | `low` | `high` | the level that means pressed: `high` or `low`. The code falls back to `high` (the sketch's design), the config and the launch file say `low` (measured on the tower). Anything other than `high` counts as `low`. |
+| `active_level` | `low` | `low` | the level that means pressed: `high` or `low` (measured on the tower: `low`). The code, the config and the launch file all say `low`. Anything other than `high` counts as `low`. |
 | `base_frame` | `base_link` | same | simulated: reference frame; the table is z = `table_z_mm` in it |
 | `tip_frame` | `tcp` | same | simulated: the frame of the tip's end |
 | `sim_rate` | 200.0 | same | simulated: TF sampling [Hz] |
@@ -471,8 +471,8 @@ ros2 run probe_tower probe_node --ros-args -p port:=<that path> -p allow_any_por
 
 The fake board takes `x 1`, `z 0`, `garbage` (a line with a bad checksum, which
 the node must drop) and `quit` on its input. Its inputs start high. Started this
-way the node uses its code defaults (`active_level` `high`), so `x 1` presses X;
-with the launch file and its `low` default, `x 0` presses it.
+way the node uses its code defaults (`active_level` `low`), so `x 0` presses X, as
+with the launch file.
 
 ## Tests and CI
 

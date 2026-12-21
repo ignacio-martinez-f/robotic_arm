@@ -97,7 +97,7 @@ class ProbeNode(TouchesMixin, SerialLinkMixin, Node):
         self.port = p("port", "").value
         self.allow_any_port = bool(p("allow_any_port", False).value)
         self.baud = int(p("baud", 115200).value)
-        self.active_high = p("active_level", "high").value == "high"
+        self.active_high = p("active_level", "low").value == "high"
         # simulated
         self.base_frame = p("base_frame", "base_link").value
         self.tip_frame = p("tip_frame", "tcp").value
