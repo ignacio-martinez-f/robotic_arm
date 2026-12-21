@@ -28,11 +28,12 @@ time and nobody publishing it, robot_state_publisher's transforms and
 move_group's current state would wait on a clock that never starts.
 
 THE PLAIN URDF
-robot_state_publisher publishes barc_description's arm_no_tool.urdf as it is:
-the model the simulator's own description builds on, without the Gazebo and
-ros2_control layer, which belongs to the simulated arm. Its joints and limits
-are the same, so the nodes that read /robot_description see one arm on every
-port. move_group takes its description from barc_moveit_config, as it does on
+robot_state_publisher publishes barc_description's flat arm_no_tool.urdf or,
+with a base correction, barc_description's xacro expanded with it
+(barc_utils.base_correction): the model the simulator's own description
+builds on, without the Gazebo and ros2_control layer, which belongs to the
+simulated arm. Its joints and limits are the same, so the nodes that read
+/robot_description see one arm on every port. move_group takes its description from barc_moveit_config, as it does on
 the simulator, so planning does not change with the port.
 
 THE MARK
@@ -50,9 +51,6 @@ Talk to the arm. The micro-ROS agent is the bridge to the firmware, and
 arm_stack.sh starts it on its own.
 """
 
-import os
-
-from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
@@ -60,6 +58,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
+from barc_utils.base_correction import (arm_description, planner_mappings,
+                                        read_correction)
 from barc_utils.fitted import MODEL_PARAM, planner_model
 
 # On the command line of robot_state_publisher and move_group: see THE MARK
@@ -71,12 +71,12 @@ def generate_launch_description():
     """The three nodes of the real arm's stack, each behind its switch, on the
     wall clock and with the stack's mark.
     """
-    urdf = os.path.join(get_package_share_directory("barc_description"),
-                        "urdf", "arm_no_tool.urdf")
-    with open(urdf, encoding="utf-8") as f:
-        description = f.read()
+    # The arm's base as this installation measured it (barc_utils.base_correction).
+    base = read_correction()[0]
+    description = arm_description(base)
 
     urdf_map, srdf_map, tool_model = planner_model()
+    urdf_map.update(planner_mappings(base))
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
         # The tool on the arm, its TCP and its model: the planner plans

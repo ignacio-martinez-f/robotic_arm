@@ -36,6 +36,7 @@ from launch_ros.substitutions import FindPackageShare
 
 import sys
 
+from barc_utils.base_correction import base_mappings, read_correction
 from barc_utils.paths import data_path, gz_resource_dirs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -72,9 +73,12 @@ def generate_launch_description():
     set_resource_path = SetEnvironmentVariable(
         "GZ_SIM_RESOURCE_PATH", os.pathsep.join(gz_resource_dirs()))
 
+    # The arm's base as this installation measured it, the same args the Gazebo
+    # body and move_group get (barc_utils.base_correction); none at zero.
+    base = base_mappings(read_correction()[0])
     robot_description = {
         "robot_description": ParameterValue(
-            Command(["xacro ", model]),
+            Command(["xacro ", model] + [f" {k}:={v}" for k, v in base.items()]),
             value_type=str),
         "use_sim_time": True,
     }

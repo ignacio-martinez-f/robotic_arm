@@ -20,6 +20,7 @@ The package folder is `projects/barc/ros2_ws/src/barc_description/`.
 | `meshes/visual/` | The STL meshes, in millimetres, scaled by 0.001 in the model. Exported from the CAD assembly `Ensamble_Simplificado_2`. |
 | `rviz/arm.rviz`, `launch/display.launch.py` | RViz view of the model with `joint_state_publisher_gui` sliders: no physics, nothing planned. |
 | `test/test_urdf_sync.py` | Checks that the flat URDF is the flattening of the xacro. |
+| `test/test_base_correction.py` | Checks that the base arguments move only `joint_1`'s origin, and that zeros give the same text as no arguments. |
 
 ## Frame convention
 
@@ -100,6 +101,24 @@ xacro urdf/arm.urdf.xacro > urdf/arm_no_tool.urdf
 If the xacro is the file that is wrong, fix the xacro and re-flatten anyway. The
 XML comments of the xacro are copied into the flat file, so a change of a
 comment needs a re-flatten too.
+
+## Base correction
+
+`arm.urdf.xacro` takes three arguments, `base_x_mm`, `base_y_mm` and `base_z_mm`
+(default 0, millimetres), and a property `j1_xyz` turns them into the origin of
+`joint_1`: the CAD's position plus the correction. What they mean, where the
+values come from and how to measure them is in
+[`../barc/base_correction.md`](../barc/base_correction.md).
+
+- The comment above the arguments does not reach the output: xacro drops a
+  comment placed directly above a xacro tag. So `arm_no_tool.urdf` is the same
+  with or without the block, and `test_urdf_sync` still holds.
+- The flat file is always the CAD. It is never regenerated with a correction.
+  With a correction, the models that need it expand the xacro with the arguments
+  instead of reading the flat file.
+- `test/test_base_correction.py` checks that the arguments move `joint_1`'s
+  origin by exactly that much and nothing else, and that zeros give the same
+  text as no arguments.
 
 ## Joint limits
 

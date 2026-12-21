@@ -152,3 +152,13 @@ def test_arm_readiness():
         "BARC habla el 3: graba un firmware que coincida", True)
     assert tr("control mode: the arm did not answer in 3 s", "es") == (
         "modo de control: el brazo no contesto en 3 s", True)
+
+
+def test_base_correction_nested():
+    tr = Translator()
+    # The arm's base correction ignored: the reason, itself an entry of
+    # another table, is translated inside the hole.
+    assert tr("base correction in /d/base_correction.yaml ignored, the arm model "
+              "stays the CAD's: 'x_mm' is not a number", "es") == (
+        "correccion de la base en /d/base_correction.yaml ignorada, el modelo del "
+        "brazo queda el del CAD: 'x_mm' no es un numero", True)

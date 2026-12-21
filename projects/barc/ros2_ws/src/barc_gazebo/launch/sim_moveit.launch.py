@@ -28,6 +28,7 @@ from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from moveit_configs_utils import MoveItConfigsBuilder
 
+from barc_utils.base_correction import planner_mappings, read_correction
 from barc_utils.fitted import MODEL_PARAM, planner_model
 
 
@@ -39,6 +40,9 @@ def generate_launch_description():
     initial_sim_time = LaunchConfiguration("initial_sim_time")
 
     urdf_map, srdf_map, tool_model = planner_model()
+    # The arm's base as this installation measured it (barc_utils.base_correction).
+    base = read_correction()[0]
+    urdf_map.update(planner_mappings(base))
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")
         # The tool on the arm, its TCP and its model: the planner plans

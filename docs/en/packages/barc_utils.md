@@ -29,6 +29,7 @@ module per answer gives every package the same one.
 | `link_env.py` | `load`, `read_env`, `link_env_path`, `LinkEnv`, `SerialChip` | `barc_link_manager` |
 | `rotations.py` | `rpy_to_quat`, `quat_to_rpy`, `rpy_to_matrix`, `matrix_to_rpy`, `quat_to_matrix`, `matrix_to_quat` | `barc_input_router`, `barc_mode_manager`, `barc_motion_controller`, `barc_routine_manager`, `barc_tool_manager` |
 | `fitted.py` | `write_fitted`, `read_fitted`, `planner_model`, `sim_model`, `sim_model_id`, `set_gazebo_model`, `gazebo_model`, `moveit_mappings`, `MODEL_PARAM` | `barc_gazebo`, `barc_link_manager`, `barc_motion_controller`, `barc_tool_manager` |
+| `base_correction.py` | `read_correction`, `base_mappings`, `planner_mappings`, `arm_description`, `report`, `correction_path` | `barc_gazebo`, `barc_link_manager`, `barc_description` (`display.launch.py`) |
 | `tool_model.py` | `ToolModel`, `ModelError`, `arm_links`, `empty_view`, `model_id` | `barc_tool_manager`; `fitted.py` |
 
 `paths.py` is also the base of `link_env.py` and `fitted.py`, and `rotations.py`
@@ -257,6 +258,28 @@ The same file is what a tool being on the arm means across a restart: the tool
 stays bolted on when BARC is closed, so `tool_manager` with no `fitted_tool`
 fits the one written here, and `launch_barc.sh` fits `ar4_gripper` only when the
 file does not exist.
+
+## base_correction
+
+```python
+from barc_utils.base_correction import read_correction, planner_mappings
+```
+
+The arm's base correction, read from `base_correction.yaml` in the data folder.
+What it is and how to write the file is in
+[`../barc/base_correction.md`](../barc/base_correction.md).
+
+- `read_correction()` returns the correction in millimetres and the reason the
+  file was ignored, or an empty reason.
+- `base_mappings(xyz)` returns the xacro arguments of `arm.urdf.xacro`, empty at
+  zero.
+- `planner_mappings(xyz)` returns the same plus `arm_urdf` for
+  `barc_moveit_config`, empty at zero.
+- `arm_description(xyz)` returns the URDF text for the real arm's
+  `robot_state_publisher`: the flat file at zero, else the xacro expanded.
+- `report(xyz, problem, path)` returns whether it is a warning and the English text for the event log, or
+  nothing when there is nothing to say.
+- `correction_path()` returns where the file is in the data folder.
 
 ## tool_model
 

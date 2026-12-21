@@ -20,6 +20,9 @@ if(BUILD_TESTING)
   # files drift apart. ARM_DESCRIPTION_DIR hands it the source folder.
   ament_add_pytest_test(test_urdf_sync test/test_urdf_sync.py
     ENV ARM_DESCRIPTION_DIR=${CMAKE_CURRENT_SOURCE_DIR})
+  # The base-correction arguments of the xacro move joint_1 and nothing else.
+  ament_add_pytest_test(test_base_correction test/test_base_correction.py
+    ENV ARM_DESCRIPTION_DIR=${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 
 ament_package()

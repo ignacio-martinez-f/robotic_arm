@@ -17,6 +17,7 @@ packages import its modules, so their paths and names do not change.
 | `barc_utils/link_env.py` | `load`: `projects/barc/config/link.env` (serial chips, the agent's UDP port and address, the arm's network). |
 | `barc_utils/rotations.py` | Roll/pitch/yaw, quaternions and matrices in one convention. |
 | `barc_utils/fitted.py` | The tool on the arm as files in the data folder: what `move_group` and the simulator are started with. |
+| `barc_utils/base_correction.py` | The arm's base correction (`base_correction.yaml`): reads and checks it, gives the xacro arguments, the real arm's description and the event-log text. |
 | `barc_utils/tool_model.py` | `ToolModel`: a tool's URDF, checked once and joined to the arm for the planner, the view and the simulator. |
 | `test/` | Tests of the above, plus the flake8 check. |
 | `setup.py`, `package.xml`, `resource/` | Package build; no entry points. |

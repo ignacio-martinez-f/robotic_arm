@@ -19,6 +19,7 @@ CALLS (methods in other mixins or in the node file)
 import time
 
 from barc_interfaces.msg import (EventLog, LinkState)
+from barc_utils.base_correction import correction_path, read_correction, report
 
 
 # The first seconds of an adoption, until the first /link_ok sample.
@@ -143,9 +144,16 @@ class OpeningMixin:
 
     def _start_up(self):
         """Run the stack's `up` and reset the clock-restart state for a fresh
-        run. Called when a port opens and when the stack is raised again.
+        run. Called when a port opens and when the stack is raised again. Says in
+        the event log which base correction the stack's models were built with.
         """
         self._up = self._stack.up(self._option)
+        # The stack's launch files build the arm's model with the data
+        # folder's base correction (barc_utils.base_correction): say which.
+        xyz, problem = read_correction()
+        said = report(xyz, problem, correction_path())
+        if said:
+            self._log(EventLog.LEVEL_WARN if said[0] else EventLog.LEVEL_INFO, said[1])
         self._stop_clock()            # what it heard was the old /clock
         self._clock_pending = True
         self._clock_try = 0

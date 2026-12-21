@@ -16,6 +16,9 @@ if(BUILD_TESTING)
   # sources are read, not the installed copy, like barc_description's test.
   ament_add_pytest_test(test_respawn_posture test/test_respawn_posture.py
     ENV BARC_GAZEBO_DIR=${CMAKE_CURRENT_SOURCE_DIR})
+  # The base correction reaches joint_1 through the simulation xacro.
+  ament_add_pytest_test(test_base_correction test/test_base_correction.py
+    ENV BARC_GAZEBO_DIR=${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 
 ament_package()

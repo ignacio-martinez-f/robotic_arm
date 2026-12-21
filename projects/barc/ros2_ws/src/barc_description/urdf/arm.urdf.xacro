@@ -213,9 +213,19 @@
     </collision>
   </link>
 
+  <!-- ===================== BASE CORRECTION ===================== -->
+  <!-- Where joint_1 really is against the CAD, in mm along base_link's axes;  -->
+  <!-- zero is the CAD. barc_utils.base_correction fills it from the data      -->
+  <!-- folder's base_correction.yaml. xacro drops this comment: it sits right  -->
+  <!-- above xacro tags.                                                       -->
+  <xacro:arg name="base_x_mm" default="0"/>
+  <xacro:arg name="base_y_mm" default="0"/>
+  <xacro:arg name="base_z_mm" default="0"/>
+  <xacro:property name="j1_xyz" value="${'%.9g %.9g %.9g' % (float('$(arg base_x_mm)') / 1000.0, float('$(arg base_y_mm)') / 1000.0, 0.158156 + float('$(arg base_z_mm)') / 1000.0)}"/>
+
   <!-- ===================== JOINTS ===================== -->
   <joint name="joint_1" type="revolute">
-    <origin xyz="0 0 0.158156" rpy="0 0 0"/>
+    <origin xyz="${j1_xyz}" rpy="0 0 0"/>
     <parent link="base_link"/>
     <child link="shoulder"/>
     <axis xyz="0 0 1"/>

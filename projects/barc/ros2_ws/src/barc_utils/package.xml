@@ -24,6 +24,10 @@
   <exec_depend>barc_interfaces</exec_depend>
   <!-- rotations.py returns numpy matrices: motion_controller composes them. -->
   <exec_depend>python3-numpy</exec_depend>
+  <!-- base_correction.py expands barc_description's xacro. barc_description is
+       not declared here (it depends on barc_utils): the launch files that
+       call it already depend on it and look it up at run time. -->
+  <exec_depend>xacro</exec_depend>
 
   <test_depend>python3-flake8</test_depend>
   <test_depend>python3-pytest</test_depend>

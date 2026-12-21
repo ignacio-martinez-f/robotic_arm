@@ -12,6 +12,8 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
+from barc_utils.base_correction import base_mappings, read_correction
+
 
 def generate_launch_description():
     pkg = FindPackageShare("barc_description")
@@ -21,9 +23,12 @@ def generate_launch_description():
     # Build the model from xacro (pure model; the Gazebo layer lives in barc_gazebo).
     # ParameterValue(..., value_type=str) keeps the result a string: without it
     # the launch system would parse the URDF text as YAML.
+    # The arm's base as this installation measured it (barc_utils.base_correction):
+    # no args at zero, so the model is then the CAD's.
+    base = base_mappings(read_correction()[0])
     robot_description = {
         "robot_description": ParameterValue(
-            Command(["xacro ", model]),
+            Command(["xacro ", model] + [f" {k}:={v}" for k, v in base.items()]),
             value_type=str)
     }
 

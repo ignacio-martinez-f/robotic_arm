@@ -14,6 +14,7 @@ is in `barc_gazebo`.
 | `meshes/visual/` | The STL meshes (millimetres, scaled by 0.001 in the model). |
 | `rviz/arm.rviz`, `launch/display.launch.py` | RViz view of the model with joint sliders, no physics. |
 | `test/test_urdf_sync.py` | Checks that the flat URDF is the flattening of the xacro. |
+| `test/test_base_correction.py` | Checks that the xacro's base arguments move joint_1's origin and nothing else. |
 | `CMakeLists.txt`, `package.xml` | Package build (ament_cmake). |
 
 ## Documentation

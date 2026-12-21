@@ -11,8 +11,11 @@
          is no model: the tool is its TCP alone. -->
     <xacro:arg name="tool_urdf" default="$(find barc_moveit_config)/config/no_tool.urdf" />
 
-    <!-- The arm: the flat URDF generated from barc_description's xacro. -->
-    <xacro:include filename="$(find barc_description)/urdf/arm_no_tool.urdf" />
+    <!-- The arm: the flat URDF by default. With a base correction,
+         barc_utils.base_correction.planner_mappings points arm_urdf at
+         barc_description's xacro and passes base_x_mm, base_y_mm, base_z_mm. -->
+    <xacro:arg name="arm_urdf" default="$(find barc_description)/urdf/arm_no_tool.urdf" />
+    <xacro:include filename="$(arg arm_urdf)" />
 
     <!-- THE TCP, the tip the planning group ends at (arm.srdf). A link with
          nothing in it, fixed to the flange: goals, Pilz's lines and arcs and

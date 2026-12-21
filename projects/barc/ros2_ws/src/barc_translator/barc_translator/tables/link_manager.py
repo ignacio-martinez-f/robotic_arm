@@ -11,6 +11,18 @@ Spanish. The catalog joins this table with the others (catalog.py).
 from barc_translator.tables.entry import _e
 
 ENTRIES = [
+    # The arm's base correction (barc_utils.base_correction)
+    _e("base correction from {}: x {} mm, y {} mm, z {} mm",
+       "correccion de la base desde {}: x {} mm, y {} mm, z {} mm"),
+    _e("base correction in {} ignored, the arm model stays the CAD's: {}",
+       "correccion de la base en {} ignorada, el modelo del brazo queda el del CAD: {}"),
+    _e("it cannot be read: {}", "no se puede leer: {}"),
+    _e("it is not valid YAML", "no es YAML valido"),
+    _e("it is not a mapping of x_mm, y_mm and z_mm",
+       "no es un mapa de x_mm, y_mm y z_mm"),
+    _e("unknown key '{}'; the keys are x_mm, y_mm and z_mm",
+       "clave desconocida '{}'; las claves son x_mm, y_mm y z_mm"),
+    _e("{} is {} mm, more than {} mm", "{} vale {} mm, mas de {} mm"),
     # Giving the planner the fitted tool
     _e("the planner has another tool ({}); relaunching move_group with the fitted one",
        "el planificador tiene otra herramienta ({}); relanzando move_group con la montada"),

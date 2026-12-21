@@ -11,6 +11,7 @@ The Spanish manual is in [`../es/`](../es/), file for file.
 - [terminal.md](barc/terminal.md): how do I run BARC with no screen, and which commands does it take?
 - [scripts.md](barc/scripts.md): what does each script do, and how does the launcher behave?
 - [tools.md](barc/tools.md): how do I describe a tool, and what can BARC drive?
+- [base_correction.md](barc/base_correction.md): how do I tell BARC where this arm's base really is?
 - [not_done.md](barc/not_done.md): what does BARC not do today?
 
 ## Packages

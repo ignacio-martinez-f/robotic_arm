@@ -20,6 +20,7 @@ exclusive to the simulator; the real arm has no physics engine.
 | `launch/sim_moveit.launch.py` | The above plus MoveIt `move_group` and RViz. |
 | `launch/sim_respawn.launch.py`, `launch/sim_arm.py` | Spawn the arm again on a tool change; the spawn shared with `gazebo.launch.py`. |
 | `test/test_respawn_posture.py` | The respawned arm starts where the old one was. |
+| `test/test_base_correction.py` | The base correction reaches joint_1 through arm.gazebo.xacro. |
 
 ## Documentation
 

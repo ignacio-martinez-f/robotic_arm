@@ -18,6 +18,8 @@ read (arm.ros2_control.xacro remaps the manager's /robot_description to it).
 Which tool Gazebo got is written down (fitted.set_gazebo_model), so that
 link_manager can tell, when the tool changes, whether the arm has to be
 spawned again or only move_group relaunched.
+
+The arm's base correction (barc_utils.base_correction) goes into its model too.
 """
 import os
 import time
@@ -28,6 +30,7 @@ from launch.event_handlers import OnProcessExit
 from launch_ros.actions import Node
 import xacro
 
+from barc_utils.base_correction import base_mappings, read_correction
 from barc_utils.fitted import set_gazebo_model, sim_model, sim_model_id
 
 # The spawners get time. Jazzy's spawner waits --service-call-timeout
@@ -102,6 +105,8 @@ def arm_actions(joints=None):
     tool_map, tool_joints = sim_model()
     set_gazebo_model(sim_model_id())
     mappings = dict(tool_map)
+    # The arm's base correction, the same the planner gets.
+    mappings.update(base_mappings(read_correction()[0]))
     if joints:
         mappings["initial_joints"] = joints
     sim_xml = xacro.process_file(
