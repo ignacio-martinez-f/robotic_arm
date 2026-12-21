@@ -619,6 +619,12 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("How much of the circle to travel, between 0 and 360. "
        "Under 180 goes the short way round, over it the long way. The radius is "
        "not asked for: it follows from these two points and this angle.")}},
+    {"mov_turn_cw",
+      {QStringLiteral("horario"),
+       QStringLiteral("CW")}},
+    {"mov_turn_ccw",
+      {QStringLiteral("antihorario"),
+       QStringLiteral("CCW")}},
     {"mov_circ_turn_help",
       {QStringLiteral("Hacia que lado gira el arco, visto desde arriba. Se "
        "alterna pulsando, como el boton de grad y rad."),
@@ -1644,7 +1650,7 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("variable"),
        QStringLiteral("variable")}},
     {"values_unknown_help",
-      {QStringLiteral("Sin valor: la senal no ha llegado o esta vieja (su stale), la "
+      {QStringLiteral("Sin valor: la senal no ha llegado o esta caducada, la "
                       "salida aun no se ha enviado, o la variable no tiene valor. En "
                       "una condicion se lee como falso."),
        QStringLiteral("No value: the signal has not arrived or is stale, the output "

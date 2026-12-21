@@ -35,7 +35,7 @@ TEST(Texts, key_count_is_exact)
   // lost; if it rises, one was added, and the number is updated with it, on
   // purpose, so that a key never appears or disappears unnoticed.
   //
-  // The keys cover the window's own texts: the menus (File, Extras, Help,
+  // The keys cover the window's own texts: the menus (File, Utilities, Help,
   // About), the Status tab (position, joints, encoders and their zero, the
   // drivers and control-mode boxes behind Advanced, the nodes, the alarms and
   // one name per cause), the link panel (port selector, link phases, the NO_PORT,
@@ -46,7 +46,7 @@ TEST(Texts, key_count_is_exact)
   // (/status, /pad, /help). The window has no jog stick, so there are no keys
   // for one. The commands' summaries and topic titles are not here: they live
   // in barc_input_router's commands.yaml.
-  EXPECT_EQ(barc_gui::table().size(), 653u);
+  EXPECT_EQ(barc_gui::table().size(), 655u);
 }
 
 TEST(Texts, changing_language_changes_the_text)

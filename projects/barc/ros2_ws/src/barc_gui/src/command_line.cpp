@@ -17,11 +17,6 @@ namespace barc_gui
 namespace
 {
 
-// NOT WIRED IN. Nothing reads this. It was meant to cap the command history;
-// Window::sendCommand caps it with a literal 100 (window_commands.cpp). Missing: the
-// constant in command_line.hpp, where window.cpp can reach it.
-constexpr int kMaxHistory = 100;
-
 // The roles of a row of the command list: what goes into the box, and
 // whether a space follows it. Its DisplayRole is what the list shows.
 constexpr int kInsertRole = Qt::UserRole + 1;

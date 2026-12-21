@@ -164,11 +164,10 @@ void MotionTab::addCoordinateRows(QGridLayout * grid)
   // looking at the arm; "positive or negative" is not.
   goal_turn_ = new QPushButton();
   goal_turn_->setEnabled(false);   // choosing the arc turns it on
-  goal_turn_->setFixedWidth(56);   // the width of the fields above
+  goal_turn_->setMinimumWidth(56);  // the width of the fields above, wider if the text needs
   connect(goal_turn_, &QPushButton::clicked, this, [this]() {
       arc_clockwise_ = !arc_clockwise_;
-      goal_turn_->setText(arc_clockwise_ ? QStringLiteral("CW")
-                                        : QStringLiteral("CCW"));
+      goal_turn_->setText(arc_clockwise_ ? T("mov_turn_cw") : T("mov_turn_ccw"));
     });
   // In the fields' column, not the labels': that keeps it plumb with the Z
   // field above and the same width.

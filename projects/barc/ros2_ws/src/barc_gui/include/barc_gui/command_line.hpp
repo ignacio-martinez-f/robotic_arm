@@ -20,6 +20,9 @@
 namespace barc_gui
 {
 
+/// The number of lines the command history keeps.
+constexpr int kMaxHistory = 100;
+
 /// The text box for commands, with history on the arrow keys and, as one
 /// types, a list under it of the commands the text finds.
 /**

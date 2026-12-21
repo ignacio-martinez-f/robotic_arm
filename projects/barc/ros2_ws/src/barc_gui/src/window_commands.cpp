@@ -202,10 +202,9 @@ void Window::sendCommand()
   if (text.isEmpty()) {
     return;
   }
-  // The history keeps the last 100 lines. kMaxHistory in command_line.cpp holds
-  // the same number and is not read here.
+  // The history keeps the last kMaxHistory lines.
   command_->history_.append(text);
-  while (command_->history_.size() > 100) {
+  while (command_->history_.size() > kMaxHistory) {
     command_->history_.removeFirst();
   }
   // The box is emptied because the text went out, which is all this window

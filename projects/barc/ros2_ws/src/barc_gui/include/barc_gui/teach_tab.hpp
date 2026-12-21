@@ -63,8 +63,6 @@ class QTableWidget;
 namespace barc_gui
 {
 
-class NoWheelCombo;
-
 /// Routines > Teach: the whole of a session.
 class TeachTab : public QWidget
 {

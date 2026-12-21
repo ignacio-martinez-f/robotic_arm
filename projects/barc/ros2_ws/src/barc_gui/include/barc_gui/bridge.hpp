@@ -612,6 +612,7 @@ private:
 
 Q_DECLARE_METATYPE(barc_interfaces::msg::SystemState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::EventLog::ConstSharedPtr)
+Q_DECLARE_METATYPE(barc_interfaces::msg::ActiveAlarms::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::RoutineCatalogue::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::PlaybackState::ConstSharedPtr)
 Q_DECLARE_METATYPE(barc_interfaces::msg::RoutineValues::ConstSharedPtr)

@@ -296,7 +296,7 @@ void MotionTab::retranslate()
   }
   goal_angle_->setPlaceholderText(units().name());
   goal_radius_->setPlaceholderText(units().name());
-  goal_turn_->setText(arc_clockwise_ ? QStringLiteral("CW") : QStringLiteral("CCW"));
+  goal_turn_->setText(arc_clockwise_ ? T("mov_turn_cw") : T("mov_turn_ccw"));
   goal_save_->setText(T("mov_add"));
   goal_save_->setToolTip(T("mov_save_help"));
   goal_delete_->setText(T("mov_delete"));
