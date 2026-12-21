@@ -76,7 +76,7 @@ above for `joint_1`, `joint_2` and `joint_5`.
 
 The accelerations are an output of the arm's sizing study, which lives outside
 the ROS workspace in the project's MATLAB work (`arm_config.m`,
-`cfg.jointAccel`, in `docs/matlab_sizing/modelo/` at the repository root). That
+`cfg.jointAccel`, in `projects/matlab_sizing/model/` at the repository root). That
 study is the authority and this file is a copy: if the two drift apart, the
 simulated arm and the sized arm stop being the same machine. For scale, the
 comment of `joint_limits.yaml` records that the Assistant's flat profile costs

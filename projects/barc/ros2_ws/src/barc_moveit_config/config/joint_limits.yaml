@@ -4,7 +4,7 @@
 # You can always specify higher scaling factors (<= 1.0) in your motion requests.  # Increase the values below to 1.0 to always move at maximum speed.
 # ACCELERATION IS NOT UNIFORM, and it is not a beginner's safety margin either.
 # These follow the design profile of the MATLAB sizing study (profile B2 in
-# arm_config.m, in docs/matlab_sizing/modelo/): shoulder and elbow held below
+# arm_config.m, in projects/matlab_sizing/model/): shoulder and elbow held below
 # 2.0, since braking them buys payload almost for free (the torque they need is
 # dominated by gravity rather than by their own acceleration, while a cycle only
 # costs a few hundredths of a second). J1 is held to 0.5 because the waist

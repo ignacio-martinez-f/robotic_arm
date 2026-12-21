@@ -1,0 +1,7 @@
+# Generated outputs. The run records the thesis cites live in logs/ (tracked).
+cache/
+*.mat
+*.gif
+en/phase1_summary.txt
+es/resumen_fase1.txt
+studies/*.mat

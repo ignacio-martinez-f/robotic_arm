@@ -104,7 +104,7 @@ comment needs a re-flatten too.
 ## Joint limits
 
 The limits come from the MATLAB sizing study of the arm, `arm_config.m` in
-`docs/matlab_sizing/modelo/` at the repository root. The study is not part of
+`projects/matlab_sizing/model/` at the repository root. The study is not part of
 the ROS workspace and is not installed with it, so its values are copied into
 the xacro:
 
@@ -173,7 +173,7 @@ steps the machine cannot make. It does not declare a repeatability of the arm.
 ### Where the numbers come from
 
 - The total reductions of the table above.
-- A 1.8 degree per step motor and 1/8 microstepping, as `docs/transmisiones.md`
+- A 1.8 degree per step motor and 1/8 microstepping, as `projects/matlab_sizing/transmisiones.md`
   assumes. Both are assumptions: `arm_config.m` declares neither, and the
   microstepping is a driver setting, not mechanics. With other values, every
   figure below scales in proportion.

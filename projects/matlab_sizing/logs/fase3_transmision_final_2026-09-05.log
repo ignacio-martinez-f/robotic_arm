@@ -1,0 +1,171 @@
+Rutas del proyecto añadidas.
+  helper: C:\Users\nacho\OneDrive\Escritorio\Usach\Trabajo de titulacion\Simulaciones Matlab\matlab_en\build_robot.m
+Precalculo dinamico: cache (100000 poses).
+Poses: 100000 totales -> 5676 criticas (5.7%). Capacidad identica: 0.3289 kg.
+=== Tren de transmision (desde arm_config.m) ===
+    Junta           Motor               Caja         Reduccion    DispJunta_Nm    InerciaRotorRefl    AcelDiseno
+    _____    ___________________    _____________    _________    ____________    ________________    __________
+
+    "J1"     "23HE30-2804S"         "-"                  1.5          2.565          0.0001125              2   
+    "J2"     "24HS34-3008D"         "EG23-G20-D8"         20         28.576              0.048              1   
+    "J3"     "23HS22-2804D"         "EG23-G20-D8"         20         13.395             0.0112              1   
+    "J4"     "17HS15-1684S-PG27"    "PG27"             26.85          6.444           0.003893              2   
+    "J5"     "23HS22-1504S"         "-"                  1.5          1.425            6.3e-05           2.25   
+    "J6"     "17HS24-2104S"         "-"                    1           0.49            8.2e-06              2   
+
+Criterio de diseño: perfil de aceleracion = [2 1 1 2 2.25 2] rad/s^2
+Herramienta: pinza 76 g con CoM a 15 mm | carga a 50 mm de la brida
+SWL declarada: 0.45 kg
+
+=== Masas de eslabon (SOLO LECTURA, desde URDF) ===
+       Eslabon       Masa_kg
+    _____________    _______
+
+    "shoulder"        3.809 
+    "upper_arm"       3.326 
+    "elbow"           1.542 
+    "forearm"         1.579 
+    "wrist"          1.4914 
+    "end_efector"    0.0206 
+
+=== FACTOR DE SEGURIDAD DEL BRAZO (nivel global) ===
+    SWL_declarada_kg    Capacidad_kg    JuntaCritica    FS_carga    FS_torque_critico
+    ________________    ____________    ____________    ________    _________________
+
+          0.45            0.32889           "J5"        0.73087          0.85733     
+
+=== FACTOR DE SEGURIDAD POR JUNTA a la SWL de 0.45 kg (nivel de detalle) ===
+    Junta      Req_Nm      Disp_Nm    FS_torque    CargaMax_kg    FS_carga
+    _____    __________    _______    _________    ___________    ________
+
+      1          1.7731     2.565       1.4466         1.343       2.9844 
+      2          21.706    28.576       1.3165        1.5223       3.3828 
+      3          8.4237    13.395       1.5901        1.5957        3.546 
+      4          1.6448     6.444       3.9179             3       6.6667 
+      5          1.6621     1.425      0.85733       0.32889      0.73087 
+      6      3.5036e-05      0.49        13985             3       6.6667 
+
+A la SWL de 0.45 kg:  FS de TORQUE = 0.857  |  FS de CARGA = 0.731
+RELACION entre ambos (no son el mismo numero):
+   FS_torque = 1 / ( beta + (1-beta)/FS_carga ),  beta = tau_sin_carga/tau_disponible = 0.548
+   Coinciden solo si beta = 0, es decir si el brazo no pesara. El de carga
+   es SIEMPRE mas optimista. Convencion de esta memoria: se CALCULA en
+   torque (donde vive la fisica) y se REPORTA en carga (lenguaje de la SWL).
+   Comprobacion: 1/(beta+(1-beta)/FS_carga) = 0.857  vs  FS_torque medido = 0.857
+
+=== CARGA DE TRABAJO para un FS de TORQUE objetivo ===
+    FS_torque_objetivo    SWL_kg     FS_carga_equivalente
+    __________________    _______    ____________________
+
+            1.1           0.26273           1.2518       
+           1.15           0.23397           1.4057       
+            1.2            0.2076           1.5843       
+            1.3           0.16095           2.0435       
+
+=== PERFILES DE ACELERACION (trayectoria de prueba: camino de 2.435 m) ===
+               Perfil                CargaUtil_kg    Voladizo_mm    T_ciclo_s    Limitada_por     VelJunta_rads    VelTCP_pico    VelTCP_media
+    _____________________________    ____________    ___________    _________    _____________    _____________    ___________    ____________
+
+    "A1  todas 2.00"                   0.27783              0         7.976      "aceleracion"        1.8029         0.75711        0.30527   
+    "A2  todas 1.50"                   0.30898              0        9.2099      "aceleracion"        1.5613         0.65567        0.26437   
+    "A3  todas 1.00"                   0.34261         9.8145         11.28      "aceleracion"        1.2748         0.53536        0.21586   
+    "A4  todas 0.75"                   0.36063         16.315        13.025      "aceleracion"         1.104         0.46363        0.18694   
+    "A5  todas 0.50"                    0.3796         23.254        15.952      "aceleracion"       0.90144         0.37855        0.15263   
+    "B1  J2,J3 1.50 | resto 2.00"      0.30335              0         7.976      "aceleracion"        1.8029         0.75711        0.30527   
+    "B2  J2,J3 1.00 | resto 2.00"      0.33106         6.0059         7.976      "aceleracion"        1.8029         0.75711        0.30527   
+    "B3  J2,J3 0.75 | resto 2.00"      0.34583         11.353        9.1846      "aceleracion"        1.5656         0.65748         0.2651   
+    "B4  J2,J3 0.50 | resto 2.00"      0.36125         16.956        11.249      "aceleracion"        1.2783         0.53683        0.21645   
+
+LECTURA: la familia B domina a la A. Frenar hombro y codo casi no alarga el
+ciclo (el cronometro lo pone otra junta) pero compra carga; frenar TODO cuesta
+tiempo proporcionalmente. Perfil vigente: [2 1 1 2 2.25 2].
+
+=== SENSIBILIDAD AL VOLADIZO (perfil vigente, pinza de 76 g) ===
+    PosicionCarga_mm    CargaUtil_kg    Costo_g_por_10mm
+    ________________    ____________    ________________
+
+           30              0.3744               NaN     
+           40             0.35026           -24.143     
+           50             0.32889           -21.367     
+           60             0.30985           -19.042     
+           80             0.27738           -16.237     
+          100             0.25072            -13.33     
+
+=== SENSIBILIDAD A LA MASA DE LA PINZA (carga a 50 mm) ===
+    MasaPinza_g    CargaUtil_kg
+    ___________    ____________
+
+         76          0.32889   
+        100          0.30997   
+        125          0.29026   
+        150          0.27055   
+        200          0.23112   
+
+NOTA: los 76 g son solo el servo; el cuerpo impreso y la tornilleria suman.
+
+=== ENVELOPE DE OPERACION por junta (a la SWL declarada) ===
+    Junta    VelMax_rads    AcelDiseno    TechoAcel      Estado   
+    _____    ___________    __________    _________    ___________
+
+      1        2.0944             2        3.0077      "cumple"   
+      2        2.0944             1        9.8052      "cumple"   
+      3        2.0944             1        22.773      "cumple"   
+      4        2.1061             2        171.23      "cumple"   
+      5        2.0944          2.25             0      "NO CUMPLE"
+      6        2.0944             2           200      "cumple"   
+
+=== SERVICIO DE CAJAS (a la SWL declarada) ===
+        Caja         SalidaCaja_Nm    Nominal_Nm    SF_continuo    Pico_Nm    DispJunta_Nm    TechoCaja_Nm    LimCorriente_pct
+    _____________    _____________    __________    ___________    _______    ____________    ____________    ________________
+
+    "EG23-G20-D8"       22.849            30           1.313         60          28.576            57                 100     
+    "EG23-G20-D8"       8.8671            30          3.3833         60          13.395            57                 100     
+    "PG27"              1.6448             3           1.824          5           6.444             5              77.592     
+
+ATENCION J4 (PG27): el motor puede entregar 6.44 N*m en la junta y la caja
+  admite 5.00 N*m de pico -> la sobrepasa en 29%. En bloqueo o choque el
+  propio tren rompe su reductor. Limitar la corriente del driver al 78% del
+  punto de operacion (el torque del paso a paso es ~proporcional a la corriente).
+  El margen real es PEOR: a baja velocidad el motor entrega mas que su punto de
+  operacion; contrastar con el torque de holding de la hoja de datos.
+
+=== BACKLASH -> ERROR EN EL TCP (peor caso sobre el workspace) ===
+    Junta    Backlash_arcmin    BrazoMax_m    ErrorGeom_mm        Encoder        ErrorEfectivo_mm
+    _____    _______________    __________    ____________    _______________    ________________
+
+      1            NaN           0.53014            NaN       "sin caja"                NaN      
+      2             20            0.5252         3.0555       "compensado"                0      
+      3             20           0.33983         1.9771       "compensado"                0      
+      4            180            0.1246          6.524       "NO compensado"         6.524      
+      5            NaN            0.1246            NaN       "sin caja"                NaN      
+      6            NaN                 0            NaN       "sin caja"                NaN      
+
+Error de posicionamiento por backlash: 6.52 mm (dominante J4)
+J2 y J3 llevan encoder absoluto en la salida -> su juego (3.1 y 2.0 mm
+geometricos) queda dentro del lazo y no entra al presupuesto. J4 lleva el
+encoder en el eje del motor, antes de la PG27, asi que sus 3 grados son
+irrecuperables por control: es la limitacion de exactitud del prototipo.
+OJO: el encoder saca el backlash del error ESTATICO, no de la mecanica.
+Sigue apareciendo como flexibilidad bajo carga externa y como limite de
+ancho de banda al invertir el sentido de giro.
+
+=== SENSIBILIDAD A LA ZONA DE OPERACION ===
+            Zona            PctPoses    CargaUtil_kg    Ganancia_pct
+    ____________________    ________    ____________    ____________
+
+    "Yoshikawa >= pct0"       100         0.32889               0   
+    "Yoshikawa >= pct25"       75         0.32992         0.31349   
+    "Yoshikawa >= pct50"       50         0.33214         0.98661   
+    "Yoshikawa >= pct75"       25         0.33707          2.4858   
+
+=== DESGLOSE del tren a la SWL (junta -> correa -> caja -> motor) ===
+    Junta    ReqJunta_Nm    SalidaCaja_Nm    CajaNominal_Nm    ReqMotor_Ncm    OpMotor_Ncm    MargenMotor
+    _____    ___________    _____________    ______________    ____________    ___________    ___________
+
+      1          1.7731          1.2443           NaN              124.43          180           1.4466  
+      2          21.706          22.849            30              121.54          160           1.3165  
+      3          8.4237          8.8671            30              47.165           75           1.5901  
+      4          1.6448          1.6448             3              7.6572           30           3.9179  
+      5          1.6621          1.1664           NaN              116.64          100          0.85733  
+      6      3.5036e-05      3.5752e-05           NaN           0.0035752           50            13985  
+
