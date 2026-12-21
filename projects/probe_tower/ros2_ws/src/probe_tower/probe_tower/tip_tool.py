@@ -141,7 +141,7 @@ def tip_sheet(text, gripper, name, tip_mm, urdf_rel):
             if not m or i in done:
                 continue
             if rep is None:
-                new = f"{m.group(1)}Pinza AR4 con la punta del palpador"
+                new = f"{m.group(1)}AR4 gripper with the probe tip"
             else:
                 new = rep(m)
             done.add(i)

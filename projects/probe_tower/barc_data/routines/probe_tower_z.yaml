@@ -21,7 +21,7 @@
 # With the tower at I or D, or measured somewhere else, change cx, cy.
 name: probe_tower_z
 tool: ar4_gripper_tip
-description: 'Toca el disco Z de la torre del palpador en C; el nodo guarda cada toque'
+description: 'Touches the Z disc of the probe tower at C; the node records each touch'
 velocity_scaling: 0.2
 acceleration_scaling: 0.2
 

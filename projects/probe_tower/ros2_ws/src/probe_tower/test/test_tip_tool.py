@@ -74,7 +74,7 @@ def test_sheet_and_model(library):
     assert sheet["mount"]["tcp_mm"] == [90.3, 0.0, 0.0]
     assert sheet["mount"]["mass_kg"] == pytest.approx(0.148 + tip_tool.TIP_MASS_KG)
     assert sheet["model"]["urdf"] == "g1_tip/g1_tip.urdf"
-    assert sheet["info"]["description"] == "Pinza AR4 con la punta del palpador"
+    assert sheet["info"]["description"] == "AR4 gripper with the probe tip"
     assert "initial" not in sheet["actions"]
     assert sheet["actions"]["grip"]["arg"]["default"] == 10
     assert sheet["actions"]["grip"]["description"] == "apretar"
