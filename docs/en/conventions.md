@@ -38,7 +38,8 @@ HEARTBEAT_PERIOD = 1.0
 Exceptions. A date or version that is itself a datum stays: a measurement, a
 pinned dependency. A version that names the interface the code speaks stays
 too (contract 3 with the firmware, `test_contract_v3.py`). A version that marks
-when something was added does not.
+when something was added does not. Wording that describes a state at run time
+("the central is no longer accepted") is not history.
 
 ### R2. Where history may live
 
@@ -78,6 +79,12 @@ The order is fixed:
    publisher, subscription, service and timer. Then one titled block per
    responsibility.
 5. `main`.
+
+In firmware, the sections of the header name frames instead of topics: what the
+board receives and sends on each bus (pointing to the protocol file, not
+restating it), and the steps of its loop in order. When the node is divided, the
+header ends with a map of the neighbouring files, titled "WHERE THINGS ARE", one
+line per file.
 
 A reader must be able to understand the node from the header and the wiring
 alone. A skeleton of a node's main file, with the header sections the nodes use:
@@ -135,6 +142,11 @@ Behaviour that is not wiring lives in neighbouring modules named for what they
 do (`alarms.py`, `estop.py`, `jog.py`), never in `utils` or `helpers`. Pure
 logic, with no ROS in it, goes in modules that are tested on their own.
 
+Constants live in the module that uses them. Constants that several modules of a
+package share live in one small module named for what they describe (for
+example `contract.py`), which also avoids import cycles. The node file does not
+re-export names for the convenience of tests.
+
 Unused code is not deleted. Once it is confirmed that nothing calls it, it
 stays in place with a comment that says it is not wired in, what it was meant
 for, and what is missing to put it to work:
@@ -151,7 +163,8 @@ def smooth_goal(samples, order):
 
 A file of more than about 600 lines is reviewed. Either it is divided by
 responsibility (section 2), or its header says why it is a single file, for
-example because it is a table of texts.
+example because it is a table of texts. In firmware, another valid reason is
+that its blocks share file-static state that would otherwise become global.
 
 ### R7. Functions are grouped by responsibility
 
@@ -189,7 +202,9 @@ not stated.
 
 A commit that only reorders does not alter what the program does. The same tests
 pass before and after, and the number of tests per package does not go down. In
-such a commit a test may change only its import paths.
+such a commit a test may change only its import paths and the module a patch
+targets (`monkeypatch.setattr(module, ...)`), nothing else. Tests may be added
+for logic that became testable.
 
 A behaviour defect found on the way is fixed in its own commit, with its test.
 Before fixing, check the history to tell a long-standing defect from a hurried
@@ -220,7 +235,10 @@ generates. Only its own header is adjusted, if it has one.
 
 - C and C++: the interface is documented in the header; one widget class per
   header; a class is defined in the `.cpp` of the same name; every file that is
-  added goes into the build lists.
+  added goes into the build lists. Free functions and small tables live in the
+  header of the widget or module they serve; a helper used by several has its
+  own file. A data member is documented when its name and type do not explain
+  it.
 - Shell: blocks with titles, no embedded Python.
 - Launch and YAML: each parameter with its unit and its reason.
 - Tests: shared helpers live in a test module, not in production code.
@@ -236,6 +254,19 @@ The pattern, in order:
   node's file keeps the header, the wiring and `main`.
 - Each division is a commit that only moves code (R10). It is checked with the
   tests and with a simulator session that follows a fixed list of steps.
+- The one non-mechanical change allowed in a move: logic that tests call by name
+  becomes a pure function in a module without ROS, and the method keeps its name
+  as a thin caller that passes the node's state as arguments.
+- How a move is checked: every function is compared before and after as a syntax
+  tree with docstrings removed (Python), or as source with comments and string
+  literals removed (C and C++). What differs is listed in the commit message.
+  For firmware, the size of the built image before and after is an extra sign.
+- The partial-class pattern is for Python nodes. In C with file-static state, a
+  file is divided only along state it does not share.
+- For C++ with Qt: every header with `Q_OBJECT` is listed in the build file,
+  each file includes what it uses and does not rely on an include arriving
+  through another header, and tests that read source folders are checked when
+  files move.
 
 Tests reach into the node's private state (`node._beats`, `node._raise = ...`),
 so a split into separate objects would break them. Partial classes keep that
@@ -275,7 +306,9 @@ projects/
 
 - **Manual in `docs/`.** Architecture, installation, operation, the routine
   guide and one page per package. `docs/en` and `docs/es` have the same files,
-  and this document is among them.
+  and this document is among them. Package pages are in
+  `packages/<package>.md` and firmware pages in `firmware/<board>.md`, under
+  both `docs/en` and `docs/es`.
 - **Package README.** Short and in English: what the package is, a map of its
   files, and a link to its page in `docs/en` and `docs/es`.
 - **MATLAB** is code, so it lives under `projects/`, not under `docs/`. The test

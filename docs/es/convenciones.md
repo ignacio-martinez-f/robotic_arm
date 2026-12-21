@@ -40,7 +40,8 @@ HEARTBEAT_PERIOD = 1.0
 Excepciones. Una fecha o versión que es un dato se queda: una medición, una
 dependencia fijada. También se queda una versión que identifica la interfaz que
 habla el código (el contrato 3 con el firmware, `test_contract_v3.py`). Una
-versión que marca cuándo se agregó algo, no.
+versión que marca cuándo se agregó algo, no. Una redacción que describe un
+estado en tiempo de ejecución ("la central ya no se acepta") no es historia.
 
 ### R2. Dónde puede vivir la historia
 
@@ -83,6 +84,12 @@ El orden es fijo:
    parámetros, publicadores, suscripciones, servicios y temporizadores. Luego
    un bloque titulado por cada responsabilidad.
 5. `main`.
+
+En el firmware, las secciones de la cabecera nombran tramas en lugar de
+tópicos: lo que la placa recibe y envía en cada bus (con una referencia al
+archivo del protocolo, sin repetirlo) y los pasos de su bucle en orden. Cuando
+el nodo está dividido, la cabecera termina con un mapa de los archivos vecinos,
+titulado "WHERE THINGS ARE", una línea por archivo.
 
 Un lector debe poder entender el nodo leyendo solo la cabecera y el cableado.
 Esqueleto del archivo principal de un nodo, con las secciones de cabecera que
@@ -141,6 +148,12 @@ El comportamiento que no es cableado vive en módulos vecinos con el nombre de l
 que hacen (`alarms.py`, `estop.py`, `jog.py`), nunca en `utils` ni en `helpers`.
 La lógica pura, sin ROS, va en módulos que se prueban solos.
 
+Las constantes viven en el módulo que las usa. Las constantes que comparten
+varios módulos de un paquete viven en un módulo pequeño con el nombre de lo que
+describen (por ejemplo `contract.py`), lo que además evita importaciones
+circulares. El archivo del nodo no reexporta nombres para comodidad de los
+tests.
+
 El código sin uso no se borra. Una vez confirmado que nada lo llama, se queda en
 su lugar con un comentario que dice que no está conectado, para qué estaba
 pensado y qué falta para ponerlo en marcha:
@@ -157,7 +170,9 @@ def smooth_goal(samples, order):
 
 Un archivo de más de unas 600 líneas se revisa. O se divide por responsabilidad
 (sección 2), o su cabecera justifica por qué es un solo archivo, por ejemplo
-porque es una tabla de textos.
+porque es una tabla de textos. En el firmware, otra razón válida es que sus
+bloques comparten estado estático de archivo que de otro modo pasaría a ser
+global.
 
 ### R7. Las funciones se agrupan por responsabilidad
 
@@ -196,7 +211,9 @@ no se afirma.
 
 Un commit que solo reordena no altera lo que el programa hace. Pasan los mismos
 tests antes y después, y el número de tests por paquete no baja. En un commit de
-ese tipo, un test solo puede cambiar sus rutas de importación.
+ese tipo, un test solo puede cambiar sus rutas de importación y el módulo al que
+apunta un parche (`monkeypatch.setattr(module, ...)`), nada más. Se pueden
+agregar tests para la lógica que pasó a ser comprobable.
 
 Un defecto de comportamiento encontrado en el camino se arregla en un commit
 aparte, con su test. Antes de arreglarlo se revisa el historial para distinguir
@@ -229,7 +246,10 @@ de MoveIt. Solo se ajusta su cabecera propia, si la tiene.
 
 - C y C++: la interfaz se documenta en el encabezado; una clase de widget por
   encabezado; una clase se define en el `.cpp` del mismo nombre; todo archivo
-  que se agrega entra en las listas de compilación.
+  que se agrega entra en las listas de compilación. Las funciones libres y las
+  tablas pequeñas viven en el encabezado del widget o módulo al que sirven; un
+  ayudante que usan varios tiene su propio archivo. Un miembro de datos se
+  documenta cuando su nombre y su tipo no lo explican.
 - Shell: bloques con título, sin Python incrustado.
 - Launch y YAML: cada parámetro con su unidad y su razón.
 - Tests: los ayudantes compartidos viven en un módulo de test, no en código de
@@ -246,6 +266,21 @@ El patrón, en orden:
   archivo del nodo queda con la cabecera, el cableado y `main`.
 - Cada división es un commit que solo mueve código (R10). Se verifica con los
   tests y con una sesión en el simulador que sigue una lista fija de pasos.
+- El único cambio no mecánico permitido en un traslado: la lógica que los tests
+  llaman por nombre pasa a ser una función pura en un módulo sin ROS, y el
+  método conserva su nombre como un llamador delgado que pasa el estado del nodo
+  como argumentos.
+- Cómo se verifica un traslado: cada función se compara antes y después como
+  árbol sintáctico sin docstrings (Python), o como código fuente sin comentarios
+  ni literales de cadena (C y C++). Lo que difiere se lista en el mensaje del
+  commit. En el firmware, el tamaño de la imagen compilada antes y después es un
+  indicio adicional.
+- El patrón de clases parciales es para nodos en Python. En C con estado estático
+  de archivo, un archivo se divide solo a lo largo del estado que no comparte.
+- En C++ con Qt: todo encabezado con `Q_OBJECT` figura en el archivo de
+  compilación, cada archivo incluye lo que usa y no depende de un include que
+  llegue a través de otro encabezado, y los tests que leen carpetas de código
+  fuente se revisan cuando los archivos se mueven.
 
 Los tests tocan estado privado del nodo (`node._beats`, `node._raise = ...`),
 así que una división en objetos separados los rompería. Las clases parciales
@@ -286,7 +321,9 @@ projects/
 
 - **Manual en `docs/`.** Arquitectura, instalación, operación, la guía de
   rutinas y una página por paquete. `docs/en` y `docs/es` tienen los mismos
-  archivos, y este documento es uno de ellos.
+  archivos, y este documento es uno de ellos. Las páginas de paquete están en
+  `packages/<package>.md` y las de firmware en `firmware/<board>.md`, tanto en
+  `docs/en` como en `docs/es`.
 - **README de paquete.** Corto y en inglés: qué es el paquete, un mapa de sus
   archivos y un enlace a su página en `docs/en` y `docs/es`.
 - **MATLAB** es código, así que vive bajo `projects/`, no bajo `docs/`. El banco
