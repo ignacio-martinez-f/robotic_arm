@@ -158,10 +158,12 @@ def test_disarmed_moves_nothing_but_does_the_rest(driver):
     assert driver.asked == ["estop", "home"]
 
 
-def test_the_guide_is_next_to_the_profiles(driver, tmp_path):
-    # NEW_PAD.md, the operator's guide to a new pad and to the profiles, is
-    # written next to the profiles file, and put back when it differs.
-    guide = tmp_path / "NEW_PAD.md"
+@pytest.mark.parametrize("name", ["NEW_PAD.md", "NEW_PAD.es.md"])
+def test_the_guides_are_next_to_the_profiles(driver, tmp_path, name):
+    # NEW_PAD.md (English) and NEW_PAD.es.md (Spanish), the operator's guides
+    # to a new pad and to the profiles, are written next to the profiles file,
+    # and put back when they differ.
+    guide = tmp_path / name
     assert guide.is_file()
     text = guide.read_text(encoding="utf-8")
     assert "controller_profiles.yaml" in text and "layouts.py" in text

@@ -41,10 +41,10 @@ PROFILE_FOR_MODE = {
     SystemState.MODE_ALARM: "alarm",
 }
 
-# The guide to configuring a new pad and the profiles, in Spanish for the
-# operator: installed with the package and copied next to the profiles file
+# The guide to configuring a new pad and the profiles, in English and in
+# Spanish: installed with the package and copied next to the profiles file
 # (_write_guide).
-GUIDE_NAME = "NEW_PAD.md"
+GUIDE_NAMES = ("NEW_PAD.md", "NEW_PAD.es.md")
 
 # The profiles written to the profiles file the first time the node runs, and
 # used whenever that file cannot be read.
@@ -163,22 +163,27 @@ class ProfilesMixin:
             return DEFAULT_PROFILES["profiles"]
 
     def _write_guide(self):
-        """Put the guide to a new pad and to the profiles next to the profiles.
+        """Put the guides to a new pad and to the profiles next to the profiles.
 
         Where an operator who opens the profiles to rearrange the buttons
-        looks next. Written on every start when it differs from the installed
-        one, so it always matches the version that runs: it is documentation,
-        not the operator's data, and its first lines say not to edit it there.
+        looks next: one guide per language (GUIDE_NAMES). Each is written on
+        every start when it differs from the installed one, so it always
+        matches the version that runs: it is documentation, not the operator's
+        data, and its first lines say not to edit it there.
         """
+        for name in GUIDE_NAMES:
+            self._write_one_guide(name)
+
+    def _write_one_guide(self, name):
+        """Copy the installed guide `name` next to the profiles file if it differs."""
         try:
-            src = os.path.join(get_package_share_directory("barc_gamepad_driver"),
-                               GUIDE_NAME)
+            src = os.path.join(get_package_share_directory("barc_gamepad_driver"), name)
             with open(src, encoding="utf-8") as fh:
                 text = fh.read()
         except (PackageNotFoundError, OSError) as exc:
-            self.get_logger().warning(f"the new-pad guide is not installed: {exc}")
+            self.get_logger().warning(f"the new-pad guide {name} is not installed: {exc}")
             return
-        dst = os.path.join(os.path.dirname(self._profiles_file), GUIDE_NAME)
+        dst = os.path.join(os.path.dirname(self._profiles_file), name)
         try:
             if os.path.isfile(dst):
                 with open(dst, encoding="utf-8") as fh:

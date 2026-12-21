@@ -119,7 +119,7 @@ the operator's data, not code, so they live outside the repository, in
 |---|---|
 | `routines/` (one YAML per routine) | `routine_manager` |
 | `tools/` (one YAML sheet per tool) and `fitted_tool.yaml` (the tool fitted at the last stop) | `tool_manager` |
-| `controller_profiles.yaml` and `NEW_PAD.md` | `gamepad_driver` |
+| `controller_profiles.yaml`, `NEW_PAD.md` and `NEW_PAD.es.md` | `gamepad_driver` |
 | `worlds/` and `models/` | `link_manager` |
 
 `install.sh` runs `projects/barc/scripts/bootstrap.sh`, which creates the folder.

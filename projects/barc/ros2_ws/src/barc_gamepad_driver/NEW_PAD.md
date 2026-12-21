@@ -1,96 +1,98 @@
-# Mando nuevo y perfiles de botones
+# New pad and button profiles
 
-> **Este archivo lo escribe BARC.** El driver del mando (`gamepad_driver`) lo pone
-> al lado de `controller_profiles.yaml` cada vez que arranca, para que esté al día
-> con la versión instalada. No lo edites aquí: los cambios se pierden. La fuente
-> está en el repositorio, en
-> `projects/barc/ros2_ws/src/barc_gamepad_driver/NEW_PAD.md`.
+> **BARC writes this file.** The pad driver (`gamepad_driver`) puts it next to
+> `controller_profiles.yaml` on every start, so it matches the installed
+> version. Do not edit it here: changes are lost. The source is in the
+> repository, at
+> `projects/barc/ros2_ws/src/barc_gamepad_driver/NEW_PAD.md`. A Spanish version,
+> `NEW_PAD.es.md`, is written beside it.
 
-En esta carpeta hay dos cosas distintas, y conviene no confundirlas:
+This folder holds two different things, and it helps not to mix them up:
 
-| Qué | Dónde | Se cambia para |
-|-----|-------|----------------|
-| **Perfiles**: qué hace cada botón en cada estado | `controller_profiles.yaml`, aquí al lado | reordenar los botones de cualquier mando |
-| **Tablas de mando**: en qué índice reporta cada modelo cada botón | `barc_gamepad_driver/layouts.py`, en el repositorio | que BARC lea bien un mando que no conoce |
+| What | Where | Change it to |
+|------|-------|--------------|
+| **Profiles**: what each button does in each state | `controller_profiles.yaml`, right here | rearrange the buttons of any pad |
+| **Pad tables**: which index each pad model reports each button on | `barc_gamepad_driver/layouts.py`, in the repository | make BARC read a pad it does not know |
 
-Los perfiles usan **nombres de control** (`A`, `HOME`, `L3+R3`…), nunca índices.
-Por eso un perfil vale para todos los mandos: la tabla del mando conectado
-traduce primero sus índices a esos nombres.
-
----
-
-## 1. ¿Hace falta una tabla nueva?
-
-Conecta el mando y enciende el mando en BARC (Utilidades → Mando, o
-`barc_cmd.sh pad on`). El registro dice cuál de estos casos es:
-
-- `mando 'Xbox Wireless Controller', tabla xbox_bt` → **ya lo conoce**. No hay
-  nada que hacer.
-- `mando desconocido 'Nombre' (0003:1234:abcd); se lee con la tabla glap` →
-  **no lo conoce**. Se lee con la tabla del primer mando de BARC (glap.play p/1),
-  y puede funcionar entero, a medias o con botones cambiados. Los tres números
-  son **bus:vendor:product** (0003 = USB, 0005 = Bluetooth). Anótalos.
-
-Para saber si funciona tal como está, abre **Ayuda → Mapa del mando** en la
-interfaz y aprieta cada control. Si cada uno se ilumina en su lugar, no hace
-falta tabla. Si alguno se ilumina en otro lugar, o no se ilumina, sigue con el
-paso 2.
-
-Tablas que trae BARC hoy:
-
-| tabla | mando | bus:vendor:product |
-|-------|-------|--------------------|
-| `glap` | glap.play p/1 (y cualquier mando desconocido) | — |
-| `xbox_bt` | Xbox Wireless Controller (Series X/S) por Bluetooth | `0005:045e:0b13` |
-
-El **mismo mando por USB y por Bluetooth** puede numerar distinto, porque lo lee
-otro driver del kernel. Por eso el bus es parte de la tabla: el Xbox por cable
-(`xpad`) todavía no está medido y hoy cae en `glap`.
+The profiles use **control names** (`A`, `HOME`, `L3+R3`...), never indices.
+That is why one profile serves every pad: the table of the connected pad first
+turns its indices into those names.
 
 ---
 
-## 2. Medir el mando
+## 1. Is a new table needed?
 
-Con BARC abajo (`scripts/stop.sh`), o en un dominio ROS aparte para no
-molestarlo, lanza `joy_node` y mira `/joy`:
+Connect the pad and switch the pad on in BARC (Utilities -> Pad, or
+`barc_cmd.sh pad on`). The log says which case it is:
+
+- `pad 'Xbox Wireless Controller', xbox_bt layout` -> **it knows it**. Nothing
+  to do.
+- `unknown pad 'Name' (0003:1234:abcd); read with the glap layout` ->
+  **it does not know it**. It is read with the table of BARC's first pad
+  (glap.play p/1), and it may work fully, partly, or with swapped buttons. The
+  three numbers are **bus:vendor:product** (0003 = USB, 0005 = Bluetooth). Write
+  them down.
+
+To find out whether it works as it is, open **Help -> Pad map** in the
+interface and press each control. If each one lights up in its place, no table
+is needed. If one lights up in another place, or not at all, go on to step 2.
+
+Tables BARC ships today:
+
+| table | pad | bus:vendor:product |
+|-------|-----|--------------------|
+| `glap` | glap.play p/1 (and any unknown pad) | - |
+| `xbox_bt` | Xbox Wireless Controller (Series X/S) over Bluetooth | `0005:045e:0b13` |
+
+The **same pad over USB and over Bluetooth** may number its controls
+differently, because another kernel driver reads it. That is why the bus is
+part of the table: the wired Xbox (`xpad`) has not been measured yet and today
+falls back to `glap`.
+
+---
+
+## 2. Measure the pad
+
+With BARC down (`scripts/stop.sh`), or in a separate ROS domain so as not to
+disturb it, launch `joy_node` and watch `/joy`:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=77          # aparte de BARC
+export ROS_DOMAIN_ID=77          # apart from BARC
 ros2 run joy joy_node &
 ros2 topic echo /joy
 ```
 
-Mueve **un control a la vez** y anota qué índice cambia, en `axes` (ejes) o en
-`buttons` (botones). Para cada uno revisa:
+Move **one control at a time** and write down which index changes, in `axes`
+or in `buttons`. For each one, check:
 
-| control | qué debe pasar |
-|---------|----------------|
-| sticks | izquierda y arriba dan **positivo**; en reposo, cerca de 0 |
-| gatillos (L2/LT, R2/RT) | en reposo **+1**, apretados a fondo **−1** |
-| cruceta | **dos ejes**: izquierda y arriba positivos |
-| botones | 0 suelto, 1 apretado |
+| control | what must happen |
+|---------|------------------|
+| sticks | left and up give **positive**; at rest, close to 0 |
+| triggers (L2/LT, R2/RT) | **+1** at rest, **-1** pressed all the way |
+| d-pad | **two axes**: left and up positive |
+| buttons | 0 released, 1 pressed |
 
-Termina con `kill %1` (el `joy_node` de fondo).
+Finish with `kill %1` (the background `joy_node`).
 
-Si algo no cumple la tabla de arriba (la cruceta llega como cuatro botones, los
-gatillos van de 0 a 1, un stick tiene el signo al revés), **una tabla sola no
-alcanza**: hay que extender `to_canonical()` en `layouts.py`. Los mandos con
-distribución Xbox o PlayStation, leídos con `joy`, normalmente sí cumplen.
+If something does not meet the table above (the d-pad arrives as four buttons,
+the triggers go from 0 to 1, a stick has the sign reversed), **a table alone is
+not enough**: `to_canonical()` in `layouts.py` has to be extended. Pads with an
+Xbox or PlayStation layout, read through `joy`, normally do meet it.
 
 ---
 
-## 3. Escribir la tabla
+## 3. Write the table
 
-En `projects/barc/ros2_ws/src/barc_gamepad_driver/barc_gamepad_driver/layouts.py`,
-agrega una entrada en `LAYOUTS`. A la izquierda va el **nombre del control en
-BARC** y a la derecha **el índice que mediste**:
+In `projects/barc/ros2_ws/src/barc_gamepad_driver/barc_gamepad_driver/layouts.py`,
+add an entry to `LAYOUTS`. On the left goes the **control's name in BARC** and
+on the right **the index you measured**:
 
 ```python
-"mi_mando_usb": {
-    "title": "Nombre del mando",
+"my_usb_pad": {
+    "title": "Name of the pad",
     "match": [{"bus": "0003", "vendor": "1234", "product": "abcd"}],
-    # Lo impreso en las teclas, para los avisos ("arma primero el mando (Start)").
+    # What is printed on the keys, for the warnings ("arm the pad first (Start)").
     "names": {"SELECT": "Back", "PLAY": "Start", "HOME": "Guide"},
     "axes": {"LX": 0, "LY": 1, "RX": 3, "RY": 4,
              "L2": 2, "R2": 5, "PADX": 6, "PADY": 7},
@@ -100,93 +102,96 @@ BARC** y a la derecha **el índice que mediste**:
 },
 ```
 
-Los nombres de control que existen:
+The control names that exist:
 
-| ejes | botones |
+| axes | buttons |
 |------|---------|
-| `LX` `LY` stick izquierdo | `A` (abajo) `B` (derecha) `X` (izquierda) `Y` (arriba) |
-| `RX` `RY` stick derecho | `L1` `R1` hombros |
-| `L2` `R2` gatillos | `L2D` `R2D` clic digital del gatillo, si lo tiene |
-| `PADX` `PADY` cruceta | `SELECT` `PLAY` teclas chicas izquierda / derecha del centro |
-| | `HOME` tecla redonda del centro, `CAPTURE` la de captura |
-| | `L3` `R3` clic de los sticks |
+| `LX` `LY` left stick | `A` (bottom) `B` (right) `X` (left) `Y` (top) |
+| `RX` `RY` right stick | `L1` `R1` shoulders |
+| `L2` `R2` triggers | `L2D` `R2D` digital click of the trigger, if it has one |
+| `PADX` `PADY` d-pad | `SELECT` `PLAY` small keys left / right of the centre |
+| | `HOME` round key in the centre, `CAPTURE` the capture key |
+| | `L3` `R3` stick clicks |
 
-- Un control que el mando **no tiene** se omite: se lee en reposo.
-- `A B X Y` van **por posición**, no por letra: en un mando PlayStation,
-  `A` = ✕, `B` = ○, `X` = □, `Y` = △.
-- Si el mando se usa por USB y por Bluetooth, son **dos entradas**, una por bus.
+- A control the pad **does not have** is left out: it reads as at rest.
+- `A B X Y` go **by position**, not by letter: on a PlayStation pad,
+  `A` = cross, `B` = circle, `X` = square, `Y` = triangle.
+- If the pad is used over USB and over Bluetooth, those are **two entries**,
+  one per bus.
 
-Para probar una tabla sin que calce sola, fuerza su nombre con el parámetro
-`pad_layout` del driver.
+To try a table without waiting for it to match by itself, force its name with
+the driver's `pad_layout` parameter.
 
 ---
 
-## 4. Probar y dejarla
+## 4. Test it and keep it
 
-1. Agrega un test corto en `barc_gamepad_driver/test/test_layouts.py`, como
-   `test_xbox_home_and_share`, que fije dos o tres botones medidos.
-   `test_every_layout_is_whole` revisa sola la entrada nueva: índices sin
-   repetir y solo nombres válidos.
-2. Compila y corre los tests:
+1. Add a short test to `barc_gamepad_driver/test/test_layouts.py`, like
+   `test_xbox_home_and_share`, that fixes two or three measured buttons.
+   `test_every_layout_is_whole` checks the new entry by itself: no repeated
+   indices and only valid names.
+2. Build and run the tests:
    ```bash
    cd projects/barc/ros2_ws
    colcon build --symlink-install --packages-select barc_gamepad_driver
    colcon test --packages-select barc_gamepad_driver && colcon test-result
    ```
-3. Baja y sube BARC (`scripts/stop.sh`, luego el lanzador). El registro debe
-   decir `mando 'Nombre', tabla mi_mando_usb`.
-4. En **Ayuda → Mapa del mando**, cada control debe iluminarse en su lugar.
-   Después prueba en simulación: jog con los sticks, home y el paro.
+3. Bring BARC down and up (`scripts/stop.sh`, then the launcher). The log must
+   say `pad 'Name', my_usb_pad layout`.
+4. In **Help -> Pad map**, each control must light up in its place. Then try it
+   in simulation: jog with the sticks, home and the stop.
 
-El dibujo del mapa es el mismo para todos los mandos. Las marcas de las teclas
-(− + ⌂, o ⧉ ≡ ⊗ y LB/RB en un Xbox) salen de `glyphFor()` en
-`barc_gui/src/pad_map.cpp`. Un mando de otra familia se dibuja con las del glap
-hasta que se agreguen las suyas ahí.
+The map's drawing is the same for every pad. The key marks (− + ⌂, or
+⧉ ≡ ⊗ and LB/RB on an Xbox) come from
+`glyphFor()` in `barc_gui/src/pad_map.cpp`. A pad of another family is drawn
+with the glap's until its own are added there.
 
 ---
 
-## 5. Los perfiles (`controller_profiles.yaml`)
+## 5. The profiles (`controller_profiles.yaml`)
 
-Un perfil por estado del sistema. El mando cambia de perfil solo:
+One profile per system state. The pad changes profile by itself:
 
-| perfil | cuándo |
-|--------|--------|
-| `idle` | en reposo (también durante un jog o un movimiento iniciados desde ahí) |
-| `teach` | enseñando una rutina |
-| `auto` | corriendo una rutina |
-| `estop` | con el paro de emergencia puesto |
-| `alarm` | con una alarma activa |
+| profile | when |
+|---------|------|
+| `idle` | at rest (also during a jog or a move started from there) |
+| `teach` | teaching a routine |
+| `auto` | running a routine |
+| `estop` | with the emergency stop on |
+| `alarm` | with an alarm active |
 
-Cada línea es `CONTROL: {action: ..., label: ...}`:
+Each line is `CONTROL: {action: ..., label: ...}`:
 
 ```yaml
 profiles:
   idle:
-    A:      {action: tool,      label: Herramienta}
-    HOME:   {action: home,      label: Ir a home}
-    L3+R3:  {action: set_zero,  label: Poner cero}
-    SELECT: {action: estop,     label: PARO de emergencia}
+    A:      {action: tool,      label: Tool}
+    HOME:   {action: home,      label: Go home}
+    L3+R3:  {action: set_zero,  label: Set zero}
+    SELECT: {action: estop,     label: Emergency STOP}
 ```
 
-- **`action`** es una de tres clases:
-  - una acción de `input_router`, la misma que usa la interfaz (`home`,
-    `set_zero`, `pause`…; con `argument: ...` si lleva argumento);
-  - un botón de la interfaz: `point_save`, `point_prev`, `point_next`,
-    `point_go` (los puntos de la caja Metas; sin la interfaz abierta, avisan);
-  - una propia del mando: `space_next` (cartesiano / juntas), `speed_up` y
-    `speed_down`. `PAD_UP`, `PAD_DOWN`, `PAD_LEFT` y `PAD_RIGHT` son las cuatro
-  direcciones de la cruceta.
-- **`label`** es lo que muestra el mapa si la interfaz no conoce la acción.
-- **Dos controles juntos** se escriben con `+` (`L3+R3`). Cada uno de los dos,
-  solo, actúa al **soltarlo**, y solo si no se hizo el par.
-- El **paro** (`estop`) debe estar en todos los perfiles; en `estop` es el
-  rearme.
-- Los **sticks, gatillos y hombros** no se configuran aquí: son el jog, fijo.
-- **Armar** el mando es `PLAY` (Menu en un Xbox). Desarmado, funciona todo lo
-  que no mueve el brazo ni la herramienta: puntos, pasos, juntas/cartesiano,
-  velocidad, espacios y cero, pausa, detener, borrar alarma y el paro. Lo que
-  mueve (sticks, ir al punto, home, herramienta, continuar) pide armar y lo
-  avisa en el registro.
+- **`action`** is one of three kinds:
+  - an `input_router` action, the same one the interface uses (`home`,
+    `set_zero`, `pause`...; with `argument: ...` if it takes an argument);
+  - a button of the interface: `point_save`, `point_prev`, `point_next`,
+    `point_go` (the points of the Goals box; with the interface not open, they
+    warn);
+  - one of the pad's own: `space_next` (Cartesian / joints), `speed_up` and
+    `speed_down`. `PAD_UP`, `PAD_DOWN`, `PAD_LEFT` and `PAD_RIGHT` are the four
+    directions of the d-pad.
+- **`label`** is what the map shows if the interface does not know the action.
+- **Two controls together** are written with `+` (`L3+R3`). Each of the two,
+  alone, acts when **released**, and only if the pair was not made.
+- The **stop** (`estop`) must be in every profile; in `estop` it is the
+  re-arm.
+- The **sticks, triggers and shoulders** are not configured here: they are the
+  jog, fixed.
+- **Arming** the pad is `PLAY` (Menu on an Xbox). Disarmed, everything that
+  does not move the arm or the tool works: points, steps, joints/Cartesian,
+  speed, spaces and zero, pause, stop, clear alarm and the stop. What moves
+  (sticks, go to point, home, tool, continue) asks to be armed and says so in
+  the log.
 
-Si este archivo de perfiles no se puede leer, el driver usa los de serie y lo
-dice. Si lo borras, el driver escribe uno nuevo de partida al arrancar.
+If this profiles file cannot be read, the driver uses the built-in ones and
+says so. If you delete it, the driver writes a new starter one on start.

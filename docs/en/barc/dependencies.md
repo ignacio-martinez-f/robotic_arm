@@ -207,7 +207,7 @@ operator's data, outside git, in the data folder of the desktop:
     tools/                           the tool sheets, one YAML each   (tool_manager)
     fitted_tool.yaml                 the tool fitted at the last stop (tool_manager)
     controller_profiles.yaml         the pad's bindings               (gamepad_driver)
-    NEW_PAD.md                       guide: profiles and a new pad    (gamepad_driver)
+    NEW_PAD.md, NEW_PAD.es.md        guide: profiles and a new pad    (gamepad_driver)
     worlds/                          extra Gazebo worlds              (link_manager)
     models/                          extra Gazebo models              (link_manager)
 ```
@@ -225,7 +225,7 @@ examples of `projects/barc/config/examples/routines/`: `ejemplo_rutinas.yaml`,
 overwritten and a routine deleted on purpose is not brought back.
 
 It is optional: the nodes fill the folder on first use (`controller_profiles.yaml`
-and `NEW_PAD.md` beside it, `worlds/` and the tool sheets when their node
+and `NEW_PAD.md` and `NEW_PAD.es.md` beside it, `worlds/` and the tool sheets when their node
 starts, `routines/<name>.yaml` when a point is taught). An empty routine
 catalogue on a machine that has routines means the nodes are looking somewhere
 else: `routine_manager` logs the folder it scanned at start-up. To keep the data

@@ -23,7 +23,7 @@ after quiet, and the emergency stop works armed or not.
 | `barc_gamepad_driver/arming.py` | Arming by hand and disarming after quiet |
 | `barc_gamepad_driver/jog.py` | Sticks, triggers and bumpers into jog steps; clashes; the brake |
 | `launch/gamepad_driver.launch.py` | Brings up the node and its `joy_node` (`joy`, `profiles_file`, `state_file`) |
-| `NEW_PAD.md` | Guide to adding a pad and to the profiles (Spanish); copied next to the profiles file |
+| `NEW_PAD.md`, `NEW_PAD.es.md` | Guide to adding a pad and to the profiles, in English and in Spanish; both copied next to the profiles file |
 | `test/` | Tests of the node and its pure modules, and the flake8 check |
 
 The tests are `test_driver_pad.py`, `test_layouts.py`, `test_signal_buttons.py`

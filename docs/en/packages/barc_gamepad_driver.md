@@ -47,7 +47,7 @@ docstring the node attributes it reads and writes.
 | `arming.py` (`ArmingMixin`) | Arming by hand and disarming after quiet. |
 | `jog.py` (`JogMixin`) | Sticks, triggers and bumpers into jog steps; clashes; the brake. |
 | `launch/gamepad_driver.launch.py` | Brings up the node and the `joy_node` that feeds it. |
-| `NEW_PAD.md` | The operator's guide to adding a pad and to the profiles (in Spanish). |
+| `NEW_PAD.md`, `NEW_PAD.es.md` | The operator's guide to adding a pad and to the profiles, in English and in Spanish. |
 | `test/` | The tests (section "Tests"). |
 
 ## Topics
@@ -246,8 +246,9 @@ If the file is not there it is written from `DEFAULT_PROFILES` (the log says
 `starter profiles written to <path>`). If it cannot be written, or cannot be
 read, or has no `profiles` block, the built-in profiles are used, and the log
 says why for the first two. Next to the profiles file the node writes
-`NEW_PAD.md` on every start where the installed copy differs, so it matches the
-version that runs; its first lines say not to edit it there.
+`NEW_PAD.md` (English) and `NEW_PAD.es.md` (Spanish) on every start where the
+installed copy differs, so they match the version that runs; their first lines
+say not to edit them there.
 
 ### The shipped profiles
 
@@ -466,7 +467,8 @@ up, triggers +1 at rest and -1 pressed, a d-pad of two axes), an extension of
 `to_canonical`. The steps (how to measure the pad with `joy_node`, how to write
 the entry, the test to add, how to check the pad map) are in
 [`NEW_PAD.md`](../../../projects/barc/ros2_ws/src/barc_gamepad_driver/NEW_PAD.md),
-which the node also copies next to the profiles file. The profiles name controls,
+which the node also copies next to the profiles file (`NEW_PAD.es.md` is its
+Spanish version). The profiles name controls,
 never indices, so one profiles file holds for every pad.
 
 ## Buttons as signals
