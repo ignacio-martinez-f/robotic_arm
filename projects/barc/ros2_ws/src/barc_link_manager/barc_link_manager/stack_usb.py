@@ -132,6 +132,9 @@ class StackUsb(StackArm):
         return True
 
     def summary(self):
+        """One line for /ui/event_log after a rescan: serial devices found and
+        how many are of a known chip.
+        """
         known = sum(1 for _, _, o in self._found if o.available)
         return f"serial devices: {len(self._found)}, {known} of a known chip"
 
@@ -142,6 +145,9 @@ class StackUsb(StackArm):
                      if option in (link, device) or real == device), None)
 
     def option_error(self, option):
+        """'' if the device `option` (empty: the default) can be opened, else
+        why not.
+        """
         if not option:
             return "" if self._default else self._entry.unavailable_reason
         found = self._find(option)
@@ -150,6 +156,9 @@ class StackUsb(StackArm):
         return found[1].unavailable_reason
 
     def label(self, option):
+        """The by-id link of the device the option names; empty is the default,
+        or the last one opened.
+        """
         if not option:
             return self._default or self._device
         found = self._find(option)
@@ -159,11 +168,17 @@ class StackUsb(StackArm):
     # The stack
     # ------------------------------------------------------------------
     def _up_args(self, option):
+        """Arguments of arm_stack.sh up: 'usb' and the device (None keeps the
+        last one).
+        """
         if option is not None:
             self._device = self.label(option)
         return ["usb", self._device]
 
     def alive(self):
+        """The stack is up (see StackArm); an adopted one also teaches the
+        device its agent has open.
+        """
         up = super().alive()
         if up and not self._device:
             # Adopted at birth: the device is the one the agent has open, so
@@ -172,6 +187,8 @@ class StackUsb(StackArm):
         return up
 
     def _agent_device(self):
+        """The device after --dev on the running agent's command line, or ''.
+        """
         for line in processes.command_lines(processes.PATTERN_AGENT):
             words = line.split()
             if "--dev" in words[:-1]:
@@ -179,5 +196,7 @@ class StackUsb(StackArm):
         return ""
 
     def _no_session(self):
+        """What to ask when the agent is up and the arm never opened a session.
+        """
         return ("is the arm on, and does it run the firmware for the serial "
                 "line?")

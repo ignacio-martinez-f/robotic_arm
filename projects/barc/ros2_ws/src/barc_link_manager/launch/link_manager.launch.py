@@ -11,7 +11,7 @@ duplicated), or trying it against a system that is already running.
   ros2 launch barc_link_manager link_manager.launch.py                   # no port
   ros2 launch barc_link_manager link_manager.launch.py initial_port:=sim
   ros2 launch barc_link_manager link_manager.launch.py initial_port:=sim \
-        initial_option:=arm_world_cubo.sdf
+        initial_option:=cube_stacking.sdf
 """
 
 from launch import LaunchDescription
@@ -22,6 +22,9 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
+    """Declare initial_port and initial_option and start the node with them as
+    string parameters.
+    """
     return LaunchDescription([
         DeclareLaunchArgument(
             "initial_port", default_value="",

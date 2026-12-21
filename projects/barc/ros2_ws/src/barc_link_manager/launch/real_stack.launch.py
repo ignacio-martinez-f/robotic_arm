@@ -68,6 +68,9 @@ MARK = ["-p", "barc_stack:=real"]
 
 
 def generate_launch_description():
+    """The three nodes of the real arm's stack, each behind its switch, on the
+    wall clock and with the stack's mark.
+    """
     urdf = os.path.join(get_package_share_directory("barc_description"),
                         "urdf", "arm_no_tool.urdf")
     with open(urdf, encoding="utf-8") as f:

@@ -100,6 +100,7 @@ def _parse(path):
 
 
 def _is_true(el):
+    """True for an element whose text is true or 1."""
     return el is not None and (el.text or "").strip().lower() in ("true", "1")
 
 
@@ -168,6 +169,10 @@ def read_world(path, resource_dirs=()):
 
 
 def _world_pose(name, frames, cache, stack):
+    """Pose of the frame or model `name` in the world frame, following
+    relative_to; cached. ValueError for a cycle, an inner frame or an unknown
+    name.
+    """
     if name == "world" or name == "":
         return IDENTITY
     if name in cache:
@@ -187,6 +192,9 @@ def _world_pose(name, frames, cache, stack):
 
 
 def _resolve_el(pose_el, default_rel, fallback, frames, cache, stack):
+    """Pose in the world frame of a <pose> element: its own relative_to, else
+    `default_rel`; `fallback` when there is no element.
+    """
     if pose_el is None:
         local, rel = fallback, default_rel
     else:
@@ -229,10 +237,12 @@ def parse_pose(el):
 
 
 def _is_true_attr(value):
+    """True for an attribute value of true or 1."""
     return (value or "").strip().lower() in ("true", "1")
 
 
 def quat_from_rpy(roll, pitch, yaw):
+    """Quaternion (x, y, z, w) of roll, pitch, yaw [rad]."""
     cr, sr = math.cos(roll / 2), math.sin(roll / 2)
     cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
     cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
@@ -241,6 +251,7 @@ def quat_from_rpy(roll, pitch, yaw):
 
 
 def _qmul(a, b):
+    """Product of two quaternions (x, y, z, w)."""
     ax, ay, az, aw = a
     bx, by, bz, bw = b
     return (aw * bx + ax * bw + ay * bz - az * by,
@@ -250,6 +261,7 @@ def _qmul(a, b):
 
 
 def _rotate(q, v):
+    """The vector v rotated by the quaternion q."""
     x, y, z, _w = _qmul(_qmul(q, (v[0], v[1], v[2], 0.0)), (-q[0], -q[1], -q[2], q[3]))
     return (x, y, z)
 
@@ -265,6 +277,9 @@ def compose(parent, child):
 # Creating it again
 # ----------------------------------------------------------------------
 def _model_sdf(el, version, folder):
+    """The <sdf> text that creates a world-written model again: no top-level
+    pose, relative uris made absolute from `folder`.
+    """
     model = copy.deepcopy(el)
     for pose in model.findall("pose"):
         model.remove(pose)

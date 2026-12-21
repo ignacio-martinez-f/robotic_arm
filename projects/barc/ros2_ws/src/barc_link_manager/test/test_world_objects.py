@@ -25,6 +25,7 @@ CUBE = """<?xml version="1.0" ?>
 
 
 def world(tmp_path, body, name="w.sdf"):
+    """Write a world file with `body` inside <world> and return its path."""
     path = tmp_path / "worlds" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(HEAD + f'<sdf version="1.9"><world name="w">{body}</world></sdf>')
@@ -56,6 +57,9 @@ def close(a, b):
 # Models written in the world
 # ----------------------------------------------------------------------
 def test_models_static_and_arm(tmp_path):
+    """Models become objects in file order with their static flag; the arm and
+    what is not a model are left out.
+    """
     w = read_world(world(tmp_path, """
         <model name="ground_plane"><static>true</static><link name="link"/></model>
         <model name="cube_a"><pose>0.25 -0.15 0.01 0 0 1.5708</pose><link name="link"/></model>
@@ -75,6 +79,9 @@ def test_models_static_and_arm(tmp_path):
 
 
 def test_model_sdf_has_no_pose_and_absolute_uris(tmp_path):
+    """The XML that creates a model again has no pose of its own and absolute
+    relative uris; a nested model stays inside it.
+    """
     w = read_world(world(tmp_path, """
         <model name="table">
           <pose relative_to="spot">1 0 0 0 0 0</pose>
@@ -99,6 +106,10 @@ def test_model_sdf_has_no_pose_and_absolute_uris(tmp_path):
 # Includes
 # ----------------------------------------------------------------------
 def test_includes(tmp_path):
+    """Includes are found by model://, by relative path and as Fuel uris; name,
+    pose and static come from the include or its model file; a missing one is
+    reported.
+    """
     models = str(tmp_path / "models")
     model(tmp_path, "models", "box_a", extra="<pose>0.1 0.2 0.3 0 0 0</pose>")
     model(tmp_path, "models", "box_b", config=False)
@@ -132,6 +143,9 @@ def test_includes(tmp_path):
 # Poses
 # ----------------------------------------------------------------------
 def test_relative_to_frames_and_models(tmp_path):
+    """Poses relative to frames (attached_to) and to other models are composed
+    into the world frame.
+    """
     w = read_world(world(tmp_path, """
         <frame name="table"><pose>1 0 0.5 0 0 1.5707963267948966</pose></frame>
         <frame name="corner" attached_to="table"><pose>0.2 0 0 0 0 0</pose></frame>
@@ -147,6 +161,9 @@ def test_relative_to_frames_and_models(tmp_path):
 
 
 def test_poses_that_cannot_be_placed(tmp_path):
+    """A cycle, an inner frame, an unknown frame and a bad pose are reported
+    and left out.
+    """
     w = read_world(world(tmp_path, """
         <model name="a"><pose relative_to="b">0 0 0 0 0 0</pose></model>
         <model name="b"><pose relative_to="a">0 0 0 0 0 0</pose></model>
@@ -164,6 +181,9 @@ def test_poses_that_cannot_be_placed(tmp_path):
 
 
 def test_degrees_and_quaternions(tmp_path):
+    """Poses in degrees and as quaternions are read; quaternions are
+    normalised.
+    """
     w = read_world(world(tmp_path, """
         <model name="deg"><pose degrees="true">0 0 0 0 0 90</pose></model>
         <model name="quat"><pose rotation_format="quat_xyzw">1 2 3 0 0 2 2</pose></model>
@@ -197,6 +217,9 @@ def shipped(name):
 
 
 def test_the_shipped_cube_world():
+    """The shipped cube_stacking world has its three loose cubes where its file
+    puts them.
+    """
     w = read_world(shipped("cube_stacking.sdf"), gz_resource_dirs())
     loose = [o for o in w.objects if not o.static]
     assert w.name == "cube_stacking"

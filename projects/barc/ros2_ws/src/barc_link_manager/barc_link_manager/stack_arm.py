@@ -138,9 +138,11 @@ class StackArm:
 
     @property
     def grace(self):
+        """Seconds of rung 1 for this port (parameter link_grace_<key>)."""
         return float(self._node.get_parameter(f"link_grace_{self.key}").value)
 
     def entry(self):
+        """This port's LinkPort for /link_state."""
         return self._entry
 
     def _unavailable(self, reason):
@@ -152,10 +154,16 @@ class StackArm:
     # The stack
     # ------------------------------------------------------------------
     def up(self, option):
+        """Start the stack with arm_stack.sh up and count /joint_states from
+        now on. Returns the Popen.
+        """
         self._listen()
         return processes.launch([self._cmd, "up"] + self._up_args(option))
 
     def down(self):
+        """Stop counting /joint_states and run arm_stack.sh down. Returns the
+        Popen.
+        """
         if self._joints is not None:
             self._node.destroy_subscription(self._joints)
             self._joints = None
@@ -165,6 +173,9 @@ class StackArm:
     planner = processes.PATTERN_REAL_MOVEIT
 
     def repair_part(self):
+        """Relaunch the missing pieces with arm_stack.sh up, which leaves the
+        others alone. Returns the Popen.
+        """
         # `up` again: it starts the missing pieces and leaves the rest alone.
         self._listen()
         return processes.launch([self._cmd, "up"] + self._up_args(None))
@@ -184,15 +195,22 @@ class StackArm:
             JointState, JOINT_STATES, self._on_joints, qos_profile_sensor_data)
 
     def _on_joints(self, msg):
+        """Callback of /joint_states: count the sample and note when it
+        arrived.
+        """
         self._joints_at = time.monotonic()
         self._joints_n += 1
 
     def _fresh(self):
+        """True when enough samples arrived since the last start and the latest
+        is recent.
+        """
         return (self._joints_n >= JOINT_STATES_NEW
                 and self._joints_at > self._since
                 and time.monotonic() - self._joints_at < JOINT_STATES_FRESH)
 
     def _agent_up(self):
+        """The micro-ROS agent on this port's transport is running."""
         return any(f" {self.transport} " in f" {line} "
                    for line in processes.command_lines(processes.PATTERN_AGENT))
 
@@ -205,9 +223,14 @@ class StackArm:
             if not processes.alive(pattern)]
 
     def alive(self):
+        """The agent and the other three pieces of the stack are all running.
+        """
         return self._agent_up() and not self._missing_nodes()
 
     def check(self):
+        """('ok', '', '') or ('part', detail, action) naming the piece that
+        died; never 'clock'.
+        """
         if not self._agent_up():
             return ("part", "micro-ROS agent closed, relaunching",
                     "relaunching the micro-ROS agent")
@@ -217,9 +240,13 @@ class StackArm:
         return "ok", "", ""
 
     def _session(self, node):
+        """The arm's session is open: /joint_states has a publisher."""
         return node.count_publishers(JOINT_STATES) > 0
 
     def ready(self, node):
+        """The stack serves motion: all pieces up, move_action served and fresh
+        /joint_states.
+        """
         if self._joints is None:
             # An adopted stack: nobody called up(), and listening starts here.
             self._listen()
@@ -227,6 +254,7 @@ class StackArm:
                 and processes.move_action_visible(node))
 
     def progress(self, node):
+        """`detail` while connecting: the first thing that is not there yet."""
         if not self._agent_up():
             return "starting the micro-ROS agent"
         if self._missing_nodes() or not processes.move_action_visible(node):
@@ -238,6 +266,10 @@ class StackArm:
         return "the arm's session is open; waiting for arm_stack.sh to finish"
 
     def why_failed(self, node, proc, rc, waited):
+        """`detail` of a stack that never came up: the script's failure if it
+        exited with an error, else the first missing piece and the log that
+        holds its output.
+        """
         if rc:
             return f"{FAIL}: {processes.failure(proc, rc)}"
         missing = " and ".join(self._missing_nodes())

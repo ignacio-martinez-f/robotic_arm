@@ -137,6 +137,9 @@ class StackSim:
     body = processes.PATTERN_SIM_BODY
 
     def __init__(self, node, scripts_dir):
+        """Declare the parameters of the SIM port (grace, worlds folder,
+        script) and read them.
+        """
         self._node = node
         # How long a silent link is waited for before anything is relaunched:
         # a Gazebo paused by hand, or loaded for a moment, comes back by itself.
@@ -166,6 +169,7 @@ class StackSim:
     # The list
     # ------------------------------------------------------------------
     def entry(self):
+        """This port's LinkPort for /link_state."""
         return self._entry
 
     def rescan(self):
@@ -213,10 +217,16 @@ class StackSim:
         return True
 
     def summary(self):
+        """One line for /ui/event_log after a rescan: how many worlds there
+        are.
+        """
         # The default counts: it is always offered, copied back or not.
         return f"worlds: {len(self._worlds or [])} in the folder"
 
     def option_error(self, option):
+        """'' if the world `option` (empty: the default) can be opened, else
+        why not.
+        """
         if option and option not in (self._worlds or []):
             return f"world {option} does not exist"
         return self._world_error(self.label(option))
@@ -241,16 +251,23 @@ class StackSim:
         return f"world {name}: include not found: {', '.join(world.missing)}"
 
     def label(self, option):
+        """The world's name: the default when the option is empty."""
         return option or DEFAULT_WORLD
 
     # ------------------------------------------------------------------
     # The stack
     # ------------------------------------------------------------------
     def up(self, option):
+        """Run sim_stack.sh up for the world and remember it. Returns the
+        Popen.
+        """
         self._world = self.label(option)
         return processes.launch([self._cmd, "up", self._world])
 
     def _warn(self, text):
+        """Say a warning in /ui/event_log when the node has its event log, else
+        in the ROS log.
+        """
         log = getattr(self._node, "_log", None)
         if log is not None:
             log(EventLog.LEVEL_WARN, text)
@@ -258,13 +275,18 @@ class StackSim:
             self._node.get_logger().warning(text)
 
     def down(self):
+        """Run sim_stack.sh down. Returns the Popen."""
         return processes.launch([self._cmd, "down"])
 
     def alive(self):
+        """Gazebo's server and move_group are both running."""
         return (processes.alive(processes.PATTERN_GZ_SERVER)
                 and processes.alive(processes.PATTERN_MOVEIT))
 
     def check(self):
+        """('ok', '', ''), ('clock', ...) when Gazebo's server died, or
+        ('part', ...) when move_group died.
+        """
         if not processes.alive(processes.PATTERN_GZ_SERVER):
             return "clock", "Gazebo closed, relaunching", "relaunching Gazebo"
         if not processes.alive(processes.PATTERN_MOVEIT):
@@ -273,10 +295,12 @@ class StackSim:
         return "ok", "", ""
 
     def ready(self, node):
+        """move_group is running and serves move_action."""
         return (processes.alive(processes.PATTERN_MOVEIT)
                 and processes.move_action_visible(node))
 
     def progress(self, node):
+        """`detail` while connecting: the first thing that is not there yet."""
         if not processes.alive(processes.PATTERN_GZ_SERVER):
             return "starting Gazebo"
         if not processes.move_action_visible(node):
@@ -284,6 +308,10 @@ class StackSim:
         return "move_action up, waiting for the controllers"
 
     def why_failed(self, node, proc, rc, waited):
+        """`detail` of a stack that never came up: the script's failure, a
+        missing world, or the first missing piece and the log that holds its
+        output.
+        """
         if rc == UP_RC_NO_WORLD:
             return (f"{FAIL}: sim_stack.sh exited with {rc}: world "
                     f"{self._world} does not exist; its output is in "
@@ -304,6 +332,9 @@ class StackSim:
                 f"move_group's output is in {processes.NODES_LOG}")
 
     def repair_part(self):
+        """Relaunch move_group alone (sim_move_group.launch.py). Returns the
+        Popen.
+        """
         return processes.launch(
             ["ros2", "launch", "barc_link_manager", "sim_move_group.launch.py"])
 
@@ -395,6 +426,9 @@ class StackSim:
 
     @staticmethod
     def respawn_body():
+        """Spawn the simulated arm again with the fitted tool (barc_gazebo's
+        sim_respawn.launch.py). Returns the Popen.
+        """
         return processes.launch(["ros2", "launch", "barc_gazebo", "sim_respawn.launch.py"])
 
 
@@ -411,6 +445,9 @@ class GazeboWorld:
     WAIT = 5.0      # s for Gazebo to show what it was asked to remove or create
 
     def __init__(self, world):
+        """Import the bindings (ImportError if they are missing) and open a gz-
+        transport node for `world`.
+        """
         from gz.transport13 import Node
         from gz.msgs10 import (boolean_pb2, empty_pb2, entity_factory_v_pb2,
                                entity_pb2, pose_v_pb2, scene_pb2)
@@ -422,11 +459,16 @@ class GazeboWorld:
         self._world = world
 
     def _call(self, service, req, rep_type, timeout=3000):
+        """Request /world/<world>/<service>; the reply, or None if it failed or
+        did not come in `timeout` ms.
+        """
         ok, rep = self._node.request(f"/world/{self._world}/{service}", req,
                                      type(req), rep_type, timeout)
         return rep if ok else None
 
     def _ok(self, service, req):
+        """Call a service whose reply is a Boolean; True only if it said true.
+        """
         rep = self._call(service, req, self._m["Boolean"])
         return bool(rep is not None and rep.data)
 
@@ -436,10 +478,16 @@ class GazeboWorld:
         return None if rep is None else {m.name for m in rep.model}
 
     def remove(self, name):
+        """Remove the model `name`, waiting for Gazebo to do it. True if it
+        did.
+        """
         entity = self._m["Entity"]
         return self._ok("remove/blocking", entity(name=name, type=entity.MODEL))
 
     def create(self, objects):
+        """Create all `objects` in one call, with the names the file gives.
+        True if Gazebo accepted.
+        """
         factories = self._m["EntityFactory_V"]()
         for o in objects:
             f = factories.data.add()
@@ -454,6 +502,9 @@ class GazeboWorld:
         return self._ok("create_multiple/blocking", factories)
 
     def set_poses(self, objects):
+        """Put the named models at their poses in one call. True if Gazebo
+        accepted.
+        """
         poses = self._m["Pose_V"]()
         for o in objects:
             p = poses.pose.add()
@@ -474,6 +525,7 @@ class GazeboWorld:
 
 
 def _fill_pose(msg, pose):
+    """Write ((x, y, z), (qx, qy, qz, qw)) into a Pose message."""
     (x, y, z), (qx, qy, qz, qw) = pose
     msg.position.x, msg.position.y, msg.position.z = x, y, z
     msg.orientation.x, msg.orientation.y = qx, qy

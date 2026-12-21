@@ -24,6 +24,7 @@ from barc_utils.fitted import MODEL_PARAM, planner_model
 
 
 def generate_launch_description():
+    """move_group on simulated time, with the fitted tool's model."""
     urdf_map, srdf_map, tool_model = planner_model()
     moveit_config = (
         MoveItConfigsBuilder("arm", package_name="barc_moveit_config")

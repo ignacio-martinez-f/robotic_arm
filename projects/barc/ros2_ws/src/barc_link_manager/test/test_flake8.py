@@ -37,6 +37,9 @@ SELECTION = "F,E9"
 
 
 def test_flake8():
+    """Fail with flake8's report if it finds a defect of the selected codes in
+    the package.
+    """
     result = subprocess.run(
         [sys.executable, "-m", "flake8",
          "--select", SELECTION,

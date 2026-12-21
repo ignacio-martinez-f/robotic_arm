@@ -68,6 +68,9 @@ def signal_dbm(percent):
 
 
 def _terse(line):
+    """Split a line of nmcli's terse output into its fields, undoing the
+    escapes.
+    """
     return [f.replace("\\:", ":").replace("\\\\", "\\")
             for f in TERSE_SPLIT.split(line)]
 
@@ -81,6 +84,7 @@ class StackWifi(StackArm):
     transport = "udp4"
 
     def __init__(self, node, scripts_dir):
+        """Name the arm's network (parameter arm_network) and set the state."""
         # Rung 1 of the ladder: a WiFi link blinks, and relaunching for a
         # blink is worse than the blink.
         super().__init__(node, scripts_dir, 10.0)
@@ -190,9 +194,15 @@ class StackWifi(StackArm):
         return True
 
     def summary(self):
+        """One line for /ui/event_log after a rescan: the network this PC is
+        on.
+        """
         return f"WiFi network: {self._on or 'none'}"
 
     def option_error(self, option):
+        """'' if the arm's network `option` (empty: the default) can be opened,
+        else why not.
+        """
         options = self._entry.options
         if not options:
             return self._entry.unavailable_reason
@@ -202,6 +212,7 @@ class StackWifi(StackArm):
         return options[0].unavailable_reason
 
     def label(self, option):
+        """The network's name; empty is the one this PC is on, or the arm's."""
         if option:
             return option
         options = self._entry.options
@@ -211,8 +222,11 @@ class StackWifi(StackArm):
     # The stack
     # ------------------------------------------------------------------
     def _up_args(self, option):
+        """Arguments of arm_stack.sh up: just 'wifi'."""
         return ["wifi"]
 
     def _no_session(self):
+        """What to ask when the agent is up and the arm never opened a session.
+        """
         return (f"is the arm on, does it run the firmware for WiFi, and is "
                 f"this PC still on '{self._network}'?")
