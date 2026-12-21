@@ -205,8 +205,10 @@ typedef struct {
 #define CAN_ZERO_BY_BUTTON  1u  /* the zero was set by the node's button */
 #define CAN_ZERO_BY_COMMAND 2u  /* the zero was set by CAN_ID_CMD_ZERO */
 
-/* Defined and decoded by the central (words in node_words.c); neither board
- * produces it. It stays for its wire value. */
+/* Why a zero was refused (the arg of CAN_EV_ZERO_REFUSED). The node sends
+ * ENCODER, JOINT and NO_LINK for a CMD_ZERO, and NO_LINK and MOVING for its
+ * buttons. ARMED is defined and decoded by the central (words in
+ * node_words.c) but neither board sends it; it stays for its wire value. */
 #define CAN_ZREF_ARMED      1u      /* the arm is armed */
 #define CAN_ZREF_ENCODER    2u      /* that encoder does not read */
 #define CAN_ZREF_JOINT      3u      /* no such joint */

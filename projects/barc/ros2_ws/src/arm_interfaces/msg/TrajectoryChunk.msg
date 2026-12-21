@@ -29,7 +29,7 @@
 
 uint8 SAMPLES_PER_CHUNK=32  # 0.32 s at 10 ms: large enough that the chunk
                             # rate stays low over WiFi, small enough that a
-                            # ring of 2 s holds several chunks at once
+                            # ring of 400 samples (4 s at 10 ms) holds several chunks at once
 uint8 JOINT_COUNT=6         # joint_1..joint_6; a joint cannot be left out
 
 uint32 trajectory_id      # set by the host, different for every goal, never

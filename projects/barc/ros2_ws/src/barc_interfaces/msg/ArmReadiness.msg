@@ -11,7 +11,7 @@ std_msgs/Header header
 
 bool firmware_known       # the firmware has said who it is this session
 bool contract_ok          # its contract version is this BARC's
-string firmware           # e.g. "PCB-Central 0.1.0 mock, USB, contract 2";
+string firmware           # e.g. "PCB-Central 0.1.0 mock, USB, contract 3";
                           # empty until known
 uint16 contract_version   # the firmware's, 0 until known
 uint16 contract_expected  # this BARC's (arm_interfaces/FirmwareInfo.CONTRACT_VERSION)

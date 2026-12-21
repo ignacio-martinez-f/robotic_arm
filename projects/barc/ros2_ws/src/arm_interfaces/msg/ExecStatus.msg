@@ -63,7 +63,7 @@ uint8 ERROR_ESTOP=3       # an emergency stop cut it: the physical button
                           # case NOT along the path: within one period every
                           # joint brakes on its own at its maximum
                           # deceleration, then the drives are cut (all but
-                          # J2 and J3), whether ROS listens or not.
+                          # J2, J3 and J5), whether ROS listens or not.
 uint8 ERROR_REJECTED=4    # a chunk broke the contract (period changed or
                           # 0, count 0 or above SAMPLES_PER_CHUNK, more
                           # samples than free_slots, a new trajectory whose
@@ -78,7 +78,7 @@ uint16 period_ms          # the period of the trajectory held, echoed from
 # the trajectory; this is about the arm. While it is not STOP_NONE the arm
 # is HOLDING with the ring empty, every chunk that arrives is dropped (not
 # REJECTED: this field already says why) and the drives are cut (every one
-# but J2 and J3, after braking each joint at its maximum deceleration). The
+# but J2, J3 and J5, after braking each joint at its maximum deceleration). The
 # sources are bits, latched apart, because each one goes only by itself:
 # the host's Estop with engage false clears STOP_HOST; only the button,
 # once released, clears STOP_BUTTON; the two silences clear when their
@@ -90,8 +90,8 @@ uint8 STOP_NONE=0         # no stop: the arm may move
 uint8 STOP_BUTTON=1       # the physical button is pressed
 uint8 STOP_HOST=2         # the host's Estop holds
 uint8 STOP_BOTH=3         # button and host; the values are bits
-uint8 STOP_HOST_SILENT=4  # the host was silent for 3 s (no
-                          # Drives repeat, no session); the firmware stopped
+uint8 STOP_HOST_SILENT=4  # the host was silent for 3 s while a
+                          # driver is on (no Drives repeat, no session); the firmware stopped
                           # on its own, a SILENT stop: braked, no driver cut.
                           # Cleared when the host is heard again.
 uint8 STOP_CAN_SILENT=8   # the CAN bus to the encoders' node was
@@ -106,8 +106,8 @@ uint8 stop
 
 uint8 drives              # bit j (0..5) = the driver of joint_(j+1) is
                           # energised, as the firmware drives it now. Drives.DRIVES_ALL
-                          # when armed; after an emergency stop, J2 and J3
-                          # only (bits 1 and 2); 0 at boot.
+                          # when armed; after an emergency stop, J2, J3
+                          # and J5 only (bits 1, 2 and 4); 0 at boot.
 
 # The arming checklist, the checks that FAIL now (0 = every
 # check passes, the arm may be armed). The firmware refuses Drives that

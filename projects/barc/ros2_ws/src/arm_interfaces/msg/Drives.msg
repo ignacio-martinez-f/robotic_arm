@@ -25,8 +25,8 @@
 #
 # Some go off without an order: the button and the
 # host's Estop brake every joint at its maximum deceleration and then cut
-# every driver but J2 and J3, which hold the arm. A SILENT stop -- the host
-# silent for 3 s, the CAN bus silent for 3 s -- brakes the same way and
+# every driver but J2, J3 and J5, which hold the arm. A SILENT stop -- the host
+# silent for 3 s while a driver is on, the CAN bus silent for 3 s -- brakes the same way and
 # cuts NOTHING: it is a loss of information, not a physical risk. After a
 # stop is released the drivers stay as it left them until the host sends a
 # new order: DRIVES_ALL (the arming, which only energises) or, at rest,

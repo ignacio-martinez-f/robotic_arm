@@ -1,5 +1,6 @@
 # The tool's ports as the node has them. Firmware -> host, topic
-# ~/tool_status, RELIABLE, 10 Hz and on every change.
+# ~/tool_status, RELIABLE, at 10 Hz (TOOL_STATUS_HZ in the firmware's
+# uros_v2.c) and at no other time.
 #
 # Outputs report the raw value the node drives (a servo is sent a position;
 # where it really is cannot be read), inputs the raw value they read.
