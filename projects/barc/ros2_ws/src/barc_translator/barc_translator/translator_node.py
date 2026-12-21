@@ -73,8 +73,9 @@ class TranslatorNode(Node):
 
         g = self.get_parameter
         self._report = bool(g("report_unknown").value)
-        # One set holds both the language codes and the texts already reported.
-        self._reported = set()
+        # What has been logged already, kept apart: a text may equal a code.
+        self._reported_languages = set()
+        self._reported_texts = set()
         self._log = EventLogger(self).log
 
         problems = check()
@@ -99,8 +100,8 @@ class TranslatorNode(Node):
         request; an unknown language or text goes back as it came.
         """
         language = req.language
-        if language not in LANGUAGES and language not in self._reported:
-            self._reported.add(language)
+        if language not in LANGUAGES and language not in self._reported_languages:
+            self._reported_languages.add(language)
             self.get_logger().warning(
                 f"unknown language '{language}'; the original text goes back. "
                 f"Available: {', '.join(LANGUAGES)}")
@@ -110,8 +111,8 @@ class TranslatorNode(Node):
             out, ok = self._translate(text, language)
             texts.append(out)
             known.append(ok)
-            if not ok and self._report and text not in self._reported:
-                self._reported.add(text)
+            if not ok and self._report and text not in self._reported_texts:
+                self._reported_texts.add(text)
                 self.get_logger().info(f"untranslated: {text!r}")
 
         res.texts = texts

@@ -117,7 +117,8 @@ list of what is left to translate. An unknown language is logged once as a
 warning (`unknown language '<code>'; the original text goes back. Available:
 ...`); every text of that request goes back with `known = false`.
 
-The set of already-reported items is one set for texts and for language codes.
+Reported texts and reported language codes are kept in two separate sets, so a
+text that equals a reported language code is still reported once.
 
 ## The catalog
 
