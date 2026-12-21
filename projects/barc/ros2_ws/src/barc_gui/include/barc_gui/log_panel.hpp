@@ -3,7 +3,7 @@
 
 // The event log of the permanent block: every line the system and the window
 // itself have written, in the current language. The window owns one (window.hpp)
-// and feeds it from /event_log (addEvent) and from its own messages (addOwn).
+// and feeds it from /ui/event_log (addEvent) and from its own messages (addOwn).
 // It is a header of its own so the window can hold it by pointer and the log's
 // storage and rendering rules stay in one place.
 
@@ -43,6 +43,8 @@ class LogPanel : public QWidget
   Q_OBJECT
 
 public:
+  /// `foreign` translates what other nodes write (the bridge's translation
+  /// cache, passed as a function so the panel cannot talk to ROS).
   explicit LogPanel(std::function<QString(const QString &)> foreign);
   /// Stores and shows a line another node published. Called by the window for
   /// each /event_log message.
@@ -66,8 +68,8 @@ private:
     int level;
     QString source;
     QString text;     // from another node: the original
-    QString key;     // own: the key
-    QString a1, a2;
+    QString key;      // own: the text table key
+    QString a1, a2;   // own: its arguments
   };
 
   /// Appends `line` to the view, translated, and follows the end only if the
@@ -78,7 +80,8 @@ private:
   void redraw();
 
   std::function<QString(const QString &)> foreign_;
-  QTextEdit * view_ {nullptr};
+  QTextEdit * view_ {nullptr};   // the text area, read-only
+  /// What is stored, oldest first; at most 500 lines (the oldest are dropped).
   std::vector<LogLine> lines_;
 };
 

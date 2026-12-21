@@ -28,6 +28,7 @@ constexpr int kLogLines = 8;
 // several nodes publish there and some repeat for as long as a condition lasts.
 constexpr std::size_t kMaxLines = 500;
 
+// The text key and the colour of each level (0 info, 1 warning, 2 error).
 const std::map<int, std::pair<const char *, const char *>> & levels()
 {
   static const std::map<int, std::pair<const char *, const char *>> N = {
@@ -98,8 +99,8 @@ void LogPanel::writeLine(const LogLine & line)
   QString body = foreign_(line.text);
   if (!line.key.isEmpty()) {
     // The help lines (/help) carry ids, not texts: a group id, or a command
-    // as "section:name". They are looked up in the command catalogue now, in
-    // the language of now.
+    // as "section:name". They are looked up in the command catalogue each time
+    // the line is painted, so they come out in the current language.
     QString a1 = line.a1;
     QString a2 = line.a2;
     if (line.key == QLatin1String("cmd_help_group")) {

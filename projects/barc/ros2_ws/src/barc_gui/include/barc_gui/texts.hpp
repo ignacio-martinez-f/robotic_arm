@@ -89,11 +89,13 @@ const std::map<std::string, Entry> & table();
 class Translator
 {
 public:
+  /// The language in use now.
   Language language() const {return language_;}
 
   /// Returns true if the language really changed.
   /// Devuelve true si el idioma cambio de verdad.
   bool change(const QString & code);
+  /// The same, by Language.
   bool change(Language language);
 
   /// The text for that key. A missing key comes out as `<key?>`.

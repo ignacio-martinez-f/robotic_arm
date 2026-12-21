@@ -3,8 +3,9 @@
 
 // A combo box that leaves the mouse wheel to the scrolling area around it. It
 // is used by the selectors of the motion, routines, tool and status tabs
-// (tabs.hpp, routines_tab.hpp, tool_tab.hpp, status_panels.hpp). It is a
-// header of its own so each tab includes only this and not the window.
+// (coordinates_panel.hpp, motion_tab.hpp, routines_tab.hpp, tool_tab.hpp,
+// link_panel.hpp). It is a header of its own so each tab includes only this
+// and not the window.
 
 #ifndef BARC_GUI__NO_WHEEL_COMBO_HPP_
 #define BARC_GUI__NO_WHEEL_COMBO_HPP_
@@ -22,7 +23,7 @@ namespace barc_gui
  * not consumed, so it goes up to the area and the panel moves, which is what
  * was being asked for.
  *
- * The jog's step selectors (step_mm_ and step_deg_ in tabs.cpp) are
+ * The jog's step selectors (step_mm_ and step_deg_ in motion_tab.cpp) are
  * NoWheelCombo for the same reason.
  */
 class NoWheelCombo : public QComboBox

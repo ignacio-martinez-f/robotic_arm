@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+// Implements texts.hpp: the Translator, the language codes and names, and the
+// check() that compares the two languages of every entry of the table.
+
 #include "barc_gui/texts.hpp"
 
 #include <QRegularExpression>
@@ -11,6 +14,7 @@ namespace barc_gui
 
 namespace
 {
+// Language codes and menu names, indexed like the columns of an entry (Language).
 const QString kCodes[kNumLanguages] = {QStringLiteral("es"), QStringLiteral("en")};
 const QString kNames[kNumLanguages] = {QStringLiteral("Espanol"), QStringLiteral("English")};
 }  // namespace
@@ -58,6 +62,8 @@ Translator & t()
   return single;
 }
 
+// One problem per entry that has an empty text or different placeholders in the
+// two languages. Called by the tests; the program does not call it.
 std::vector<std::string> check()
 {
   std::vector<std::string> problems;

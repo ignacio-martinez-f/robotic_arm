@@ -8,13 +8,18 @@
 // it do (its steps, with the ones that cannot be flown in red), how far has it
 // gone (a large coloured panel, readable from across the room), and run it.
 //
-// TWO SUB-TABS UNDER THE MODE: Library, which is all of the above, and Teach,
-// reserved for teaching points and routines. The mode stays above both because
-// it answers the first question of either.
+// TWO SUB-TABS UNDER THE MODE: Library, which is all of the above, and Teach
+// (TeachTab), where points and routines are taught. The mode stays above both
+// because it answers the first question of either.
 //
-// IT DOES NOT EDIT. The steps table is read-only: teaching and editing are a
-// separate piece of work, and a table that looks editable and is not is worse
-// than one that plainly is not.
+// THE LIBRARY DOES NOT EDIT. The steps table is read-only, because a table
+// that looks editable and is not is worse than one that plainly is not.
+// Teaching is TeachTab's; the one change made from here is declaring the tool
+// of a routine whose file names none (declareTool).
+//
+// ONE CLASS, SEVERAL FILES. routines_tab.cpp: constructor, input and
+// retranslation. routines_tab_list.cpp: the drop-down and the steps table.
+// routines_tab_run.cpp: progress, buttons, run panel and keys.
 //
 // READING IS DIRECT, ORDERS GO THROUGH THE DOOR. The library comes from
 // /routine_catalogue, the steps from routine_manager's load_routine and the routine in
@@ -62,16 +67,24 @@ namespace barc_gui
 
 class ModePanel;     // in mode_panel.hpp
 class NoWheelCombo;  // in no_wheel_combo.hpp
-class TeachTab;      // in teach.hpp
+class TeachTab;      // in teach_tab.hpp
 
+/// The Routines tab: library, steps, run controls and the progress panel, with
+/// the Teach page beside the library. Built once by the window; fed by the
+/// bridge's signals and by refresh().
 class RoutinesTab : public QWidget
 {
   Q_OBJECT
 
 public:
+  /// Builds the tab and connects it to the bridge's routine signals.
   explicit RoutinesTab(Bridge * bridge);
 
+  /// Takes the system state published each cycle: updates the mode band, the
+  /// Teach page and which buttons are enabled.
   void refresh(const barc_interfaces::msg::SystemState & state);
+  /// Sets every visible text in the current language. Called on build and
+  /// when the language changes.
   void retranslate();
   /// Repaints only what other nodes wrote -- the reasons a step or a file
   /// fails -- when their translation arrives.
@@ -109,25 +122,42 @@ private:
   using Loaded = barc_interfaces::srv::LoadRoutine::Response::SharedPtr;
   using Step = barc_interfaces::msg::RoutineStep;
 
+  /// A new library listing arrived: loads every routine without a problem and
+  /// redraws the drop-down.
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
+  /// The playback state arrived: reloads the routine on show when a run starts
+  /// or ends, and repaints the table, the buttons and the panel.
   void onPlayback(Playback::ConstSharedPtr playback);
   /// The running routine's signals and variables, in the panel.
   void onValues(Values::ConstSharedPtr values);
+  /// The answer to the load of routine `name` (null if none came): stores it
+  /// and redraws the list, and the steps if it is the routine on show.
   void onLoaded(QString name, Loaded response);
-  /// Asks which tool a routine from before was made for, and declares it.
+  /// Asks which tool a routine whose file has no tool key was made for, and
+  /// sends the declaration (routine_edit declare_tool). Called by the declare
+  /// button; the routine is read again once the file is written.
   void declareTool();
 
   /// The routine chosen in the drop-down, or empty.
   QString selected() const;
+  /// Puts `name` in the drop-down, if the library has it.
   void select(const QString & name);
+  /// Redraws the drop-down from the last catalogue, keeping the choice by
+  /// name, then the folder button and the steps.
   void fillRoutines();
   /// What the drop-down says of a routine: the name, with a warning sign in
   /// front if it cannot run, and in the tooltip why, how long and when.
   void describeRoutine(int index, const barc_interfaces::msg::RoutineSummary & s);
+  /// Redraws the title, description, tool and steps table of the routine on
+  /// show, and what depends on them.
   void fillSteps();
+  /// Says in words under the table why the routine on show cannot run, and
+  /// shows the declare button when its tool is undeclared.
   void fillProblems();
   /// Lights the run in progress, if it is the routine on show.
   void paintProgress();
+  /// Enables or disables play, pause, stop, run-from, go-to and the step
+  /// arrows from the system state, and sets the reason as tooltip.
   void updateButtons();
   /// Picks the step `by` places from the one picked, round the ends, and
   /// does it: goes to the point, or forwards works the tool.
@@ -148,14 +178,20 @@ private:
   /// either moves the other.
   void scale(QSlider ** slider, QSpinBox ** box, int initial);
 
-  // What a step says, for its cells and its tooltip.
+  /// The step's type cell: PTP, LIN, CIRC, or the tool or logic word.
   QString stepType(const Step & s) const;
+  /// What the step goes to, in words: joints, pose, position, rotation, the
+  /// computed names, or the tool action's wait mode.
   QString stepTarget(const Step & s) const;
+  /// The step's tooltip: its target and its numbers in the chosen unit (mm,
+  /// and degrees or radians), blend, dwell and speed.
   QString stepTip(const Step & s) const;
 
   Bridge * bridge_ {nullptr};
+  /// The anchored mode band above both pages.
   ModePanel * mode_ {nullptr};
 
+  /// Library (index 0) and Teach (index 1).
   QTabWidget * pages_ {nullptr};
   TeachTab * teach_ {nullptr};
 
@@ -169,7 +205,8 @@ private:
   QGroupBox * g_steps_ {nullptr};
   QTableWidget * steps_ {nullptr};
   QLabel * problems_ {nullptr};
-  /// Only for a routine from before routines said their tool.
+  /// Shown for a routine whose file names no tool: it runs once one is
+  /// declared (declareTool).
   QPushButton * declare_ {nullptr};
   /// The tools a routine can be declared for.
   barc_interfaces::msg::ToolLibrary::ConstSharedPtr library_;
@@ -214,6 +251,7 @@ private:
   /// still scroll away to read another row.
   int followed_row_ {-1};
 
+  /// The last system state given to refresh(); valid once has_state_ is set.
   barc_interfaces::msg::SystemState state_;
   bool has_state_ {false};
   /// So as not to reload the routine on show on every playback message, only

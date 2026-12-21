@@ -365,7 +365,7 @@ A frozen constant keeps its number, so nothing recycles the value.
 | `JogStep.SPACE_CYLINDRICAL`, `SPACE_SPHERICAL` | `motion_controller` refuses the step (`jog_targets.py`); the pad's `space_next` cycles only cartesian and joint (`barc_gamepad_driver/barc_gamepad_driver/settings.py`) |
 | `Waypoint.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | a routine holding one is refused when it loads (`barc_motion_controller/barc_motion_controller/routine_loading.py`, `:199-207`) |
 | `MoveToPosition.COORD_CYLINDRICAL`, `COORD_SPHERICAL` | `motion_controller` refuses the goal as an unknown coordinate system (`goals.py`) |
-| `MoveToPosition.PATH_CIRC` | disabled in `barc_gui` (`barc_gui/src/tabs.cpp`), refused by `input_router` (`goals.py`) and by `motion_controller` (`goals.py`) on single goals; the arcs of a routine are still flown (`runs.py`) |
+| `MoveToPosition.PATH_CIRC` | disabled in `barc_gui` (`barc_gui/src/motion_tab_goals.cpp`), refused by `input_router` (`goals.py`) and by `motion_controller` (`goals.py`) on single goals; the arcs of a routine are still flown (`runs.py`) |
 
 The curvilinear systems are frozen because three coordinate systems in every
 layer triple the cost of each change; the single-goal arc because from the rest

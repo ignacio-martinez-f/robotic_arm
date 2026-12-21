@@ -26,6 +26,7 @@
 namespace barc_gui
 {
 
+/// The two units an angle can be shown in.
 enum class AngleUnit
 {
   Degrees,
@@ -36,11 +37,14 @@ enum class AngleUnit
 class Units
 {
 public:
+  /// The one instance. Called through `units()`.
   static Units & instance();
 
+  /// The unit in use now.
   AngleUnit angle() const {return angle_;}
   /// Returns true only if it really changed, so nothing is repainted for nothing.
   bool change(AngleUnit a);
+  /// Switches between degrees and radians. Called by the unit button.
   void toggle() {change(angle_ == AngleUnit::Degrees ? AngleUnit::Radians : AngleUnit::Degrees);}
 
   /// From degrees -- what is stored and what travels -- to what is shown.
@@ -66,9 +70,11 @@ public:
 
 private:
   Units() = default;
+  /// The unit in use. Degrees at start.
   AngleUnit angle_ {AngleUnit::Degrees};
 };
 
+/// Shortcut for `Units::instance()`.
 inline Units & units() {return Units::instance();}
 
 }  // namespace barc_gui

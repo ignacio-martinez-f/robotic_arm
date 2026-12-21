@@ -12,6 +12,18 @@
 // a topic. Pressing sends a request and changes nothing on screen; the screen
 // changes when the system says something changed. It feels less responsive,
 // and it is the difference between a screen and one that can be trusted.
+//
+// WHERE THINGS ARE
+//   The class Window is one, implemented in several files, each for one
+//   responsibility:
+//   window.cpp           wiring (constructor), the top strip (buildMenus), closing.
+//   window_layout.cpp    the side column: status tab, scroll wrapper, permanent block.
+//   window_updates.cpp   the slots that receive state, alarms, joints, tip, nodes, port.
+//   window_language.cpp  language change, retranslate, stop button look, status bar.
+//   window_commands.cpp  stop button, `/` commands, sending to the system, detached launch.
+//   window_restart.cpp   layer restart and its companion dialog.
+//   window_help.cpp      About, Shortcuts, Pad map, opening paths and addresses.
+//   window_teach.cpp     teaching marks, the box over the view, the draft question.
 
 #ifndef BARC_GUI__WINDOW_HPP_
 #define BARC_GUI__WINDOW_HPP_
@@ -24,6 +36,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCompleter>
+#include <QDialog>
 #include <QFrame>
 #include <QGroupBox>
 #include <QLabel>
@@ -37,13 +50,20 @@
 #include <QTextEdit>
 #include <QToolButton>
 
+#include "barc_gui/alarm_dialog.hpp"
+#include "barc_gui/alarms_panel.hpp"
 #include "barc_gui/bridge.hpp"
+#include "barc_gui/control_mode_panel.hpp"
+#include "barc_gui/drivers_panel.hpp"
+#include "barc_gui/joints_panel.hpp"
+#include "barc_gui/link_panel.hpp"
+#include "barc_gui/motion_tab.hpp"
+#include "barc_gui/nodes_panel.hpp"
 #include "barc_gui/pad_map.hpp"
-#include "barc_gui/teach.hpp"
+#include "barc_gui/position_panel.hpp"
 #include "barc_gui/routines_tab.hpp"
+#include "barc_gui/teach_mini.hpp"
 #include "barc_gui/tool_tab.hpp"
-#include "barc_gui/status_panels.hpp"
-#include "barc_gui/tabs.hpp"
 #include "barc_gui/view.hpp"
 
 namespace barc_gui
@@ -81,19 +101,22 @@ public slots:
   void onJoints(barc_gui::JointReadings joints);
   /// The tip's pose arrived: stores it and repaints the position.
   void onTcp(barc_gui::TcpReading tcp);
-  /// Node heartbeats arrived: repaints the node panel, the pad mark and the
-  /// restart companion.
+  /// Node heartbeats arrived: repaints the node panel and the age of the state,
+  /// updates the pad mark and advances the restart companion.
   void onNodes(barc_gui::NodeReadings nodes);
   /// A new translation of foreign text arrived: whatever uses it is repainted.
   void onTranslationsReady();
   /// The 3D view's frame rate, in frames per second, for the status strip.
   void onFpsChanged(double fps);
-  /// /event_log arrived: adds the line to the log.
+  /// /ui/event_log arrived: adds the line to the log.
   void onEvent(barc_interfaces::msg::EventLog::ConstSharedPtr event);
-  /// The link to the system came up or went down: on a drop, every panel is
-  /// marked as without data.
+  /// The link to the system came up or went down. On a drop, the mode, link,
+  /// joints, drivers and control-mode panels are marked as without data and
+  /// the simulator actions and status bar are updated. On a return, the link
+  /// panel and the 3D view are repainted with the last /link_state, if any.
   void onConnectionChanged(bool connected);
-  /// What link_manager publishes on /link_state.
+  /// /link_state arrived (the port and its phase, from link_manager): repaints
+  /// the link, joints, drivers and control-mode panels and the title.
   void onPort(barc_gui::PortState port);
   /// A line the window writes itself: `key` is a text-table key, `a1` and `a2`
   /// its arguments, `level` 0 info, 1 warning, 2 error.
@@ -108,7 +131,15 @@ private:
   /// Builds the one column: the ribbon of tabs and, under a rule, the
   /// permanent block (estop, log, command line).
   QWidget * buildColumn();
-  /// Builds the status tab: the panels that say how the arm is.
+
+  /// Builds the status tab: how the arm is, and where. Five boxes and a
+  /// switch, in this order: what it is doing (the mode, which lives in
+  /// mode_panel.hpp because it is also the banner), what needs attention,
+  /// whether it answers (the link), where the tip is, where each joint is,
+  /// and, behind the "advanced" switch, the drivers, the control modes and
+  /// who is alive. The order is not cosmetic: the tab answers "how is the
+  /// arm", so where it is comes second, and the per-node diagnosis is useful
+  /// when something goes wrong and noise the rest of the time.
   QWidget * buildStatusTab();
   /// Wraps `content` in a scroll area that never grows the window.
   static QWidget * withScroll(QWidget * content);
@@ -189,7 +220,9 @@ private:
   /// Ticks nodes off as they come back. Closes itself when they are all back.
   void followRestart(const NodeReadings & now);
 
+  /// The ROS side (not owned): every request and every reading goes through it.
   Bridge * bridge_ {nullptr};
+  /// Whether any /system_state has arrived since the link came up.
   bool has_state_ {false};
   /// The published port, for the title: BARC Sim with SIM, BARC with the rest.
   uint8_t current_port_ {0};
@@ -197,6 +230,7 @@ private:
   /// back it is repainted with it, because link_manager does not republish it.
   PortState port_;
   bool has_port_ {false};
+  /// The last /system_state received; valid only when `has_state_`.
   Bridge::StateMsg last_state_;
 
   QMenu * m_file_ {nullptr};

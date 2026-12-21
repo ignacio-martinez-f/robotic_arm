@@ -14,8 +14,8 @@
 //   code ASKS FOR exists, which is a different thing.
 //
 // IT READS THE REAL SOURCES
-//   Not a copy: CMake passes it the directory. A new file is picked up on its
-//   own.
+//   Not a copy: CMake passes it the directory, and every .cpp and .hpp in it
+//   is read, so a file added later is checked without touching this test.
 
 #include <gtest/gtest.h>
 
@@ -50,7 +50,7 @@ const std::set<std::string> & kept()
     "mov_circ_sweep_help", "mov_circ_alpha_help", "mov_circ_turn_help",
     // The short label of the port selector. The first row of the link panel
     // says "Connect via:" so as not to clash with the Mode box; "Port:" is
-    // kept for a summary of the open port, which is not painted today.
+    // kept for a summary of the open port, which the panel does not paint.
     "port_label",
   };
   return kKept;
@@ -63,8 +63,8 @@ const std::set<std::string> & kept()
  * over something that does not exist.
  *
  * It knows nothing about strings: a `//` INSIDE a string would eat the rest of
- * the line. There is none today, and if there were, the symptom would be a key
- * the test stops seeing, not a false failure.
+ * the line. No source has one; if one did, the symptom would be a key the test
+ * stops seeing, not a false failure.
  */
 std::string stripComments(std::string s)
 {

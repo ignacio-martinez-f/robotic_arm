@@ -64,12 +64,16 @@ namespace barc_gui
 
 class Spinner;
 
+/// The 3D view: an embedded RViz render of the arm, its tool and the grid, with
+/// two switches (TF tree, tool triad) and a label that says why there is no
+/// model. Built by the window; start() mounts the render once it is on screen.
 class View : public QWidget
 {
   Q_OBJECT
 
 public:
-  /// `tcp_frame` is where the tool triad is drawn.
+  /// `fixed_frame` is RViz's fixed frame (the arm's base); `tcp_frame` is where
+  /// the tool triad is drawn.
   View(const std::string & fixed_frame, const std::string & tcp_frame,
     QWidget * parent = nullptr);
   ~View() override;
@@ -89,13 +93,15 @@ public:
   /// Stops the render and releases RViz, in order and before Qt shuts down.
   void release();
 
+  /// Rewrites the switches' texts, the label and the notice in the current
+  /// language. Called when the language changes.
   void retranslate();
 
 public slots:
   /// The published port. Without CONNECTED there is no model to draw, and the
   /// view says so: the Robot display goes off and the label shows the phase.
   void onPort(barc_gui::PortState port);
-  /// New session (one connection is one session): RViz `resetTime()`. It
+  /// A connection opened (one connection is one session): RViz `resetTime()`. It
   /// arrives through the Qt queue before the phase of the same message, so the
   /// model is switched on afterwards.
   void onSessionStarted();
@@ -106,13 +112,21 @@ signals:
   void fpsChanged(double fps);
 
 protected:
+  /// Re-centres the "no model" label over the render.
   void resizeEvent(QResizeEvent * event) override;
 
 private:
+  /// Shows or hides the TF tree display. Called by the tree switch.
   void showTree(bool visible);
+  /// Shows or hides the tool triad. Called by the axes switch.
   void showAxes(bool visible);
+  /// Emits fpsChanged() with the frames counted since the last call. Called
+  /// once per second by fps_timer_.
   void measureFps();
+  /// Puts the camera at a corner view, raised, with the arm in the centre.
   void isometricCamera();
+  /// Shows, hides and centres the "no model" label (and its wheel) for the
+  /// current phase. Called on every phase change and resize.
   void placeNoModel();
   /// The label text for the current phase; empty in CONNECTED.
   QString noModelText() const;
@@ -121,8 +135,9 @@ private:
   /// The label's stylesheet, with room on the left for the wheel or without.
   static QString labelStyle(bool wheel);
 
-  QCheckBox * tree_ {nullptr};
-  QCheckBox * axes_ {nullptr};
+  QCheckBox * tree_ {nullptr};   // the TF tree switch
+  QCheckBox * axes_ {nullptr};   // the tool triad switch
+  /// The text in the render's place until it is mounted, or if it cannot be.
   QLabel * notice_ {nullptr};
   /// The "no model" label over the render while no port is connected. A viewer
   /// with the grid and nothing else looks broken. QPointer: once mounted it
@@ -135,9 +150,10 @@ private:
   /// The /link_state phase. With none received, NO_PORT: without a port there
   /// is nothing to know about the arm.
   uint8_t phase_ {PortState::NO_PORT};
-  std::string fixed_frame_;
-  std::string tcp_frame_;
+  std::string fixed_frame_;   // RViz's fixed frame
+  std::string tcp_frame_;     // the frame the tool triad hangs from
 
+  /// RViz's own ROS node (/barc_gui_view), created by start().
   std::shared_ptr<rviz_common::ros_integration::RosNodeAbstraction> node_;
   rviz_common::RenderPanel * panel_ {nullptr};
   rviz_common::VisualizationManager * manager_ {nullptr};
@@ -146,13 +162,14 @@ private:
   /// The fitted tool's model (tool_manager's /tool_description), drawn on
   /// the arm's flange: enabled with the arm.
   rviz_common::Display * tool_ {nullptr};
-  rviz_common::Display * tf_ {nullptr};
-  rviz_common::Display * axes_display_ {nullptr};
+  rviz_common::Display * tf_ {nullptr};            // the TF tree
+  rviz_common::Display * axes_display_ {nullptr};  // the tool triad
+  /// True between a successful start() and release().
   bool mounted_ {false};
 
   QTimer * fps_timer_ {nullptr};
-  uint64_t frames_ {0};
-  qint64 measured_at_ {0};
+  uint64_t frames_ {0};       // RViz's frame count at the last measurement
+  qint64 measured_at_ {0};    // when it was taken [ms since epoch]
 };
 
 }  // namespace barc_gui

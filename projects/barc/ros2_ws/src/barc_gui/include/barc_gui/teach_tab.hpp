@@ -37,10 +37,11 @@
 //   re-teach, go, tool, delete. Starting, finishing, discarding and reordering
 //   are the page's, a click on the mode bar's recording mark away.
 
-#ifndef BARC_GUI__TEACH_HPP_
-#define BARC_GUI__TEACH_HPP_
+#ifndef BARC_GUI__TEACH_TAB_HPP_
+#define BARC_GUI__TEACH_TAB_HPP_
 
-#include <QFrame>
+#include <QString>
+#include <QVector>
 #include <QWidget>
 
 #include <barc_interfaces/msg/routine_catalogue.hpp>
@@ -51,7 +52,6 @@
 
 class QCheckBox;
 class QDoubleSpinBox;
-class QEvent;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
@@ -59,38 +59,11 @@ class QPushButton;
 class QRadioButton;
 class QSpinBox;
 class QTableWidget;
-class QToolButton;
 
 namespace barc_gui
 {
 
 class NoWheelCombo;
-
-/// What both widgets ask the same way: the requests that need a yes first.
-/**
- * Re-teaching and deleting change something already taught, and discarding
- * throws the session away, so each asks before it goes through the door. In
- * one place, so the page and the box ask with the same words.
- */
-struct TeachAsk
-{
-  using State = barc_interfaces::msg::TeachState;
-
-  /// Whether a session is open but cannot be taught into right now: the
-  /// system left TEACH under it (a stop, an alarm) and it has to be resumed.
-  static bool paused(const State * teach, bool has_state,
-    const barc_interfaces::msg::SystemState & state);
-  /// The name of the step under the cursor, as the table writes it; empty
-  /// with no step.
-  static QString cursorName(const State & teach);
-  static bool cursorOnPoint(const State & teach);
-
-  static void reteach(QWidget * parent, Bridge * bridge, const State & teach);
-  static void remove(QWidget * parent, Bridge * bridge, const State & teach);
-  static void discard(QWidget * parent, Bridge * bridge, const State & teach);
-  /// Asks for the name and the folder, and finishes the session.
-  static void finish(QWidget * parent, Bridge * bridge, const State & teach);
-};
 
 /// Routines > Teach: the whole of a session.
 class TeachTab : public QWidget
@@ -98,9 +71,12 @@ class TeachTab : public QWidget
   Q_OBJECT
 
 public:
+  /// Builds the page and connects it to the bridge's teach, positions and catalogue topics.
   explicit TeachTab(Bridge * bridge);
 
+  /// Takes the system state: whether the session is paused depends on the mode.
   void refresh(const barc_interfaces::msg::SystemState & state);
+  /// Sets every text again after a language change.
   void retranslate();
 
 signals:
@@ -111,16 +87,21 @@ private:
   using State = barc_interfaces::msg::TeachState;
   using Catalogue = barc_interfaces::msg::RoutineCatalogue;
 
+  /// A /teach_state message arrived: refills the table and the box.
   void onTeach(State::ConstSharedPtr teach);
+  /// The routine catalogue changed: kept for the folder the file dialog opens in.
   void onCatalogue(Catalogue::ConstSharedPtr catalogue);
+  /// The positions of the steps arrived: refills the table, whose corner figures use them.
   void onLocated(barc_gui::TeachPositions positions);
   /// [mm] the blend radius `percent` gives at the point of `row`: that share
   /// of the way to the nearer of the two points beside it. Negative while
   /// where those points are is not known.
   double cornerMm(int row, double percent) const;
+  /// Rewrites the table from the session: number, bracket, name, type, speed.
   void fillSteps();
   /// The box under the table: what the point under the cursor is.
   void fillStep();
+  /// Sends the box's fields as an update of the step under the cursor.
   void applyStep();
   /// The rows picked in the table, in order.
   QVector<int> pickedRows() const;
@@ -185,57 +166,6 @@ private:
   QPushButton * down_ {nullptr};
 };
 
-/// The box over the 3D view: the cursor and what it takes to go on teaching.
-/**
- * A frameless tool window anchored to the view, like the pad map and for the
- * same reason: the view is a native OpenGL window, and a widget laid over one
- * is not reliably painted. It sits in the top left corner, under the view's
- * own toggles, and takes no focus.
- */
-class TeachMini : public QFrame
-{
-  Q_OBJECT
-
-public:
-  TeachMini(Bridge * bridge, QWidget * parent);
-
-  void anchorTo(QWidget * view);
-  void refresh(const barc_interfaces::msg::SystemState & state);
-  void retranslate();
-  /// Whether the window wants it in sight: a session open and the Teach page
-  /// not the one on show.
-  void setWanted(bool wanted);
-
-protected:
-  bool eventFilter(QObject * watched, QEvent * event) override;
-  void showEvent(QShowEvent * event) override;
-  void paintEvent(QPaintEvent * event) override;
-
-private:
-  using State = barc_interfaces::msg::TeachState;
-
-  void onTeach(State::ConstSharedPtr teach);
-  void sync();
-  void place();
-
-  Bridge * bridge_ {nullptr};
-  QWidget * view_ {nullptr};
-  State::ConstSharedPtr teach_;
-  barc_interfaces::msg::SystemState state_;
-  bool has_state_ {false};
-  bool wanted_ {false};
-
-  QLabel * dot_ {nullptr};
-  QToolButton * prev_ {nullptr};
-  QToolButton * next_ {nullptr};
-  QLabel * cursor_ {nullptr};
-  QPushButton * save_ {nullptr};
-  QPushButton * reteach_ {nullptr};
-  QPushButton * goto_ {nullptr};
-  QPushButton * tool_ {nullptr};
-  QPushButton * delete_ {nullptr};
-};
-
 }  // namespace barc_gui
 
-#endif  // BARC_GUI__TEACH_HPP_
+#endif  // BARC_GUI__TEACH_TAB_HPP_

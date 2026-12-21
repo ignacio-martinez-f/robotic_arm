@@ -20,6 +20,7 @@
 #include <rviz_common/visualization_manager.hpp>
 #include <rviz_rendering/render_window.hpp>
 
+#include "barc_gui/spinner.hpp"
 #include "barc_gui/texts.hpp"
 
 namespace barc_gui
@@ -27,71 +28,11 @@ namespace barc_gui
 
 namespace
 {
-// The wheel's side, in pixels: about the height of the label's text, so it
-// reads as part of the line and not as a second element beside it.
-constexpr int kWheelSide = 18;
 // Room between the wheel and the text, and the label's own side padding,
 // which the stylesheet below also uses.
 constexpr int kWheelGap = 10;
 constexpr int kLabelPadding = 14;
 }  // namespace
-
-/// A spinning arc, drawn by hand.
-/**
- * Painted with QPainter and not taken from an animated image: there is no file
- * to ship or to lose, and it is drawn in the label's own colours. The timer runs only
- * while the wheel is on screen; a hidden wheel that keeps ticking wakes the
- * GUI thirty times a second for nothing.
- */
-class Spinner : public QWidget
-{
-public:
-  explicit Spinner(QWidget * parent)
-  : QWidget(parent)
-  {
-    setFixedSize(kWheelSide, kWheelSide);
-    // About 30 Hz and twelve degrees a frame, one turn a second: smooth to the
-    // eye and slow enough not to look like an alarm.
-    timer_.setInterval(33);
-    QObject::connect(&timer_, &QTimer::timeout, this, [this]() {
-        angle_ = (angle_ + 12) % 360;
-        update();
-      });
-  }
-
-protected:
-  void showEvent(QShowEvent * event) override
-  {
-    QWidget::showEvent(event);
-    timer_.start();
-  }
-
-  void hideEvent(QHideEvent * event) override
-  {
-    QWidget::hideEvent(event);
-    timer_.stop();
-  }
-
-  void paintEvent(QPaintEvent *) override
-  {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const qreal pen = 2.5;
-    const QRectF box = QRectF(rect()).adjusted(pen, pen, -pen, -pen);
-    // A faint full ring as the track, and three quarters of it bright on top:
-    // the gap is what the eye follows round.
-    p.setPen(QPen(QColor(0x5a, 0x5a, 0x5a), pen));
-    p.drawEllipse(box);
-    p.setPen(QPen(QColor(0xdd, 0xdd, 0xdd), pen, Qt::SolidLine, Qt::RoundCap));
-    // Qt counts angles counter-clockwise in sixteenths of a degree; the
-    // negative start makes the wheel turn clockwise.
-    p.drawArc(box, -angle_ * 16, 270 * 16);
-  }
-
-private:
-  QTimer timer_;
-  int angle_ {0};
-};
 
 View::View(const std::string & fixed_frame, const std::string & tcp_frame,
   QWidget * parent)
@@ -165,8 +106,8 @@ void View::onPort(barc_gui::PortState port)
   phase_ = port.phase;
   // The model only in CONNECTED. Left on outside it, it would stay painted in
   // its last pose under a label saying there is no model. On returning to
-  // CONNECTED the session is already new and resetTime() is already done: the
-  // session signal arrives before this one, through the same queue.
+  // CONNECTED, resetTime() is already done for that session: the session
+  // signal arrives before this one, through the same queue.
   if (robot_) {
     robot_->setEnabled(phase_ == PortState::CONNECTED);
   }
@@ -345,6 +286,7 @@ bool View::start()
       }
       // Short and thin: they are a direction reference, not one more piece of
       // the scene. Long ones would hide the tool one wants to look at.
+      // "Length" and "Radius" are RViz's properties of each axis [m].
       if (auto * long_text = axes_display_->subProp("Length")) {
         long_text->setValue(0.12);
       }

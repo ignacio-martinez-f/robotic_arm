@@ -60,7 +60,7 @@ std::string readFile(const std::filesystem::path & path)
  */
 std::set<std::string> answered()
 {
-  const std::string text = readFile(std::filesystem::path(SOURCE_DIR) / "src" / "window.cpp");
+  const std::string text = readFile(std::filesystem::path(SOURCE_DIR) / "src" / "window_commands.cpp");
   const auto begin = text.find("bool Window::localCommand");
   const auto end = text.find("\n}\n", begin);
   EXPECT_NE(begin, std::string::npos);

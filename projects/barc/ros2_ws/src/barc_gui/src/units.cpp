@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+// Implements units.hpp: the angle unit of the window and the conversions to and
+// from degrees.
+
 #include "barc_gui/units.hpp"
 
 #include <cmath>
@@ -10,6 +13,7 @@ namespace barc_gui
 
 namespace
 {
+// Radians in one degree [rad/deg].
 constexpr double kRadPerDeg = 0.017453292519943295;
 }
 

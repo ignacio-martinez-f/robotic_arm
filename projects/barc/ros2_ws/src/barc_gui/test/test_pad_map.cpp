@@ -5,11 +5,10 @@
 //
 // WHY THIS TEST EXISTS
 //   The leaders run from each label to its control along lanes routed by
-//   hand (kRoutes in pad_map.cpp). Moving one control, or one label's row, can
+//   hand (kRoutes in pad_canvas.cpp). Moving one control, or one label's row, can
 //   make two lanes touch or a lane cross a key that is not its own, and then
-//   a word reads as another key's -- which is how X and B got mixed up with
-//   single straight leaders. Nothing else would notice: it compiles and it
-//   draws.
+//   a word reads as another key's (X for B, when two leaders run side by
+//   side). Nothing else would notice: it compiles and it draws.
 //
 // WHAT IT CHECKS
 //   Every labelled control has a leader that starts at its column, on its
@@ -27,7 +26,7 @@
 #include <QRectF>
 #include <QString>
 
-#include "barc_gui/pad_map.hpp"
+#include "barc_gui/pad_canvas.hpp"
 
 namespace
 {

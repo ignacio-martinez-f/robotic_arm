@@ -18,7 +18,7 @@ namespace
 {
 
 // NOT WIRED IN. Nothing reads this. It was meant to cap the command history;
-// Window::sendCommand caps it with a literal 100 (window.cpp). Missing: the
+// Window::sendCommand caps it with a literal 100 (window_commands.cpp). Missing: the
 // constant in command_line.hpp, where window.cpp can reach it.
 constexpr int kMaxHistory = 100;
 

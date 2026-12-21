@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+// The Bridge constructor: every parameter, subscription, client and timer of
+// the GUI's node. The rest of the class is in bridge_teach.cpp,
+// bridge_port.cpp, bridge_readings.cpp, bridge_translation.cpp and
+// bridge_requests.cpp.
+
 #include "barc_gui/bridge.hpp"
-#include "barc_gui/status_panels.hpp"
 
 #include <algorithm>
-#include <cmath>
+#include <chrono>
+#include <string>
 #include <utility>
 #include <vector>
-
-#include <QDesktopServices>
-#include <QUrl>
 
 namespace barc_gui
 {
@@ -27,6 +29,8 @@ rclcpp::QoS latched()
 }
 }  // namespace
 
+// Registers the signal types, declares and reads the parameters, and wires
+// every topic and service of bridge.hpp (WHAT IT READS, WHAT IT CALLS).
 Bridge::Bridge(const rclcpp::NodeOptions & options)
 {
   // Without this, a signal that crosses threads is dropped with a warning and
@@ -89,15 +93,15 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::string>(
     "repo_url", "https://github.com/ignacio-martinez-f/robotic_arm");
   // THE STEPS ON OFFER, and only those. A continuous step lets anyone ask for
-  // 0.01 mm and this arm cannot give it: one microstep of J1 -- the one with
-  // the lowest reduction and the longest lever -- moves the tip 0.45 mm
-  // assuming 1/8 microstepping. The full estimate is in the barc_description
-  // README.
+  // 0.01 mm and this arm cannot give it: its resolution is one driver
+  // microstep, and J1 -- the lowest reduction and the longest lever -- moves
+  // the tip the most per microstep. The estimate per joint is in
+  // docs/en/packages/barc_description.md.
   //
-  // They are parameters because the 1/8 is an ASSUMPTION: the DM542
-  // microstepping is not fixed yet, and the day it is the list changes
-  // without touching code. The angular list starts at 0.25 because of J6,
-  // which is direct drive and resolves 0.225 per microstep.
+  // They are parameters because they depend on the machine's reductions and
+  // the driver's microstepping, not on the code. The angular list starts at
+  // 0.25 because of J6, which is direct drive and has the coarsest angle per
+  // microstep (same file).
   node_->declare_parameter<std::vector<double>>(
     "jog_steps_mm", {0.5, 1.0, 5.0, 10.0, 50.0, 100.0});
   node_->declare_parameter<std::vector<double>>(
@@ -142,10 +146,6 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
   node_->declare_parameter<std::vector<std::string>>("joint_names", {
       "joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"});
   node_->declare_parameter<double>("pad_input_period", 0.03);
-  // The real arm's own services, called directly and not through the door
-  // (input_router has no action for them): one driver by hand (Status >
-  // Advanced) and one encoder's zero (Status > Joints > Set zero). Relative,
-  // like the rest.
   // [s] An /arm_encoders older than this shows dashes. The firmware sends it
   // at 5 Hz.
   node_->declare_parameter<double>("encoder_timeout", 1.0);
@@ -207,8 +207,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     "/active_alarms", latched(),
     [this](AlarmsMsg::ConstSharedPtr msg) {emit alarmsChanged(msg);});
 
-  // The firmware's own message (arm_interfaces, contract version 2): the
-  // joint is a number, 1..6, and 0 when the fault is about none.
+  // The firmware's own message (arm_interfaces/ArmFault): the joint is a
+  // number, 1..6, and 0 when the fault is about none. Kept only while the
+  // fault is not FAULT_NONE.
   sub_fault_ = node_->create_subscription<arm_interfaces::msg::ArmFault>(
     "/arm_fault", 10,
     [this](arm_interfaces::msg::ArmFault::ConstSharedPtr msg) {
@@ -308,8 +309,6 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }
       emit padChanged(pad);
     });
-  // The teaching session. Latched: a window opened in the middle of one, or
-  // after one was cut short, learns it at once.
   // The tool and its library, latched like tool_manager publishes them, so
   // the Tool tab is right as soon as it opens.
   sub_tool_ = node_->create_subscription<barc_interfaces::msg::ToolState>(
@@ -320,6 +319,9 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
     [this](barc_interfaces::msg::ToolLibrary::ConstSharedPtr msg) {
       emit toolLibraryChanged(msg);
     });
+  // The teaching session. Latched: a window opened in the middle of one, or
+  // after one was cut short, learns it at once. Each draft is also sent to
+  // the kinematics (locateTeach) to find where its points are.
   sub_teach_ = node_->create_subscription<barc_interfaces::msg::TeachState>(
     "/teach_state", latched(),
     [this](barc_interfaces::msg::TeachState::ConstSharedPtr msg) {
@@ -355,8 +357,8 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       emit padInput(input);
     });
 
-  // With the node's wall clock, which never jumps: the one that jumps is the
-  // port's, and the clearing on a session change takes care of that.
+  // NOT WIRED IN: nothing reads this buffer (see tf_ in bridge.hpp). It is
+  // built with the node's clock.
   tf_ = std::make_shared<tf2_ros::Buffer>(node_->get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_, node_);
 
@@ -388,615 +390,6 @@ Bridge::Bridge(const rclcpp::NodeOptions & options)
       }
       graph_ = std::move(names);
     });
-}
-
-namespace
-{
-/// The key a taught point is cached under: its joint values, in microradians.
-std::vector<long long> jointKey(const std::vector<double> & joints)
-{
-  std::vector<long long> key;
-  key.reserve(joints.size());
-  for (double q : joints) {
-    key.push_back(std::llround(q * 1e6));
-  }
-  return key;
-}
-}  // namespace
-
-void Bridge::locateTeach(barc_interfaces::msg::TeachState::ConstSharedPtr teach)
-{
-  using Step = barc_interfaces::msg::RoutineStep;
-  using Waypoint = barc_interfaces::msg::Waypoint;
-  located_ = teach;
-  // The ticket tells the answers of this draft from those of one already
-  // replaced: only the last one asked for is emitted when they are all in.
-  const uint64_t ticket = ++locate_ticket_;
-  auto pending = std::make_shared<int>(0);
-  for (const auto & s : teach->steps) {
-    if (s.kind != Step::KIND_MOVE || s.point.target_kind != Waypoint::TARGET_JOINTS ||
-      s.point.joint_positions.size() != joint_names_.size())
-    {
-      continue;
-    }
-    const auto key = jointKey(s.point.joint_positions);
-    if (fk_cache_.count(key) || !cli_fk_->service_is_ready()) {
-      continue;
-    }
-    auto req = std::make_shared<moveit_msgs::srv::GetPositionFK::Request>();
-    req->header.frame_id = base_frame_;
-    req->fk_link_names = {tcp_frame_};
-    req->robot_state.joint_state.name = joint_names_;
-    req->robot_state.joint_state.position = s.point.joint_positions;
-    ++*pending;
-    cli_fk_->async_send_request(req,
-      [this, key, ticket, pending](
-        rclcpp::Client<moveit_msgs::srv::GetPositionFK>::SharedFuture future) {
-        const auto res = future.get();
-        // 1 is MoveItErrorCodes::SUCCESS.
-        if (res && res->error_code.val == 1 && !res->pose_stamped.empty()) {
-          const auto & p = res->pose_stamped.front().pose.position;
-          fk_cache_[key] = {p.x, p.y, p.z};
-        }
-        if (--*pending == 0 && ticket == locate_ticket_) {
-          emitTeachLocated();
-        }
-      });
-  }
-  // What is known already, at once: a draft whose points were all asked for
-  // before needs no answer to be shown.
-  emitTeachLocated();
-}
-
-void Bridge::emitTeachLocated()
-{
-  using Step = barc_interfaces::msg::RoutineStep;
-  using Waypoint = barc_interfaces::msg::Waypoint;
-  TeachPositions out;
-  if (located_) {
-    for (const auto & s : located_->steps) {
-      StepPosition at;
-      if (s.kind == Step::KIND_MOVE && s.point.target_kind == Waypoint::TARGET_JOINTS) {
-        auto it = fk_cache_.find(jointKey(s.point.joint_positions));
-        if (it != fk_cache_.end()) {
-          at.known = true;
-          at.x = it->second[0];
-          at.y = it->second[1];
-          at.z = it->second[2];
-        }
-      }
-      out.push_back(at);
-    }
-  }
-  emit teachLocated(out);
-}
-
-PortState Bridge::convertPort(const barc_interfaces::msg::LinkState & msg)
-{
-  // Copy, do not translate: the PortState enums carry LinkState's values, and
-  // the texts come already written by link_manager.
-  PortState e;
-  e.port = msg.port;
-  e.phase = msg.phase;
-  e.attempt = msg.attempt;
-  e.max_attempts = msg.max_attempts;
-  e.detail = QString::fromStdString(msg.detail);
-  e.active_option = QString::fromStdString(msg.active_option);
-  for (int i = 0; i < PortState::kPorts; ++i) {
-    const auto & p = msg.ports[i];
-    e.available[i] = p.available;
-    e.reason[i] = QString::fromStdString(p.unavailable_reason);
-    e.default_label[i] = QString::fromStdString(p.default_label);
-    e.help[i] = QString::fromStdString(p.help);
-    for (const auto & o : p.options) {
-      PortOption op;
-      op.value = QString::fromStdString(o.value);
-      op.text = QString::fromStdString(o.text);
-      op.available = o.available;
-      op.reason = QString::fromStdString(o.unavailable_reason);
-      op.signal_dbm = o.signal_dbm;
-      e.options[i].push_back(op);
-    }
-  }
-  // Only the simulator has a folder: the one with the user's own worlds.
-  e.folder = QString::fromStdString(
-    msg.ports[PortState::index(PortState::SIM)].folder);
-  return e;
-}
-
-void Bridge::onPort(const barc_interfaces::msg::LinkState & msg)
-{
-  const PortState port = convertPort(msg);
-  {
-    std::lock_guard<std::mutex> lock(port_mutex_);
-    port_ = port;
-  }
-  // Compared for CHANGE, not for increase: a link_manager that restarts counts
-  // from 0 again, and that is another session too. The first reading with 0
-  // changes nothing, because there was none yet.
-  const bool new_session = (msg.session != session_);
-  const bool leaves_connected =
-    (phase_ == PortState::CONNECTED && msg.phase != PortState::CONNECTED);
-  if (new_session || leaves_connected) {
-    clearReadings();
-  }
-  // A new port brings its own stack, and the nodes that only belonged to the
-  // last one -- arm_control on USB and WiFi -- are forgotten with it: kept,
-  // they would sit in the list as inactive for a port no longer open. The
-  // nodes of the system itself stay, whatever the port.
-  if (new_session) {
-    for (auto it = heartbeats_.begin(); it != heartbeats_.end(); ) {
-      const std::string name = it->first.toStdString();
-      if (std::find(known_nodes_.begin(), known_nodes_.end(), name) == known_nodes_.end()) {
-        it = heartbeats_.erase(it);
-      } else {
-        ++it;
-      }
-    }
-  }
-  session_ = msg.session;
-  phase_ = msg.phase;
-  // The session before the phase: both cross through the Qt queue, in order,
-  // and the view has to reset its time before painting the model again.
-  if (new_session) {
-    emit sessionStarted();
-  }
-  emit portChanged(port);
-}
-
-void Bridge::clearReadings()
-{
-  // Static transforms survive clear(): tf2 keeps them in a StaticCache whose
-  // clearList() does nothing, and that is welcome, because /tf_static is
-  // latched and is not republished. What is cleared is the dynamic part,
-  // which the new port fills again as soon as it publishes.
-  tf_->clear();
-  joints_.reset();
-  arm_fault_.reset();
-  encoders_.reset();
-  encoders_time_ = -1.0;
-}
-
-PortState Bridge::port() const
-{
-  std::lock_guard<std::mutex> lock(port_mutex_);
-  return port_;
-}
-
-void Bridge::openWorldsFolder()
-{
-  const QString folder = port().folder;
-  if (folder.isEmpty()) {
-    // Without /link_state yet it is not known where it is: no guessing.
-    RCLCPP_WARN(node_->get_logger(),
-      "worlds folder: link_manager has not published one");
-    return;
-  }
-  if (!QDesktopServices::openUrl(QUrl::fromLocalFile(folder))) {
-    RCLCPP_WARN(node_->get_logger(),
-      "could not open %s in the file manager", qUtf8Printable(folder));
-  }
-}
-
-double Bridge::secondsSinceState() const
-{
-  // Negative when none ever arrived. That is not the same as "long ago": the
-  // bar says different things, and they are different.
-  if (!ever_connected_) {
-    return -1.0;
-  }
-  return now() - last_state_time_;
-}
-
-void Bridge::emitReadings()
-{
-  emit jointsChanged(jointReadings());
-  emit tcpChanged(tcpReading());
-  emit nodesChanged(nodeReadings());
-  emit encodersChanged(encoderReadings());
-}
-
-JointReadings Bridge::jointReadings() const
-{
-  JointReadings out;
-  // Outside CONNECTED, dashes: nobody is talking to the arm, and whatever
-  // arrives while the port closes is not its current state.
-  if (phase_ != PortState::CONNECTED) {
-    return out;
-  }
-  auto msg = joints_;
-  if (!msg || msg->name.empty()) {
-    return out;
-  }
-  // Cut to the shorter one: if for whatever reason fewer positions than names
-  // arrived, the ones present are shown instead of crashing.
-  const size_t n = std::min(msg->name.size(), msg->position.size());
-  auto fault = arm_fault_;
-  for (size_t i = 0; i < n; ++i) {
-    JointReading j;
-    j.name = QString::fromStdString(msg->name[i]);
-    j.degrees = msg->position[i] * 180.0 / M_PI;
-    // Only if the arm spoke about THIS joint. Leaving it false does not say
-    // "good", it says "nobody has said anything about it".
-    // The fault names its joint by number (1..6); the names are this
-    // window's `joint_names`, in that order.
-    const size_t fault_joint = fault ? fault->joint : 0;
-    if (fault && fault_joint >= 1 && fault_joint <= joint_names_.size() &&
-      joint_names_[fault_joint - 1] == msg->name[i])
-    {
-      j.has_fault = true;
-      j.fault = fault->fault;
-    }
-    out.push_back(j);
-  }
-  return out;
-}
-
-EncoderReadings Bridge::encoderReadings() const
-{
-  EncoderReadings out;
-  // Like the joints: outside CONNECTED, or with nothing recent, dashes.
-  if (phase_ != PortState::CONNECTED || !encoders_ || encoders_time_ < 0.0 ||
-    now() - encoders_time_ > encoder_timeout_)
-  {
-    return out;
-  }
-  const size_t n = std::min(joint_names_.size(), encoders_->angle.size());
-  for (size_t i = 0; i < n; ++i) {
-    EncoderReading e;
-    e.name = QString::fromStdString(joint_names_[i]);
-    e.degrees = static_cast<double>(encoders_->angle[i]) * 180.0 / M_PI;
-    e.valid = (encoders_->valid & (1u << i)) != 0;
-    e.closed_loop = (encoders_->closed_loop & (1u << i)) != 0;
-    e.closed_active = (encoders_->closed_active & (1u << i)) != 0;
-    out.push_back(e);
-  }
-  return out;
-}
-
-NodeReadings Bridge::nodeReadings() const
-{
-  NodeReadings out;
-  const double t_now = now();
-  // The map comes sorted by name, which is how it has to be shown: a list
-  // that reorders itself every time a heartbeat arrives cannot be read.
-  for (const auto & entry_pair : heartbeats_) {
-    NodeReading n;
-    n.name = entry_pair.first;
-    n.state = entry_pair.second.state;
-    n.detail = entry_pair.second.detail;
-    n.alive = (t_now - entry_pair.second.seen) <= heartbeat_timeout_;
-    n.heard = true;
-    out.push_back(n);
-  }
-  // And the known ones that never beat, as not alive.
-  for (const auto & name : known_nodes_) {
-    const QString q = QString::fromStdString(name);
-    if (heartbeats_.find(q) == heartbeats_.end()) {
-      NodeReading n;
-      n.name = q;
-      out.push_back(n);
-    }
-  }
-  for (auto & n : out) {
-    n.starting = !n.alive && graph_.count(n.name) > 0;
-    n.core = std::find(core_nodes_.begin(), core_nodes_.end(),
-        n.name.toStdString()) != core_nodes_.end();
-  }
-  return out;
-}
-
-namespace
-{
-/// A pose in mm and roll/pitch/yaw degrees.
-PoseReading toReading(const geometry_msgs::msg::Pose & pose)
-{
-  const auto & p = pose.position;
-  const auto & r = pose.orientation;
-
-  // Quaternion to roll/pitch/yaw by hand, so as not to drag in another
-  // library for six lines of trigonometry.
-  const double sinr = 2.0 * (r.w * r.x + r.y * r.z);
-  const double cosr = 1.0 - 2.0 * (r.x * r.x + r.y * r.y);
-  const double sinp = 2.0 * (r.w * r.y - r.z * r.x);
-  const double siny = 2.0 * (r.w * r.z + r.x * r.y);
-  const double cosy = 1.0 - 2.0 * (r.y * r.y + r.z * r.z);
-  const double degrees = 180.0 / M_PI;
-
-  PoseReading out;
-  out.x = p.x * 1000.0;
-  out.y = p.y * 1000.0;
-  out.z = p.z * 1000.0;
-  out.rx = std::atan2(sinr, cosr) * degrees;
-  // Clamped before asin: a quaternion with rounding noise can give something
-  // like 1.0000001 and return NaN, which is painted as "nan" on screen.
-  out.ry = std::asin(std::max(-1.0, std::min(1.0, sinp))) * degrees;
-  out.rz = std::atan2(siny, cosy) * degrees;
-  return out;
-}
-}  // namespace
-
-TcpReading Bridge::tcpReading() const
-{
-  TcpReading out;
-  // Same as the joints: without CONNECTED there is no tip to measure.
-  if (phase_ != PortState::CONNECTED) {
-    return out;
-  }
-  std::lock_guard<std::mutex> lock(position_mutex_);
-  // Older than a second is a mode_manager that stopped talking: dashes, not
-  // a position the arm has left.
-  if (last_position_time_ < 0.0 || now() - last_position_time_ > 1.0 ||
-    !last_position_.valid)
-  {
-    return out;
-  }
-  out.valid = true;
-  out.reference = QString::fromStdString(last_position_.work_frame);
-  out.bpos = toReading(last_position_.bpos);
-  out.mpos = toReading(last_position_.mpos);
-  out.wpos0 = toReading(last_position_.wpos0);
-  out.wpos = toReading(last_position_.wpos);
-  out.space = static_cast<int>(last_position_.active_work_space);
-  out.wpos_valid = last_position_.wpos_valid;
-  out.tool = QString::fromStdString(last_position_.tool);
-  return out;
-}
-
-QString Bridge::text(const QString & original)
-{
-  if (original.isEmpty()) {
-    return original;
-  }
-  std::lock_guard<std::mutex> lock(translation_mutex_);
-  auto it = translations_.find({original, language_});
-  if (it != translations_.end()) {
-    return it->second;
-  }
-  to_translate_.insert(original);
-  return original;
-}
-
-void Bridge::setLanguage(Language language)
-{
-  std::lock_guard<std::mutex> lock(translation_mutex_);
-  language_ = language;
-}
-
-void Bridge::flushTranslations()
-{
-  std::vector<std::string> batch;
-  Language language;
-  {
-    std::lock_guard<std::mutex> lock(translation_mutex_);
-    if (translating_ || to_translate_.empty()) {
-      return;
-    }
-    if (!cli_translate_->service_is_ready()) {
-      // Without a translator there is nothing to wait for. The phrases are
-      // dropped instead of piling up: if the node shows up later, the next
-      // paint asks for them again by itself.
-      to_translate_.clear();
-      return;
-    }
-    language = language_;
-    for (const auto & phrase : to_translate_) {
-      batch.push_back(phrase.toStdString());
-    }
-    to_translate_.clear();
-    translating_ = true;
-  }
-
-  auto req = std::make_shared<barc_interfaces::srv::Translate::Request>();
-  req->texts = batch;
-  req->language = (language == Language::EN) ? "en" : "es";
-
-  cli_translate_->async_send_request(
-    req,
-    [this, batch, language](
-      rclcpp::Client<barc_interfaces::srv::Translate>::SharedFuture future) {
-      auto response = future.get();
-      {
-        std::lock_guard<std::mutex> lock(translation_mutex_);
-        translating_ = false;
-        // The translator returns as many phrases as it was given. If they do
-        // not match, the whole batch is dropped: pairing a misaligned list by
-        // position would put each translation on the phrase next to it.
-        if (!response || response->texts.size() != batch.size()) {
-          return;
-        }
-        for (size_t i = 0; i < batch.size(); ++i) {
-          translations_[{QString::fromStdString(batch[i]), language}] =
-          QString::fromStdString(response->texts[i]);
-        }
-      }
-      emit translationsReady();
-    });
-}
-
-double Bridge::now() const
-{
-  return static_cast<double>(node_->get_clock()->now().nanoseconds()) / 1e9;
-}
-
-void Bridge::onState(StateMsg::ConstSharedPtr msg)
-{
-  last_state_time_ = now();
-  if (!connected_) {
-    connected_ = true;
-    ever_connected_ = true;
-    emit connectionChanged(true);
-    // A line of its own on connecting. /ui/event_log is not latched, so an
-    // interface that opens after the system finds the panel blank and cannot
-    // tell whether there is nothing or nothing arrives.
-    localLine(0, "log_connected");
-  }
-  emit stateReceived(msg);
-}
-
-void Bridge::onEvent(EventMsg::ConstSharedPtr msg)
-{
-  emit eventReceived(msg);
-}
-
-void Bridge::watchConnection()
-{
-  // /system_state is republished with a heartbeat precisely so that its
-  // absence can be noticed. Without this, the last message would stay on
-  // screen forever and the operator would be reading a machine that is gone.
-  if (!connected_) {
-    return;
-  }
-  if (now() - last_state_time_ > state_timeout_) {
-    connected_ = false;
-    localLine(2, "log_no_state");
-    emit connectionChanged(false);
-  }
-}
-
-void Bridge::request(const QString & action, const QString & argument)
-{
-  std::lock_guard<std::mutex> lock(queue_mutex_);
-  queue_.emplace_back(action, argument);
-}
-
-void Bridge::drainQueue()
-{
-  for (;;) {
-    std::pair<QString, QString> pending_request;
-    {
-      std::lock_guard<std::mutex> lock(queue_mutex_);
-      if (queue_.empty()) {
-        return;
-      }
-      pending_request = queue_.front();
-      queue_.pop_front();
-    }
-
-    if (!cli_action_->service_is_ready()) {
-      localLine(2, "log_no_router");
-      continue;
-    }
-
-    auto req = std::make_shared<barc_interfaces::srv::TriggerAction::Request>();
-    req->action = pending_request.first.toStdString();
-    req->argument = pending_request.second.toStdString();
-
-    const QString action = pending_request.first;
-    // zero_joint: the panel waits for the door's answer before it lets the
-    // button be pressed again (the firmware's result reaches the event log
-    // through arm_control).
-    const int zero_joint = action == QStringLiteral("zero_joint")
-      ? pending_request.second.mid(1).toInt() : 0;
-    // control_mode: the same, for the Control mode box.
-    const bool control_mode = action == QStringLiteral("control_mode");
-    cli_action_->async_send_request(
-      req,
-      [this, action, zero_joint, control_mode](
-        rclcpp::Client<barc_interfaces::srv::TriggerAction>::SharedFuture future) {
-        auto response = future.get();
-        if (zero_joint > 0) {
-          emit zeroAnswered(zero_joint, static_cast<bool>(response),
-            response && response->success,
-            response ? QString::fromStdString(response->message) : QString());
-        }
-        if (control_mode) {
-          emit controlModeAnswered(static_cast<bool>(response),
-            response && response->success,
-            response ? QString::fromStdString(response->message) : QString());
-        }
-        if (!response) {
-          localLine(1, "log_no_response", action);
-        } else if (!response->success) {
-          // The reason is written by input_router, which is the one that
-          // knows why it said no. Here it is only framed.
-          localLine(1, "log_rejected", action,
-            QString::fromStdString(response->message));
-        }
-      });
-  }
-}
-
-void Bridge::setDriver(int joint, bool on)
-{
-  // A command like any other: the door (input_router) runs it.
-  request(QStringLiteral("set_driver"),
-    QStringLiteral("j%1:%2").arg(joint).arg(on ? QStringLiteral("on") : QStringLiteral("off")));
-}
-
-void Bridge::setAllDrivers(bool on)
-{
-  request(QStringLiteral("set_driver"),
-    on ? QStringLiteral("all:on") : QStringLiteral("all:off"));
-}
-
-void Bridge::zeroJoint(int joint)
-{
-  request(QStringLiteral("zero_joint"), QStringLiteral("j%1").arg(joint));
-}
-
-void Bridge::setControlMode(unsigned closed_mask)
-{
-  request(QStringLiteral("control_mode"), controlModeArgument(closed_mask));
-}
-
-void Bridge::loadRoutine(const QString & name)
-{
-  std::lock_guard<std::mutex> lock(load_mutex_);
-  if (std::find(loads_.begin(), loads_.end(), name) == loads_.end()) {
-    loads_.push_back(name);
-  }
-}
-
-void Bridge::drainLoads()
-{
-  if (load_sent_ >= 0.0) {
-    if (now() - load_sent_ <= load_timeout_) {
-      return;
-    }
-    // Given up on. An answer that still arrives carries an old ticket and is
-    // dropped: the tab has already been told there was none.
-    emit routineLoaded(load_name_, nullptr);
-    load_sent_ = -1.0;
-  }
-
-  QString name;
-  {
-    std::lock_guard<std::mutex> lock(load_mutex_);
-    if (loads_.empty()) {
-      return;
-    }
-    name = loads_.front();
-    loads_.pop_front();
-  }
-  if (!cli_load_->service_is_ready()) {
-    emit routineLoaded(name, nullptr);
-    return;
-  }
-
-  auto req = std::make_shared<LoadRoutineSrv::Request>();
-  req->routine_name = name.toStdString();
-  load_name_ = name;
-  load_sent_ = now();
-  const uint64_t ticket = ++load_ticket_;
-  cli_load_->async_send_request(
-    req,
-    [this, name, ticket](rclcpp::Client<LoadRoutineSrv>::SharedFuture future) {
-      if (ticket != load_ticket_ || load_sent_ < 0.0) {
-        return;
-      }
-      load_sent_ = -1.0;
-      emit routineLoaded(name, future.get());
-    });
-}
-
-void Bridge::localLine(int level, const std::string & key,
-  const QString & a1, const QString & a2)
-{
-  // It travels as a key and not as text, so the panel can write it again in
-  // the other language. Writing it here would freeze it in whatever language
-  // was set when it happened.
-  emit ownLine(level, QString::fromStdString(key), a1, a2);
 }
 
 }  // namespace barc_gui

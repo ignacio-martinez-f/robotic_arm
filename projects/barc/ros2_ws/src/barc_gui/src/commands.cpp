@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+// Implements commands.hpp: loading commands.yaml and answering the lookups
+// (find, search, topics, completions) the window's `/help` and the command box
+// make.
+
 #include "barc_gui/commands.hpp"
 
 #include <exception>
@@ -14,6 +18,7 @@ namespace barc_gui
 namespace
 {
 
+/// A YAML scalar as a QString; empty if the node is missing.
 QString str(const YAML::Node & node)
 {
   return node ? QString::fromStdString(node.as<std::string>()) : QString();
@@ -30,6 +35,8 @@ Entry entry(const YAML::Node & node)
   return out;
 }
 
+/// Reads one section of the file (a list of commands) into entries, with the
+/// `words` a search looks at already folded. An absent section gives none.
 std::vector<CommandEntry> readSection(const YAML::Node & node)
 {
   std::vector<CommandEntry> out;
@@ -63,6 +70,7 @@ std::vector<CommandEntry> readSection(const YAML::Node & node)
   return out;
 }
 
+/// The text of `e` in the current language.
 QString inLanguage(const Entry & e)
 {
   return e[static_cast<std::size_t>(t().language())];

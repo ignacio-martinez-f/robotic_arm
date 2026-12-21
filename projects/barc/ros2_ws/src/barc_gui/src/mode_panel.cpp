@@ -11,6 +11,7 @@
 
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include "barc_gui/clickable.hpp"
 
 namespace barc_gui
 {
@@ -30,9 +31,9 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modes()
     // would force the text to black. The banner reads better if the weight of
     // the text is the same whatever happens.
     {E::MODE_MOVE, {"mode_move", "#a06000"}},
-    // And BLUE on arrival, for a couple of seconds. It is not decoration: for
-    // that while the system authorises nothing, so the banner says something
-    // true about what can be done, not only about what happened.
+    // And BLUE on arrival, for a couple of seconds. It is not decoration:
+    // during that time the system authorises nothing, so the banner says
+    // something true about what can be done, not only about what happened.
     {E::MODE_ARRIVED, {"mode_arrived", "#1d4e89"}},
     // Red, and it is not an alarm. The red says the request could NOT be
     // fulfilled, not that something broke: the arm is fine, nothing is blocked
@@ -60,7 +61,7 @@ const std::map<uint8_t, std::pair<const char *, const char *>> & modes()
 }
 
 // The alarm cause, short, for the banner. It is a different table from the
-// alarm bubble's (alarmKey, in status_panels.cpp) on purpose: the strip is
+// alarm bubble's (alarmKey, in alarm_dialog.cpp) on purpose: the strip is
 // narrow and stands alone in the motion menu, so "encoder not reading" fits
 // here and "encoder mismatch on joint such-and-such" does not. The long form
 // stays in the bubble and the detail in the line under the banner.

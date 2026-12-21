@@ -6,7 +6,7 @@
 // WHAT IT GUARDS
 //   The drives strip, the driver toggles, "Set zero" and the Control mode box
 //   each decide from /system_state and /link_state alone (drivesLook,
-//   driversBlocked, zeroBlocked, controlModeBlocked in status_panels.hpp; the
+//   driversBlocked, zeroBlocked, controlModeBlocked in status_logic.hpp; the
 //   last one also from /arm_readiness and whether /arm_encoders arrives). These are the rules the backend
 //   enforces as well -- mode_manager's enable and set_driver, the firmware's
 //   zero and control mode, arm_control's set_control_mode -- and a button lit where the backend says no is a button that only
@@ -16,7 +16,7 @@
 
 #include <QCoreApplication>
 
-#include "barc_gui/status_panels.hpp"
+#include "barc_gui/status_logic.hpp"
 #include "barc_gui/texts.hpp"
 
 using barc_gui::DrivesLook;
@@ -215,7 +215,7 @@ TEST(Zero, every_driver_on_by_hand_is_disarmed_and_allowed)
   r.firmware_known = true;
   r.contract_ok = true;
   EXPECT_TRUE(barc_gui::controlModeBlocked(true, by_hand, usb, r, true, false).isEmpty());
-  // Armed: the zero at rest goes (2026-12-08); the control mode is refused.
+  // Armed: the zero at rest goes; the control mode is refused.
   EXPECT_TRUE(barc_gui::zeroBlocked(true, armedIdle(), usb, true, false).isEmpty());
   EXPECT_EQ(barc_gui::controlModeBlocked(true, armedIdle(), usb, r, true, false),
     "zero_block_armed");
@@ -265,8 +265,8 @@ int main(int argc, char ** argv)
 
 TEST(DrivesStrip, a_joint_that_did_not_follow_does_not_block_the_release)
 {
-  // The owner, 2026-12-07: that alarm comes from the stop itself and the
-  // release clears it, so both the strip and the big button offer the release.
+  // That alarm comes from the stop itself and the release clears it, so both
+  // the strip and the big button offer the release.
   State s = armedIdle();
   s.estop_latched = true;
   s.mode = State::MODE_ALARM;

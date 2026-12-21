@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-// The tabs that are not Status.
+// The motion tab: the mode, the coordinates, the jog, the joints, the steps and
+// the goals with their saved points. The class is implemented in four files:
+// motion_tab.cpp (constructor, refresh, retranslate), motion_tab_jog.cpp (pad,
+// joints, steps), motion_tab_goals.cpp (goals and saved points) and
+// coordinates_panel.cpp (the coordinates block it contains).
 //
-// The motion tab, top to bottom: the mode, where the tip is, and what moves
+// Top to bottom: the mode, where the tip is, and what moves
 // it. That order answers the three questions in the order they are asked --
 // can I move, where am I, move -- and the first one is ANCHORED, outside the
 // scrolling area: knowing whether the arm accepts commands cannot depend on
@@ -16,94 +20,58 @@
 // control -- `set_speed` does not exist -- and the jog knows x, y, z, rx, ry,
 // rz and j1..j6.
 //
-// CARTESIAN ONLY: the curvilinear systems are frozen, as each one touches every layer.
+// CARTESIAN ONLY. Goals are typed as X, Y, Z and three angles in a Cartesian
+// work space; a curvilinear coordinate system would need changes in every
+// layer (this tab, the router, the controller), so none is offered.
 
-#ifndef BARC_GUI__TABS_HPP_
-#define BARC_GUI__TABS_HPP_
+#ifndef BARC_GUI__MOTION_TAB_HPP_
+#define BARC_GUI__MOTION_TAB_HPP_
 
-#include <QCheckBox>
-#include <QDoubleSpinBox>
-#include <QRadioButton>
-#include <QLineEdit>
+#include <vector>
+
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QString>
+#include <QVector>
 #include <QWidget>
 
-#include "barc_gui/status_panels.hpp"
 #include "barc_gui/bridge.hpp"
-#include "barc_gui/units.hpp"
+#include "barc_gui/readings.hpp"
 
 namespace barc_gui
 {
 
 class NoWheelCombo;   // in no_wheel_combo.hpp
 class ModePanel;  // in mode_panel.hpp
+class CoordinatesPanel;  // in coordinates_panel.hpp
 
-/// Where the tip is, drawn instead of written.
-/**
- * Six numbers with their axis in front, in two blocks -- position and
- * orientation -- and each letter in the colour that axis has in the 3D view.
- * A line of running text fits in less space and reads worse: commas have to
- * be counted to find the Y, and there is no room left for the orientation.
- *
- * And the work space is chosen HERE, because this is where its numbers show.
- * Choosing it somewhere else would mean going back and forth to check that
- * the change did what was expected.
- */
-class CoordinatesPanel : public QGroupBox
-{
-  Q_OBJECT
-
-public:
-  explicit CoordinatesPanel(Bridge * bridge);
-
-  void setTcp(const TcpReading & tcp);
-  /// The joint angles, on one line. It does not replace the panel in the
-  /// status tab: there each one has its encoder and its backlash, here only
-  /// the number, because while moving it helps to know where they are without
-  /// switching tabs.
-  void setJoints(const JointReadings & joints);
-  /// The active space and its origin, as the system states them.
-  void refresh(const barc_interfaces::msg::SystemState & state);
-  void retranslate();
-
-private:
-  void draw();
-
-  Bridge * bridge_ {nullptr};
-  QLabel * e_position_ {nullptr};
-  QLabel * e_orientation_ {nullptr};
-  QLabel * value_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-  /// The three angle ones change with the unit; the mm ones, never.
-  QLabel * unit_[6] {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
-  QLabel * e_space_ {nullptr};
-  NoWheelCombo * space_ {nullptr};
-  QLabel * notice_ {nullptr};
-  QLabel * joints_ {nullptr};
-  JointReadings last_joints_;
-
-  TcpReading tcp_;
-  double origin_[3] {0.0, 0.0, 0.0};
-  bool origin_set_ {false};
-  int active_space_ {0};
-  /// So as not to resend `set_work_space` when the combo changes because the
-  /// system moved it: that would be asking it to do what it already did.
-  bool setting_space_ {false};
-};
-
-/// Jog, step and frame. Everything that moves the arm by hand.
+/// The motion tab: mode band, coordinates, jog pad, joint jog, step lists and
+/// goals with saved points. It sends requests through the bridge and moves
+/// nothing itself.
 class MotionTab : public QWidget
 {
   Q_OBJECT
 
 public:
+  /// Builds the whole tab. `bridge` must outlive it; the steps on offer are
+  /// read from it once.
   explicit MotionTab(Bridge * bridge);
 
+  /// A new system state: updates the mode band and the coordinates, remembers
+  /// the active space's origin and settles a pending space change. Called by
+  /// the window at the state rate.
   void refresh(const barc_interfaces::msg::SystemState & state);
+  /// The latest tip reading: kept for the take-current button and forwarded to
+  /// the coordinates panel.
   void setTcp(const TcpReading & tcp);
+  /// The latest joint angles, forwarded to the coordinates panel.
   void setJoints(const JointReadings & joints);
+  /// Rewrites every text and tooltip in the language and angle unit that are
+  /// set. Called when either changes.
   void retranslate();
   /// Deletes a saved point. 0 deletes them all. Called by the command line.
   void deletePoint(int slot_idx);
@@ -129,10 +97,12 @@ signals:
   void recordingPressed();
 
 private:
+  /// The jog pad: nine buttons for X and Y, Z, HOME and the rotations.
   QWidget * buildJogPad();
   /// The three rotations, in the same grid as the pad so they sit at the
   /// same height as their rows.
   void addRotations(QGridLayout * grid);
+  /// The joint jog: six rows of + / angle field / - buttons, three per line.
   QWidget * buildJoints();
   /// A jog button: asks for `jog <sign><axis>` and that is all.
   QPushButton * jogButton(const QString & label, const QString & axis);
@@ -164,6 +134,7 @@ private:
   void takeCurrent();
   /// The round HOME in the middle of the pad.
   QPushButton * homeButton();
+  /// Sends the two jog steps (mm and degrees) to the router.
   void sendStep();
   /// Jumps to the list value closest to multiplying by `factor`.
   void scaleStep(double factor);
@@ -241,7 +212,7 @@ private:
   /// The origin of the active space, in mm. What has to be subtracted from
   /// the reading to get the same number that is read above.
   double goal_origin_[3] {0.0, 0.0, 0.0};
-  /// Which space is active now, to know which one a point is saved in.
+  /// The active space, to know which one a point is saved in.
   int goal_space_ {0};
   bool goal_origin_set_ {false};
   /// The space requested when loading a point, until the state that
@@ -274,7 +245,6 @@ private:
 
 };
 
-
 }  // namespace barc_gui
 
-#endif  // BARC_GUI__TABS_HPP_
+#endif  // BARC_GUI__MOTION_TAB_HPP_

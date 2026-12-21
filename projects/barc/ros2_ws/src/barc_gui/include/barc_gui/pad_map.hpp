@@ -29,21 +29,19 @@
 //   reach the system.
 //
 // ONE DRAWING FOR EVERY PAD
-//   The positions in pad_map.cpp (kSpots) are those of an Xbox pad, which is
+//   The positions in pad_canvas.cpp (kSpots) are those of an Xbox pad, which is
 //   how both pads of BARC are laid out (the "glap.play p/1" and the Xbox
 //   Wireless Controller): left stick above the d-pad, the right stick below
 //   the four buttons, Y on top and A at the bottom. The indices are the
 //   canonical ones gamepad_driver republishes every pad in
 //   (barc_gamepad_driver/layouts.py), so a new pad is a layout there and
 //   nothing here; only the marks on the small keys follow the layout the
-//   driver names on /controller_bindings (glyphFor).
+//   driver names on /controller_bindings (glyphFor in pad_canvas.cpp).
 
 #ifndef BARC_GUI__PAD_MAP_HPP_
 #define BARC_GUI__PAD_MAP_HPP_
 
 #include <QFrame>
-#include <QPointF>
-#include <QRectF>
 #include <QVector>
 #include <QWidget>
 
@@ -56,66 +54,7 @@ class QTimer;
 namespace barc_gui
 {
 
-/// The mark on the arming key (PLAY) for a layout: "+", or Menu's on an Xbox.
-QString padArmGlyph(const QString & layout);
-
-/// One leader of the map, in the drawing's units: the control it points at,
-/// and its path from the end of the label to the edge of the control.
-struct PadLeader
-{
-  QString control;
-  QVector<QPointF> path;
-  int side {0};             // -1 the left column, +1 the right
-  double label_y {0.0};     // the row of its label
-};
-/// Every leader, for test_pad_map: they must not touch each other, nor cross
-/// a control that is not theirs.
-QVector<PadLeader> padLeaders();
-
-/// Every control's outline, in the drawing's units, for the same test.
-struct PadControlShape
-{
-  QString control;
-  bool round {false};       // an ellipse in `rect`; otherwise the rectangle
-  QRectF rect;
-  bool labelled {false};    // it has a label, and so a leader
-};
-QVector<PadControlShape> padControls();
-
-/// The pad, drawn and labelled. It only paints: PadMap feeds it.
-class PadCanvas : public QWidget
-{
-public:
-  explicit PadCanvas(QWidget * parent = nullptr);
-
-  void setPad(const PadState & pad) {pad_ = pad; update();}
-  /// The controls as they are, already filtered: an axis that has not been
-  /// seen in mid travel counts as at rest (see PadMap::setInput).
-  void setInput(const PadInput & input) {input_ = input; update();}
-  /// Whether there is a pad to show: without one everything is drawn grey.
-  void setLive(bool live) {live_ = live; update();}
-
-  QSize sizeHint() const override;
-  QSize minimumSizeHint() const override;
-
-protected:
-  void paintEvent(QPaintEvent * event) override;
-
-private:
-  /// The binding of a control, or null.
-  const PadBinding * binding(const QString & control) const;
-  /// What a control does now, in the interface's words; empty if nothing.
-  QString textFor(const QString & control) const;
-  /// The words for an action, in the context of the active profile.
-  QString actionText(const PadBinding & b) const;
-  bool pressed(int button) const;
-  float axis(int index) const;
-  bool jogs() const;
-
-  PadState pad_;
-  PadInput input_;
-  bool live_ {false};
-};
+class PadCanvas;   // in pad_canvas.hpp
 
 /// The box: a line of state on top, centred, and the drawing.
 class PadMap : public QFrame
@@ -124,6 +63,7 @@ class PadMap : public QFrame
 
 public:
   explicit PadMap(QWidget * parent = nullptr);
+  /// Sets the texts again, in the interface's language.
   void retranslate();
   /// The widget whose top right corner the box sits in: the 3D view.
   void anchorTo(QWidget * view);
@@ -133,18 +73,25 @@ signals:
   void closed();
 
 protected:
+  /// Follows the anchored view: moves and resizes the box with it.
   bool eventFilter(QObject * watched, QEvent * event) override;
+  /// Places the box in the view's corner when it opens.
   void showEvent(QShowEvent * event) override;
   /// The box's own background, at kBoxOpacity: the arm shows through it.
   void paintEvent(QPaintEvent * event) override;
 
 public slots:
+  /// The active profile and bindings, from the bridge.
   void setPad(barc_gui::PadState pad);
+  /// The pad's buttons and axes, from /gamepad_driver/joy; applies the
+  /// mid-travel rule of `axis_live_`.
   void setInput(barc_gui::PadInput input);
   /// Whether gamepad_driver is alive, from the nodes' heartbeats.
   void setNodes(barc_gui::NodeReadings nodes);
 
 private:
+  /// The header line (state, arming countdown) and whether the canvas is live,
+  /// from the state held. Called by the timer, twice a second, and by the setters.
   void refresh();
   /// Sizes the box for the view and puts it in its top right corner.
   void place();

@@ -3,7 +3,7 @@
 
 // A label that can be pressed. QLabel has no click signal; this adds one. It
 // is used by the mode banner and the recording mark (mode_panel.hpp) and by
-// the alarm counter (status_panels.hpp). It is a header of its own so those
+// the alarm counter (alarms_panel.hpp). It is a header of its own so those
 // panels share it without depending on each other.
 
 #ifndef BARC_GUI__CLICKABLE_HPP_

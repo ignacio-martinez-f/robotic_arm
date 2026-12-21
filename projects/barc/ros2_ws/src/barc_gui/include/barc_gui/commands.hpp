@@ -70,18 +70,24 @@ struct CommandEntry
 /// A heading of the list.
 struct CommandGroup
 {
-  QString id;
-  Entry title;
+  QString id;     // the key entries use in `group`
+  Entry title;    // per Language
 };
 
+/// The catalogue read from commands.yaml: groups, and the commands of each
+/// section (door, gui, terminal). Read-only after load().
 class CommandCatalog
 {
 public:
   /// Reads the file; false, with error(), if it cannot be read or parsed.
+  /// Called once, by commands().
   bool load(const std::string & path);
+  /// True if the last load() succeeded.
   bool ok() const {return error_.isEmpty();}
+  /// Why the last load() failed; empty if it did not.
   const QString & error() const {return error_;}
 
+  /// The headings of the list, in the file's order.
   const std::vector<CommandGroup> & groups() const {return groups_;}
   /// "door", "gui" or "terminal"; empty for any other name.
   const std::vector<CommandEntry> & section(const QString & name) const;
@@ -133,8 +139,10 @@ public:
   static std::string defaultPath();
 
 private:
+  /// Why load() failed; "not loaded" until it succeeds.
   QString error_ {QStringLiteral("not loaded")};
   std::vector<CommandGroup> groups_;
+  /// The commands of each section of the file.
   std::vector<CommandEntry> door_, gui_, terminal_;
 };
 

@@ -106,7 +106,7 @@ struct EncoderReading
   double degrees {0.0};
   /// EncoderState.valid's bit for it: a clear bit means the angle is nothing.
   bool valid {false};
-  /// Its control mode (contract version 3): EncoderState.closed_loop's bit,
+  /// Its control mode (arm_interfaces, contract version 3): EncoderState.closed_loop's bit,
   /// configured closed loop on the board; and closed_active's, running
   /// closed loop now (configured closed, the encoder reading and its zero
   /// saved). Configured closed and not running closed: it runs open loop
@@ -157,9 +157,10 @@ struct PortOption
 
 /// The port and its phase, as link_manager publishes them on /link_state.
 /**
- * The screen decides none of this: it paints it. The enums carry the same
- * names and values as LinkState (PORT_* and PHASE_*), so that converting is
- * copying and not translating.
+ * The screen decides none of this: it paints it. The enumerators carry the
+ * values of LinkState's constants (PORT_NONE, SIM, USB, WIFI and PHASE_*)
+ * under their own names, without the prefix; CLOSING is PHASE_DISCONNECTING.
+ * Converting is copying and not translating.
  *
  * What goes per port (available, reason, options, default_label, help) is
  * indexed like LinkState.ports: position = port - 1, that is 0 SIM, 1 USB,

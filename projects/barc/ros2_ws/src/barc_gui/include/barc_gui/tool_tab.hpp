@@ -12,8 +12,9 @@
 //   goes through the same door, so what one does shows on the other.
 //
 // THE LIBRARY IS A FOLDER
-//   The top row is the Routines tab's: a drop-down of the sheets and a button
-//   that opens the folder they are in. Writing, copying and deleting a tool
+//   The top row is laid out like the Routines tab's (a label, a drop-down of
+//   the sheets, and a button that opens the folder they are in; there is no
+//   reload button). Writing, copying and deleting a tool
 //   is done there, on its file, with the README beside them; tool_manager
 //   reads the folder again by itself and the drop-down follows. A sheet with
 //   errors is listed all the same, and its errors are shown under it.
@@ -23,8 +24,15 @@
 //   of the fitted tool's sheet becomes a control in its PHYSICAL unit -- a
 //   number with Go and a min/max button for a servo or a PWM, a switch for
 //   a digital one --,
-//   each input a reading with its meaning, each action a button. A new tool
-//   is a new sheet, and its menu comes with it.
+//   each input a reading with its meaning, each action a button. Another tool
+//   is another sheet, and its menu comes with it.
+//
+// WHERE THINGS ARE
+//   One class, ToolTab, implemented in four files: tool_tab.cpp (constructor,
+//   refresh, retranslate and the painting of the fitted tool), tool_tab_build.cpp
+//   (building and painting the channel rows and the action buttons),
+//   tool_tab_library.cpp (the drop-down of sheets and the folder) and
+//   tool_tab_orders.cpp (what may be pressed, and the orders sent).
 //
 // CHANGING TOOLS ASKS FIRST
 //   Every taught point is the TCP's: fitting another tool moves where every
@@ -61,20 +69,25 @@ namespace barc_gui
 class ModePanel;
 class NoWheelCombo;
 
+/// The Tool tab: the library of sheets, the fitted tool and its channels and
+/// actions. Built once by the window; fed by the bridge's tool signals.
 class ToolTab : public QWidget
 {
   Q_OBJECT
 
 public:
+  /// Builds the page and subscribes to the bridge's tool and library signals.
   explicit ToolTab(Bridge * bridge);
 
+  /// The system's state, from the window's tick: decides what can be pressed.
   void refresh(const barc_interfaces::msg::SystemState & state);
+  /// Sets every text again, in the interface's language. Called when it changes.
   void retranslate();
   /// Repaints what other nodes wrote -- why an action failed, why a sheet is
   /// wrong -- when its translation arrives.
   void repaintForeign();
   /// Opens the library's folder in the file manager. False when tool_manager
-  /// has not said where it is yet.
+  /// has not published where it is.
   bool openFolder();
 
 signals:
@@ -103,7 +116,7 @@ private:
     double scale {10.0};       // decides the decimals of the number
     double range_min {0.0};
     double range_max {1.0};
-    /// The operator has prepared a value that Go has not sent yet: the
+    /// The operator has prepared a value that Go has not sent: the
     /// controls stop following the real position until it is sent.
     bool pending {false};
     /// A reading in the inputs of where a servo output IS, worked out from
@@ -111,28 +124,44 @@ private:
     bool estimate {false};
   };
 
+  /// The fitted tool's state arrived: rebuilds the rows if the tool changed
+  /// and paints the values.
   void onTool(State::ConstSharedPtr tool);
+  /// The library arrived: refills the drop-down.
   void onLibrary(Library::ConstSharedPtr library);
   /// The channel rows, built again when the fitted tool changes; otherwise
   /// only their values are painted (`paintChannels`), so a control being
   /// dragged is not pulled from under the mouse.
   void buildChannels();
+  /// The values, ranges and targets of the rows already built.
   void paintChannels();
+  /// The fitted tool's name, status, readings and description.
   void paintFitted();
+  /// The action buttons: the sheet's own and the saved ones.
   void buildActions();
+  /// The drop-down of sheets, keeping the chosen one when it still exists.
   void fillLibrary();
+  /// The chosen sheet's details, or its errors.
   void paintSelection();
   /// What can be pressed, for the tool and the system as they are.
   void sync();
 
+  /// Sends one output's value through the door (`tool_set`). Called by the
+  /// row's Go, min/max and switch.
   void setChannel(const QString & name, double value);
+  /// Asks, then fits the chosen sheet (`set_tool`). Called by the Mount button.
   void mountSelected();
+  /// Asks, then removes the fitted tool (`set_tool` with no name).
   void removeFitted();
+  /// Saves the outputs' prepared values as an action of the sheet
+  /// (`tool_save_action`). Called by the Save as action button.
   void saveAction();
 
+  /// The sheet chosen in the drop-down, or null.
   const barc_interfaces::msg::ToolEntry * selected() const;
   /// What fitting an external tool starts, one bullet per entry.
   QString startList(const barc_interfaces::msg::ToolEntry & e) const;
+  /// A channel's reading with its unit, for its row.
   QString channelText(const Channel & c) const;
   /// An output's reading: where it was SENT (its target).
   QString targetText(const Channel & c) const;

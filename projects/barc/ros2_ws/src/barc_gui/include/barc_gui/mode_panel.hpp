@@ -70,21 +70,25 @@ signals:
   void recordingPressed();
 
 private:
+  /// Translates a text another node wrote (the system translator, via the window).
   std::function<QString(const QString &)> foreign_;
+  /// True: only the band of colour, no detail and no permissions.
   bool compact_ {false};
   /// Sets the banner's text and its background `color` (a CSS colour name or
   /// #rrggbb), with white text always.
   void draw(const QString & text, const QString & color);
 
-  Clickable * banner_ {nullptr};
-  Clickable * rec_ {nullptr};
-  bool recording_ {false};
-  int recorded_ {0};
+  Clickable * banner_ {nullptr};   // the mode, in colour
+  Clickable * rec_ {nullptr};      // the recording mark, hidden without a session
+  bool recording_ {false};         // a teaching session is open
+  int recorded_ {0};               // steps in its draft
   /// Shows or hides the recording mark and writes its dot and step count.
   void drawRecording();
-  QLabel * detail_ {nullptr};
-  QLabel * permissions_ {nullptr};
+  QLabel * detail_ {nullptr};        // the status_message line
+  QLabel * permissions_ {nullptr};   // what jog, goals and routines accept
+  /// False until the first /system_state, and after markDisconnected().
   bool has_state_ {false};
+  /// The last state painted, kept to repaint on a language change.
   Bridge::StateMsg last_state_;
 };
 

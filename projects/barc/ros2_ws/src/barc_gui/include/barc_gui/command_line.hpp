@@ -64,8 +64,9 @@ private:
   QStringList history_;
   /// The history entry shown, or -1 when the box is not walking the history.
   int index_ {-1};
-  QCompleter * completer_ {nullptr};
-  QStandardItemModel * rows_ {nullptr};
+  QCompleter * completer_ {nullptr};       // the pop-up list under the box
+  QStandardItemModel * rows_ {nullptr};    // its rows, rebuilt on every edit
+  /// The window reads and writes `history_` and `index_` from sendCommand().
   friend class Window;
 };
 

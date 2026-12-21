@@ -30,51 +30,22 @@ TEST(Texts, the_table_is_complete)
 
 TEST(Texts, key_count_is_exact)
 {
-  // The exact count of keys. If it drops, a key was lost; if it rises, one
-  // was added on purpose and the number is updated with it. +10 for the
-  // position panel: what MPos, the TCP origin, WPos and BPos measure, their
-  // names, and the surface-normal box. +1 for the repository in About. +1 for
-  // the name of the pad on the pad map. +8 for an external tool in the Tool
-  // tab: its node, its readings, a result with values, simulated or real,
-  // and what fitting it starts (in the library and in the mount question).
-  // +12 for /help: its header, a topic line and the console's, the console
-  // help, a topic's heading and its list line, the usage, summary and example
-  // of one command, what a word finds, nothing found, and an unreadable
-  // catalogue (the summaries and topic titles themselves are in
-  // barc_input_router's commands.yaml, not here).
+  // The table holds exactly this many keys: one per text the window shows,
+  // counted once (a key has both languages). If the number drops, a key was
+  // lost; if it rises, one was added, and the number is updated with it, on
+  // purpose, so that a key never appears or disappears unnoticed.
   //
-  // 316 keys: the window's own and its Extras menu (the Gazebo window and
-  // the pad), the link panel (the NO_PORT and DISCONNECTED
-  // modes, the selector rows, the link phases), one view label per phase, one
-  // alarm cause name per code, one Open/Close tooltip per branch, and the
-  // Routines tab with its Library and Teach sub-tabs, its run panel and a
-  // reason for every button it can leave disabled, and the window's own
-  // commands (/status, /pad, /help), and the File and Help menus. The window has
-  // no jog stick, so its keys are not in the table.
-  // 2026-11-27: + the DISABLED mode, the drives strip's four words, its tooltip
-  // and its confirmation (8).
-  // 2026-11-29, arm_interfaces contract 2 (33): the strip's tooltip after a
-  // driver changed by hand; the firmware line, why the arm cannot be armed
-  // and one name per check of the arming checklist (7); the encoder column
-  // and its "Set zero" (value, help, button, its help, three reasons it is
-  // dim, the question); the Drivers panel behind Advanced (title, note, box
-  // help, three reasons it is dim, the by-hand line, the two questions); the
-  // "real arm only" reason both share (32: the two orders go through the
-  // door, which says itself when a service is not answering).
-  // 2026-12-01, arm_interfaces contract 3 (22): each joint's control mode in
-  // the Joints box (open, closed, closed running open, two helps), and the
-  // Control mode box behind Advanced (title, note, box help, Apply and its
-  // help, the board's line with its four forms, the joints running open,
-  // three reasons it is dim of its own -- armed and moving are the zero's
-  // and the drivers' --, "none" and the question with its title).
-  // 2026-12-01, one button for everything (8): "Desenergizar todos" with its
-  // help, its reason to be dim and its question with title; the Control mode
-  // box's toggle, its two labels and its help.
-  // The same day, energised is not armed (+1): "Energizar todos" and its
-  // question (its "none on" reason gone: the button rotates).
-  // main, 2026-12-01: the Tool tab's "Saved" heading (+1).
-  // routine-logic stage 5, 2026-12-04 (+7): the live signals and variables in
-  // the running panel -- three column heads, three kinds, the unknown's help.
+  // The keys cover the window's own texts: the menus (File, Extras, Help,
+  // About), the Status tab (position, joints, encoders and their zero, the
+  // drivers and control-mode boxes behind Advanced, the nodes, the alarms and
+  // one name per cause), the link panel (port selector, link phases, the NO_PORT,
+  // DISCONNECTED and DISABLED modes, the drives strip), one 3D view label per
+  // phase, the Motion tab, the Routines tab (Library, Teach and the run panel,
+  // with its live signals and variables, and a reason for every button it can
+  // leave disabled), the Tool tab, the pad map, and the window's own commands
+  // (/status, /pad, /help). The window has no jog stick, so there are no keys
+  // for one. The commands' summaries and topic titles are not here: they live
+  // in barc_input_router's commands.yaml.
   EXPECT_EQ(barc_gui::table().size(), 653u);
 }
 

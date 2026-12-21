@@ -1,6 +1,38 @@
 // SPDX-FileCopyrightText: 2026 Ignacio Martínez & Sebastián Weith
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+// The table of every text the GUI shows, in Spanish and English: key,
+// Spanish text, English text. Read through `T("key")` (texts.hpp), which
+// picks the column of the current language.
+//
+// La tabla de todos los textos que muestra la interfaz, en espanol e ingles:
+// clave, texto en espanol, texto en ingles. Se lee con `T("clave")`
+// (texts.hpp), que escoge la columna del idioma actual.
+//
+// WHY ONE FILE
+//   It is a table of texts (R6), not logic: it has no functions to divide by
+//   responsibility. Its order groups the texts by subject (menus, status tab,
+//   link panel, motion tab, routines, help, pad map, teach, tool), and a
+//   reader or the translator finds both languages of an entry side by side.
+//   Splitting it would scatter the entries of one subject over several files
+//   and make comparing the two languages harder.
+//
+//   It is also the interface with the translator of the texts: no entry is
+//   reworded, reordered or dropped by a code change. The comments between
+//   entries are English/Spanish pairs, like the entries.
+//
+// POR QUE UN SOLO ARCHIVO
+//   Es una tabla de textos (R6), no logica: no tiene funciones que dividir por
+//   responsabilidad. Su orden agrupa los textos por tema (menus, pestana de
+//   estado, panel de enlace, pestana de movimiento, rutinas, ayuda, mapa del
+//   pad, ensenar, herramienta), y quien la lee o traduce encuentra los dos
+//   idiomas de una entrada juntos. Partirla dispersaria las entradas de un
+//   tema en varios archivos y haria mas dificil comparar los dos idiomas.
+//
+//   Tambien es la interfaz con quien traduce los textos: ningun cambio de
+//   codigo reescribe, reordena ni quita una entrada. Los comentarios entre
+//   entradas son pares ingles/espanol, como las entradas.
+
 #include "barc_gui/texts.hpp"
 
 namespace barc_gui
@@ -232,10 +264,10 @@ const std::map<std::string, Entry> & table()
       {QStringLiteral("Alarmas activas"),
        QStringLiteral("Active alarms")}},
     // The ALARM banner names the cause; the numbered one is for a cause this
-    // window does not know yet.
+    // window does not know.
     //
     // El banner en ALARMA dice la causa por su nombre; el de numero se queda
-    // para una causa que esta ventana aun no conoce.
+    // para una causa que esta ventana no conoce.
     {"mode_alarm_code",
       {QStringLiteral("ALARMA:%1"),
        QStringLiteral("ALARM:%1")}},
@@ -504,11 +536,15 @@ const std::map<std::string, Entry> & table()
        QStringLiteral("Choosing does not mark. TCP origin, MPos and BPos are "
        "fixed. WPos1 to WPos3 follow the TCP origin until a zero is set in them, "
        "separately, with SET ZERO, where the TCP is.")}},
-    // Unused: the label of the coordinate-system selector, frozen with the
-    // curvilinear systems.
+    // NOT WIRED IN. No code in src/ or include/ asks for this key (only the
+    // kept() list of test_keys.cpp names it). It was meant to be the label of
+    // a coordinate-system selector for the curvilinear systems. Missing: that
+    // selector in the motion tab.
     //
-    // Sin uso: la etiqueta del selector de sistema de coordenadas, congelada
-    // con los sistemas curvilineos.
+    // SIN CONECTAR. Ningun codigo de src/ ni include/ pide esta clave (solo la
+    // lista kept() de test_keys.cpp la nombra). Era la etiqueta de un selector
+    // de sistema de coordenadas para los sistemas curvilineos. Falta: ese
+    // selector en la pestana de movimiento.
     {"mov_system",
       {QStringLiteral("Sistema:"),
        QStringLiteral("System:")}},
@@ -741,6 +777,11 @@ const std::map<std::string, Entry> & table()
     // (barc_input_router/config/commands.yaml), which bring their summaries
     // and topic titles in both languages. Every answer is a list, one item
     // per line.
+    //
+    // /help: el marco alrededor de los textos propios del catalogo de ordenes
+    // (barc_input_router/config/commands.yaml), que traen sus resumenes y
+    // titulos de tema en los dos idiomas. Cada respuesta es una lista, un
+    // elemento por linea.
     {"cmd_help_header",
       {QStringLiteral("Ayuda por temas: /help <tema>. Una orden: /help <orden>. Buscar: /help <palabra>. Temas:"),
        QStringLiteral("Help by topic: /help <topic>. One command: /help <command>. Search: /help <word>. Topics:")}},
@@ -1138,8 +1179,8 @@ const std::map<std::string, Entry> & table()
                       "Only accepted with the arm disarmed and still. A joint in closed "
                       "loop with no encoder or no zero runs open loop until it has them."
                       "\n\nApply the control mode?")}},
-    // One button for everything in each Advanced box (2026-12-01)
-    // Un boton para todo en cada caja de Avanzado (2026-12-01)
+    // One button for everything in each Advanced box
+    // Un boton para todo en cada caja de Avanzado
     {"drv_all_off",
       {QStringLiteral("Desenergizar todos"),
        QStringLiteral("De-energise all")}},
