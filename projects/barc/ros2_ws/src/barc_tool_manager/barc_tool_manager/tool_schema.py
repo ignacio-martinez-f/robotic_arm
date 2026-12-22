@@ -47,6 +47,20 @@ WHY ONE FILE
 WHAT IT DOES NOT DO
   Read or write files, or talk to ROS. It takes text and dictionaries and
   returns dictionaries and messages, so the tests can run it bare.
+
+WHERE THINGS ARE (sections of this file, in order)
+  The arm's ports       parse_ports
+  Calibration           Calibration, identity_calibration
+  Reading a sheet       load_text, validate and its _check_* functions. Among
+                        them sit helpers that are not checks: estop_value
+                        (called by stop.py and firmware.py: on_estop with
+                        YAML's `off` undone), if_text (called by messages.py:
+                        the `if` text at a value) and fallback_ok (used by
+                        the checks: hold, off or a value the channel takes).
+  Running an action     action_arg, resolve_set, resolve_steps, squeezed
+  Writing               dump, add_action
+  tools.yaml            is_legacy, migrate_legacy (the single-file format)
+  Templates             TEMPLATES, for the editor
 """
 
 import math
@@ -70,10 +84,12 @@ OUTPUT_SIGNALS = ("servo", "pwm", "digital")
 INPUT_SIGNALS = ("digital", "pwm_in", "frequency")
 MEASURING = ("pwm_in", "frequency")
 
-# A hobby servo's pulse, and the frequency every servo listens at.
+# A hobby servo's pulse [us], and the frequency every servo listens at [Hz].
 SERVO_PULSE = (500.0, 2500.0)
 SERVO_HZ = 50.0
+# The frequency a pwm output may be given (freq_hz), lowest and highest [Hz].
 PWM_HZ = (1.0, 40000.0)
+# The raw range of a frequency input [Hz].
 FREQ_HZ = (0.0, 100000.0)
 
 # Raw range of each signal: what a calibration's raw side may cover.
@@ -102,6 +118,7 @@ FIELDS = {
     "arg": {"unit", "range", "default", "description"},
 }
 
+# How long an action waits for its `until` when it gives no `timeout` [s].
 DEFAULT_TIMEOUT = 2.0
 # How near a value has to be to one of its `if` values to be said to be there,
 # as a share of the channel's range: a servo trusted to arrive, or a reading
@@ -292,6 +309,7 @@ def validate(name, sheet, ports, others=()):
 
 
 def _check_info(c, info, ports):
+    """`info`: required, with only its fields, and a supply the arm has."""
     if info is None:
         c.err("info", "the block is missing")
         return
