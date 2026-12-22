@@ -160,7 +160,7 @@ The tables are joined in `catalog.py` in this order: central_firmware (as
 motion_controller, input_router, gamepad_driver, link_manager, system_watchdog,
 routine_manager, tool_manager, arm_control, translator; then the machine words
 and the node names are appended. The table `tables/translator.py` holds the
-node's own start-up line. As of writing, `ENTRIES` holds 1199 entries
+node's own start-up line. `ENTRIES` holds 1193 entries
 (`python -I -c "import sys; sys.path.insert(0, '.'); from barc_translator import
 catalog; print(len(catalog.ENTRIES))"` from the package folder).
 

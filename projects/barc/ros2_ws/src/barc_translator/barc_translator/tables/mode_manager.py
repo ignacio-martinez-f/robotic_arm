@@ -94,13 +94,7 @@ ENTRIES = [
     _e("the physical stop is still engaged: release the emergency button on the arm",
        "el paro fisico sigue activo: libera el boton de emergencia en el brazo"),
     _e("cannot rearm: {}", "no se puede rearmar: {}"),
-    _e("rearmed, IDLE", "rearmado, IDLE"),
-    _e("rearmed; IDLE", "rearmado; IDLE"),
     _e("stop released; DISABLED", "paro liberado; DESARMADO"),
-    _e("rearmed; DISABLED", "rearmado; DESARMADO"),
-    _e("rearmed, DISABLED", "rearmado, DESARMADO"),
-    _e("rearmed; HOME next", "rearmado; ahora HOME"),
-    _e("rearmed: HOME first", "rearmado: primero HOME"),
     _e("rearming", "rearmando"),
 
     # the drives: the power-on protocol (enable, first HOME, disable)

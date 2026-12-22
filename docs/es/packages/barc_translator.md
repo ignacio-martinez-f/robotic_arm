@@ -168,7 +168,7 @@ Las tablas se unen en `catalog.py` en este orden: central_firmware (como
 gamepad_driver, link_manager, system_watchdog, routine_manager, tool_manager,
 arm_control, translator; luego se agregan las palabras de la máquina y los
 nombres de nodos. La tabla `tables/translator.py` contiene la línea de arranque
-del propio nodo. Al momento de escribir, `ENTRIES` tiene 1199 entradas
+del propio nodo. `ENTRIES` tiene 1193 entradas
 (`python -I -c "import sys; sys.path.insert(0, '.'); from barc_translator import
 catalog; print(len(catalog.ENTRIES))"` desde la carpeta del paquete).
 
