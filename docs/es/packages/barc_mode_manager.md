@@ -424,9 +424,10 @@ GUI advierte antes de pedirlo).
 entonces que lo haya desarmado. Los drivers a mano, con los seis encendidos
 incluidos, dejan el brazo en DISABLED: mantiene su postura y no acepta
 movimiento; `drives_enabled` sigue falso y `drives` es 63. Solo BARC hace la
-distinción (la placa obedece e informa, central y nodo): entonces se permiten los
-ceros y los cambios de modo de control, y se rechazan estando armado
-(`arm_control`, informado por `SetDrives.armed`).
+distinción (la placa obedece e informa, central y nodo): un cambio de modo de
+control se permite entonces y se rechaza estando armado (`arm_control`,
+informado por `SetDrives.armed`). Un cero se permite con el brazo en reposo,
+armado o no.
 
 ## Interfaces
 
@@ -504,9 +505,10 @@ Con `require_link_for_motion` activo, un enlace que nunca se ha informado rechaz
 con `no link report yet: system_watchdog is not publishing /link_ok. Start it,
 or set require_link_for_motion:=false`, que es un nodo ausente y no una falla de
 hardware, y el mensaje lo dice. Un enlace informado como caído rechaza con
-`link to the arm is down`. Si el enlace pasa de ok a no ok mientras el brazo está
-haciendo algo, se enclava el paro (`link to the arm lost`); a un brazo en reposo
-solo se le republica el estado.
+`link to the arm is down`. Si llega un informe de no ok mientras el enlace
+estaba ok y el brazo está haciendo algo, se enclava el paro (`link to the arm
+lost`); a un brazo en reposo solo se le republica el estado. Un informe que
+expira no enclava nada: solo retira la autorización.
 
 ### Servicios
 

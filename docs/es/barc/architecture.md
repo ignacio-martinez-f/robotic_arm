@@ -613,10 +613,11 @@ máscara, y todo movimiento se rechaza hasta el siguiente enable (mostrado como
 *Rearmar*), que vuelve a encender todos los drivers y vuelve a exigir el primer
 HOME. Los seis encendidos a mano es energizado, no armado.
 
-**Ceros con el brazo desarmado.** El cero de un encoder (el `zero_joint jN` de
+**Ceros con el brazo en reposo.** El cero de un encoder (el `zero_joint jN` de
 la puerta, o uno de los botones del nodo mantenido 2 s) se acepta siempre que el
-brazo esté desarmado, también con J2, J3 y J5 sosteniendo tras un paro o con
-drivers encendidos a mano. Con el bus CAN caído se rechaza.
+brazo esté en reposo, armado o desarmado, también con J2, J3 y J5 sosteniendo
+tras un paro o con drivers encendidos a mano. Mientras el brazo se mueve, o con
+el bus CAN caído, se rechaza.
 
 **Los drivers se apagan.** Una alarma de corte de energía
 (`SEVERITY_DEENERGISE`) pasa el brazo a DISABLED, y el siguiente HOME vuelve a

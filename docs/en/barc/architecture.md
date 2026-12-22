@@ -594,10 +594,10 @@ every motion is refused until the next enable (shown as *Rearmar*), which turns
 every driver on again and wants the first HOME again. All six on by hand is
 energised, not armed.
 
-**Zeros while disarmed.** An encoder's zero (the door's `zero_joint jN`, or one
-of the node's buttons held 2 s) is accepted whenever the arm is disarmed,
-also with J2, J3 and J5 holding after a stop or drivers on by hand. With the CAN
-bus down it is refused.
+**Zeros at rest.** An encoder's zero (the door's `zero_joint jN`, or one of the
+node's buttons held 2 s) is accepted whenever the arm is at rest, armed or
+disarmed, also with J2, J3 and J5 holding after a stop or drivers on by hand.
+While the arm moves, or with the CAN bus down, it is refused.
 
 **The drives go off.** A power-cut alarm (`SEVERITY_DEENERGISE`) turns the arm
 DISABLED, and the next HOME is the first again. A new session or a lost port

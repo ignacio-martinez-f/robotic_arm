@@ -415,9 +415,10 @@ own weight (the GUI warns before asking).
 check, every driver on, HOME first) and nothing since that disarmed it. Drivers
 by hand, all six on included, leave the arm DISABLED: it holds its pose and
 accepts no motion; `drives_enabled` stays false and `drives` is 63. Only BARC
-makes the distinction (the board obeys and reports, master and slave): zeros and
-control-mode changes are allowed then and refused while armed (`arm_control`,
-told by `SetDrives.armed`).
+makes the distinction (the board obeys and reports, master and slave): a
+control-mode change is allowed then and refused while armed (`arm_control`,
+told by `SetDrives.armed`). A zero is allowed with the arm at rest, armed or
+not.
 
 ## Interfaces
 
@@ -491,9 +492,10 @@ With `require_link_for_motion` on, a link that has never been reported refuses
 with `no link report yet: system_watchdog is not publishing /link_ok. Start it,
 or set require_link_for_motion:=false`, which is a missing node and not a
 hardware fault, and the message says so. A link reported down refuses with
-`link to the arm is down`. If the link goes from ok to not ok while the arm is
-doing something, the stop is latched (`link to the arm lost`); an idle arm only
-has its state republished.
+`link to the arm is down`. If a report of not ok arrives while the link was ok
+and the arm is doing something, the stop is latched (`link to the arm lost`);
+an idle arm only has its state republished. A report that expires latches
+nothing: it only withdraws the authorisation.
 
 ### Services
 
