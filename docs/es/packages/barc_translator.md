@@ -19,7 +19,7 @@ Las alternativas eran un código por mensaje, que cada nodo y las definiciones
 de mensajes tendrían que cargar, o un parámetro de idioma por nodo, lo que obliga
 a relanzar el sistema para cambiar de idioma. Aquí el costo cae en un solo
 lugar, y un tercer idioma es una clave de entrada más en las tablas (ver
-"Agregar un idioma"). Al ser un servicio, también atiende a cualquier interfaz:
+"Cómo agregar un idioma"). Al ser un servicio, también atiende a cualquier interfaz:
 una pantalla, un panel remoto o un puente HTTP piden lo mismo.
 
 El precio de comparar sobre texto terminado: si se reescribe un mensaje en su
