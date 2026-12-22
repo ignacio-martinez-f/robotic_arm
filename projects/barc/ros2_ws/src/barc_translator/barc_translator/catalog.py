@@ -8,7 +8,8 @@ translated. The nodes take no part: they publish their text in English, and
 none of them knows this table exists.
 
 THE CATALOG IS NOT COMPLETE IN THE TABLES
-  The texts live in `tables/`, one module per node whose messages they hold.
+  The texts live in `tables/`, one module per node whose messages they hold,
+  and one per firmware whose lines reach the operator (`central_firmware`).
   `ENTRIES` joins them in a fixed order, and the loops further down append the
   machine words and the node-name entries. Without those the catalog is not
   whole. The order matters: patterns with the same amount of fixed text are
@@ -21,9 +22,11 @@ HOW A LINE IS MATCHED
   its node and its entry stops matching. Nothing breaks, the English is shown,
   and `Translate` reports it in `known` so the gap is visible.
 
-  Entries with `{}` are tried after the exact ones, the most specific first
-  (the one with the most fixed text); at equal fixed text, catalog order
-  decides (see matcher.py).
+  Entries with `{}` are tried after the exact ones: first those of
+  FIRMWARE_ENTRIES, then the rest, each group the most specific first (the
+  one with the most fixed text); at equal fixed text, catalog order decides
+  (see matcher.py). A firmware line is the firmware's exact text, so no
+  general pattern of a node takes it before its own entry.
 
 WHAT IS NOT TRANSLATED, AND WHY
   The machine's vocabulary (MACHINE_WORDS) stays as it is in every language.
@@ -43,6 +46,7 @@ ADDING A LANGUAGE
 
 from barc_translator.tables import (
     arm_control,
+    central_firmware,
     gamepad_driver,
     input_router,
     link_manager,
@@ -56,7 +60,11 @@ from barc_translator.tables import (
 
 LANGUAGES = ("es", "en")
 
+# The firmware tables: their patterns are tried before every other one.
+FIRMWARE_ENTRIES = central_firmware.ENTRIES
+
 ENTRIES = (
+    FIRMWARE_ENTRIES +
     mode_manager.ENTRIES +
     motion_controller.ENTRIES +
     input_router.ENTRIES +

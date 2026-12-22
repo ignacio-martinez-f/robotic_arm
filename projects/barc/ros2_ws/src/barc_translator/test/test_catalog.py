@@ -9,7 +9,7 @@ on: anchored patterns, the most specific first, and a nested sentence
 translated inside its hole.
 """
 
-from barc_translator.catalog import check
+from barc_translator.catalog import check, ENTRIES, FIRMWARE_ENTRIES
 from barc_translator.matcher import Translator
 
 
@@ -162,3 +162,33 @@ def test_base_correction_nested():
               "stays the CAD's: 'x_mm' is not a number", "es") == (
         "correccion de la base en /d/base_correction.yaml ignorada, el modelo del "
         "brazo queda el del CAD: 'x_mm' no es un numero", True)
+
+
+
+def _sample(key):
+    """A text the key's pattern matches: each hole holds a number."""
+    return key.replace("{}", "3")
+
+
+def test_firmware_patterns_first():
+    tr = Translator()
+    firmware = {key for key, _ in FIRMWARE_ENTRIES}
+    # Every pattern of a firmware table is tried before any other pattern
+    # (the compiled patterns keep the very dicts of their entries).
+    own = {id(texts) for _, texts in FIRMWARE_ENTRIES}
+    ranks = [id(texts) not in own for _, texts in tr._patterns]
+    assert ranks == sorted(ranks)
+    # So a firmware line gets its own entry, never a node's general one such
+    # as "{} refused: {}" (link_manager), which also matches it.
+    assert tr("node: J3 zero refused: unknown reason", "es") == (
+        "nodo: cero de J3 rechazado: razon desconocida", True)
+    assert tr("node: tool T2 outputs refused (link down or no configuration)", "es") == (
+        "nodo: salidas de T2 rechazadas (enlace caido o sin configuracion)", True)
+    for key, texts in FIRMWARE_ENTRIES:
+        assert tr(_sample(key), "es") == (_sample(texts["es"]), True), key
+    # And the order takes nothing from the other tables: no firmware pattern
+    # matches a line of another node.
+    patterns = [rx for rx, _ in tr._patterns[:sum(not r for r in ranks)]]
+    for key, _ in ENTRIES:
+        if key not in firmware:
+            assert not any(rx.match(_sample(key)) for rx in patterns), key
