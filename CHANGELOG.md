@@ -17,7 +17,7 @@ The version is the git tag (`git tag v0.3.2`); the interface shows it in
 Help → About, read from the tree it runs from. The packages' `package.xml`
 and `setup.py` carry the same number.
 
-## [Unreleased]
+## [1.0.0] — 2026-12-21 — the code laid out to be read, the manual in two languages
 
 ### Added
 
@@ -781,4 +781,4 @@ Sub-menus of Routes (Z = 2): **Library** and **Teach**.
 
 ### Next: 1.0
 - The **Tool** menu: tool management from the interface. After it, see
-  [`projects/barc/ROADMAP.md`](projects/barc/ROADMAP.md).
+  [`docs/archive/barc/ROADMAP.md`](docs/archive/barc/ROADMAP.md).

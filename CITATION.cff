@@ -13,8 +13,8 @@ authors:
   - family-names: "Weith"
     given-names: "Sebastián"
     affiliation: "Mechanical design and 3D models"
-version: 0.6.1
-date-released: 2026-12-07
+version: 1.0.0
+date-released: 2026-12-21
 license: PolyForm-Noncommercial-1.0.0
 repository-code: "https://github.com/ignacio-martinez-f/robotic_arm"
 keywords:
