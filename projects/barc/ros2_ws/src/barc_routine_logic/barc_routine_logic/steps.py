@@ -4,7 +4,7 @@
 """Turning the steps of a routine into the flat list that runs, with its jumps.
 
 WHY ONE FILE
-  This is one class of about 640 lines because its emitters share the state of
+  This is one class because its emitters share the state of
   one compilation: `out` (what is built), `env` (the names in scope), `loops`,
   `calls` and `scope`. Each emitter reads and changes that state, so dividing
   the class would pass it around or split one compilation across files.
@@ -179,6 +179,11 @@ class _Ctx:
                 self.add(_step("logic", op="PAUSE", label="pause", depth=depth))
             else:
                 i = self.add(_step("logic", op="NONE", label=word, depth=depth))
+                # NOT WIRED IN (the LATER_STEPS branch). LATER_STEPS is empty,
+                # so a bare word is always "not a step". The branch was meant
+                # to refuse a recognised word that is not built yet, naming
+                # the part that will bring it. Missing: a word listed in
+                # LATER_STEPS.
                 stage = LATER_STEPS.get(word)
                 self.problem(i, word, f"comes in stage {stage} of routine logic (not built yet)"
                              if stage else "is not a step")
@@ -191,6 +196,9 @@ class _Ctx:
             self.add(_step("tool", src=p, label=str(p["action"]), depth=depth))
             return
         logic = [k for k in p if k in LOGIC_KEYS]
+        # NOT WIRED IN. LATER_STEPS is empty, so `later` is always empty. This
+        # branch was meant to refuse a keyed step whose key is recognised but
+        # not built yet. Missing: a key listed in LATER_STEPS.
         later = [k for k in p if k in LATER_STEPS]
         if later:
             i = self.add(_step("logic", op="NONE", label=later[0], depth=depth))
@@ -211,6 +219,10 @@ class _Ctx:
         getattr(self, f"emit_{key}")(p, depth, label, extra)
 
     def _extra(self, i, label, extra):
+        # NOT WIRED IN. LATER_POINT_KEYS is empty, so `later` is always empty.
+        # This branch was meant to refuse a point key that is recognised but
+        # not built yet, naming the part that will bring it. Missing: a key
+        # listed in LATER_POINT_KEYS.
         later = [k for k in extra if k in LATER_POINT_KEYS]
         if later:
             self.problem(i, label, f"'{later[0]}' comes in stage "

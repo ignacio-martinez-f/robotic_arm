@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 """The words of a routine file that the header and the steps share: the logic keys,
-the guard keys, the empty tables of what a later stage brings, the numbers a
+the guard keys, the empty tables of words recognised but not built, the numbers a
 point may compute, the rule for a name and the shape of a compiled step."""
 
 import re
@@ -30,13 +30,11 @@ BARE_WORDS = ("end", "home", "break", "continue", "return", "pause")
 # A guarded move: watched during that motion only (points and move_by).
 GUARD_KEYS = ("stop_when", "capture")
 
-# NOT WIRED IN. These three tables are empty, so the "comes in stage N of
-# routine logic (not built yet)" messages of steps.py and program.py never
-# fire (those messages say "stage N" and "not built yet", which is history
-# wording). They were meant to refuse, with the number of the part that brings
-# it, a word recognised but not built. Missing: a word to list in them.
-# Words recognised but not built: tables of {word: number of the part that
-# brings it}. Each entry is refused at load with that number.
+# NOT WIRED IN. These three tables are empty, so the branches of steps.py and
+# program.py that refuse a word listed in them never run. They were meant to
+# hold the words that are recognised but not built, as {word: number of the
+# part that brings it}, and to refuse each at load with that number. Missing:
+# a word to list in them.
 LATER_STEPS = {}
 LATER_POINT_KEYS = {}
 LATER_HEADER = {}

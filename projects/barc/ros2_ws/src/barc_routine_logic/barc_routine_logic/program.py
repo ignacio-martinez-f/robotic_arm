@@ -107,6 +107,9 @@ def compile_routine(doc, joint_names, home, resolve_type=F.value_type):
     `resolve_type(type, field)` gives a signal's routine type; it loads the
     message class, and tests may replace it."""
     out = Compiled()
+    # NOT WIRED IN. LATER_HEADER is empty, so this loop never refuses a key.
+    # It was meant to refuse a header key that is recognised but not built,
+    # naming the part that brings it. Missing: a key listed in LATER_HEADER.
     for key, stage in LATER_HEADER.items():
         if key in doc:
             out.header_problems.append(
