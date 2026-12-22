@@ -16,8 +16,8 @@ outputs:
   light:
     port: output5
     signal: digital
-    when_active: encendida
-    when_inactive: apagada
+    when_active: 'on'
+    when_inactive: 'off'
     on_estop: off
 
 inputs:

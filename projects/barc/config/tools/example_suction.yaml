@@ -27,8 +27,8 @@ inputs:
     signal: digital
     pull: up
     active: low
-    when_active: con vacío
-    when_inactive: sin vacío
+    when_active: vacuum
+    when_inactive: no vacuum
 
 actions:
   pick: {set: {pump: 100}, until: {vacuum: true}, timeout: 2.0}
