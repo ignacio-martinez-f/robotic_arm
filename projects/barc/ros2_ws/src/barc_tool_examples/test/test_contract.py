@@ -256,11 +256,17 @@ def test_the_stop_ends_it_without_barc_cancelling(barc):
     status, result = barc.run("unscrew")
     assert status == GoalStatus.STATUS_ABORTED
     assert result.message == "the stop is latched"
-    # ... and once released the tool works again.
+    # ... and once released the tool works again. The release reaches the tool
+    # over /system_state, so a goal sent right after it may still find the stop
+    # latched: ask until the tool answers something else.
     barc.stop(False)
-    time.sleep(0.3)
-    status, result = barc.run("unscrew")
-    assert status == GoalStatus.STATUS_SUCCEEDED
+    end = time.monotonic() + 10.0
+    while True:
+        status, result = barc.run("unscrew")
+        if result.message != "the stop is latched" or time.monotonic() > end:
+            break
+        time.sleep(0.05)
+    assert status == GoalStatus.STATUS_SUCCEEDED, result.message
     assert result.values[0].name == "turns"
 
 
