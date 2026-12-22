@@ -249,6 +249,14 @@ def test_safe_mode_keeps_actions_last_when_written(ports):
     assert blocks[-2:] == ["safe_mode", "actions"]
 
 
+def test_dump_puts_a_blank_line_before_every_block(ports):
+    sheet = checked(FULL + "actions:\n  open: {set: {jaw: 40}}\n", ports)
+    lines = schema.dump(sheet).splitlines()
+    tops = [i for i, ln in enumerate(lines) if ln and not ln[0].isspace()]
+    assert "safe_mode:" in [lines[i] for i in tops]
+    assert all(lines[i - 1] == "" for i in tops[1:])
+
+
 def test_the_safe_mode_template_is_right(ports):
     text = (schema.TEMPLATES["tool"].replace("outputs:\n", "outputs:\n"
                                              + schema.TEMPLATES["output_servo"])

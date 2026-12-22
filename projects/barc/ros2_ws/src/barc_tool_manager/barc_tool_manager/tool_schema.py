@@ -903,7 +903,7 @@ def dump(sheet):
     text = yaml.dump(ordered, Dumper=_Dumper, sort_keys=False, allow_unicode=True,
                      default_flow_style=False, width=100)
     # A blank line between blocks, as a person writes them.
-    return re.sub(r"\n(?=[a-z]+:)", "\n\n", text)
+    return re.sub(r"\n(?=[A-Za-z_]+:)", "\n\n", text)
 
 
 def add_action(text, name, values):
