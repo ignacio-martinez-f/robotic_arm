@@ -48,14 +48,14 @@ outputs:
     on_can_loss: hold               # the node lost the central: keep the part (docs/en/firmware/can_protocol.md, "The tool")
     joint: {name: ar4_gripper_jaw_1_joint, per_unit: 0.0005}   # each jaw moves half the opening, in m
     if:
-      0: apretada a fondo
-      2: cerrada
-      27.7: abierta
+      0: squeezed shut
+      2: closed
+      27.7: open
 
 # The tool's safe mode: what the node does when its E1+E6 buttons are held
 # 1 s with the CAN bus down -- open, to release the part before rearming
 # (docs/en/firmware/can_protocol.md, "The tool"). 27.7 mm is the `open` action's
-# value, the point labelled "abierta" above.
+# value, the point labelled "open" above.
 safe_mode:
   jaw: 27.7
 

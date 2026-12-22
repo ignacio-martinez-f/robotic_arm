@@ -188,18 +188,18 @@ def test_saving_an_action_keeps_the_sheet(ports):
 
 
 def test_if_texts(ports):
-    # The operator writes `if` texts in their own language: the accents check
-    # that non-ASCII text passes through YAML and if_text unchanged.
+    # An `if` text is free text: the degree sign checks that non-ASCII text
+    # passes through YAML and if_text unchanged.
     text = BASE + "outputs:\n" + SERVO.replace(
-        "speed: 80", "speed: 80,\n        if: {0: cerrada, 40: límite máximo}")
+        "speed: 80", "speed: 80,\n        if: {0: closed, 40: fully open (60°)}")
     assert errors_of(text, ports) == []
     ch = sheet(text)["outputs"]["jaw"]
-    assert schema.if_text(ch, 40.0) == "límite máximo"
-    assert schema.if_text(ch, 39.9) == "límite máximo"    # within the tolerance
+    assert schema.if_text(ch, 40.0) == "fully open (60°)"
+    assert schema.if_text(ch, 39.9) == "fully open (60°)"    # within the tolerance
     assert schema.if_text(ch, 20.0) == ""
-    bad = BASE + "outputs:\n" + SERVO.replace("speed: 80", "speed: 80, if: {60: lejos}")
+    bad = BASE + "outputs:\n" + SERVO.replace("speed: 80", "speed: 80, if: {60: far}")
     assert any("60 is outside the channel's range" in e for e in errors_of(bad, ports))
-    bad = BASE + "outputs:\n" + SERVO.replace("speed: 80", "speed: 80, if: {x: lejos}")
+    bad = BASE + "outputs:\n" + SERVO.replace("speed: 80", "speed: 80, if: {x: far}")
     assert any("is not a value of the channel" in e for e in errors_of(bad, ports))
 
 
