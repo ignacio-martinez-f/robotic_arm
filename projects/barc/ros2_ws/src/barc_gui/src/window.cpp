@@ -445,13 +445,20 @@ void Window::buildMenus()
   const bool docs = !bridge_->docsUrl().isEmpty();
   a_guide_ = m_help_->addAction(QString());
   a_guide_->setVisible(docs);
-  connect(a_guide_, &QAction::triggered, this, [this]() {
-      openUrl(bridge_->docsUrl() + QStringLiteral("/docs/en/index.md"));
+  // The manual opens in the interface's language: docs/es or docs/en hold the
+  // same pages under the same names.
+  const auto manual = [this](const QString & page) {
+      const QString folder = t().language() == Language::ES ?
+        QStringLiteral("/docs/es/") : QStringLiteral("/docs/en/");
+      openUrl(bridge_->docsUrl() + folder + page);
+    };
+  connect(a_guide_, &QAction::triggered, this, [manual]() {
+      manual(QStringLiteral("index.md"));
     });
   a_terminal_ = m_help_->addAction(QString());
   a_terminal_->setVisible(docs);
-  connect(a_terminal_, &QAction::triggered, this, [this]() {
-      openUrl(bridge_->docsUrl() + QStringLiteral("/docs/en/barc/terminal.md"));
+  connect(a_terminal_, &QAction::triggered, this, [manual]() {
+      manual(QStringLiteral("barc/terminal.md"));
     });
   a_pad_map_ = m_help_->addAction(QString());
   a_pad_map_->setCheckable(true);

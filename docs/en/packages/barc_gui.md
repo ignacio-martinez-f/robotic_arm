@@ -256,7 +256,7 @@ frames per second.
 |---|---|
 | File | Open routines folder; Open worlds folder; Open logs folder (only if `log_folder` is set); Language; Quit (Ctrl+Q). |
 | Utilities | Gazebo window (enabled when the simulator is connected and `gazebo_gui_command` is set); Put the world back (sends `reset_world`; enabled when the simulator is connected); Pad (checkable; shown only if `gamepad_command` is set; runs `"<cmd>" start` or `stop`; the mark follows the `gamepad_driver` heartbeat). |
-| Help | BARC guide: opens `<docs_url>/docs/en/index.md`. Using it from a terminal: opens `<docs_url>/docs/en/barc/terminal.md`. Both are hidden if `docs_url` is empty. Pad map (checkable; opening it starts the pad if it is off and `gamepad_command` is set; closing it does not stop the pad). Shortcuts and commands. About: the `version` parameter, `ROS_DISTRO` and a link to `repo_url`. |
+| Help | BARC guide: opens `<docs_url>/docs/<lang>/index.md`. Using it from a terminal: opens `<docs_url>/docs/<lang>/barc/terminal.md`. `<lang>` is the interface's language, `es` or `en`. Both are hidden if `docs_url` is empty. Pad map (checkable; opening it starts the pad if it is off and `gamepad_command` is set; closing it does not stop the pad). Shortcuts and commands. About: the `version` parameter, `ROS_DISTRO` and a link to `repo_url`. |
 
 Keys, from any tab: **P** or **Space** pauses or resumes a routine, **M** stops
 it. No key starts a routine. Ctrl+Q is File > Quit.
