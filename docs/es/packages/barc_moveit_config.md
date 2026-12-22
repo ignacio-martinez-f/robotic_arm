@@ -66,24 +66,29 @@ ejecuta una rutina empalmada.
 
 ### La tabla del firmware
 
-El firmware del brazo guarda su propia tabla de las mismas aceleraciones,
-compilada en `projects/barc/firmware/central/config/arm_default.h`:
+El firmware del brazo guarda su propia tabla de aceleraciones, compilada en `projects/barc/firmware/central/config/arm_default.h`:
 `ARM_JOINT_MAX_ACCEL` es `{ 2.0, 1.0, 1.0, 2.0, 2.25, 2.0 }`. El frenado de un
 STOP de trayectoria es el 90 % de esa tabla y el frenado del paro de emergencia
-es el 100 % de ella. El encabezado dice que la tabla debe seguir a
-`joint_limits.yaml`; no sigue las cifras de arriba para `joint_1`, `joint_2` y
-`joint_5`.
+es el 100 % de ella. Son valores por omisión compilados: la configuración
+guardada de la placa (`arm_config.c`, `config_store.c`, fijada desde su consola)
+los reemplaza sin recompilar. El encabezado dice que `joint_limits.yaml` se
+mantiene en o por debajo de su tabla. Las cifras de arriba están por debajo de
+ella para `joint_1`, `joint_2` y `joint_5` e iguales a ella para las otras tres.
 
 ### De dónde salen estos números
 
-Las aceleraciones son una salida del estudio de dimensionamiento del brazo, que
-vive fuera del espacio de trabajo de ROS en el trabajo en MATLAB del proyecto
-(`arm_config.m`, `cfg.jointAccel`, en `projects/matlab_sizing/model/` en la
-raíz del repositorio). Ese estudio es la autoridad y este archivo es una copia:
-si ambos se separan, el brazo simulado y el brazo dimensionado dejan de ser la
-misma máquina. Para dar escala, el comentario de `joint_limits.yaml` registra
-que el perfil plano del Assistant cuesta capacidad de carga (0.500 kg contra
-0.570 kg, medido sobre 100000 poses), con J5 como limitante.
+El estudio de dimensionamiento del brazo vive fuera del espacio de trabajo de
+ROS, en el trabajo en MATLAB del proyecto (`arm_config.m`, en
+`projects/matlab_sizing/model/` en la raíz del repositorio). Su `cfg.jointAccel`
+es `[2.0 1.0 1.0 2.0 2.25 2.0]`, igual a la tabla del firmware, y su comentario
+dice que el vector debe coincidir con `joint_limits.yaml`. Las cifras de
+`joint_limits.yaml` son menores para `joint_1`, `joint_2` y `joint_5`, por las
+razones que da su propio comentario: la cintura oscila sobre su correa, el
+hombro se pasa de largo y J5 guarda margen para el empalme. Los archivos no
+dicen cuál de los dos conjuntos debe imperar. Para dar escala, el comentario de
+`joint_limits.yaml` registra que el perfil plano del Assistant cuesta capacidad
+de carga (0.500 kg contra 0.570 kg, medido sobre 100000 poses), con J5 como
+limitante.
 
 ## Límites cartesianos para Pilz
 

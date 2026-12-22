@@ -66,23 +66,29 @@ blended routine.
 
 ### The firmware's table
 
-The arm's firmware keeps its own table of the same accelerations, compiled into
+The arm's firmware keeps its own table of accelerations, compiled into
 `projects/barc/firmware/central/config/arm_default.h`: `ARM_JOINT_MAX_ACCEL` is
 `{ 2.0, 1.0, 1.0, 2.0, 2.25, 2.0 }`. The braking of a trajectory STOP is 90 %
-of that table and the braking of the emergency stop is 100 % of it. The header
-says the table must follow `joint_limits.yaml`; it does not follow the figures
-above for `joint_1`, `joint_2` and `joint_5`.
+of that table and the braking of the emergency stop is 100 % of it. These are
+compiled defaults: the board's stored configuration (`arm_config.c`,
+`config_store.c`, set from its console) overrides them without recompiling.
+The header says that `joint_limits.yaml` is kept at or below its table. The
+figures above are below it for `joint_1`, `joint_2` and `joint_5` and equal to
+it for the other three.
 
 ### Where these numbers come from
 
-The accelerations are an output of the arm's sizing study, which lives outside
-the ROS workspace in the project's MATLAB work (`arm_config.m`,
-`cfg.jointAccel`, in `projects/matlab_sizing/model/` at the repository root). That
-study is the authority and this file is a copy: if the two drift apart, the
-simulated arm and the sized arm stop being the same machine. For scale, the
-comment of `joint_limits.yaml` records that the Assistant's flat profile costs
-load capacity (0.500 kg against 0.570 kg, measured over 100000 poses), with
-J5 limiting.
+The arm's sizing study lives outside the ROS workspace, in the project's MATLAB
+work (`arm_config.m`, in `projects/matlab_sizing/model/` at the repository
+root). Its `cfg.jointAccel` is `[2.0 1.0 1.0 2.0 2.25 2.0]`, the same as the
+firmware's table, and its comment says the vector must match
+`joint_limits.yaml`. The figures of `joint_limits.yaml` are lower for
+`joint_1`, `joint_2` and `joint_5`, for the reasons its own comment gives: the
+waist swings on its belt, the shoulder overshoots, and J5 keeps room for
+blending. The files do not say which set is meant to win. For
+scale, the comment of `joint_limits.yaml` records that the Assistant's flat
+profile costs load capacity (0.500 kg against 0.570 kg, measured over 100000
+poses), with J5 limiting.
 
 ## Cartesian limits for Pilz
 
