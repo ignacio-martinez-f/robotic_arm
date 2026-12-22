@@ -181,8 +181,15 @@ again.
   samples already loaded, so the arm brakes on its path, with each joint
   limited to `stop_accel` (default `ARM_STOP_ACCEL`, 90 % of the acceleration
   table, `ARM_STOP_ACCEL_FRACTION`), then empties the ring and holds
-  (`brake_rate` in `player.c`). There is no fixed ramp: a stop lasts as long as
-  those limits require.
+  (`brake_rate` in `player.c`). There is no fixed ramp. Each tick the clock
+  slows as fast as every joint allows within `stop_accel`, counting the path's
+  own acceleration: where the path already slows down harder, the arm just
+  follows it. Two cases stop harder than `stop_accel`. When the samples loaded
+  end before the arm has stopped (no `last` mark in the ring), the clock still
+  stops by the last sample it has; the ring running dry is called early enough
+  (`BRAKE_MARGIN`) that this is rare, and with nothing left ahead the clock
+  stops at once. A stop while the ring is still filling, before anything moved,
+  holds at once.
 
 **What holds the arm.** When every joint is still after the brake of a cutting
 stop, `drives_on_stop` clears every driver except those in `DRIVES_HOLD_MASK`
@@ -199,17 +206,22 @@ it holds GPIO27 at GND; pressing it opens the contact and the pull-up takes the
 pin high (`STOP_PRESSED_LEVEL` 1 in `hw_stop_button.c`). A broken wire, a loose
 connector or a failed button also reads as pressed, so the arm stops (fail-safe).
 The reading is pressed after `STOP_PRESS_MS` (4 ms) steady and released after
-`STOP_RELEASE_MS` (50 ms). The board cannot arm while the button reads pressed
-(`CHECK_STOP`).
+`STOP_RELEASE_MS` (50 ms). The board boots with the button read as pressed, so
+it starts in a button stop (`CONTRACT_STOP_BUTTON`) that is released only after
+50 ms of released readings; its boot line says "stop button PRESSED" and the
+control task then tells "STOP button released". The board cannot arm while the
+button reads pressed (`CHECK_STOP`).
 
-**The following monitor** (`following.c`). A joint is watched while its driver is
-on, its encoder reads and the node reports its zero saved, and only when every
-driver is ordered on. A watched joint whose angle is apart from its order by more
-than `following_limit` degrees (default `ARM_FOLLOWING_LIMIT_DEG`, 5) for
-`following_time_ms` (default `ARM_FOLLOWING_TIME_MS`, 200 ms) sets
-`CONTRACT_STOP_FOLLOWING` and the fault `FOLLOWING` with the joint's number. The
-"order" is the setpoint in `MODE_FOLLOW` and `MODE_CAL`, and where the steps
-stand otherwise.
+**The following monitor** (`following.c`). It runs only while every driver is
+ordered on and the arm is not braking. A joint is watched while its driver is
+on and its encoder reads, and only when the node reports a zero saved in flash
+for every joint (`CAN_NS_ZEROS_SAVED` in `can_protocol.h`): with one joint
+without a saved zero, no joint is watched. A watched joint whose angle is apart
+from its order by more than `following_limit` degrees (default
+`ARM_FOLLOWING_LIMIT_DEG`, 5) for `following_time_ms` (default
+`ARM_FOLLOWING_TIME_MS`, 200 ms) sets `CONTRACT_STOP_FOLLOWING` and the fault
+`FOLLOWING` with the joint's number. The "order" is the setpoint in
+`MODE_FOLLOW` and `MODE_CAL`, and where the steps stand otherwise.
 
 **The release.**
 
@@ -231,11 +243,16 @@ counts, the setpoints, the following monitor, the backlash and the PID states),
 so the stale gap of the stopped move does not trip the monitor again. The same
 count synchronisation happens at arming.
 
-**Arming.** `Drives` with every driver on (`CONTRACT_DRIVES_ALL`) is obeyed only
-with the arm at rest, no stop latched and the checklist passing
-(`drives_order`). When the ordered mask becomes `CONTRACT_DRIVES_ALL` the control
-task synchronises the counts to the encoders and holds there until BARC's next
-trajectory. Turning drivers off needs only the arm at rest.
+**Arming.** A `Drives` order is weighed in this order (`drives_order`): a `seq`
+below the last one taken is ignored (`DRIVES_IGNORED_SEQ`) and the same `seq`
+again only confirms (`DRIVES_REPEATED`); while a stop is latched the order
+changes no driver (`DRIVES_REFUSED_STOP`, see *What holds the arm*); with the
+arm not at rest it is refused (`DRIVES_REFUSED_MOVING`); an order that turns on
+any driver that is off is refused while a check fails
+(`DRIVES_REFUSED_CHECKS`). So turning drivers off needs the arm at rest and no
+stop latched, and turning any on needs the checklist passing too. When the
+ordered mask becomes `CONTRACT_DRIVES_ALL` the control task synchronises the
+counts to the encoders and holds there until BARC's next trajectory.
 
 **The checklist** (`arm_checks.c`, `ExecStatus.checks_failed`):
 
