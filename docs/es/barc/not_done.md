@@ -52,6 +52,13 @@ Véase [tools.md](tools.md).
 - Los toques de la torre palpadora se registran y se resumen, pero nada los
   convierte en correcciones del brazo. La única rutina de toque es
   `probe_tower_z`. Véase [torre palpadora](../probe_tower.md).
+- Cuando `arm_control` se arranca de nuevo mientras la placa sigue corriendo
+  con los drivers encendidos, un primer "drives off" (DISABLE) lo ignora el
+  firmware: sale con el `seq` 0 con que arranca el nodo, menor que el último que
+  tomó la placa. Los drivers siguen encendidos, y `/arm_readiness` los muestra
+  encendidos mientras BARC dice DISABLED. ENABLE y luego DISABLE lo despejan.
+  Véase [barc_arm_control](../packages/barc_arm_control.md), *Límites
+  conocidos*.
 
 ## Simulador
 

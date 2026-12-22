@@ -146,18 +146,26 @@ new `seq` when the mask changed and the same one when it did not.
 It sends the last order again every `estop_repeat` (`_repeat_estop` in
 `estop_drives.py`) while **either** any driver is ordered on **or** the arm
 reports a driver on in its status (`ExecStatus.drives` not zero). The first case
-keeps a firmware that rebooted or reconnected from staying powered by an order it
-no longer has. The second covers the drivers the arm keeps on by itself after a
-stop (J2, J3 and J5 hold the arm), with the host's order at none: the firmware
-finds the host silent after 3 s, and would stop again, if it heard no order.
-The same `seq` again is only confirmed by the firmware, nothing changes. `seq`
-never falls below the wall clock in seconds, like the stop's.
+gives the order again to a firmware that rebooted, which starts with every
+driver off and has taken no `seq` yet. The second covers the drivers the arm
+keeps on by itself after a stop (J2, J3 and J5 hold the arm), with the host's
+order at none: the firmware finds the host silent after 3 s, and would stop
+again, if it heard no order. The same `seq` again is only confirmed by the
+firmware, nothing changes.
+
+A new `seq` is never below the wall clock in seconds, like the stop's. The
+`seq` this node starts with is 0, though, with the mask at none
+(`arm_control_node.py`), and it changes only when the mask does. So a first
+order of none (drives off) after this node starts goes out with `seq` 0, and so
+does every repetition of it; a firmware that kept running ignores it (*Known
+limits*).
 
 The firmware obeys it only by its own rules (`arm_interfaces/msg/Drives.msg`):
-at rest; on only with the arming checklist passing and no stop latched; while
-a stop holds it never cuts J2, J3 and J5. An order it does not obey is not an
-error of the topic: `ExecStatus.drives` keeps saying what the drivers are and
-`checks_failed` says why, and both reach the operator through
+a `seq` below the last one it took is ignored; at rest; on only with the arming
+checklist passing and no stop latched; while a stop holds it never cuts J2, J3
+and J5. An order it does not obey is not an error of the topic:
+`ExecStatus.drives` keeps saying what the drivers are and, when it refused the
+order, `checks_failed` says why, and both reach the operator through
 `/arm_readiness`. Like the stop, this node decides nothing about the drives.
 
 ## The firmware session, readiness and relays
@@ -281,9 +289,14 @@ the words of the arm, not as a bare execution failure.
 
 The firmware has two ways to stop, and both empty the ring. `ExecCommand`
 STOP is about a trajectory: the arm brakes along its path and stays powered.
-`Estop` is about the arm: the firmware stops it within one period, without
-the ramp, cuts its drives and stays stopped until the stop is released
-(`arm_interfaces`, *The emergency stop*). The host's stop is decided in
+`Estop` is about the arm: the firmware reads it within one tick of its
+playback (2 ms) and holds the playback where it is; each joint then brakes on
+its own, not along the path, at its emergency deceleration (the board's
+`estop_accel`, by default the whole acceleration table); once every joint is
+still it cuts the drivers except J2, J3 and J5, which stay on holding the arm,
+and it stays stopped until the stop is released (`arm_interfaces`, *The
+emergency stop*; [the central's firmware](../firmware/central.md), *Stops and
+what holds the arm*). The host's stop is decided in
 `mode_manager` (`estop_sw`) and `system_watchdog` turns it into a call to
 `~/estop`; this node only carries it.
 
@@ -325,10 +338,13 @@ own report, as this node reads it in the status: "the arm is stopped (host
 stop)" and "the arm's drivers energised: J2, J3, J5 only" (the firmware
 keeps those three holding the arm). The button pressed on top of it gives
 "the arm is stopped (physical button and host stop)", and released, "(host
-stop)" again: only the rearm clears the host's stop. The rearm reads "stop
-released; IDLE" (`mode_manager`), "stop release sent to the arm over USB"
-(`system_watchdog`), and here "the arm's stop is released" and "the arm's
-drives are energised".
+stop)" again: only the rearm clears the host's stop. The rearm releases the
+stop and leaves the arm DISABLED: it reads "stop released, DISABLED: rearm to
+work" (`mode_manager`; "stop released, DISABLED" when the arm was not armed at
+the stop), "stop release sent to the arm over USB" (`system_watchdog`), and
+here "the arm's stop is released". J2, J3 and J5 stay on. Arming the arm again
+(the window's Rearm, `enable`) turns every driver on, and this node then reads
+"the arm's drives are energised".
 
 ## Parameters
 
@@ -389,10 +405,13 @@ rows describe.
 The braking measurements (a stop, a paused routine, the emergency stop and its
 rearm) were taken with a fixed 300 ms ramp in the firmware and a single boolean
 for the drives, which this code does not talk to, so they are not stated here.
-Today the braking is the firmware's plus the link: the hold order goes out when
-the stop is asked for, and the arm comes to rest further along its path, each
-joint braking at most at 90 % of its studied acceleration limit. There is no
-fixed time: a slow motion stops in tenths of a second, a fast one takes longer.
+The braking is the firmware's plus the link: the hold order goes out when the
+stop is asked for, and the arm comes to rest further along its path, each joint
+braking at up to 90 % of its acceleration limit; harder only where the path
+itself slows down harder, or where the samples loaded end before the arm can
+stop ([the central's firmware](../firmware/central.md),
+*Stops and what holds the arm*). There is no fixed time: a slow motion stops in
+tenths of a second, a fast one takes longer.
 
 ## What it does not do
 
@@ -408,3 +427,22 @@ cannot brake without the link's latency.
 
 **It does not replan.** A goal that fails fails; what comes next (replanning
 from where the arm stands, resuming a paused routine) is `motion_controller`'s.
+
+## Known limits
+
+- **A first "drives off" after this node starts again is ignored by a firmware
+  that kept running.** This node starts with the mask at none and `seq` 0, and
+  gives a new `seq` only when the mask changes (`_srv_set_drives` in
+  `estop_drives.py`). The board forgets the last `seq` it took only when it
+  reboots, not when the session is rebuilt. So when `arm_control` is started
+  again while the board keeps running with drivers on, and the first order it
+  forwards is "drives off" (BARC going to DISABLED), that order and each
+  repetition of it go out with `seq` 0, below the board's last one: the
+  firmware ignores them (`DRIVES_IGNORED_SEQ` in `drives.c`) and still counts
+  the host as heard. The drivers stay on. The event log says the order was sent
+  (this node and `system_watchdog`, which does not retry it), no line says the
+  arm's drives went off, and `/arm_readiness` keeps showing the drivers on
+  while BARC says DISABLED. ENABLE and then DISABLE clear it: both change the
+  mask, so both go out with a new `seq`. The numbering is left as it is: a
+  different one could let go of joints that are holding the arm up, and that
+  is decided with the real arm.

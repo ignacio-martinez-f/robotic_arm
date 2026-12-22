@@ -149,19 +149,27 @@ La orden es una máscara, un bit por driver (bit j = `joint_(j+1)`).
 Envía de nuevo la última orden cada `estop_repeat` (`_repeat_estop` en
 `estop_drives.py`) mientras **o bien** algún driver esté ordenado encendido **o
 bien** el brazo informe un driver encendido en su estado (`ExecStatus.drives` no
-cero). El primer caso evita que un firmware que se reinició o reconectó quede
-energizado por una orden que ya no tiene. El segundo cubre los drivers que el
-brazo mantiene encendidos por sí mismo tras un paro (J2, J3 y J5 sostienen el
-brazo), con la orden del host en ninguno: el firmware encuentra al host callado
-tras 3 s, y se detendría de nuevo, si no oyera una orden. El mismo `seq` de nuevo
-solo lo confirma el firmware, nada cambia. `seq` nunca cae por debajo del reloj de
-pared en segundos, igual que el del paro.
+cero). El primer caso da de nuevo la orden a un firmware que se reinició, que
+arranca con todos los drivers apagados y aún no ha tomado ningún `seq`. El
+segundo cubre los drivers que el brazo mantiene encendidos por sí mismo tras un
+paro (J2, J3 y J5 sostienen el brazo), con la orden del host en ninguno: el
+firmware encuentra al host callado tras 3 s, y se detendría de nuevo, si no
+oyera una orden. El mismo `seq` de nuevo solo lo confirma el firmware, nada
+cambia.
+
+Un `seq` nuevo nunca es menor que el reloj de pared en segundos, igual que el
+del paro. El `seq` con que arranca este nodo es 0, sin embargo, con la máscara
+en ninguno (`arm_control_node.py`), y solo cambia cuando cambia la máscara. Así,
+una primera orden de ninguno (drivers apagados) tras arrancar este nodo sale con
+`seq` 0, y también cada repetición de ella; un firmware que siguió corriendo la
+ignora (*Límites conocidos*).
 
 El firmware la obedece solo según sus propias reglas
-(`arm_interfaces/msg/Drives.msg`): en reposo; encendido solo con la lista de
-verificación de armado cumplida y sin paro enclavado; mientras un paro se
-mantiene nunca corta J2, J3 y J5. Una orden que no obedece no es un error del
-tópico: `ExecStatus.drives` sigue diciendo qué son los drivers y `checks_failed`
+(`arm_interfaces/msg/Drives.msg`): un `seq` menor que el último que tomó se
+ignora; en reposo; encendido solo con la lista de verificación de armado
+cumplida y sin paro enclavado; mientras un paro se mantiene nunca corta J2, J3 y
+J5. Una orden que no obedece no es un error del tópico: `ExecStatus.drives`
+sigue diciendo qué son los drivers y, cuando rechazó la orden, `checks_failed`
 dice por qué, y ambos llegan al operador a través de `/arm_readiness`. Igual que
 con el paro, este nodo no decide nada sobre los drivers.
 
@@ -288,9 +296,15 @@ dice por qué con las palabras del brazo, no como una falla de ejecución sin m�
 
 El firmware tiene dos maneras de detenerse, y ambas vacían el anillo. `ExecCommand`
 STOP trata de una trayectoria: el brazo frena a lo largo de su camino y sigue
-energizado. `Estop` trata del brazo: el firmware lo detiene en un período, sin la
-rampa, corta sus drivers y queda detenido hasta que se libera el paro
-(`arm_interfaces`, *El paro de emergencia*). El paro del host se decide en
+energizado. `Estop` trata del brazo: el firmware lo lee en un tick de su
+reproducción (2 ms) y mantiene la reproducción donde está; cada junta frena
+entonces por su cuenta, no a lo largo del camino, a su desaceleración de
+emergencia (la `estop_accel` de la placa, por omisión toda la tabla de
+aceleraciones); cuando todas las juntas están quietas corta los drivers salvo
+J2, J3 y J5, que siguen encendidos sosteniendo el brazo, y queda detenido hasta
+que se libera el paro (`arm_interfaces`, *El paro de emergencia*;
+[el firmware de la central](../firmware/central.md), *Paros y qué sostiene el
+brazo*). El paro del host se decide en
 `mode_manager` (`estop_sw`) y `system_watchdog` lo convierte en una llamada a
 `~/estop`; este nodo solo lo transporta.
 
@@ -333,10 +347,13 @@ del brazo, como lo lee este nodo en el estado: "the arm is stopped (host
 stop)" y "the arm's drivers energised: J2, J3, J5 only" (el firmware
 mantiene esos tres sosteniendo el brazo). El botón pulsado encima da
 "the arm is stopped (physical button and host stop)", y soltado, "(host
-stop)" de nuevo: solo el rearme borra el paro del host. El rearme se lee "stop
-released; IDLE" (`mode_manager`), "stop release sent to the arm over USB"
-(`system_watchdog`), y aquí "the arm's stop is released" y "the arm's
-drives are energised".
+stop)" de nuevo: solo el rearme borra el paro del host. El rearme libera el
+paro y deja el brazo DISABLED: se lee "stop released, DISABLED: rearm to work"
+(`mode_manager`; "stop released, DISABLED" cuando el brazo no estaba armado en
+el paro), "stop release sent to the arm over USB" (`system_watchdog`), y aquí
+"the arm's stop is released". J2, J3 y J5 siguen encendidos. Armar de nuevo el
+brazo (el Rearmar de la ventana, `enable`) enciende todos los drivers, y este
+nodo lee entonces "the arm's drives are energised".
 
 ## Parámetros
 
@@ -397,11 +414,14 @@ filas.
 Las mediciones de frenado (un paro, una rutina en pausa, el paro de emergencia y
 su rearme) se tomaron con una rampa fija de 300 ms en el firmware y un solo
 booleano para los drivers, con el cual este código no habla, así que no se
-indican aquí. Hoy el frenado es el del firmware más el enlace: la orden de
-mantener sale cuando se pide el paro, y el brazo llega al reposo más adelante en
-su camino, frenando cada junta como máximo al 90 % de su límite de aceleración
-estudiado. No hay un tiempo fijo: un movimiento lento se detiene en décimas de
-segundo, uno rápido tarda más.
+indican aquí. El frenado es el del firmware más el enlace: la orden de mantener
+sale cuando se pide el paro, y el brazo llega al reposo más adelante en su
+camino, frenando cada junta hasta el 90 % de su límite de aceleración; más
+fuerte solo donde el camino mismo frena más fuerte, o donde las muestras
+cargadas terminan antes de que el brazo pueda detenerse
+([el firmware de la central](../firmware/central.md),
+*Paros y qué sostiene el brazo*). No hay un tiempo fijo: un movimiento lento se
+detiene en décimas de segundo, uno rápido tarda más.
 
 ## Lo que no hace
 
@@ -418,3 +438,23 @@ latencia del enlace.
 **No vuelve a planificar.** Una meta que falla, falla; lo que sigue
 (replanificar desde donde está el brazo, reanudar una rutina en pausa) es de
 `motion_controller`.
+
+## Límites conocidos
+
+- **Un primer "drives off" tras volver a arrancar este nodo lo ignora un
+  firmware que siguió corriendo.** Este nodo arranca con la máscara en ninguno
+  y `seq` 0, y da un `seq` nuevo solo cuando la máscara cambia (`_srv_set_drives`
+  en `estop_drives.py`). La placa olvida el último `seq` que tomó solo cuando se
+  reinicia, no cuando la sesión se reconstruye. Así, cuando `arm_control` se
+  arranca de nuevo mientras la placa sigue corriendo con los drivers encendidos,
+  y la primera orden que reenvía es "drives off" (BARC pasando a DISABLED), esa
+  orden y cada repetición de ella salen con `seq` 0, menor que el último de la
+  placa: el firmware las ignora (`DRIVES_IGNORED_SEQ` en `drives.c`) y aun así
+  cuenta al host como oído. Los drivers siguen encendidos. El registro de
+  eventos dice que la orden se envió (este nodo y `system_watchdog`, que no la
+  reintenta), ninguna línea dice que los drivers del brazo se apagaron, y
+  `/arm_readiness` sigue mostrando los drivers encendidos mientras BARC dice
+  DISABLED. ENABLE y luego DISABLE lo despejan: ambos cambian la máscara, así
+  que ambos salen con un `seq` nuevo. La numeración se deja como está: otra
+  podría soltar juntas que sostienen el brazo, y eso se decide con el brazo
+  real.

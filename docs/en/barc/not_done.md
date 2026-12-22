@@ -47,6 +47,12 @@ See [tools.md](tools.md).
 - The probe tower's touches are recorded and summed up, but nothing fits them
   into corrections of the arm. The only touch routine is `probe_tower_z`. See
   [probe tower](../probe_tower.md).
+- When `arm_control` is started again while the board keeps running with
+  drivers on, a first "drives off" (DISABLE) is ignored by the firmware: it goes
+  out with the `seq` 0 the node starts from, below the last one the board took.
+  The drivers stay on, and `/arm_readiness` shows them on while BARC says
+  DISABLED. ENABLE and then DISABLE clear it. See
+  [barc_arm_control](../packages/barc_arm_control.md), *Known limits*.
 
 ## Simulator
 
