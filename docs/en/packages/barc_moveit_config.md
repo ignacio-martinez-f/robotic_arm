@@ -81,11 +81,13 @@ it for the other three.
 The arm's sizing study lives outside the ROS workspace, in the project's MATLAB
 work (`arm_config.m`, in `projects/matlab_sizing/model/` at the repository
 root). Its `cfg.jointAccel` is `[2.0 1.0 1.0 2.0 2.25 2.0]`, the same as the
-firmware's table, and its comment says the vector must match
-`joint_limits.yaml`. The figures of `joint_limits.yaml` are lower for
+firmware's table. The figures of `joint_limits.yaml` are lower for
 `joint_1`, `joint_2` and `joint_5`, for the reasons its own comment gives: the
 waist swings on its belt, the shoulder overshoots, and J5 keeps room for
-blending. The files do not say which set is meant to win. For
+blending. The board is the reference: where two figures disagree the board's
+holds, and the planner stays at or below it. `joint_2` is the exception: the
+arm works with 0.35 rad/s^2, the planner's figure, and the board's stored limit
+for it is set to the same. For
 scale, the comment of `joint_limits.yaml` records that the Assistant's flat
 profile costs load capacity (0.500 kg against 0.570 kg, measured over 100000
 poses), with J5 limiting.

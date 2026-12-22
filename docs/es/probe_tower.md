@@ -545,6 +545,8 @@ los encuentre:
 
 - La única rutina de toque es `probe_tower_z` (disco de Z, torre en C).
 - Este paquete registra y resume toques. No los convierte en correcciones del
-  brazo.
+  brazo. El estudio para el que se construyó la torre está en pausa, sin
+  terminar: los toques tomados en el brazo real están en
+  `projects/probe_tower/REAL_MEASUREMENTS.md` tal como se registraron.
 - Los interruptores simulados usan la geometría de la torre de `config/probe.yaml`;
   son tan buenos como esos números.

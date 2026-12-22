@@ -511,6 +511,8 @@ finds them:
 
 - The only touch routine is `probe_tower_z` (Z's disc, tower at C).
 - This package records and summarises touches. It does not fit them into
-  corrections of the arm.
+  corrections of the arm. The study the tower was built for is paused, not
+  finished: the touches taken on the real arm are in
+  `projects/probe_tower/REAL_MEASUREMENTS.md` as they were recorded.
 - The simulated switches use the tower's geometry from `config/probe.yaml`; they
   are as good as those numbers.

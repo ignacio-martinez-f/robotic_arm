@@ -80,12 +80,14 @@ ella para `joint_1`, `joint_2` y `joint_5` e iguales a ella para las otras tres.
 El estudio de dimensionamiento del brazo vive fuera del espacio de trabajo de
 ROS, en el trabajo en MATLAB del proyecto (`arm_config.m`, en
 `projects/matlab_sizing/model/` en la raíz del repositorio). Su `cfg.jointAccel`
-es `[2.0 1.0 1.0 2.0 2.25 2.0]`, igual a la tabla del firmware, y su comentario
-dice que el vector debe coincidir con `joint_limits.yaml`. Las cifras de
+es `[2.0 1.0 1.0 2.0 2.25 2.0]`, igual a la tabla del firmware. Las cifras de
 `joint_limits.yaml` son menores para `joint_1`, `joint_2` y `joint_5`, por las
 razones que da su propio comentario: la cintura oscila sobre su correa, el
-hombro se pasa de largo y J5 guarda margen para el empalme. Los archivos no
-dicen cuál de los dos conjuntos debe imperar. Para dar escala, el comentario de
+hombro se pasa de largo y J5 guarda margen para el empalme. La placa es la
+referencia: donde dos cifras no coinciden vale la de la placa, y el
+planificador se mantiene en ella o por debajo. `joint_2` es la excepción: el
+brazo trabaja con 0.35 rad/s^2, la cifra del planificador, y el límite guardado
+en la placa para ella se fija en lo mismo. Para dar escala, el comentario de
 `joint_limits.yaml` registra que el perfil plano del Assistant cuesta capacidad
 de carga (0.500 kg contra 0.570 kg, medido sobre 100000 poses), con J5 como
 limitante.

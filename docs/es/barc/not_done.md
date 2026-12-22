@@ -51,7 +51,13 @@ Véase [tools.md](tools.md).
   [barc_arm_control](../packages/barc_arm_control.md).
 - Los toques de la torre palpadora se registran y se resumen, pero nada los
   convierte en correcciones del brazo. La única rutina de toque es
-  `probe_tower_z`. Véase [torre palpadora](../probe_tower.md).
+  `probe_tower_z`. El estudio para el que se construyó la torre está en pausa,
+  sin terminar. Véase [torre palpadora](../probe_tower.md).
+- El límite guardado en la placa para la aceleración de J2 es 0.25 rad/s^2,
+  dejado por la calibración del 2026-12-09
+  ([el registro](../../../projects/barc/firmware/calibration/2026-12-08.md)).
+  El brazo trabaja con 0.35 rad/s^2, la cifra del planificador: falta fijar la
+  de la placa en ese valor, desde su consola.
 - Cuando `arm_control` se arranca de nuevo mientras la placa sigue corriendo
   con los drivers encendidos, un primer "drives off" (DISABLE) lo ignora el
   firmware: sale con el `seq` 0 con que arranca el nodo, menor que el último que

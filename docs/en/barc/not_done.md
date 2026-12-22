@@ -45,8 +45,14 @@ See [tools.md](tools.md).
   different paths. See [architecture.md](architecture.md) and
   [barc_arm_control](../packages/barc_arm_control.md).
 - The probe tower's touches are recorded and summed up, but nothing fits them
-  into corrections of the arm. The only touch routine is `probe_tower_z`. See
+  into corrections of the arm. The only touch routine is `probe_tower_z`. The
+  study the tower was built for is paused, not finished. See
   [probe tower](../probe_tower.md).
+- The limit stored in the board for J2's acceleration is 0.25 rad/s^2, left by
+  the calibration of 2026-12-09
+  ([the record](../../../projects/barc/firmware/calibration/2026-12-08.md)).
+  The arm works with 0.35 rad/s^2, the planner's figure: the board's is still
+  to be set to it, from its console.
 - When `arm_control` is started again while the board keeps running with
   drivers on, a first "drives off" (DISABLE) is ignored by the firmware: it goes
   out with the `seq` 0 the node starts from, below the last one the board took.

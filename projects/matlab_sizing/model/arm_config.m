@@ -95,9 +95,11 @@ cfg.jointAccel = [2.0 1.0 1.0 2.0 2.25 2.0];   % [rad/s^2] design acceleration p
 %  three-point route. It costs 0.31% of J5 torque, leaves the safety factor
 %  unchanged to three decimals and capacity untouched at 0.570 kg, because 89%
 %  of what J5 needs is gravity and acceleration does not touch that.
-%  This vector must match
-%  projects/barc/ros2_ws/src/barc_moveit_config/config/joint_limits.yaml: if the
-%  simulator runs on different numbers, it is not simulating the arm sized here.
+%  This vector is the firmware's table (ARM_JOINT_MAX_ACCEL in
+%  projects/barc/firmware/central/config/arm_default.h), which is the
+%  reference. The planner's limits, in
+%  projects/barc/ros2_ws/src/barc_moveit_config/config/joint_limits.yaml, are
+%  kept at or below it (J1 0.5, J2 0.35, J5 2.0).
 
 % --- Payload and tool (shared by Phases 2 and 3) ---
 %  The model has NO tool (arm_no_tool.urdf), so the tool is declared here as a
