@@ -422,7 +422,7 @@ it and does not engage or release it by itself.
 
 **It does not build a ramp.** Stopping is the firmware's, along the samples it
 already has; the emergency stop is the firmware's too, each joint braked on
-its own at its maximum deceleration. The host
+its own at its emergency deceleration (the board's `estop_accel`). The host
 cannot brake without the link's latency.
 
 **It does not replan.** A goal that fails fails; what comes next (replanning

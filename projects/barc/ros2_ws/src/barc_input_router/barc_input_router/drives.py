@@ -107,8 +107,9 @@ class DrivesMixin:
         """ZERO_JOINT jN: the position of joint N now becomes its encoder's zero.
 
         Whoever asks has asked "are you sure?" first (the GUI does).
-        arm_control sends it to the firmware, which refuses it while the arm
-        is armed, and writes the firmware's answer to the event log.
+        arm_control refuses it while the arm is moving and otherwise sends it
+        to the firmware, armed or not, and writes the firmware's answer to the
+        event log.
         """
         joint = _joint_number(argument.strip().lower())
         if joint is None:

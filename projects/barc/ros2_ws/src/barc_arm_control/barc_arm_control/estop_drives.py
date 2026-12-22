@@ -111,8 +111,8 @@ class EstopDrivesMixin:
     def _repeat_estop(self):
         """Send the stop and the drives again while they hold.
 
-        Called by the estop_repeat timer. The firmware keeps neither across a
-        session that is rebuilt, and treats a silent host as a stop of its own.
+        Called by the estop_repeat timer. A firmware that rebooted has
+        neither, and the firmware treats a silent host as a stop of its own.
         """
         if self._estop:
             self._send_estop()

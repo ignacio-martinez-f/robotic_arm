@@ -432,7 +432,8 @@ lo libera por sí mismo.
 
 **No construye una rampa.** Detenerse es cosa del firmware, a lo largo de las
 muestras que ya tiene; el paro de emergencia también es del firmware, cada junta
-frenada por su cuenta a su desaceleración máxima. El host no puede frenar sin la
+frenada por su cuenta a su desaceleración de emergencia (la `estop_accel` de la
+placa). El host no puede frenar sin la
 latencia del enlace.
 
 **No vuelve a planificar.** Una meta que falla, falla; lo que sigue
