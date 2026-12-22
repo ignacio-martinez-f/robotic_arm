@@ -26,6 +26,10 @@ ENTRIES = [
     # Giving the planner the fitted tool
     _e("the planner has another tool ({}); relaunching move_group with the fitted one",
        "el planificador tiene otra herramienta ({}); relanzando move_group con la montada"),
+    _e("the planner has another tool ({}); relaunching move_group with the fitted one, "
+       "and the simulated arm with it",
+       "el planificador tiene otra herramienta ({}); relanzando move_group con la montada, "
+       "y el brazo simulado con ella"),
     _e("move_group relaunched with the fitted tool",
        "move_group relanzado con la herramienta montada"),
     _e("move_group did not come back with the fitted tool",

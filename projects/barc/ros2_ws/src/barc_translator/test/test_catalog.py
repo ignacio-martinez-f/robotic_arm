@@ -192,3 +192,19 @@ def test_firmware_patterns_first():
     for key, _ in ENTRIES:
         if key not in firmware:
             assert not any(rx.match(_sample(key)) for rx in patterns), key
+
+
+def test_tool_reload():
+    tr = Translator()
+    # link_manager relaunching the planner for the fitted tool, as connected.py
+    # builds it: the detail is motion_controller's sentence, translated in its
+    # hole, and the simulator's variant adds the respawned arm.
+    detail = ("the planner's TCP is (0.0, 0.0, 120.5) mm from the flange and the "
+              "tool's (0.0, 0.0, 170.5) mm")
+    assert tr(f"the planner has another tool ({detail}); relaunching move_group with "
+              "the fitted one, and the simulated arm with it", "es") == (
+        "el planificador tiene otra herramienta (el TCP del planificador esta a "
+        "(0.0, 0.0, 120.5) mm de la brida y el de la herramienta a (0.0, 0.0, 170.5) "
+        "mm); relanzando move_group con la montada, y el brazo simulado con ella", True)
+    assert tr(f"the planner has another tool ({detail}); relaunching move_group with "
+              "the fitted one", "es")[1]
