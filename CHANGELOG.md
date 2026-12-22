@@ -19,8 +19,58 @@ and `setup.py` carry the same number.
 
 ## [Unreleased]
 
+### Added
+
+- **Base correction**: each installation says where its own `joint_1` is
+  against the CAD, in `base_correction.yaml` of the data folder (`x_mm`,
+  `y_mm`, `z_mm`; nothing in the repository, so a new installation runs on
+  the CAD). Every model built at a stack start carries it: the planner's, the
+  simulator's and the real arm's. A file that cannot be used is ignored whole
+  and the event log says why (`docs/en/barc/base_correction.md`).
+- **The manual**, in English (`docs/en`) and in Spanish (`docs/es`), page for
+  page: BARC's guides, one page per package, the firmware, the test bench, the
+  probe tower, the MATLAB study, the conventions and the repository itself.
+  The Help menu opens it in the interface's language.
+- The new-pad guide in both languages (`NEW_PAD.md`, `NEW_PAD.es.md`); the
+  gamepad driver copies both next to the profiles.
+- Screenshots and a GIF of the program as it is, per interface language
+  (`docs/media`).
+
+### Changed
+
+- **The code is laid out to be read.** Each large node is split into files
+  with one responsibility; the node's main file opens with what the node is
+  for, what it reads and publishes, and where each of its parts is. No
+  function, topic, service, message or CAN identifier changed name or
+  behaviour in the split. Comments say what the code does; the rules are in
+  `docs/en/conventions.md`.
+- The MATLAB sizing study is a project of its own, `projects/matlab_sizing`,
+  with one set of numbers for its English and Spanish versions.
+- The plans of finished work moved to `docs/archive`; the documents next to
+  the code are short and point at the manual.
+- The example tool sheets and routines describe themselves, and label their
+  states, in English.
+- `barc_cmd.sh help` takes one word; the usage texts name the Utilities menu
+  and the world `cube_stacking.sdf`.
+
 ### Fixed
 
+- A world file with an unnamed model and a bad pose is reported as a problem
+  (it raised `KeyError`).
+- The Python gripper adapter answers 0.0 mm when no opening is known, as the
+  C++ one does.
+- A teaching session does not finish over a routine file that is broken,
+  whatever `overwrite` says.
+- A pad signal is refused on every topic the routine logic refuses.
+- Two tool checks run at once no longer share a ROS domain.
+- The translator keeps the language codes and the texts it has reported apart.
+- The probe node falls back to `active_level` low, as its configuration does.
+- The interface's turn labels and its help on unknown values go through the
+  text table.
+- The lines the central firmware sends to the operator are translated from a
+  table of their own, tried before any other, and a test reads the firmware
+  sources so that a line with no entry fails. The tool-refused lines, which
+  never matched, are translated now.
 - **A lost link no longer drops the arm** (the owner, 2026-12-15): losing the
   link to the real arm, or a new session, disarmed it with a "drives off"
   that the firmware, its silent stop already over, obeyed: J2, J3 and J5 let
