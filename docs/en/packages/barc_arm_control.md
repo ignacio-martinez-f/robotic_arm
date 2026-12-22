@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_arm_control.md](../../es/packages/barc_arm_control.md)
+> Both files have the same structure; change them together.
 
 # barc_arm_control
 

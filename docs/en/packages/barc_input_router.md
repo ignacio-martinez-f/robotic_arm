@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_input_router.md](../../es/packages/barc_input_router.md)
+> Both files have the same structure; change them together.
 
 # barc_input_router
 

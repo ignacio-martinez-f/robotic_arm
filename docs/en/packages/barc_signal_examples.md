@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_signal_examples.md](../../es/packages/barc_signal_examples.md)
+> Both files have the same structure; change them together.
 
 # barc_signal_examples
 

@@ -62,6 +62,11 @@ See [tools.md](tools.md).
   for each node on simulated time, because `/clock` runs at the physics rate
   (500 Hz with the 2 ms step). `/clock` is not published at a lower rate than
   the physics.
+- When the planner is relaunched to take the fitted tool, `move_group` sometimes
+  dies on the way up (exit code -11). The planner then does not answer within
+  60 s and the layer goes to ALARM saying that the planner did not take the
+  fitted tool. Stopping the stack and starting it again clears it. It was seen
+  in one start out of three on a new data folder with a tool already fitted.
 
 ## Installation
 

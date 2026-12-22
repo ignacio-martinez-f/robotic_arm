@@ -398,7 +398,7 @@ sesión micro-ROS, respeta `arm_interfaces` y reproduce cada trayectoria con su
 propio reloj, así que se pueden ejercitar de punta a punta metas, jog, rutinas,
 pausa y paro. Cómo se prueba con BARC está en
 [../packages/barc_link_manager.md](../packages/barc_link_manager.md), bajo
-"Trying USB and WiFi without the arm".
+"Probar USB y WiFi sin el brazo".
 
 - Compilarla necesita ESP-IDF en la versión fijada en
   `projects/barc/firmware/toolchains.env` (`central/build.sh` la carga desde

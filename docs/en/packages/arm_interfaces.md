@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/arm_interfaces.md](../../es/packages/arm_interfaces.md)
+> Both files have the same structure; change them together.
 
 # arm_interfaces
 

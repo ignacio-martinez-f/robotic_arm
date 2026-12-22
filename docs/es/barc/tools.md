@@ -539,7 +539,7 @@ de las cosas, a la vista de todo el proceso.
 **Una herramienta que necesita lógica propia no es una herramienta simple.** Una
 cámara que encuentra piezas, un atornillador que controla su par, un cambiador de
 herramientas: su lógica corre en su PROPIO nodo, y BARC habla con ellas por un
-protocolo (ver "External tools" abajo) -- les pide sus acciones y lee sus
+protocolo (ver "Herramientas externas" abajo) -- les pide sus acciones y lee sus
 resultados, como hace con los de una herramienta simple. No reconstruyas esa
 lógica con `set` y `until` en una ficha.
 

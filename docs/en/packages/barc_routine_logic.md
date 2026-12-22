@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_routine_logic.md](../../es/packages/barc_routine_logic.md)
+> Both files have the same structure; change them together.
 
 # barc_routine_logic
 

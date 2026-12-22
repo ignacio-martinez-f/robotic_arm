@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_description.md](../../es/packages/barc_description.md)
+> Both files have the same structure; change them together.
 
 # barc_description
 

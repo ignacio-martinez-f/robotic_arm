@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_translator.md](../../es/packages/barc_translator.md)
+> Both files have the same structure; change them together.
 
 # barc_translator
 
@@ -17,8 +18,7 @@ nodes and starts it only when the GUI is wanted.
 The alternatives were a code per message, which every node and the message
 definitions would carry, or a language parameter per node, which means
 relaunching the system to change language. Here the cost lands in one place,
-and a third language is one more entry key in the tables (see "Adding a
-language"). Being a service, it also serves any interface: a screen, a remote
+and a third language is one more entry key in the tables (see "How to add a language"). Being a service, it also serves any interface: a screen, a remote
 panel or an HTTP bridge ask the same thing.
 
 The price of matching on finished text: reword a message in its node and its

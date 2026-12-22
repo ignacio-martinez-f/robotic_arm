@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_gamepad_driver.md](../../es/packages/barc_gamepad_driver.md)
+> Both files have the same structure; change them together.
 
 # barc_gamepad_driver
 

@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_interfaces.md](../../es/packages/barc_interfaces.md)
+> Both files have the same structure; change them together.
 
 # barc_interfaces
 

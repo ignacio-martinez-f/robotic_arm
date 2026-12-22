@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_moveit_config.md](../../es/packages/barc_moveit_config.md)
+> Both files have the same structure; change them together.
 
 # barc_moveit_config
 

@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_motion_controller.md](../../es/packages/barc_motion_controller.md)
+> Both files have the same structure; change them together.
 
 # barc_motion_controller
 

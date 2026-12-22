@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_link_manager.md](../../es/packages/barc_link_manager.md)
+> Both files have the same structure; change them together.
 
 # barc_link_manager
 

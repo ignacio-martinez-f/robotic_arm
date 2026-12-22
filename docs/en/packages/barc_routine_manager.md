@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_routine_manager.md](../../es/packages/barc_routine_manager.md)
+> Both files have the same structure; change them together.
 
 # barc_routine_manager
 

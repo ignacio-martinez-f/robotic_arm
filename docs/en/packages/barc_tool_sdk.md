@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_tool_sdk.md](../../es/packages/barc_tool_sdk.md)
+> Both files have the same structure; change them together.
 
 # barc_tool_sdk
 

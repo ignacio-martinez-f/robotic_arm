@@ -67,6 +67,12 @@ Véase [tools.md](tools.md).
   87 y 95 % para cada nodo con tiempo simulado, porque `/clock` corre a la
   frecuencia de la física (500 Hz con el paso de 2 ms). `/clock` no se publica
   a una frecuencia menor que la de la física.
+- Cuando el planificador se relanza para tomar la herramienta montada,
+  `move_group` a veces muere al arrancar (código de salida -11). El planificador
+  no responde entonces dentro de 60 s y la capa pasa a ALARM diciendo que el
+  planificador no tomó la herramienta montada. Detener el stack y volver a
+  iniciarlo lo resuelve. Se vio en un arranque de cada tres sobre una carpeta de
+  datos nueva con una herramienta ya montada.
 
 ## Instalación
 

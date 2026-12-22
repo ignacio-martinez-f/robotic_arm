@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_system_watchdog.md](../../es/packages/barc_system_watchdog.md)
+> Both files have the same structure; change them together.
 
 # barc_system_watchdog
 

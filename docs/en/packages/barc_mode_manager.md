@@ -1,4 +1,5 @@
 > Spanish version: [../../es/packages/barc_mode_manager.md](../../es/packages/barc_mode_manager.md)
+> Both files have the same structure; change them together.
 
 # barc_mode_manager
 
