@@ -411,7 +411,12 @@ carry `seq` 0 and end in `\r\n`; the serial way greets with
 **Unsolicited lines.** In the hw variant the control task keeps a queue of 8
 lines (`LINES`, `LINE_LEN` 96; the oldest goes when it is full) that the session
 publishes on `~/console_out` with `seq` 0, and BARC writes them to its event log.
-They are English and ASCII. They are: the node's events in words
+They are English and ASCII. The operator reads them in the GUI's language:
+`barc_translator` translates each from its table of this firmware,
+`tables/central_firmware.py`, keyed on the line exactly as `tell()` and
+`node_words()` build it, and its test `test_firmware_lines.py` reads these
+sources and fails when a line has no entry. Rewording one of these lines here
+means changing that table too. They are: the node's events in words
 (`node_words.c`), `STOP button pressed|released`, `CAN link with the node up|lost`,
 the node speaking another CAN protocol, `host silent for 3 s: silent stop`, `host
 heard again`, `CAN bus silent with a driver on: silent stop`, `CAN link back`,
