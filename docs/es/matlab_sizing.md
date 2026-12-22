@@ -101,3 +101,19 @@ corridas de las Fases 2 y 3 con SWL 0,30 kg y 0,25 kg (con y sin reserva de
 herramienta). No se regeneran. Una corrida nueva escribe sus salidas junto a los
 scripts, en `cache/` y en `studies/`, todo ignorado por git. La decisión de
 transmisión está en [transmisiones.md](../../projects/matlab_sizing/transmisiones.md).
+
+## Límites conocidos
+
+- La Fase 1 (`phase1_workspace.m`, `fase1_espacio_trabajo.m`) escribe el archivo
+  de resumen (`phase1_summary.txt`, `resumen_fase1.txt`) antes de agregar el bloque
+  del volumen operacional al texto del resumen. El bloque se imprime en la consola
+  y sus números se guardan en `oper` dentro del `.mat`, pero el archivo de texto no
+  lo contiene.
+- La Fase 3 imprime "the N g are the servo alone" bajo la sensibilidad a la masa
+  de la pinza (N es `cfg.toolMass`). `cfg.toolMass` es 0, así que la línea dice
+  0 g. Lo que se calcula es el brazo sin masa de herramienta (el URDF no tiene
+  ninguna) más la carga en `cfg.loadOffset`; las filas del barrido fijan la masa de
+  la pinza en cada valor de `cfg.study.massSweep`.
+- Los Live Scripts de `mlx/` son una copia aparte de las fases en español. No leen
+  `cfg.study`: el de la Fase 2 fija `posePercent = 0.33`, mientras que
+  `cfg.study.posePercent` es 0.25. Un cambio en `cfg.study` no les llega.
