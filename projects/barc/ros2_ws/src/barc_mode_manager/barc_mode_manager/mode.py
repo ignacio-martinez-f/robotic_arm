@@ -67,7 +67,8 @@ class ModeMixin:
     def _mode(self):
         """The state to report, in order of precedence.
 
-        NO_PORT or DISCONNECTED > ALARM > ESTOP > activity > hold > base.
+        NO_PORT or DISCONNECTED > ALARM > ESTOP > TOOL_CHANGE > DISABLED >
+        activity > hold > base.
 
         A fault outranks the activity: the arm may well still be decelerating
         from a routine when the estop lands, and reporting AUTO because the

@@ -64,6 +64,11 @@ PUBLISHES
   * /playback_state      latched; the routine in progress, for any observer
   * /ui/event_log        what the operator is told
   * /node_heartbeat      for system_watchdog
+  * /routine_capture     the pose and joints a routine's capture step takes
+  * /routine_values      latched; the signals and variables of the running
+                         routine, as they are now
+  * the topics a routine declares as `pub` signals: created when it starts,
+                         removed when it ends (signals.py)
 
 CALLS
   * /move_action, /sequence_move_group   MoveIt, planning only
@@ -71,6 +76,10 @@ CALLS
   * the controller_action parameter      FollowJointTrajectory: every planned
                                          trajectory, the jog steps and the hold
   * routine_manager/load_routine, tool_manager/command    relative names
+  * mode_manager/set_zero      the work zeros a routine declares
+  * mode_manager/raise_alarm   a routine that failed: halt, with the reason
+  * /move_group/get_parameters the tool MODEL move_group was started with,
+                               checked against the one fitted now
 
 WHAT IT DOES NOT DO
   It does not judge its servers. A move_group that is not there is not reported

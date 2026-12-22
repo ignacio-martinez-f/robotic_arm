@@ -53,8 +53,10 @@ WHAT IT READS
   /node_heartbeat (the clock nodes beating again after a restart),
   /tool_state (the tool the clock restart puts back), /execution_state
   (motion_controller: whether move_group plans for the fitted tool), /clock
-  (only while the clock restart listens for it) and the processes of its stack
-  (processes.py).
+  (only while the clock restart listens for it), /joint_states (only while
+  USB or WiFi is in use: stack_arm.py counts the fresh samples to tell that
+  the arm is talking again after a start or a relaunch) and the processes of
+  its stack (processes.py).
 
 WHAT IT SERVES
   ~/set_port, ~/disconnect, ~/rescan, called through input_router.

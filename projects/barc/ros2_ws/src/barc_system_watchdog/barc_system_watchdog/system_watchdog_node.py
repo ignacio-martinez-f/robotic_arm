@@ -43,6 +43,10 @@ WHAT IT PUBLISHES
   /active_alarms, latched: everything that is wrong right now, not only the
   alarm raised. /ui/event_log and /node_heartbeat, like every node.
 
+  /arm_fault, only while it simulates the arm's faults (simulated_arm_faults,
+  and no firmware port): what ~/simulate_arm_fault injects. Over USB and WiFi
+  the arm's firmware publishes it and this node does not.
+
 WHAT IT SERVES
   ~/expect_restart: whoever is about to restart nodes on purpose says so
   first, and a node that goes quiet inside that window is not an alarm.
@@ -80,6 +84,15 @@ WHAT IT FORGETS WHEN THE ARM GOES
   on LEAVING CONNECTED: link_manager republishes CONNECTING as its detail
   advances, and a fault reported while the link is still being made must not
   be wiped by the next step of the ladder.
+
+WHAT IT CALLS
+  mode_manager/raise_alarm  the alarms this node judges; a cause already
+                            raised is sent again only every few bad checks.
+  arm_control/estop         the emergency stop and its release, to the arm
+                            over USB and WiFi (std_srvs/SetBool).
+  arm_control/set_drives    SystemState.drives (a mask) and whether they are
+                            armed, forwarded to the arm.
+  All three are relative names, resolved against this node's namespace.
 
 WHERE THINGS ARE
   system_watchdog_node.py  this file: the header, the wiring and main.
